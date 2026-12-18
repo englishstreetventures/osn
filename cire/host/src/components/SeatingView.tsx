@@ -50,7 +50,7 @@ import {
   chairLabel,
   copyName,
   guestName,
-  nameList,
+  lowerQuestion,
   nextPlanName,
   planReview,
   refusalMessage,
@@ -151,14 +151,16 @@ export default function SeatingView(props: SeatingViewProps) {
 
   let loadGeneration = 0;
   const load = async (id: string, planId: string | null = null) => {
-    if (eventId() !== id) return;
+    if (eventId() !== id) return false;
     const generation = ++loadGeneration;
     setLoadFailed(false);
     try {
       const next = await seatingApi.chart(authFetch, props.weddingId, id, planId);
       if (generation === loadGeneration) setChart(next);
+      return true;
     } catch {
       if (generation === loadGeneration) setLoadFailed(true);
+      return false;
     }
   };
   createEffect(eventId, (id) => {
@@ -211,6 +213,17 @@ export default function SeatingView(props: SeatingViewProps) {
         : now,
     );
 
+  const likelyChair = (guest: SeatingGuest, to: SeatingTable): number | null => {
+    if (guest.tableId === to.id && guest.seat !== null) return guest.seat;
+    const held = new Set(
+      (guestsAt().get(to.id) ?? []).flatMap((g) =>
+        g.id === guest.id || g.seat === null ? [] : [g.seat],
+      ),
+    );
+    for (let chair = 0; chair < to.capacity; chair += 1) if (!held.has(chair)) return chair;
+    return null;
+  };
+
   async function seat(guest: SeatingGuest, tableId: string | null, giveChair = false) {
     const id = eventId();
     const sameTable = guest.tableId === tableId;
@@ -224,7 +237,7 @@ export default function SeatingView(props: SeatingViewProps) {
       say(refusalMessage("table_full", name, to.name));
       return;
     }
-    patchGuest(guest.id, tableId, null);
+    patchGuest(guest.id, tableId, to ? likelyChair(guest, to) : null);
     try {
       const answer = await seatingApi.seat(
         authFetch,
@@ -238,7 +251,7 @@ export default function SeatingView(props: SeatingViewProps) {
       say(
         sameTable && to
           ? answer.seat === null
-            ? `${name} stays at ${to.name} with no chair.`
+            ? `${name} stays at ${to.name} with no seat.`
             : `${name} has seat ${answer.seat + 1} at ${to.name}.`
           : seatAnnouncement(name, to, from),
       );
@@ -486,9 +499,7 @@ export default function SeatingView(props: SeatingViewProps) {
         if (going.length !== wouldUnseat.length) {
           throw new SeatingRequestError(409, "seating_changed");
         }
-        const ok = window.confirm(
-          `Lower ${table.name} to ${patch.capacity}? ${nameList(going.map(guestName))} ${going.length === 1 ? "goes" : "go"} back to Not seated.`,
-        );
+        const ok = window.confirm(lowerQuestion(table.name, patch.capacity, going));
         if (!ok) return false;
         update = await write(wouldUnseat);
       }
@@ -504,10 +515,13 @@ export default function SeatingView(props: SeatingViewProps) {
       haptic("reject");
       const code = err instanceof SeatingRequestError ? err.code : null;
       if (code === "seating_changed") {
-        const where = scope(eventId()!);
-        await load(where.eventId, where.planId);
+        const id = eventId();
+        const where = id ? scope(id) : null;
+        const reloaded = where ? await load(where.eventId, where.planId) : false;
         say(
-          `${table.name} changed while you were saving. The chart is up to date again; try once more.`,
+          reloaded
+            ? `${table.name} changed while you were saving. The chart is up to date again; try once more.`
+            : `${table.name} changed while you were saving, and the chart could not be loaded again. Reload the page.`,
         );
         return false;
       }
@@ -907,7 +921,7 @@ export default function SeatingView(props: SeatingViewProps) {
                 }}
               >
                 <DragDropSensors />
-                <div class="grid gap-6 @4xl/panel:grid-cols-[minmax(15rem,20rem)_minmax(0,1fr)]">
+                <div class="grid grid-cols-[minmax(0,1fr)] gap-6 @4xl/panel:grid-cols-[minmax(15rem,20rem)_minmax(0,1fr)]">
                   <Place
                     id={NOT_SEATED}
                     title="Not seated"
@@ -1195,7 +1209,7 @@ function GuestRow(props: {
       ref={item.ref}
       style={maybeTransformStyle(item.transform())}
       class={[
-        "bg-surface flex items-center gap-2 rounded-sm px-2 py-1.5",
+        "bg-surface flex flex-wrap items-center gap-x-2 gap-y-1 rounded-sm px-2 py-1.5",
         { "relative z-30 shadow-(--elev-2)": item.isActiveDraggable() },
       ]}
     >
@@ -1211,7 +1225,7 @@ function GuestRow(props: {
           ⠿
         </button>
       </Show>
-      <span class="font-body text-text text-ui-sm min-w-0 flex-1 truncate">{name()}</span>
+      <span class="font-body text-text text-ui-sm min-w-32 flex-1 truncate">{name()}</span>
       <Show when={chairLabel(props.guest)}>
         {(chair) => (
           <span class="font-body text-text-muted text-ui-xs shrink-0" data-numeric data-chair>
@@ -1326,7 +1340,7 @@ function GuestMenu(props: {
                 <DropdownMenuItem
                   onSelect={() => void props.onSeat(props.guest, props.guest.tableId, true)}
                 >
-                  Give a chair
+                  Give a seat
                 </DropdownMenuItem>
               </Show>
             </DropdownMenuContent>

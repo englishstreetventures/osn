@@ -1645,8 +1645,8 @@ body > [data-print-sheet] {
 
   .seating-print-sheet ol {
     margin: 0;
-    padding-left: 1.4rem;
-    list-style: decimal;
+    padding-left: 0;
+    list-style: none;
     font-size: 11pt;
     line-height: 1.4;
   }

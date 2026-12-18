@@ -404,18 +404,41 @@ export function seatAnnouncement(
   return from === null ? `${name} seated at ${to.name}.` : `${name} moved to ${to.name}.`;
 }
 
-/** Who a capacity change sent back to Not seated, as the status line says
- *  it; a withdrawn guest is named as such, since the chart drops them. */
-export const unseatedMessage = (guests: readonly SeatingGuest[]): string =>
-  `${nameList(
-    guests.map((guest) =>
-      guest.withdrawn ? `${guestName(guest)} (invite withdrawn)` : guestName(guest),
-    ),
-  )} went back to Not seated.`;
+const unseatWords = (guests: readonly SeatingGuest[], asking: boolean): string => {
+  const back = guests.filter((guest) => !guest.withdrawn).map(guestName);
+  const gone = guests.filter((guest) => guest.withdrawn).map(guestName);
+  const one = (names: readonly string[], single: string, plural: string) =>
+    names.length === 1 ? single : plural;
+  return [
+    back.length === 0
+      ? ""
+      : `${nameList(back)} ${asking ? one(back, "goes", "go") : "went"} back to Not seated.`,
+    gone.length === 0
+      ? ""
+      : `${nameList(gone)} ${asking ? "will no longer be" : one(gone, "is no longer", "are no longer")} seated: ${one(gone, "invite", "invites")} withdrawn.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+};
 
-/** Names as a sentence lists them: "Ada", "Ada and Bo", "Ada, Bo and Cy". */
-export const nameList = (names: readonly string[]): string =>
-  names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+/** Who a capacity change sent back to Not seated, as the status line says
+ *  it; a withdrawn guest leaves the chart, so is said to be no longer seated. */
+export const unseatedMessage = (guests: readonly SeatingGuest[]): string =>
+  unseatWords(guests, false);
+
+/** The question asked before a lower capacity sends guests back. */
+export const lowerQuestion = (
+  tableName: string,
+  capacity: number,
+  guests: readonly SeatingGuest[],
+): string => `Lower ${tableName} to ${capacity}? ${unseatWords(guests, true)}`;
+
+/** Names as a sentence lists them: "Ada", "Ada and Bo", "Ada, Bo and Cy";
+ *  past six, the first five and how many others. */
+export const nameList = (names: readonly string[]): string => {
+  if (names.length > 6) return `${names.slice(0, 5).join(", ")} and ${names.length - 5} others`;
+  return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+};
 
 /** The chair a guest's row and the print sheet show, from 1, or `null`. */
 export const chairLabel = (guest: SeatingGuest): string | null =>

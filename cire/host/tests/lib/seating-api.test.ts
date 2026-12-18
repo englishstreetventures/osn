@@ -3,7 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 import {
   byChair,
   chairLabel,
+  lowerQuestion,
   nameList,
+  unseatedMessage,
   readChart,
   type SeatingChartWire,
   type SeatingGuest,
@@ -192,6 +194,22 @@ describe("chairs as the portal words them", () => {
     expect(nameList(["Ada"])).toBe("Ada");
     expect(nameList(["Ada", "Bo"])).toBe("Ada and Bo");
     expect(nameList(["Ada", "Bo", "Cy"])).toBe("Ada, Bo and Cy");
+  });
+
+  it("names six guests in full and, past six, five and how many more", () => {
+    const names = ["A", "B", "C", "D", "E", "F", "G"];
+    expect(nameList(names.slice(0, 6))).toBe("A, B, C, D, E and F");
+    expect(nameList(names)).toBe("A, B, C, D, E and 2 others");
+  });
+
+  it("asks about guests going back and withdrawn guests leaving in their own sentences", () => {
+    const going = [guest("Ada"), guest("Bo"), guest("Gwen", { withdrawn: true })];
+    expect(lowerQuestion("Table 1", 2, going)).toBe(
+      "Lower Table 1 to 2? Ada Alpha and Bo Alpha go back to Not seated. Gwen Alpha will no longer be seated: invite withdrawn.",
+    );
+    expect(unseatedMessage([...going, guest("Hal", { withdrawn: true })])).toBe(
+      "Ada Alpha and Bo Alpha went back to Not seated. Gwen Alpha and Hal Alpha are no longer seated: invites withdrawn.",
+    );
   });
 
   it("labels a chair from 1, and nothing for a guest with no chair or no table", () => {

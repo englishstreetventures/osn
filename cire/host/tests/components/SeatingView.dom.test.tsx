@@ -1997,8 +1997,10 @@ describe("SeatingView — chairs", () => {
     fireEvent.click(screen.getByRole("button", { name: "Edit Table 1" }));
     fireEvent.input(screen.getByLabelText("Seats at Table 1"), { target: { value: "1" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await screen.findByText("Table 1 saved. Gwen Gone (invite withdrawn) went back to Not seated.");
-    expect(confirm).toHaveBeenCalledWith("Lower Table 1 to 1? Gwen Gone goes back to Not seated.");
+    await screen.findByText("Table 1 saved. Gwen Gone is no longer seated: invite withdrawn.");
+    expect(confirm).toHaveBeenCalledWith(
+      "Lower Table 1 to 1? Gwen Gone will no longer be seated: invite withdrawn.",
+    );
     expect(api.writes().map((c) => c.body)).toEqual([
       { name: "Table 1", capacity: 1 },
       { name: "Table 1", capacity: 1, unseat: ["g_gwen"] },
@@ -2052,6 +2054,26 @@ describe("SeatingView — chairs", () => {
     ).toBe(`${API}/seating/events/e_rec?plan=p_new_1`);
   });
 
+  it("says the chart could not be loaded when the reload after a changed table fails", async () => {
+    fakeApi({
+      refuse: { method: "PATCH", status: 409, error: "seating_changed", url: /\/tables\/t1$/ },
+    });
+    await renderView();
+    const served = authFetch.getMockImplementation()!;
+    authFetch.mockImplementation(async (url: string, init: RequestInit = {}) =>
+      (init.method ?? "GET") === "GET" && /seating\/events/.test(url)
+        ? new Response("{}", { status: 500 })
+        : served(url, init),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Edit Table 1" }));
+    fireEvent.input(screen.getByLabelText("Seats at Table 1"), { target: { value: "3" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText(
+      "Table 1 changed while you were saving, and the chart could not be loaded again. Reload the page.",
+    );
+    expect(screen.getByLabelText("Seats at Table 1")).toBeTruthy();
+  });
+
   it("gives a chair to a guest at a table with none, from the guest's menu", async () => {
     const api = fakeApi({
       edit: (state) => {
@@ -2066,7 +2088,7 @@ describe("SeatingView — chairs", () => {
     ).toEqual(["Seat 2 · Gwen Gone (invite withdrawn)", "Bo Alpha (declined)"]);
     fireEvent(window, new Event("afterprint"));
     fireEvent.pointerDown(screen.getByRole("button", { name: "Move Bo Alpha" }), { button: 0 });
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Give a chair" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Give a seat" }));
     await screen.findByText("Bo Alpha has seat 1 at Table 1.");
     expect(api.writes().map((c) => c.body)).toEqual([{ tableId: "t1" }]);
     expect(within(table("Table 1")).getByText("Seat 1")).toBeTruthy();
@@ -2104,8 +2126,8 @@ describe("SeatingView — chairs", () => {
     expect(within(table("Table 2")).getByText("Ada Alpha")).toBeTruthy();
     expect(within(table("Table 2")).queryByText(/^Seat /)).toBeNull();
     fireEvent.pointerDown(screen.getByRole("button", { name: "Move Bo Alpha" }), { button: 0 });
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Give a chair" }));
-    await screen.findByText("Bo Alpha stays at Table 1 with no chair.");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Give a seat" }));
+    await screen.findByText("Bo Alpha stays at Table 1 with no seat.");
     expect(within(table("Table 1")).queryByText(/^Seat /)).toBeNull();
   });
 
@@ -2165,7 +2187,8 @@ describe("SeatingView — chairs", () => {
     fakeApi({ hold: { url: /guests\/g_ada$/, until } });
     await renderView();
     await choose("Seat Ada Alpha", /^Table 2/);
-    expect(within(table("Table 2")).getByText("Ada Alpha")).toBeTruthy();
+    const waiting = within(table("Table 2")).getByText("Ada Alpha").closest("li")!;
+    expect(within(waiting).getByText(/^Seat \d+$/)).toBeTruthy();
     expect(within(pool()).queryByText("Ada Alpha")).toBeNull();
     release();
     await screen.findByText("Ada Alpha seated at Table 2.");
@@ -2225,7 +2248,7 @@ describe("SeatingView — chairs", () => {
     await renderView();
     fireEvent.pointerDown(screen.getByRole("button", { name: trigger }), { button: 0 });
     await screen.findByRole("menuitemradio", { name: "Not seated" });
-    expect(screen.queryByRole("menuitem", { name: "Give a chair" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Give a seat" })).toBeNull();
   });
 
   it("sends nothing for a guest with no chair dropped on the table they sit at", async () => {

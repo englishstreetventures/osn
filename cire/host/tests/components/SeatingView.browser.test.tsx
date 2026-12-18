@@ -271,6 +271,43 @@ describe("SeatingView in Chromium", () => {
     await page.screenshot({ path: `${ARTIFACTS}/chart-phone-light.png` });
   });
 
+  it("keeps a long name readable beside a three-figure seat and the withdrawn chip on a phone, with no sideways scroll", async () => {
+    await page.viewport(390, 844);
+    const served = authFetch.getMockImplementation()!;
+    authFetch.mockImplementation(async (url: string, init: RequestInit = {}) => {
+      const res = await served(url, init);
+      if ((init.method ?? "GET") !== "GET") return res;
+      const body = (await res.json()) as SeatingChart;
+      return new Response(
+        JSON.stringify({
+          ...body,
+          tables: body.tables.map((t) => (t.id === "t1" ? { ...t, capacity: 100 } : t)),
+          guests: [
+            ...body.guests,
+            {
+              id: "g_long",
+              firstName: "Bartholomewmaximilianalexandercharleston",
+              lastName: "",
+              rsvp: "attending",
+              withdrawn: true,
+              tableId: "t1",
+              seat: 99,
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    });
+    await renderChart();
+    const label = await screen.findByText("Seat 100");
+    const row = label.closest("li")!;
+    const name = within(row).getByText("Bartholomewmaximilianalexandercharleston");
+    expect(name.getBoundingClientRect().width).toBeGreaterThanOrEqual(128);
+    expect(row.getBoundingClientRect().right).toBeLessThanOrEqual(390);
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
+    await page.screenshot({ path: `${ARTIFACTS}/chart-phone-long-row.png` });
+  });
+
   it("offers a plan not in use for use or deletion, on a phone, without a horizontal scroll", async () => {
     await page.viewport(390, 844);
     await commands.emulateMedia({ colorScheme: "dark" });
@@ -623,7 +660,10 @@ describe("SeatingView in Chromium", () => {
     }
     expect(sheet.textContent).toContain("Reception");
     expect(sheet.textContent).toContain("Table 1");
-    expect(sheet.textContent).toContain("Bo Alpha (declined)");
+    expect(sheet.textContent).toContain("Seat 1 · Bo Alpha (declined)");
+    for (const list of sheet.querySelectorAll("ol")) {
+      expect(getComputedStyle(list).listStyleType).toBe("none");
+    }
     expect(sheet.textContent).toContain("Eve Echo");
     expect(getComputedStyle(sheet).color).toBe("rgb(0, 0, 0)");
     await page.screenshot({ path: `${ARTIFACTS}/print.png` });
