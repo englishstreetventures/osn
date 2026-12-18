@@ -2,6 +2,7 @@ import { securityEvents } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import { Effect } from "effect";
 
+import { now, toEpochSeconds } from "../../lib/clock";
 import { metricSecurityEventRecorded } from "../../metrics";
 import type { AuthContext } from "./context";
 import { DatabaseError } from "./errors";
@@ -23,7 +24,7 @@ export const recordLinkEvent = (
 ): Effect.Effect<void, never, Db> =>
   Effect.gen(function* () {
     const { db } = yield* Db;
-    const nowSec = Math.floor(Date.now() / 1000);
+    const nowSec = toEpochSeconds(now());
     yield* Effect.tryPromise({
       try: () =>
         db.insert(securityEvents).values({

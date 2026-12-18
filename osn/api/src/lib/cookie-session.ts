@@ -1,3 +1,5 @@
+import { duration } from "./clock";
+
 /**
  * HttpOnly cookie management for session tokens (Copenhagen Book C3).
  *
@@ -29,7 +31,7 @@ const COOKIE_NAME_LOCAL = "osn_session";
  */
 export const SESSION_MARKER_COOKIE_NAME = "osn_has_session";
 
-const MAX_AGE_SECONDS = 2592000;
+const MAX_AGE = duration({ hours: 720 });
 
 export function cookieName(config: CookieSessionConfig): string {
   return config.secure ? COOKIE_NAME_SECURE : COOKIE_NAME_LOCAL;
@@ -46,7 +48,7 @@ export function buildSessionCookie(token: string, config: CookieSessionConfig): 
     "HttpOnly",
     "SameSite=Lax",
     "Path=/",
-    `Max-Age=${MAX_AGE_SECONDS}`,
+    `Max-Age=${MAX_AGE.total("seconds")}`,
   ];
   if (config.secure) {
     parts.push("Secure");
@@ -84,7 +86,7 @@ export function buildSessionMarkerCookie(config: CookieSessionConfig): string {
   return [
     `${SESSION_MARKER_COOKIE_NAME}=1`,
     ...markerCookieParts(config),
-    `Max-Age=${MAX_AGE_SECONDS}`,
+    `Max-Age=${MAX_AGE.total("seconds")}`,
   ].join("; ");
 }
 

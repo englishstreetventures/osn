@@ -3,10 +3,12 @@ import { createHash } from "node:crypto";
 import type { Db } from "@osn/db/service";
 import { timingSafeEqualString } from "@shared/crypto/timing-safe";
 import type { EmailLinkConfirmOutcome } from "@shared/observability/metrics";
+import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 
 import { forkBackground } from "../../lib/background";
 import type { CeremonyStore } from "../../lib/ceremony-store";
+import { now, ttlUntil } from "../../lib/clock";
 import {
   RECOVERY_LOCKOUT_THRESHOLD,
   type RecoveryLockoutStore,
@@ -14,7 +16,7 @@ import {
 import { metricRecoveryLockout, metricStepUpLockout, withEmailLinkConfirm } from "../../metrics";
 import { claimEntry, guessEntry } from "./attempts";
 import {
-  EMAIL_LINK_CLAIM_HOLD_MS,
+  EMAIL_LINK_CLAIM_HOLD,
   EMAIL_LINK_MAX_SENDS,
   EMAIL_LINK_PAIRING_CANDIDATES,
   MAX_OTP_ATTEMPTS,
@@ -117,8 +119,7 @@ export interface OpenedEmailLink {
   readonly pairingCode: string;
   /** The link to mail, secret included. */
   readonly url: string;
-  /** Milliseconds. */
-  readonly expiresAt: number;
+  readonly expiresAt: Temporal.Instant;
   /** The entry as written, for a write that must name the value it replaces. */
   readonly entry: EmailLinkChallenge;
 }
@@ -186,8 +187,8 @@ export type EmailLinkResend =
        */
       readonly ended: boolean;
       readonly url: string;
-      /** Milliseconds; the request's own expiry, unchanged by the Resend. */
-      readonly expiresAt: number;
+      /** The request's own expiry, unchanged by the Resend. */
+      readonly expiresAt: Temporal.Instant;
     }
   | { readonly state: "expired" }
   | { readonly state: "limit" }
@@ -392,8 +393,8 @@ export function createEmailLinkModule(ctx: AuthContext) {
     return candidates[randomIndex(candidates.length)]!;
   };
 
-  const remainingMs = (entry: EmailLinkChallenge): number =>
-    Math.max(1, entry.expiresAt - Date.now());
+  const remaining = (entry: EmailLinkChallenge): Temporal.Duration =>
+    ttlUntil(Temporal.Instant.fromEpochMilliseconds(entry.expiresAt));
 
   const usable = (entry: EmailLinkChallenge | null): entry is EmailLinkChallenge =>
     entry !== null &&
@@ -402,7 +403,7 @@ export function createEmailLinkModule(ctx: AuthContext) {
     entry.pairingHash.length > 0 &&
     STATUSES.has(entry.status) &&
     (entry.status !== "claimed" || isClaim(entry.claim)) &&
-    Date.now() <= entry.expiresAt;
+    now().epochMilliseconds <= entry.expiresAt;
 
   const read = (requestId: string) => storeCall(links, "get", () => links.get(requestId));
 
@@ -463,20 +464,22 @@ export function createEmailLinkModule(ctx: AuthContext) {
   const end = (requestId: string, entry: EmailLinkChallenge) =>
     removeEntry(requestId, entry).pipe(Effect.map((outcome) => outcome !== "gone"));
 
-  const unsettled = new Map<string, number>();
+  const unsettled = new Map<string, Temporal.Instant>();
 
   const holdUnsettled = (requestId: string, entry: EmailLinkChallenge): void => {
-    const now = Date.now();
+    const at = now();
     if (unsettled.size >= UNSETTLED_SWEEP_AT) {
-      for (const [id, until] of unsettled) if (until <= now) unsettled.delete(id);
+      for (const [id, until] of unsettled) {
+        if (Temporal.Instant.compare(until, at) <= 0) unsettled.delete(id);
+      }
     }
-    unsettled.set(requestId, entry.expiresAt);
+    unsettled.set(requestId, Temporal.Instant.fromEpochMilliseconds(entry.expiresAt));
   };
 
   const isUnsettled = (requestId: string): boolean => {
     const until = unsettled.get(requestId);
     if (until === undefined) return false;
-    if (until > Date.now()) return true;
+    if (Temporal.Instant.compare(until, now()) > 0) return true;
     unsettled.delete(requestId);
     return false;
   };
@@ -484,7 +487,7 @@ export function createEmailLinkModule(ctx: AuthContext) {
   const openWith = (
     flow: EmailLinkFlow,
     subject: string,
-    ttlMs: number,
+    ttl: Temporal.Duration,
     extra: OpenExtra,
     retireSecret: string | null,
   ): Effect.Effect<OpenedEmailLink, CoordinationError> =>
@@ -496,7 +499,7 @@ export function createEmailLinkModule(ctx: AuthContext) {
         EMAIL_LINK_PAIRING_MODE[flow] === "type"
           ? serverMac.typedPairing(requestId)
           : pickedPairing(requestId);
-      const expiresAt = Date.now() + ttlMs;
+      const expiresAt = now().add(ttl);
       const entry: EmailLinkChallenge = {
         v: 1,
         flow,
@@ -505,13 +508,13 @@ export function createEmailLinkModule(ctx: AuthContext) {
         claimSecretHash: sha256(claimSecret),
         pairingHash: serverMac.pairingDigest(requestId, pairingCode),
         status: "pending",
-        expiresAt,
+        expiresAt: expiresAt.epochMilliseconds,
       };
       if (retireSecret !== null) entry.retireSecretHash = sha256(retireSecret);
       if (extra.signUp) entry.signUp = extra.signUp;
       if (extra.bound !== undefined) entry.bound = extra.bound;
       if (extra.purpose !== undefined) entry.purpose = extra.purpose;
-      yield* storeCall(links, "set", () => links.set(requestId, entry, ttlMs));
+      yield* storeCall(links, "set", () => links.set(requestId, entry, ttl));
       return {
         requestId,
         claimSecret,
@@ -525,20 +528,19 @@ export function createEmailLinkModule(ctx: AuthContext) {
   const open = (
     flow: EmailLinkFlow,
     subject: string,
-    ttlMs: number,
+    ttl: Temporal.Duration,
     extra: OpenExtra = {},
-  ): Effect.Effect<OpenedEmailLink, CoordinationError> =>
-    openWith(flow, subject, ttlMs, extra, null);
+  ): Effect.Effect<OpenedEmailLink, CoordinationError> => openWith(flow, subject, ttl, extra, null);
 
   const openRetirable = (
     flow: EmailLinkFlow,
     subject: string,
-    ttlMs: number,
+    ttl: Temporal.Duration,
     extra: OpenExtra = {},
   ): Effect.Effect<RetirableEmailLink, CoordinationError> =>
     Effect.gen(function* () {
       const retireSecret = newSecret();
-      const opened = yield* openWith(flow, subject, ttlMs, extra, retireSecret);
+      const opened = yield* openWith(flow, subject, ttl, extra, retireSecret);
       return { ...opened, retireSecret };
     });
 
@@ -549,7 +551,7 @@ export function createEmailLinkModule(ctx: AuthContext) {
     const from = opened.entry;
     const next: EmailLinkChallenge = confirm ? { ...from, status: "confirmed" } : from;
     return storeCall(links, "swap", () =>
-      links.swap(opened.requestId, from, next, remainingMs(from)),
+      links.swap(opened.requestId, from, next, remaining(from)),
     ).pipe(
       Effect.map((won) => won && confirm),
       Effect.catch(() => Effect.succeed(false)),
@@ -636,7 +638,7 @@ export function createEmailLinkModule(ctx: AuthContext) {
         if (attempt === CLOSE_TRIES) break;
         const from: EmailLinkChallenge = current;
         const won = yield* storeCall(links, "swap", () =>
-          links.swap(requestId, from, { ...from, status: to }, remainingMs(from)),
+          links.swap(requestId, from, { ...from, status: to }, remaining(from)),
         );
         if (won) {
           yield* release(from.flow, from.subject, requestId).pipe(Effect.ignore);
@@ -722,7 +724,7 @@ export function createEmailLinkModule(ctx: AuthContext) {
         if (current.status === "confirmed" || current.status === "claimed") return REPEAT;
         const from: EmailLinkChallenge = current;
         const won = yield* storeCall(links, "swap", () =>
-          links.swap(requestId, from, { ...from, status: "confirmed" }, remainingMs(from)),
+          links.swap(requestId, from, { ...from, status: "confirmed" }, remaining(from)),
         );
         if (won) return CONFIRMED;
         current = yield* read(requestId);
@@ -757,22 +759,22 @@ export function createEmailLinkModule(ctx: AuthContext) {
   ): Effect.Effect<ClaimedEmailLink | null, CoordinationError> =>
     Effect.gen(function* () {
       if (isUnsettled(requestId)) return null;
-      const now = Date.now();
-      const heldUntil = now + EMAIL_LINK_CLAIM_HOLD_MS;
+      const at = now();
+      const heldUntil = at.add(EMAIL_LINK_CLAIM_HOLD).epochMilliseconds;
       let next: ClaimedEmailLink;
       if (entry.status === "confirmed") {
         next = { ...entry, status: "claimed", claim: { ...ids, heldUntil } };
       } else if (
         entry.status === "claimed" &&
         isClaim(entry.claim) &&
-        entry.claim.heldUntil <= now
+        entry.claim.heldUntil <= at.epochMilliseconds
       ) {
         next = { ...entry, status: "claimed", claim: { ...entry.claim, heldUntil } };
       } else {
         return null;
       }
       const won = yield* storeCall(links, "swap", () =>
-        links.swap(requestId, entry, next, remainingMs(entry)),
+        links.swap(requestId, entry, next, remaining(entry)),
       );
       return won ? next : null;
     });
@@ -783,7 +785,7 @@ export function createEmailLinkModule(ctx: AuthContext) {
         requestId,
         claimed,
         { ...claimed, claim: { ...claimed.claim, heldUntil: 0 } },
-        remainingMs(claimed),
+        remaining(claimed),
       ),
     );
 
@@ -814,7 +816,7 @@ export function createEmailLinkModule(ctx: AuthContext) {
           mailSecretHashes: [...from.mailSecretHashes, sha256(linkSecret)],
         };
         const won = yield* storeCall(links, "swap", () =>
-          links.swap(requestId, from, next, remainingMs(from)),
+          links.swap(requestId, from, next, remaining(from)),
         );
         if (won) {
           return {
@@ -825,7 +827,7 @@ export function createEmailLinkModule(ctx: AuthContext) {
             purpose: from.purpose,
             ended: over,
             url: linkUrl(requestId, linkSecret),
-            expiresAt: from.expiresAt,
+            expiresAt: Temporal.Instant.fromEpochMilliseconds(from.expiresAt),
           } as const;
         }
         current = yield* held(flow, requestId, claimSecret, subject);

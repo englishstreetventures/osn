@@ -7,6 +7,7 @@ import type {
   StepUpPurpose,
   StepUpVerifyResult,
 } from "@shared/observability/metrics";
+import { Temporal } from "@shared/temporal";
 import {
   generateAuthenticationOptions,
   verifyAuthenticationResponse,
@@ -16,6 +17,7 @@ import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { forkBackground } from "../../lib/background";
+import { duration, fromEpochSeconds, now, toEpochSeconds } from "../../lib/clock";
 import {
   metricEmailLinkSend,
   metricRecoveryCooldown,
@@ -23,7 +25,7 @@ import {
   metricStepUpVerified,
   withStepUp,
 } from "../../metrics";
-import { CHALLENGE_TTL_MS, RECOVERY_COOLDOWN_MS, STEP_UP_CLAIM_MARGIN_MS } from "./constants";
+import { CHALLENGE_TTL, RECOVERY_COOLDOWN, STEP_UP_CLAIM_MARGIN } from "./constants";
 import type { AuthContext } from "./context";
 import type { EmailLinkModule } from "./email-link";
 import { AuthError, type CoordinationError, DatabaseError, PasskeyHeldError } from "./errors";
@@ -167,7 +169,7 @@ interface ProvenanceRefusal {
 function provenanceRefusal(
   claims: StepUpProvenanceClaims,
   check: ProvenanceCheck,
-  nowMs: number,
+  at: Temporal.Instant,
 ): ProvenanceRefusal | null {
   const outcome = PROVENANCE_REFUSAL[check.gate];
   const assertedByPasskey = claims.amr.includes("webauthn");
@@ -179,7 +181,8 @@ function provenanceRefusal(
       return { outcome, window: "w1" };
     }
     const weak = claims.provenance !== "webauthn";
-    const inOwnWindow = nowMs - claims.createdAt * 1000 < RECOVERY_COOLDOWN_MS;
+    const inOwnWindow =
+      Temporal.Instant.compare(at, fromEpochSeconds(claims.createdAt).add(RECOVERY_COOLDOWN)) < 0;
     if (weak && inOwnWindow) {
       if (check.gate !== "passkey_mutation") return { outcome, window: "w1" };
       if (
@@ -196,7 +199,9 @@ function provenanceRefusal(
 
   const recoveredAt = check.lastRecoveredAt;
   if (recoveredAt === null) return null;
-  if (nowMs - recoveredAt * 1000 >= RECOVERY_COOLDOWN_MS) return null;
+  if (Temporal.Instant.compare(at, fromEpochSeconds(recoveredAt).add(RECOVERY_COOLDOWN)) >= 0) {
+    return null;
+  }
 
   if (check.gate === "email_change") {
     return claims.amr.includes("otp") ? { outcome, window: "w2" } : null;
@@ -278,7 +283,7 @@ export function createStepUpModule(ctx: AuthContext, links: EmailLinkModule) {
             claims,
             config.jwtPrivateKey,
             config.jwtKid,
-            stepUpTokenTtl,
+            stepUpTokenTtl.total("seconds"),
             config.issuerUrl,
           );
         },
@@ -366,8 +371,8 @@ export function createStepUpModule(ctx: AuthContext, links: EmailLinkModule) {
       const assertingCreatedAt = typeof createdAtClaim === "number" ? createdAtClaim : null;
 
       const { db } = yield* Db;
-      const nowMs = Date.now();
-      const nowSec = Math.floor(nowMs / 1000);
+      const at = now();
+      const nowSec = toEpochSeconds(at);
       const needsAccountRead =
         provenance !== undefined &&
         provenance.gate !== "app_delete" &&
@@ -439,7 +444,7 @@ export function createStepUpModule(ctx: AuthContext, links: EmailLinkModule) {
             createdAt: assertingCreatedAt,
           },
           resolvedCheck,
-          nowMs,
+          at,
         );
         if (
           refusal !== null &&
@@ -483,7 +488,9 @@ export function createStepUpModule(ctx: AuthContext, links: EmailLinkModule) {
             typeof passkeyIdClaim === "string"
           ) {
             return yield* Effect.fail(
-              new PasskeyHeldError(assertingCreatedAt + RECOVERY_COOLDOWN_MS / 1000),
+              new PasskeyHeldError(
+                toEpochSeconds(fromEpochSeconds(assertingCreatedAt).add(RECOVERY_COOLDOWN)),
+              ),
             );
           }
           return yield* Effect.fail(
@@ -504,7 +511,9 @@ export function createStepUpModule(ctx: AuthContext, links: EmailLinkModule) {
         try: () =>
           jtiStore.consume(
             jti,
-            (stepUpTokenTtl + JWT_CLOCK_TOLERANCE_S) * 1000 + STEP_UP_CLAIM_MARGIN_MS,
+            stepUpTokenTtl
+              .add(duration({ seconds: JWT_CLOCK_TOLERANCE_S }))
+              .add(STEP_UP_CLAIM_MARGIN),
           ),
         catch: () => new AuthError({ message: "Step-up token could not be verified" }),
       });
@@ -549,8 +558,11 @@ export function createStepUpModule(ctx: AuthContext, links: EmailLinkModule) {
       yield* storeCall(stores.stepUpPasskeyChallenges, "set", () =>
         stores.stepUpPasskeyChallenges.set(
           accountId,
-          { challenge: options.challenge, expiresAt: Date.now() + CHALLENGE_TTL_MS },
-          CHALLENGE_TTL_MS,
+          {
+            challenge: options.challenge,
+            expiresAt: now().add(CHALLENGE_TTL).epochMilliseconds,
+          },
+          CHALLENGE_TTL,
         ),
       );
       return { options };
@@ -570,7 +582,7 @@ export function createStepUpModule(ctx: AuthContext, links: EmailLinkModule) {
       const entry = yield* storeCall(stores.stepUpPasskeyChallenges, "take", () =>
         stores.stepUpPasskeyChallenges.take(accountId),
       );
-      if (!entry || Date.now() > entry.expiresAt) {
+      if (!entry || now().epochMilliseconds > entry.expiresAt) {
         return yield* Effect.fail(new AuthError({ message: "Challenge expired or not found" }));
       }
 
@@ -619,13 +631,13 @@ export function createStepUpModule(ctx: AuthContext, links: EmailLinkModule) {
             : "webauthn",
         createdAt: Math.floor(pk.createdAt.getTime() / 1000),
       });
-      return { stepUpToken, expiresIn: stepUpTokenTtl };
+      return { stepUpToken, expiresIn: stepUpTokenTtl.total("seconds") };
     }).pipe(withStepUp("complete"));
 
   const addressDigest = (address: string): string =>
     serverMac.probeKey(address.trim().toLowerCase());
 
-  const linkTtlMinutes = otpTtl / 60;
+  const linkTtlMinutes = otpTtl.total("minutes");
 
   const accountEmail = (accountId: string): Effect.Effect<string | null, DatabaseError, Db> =>
     Effect.gen(function* () {
@@ -702,7 +714,7 @@ export function createStepUpModule(ctx: AuthContext, links: EmailLinkModule) {
         metricEmailLinkSend("step_up", "capped");
         return yield* Effect.fail(new AuthError({ message: "Step-up link ceiling reached" }));
       }
-      const opened = yield* links.open("step_up", accountId, otpTtl * 1000, {
+      const opened = yield* links.open("step_up", accountId, otpTtl, {
         bound: addressDigest(address),
         purpose,
       });
@@ -722,7 +734,7 @@ export function createStepUpModule(ctx: AuthContext, links: EmailLinkModule) {
         requestId: opened.requestId,
         claimSecret: opened.claimSecret,
         pairingCode: opened.pairingCode,
-        expiresAt: Math.floor(opened.expiresAt / 1000),
+        expiresAt: toEpochSeconds(opened.expiresAt),
       };
     }).pipe(withStepUp("begin"));
 
@@ -765,7 +777,11 @@ export function createStepUpModule(ctx: AuthContext, links: EmailLinkModule) {
         ),
       );
       if (minted === null) return LINK_EXPIRED;
-      return { status: "complete", stepUpToken: minted, expiresIn: stepUpTokenTtl } as const;
+      return {
+        status: "complete",
+        stepUpToken: minted,
+        expiresIn: stepUpTokenTtl.total("seconds"),
+      } as const;
     }).pipe(withStepUp("complete"));
 
   const stepUpEmailStatus = (
@@ -819,7 +835,7 @@ export function createStepUpModule(ctx: AuthContext, links: EmailLinkModule) {
         purpose !== undefined &&
         isStepUpPurpose(purpose)
       ) {
-        const minutesLeft = Math.max(1, Math.ceil((resent.expiresAt - Date.now()) / 60_000));
+        const minutesLeft = Math.max(1, Math.ceil(now().until(resent.expiresAt).total("minutes")));
         yield* logDevLink("step-up", resent.url);
         yield* forkBackground(
           sendStepUpLink(
@@ -942,7 +958,8 @@ export function createStepUpModule(ctx: AuthContext, links: EmailLinkModule) {
         const claim = result.assertingProvenance;
         const createdAt = result.assertingCreatedAt;
         if (claim === null || createdAt === null) return "recovery";
-        const pastOwnWindow = Date.now() - createdAt * 1000 >= RECOVERY_COOLDOWN_MS;
+        const pastOwnWindow =
+          Temporal.Instant.compare(now(), fromEpochSeconds(createdAt).add(RECOVERY_COOLDOWN)) >= 0;
         return pastOwnWindow ? "webauthn" : claim;
       }
       if (result.amr.includes("otp")) return "otp";

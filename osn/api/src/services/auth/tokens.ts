@@ -1,6 +1,7 @@
 import { accounts, rotatedSessions, sessions, users } from "@osn/db/schema";
 import { Db, type DbService } from "@osn/db/service";
 import { commitBatch, rowsChanged } from "@shared/db-utils";
+import { Temporal } from "@shared/temporal";
 import {
   and,
   desc,
@@ -20,6 +21,7 @@ import { Effect } from "effect";
 
 import { canBatch } from "../../lib/batch";
 import { bound } from "../../lib/bound";
+import { duration, fromEpochSeconds, now, toEpochSeconds } from "../../lib/clock";
 import { ROTATION_RACE_MESSAGE } from "../../lib/grant-failure";
 import {
   metricSessionFamilyRevoked,
@@ -32,15 +34,15 @@ import {
 import { expiredChunk, runRetentionSweep } from "../retention";
 import {
   ACCESS_TOKEN_AUDIENCE,
-  LAST_USED_AT_COALESCE_MS,
+  LAST_USED_AT_COALESCE,
   MAX_SESSIONS_PER_ACCOUNT,
   PENDING_DELETION_TOKEN_AUDIENCE,
-  RECOVERY_SESSION_TTL_SEC,
+  RECOVERY_SESSION_TTL,
   RECOVERY_TOKEN_AUDIENCE,
   ROTATED_SESSION_SWEEP_CHUNK,
   ROTATED_SESSION_SWEEP_MAX_CHUNKS,
-  ROTATED_SESSION_SWEEP_PAUSE_MS,
-  ROTATION_GRACE_MS,
+  ROTATED_SESSION_SWEEP_PAUSE,
+  ROTATION_GRACE,
 } from "./constants";
 import type { AuthContext } from "./context";
 import { AuthError, DatabaseError } from "./errors";
@@ -86,7 +88,7 @@ export function rotatedSweepMaxChunks(raw: string | undefined): number | "invali
 /**
  * Deletes expired `rotated_sessions` rows through `runRetentionSweep`, in
  * chunks of {@link ROTATED_SESSION_SWEEP_CHUNK} with a
- * {@link ROTATED_SESSION_SWEEP_PAUSE_MS} pause between two, and at most
+ * {@link ROTATED_SESSION_SWEEP_PAUSE} pause between two, and at most
  * `maxChunks` of them (the tier's cap, {@link rotatedSweepMaxChunks}). A pass
  * that ends on a full chunk logs `auth.session.rotated_sweep ended on a full
  * chunk`. A row is expired once `expires_at <= now`: past that, reuse
@@ -98,18 +100,18 @@ export function rotatedSweepMaxChunks(raw: string | undefined): number | "invali
  * beside the account-deletion sweeps.
  */
 export const runRotatedSessionSweep = (
-  opts: { nowMs?: number; maxChunks?: number } = {},
+  opts: { now?: Temporal.Instant; maxChunks?: number } = {},
 ): Effect.Effect<{ deleted: number }, DatabaseError, Db> =>
   Effect.suspend(() =>
     runRetentionSweep({
       table: "rotated_sessions",
       chunk: expiredChunk(
         rotatedSessions,
-        lte(rotatedSessions.expiresAt, opts.nowMs ?? Date.now()),
+        lte(rotatedSessions.expiresAt, (opts.now ?? now()).epochMilliseconds),
       ),
       chunkSize: ROTATED_SESSION_SWEEP_CHUNK,
       maxChunks: opts.maxChunks ?? ROTATED_SESSION_SWEEP_MAX_CHUNKS,
-      pauseMs: ROTATED_SESSION_SWEEP_PAUSE_MS,
+      pauseMs: ROTATED_SESSION_SWEEP_PAUSE.total("milliseconds"),
       span: "auth.session.rotated_sweep",
       fullChunkWarning: "auth.session.rotated_sweep ended on a full chunk",
     }),
@@ -133,7 +135,7 @@ export function createTokensModule(ctx: AuthContext, profiles: ProfilesModule) {
     displayName: string | null,
     sessionBinding?: string | null,
     audience: string = ACCESS_TOKEN_AUDIENCE,
-    ttlSec: number = accessTokenTtl,
+    ttl: Temporal.Duration = accessTokenTtl,
   ) =>
     Effect.tryPromise({
       try: () => {
@@ -146,15 +148,32 @@ export function createTokensModule(ctx: AuthContext, profiles: ProfilesModule) {
         };
         if (displayName !== null) payload["displayName"] = displayName;
         if (sessionBinding) payload["osn_sid"] = sessionBinding;
-        return signJwt(payload, config.jwtPrivateKey, config.jwtKid, ttlSec, config.issuerUrl);
+        return signJwt(
+          payload,
+          config.jwtPrivateKey,
+          config.jwtKid,
+          ttl.total("seconds"),
+          config.issuerUrl,
+        );
       },
       catch: (cause) => new AuthError({ message: String(cause) }),
     });
 
-  const sessionBoundTtl = (restrictedUntil: number | null, nowSec: number): number =>
+  const sessionBoundTtl = (
+    restrictedUntil: Temporal.Instant | null,
+    at: Temporal.Instant,
+  ): Temporal.Duration =>
     restrictedUntil === null
       ? accessTokenTtl
-      : Math.max(1, Math.min(accessTokenTtl, restrictedUntil - nowSec));
+      : duration({
+          seconds: Math.max(
+            1,
+            Math.min(
+              accessTokenTtl.total("seconds"),
+              toEpochSeconds(restrictedUntil) - toEpochSeconds(at),
+            ),
+          ),
+        });
 
   const evictLeastRecentlyUsed = (
     accountId: string,
@@ -190,20 +209,20 @@ export function createTokensModule(ctx: AuthContext, profiles: ProfilesModule) {
   const reserveSession = (
     accountId: string,
     familyId: string,
-    expiresAtSec: number,
+    expiresAt: Temporal.Instant,
     sessionMeta: SessionMeta | undefined,
   ): Effect.Effect<string, DatabaseError, Db> =>
     Effect.gen(function* () {
       const { db } = yield* Db;
       const id = hashSessionToken(generateSessionToken());
-      const nowSec = Math.floor(Date.now() / 1000);
+      const nowSec = toEpochSeconds(now());
       yield* Effect.tryPromise({
         try: () =>
           db.insert(sessions).values({
             id,
             accountId,
             familyId,
-            expiresAt: expiresAtSec,
+            expiresAt: toEpochSeconds(expiresAt),
             createdAt: nowSec,
             authenticatedAt: nowSec,
             uaLabel: sessionMeta?.uaLabel ?? null,
@@ -232,14 +251,15 @@ export function createTokensModule(ctx: AuthContext, profiles: ProfilesModule) {
       const { db } = yield* Db;
       const sessionToken = generateSessionToken();
       const sessionId = hashSessionToken(sessionToken);
-      const nowSec = Math.floor(Date.now() / 1000);
+      const at = now();
+      const nowSec = toEpochSeconds(at);
       const profileRead = selectProfileById(db, profileId);
       const claim = db
         .update(sessions)
         .set({
           id: sessionId,
           familyId: genId("sfam_"),
-          expiresAt: nowSec + refreshTokenTtl,
+          expiresAt: toEpochSeconds(at.add(refreshTokenTtl)),
           createdAt: nowSec,
           authenticatedAt: nowSec,
           lastUsedAt: nowSec,
@@ -285,7 +305,11 @@ export function createTokensModule(ctx: AuthContext, profiles: ProfilesModule) {
         deriveSessionBinding(sessionId, profile.id),
       );
       return {
-        session: { accessToken, refreshToken: sessionToken, expiresIn: accessTokenTtl },
+        session: {
+          accessToken,
+          refreshToken: sessionToken,
+          expiresIn: accessTokenTtl.total("seconds"),
+        },
         profile,
       };
     });
@@ -310,8 +334,11 @@ export function createTokensModule(ctx: AuthContext, profiles: ProfilesModule) {
           : ((yield* findAccountById(accountId))?.deletedAt ?? null);
       const sessionToken = generateSessionToken();
       const sessionId = hashSessionToken(sessionToken);
-      const nowSec = Math.floor(Date.now() / 1000);
-      const restrictedUntil = restricted ? nowSec + RECOVERY_SESSION_TTL_SEC : null;
+      const at = now();
+      const nowSec = toEpochSeconds(at);
+      const restrictedUntil = restricted
+        ? fromEpochSeconds(nowSec).add(RECOVERY_SESSION_TTL)
+        : null;
       const accessToken = yield* issueAccessToken(
         profileId,
         email,
@@ -319,7 +346,7 @@ export function createTokensModule(ctx: AuthContext, profiles: ProfilesModule) {
         displayName,
         deriveSessionBinding(sessionId, profileId),
         audienceFor(restricted, deletedAt),
-        sessionBoundTtl(restrictedUntil, nowSec),
+        sessionBoundTtl(restrictedUntil, at),
       );
       const fam = familyId ?? genId("sfam_");
 
@@ -332,12 +359,12 @@ export function createTokensModule(ctx: AuthContext, profiles: ProfilesModule) {
             id: sessionId,
             accountId,
             familyId: fam,
-            expiresAt: restrictedUntil ?? nowSec + refreshTokenTtl,
+            expiresAt: toEpochSeconds(restrictedUntil ?? at.add(refreshTokenTtl)),
             createdAt: nowSec,
             authenticatedAt: nowSec,
             uaLabel: sessionMeta?.uaLabel ?? null,
             lastUsedAt: nowSec,
-            restrictedUntil,
+            restrictedUntil: restrictedUntil === null ? null : toEpochSeconds(restrictedUntil),
             restrictedAmr,
           }),
         catch: (cause) => new DatabaseError({ cause }),
@@ -346,7 +373,7 @@ export function createTokensModule(ctx: AuthContext, profiles: ProfilesModule) {
       return {
         accessToken,
         refreshToken: sessionToken,
-        expiresIn: sessionBoundTtl(restrictedUntil, nowSec),
+        expiresIn: sessionBoundTtl(restrictedUntil, at).total("seconds"),
       };
     });
 
@@ -459,9 +486,10 @@ export function createTokensModule(ctx: AuthContext, profiles: ProfilesModule) {
         return yield* Effect.fail(new AuthError({ message: "Invalid or expired session" }));
       }
 
-      const nowSec = Math.floor(Date.now() / 1000);
+      const at = now();
+      const nowSec = toEpochSeconds(at);
 
-      if (nowSec >= session.expiresAt) {
+      if (Temporal.Instant.compare(at, fromEpochSeconds(session.expiresAt)) >= 0) {
         yield* Effect.tryPromise({
           try: () =>
             db
@@ -487,14 +515,15 @@ export function createTokensModule(ctx: AuthContext, profiles: ProfilesModule) {
         );
       }
 
-      const halfTtl = Math.floor(refreshTokenTtl / 2);
+      const halfTtl = Math.floor(refreshTokenTtl.total("seconds") / 2);
       const shouldExtend = session.restrictedUntil === null && session.expiresAt - nowSec < halfTtl;
-      const lastUsedMs = (session.lastUsedAt ?? session.createdAt) * 1000;
-      const shouldTouchLastUsed = Date.now() - lastUsedMs >= LAST_USED_AT_COALESCE_MS;
+      const lastUsed = fromEpochSeconds(session.lastUsedAt ?? session.createdAt);
+      const shouldTouchLastUsed =
+        Temporal.Instant.compare(now(), lastUsed.add(LAST_USED_AT_COALESCE)) >= 0;
 
       if (shouldExtend || shouldTouchLastUsed) {
         const updates: Record<string, number> = {};
-        if (shouldExtend) updates["expiresAt"] = nowSec + refreshTokenTtl;
+        if (shouldExtend) updates["expiresAt"] = toEpochSeconds(at.add(refreshTokenTtl));
         if (shouldTouchLastUsed) updates["lastUsedAt"] = nowSec;
         yield* Effect.tryPromise({
           try: () => db.update(sessions).set(updates).where(eq(sessions.id, sessionId)),
@@ -539,12 +568,10 @@ export function createTokensModule(ctx: AuthContext, profiles: ProfilesModule) {
       return rows[0] ?? null;
     });
 
-  const rotatedRecordTtlMs = refreshTokenTtl * 1000;
-
   const detectReuse = (sessionHash: string): Effect.Effect<void, DatabaseError, Db> =>
     Effect.gen(function* () {
       const { db } = yield* Db;
-      const nowMs = Date.now();
+      const at = now();
       const [record] = yield* Effect.tryPromise({
         try: () =>
           db
@@ -555,14 +582,20 @@ export function createTokensModule(ctx: AuthContext, profiles: ProfilesModule) {
             })
             .from(rotatedSessions)
             .where(
-              and(eq(rotatedSessions.tokenHash, sessionHash), gt(rotatedSessions.expiresAt, nowMs)),
+              and(
+                eq(rotatedSessions.tokenHash, sessionHash),
+                gt(rotatedSessions.expiresAt, at.epochMilliseconds),
+              ),
             )
             .limit(1),
         catch: (cause) => new DatabaseError({ cause }),
       });
       if (!record) return;
 
-      if (nowMs - record.rotatedAt < ROTATION_GRACE_MS) {
+      const graceEnds = Temporal.Instant.fromEpochMilliseconds(record.rotatedAt).add(
+        ROTATION_GRACE,
+      );
+      if (Temporal.Instant.compare(at, graceEnds) < 0) {
         metricSessionRotationRace();
         yield* Effect.logInfo(
           "Rotated-token replay within grace window — benign concurrent refresh, family preserved",
@@ -613,9 +646,11 @@ export function createTokensModule(ctx: AuthContext, profiles: ProfilesModule) {
         accountId,
         familyId,
         sessionId: oldSessionId,
-        restrictedUntil,
+        restrictedUntil: restrictedUntilSec,
         replacedAt,
       } = yield* verifyRefreshToken(sessionToken, { allowRestricted: true, allowReplaced: true });
+      const restrictedUntil =
+        restrictedUntilSec === null ? null : fromEpochSeconds(restrictedUntilSec);
       const named = profileId === undefined ? null : yield* findNamedProfile(profileId);
       if (profileId !== undefined && named?.accountId !== accountId) {
         return yield* Effect.fail(
@@ -637,8 +672,9 @@ export function createTokensModule(ctx: AuthContext, profiles: ProfilesModule) {
       const newSessionToken = generateSessionToken();
       const newSessionId = hashSessionToken(newSessionToken);
 
-      const nowMs = Date.now();
-      const nowSec = Math.floor(nowMs / 1000);
+      const at = now();
+      const nowMs = at.epochMilliseconds;
+      const nowSec = toEpochSeconds(at);
 
       const accessToken = yield* issueAccessToken(
         profile.id,
@@ -647,7 +683,7 @@ export function createTokensModule(ctx: AuthContext, profiles: ProfilesModule) {
         profile.displayName,
         deriveSessionBinding(newSessionId, profile.id),
         audienceFor(restrictedUntil !== null, profile.accountDeletedAt ?? null),
-        sessionBoundTtl(restrictedUntil, nowSec),
+        sessionBoundTtl(restrictedUntil, at),
       );
 
       const { db } = yield* Db;
@@ -668,9 +704,9 @@ export function createTokensModule(ctx: AuthContext, profiles: ProfilesModule) {
               id: bound(newSessionId, sessions.id),
               accountId: sessions.accountId,
               familyId: sessions.familyId,
-              expiresAt: sql<number>`coalesce(${sessions.restrictedUntil}, ${
-                nowSec + refreshTokenTtl
-              })`
+              expiresAt: sql<number>`coalesce(${sessions.restrictedUntil}, ${toEpochSeconds(
+                at.add(refreshTokenTtl),
+              )})`
                 .mapWith(Number)
                 .as(sessions.expiresAt.name),
               createdAt: bound(nowSec, sessions.createdAt),
@@ -696,7 +732,10 @@ export function createTokensModule(ctx: AuthContext, profiles: ProfilesModule) {
               familyId: bound(familyId, rotatedSessions.familyId),
               accountId: bound(accountId, rotatedSessions.accountId),
               rotatedAt: bound(nowMs, rotatedSessions.rotatedAt),
-              expiresAt: bound(nowMs + rotatedRecordTtlMs, rotatedSessions.expiresAt),
+              expiresAt: bound(
+                at.add(refreshTokenTtl).epochMilliseconds,
+                rotatedSessions.expiresAt,
+              ),
             })
             .from(sessions)
             .where(newRow),
@@ -798,7 +837,7 @@ export function createTokensModule(ctx: AuthContext, profiles: ProfilesModule) {
       return {
         accessToken,
         refreshToken: newSessionToken,
-        expiresIn: sessionBoundTtl(restrictedUntil, nowSec),
+        expiresIn: sessionBoundTtl(restrictedUntil, at).total("seconds"),
       };
     }).pipe(withSessionRotation, withAuthTokenRefresh);
 
@@ -850,21 +889,21 @@ export function createTokensModule(ctx: AuthContext, profiles: ProfilesModule) {
     db: DbService["db"],
     accountId: string,
     sessionHash: string,
-    nowSec: number,
+    at: Temporal.Instant,
   ) =>
     db
       .update(sessions)
       .set({
         restrictedUntil: null,
         restrictedAmr: null,
-        expiresAt: nowSec + refreshTokenTtl,
+        expiresAt: toEpochSeconds(at.add(refreshTokenTtl)),
       })
       .where(
         and(
           inLiveFamilyOf(db, sessionHash),
           eq(sessions.accountId, accountId),
           isNotNull(sessions.restrictedUntil),
-          gt(sessions.expiresAt, nowSec),
+          gt(sessions.expiresAt, toEpochSeconds(at)),
         ),
       );
 

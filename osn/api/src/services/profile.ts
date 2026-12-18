@@ -15,6 +15,7 @@ import { Data, Effect, Schema } from "effect";
 
 import { canBatch, commitNamedBatch } from "../lib/batch";
 import { bound } from "../lib/bound";
+import { now, toDbDate } from "../lib/clock";
 import { handleArms } from "../lib/handle-hold";
 import { withProfileCrud } from "../metrics";
 import type { AuthService, PublicProfile } from "./auth";
@@ -45,10 +46,6 @@ export type ProfileDeleteOutcome = "deleted" | "unknown";
 
 function genId(prefix: string): string {
   return prefix + crypto.randomUUID().replace(/-/g, "").slice(0, 12);
-}
-
-function now(): Date {
-  return new Date();
 }
 
 const HandleSchema = Schema.String.check(
@@ -150,7 +147,7 @@ export function createProfileService(authService: AuthService) {
       }
 
       const id = genId("usr_");
-      const ts = now();
+      const ts = toDbDate(now());
 
       if (account.profileCount >= account.maxProfiles) {
         return yield* Effect.fail(new ProfileLimitError());
@@ -244,7 +241,7 @@ export function createProfileService(authService: AuthService) {
         return yield* Effect.fail(new AuthError({ message: "Cannot delete the last profile" }));
       }
 
-      yield* beforeWrite({ at: Date.now() });
+      yield* beforeWrite({ at: now().epochMilliseconds });
 
       const others = alias(users, "others");
       const otherProfileRemains = exists(
@@ -294,7 +291,7 @@ export function createProfileService(authService: AuthService) {
           .where(and(eq(users.id, targetProfileId), otherProfileRemains, ownsNone)),
         newDefault: db
           .update(users)
-          .set({ isDefault: true, updatedAt: now() })
+          .set({ isDefault: true, updatedAt: toDbDate(now()) })
           .where(
             and(
               inArray(
@@ -384,7 +381,7 @@ export function createProfileService(authService: AuthService) {
       }
 
       const { db } = yield* Db;
-      const ts = now();
+      const ts = toDbDate(now());
       const target = alias(users, "target");
 
       const writes = [
@@ -455,7 +452,7 @@ export function createProfileService(authService: AuthService) {
 
       const write = db
         .update(users)
-        .set({ displayName: dn, updatedAt: now() })
+        .set({ displayName: dn, updatedAt: toDbDate(now()) })
         .where(and(owned, exists(db.select({ id: accounts.id }).from(accounts).where(live))));
       const outcome = db
         .select({

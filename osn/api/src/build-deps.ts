@@ -16,6 +16,7 @@ import { createTurnstileVerifier } from "@shared/turnstile";
 import { Effect, Layer, ManagedRuntime } from "effect";
 
 import type { AppDeps } from "./app";
+import { duration } from "./lib/clock";
 import type { CookieSessionConfig } from "./lib/cookie-session";
 import type { CoordinationBuilder, CoordinationErrorReporter } from "./lib/coordination";
 import { assertCorsOriginsConfigured, resolveCorsOrigins } from "./lib/cors-config";
@@ -206,7 +207,7 @@ export async function loadJwtKeyPair(env: EnvVars) {
   return { privateKey, publicKey, kid, jwtPublicKeyJwk, ephemeral: true };
 }
 
-const DEFAULT_REFRESH_TOKEN_TTL_SEC = 2_592_000;
+const DEFAULT_REFRESH_TOKEN_TTL = duration({ hours: 30 * 24 });
 
 /**
  * `OSN_REFRESH_TOKEN_TTL`: the session lifetime in whole seconds, 30 days when
@@ -215,7 +216,7 @@ const DEFAULT_REFRESH_TOKEN_TTL_SEC = 2_592_000;
  * deploy rather than fall back quietly.
  */
 export function parseRefreshTokenTtl(raw: string | undefined): number {
-  if (raw === undefined || raw.trim() === "") return DEFAULT_REFRESH_TOKEN_TTL_SEC;
+  if (raw === undefined || raw.trim() === "") return DEFAULT_REFRESH_TOKEN_TTL.total("seconds");
   const n = Number(raw);
   if (!Number.isSafeInteger(n) || n <= 0) {
     throw new Error(

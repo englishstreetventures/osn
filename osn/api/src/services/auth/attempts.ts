@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 
 import type { CeremonyStore } from "../../lib/ceremony-store";
+import { now } from "../../lib/clock";
 import type { CoordinationError } from "./errors";
 import { storeCall } from "./store-call";
 
@@ -29,7 +30,7 @@ export const guessEntry = <V extends { readonly expiresAt: number }>(
 ): Effect.Effect<CountedGuess<V> | null, CoordinationError> =>
   Effect.gen(function* () {
     const { value, n } = yield* storeCall(store, "guess", () => store.guess(key));
-    if (value === null || Date.now() > value.expiresAt) return null;
+    if (value === null || now().epochMilliseconds > value.expiresAt) return null;
     if (n > max) return { entry: value, standing: "spent" };
     return { entry: value, standing: n === max ? "last" : "open" };
   });

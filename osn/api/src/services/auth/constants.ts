@@ -1,5 +1,7 @@
-/** CDL request TTL in seconds. */
-export const CDL_TTL_SECONDS = 300;
+import { duration } from "../../lib/clock";
+
+/** CDL request TTL. */
+export const CDL_TTL = duration({ seconds: 300 });
 
 export const MAX_OTP_ATTEMPTS = 5;
 
@@ -21,7 +23,7 @@ export const EMAIL_LINK_MAX_SENDS = 3;
  * would go out, so a taken address never reaches it.
  */
 export const REGISTRATION_SENDS_PER_ADDRESS_MAX = 6;
-export const REGISTRATION_SENDS_PER_ADDRESS_WINDOW_MS = 60 * 60 * 1000;
+export const REGISTRATION_SENDS_PER_ADDRESS_WINDOW = duration({ hours: 1 });
 
 /**
  * First sign-up links one mailbox may be sent in an hour, whatever form of its
@@ -34,7 +36,7 @@ export const REGISTRATION_SENDS_PER_ADDRESS_WINDOW_MS = 60 * 60 * 1000;
  * out (`registrationFirstLinkCap`).
  */
 export const REGISTRATION_FIRST_LINKS_MAX = 10;
-export const REGISTRATION_FIRST_LINKS_WINDOW_MS = 60 * 60 * 1000;
+export const REGISTRATION_FIRST_LINKS_WINDOW = duration({ hours: 1 });
 
 /**
  * Candidates the confirm page shows for an emailed link: the number on the
@@ -45,12 +47,12 @@ export const EMAIL_LINK_PAIRING_CANDIDATES = 5;
 
 /**
  * How long one poll holds a claimed emailed-link request while it finishes
- * the flow, in milliseconds. Every other poll of the request is refused until
+ * the flow. Every other poll of the request is refused until
  * the hold passes or its poll lets go. Far longer than a finish takes; short
  * enough that a poll which died holding the request is taken over by the
  * tab's next poll after a failure, which comes ten seconds later.
  */
-export const EMAIL_LINK_CLAIM_HOLD_MS = 5_000;
+export const EMAIL_LINK_CLAIM_HOLD = duration({ seconds: 5 });
 
 /**
  * Wrong picks on sign-up links to one address, per window, before no more
@@ -59,7 +61,7 @@ export const EMAIL_LINK_CLAIM_HOLD_MS = 5_000;
  * answers the same either way.
  */
 export const REGISTRATION_LINK_LOCKOUT_THRESHOLD = 3;
-export const REGISTRATION_LINK_LOCKOUT_MS = 24 * 60 * 60 * 1000;
+export const REGISTRATION_LINK_LOCKOUT = duration({ hours: 24 });
 
 /**
  * COPPA hard age gate. Registration rejects anyone under this age
@@ -68,14 +70,14 @@ export const REGISTRATION_LINK_LOCKOUT_MS = 24 * 60 * 60 * 1000;
  * validated transiently and NEVER persisted. See [[compliance/coppa]].
  */
 export const MIN_AGE_YEARS = 13;
-export const CHALLENGE_TTL_MS = 120_000;
+export const CHALLENGE_TTL = duration({ minutes: 2 });
 
-export const CHALLENGE_CLAIM_MARGIN_MS = 60_000;
+export const CHALLENGE_CLAIM_MARGIN = duration({ minutes: 1 });
 
-export const STEP_UP_CLAIM_MARGIN_MS = 60_000;
+export const STEP_UP_CLAIM_MARGIN = duration({ minutes: 1 });
 
 export const PROFILE_SWITCH_MAX = 20;
-export const PROFILE_SWITCH_WINDOW_MS = 3_600_000;
+export const PROFILE_SWITCH_WINDOW = duration({ hours: 1 });
 
 export const RESERVED_HANDLES = new Set([
   "me",
@@ -166,7 +168,7 @@ export const RECOVERY_TOKEN_AUDIENCE = "osn-recovery";
 export const PENDING_DELETION_TOKEN_AUDIENCE = "osn-pending-deletion";
 
 /**
- * Absolute lifetime of a restricted recovery session, in seconds. It does not
+ * Absolute lifetime of a restricted recovery session. It does not
  * slide: the row is inserted with `expiresAt === restrictedUntil` and rotation
  * copies that deadline forward rather than extending it.
  *
@@ -174,7 +176,7 @@ export const PENDING_DELETION_TOKEN_AUDIENCE = "osn-pending-deletion";
  * which that thing is plausible, and a 30-day session that can do nothing would
  * still consume a slot against {@link MAX_SESSIONS_PER_ACCOUNT}.
  */
-export const RECOVERY_SESSION_TTL_SEC = 900;
+export const RECOVERY_SESSION_TTL = duration({ minutes: 15 });
 /**
  * Rotation-reuse grace window (refresh-token concurrency tolerance).
  *
@@ -195,7 +197,7 @@ export const RECOVERY_SESSION_TTL_SEC = 900;
  * Mirrors the "reuse leeway" interval standard in rotating-refresh-token
  * implementations. See `[[wiki/osn/sessions]]`.
  */
-export const ROTATION_GRACE_MS = 10_000;
+export const ROTATION_GRACE = duration({ seconds: 10 });
 /**
  * Bounds on one `runRotatedSessionSweep` pass: chunks of this many expired
  * `rotated_sessions` rows, and by default at most this many chunks — 5 000
@@ -212,7 +214,7 @@ export const ROTATED_SESSION_SWEEP_MAX_CHUNKS = 10;
  * (the sweeper design contract in `wiki/compliance/retention.md`). At most
  * nine a pass.
  */
-export const ROTATED_SESSION_SWEEP_PAUSE_MS = 75;
+export const ROTATED_SESSION_SWEEP_PAUSE = duration({ milliseconds: 75 });
 /**
  * Hard cap on passkeys per account. An attacker with a stolen
  * access token (or a hijacked enrollment token) cannot add unlimited
@@ -236,7 +238,7 @@ export const MAX_PASSKEYS_PER_ACCOUNT = 10;
  * that set is usually empty by the time a second recovery is permitted, so the
  * threshold gives way rather than the credential. An account that recovers and
  * never prunes therefore gains one credential per recovery, and recoveries are
- * {@link RECOVERY_COOLDOWN_MS} apart.
+ * {@link RECOVERY_COOLDOWN} apart.
  *
  * `MAX_PASSKEYS_PER_ACCOUNT` alone still governs every ordinary enrolment, which
  * is still refused at the cap.
@@ -247,24 +249,24 @@ export const RECOVERY_ENROLMENT_PASSKEY_CEILING = MAX_PASSKEYS_PER_ACCOUNT + 1;
 
 /**
  * Coalesce window for `passkeys.last_used_at` writes (mirrors
- * LAST_USED_AT_COALESCE_MS for sessions). Sub-minute accuracy on the
+ * LAST_USED_AT_COALESCE for sessions). Sub-minute accuracy on the
  * Settings surface buys nothing and adds a DB write per authenticator
  * ceremony — not worth it on the hot path.
  */
-export const PASSKEY_LAST_USED_COALESCE_MS = 60_000;
+export const PASSKEY_LAST_USED_COALESCE = duration({ minutes: 1 });
 /**
  * Minimum gap between `last_used_at` writes on the hot-path.
  * The Sessions UI doesn't need sub-second accuracy; coalescing to 60s
  * cuts per-refresh DB writes by ~60× at typical 5-min refresh cadence.
  */
-export const LAST_USED_AT_COALESCE_MS = 60_000;
+export const LAST_USED_AT_COALESCE = duration({ minutes: 1 });
 /**
  * Per-account cap on `/account/email/begin`. Complements the
  * per-IP rate limit and prevents an authenticated attacker pooling
  * their allowance across rotating IPs to spam the OSN sending domain.
  * Window is 24h to match the 2-per-7-days hard cap on complete.
  */
-export const EMAIL_CHANGE_BEGIN_PER_ACCOUNT_WINDOW_MS = 24 * 60 * 60 * 1000;
+export const EMAIL_CHANGE_BEGIN_PER_ACCOUNT_WINDOW = duration({ hours: 24 });
 export const EMAIL_CHANGE_BEGIN_PER_ACCOUNT_MAX = 3;
 
 /**
@@ -273,7 +275,7 @@ export const EMAIL_CHANGE_BEGIN_PER_ACCOUNT_MAX = 3;
  * it lasts, an emailed step-up link, which now goes to the new address, cannot clear
  * the banner row.
  */
-export const EMAIL_CHANGE_ACK_HOLD_SECONDS = 7 * 24 * 60 * 60;
+export const EMAIL_CHANGE_ACK_HOLD = duration({ hours: 7 * 24 });
 
 /**
  * Step-up links an account may be sent in 24 hours, first links and Resends
@@ -281,7 +283,7 @@ export const EMAIL_CHANGE_ACK_HOLD_SECONDS = 7 * 24 * 60 * 60;
  * stolen, and every link asks the owner to confirm; past this, no step-up
  * link goes until the window passes, and begin answers as before.
  */
-export const STEP_UP_LINKS_PER_ACCOUNT_CEILING_WINDOW_MS = 24 * 60 * 60 * 1000;
+export const STEP_UP_LINKS_PER_ACCOUNT_CEILING_WINDOW = duration({ hours: 24 });
 export const STEP_UP_LINKS_PER_ACCOUNT_CEILING = 10;
 
 /**
@@ -291,7 +293,7 @@ export const STEP_UP_LINKS_PER_ACCOUNT_CEILING = 10;
  * first link never counts, so a request always gets its first link; what
  * bounds first links is each flow's own begin limits.
  */
-export const LINK_RESENDS_PER_MAILBOX_WINDOW_MS = 24 * 60 * 60 * 1000;
+export const LINK_RESENDS_PER_MAILBOX_WINDOW = duration({ hours: 24 });
 export const LINK_RESENDS_PER_MAILBOX_MAX = 3;
 
 /**
@@ -306,7 +308,7 @@ export const LINK_RESENDS_PER_MAILBOX_MAX = 3;
  * Three is above any honest retry from one place: a link lives ten minutes and
  * a request may send three.
  */
-export const RECOVERY_LINKS_PER_ADDRESS_WINDOW_MS = 24 * 60 * 60 * 1000;
+export const RECOVERY_LINKS_PER_ADDRESS_WINDOW = duration({ hours: 24 });
 export const RECOVERY_LINKS_PER_ADDRESS_MAX = 3;
 
 /**
@@ -316,7 +318,7 @@ export const RECOVERY_LINKS_PER_ADDRESS_MAX = 3;
  * spent the Resends: what bounds first links is the per-address allowance
  * above, the begin route's per-address limit and its Turnstile check.
  */
-export const RECOVERY_RESENDS_PER_ACCOUNT_WINDOW_MS = 24 * 60 * 60 * 1000;
+export const RECOVERY_RESENDS_PER_ACCOUNT_WINDOW = duration({ hours: 24 });
 export const RECOVERY_RESENDS_PER_ACCOUNT_MAX = 3;
 
 /**
@@ -327,7 +329,7 @@ export const RECOVERY_RESENDS_PER_ACCOUNT_MAX = 3;
  * who reaches it has had to ask from at least seven addresses, each held to
  * its own three a day.
  */
-export const RECOVERY_LINKS_PER_ACCOUNT_CEILING_WINDOW_MS = 24 * 60 * 60 * 1000;
+export const RECOVERY_LINKS_PER_ACCOUNT_CEILING_WINDOW = duration({ hours: 24 });
 export const RECOVERY_LINKS_PER_ACCOUNT_CEILING = 20;
 
 /**
@@ -335,7 +337,7 @@ export const RECOVERY_LINKS_PER_ACCOUNT_CEILING = 20;
  * page, find the message and come back; short enough that a link sitting in a
  * compromised mailbox is not a standing key to the account.
  */
-export const RECOVERY_LINK_TTL_MS = 10 * 60 * 1000;
+export const RECOVERY_LINK_TTL = duration({ minutes: 10 });
 
 /**
  * The post-recovery cooldown, and the window a weak-provenance passkey waits
@@ -351,15 +353,15 @@ export const RECOVERY_LINK_TTL_MS = 10 * 60 * 1000;
  * `AuthConfig` field, for the reason `emailChangeAllowedAmr` has none: a window
  * a deployment can set to zero is not a guarantee.
  */
-export const RECOVERY_COOLDOWN_MS = 72 * 60 * 60 * 1000;
+export const RECOVERY_COOLDOWN = duration({ hours: 72 });
 
 /**
  * How long the "this wasn't me" token in the recovery notice stays usable.
- * Deliberately the same as {@link RECOVERY_COOLDOWN_MS}: the token exists to
+ * Deliberately the same as {@link RECOVERY_COOLDOWN}: the token exists to
  * make that window survivable, so a token that expired first would leave the
  * owner warned and unable to act for the remainder.
  */
-export const RECOVERY_DISOWN_TTL_MS = RECOVERY_COOLDOWN_MS;
+export const RECOVERY_DISOWN_TTL = RECOVERY_COOLDOWN;
 
 /**
  * Bytes of randomness in the secret half of a disown token. The public half is
@@ -370,12 +372,12 @@ export const RECOVERY_DISOWN_TTL_MS = RECOVERY_COOLDOWN_MS;
 export const RECOVERY_DISOWN_SECRET_BYTES = 32;
 
 /**
- * Authorization-code lifetime in seconds. The code travels one hop — a
+ * Authorization-code lifetime. The code travels one hop — a
  * redirect from the browser to the relying party, which exchanges it at once
  * from its own back end. OAuth 2.1 recommends a maximum of one minute and
  * nothing legitimate needs longer.
  */
-export const AUTHORIZATION_CODE_TTL_SEC = 60;
+export const AUTHORIZATION_CODE_TTL = duration({ seconds: 60 });
 
 /**
  * How long a validated `/authorize` request waits in the ceremony store while
@@ -383,14 +385,14 @@ export const AUTHORIZATION_CODE_TTL_SEC = 60;
  * to enrol a passkey on a slow phone, short enough that an abandoned tab does
  * not keep a valid request alive for the rest of the day.
  */
-export const AUTHORIZE_REQUEST_TTL_MS = 10 * 60 * 1000;
+export const AUTHORIZE_REQUEST_TTL = duration({ minutes: 10 });
 
 /**
- * ID-token lifetime in seconds. It is a statement about a sign-in that just
+ * ID-token lifetime. It is a statement about a sign-in that just
  * happened, consumed the moment the relying party receives it, so it does not
  * need to outlive the exchange by much. Matches the access-token default.
  */
-export const ID_TOKEN_TTL_SEC = 300;
+export const ID_TOKEN_TTL = duration({ seconds: 300 });
 
 /**
  * Hard ceiling on the raw length of any single `/authorize` parameter we echo
@@ -401,11 +403,11 @@ export const ID_TOKEN_TTL_SEC = 300;
 export const OIDC_PARAM_MAX_LENGTH = 512;
 
 /**
- * Upper bound on `max_age` seconds (10 years). Anything larger is a typo or a
+ * Upper bound on `max_age` (10 years). Anything larger is a typo or a
  * probe, and an unbounded parse would let a relying party park 2^53 in a
  * comparison that only ever needs "recent or not".
  */
-export const OIDC_MAX_AGE_CEILING_SEC = 315_360_000;
+export const OIDC_MAX_AGE_CEILING = duration({ seconds: 315_360_000 });
 
 const RESERVED_OIDC_CLIENT_IDS: ReadonlySet<string> = new Set([
   ACCESS_TOKEN_AUDIENCE,
@@ -470,7 +472,7 @@ export const RESERVED_OIDC_CLIENT_NAMES: readonly string[] = [
  * enough to scan a QR code and read the next code off the app; short enough
  * that an abandoned enrolment is not a secret sitting around.
  */
-export const TOTP_ENROLL_TTL_MS = 10 * 60 * 1000;
+export const TOTP_ENROLL_TTL = duration({ minutes: 10 });
 
 /** Wrong codes at `/totp/enroll/complete` before the pending secret is burnt. */
 export const TOTP_MAX_ENROLL_ATTEMPTS = 5;
@@ -481,4 +483,4 @@ export const TOTP_MAX_ENROLL_ATTEMPTS = 5;
  * does not stop a rotating fleet grinding a six-digit space.
  */
 export const TOTP_LOCKOUT_THRESHOLD = 5;
-export const TOTP_LOCKOUT_MS = 15 * 60 * 1000;
+export const TOTP_LOCKOUT = duration({ minutes: 15 });

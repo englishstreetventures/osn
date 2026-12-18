@@ -1,11 +1,13 @@
 import { accounts, organisations, organisationMembers, users } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import { commitBatch, driverErrorText, rowsChanged } from "@shared/db-utils";
+import type { Temporal } from "@shared/temporal";
 import { and, eq, exists, gt, isNotNull, sql } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
 
 import { commitNamedBatch } from "../lib/batch";
+import { fromEpochSeconds, now, toDbDate, toEpochSeconds } from "../lib/clock";
 import { handleArms, type HeldHandleDigest } from "../lib/handle-hold";
 import { withOrgMemberOp, withOrgOp } from "../metrics";
 import { isReservedHandle } from "./auth/constants";
@@ -27,15 +29,11 @@ import {
   dropOfferToFormerMember,
 } from "./organisation-invite-rules";
 import { createOrganisationInviteService } from "./organisation-invites";
-import { OWNERSHIP_DECLINE_WINDOW_SECONDS, successorRow } from "./organisation-succession";
+import { OWNERSHIP_DECLINE_WINDOW, successorRow } from "./organisation-succession";
 
 interface ListOptions {
   limit?: number;
   offset?: number;
-}
-
-function now(): Date {
-  return new Date();
 }
 
 /** What a decline did, or why it did nothing. */
@@ -157,7 +155,7 @@ export function createOrganisationService({ heldHandleDigest }: OrganisationServ
         return yield* Effect.fail(new OrgError({ message: "Owner not found" }));
       }
 
-      const ts = now();
+      const ts = toDbDate(now());
       const orgId = genId("org_");
       const desc = description ?? null;
 
@@ -281,7 +279,7 @@ export function createOrganisationService({ heldHandleDigest }: OrganisationServ
         );
       }
 
-      const ts = now();
+      const ts = toDbDate(now());
       const setClause: Partial<typeof organisations.$inferInsert> = { updatedAt: ts };
       if (updates.name !== undefined) setClause.name = updates.name;
       if (updates.description !== undefined) setClause.description = updates.description;
@@ -344,7 +342,7 @@ export function createOrganisationService({ heldHandleDigest }: OrganisationServ
                 and(eq(organisationMembers.organisationId, orgId), ownerOf(db, orgId, callerId)),
               ),
             dropInvites: dropInvitesOfOrganisation(db, orgId, ownerOf(db, orgId, callerId)),
-            queueForget: queueBillingForgets(db, deleting, Math.floor(Date.now() / 1_000)),
+            queueForget: queueBillingForgets(db, deleting, now()),
             dropOrganisation: db
               .delete(organisations)
               .where(deleting)
@@ -363,7 +361,7 @@ export function createOrganisationService({ heldHandleDigest }: OrganisationServ
       }
     }).pipe(withOrgOp("delete"));
 
-  const readDeclineStanding = (handle: string, callerId: string, nowSec: number) =>
+  const readDeclineStanding = (handle: string, callerId: string, at: Temporal.Instant) =>
     Effect.gen(function* () {
       const { db } = yield* Db;
       const [found] = yield* Effect.tryPromise({
@@ -386,7 +384,7 @@ export function createOrganisationService({ heldHandleDigest }: OrganisationServ
       if (found.ownerId !== callerId || found.callerAccountId === null) {
         return { outcome: "not_owner" } as const;
       }
-      const cutoff = nowSec - OWNERSHIP_DECLINE_WINDOW_SECONDS;
+      const cutoff = toEpochSeconds(at.subtract(OWNERSHIP_DECLINE_WINDOW));
       if (found.ownerInheritedAt === null || found.ownerInheritedAt <= cutoff) {
         return { outcome: "not_declinable" } as const;
       }
@@ -395,7 +393,9 @@ export function createOrganisationService({ heldHandleDigest }: OrganisationServ
         orgId: found.orgId,
         handle: found.handle,
         accountId: found.callerAccountId,
-        declineUntil: found.ownerInheritedAt + OWNERSHIP_DECLINE_WINDOW_SECONDS,
+        declineUntil: toEpochSeconds(
+          fromEpochSeconds(found.ownerInheritedAt).add(OWNERSHIP_DECLINE_WINDOW),
+        ),
       } as const;
     });
 
@@ -403,7 +403,7 @@ export function createOrganisationService({ heldHandleDigest }: OrganisationServ
     handle: string,
     callerId: string,
   ): Effect.Effect<DeclineOwnershipStatus, DatabaseError, Db> =>
-    readDeclineStanding(handle, callerId, Math.floor(Date.now() / 1_000)).pipe(
+    readDeclineStanding(handle, callerId, now()).pipe(
       Effect.map((standing) =>
         standing.outcome === "declinable"
           ? ({ outcome: "declinable", declineUntil: standing.declineUntil } as const)
@@ -417,10 +417,11 @@ export function createOrganisationService({ heldHandleDigest }: OrganisationServ
   ): Effect.Effect<DeclineOwnershipResult, DatabaseError, Db> =>
     Effect.gen(function* () {
       const { db } = yield* Db;
-      const nowSec = Math.floor(Date.now() / 1_000);
-      const cutoff = nowSec - OWNERSHIP_DECLINE_WINDOW_SECONDS;
+      const at = now();
+      const nowSec = toEpochSeconds(at);
+      const cutoff = toEpochSeconds(at.subtract(OWNERSHIP_DECLINE_WINDOW));
 
-      const standing = yield* readDeclineStanding(handle, callerId, nowSec);
+      const standing = yield* readDeclineStanding(handle, callerId, at);
       if (standing.outcome !== "declinable") return standing;
       const { orgId, accountId } = standing;
 
@@ -465,7 +466,7 @@ export function createOrganisationService({ heldHandleDigest }: OrganisationServ
           ),
         transfer: db
           .update(organisations)
-          .set({ ownerId: next, ownerInheritedAt: nowSec, updatedAt: new Date(nowSec * 1_000) })
+          .set({ ownerId: next, ownerInheritedAt: nowSec, updatedAt: toDbDate(at) })
           .where(
             and(
               eq(organisations.id, orgId),
@@ -481,7 +482,7 @@ export function createOrganisationService({ heldHandleDigest }: OrganisationServ
           .delete(organisationMembers)
           .where(and(eq(organisationMembers.organisationId, orgId), stillHeld)),
         dropInvites: dropInvitesOfOrganisation(db, orgId, stillHeld),
-        queueForget: queueBillingForgets(db, declining, nowSec),
+        queueForget: queueBillingForgets(db, declining, at),
         dropOrganisation: db
           .delete(organisations)
           .where(declining)
@@ -510,7 +511,7 @@ export function createOrganisationService({ heldHandleDigest }: OrganisationServ
           outcome: "passed",
           handle: standing.handle,
           newOwnerEmail: ownerAfter?.email || null,
-          declineUntil: nowSec + OWNERSHIP_DECLINE_WINDOW_SECONDS,
+          declineUntil: toEpochSeconds(at.add(OWNERSHIP_DECLINE_WINDOW)),
         } as const;
       }
       if (deleted.length > 0) return { outcome: "deleted", orgId } as const;

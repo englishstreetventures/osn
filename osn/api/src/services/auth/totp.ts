@@ -4,10 +4,12 @@ import { base32Encode, generateTotpSecret, totpUri, verifyTotpCode } from "@shar
 import { commitBatch, rowsChanged } from "@shared/db-utils";
 import { EmailService } from "@shared/email";
 import type { StepUpPurpose, TotpVerifyResult } from "@shared/observability/metrics";
+import type { Temporal } from "@shared/temporal";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { forkBackground } from "../../lib/background";
+import { now, toEpochSeconds } from "../../lib/clock";
 import {
   currentTotpKeyVersion,
   decryptTotpSecret,
@@ -26,7 +28,7 @@ import {
   type TotpLockoutScope,
 } from "../../metrics";
 import { claimEntry, guessEntry, spendEntry } from "./attempts";
-import { TOTP_ENROLL_TTL_MS, TOTP_LOCKOUT_THRESHOLD, TOTP_MAX_ENROLL_ATTEMPTS } from "./constants";
+import { TOTP_ENROLL_TTL, TOTP_LOCKOUT_THRESHOLD, TOTP_MAX_ENROLL_ATTEMPTS } from "./constants";
 import type { AuthContext } from "./context";
 import { AuthError, type CoordinationError, DatabaseError } from "./errors";
 import { genId } from "./helpers";
@@ -77,7 +79,7 @@ export function createTotpModule(
   const consumeStep = (
     credentialId: string,
     step: number,
-    nowSec: number,
+    at: Temporal.Instant,
     rekey: EncryptedTotpSecret | null,
   ) =>
     Effect.gen(function* () {
@@ -85,7 +87,7 @@ export function createTotpModule(
 
       const changes: Partial<typeof totpCredentials.$inferInsert> = {
         lastUsedStep: step,
-        lastUsedAt: nowSec,
+        lastUsedAt: toEpochSeconds(at),
       };
       if (rekey) {
         changes.secretCiphertext = Buffer.from(rekey.ciphertext);
@@ -181,8 +183,7 @@ export function createTotpModule(
         metricTotpRekeyed("failed");
       }
 
-      const nowSec = Math.floor(Date.now() / 1000);
-      const claimed = yield* consumeStep(credential.id, matched.step, nowSec, rekey);
+      const claimed = yield* consumeStep(credential.id, matched.step, now(), rekey);
       if (!claimed) {
         return yield* rejectCode(scope, attempts, "replayed");
       }
@@ -255,8 +256,11 @@ export function createTotpModule(
       yield* storeCall(stores.pendingTotpEnrollments, "set", () =>
         stores.pendingTotpEnrollments.set(
           accountId,
-          { ...toJsonSafe(encrypted), expiresAt: Date.now() + TOTP_ENROLL_TTL_MS },
-          TOTP_ENROLL_TTL_MS,
+          {
+            ...toJsonSafe(encrypted),
+            expiresAt: now().add(TOTP_ENROLL_TTL).epochMilliseconds,
+          },
+          TOTP_ENROLL_TTL,
         ),
       );
 
@@ -320,7 +324,7 @@ export function createTotpModule(
       }
 
       const { db } = yield* Db;
-      const nowSec = Math.floor(Date.now() / 1000);
+      const nowSec = toEpochSeconds(now());
       const stored = fromJsonSafe(pending);
       yield* Effect.tryPromise({
         try: () =>
@@ -384,7 +388,7 @@ export function createTotpModule(
       }
 
       const { db } = yield* Db;
-      const nowSec = Math.floor(Date.now() / 1000);
+      const nowSec = toEpochSeconds(now());
       yield* Effect.tryPromise({
         try: () =>
           commitBatch(db, [
@@ -441,7 +445,7 @@ export function createTotpModule(
     Effect.gen(function* () {
       yield* checkTotpCode(minting.accountId, code, "step_up");
       const stepUpToken = yield* issueStepUpToken(minting, "totp", purpose);
-      return { stepUpToken, expiresIn: ctx.stepUpTokenTtl };
+      return { stepUpToken, expiresIn: ctx.stepUpTokenTtl.total("seconds") };
     }).pipe(withTotpOp("verify"));
 
   return {

@@ -7,11 +7,13 @@ import {
   REPLAY_LOOKBACK_MS,
 } from "@shared/db-utils/deletion-replay";
 import { checkReplayWindow } from "@shared/db-utils/replay-engine";
+import type { Temporal } from "@shared/temporal";
 import { Effect, Layer } from "effect";
 import { Elysia, status, t } from "elysia";
 
 import { forkBackground } from "../lib/background";
 import { refuseWithoutBearerSecret } from "../lib/bearer-secret";
+import { now as clockNow } from "../lib/clock";
 import { makeAppRunner, type AppRuntime } from "../lib/route-runtime";
 import { createAuthService, type AuthConfig } from "../services/auth";
 import {
@@ -35,8 +37,8 @@ export interface DeletionReplayRouteConfig {
 }
 
 export interface DeletionReplayRouteOptions {
-  /** Unix milliseconds. */
-  readonly now?: () => number;
+  /** Reads the clock. */
+  readonly now?: () => Temporal.Instant;
 }
 
 const MS = t.Integer({ minimum: 0, maximum: 9_999_999_999_999 });
@@ -107,7 +109,7 @@ export function createDeletionReplayRoutes(
   const { run } = makeAppRunner(runtime, Layer.merge(dbLayer, loggerLayer));
   const auth = createAuthService(config.authConfig);
   const profiles = createProfileService(auth);
-  const now = options.now ?? (() => Date.now());
+  const now = options.now ?? clockNow;
 
   return new Elysia({ prefix: "/internal/deletion-records" }).post(
     "/replay",
@@ -147,18 +149,18 @@ export function createDeletionReplayRoutes(
         set.status = 501;
         return { error: "no_bucket" };
       }
-      const nowMs = now();
+      const at = now();
       try {
         if (call.kind === "release") {
           const keys = call.keys;
           if (new Set(keys).size !== keys.length) return badRequest(set, "bad_release");
-          const answer = await run(releaseOsnHolds({ bucket, keys, dryRun: call.dryRun, nowMs }));
+          const answer = await run(releaseOsnHolds({ bucket, keys, dryRun: call.dryRun, now: at }));
           return { ok: true, dryRun: call.dryRun, ...answer };
         }
         const outOfBounds = checkReplayWindow({
           since: call.since,
           restoredAt: call.restoredAt,
-          nowMs,
+          nowMs: at.epochMilliseconds,
         });
         if (outOfBounds === "restore_point") return badRequest(set, "bad_restore_point");
         if (outOfBounds === "restored_at") return badRequest(set, "bad_restored_at");
@@ -193,7 +195,7 @@ export function createDeletionReplayRoutes(
                   ),
                 ),
               ),
-            nowMs,
+            now: at,
           }).pipe(
             Effect.map((answer) => ({ ok: true as const, answer })),
             Effect.catchTag("ReplayWindowTooLarge", (error) =>

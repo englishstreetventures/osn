@@ -5,6 +5,7 @@ import { Db } from "@osn/db/service";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
+import { duration, now, toEpochSeconds } from "../../lib/clock";
 import { metricAppStepUpRequest } from "../../metrics";
 import type { AuthContext } from "./context";
 import { type AuthError, type CoordinationError, DatabaseError, isAuthError } from "./errors";
@@ -20,10 +21,10 @@ export const APP_STEP_UP_ISSUER = {
   cire_app_delete: "cire-api",
 } as const satisfies Record<AppStepUpPurpose, string>;
 
-const PENDING_TTL_MS = 10 * 60_000;
+const PENDING_TTL = duration({ minutes: 10 });
 
 /** How long a confirmed request serves the app. */
-export const CONFIRMED_TTL_MS = 5 * 60_000;
+export const CONFIRMED_TTL = duration({ minutes: 5 });
 
 /** Each purpose's return origin on this tier, and whether this is a local run. */
 export interface AppStepUpReturnConfig {
@@ -153,7 +154,7 @@ export function createAppStepUpModule(ctx: AuthContext, stepUp: StepUpModule) {
         binding: input.binding,
         returnTo: input.returnTo,
       };
-      yield* storeCall(store, "set", () => store.set(requestId, entry, PENDING_TTL_MS));
+      yield* storeCall(store, "set", () => store.set(requestId, entry, PENDING_TTL));
       return { ok: true, requestId } as const;
     }).pipe(
       Effect.tap((result) =>
@@ -213,7 +214,7 @@ export function createAppStepUpModule(ctx: AuthContext, stepUp: StepUpModule) {
         familyId: confirming.familyId,
       };
       const won = yield* storeCall(store, "swap", () =>
-        store.swap(requestId, entry, next, CONFIRMED_TTL_MS),
+        store.swap(requestId, entry, next, CONFIRMED_TTL),
       );
       if (!won) return null;
       return { returnTo: withCode(entry.returnTo, code) };
@@ -248,7 +249,7 @@ export function createAppStepUpModule(ctx: AuthContext, stepUp: StepUpModule) {
         return { ok: false } as const;
       }
       const { db } = yield* Db;
-      const nowSec = Math.floor(Date.now() / 1000);
+      const nowSec = toEpochSeconds(now());
       const profiles = yield* Effect.tryPromise({
         try: () =>
           db

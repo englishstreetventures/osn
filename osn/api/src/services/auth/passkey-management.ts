@@ -7,6 +7,7 @@ import { Effect, Schema } from "effect";
 
 import { forkBackground } from "../../lib/background";
 import { bound } from "../../lib/bound";
+import { now, toEpochSeconds } from "../../lib/clock";
 import { metricSecurityEventRecorded, withPasskeyOp } from "../../metrics";
 import type { AuthContext } from "./context";
 import { AuthError, DatabaseError, ValidationError } from "./errors";
@@ -82,7 +83,7 @@ export function createPasskeyManagementModule(
         return yield* Effect.fail(new AuthError({ message: "Passkey not found" }));
       }
       const { db } = yield* Db;
-      const nowSec = Math.floor(Date.now() / 1000);
+      const nowSec = toEpochSeconds(now());
       const result = yield* Effect.tryPromise({
         try: () =>
           db
@@ -109,7 +110,7 @@ export function createPasskeyManagementModule(
       }
       const { db } = yield* Db;
 
-      const nowSec = Math.floor(Date.now() / 1000);
+      const nowSec = toEpochSeconds(now());
 
       type TxResult =
         | { ok: true; remaining: number }

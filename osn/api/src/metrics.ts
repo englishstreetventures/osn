@@ -60,6 +60,7 @@ import type {
 } from "@shared/observability/metrics";
 import { Effect } from "effect";
 
+import { now } from "./lib/clock";
 import type { CeremonyStoreName, CoordinationStoreName } from "./lib/coordination/names";
 import type { ManageDataRefusal } from "./services/auth/client-links";
 
@@ -361,10 +362,12 @@ const measureSeconds =
   (onDuration: (seconds: number, outcome: "ok" | "error") => void) =>
   <A, E, Ctx>(effect: Effect.Effect<A, E, Ctx>): Effect.Effect<A, E, Ctx> =>
     Effect.suspend(() => {
-      const start = Date.now();
+      const start = now();
       return effect.pipe(
-        Effect.tap(() => Effect.sync(() => onDuration((Date.now() - start) / 1000, "ok"))),
-        Effect.tapError(() => Effect.sync(() => onDuration((Date.now() - start) / 1000, "error"))),
+        Effect.tap(() => Effect.sync(() => onDuration(start.until(now()).total("seconds"), "ok"))),
+        Effect.tapError(() =>
+          Effect.sync(() => onDuration(start.until(now()).total("seconds"), "error")),
+        ),
       );
     });
 

@@ -81,7 +81,7 @@ export function createProfileSwitchModule(
       );
       return {
         accessToken,
-        expiresIn: accessTokenTtl,
+        expiresIn: accessTokenTtl.total("seconds"),
         profile: toPublicProfile(profile, profile.email),
       };
     }).pipe(withProfileSwitch("switch"));
