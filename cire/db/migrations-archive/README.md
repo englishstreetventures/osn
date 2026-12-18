@@ -9,7 +9,7 @@ builds, table for table, index for index and trigger for trigger;
 | Directory | What it holds | Who recorded it |
 | --- | --- | --- |
 | `*.sql` here, `0001`–`0081` | The original chain, in the order production ran it | Production, file by file |
-| `long-lived/` | Every migration a squash moved out of `../migrations`: the October 2026 baseline as `0001_initial.sql`, `0082`–`0091`, then timestamped files | Dev and production, by name and hash |
+| `long-lived/` | Every migration a squash moved out of `../migrations`: the October 2026 baseline as `0001_initial.sql`, `0082`–`0091`, then timestamped files | Dev and production, by name and hash; a file a squash moved before the next release reached production is applied there by that release, as it would have been |
 
 **Wrangler applies neither.** `wrangler d1 migrations apply` reads
 `migrations_dir` from `cire/api/wrangler.toml`, which points at
@@ -53,8 +53,9 @@ alone and builds from the baseline.
     `cire/api/tests/test-helpers/archived-chain.ts` replays it up to a file once
     and hands each test its own copy;
   - the long-lived chain: `cire/api/tests/db/migration-0085`, `-0088`, `-0091`,
-    `-20261021153838`, `-20261026040620`, `-20261106023546`, `-20261106103949`
-    and `-20261118180052` (`.test.ts`), and the `0091`, task run time, seating
+    `-20261021153838`, `-20261026040620`, `-20261106023546`, `-20261106103949`,
+    `-20261118180052`, `-20261207130156`, `-20261215092243` and `-20261216075631`
+    (`.test.ts`), and the `0091`, task run time, seating
     plans, gift currency and gift account cases in `d1-integration.test.ts`.
 - `shared/infra/tests/d1/ledger-conversion.test.ts` builds production's ledger
   from both chains with Wrangler, and proves on a local D1 that a squash sends
