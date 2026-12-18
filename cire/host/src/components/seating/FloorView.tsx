@@ -222,6 +222,7 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
               const font = (cm: number) => Math.max(cm, LABEL_MIN_PX / pxPerCm());
               return (
                 <svg
+                  // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- an SVG root has no HTML grouping element; ARIA names the drawing
                   role="group"
                   aria-label={`Floor plan, ${props.planName}`}
                   class="mx-auto block max-w-none touch-pan-x touch-pan-y select-none"
