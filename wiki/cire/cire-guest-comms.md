@@ -10,6 +10,7 @@ related:
   - "[[retention]]"
   - "[[dpia/cire-guest-data]]"
   - "[[free-tier-limits]]"
+  - "[[backup-dr]]"
 last-reviewed: 2026-12-22
 ---
 
@@ -90,6 +91,8 @@ This one email goes to an address that was unsubscribed, so the hosts' words in 
 
 ## Sending
 
+A send reads `sweep/stop` in the deletion-record bucket before anything else, as the wedding purge does ([`purge-stop.ts`](../../cire/api/src/services/purge-stop.ts)). While it stands, or when the bucket cannot answer, or on a deployed Worker with no bucket bound, the send reads, writes and mails nothing, fails `GuestCommsPaused` and logs `guest comms paused by the restore stop`: the operator puts the stop before a restore of `cire-db`, and until the replay has run the restored rows may hold an address someone unsubscribed ([[backup-dr#cire-api, after a restore of cire-db]]). A local run with no bucket bound sends.
+
 Delivery is on only when the `EmailService` has `sendKeyedBatch` (the Resend transport) and links are configured (`CIRE_GUEST_LINK_SECRET`, the API origin and the privacy notice URL). cire-api holds no `RESEND_API_KEY` on any tier, so delivery is off everywhere: a send logs `not_sent` / `delivery_off` and asks nothing.
 
 With delivery on, seats go in batches of 100, one after another, under the key `guest-comms/<send id>/<n>`, each allowed 10 seconds. Each batch is composed and its links sealed just before it goes. Then one D1 call does three things at once:
@@ -120,7 +123,9 @@ Two links, both on cire-api's own origin and both mounted before `originGuard` (
 
 The token is AES-GCM sealed under a key derived (HKDF-SHA-256) from `CIRE_GUEST_LINK_SECRET`, one key per link, so the URL shows no id or hash ([guest-comms-links.ts](../../cire/api/src/lib/guest-comms-links.ts)). It names the wedding, the seat, the hash of the address the email went to, the linked account's id when the address was the account's, and when it was sent. Without the secret, or with one under 32 characters, the routes answer 503.
 
-`guestCommsService.unsubscribe` runs in one batch, whatever has become of the seat since the email. Either way, every account link of the wedding that keeps the mailbox, in any of its spellings ([[#Confirmation]]), loses that address and is marked stopped (`mail_stopped_at`), and a repeat moves the time of the mailbox's rows on, so a confirmation sent before it lifts nothing.
+`guestCommsService.unsubscribe` runs in one batch, whatever has become of the seat since the email. Either way, every account link of the wedding that keeps the mailbox, in any of its spellings ([[#Confirmation]]), loses that address and is marked stopped (`mail_stopped_at`), and a repeat moves the time of the mailbox's rows on, so a confirmation sent before it lifts nothing. No time it writes moves back. Each row is written once by an insert that skips a row already there, and its time moved on by a statement of its own, so the batch can tell a repeat, which only moves times, from an unsubscribe that changed something.
+
+**The record outside the database.** An unsubscribe that changed something, a row written, an address cleared or a link stopped, writes a `guest_unsubscribed` deletion record once its batch has run: the wedding, the mailbox's hash (`mailboxKey`) and the account the email went to, or none ([[backup-dr#Deletion records outside the databases]]). A restore of `cire-db` would otherwise bring the address back unseen; the replay applies the record again. It is one try: a record that cannot be written is logged (`deletion record write failed`) and counted (`cire.deletion.record.writes`, `result` `failed`), and the page says what the batch did. A repeat writes none, and neither does a confirmation, so a restore loses a confirmation and the mail stays stopped.
 
 From an email to an address on the guest list:
 
