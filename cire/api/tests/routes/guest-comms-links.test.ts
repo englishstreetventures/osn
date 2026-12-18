@@ -1852,6 +1852,7 @@ describe("guest comms links", () => {
           put: async (_key: string, value: string) => {
             await gate;
             puts.push(value);
+            return {};
           },
           delete: async () => {},
         }),
