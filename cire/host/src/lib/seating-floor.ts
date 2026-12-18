@@ -568,6 +568,70 @@ export function floorScale(
   return Math.max(least, fit) / 100;
 }
 
+let graphemeSegmenter: Intl.Segmenter | undefined;
+
+/** `text` as what reads as one character each: an emoji, a joined family, a
+ *  letter and its accents. By code point where there is no `Intl.Segmenter`. */
+export function graphemes(text: string): string[] {
+  if (typeof Intl.Segmenter !== "function") return Array.from(text);
+  graphemeSegmenter ??= new Intl.Segmenter(undefined, { granularity: "grapheme" });
+  return Array.from(graphemeSegmenter.segment(text), (part) => part.segment);
+}
+
+/** `text` cut to at most `most` characters, the last an ellipsis when cut;
+ *  a cut never splits a character. */
+export function shorten(text: string, most: number): string {
+  const parts = graphemes(text);
+  if (parts.length <= most) return text;
+  return `${parts
+    .slice(0, most - 1)
+    .join("")
+    .trimEnd()}…`;
+}
+
+/**
+ * The width of the widest band `bandCm` tall, centred and upright, that fits
+ * inside a table's top turned `turnDeg` degrees: the room its name has. 0 when
+ * the top is too narrow for the band.
+ */
+export function nameRoom(body: Body, turnDeg: number, bandCm: number): number {
+  const half = bandCm / 2;
+  if (body.round) return half > body.r ? 0 : 2 * Math.sqrt(body.r ** 2 - half ** 2);
+  const angle = (turnDeg * Math.PI) / 180;
+  const cos = Math.abs(Math.cos(angle));
+  const sin = Math.abs(Math.sin(angle));
+  const along = (edge: number, across: number, run: number) => {
+    const left = edge - half * across;
+    if (left < 0) return 0;
+    return run < 1e-9 ? Number.POSITIVE_INFINITY : left / run;
+  };
+  return 2 * Math.min(along(body.w / 2, sin, cos), along(body.h / 2, cos, sin));
+}
+
+/**
+ * `text` as it fits `roomCm`, measured by `width`: whole when it fits,
+ * otherwise the most characters that fit with an ellipsis after them, and
+ * nothing when not even one does.
+ */
+export function fitName(text: string, roomCm: number, width: (text: string) => number): string {
+  if (width(text) <= roomCm) return text;
+  const parts = graphemes(text);
+  const cut = (count: number) => `${parts.slice(0, count).join("").trimEnd()}…`;
+  let fits = 0;
+  let low = 1;
+  let high = parts.length - 1;
+  while (low <= high) {
+    const middle = Math.floor((low + high) / 2);
+    if (width(cut(middle)) <= roomCm) {
+      fits = middle;
+      low = middle + 1;
+    } else {
+      high = middle - 1;
+    }
+  }
+  return fits > 0 ? cut(fits) : "";
+}
+
 /** The guest in each chair of a table, `null` for an empty one. A guest with
  *  no chair, one past the last, or one an earlier guest holds is in none. */
 export function chairsOf(

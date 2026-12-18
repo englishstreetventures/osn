@@ -2486,8 +2486,12 @@ list sheet.
   "12 m × 8 m room" when the plan has real sizes.
 - **Tables.** A `--surface-raised` top with a 1px `--border-strong` edge; the
   selected table's edge is 2px `--gold-ink`, a shape cue as well as a colour.
-  The name is upright on a turned table, semibold, cut at 12 characters with an
-  ellipsis.
+  The name is upright on a turned table, semibold, on a halo of the top's own
+  `--surface-raised` (as the first names have theirs), and it stays inside
+  the top: it is measured in its face and cut, a whole character at a time,
+  to the widest upright band the turned top holds, with an ellipsis. Where not
+  even one character fits, the table shows no name; its button's label and
+  the panel still name it.
 - **Focus ring.** The table's outline, chairs included, grown 3px, drawn as a
   2px `--focus` stroke that does not scale, shown on `focus-visible` only: the
   SVG form of §4's ring, since an outline on an SVG group draws nothing
@@ -2533,18 +2537,22 @@ list sheet.
 
 Contrast, measured with `contrastRatio` (`@shared/color`) from the values in
 `src/styles/global.css`; `tests/components/seating/FloorView.browser.test.tsx`
-holds every ring at 3:1 on the floor and every glyph at 4.5:1 on its chair, in
-both themes:
+holds each chair's edge, its ring or its fill, at 3:1 on the floor, every
+glyph at 4.5:1 on its chair, and no two chair states to one shape, in both
+themes, and each table's name inside its top on its halo:
 
-| Pair                                                  | Dark  | Light |
-| ----------------------------------------------------- | ----- | ----- |
-| Empty chair ring, `--brand-ink` on `--surface-sunk`   | 10.95 | 6.86  |
-| Attending ring, `--brand-ink` on `--surface-sunk`     | 10.95 | 6.86  |
-| No-reply ring, `--text` on `--surface-sunk`           | 16.88 | 9.86  |
-| Maybe glyph, `--status-maybe-ink` on `--status-maybe` | 6.66  | 5.86  |
-| Declined glyph, `--status-no-ink` on `--status-no`    | 8.33  | 6.71  |
-| Selection, `--gold-ink` on `--surface-sunk`           | 12.07 | 4.70  |
-| Focus, `--focus` on `--surface-sunk`                  | 8.83  | 6.32  |
+| Pair                                                               | Dark  | Light |
+| ------------------------------------------------------------------ | ----- | ----- |
+| Empty chair ring, `--brand-ink` on `--surface-sunk`                | 10.95 | 6.86  |
+| Attending ring, `--brand-ink` on `--surface-sunk`                  | 10.95 | 6.86  |
+| No-reply ring, `--text` on `--surface-sunk`                        | 16.88 | 9.86  |
+| Declined and withdrawn ring, `--status-no-ink` on `--surface-sunk` | 16.99 | 1.41  |
+| Declined and withdrawn fill, `--status-no` on `--surface-sunk`     | 2.04  | 4.77  |
+| Maybe glyph, `--status-maybe-ink` on `--status-maybe`              | 6.66  | 5.86  |
+| Declined glyph, `--status-no-ink` on `--status-no`                 | 8.33  | 6.71  |
+| Table name, `--text` on its `--surface-raised` halo                | 13.76 | 13.20 |
+| Selection, `--gold-ink` on `--surface-sunk`                        | 12.07 | 4.70  |
+| Focus, `--focus` on `--surface-sunk`                               | 8.83  | 6.32  |
 
 ### Names and meta lines
 
