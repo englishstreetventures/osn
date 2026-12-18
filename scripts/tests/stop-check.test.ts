@@ -52,6 +52,7 @@ function world(w: World = {}): Run {
     checked,
     io: {
       toplevel: rootOf,
+      ours: (root) => root.startsWith("/r/osn"),
       transcript: (path) => w.transcripts?.[path] ?? "",
       branch: (root) => branches[root] ?? null,
       fingerprint: (root) => (w.fingerprint === undefined ? `fp:${root}` : w.fingerprint),
@@ -159,6 +160,20 @@ describe("hook: which worktrees it checks", () => {
     });
     expect(decideStop(input, run.io).block).toBeDefined();
     expect(run.checked).toEqual([SIBLING]);
+  });
+});
+
+describe("hook: other repositories", () => {
+  test("14. a worktree of another repository is never checked", () => {
+    const run = world({
+      branches: { "/tmp/foreign": "feat/z" },
+      failures: { "/tmp/foreign": ["lint: x"] },
+      transcripts: { "/t/s1.jsonl": assistantEdit("Edit", "/tmp/foreign/a.ts") },
+    });
+    expect(
+      decideStop(stop({ cwd: "/tmp/foreign", transcript_path: "/t/s1.jsonl" }), run.io),
+    ).toEqual({});
+    expect(run.checked).toEqual([]);
   });
 });
 

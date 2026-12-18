@@ -14,6 +14,8 @@ export interface StopState {
 /** Everything the hook reads from outside its input, so tests can stand it in. */
 export interface StopIo {
   readonly toplevel: (dir: string) => string | null;
+  /** Whether a worktree root belongs to this project's repository. */
+  readonly ours: (root: string) => boolean;
   /** The end of a transcript file, or an empty string. */
   readonly transcript: (path: string) => string;
   readonly branch: (root: string) => string | null;
@@ -115,7 +117,7 @@ export function decideStop(raw: unknown, io: StopIo): StopVerdict {
   const roots = new Set<string>();
   for (const dir of dirs) {
     const root = io.toplevel(dir);
-    if (root === null || roots.has(root)) continue;
+    if (root === null || roots.has(root) || !io.ours(root)) continue;
     const branch = io.branch(root);
     if (branch !== null && branch !== "main") roots.add(root);
   }
@@ -264,8 +266,17 @@ function stateFile(key: string): string {
   return join(dir, `${key.replace(/[^A-Za-z0-9._-]/g, "_")}.json`);
 }
 
+const commonDir = (dir: string): string | null =>
+  git(dir, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+
 export const realIo: StopIo = {
   toplevel: (dir) => git(dir, ["rev-parse", "--show-toplevel"]),
+  ours: (root) => {
+    const project = process.env.CLAUDE_PROJECT_DIR;
+    if (project === undefined || project === "") return false;
+    const mine = commonDir(project);
+    return mine !== null && commonDir(root) === mine;
+  },
   transcript: (path) => {
     try {
       const fs = process.getBuiltinModule("node:fs");

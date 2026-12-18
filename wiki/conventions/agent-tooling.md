@@ -67,7 +67,7 @@ A deny at any settings level wins over every allow, so a rule here cannot be lif
 
 ### The Stop check
 
-A `Stop` and `SubagentStop` hook runs [`scripts/stop-check.ts`](../../scripts/stop-check.ts), main's copy, the same way the guard runs (`AGENT_GUARD_REF` picks another ref). When a session, or an `implementer`, `mechanic`, `designer` or `design-mechanic` subagent, stops, it checks each worktree of a branch other than `main` that it worked in: the one its `cwd` is in, and every one holding a file its transcript shows it edited, so an orchestrator in `main/` and a subagent sent to a sibling worktree are both covered. In each it runs:
+A `Stop` and `SubagentStop` hook runs [`scripts/stop-check.ts`](../../scripts/stop-check.ts), main's copy, the same way the guard runs (`AGENT_GUARD_REF` picks another ref). When a session, or an `implementer`, `mechanic`, `designer` or `design-mechanic` subagent, stops, it checks each worktree of a branch other than `main` that it worked in: the one its `cwd` is in, and every one holding a file its transcript shows it edited, so an orchestrator in `main/` and a subagent sent to a sibling worktree are both covered. A worktree of any other repository is never checked, so the hook never runs another repository's tools. In each it runs:
 
 - oxlint on the changed code files, minus the vendored trees lefthook skips;
 - the locked tests, [[testing-patterns#Locked tests]].
