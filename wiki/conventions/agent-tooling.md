@@ -65,6 +65,14 @@ The hook command, inline in `settings.json`, runs **main's copy** of the script:
 
 A deny at any settings level wins over every allow, so a rule here cannot be lifted for one run: a command some runbook needs is never denied. That is why there are no `wrangler` rules (runbooks run `wrangler secret delete` and `deploy --dry-run` against production) and no `ask` rules (an `ask` rule prompts a person even in auto mode, which stalls a background session). Bash rules match command text only, so a wrapper (`env`, `bash -c`) gets past them; the guard refuses the same merges after parsing the command line, and neither is enforcement. Cloud threads inside a Claude Project load none of this file's permissions or hooks; there the `main` ruleset's required checks are the backstop.
 
+### The sandbox
+
+The owner's Claude Code configs turn on Claude Code's OS sandbox for Bash: writes stay inside the bare repository and the bun cache, `~/.ssh` and other stored credentials are hidden, and the network reaches only GitHub, the npm registry and the Cloudflare API, plus local ports for dev servers. Nothing in this repository sets it, so a cloud session or another contributor runs without it. Inside it:
+
+- `git commit` runs outside the sandbox (`excludedCommands`), because commits are signed with an SSH key the sandbox hides; lefthook's pre-commit runs outside with it. A compound command such as `git add x && git commit` stays inside and fails to sign: run the commit on its own.
+- `bun install --frozen-lockfile` installs everything, then ends with `lefthook install` failing on `operation not permitted` for the shared `hooks/` directory. The sandbox keeps hooks out of reach on purpose, since they run unsandboxed. When the hooks already exist (`git rev-parse --git-path hooks/pre-commit` names a file), ignore that error.
+- A hook (the guard, the Stop check) runs outside the sandbox.
+
 ### The Stop check
 
 A `Stop` and `SubagentStop` hook runs [`scripts/stop-check.ts`](../../scripts/stop-check.ts), main's copy, the same way the guard runs (`AGENT_GUARD_REF` picks another ref). When a session, or an `implementer`, `mechanic`, `designer` or `design-mechanic` subagent, stops, it checks each worktree of a branch other than `main` that it worked in: the one its `cwd` is in, and every one holding a file its transcript shows it edited, so an orchestrator in `main/` and a subagent sent to a sibling worktree are both covered. A worktree of any other repository is never checked, so the hook never runs another repository's tools. In each it runs:
