@@ -44,7 +44,20 @@ describe("clockReaches", () => {
     expect(bunFailures.some((f) => f.startsWith("bun: Temporal.Now.zonedDateTimeISO() is"))).toBe(
       true,
     );
+    expect(bunFailures.some((f) => f.startsWith("bun: Temporal.Now.plainDateTimeISO() is"))).toBe(
+      true,
+    );
     expect(bunFailures.some((f) => f.startsWith("bun: Date.now() is"))).toBe(false);
+  });
+
+  test("sees a Bun clock that moves Temporal.Now.instant() but not plainDateTimeISO()", () => {
+    const env = baseEnv(process.env, Date.now());
+    env["BUN_OPTIONS"] =
+      `--preload ${resolve(import.meta.dirname, "support/temporal-out-of-reach.mjs")}`;
+    env["TEMPORAL_NOW_OUT_OF_REACH"] = "plainDateTimeISO";
+    expect(clockReaches(env).filter((f) => f.startsWith("bun:"))).toEqual([
+      expect.stringMatching(/^bun: Temporal\.Now\.plainDateTimeISO\(\) is \d+$/),
+    ]);
   });
 });
 

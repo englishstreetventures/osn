@@ -56,7 +56,8 @@ const CLOCK_PROBE = [
   "isDate: d instanceof Date, explicit: new Date(0).getTime(),",
   "temporal: T === undefined ? null : { instantClass: typeof T.Instant === 'function',",
   "instant: T.Now.instant().epochMilliseconds,",
-  "zoned: T.Now.zonedDateTimeISO('UTC').epochMilliseconds } }));",
+  "zoned: T.Now.zonedDateTimeISO('UTC').epochMilliseconds,",
+  "plain: T.Now.plainDateTimeISO('UTC').toZonedDateTime('UTC').epochMilliseconds } }));",
 ].join(" ");
 
 interface ClockReport {
@@ -69,6 +70,7 @@ interface ClockReport {
     readonly instantClass: boolean;
     readonly instant: number;
     readonly zoned: number;
+    readonly plain: number;
   } | null;
 }
 
@@ -114,6 +116,9 @@ export function clockReaches(env: Record<string, string>): string[] {
     }
     if (!onSuiteClock(temporal.zoned)) {
       failures.push(`${runtime}: Temporal.Now.zonedDateTimeISO() is ${temporal.zoned}`);
+    }
+    if (!onSuiteClock(temporal.plain)) {
+      failures.push(`${runtime}: Temporal.Now.plainDateTimeISO() is ${temporal.plain}`);
     }
   }
   return failures;

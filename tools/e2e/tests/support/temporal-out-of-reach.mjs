@@ -1,14 +1,9 @@
 const { Now } = globalThis.Temporal;
-const methods = [
-  "instant",
-  "timeZoneId",
-  "zonedDateTimeISO",
-  "plainDateTimeISO",
-  "plainDateISO",
-  "plainTimeISO",
-];
-const originals = Object.fromEntries(methods.map((name) => [name, Now[name].bind(Now)]));
-Object.defineProperty(globalThis.Temporal, "Now", {
-  get: () => ({ ...originals }),
-  configurable: true,
-});
+const methods = (
+  process.env["TEMPORAL_NOW_OUT_OF_REACH"] ??
+  "instant,timeZoneId,zonedDateTimeISO,plainDateTimeISO,plainDateISO,plainTimeISO"
+).split(",");
+for (const name of methods) {
+  const original = Now[name].bind(Now);
+  Object.defineProperty(Now, name, { get: () => original, set: () => {}, configurable: true });
+}
