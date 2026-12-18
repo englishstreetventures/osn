@@ -8,6 +8,7 @@ import {
   guests,
   organiserSessions,
   rsvps,
+  sessions,
 } from "@cire/db";
 import { ACCOUNT_EMAIL_NOTICE } from "@cire/guest-email";
 import { createStaticFlags } from "@shared/feature-flags";
@@ -204,6 +205,21 @@ describe("POST /api/account/link", () => {
     const restored = await restore(`cire_session=${newToken}`);
     expect(restored.status).toBe(200);
     expect(((await jsonBody(restored)) as { member: unknown }).member).toEqual({ guestId });
+  });
+
+  it("mints no session when the household's session ends between its check and the rotation", async () => {
+    const { db, app } = buildApp();
+    const cookie = await claimCookie(app, SAMPLETON);
+    const bearer = await auth.sign("usr_alice");
+    const guestId = guestIdByName(db, "Bo");
+    beforeStatement(db, /^insert into "sessions"/, () => {
+      db.delete(sessions).run();
+    });
+
+    const res = await postLink(app, { cookie, bearer, guestId });
+    expect(res.status).toBe(201);
+    expect(parseSessionToken(res.headers.get("Set-Cookie"))).toBeNull();
+    expect(db.select().from(sessions).all()).toEqual([]);
   });
 
   describe("OSN credentials", () => {

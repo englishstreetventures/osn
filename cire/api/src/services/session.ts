@@ -1,11 +1,10 @@
 import { families, guests, sessions, weddings } from "@cire/db";
 import { generateToken, hashToken } from "@shared/crypto/tokens";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
-import { and, eq, exists, isNull, lte, notInArray, sql } from "drizzle-orm";
-import type { BatchItem } from "drizzle-orm/batch";
+import { and, eq, exists, isNull, lte, notInArray } from "drizzle-orm";
 import { Effect, Data } from "effect";
 
-import { commitBatch, DbService, dbQuery } from "../db";
+import { bound, commitBatchResults, DbService, dbQuery } from "../db";
 import { weddingIsLive } from "../db/live-wedding";
 import { metricSessionCreated, metricSessionSwept } from "../metrics";
 
@@ -132,12 +131,16 @@ export const sessionService = {
    * the new cookie is minted.
    *
    * The old token is matched by SHA-256 hash, the same as `revoke`/`validate`.
+   * The new row is copied from the old one inside the batch, so a session
+   * ended after the caller checked it and before the batch commits (a sign-out,
+   * a code change) mints nothing, and the rotation fails
+   * {@link SessionInvalid} `missing`, as `validate` would.
    */
   rotate(
     familyId: string,
     oldToken: string,
     ttlSeconds: number = DEFAULT_TTL_SECONDS,
-  ): Effect.Effect<CreatedSession, SessionWriteError, DbService> {
+  ): Effect.Effect<CreatedSession, SessionWriteError | SessionInvalid, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const newToken = generateToken();
@@ -146,31 +149,43 @@ export const sessionService = {
       const now = new Date();
       const expiresAt = new Date(now.getTime() + ttlSeconds * 1000);
 
-      const statements: BatchItem<"sqlite">[] = [
-        db.insert(sessions).values({
-          id: crypto.randomUUID(),
-          familyId,
-          token: newHash,
-          expiresAt,
-          createdAt: now,
-          memberGuestId: sql`(SELECT ${sessions.memberGuestId} FROM ${sessions} WHERE ${sessions.token} = ${oldHash} AND ${sessions.familyId} = ${familyId})`,
-        }),
-        db.delete(sessions).where(eq(sessions.token, oldHash)),
-      ];
-
-      yield* Effect.tryPromise({
-        try: () => commitBatch(db, statements),
+      const results = yield* Effect.tryPromise({
+        try: () =>
+          commitBatchResults(db, [
+            db
+              .insert(sessions)
+              .select(
+                db
+                  .select({
+                    id: bound(crypto.randomUUID(), sessions.id),
+                    familyId: sessions.familyId,
+                    token: bound(newHash, sessions.token),
+                    expiresAt: bound(expiresAt, sessions.expiresAt),
+                    createdAt: bound(now, sessions.createdAt),
+                    memberGuestId: sessions.memberGuestId,
+                  })
+                  .from(sessions)
+                  .where(and(eq(sessions.token, oldHash), eq(sessions.familyId, familyId))),
+              )
+              .returning({ id: sessions.id }),
+            db.delete(sessions).where(eq(sessions.token, oldHash)),
+          ]),
         catch: (e) => new SessionWriteError({ op: "insert", reason: String(e) }),
       }).pipe(
-        Effect.tapError((err) => Effect.logError("session rotate failed", { reason: err.reason })),
+        Effect.tapError((err) =>
+          Effect.logError("session rotate failed", { reason: err.reason }).pipe(
+            Effect.andThen(Effect.sync(() => metricSessionCreated("error"))),
+          ),
+        ),
       );
+      const minted = results[0] as readonly { id: string }[];
+      if (minted.length === 0) {
+        return yield* Effect.fail(new SessionInvalid({ reason: "missing" }));
+      }
 
       yield* Effect.sync(() => metricSessionCreated("ok"));
       return { token: newToken, expiresAt };
-    }).pipe(
-      Effect.tapError(() => Effect.sync(() => metricSessionCreated("error"))),
-      Effect.withSpan("cire.session.rotate"),
-    );
+    }).pipe(Effect.withSpan("cire.session.rotate"));
   },
 
   /**
