@@ -1282,10 +1282,12 @@ englishstreetventures/osn#2906: "If there's any same components then we
 should do view transitions"). Seating's List and Floor are the first pair: the
 switch runs inside `document.startViewTransition` (`lib/seating-swap.ts`), and
 each part both views show — the event picker, the plan picker, the summary,
-the status line, Needs review and the Not seated column — carries a
-`view-transition-name` of its own (`cire-seating-*`), so it holds its place, or
-slides to its new one when the add-table form above it comes or goes. What
-differs, the table cards or the room, cross-fades in the root picture. A part
+the status line, Needs review, the Not seated column and the column beside it —
+carries a `view-transition-name` of its own (`cire-seating-*`), so it holds its
+place, or slides to its new one when the add-table form above it comes or goes.
+The column beside Not seated holds what differs, the table cards or the room:
+it moves with Not seated as one row, and the cards and the room cross-fade
+inside it (the owner's choice, 2026-12-18: "Move together"). A part
 moves on `--dur-base` with `--ease-in-out`, something moving between two
 places; the two pictures fade on `--dur-base` with `--ease-out`, the curve a
 view arrives on (above), so the whole switch takes 150ms at a desk and 200ms on
@@ -1307,7 +1309,8 @@ switch lands at once: the timing sits inside `no-preference`, and the script
 checks `matchMedia` and starts no transition.
 `tests/components/seating/SeatingPage.browser.test.tsx` reads each name while
 the switch runs and `none` outside it, the timing of every group and picture,
-the Not seated column sliding while the event picker holds, the bars' live
+the Not seated column sliding while the event picker holds, the column beside
+it moving the same distance, the bars' live
 picture on top, the room in the new picture, two quick switches, reduced motion
 and a browser with no `startViewTransition`; `tests/lib/seating-swap.dom.test.ts`
 holds the class to the switch's life.

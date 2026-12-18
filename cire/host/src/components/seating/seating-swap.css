@@ -2,11 +2,12 @@
  *
  * The switch runs inside `document.startViewTransition`. The parts both views
  * show keep a name of their own, so each holds its place, or slides to its new
- * one when the add-table form above it comes or goes; the rest of the panel —
- * the table cards or the room — cross-fades in the root picture. The view bar
- * and the phone's tab bar are named too: their old picture is dropped and the
- * live one shows at once, above every moving part, so the tab glass glides as
- * it always does and no part slides over a bar.
+ * one when the add-table form above it comes or goes. The column beside Not
+ * seated is one of them: it slides with Not seated as one row, and the table
+ * cards and the room cross-fade inside it. The view bar and the phone's tab
+ * bar are named too: their old picture is dropped and the live one shows at
+ * once, above every moving part, so the tab glass glides as it always does and
+ * no part slides over a bar.
  *
  * Scoped to `:root.cire-seating-swap`, which the script sets only while its own
  * transition runs, so the theme cross-fade (`styles/global.css`) and the Gilded
@@ -37,6 +38,10 @@
 
 :root.cire-seating-swap [data-seating-part="unseated"] {
   view-transition-name: cire-seating-unseated;
+}
+
+:root.cire-seating-swap [data-seating-part="main"] {
+  view-transition-name: cire-seating-main;
 }
 
 :root.cire-seating-swap [data-view-bar] {

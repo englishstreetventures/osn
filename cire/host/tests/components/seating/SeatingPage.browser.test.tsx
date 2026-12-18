@@ -41,6 +41,7 @@ const PARTS = {
   status: "cire-seating-status",
   review: "cire-seating-review",
   unseated: "cire-seating-unseated",
+  main: "cire-seating-main",
 } as const;
 
 const EVENT = {
@@ -162,12 +163,23 @@ function transitionAnimations() {
 
 const pseudo = (selector: string) => getComputedStyle(root(), selector);
 
-function slides(animations: Animation[], name: string): boolean {
+function frames(animations: Animation[], name: string) {
   const group = animations.find(
     (a) => (a.effect as KeyframeEffect).pseudoElement === `::view-transition-group(${name})`,
   );
-  const frames = (group!.effect as KeyframeEffect).getKeyframes();
-  return frames[0]!.transform !== frames.at(-1)!.transform;
+  return (group!.effect as KeyframeEffect).getKeyframes();
+}
+
+function slides(animations: Animation[], name: string): boolean {
+  const run = frames(animations, name);
+  return run[0]!.transform !== run.at(-1)!.transform;
+}
+
+function shift(animations: Animation[], name: string): [number, number] {
+  const run = frames(animations, name);
+  const from = new DOMMatrix(String(run[0]!.transform));
+  const to = new DOMMatrix(String(run.at(-1)!.transform));
+  return [to.e - from.e, to.f - from.f];
 }
 
 async function unhandledRejections(body: () => Promise<void>): Promise<unknown[]> {
@@ -247,6 +259,12 @@ describe("the List ↔ Floor switch", () => {
       expect(Math.max(...ends)).toBe(baseMs);
 
       expect(slides(running, PARTS.unseated), "Not seated slides up as the form goes").toBe(true);
+      const [rowX, rowY] = shift(running, PARTS.unseated);
+      const [mainX, mainY] = shift(running, PARTS.main);
+      expect(
+        [Math.abs(mainX - rowX) <= 1, Math.abs(mainY - rowY) <= 1],
+        "the column beside Not seated moves with it, one row",
+      ).toEqual([true, true]);
       expect(slides(running, PARTS.event), "the event picker holds its place").toBe(false);
 
       for (const name of ["cire-seating-bar", ...(tabBar ? ["cire-seating-tab-bar"] : [])]) {
