@@ -1,5 +1,13 @@
 # @cire/host
 
+## 0.66.25
+
+### Patch Changes
+
+- Updated dependencies [97ef377]
+  - @shared/ui@0.30.0
+  - @cire/ui@0.7.13
+
 ## 0.66.24
 
 ### Patch Changes

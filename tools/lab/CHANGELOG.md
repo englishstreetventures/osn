@@ -1,5 +1,15 @@
 # @tools/lab
 
+## 0.4.16
+
+### Patch Changes
+
+- 97ef377: UsernameInput shows its @ inside the field, muted until the person types. Its wrapper is now the control box (`controlBoxClass`, new in `control.ts` with `controlInnerClass`), so the @ and the handle read as one word on a rounded field or a pill, and `class` now reaches that box. `Input` exports `FACE_ATTRIBUTES`; its own classes do not change. The lab's `Username` story shows empty and filled fields on the ground and ink fills, rounded and as a pill.
+- Updated dependencies [97ef377]
+  - @shared/ui@0.30.0
+  - @cire/ui@0.7.13
+  - @osn/auth-ui@7.8.11
+
 ## 0.4.15
 
 ### Patch Changes
