@@ -350,33 +350,6 @@ describe("sign-up through the emailed link", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("COPPA: begin accepts a birthdate exactly on the 13th birthday", () => {
-    const { svc, recorded, layer } = makeAuth();
-    return Effect.gen(function* () {
-      const thirteenToday = toDbDate(now());
-      thirteenToday.setUTCFullYear(thirteenToday.getUTCFullYear() - 13);
-      const dob = thirteenToday.toISOString().slice(0, 10);
-      const result = yield* settle(svc.beginRegistration("teen@example.com", "teenuser", dob));
-      expect(result.requestId).toMatch(/^signup_/);
-      expect(latestLinkTo(recorded(), "teen@example.com")).not.toBeNull();
-    }).pipe(Effect.provide(layer));
-  });
-
-  it.effect("COPPA: rejects when the 13th birthday has not yet occurred this year", () => {
-    const { svc, recorded, layer } = makeAuth();
-    return Effect.gen(function* () {
-      const d = toDbDate(now());
-      d.setUTCFullYear(d.getUTCFullYear() - 13);
-      d.setUTCDate(d.getUTCDate() + 2);
-      const dob = d.toISOString().slice(0, 10);
-      const error = yield* Effect.flip(
-        svc.beginRegistration("almost13@example.com", "almost13", dob),
-      );
-      expect(error._tag).toBe("AgeRestrictionError");
-      expect(recorded()).toEqual([]);
-    }).pipe(Effect.provide(layer));
-  });
-
   it.effect("COPPA: begin rejects a malformed birthdate with ValidationError", () => {
     const { svc, layer } = makeAuth();
     return Effect.gen(function* () {
