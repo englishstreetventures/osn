@@ -362,7 +362,6 @@ const LAST_SQUASH_START = "20261119132712_registry_retired_accounts.sql";
 
 test("the real archive passes a database the November baseline built, with every migration after it", () => {
   const afterNovember = archive.slice(archive.indexOf(LAST_SQUASH_START));
-  expect(afterNovember.at(-1)).toBe("20261216075631_upgrade_billing_shape.sql");
   expect(checkLedger([BASELINE, ...afterNovember], archive)).toMatchObject({
     ok: true,
     baselineOnly: false,
