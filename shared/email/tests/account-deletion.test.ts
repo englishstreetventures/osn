@@ -1,3 +1,4 @@
+import { Temporal } from "@shared/temporal";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { renderTemplate } from "../src/templates";
@@ -7,7 +8,7 @@ import type {
   OrganisationOwnershipReceivedData,
 } from "../src/templates";
 
-const DELETES_AT = Date.UTC(2026, 10, 23, 14, 5) / 1_000;
+const DELETES_AT = Temporal.Instant.from("2026-11-23T14:05:00Z").epochMilliseconds / 1_000;
 
 const scheduled: AccountDeletionScheduledData = {
   instanceName: "Acme",
@@ -23,7 +24,7 @@ const scheduled: AccountDeletionScheduledData = {
     {
       label: "You host 1 upcoming event.",
       outcome: "Cancelled and kept for its guests.",
-      keptUntil: Date.UTC(2026, 11, 7) / 1_000,
+      keptUntil: Temporal.Instant.from("2026-12-07T00:00:00Z").epochMilliseconds / 1_000,
     },
   ],
 };
@@ -50,12 +51,12 @@ describe("account-deletion-scheduled", () => {
   it("names the UTC day either side of midnight UTC", () => {
     const late = renderTemplate("account-deletion-scheduled", {
       ...scheduled,
-      deletesAt: Date.UTC(2026, 10, 23, 23, 30) / 1_000,
+      deletesAt: Temporal.Instant.from("2026-11-23T23:30:00Z").epochMilliseconds / 1_000,
     });
     expect(late.text).toContain("on or shortly after 23 November 2026 (UTC)");
     const early = renderTemplate("account-deletion-scheduled", {
       ...scheduled,
-      deletesAt: Date.UTC(2026, 10, 24, 0, 30) / 1_000,
+      deletesAt: Temporal.Instant.from("2026-11-24T00:30:00Z").epochMilliseconds / 1_000,
     });
     expect(early.text).toContain("on or shortly after 24 November 2026 (UTC)");
   });
@@ -116,12 +117,12 @@ describe("account-deletion-cancelled", () => {
 const deleted: AccountDeletedData = {
   instanceName: "Acme",
   handles: ["ada", "ada_work"],
-  handlesHeldUntil: Date.UTC(2026, 11, 23, 14, 5) / 1_000,
+  handlesHeldUntil: Temporal.Instant.from("2026-12-23T14:05:00Z").epochMilliseconds / 1_000,
   kept: [
     {
       app: "Pulse",
       what: "Your event <b>Launch</b>, for its guests.",
-      erasedOn: Date.UTC(2026, 11, 7) / 1_000,
+      erasedOn: Temporal.Instant.from("2026-12-07T00:00:00Z").epochMilliseconds / 1_000,
       requestUrl: "https://pulse.example.test/request",
     },
   ],
@@ -170,7 +171,7 @@ describe("account-deleted", () => {
         {
           app: "Pulse",
           what: "2 events you hosted, shown to their guests as cancelled",
-          erasedOn: Date.UTC(2026, 11, 7) / 1_000,
+          erasedOn: Temporal.Instant.from("2026-12-07T00:00:00Z").epochMilliseconds / 1_000,
           requestUrl: "https://pulse.example.test/request",
         },
       ],
@@ -208,7 +209,7 @@ const received: OrganisationOwnershipReceivedData = {
   instanceName: "Acme",
   organisationHandle: "adaco",
   declineUrl: "https://app.example.test/organisations/adaco?decline=1",
-  declineUntil: Date.UTC(2026, 11, 23, 14, 5) / 1_000,
+  declineUntil: Temporal.Instant.from("2026-12-23T14:05:00Z").epochMilliseconds / 1_000,
   cause: "owner_deleted",
 };
 
@@ -218,7 +219,12 @@ describe("organisation-ownership-received", () => {
     expect(out.text).toContain("@adaco");
     expect(out.text).toContain("deleted their account");
     expect(out.text).toContain("https://app.example.test/organisations/adaco?decline=1");
-    expect(out.text).toContain("23 December 2026");
+    expect(out.text).toContain("before 23 December 2026 at 14:05 UTC.");
+    const early = renderTemplate("organisation-ownership-received", {
+      ...received,
+      declineUntil: Temporal.Instant.from("2026-12-23T04:07:00Z").epochMilliseconds / 1_000,
+    });
+    expect(early.text).toContain("before 23 December 2026 at 04:07 UTC.");
   });
 
   it("says why when the one before declined it", () => {

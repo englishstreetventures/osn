@@ -257,7 +257,7 @@ describe("the stored account", () => {
     const fetches = stubFetch(() => json(503, { error: "upstream" }));
     const storage = createEphemeralStorage();
     write(storage, { hasSession: true, activeProfileId: DEFAULT });
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "Temporal"] });
 
     const loading = run(page(storage), (auth) => auth.loadSession());
     for (let turn = 0; turn < 100 && vi.getTimerCount() === 0; turn++) {

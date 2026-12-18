@@ -103,7 +103,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
   vi.setSystemTime(NOW);
 });
 

@@ -1,3 +1,4 @@
+import { Temporal } from "@shared/temporal";
 import { Data, Effect, Schema } from "effect";
 
 import { DeletionRecord, type DeletionRecordKind, type R2BucketLike } from "./deletion-records";
@@ -18,7 +19,7 @@ export interface DeletionRecordBucket extends R2BucketLike {
     limit?: number;
   }): Promise<DeletionRecordListing>;
   get(key: string): Promise<{ text(): Promise<string> } | null>;
-  head(key: string): Promise<{ readonly uploaded: Date } | null>;
+  head(key: string): Promise<{ readonly uploaded: Pick<Date, "getTime"> } | null>;
 }
 
 /**
@@ -27,10 +28,11 @@ export interface DeletionRecordBucket extends R2BucketLike {
  * server, which has no R2.
  */
 export function memoryDeletionRecordBucket(): DeletionRecordBucket {
-  const objects = new Map<string, { body: string; uploaded: Date }>();
+  const objects = new Map<string, { body: string; uploaded: Pick<Date, "getTime"> }>();
   return {
     put: async (key, value) => {
-      objects.set(key, { body: value, uploaded: new Date() });
+      const ms = Temporal.Now.instant().epochMilliseconds;
+      objects.set(key, { body: value, uploaded: { getTime: () => ms } });
       return {};
     },
     delete: async (key) => {
@@ -399,7 +401,7 @@ export const SWEEP_STOP_TIMEOUT_MS = 5_000;
 /** Whether the stop object is in the bucket, as the bucket answers. */
 export const readSweepStop = (
   bucket: Pick<DeletionRecordBucket, "head">,
-): Effect.Effect<{ readonly uploaded: Date } | null, ReplayStoreError> =>
+): Effect.Effect<{ readonly uploaded: Pick<Date, "getTime"> } | null, ReplayStoreError> =>
   Effect.tryPromise({
     try: () => bucket.head(SWEEP_STOP_KEY),
     catch: () => new ReplayStoreError({ op: "head" }),

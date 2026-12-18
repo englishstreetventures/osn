@@ -856,7 +856,7 @@ describe("StepUpDialog — the sheet", () => {
   });
 
   it("a Resend still out when the person went back writes nothing into the next wait", async () => {
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date", "Temporal"] });
     try {
       const resend = held<{ status: "sent" | "limit" | "expired" }>();
       stub.emailBegin.mockResolvedValueOnce(LINK_REQUEST).mockResolvedValueOnce(LINK_REQUEST_2);
@@ -880,7 +880,7 @@ describe("StepUpDialog — the sheet", () => {
   });
 
   it("a Resend that fails after the person went back writes nothing into the next wait", async () => {
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date", "Temporal"] });
     try {
       const failing = refused();
       stub.emailBegin.mockResolvedValueOnce(LINK_REQUEST).mockResolvedValueOnce(LINK_REQUEST_2);
@@ -905,7 +905,7 @@ describe("StepUpDialog — the sheet", () => {
 
   describe("Resend on the wait still on screen", () => {
     beforeEach(() => {
-      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date", "Temporal"] });
       stub.emailBegin.mockResolvedValue(LINK_REQUEST);
       stub.emailStatus.mockReturnValue(new Promise(() => {}));
     });
@@ -948,7 +948,7 @@ describe("StepUpDialog — the sheet", () => {
 
     it("when sent, keeps the same request and polls it again two seconds on", async () => {
       vi.useFakeTimers({
-        toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout", "Date"],
+        toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout", "Date", "Temporal"],
       });
       stub.emailStatus.mockRejectedValueOnce(new Error("down"));
       stub.emailResend.mockResolvedValueOnce({ status: "sent" });

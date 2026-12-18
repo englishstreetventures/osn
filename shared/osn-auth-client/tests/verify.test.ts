@@ -1,3 +1,4 @@
+import { Temporal } from "@shared/temporal";
 import { SignJWT, generateKeyPair, exportJWK } from "jose";
 import { describe, expect, it, beforeAll, beforeEach } from "vitest";
 
@@ -77,7 +78,7 @@ describe("extractClaims", () => {
   });
 
   it("returns null for expired token", async () => {
-    const past = Math.floor(Date.now() / 1000) - 120;
+    const past = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000) - 120;
     const token = await new SignJWT({})
       .setProtectedHeader({ alg: "ES256", kid })
       .setSubject("usr_alice")
@@ -185,7 +186,7 @@ describe("extractClaims — negative + rotation paths", () => {
   });
 
   it("expired token → null with NO refresh fetch", async () => {
-    const past = Math.floor(Date.now() / 1000) - 120;
+    const past = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000) - 120;
     const token = await new SignJWT({})
       .setProtectedHeader({ alg: "ES256", kid: kidA })
       .setSubject("usr_a")
@@ -339,7 +340,7 @@ describe("extractClaims — negative + rotation paths", () => {
   });
 
   it("token expired 10s ago → still accepted (within 30s clockTolerance)", async () => {
-    const now = Math.floor(Date.now() / 1000);
+    const now = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
     const token = await new SignJWT({})
       .setProtectedHeader({ alg: "ES256", kid: kidA })
       .setSubject("usr_a")
@@ -352,7 +353,7 @@ describe("extractClaims — negative + rotation paths", () => {
   });
 
   it("token issued 10s in the future → accepted (nbf/iat within 30s skew)", async () => {
-    const now = Math.floor(Date.now() / 1000);
+    const now = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
     const token = await new SignJWT({})
       .setProtectedHeader({ alg: "ES256", kid: kidA })
       .setSubject("usr_a")
@@ -366,7 +367,7 @@ describe("extractClaims — negative + rotation paths", () => {
   });
 
   it("token expired 60s ago → rejected (outside 30s clockTolerance)", async () => {
-    const now = Math.floor(Date.now() / 1000);
+    const now = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
     const token = await new SignJWT({})
       .setProtectedHeader({ alg: "ES256", kid: kidA })
       .setSubject("usr_a")

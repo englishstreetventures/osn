@@ -141,7 +141,7 @@ describe("DateTimeFormat", () => {
 
 describe("the package's entries", () => {
   const manifest = JSON.parse(readFileSync(join(PACKAGE, "package.json"), "utf8")) as {
-    readonly exports: Readonly<Record<string, string>>;
+    readonly exports: Readonly<Record<string, unknown>>;
     readonly imports: Readonly<Record<string, Readonly<Record<string, string>>>>;
   };
   const importsOf = (file: string): string[] =>
@@ -151,7 +151,8 @@ describe("the package's entries", () => {
       .toSorted();
 
   test("route workerd first, then development, then everything else", () => {
-    expect(manifest.exports).toEqual({ ".": "./src/index.ts" });
+    expect(Object.keys(manifest.exports)).toEqual([".", "./now"]);
+    expect(manifest.exports["."]).toBe("./src/index.ts");
     expect(Object.entries(manifest.imports["#implementation"] ?? {})).toEqual([
       ["workerd", "./src/implementation/workerd.ts"],
       ["development", "./src/implementation/development.ts"],

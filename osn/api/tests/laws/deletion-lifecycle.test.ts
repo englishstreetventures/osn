@@ -307,7 +307,7 @@ const toModel = (w: World, e: Event): AcctEv | HoldEv => {
 };
 
 async function expectModelAgrees(trace: ReadonlyArray<Event>): Promise<void> {
-  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
   try {
     const w = await world();
     for (const [i, e] of trace.entries()) {

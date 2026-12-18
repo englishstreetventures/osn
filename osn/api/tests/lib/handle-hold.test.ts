@@ -182,7 +182,7 @@ describe.each(SITES)("a held handle at $site", ({ attempt, taken, free }) => {
   });
 
   it.effect("is admitted from the second of its release", () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
     vi.setSystemTime(new Date("2030-06-01T10:00:00.000Z"));
     const sites = makeSites();
     return Effect.gen(function* () {
@@ -219,7 +219,7 @@ const erasedHolder = (sites: Sites) =>
 
 describe.each(SITES)("the hold a hard delete wrote, at $site", ({ attempt, taken, free }) => {
   it.effect("refuses the handle the second before its release", () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
     const sites = makeSites();
     return Effect.gen(function* () {
       const releaseAt = yield* erasedHolder(sites);
@@ -229,7 +229,7 @@ describe.each(SITES)("the hold a hard delete wrote, at $site", ({ attempt, taken
   });
 
   it.effect("admits it from the second of its release", () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
     const sites = makeSites();
     return Effect.gen(function* () {
       const releaseAt = yield* erasedHolder(sites);

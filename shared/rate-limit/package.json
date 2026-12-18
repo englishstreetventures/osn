@@ -1,6 +1,6 @@
 {
   "name": "@shared/rate-limit",
-  "version": "0.4.4",
+  "version": "0.4.5",
   "private": true,
   "type": "module",
   "author": "English Street Ventures Pty Ltd",
@@ -20,5 +20,8 @@
   "devDependencies": {
     "@shared/typescript-config": "workspace:*",
     "vitest": "5.1.2"
+  },
+  "dependencies": {
+    "@shared/temporal": "workspace:*"
   }
 }

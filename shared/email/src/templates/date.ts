@@ -1,3 +1,5 @@
+import { Temporal } from "@shared/temporal";
+
 const MONTHS = [
   "January",
   "February",
@@ -13,10 +15,14 @@ const MONTHS = [
   "December",
 ] as const;
 
+/** The moment `unixSeconds` names, as a wall-clock time in UTC. */
+export const inUtc = (unixSeconds: number): Temporal.ZonedDateTime =>
+  Temporal.Instant.fromEpochMilliseconds(Math.trunc(unixSeconds * 1_000)).toZonedDateTimeISO("UTC");
+
 /** "23 November 2026": the date in UTC. */
 export const utcDate = (unixSeconds: number): string => {
-  const at = new Date(unixSeconds * 1_000);
-  return `${at.getUTCDate()} ${MONTHS[at.getUTCMonth()]} ${at.getUTCFullYear()}`;
+  const at = inUtc(unixSeconds);
+  return `${at.day} ${MONTHS[at.month - 1]} ${at.year}`;
 };
 
 /**

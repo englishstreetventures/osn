@@ -1,6 +1,6 @@
 {
   "name": "@shared/infra",
-  "version": "0.20.0",
+  "version": "0.20.1",
   "private": true,
   "license": "UNLICENSED",
   "author": "English Street Ventures Pty Ltd",
@@ -42,6 +42,7 @@
     "unplugin": "3.7.0"
   },
   "devDependencies": {
+    "@shared/temporal": "workspace:*",
     "@shared/typescript-config": "workspace:*",
     "mime": "4.0.7",
     "vitest": "5.1.2"

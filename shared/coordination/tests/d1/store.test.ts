@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { Temporal } from "@shared/temporal";
 import { Miniflare } from "miniflare";
 
 import { MAX_TTL_MS } from "../../src/client";
@@ -75,9 +76,10 @@ const guess = (name: string) => call<{ value: string | null; n: number }>(name, 
 const EMPTY: StoreDump = { keys: [], alarm: null };
 
 async function until(check: () => Promise<boolean>, what: string, timeoutMs = 5_000) {
-  const deadline = Date.now() + timeoutMs;
+  const deadline = Temporal.Now.instant().epochMilliseconds + timeoutMs;
   while (!(await check())) {
-    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+    if (Temporal.Now.instant().epochMilliseconds > deadline)
+      throw new Error(`timed out waiting for ${what}`);
     await elapse(25);
   }
 }
@@ -225,7 +227,7 @@ describe("CoordinationStore", () => {
       expect(await call<string | null>(name, "read")).toBe("new");
       const { keys, alarm } = await dump(name);
       expect(keys).toEqual(["entry"]);
-      expect(alarm).toBeGreaterThan(Date.now() + 50_000);
+      expect(alarm).toBeGreaterThan(Temporal.Now.instant().epochMilliseconds + 50_000);
     },
     TEST_TIMEOUT_MS,
   );

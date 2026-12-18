@@ -1,5 +1,12 @@
 # @cire/billing
 
+## 0.2.2
+
+### Patch Changes
+
+- @shared/billing@0.6.2
+  - @shared/billing-worker@0.4.2
+
 ## 0.2.1
 
 ### Patch Changes

@@ -277,9 +277,9 @@ describe("a rotation and the requests that land between its statements", () => {
       const insert = h.hold(/^insert into "sessions"/);
       const refresh = yield* Effect.forkChild(Effect.result(auth.refreshTokens(t1)));
       yield* Effect.promise(() => insert.reached);
-      const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + ROTATION_GRACE_MS + 1_000);
+      vi.setSystemTime(Date.now() + ROTATION_GRACE_MS + 1_000);
       yield* Effect.result(auth.refreshTokens(t0));
-      clock.mockRestore();
+      vi.useRealTimers();
       insert.release();
 
       expect((yield* Fiber.join(refresh))._tag).toBe("Failure");

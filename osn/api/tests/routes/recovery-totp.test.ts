@@ -202,7 +202,7 @@ describe("POST /login/recovery/totp/complete", () => {
   });
 
   it("refuses a second TOTP recovery inside the cooldown", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
     const cooldown = vi.spyOn(metrics, "metricRecoveryCooldown");
     try {
       const { app, secret } = await seedEnrolled("rt-again@example.com", "rtagain");

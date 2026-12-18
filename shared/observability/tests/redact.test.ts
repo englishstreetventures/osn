@@ -235,6 +235,7 @@ describe("redact", () => {
   });
 
   it("preserves Date values", () => {
+    // oxlint-disable-next-line house/no-date -- redact takes a Date
     const now = new Date();
     const input = { createdAt: now, email: "a@b.com" };
     const out = redact(input) as { createdAt: Date; email: string };

@@ -18,6 +18,7 @@ import { Credentials } from "@alchemy.run/cloudflare";
 import { CloudflareEnvironment } from "@alchemy.run/cloudflare/CloudflareEnvironment";
 import * as D1 from "@alchemy.run/cloudflare/D1/Database";
 import * as BunServices from "@effect/platform-bun/BunServices";
+import { Temporal } from "@shared/temporal";
 import * as Provider from "alchemy/Provider";
 import { Cause, Effect, Exit, Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -528,7 +529,7 @@ describe.skipIf(!TIER)(
           expect(writes(api.sent)).toEqual([
             "CREATE TABLE conversion_probe (id INTEGER PRIMARY KEY, note TEXT NOT NULL);\n" +
               "INSERT INTO conversion_probe (note) VALUES ('applied once');\n" +
-              `INSERT INTO "__alchemy_migrations" (hash, created_at, name, applied_at) VALUES ('${migrated.migrationsHashes[PROBE]}', ${Date.UTC(2999, 11, 31, 23, 59, 59)}, '${PROBE}', datetime('now'));`,
+              `INSERT INTO "__alchemy_migrations" (hash, created_at, name, applied_at) VALUES ('${migrated.migrationsHashes[PROBE]}', ${Temporal.Instant.from("2999-12-31T23:59:59Z").epochMilliseconds}, '${PROBE}', datetime('now'));`,
           ]);
           api.sent.length = 0;
           value(await reconcile(api.fetch, news, migrated));
@@ -1137,14 +1138,17 @@ for (const [key, over, make] of SQUASH_LIVE_DIRECTORIES) {
       const [, year, month, day, hour, minute, second] =
         /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})_/.exec(name) ?? [];
       expect(second, `${name} is not timestamped`).toBeDefined();
-      return Date.UTC(
-        Number(year),
-        Number(month) - 1,
-        Number(day),
-        Number(hour),
-        Number(minute),
-        Number(second),
-      );
+      return Temporal.PlainDateTime.from(
+        {
+          year: Number(year),
+          month: Number(month),
+          day: Number(day),
+          hour: Number(hour),
+          minute: Number(minute),
+          second: Number(second),
+        },
+        { overflow: "reject" },
+      ).toZonedDateTime("UTC").epochMilliseconds;
     };
 
     const appliedAs = (

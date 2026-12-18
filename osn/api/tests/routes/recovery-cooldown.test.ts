@@ -527,7 +527,7 @@ describe("POST /recovery/disown", () => {
     });
     const late = await recoverAndEnrol(h3, "dis-late@example.com", "dislate");
     const mark = disownOutcomes.length;
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
     try {
       vi.setSystemTime(Date.now() + RECOVERY_DISOWN_TTL_MS + 60_000);
       const expired = await post(h3.app, "/recovery/disown", { token: late.token });

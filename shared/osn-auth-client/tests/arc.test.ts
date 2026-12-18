@@ -1,5 +1,6 @@
 import { mintArcKid, readArcKeyAsk, type ArcKidSecrets } from "@shared/crypto/arc-kid";
 import { signArcToken } from "@shared/crypto/jwk";
+import { Temporal } from "@shared/temporal";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -31,7 +32,11 @@ const MAX_KEY_LIFE_SECONDS = 4 * 3_600 + 300;
 
 function answer(ask: string | null): Record<string, unknown>[] {
   if (ask === null || wholeList) return published;
-  const id = readArcKeyAsk(ask, Math.floor(Date.now() / 1000), MAX_KEY_LIFE_SECONDS);
+  const id = readArcKeyAsk(
+    ask,
+    Math.floor(Temporal.Now.instant().epochMilliseconds / 1000),
+    MAX_KEY_LIFE_SECONDS,
+  );
   if (id === null) return [];
   return published.filter(
     (key) => typeof key.kid === "string" && (key.kid === id || key.kid.startsWith(`${id}.`)),
@@ -39,7 +44,7 @@ function answer(ask: string | null): Record<string, unknown>[] {
 }
 
 async function osnKey(
-  expiresAt = Math.floor(Date.now() / 1000) + 3600,
+  expiresAt = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000) + 3600,
   osnHolds: ArcKidSecrets = HOLDS["the kid secret"],
 ) {
   const pair = await generateKeyPair("ES256");
@@ -176,7 +181,7 @@ describe("verifyOsnArcToken", () => {
   it("refuses an expired token", async () => {
     const key = await osnKey();
     published.push(key.jwk);
-    const past = Math.floor(Date.now() / 1000) - 3600;
+    const past = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000) - 3600;
     const jwt = await new SignJWT({ scope: SCOPE })
       .setProtectedHeader({ alg: "ES256", kid: key.kid })
       .setIssuer("osn-api")
@@ -207,7 +212,7 @@ describe("verifyOsnArcToken", () => {
       const key = await osnKey();
       published.push(key.jwk);
       const [uuid, expiry] = key.kid.split(".");
-      const now = Math.floor(Date.now() / 1000);
+      const now = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
       for (const kid of [
         `${uuid}.${expiry}`,
         `${uuid}.${expiry}.${"A".repeat(22)}`,
@@ -261,7 +266,10 @@ describe("verifyOsnArcToken", () => {
     it("admits a kid with no MAC when this app's secret is too short to key one", async () => {
       const holds = { kidSecret: "s".repeat(31) };
       const pair = await generateKeyPair("ES256");
-      const kid = await mintArcKid(holds, Math.floor(Date.now() / 1000) + 3600);
+      const kid = await mintArcKid(
+        holds,
+        Math.floor(Temporal.Now.instant().epochMilliseconds / 1000) + 3600,
+      );
       expect(kid.split(".")).toHaveLength(2);
       published.push({ ...(await exportJWK(pair.publicKey)), kid, alg: "ES256", use: "sig" });
       expect(await verify(await token({ privateKey: pair.privateKey, kid }), holds)).toEqual({
@@ -271,7 +279,10 @@ describe("verifyOsnArcToken", () => {
 
     it("skips the check when this app holds no secret", async () => {
       const pair = await generateKeyPair("ES256");
-      const kid = await mintArcKid(HOLDS.nothing, Math.floor(Date.now() / 1000) + 3600);
+      const kid = await mintArcKid(
+        HOLDS.nothing,
+        Math.floor(Temporal.Now.instant().epochMilliseconds / 1000) + 3600,
+      );
       published.push({ ...(await exportJWK(pair.publicKey)), kid, alg: "ES256", use: "sig" });
       expect(
         await verify(await token({ privateKey: pair.privateKey, kid }), HOLDS.nothing),
@@ -467,18 +478,18 @@ describe("asking osn-api for one key", () => {
     const key = await osnKey();
     published.push(key.jwk);
     const header = await token(key);
-    const start = Date.now();
-    const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    const start = Temporal.Now.instant().epochMilliseconds;
+    vi.setSystemTime(start);
     try {
       expect(await verify(header)).toEqual({ ok: true });
-      clock.mockReturnValue(start + 4 * 60_000 - 1_000);
+      vi.setSystemTime(start + 4 * 60_000 - 1_000);
       expect(await verify(header)).toEqual({ ok: true });
       expect(fetches).toBe(1);
-      clock.mockReturnValue(start + 4 * 60_000 + 1_000);
+      vi.setSystemTime(start + 4 * 60_000 + 1_000);
       expect(await verify(header)).toEqual({ ok: true });
       expect(fetches).toBe(2);
     } finally {
-      clock.mockRestore();
+      vi.useRealTimers();
     }
   });
 
@@ -486,25 +497,25 @@ describe("asking osn-api for one key", () => {
     const key = await osnKey();
     published.push(key.jwk);
     const header = await token(key);
-    const start = Date.now();
-    const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    const start = Temporal.Now.instant().epochMilliseconds;
+    vi.setSystemTime(start);
     let release!: () => void;
     hold = new Promise((resolve) => (release = resolve));
     try {
       const first = verify(header);
       await vi.waitFor(() => expect(fetches).toBe(1));
-      clock.mockReturnValue(start + 10_000);
+      vi.setSystemTime(start + 10_000);
       release();
       expect(await first).toEqual({ ok: true });
       hold = null;
-      clock.mockReturnValue(start + 4 * 60_000 - 1);
+      vi.setSystemTime(start + 4 * 60_000 - 1);
       expect(await verify(header)).toEqual({ ok: true });
       expect(fetches).toBe(1);
-      clock.mockReturnValue(start + 4 * 60_000);
+      vi.setSystemTime(start + 4 * 60_000);
       expect(await verify(header)).toEqual({ ok: true });
       expect(fetches).toBe(2);
     } finally {
-      clock.mockRestore();
+      vi.useRealTimers();
     }
   });
 

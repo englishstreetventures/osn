@@ -348,7 +348,7 @@ describe("Send after a rate limit", () => {
     });
     await waitFor(() => expect(send(dialog).disabled).toBe(false));
 
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date", "Temporal"] });
     await userEvent.click(send(dialog));
     await vi.waitUntil(() => /Try again in/.test(countdown(send(dialog)) ?? ""));
 
@@ -387,7 +387,7 @@ describe("Send's countdown", () => {
     await waitFor(() => expect(send(dialog).disabled).toBe(false));
     await settle();
 
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date", "Temporal"] });
     await userEvent.click(send(dialog));
     await vi.waitUntil(() => /Try again in/.test(countdown(send(dialog)) ?? ""));
     const cancel = () => within(dialog).getByRole("button", { name: "Cancel" });

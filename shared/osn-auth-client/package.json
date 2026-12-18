@@ -1,6 +1,6 @@
 {
   "name": "@shared/osn-auth-client",
-  "version": "0.9.2",
+  "version": "0.9.3",
   "private": true,
   "type": "module",
   "author": "English Street Ventures Pty Ltd",
@@ -26,6 +26,7 @@
   },
   "dependencies": {
     "@shared/crypto": "workspace:*",
+    "@shared/temporal": "workspace:*",
     "jose": "6.2.19"
   },
   "devDependencies": {

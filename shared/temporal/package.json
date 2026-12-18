@@ -1,6 +1,6 @@
 {
   "name": "@shared/temporal",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "author": "English Street Ventures Pty Ltd",
@@ -10,7 +10,11 @@
     "url": "git+https://github.com/englishstreetventures/osn.git"
   },
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./now": {
+      "workerd": "./src/now/workerd.ts",
+      "default": "./src/now/default.ts"
+    }
   },
   "imports": {
     "#implementation": {
