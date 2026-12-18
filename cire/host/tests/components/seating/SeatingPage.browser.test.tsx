@@ -1,6 +1,6 @@
 import { cleanup, screen, waitFor } from "@tools/solid-testing";
 import { flush } from "solid-js";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
 import "../../../src/styles/global.css";
@@ -111,10 +111,18 @@ const json = (body: unknown) =>
     headers: { "Content-Type": "application/json" },
   });
 
-function route() {
+const LONG_CHART = {
+  ...CHART,
+  tables: Array.from({ length: 12 }, (_, i) => table(`Table ${i + 1}`, i)),
+  guests: Array.from({ length: 36 }, (_, i) =>
+    guest(`g_${i}`, `Guest${i}`, i < 26 ? { tableId: `Table ${(i % 12) + 1}` } : {}),
+  ),
+};
+
+function route(chart: object = CHART) {
   authFetch.mockImplementation(async (input: unknown) => {
     const path = String(input).split("?")[0]!;
-    if (path.includes("/seating")) return json(CHART);
+    if (path.includes("/seating")) return json(chart);
     if (path.endsWith("/events")) return json([EVENT]);
     if (path.endsWith("/changes/head")) return json({ revision: "rev_1" });
     return json({});
@@ -348,4 +356,55 @@ describe("the List ↔ Floor switch with no transition", () => {
     }
     expect(errors).toEqual([]);
   });
+});
+
+describe("the seating page under the stuck view bar", () => {
+  const frames = async () => {
+    for (let i = 0; i < 3; i++) await new Promise((done) => requestAnimationFrame(done));
+  };
+  const rect = (el: Element) => el.getBoundingClientRect();
+
+  for (const viewport of VIEWPORTS) {
+    for (const view of ["list", "floor"] as const) {
+      it(`leaves no focused control under the bar, ${view} at ${viewport.name}`, async () => {
+        await page.viewport(viewport.width, viewport.height);
+        route(LONG_CHART);
+        renderOrganiserPage({ module: "seating", sub: view });
+        await screen.findByText(/^Needs review/);
+        await waitFor(() =>
+          expect(
+            view === "list" ? screen.queryByRole("button", { name: "Add table" }) : floorPlan(),
+          ).not.toBeNull(),
+        );
+        await document.fonts.ready;
+        const room = document.createElement("div");
+        room.style.height = "100vh";
+        document.body.append(room);
+        onTestFinished(() => room.remove());
+        const bar = document.querySelector("[data-view-bar]")!;
+        const targets = [
+          ...document.querySelectorAll<HTMLElement | SVGElement>(
+            view === "list"
+              ? "[data-seating-part='unseated'] button, section[data-table-id] button"
+              : "[data-floor-frame] [role='button']",
+          ),
+        ];
+        window.scrollTo(0, 300);
+        await frames();
+        const foot = rect(bar).bottom;
+        const target = targets.find((t) => rect(t).top > foot + 40);
+        expect(target, "a control below the bar").toBeDefined();
+        window.scrollTo(0, scrollY + rect(target!).top - (foot - 12));
+        await frames();
+        expect(rect(target!).top, "the control starts under the bar").toBeLessThan(foot);
+
+        target!.focus();
+        await frames();
+        expect(document.activeElement).toBe(target);
+        expect(rect(target!).top, "the focused control clears the bar").toBeGreaterThanOrEqual(
+          rect(bar).bottom - 1,
+        );
+      });
+    }
+  }
 });
