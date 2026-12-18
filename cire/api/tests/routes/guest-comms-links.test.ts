@@ -9,7 +9,6 @@ import {
   weddings,
 } from "@cire/db";
 import {
-  type DeletionRecord,
   type DeletionRecordStore,
   memoryDeletionRecordStore,
   r2DeletionRecordStore,
@@ -1583,18 +1582,18 @@ describe("guest comms links", () => {
 
   describe("the record an unsubscribe leaves outside the database", () => {
     const recorded = (store: ReturnType<typeof memoryDeletionRecordStore>) =>
-      store.records().map((record) => ({ ...record, at: Math.floor(record.at / 1_000) * 1_000 }));
-    const unsubscribedRecord = async (
-      address: string,
-      osnAccountId: string | null,
-      at: Date,
-    ): Promise<DeletionRecord> => ({
-      v: 1,
-      kind: "guest_unsubscribed",
-      at: at.getTime(),
-      weddingId: W,
-      mailbox: mailboxKey(await hashGuestEmail(W, address)),
-      osnAccountId,
+      store
+        .records()
+        .map(({ at, ...record }) => ({ record, second: Math.floor(at / 1_000) * 1_000 }));
+    const unsubscribedRecord = async (address: string, osnAccountId: string | null, at: Date) => ({
+      record: {
+        v: 1 as const,
+        kind: "guest_unsubscribed" as const,
+        weddingId: W,
+        mailbox: mailboxKey(await hashGuestEmail(W, address)),
+        osnAccountId,
+      },
+      second: at.getTime(),
     });
     const rowTime = async (db: TestDb, address: string) =>
       db
