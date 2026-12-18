@@ -14,9 +14,14 @@ import {
   chairPositions,
   chairsOf,
   drawnLocal,
+  FIRST_NAME_MOST,
   fitName,
   type Local,
+  NAME_BAND_EM,
+  NAME_HALO_EM,
+  NAME_LABEL_CM,
   nameRoom,
+  nameSpot,
   SEAT_R_CM,
   shorten,
   tableBody,
@@ -218,10 +223,7 @@ interface FloorTableProps {
   onHover: (on: boolean) => void;
 }
 
-const NAME_GAP_CM = 8;
 const TABLE_NAME_CM = 34;
-const HALO_EM = 0.28;
-const NAME_BAND_EM = 1.2;
 
 /**
  * One table on the floor: a button that selects it, its top and its chairs. A
@@ -236,9 +238,16 @@ export default function FloorTable(props: FloorTableProps): JSX.Element {
   const turn = () => props.table.rotation;
   const ring = () => grown(drawnLocal(props.table), 3 / props.scale);
   const nameSize = () => props.font(TABLE_NAME_CM);
+  const nameTurn = createMemo(() => {
+    const top = body();
+    if (top.round) return 0;
+    const long = top.w >= top.h ? turn() : turn() + 90;
+    const upright = ((long % 180) + 180) % 180;
+    return upright > 90 ? upright - 180 : upright;
+  });
   const name = createMemo(() => {
     const size = nameSize();
-    const room = nameRoom(body(), turn(), size * NAME_BAND_EM) - size * HALO_EM;
+    const room = nameRoom(body(), turn() - nameTurn(), size * NAME_BAND_EM) - size * NAME_HALO_EM;
     return fitName(props.table.name, room, (text) => props.measure(text, size));
   });
 
@@ -290,13 +299,13 @@ export default function FloorTable(props: FloorTableProps): JSX.Element {
       </For>
       <Show when={name()}>
         {(shown) => (
-          <g transform={`rotate(${-turn()})`} class="pointer-events-none">
+          <g transform={`rotate(${nameTurn() - turn()})`} class="pointer-events-none">
             <text
               class="fill-text stroke-surface-raised font-body font-semibold [paint-order:stroke]"
               text-anchor="middle"
               dominant-baseline="central"
               font-size={String(nameSize())}
-              stroke-width={nameSize() * HALO_EM}
+              stroke-width={nameSize() * NAME_HALO_EM}
               stroke-linejoin="round"
               data-table-name
             >
@@ -339,8 +348,8 @@ export function FloorNames(props: {
                 chair={chair}
                 round={round()}
                 turn={turn()}
-                size={props.font(24)}
-                name={shorten(guest().firstName, 16)}
+                size={props.font(NAME_LABEL_CM)}
+                name={shorten(guest().firstName, FIRST_NAME_MOST)}
               />
             )}
           </Show>
@@ -355,11 +364,6 @@ function bodyBox(body: ReturnType<typeof tableBody>): Local {
   return { x0: -body.w / 2, x1: body.w / 2, y0: -body.h / 2, y1: body.h / 2 };
 }
 
-interface LabelPlacement {
-  transform: string;
-  anchor: "start" | "middle" | "end";
-}
-
 function NameLabel(props: {
   chair: Chair;
   round: boolean;
@@ -367,42 +371,15 @@ function NameLabel(props: {
   size: number;
   name: string;
 }): JSX.Element {
-  const out = SEAT_R_CM + NAME_GAP_CM;
-  const x = () => props.chair.x + props.chair.nx * out;
-  const y = () => props.chair.y + props.chair.ny * out;
-  const screen = () => {
-    const angle = (props.turn * Math.PI) / 180;
-    const cos = Math.cos(angle);
-    const sin = Math.sin(angle);
-    return {
-      x: props.chair.nx * cos - props.chair.ny * sin,
-      y: props.chair.nx * sin + props.chair.ny * cos,
-    };
-  };
-  const placement = (): LabelPlacement => {
-    if (!props.round) {
-      return {
-        transform: `translate(${x()} ${y()}) rotate(-90)`,
-        anchor: props.chair.ny < 0 ? "start" : "end",
-      };
-    }
-    const way = screen();
-    const anchor = way.x > 0.35 ? "start" : way.x < -0.35 ? "end" : "middle";
-    const across = anchor === "middle" ? way.x * out : Math.sign(way.x) * out;
-    const down = way.y * out + (anchor === "middle" ? way.y * props.size * 0.7 : 0);
-    return {
-      transform: `translate(${props.chair.x} ${props.chair.y}) rotate(${-props.turn}) translate(${across} ${down})`,
-      anchor,
-    };
-  };
+  const spot = () => nameSpot(props.chair, props.round, props.turn, props.size);
   return (
-    <g transform={placement().transform}>
+    <g transform={`translate(${spot().x} ${spot().y}) rotate(${spot().angle})`}>
       <text
         class="fill-text stroke-surface-sunk font-body font-medium [paint-order:stroke]"
-        text-anchor={placement().anchor}
+        text-anchor={spot().anchor}
         dominant-baseline="central"
         font-size={String(props.size)}
-        stroke-width={props.size * HALO_EM}
+        stroke-width={props.size * NAME_HALO_EM}
         stroke-linejoin="round"
         data-name-label
       >
