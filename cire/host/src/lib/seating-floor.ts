@@ -16,6 +16,17 @@ export const MAX_LAYOUT_CANDIDATES = 4096;
 export const MARGIN_CM = 140;
 /** The smallest a label is drawn, in pixels. */
 export const LABEL_MIN_PX = 11.5;
+/** A first name's size on the floor before {@link LABEL_MIN_PX} raises it. */
+export const NAME_LABEL_CM = 24;
+/** The gap between a chair and its first name. */
+export const NAME_GAP_CM = 8;
+/** The most characters a first name shows on the floor. */
+export const FIRST_NAME_MOST = 16;
+/** A name's halo on the floor, as a share of its size. */
+export const NAME_HALO_EM = 0.28;
+/** The height a name takes, as a share of its size: the face's ascent and
+ *  descent. */
+export const NAME_BAND_EM = 1.2;
 /** The smallest scale the floor is drawn at; below it the floor scrolls. */
 export const MIN_PX_PER_M = 30;
 /** Most spacing problems listed in words; the rest are counted. */
@@ -630,6 +641,95 @@ export function fitName(text: string, roomCm: number, width: (text: string) => n
     }
   }
   return fits > 0 ? cut(fits) : "";
+}
+
+/** Where a first name beside a chair is drawn, in its table's own frame: the
+ *  point its text is anchored at, the turn of its text, and the anchor. */
+export interface NameSpot {
+  x: number;
+  y: number;
+  angle: number;
+  anchor: "start" | "middle" | "end";
+}
+
+/**
+ * Where the first name beside `chair` goes, `sizeCm` tall, on a table turned
+ * `turnDeg`. Beside a straight table it runs away from the table, across it.
+ * Beside a round one it stays upright: a name left or right of its chair
+ * starts {@link NAME_GAP_CM} clear of the chair's side, and one above or below
+ * it is centred on it.
+ */
+export function nameSpot(chair: Chair, round: boolean, turnDeg: number, sizeCm: number): NameSpot {
+  const out = SEAT_R_CM + NAME_GAP_CM;
+  if (!round) {
+    return {
+      x: chair.x + chair.nx * out,
+      y: chair.y + chair.ny * out,
+      angle: -90,
+      anchor: chair.ny < 0 ? "start" : "end",
+    };
+  }
+  const angle = (turnDeg * Math.PI) / 180;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const way = { x: chair.nx * cos - chair.ny * sin, y: chair.nx * sin + chair.ny * cos };
+  const anchor = way.x > 0.35 ? "start" : way.x < -0.35 ? "end" : "middle";
+  const across = anchor === "middle" ? way.x * out : Math.sign(way.x) * out;
+  const down = way.y * out + (anchor === "middle" ? way.y * sizeCm * 0.7 : 0);
+  return {
+    x: chair.x + across * cos + down * sin,
+    y: chair.y - across * sin + down * cos,
+    angle: -turnDeg,
+    anchor,
+  };
+}
+
+/**
+ * The box on the floor that the first names in `names`, one a chair and
+ * `null` for an empty one, take beside `table` at `at`, `sizeCm` tall with
+ * their halo, each as wide as `width` says. `null` when no chair is named.
+ */
+export function nameReach(
+  table: TableForm & Pick<SeatingTable, "rotation">,
+  at: { x: number; y: number },
+  names: ReadonlyArray<string | null>,
+  sizeCm: number,
+  width: (text: string) => number,
+): Box | null {
+  const round = tableBody(table).round;
+  const turn = (table.rotation * Math.PI) / 180;
+  const halo = (sizeCm * NAME_HALO_EM) / 2;
+  const half = (sizeCm * NAME_BAND_EM) / 2 + halo;
+  let reach: Box | null = null;
+  for (const [index, chair] of chairPositions(table).entries()) {
+    const name = names[index];
+    if (!name) continue;
+    const spot = nameSpot(chair, round, table.rotation, sizeCm);
+    const wide = width(name);
+    const from = spot.anchor === "start" ? 0 : spot.anchor === "end" ? -wide : -wide / 2;
+    const x = at.x + spot.x * Math.cos(turn) - spot.y * Math.sin(turn);
+    const y = at.y + spot.x * Math.sin(turn) + spot.y * Math.cos(turn);
+    const run = turn + (spot.angle * Math.PI) / 180;
+    for (const along of [from - halo, from + wide + halo]) {
+      for (const side of [-half, half]) {
+        const px = x + along * Math.cos(run) - side * Math.sin(run);
+        const py = y + along * Math.sin(run) + side * Math.cos(run);
+        const point = { x0: px, x1: px, y0: py, y1: py };
+        reach = reach ? joinBox(reach, point) : point;
+      }
+    }
+  }
+  return reach;
+}
+
+/** The smallest box holding both `a` and `b`. */
+export function joinBox(a: Box, b: Box): Box {
+  return {
+    x0: Math.min(a.x0, b.x0),
+    y0: Math.min(a.y0, b.y0),
+    x1: Math.max(a.x1, b.x1),
+    y1: Math.max(a.y1, b.y1),
+  };
 }
 
 /** The guest in each chair of a table, `null` for an empty one. A guest with

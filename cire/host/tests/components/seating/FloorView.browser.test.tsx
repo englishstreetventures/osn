@@ -263,6 +263,42 @@ const discOf = (circle: Element) => {
   return { x: r.left + r.width / 2, y: r.top + r.height / 2, r: r.width / 2 };
 };
 
+function renderSeatingFloor() {
+  setCachedEvents("wed_1", [
+    {
+      id: "e_rec",
+      name: "Reception",
+      slug: "reception",
+      sortOrder: 0,
+      startAt: "2027-03-01T18:00",
+      endAt: "",
+      timezone: "UTC",
+      address: null,
+      description: "",
+      dressCodeDescription: null,
+      dressCodePalette: null,
+      pinterestUrl: null,
+      mapsUrl: null,
+      imageUrl: null,
+      imageCrop: null,
+    },
+  ]);
+  const chart: SeatingChart = {
+    event: { id: "e_rec", name: "Reception" },
+    plans: [{ id: "p1", name: "Plan 1", selected: true, room: RATIO }],
+    planId: "p1",
+    tables: TABLES,
+    guests: GUESTS,
+    features: [DANCE],
+  };
+  authFetch.mockImplementation(async () => new Response(JSON.stringify(chart), { status: 200 }));
+  render(() => (
+    <div class="bg-bg text-text @container/panel min-h-screen p-4">
+      <SeatingView weddingId="wed_1" weddingSlug="w" canEdit={true} canManage={true} view="floor" />
+    </div>
+  ));
+}
+
 describe("the floor plan in Chromium", () => {
   it("puts every chair where the geometry says, round, long turned 90° and top", async () => {
     await page.viewport(1280, 900);
@@ -693,6 +729,62 @@ describe("the floor plan in Chromium", () => {
     expect(off).toEqual([]);
   });
 
+  it("runs a long table's name along its long side, whole and upright, when it is turned 90° at 1280", async () => {
+    await page.viewport(1280, 900);
+    renderFloor({
+      tables: [
+        table("Long table", {
+          kind: "long",
+          capacity: 8,
+          seatsA: 4,
+          xCm: 1400,
+          yCm: 900,
+          rotation: 90,
+        }),
+      ],
+      guests: [],
+      features: [],
+    });
+    await waitFor(() => expect(floorSvg()).toBeTruthy());
+    await document.fonts.ready;
+    const text = tableButton("Long table").querySelector<SVGTextElement>("[data-table-name]")!;
+    const ctm = text.getScreenCTM()!;
+    expect({
+      shown: text.textContent,
+      turn: Math.round((Math.atan2(ctm.b, ctm.a) * 180) / Math.PI),
+    }).toEqual({ shown: "Long table", turn: 90 });
+  });
+
+  for (const viewport of [
+    { name: "1280", width: 1280, height: 900 },
+    { name: "390", width: 390, height: 844 },
+  ]) {
+    it(`keeps every first name inside the drawing, whichever table is chosen, at ${viewport.name}`, async () => {
+      await page.viewport(viewport.width, viewport.height);
+      renderSeatingFloor();
+      await waitFor(() => expect(floorSvg()).toBeTruthy());
+      await document.fonts.ready;
+      const clipped: object[] = [];
+      for (const t of TABLES) {
+        await pick(t.name);
+        const drawn = floorSvg().getBoundingClientRect();
+        for (const label of floorSvg().querySelectorAll("[data-name-label]")) {
+          const box = label.getBoundingClientRect();
+          if (
+            box.left < drawn.left - 0.5 ||
+            box.top < drawn.top - 0.5 ||
+            box.right > drawn.right + 0.5 ||
+            box.bottom > drawn.bottom + 0.5
+          ) {
+            clipped.push({ table: t.name, name: label.textContent });
+          }
+        }
+      }
+      await page.screenshot({ path: `${ARTIFACTS}/floor-names-${viewport.name}.png` });
+      expect(clipped).toEqual([]);
+    });
+  }
+
   for (const viewport of [
     {
       name: "1280",
@@ -709,47 +801,7 @@ describe("the floor plan in Chromium", () => {
   ]) {
     it(`fits a ratio room beside Not seated on a laptop, and scrolls it in its own box on a phone, at ${viewport.name}`, async () => {
       await page.viewport(viewport.width, viewport.height);
-      setCachedEvents("wed_1", [
-        {
-          id: "e_rec",
-          name: "Reception",
-          slug: "reception",
-          sortOrder: 0,
-          startAt: "2027-03-01T18:00",
-          endAt: "",
-          timezone: "UTC",
-          address: null,
-          description: "",
-          dressCodeDescription: null,
-          dressCodePalette: null,
-          pinterestUrl: null,
-          mapsUrl: null,
-          imageUrl: null,
-          imageCrop: null,
-        },
-      ]);
-      const chart: SeatingChart = {
-        event: { id: "e_rec", name: "Reception" },
-        plans: [{ id: "p1", name: "Plan 1", selected: true, room: RATIO }],
-        planId: "p1",
-        tables: TABLES,
-        guests: GUESTS,
-        features: [DANCE],
-      };
-      authFetch.mockImplementation(
-        async () => new Response(JSON.stringify(chart), { status: 200 }),
-      );
-      render(() => (
-        <div class="bg-bg text-text @container/panel min-h-screen p-4">
-          <SeatingView
-            weddingId="wed_1"
-            weddingSlug="w"
-            canEdit={true}
-            canManage={true}
-            view="floor"
-          />
-        </div>
-      ));
+      renderSeatingFloor();
       await waitFor(() => expect(floorSvg()).toBeTruthy());
       expect(screen.queryByRole("button", { name: "Add table" })).toBeNull();
       expect(screen.getByRole("region", { name: "Not seated" })).toBeTruthy();

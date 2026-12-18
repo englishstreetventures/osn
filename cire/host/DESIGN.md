@@ -2489,12 +2489,15 @@ list sheet.
   "12 m × 8 m room" when the plan has real sizes.
 - **Tables.** A `--surface-raised` top with a 1px `--border-strong` edge; the
   selected table's edge is 2px `--gold-ink`, a shape cue as well as a colour.
-  The name is upright on a turned table, semibold, on a halo of the top's own
-  `--surface-raised` (as the first names have theirs), and it stays inside
-  the top: it is measured in its face and cut, a whole character at a time,
-  to the widest upright band the turned top holds, with an ellipsis. Where not
-  even one character fits, the table shows no name; its button's label and
-  the panel still name it.
+  The name is semibold, on a halo of the top's own `--surface-raised` (as the
+  first names have theirs), and it stays inside the top. On a round table it
+  is upright. On a long or top table it runs along the long side, turned with
+  the table but never upside down: at the table's turn mod 180, between −90°
+  and 90° (the owner's choice, 2026-12-18: "Run along the long side"). It is
+  measured in its face and cut, a whole character at a time, to the width the
+  top holds along that line, with an ellipsis. Where not even one character
+  fits, the table shows no name; its button's label and the panel still name
+  it.
 - **Focus ring.** The table's outline, chairs included, grown 3px, drawn as a
   2px `--focus` stroke that does not scale, shown on `focus-visible` only: the
   SVG form of §4's ring, since an outline on an SVG group draws nothing
@@ -2523,7 +2526,11 @@ list sheet.
   characters, 8cm out from the chair, with a `--surface-sunk` halo, in a layer
   drawn after every table, so a neighbour never covers them. A name beside a
   round table's chair starts a full 8cm clear of the chair's side, so its box
-  never crosses its chair; one above or below it is centred on it. A
+  never crosses its chair; one above or below it is centred on it. The
+  drawing's margin grows by the first names of tables near a wall, measured
+  at the scale it is drawn at, so no name is cut at the drawing's edge; it
+  counts every seated guest, not only the table shown, so nothing moves on
+  hover or selection (the owner's choice, 2026-12-18: "Widen the margin"). A
   character is what reads as one: every cut on the floor (table, first and
   feature names) keeps an emoji or a letter with its accents whole.
 - **Features.** Dance floor, stage, bar and doors are muted labels in

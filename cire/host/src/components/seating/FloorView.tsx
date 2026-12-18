@@ -14,6 +14,7 @@ import {
   chairsOf,
   drawnLocal,
   featureLocal,
+  FIRST_NAME_MOST,
   flagLines,
   floorBox,
   floorScale,
@@ -21,8 +22,12 @@ import {
   graphemes,
   HEIGHT_CAP_PX,
   HEIGHT_CAP_SHARE,
+  joinBox,
   LABEL_MIN_PX,
+  NAME_LABEL_CM,
+  nameReach,
   roomSize,
+  shorten,
   spacingFlags,
 } from "../../lib/seating-floor";
 import FloorFeature from "./FloorFeature";
@@ -174,8 +179,6 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
     };
   });
 
-  const scale = createMemo(() => floorScale(width(), cap(), drawing().box, drawing().room));
-
   const [typeset, setTypeset] = createSignal(0);
   onSettled(() => {
     const fonts = document.fonts as FontFaceSet | undefined;
@@ -194,6 +197,44 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
   const guestsOf = (id: string) => props.guestsAt.get(id) ?? NOBODY;
   const placeOf = (id: string) =>
     drawing().layout.at.get(id) ?? { x: drawing().room.w / 2, y: drawing().room.h / 2 };
+  const floor = createMemo(() => {
+    const { box: base, room } = drawing();
+    const seated = props.tables.map((table) => ({
+      table,
+      at: placeOf(table.id),
+      names: chairsOf(table.capacity, guestsOf(table.id)).map((guest) =>
+        guest ? shorten(guest.firstName, FIRST_NAME_MOST) : null,
+      ),
+    }));
+    const unit = new Map<string, number>();
+    const wide = (text: string, sizeCm: number) => {
+      let known = unit.get(text);
+      if (known === undefined) {
+        known = measure(text, 100) / 100;
+        unit.set(text, known);
+      }
+      return known * sizeCm;
+    };
+    let box = base;
+    for (let pass = 0; pass < 8; pass += 1) {
+      const perCm = floorScale(width(), cap(), box, room);
+      if (perCm === null) return box;
+      const size = Math.max(NAME_LABEL_CM, LABEL_MIN_PX / perCm);
+      const next = seated.reduce((grown, each) => {
+        const reach = nameReach(each.table, each.at, each.names, size, (text) => wide(text, size));
+        return reach ? joinBox(grown, reach) : grown;
+      }, base);
+      const moved =
+        Math.abs(next.x0 - box.x0) +
+        Math.abs(next.x1 - box.x1) +
+        Math.abs(next.y0 - box.y0) +
+        Math.abs(next.y1 - box.y1);
+      box = next;
+      if (moved < 0.5) break;
+    }
+    return box;
+  });
+  const scale = createMemo(() => floorScale(width(), cap(), floor(), drawing().room));
   const named = createMemo(() =>
     props.tables.filter((table) => table.id === selected() || table.id === hovered()),
   );
@@ -244,7 +285,7 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
         >
           <Show when={scale()}>
             {(pxPerCm) => {
-              const box = () => drawing().box;
+              const box = () => floor();
               const font = (cm: number) => Math.max(cm, LABEL_MIN_PX / pxPerCm());
               return (
                 <svg
