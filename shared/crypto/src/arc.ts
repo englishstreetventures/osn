@@ -61,33 +61,35 @@ export async function createArcToken(
 }
 
 /**
- * Verifies an ARC token's signature, expiry, audience, and scope.
+ * Verifies an ARC token's signature, expiry, audience, issuer and scope.
  *
  * @param token - The JWT string
  * @param publicKey - The issuer's public key
  * @param expectedAudience - The service ID that this token should be addressed to
- * @param requiredScope - If provided, the token must include this scope
- * @param expectedIssuer - If provided, the token's `iss` claim must match.
- *   Receivers should pass the service-account issuer the public key was
- *   resolved for, so jose cryptographically binds the signed `iss` to the
- *   kid→issuer DB mapping. Optional for backward compatibility with callers
- *   that don't yet enforce issuer.
+ * @param requiredScope - If given, the token must include this scope
+ * @param expectedIssuer - The token's `iss` claim must equal it. Pass the
+ *   service-account issuer the public key was resolved for, so jose
+ *   cryptographically binds the signed `iss` to the kid→issuer DB mapping.
+ *   An empty string throws {@link ArcTokenError} before the token is read.
  */
 export async function verifyArcToken(
   token: string,
   publicKey: CryptoKey,
   expectedAudience: string,
-  requiredScope?: string,
-  expectedIssuer?: string,
+  requiredScope: string | undefined,
+  expectedIssuer: string,
 ): Promise<ArcTokenPayload> {
+  if (expectedIssuer === "") {
+    throw new ArcTokenError({ message: "ARC token verification needs an expected issuer" });
+  }
   let issForMetric = "unknown";
   try {
     const verifyOptions: JWTVerifyOptions = {
       algorithms: [ARC_ALG],
       audience: expectedAudience,
+      issuer: expectedIssuer,
       requiredClaims: ["exp", "iat", "iss", "aud"],
     };
-    if (expectedIssuer) verifyOptions.issuer = expectedIssuer;
     const { payload } = await jwtVerify(token, publicKey, verifyOptions).catch((cause) => {
       throw new ArcTokenError({ message: "ARC token verification failed", cause });
     });
