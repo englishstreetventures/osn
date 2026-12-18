@@ -970,7 +970,7 @@ export default function SeatingView(props: SeatingViewProps) {
                     canEdit={props.canEdit}
                     onSeat={seat}
                   />
-                  <div class="flex min-w-0 flex-col gap-4">
+                  <div data-seating-part="main" class="flex min-w-0 flex-col gap-4">
                     <Show
                       when={tables().length > 0}
                       fallback={
