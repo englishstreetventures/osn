@@ -2222,6 +2222,28 @@ describe("SeatingView — chairs", () => {
     expect(api.writes().filter((c) => c.method === "PATCH")).toHaveLength(1);
   });
 
+  it("shows the lowest chair nobody else holds before the answer comes back", async () => {
+    let release = () => {};
+    const until = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    fakeApi({
+      edit: (state) => {
+        Object.assign(
+          state.e_rec!.guests.find((g) => g.id === "g_bo")!,
+          { tableId: "t2", seat: 0 },
+        );
+      },
+      hold: { url: /guests\/g_ada$/, until },
+    });
+    await renderView();
+    await choose("Seat Ada Alpha", /^Table 2/);
+    const waiting = within(table("Table 2")).getByText("Ada Alpha").closest("li")!;
+    expect(within(waiting).getByText("Seat 2")).toBeTruthy();
+    release();
+    await screen.findByText("Ada Alpha seated at Table 2.");
+  });
+
   it("keeps every chair through a rename, which moves none", async () => {
     fakeApi();
     await renderView();
