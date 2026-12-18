@@ -34,6 +34,7 @@ import {
   jsonBody,
   recordStatements,
 } from "../test-helpers";
+import { captureLogs } from "../test-helpers/capture-logs";
 import { insertGuestAccountLink } from "../test-helpers/guest-account-link";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
@@ -205,6 +206,34 @@ describe("POST /api/account/link", () => {
     const restored = await restore(`cire_session=${newToken}`);
     expect(restored.status).toBe(200);
     expect(((await jsonBody(restored)) as { member: unknown }).member).toEqual({ guestId });
+  });
+
+  it("keeps the link and the presented session, and sends no cookie, when the rotation cannot be written", async () => {
+    const { db, app } = buildApp();
+    const cookie = await claimCookie(app, SAMPLETON);
+    const bearer = await auth.sign("usr_alice");
+    const guestId = guestIdByName(db, "Bo");
+    const failing = failStatements(db, (q) => /^insert into "sessions"/i.test(q));
+    const errors = await counterValue(CIRE_METRICS.sessionCreated, { result: "error" });
+
+    let res: Response | undefined;
+    const lines = await captureLogs(async () => {
+      res = await postLink(app, { cookie, bearer, guestId });
+    });
+    failing.restore();
+    expect(failing.failed()).toBe(1);
+    expect(res!.status).toBe(201);
+    expect(await jsonBody(res!)).toEqual({ linked: true, guestId });
+    expect(parseSessionToken(res!.headers.get("Set-Cookie"))).toBeNull();
+    expect(lines).toContain("session rotate failed");
+    expect(lines).toContain(`{"reason":"DrizzleQueryError: Failed query: insert into`);
+    expect(await counterValue(CIRE_METRICS.sessionCreated, { result: "error" })).toBe(errors + 1);
+    const restored = await app.fetch(
+      new Request("http://localhost/api/claim/session?slug=cire-wedding", {
+        headers: { Cookie: cookie, "cf-connecting-ip": TEST_CF_IP },
+      }),
+    );
+    expect(restored.status).toBe(200);
   });
 
   it("mints no session when the household's session ends between its check and the rotation", async () => {
