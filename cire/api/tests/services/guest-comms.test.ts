@@ -963,9 +963,9 @@ describe("guestCommsService.send — the restore stop", () => {
     });
     expect(Exit.isFailure(exit!)).toBe(true);
     if (Exit.isFailure(exit!)) {
-      expect(Option.getOrUndefined(Cause.findErrorOption(exit.cause))).toBeInstanceOf(
-        GuestCommsPaused,
-      );
+      const error = Option.getOrUndefined(Cause.findErrorOption(exit.cause));
+      expect(error).toBeInstanceOf(GuestCommsPaused);
+      expect(error).toMatchObject({ _tag: "GuestCommsPaused" });
     }
     expect(calls).toEqual([]);
     expect(logFor(db, a)).toEqual([]);

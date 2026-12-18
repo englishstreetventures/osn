@@ -1152,6 +1152,19 @@ describe("a guest's unsubscribe, replayed on the restored rows", () => {
     expect(db.select().from(emailSuppressions).all()).toEqual([]);
   });
 
+  it("P5c a dry run counts applied a record whose wedding stands, and writes nothing", async () => {
+    const db = makeDb();
+    weddingOf(db, W);
+    await addSeat(db, W, "gst_a", ADA);
+    const held = rowsOf(db);
+    const { bucket } = await bucketWith([unsubscribeRecord(W, await hashIn(W, ADA), null, at(10))]);
+
+    expect(tallyAll(await replayAll(db, bucket, { dryRun: true }))).toEqual({
+      guest_unsubscribed: { applied: 1 },
+    });
+    expect(rowsOf(db)).toEqual(held);
+  });
+
   it("P5b counts unchanged a record the restored rows already hold", async () => {
     const db = makeDb();
     weddingOf(db, W);
@@ -1210,6 +1223,26 @@ describe("a guest's unsubscribe, replayed on the restored rows", () => {
       email: null,
       updatedAt: seconds(at(30)),
     });
+  });
+
+  it("P6b applies one mailbox's records from two accounts apart, each stopping its own account's links", async () => {
+    const db = makeDb();
+    weddingOf(db, W);
+    await addSeat(db, W, "gst_a", null);
+    await addSeat(db, W, "gst_b", null);
+    link(db, W, "gst_a", "acc_x", "acct+x@fastmail.com");
+    link(db, W, "gst_b", "acc_y", "acct+y@fastmail.com");
+    const { bucket } = await bucketWith([
+      unsubscribeRecord(W, await hashIn(W, "acct+x@fastmail.com"), "acc_x", at(10)),
+      unsubscribeRecord(W, await hashIn(W, "acct+y@fastmail.com"), "acc_y", at(20)),
+    ]);
+
+    expect(tallyAll(await replayAll(db, bucket))).toEqual({ guest_unsubscribed: { applied: 2 } });
+    expect(
+      stops(db, W)
+        .filter((stop) => stop.hash.startsWith("link:"))
+        .map((stop) => stop.hash),
+    ).toEqual(["link:gal_gst_a", "link:gal_gst_b"]);
   });
 });
 
@@ -3272,9 +3305,14 @@ describe("what leaves the process", () => {
       expect.objectContaining({ dry_run: false, records: 1 }),
       expect.objectContaining({ dry_run: false, records: 1 }),
     ]);
+    const signOutCounts = {
+      sessionsEnded: expect.any(Number),
+      householdSessionsEnded: expect.any(Number),
+      accountEmailsCleared: expect.any(Number),
+    };
     expect(attributesOf("cire.deletion_replay.sign_out")).toEqual([
-      expect.objectContaining({ dry_run: false, clear_addresses: false }),
-      expect.objectContaining({ dry_run: false, clear_addresses: true }),
+      expect.objectContaining({ dry_run: false, clear_addresses: false, ...signOutCounts }),
+      expect.objectContaining({ dry_run: false, clear_addresses: true, ...signOutCounts }),
     ]);
     expect(attributesOf("cire.deletion_replay.release")).toEqual([
       expect.objectContaining({ dry_run: false }),
