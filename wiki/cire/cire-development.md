@@ -639,7 +639,12 @@ the migration can serve, drops the trigger and makes the column refuse NULL.
 `20261026040620_seating_plans.sql` is the example (`seating_tables_adopt_plan`,
 `seating_assignments_adopt_plan`), `migration-20261026040620.test.ts` replays
 the old Worker's statements against it, and englishstreetventures/osn#1658
-drops the triggers.
+drops the triggers. A rebuild of `seating_tables` or `seating_assignments`
+then carries every column `20261218011039_seating_floor.sql` added (`kind`,
+`x_cm`, `y_cm`, `rotation`, `seats_a`, `renumber_token`, `seat`, with their
+named CHECKs) and re-creates its triggers: the `layout_known` pair, the two
+`one_per_chair` guards and `move_drops_chair`. Dropping a table drops its
+triggers, and nothing else holds one chair to one guest.
 
 **A table nothing cascades from may be rebuilt by hand.** The rule against a
 copy-and-swap guards the tables whose `DROP` would cascade. A leaf table, one

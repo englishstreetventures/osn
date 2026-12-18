@@ -1344,7 +1344,9 @@ does not support, and the screen rule names `body > [data-print-sheet]`, never
 the bare attribute, which `<html>` also carries. Paper is black ink on white in
 the working face whatever the screen theme is — the one place the portal writes
 literal colours rather than tokens, since a ramp means nothing on paper. Each
-table is kept whole on a page where it fits. `SeatingView.browser.test.tsx`
+guest is listed under their table in chair order as "Seat 2 · Name", the
+chair from 1, a guest with no chair last and unnumbered. Each table is kept
+whole on a page where it fits. `SeatingView.browser.test.tsx`
 checks it under print media.
 
 ### The rail, collapsed
