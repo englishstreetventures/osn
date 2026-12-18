@@ -474,6 +474,7 @@ describe("G30 a cut by grapheme", () => {
   it("cuts by code point where the browser has no Intl.Segmenter", () => {
     Reflect.deleteProperty(Intl, "Segmenter");
     expect(shorten("Ada 😀😀😀😀", 6)).toBe("Ada 😀…");
+    expect(shorten("👨‍👩‍👧‍👦👨‍👩‍👧‍👦", 2)).toBe("👨…");
   });
 });
 
