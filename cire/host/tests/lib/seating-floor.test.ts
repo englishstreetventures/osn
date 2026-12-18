@@ -137,6 +137,17 @@ describe("G6 circle against polygon", () => {
   });
 });
 
+describe("G27 a table turned by other than a right angle", () => {
+  const box = { x0: -100, x1: 100, y0: -40, y1: 40 };
+  const turned = footprint(box, { x: 1000, y: 1000, rotation: 15 });
+  const flat = (dx: number) => footprint(box, { x: 1000 + dx, y: 1090, rotation: 0 });
+
+  it("clears a box turned 15° from one that misses it, and flags it 20 cm closer", () => {
+    expect(overlaps(turned, flat(190))).toBe(false);
+    expect(overlaps(turned, flat(170))).toBe(true);
+  });
+});
+
 describe("G7 a ratio room", () => {
   it("flags no walkway", () => {
     const flags = spacingFlags(
@@ -243,6 +254,24 @@ describe("G14 the worst case", () => {
 
   const hundred = () =>
     Array.from({ length: 100 }, (_, n) => table(`t${n}`, { capacity: 10, sortOrder: n }));
+
+  it("tries no place for a table as large as one that found none, and still searches for a smaller one", () => {
+    const room = roomSize({ ratio: "1:1", widthCm: 800, lengthCm: 800 });
+    const dance = feature("dance", { xCm: 400, yCm: 400, widthCm: 200, lengthCm: 200 });
+    const layout = autoLayout(
+      room,
+      [
+        table("big", { capacity: 12, sortOrder: 0 }),
+        table("big2", { capacity: 12, sortOrder: 1 }),
+        table("small", { capacity: 2, sortOrder: 2 }),
+      ],
+      [dance],
+    );
+    expect(layout.noSpot).toEqual(["big", "big2"]);
+    expect(layout.tries.get("big")).toBeGreaterThan(0);
+    expect(layout.tries.get("big2")).toBe(0);
+    expect(layout.tries.get("small")).toBeGreaterThan(0);
+  });
 
   it("finds no spot for some of 100 tables in a ratio room", () => {
     expect(autoLayout(RATIO, hundred(), []).noSpot.length).toBeGreaterThan(0);
