@@ -24,24 +24,36 @@ set -euo pipefail
 # defaults to the repo root relative to this script.
 cd "${CHANGESET_ROOT:-$(dirname "$0")/..}"
 
-# Collect workspace names from every package.json under the top-level domain
-# directories, plus `tools/` — which holds no product code but does hold a
-# workspace (`@tools/lab`), and a changeset naming it has to validate like any
-# other. Skip node_modules.
-mapfile -t names < <(
-  find cire musubi osn pulse zap shared tools -name package.json -not -path '*/node_modules/*' 2>/dev/null \
-    | xargs -r jq -r '.name // empty' \
-    | sort -u
-)
+# Collect workspace package.json files from the root package.json `workspaces`
+# globs: a directory counts only if a glob matches it and it holds a
+# package.json. A package.json outside the globs (e.g. tools/bend) is not a
+# workspace, so a changeset naming it must fail. Skip node_modules.
+workspace_manifests() {
+  [ -f package.json ] || return 0
+  local glob dir
+  shopt -s nullglob
+  while IFS= read -r glob; do
+    for dir in $glob; do
+      case "$dir" in *node_modules*) continue ;; esac
+      [ -f "$dir/package.json" ] && printf '%s\n' "$dir/package.json"
+    done
+  done < <(jq -r '(.workspaces | if type == "array" then . else (.packages // []) end)[]' package.json)
+  shopt -u nullglob
+}
 
-# Packages with no `version` field are "ignored" by changesets — they get no
-# version bump or changelog. A changeset may not mix these with versioned
-# packages (see header). Collect the ignored set so we can flag such mixes.
-mapfile -t ignored_names < <(
-  find cire musubi osn pulse zap shared tools -name package.json -not -path '*/node_modules/*' 2>/dev/null \
-    | xargs -r jq -r 'select(.name != null and (has("version") | not)) | .name' \
-    | sort -u
-)
+manifests=()
+while IFS= read -r m; do manifests+=("$m"); done < <(workspace_manifests)
+
+names=()
+ignored_names=()
+if [ ${#manifests[@]} -gt 0 ]; then
+  mapfile -t names < <(jq -r '.name // empty' "${manifests[@]}" | sort -u)
+
+  # Packages with no `version` field are "ignored" by changesets — they get no
+  # version bump or changelog. A changeset may not mix these with versioned
+  # packages (see header). Collect the ignored set so we can flag such mixes.
+  mapfile -t ignored_names < <(jq -r 'select(.name != null and (has("version") | not)) | .name' "${manifests[@]}" | sort -u)
+fi
 
 is_ignored() {
   local pkg="$1" n
