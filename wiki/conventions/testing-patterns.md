@@ -31,6 +31,20 @@ Three rules decide what kind of test a change gets. They come before every patte
 
 The bar for keeping any non-E2E test: **name the real bug it catches that no E2E test would.** No name, no test. One exception: a test that checks a refusal or a redaction (an authorisation gate, a permission table, a rate limit, a CSP, an input rejection, log redaction) stays unless a named, existing test checks the same refusal. "An E2E test could catch it" is not enough; one has to exist. [[#Assertions that cannot fail]] lists the shapes that fail that bar most often.
 
+### Locked tests
+
+Tests written before the code are locked once they fail for the right reason, so the code cannot pass by bending them. Commit them, then add the lock to `NEW-FEAT.md`:
+
+```markdown
+## Locked tests
+
+Locked tests: <commit sha>
+- `tools/e2e/tests/flows.test.ts`
+- `cire/api/tests/routes/rsvp.test.ts`
+```
+
+From then on, [[agent-tooling#The Stop check]] fails while `git diff <sha>` removes or changes an assertion line (`expect`, `assert`, `test`, `it`, `describe`) in a listed file. Added cases, an import that grows and a reflowed line holding no assertion pass, so a mutation run or a review can still add cases; the lock survives a rebase, since it diffs against the commit's content. A reflowed assertion counts as changed: when the formatter splits a locked `expect(…)` over several lines, the check fails and the owner moves the lock. It also fails when the lock names no commit in this repository, lists no path, or lists a path the commit does not hold. Blank lines between the lock line and its list are fine. Only the owner unlocks: a test that turns out wrong, or one `review-tests` says to delete, goes to them, and they move the lock to a new commit or remove the line. The lock lives in an ignored, agent-written file, so it catches slips, not a session set on getting past it.
+
 ### Cutting tests
 
 Size and speed follow from the bar above, not from a ratio of test lines to source lines: every agent session reruns the suite, so a test that catches nothing costs time on every change. A test goes when it matches one of these shapes:

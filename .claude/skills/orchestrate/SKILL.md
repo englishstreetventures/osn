@@ -568,7 +568,7 @@ tell them from the tree.
    Committed work is salvage; an uncommitted tree is a draft with no author.
 2. Read the partial diff yourself. Decide one of three things and write the
    decision into `ORCHESTRATE.md`: finish it yourself, re-dispatch with a brief
-   that names what is already done, or `git restore` and start the task over.
+   that names what is already done, or set the work aside with `git stash push -u -m <task>` and start the task over (drop that stash entry, found by its tag, once the restarted task merges).
    A task dropped for good gets `next-batch` §Claim step 5, which puts the card back where it was.
 3. Re-dispatching wins only when the remaining work is large and separable. Below
    roughly a file's worth, finishing it yourself is cheaper than writing a brief

@@ -6,7 +6,7 @@ related:
   - "[[contributing]]"
   - "[[testing-patterns]]"
   - "[[devloop-urls]]"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-18
 ---
 
 # CLI Commands Reference
@@ -138,7 +138,7 @@ bun run changeset        # Create a new changeset (required for every PR)
 ## Maintenance
 
 ```bash
-bun run clean            # git clean -fdX (remove ignored files)
+bun run clean            # git clean -fdX (remove ignored files); people only, the guard refuses it to agents
 bun run reset            # clean + reinstall all dependencies
 ```
 
