@@ -6,6 +6,7 @@ import { eq } from "drizzle-orm";
 import { Effect, Fiber, Layer } from "effect";
 import { beforeAll, vi } from "vitest";
 
+import { now, toEpochSeconds, duration } from "../../src/lib/clock";
 import { createAuthService } from "../../src/services/auth";
 import { createInMemoryAccountCap } from "../../src/services/auth/stores";
 import { makeTestAuthConfig } from "../helpers/auth-config";
@@ -293,7 +294,7 @@ describe("beginEmailChange + completeEmailChange", () => {
     return Effect.gen(function* () {
       const auth = createAuthService({
         ...baseConfig,
-        emailChangeBeginCap: createInMemoryAccountCap(2, 60_000),
+        emailChangeBeginCap: createInMemoryAccountCap(2, duration({ minutes: 1 })),
       });
       const profile = yield* registerWithPasskey(auth, "ec-begincap@example.com", "ecbegincap");
       yield* auth.beginEmailChange(profile.accountId, "ec-begincap-1@example.com");
@@ -380,7 +381,7 @@ describe("beginEmailChange + completeEmailChange", () => {
         captured.recorded,
       );
 
-      vi.setSystemTime(Date.now() + 1_001);
+      vi.setSystemTime(now().epochMilliseconds + 1_001);
 
       const err = yield* Effect.flip(
         auth.completeEmailChange(
@@ -505,6 +506,48 @@ describe("beginEmailChange + completeEmailChange", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  for (const [age, refused] of [
+    [604_800, true],
+    [604_801, false],
+  ] as const) {
+    it.effect(
+      `${refused ? "counts" : "no longer counts"} two changes completed ${age} s ago toward the cap`,
+      () => {
+        const { layer, captured, sqlite } = makeEmailCapture();
+        return Effect.gen(function* () {
+          vi.setSystemTime(1_767_225_600_000);
+          const { auth, profile } = yield* setup(
+            `ec-window${age}@example.com`,
+            `ecwindow${age}`,
+            captured,
+          );
+          const completedAt = toEpochSeconds(now()) - age;
+          for (const suffix of ["1", "2"]) {
+            sqlite
+              .query(
+                `INSERT INTO email_changes (id, account_id, previous_email, new_email, completed_at)
+                 VALUES (?, ?, ?, ?, ?)`,
+              )
+              .run(
+                `ech_window${age}_${suffix}`,
+                profile.accountId,
+                `ec-window${age}-old@example.com`,
+                `ec-window${age}-new-${suffix}@example.com`,
+                completedAt,
+              );
+          }
+
+          const begun = yield* Effect.result(
+            auth.beginEmailChange(profile.accountId, `ec-window${age}-next@example.com`),
+          );
+
+          expect(begun._tag).toBe(refused ? "Failure" : "Success");
+          if (begun._tag === "Failure") expect(begun.failure.message).toMatch(/limit reached/i);
+        }).pipe(Effect.provide(layer), Effect.ensuring(Effect.sync(() => vi.useRealTimers())));
+      },
+    );
+  }
+
   it.effect("caps identically regardless of whether the target address is taken", () => {
     const { layer, captured, sqlite } = makeEmailCapture();
     return Effect.gen(function* () {
@@ -515,7 +558,7 @@ describe("beginEmailChange + completeEmailChange", () => {
       );
       yield* registerWithPasskey(auth, "ec-capcollision-taken@example.com", "eccapcollisiontaken");
 
-      const nowSec = Math.floor(Date.now() / 1000);
+      const nowSec = toEpochSeconds(now());
       for (const suffix of ["1", "2"]) {
         sqlite
           .query(
@@ -611,7 +654,7 @@ describe("the change notice", () => {
         "ec-capev-new@example.com",
         captured.recorded,
       );
-      const nowSec = Math.floor(Date.now() / 1000);
+      const nowSec = toEpochSeconds(now());
       for (const suffix of ["1", "2"]) {
         sqlite
           .query(
@@ -788,7 +831,7 @@ describe("a retry that meets its own earlier commit", () => {
           sqlite.run(
             `INSERT INTO email_changes (id, account_id, previous_email, new_email, completed_at)
            VALUES (?, ?, 'was@example.com', 'is@example.com', ?)`,
-            [`ech_earlier_${n}`, accountId, Math.floor(Date.now() / 1000)],
+            [`ech_earlier_${n}`, accountId, toEpochSeconds(now())],
           );
         }
         const stepUp = mintStepUpToken(auth, accountId, "otp", "email_change");
@@ -869,7 +912,7 @@ describe("the 2-per-7-days cap under concurrent completions", () => {
       )
       .run(`ech_seed_${id}`, id, "seed-old@example.com", "seed-new@example.com", nowSec());
 
-  const nowSec = () => Math.floor(Date.now() / 1000);
+  const nowSec = () => toEpochSeconds(now());
 
   const changesOf = (
     sqlite: ReturnType<typeof makeHeldEmailCapture>["sqlite"],

@@ -56,7 +56,7 @@ made by backfill, or after the work had begun, with its cost already in view.
 A rating with no such label was made from the issue body before work began,
 by the owner or by an agent rating on their behalf. The session-metrics
 tooling leaves unconfirmed ratings out so its charts cannot be circular
-(`tools/metrics/src/shape.ts:153`) — and a dispatch is the most
+(`complexity()` in `tools/metrics/src/shape.ts`) — and a dispatch is the most
 consequential thing anyone acts on. Treat an unconfirmed rating as no rating,
 and say you chose from the task text alone.
 
@@ -67,12 +67,10 @@ sent from an `implementer` therefore runs at the implementer's settings because
 of who sent it, not because anyone chose them, and it carries none of the
 definition's rules — `reviewer`'s ban on changing the checkout, for one.
 
-Review, plan-attack and whole-task work always go to their definition. Over
-September and October 2026, about half of all dispatches in this repository went
-to `general-purpose`, most of them `prep-pr` reviews, with plan attacks and
-whole-task hand-offs making up most of the rest; `analyse-sessions` gives the
-current split. `general-purpose` is right only for one-off research, a probe of
-the harness, or a skill's own eval run — work no definition describes.
+Review, plan-attack and whole-task work always go to their definition;
+`analyse-sessions` shows where `general-purpose` dispatches still happen.
+`general-purpose` is right only for one-off research, a probe of the harness,
+or a skill's own eval run — work no definition describes.
 
 A plugin skill's dispatch template is not a licence either.
 `superpowers:subagent-driven-development` hard-codes `general-purpose` and picks
@@ -90,7 +88,11 @@ before a definition existed rejects its name. Dispatch the definition on the
 same tier instead — `implementer` for `designer`, `mechanic` for
 `design-mechanic` — with everything below the chosen definition's frontmatter
 pasted into the brief. It carries the rules but runs at the stand-in's
-settings; say so in your sentence.
+settings; say so in your sentence. `reviewer` and `attacker` have no stand-in.
+Reviewers may share a worktree because their definitions grant no `Edit` and
+forbid changing the checkout; a stand-in pasted from another definition keeps
+the rule but not the tool limit, and the read-only `explorer` and `shepherd`
+cannot run a review skill. Start a new session instead.
 
 ## Pass no `model` and no `effort`
 
@@ -110,9 +112,9 @@ Frontmatter `effort` overrides the session's effort level, but not the
 
 ## How much the effort levels are worth here is not measured
 
-Session cards now record dispatches at every level from `low` to `xhigh`, so the
-data to compare them exists. Nobody has yet compared outcome against effort on
-this codebase, so the levels in the definitions are reasoned defaults, not
+Session cards record dispatches at every level from `low` to `xhigh`, so the
+data to compare them exists. No comparison of outcome against effort on this
+codebase backs the levels in the definitions: they are reasoned defaults, not
 measured optima. Two consequences:
 
 - **Say when you are guessing.** A caller that knows the recommendation is a

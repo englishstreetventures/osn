@@ -3,6 +3,7 @@ import { Layer, Logger } from "effect";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { withBackgroundSink } from "../../src/lib/background";
+import { now as clockNow, toEpochSeconds } from "../../src/lib/clock";
 import * as metrics from "../../src/metrics";
 import { hashSessionToken } from "../../src/services/auth/helpers";
 import {
@@ -165,7 +166,7 @@ function setup(cire: CireOrganiserRevokeConfig = CONFIGURED) {
   }
 
   function addProfile(accountId: string, id: string, handle: string): void {
-    const now = Math.floor(Date.now() / 1000);
+    const now = toEpochSeconds(clockNow());
     sqlite.run(
       `INSERT INTO users (id, account_id, handle, is_default, created_at, updated_at)
        VALUES (?, ?, ?, 0, ?, ?)`,
@@ -182,7 +183,7 @@ function setup(cire: CireOrganiserRevokeConfig = CONFIGURED) {
   }
 
   function mintCode(id: string, accountId: string, profileId: string): void {
-    const now = Math.floor(Date.now() / 1000);
+    const now = toEpochSeconds(clockNow());
     sqlite.run(
       `INSERT INTO oauth_authorization_codes
          (id, client_id, account_id, profile_id, redirect_uri, scope, code_challenge, nonce,
@@ -354,7 +355,7 @@ describe("POST /sessions/revoke-all-other ends cire organiser sessions", () => {
     h.sqlite.run(
       `INSERT INTO sessions (id, account_id, family_id, expires_at, created_at)
        VALUES ('other_session_hash', ?, 'sfam_other', ?, ?)`,
-      [ada.accountId, Math.floor(Date.now() / 1000) + 3600, Math.floor(Date.now() / 1000)],
+      [ada.accountId, toEpochSeconds(clockNow()) + 3600, toEpochSeconds(clockNow())],
     );
     const current = hashSessionToken(ada.cookie.slice(ada.cookie.indexOf("=") + 1));
     h.sqlite.run(
@@ -887,7 +888,7 @@ describe("POST /account/email/:requestId/complete ends cire organiser sessions",
   it("asks cire once for each profile, ends every other session and keeps the caller's", async () => {
     const { h, ada, stepUp, complete, asked } = await ready();
     h.addProfile(ada.accountId, "usr_ada_second", "ada_second");
-    const now = Math.floor(Date.now() / 1000);
+    const now = toEpochSeconds(clockNow());
     h.sqlite.run(
       `INSERT INTO sessions (id, account_id, family_id, expires_at, created_at)
        VALUES ('other_session_hash', ?, 'sfam_other', ?, ?)`,
@@ -944,7 +945,7 @@ describe("POST /account/email/:requestId/complete ends cire organiser sessions",
         h.sqlite.run(
           `INSERT INTO email_changes (id, account_id, previous_email, new_email, completed_at)
            VALUES (?, ?, 'was@example.com', 'is@example.com', ?)`,
-          [id, ada.accountId, Math.floor(Date.now() / 1000)],
+          [id, ada.accountId, toEpochSeconds(clockNow())],
         );
       }
     }

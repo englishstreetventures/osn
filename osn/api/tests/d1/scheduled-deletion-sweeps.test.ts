@@ -10,6 +10,7 @@ import { createSchemaSql } from "@osn/db/testing";
 import { Miniflare } from "miniflare";
 
 import { handler, type Env } from "../../src/index";
+import { now as clockNow, toEpochSeconds, toDbDate } from "../../src/lib/clock";
 import { _resetOutboundKeyForTests } from "../../src/lib/outbound-arc";
 
 const MF_TIMEOUT_MS = 30_000;
@@ -40,7 +41,7 @@ afterAll(async () => {
 const DAY = 86_400;
 
 async function dueAccount(name: string, ready: boolean): Promise<void> {
-  const now = Math.floor(Date.now() / 1000);
+  const now = toEpochSeconds(clockNow());
   const mark = ready ? now - DAY : null;
   await d1.batch([
     d1
@@ -93,7 +94,11 @@ async function runCron(env: Partial<Env>): Promise<void> {
     passThroughOnException: () => {},
     props: {},
   } as unknown as ExecutionContext;
-  const event = { scheduledTime: Date.now(), cron: "0 */6 * * *", noRetry: () => {} };
+  const event = {
+    scheduledTime: clockNow().epochMilliseconds,
+    cron: "0 */6 * * *",
+    noRetry: () => {},
+  };
   await handler.scheduled(
     event as unknown as ScheduledController,
     { DB: d1, OSN_ENV: "local", ...env } as Env,
@@ -162,7 +167,7 @@ describe("the cron's deletion sweeps on D1", () => {
     );
     expect(await accountsLeft()).toBe(1);
     const dayOld = {
-      head: async () => ({ uploaded: new Date(Date.now() - 2 * 86_400_000) }),
+      head: async () => ({ uploaded: toDbDate(clockNow().subtract({ hours: 48 })) }),
     } as unknown as Env["DELETION_RECORDS"];
     expect(await logsOf({ DELETION_RECORDS: dayOld })).toMatch(
       /ERROR[^\n]*deletion sweeps stopped/,

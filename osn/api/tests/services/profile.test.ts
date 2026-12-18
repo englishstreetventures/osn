@@ -7,10 +7,12 @@ import {
   users,
 } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
+import { Temporal } from "@shared/temporal";
 import { eq, or } from "drizzle-orm";
 import { Effect, Fiber, Layer } from "effect";
 import { beforeAll } from "vitest";
 
+import { now, toEpochSeconds, toDbDate } from "../../src/lib/clock";
 import { makeHeldHandleDigest } from "../../src/lib/handle-hold";
 import { cancelErasure, requestErasure } from "../../src/services/account-erasure";
 import { createAuthService } from "../../src/services/auth";
@@ -312,7 +314,7 @@ describe("deleteProfile", () => {
       yield* Effect.promise(() =>
         db
           .update(users)
-          .set({ createdAt: new Date(iso) })
+          .set({ createdAt: toDbDate(Temporal.Instant.from(iso)) })
           .where(eq(users.id, profileId)),
       );
     });
@@ -533,7 +535,7 @@ describe("updateProfile", () => {
       yield* Effect.promise(() =>
         db
           .update(accounts)
-          .set({ deletedAt: Math.floor(Date.now() / 1000) })
+          .set({ deletedAt: toEpochSeconds(now()) })
           .where(eq(accounts.id, accountId)),
       );
       const error = yield* Effect.flip(profile.updateProfile(accountId, p.id, "Ada King"));

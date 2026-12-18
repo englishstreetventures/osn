@@ -10,6 +10,7 @@ import { drizzle } from "drizzle-orm/bun-sqlite";
 import { Effect, Layer } from "effect";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
+import { now } from "../../src/lib/clock";
 import { signUpCaller } from "../helpers/passkey-row";
 import { mintStepUpToken } from "../helpers/step-up-session";
 
@@ -165,7 +166,10 @@ async function withTotp(h: Harness, email: string, handle: string): Promise<Uint
       method: "POST",
       headers: { "content-type": "application/json", authorization },
       body: JSON.stringify({
-        code: await deriveTotpCode(secret, Math.floor(Date.now() / 1000 / STEP_SECONDS)),
+        code: await deriveTotpCode(
+          secret,
+          Math.floor(now().epochMilliseconds / 1000 / STEP_SECONDS),
+        ),
       }),
     }),
   );
@@ -174,7 +178,7 @@ async function withTotp(h: Harness, email: string, handle: string): Promise<Uint
 }
 
 const nextTotpCode = (secret: Uint8Array) =>
-  deriveTotpCode(secret, Math.floor(Date.now() / 1000 / STEP_SECONDS) + 1);
+  deriveTotpCode(secret, Math.floor(now().epochMilliseconds / 1000 / STEP_SECONDS) + 1);
 
 const handleOf = async (res: Response) =>
   ((await res.json()) as { profile: { handle: string } }).profile.handle;

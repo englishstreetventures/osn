@@ -5,6 +5,7 @@ import { checkArcKid } from "@shared/crypto/arc-kid";
 import { Effect, Layer, Logger } from "effect";
 import { afterEach, beforeEach, describe, expect, vi } from "vitest";
 
+import { now as clockNow, toEpochSeconds } from "../../src/lib/clock";
 import {
   _resetOutboundKeyForTests,
   arcAuthHeader,
@@ -111,7 +112,7 @@ describe("outbound ARC key", () => {
   it.effect("deletes keys that expired more than a day ago when it publishes", () =>
     Effect.gen(function* () {
       const { db } = yield* Db;
-      const now = Math.floor(Date.now() / 1000);
+      const now = toEpochSeconds(clockNow());
       yield* Effect.promise(() =>
         db.insert(arcOutboundKeys).values([
           { keyId: "old", publicKeyJwk: "{}", createdAt: 0, expiresAt: now - 86_401 },
@@ -274,9 +275,23 @@ describe("the background publish on a request", () => {
     await publishOutboundKeyInBackground(arc, runOn(broken));
     const { layer, captured } = createCapturingTestLayer();
     expect(publishOutboundKeyInBackground(arc, runOn(layer))).toBeNull();
-    const failedAt = Date.now();
+    const failedAt = clockNow().epochMilliseconds;
     vi.setSystemTime(failedAt + 61_000);
     await publishOutboundKeyInBackground(arc, runOn(layer));
+    expect(inserts(captured)).toHaveLength(1);
+  });
+
+  it("after a failed write, starts no other until a minute has passed to the millisecond", async () => {
+    const failedAt = 1_767_225_600_789;
+    vi.setSystemTime(failedAt);
+    await publishOutboundKeyInBackground(arc, runOn(Layer.succeed(Db, { db: brokenDb })));
+    const { layer, captured } = createCapturingTestLayer();
+    vi.setSystemTime(failedAt + 59_999);
+    expect(publishOutboundKeyInBackground(arc, runOn(layer))).toBeNull();
+    vi.setSystemTime(failedAt + 60_000);
+    const writing = publishOutboundKeyInBackground(arc, runOn(layer));
+    expect(writing).not.toBeNull();
+    await writing;
     expect(inserts(captured)).toHaveLength(1);
   });
 
@@ -304,6 +319,23 @@ describe("the background publish on a request", () => {
     expect(new Set(ids).size).toBe(2);
   });
 
+  it("replaces the key at the second two hours before its expiry, and not a millisecond sooner", async () => {
+    const { layer } = createTestLayerWithSqlite();
+    const run = runOn(layer);
+    vi.setSystemTime(1_767_225_600_789);
+    await publishOutboundKeyInBackground(arc, run);
+    const [first] = await Effect.runPromise(keyRows.pipe(Effect.provide(layer)));
+    expect(expiryOf(first!.keyId)).toBe(1_767_225_600 + 4 * 3_600);
+    const rotateAt = (expiryOf(first!.keyId) - 2 * 3_600) * 1000;
+    vi.setSystemTime(rotateAt - 1);
+    expect(publishOutboundKeyInBackground(arc, run)).toBeNull();
+    vi.setSystemTime(rotateAt);
+    const replacing = publishOutboundKeyInBackground(arc, run);
+    expect(replacing).not.toBeNull();
+    await replacing;
+    expect(await Effect.runPromise(keyRows.pipe(Effect.provide(layer)))).toHaveLength(2);
+  });
+
   it("a call to an app after it writes no key and signs with the key it wrote", async () => {
     const { layer, captured } = createCapturingTestLayer();
     await publishOutboundKeyInBackground(arc, runOn(layer));
@@ -329,7 +361,7 @@ describe("the bounded read of the published keys", () => {
   const jwk = JSON.stringify({ kty: "EC", crv: "P-256", x: "xx", y: "yy" });
 
   const seed = async (db: DbService["db"], count: number): Promise<void> => {
-    const now = Math.floor(Date.now() / 1000);
+    const now = toEpochSeconds(clockNow());
     const rows = Array.from({ length: count }, (_, i) => ({
       keyId: `key-${i}`,
       publicKeyJwk: jwk,
@@ -361,6 +393,21 @@ describe("the bounded read of the published keys", () => {
     await read(layer, lines);
     expect(linesWith(lines, "left out")).toHaveLength(1);
     expect(linesWith(lines, "nearing")).toHaveLength(0);
+  });
+
+  it("warns again exactly a minute after its last warning, and not a millisecond before", async () => {
+    const { layer, db } = createTestLayerWithSqlite();
+    const start = 1_767_225_600_789;
+    vi.setSystemTime(start);
+    await seed(db, PUBLISHED_OUTBOUND_KEYS_BOUND + 1);
+    const lines: LogLine[] = [];
+    await read(layer, lines);
+    vi.setSystemTime(start + 59_999);
+    await read(layer, lines);
+    expect(linesWith(lines, "left out")).toHaveLength(1);
+    vi.setSystemTime(start + 60_000);
+    await read(layer, lines);
+    expect(linesWith(lines, "left out")).toHaveLength(2);
   });
 
   it("at the bound exactly, serves every key and says none is left out", async () => {
@@ -432,7 +479,7 @@ describe("a key the published set does not serve", () => {
     const { layer, db } = createTestLayerWithSqlite();
     const first = await Effect.runPromise(publishOutboundKey(arc).pipe(Effect.provide(layer)));
     await seedExpiringAt(db, PUBLISHED_OUTBOUND_KEYS_BOUND, expiryOf(first.keyId) + 1);
-    vi.setSystemTime(Date.now() + 31_000);
+    vi.setSystemTime(clockNow().epochMilliseconds + 31_000);
     const lines: LogLine[] = [];
     const second = await Effect.runPromise(
       publishOutboundKey(arc).pipe(Effect.provide(layer), Effect.provide(keepLines(lines))),
@@ -453,14 +500,29 @@ describe("a key the published set does not serve", () => {
     await publish();
     await publish();
     expect(checks(captured)).toHaveLength(1);
-    vi.setSystemTime(Date.now() + 31_000);
+    vi.setSystemTime(clockNow().epochMilliseconds + 31_000);
+    await publish();
+    expect(checks(captured)).toHaveLength(2);
+  });
+
+  it("checks again exactly thirty seconds after the last check, and not a millisecond before", async () => {
+    const { layer, captured } = createCapturingTestLayer();
+    const publish = () => Effect.runPromise(publishOutboundKey(arc).pipe(Effect.provide(layer)));
+    const start = 1_767_225_600_789;
+    vi.setSystemTime(start);
+    await publish();
+    expect(checks(captured)).toHaveLength(1);
+    vi.setSystemTime(start + 29_999);
+    await publish();
+    expect(checks(captured)).toHaveLength(1);
+    vi.setSystemTime(start + 30_000);
     await publish();
     expect(checks(captured)).toHaveLength(2);
   });
 
   it("fails the call, sending nothing, when even a new key would not be served", async () => {
     const { layer, db } = createTestLayerWithSqlite();
-    const now = Math.floor(Date.now() / 1000);
+    const now = toEpochSeconds(clockNow());
     await seedExpiringAt(db, PUBLISHED_OUTBOUND_KEYS_BOUND, now + 10 * 3_600);
     const fetchSpy = vi.spyOn(globalThis, "fetch");
     const result = await post(layer);
@@ -492,7 +554,7 @@ describe("a key the published set does not serve", () => {
     const { layer, db } = createTestLayerWithSqlite();
     const first = await Effect.runPromise(publishOutboundKey(arc).pipe(Effect.provide(layer)));
     await seedExpiringAt(db, PUBLISHED_OUTBOUND_KEYS_BOUND - 1, expiryOf(first.keyId) + 1);
-    vi.setSystemTime(Date.now() + 31_000);
+    vi.setSystemTime(clockNow().epochMilliseconds + 31_000);
     const again = await Effect.runPromise(publishOutboundKey(arc).pipe(Effect.provide(layer)));
     expect(again.keyId).toBe(first.keyId);
     const served = (await Effect.runPromise(publishedOutboundKeys.pipe(Effect.provide(layer)))).map(
@@ -549,7 +611,7 @@ describe("which key a call signs with", () => {
 
   it("after a failed write, the next key written expires four hours after that write", async () => {
     await publishOutboundKeyInBackground(arc, runOn(Layer.succeed(Db, { db: brokenDb })));
-    const later = Date.now() + 45_000;
+    const later = clockNow().epochMilliseconds + 45_000;
     vi.setSystemTime(later);
     const { layer } = createTestLayerWithSqlite();
     const key = await Effect.runPromise(publishOutboundKey(arc).pipe(Effect.provide(layer)));
@@ -560,7 +622,7 @@ describe("which key a call signs with", () => {
     const { layer, db } = createTestLayerWithSqlite();
     const first = await Effect.runPromise(publishOutboundKey(arc).pipe(Effect.provide(layer)));
     await db.delete(arcOutboundKeys);
-    vi.setSystemTime(Date.now() + 31_000);
+    vi.setSystemTime(clockNow().epochMilliseconds + 31_000);
     const lines: LogLine[] = [];
     const second = await Effect.runPromise(
       publishOutboundKey(arc).pipe(Effect.provide(layer), Effect.provide(keepLines(lines))),
@@ -585,7 +647,7 @@ describe("which key a call signs with", () => {
       // eslint-disable-next-line no-await-in-loop -- chunks of one seed, in order
       await db.insert(arcOutboundKeys).values(rows.slice(i, i + 200));
     }
-    vi.setSystemTime(Date.now() + 31_000);
+    vi.setSystemTime(clockNow().epochMilliseconds + 31_000);
     const insertsBefore = inserts(captured).length;
     const lines: LogLine[] = [];
     const keys = await Effect.runPromise(

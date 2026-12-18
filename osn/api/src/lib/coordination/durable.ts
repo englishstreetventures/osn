@@ -7,6 +7,7 @@ import {
   type CoordinationRateLimiter,
 } from "@shared/coordination";
 import type { RateLimiterBackend } from "@shared/rate-limit";
+import type { Temporal } from "@shared/temporal";
 
 import { metricCeremonyStoreOp, metricCoordinationStoreOp } from "../../metrics";
 import type { AccountErasureRateLimiters } from "../../routes/account-erasure";
@@ -17,9 +18,9 @@ import {
   type RateLimitBudget,
 } from "../../routes/auth/limiters";
 import {
-  REGISTRATION_LINK_LOCKOUT_MS,
+  REGISTRATION_LINK_LOCKOUT,
   REGISTRATION_LINK_LOCKOUT_THRESHOLD,
-  TOTP_LOCKOUT_MS,
+  TOTP_LOCKOUT,
   TOTP_LOCKOUT_THRESHOLD,
 } from "../../services/auth/constants";
 import type {
@@ -39,7 +40,7 @@ import type {
   StepUpJtiStore,
 } from "../../services/auth/stores";
 import type { CeremonyStore, CeremonyStoreOp } from "../ceremony-store";
-import { RECOVERY_LOCKOUT_MS, RECOVERY_LOCKOUT_THRESHOLD } from "../recovery-lockout-store";
+import { RECOVERY_LOCKOUT, RECOVERY_LOCKOUT_THRESHOLD } from "../recovery-lockout-store";
 import type { RecoveryLockoutStore } from "../recovery-lockout-store";
 import type { CoordinationErrorReporter, CoordinationStores } from "./index";
 import type { CeremonyStoreName, CoordinationStoreName, LockoutStoreName } from "./names";
@@ -93,7 +94,7 @@ function limiter(
   return createCoordinationRateLimiter(measured(ns, store), {
     namespace: store,
     maxRequests: budget.maxRequests,
-    windowMs: budget.windowMs,
+    windowMs: budget.window.total("milliseconds"),
     onError,
   });
 }
@@ -132,9 +133,9 @@ export function createDurableCeremonyStore<V>(
   return {
     backend: "durable_object",
     namespace: name,
-    async set(key, value, ttlMs) {
+    async set(key, value, ttl) {
       op("set");
-      await store.write(key, JSON.stringify(value), ttlMs);
+      await store.write(key, JSON.stringify(value), ttl.total("milliseconds"));
     },
     async get(key) {
       op("get");
@@ -157,13 +158,13 @@ export function createDurableCeremonyStore<V>(
       op("take");
       return parse(await store.take(key));
     },
-    async swap(key, expected, value, ttlMs) {
+    async swap(key, expected, value, ttl) {
       op("swap");
       return store.swap(
         key,
         expected === null ? null : JSON.stringify(expected),
         JSON.stringify(value),
-        ttlMs,
+        ttl.total("milliseconds"),
       );
     },
   };
@@ -173,7 +174,7 @@ export function createDurableCeremonyStore<V>(
 export function createDurableLockoutStore(
   ns: CoordinationNamespace,
   name: LockoutStoreName,
-  config: { readonly threshold: number; readonly lockoutMs: number },
+  config: { readonly threshold: number; readonly lockout: Temporal.Duration },
   onError: CoordinationErrorReporter,
 ): RecoveryLockoutStore {
   const store = client(ns, name, onError);
@@ -189,7 +190,7 @@ export function createDurableLockoutStore(
     },
     async recordFailure(accountId) {
       try {
-        return await store.increment(accountId, config.lockoutMs);
+        return await store.increment(accountId, config.lockout.total("milliseconds"));
       } catch {
         return "unknown";
       }
@@ -209,7 +210,7 @@ export function createDurableJtiStore(
 ): StepUpJtiStore {
   const store = client(ns, "step_up_jti", onError);
   return {
-    consume: (jti, ttlMs) => store.claim(jti, ttlMs),
+    consume: (jti, ttl) => store.claim(jti, ttl.total("milliseconds")),
   };
 }
 
@@ -221,7 +222,7 @@ function createDurableChallengeClaimStore(
   const store = client(ns, name, onError);
   return {
     namespace: name,
-    claim: (nonce, ttlMs) => store.claim(nonce, ttlMs),
+    claim: (nonce, ttl) => store.claim(nonce, ttl.total("milliseconds")),
   };
 }
 
@@ -261,7 +262,7 @@ export function createDurableCoordination(
     accountDataLink: named(OSN_RATE_LIMITS.accountDataLink),
   };
 
-  const recoveryLockout = { threshold: RECOVERY_LOCKOUT_THRESHOLD, lockoutMs: RECOVERY_LOCKOUT_MS };
+  const recoveryLockout = { threshold: RECOVERY_LOCKOUT_THRESHOLD, lockout: RECOVERY_LOCKOUT };
 
   return {
     backend: "durable_object",
@@ -316,13 +317,13 @@ export function createDurableCoordination(
     totpLockoutStore: createDurableLockoutStore(
       ns,
       "totp_lockout",
-      { threshold: TOTP_LOCKOUT_THRESHOLD, lockoutMs: TOTP_LOCKOUT_MS },
+      { threshold: TOTP_LOCKOUT_THRESHOLD, lockout: TOTP_LOCKOUT },
       onError,
     ),
     registrationLinkLockoutStore: createDurableLockoutStore(
       ns,
       "registration_link_lockout",
-      { threshold: REGISTRATION_LINK_LOCKOUT_THRESHOLD, lockoutMs: REGISTRATION_LINK_LOCKOUT_MS },
+      { threshold: REGISTRATION_LINK_LOCKOUT_THRESHOLD, lockout: REGISTRATION_LINK_LOCKOUT },
       onError,
     ),
     stepUpLinkLockoutStore: createDurableLockoutStore(

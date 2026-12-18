@@ -1,5 +1,31 @@
 # @cire/api
 
+## 0.79.1
+
+### Patch Changes
+
+- @shared/crypto@0.19.1
+  - @shared/osn-auth-client@0.9.4
+
+## 0.79.0
+
+### Minor Changes
+
+- f0ef9f2: Cire seating gives every seated guest a chair. One migration adds the room's shape and size to plans, kind, place, rotation and side split to tables, a chair to each seat and a table of room features, with triggers that hold one guest to a chair. Seating takes the lowest free chair or the one named; a capacity change renumbers the chairs and, once the host confirms, sends the guests past it back to Not seated. Both seating CSVs gain a Seat column, the portal and print sheet show "Seat N", and a copied plan keeps its chairs, layout and features.
+
+### Patch Changes
+
+- Updated dependencies [f0ef9f2]
+  - @cire/db@0.51.0
+
+## 0.78.2
+
+### Patch Changes
+
+- 4d06c65: Squash the cire D1 chain into a fresh baseline. The nine migrations after the November baseline move to `migrations-archive/long-lived/` under the same names and bytes, so dev and production take no extra write. `migrations/0001_initial.sql` now builds the whole schema in 182 schema writes, one per table, index and trigger. The cost line rises from 200 to 250 schema writes, 50 above the new baseline. A local database built from the old chain still migrates (`CHAIN_STARTS` gains `20261119132712_registry_retired_accounts.sql`). Three data-migration tests now replay the long-lived chain.
+- Updated dependencies [4d06c65]
+  - @cire/db@0.50.4
+
 ## 0.78.1
 
 ### Patch Changes

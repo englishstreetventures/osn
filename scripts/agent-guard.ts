@@ -8,6 +8,7 @@ export interface ToolArgs {
   readonly file_path?: string;
   readonly subagent_type?: string;
   readonly repo?: string;
+  readonly branch?: string;
   /** Every string the call carries, at any depth, for the tracker scan. */
   readonly texts: readonly string[];
 }
@@ -27,6 +28,11 @@ export interface GuardIo {
   readonly exists: (path: string) => boolean;
   /** `git rev-parse --git-common-dir` for `dir`, absolute, or null. */
   readonly commonDir: (dir: string) => string | null;
+  /**
+   * Whether the worktree holding `dir` has uncommitted changes to tracked files,
+   * or, when `untracked` is true, untracked files too. Null when git cannot tell.
+   */
+  readonly changes: (dir: string, untracked: boolean) => boolean | null;
 }
 
 const TRACKER_ID = /(^|[^A-Za-z0-9])[SPC]-[A-Z][0-9]+/;
@@ -34,7 +40,9 @@ const TRACKER_REPO = "englishstreetventures/osn-tracker";
 const TEST_FILE = /[._](?:test|spec)\./i;
 /** The GitHub MCP writes the guard reads; `.claude/settings.json` matches the same pattern. */
 export const GITHUB_WRITE =
-  /^mcp__github__(create_|update_|add_|issue_write|push_files|pull_request_review_write|sub_issue_write|delete_file|merge_pull_request)/;
+  /^mcp__(?:plugin_github_)?github__(create_|update_|add_|issue_write|push_files|pull_request_review_write|sub_issue_write|delete_file|merge_pull_request)/;
+const GITHUB_FILE_WRITE =
+  /^mcp__(?:plugin_github_)?github__(?:push_files|create_or_update_file|delete_file)$/;
 
 /** One simple command: its words, the text it reads on stdin, what it writes. */
 interface Command {
@@ -307,6 +315,7 @@ interface State {
 interface Context {
   readonly io: GuardIo;
   readonly projectDir: string;
+  readonly projectCommon: () => string | null;
 }
 
 const isAssignment = (word: string) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(word);
@@ -316,10 +325,50 @@ interface Argv {
   readonly unresolved: boolean[];
 }
 
+const WRAPPERS: ReadonlySet<string> = new Set([
+  "env",
+  "command",
+  "builtin",
+  "exec",
+  "nohup",
+  "time",
+  "xargs",
+]);
+const WRAPPER_VALUES: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ["env", new Set(["-u", "--unset", "-C", "--chdir", "-S", "--split-string"])],
+  ["exec", new Set(["-a"])],
+  ["xargs", new Set(["-n", "-I", "-L", "-P", "-d", "-E", "-s", "-a", "--max-args", "--replace"])],
+]);
+
 function argv(command: Command): Argv {
+  const all = command.words;
   let start = 0;
-  while (start < command.words.length && isAssignment(command.words[start] ?? "")) start += 1;
-  return { words: command.words.slice(start), unresolved: command.unresolved.slice(start) };
+  for (;;) {
+    while (start < all.length && isAssignment(all[start] ?? "")) start += 1;
+    const head = basename(all[start] ?? "");
+    if (!WRAPPERS.has(head)) break;
+    if (head === "command" && /^-[A-Za-z]*[vV]/.test(all[start + 1] ?? "")) {
+      return { words: [], unresolved: [] };
+    }
+    const values = WRAPPER_VALUES.get(head);
+    start += 1;
+    while (start < all.length && (all[start] ?? "").startsWith("-") && all[start] !== "--") {
+      start += values?.has(all[start] ?? "") === true ? 2 : 1;
+    }
+    if (all[start] === "--") start += 1;
+  }
+  const words = all.slice(start);
+  if (words.length > 0) words[0] = basename(words[0] ?? "");
+  return { words, unresolved: command.unresolved.slice(start) };
+}
+
+const SHELLS: ReadonlySet<string> = new Set(["bash", "sh", "zsh", "dash", "ksh"]);
+
+function innerScript(words: readonly string[]): string | null {
+  if (words[0] === "eval") return words.slice(1).join(" ");
+  if (!SHELLS.has(words[0] ?? "")) return null;
+  const at = words.findIndex((word, k) => k > 0 && /^-[A-Za-z]*c[A-Za-z]*$/.test(word));
+  return at < 0 ? null : (words[at + 1] ?? null);
 }
 
 function branchOf(state: State, ctx: Context): string | null {
@@ -380,16 +429,119 @@ const trackerReason = (where: string) =>
 const hasTrackerId = (texts: readonly (string | null)[]) =>
   texts.some((text) => text !== null && TRACKER_ID.test(text));
 
+const WHOLE_TREE: ReadonlySet<string> = new Set([".", "./", ":/", ":(top)", "*"]);
+
+const shortFlags = (words: readonly string[]): string =>
+  words
+    .filter((word) => /^-[A-Za-z]+$/.test(word))
+    .map((word) => word.slice(1))
+    .join("");
+
+function beforeDashDash(words: readonly string[]): readonly string[] {
+  const at = words.indexOf("--");
+  return at < 0 ? words : words.slice(0, at);
+}
+
+function namesWholeTree(rest: readonly string[], valueFlags: readonly string[]): boolean {
+  const at = rest.indexOf("--");
+  if (at >= 0) return rest.slice(at + 1).some((word) => WHOLE_TREE.has(word));
+  for (let k = 0; k < rest.length; k += 1) {
+    const word = rest[k] ?? "";
+    if (valueFlags.includes(word)) k += 1;
+    else if (!word.startsWith("-") && WHOLE_TREE.has(word)) return true;
+  }
+  return false;
+}
+
+const discardReason = (command: string, dir: string) =>
+  `\`git ${command}\` would discard uncommitted work in \`${dir}\`. Commit it, or \`git stash push -u -m <tag>\` first, or name the files to drop (\`git restore <file>\`) (wiki/conventions/agent-tooling.md §The guard hook).`;
+
+function inThisRepo(dir: string, ctx: Context): boolean {
+  const ours = ctx.projectCommon();
+  return ours !== null && ctx.io.commonDir(dir) === ours;
+}
+
+const CLEAN_X_REASON =
+  "`git clean -x` deletes ignored files: `.env`, `.dev.vars`, `node_modules`, `NEW-FEAT.md`. Never run it; remove the files you mean by name (global CLAUDE.md, wiki/conventions/agent-tooling.md §The guard hook).";
+
+interface Discard {
+  readonly label: string;
+  readonly untracked: boolean;
+  readonly path?: string;
+}
+
+function discardForm(verb: string, rest: readonly string[]): Discard | null {
+  const flags = beforeDashDash(rest);
+  const letters = shortFlags(flags);
+  const words = rest.join(" ");
+  if (verb === "clean") {
+    const dry = letters.includes("n") || flags.includes("--dry-run");
+    return dry ? null : { label: "clean", untracked: true };
+  }
+  if (verb === "reset") {
+    return flags.includes("--hard") ? { label: "reset --hard", untracked: false } : null;
+  }
+  if (verb === "checkout") {
+    const forced = letters.includes("f") || flags.includes("--force");
+    const whole = namesWholeTree(rest, ["-b", "-B", "--orphan"]);
+    return forced || whole ? { label: `checkout ${words}`, untracked: false } : null;
+  }
+  if (verb === "restore") {
+    const staged = letters.includes("S") || flags.includes("--staged");
+    const worktree = letters.includes("W") || flags.includes("--worktree");
+    if (staged && !worktree) return null;
+    return namesWholeTree(rest, ["-s", "--source"])
+      ? { label: `restore ${words}`, untracked: false }
+      : null;
+  }
+  if (verb === "switch") {
+    const forced =
+      letters.includes("f") || flags.includes("--force") || flags.includes("--discard-changes");
+    return forced ? { label: `switch ${words}`, untracked: false } : null;
+  }
+  if (verb === "worktree" && rest[0] === "remove") {
+    const args = rest.slice(1);
+    const forced = shortFlags(args).includes("f") || args.includes("--force");
+    const target = args.find((word) => !word.startsWith("-"));
+    return forced && target !== undefined
+      ? { label: "worktree remove --force", untracked: true, path: target }
+      : null;
+  }
+  return null;
+}
+
+function discardRule(
+  verb: string,
+  rest: string[],
+  dir: string | null,
+  ctx: Context,
+): string | null {
+  if (verb === "clean" && /[xX]/.test(shortFlags(beforeDashDash(rest)))) return CLEAN_X_REASON;
+  const form = discardForm(verb, rest);
+  if (form === null || dir === null) return null;
+  const target = form.path === undefined ? dir : resolve(dir, form.path);
+  return inThisRepo(target, ctx) && ctx.io.changes(target, form.untracked) === true
+    ? discardReason(form.label, target)
+    : null;
+}
+
+const PUSH_EVERY_BRANCH: ReadonlySet<string> = new Set(["--all", "--branches", "--mirror"]);
+const PUSH_CONFIG = /^(?:push\.default=(?:upstream|tracking|matching)|remote\.[^=]+\.push=)/i;
+
 function gitRule(words: string[], command: Command, state: State, ctx: Context): string | null {
   let k = 1;
   let dir = state.dir;
+  const configs: string[] = [];
   while (k < words.length && (words[k] ?? "").startsWith("-")) {
     const option = words[k] ?? "";
     if (option === "-C") {
       const target = words[k + 1] ?? "";
       dir = dir === null && !isAbsolute(target) ? null : resolve(dir ?? "/", target);
       k += 2;
-    } else if (option === "-c" || option === "--git-dir" || option === "--work-tree") {
+    } else if (option === "-c") {
+      configs.push(words[k + 1] ?? "");
+      k += 2;
+    } else if (option === "--git-dir" || option === "--work-tree") {
       k += 2;
     } else {
       k += 1;
@@ -399,6 +551,9 @@ function gitRule(words: string[], command: Command, state: State, ctx: Context):
   const rest = words.slice(k + 1);
   const scoped: State = dir === state.dir ? state : { dir, branch: "?", written: state.written };
 
+  const discard = discardRule(verb, rest, dir, ctx);
+  if (discard !== null) return discard;
+
   if (verb === "commit" || verb === "push") {
     if (branchOf(scoped, ctx) === "main") {
       return `\`git ${verb}\` on \`main\`. Never commit or push to main: cut a branch with \`/new-feat\` (AGENTS.md §How work runs).`;
@@ -406,12 +561,22 @@ function gitRule(words: string[], command: Command, state: State, ctx: Context):
   }
 
   if (verb === "push") {
+    if (rest.some((word) => PUSH_EVERY_BRANCH.has(word))) {
+      return "`git push --all`, `--branches` or `--mirror` pushes `main` with every other branch. Push your branch by name (AGENTS.md §How work runs).";
+    }
     const positional = rest.filter((word) => !word.startsWith("-"));
-    for (const refspec of positional.slice(1)) {
+    const refspecs = positional.slice(1);
+    if (refspecs.some((refspec) => refspec.includes("*"))) {
+      return "a `git push` refspec with a glob can update `main`. Push your branch by name (AGENTS.md §How work runs).";
+    }
+    if (refspecs.length === 0 && configs.some((config) => PUSH_CONFIG.test(config))) {
+      return "a `git push` with no refspec under `-c push.default` or `-c remote.<name>.push` can push to the upstream, `main` for a branch cut from it. Push your branch by name (AGENTS.md §How work runs).";
+    }
+    for (const refspec of refspecs) {
       const destination = (
         refspec.includes(":") ? refspec.slice(refspec.indexOf(":") + 1) : refspec
       ).replace(/^\+/, "");
-      if (destination === "main" || destination === "refs/heads/main") {
+      if (/^(?:refs\/)?(?:heads\/)?main$/.test(destination)) {
         return "`git push` to `main`. Never push to main: push your branch and open a pull request (AGENTS.md §How work runs).";
       }
     }
@@ -448,11 +613,180 @@ function gitRule(words: string[], command: Command, state: State, ctx: Context):
   return null;
 }
 
-function ghRule(words: string[], command: Command, state: State, ctx: Context): string | null {
+const BYPASS_REASON =
+  "a write to `main` that bypasses its ruleset: an admin merge, any call to `pulls/<n>/merge`, a REST branch merge (`/merges`), a ref write (`git/refs`), a contents write to the default branch, a GraphQL merge or ref mutation, or a change to the ruleset, branch protection or default branch. Queue a pull request with `gh pr merge <n> --squash --auto`; read merge state with `gh api repos/<owner>/<repo>/pulls/<n> --jq '{state, merged}'` (wiki/conventions/agent-tooling.md §Deny rules).";
+
+const API_READ_SWITCHES: ReadonlySet<string> = new Set([
+  "-i",
+  "--include",
+  "--silent",
+  "--paginate",
+  "--verbose",
+]);
+const API_READ_VALUES: ReadonlySet<string> = new Set([
+  "-q",
+  "--jq",
+  "-t",
+  "--template",
+  "--hostname",
+]);
+
+function apiPlainGet(words: readonly string[]): boolean {
+  let endpoints = 0;
+  for (let k = 2; k < words.length; k += 1) {
+    const word = words[k] ?? "";
+    if (API_READ_SWITCHES.has(word)) continue;
+    if (API_READ_VALUES.has(word) || word === "-X" || word === "--method") {
+      const value = words[k + 1];
+      if (value === undefined) return false;
+      if ((word === "-X" || word === "--method") && value.toUpperCase() !== "GET") return false;
+      k += 1;
+    } else if (/^(?:--jq|--template|--hostname)=/.test(word)) continue;
+    else if (/^(?:-X=?|--method=)/.test(word)) {
+      if (word.replace(/^(?:-X=?|--method=)/, "").toUpperCase() !== "GET") return false;
+    } else if (word.startsWith("-")) return false;
+    else endpoints += 1;
+  }
+  return endpoints === 1;
+}
+
+const MERGE_ENDPOINT = /(?:^|\/)pulls\/[^/\s]+\/merge(?:[/?#]|$)/;
+const MERGES_ENDPOINT = /(?:^|\/)repos\/[^/\s]+\/[^/\s]+\/merges(?:[/?#]|$)/;
+const REFS_ENDPOINT = /(?:^|\/)git\/refs(?:[/?#]|$)/;
+const CONTENTS_ENDPOINT = /(?:^|\/)repos\/([^/\s]+\/[^/\s]+)\/contents(?:[/?#]|$)/;
+const REF_MUTATION =
+  /\b(?:mergePullRequest|mergeBranch|updateRefs?|deleteRef|createCommitOnBranch)\b/;
+const GRAPHQL_ENDPOINT = /^(?:https?:\/\/[^/]+)?\/?(?:api\/)?graphql(?:[?#]|$)/;
+const PROTECTION_ENDPOINT = /(?:^|\/)(?:rulesets|branches\/\S+\/(?:protection|rename))(?:[/?#]|$)/;
+const REPO_ENDPOINT = /^(?:https?:\/\/[^/]+)?\/?repos\/[^/\s]+\/[^/\s?#]+(?:[?#]\S*)?$/;
+const FIELD_FLAGS: ReadonlySet<string> = new Set(["-f", "--raw-field", "-F", "--field"]);
+
+interface Field {
+  readonly value: string;
+  readonly unresolved: boolean;
+}
+
+function apiFields(words: readonly string[], unresolved: readonly boolean[] = []): Field[] {
+  const fields: Field[] = [];
+  for (let k = 0; k < words.length; k += 1) {
+    const word = words[k] ?? "";
+    if (FIELD_FLAGS.has(word)) {
+      fields.push({ value: words[k + 1] ?? "", unresolved: unresolved[k + 1] === true });
+      k += 1;
+    } else if (/^--(?:raw-)?field=/.test(word)) {
+      fields.push({ value: word.slice(word.indexOf("=") + 1), unresolved: unresolved[k] === true });
+    } else if (/^-[fF]./.test(word)) {
+      fields.push({ value: word.slice(2), unresolved: unresolved[k] === true });
+    }
+  }
+  return fields;
+}
+
+function apiExplicitGet(words: readonly string[]): boolean {
+  const methods: string[] = [];
+  for (let k = 2; k < words.length; k += 1) {
+    const word = words[k] ?? "";
+    if (
+      word === "-H" ||
+      word === "--header" ||
+      word === "--input" ||
+      /^--(?:header|input)=/.test(word)
+    ) {
+      return false;
+    }
+    if (word === "-X" || word === "--method") methods.push(words[k + 1] ?? "");
+    else if (/^(?:-X=?|--method=)./.test(word))
+      methods.push(word.replace(/^(?:-X=?|--method=)/, ""));
+  }
+  return methods.length > 0 && methods.every((method) => method.toUpperCase() === "GET");
+}
+
+const isMain = (branch: string | undefined): boolean =>
+  branch === undefined || branch.trim() === "" || branch === "main" || branch === "refs/heads/main";
+
+function contentsToMain(words: readonly string[]): boolean {
+  const repo = words.map((word) => CONTENTS_ENDPOINT.exec(word)?.[1]).find((m) => m !== undefined);
+  if (repo === undefined || repo === TRACKER_REPO) return false;
+  if (apiPlainGet(words) || apiExplicitGet(words)) return false;
+  const branches = apiFields(words)
+    .map((field) => field.value)
+    .filter((value) => value.startsWith("branch="))
+    .map((value) => value.slice("branch=".length));
+  return branches.length === 0 || branches.some(isMain);
+}
+
+function graphqlBypass(words: readonly string[], unresolved: readonly boolean[]): boolean {
+  if (
+    words.some((word) => word.includes("=@") || word === "--input" || word.startsWith("--input="))
+  ) {
+    return true;
+  }
+  return apiFields(words, unresolved).some(
+    (field) => field.unresolved && field.value.startsWith("query="),
+  );
+}
+
+function protectionWrite(words: readonly string[]): boolean {
+  if (apiPlainGet(words)) return false;
+  if (words.some((word) => PROTECTION_ENDPOINT.test(word))) return true;
+  if (!words.some((word) => REPO_ENDPOINT.test(word))) return false;
+  return (
+    words.some((word) => word === "--input" || word.startsWith("--input=")) ||
+    apiFields(words).some((field) => field.value.startsWith("default_branch="))
+  );
+}
+
+function ghVerb(words: readonly string[]): string {
+  for (let k = 2; k < words.length; k += 1) {
+    const word = words[k] ?? "";
+    if (word === "-R" || word === "--repo") k += 1;
+    else if (!word.startsWith("-")) return word;
+  }
+  return "";
+}
+
+function mergeBypassRule(
+  words: string[],
+  unresolved: readonly boolean[],
+  command: Command,
+): string | null {
+  const area = words[1] ?? "";
+  if (area === "pr" && ghVerb(words) === "merge") {
+    const admin = words.some(
+      (word) => word === "--admin" || (word.startsWith("--admin=") && word !== "--admin=false"),
+    );
+    return admin ? BYPASS_REASON : null;
+  }
+  if (area === "repo" && ghVerb(words) === "edit") {
+    const moves = words.some(
+      (word) => word === "--default-branch" || word.startsWith("--default-branch="),
+    );
+    return moves ? BYPASS_REASON : null;
+  }
+  if (area !== "api") return null;
+  if (words.some((word) => MERGE_ENDPOINT.test(word))) return BYPASS_REASON;
+  const refWrite = words.some((word) => MERGES_ENDPOINT.test(word) || REFS_ENDPOINT.test(word));
+  if (refWrite && !apiPlainGet(words)) return BYPASS_REASON;
+  if (contentsToMain(words) || protectionWrite(words)) return BYPASS_REASON;
+  const texts = [...words, command.stdin ?? "", substitutionText(command)];
+  if (texts.some((text) => REF_MUTATION.test(text))) return BYPASS_REASON;
+  const graphql = words.slice(2).some((word) => GRAPHQL_ENDPOINT.test(word));
+  return graphql && graphqlBypass(words, unresolved) ? BYPASS_REASON : null;
+}
+
+function ghRule(
+  words: string[],
+  unresolved: readonly boolean[],
+  command: Command,
+  state: State,
+  ctx: Context,
+): string | null {
+  const bypass = mergeBypassRule(words, unresolved, command);
+  if (bypass !== null) return bypass;
   const repo = flagValues(words, ["-R", "--repo"])[0];
   if (repo === TRACKER_REPO) return null;
   const area = words[1] ?? "";
-  const verb = words[2] ?? "";
+  const verb = ghVerb(words);
   const texts: (string | null)[] = [substitutionText(command)];
 
   if (area === "api") {
@@ -591,11 +925,128 @@ function isCleanDevCommand(
   return rest.every((word) => !word.startsWith("-") || SAFE_FLAGS.has(word.split("=")[0] ?? ""));
 }
 
+const BUN_VALUE_FLAGS: ReadonlySet<string> = new Set([
+  "--cwd",
+  "-F",
+  "--filter",
+  "-c",
+  "--config",
+  "--env-file",
+  "--elide-lines",
+  "--shell",
+  "--watch-kill-signal",
+  "-r",
+  "--preload",
+  "--require",
+  "--import",
+  "-e",
+  "--eval",
+  "-p",
+  "--print",
+  "--install",
+  "--port",
+  "--conditions",
+  "--fetch-preconnect",
+  "--max-http-header-size",
+  "--dns-result-order",
+  "--redirect-warnings",
+  "--disable-warning",
+  "--title",
+  "--unhandled-rejections",
+  "--console-depth",
+  "--user-agent",
+  "--main-fields",
+  "--extension-order",
+  "--tsconfig-override",
+  "-d",
+  "--define",
+  "--drop",
+  "--feature",
+  "-l",
+  "--loader",
+  "--jsx-factory",
+  "--jsx-fragment",
+  "--jsx-import-source",
+  "--jsx-runtime",
+]);
+
+interface BunCall {
+  readonly verb: string;
+  readonly script: string;
+  readonly cwd: string | undefined;
+}
+
+function bunCall(words: readonly string[]): BunCall {
+  let cwd: string | undefined;
+  const skip = (from: number): number => {
+    let k = from;
+    while (k < words.length && (words[k] ?? "").startsWith("-") && words[k] !== "--") {
+      const word = words[k] ?? "";
+      if (word === "--cwd") cwd = words[k + 1];
+      else if (word.startsWith("--cwd=")) cwd = word.slice("--cwd=".length);
+      k += BUN_VALUE_FLAGS.has(word) ? 2 : 1;
+    }
+    return words[k] === "--" ? k + 1 : k;
+  };
+  const at = skip(1);
+  const verb = words[at] ?? "";
+  const script = verb === "run" ? (words[skip(at + 1)] ?? "") : verb;
+  return { verb, script, cwd };
+}
+
+function bunDir(state: State, cwd: string | undefined): string | null {
+  if (cwd === undefined) return state.dir;
+  if (isAbsolute(cwd)) return cwd;
+  return state.dir === null ? null : resolve(state.dir, cwd);
+}
+
+const NODE_RUNNERS: ReadonlySet<string> = new Set(["npm", "pnpm", "yarn"]);
+const RUNNER_VALUE_FLAGS: ReadonlySet<string> = new Set([
+  "--prefix",
+  "-C",
+  "--dir",
+  "--cwd",
+  "--filter",
+  "-F",
+  "-w",
+  "--workspace",
+]);
+const RUNNER_DIR_FLAGS: ReadonlySet<string> = new Set(["--prefix", "-C", "--dir", "--cwd"]);
+
+function runnerCall(words: readonly string[]): BunCall {
+  let cwd: string | undefined;
+  const skip = (from: number): number => {
+    let k = from;
+    while (k < words.length && (words[k] ?? "").startsWith("-") && words[k] !== "--") {
+      const word = words[k] ?? "";
+      if (RUNNER_DIR_FLAGS.has(word)) cwd = words[k + 1];
+      else if (/^--(?:prefix|dir|cwd)=/.test(word)) cwd = word.slice(word.indexOf("=") + 1);
+      k += RUNNER_VALUE_FLAGS.has(word) ? 2 : 1;
+    }
+    return words[k] === "--" ? k + 1 : k;
+  };
+  const at = skip(1);
+  const verb = words[at] ?? "";
+  if (verb === "run" || verb === "run-script")
+    return { verb, script: words[skip(at + 1)] ?? "", cwd };
+  return { verb, script: words[0] === "npm" ? "" : verb, cwd };
+}
+
+const CLEAN_REASON =
+  "the root `clean` script runs `git clean -fdX`, which deletes ignored files: `.env`, `.dev.vars`, `node_modules`, `NEW-FEAT.md`. Remove what you mean by name (wiki/conventions/agent-tooling.md §The guard hook).";
+
 function installRule(words: string[], state: State, ctx: Context): string | null {
-  const verb = words[1] ?? "";
-  if (words[0] !== "bun" || !["install", "i", "update", "add"].includes(verb)) return null;
-  if (state.dir === null || !inBunWorkspace(state.dir, ctx.io)) return null;
-  const flags = words.slice(2);
+  if (NODE_RUNNERS.has(words[0] ?? "")) {
+    const { script, cwd } = runnerCall(words);
+    const dir = bunDir(state, cwd);
+    return script === "clean" && dir !== null && inBunWorkspace(dir, ctx.io) ? CLEAN_REASON : null;
+  }
+  if (words[0] !== "bun") return null;
+  const { verb, script, cwd } = bunCall(words);
+  const dir = bunDir(state, cwd);
+  if (dir === null || !inBunWorkspace(dir, ctx.io)) return null;
+  if (script === "clean") return CLEAN_REASON;
+  const flags = words.slice(1);
   if (verb === "install" || verb === "i") {
     if (flags.includes("--frozen-lockfile") || flags.includes("-g") || flags.includes("--global"))
       return null;
@@ -636,8 +1087,14 @@ function evaluate(group: Group, state: State, ctx: Context): string | null {
       installRule(words, state, ctx) ??
       productionDbRule(item.words) ??
       (words[0] === "git" ? gitRule(words, item, state, ctx) : null) ??
-      (words[0] === "gh" ? ghRule(words, item, state, ctx) : null);
+      (words[0] === "gh" ? ghRule(words, unresolved, item, state, ctx) : null);
     if (reason !== null) return reason;
+
+    const inner = innerScript(words);
+    if (inner !== null) {
+      const nested = evaluate(parse(inner), { ...state, written: new Set(state.written) }, ctx);
+      if (nested !== null) return nested;
+    }
 
     if (words[0] === "cd") {
       const target = words[1];
@@ -677,6 +1134,7 @@ export function toolArgs(raw: unknown): ToolArgs {
     file_path: text("file_path"),
     subagent_type: text("subagent_type"),
     repo: text("repo"),
+    branch: text("branch"),
     texts: strings(raw),
   };
 }
@@ -700,14 +1158,18 @@ function testLocationRule(path: string, ctx: Context): string | null {
 
   let existing = dirname(path);
   while (!ctx.io.exists(existing) && dirname(existing) !== existing) existing = dirname(existing);
-  const ours = ctx.io.commonDir(ctx.projectDir);
-  if (ours === null || ctx.io.commonDir(existing) !== ours) return null;
+  if (!inThisRepo(existing, ctx)) return null;
   return "a test file under `src/`. Tests live in `tests/` at the package root, mirroring `src/` (AGENTS.md §Standing rules, Tests).";
 }
 
 /** The reason to refuse this tool call, or null to let it through. */
 export function decide(input: HookInput, io: GuardIo, projectDir: string): string | null {
-  const ctx: Context = { io, projectDir };
+  let common: string | null | undefined;
+  const projectCommon = () => {
+    if (common === undefined) common = io.commonDir(projectDir);
+    return common;
+  };
+  const ctx: Context = { io, projectDir, projectCommon };
   const tool = input.tool_input;
 
   if (input.tool_name === "Bash") {
@@ -724,6 +1186,9 @@ export function decide(input: HookInput, io: GuardIo, projectDir: string): strin
   }
   if (GITHUB_WRITE.test(input.tool_name)) {
     if (tool.repo === "osn-tracker") return null;
+    if (GITHUB_FILE_WRITE.test(input.tool_name) && isMain(tool.branch)) {
+      return "a GitHub write to `main` (its `branch` is `main` or unset, so the default branch). Never commit or push to main: write to your branch and open a pull request (AGENTS.md §How work runs).";
+    }
     return hasTrackerId(tool.texts) ? trackerReason("This GitHub write") : null;
   }
   return null;
@@ -734,7 +1199,10 @@ const fs = () => process.getBuiltinModule("node:fs");
 function git(dir: string, args: readonly string[]): string | null {
   const result = process
     .getBuiltinModule("node:child_process")
-    .spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", timeout: 5000 });
+    .spawnSync("git", ["--no-optional-locks", "-C", dir, ...args], {
+      encoding: "utf8",
+      timeout: 5000,
+    });
   return result.status === 0 ? result.stdout.trim() : null;
 }
 
@@ -748,6 +1216,18 @@ export const realIo: GuardIo = {
     }
   },
   exists: (path) => fs().existsSync(path),
+  changes: (dir, untracked) => {
+    const status = git(dir, [
+      "-c",
+      "core.fsmonitor=false",
+      "-c",
+      "core.untrackedCache=false",
+      "status",
+      "--porcelain",
+      untracked ? "--untracked-files=normal" : "--untracked-files=no",
+    ]);
+    return status === null ? null : status !== "";
+  },
   commonDir: (dir) => {
     const common = git(dir, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
     return common === null ? null : resolve(common);

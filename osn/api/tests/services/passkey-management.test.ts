@@ -6,6 +6,7 @@ import { eq } from "drizzle-orm";
 import { Effect, Fiber, Layer } from "effect";
 import { beforeAll } from "vitest";
 
+import { now, toDbDate } from "../../src/lib/clock";
 import { createAuthService } from "../../src/services/auth";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { settle } from "../helpers/background";
@@ -104,7 +105,7 @@ function seedPasskey(
         publicKey: "AAAA",
         counter: 0,
         transports: null,
-        createdAt: new Date(),
+        createdAt: toDbDate(now()),
         label: opts.label ?? null,
         lastUsedAt: opts.lastUsedAt ?? null,
         aaguid: null,

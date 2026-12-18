@@ -5,6 +5,7 @@ import type { StepUpPurpose } from "@shared/observability/metrics";
 import { Effect, Fiber, Layer } from "effect";
 import { beforeAll, vi } from "vitest";
 
+import { now as clockNow, toEpochSeconds } from "../../src/lib/clock";
 import { createAuthService } from "../../src/services/auth";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import {
@@ -531,7 +532,7 @@ describe("acknowledgement while another write lands", () => {
           `INSERT INTO security_events (id, account_id, kind, created_at, acknowledged_at)
            VALUES (?, ?, 'totp_enrolled', ?, NULL)`,
         )
-        .run("sev_aaaaaaaaaaaa", profile.accountId, Math.floor(Date.now() / 1000));
+        .run("sev_aaaaaaaaaaaa", profile.accountId, toEpochSeconds(clockNow()));
       write.release();
       const result = yield* Fiber.join(all);
 
@@ -547,7 +548,7 @@ describe("acknowledgement while another write lands", () => {
 
 describe("the hold on an email_changed row", () => {
   const HOLD = 7 * 24 * 60 * 60;
-  const nowSec = () => Math.floor(Date.now() / 1000);
+  const nowSec = () => toEpochSeconds(clockNow());
 
   function makeSeeded() {
     const { layer, sqlite } = createTestLayerWithSqlite();
@@ -616,7 +617,7 @@ describe("the hold on an email_changed row", () => {
 
   it.effect("the hold ends exactly 7 days after the change", () => {
     const { layer, seed, acknowledged } = makeSeeded();
-    const frozen = Date.now();
+    const frozen = clockNow().epochMilliseconds;
     vi.setSystemTime(frozen);
     return Effect.gen(function* () {
       const auth = createAuthService(baseConfig);

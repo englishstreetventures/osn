@@ -283,7 +283,7 @@ No job rebuilds a database from zero. The dev stacks migrate each dev database
 forward, as production does, and import a seed only when its file changes. A
 new investigation stage's database replays the squashed baseline once; a
 rebuilt `cire-db-dev` would replay the chain dev and production ran,
-`cire/db/migrations-archive/long-lived/` (200 schema writes), which the guard
+`cire/db/migrations-archive/long-lived/` (248 schema writes), which the guard
 below does not price ([[dev-environment]]).
 
 **The number to watch is per-deploy, not per-day.** Any job that rebuilds a
@@ -292,16 +292,17 @@ the amount of data, and that number only grows. Before adding one, work out its
 cost against 100K/day. `scripts/guard-d1-migration-cost.ts` works the cire chain
 out on every pull request — replaying it offline into an in-memory SQLite and
 failing when the estimate passes the budget in
-`scripts/d1-migration-cost-budgets.txt`. The chain is **150 schema writes**,
-the baseline squashed on 2026-11-19, against a line of 200; priced at 27 rows
-each that is about 4,050 written and roughly 24 replays a day, but the price
+`scripts/d1-migration-cost-budgets.txt`. The chain is **182 schema writes**,
+the baseline squashed on 2026-12-18, against a line of 250; priced at 27 rows
+each that is about 4,914 written and roughly 20 replays a day, but the price
 per schema write is only pinned to about 22–27, so read the row figure as
 indicative and the schema-write count as exact. When the chain reaches the
-line, a squash brings it back to its baseline (`cire/db/README.md`).
+line, a squash brings it back to its baseline, one write per table, index and
+trigger (`cire/db/README.md`).
 Method, calibration and how to re-baseline: [[bundle-size-guards]], which also
 sets out why the "89% / 11%" split above cannot be read as a share of one
 rebuild.
-*Measured 2026-11-19 — `bun run scripts/guard-d1-migration-cost.ts --all`.*
+*Measured 2026-12-18 — `bun run scripts/guard-d1-migration-cost.ts --all`.*
 
 **Seating plan copies have a daily ceiling.** One copy of a seating plan writes
 the plan, up to 100 tables and a seat for every guest seated in it, and D1

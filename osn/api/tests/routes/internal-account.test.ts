@@ -11,6 +11,7 @@ import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { describe, it, expect, beforeEach, beforeAll } from "vitest";
 
+import { now as clockNow, toDbDate, toEpochSeconds } from "../../src/lib/clock";
 import { createInternalAccountRoutes } from "../../src/routes/internal-account";
 import { createAuthService } from "../../src/services/auth";
 import { makeTestAuthConfig } from "../helpers/auth-config";
@@ -33,7 +34,7 @@ describe("internal account emails", () => {
   async function setupArcToken(scopes: string, serviceId = "cire-api"): Promise<string> {
     const kp = await generateArcKeyPair();
     const pubJwk = await exportKeyToJwk(kp.publicKey);
-    const now = new Date();
+    const now = toDbDate(clockNow());
     const keyId = crypto.randomUUID();
 
     await runWithLayer(
@@ -132,7 +133,7 @@ describe("internal account emails", () => {
         yield* Effect.promise(() =>
           db
             .update(accounts)
-            .set({ deletedAt: Math.floor(Date.now() / 1000) })
+            .set({ deletedAt: toEpochSeconds(clockNow()) })
             .where(eq(accounts.email, "gone@example.com")),
         );
       }),
@@ -169,7 +170,7 @@ describe("internal app enrolment writes", () => {
     const scopes = "app-enrollment:write";
     const kp = await generateArcKeyPair();
     const pubJwk = await exportKeyToJwk(kp.publicKey);
-    const now = new Date();
+    const now = toDbDate(clockNow());
     const keyId = crypto.randomUUID();
     await runWithLayer(
       Effect.gen(function* () {
@@ -205,7 +206,7 @@ describe("internal app enrolment writes", () => {
 
   async function seedAccount(): Promise<string> {
     const accountId = "acc_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12);
-    const now = new Date();
+    const now = toDbDate(clockNow());
     await runWithLayer(
       Effect.gen(function* () {
         const { db } = yield* Db;

@@ -3,6 +3,7 @@ import { Compiled } from "elysia";
 import { afterEach, describe, it, expect, vi } from "vitest";
 
 import { handler, type Env } from "../src/index";
+import { now } from "../src/lib/clock";
 import { _resetOutboundKeyForTests } from "../src/lib/outbound-arc";
 import { captureLogs } from "./helpers/capture-logs";
 import { createFakeNamespace } from "./helpers/coordination-namespace";
@@ -106,7 +107,7 @@ describe("handler.scheduled", () => {
   };
 
   const scheduledEvent = {
-    scheduledTime: Date.now(),
+    scheduledTime: now().epochMilliseconds,
     cron: "0 */6 * * *",
     noRetry: () => {},
   } as unknown as ScheduledController;

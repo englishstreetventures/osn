@@ -13,10 +13,11 @@ import {
   type Request as MiniflareRequest,
 } from "miniflare";
 
+import { now } from "../../src/lib/clock";
 import { RECOVERY_LOCKOUT_THRESHOLD } from "../../src/lib/recovery-lockout-store";
 import { DEV_PRINCIPAL } from "../../src/routes/auth/dev-login";
 import { AUTH_RATE_LIMITS } from "../../src/routes/auth/limiters";
-import { ROTATION_GRACE_MS } from "../../src/services/auth/constants";
+import { ROTATION_GRACE } from "../../src/services/auth/constants";
 import { KEY_BY_ID_SQL } from "../helpers/arc-key-sql";
 
 const HOOK_TIMEOUT_MS = 120_000;
@@ -208,7 +209,7 @@ async function linkMailedTo(
   to: string,
   after: number,
 ): Promise<{ requestId: string; linkSecret: string }> {
-  const deadline = Date.now() + 2_000;
+  const deadline = now().epochMilliseconds + 2_000;
   for (;;) {
     const sent = mail.slice(after).filter((m) => m.to.includes(to));
     const text = sent.at(-1)?.text ?? "";
@@ -217,7 +218,7 @@ async function linkMailedTo(
       expect(text).toContain(`https://musubi.example/verify/${match[1]}#`);
       return { requestId: match[1]!, linkSecret: match[2]! };
     }
-    const remaining = deadline - Date.now();
+    const remaining = deadline - now().epochMilliseconds;
     if (remaining <= 0) throw new Error(`no emailed link mailed to ${to}`);
     // eslint-disable-next-line no-await-in-loop -- waits for the next mail, then reads again
     await new Promise<void>((resolve) => {
@@ -237,13 +238,14 @@ async function storeObject(objectName: string): Promise<Pick<CoordinationStub, "
 
 async function outboundKeyIds(count: number): Promise<string[]> {
   const db = await mf.getD1Database("DB");
-  const deadline = Date.now() + 10_000;
+  const deadline = now().epochMilliseconds + 10_000;
   for (;;) {
     // eslint-disable-next-line no-await-in-loop -- polling for a write that runs after the answer
     const { results } = await db
       .prepare("SELECT key_id FROM arc_outbound_keys ORDER BY created_at, key_id")
       .all<{ key_id: string }>();
-    if (results.length >= count || Date.now() > deadline) return results.map((row) => row.key_id);
+    if (results.length >= count || now().epochMilliseconds > deadline)
+      return results.map((row) => row.key_id);
     // eslint-disable-next-line no-await-in-loop -- as above
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
@@ -583,7 +585,7 @@ describe("osn-api on workerd, with the coordination store on its Durable Object"
     const db = await mf.getD1Database("DB");
     await db
       .prepare("UPDATE rotated_sessions SET rotated_at = rotated_at - ?")
-      .bind(ROTATION_GRACE_MS + 1_000)
+      .bind(ROTATION_GRACE.total("milliseconds") + 1_000)
       .run();
 
     const replay = await call("refresh with the rotated-out token", "POST", "/token", {

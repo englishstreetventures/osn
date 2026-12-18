@@ -9,6 +9,7 @@ import {
 } from "@osn/db/schema";
 import { Db, type DbService } from "@osn/db/service";
 import { rowsChanged } from "@shared/db-utils";
+import type { Temporal } from "@shared/temporal";
 import {
   and,
   count,
@@ -29,6 +30,7 @@ import { Effect } from "effect";
 
 import { commitNamedBatch } from "../lib/batch";
 import { bound } from "../lib/bound";
+import { now, toDbDate, toEpochSeconds } from "../lib/clock";
 import { withOrgMemberOp } from "../metrics";
 import {
   adminOf,
@@ -109,8 +111,6 @@ export interface OrganisationInviteListing {
 
 /** At most this many invites a profile's own list shows, newest first. */
 export const MY_INVITES_LIMIT = 50;
-
-const nowSeconds = (): number => Math.floor(Date.now() / 1_000);
 
 const inviterProfile = alias(users, "inviter_profile");
 const inviteeProfile = alias(users, "invitee_profile");
@@ -265,7 +265,7 @@ export function createOrganisationInviteService() {
     standing: Standing,
     callerId: string,
     role: Role,
-    nowSec: number,
+    at: Temporal.Instant,
   ): OrgError | NotFoundError | null => {
     if (!standing) return new NotFoundError({ message: "Organisation not found" });
     if (standing.callerRole !== "admin" || standing.callerDeletedAt !== null) {
@@ -282,7 +282,7 @@ export function createOrganisationInviteService() {
     if (standing.targetDeletedAt !== null || standing.blocked !== 0) {
       return new OrgError({ message: "Target profile not found" });
     }
-    if (standing.inviteExpiresAt !== null && standing.inviteExpiresAt > nowSec) {
+    if (standing.inviteExpiresAt !== null && standing.inviteExpiresAt > toEpochSeconds(at)) {
       return new OrgError({ message: "Profile is already invited" });
     }
     return null;
@@ -297,9 +297,10 @@ export function createOrganisationInviteService() {
     Effect.gen(function* () {
       const { db } = yield* Db;
       const standing = yield* readStanding(orgId, callerId, targetProfileId);
-      const createdAt = new Date();
-      const nowSec = Math.floor(createdAt.getTime() / 1_000);
-      const refused = inviteRefusal(standing, callerId, role, nowSec);
+      const at = now();
+      const nowSec = toEpochSeconds(at);
+      const createdAt = toDbDate(at);
+      const refused = inviteRefusal(standing, callerId, role, at);
       if (refused) return yield* Effect.fail(refused);
 
       const expiresAt = organisationInviteExpiresAt(nowSec);
@@ -358,9 +359,9 @@ export function createOrganisationInviteService() {
         }),
       );
       if (inserted.length === 0) {
-        const now = yield* readStanding(orgId, callerId, targetProfileId);
+        const current = yield* readStanding(orgId, callerId, targetProfileId);
         return yield* Effect.fail(
-          inviteRefusal(now, callerId, role, nowSeconds()) ??
+          inviteRefusal(current, callerId, role, now()) ??
             new OrgError({ message: "Profile is already invited" }),
         );
       }
@@ -399,7 +400,7 @@ export function createOrganisationInviteService() {
           .where(
             and(
               eq(organisationInvites.profileId, profileId),
-              gt(organisationInvites.expiresAt, nowSeconds()),
+              gt(organisationInvites.expiresAt, toEpochSeconds(now())),
               or(
                 eq(organisationInvites.kind, "member"),
                 exists(
@@ -456,7 +457,7 @@ export function createOrganisationInviteService() {
           .where(
             and(
               eq(organisationInvites.organisationId, orgId),
-              gt(organisationInvites.expiresAt, nowSeconds()),
+              gt(organisationInvites.expiresAt, toEpochSeconds(now())),
             ),
           )
           .orderBy(desc(organisationInvites.createdAt), desc(organisationInvites.id))
@@ -481,8 +482,8 @@ export function createOrganisationInviteService() {
   ): Effect.Effect<{ kind: "member" | "ownership" }, NotFoundError | DatabaseError, Db> =>
     Effect.gen(function* () {
       const { db } = yield* Db;
-      const at = new Date();
-      const nowSec = Math.floor(at.getTime() / 1_000);
+      const at = now();
+      const nowSec = toEpochSeconds(at);
       const memberInvite = and(
         eq(organisationInvites.organisationId, orgId),
         eq(organisationInvites.profileId, profileId),
@@ -499,7 +500,7 @@ export function createOrganisationInviteService() {
                   organisationId: organisationInvites.organisationId,
                   profileId: organisationInvites.profileId,
                   role: organisationInvites.role,
-                  createdAt: bound(at, organisationMembers.createdAt),
+                  createdAt: bound(toDbDate(at), organisationMembers.createdAt),
                 })
                 .from(organisationInvites)
                 .where(and(memberInvite, gt(organisationInvites.expiresAt, nowSec))),
@@ -513,7 +514,7 @@ export function createOrganisationInviteService() {
             .where(and(memberInvite, memberOf(db, orgId, profileId))),
           moved: db
             .update(organisations)
-            .set({ ownerId: profileId, ownerInheritedAt: null, updatedAt: at })
+            .set({ ownerId: profileId, ownerInheritedAt: null, updatedAt: toDbDate(at) })
             .where(
               and(
                 eq(organisations.id, orgId),
@@ -576,7 +577,7 @@ export function createOrganisationInviteService() {
             and(
               eq(organisationInvites.organisationId, orgId),
               eq(organisationInvites.kind, "ownership"),
-              gt(organisationInvites.expiresAt, nowSeconds()),
+              gt(organisationInvites.expiresAt, toEpochSeconds(now())),
             ),
           )
           .limit(1),
@@ -605,7 +606,7 @@ export function createOrganisationInviteService() {
             and(
               eq(organisationInvites.organisationId, orgId),
               eq(organisationInvites.profileId, profileId),
-              gt(organisationInvites.expiresAt, nowSeconds()),
+              gt(organisationInvites.expiresAt, toEpochSeconds(now())),
             ),
           )
           .returning({ id: organisationInvites.id }),
@@ -636,7 +637,7 @@ export function createOrganisationInviteService() {
             and(
               eq(standingInvite.organisationId, organisations.id),
               eq(standingInvite.profileId, targetId),
-              gt(standingInvite.expiresAt, nowSeconds()),
+              gt(standingInvite.expiresAt, toEpochSeconds(now())),
             ),
           )
           .where(eq(organisations.id, orgId))
@@ -669,7 +670,7 @@ export function createOrganisationInviteService() {
             and(
               eq(organisationInvites.organisationId, orgId),
               eq(organisationInvites.profileId, targetProfileId),
-              gt(organisationInvites.expiresAt, nowSeconds()),
+              gt(organisationInvites.expiresAt, toEpochSeconds(now())),
               standing.isOwner
                 ? ownerOf(db, orgId, callerId)
                 : and(eq(organisationInvites.role, "member"), adminOf(db, orgId, callerId)),
@@ -678,8 +679,8 @@ export function createOrganisationInviteService() {
           .returning({ id: organisationInvites.id }),
       );
       if (withdrawn.length === 0) {
-        const now = yield* readWithdrawStanding(orgId, callerId, targetProfileId);
-        return yield* Effect.fail("standing" in now ? notFound() : now);
+        const current = yield* readWithdrawStanding(orgId, callerId, targetProfileId);
+        return yield* Effect.fail("standing" in current ? notFound() : current);
       }
     }).pipe(withOrgMemberOp("withdraw"));
 
@@ -770,9 +771,9 @@ export function createOrganisationInviteService() {
       if (refused === "not_owner") return { outcome: "not_owner" } as const;
       if (refused) return yield* Effect.fail(refused);
 
-      const nowSec = nowSeconds();
-      const createdAt = new Date(nowSec * 1_000);
-      const expiresAt = organisationInviteExpiresAt(nowSec);
+      const at = now();
+      const createdAt = toDbDate(at.round({ smallestUnit: "second", roundingMode: "floor" }));
+      const expiresAt = organisationInviteExpiresAt(toEpochSeconds(at));
       const offerStands = and(
         memberOf(db, orgId, targetProfileId),
         reachable(db, targetProfileId, callerId),
@@ -818,13 +819,13 @@ export function createOrganisationInviteService() {
         }),
       );
       if (offered.length === 0) {
-        const now = offerRefusal(
+        const current = offerRefusal(
           yield* readStanding(orgId, callerId, targetProfileId),
           callerId,
           targetProfileId,
         );
-        if (now === "not_owner") return { outcome: "not_owner" } as const;
-        if (now) return yield* Effect.fail(now);
+        if (current === "not_owner") return { outcome: "not_owner" } as const;
+        if (current) return yield* Effect.fail(current);
         return { outcome: "offer_pending" } as const;
       }
       const sent = standing!;
@@ -869,7 +870,7 @@ export const countPendingInvitesOfAccount = (
         .from(organisationInvites)
         .where(
           and(
-            gt(organisationInvites.expiresAt, nowSeconds()),
+            gt(organisationInvites.expiresAt, toEpochSeconds(now())),
             or(
               inArray(organisationInvites.profileId, profiles),
               inArray(organisationInvites.invitedBy, profiles),

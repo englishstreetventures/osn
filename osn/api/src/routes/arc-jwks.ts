@@ -12,11 +12,13 @@ import {
   type ClientIpOptions,
   type RateLimiterBackend,
 } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { Effect, Layer } from "effect";
 import { Elysia, t } from "elysia";
 
+import { duration, now as clockNow, toEpochSeconds } from "../lib/clock";
 import {
-  OUTBOUND_KEY_LIFE_SECONDS,
+  OUTBOUND_KEY_LIFE,
   OutboundKeyReadError,
   publishedOutboundKeyById,
   publishedOutboundKeys,
@@ -75,17 +77,19 @@ async function admittedBy(limiter: RateLimiterBackend, key: string): Promise<boo
   }
 }
 
-const HOUR_REFUSAL_MEMO_MS = 60_000;
+const HOUR_REFUSAL_MEMO = duration({ seconds: 60 });
 
 const HOUR_REFUSAL_MEMO_MAX = 4_096;
 
-const REFUSAL_LOG_INTERVAL_MS = 60_000;
+const REFUSAL_LOG_INTERVAL = duration({ seconds: 60 });
 
-const MEMORY_FULL_LOG_INTERVAL_MS = 60_000;
+const MEMORY_FULL_LOG_INTERVAL = duration({ seconds: 60 });
 
 const ADDRESSES_HOUR_KEY = "addresses";
 
-const MAX_ASK_LIFE_SECONDS = OUTBOUND_KEY_LIFE_SECONDS + 300;
+const MAX_ASK_LIFE = OUTBOUND_KEY_LIFE.add({ seconds: 300 });
+
+const MAX_ASK_LIFE_SEC = MAX_ASK_LIFE.total("seconds");
 
 const NO_KID_SECRETS: ArcKidSecrets = { kidSecret: undefined };
 
@@ -154,19 +158,22 @@ export function createArcJwksRoutes(
   const { run } = makeAppRunner(runtime, Layer.merge(dbLayer, loggerLayer));
   const checksKids = holdsArcKidKey(kidSecrets);
   const memory = createOutboundKeyMemory();
-  let memoryFullLoggedAt = 0;
+  let memoryFullLoggedAt = Temporal.Instant.fromEpochMilliseconds(0);
 
-  const hourRefused = new Map<string, number>();
+  const hourRefused = new Map<string, Temporal.Instant>();
 
-  const rememberHourRefusal = (key: string, now: number): void => {
-    for (const [held, until] of hourRefused) if (until <= now) hourRefused.delete(held);
+  const rememberHourRefusal = (key: string, now: Temporal.Instant): void => {
+    for (const [held, until] of hourRefused) {
+      if (Temporal.Instant.compare(until, now) <= 0) hourRefused.delete(held);
+    }
     if (hourRefused.size >= HOUR_REFUSAL_MEMO_MAX) return;
-    hourRefused.set(key, now + HOUR_REFUSAL_MEMO_MS);
+    hourRefused.set(key, now.add(HOUR_REFUSAL_MEMO));
   };
 
   const refusal = async (minuteKey: string, hourKey: string): Promise<ArcJwksRefusal | null> => {
-    const now = Date.now();
-    if ((hourRefused.get(hourKey) ?? 0) > now) {
+    const now = clockNow();
+    const refusedUntil = hourRefused.get(hourKey);
+    if (refusedUntil !== undefined && Temporal.Instant.compare(refusedUntil, now) > 0) {
       return (await admittedBy(limiters.minute, minuteKey)) ? "hour" : "minute";
     }
     if (!(await admittedBy(limiters.minute, minuteKey))) return "minute";
@@ -177,12 +184,15 @@ export function createArcJwksRoutes(
     return null;
   };
 
-  const loggedAt = { app: 0, address: 0 } satisfies Record<ArcJwksLane, number>;
+  const loggedAt = {
+    app: Temporal.Instant.fromEpochMilliseconds(0),
+    address: Temporal.Instant.fromEpochMilliseconds(0),
+  } satisfies Record<ArcJwksLane, Temporal.Instant>;
 
   const refused = (lane: ArcJwksLane, reason: ArcJwksRefusal): void => {
     metricArcJwksRefused(lane, reason);
-    const now = Date.now();
-    if (now - loggedAt[lane] < REFUSAL_LOG_INTERVAL_MS) return;
+    const now = clockNow();
+    if (Temporal.Instant.compare(now, loggedAt[lane].add(REFUSAL_LOG_INTERVAL)) < 0) return;
     loggedAt[lane] = now;
     void run(
       Effect.logWarning("osn.arc key list refused a caller over its budget", { lane, reason }),
@@ -190,8 +200,8 @@ export function createArcJwksRoutes(
   };
 
   const memoryFull = (): void => {
-    const now = Date.now();
-    if (now - memoryFullLoggedAt < MEMORY_FULL_LOG_INTERVAL_MS) return;
+    const now = clockNow();
+    if (Temporal.Instant.compare(now, memoryFullLoggedAt.add(MEMORY_FULL_LOG_INTERVAL)) < 0) return;
     memoryFullLoggedAt = now;
     void run(
       Effect.logWarning("osn.arc key memory is full; answering without holding", {
@@ -207,8 +217,8 @@ export function createArcJwksRoutes(
     probeKey: string,
   ): Promise<PublishedArcKey | null | ArcJwksRefusal> => {
     if (minuteKey !== null && !(await admittedBy(limiters.minute, minuteKey))) return "minute";
-    const now = Math.floor(Date.now() / 1000);
-    const id = readArcKeyAsk(ask, now, MAX_ASK_LIFE_SECONDS);
+    const now = toEpochSeconds(clockNow());
+    const id = readArcKeyAsk(ask, now, MAX_ASK_LIFE_SEC);
     if (id === null) {
       metricArcJwksKeyLookup(lane, "refused");
       return null;

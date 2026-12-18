@@ -2,6 +2,7 @@ import { accounts, passkeys, securityEvents, sessions, users } from "@osn/db/sch
 import { Db } from "@osn/db/service";
 import { commitBatch, jsonEachIn } from "@shared/db-utils";
 import { EmailService } from "@shared/email";
+import { Temporal } from "@shared/temporal";
 import {
   generateAuthenticationOptions,
   generateRegistrationOptions,
@@ -14,6 +15,7 @@ import type { BatchItem } from "drizzle-orm/batch";
 import { Effect } from "effect";
 
 import { forkBackground } from "../../lib/background";
+import { fromEpochSeconds, now, toDbDate, toEpochSeconds } from "../../lib/clock";
 import {
   classifyError,
   metricAuthRegisterStep,
@@ -24,16 +26,16 @@ import {
   withAuthLogin,
 } from "../../metrics";
 import {
-  CHALLENGE_CLAIM_MARGIN_MS,
-  CHALLENGE_TTL_MS,
+  CHALLENGE_CLAIM_MARGIN,
+  CHALLENGE_TTL,
   DELETED_HANDLE_PREFIX,
   MAX_PASSKEYS_PER_ACCOUNT,
-  RECOVERY_COOLDOWN_MS,
+  RECOVERY_COOLDOWN,
   RECOVERY_ENROLMENT_PASSKEY_CEILING,
 } from "./constants";
 import type { AuthContext } from "./context";
 import { AuthError, type CoordinationError, DatabaseError } from "./errors";
-import { genId, MAX_IDENTIFIER_LENGTH, normaliseIdentifier, now, probeAccountId } from "./helpers";
+import { genId, MAX_IDENTIFIER_LENGTH, normaliseIdentifier, probeAccountId } from "./helpers";
 import { recordAssertion } from "./passkey-counter";
 import { defaultPasskeyLabel } from "./passkey-label";
 import type { ProfilesModule } from "./profiles";
@@ -118,7 +120,7 @@ export function createPasskeysModule(
       const row = rows[0];
       const none = { legacyFirst: false, bypass: false, signUp: false };
       if (!row || row.restrictedUntil === null) return none;
-      const nowSec = Math.floor(Date.now() / 1000);
+      const nowSec = toEpochSeconds(now());
       if (row.restrictedUntil <= nowSec || row.expiresAt <= nowSec) return none;
       return {
         legacyFirst: row.restrictedAmr === null,
@@ -175,7 +177,10 @@ export function createPasskeysModule(
 
       const recentlyRecovered =
         account.lastRecoveredAt !== null &&
-        Date.now() - account.lastRecoveredAt * 1000 < RECOVERY_COOLDOWN_MS;
+        Temporal.Instant.compare(
+          now(),
+          fromEpochSeconds(account.lastRecoveredAt).add(RECOVERY_COOLDOWN),
+        ) < 0;
       const firstPasskey = existingPasskeys.length === 0;
       const bypass = caller
         ? signUpEnrolment || restriction.bypass || (firstPasskey && restriction.legacyFirst)
@@ -219,12 +224,12 @@ export function createPasskeysModule(
           accountId,
           {
             challenge: options.challenge,
-            expiresAt: Date.now() + CHALLENGE_TTL_MS,
+            expiresAt: now().add(CHALLENGE_TTL).epochMilliseconds,
             provenanceAmr,
             recoveryEnrolment,
             signUpEnrolment,
           },
-          CHALLENGE_TTL_MS,
+          CHALLENGE_TTL,
         ),
       );
 
@@ -245,7 +250,7 @@ export function createPasskeysModule(
       const entry = yield* storeCall(stores.registrationChallenges, "take", () =>
         stores.registrationChallenges.take(accountId),
       );
-      if (!entry || Date.now() > entry.expiresAt) {
+      if (!entry || now().epochMilliseconds > entry.expiresAt) {
         return yield* Effect.fail(new AuthError({ message: "Challenge expired or not found" }));
       }
 
@@ -275,7 +280,7 @@ export function createPasskeysModule(
       const { db } = yield* Db;
       const id = genId("pk_");
       const ts = now();
-      const nowSec = Math.floor(ts.getTime() / 1000);
+      const nowSec = toEpochSeconds(ts);
 
       const securityEventRow: typeof securityEvents.$inferInsert = {
         id: genId("sev_"),
@@ -398,7 +403,7 @@ export function createPasskeysModule(
               publicKey: Buffer.from(info.credential.publicKey).toString("base64"),
               counter: info.credential.counter,
               transports: transports && transports.length > 0 ? JSON.stringify(transports) : null,
-              createdAt: ts,
+              createdAt: toDbDate(ts),
               label,
               provenanceAmr: entry.provenanceAmr ?? "recovery",
               lastUsedAt: null,
@@ -409,7 +414,7 @@ export function createPasskeysModule(
             }),
             db.insert(securityEvents).values(securityEventRow),
             ...(callerSessionHash
-              ? [liftSessionRestriction(db, accountId, callerSessionHash, nowSec)]
+              ? [liftSessionRestriction(db, accountId, callerSessionHash, ts)]
               : []),
           ]),
         catch: (cause) => new DatabaseError({ cause }),
@@ -471,7 +476,7 @@ export function createPasskeysModule(
               rpID: config.rpId,
               allowCredentials: [],
               userVerification: "required",
-              challenge: serverMac.mintChallenge(Date.now() + CHALLENGE_TTL_MS),
+              challenge: serverMac.mintChallenge(now().add(CHALLENGE_TTL)),
             }).then(requestOptions),
           catch: (cause) => new AuthError({ message: String(cause) }),
         });
@@ -521,8 +526,11 @@ export function createPasskeysModule(
       yield* storeCall(stores.loginChallenges, "set", () =>
         stores.loginChallenges.set(
           realCredentials ? normalised : serverMac.probeKey(normalised),
-          { challenge: options.challenge, expiresAt: Date.now() + CHALLENGE_TTL_MS },
-          CHALLENGE_TTL_MS,
+          {
+            challenge: options.challenge,
+            expiresAt: now().add(CHALLENGE_TTL).epochMilliseconds,
+          },
+          CHALLENGE_TTL,
         ),
       );
 
@@ -555,7 +563,7 @@ export function createPasskeysModule(
         const entry = yield* storeCall(stores.loginChallenges, "take", () =>
           stores.loginChallenges.take(key),
         );
-        if (!entry || Date.now() > entry.expiresAt) {
+        if (!entry || now().epochMilliseconds > entry.expiresAt) {
           yield* findCredential;
           return yield* Effect.fail(notFound);
         }
@@ -636,7 +644,7 @@ export function createPasskeysModule(
       if (discoverable) {
         const { nonce } = discoverable;
         const won = yield* storeCall(challengeClaims, "claim", () =>
-          challengeClaims.claim(nonce, CHALLENGE_TTL_MS + CHALLENGE_CLAIM_MARGIN_MS),
+          challengeClaims.claim(nonce, CHALLENGE_TTL.add(CHALLENGE_CLAIM_MARGIN)),
         );
         if (!won) return yield* Effect.fail(notFound);
       }

@@ -7,6 +7,7 @@ import { eq } from "drizzle-orm";
 import { Effect, Fiber, Layer } from "effect";
 import { afterEach, beforeAll, vi } from "vitest";
 
+import { now } from "../../src/lib/clock";
 import { createInMemoryRecoveryLockoutStore } from "../../src/lib/recovery-lockout-store";
 import {
   createTotpKeyRing,
@@ -83,7 +84,7 @@ const enrolledWith = (
     );
     const secret = base32Decode(totpSecret);
     const code = yield* Effect.promise(() =>
-      deriveTotpCode(secret, Math.floor(Date.now() / 1000 / STEP_SECONDS)),
+      deriveTotpCode(secret, Math.floor(now().epochMilliseconds / 1000 / STEP_SECONDS)),
     );
     yield* service.completeTotpEnrollment(profile.accountId, code, "Test phone");
     return { profile, secret, otpauthUri, enrolmentCode: code };
@@ -94,10 +95,10 @@ const enrolled = (emailAddr: string, handle: string) => enrolledWith(auth, email
 const codeAtStep = (secret: Uint8Array, step: number) =>
   Effect.promise(() => deriveTotpCode(secret, step));
 
-const currentStep = () => Math.floor(Date.now() / 1000 / STEP_SECONDS);
+const currentStep = () => Math.floor(now().epochMilliseconds / 1000 / STEP_SECONDS);
 
 const advanceOneStep = () => {
-  vi.setSystemTime(new Date(Date.now() + STEP_SECONDS * 1000));
+  vi.setSystemTime(now().add({ seconds: STEP_SECONDS }).epochMilliseconds);
 };
 
 afterEach(() => {

@@ -1,7 +1,10 @@
 import { createHash } from "node:crypto";
 
+import { Temporal } from "@shared/temporal";
 import { Effect, Schema } from "effect";
 import { SignJWT, jwtVerify } from "jose";
+
+import { now, toEpochSeconds } from "../../lib/clock";
 
 export function genId(prefix: string): string {
   return prefix + crypto.randomUUID().replace(/-/g, "").slice(0, 12);
@@ -79,10 +82,6 @@ const DISOWN_LOOKUP_ID = /^rdt_[0-9a-f]{12}$/;
  * input.
  */
 export const MAX_IDENTIFIER_LENGTH = 255;
-
-export function now(): Date {
-  return new Date();
-}
 
 /**
  * A user access token (`aud: "osn-access"`). P6 invariant: `accountId` is
@@ -221,7 +220,7 @@ export async function signJwt(
   typ?: string,
 ): Promise<string> {
   const alg = jwtAlgorithmOf(privateKey);
-  const issuedAt = Math.floor(Date.now() / 1000);
+  const issuedAt = toEpochSeconds(now());
 
   return new SignJWT(payload)
     .setProtectedHeader(typ ? { alg, kid, typ } : { alg, kid })
@@ -384,6 +383,9 @@ export const HandleSchema = Schema.String.check(
   ),
 );
 
+const utcToday = (at: Temporal.Instant): Temporal.PlainDate =>
+  at.toZonedDateTimeISO("UTC").toPlainDate();
+
 /**
  * Registration birthdate. Accepts a strict `YYYY-MM-DD` calendar date
  * that round-trips (rejecting non-dates like `2021-02-30`) and is not in the
@@ -396,10 +398,14 @@ export const BirthdateSchema = Schema.String.check(
   Schema.makeFilter((s) => {
     const invalid = "Invalid birthdate";
     if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return invalid;
-    const d = new Date(`${s}T00:00:00.000Z`);
-    if (Number.isNaN(d.getTime())) return invalid;
-    if (d.toISOString().slice(0, 10) !== s) return invalid;
-    return d.getTime() <= Date.now() ? undefined : invalid;
+    let date: Temporal.PlainDate;
+    try {
+      date = Temporal.PlainDate.from(s, { overflow: "reject" });
+    } catch {
+      return invalid;
+    }
+    if (date.toString() !== s) return invalid;
+    return Temporal.PlainDate.compare(date, utcToday(now())) <= 0 ? undefined : invalid;
   }),
 );
 
@@ -409,14 +415,8 @@ export const BirthdateSchema = Schema.String.check(
  * Used only for the registration age gate; the input is expected to have
  * already passed `BirthdateSchema`.
  */
-export function ageInYears(birthdate: string, at: Date = new Date()): number {
-  const b = new Date(`${birthdate}T00:00:00.000Z`);
-  let age = at.getUTCFullYear() - b.getUTCFullYear();
-  const monthDelta = at.getUTCMonth() - b.getUTCMonth();
-  if (monthDelta < 0 || (monthDelta === 0 && at.getUTCDate() < b.getUTCDate())) {
-    age -= 1;
-  }
-  return age;
+export function ageInYears(birthdate: string, at: Temporal.Instant = now()): number {
+  return Temporal.PlainDate.from(birthdate).until(utcToday(at), { largestUnit: "years" }).years;
 }
 
 /**

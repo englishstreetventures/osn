@@ -10,6 +10,7 @@ import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { Miniflare } from "miniflare";
 
+import { now, toEpochSeconds } from "../../src/lib/clock";
 import { createAuthService } from "../../src/services/auth";
 import { hashSessionToken } from "../../src/services/auth/helpers";
 import { makeTestAuthConfig } from "../helpers/auth-config";
@@ -90,7 +91,7 @@ describe("the cross-device poll on D1", () => {
     );
     await db
       .update(accounts)
-      .set({ deletedAt: Math.floor(Date.now() / 1000) })
+      .set({ deletedAt: toEpochSeconds(now()) })
       .where(eq(accounts.id, profile.accountId));
 
     const poll = await run(auth.getCrossDeviceLoginStatus(requestId, cdlSecret));

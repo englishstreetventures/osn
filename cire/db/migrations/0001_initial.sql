@@ -2,8 +2,9 @@
 --
 -- This one file creates the whole schema. It builds exactly what the chain in
 -- ../migrations-archive/long-lived/ builds when replayed in name order (the
--- previous baseline, then every migration after it), object for object and
--- byte for byte; cire/api/tests/db/ddl-lockstep.test.ts holds it to that.
+-- baseline dev and production recorded, then every migration after it),
+-- object for object and byte for byte;
+-- cire/api/tests/db/ddl-lockstep.test.ts holds it to that.
 --
 -- WHY ONE FILE: D1 bills a from-zero build per schema statement. This file
 -- spends one CREATE per table, index and trigger.
@@ -11,7 +12,7 @@
 --
 -- WHO RUNS IT: a new database only — a local one, through
 -- `bun run --cwd cire/db db:migrate:local`, or an investigation stage's.
--- Dev and production never do: their ledgers recorded the previous baseline
+-- Dev and production never do: their ledgers recorded long-lived/0001_initial.sql
 -- under this name, so the cire stack hands them the long-lived chain instead
 -- (CIRE_DB_LONG_LIVED_MIGRATIONS, cire/infra/src/declaration.ts).
 --
@@ -39,7 +40,7 @@ CREATE TABLE `guests` (
   `last_name` text DEFAULT '' NOT NULL,
   `sort_order` integer DEFAULT 0 NOT NULL,
   `created_at` integer NOT NULL,
-  `updated_at` integer NOT NULL, `external_id` text, `nickname` text, `source` text DEFAULT 'import' NOT NULL, `plus_one_allowed` integer DEFAULT 0 NOT NULL, `plus_one_of_guest_id` text REFERENCES guests(id) ON DELETE cascade, `email` text, `email_source` text, `email_consent_at` integer, `email_consent_version` text, `email_attested_by_osn_profile_id` text, `email_hash` text,
+  `updated_at` integer NOT NULL, `external_id` text, `nickname` text, `source` text DEFAULT 'import' NOT NULL, `plus_one_allowed` integer DEFAULT 0 NOT NULL, `plus_one_of_guest_id` text REFERENCES guests(id) ON DELETE cascade, `email` text, `email_source` text, `email_consent_at` integer, `email_consent_version` text, `email_attested_by_osn_profile_id` text, `email_hash` text, `email_confirm_after` integer,
   FOREIGN KEY (`family_id`) REFERENCES `families`(`id`) ON UPDATE no action ON DELETE cascade
 );
 --> statement-breakpoint
@@ -100,7 +101,7 @@ CREATE TABLE `guest_account_links` (
 	`osn_account_id` text NOT NULL,
 	`osn_profile_id` text NOT NULL,
 	`linked_at` integer NOT NULL,
-	`updated_at` integer NOT NULL,
+	`updated_at` integer NOT NULL, `account_email` text, `email_notice_version` text, `mail_stopped_at` integer,
 	FOREIGN KEY (`guest_id`) REFERENCES `guests`(`id`) ON UPDATE no action ON DELETE cascade,
 	FOREIGN KEY (`family_id`) REFERENCES `families`(`id`) ON UPDATE no action ON DELETE cascade,
 	FOREIGN KEY (`wedding_id`) REFERENCES `weddings`(`id`) ON UPDATE no action ON DELETE cascade
@@ -254,7 +255,7 @@ CREATE TABLE `vendor_enquiries` (
   `last_message_at` integer NOT NULL,
   `created_at` integer NOT NULL,
   `updated_at` integer NOT NULL
-, `handoff_chat_id` text);
+, `handoff_chat_id` text, `routing` text DEFAULT 'thread' NOT NULL CONSTRAINT `vendor_enquiries_routing_ck` CHECK(routing in ('thread','email')), `email_due_at` integer CONSTRAINT `vendor_enquiries_email_due_ck` CHECK(email_due_at IS NULL OR routing = 'email'), `email_carries_address` integer DEFAULT 0 NOT NULL, `emailed_at` integer, `email_attempts` integer DEFAULT 0 NOT NULL, `email_failed_at` integer CONSTRAINT `vendor_enquiries_email_failed_ck` CHECK(email_failed_at IS NULL OR (email_due_at IS NULL AND emailed_at IS NULL)), `handoff_until` integer);
 --> statement-breakpoint
 CREATE TABLE `organiser_sessions` (
 	`id` text PRIMARY KEY NOT NULL,
@@ -267,7 +268,7 @@ CREATE TABLE `organiser_sessions` (
 	`avatar_url` text,
 	`expires_at` integer NOT NULL,
 	`created_at` integer NOT NULL
-);
+, `profile_checked_at` integer);
 --> statement-breakpoint
 CREATE TABLE "guest_events" (
 	`guest_id` text NOT NULL,
@@ -365,7 +366,7 @@ CREATE TABLE `wedding_upgrade_purchases` (
 	`currency` text,
 	`created_by_osn_profile_id` text NOT NULL,
 	`created_at` integer NOT NULL,
-	`updated_at` integer NOT NULL, `from_tier` text, `price_id` text, `price_amount_minor` integer, `price_currency` text, `refund_id` text,
+	`updated_at` integer NOT NULL, `from_tier` text, `price_id` text, `price_amount_minor` integer, `price_currency` text, `refund_id` text, `billing_shape` text DEFAULT 'stripe_platform' NOT NULL CONSTRAINT `wedding_upgrade_purchases_billing_shape_ck` CHECK(billing_shape in ('stripe_platform','billing_worker')),
 	FOREIGN KEY (`wedding_id`) REFERENCES `weddings`(`id`) ON UPDATE no action ON DELETE cascade
 );
 --> statement-breakpoint
@@ -581,8 +582,130 @@ CREATE TABLE `platform_refunds` (
 	`refund_id` text,
 	`owners_notified_at` integer,
 	`created_at` integer NOT NULL,
-	`updated_at` integer NOT NULL,
+	`updated_at` integer NOT NULL, `billing_shape` text DEFAULT 'stripe_platform' NOT NULL CONSTRAINT `platform_refunds_billing_shape_ck` CHECK(billing_shape in ('stripe_platform','billing_worker')),
 	CONSTRAINT "platform_refunds_status_ck" CHECK(status in ('refunding','auto_refunded','refunded','refund_failed'))
+);
+--> statement-breakpoint
+CREATE TABLE `registry_retired_accounts` (
+	`id` text PRIMARY KEY NOT NULL,
+	`wedding_id` text NOT NULL,
+	`stripe_account_id` text NOT NULL,
+	`stripe_account_type` text,
+	`stripe_connected_at` integer,
+	`retired_at` integer NOT NULL,
+	`reason` text NOT NULL,
+	`released_at` integer,
+	`last_hand_back_at` integer,
+	CONSTRAINT `fk_registry_retired_accounts_wedding_id_weddings_id_fk` FOREIGN KEY (`wedding_id`) REFERENCES `weddings`(`id`) ON DELETE CASCADE,
+	CONSTRAINT "registry_retired_accounts_reason_ck" CHECK(reason in ('handed_over','disconnected','replaced','holder_absent')),
+	CONSTRAINT "registry_retired_accounts_type_ck" CHECK(stripe_account_type IS NULL OR stripe_account_type in ('express','standard'))
+);
+--> statement-breakpoint
+CREATE TABLE `rsvp_answers` (
+	`question_id` text NOT NULL,
+	`event_id` text NOT NULL,
+	`guest_id` text NOT NULL,
+	`option_id` text,
+	`text_value` text,
+	`bool_value` integer,
+	`answered_by` text NOT NULL,
+	`updated_at` integer NOT NULL,
+	CONSTRAINT `rsvp_answers_pk` PRIMARY KEY(`question_id`, `guest_id`),
+	CONSTRAINT `fk_rsvp_answers_question_id_event_id_rsvp_questions_id_event_id_fk` FOREIGN KEY (`question_id`,`event_id`) REFERENCES `rsvp_questions`(`id`,`event_id`) ON DELETE CASCADE,
+	CONSTRAINT `fk_rsvp_answers_guest_id_event_id_guest_events_guest_id_event_id_fk` FOREIGN KEY (`guest_id`,`event_id`) REFERENCES `guest_events`(`guest_id`,`event_id`) ON DELETE CASCADE,
+	CONSTRAINT `fk_rsvp_answers_question_id_option_id_rsvp_question_options_question_id_id_fk` FOREIGN KEY (`question_id`,`option_id`) REFERENCES `rsvp_question_options`(`question_id`,`id`),
+	CONSTRAINT "rsvp_answers_answered_by_ck" CHECK(answered_by in ('guest','household','organiser')),
+	CONSTRAINT "rsvp_answers_one_value_ck" CHECK((option_id IS NOT NULL) + (text_value IS NOT NULL) + (bool_value IS NOT NULL) = 1)
+);
+--> statement-breakpoint
+CREATE TABLE `rsvp_household_answers` (
+	`question_id` text NOT NULL,
+	`event_id` text NOT NULL,
+	`family_id` text NOT NULL,
+	`option_id` text,
+	`text_value` text,
+	`bool_value` integer,
+	`answered_by` text NOT NULL,
+	`updated_at` integer NOT NULL,
+	CONSTRAINT `rsvp_household_answers_pk` PRIMARY KEY(`question_id`, `family_id`),
+	CONSTRAINT `fk_rsvp_household_answers_family_id_families_id_fk` FOREIGN KEY (`family_id`) REFERENCES `families`(`id`) ON DELETE CASCADE,
+	CONSTRAINT `fk_rsvp_household_answers_question_id_event_id_rsvp_questions_id_event_id_fk` FOREIGN KEY (`question_id`,`event_id`) REFERENCES `rsvp_questions`(`id`,`event_id`) ON DELETE CASCADE,
+	CONSTRAINT `fk_rsvp_household_answers_question_id_option_id_rsvp_question_options_question_id_id_fk` FOREIGN KEY (`question_id`,`option_id`) REFERENCES `rsvp_question_options`(`question_id`,`id`),
+	CONSTRAINT "rsvp_household_answers_answered_by_ck" CHECK(answered_by in ('guest','household','organiser')),
+	CONSTRAINT "rsvp_household_answers_one_value_ck" CHECK((option_id IS NOT NULL) + (text_value IS NOT NULL) + (bool_value IS NOT NULL) = 1)
+);
+--> statement-breakpoint
+CREATE TABLE `rsvp_question_options` (
+	`id` text PRIMARY KEY NOT NULL,
+	`question_id` text NOT NULL,
+	`label` text NOT NULL,
+	`sort_order` integer DEFAULT 0 NOT NULL,
+	`retired_at` integer,
+	`created_at` integer NOT NULL,
+	CONSTRAINT `fk_rsvp_question_options_question_id_rsvp_questions_id_fk` FOREIGN KEY (`question_id`) REFERENCES `rsvp_questions`(`id`) ON DELETE CASCADE
+);
+--> statement-breakpoint
+CREATE TABLE `rsvp_questions` (
+	`id` text PRIMARY KEY NOT NULL,
+	`wedding_id` text NOT NULL,
+	`event_id` text NOT NULL,
+	`kind` text NOT NULL,
+	`scope` text NOT NULL,
+	`prompt` text NOT NULL,
+	`sort_order` integer DEFAULT 0 NOT NULL,
+	`rev` integer DEFAULT 0 NOT NULL,
+	`retired_at` integer,
+	`created_at` integer NOT NULL,
+	`updated_at` integer NOT NULL,
+	CONSTRAINT `fk_rsvp_questions_event_id_wedding_id_events_id_wedding_id_fk` FOREIGN KEY (`event_id`,`wedding_id`) REFERENCES `events`(`id`,`wedding_id`) ON DELETE CASCADE,
+	CONSTRAINT "rsvp_questions_kind_ck" CHECK(kind in ('text','single_choice','yes_no','meal')),
+	CONSTRAINT "rsvp_questions_scope_ck" CHECK(scope in ('person','household')),
+	CONSTRAINT "rsvp_questions_meal_scope_ck" CHECK(kind <> 'meal' OR scope = 'person')
+);
+--> statement-breakpoint
+CREATE TABLE `email_confirmation_asks` (
+	`wedding_id` text NOT NULL,
+	`mailbox_hash` text NOT NULL,
+	`claim_id` text,
+	`requested_at` integer,
+	`requests` integer DEFAULT 0 NOT NULL,
+	CONSTRAINT `email_confirmation_asks_pk` PRIMARY KEY(`wedding_id`, `mailbox_hash`),
+	CONSTRAINT `fk_email_confirmation_asks_wedding_id_weddings_id_fk` FOREIGN KEY (`wedding_id`) REFERENCES `weddings`(`id`) ON DELETE CASCADE,
+	CONSTRAINT "email_confirmation_asks_requests_ck" CHECK(requests >= 0)
+);
+--> statement-breakpoint
+CREATE TABLE `email_confirmations` (
+	`wedding_id` text NOT NULL,
+	`email_hash` text NOT NULL,
+	`confirmed_at` integer NOT NULL,
+	CONSTRAINT `email_confirmations_pk` PRIMARY KEY(`wedding_id`, `email_hash`),
+	CONSTRAINT `fk_email_confirmations_wedding_id_weddings_id_fk` FOREIGN KEY (`wedding_id`) REFERENCES `weddings`(`id`) ON DELETE CASCADE
+);
+--> statement-breakpoint
+CREATE TABLE `guest_comms_log` (
+	`id` text PRIMARY KEY NOT NULL,
+	`wedding_id` text NOT NULL,
+	`guest_id` text NOT NULL,
+	`kind` text NOT NULL,
+	`result` text NOT NULL,
+	`reason` text,
+	`via_account` integer DEFAULT 0 NOT NULL,
+	`created_at` integer NOT NULL,
+	CONSTRAINT `fk_guest_comms_log_wedding_id_weddings_id_fk` FOREIGN KEY (`wedding_id`) REFERENCES `weddings`(`id`) ON DELETE CASCADE,
+	CONSTRAINT `fk_guest_comms_log_guest_id_guests_id_fk` FOREIGN KEY (`guest_id`) REFERENCES `guests`(`id`) ON DELETE CASCADE,
+	CONSTRAINT "guest_comms_log_kind_ck" CHECK(kind in ('address_confirmation','save_the_date','invite_live','rsvp_chaser','rsvp_reminder','event_update')),
+	CONSTRAINT "guest_comms_log_result_ck" CHECK(result in ('sent','failed','unknown','not_sent','skipped'))
+);
+--> statement-breakpoint
+CREATE TABLE `wedding_replay_holds` (
+	`wedding_id` text NOT NULL,
+	`since` integer NOT NULL,
+	`deleted_at` integer NOT NULL,
+	`placed_at` integer NOT NULL,
+	`released_at` integer,
+	`key` text NOT NULL UNIQUE,
+	CONSTRAINT `wedding_replay_holds_pk` PRIMARY KEY(`wedding_id`, `since`),
+	CONSTRAINT `fk_wedding_replay_holds_wedding_id_weddings_id_fk` FOREIGN KEY (`wedding_id`) REFERENCES `weddings`(`id`) ON DELETE CASCADE
 );
 --> statement-breakpoint
 -- ── Indexes ────────────────────────────────────────────────────────────────
@@ -686,8 +809,6 @@ CREATE UNIQUE INDEX `wedding_upgrade_purchases_one_pending_uniq` ON `wedding_upg
 --> statement-breakpoint
 CREATE UNIQUE INDEX `directory_vendors_review_org_uniq` ON `directory_vendors` (`review_org_id`);
 --> statement-breakpoint
-CREATE INDEX `vendor_enquiries_buffered_idx` ON `vendor_enquiries` (`updated_at`,`id`) WHERE status = 'open' AND zap_chat_id IS NULL AND pending_body IS NOT NULL;
---> statement-breakpoint
 CREATE INDEX `rsvps_submitted_by_idx` ON `rsvps` (`submitted_by_guest_id`) WHERE submitted_by_guest_id IS NOT NULL;
 --> statement-breakpoint
 CREATE INDEX `sessions_member_idx` ON `sessions` (`member_guest_id`) WHERE member_guest_id IS NOT NULL;
@@ -767,6 +888,38 @@ CREATE INDEX `wedding_upgrade_purchases_status_updated_idx` ON `wedding_upgrade_
 CREATE INDEX `platform_refunds_status_updated_idx` ON `platform_refunds` (`status`,`updated_at`);
 --> statement-breakpoint
 CREATE INDEX `registry_contributions_account_status_idx` ON `registry_contributions` (`stripe_account_id`,`status`);
+--> statement-breakpoint
+CREATE INDEX `registry_retired_accounts_account_idx` ON `registry_retired_accounts` (`stripe_account_id`);
+--> statement-breakpoint
+CREATE INDEX `registry_retired_accounts_wedding_idx` ON `registry_retired_accounts` (`wedding_id`);
+--> statement-breakpoint
+CREATE INDEX `guest_account_links_profile_idx` ON `guest_account_links` (`osn_profile_id`);
+--> statement-breakpoint
+CREATE INDEX `vendor_enquiries_buffered_idx` ON `vendor_enquiries` (`updated_at`,`id`) WHERE status = 'open' AND routing = 'thread' AND zap_chat_id IS NULL AND pending_body IS NOT NULL;
+--> statement-breakpoint
+CREATE INDEX `vendor_enquiries_email_due_idx` ON `vendor_enquiries` (`updated_at`,`id`) WHERE email_due_at IS NOT NULL;
+--> statement-breakpoint
+CREATE INDEX `rsvp_answers_guest_event_idx` ON `rsvp_answers` (`guest_id`,`event_id`);
+--> statement-breakpoint
+CREATE INDEX `rsvp_answers_event_idx` ON `rsvp_answers` (`event_id`);
+--> statement-breakpoint
+CREATE INDEX `rsvp_household_answers_family_idx` ON `rsvp_household_answers` (`family_id`);
+--> statement-breakpoint
+CREATE INDEX `rsvp_household_answers_event_idx` ON `rsvp_household_answers` (`event_id`);
+--> statement-breakpoint
+CREATE UNIQUE INDEX `rsvp_question_options_question_id_uniq` ON `rsvp_question_options` (`question_id`,`id`);
+--> statement-breakpoint
+CREATE UNIQUE INDEX `rsvp_questions_event_id_uniq` ON `rsvp_questions` (`event_id`,`id`);
+--> statement-breakpoint
+CREATE UNIQUE INDEX `rsvp_questions_one_live_meal_per_event` ON `rsvp_questions` (`event_id`) WHERE kind = 'meal' AND retired_at IS NULL;
+--> statement-breakpoint
+CREATE INDEX `rsvp_questions_wedding_idx` ON `rsvp_questions` (`wedding_id`);
+--> statement-breakpoint
+CREATE INDEX `guest_comms_log_wedding_idx` ON `guest_comms_log` (`wedding_id`,`created_at`);
+--> statement-breakpoint
+CREATE INDEX `guest_comms_log_guest_idx` ON `guest_comms_log` (`guest_id`,`kind`,`created_at`);
+--> statement-breakpoint
+CREATE INDEX `owner_notice_budget_day_idx` ON `owner_notice_budget` (`day`);
 --> statement-breakpoint
 -- ── Triggers ───────────────────────────────────────────────────────────────
 CREATE TRIGGER `seating_tables_adopt_plan` AFTER INSERT ON `seating_tables`
@@ -880,4 +1033,52 @@ BEGIN
 		`stripe_account_type` = (SELECT s.`stripe_account_type` FROM `registry_settings` s WHERE s.`wedding_id` = NEW.`wedding_id`)
 	WHERE `id` = NEW.`id`
 		AND EXISTS (SELECT 1 FROM `registry_settings` s WHERE s.`wedding_id` = NEW.`wedding_id` AND s.`stripe_account_id` IS NOT NULL);
+END;
+--> statement-breakpoint
+CREATE TRIGGER `rsvps_status_value` BEFORE INSERT ON `rsvps`
+WHEN NEW.`status` NOT IN ('attending', 'declined', 'maybe')
+BEGIN
+	SELECT RAISE(ABORT, 'rsvp status is not a known value');
+END;
+--> statement-breakpoint
+CREATE TRIGGER `rsvps_status_value_update` BEFORE UPDATE OF `status` ON `rsvps`
+WHEN NEW.`status` NOT IN ('attending', 'declined', 'maybe') AND NEW.`status` IS NOT OLD.`status`
+BEGIN
+	SELECT RAISE(ABORT, 'rsvp status is not a known value');
+END;
+--> statement-breakpoint
+CREATE TRIGGER `rsvps_consent_source_value` BEFORE INSERT ON `rsvps`
+WHEN NEW.`consent_source` NOT IN ('guest', 'organiser_attested', 'inviter_attested')
+BEGIN
+	SELECT RAISE(ABORT, 'rsvp consent source is not a known value');
+END;
+--> statement-breakpoint
+CREATE TRIGGER `rsvps_consent_source_value_update` BEFORE UPDATE OF `consent_source` ON `rsvps`
+WHEN NEW.`consent_source` NOT IN ('guest', 'organiser_attested', 'inviter_attested') AND NEW.`consent_source` IS NOT OLD.`consent_source`
+BEGIN
+	SELECT RAISE(ABORT, 'rsvp consent source is not a known value');
+END;
+--> statement-breakpoint
+CREATE TRIGGER `email_suppressions_reason_known` BEFORE INSERT ON `email_suppressions`
+WHEN NEW.`reason` NOT IN ('guest_removed', 'guest_corrected', 'guest_removed_own', 'unsubscribed', 'account_stopped')
+BEGIN
+	SELECT RAISE(ABORT, 'suppression reason is not one cire writes');
+END;
+--> statement-breakpoint
+CREATE TRIGGER `email_suppressions_reason_known_update` BEFORE UPDATE OF `reason` ON `email_suppressions`
+WHEN NEW.`reason` NOT IN ('guest_removed', 'guest_corrected', 'guest_removed_own', 'unsubscribed', 'account_stopped')
+BEGIN
+	SELECT RAISE(ABORT, 'suppression reason is not one cire writes');
+END;
+--> statement-breakpoint
+CREATE TRIGGER `guest_account_links_email_noticed` BEFORE INSERT ON `guest_account_links`
+WHEN NEW.`account_email` IS NOT NULL AND NEW.`email_notice_version` IS NULL
+BEGIN
+	SELECT RAISE(ABORT, 'account email needs the version of the notice shown');
+END;
+--> statement-breakpoint
+CREATE TRIGGER `guest_account_links_email_noticed_update` BEFORE UPDATE OF `account_email`, `email_notice_version` ON `guest_account_links`
+WHEN NEW.`account_email` IS NOT NULL AND NEW.`email_notice_version` IS NULL
+BEGIN
+	SELECT RAISE(ABORT, 'account email needs the version of the notice shown');
 END;

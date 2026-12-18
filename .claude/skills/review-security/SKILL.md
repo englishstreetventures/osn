@@ -191,10 +191,9 @@ checked`: the claim, whether it is **required to be present**, and whether its
 Nine more sections live in `references/checklists.md`: **Password & MFA Flows**,
 **WebAuthn**, **Injection**, **Cryptography**, **Sensitive Data Exposure**,
 **Redirects**, **Post-Quantum Exposure**, **Dependency & Supply Chain**, and
-**Configuration**. They are there rather than here because no scenario in this
-repository's eval suite exercises them, not because they matter less — open the
-file whenever Step 1 routes to one of them, and work it exactly as you would a
-section on this page.
+**Configuration**. They are there to keep this page short, not because they
+matter less — open the file whenever Step 1 routes to one of them, and work it
+exactly as you would a section on this page.
 
 Two of those bullets are worth carrying in your head, because they are the ones
 most often got wrong in this repo. **Do not report a caret (`^`) or tilde (`~`)
@@ -219,7 +218,7 @@ The two classes below are checked on every review, because the Step 1 routing se
 
   **Open the file and look the vendor up; do not assume the row is missing.** A vendor this repo already uses usually has one, and the finding is then not "add a row" — it is which of the row's cells are still open. The DPA and SCC columns carry `TODO` markers for vendors nobody has signed with yet, and a `TODO` there against a third party the branch causes to load for real users is the compliance finding, stated as that. Reporting a row as absent when it is present is a false positive and costs the review its credibility on the ones that are genuinely missing.
 - New outbound `fetch` calls to a non-OSN origin from `@pulse/api`, `@osn/api`, `@zap/api`, or any frontend — flag and require justification (vendor row + lawful basis).
-- Any change that routes user data outside the EU/EEA without an SCC, adequacy decision, or DTIA on file. Cloudflare (US), Grafana Labs (US), and planned Supabase US-region all need this — flag any new feature that increases the volume of user data flowing to them without revisiting [[subprocessors]].
+- Any change that routes user data outside the EU/EEA without an SCC, adequacy decision, or DTIA on file. Every US processor [[subprocessors]] lists (Cloudflare and Grafana Labs among them) needs this, as does any planned processor outside the EU/EEA — flag any new feature that increases the volume of user data flowing to them without revisiting that page.
 - New CDN script tags / SRI-less external scripts. ePrivacy-relevant — third-party scripts on the landing site flip us into "consent required".
 
 ### EAA / accessibility

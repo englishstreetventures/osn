@@ -7,6 +7,7 @@ import { sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { Elysia, t } from "elysia";
 
+import { now, toDbDate } from "../../lib/clock";
 import type { AuthRouteContext } from "./context";
 import { toTokenResponseCookieOnly } from "./context";
 import { errorResponse, publicProfile, tokenResponse } from "./response-schemas";
@@ -63,7 +64,7 @@ export interface DevLoginConfig {
 
 const provision = Effect.gen(function* () {
   const { db } = yield* Db;
-  const now = new Date();
+  const ts = toDbDate(now());
   yield* Effect.tryPromise(() =>
     commitBatch(db, [
       db
@@ -72,8 +73,8 @@ const provision = Effect.gen(function* () {
           id: DEV_PRINCIPAL.accountId,
           email: DEV_PRINCIPAL.email,
           passkeyUserId: DEV_PRINCIPAL.passkeyUserId,
-          createdAt: now,
-          updatedAt: now,
+          createdAt: ts,
+          updatedAt: ts,
         })
         .onConflictDoNothing(),
       db
@@ -84,8 +85,8 @@ const provision = Effect.gen(function* () {
           handle: DEV_PRINCIPAL.handle,
           displayName: DEV_PRINCIPAL.displayName,
           isDefault: sql<boolean>`(NOT EXISTS (SELECT 1 FROM ${users} WHERE ${users.accountId} = ${DEV_PRINCIPAL.accountId} AND ${users.isDefault} = 1))`,
-          createdAt: now,
-          updatedAt: now,
+          createdAt: ts,
+          updatedAt: ts,
         })
         .onConflictDoNothing(),
       db
@@ -95,8 +96,8 @@ const provision = Effect.gen(function* () {
           handle: DEV_PRINCIPAL.organisationHandle,
           name: DEV_PRINCIPAL.organisationName,
           ownerId: DEV_PRINCIPAL.profileId,
-          createdAt: now,
-          updatedAt: now,
+          createdAt: ts,
+          updatedAt: ts,
         })
         .onConflictDoNothing(),
       db
@@ -106,7 +107,7 @@ const provision = Effect.gen(function* () {
           organisationId: DEV_PRINCIPAL.organisationId,
           profileId: DEV_PRINCIPAL.profileId,
           role: "admin",
-          createdAt: now,
+          createdAt: ts,
         })
         .onConflictDoNothing(),
     ]),
@@ -124,7 +125,7 @@ const ensurePasskey = Effect.gen(function* () {
         credentialId: DEV_PRINCIPAL.passkeyCredentialId,
         publicKey: "AAAA",
         counter: 0,
-        createdAt: new Date(),
+        createdAt: toDbDate(now()),
         label: "Dev sign-in (no device)",
         provenanceAmr: "webauthn",
       })
