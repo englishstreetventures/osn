@@ -449,7 +449,9 @@ describe("the floor plan in Chromium", () => {
     await page.viewport(1280, 700);
     await theme("light");
     document.documentElement.style.overflowY = "scroll";
-    onTestFinished(() => document.documentElement.style.removeProperty("overflow-y"));
+    onTestFinished(() => {
+      document.documentElement.style.removeProperty("overflow-y");
+    });
     renderFloor({
       room: { ratio: "3:2", widthCm: 1200, lengthCm: 800 },
       tables: [
