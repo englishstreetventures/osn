@@ -3,6 +3,7 @@ import type { TurnstileVerifier } from "@shared/turnstile";
 import { Effect, Layer } from "effect";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { now } from "../../src/lib/clock";
 import { createDurableCoordination } from "../../src/lib/coordination/durable";
 import { createAuthService } from "../../src/services/auth";
 import {
@@ -219,9 +220,9 @@ describe("a taken address", () => {
     };
 
     const atStart = await answers();
-    vi.setSystemTime(Date.now() + 5 * MINUTE);
+    vi.setSystemTime(now().epochMilliseconds + 5 * MINUTE);
     const midway = await answers();
-    vi.setSystemTime(Date.now() + 6 * MINUTE);
+    vi.setSystemTime(now().epochMilliseconds + 6 * MINUTE);
     const after = await answers();
 
     expect(atStart.taken).toEqual(atStart.free);
@@ -290,7 +291,7 @@ describe("an expired request", () => {
     vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
     const h = harness();
     const s = await begun(h, "late@example.com", "late");
-    vi.setSystemTime(Date.now() + 11 * MINUTE);
+    vi.setSystemTime(now().epochMilliseconds + 11 * MINUTE);
 
     const confirm = await confirmThroughRoutes(
       h.app,
@@ -1147,7 +1148,9 @@ describe("a request its reader ended", () => {
     const mailed = h.recorded().length;
 
     const answers = async () => {
-      const from = { "x-forwarded-for": `10.0.8.${Math.floor(Date.now() / MINUTE) % 200}` };
+      const from = {
+        "x-forwarded-for": `10.0.8.${Math.floor(now().epochMilliseconds / MINUTE) % 200}`,
+      };
       const a = await statusThroughRoutes(h.app, free.requestId, free.claimSecret, from);
       const b = await statusThroughRoutes(
         h.app,
@@ -1174,9 +1177,9 @@ describe("a request its reader ended", () => {
       };
     };
 
-    vi.setSystemTime(Date.now() + MINUTE);
+    vi.setSystemTime(now().epochMilliseconds + MINUTE);
     const soon = await answers();
-    vi.setSystemTime(Date.now() + 10 * MINUTE);
+    vi.setSystemTime(now().epochMilliseconds + 10 * MINUTE);
     const after = await answers();
 
     expect(soon.free).toEqual(soon.taken);
@@ -1295,7 +1298,7 @@ describe("the first-link window", () => {
     await beginThroughRoutes(h.app, { email: late, handle: "freshlate" }, ip(100));
     expect(linksTo(h.recorded(), late)).toHaveLength(0);
 
-    vi.setSystemTime(Date.now() + 61 * MINUTE);
+    vi.setSystemTime(now().epochMilliseconds + 61 * MINUTE);
     const next = "fresh+next@x.example";
     await begun(h, next, "freshnext");
     expect(linksTo(h.recorded(), next)).toHaveLength(1);

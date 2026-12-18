@@ -416,7 +416,7 @@ paths behave differently in four ways, each forced by the restriction:
   `loadSession`).
 
 > [!note] The screen gets the whole fifteen minutes, and refreshes to hold them
-> Two deadlines are in play. The session row lives `RECOVERY_SESSION_TTL_SEC`
+> Two deadlines are in play. The session row lives `RECOVERY_SESSION_TTL`
 > (900 s); the access token in the same response is signed with
 > `accessTokenTtl` — 300 s by default. Holding the token outside
 > `AuthProvider` means `authFetch`'s silent refresh never runs, so the screen

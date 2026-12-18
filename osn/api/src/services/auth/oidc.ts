@@ -3,22 +3,24 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { accounts, oauthAuthorizationCodes, oauthClients, oauthConsents } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import { rowsChanged } from "@shared/db-utils";
+import type { Temporal } from "@shared/temporal";
 import { and, eq, isNull, lte, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
+import { now, toEpochSeconds } from "../../lib/clock";
 import { metricOidcManageDataLinkRefused } from "../../metrics";
 import { isClientUrlScheme, manageDataLink } from "./client-links";
 import {
-  AUTHORIZATION_CODE_TTL_SEC,
-  AUTHORIZE_REQUEST_TTL_MS,
-  ID_TOKEN_TTL_SEC,
+  AUTHORIZATION_CODE_TTL,
+  AUTHORIZE_REQUEST_TTL,
+  ID_TOKEN_TTL,
   isReservedOidcClientId,
   MAX_OIDC_CLIENT_ROWS_PER_ACCOUNT,
   MAX_OIDC_CLIENTS_PER_ACCOUNT,
   OIDC_CLIENT_MAX_REDIRECT_URIS,
   OIDC_CLIENT_NAME_MAX_LENGTH,
   OIDC_CLIENT_URI_MAX_LENGTH,
-  OIDC_MAX_AGE_CEILING_SEC,
+  OIDC_MAX_AGE_CEILING,
   OIDC_PARAM_MAX_LENGTH,
   RESERVED_OIDC_CLIENT_NAMES,
 } from "./constants";
@@ -460,11 +462,11 @@ export function hashClientSecret(secret: string): string {
  * same layer.
  */
 export const runExpiredAuthCodeSweep = (
-  opts: { nowMs?: number } = {},
+  opts: { now?: Temporal.Instant } = {},
 ): Effect.Effect<{ deleted: number }, DatabaseError, Db> =>
   Effect.gen(function* () {
     const { db } = yield* Db;
-    const nowSec = Math.floor((opts.nowMs ?? Date.now()) / 1000);
+    const nowSec = toEpochSeconds(opts.now ?? now());
     const deleted = yield* Effect.tryPromise({
       try: () =>
         db
@@ -477,6 +479,8 @@ export const runExpiredAuthCodeSweep = (
   });
 
 const CONSENT_WRITE_PASSES = 2;
+
+const ID_TOKEN_TTL_SEC = ID_TOKEN_TTL.total("seconds");
 
 export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
   const { config } = ctx;
@@ -570,7 +574,7 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
 
       const clientId = genId("cid_");
       const clientSecret = input.confidential ? generateClientSecret() : null;
-      const nowSec = Math.floor(Date.now() / 1000);
+      const nowSec = toEpochSeconds(now());
       const sectorIdentifier = clientId;
 
       yield* Effect.tryPromise({
@@ -644,7 +648,7 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
         try: () =>
           db
             .update(oauthClients)
-            .set({ disabledAt: Math.floor(Date.now() / 1000) })
+            .set({ disabledAt: toEpochSeconds(now()) })
             .where(
               and(
                 eq(oauthClients.ownerAccountId, accountId),
@@ -739,7 +743,7 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
   ): Effect.Effect<boolean, DatabaseError, Db> =>
     Effect.gen(function* () {
       const { db } = yield* Db;
-      const nowSec = Math.floor(Date.now() / 1000);
+      const nowSec = toEpochSeconds(now());
       const inserted = yield* Effect.tryPromise({
         try: () =>
           db
@@ -816,7 +820,7 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
         try: () =>
           db
             .update(oauthConsents)
-            .set({ revokedAt: Math.floor(Date.now() / 1000) })
+            .set({ revokedAt: toEpochSeconds(now()) })
             .where(
               and(
                 eq(oauthConsents.accountId, accountId),
@@ -890,7 +894,8 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
     Effect.gen(function* () {
       const { db } = yield* Db;
       const code = generateAuthorizationCode();
-      const nowSec = Math.floor(Date.now() / 1000);
+      const at = now();
+      const nowSec = toEpochSeconds(at);
       yield* Effect.tryPromise({
         try: () =>
           db.insert(oauthAuthorizationCodes).values({
@@ -903,7 +908,7 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
             codeChallenge: input.codeChallenge,
             nonce: input.nonce,
             authTime: input.authTime,
-            expiresAt: nowSec + AUTHORIZATION_CODE_TTL_SEC,
+            expiresAt: toEpochSeconds(at.add(AUTHORIZATION_CODE_TTL)),
             createdAt: nowSec,
           }),
         catch: (cause) => new DatabaseError({ cause }),
@@ -926,7 +931,7 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
       });
       const row = rows[0];
       if (!row) return null;
-      if (Math.floor(Date.now() / 1000) >= row.expiresAt) return null;
+      if (toEpochSeconds(now()) >= row.expiresAt) return null;
       return row;
     });
 
@@ -1105,7 +1110,7 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
           return fail("invalid_request", "max_age must be a non-negative integer");
         }
         maxAge = Number(params.maxAge);
-        if (maxAge > OIDC_MAX_AGE_CEILING_SEC) {
+        if (maxAge > OIDC_MAX_AGE_CEILING.total("seconds")) {
           return fail("invalid_request", "max_age is out of range");
         }
       }
@@ -1177,9 +1182,9 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
             maxAge: request.maxAge,
             requireAuthAfter,
             bindingHash: sha256Hex(bindingSecret),
-            expiresAt: Date.now() + AUTHORIZE_REQUEST_TTL_MS,
+            expiresAt: now().add(AUTHORIZE_REQUEST_TTL).epochMilliseconds,
           },
-          AUTHORIZE_REQUEST_TTL_MS,
+          AUTHORIZE_REQUEST_TTL,
         ),
       );
       return { requestId, bindingSecret };
@@ -1192,7 +1197,7 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
   ): Effect.Effect<AuthorizeOutcome, DatabaseError | CoordinationError, Db> =>
     Effect.gen(function* () {
       const silent = prompts.has("none");
-      const nowSec = Math.floor(Date.now() / 1000);
+      const nowSec = toEpochSeconds(now());
 
       const interaction = (
         reason: "login" | "select_account" | "consent" | "create",
@@ -1311,7 +1316,7 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
         ctx.stores.authorizeRequests.get(requestId),
       );
       if (!parked) return null;
-      if (Date.now() >= parked.expiresAt) {
+      if (now().epochMilliseconds >= parked.expiresAt) {
         yield* storeCall(ctx.stores.authorizeRequests, "delete", () =>
           ctx.stores.authorizeRequests.delete(requestId),
         ).pipe(Effect.ignore);
@@ -1361,7 +1366,7 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
     Effect.gen(function* () {
       const parked = yield* loadBoundRequest(input.requestId, input.bindingSecret);
 
-      const nowSec = Math.floor(Date.now() / 1000);
+      const nowSec = toEpochSeconds(now());
       const tooOld =
         (parked.requireAuthAfter != null && input.authTime < parked.requireAuthAfter) ||
         (parked.maxAge != null && nowSec - input.authTime > parked.maxAge);

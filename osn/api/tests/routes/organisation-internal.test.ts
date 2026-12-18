@@ -10,6 +10,7 @@ import {
 import { Effect } from "effect";
 import { describe, it, expect, beforeEach, beforeAll } from "vitest";
 
+import { now as clockNow, toDbDate } from "../../src/lib/clock";
 import { makeHeldHandleDigest } from "../../src/lib/handle-hold";
 import { createInternalOrganisationRoutes } from "../../src/routes/organisation-internal";
 import { createAuthService } from "../../src/services/auth";
@@ -39,7 +40,7 @@ describe("internal organisation routes (ARC-protected)", () => {
   ): Promise<{ token: string; keyPair: CryptoKeyPair; keyId: string }> {
     const kp = await generateArcKeyPair();
     const pubJwk = await exportKeyToJwk(kp.publicKey);
-    const now = new Date();
+    const now = toDbDate(clockNow());
     const keyId = crypto.randomUUID();
 
     await runWithLayer(

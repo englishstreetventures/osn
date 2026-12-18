@@ -2,6 +2,7 @@ import { passkeys, sessions } from "@osn/db/schema";
 import { eq } from "drizzle-orm";
 import { describe, it, expect, beforeAll, beforeEach, vi } from "vitest";
 
+import { now, toDbDate, toEpochSeconds } from "../../src/lib/clock";
 import { createGraphRoutes } from "../../src/routes/graph";
 import { ACCESS_TOKEN_AUDIENCE, RECOVERY_TOKEN_AUDIENCE } from "../../src/services/auth/constants";
 import { makeTestAuthConfig } from "../helpers/auth-config";
@@ -113,7 +114,7 @@ describe("the session a sign-up hands over before its first passkey", () => {
       .from(sessions)
       .where(eq(sessions.accountId, accountOf(s.profileId)))
       .limit(1);
-    const nowSec = Math.floor(Date.now() / 1000);
+    const nowSec = toEpochSeconds(now());
     expect(row[0]?.restrictedUntil).not.toBeNull();
     expect(row[0]?.expiresAt).toBe(row[0]?.restrictedUntil);
     expect(row[0]!.restrictedUntil! - nowSec).toBeLessThanOrEqual(15 * 60);
@@ -257,13 +258,13 @@ describe("the session a sign-up hands over before its first passkey", () => {
       publicKey: "AQIDBA==",
       counter: 0,
       transports: null,
-      createdAt: new Date(),
+      createdAt: toDbDate(now()),
       label: null,
       lastUsedAt: null,
       aaguid: null,
       backupEligible: false,
       backupState: false,
-      updatedAt: Math.floor(Date.now() / 1000),
+      updatedAt: toEpochSeconds(now()),
     });
 
     const { begun } = await enrol(s);

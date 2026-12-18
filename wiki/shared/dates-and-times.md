@@ -57,7 +57,27 @@ The package gives each runtime the same `Temporal`: the runtime's own where it h
 
 Every type is a type member of the export too: `Temporal.Instant`, `Temporal.ZonedDateTimeLike` and the rest of temporal-spec's namespace, so a signature needs no second import. Zones are IANA names (`Australia/Sydney`), never an abbreviation or a fixed offset.
 
-**Storage formats do not change.** A database column, a JSON body or a JWT claim keeps what it holds today: epoch seconds or milliseconds as integers, ISO 8601 strings. Code converts at the edge: `Temporal.Instant.fromEpochMilliseconds(row.createdAt)` on the way in, `.epochMilliseconds` or `.toString()` on the way out.
+**Storage formats do not change.** A database column, a JSON body or a JWT claim keeps what it holds today: epoch seconds or milliseconds as integers, ISO 8601 strings. Code converts at the edge: `Temporal.Instant.fromEpochMilliseconds(row.createdAt)` on the way in, `.epochMilliseconds` or `.toString()` on the way out. `Instant.toString()` drops trailing zeros from the fraction (`2026-01-01T00:00:00Z`, `…00.78Z`); where the bytes must match what `Date.toISOString()` wrote, pass `{ smallestUnit: "millisecond" }` (`…00.000Z`, `…00.780Z`).
+
+### In the identity API
+
+`osn/api` and `osn/db` read time this way throughout. In `osn/api`, every moment is a `Temporal.Instant` and every length a `Temporal.Duration`, and both come from [osn/api/src/lib/clock.ts](../../osn/api/src/lib/clock.ts):
+
+| Helper                                                | Does                                                                                                                                                               |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `now()`                                               | `Temporal.Now.instant()` cut to the whole millisecond, so every value derived from it is the integer `Date.now()` gave                                             |
+| `duration({ hours, minutes, seconds, milliseconds })` | the one way the package builds a length; it takes no days, since `Instant.add` refuses days and every longer unit with a `RangeError` (a week is `{ hours: 168 }`) |
+| `toEpochSeconds(at)`, `fromEpochSeconds(s)`           | the edge for a seconds column or a JWT `iat` and `exp`; `toEpochSeconds` floors                                                                                    |
+| `toDbDate(at)`, `fromDbDate(row)`                     | the edge for a drizzle `mode: "timestamp"` column; `toDbDate` holds the one `house/no-date` directive in the package's source                                      |
+| `ttlUntil(at)`                                        | the time left until `at`, never under a millisecond, for a store entry that must live until then                                                                   |
+
+A length's constant drops its unit from the name (`ROTATION_GRACE`, `RECOVERY_COOLDOWN`, `CHALLENGE_TTL`), since the `Duration` carries it. Three things the types do not catch:
+
+- **A `Duration` has no `valueOf`.** `<`, `+` and `*` on one throw `TypeError`; compare with `Temporal.Duration.compare`, and read a number with `.total("milliseconds")` where a shared library takes milliseconds (`windowMs`, a store TTL) or `.total("seconds")` for a JWT or a cookie `Max-Age`.
+- **An `Instant` stays out of stored and compared values.** The durable coordination store serialises a value as JSON, where an `Instant` becomes an ISO string; a numeric expiry check against that string is always false, so the entry never expires. Store `.epochMilliseconds` (`osn/api/tests/lib/coordination/durable-ceremony-expiry.test.ts` holds this for a TOTP enrolment and a passkey challenge). A template literal or `===` on an `Instant` compares strings or object identity, not moments; use `.epochMilliseconds` or `Temporal.Instant.compare`.
+- **`osn/db` cannot import `osn/api`.** Its seed and its tests build a `Date` for drizzle with the directive (`osn/db/tests/helpers/clock.ts`).
+
+A length read on every request becomes its number once, where it is built, and the `Duration` stays beside it as the source: `MAX_AGE_SEC` next to `MAX_AGE` in `lib/cookie-session.ts`, and the access and step-up token lifetimes in seconds in `createAuthContext`. A timer subtracts two `now().epochMilliseconds` and divides, rather than building a `Duration` to read one number (`measureSeconds` in `metrics.ts`).
 
 ## Formatting
 
@@ -180,6 +200,8 @@ vi.useFakeTimers({ toFake: ["Date", "Temporal"], now: 1_767_225_600_000 });
 ```
 
 `vi.setSystemTime` called without `vi.useFakeTimers` fakes both, frozen, and `vi.useRealTimers` restores both. It is what replaces a spy on `Date.now`: `vi.spyOn(Date, "now")` leaves `Temporal.Now` on the real clock, so shared code that reads `Temporal` stays on the real clock while the test moves `Date`. It installs no fake timers, so `vi.waitFor` does not move the clock before each look, as it does under `vi.useFakeTimers` ([[testing-patterns#Rules]]). `bun:test`'s `setSystemTime` moves `Temporal.Now` too.
+
+**Two reads, two times.** A frozen clock gives every read the same moment, so it cannot model the clock crossing a deadline between two reads in one call. Spy on `Temporal.Now.instant` (from `@shared/temporal`) and queue the values: `mockReturnValueOnce(before)`, then `mockReturnValue(after)` ("the TOCTOU floor" in `osn/api/tests/services/recovery-session.test.ts`).
 
 **In a browser.** Playwright's `page.clock` moves native `Temporal.Now` and the polyfill's alike: after `pauseAt`, `runFor` and `fastForward`, both equal `Date.now()` to the millisecond. The `development` entry follows it whenever it is installed. The `default` entry follows it only when `page.clock.install` runs before the page loads `@shared/temporal`, since it keeps the `Temporal` it found at load; the E2E fixtures install the clock before they navigate (`tools/e2e/tests/support/fixtures.ts`). `@shared/temporal/now` looks the global up on every call, as the `development` entry does, so it should follow the clock in either order; no browser run has checked it.
 

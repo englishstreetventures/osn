@@ -5,6 +5,7 @@ import { Effect, Layer } from "effect";
 import { beforeAll } from "vitest";
 
 import type { CeremonyStore } from "../../src/lib/ceremony-store";
+import { now } from "../../src/lib/clock";
 import { createDurableCoordination } from "../../src/lib/coordination/durable";
 import { createAuthService } from "../../src/services/auth";
 import { MAX_OTP_ATTEMPTS, TOTP_MAX_ENROLL_ATTEMPTS } from "../../src/services/auth/constants";
@@ -78,7 +79,9 @@ function capture() {
 const wrongFor = (right: string): string => (right === "000000" ? "111111" : "000000");
 
 const codeFor = (secret: string) =>
-  Effect.promise(() => deriveTotpCode(base32Decode(secret), Math.floor(Date.now() / 1000 / 30)));
+  Effect.promise(() =>
+    deriveTotpCode(base32Decode(secret), Math.floor(now().epochMilliseconds / 1000 / 30)),
+  );
 
 describe.each(Object.entries(bundles))("attempt counting on the %s bundle", (_name, bundle) => {
   it.live(

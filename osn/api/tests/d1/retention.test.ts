@@ -9,6 +9,7 @@ import { createSchemaSql } from "@osn/db/testing";
 import { Miniflare } from "miniflare";
 
 import { handler } from "../../src/index";
+import { now, toEpochSeconds } from "../../src/lib/clock";
 import {
   EMAIL_CHANGE_RETENTION_SECONDS,
   SECURITY_EVENT_RETENTION_SECONDS,
@@ -41,7 +42,7 @@ const keys = async (sql: string): Promise<string[]> =>
 
 describe("the 6-hourly cron's retention sweeps on D1", () => {
   it("deletes rows past each window and keeps the rest", async () => {
-    const nowSec = Math.floor(Date.now() / 1000);
+    const nowSec = toEpochSeconds(now());
     const day = 86_400;
     const oldEvent = nowSec - SECURITY_EVENT_RETENTION_SECONDS - day;
     const freshEvent = nowSec - SECURITY_EVENT_RETENTION_SECONDS + day;
@@ -105,7 +106,11 @@ describe("the 6-hourly cron's retention sweeps on D1", () => {
       passThroughOnException: () => {},
       props: {},
     } as unknown as ExecutionContext;
-    const event = { scheduledTime: Date.now(), cron: "0 */6 * * *", noRetry: () => {} };
+    const event = {
+      scheduledTime: now().epochMilliseconds,
+      cron: "0 */6 * * *",
+      noRetry: () => {},
+    };
 
     await handler.scheduled(
       event as unknown as ScheduledController,

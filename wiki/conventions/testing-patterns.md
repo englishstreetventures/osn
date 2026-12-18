@@ -609,9 +609,9 @@ Two rules follow:
   newer, break the tie on an id the code already returns, not on the timestamp.
   A test that seeds two rows and expects a particular one to win must make the
   ordering explicit rather than hope the clock separates them.
-- **Pass one `Date`, not two `new Date()` calls.** A tie test that calls
-  `new Date()` twice is hoping both land in the same second. Build the value
-  once and hand it to both seeds.
+- **Read the clock once, not once per seed.** A tie test that reads the clock
+  twice is hoping both reads land in the same second. Build the value once and
+  hand it to both seeds.
 
 And where a comparison could flip — `<` against `<=` — seed the exact-equal
 case. That is the only row on which the two operators disagree.

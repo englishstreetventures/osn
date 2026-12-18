@@ -2,7 +2,10 @@ import { createHmac } from "node:crypto";
 
 import { handleHolds, organisations, users } from "@osn/db/schema";
 import type { DbService } from "@osn/db/service";
+import type { Temporal } from "@shared/temporal";
 import { and, eq, gt, isNull, or, sql } from "drizzle-orm";
+
+import { now as clockNow, toEpochSeconds } from "./clock";
 
 const HANDLE_HOLD_LABEL = "osn-api handle hold\0";
 
@@ -43,7 +46,7 @@ export const heldHandleRow = (
   db: DbService["db"],
   digest: HeldHandleDigest,
   handle: string,
-  nowSec: number,
+  now: Temporal.Instant,
 ) =>
   db
     .select({ field: sql<string>`'handle'`.as("field") })
@@ -51,7 +54,7 @@ export const heldHandleRow = (
     .where(
       and(
         eq(handleHolds.handle, digest(handle)),
-        or(isNull(handleHolds.releaseAt), gt(handleHolds.releaseAt, nowSec)),
+        or(isNull(handleHolds.releaseAt), gt(handleHolds.releaseAt, toEpochSeconds(now))),
       ),
     );
 
@@ -68,7 +71,7 @@ export const handleArms = (
   db: DbService["db"],
   digest: HeldHandleDigest,
   handle: string,
-  nowSec: number = Math.floor(Date.now() / 1000),
+  now: Temporal.Instant = clockNow(),
 ) =>
   [
     db
@@ -79,5 +82,5 @@ export const handleArms = (
       .select({ field: sql<string>`'handle'`.as("field") })
       .from(organisations)
       .where(eq(organisations.handle, handle)),
-    heldHandleRow(db, digest, handle, nowSec),
+    heldHandleRow(db, digest, handle, now),
   ] as const;
