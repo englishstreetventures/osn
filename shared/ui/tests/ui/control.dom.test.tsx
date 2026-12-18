@@ -2,6 +2,7 @@ import { render } from "@tools/solid-testing";
 import { describe, expect, it } from "vitest";
 
 import {
+  controlBoxClass,
   controlClass,
   type ControlFace,
   type ControlFill,
@@ -240,6 +241,24 @@ describe("one class per property", () => {
   });
 });
 
+describe("every size, face and fill", () => {
+  it("returns the strings controlClass and Input returned before the box helper", () => {
+    const strings: Record<string, string> = {};
+    for (const size of [undefined, ...SIZES])
+      for (const face of [undefined, ...FACES])
+        for (const fill of [undefined, ...FILLS]) {
+          const key = `${size ?? "-"} ${face ?? "-"} ${fill ?? "-"}`;
+          strings[`controlClass ${key}`] = controlClass(size, "w-40", face, fill);
+          const { container, unmount } = render(() => (
+            <Input size={size} face={face} fill={fill} />
+          ));
+          strings[`Input ${key}`] = container.firstElementChild!.className;
+          unmount();
+        }
+    expect(strings).toMatchSnapshot();
+  });
+});
+
 describe("the ink fill", () => {
   it("keeps the 16px floor below 640px and the base step above, at every size, but for the claim face", () => {
     for (const size of SIZES) {
@@ -265,5 +284,18 @@ describe("the ink fill", () => {
     expect(c).not.toContain("base:sm:text-ui-base");
     expect(c).toContain("base:tracking-ui-wider");
     expect(c).not.toContain("base:tracking-ui-normal");
+  });
+});
+
+describe("the box around an input", () => {
+  it("never sets padding, type size or letter-spacing twice, and never top or bottom padding", () => {
+    for (const size of SIZES)
+      for (const face of FACES)
+        for (const fill of FILLS) {
+          const c = controlBoxClass(size, undefined, face, fill);
+          const where = `${size} ${face} ${fill}`;
+          expectOnePerProperty(c, where);
+          expect([where, setting(c, /^py-/)]).toEqual([where, []]);
+        }
   });
 });
