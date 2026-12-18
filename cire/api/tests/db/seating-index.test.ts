@@ -172,6 +172,23 @@ describe("seating statements reach their rows by an index", () => {
         links: [{ guestId: ada!, eventId: RECEPTION }],
       }),
     );
+    await run(
+      db,
+      seatingService.seat({ weddingId: W, planId: plan, guestId: bo!, tableId: t2, seat: 3 }),
+    );
+    await run(
+      db,
+      seatingService.seat({ weddingId: W, planId: plan, guestId: ada!, tableId: t2, seat: 3 }),
+    );
+    await run(
+      db,
+      seatingService.seat({ weddingId: W, planId: plan, guestId: ada!, tableId: t2, seat: 9 }),
+    );
+    await run(db, seatingService.updateTable({ weddingId: W, tableId: t2, capacity: 1 }));
+    await run(
+      db,
+      seatingService.updateTable({ weddingId: W, tableId: t2, capacity: 1, unseat: [bo!] }),
+    );
     await run(db, seatingService.removeTable(W, t2));
 
     expect(seen.filter((s) => /seating_/.test(s.sql)).length).toBeGreaterThan(15);
@@ -226,5 +243,21 @@ describe("seating statements reach their rows by an index", () => {
       seen.filter((s) => s.sql.startsWith('delete from "seating_')).length,
     ).toBeGreaterThanOrEqual(4);
     expect(seatingScans(db, seen)).toEqual([]);
+  });
+
+  it("for the reads inside the chair and layout triggers, which EXPLAIN does not enter", () => {
+    const db = seeded();
+    const bodies = [
+      "SELECT 1 FROM seating_assignments seat_other WHERE seat_other.table_id = ? AND seat_other.seat = ? AND seat_other.guest_id <> ?",
+      "SELECT seat_moved_to.capacity FROM seating_tables seat_moved_to WHERE seat_moved_to.id = ?",
+      "UPDATE seating_assignments SET seat = NULL WHERE table_id = ? AND guest_id = ?",
+      "SELECT 1 FROM seating_plans seat_feature_plan WHERE seat_feature_plan.id = ? AND seat_feature_plan.wedding_id = ?",
+    ];
+    expect(
+      seatingScans(
+        db,
+        bodies.map((sql) => ({ sql, params: [] })),
+      ),
+    ).toEqual([]);
   });
 });

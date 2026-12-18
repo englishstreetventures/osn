@@ -617,7 +617,7 @@ export const CIRE_ORGANISER = {
     /** The locked Seating card's file, as the API names it. */
     fileName: "cire-seating-plans-seating-locked.csv",
     lines: [
-      "Event,Plan,In Use,Table,Capacity,Guest,Household,RSVP",
+      "Event,Plan,In Use,Table,Seat,Capacity,Guest,Household,RSVP",
       "Reception,Plan 1,Yes,Table 1,4,Ada Alpha,Alpha,Attending",
       "Reception,Garden,No,Lawn,6,Ada Alpha,Alpha,Attending",
       "Reception,Garden,No,Lawn,6,Bo Alpha,Alpha,Attending",

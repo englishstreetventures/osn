@@ -768,6 +768,9 @@ CREATE TABLE IF NOT EXISTS seating_plans (
   selected INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
+  room_ratio TEXT NOT NULL DEFAULT '3:2',
+  room_width_cm INTEGER,
+  room_length_cm INTEGER,
   FOREIGN KEY (event_id, wedding_id) REFERENCES events(id, wedding_id) ON DELETE CASCADE
 );
 CREATE UNIQUE INDEX IF NOT EXISTS seating_plans_event_id_uniq ON seating_plans(event_id, id);
@@ -782,6 +785,12 @@ CREATE TABLE IF NOT EXISTS seating_tables (
   sort_order INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'round',
+  x_cm INTEGER,
+  y_cm INTEGER,
+  rotation INTEGER NOT NULL DEFAULT 0 CONSTRAINT seating_tables_rotation_ck CHECK(rotation BETWEEN 0 AND 359),
+  seats_a INTEGER CONSTRAINT seating_tables_seats_a_ck CHECK(seats_a IS NULL OR seats_a BETWEEN 0 AND 100),
+  renumber_token TEXT,
   FOREIGN KEY (event_id, wedding_id) REFERENCES events(id, wedding_id) ON DELETE CASCADE
 );
 CREATE UNIQUE INDEX IF NOT EXISTS seating_tables_event_id_uniq ON seating_tables(event_id, id);
@@ -792,6 +801,7 @@ CREATE TABLE IF NOT EXISTS seating_assignments (
   event_id TEXT NOT NULL,
   guest_id TEXT NOT NULL,
   created_at INTEGER NOT NULL,
+  seat INTEGER CONSTRAINT seating_assignments_seat_ck CHECK(seat IS NULL OR seat >= 0),
   PRIMARY KEY (table_id, guest_id),
   FOREIGN KEY (table_id, event_id) REFERENCES seating_tables(id, event_id) ON DELETE CASCADE,
   FOREIGN KEY (table_id, plan_id) REFERENCES seating_tables(id, plan_id) ON DELETE CASCADE,
@@ -806,6 +816,27 @@ CREATE TABLE IF NOT EXISTS seating_copy_budget (
   PRIMARY KEY (day, wedding_id)
 );
 CREATE INDEX IF NOT EXISTS seating_copy_budget_wedding_idx ON seating_copy_budget(wedding_id);
+CREATE TABLE IF NOT EXISTS seating_features (
+  id TEXT PRIMARY KEY NOT NULL,
+  wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,
+  plan_id TEXT NOT NULL REFERENCES seating_plans(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  name TEXT NOT NULL,
+  x_cm INTEGER NOT NULL,
+  y_cm INTEGER NOT NULL,
+  rotation INTEGER NOT NULL DEFAULT 0,
+  width_cm INTEGER NOT NULL,
+  length_cm INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  CONSTRAINT seating_features_kind_ck CHECK(kind in ('dance','stage','bar','doors')),
+  CONSTRAINT seating_features_name_ck CHECK(length(name) BETWEEN 1 AND 80),
+  CONSTRAINT seating_features_position_ck CHECK(x_cm BETWEEN 0 AND 12000 AND y_cm BETWEEN 0 AND 12000),
+  CONSTRAINT seating_features_rotation_ck CHECK(rotation BETWEEN 0 AND 359),
+  CONSTRAINT seating_features_size_ck CHECK(width_cm BETWEEN 50 AND 12000 AND length_cm BETWEEN 50 AND 12000)
+);
+CREATE INDEX IF NOT EXISTS seating_features_plan_idx ON seating_features(plan_id);
+CREATE INDEX IF NOT EXISTS seating_features_wedding_idx ON seating_features(wedding_id);
 CREATE TABLE IF NOT EXISTS rsvp_questions (
   id TEXT PRIMARY KEY NOT NULL,
   wedding_id TEXT NOT NULL,
@@ -915,6 +946,85 @@ WHEN NEW.plan_id IS NOT NULL AND NOT EXISTS (
 )
 BEGIN
   SELECT RAISE(ABORT, 'seating table plan is not a plan of its event');
+END;
+CREATE TRIGGER IF NOT EXISTS seating_plans_room_known BEFORE INSERT ON seating_plans
+WHEN NEW.room_ratio NOT IN ('1:1', '4:3', '3:2', '16:9', '2:1')
+  OR (NEW.room_width_cm IS NULL) <> (NEW.room_length_cm IS NULL)
+  OR NEW.room_width_cm NOT BETWEEN 400 AND 12000
+  OR NEW.room_length_cm NOT BETWEEN 400 AND 12000
+BEGIN
+  SELECT RAISE(ABORT, 'seating room is not a known size');
+END;
+CREATE TRIGGER IF NOT EXISTS seating_plans_room_known_update BEFORE UPDATE OF room_ratio, room_width_cm, room_length_cm ON seating_plans
+WHEN (NEW.room_ratio IS NOT OLD.room_ratio OR NEW.room_width_cm IS NOT OLD.room_width_cm OR NEW.room_length_cm IS NOT OLD.room_length_cm)
+  AND (NEW.room_ratio NOT IN ('1:1', '4:3', '3:2', '16:9', '2:1')
+  OR (NEW.room_width_cm IS NULL) <> (NEW.room_length_cm IS NULL)
+  OR NEW.room_width_cm NOT BETWEEN 400 AND 12000
+  OR NEW.room_length_cm NOT BETWEEN 400 AND 12000)
+BEGIN
+  SELECT RAISE(ABORT, 'seating room is not a known size');
+END;
+CREATE TRIGGER IF NOT EXISTS seating_tables_layout_known BEFORE INSERT ON seating_tables
+WHEN NEW.kind NOT IN ('round', 'long', 'top')
+  OR (NEW.kind = 'long' AND NEW.seats_a IS NULL)
+  OR (NEW.x_cm IS NULL) <> (NEW.y_cm IS NULL)
+  OR NEW.x_cm NOT BETWEEN 0 AND 12000
+  OR NEW.y_cm NOT BETWEEN 0 AND 12000
+BEGIN
+  SELECT RAISE(ABORT, 'seating table layout is not a known shape or place');
+END;
+CREATE TRIGGER IF NOT EXISTS seating_tables_layout_known_update BEFORE UPDATE OF kind, seats_a, x_cm, y_cm ON seating_tables
+WHEN (NEW.kind IS NOT OLD.kind OR NEW.seats_a IS NOT OLD.seats_a OR NEW.x_cm IS NOT OLD.x_cm OR NEW.y_cm IS NOT OLD.y_cm)
+  AND (NEW.kind NOT IN ('round', 'long', 'top')
+  OR (NEW.kind = 'long' AND NEW.seats_a IS NULL)
+  OR (NEW.x_cm IS NULL) <> (NEW.y_cm IS NULL)
+  OR NEW.x_cm NOT BETWEEN 0 AND 12000
+  OR NEW.y_cm NOT BETWEEN 0 AND 12000)
+BEGIN
+  SELECT RAISE(ABORT, 'seating table layout is not a known shape or place');
+END;
+CREATE TRIGGER IF NOT EXISTS seating_features_plan_of_wedding BEFORE INSERT ON seating_features
+WHEN NOT EXISTS (
+  SELECT 1 FROM seating_plans seat_feature_plan
+  WHERE seat_feature_plan.id = NEW.plan_id AND seat_feature_plan.wedding_id = NEW.wedding_id
+)
+BEGIN
+  SELECT RAISE(ABORT, 'seating feature plan is not a plan of its wedding');
+END;
+CREATE TRIGGER IF NOT EXISTS seating_features_plan_of_wedding_update BEFORE UPDATE OF plan_id, wedding_id ON seating_features
+WHEN NOT EXISTS (
+  SELECT 1 FROM seating_plans seat_feature_plan
+  WHERE seat_feature_plan.id = NEW.plan_id AND seat_feature_plan.wedding_id = NEW.wedding_id
+)
+BEGIN
+  SELECT RAISE(ABORT, 'seating feature plan is not a plan of its wedding');
+END;
+CREATE TRIGGER IF NOT EXISTS seating_assignments_one_per_chair AFTER INSERT ON seating_assignments
+WHEN NEW.seat IS NOT NULL AND EXISTS (
+  SELECT 1 FROM seating_assignments seat_other
+  WHERE seat_other.table_id = NEW.table_id AND seat_other.seat = NEW.seat AND seat_other.guest_id <> NEW.guest_id
+)
+BEGIN
+  SELECT RAISE(ABORT, 'seating chair is taken');
+END;
+CREATE TRIGGER IF NOT EXISTS seating_assignments_one_per_chair_update AFTER UPDATE OF seat ON seating_assignments
+WHEN NEW.seat IS NOT NULL AND EXISTS (
+  SELECT 1 FROM seating_assignments seat_other
+  WHERE seat_other.table_id = NEW.table_id AND seat_other.seat = NEW.seat AND seat_other.guest_id <> NEW.guest_id
+)
+BEGIN
+  SELECT RAISE(ABORT, 'seating chair is taken');
+END;
+CREATE TRIGGER IF NOT EXISTS seating_assignments_move_drops_chair AFTER UPDATE OF table_id ON seating_assignments
+WHEN NEW.seat IS NOT NULL AND NEW.seat IS OLD.seat AND NEW.table_id IS NOT OLD.table_id AND (
+  NEW.seat >= (SELECT seat_moved_to.capacity FROM seating_tables seat_moved_to WHERE seat_moved_to.id = NEW.table_id)
+  OR EXISTS (
+    SELECT 1 FROM seating_assignments seat_other
+    WHERE seat_other.table_id = NEW.table_id AND seat_other.seat = NEW.seat AND seat_other.guest_id <> NEW.guest_id
+  )
+)
+BEGIN
+  UPDATE seating_assignments SET seat = NULL WHERE table_id = NEW.table_id AND guest_id = NEW.guest_id;
 END;
 CREATE TRIGGER IF NOT EXISTS wedding_upgrade_purchases_status_known BEFORE INSERT ON wedding_upgrade_purchases
 WHEN NEW.status NOT IN ('pending', 'succeeded', 'failed', 'expired', 'refunded', 'mismatch', 'refunding', 'auto_refunded', 'refund_failed')

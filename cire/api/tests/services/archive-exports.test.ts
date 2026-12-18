@@ -667,14 +667,14 @@ describe("each archive file prints every column from its own field", () => {
     ]);
     expect(await run(db, seatingExportService.allPlansCsv(W))).toBe(
       [
-        "Event,Plan,In Use,Table,Capacity,Guest,Household,RSVP",
-        "Reception,Plan A,Yes,Table 1,8,Ada Ash,Ash,Attending",
-        "Reception,Plan A,Yes,Table 1,8,Abe Ash,Ash,Declined",
-        "Reception,Plan A,Yes,Table 1,8,Amy Ash,Ash,Maybe",
-        "Reception,Plan A,Yes,Table 1,8,Art Ash,Ash,No reply",
-        "Reception,Plan A,Yes,Table 1,8,Cher,Ash,No reply",
-        "Reception,Plan A,Yes,Table 1,8,Bo Bell,Bell,Invite withdrawn",
-        "Reception,Plan B,No,Long table,20,,,",
+        "Event,Plan,In Use,Table,Seat,Capacity,Guest,Household,RSVP",
+        "Reception,Plan A,Yes,Table 1,,8,Ada Ash,Ash,Attending",
+        "Reception,Plan A,Yes,Table 1,,8,Abe Ash,Ash,Declined",
+        "Reception,Plan A,Yes,Table 1,,8,Amy Ash,Ash,Maybe",
+        "Reception,Plan A,Yes,Table 1,,8,Art Ash,Ash,No reply",
+        "Reception,Plan A,Yes,Table 1,,8,Cher,Ash,No reply",
+        "Reception,Plan A,Yes,Table 1,,8,Bo Bell,Bell,Invite withdrawn",
+        "Reception,Plan B,No,Long table,,20,,,",
       ].join("\r\n"),
     );
   });

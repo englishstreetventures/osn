@@ -6,6 +6,7 @@ import {
   rsvps,
   seatingAssignments,
   seatingCopyBudget,
+  seatingFeatures,
   seatingPlans,
   seatingTables,
 } from "@cire/db";
@@ -23,6 +24,7 @@ import {
   lt,
   max,
   ne,
+  not,
   notExists,
   or,
   type SQL,
@@ -44,6 +46,7 @@ import {
   MAX_PLANS_PER_EVENT,
   MAX_TABLES_PER_PLAN,
 } from "../schemas/seating";
+import { heldChairs, renumber, type SeatRow, sideA } from "./seating-chairs";
 
 class SeatingEventNotFound extends Data.TaggedError("SeatingEventNotFound") {}
 /** No such plan at this wedding, or at this event of it. 404-class. */
@@ -55,7 +58,14 @@ class SeatingHouseholdWithdrawn extends Data.TaggedError("SeatingHouseholdWithdr
 /** Every seat at the table is taken. 409-class. */
 export class SeatingTableFull extends Data.TaggedError("SeatingTableFull") {}
 class SeatingTableLimit extends Data.TaggedError("SeatingTableLimit") {}
-class SeatingCapacityBelowSeated extends Data.TaggedError("SeatingCapacityBelowSeated") {}
+class SeatingCapacityBelowSeated extends Data.TaggedError("SeatingCapacityBelowSeated")<{
+  readonly wouldUnseat: readonly string[];
+}> {}
+/** Another guest holds the chair. 409-class. */
+export class SeatingChairTaken extends Data.TaggedError("SeatingChairTaken") {}
+class SeatingSeatOutOfRange extends Data.TaggedError("SeatingSeatOutOfRange") {}
+/** The table's chairs changed since the request read them. 409-class. */
+export class SeatingChanged extends Data.TaggedError("SeatingChanged") {}
 /** The event already has {@link MAX_PLANS_PER_EVENT} plans. 409-class. */
 export class SeatingPlanLimit extends Data.TaggedError("SeatingPlanLimit") {}
 class SeatingPlanSelected extends Data.TaggedError("SeatingPlanSelected") {}
@@ -75,6 +85,9 @@ export interface SeatingPlanDto {
   name: string;
   /** The event's selected plan: the one the venue file reads. */
   selected: boolean;
+  /** The room the plan is laid out in: a width-to-length ratio, and its real
+   *  size in centimetres when the couple gave one. */
+  room: { ratio: string; widthCm: number | null; lengthCm: number | null };
 }
 
 export interface SeatingTableDto {
@@ -82,6 +95,26 @@ export interface SeatingTableDto {
   name: string;
   capacity: number;
   sortOrder: number;
+  kind: string;
+  /** The table's centre from the room's top-left, or `null` before it is placed. */
+  xCm: number | null;
+  yCm: number | null;
+  rotation: number;
+  /** Chairs on side A of a long table, never more than its capacity; `null`
+   *  for any other shape. */
+  seatsA: number | null;
+}
+
+/** A room feature: a dance floor, a stage, a bar or doors. */
+export interface SeatingFeatureDto {
+  id: string;
+  kind: string;
+  name: string;
+  xCm: number;
+  yCm: number;
+  rotation: number;
+  widthCm: number;
+  lengthCm: number;
 }
 
 interface SeatingGuestDto {
@@ -94,6 +127,8 @@ interface SeatingGuestDto {
   withdrawn: boolean;
   /** Their table in the plan read, or `null`. */
   tableId: string | null;
+  /** Their chair at that table, from 0, or `null` when they hold none. */
+  seat: number | null;
 }
 
 export interface SeatingChartDto {
@@ -107,12 +142,23 @@ export interface SeatingChartDto {
   planId: string | null;
   tables: SeatingTableDto[];
   guests: SeatingGuestDto[];
+  /** The plan's room features. */
+  features: SeatingFeatureDto[];
 }
 
 /** Where a seat write left the guest. */
 export interface SeatDto {
   guestId: string;
   tableId: string | null;
+  seat: number | null;
+}
+
+/** A table after a write, and, when its capacity changed, every chair at it
+ *  and who went back to Not seated. */
+export interface TableUpdateDto {
+  table: SeatingTableDto;
+  seats?: SeatRow[];
+  unseated?: string[];
 }
 
 const eventOfWedding = (db: Db, weddingId: string, eventId: string) =>
@@ -203,21 +249,71 @@ const planColumns = {
   id: seatingPlans.id,
   name: seatingPlans.name,
   selected: seatingPlans.selected,
+  roomRatio: seatingPlans.roomRatio,
+  roomWidthCm: seatingPlans.roomWidthCm,
+  roomLengthCm: seatingPlans.roomLengthCm,
+};
+type PlanRow = {
+  id: string;
+  name: string;
+  selected: unknown;
+  roomRatio: string;
+  roomWidthCm: number | null;
+  roomLengthCm: number | null;
 };
 
-type TableRow = SeatingTableDto;
+type TableRow = Omit<SeatingTableDto, "seatsA"> & { seatsA: number | null };
 const tableColumns = {
   id: seatingTables.id,
   name: seatingTables.name,
   capacity: seatingTables.capacity,
   sortOrder: seatingTables.sortOrder,
+  kind: seatingTables.kind,
+  xCm: seatingTables.xCm,
+  yCm: seatingTables.yCm,
+  rotation: seatingTables.rotation,
+  seatsA: seatingTables.seatsA,
 };
+const asTable = (row: TableRow): SeatingTableDto => ({
+  ...row,
+  seatsA: sideA(row.kind, row.capacity, row.seatsA),
+});
+
+const featureColumns = {
+  id: seatingFeatures.id,
+  kind: seatingFeatures.kind,
+  name: seatingFeatures.name,
+  xCm: seatingFeatures.xCm,
+  yCm: seatingFeatures.yCm,
+  rotation: seatingFeatures.rotation,
+  widthCm: seatingFeatures.widthCm,
+  lengthCm: seatingFeatures.lengthCm,
+};
+
+const capacityOf = (db: Db, tableId: string) => {
+  const t = alias(seatingTables, "seat_cap");
+  return db.select({ capacity: t.capacity }).from(t).where(eq(t.id, tableId));
+};
+
+function chairHeldByAnother(db: Db, tableId: string, guestId: string, seat: SQLWrapper): SQL {
+  const other = alias(seatingAssignments, "seat_holder");
+  return exists(
+    db
+      .select({ one: sql`1` })
+      .from(other)
+      .where(and(eq(other.tableId, tableId), eq(other.seat, seat), ne(other.guestId, guestId))),
+  );
+}
+
+function nextFreeChair(tableId: string, guestId: string): SQL {
+  return sql`(SELECT min(free_chair.c) FROM (SELECT 0 AS c UNION ALL SELECT seat_held.seat + 1 FROM ${seatingAssignments} AS seat_held WHERE seat_held.table_id = ${tableId} AND seat_held.seat IS NOT NULL) AS free_chair WHERE free_chair.c < (SELECT seat_cap.capacity FROM ${seatingTables} AS seat_cap WHERE seat_cap.id = ${tableId}) AND NOT EXISTS (SELECT 1 FROM ${seatingAssignments} AS seat_holder WHERE seat_holder.table_id = ${tableId} AND seat_holder.seat = free_chair.c AND seat_holder.guest_id <> ${guestId}))`;
+}
 
 const keyPath = (column: SQL) => sql`'$."' || ${column} || '"'`;
 
 function diagnoseSeat(
   db: Db,
-  input: { weddingId: string; planId: PlanRef; guestId: string; tableId: string },
+  input: { weddingId: string; planId: PlanRef; guestId: string; tableId: string; seat?: number },
 ): Effect.Effect<
   never,
   | SeatingPlanNotFound
@@ -225,13 +321,16 @@ function diagnoseSeat(
   | SeatingGuestNotFound
   | SeatingHouseholdWithdrawn
   | SeatingTableFull
+  | SeatingChairTaken
+  | SeatingSeatOutOfRange
 > {
   return Effect.gen(function* () {
-    const [planRows, tableRows, guestRows] = (yield* dbQuery(() =>
+    const holder = alias(seatingAssignments, "seat_holder");
+    const [planRows, tableRows, guestRows, holderRows] = (yield* dbQuery(() =>
       commitBatchResults(db, [
         planOfWedding(db, input.weddingId, input.planId),
         db
-          .select({ id: seatingTables.id })
+          .select({ id: seatingTables.id, capacity: seatingTables.capacity })
           .from(seatingTables)
           .where(
             and(
@@ -252,15 +351,39 @@ function diagnoseSeat(
               eq(families.weddingId, input.weddingId),
             ),
           ),
+        db
+          .select({ guestId: holder.guestId })
+          .from(holder)
+          .where(
+            and(
+              eq(holder.tableId, input.tableId),
+              eq(holder.seat, input.seat ?? -1),
+              ne(holder.guestId, input.guestId),
+            ),
+          ),
       ]),
-    )) as [unknown[], unknown[], Array<{ kind: string; deactivatedAt: unknown }>];
+    )) as [
+      unknown[],
+      Array<{ capacity: number }>,
+      Array<{ kind: string; deactivatedAt: unknown }>,
+      unknown[],
+    ];
     if (planRows.length === 0) return yield* Effect.fail(new SeatingPlanNotFound());
-    if (tableRows.length === 0) return yield* Effect.fail(new SeatingTableNotFound());
+    const table = tableRows[0];
+    if (!table) return yield* Effect.fail(new SeatingTableNotFound());
     const guest = guestRows[0];
     if (!guest || guest.kind !== "guest") return yield* Effect.fail(new SeatingGuestNotFound());
     if (guest.deactivatedAt !== null && guest.deactivatedAt !== undefined) {
       metricSeatingWriteRefused("household_withdrawn");
       return yield* Effect.fail(new SeatingHouseholdWithdrawn());
+    }
+    if (input.seat !== undefined && input.seat >= table.capacity) {
+      metricSeatingWriteRefused("seat_out_of_range");
+      return yield* Effect.fail(new SeatingSeatOutOfRange());
+    }
+    if (holderRows.length > 0) {
+      metricSeatingWriteRefused("chair_taken");
+      return yield* Effect.fail(new SeatingChairTaken());
     }
     metricSeatingWriteRefused("table_full");
     return yield* Effect.fail(new SeatingTableFull());
@@ -307,10 +430,11 @@ function insertTable(
     .returning(tableColumns);
 }
 
-const asPlan = (row: { id: string; name: string; selected: unknown }): SeatingPlanDto => ({
+const asPlan = (row: PlanRow): SeatingPlanDto => ({
   id: row.id,
   name: row.name,
   selected: Boolean(row.selected),
+  room: { ratio: row.roomRatio, widthCm: row.roomWidthCm, lengthCm: row.roomLengthCm },
 });
 
 export const seatingService = {
@@ -328,7 +452,7 @@ export const seatingService = {
       const db = yield* DbService;
       const viewed: SQLWrapper =
         planId !== undefined ? sql`${planId}` : planInUseOf(db, weddingId, eventId);
-      const [eventRows, planRows, tableRows, guestRows] = (yield* dbQuery(() =>
+      const [eventRows, planRows, tableRows, guestRows, featureRows] = (yield* dbQuery(() =>
         commitBatchResults(db, [
           db
             .select({
@@ -369,6 +493,7 @@ export const seatingService = {
               rsvp: rsvps.status,
               deactivatedAt: families.deactivatedAt,
               tableId: seatingAssignments.tableId,
+              seat: seatingAssignments.seat,
             })
             .from(guestEvents)
             .innerJoin(guests, eq(guests.id, guestEvents.guestId))
@@ -405,12 +530,20 @@ export const seatingService = {
               asc(guests.id),
             )
             .limit(MAX_CHART_GUESTS + 1),
+          db
+            .select(featureColumns)
+            .from(seatingFeatures)
+            .where(
+              and(eq(seatingFeatures.planId, viewed), eq(seatingFeatures.weddingId, weddingId)),
+            )
+            .orderBy(asc(seatingFeatures.createdAt), asc(seatingFeatures.id)),
         ]),
       )) as [
         SeatingChartDto["event"][],
-        Array<{ id: string; name: string; selected: unknown }>,
+        PlanRow[],
         TableRow[],
         Array<Omit<SeatingGuestDto, "withdrawn"> & { deactivatedAt: unknown }>,
+        SeatingFeatureDto[],
       ];
       const event = eventRows[0];
       if (!event) return yield* Effect.fail(new SeatingEventNotFound());
@@ -425,19 +558,28 @@ export const seatingService = {
           Effect.annotateLogs({ weddingId, eventId, ceiling: MAX_CHART_GUESTS }),
         );
       }
+      const shown = guestRows.slice(0, MAX_CHART_GUESTS);
+      const chairs = new Map<string, number>();
+      for (const table of tableRows) {
+        const at = shown.filter((row) => row.tableId === table.id);
+        const rows = at.map((row) => ({ guestId: row.id, seat: row.seat }));
+        for (const [guestId, seat] of heldChairs(rows, table.capacity)) chairs.set(guestId, seat);
+      }
       return {
         event,
         plans,
         planId: read?.id ?? null,
-        tables: tableRows,
-        guests: guestRows.slice(0, MAX_CHART_GUESTS).map((row): SeatingGuestDto => ({
+        tables: tableRows.map(asTable),
+        guests: shown.map((row): SeatingGuestDto => ({
           id: row.id,
           firstName: row.firstName,
           lastName: row.lastName,
           rsvp: row.rsvp,
           withdrawn: row.deactivatedAt !== null && row.deactivatedAt !== undefined,
           tableId: row.tableId,
+          seat: chairs.get(row.id) ?? null,
         })),
+        features: read ? featureRows : [],
       };
     }).pipe(Effect.withSpan("cire.seating.chart"));
   },
@@ -478,13 +620,25 @@ export const seatingService = {
       const spent = alias(seatingCopyBudget, "copy_spent");
       const costTables = alias(seatingTables, "copy_cost_table");
       const costSeats = alias(seatingAssignments, "copy_cost_seat");
+      const costFeatures = alias(seatingFeatures, "copy_cost_feature");
       const copyCost = (from: string) =>
         sql`${db
           .select({ n: count() })
           .from(costTables)
           .where(
             and(eq(costTables.planId, from), eq(costTables.weddingId, weddingId)),
-          )} + ${db.select({ n: count() }).from(costSeats).where(eq(costSeats.planId, from))}`;
+          )} + ${db.select({ n: count() }).from(costSeats).where(eq(costSeats.planId, from))} + ${db
+          .select({ n: count() })
+          .from(costFeatures)
+          .where(and(eq(costFeatures.planId, from), eq(costFeatures.weddingId, weddingId)))}`;
+      const room = alias(seatingPlans, "plan_room");
+      const roomOf = (column: typeof room.roomRatio | typeof room.roomWidthCm, fallback: SQL) =>
+        copyFrom === undefined
+          ? fallback
+          : sql`coalesce((${db
+              .select({ value: column })
+              .from(room)
+              .where(and(eq(room.id, copyFrom), eq(room.weddingId, weddingId)))}), ${fallback})`;
 
       const planInsert = db
         .insert(seatingPlans)
@@ -503,6 +657,9 @@ export const seatingService = {
               )}`.as("selected"),
               createdAt: bound(now, seatingPlans.createdAt),
               updatedAt: bound(now, seatingPlans.updatedAt),
+              roomRatio: sql`${roomOf(room.roomRatio, sql`'3:2'`)}`.as("room_ratio"),
+              roomWidthCm: sql`${roomOf(room.roomWidthCm, sql`NULL`)}`.as("room_width_cm"),
+              roomLengthCm: sql`${roomOf(room.roomLengthCm, sql`NULL`)}`.as("room_length_cm"),
             })
             .from(events)
             .where(
@@ -540,7 +697,7 @@ export const seatingService = {
         )
         .returning(planColumns);
 
-      let created: Array<{ id: string; name: string; selected: unknown }>;
+      let created: PlanRow[];
       if (copyFrom === undefined) {
         created = yield* dbQuery(() => planInsert.all());
       } else {
@@ -562,6 +719,7 @@ export const seatingService = {
         );
         const fromTable = alias(seatingTables, "copy_table");
         const fromSeat = alias(seatingAssignments, "copy_seat");
+        const fromFeature = alias(seatingFeatures, "copy_feature");
         const tablePath = keyPath(outerColumn(fromTable.id));
         const seatPath = keyPath(outerColumn(fromSeat.tableId));
         const [, plans] = (yield* dbQuery(() =>
@@ -599,6 +757,12 @@ export const seatingService = {
                     ),
                   createdAt: bound(now, seatingTables.createdAt),
                   updatedAt: bound(now, seatingTables.updatedAt),
+                  kind: fromTable.kind,
+                  xCm: fromTable.xCm,
+                  yCm: fromTable.yCm,
+                  rotation: fromTable.rotation,
+                  seatsA: fromTable.seatsA,
+                  renumberToken: sql`NULL`.as("renumber_token"),
                 })
                 .from(fromTable)
                 .where(
@@ -618,6 +782,7 @@ export const seatingService = {
                   eventId: fromSeat.eventId,
                   guestId: fromSeat.guestId,
                   createdAt: bound(now, seatingAssignments.createdAt),
+                  seat: fromSeat.seat,
                 })
                 .from(fromSeat)
                 .where(
@@ -628,8 +793,33 @@ export const seatingService = {
                   ),
                 ),
             ),
+            db.insert(seatingFeatures).select(
+              db
+                .select({
+                  id: sql`'sft_' || lower(hex(randomblob(16)))`.as("id"),
+                  weddingId: fromFeature.weddingId,
+                  planId: bound(id, seatingFeatures.planId),
+                  kind: fromFeature.kind,
+                  name: fromFeature.name,
+                  xCm: fromFeature.xCm,
+                  yCm: fromFeature.yCm,
+                  rotation: fromFeature.rotation,
+                  widthCm: fromFeature.widthCm,
+                  lengthCm: fromFeature.lengthCm,
+                  createdAt: bound(now, seatingFeatures.createdAt),
+                  updatedAt: bound(now, seatingFeatures.updatedAt),
+                })
+                .from(fromFeature)
+                .where(
+                  and(
+                    eq(fromFeature.planId, copyFrom),
+                    eq(fromFeature.weddingId, weddingId),
+                    planWritten,
+                  ),
+                ),
+            ),
           ]),
-        )) as [unknown, Array<{ id: string; name: string; selected: unknown }>];
+        )) as [unknown, PlanRow[]];
         created = plans;
       }
 
@@ -789,7 +979,7 @@ export const seatingService = {
       const [created] = (yield* dbQuery(() => insertTable(db, input).all())) as TableRow[];
       if (created) {
         metricSeatingTableWrite("create");
-        return created;
+        return asTable(created);
       }
       const [plan] = yield* dbQuery(() => planOfWedding(db, input.weddingId, input.planId).all());
       if (!plan) return yield* Effect.fail(new SeatingPlanNotFound());
@@ -798,59 +988,186 @@ export const seatingService = {
     }).pipe(Effect.withSpan("cire.seating.createTable"));
   },
 
-  /** Rename a table or change its capacity. A capacity below the guests
-   *  already seated is refused in the same statement that would write it. */
+  /**
+   * Rename a table or change its capacity. A capacity left as it is changes
+   * no chair. A new capacity renumbers the table's chairs (see `renumber`):
+   * it reads the table and its guests, works out every chair, and writes them
+   * in one batch, which D1 runs as one transaction. The batch's first
+   * statement writes the table only where its capacity, shape, split and
+   * every guest's chair are still what was read, and stamps a random token;
+   * each later statement runs only where that token is stamped, so a table
+   * that changed in between writes nothing and answers `SeatingChanged`.
+   *
+   * A capacity below the guests at the table unseats some. Without `unseat`
+   * that is refused, naming who would go; with it, the list must be exactly
+   * them.
+   */
   updateTable(input: {
     weddingId: string;
     tableId: string;
     name?: string;
     capacity?: number;
-  }): Effect.Effect<SeatingTableDto, SeatingTableNotFound | SeatingCapacityBelowSeated, DbService> {
+    unseat?: readonly string[];
+  }): Effect.Effect<
+    TableUpdateDto,
+    SeatingTableNotFound | SeatingCapacityBelowSeated | SeatingChanged,
+    DbService
+  > {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const ofWedding = and(
         eq(seatingTables.id, input.tableId),
         eq(seatingTables.weddingId, input.weddingId),
       );
-      const set: Partial<typeof seatingTables.$inferInsert> = {};
-      if (input.name !== undefined) set.name = input.name;
-      if (input.capacity !== undefined) set.capacity = input.capacity;
-      if (Object.keys(set).length === 0) {
+      const now = new Date();
+      if (input.name === undefined && input.capacity === undefined) {
         const [row] = (yield* dbQuery(() =>
           db.select(tableColumns).from(seatingTables).where(ofWedding).all(),
         )) as TableRow[];
         if (!row) return yield* Effect.fail(new SeatingTableNotFound());
-        return row;
+        return { table: asTable(row) };
       }
-      const seated = alias(seatingAssignments, "seat_seated");
-      const [updated] = (yield* dbQuery(() =>
+      const named: Partial<typeof seatingTables.$inferInsert> = { updatedAt: now };
+      if (input.name !== undefined) named.name = input.name;
+      const rename = (where: SQL | undefined) =>
+        db.update(seatingTables).set(named).where(where).returning(tableColumns);
+      if (input.capacity === undefined) {
+        const [updated] = (yield* dbQuery(() => rename(ofWedding).all())) as TableRow[];
+        if (!updated) return yield* Effect.fail(new SeatingTableNotFound());
+        metricSeatingTableWrite("update");
+        return { table: asTable(updated) };
+      }
+      const capacity = input.capacity;
+
+      const [tableRows, seatRows] = (yield* dbQuery(() =>
+        commitBatchResults(db, [
+          db
+            .select({
+              capacity: seatingTables.capacity,
+              kind: seatingTables.kind,
+              seatsA: seatingTables.seatsA,
+            })
+            .from(seatingTables)
+            .where(ofWedding),
+          db
+            .select({ guestId: seatingAssignments.guestId, seat: seatingAssignments.seat })
+            .from(seatingAssignments)
+            .where(eq(seatingAssignments.tableId, input.tableId)),
+        ]),
+      )) as [Array<{ capacity: number; kind: string; seatsA: number | null }>, SeatRow[]];
+      const read = tableRows[0];
+      if (!read) return yield* Effect.fail(new SeatingTableNotFound());
+      if (read.capacity === capacity) {
+        const [updated] = (yield* dbQuery(() => rename(ofWedding).all())) as TableRow[];
+        if (!updated) return yield* Effect.fail(new SeatingTableNotFound());
+        metricSeatingTableWrite("update");
+        return { table: asTable(updated) };
+      }
+
+      const plan = renumber(read, seatRows, capacity);
+      if (plan.unseated.length > 0 && input.unseat === undefined) {
+        metricSeatingWriteRefused("capacity_below_seated");
+        return yield* Effect.fail(new SeatingCapacityBelowSeated({ wouldUnseat: plan.unseated }));
+      }
+      const asked = new Set(input.unseat ?? []);
+      if (
+        asked.size !== plan.unseated.length ||
+        plan.unseated.some((guestId) => !asked.has(guestId))
+      ) {
+        metricSeatingWriteRefused("seating_changed");
+        return yield* Effect.fail(new SeatingChanged());
+      }
+
+      const before = new Map(seatRows.map((row) => [row.guestId, row.seat]));
+      const moving = plan.seats.filter((row) => before.get(row.guestId) !== row.seat);
+      const chairMap = JSON.stringify(
+        Object.fromEntries(moving.map((row) => [row.guestId, row.seat])),
+      );
+      const snapshot = JSON.stringify(seatRows.map((row) => [row.guestId, row.seat]));
+      const token = crypto.randomUUID();
+      const renumbered: Partial<typeof seatingTables.$inferInsert> = {
+        ...named,
+        capacity,
+        renumberToken: token,
+      };
+      if (plan.seatsA !== null) renumbered.seatsA = plan.seatsA;
+      const snap = alias(seatingAssignments, "seat_snap");
+      const gate = alias(seatingTables, "seat_gate");
+      const stamped = exists(
+        db
+          .select({ one: sql`1` })
+          .from(gate)
+          .where(and(eq(gate.id, input.tableId), eq(gate.renumberToken, token))),
+      );
+      const atTable = eq(seatingAssignments.tableId, input.tableId);
+      const statements = [
         db
           .update(seatingTables)
-          .set({ ...set, updatedAt: new Date() })
+          .set(renumbered)
           .where(
             and(
               ofWedding,
-              input.capacity === undefined
-                ? undefined
-                : sql`${db
-                    .select({ n: count() })
-                    .from(seated)
-                    .where(eq(seated.tableId, input.tableId))} <= ${input.capacity}`,
+              eq(seatingTables.capacity, read.capacity),
+              eq(seatingTables.kind, read.kind),
+              sql`${outerColumn(seatingTables.seatsA)} IS ${read.seatsA}`,
+              sql`${db
+                .select({ n: count() })
+                .from(snap)
+                .where(eq(snap.tableId, input.tableId))} = ${seatRows.length}`,
+              notExists(
+                db
+                  .select({ one: sql`1` })
+                  .from(snap)
+                  .where(
+                    and(
+                      eq(snap.tableId, input.tableId),
+                      sql`NOT EXISTS (SELECT 1 FROM json_each(${snapshot}) AS was_chair WHERE json_extract(was_chair.value, '$[0]') = ${snap.guestId} AND json_extract(was_chair.value, '$[1]') IS ${snap.seat})`,
+                    ),
+                  ),
+              ),
             ),
           )
-          .returning(tableColumns)
-          .all(),
-      )) as TableRow[];
-      if (updated) {
-        metricSeatingTableWrite("update");
-        return updated;
+          .returning(tableColumns),
+        db
+          .delete(seatingAssignments)
+          .where(
+            and(atTable, inArray(seatingAssignments.guestId, jsonEachIn(plan.unseated)), stamped),
+          ),
+        db
+          .update(seatingAssignments)
+          .set({ seat: null })
+          .where(
+            and(
+              atTable,
+              inArray(seatingAssignments.guestId, jsonEachIn(moving.map((row) => row.guestId))),
+              stamped,
+            ),
+          ),
+        db
+          .update(seatingAssignments)
+          .set({
+            seat: sql`json_extract(${chairMap}, ${keyPath(outerColumn(seatingAssignments.guestId))})`,
+          })
+          .where(
+            and(
+              atTable,
+              inArray(seatingAssignments.guestId, jsonEachIn(moving.map((row) => row.guestId))),
+              stamped,
+            ),
+          ),
+      ] as const;
+      const [updated] = (yield* dbQuery(() => commitBatchResults(db, [...statements]))) as [
+        TableRow[],
+        ...unknown[],
+      ];
+      const table = updated[0];
+      if (!table) {
+        metricSeatingWriteRefused("seating_changed");
+        return yield* Effect.fail(new SeatingChanged());
       }
-      const [found] = yield* dbQuery(() =>
-        db.select({ id: seatingTables.id }).from(seatingTables).where(ofWedding).all(),
-      );
-      if (!found) return yield* Effect.fail(new SeatingTableNotFound());
-      metricSeatingWriteRefused("capacity_below_seated");
-      return yield* Effect.fail(new SeatingCapacityBelowSeated());
+      metricSeatingTableWrite("renumber");
+      for (const _ of plan.unseated) metricSeatingSeatWrite("unseat");
+      return { table: asTable(table), seats: plan.seats, unseated: plan.unseated };
     }).pipe(Effect.withSpan("cire.seating.updateTable"));
   },
 
@@ -913,17 +1230,23 @@ export const seatingService = {
   },
 
   /**
-   * Put a guest at a table of the plan, move them to another, or (with
-   * `tableId: null`) clear their seat in the plan. No other plan changes.
+   * Put a guest at a table of the plan, move them to another, change their
+   * chair, or (with `tableId: null`) clear their seat in the plan. No other
+   * plan changes.
+   *
+   * `seat` names the chair. Without it a guest new to the table takes its
+   * lowest free chair, and a guest already there keeps theirs, or takes the
+   * lowest free one when they hold none.
    *
    * A seat or a move is one batch — one transaction on D1 — of three
-   * statements: a conditional UPDATE that moves an existing seat, a
-   * conditional INSERT that seats a guest with none, and the seat after. Each
-   * write carries every rule in its own WHERE (the table is this plan's, it has
-   * room, the household is active; a new seat also needs the guest invited to
-   * the plan's event, which a guest who already holds one in the plan is), so a
-   * refused move changes nothing and the guest keeps the seat they had. Only
-   * the refusal path reads again, to say why.
+   * statements: a conditional UPDATE that moves an existing seat or changes
+   * its chair, a conditional INSERT that seats a guest with none, and the seat
+   * after. Each write carries every rule in its own WHERE (the table is this
+   * plan's, it has room for a guest new to it, the chair is in range and no
+   * other guest holds it, the household is active; a new seat also needs the
+   * guest invited to the plan's event, which a guest who already holds one in
+   * the plan is), so a refused write changes nothing and the guest keeps the
+   * seat they had. Only the refusal path reads again, to say why.
    *
    * `planId` may be the subquery `planInUseOf`, so the event's own address
    * seats in its plan in use in the same batch; with no such plan it reads as
@@ -934,13 +1257,16 @@ export const seatingService = {
     planId: PlanRef;
     guestId: string;
     tableId: string | null;
+    seat?: number;
   }): Effect.Effect<
     SeatDto,
     | SeatingPlanNotFound
     | SeatingTableNotFound
     | SeatingGuestNotFound
     | SeatingHouseholdWithdrawn
-    | SeatingTableFull,
+    | SeatingTableFull
+    | SeatingChairTaken
+    | SeatingSeatOutOfRange,
     DbService
   > {
     return Effect.gen(function* () {
@@ -959,23 +1285,45 @@ export const seatingService = {
         )) as [unknown[], Array<{ tableId: string }>];
         if (planRows.length === 0) return yield* Effect.fail(new SeatingPlanNotFound());
         if (removed.length > 0) metricSeatingSeatWrite("unseat");
-        return { guestId, tableId: null };
+        return { guestId, tableId: null, seat: null };
       }
 
       const now = new Date();
       const existing = alias(seatingAssignments, "seat_existing");
+      const capacity = capacityOf(db, tableId);
+      const currentSeat = outerColumn(seatingAssignments.seat);
+      const chosen = input.seat;
+      const chair = chosen === undefined ? nextFreeChair(tableId, guestId) : sql`${chosen}`;
+      const chairFits =
+        chosen === undefined
+          ? sql`${chair} IS NOT NULL`
+          : and(
+              sql`${chosen} < (${capacity})`,
+              not(chairHeldByAnother(db, tableId, guestId, chair)),
+            );
+      const changesChair =
+        chosen === undefined
+          ? sql`(${currentSeat} IS NULL OR ${currentSeat} >= (${capacity}))`
+          : sql`${currentSeat} IS NOT ${chosen}`;
       const results = yield* dbQuery(() =>
         commitBatchResults(db, [
           db
+            .select({ tableId: seatingAssignments.tableId })
+            .from(seatingAssignments)
+            .where(seatInPlan(db, weddingId, planId, guestId)),
+          db
             .update(seatingAssignments)
-            .set({ tableId })
+            .set({ tableId, seat: chair })
             .where(
               and(
                 eq(seatingAssignments.planId, planId),
                 eq(seatingAssignments.guestId, guestId),
-                ne(seatingAssignments.tableId, tableId),
+                or(
+                  and(ne(seatingAssignments.tableId, tableId), roomAt(db, tableId)),
+                  and(eq(seatingAssignments.tableId, tableId), changesChair),
+                ),
+                chairFits,
                 tableInPlan(db, weddingId, planId, tableId),
-                roomAt(db, tableId),
                 activeGuestOfWedding(db, weddingId, guestId),
               ),
             )
@@ -993,6 +1341,7 @@ export const seatingService = {
                   eventId: guestEvents.eventId,
                   guestId: guestEvents.guestId,
                   createdAt: bound(now, seatingAssignments.createdAt),
+                  seat: sql`${chair}`.as("seat"),
                 })
                 .from(guestEvents)
                 .where(
@@ -1002,6 +1351,7 @@ export const seatingService = {
                     activeGuestOfWedding(db, weddingId, guestId),
                     tableInPlan(db, weddingId, planId, tableId),
                     roomAt(db, tableId),
+                    chairFits,
                     notExists(
                       db
                         .select({ one: sql`1` })
@@ -1014,20 +1364,33 @@ export const seatingService = {
             .onConflictDoNothing()
             .returning({ tableId: seatingAssignments.tableId }),
           db
-            .select({ tableId: seatingAssignments.tableId })
+            .select({
+              tableId: seatingAssignments.tableId,
+              seat: seatingAssignments.seat,
+              capacity: sql<number>`(${capacity})`,
+            })
             .from(seatingAssignments)
             .where(seatInPlan(db, weddingId, planId, guestId)),
         ]),
       );
-      const moved = (results[0] as unknown[]).length > 0;
-      const seated = (results[1] as unknown[]).length > 0;
-      const after = (results[2] as Array<{ tableId: string }>)[0]?.tableId ?? null;
-      if (after !== tableId) {
-        return yield* diagnoseSeat(db, { weddingId, planId, guestId, tableId });
+      const from = (results[0] as Array<{ tableId: string }>)[0]?.tableId;
+      const changed = (results[1] as unknown[]).length > 0;
+      const seated = (results[2] as unknown[]).length > 0;
+      const after = (
+        results[3] as Array<{ tableId: string; seat: number | null; capacity: number }>
+      )[0];
+      const landed =
+        after !== undefined &&
+        after.tableId === tableId &&
+        after.seat !== null &&
+        after.seat < after.capacity &&
+        (input.seat === undefined || after.seat === input.seat);
+      if (!landed) {
+        return yield* diagnoseSeat(db, { weddingId, planId, guestId, tableId, seat: input.seat });
       }
       if (seated) metricSeatingSeatWrite("seat");
-      else if (moved) metricSeatingSeatWrite("move");
-      return { guestId, tableId };
+      else if (changed) metricSeatingSeatWrite(from === tableId ? "chair" : "move");
+      return { guestId, tableId, seat: after.seat };
     }).pipe(Effect.withSpan("cire.seating.seat"));
   },
 
@@ -1093,7 +1456,7 @@ export const seatingService = {
       const table = created[0];
       if (table) {
         metricSeatingTableWrite("create");
-        return table;
+        return asTable(table);
       }
       const [event] = yield* dbQuery(() => eventOfWedding(db, weddingId, eventId).all());
       if (!event) return yield* Effect.fail(new SeatingEventNotFound());
@@ -1127,26 +1490,35 @@ export const seatingService = {
     eventId: string;
     guestId: string;
     tableId: string | null;
+    seat?: number;
   }): Effect.Effect<
     SeatDto,
     | SeatingEventNotFound
     | SeatingTableNotFound
     | SeatingGuestNotFound
     | SeatingHouseholdWithdrawn
-    | SeatingTableFull,
+    | SeatingTableFull
+    | SeatingChairTaken
+    | SeatingSeatOutOfRange,
     DbService
   > {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const { weddingId, eventId, guestId, tableId } = input;
       return yield* seatingService
-        .seat({ weddingId, planId: planInUseOf(db, weddingId, eventId), guestId, tableId })
+        .seat({
+          weddingId,
+          planId: planInUseOf(db, weddingId, eventId),
+          guestId,
+          tableId,
+          seat: input.seat,
+        })
         .pipe(
           Effect.catchTag("SeatingPlanNotFound", () =>
             Effect.gen(function* () {
               const [event] = yield* dbQuery(() => eventOfWedding(db, weddingId, eventId).all());
               if (!event) return yield* Effect.fail(new SeatingEventNotFound());
-              if (tableId === null) return { guestId, tableId: null };
+              if (tableId === null) return { guestId, tableId: null, seat: null };
               return yield* Effect.fail(new SeatingTableNotFound());
             }),
           ),

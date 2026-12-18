@@ -202,6 +202,7 @@ const createSeatingWriteRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =>
                   eventId: params.eventId,
                   guestId: params.guestId,
                   tableId: body.tableId,
+                  seat: body.seat,
                 });
               }).pipe(
                 Effect.provideService(DbService, db),
@@ -212,6 +213,8 @@ const createSeatingWriteRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =>
                   SeatingGuestNotFound: () => refuse(set, 404, "guest_not_found"),
                   SeatingHouseholdWithdrawn: () => refuse(set, 409, "household_withdrawn"),
                   SeatingTableFull: () => refuse(set, 409, "table_full"),
+                  SeatingChairTaken: () => refuse(set, 409, "chair_taken"),
+                  SeatingSeatOutOfRange: () => refuse(set, 409, "seat_out_of_range"),
                 }),
                 Effect.catchDefect(() => defect(set, weddingId, "seat")),
               ),
@@ -331,6 +334,7 @@ const createSeatingWriteRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =>
                   planId: params.planId,
                   guestId: params.guestId,
                   tableId: body.tableId,
+                  seat: body.seat,
                 });
               }).pipe(
                 Effect.provideService(DbService, db),
@@ -341,6 +345,8 @@ const createSeatingWriteRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =>
                   SeatingGuestNotFound: () => refuse(set, 404, "guest_not_found"),
                   SeatingHouseholdWithdrawn: () => refuse(set, 409, "household_withdrawn"),
                   SeatingTableFull: () => refuse(set, 409, "table_full"),
+                  SeatingChairTaken: () => refuse(set, 409, "chair_taken"),
+                  SeatingSeatOutOfRange: () => refuse(set, 409, "seat_out_of_range"),
                 }),
                 Effect.catchDefect(() => defect(set, weddingId, "seat")),
               ),
@@ -356,19 +362,24 @@ const createSeatingWriteRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =>
             return runCire(
               Effect.gen(function* () {
                 const body = yield* Schema.decodeUnknownEffect(UpdateTableBody)(raw);
-                const table = yield* seatingService.updateTable({
+                return yield* seatingService.updateTable({
                   weddingId,
                   tableId: params.tableId,
                   name: body.name,
                   capacity: body.capacity,
+                  unseat: body.unseat,
                 });
-                return { table };
               }).pipe(
                 Effect.provideService(DbService, db),
                 Effect.catchTags({
                   SchemaError: () => invalidBody(set),
                   SeatingTableNotFound: () => refuse(set, 404, "table_not_found"),
-                  SeatingCapacityBelowSeated: () => refuse(set, 409, "capacity_below_seated"),
+                  SeatingCapacityBelowSeated: ({ wouldUnseat }) =>
+                    Effect.sync(() => {
+                      set.status = 409;
+                      return { error: "capacity_below_seated", wouldUnseat };
+                    }),
+                  SeatingChanged: () => refuse(set, 409, "seating_changed"),
                 }),
                 Effect.catchDefect(() => defect(set, weddingId, "updateTable")),
               ),

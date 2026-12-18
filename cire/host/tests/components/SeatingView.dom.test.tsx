@@ -152,7 +152,7 @@ function fakeApi(opts: FakeOptions = {}) {
       return opts.events ? json(200, opts.events) : json(500, { error: "Internal error" });
     }
     if (method === "GET" && url === `${API}/seating.csv`) {
-      return new Response("Event,Table,Capacity,Guest,Household,RSVP", {
+      return new Response("Event,Table,Seat,Capacity,Guest,Household,RSVP", {
         status: 200,
         headers: { "Content-Type": "text/csv" },
       });

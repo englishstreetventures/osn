@@ -1186,7 +1186,7 @@ test("cire-seating", async ({ page, flow, context }) => {
   flow.check(
     "the archive's venue file seats the reception",
     [
-      "Event,Table,Capacity,Guest,Household,RSVP,Meal,Dietary,Dietary Notes",
+      "Event,Table,Seat,Capacity,Guest,Household,RSVP,Meal,Dietary,Dietary Notes",
       `Reception,${tables.one},4,${ada.name},Alpha,Attending,Slow-roast lamb,,`,
       `Reception,${tables.one},4,${bo.name},Alpha,Declined,,,`,
       `Reception,${tables.two},4,${cy.name},Charlie,Attending,No choice,,`,
@@ -1334,7 +1334,7 @@ test("cire-seating", async ({ page, flow, context }) => {
   flow.check(
     "the venue file prints each event's plan in use",
     [
-      "Event,Table,Capacity,Guest,Household,RSVP,Meal,Dietary,Dietary Notes",
+      "Event,Table,Seat,Capacity,Guest,Household,RSVP,Meal,Dietary,Dietary Notes",
       `Reception,${tables.one},4,${ada.name},Alpha,Attending,,,`,
       `Reception,${tables.one},4,${bo.name},Alpha,Attending,,,`,
       `Reception,${tables.two},4,${cy.name},Charlie,Attending,,,`,
@@ -1531,7 +1531,7 @@ test("cire-seating", async ({ page, flow, context }) => {
   flow.check(
     "the venue file prints each event's plan in use, the copy at the reception",
     [
-      "Event,Table,Capacity,Guest,Household,RSVP,Meal,Dietary,Dietary Notes",
+      "Event,Table,Seat,Capacity,Guest,Household,RSVP,Meal,Dietary,Dietary Notes",
       `Reception,${tables.one},4,${ada.name},Alpha,Attending,,,`,
       `Reception,${tables.one},4,${bo.name},Alpha,Declined,,,`,
       `Reception,${tables.one},4,${cy.name},Charlie,Attending,,,`,

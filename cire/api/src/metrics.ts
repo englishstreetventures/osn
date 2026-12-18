@@ -642,12 +642,14 @@ type RegistryItemWriteAttrs = { action: RegistryItemAction; kind: RegistryItemKi
  *  a change of the selected plan, or a delete. */
 type SeatingPlanAction = "create" | "duplicate" | "rename" | "select" | "remove";
 type SeatingPlanWriteAttrs = { action: SeatingPlanAction };
-/** Which seating-table write ran. One per route. */
-type SeatingTableAction = "create" | "update" | "remove" | "reorder";
+/** Which seating-table write ran. One per route, and `renumber` for a
+ *  capacity change, which moves or frees chairs. */
+type SeatingTableAction = "create" | "update" | "remove" | "reorder" | "renumber";
 type SeatingTableWriteAttrs = { action: SeatingTableAction };
-/** What a seat write did: a new seat, a move to another table, or a seat
- *  given up. A write that changed nothing counts nowhere. */
-type SeatingSeatAction = "seat" | "move" | "unseat";
+/** What a seat write did: a new seat, a move to another table, a seat given
+ *  up, or a change of chair at the same table. A write that changed nothing
+ *  counts nowhere. */
+type SeatingSeatAction = "seat" | "move" | "unseat" | "chair";
 type SeatingSeatWriteAttrs = { action: SeatingSeatAction };
 /** Why the chart refused a write that was otherwise allowed. */
 type SeatingRefusedReason =
@@ -657,7 +659,10 @@ type SeatingRefusedReason =
   | "household_withdrawn"
   | "plan_limit"
   | "plan_selected"
-  | "copy_budget";
+  | "copy_budget"
+  | "chair_taken"
+  | "seat_out_of_range"
+  | "seating_changed";
 type SeatingWriteRefusedAttrs = { reason: SeatingRefusedReason };
 /** Which organiser write changed an RSVP question or one of its options. One
  *  per route, the retire route split by direction. */

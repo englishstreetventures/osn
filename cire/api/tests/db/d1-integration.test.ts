@@ -150,6 +150,8 @@ import { runSheetService } from "../../src/services/run-sheet";
 import {
   SeatingPlanLimit,
   SeatingPlanNotFound,
+  SeatingChairTaken,
+  SeatingChanged,
   SeatingTableFull,
   SeatingTableNotFound,
   seatingLoss,
@@ -206,6 +208,7 @@ const MIGRATION_TASK_RUN_TIME = "20261021153838_task_run_time.sql";
 const MIGRATION_SEATING_PLANS = "20261026040620_seating_plans.sql";
 const MIGRATION_CONTRIBUTION_CURRENCY = "20261106023546_contribution_currency_check.sql";
 const MIGRATION_GIFT_ACCOUNT = "20261118180052_gifts_keep_their_account.sql";
+const MIGRATION_SEATING_FLOOR = "20261218011039_seating_floor.sql";
 
 function fileStatements(file: string, dir: string = ARCHIVE_DIR): readonly string[] {
   return migrationStatements(readFileSync(join(dir, file), "utf8"));
@@ -4970,9 +4973,54 @@ describe("cire/api over real D1 (Miniflare)", () => {
         }
 
         const after = listMigrations(MIGRATIONS_DIR).slice(1);
+        expect(after).toContain(MIGRATION_SEATING_FLOOR);
         for (const file of after) {
+          const seatingFloor = file === MIGRATION_SEATING_FLOOR;
+          if (seatingFloor) {
+            for (const stmt of [
+              "INSERT INTO weddings (id, slug, display_name, created_at, updated_at) VALUES ('wed_sf1', 'sf1', 'SF1', 1, 1), ('wed_sf2', 'sf2', 'SF2', 1, 1)",
+              "INSERT INTO events (id, wedding_id, slug, name, start_at, end_at, timezone, sort_order) VALUES ('evt_sf1', 'wed_sf1', 'r', 'R', '', '', 'UTC', 0), ('evt_sf2', 'wed_sf2', 'r', 'R', '', '', 'UTC', 0)",
+              "INSERT INTO families (id, wedding_id, public_id, family_name, created_at, updated_at) VALUES ('fam_sf_zed', 'wed_sf1', 'SF-ZED', 'Zed', 1, 1), ('fam_sf_abe', 'wed_sf1', 'SF-ABE', 'Abe', 1, 1), ('fam_sf_kay', 'wed_sf2', 'SF-KAY', 'Kay', 1, 1)",
+              "INSERT INTO guests (id, family_id, first_name, last_name, sort_order, created_at, updated_at) VALUES ('g_sf_zed', 'fam_sf_zed', 'Z', '', 0, 1, 1), ('g_sf_abe1', 'fam_sf_abe', 'A', '', 0, 1, 1), ('g_sf_abe2', 'fam_sf_abe', 'B', '', 1, 1, 1), ('g_sf_kay1', 'fam_sf_kay', 'K', '', 0, 1, 1), ('g_sf_kay2', 'fam_sf_kay', 'L', '', 1, 1, 1)",
+              "INSERT INTO guest_events (guest_id, event_id) VALUES ('g_sf_zed', 'evt_sf1'), ('g_sf_abe1', 'evt_sf1'), ('g_sf_abe2', 'evt_sf1'), ('g_sf_kay1', 'evt_sf2'), ('g_sf_kay2', 'evt_sf2')",
+              "INSERT INTO seating_tables (id, wedding_id, event_id, name, capacity, sort_order, created_at, updated_at) VALUES ('stb_sf1', 'wed_sf1', 'evt_sf1', 'T', 2, 0, 1, 1)",
+              "INSERT INTO seating_tables (id, wedding_id, event_id, name, capacity, sort_order, created_at, updated_at) VALUES ('stb_sf2', 'wed_sf2', 'evt_sf2', 'T', 4, 0, 1, 1)",
+              "INSERT INTO seating_assignments (table_id, event_id, guest_id, created_at) VALUES ('stb_sf1', 'evt_sf1', 'g_sf_zed', 1), ('stb_sf1', 'evt_sf1', 'g_sf_abe2', 1), ('stb_sf1', 'evt_sf1', 'g_sf_abe1', 1), ('stb_sf2', 'evt_sf2', 'g_sf_kay2', 1), ('stb_sf2', 'evt_sf2', 'g_sf_kay1', 1)",
+            ]) {
+              await chainD1.prepare(stmt).run();
+            }
+          }
           for (const stmt of fileStatements(file, MIGRATIONS_DIR)) {
             await chainD1.prepare(stmt).run();
+          }
+          if (seatingFloor) {
+            const chairs = await chainD1
+              .prepare(
+                "SELECT guest_id, seat FROM seating_assignments WHERE guest_id LIKE 'g_sf_%' ORDER BY guest_id",
+              )
+              .all();
+            expect(chairs.results).toEqual([
+              { guest_id: "g_sf_abe1", seat: 0 },
+              { guest_id: "g_sf_abe2", seat: 1 },
+              { guest_id: "g_sf_kay1", seat: 0 },
+              { guest_id: "g_sf_kay2", seat: 1 },
+              { guest_id: "g_sf_zed", seat: null },
+            ]);
+            let refusal = "accepted";
+            try {
+              await chainD1
+                .prepare("UPDATE seating_assignments SET seat = 0 WHERE guest_id = 'g_sf_abe2'")
+                .run();
+            } catch (error) {
+              refusal = String(error);
+            }
+            expect(refusal).toContain("seating chair is taken");
+            for (const stmt of [
+              "DELETE FROM seating_assignments WHERE guest_id LIKE 'g_sf_%'",
+              "DELETE FROM weddings WHERE id IN ('wed_sf1', 'wed_sf2')",
+            ]) {
+              await chainD1.prepare(stmt).run();
+            }
           }
         }
 
@@ -6640,10 +6688,12 @@ describe("seating over real D1 (Miniflare)", () => {
       expect(await run(seat(PLAN_A, GUEST_1, "stb_small"))).toEqual({
         guestId: GUEST_1,
         tableId: "stb_small",
+        seat: 0,
       });
       expect(await run(seat(PLAN_A, GUEST_2, "stb_big"))).toEqual({
         guestId: GUEST_2,
         tableId: "stb_big",
+        seat: 0,
       });
       const refused = await Effect.runPromiseExit(
         seat(PLAN_A, GUEST_2, "stb_small").pipe(Effect.provideService(DbService, db)),
@@ -6681,6 +6731,78 @@ describe("seating over real D1 (Miniflare)", () => {
     MF_TIMEOUT_MS,
   );
 
+  const chairsAt = async (tableId: string) =>
+    (
+      await db
+        .select({ guestId: seatingAssignments.guestId, seat: seatingAssignments.seat })
+        .from(seatingAssignments)
+        .where(eq(seatingAssignments.tableId, tableId))
+    ).toSorted((a, b) => a.guestId.localeCompare(b.guestId));
+
+  it("seats only one of two guests racing for one chair, and refuses the other as taken", async () => {
+    await table("stb_chairs", EVENT_A, 4);
+    const results = await Promise.all(
+      [GUEST_1, GUEST_2].map((guestId) =>
+        Effect.runPromiseExit(
+          seatingService
+            .seat({
+              weddingId: BOOTSTRAP_WEDDING_ID,
+              planId: PLAN_A,
+              guestId,
+              tableId: "stb_chairs",
+              seat: 2,
+            })
+            .pipe(Effect.provideService(DbService, db)),
+        ),
+      ),
+    );
+    expect(results.filter(Exit.isSuccess)).toHaveLength(1);
+    const refused = results.find(Exit.isFailure);
+    expect(refused && Cause.squash(refused.cause)).toBeInstanceOf(SeatingChairTaken);
+    expect((await chairsAt("stb_chairs")).map((row) => row.seat)).toEqual([2]);
+  });
+
+  it("lands one of two chair-count changes read from the same table, and the other writes nothing", async () => {
+    await table("stb_renumber", EVENT_A, 4);
+    for (const [guestId, chair] of [
+      [GUEST_1, 0],
+      [GUEST_2, 3],
+    ] as const) {
+      await run(
+        seatingService.seat({
+          weddingId: BOOTSTRAP_WEDDING_ID,
+          planId: PLAN_A,
+          guestId,
+          tableId: "stb_renumber",
+          seat: chair,
+        }),
+      );
+    }
+    const results = await Promise.all(
+      [2, 2].map((capacity) =>
+        Effect.runPromiseExit(
+          seatingService
+            .updateTable({ weddingId: BOOTSTRAP_WEDDING_ID, tableId: "stb_renumber", capacity })
+            .pipe(Effect.provideService(DbService, db)),
+        ),
+      ),
+    );
+    expect(results.filter(Exit.isSuccess)).toHaveLength(1);
+    const refused = results.find(Exit.isFailure);
+    expect(refused && Cause.squash(refused.cause)).toBeInstanceOf(SeatingChanged);
+    expect(await chairsAt("stb_renumber")).toEqual(
+      [
+        { guestId: GUEST_1, seat: 0 },
+        { guestId: GUEST_2, seat: 1 },
+      ].toSorted((a, b) => a.guestId.localeCompare(b.guestId)),
+    );
+    const [row] = await db
+      .select({ capacity: seatingTables.capacity })
+      .from(seatingTables)
+      .where(eq(seatingTables.id, "stb_renumber"));
+    expect(row).toEqual({ capacity: 2 });
+  });
+
   it(
     "reads the chart's four batched reads apart, and unseats, on D1",
     async () => {
@@ -6695,7 +6817,14 @@ describe("seating over real D1 (Miniflare)", () => {
       });
       const chart = await run(seatingService.chart(BOOTSTRAP_WEDDING_ID, EVENT_A));
       expect(chart.event).toEqual({ id: EVENT_A, name: "Ceremony" });
-      expect(chart.plans).toEqual([{ id: PLAN_A, name: PLAN_A, selected: true }]);
+      expect(chart.plans).toEqual([
+        {
+          id: PLAN_A,
+          name: PLAN_A,
+          selected: true,
+          room: { ratio: "3:2", widthCm: null, lengthCm: null },
+        },
+      ]);
       expect(chart.planId).toBe(PLAN_A);
       expect(chart.tables.map((t) => [t.id, t.capacity])).toEqual([["stb_a1", 8]]);
       expect(chart.guests.map((g) => [g.id, g.firstName, g.rsvp, g.tableId])).toEqual([
@@ -6703,7 +6832,11 @@ describe("seating over real D1 (Miniflare)", () => {
         [GUEST_2, "Bob", "declined", null],
       ]);
 
-      expect(await run(seat(PLAN_A, GUEST_1, null))).toEqual({ guestId: GUEST_1, tableId: null });
+      expect(await run(seat(PLAN_A, GUEST_1, null))).toEqual({
+        guestId: GUEST_1,
+        tableId: null,
+        seat: null,
+      });
       expect(await seatsAt(EVENT_A)).toEqual([]);
       const unknown = await Effect.runPromiseExit(
         seat("spl_nope", GUEST_1, null).pipe(Effect.provideService(DbService, db)),
@@ -6860,7 +6993,11 @@ describe("seating over real D1 (Miniflare)", () => {
           guestId: GUEST_1,
           tableId,
         });
-      expect(await run(atEvent("stb_a1"))).toEqual({ guestId: GUEST_1, tableId: "stb_a1" });
+      expect(await run(atEvent("stb_a1"))).toEqual({
+        guestId: GUEST_1,
+        tableId: "stb_a1",
+        seat: 0,
+      });
       expect(
         (
           await db
@@ -6875,7 +7012,7 @@ describe("seating over real D1 (Miniflare)", () => {
       expect(Exit.isFailure(wrong) && Cause.squash(wrong.cause)).toBeInstanceOf(
         SeatingTableNotFound,
       );
-      expect(await run(atEvent(null))).toEqual({ guestId: GUEST_1, tableId: null });
+      expect(await run(atEvent(null))).toEqual({ guestId: GUEST_1, tableId: null, seat: null });
       expect(await seatsAt(EVENT_A)).toEqual([]);
     },
     MF_TIMEOUT_MS,
