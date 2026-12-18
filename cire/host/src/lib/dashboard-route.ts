@@ -52,7 +52,7 @@ export const MODULE_SUBS = {
   vendors: ["index", "browse", "enquiries"],
   registry: ["list", "gifts", "settings"],
   guests: ["list", "edit", "rsvps"],
-  seating: ["index"],
+  seating: ["list", "floor"],
   invite: INVITE_VIEWS,
   settings: ["wedding", "hosts", "export"],
 } satisfies Record<Module, readonly string[]>;
