@@ -233,7 +233,12 @@ export const createAccountLinkPostRoute = (
             if (oldToken) {
               const rotated = yield* sessionService
                 .rotate(familyId, oldToken, SESSION_TTL_SECONDS)
-                .pipe(Effect.catchTag("SessionWriteError", () => Effect.succeed(undefined)));
+                .pipe(
+                  Effect.catchTags({
+                    SessionWriteError: () => Effect.succeed(undefined),
+                    SessionInvalid: () => Effect.succeed(undefined),
+                  }),
+                );
               if (rotated) {
                 set.headers["set-cookie"] = buildSessionCookie(rotated.token, {
                   secure: webOrigin.startsWith("https://"),
