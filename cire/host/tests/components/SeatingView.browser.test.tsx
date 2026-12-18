@@ -32,26 +32,58 @@ function chart(): SeatingChart {
     rsvp: "attending" as const,
     withdrawn: false,
     tableId: null,
+    seat: null,
     ...over,
   });
   return {
     event: { id: "e_rec", name: "Reception" },
     plans: [
-      { id: "p1", name: "Plan 1", selected: true },
-      { id: "p2", name: "Garden layout", selected: false },
+      {
+        id: "p1",
+        name: "Plan 1",
+        selected: true,
+        room: { ratio: "3:2", widthCm: null, lengthCm: null },
+      },
+      {
+        id: "p2",
+        name: "Garden layout",
+        selected: false,
+        room: { ratio: "3:2", widthCm: null, lengthCm: null },
+      },
     ],
     planId: "p1",
     tables: [
-      { id: "t1", name: "Table 1", capacity: 8, sortOrder: 0 },
-      { id: "t2", name: "Table 2", capacity: 8, sortOrder: 1 },
+      {
+        id: "t1",
+        name: "Table 1",
+        capacity: 8,
+        sortOrder: 0,
+        kind: "round",
+        xCm: null,
+        yCm: null,
+        rotation: 0,
+        seatsA: null,
+      },
+      {
+        id: "t2",
+        name: "Table 2",
+        capacity: 8,
+        sortOrder: 1,
+        kind: "round",
+        xCm: null,
+        yCm: null,
+        rotation: 0,
+        seatsA: null,
+      },
     ],
     guests: [
       guest("g_ada", "Ada", "Alpha"),
-      guest("g_bo", "Bo", "Alpha", { rsvp: "declined", tableId: "t1" }),
+      guest("g_bo", "Bo", "Alpha", { rsvp: "declined", tableId: "t1", seat: 0 }),
       guest("g_cy", "Cy", "Charlie", { rsvp: "maybe" }),
-      guest("g_dot", "Dot", "Delta", { rsvp: null, tableId: "t1" }),
-      guest("g_eve", "Eve", "Echo", { tableId: "t2" }),
+      guest("g_dot", "Dot", "Delta", { rsvp: null, tableId: "t1", seat: 1 }),
+      guest("g_eve", "Eve", "Echo", { tableId: "t2", seat: 0 }),
     ],
+    features: [],
   };
 }
 
@@ -332,9 +364,39 @@ describe("SeatingView in Chromium", () => {
       if ((init.method ?? "GET") !== "GET") return served(url, init);
       const full = chart();
       full.tables = [
-        { id: "t1", name: "Table 1", capacity: 2, sortOrder: 0 },
-        { id: "t2", name: "Table 2", capacity: 8, sortOrder: 1 },
-        { id: "t3", name: "Table 3", capacity: 1, sortOrder: 2 },
+        {
+          id: "t1",
+          name: "Table 1",
+          capacity: 2,
+          sortOrder: 0,
+          kind: "round",
+          xCm: null,
+          yCm: null,
+          rotation: 0,
+          seatsA: null,
+        },
+        {
+          id: "t2",
+          name: "Table 2",
+          capacity: 8,
+          sortOrder: 1,
+          kind: "round",
+          xCm: null,
+          yCm: null,
+          rotation: 0,
+          seatsA: null,
+        },
+        {
+          id: "t3",
+          name: "Table 3",
+          capacity: 1,
+          sortOrder: 2,
+          kind: "round",
+          xCm: null,
+          yCm: null,
+          rotation: 0,
+          seatsA: null,
+        },
       ];
       full.guests = full.guests.map((g) => (g.id === "g_cy" ? { ...g, tableId: "t3" } : g));
       return new Response(JSON.stringify(full), { status: 200 });

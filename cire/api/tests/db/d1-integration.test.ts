@@ -6739,6 +6739,53 @@ describe("seating over real D1 (Miniflare)", () => {
         .where(eq(seatingAssignments.tableId, tableId))
     ).toSorted((a, b) => a.guestId.localeCompare(b.guestId));
 
+  it("gives the seed's chairless guests the lowest free chairs, as the generated seed SQL runs on D1", async () => {
+    const seed = readFileSync(join(import.meta.dir, "../../../db/seed/dev-seed.sql"), "utf8");
+    const start = seed.indexOf("WITH RECURSIVE chair");
+    const end = seed.indexOf("seat IS NULL;", start);
+    expect(start).toBeGreaterThan(0);
+    expect(end).toBeGreaterThan(start);
+    await table("stb_seed", EVENT_A, 3);
+    await plan("spl_seed_full", EVENT_A, false);
+    await table("stb_seed_full", EVENT_A, 1, "spl_seed_full");
+    const now = new Date();
+    await db.insert(seatingAssignments).values([
+      {
+        tableId: "stb_seed",
+        planId: PLAN_A,
+        eventId: EVENT_A,
+        guestId: GUEST_1,
+        seat: 1,
+        createdAt: now,
+      },
+      { tableId: "stb_seed", planId: PLAN_A, eventId: EVENT_A, guestId: GUEST_2, createdAt: now },
+      {
+        tableId: "stb_seed_full",
+        planId: "spl_seed_full",
+        eventId: EVENT_A,
+        guestId: GUEST_1,
+        seat: 0,
+        createdAt: now,
+      },
+      {
+        tableId: "stb_seed_full",
+        planId: "spl_seed_full",
+        eventId: EVENT_A,
+        guestId: GUEST_2,
+        createdAt: now,
+      },
+    ]);
+    await d1.prepare(seed.slice(start, end + "seat IS NULL;".length)).run();
+    expect(await chairsAt("stb_seed")).toEqual([
+      { guestId: GUEST_1, seat: 1 },
+      { guestId: GUEST_2, seat: 0 },
+    ]);
+    expect(await chairsAt("stb_seed_full")).toEqual([
+      { guestId: GUEST_1, seat: 0 },
+      { guestId: GUEST_2, seat: null },
+    ]);
+  });
+
   it("seats only one of two guests racing for one chair, and refuses the other as taken", async () => {
     await table("stb_chairs", EVENT_A, 4);
     const results = await Promise.all(

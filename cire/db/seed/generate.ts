@@ -14,6 +14,7 @@ import {
   registryItems,
   registrySettings,
   rsvps,
+  seatingFeatures,
   seatingPlans,
   seatingTables,
   seats,
@@ -293,6 +294,36 @@ ${body};`,
   );
 }
 
+const SEED_CHAIRS_SQL = `WITH RECURSIVE chair(table_id, n, capacity) AS (
+  SELECT id, 0, capacity FROM seating_tables
+  WHERE wedding_id = ${sql(bootstrapWedding.id)} AND capacity > 0
+  UNION ALL
+  SELECT table_id, n + 1, capacity FROM chair WHERE n + 1 < capacity
+), free_chair AS (
+  SELECT chair.table_id, chair.n,
+    row_number() OVER (PARTITION BY chair.table_id ORDER BY chair.n) AS rank
+  FROM chair
+  WHERE NOT EXISTS (
+    SELECT 1 FROM seating_assignments AS held
+    WHERE held.table_id = chair.table_id AND held.seat = chair.n
+  )
+), waiting AS (
+  SELECT waiting_row.plan_id, waiting_row.guest_id, waiting_row.table_id,
+    row_number() OVER (PARTITION BY waiting_row.table_id ORDER BY waiting_row.guest_id) AS rank
+  FROM seating_assignments AS waiting_row
+  JOIN seating_tables AS waiting_table ON waiting_table.id = waiting_row.table_id
+  WHERE waiting_table.wedding_id = ${sql(bootstrapWedding.id)} AND waiting_row.seat IS NULL
+), pick AS (
+  SELECT waiting.plan_id, waiting.guest_id, free_chair.n
+  FROM waiting
+  JOIN free_chair ON free_chair.table_id = waiting.table_id AND free_chair.rank = waiting.rank
+)
+UPDATE seating_assignments SET seat = pick.n
+FROM pick
+WHERE seating_assignments.plan_id = pick.plan_id
+  AND seating_assignments.guest_id = pick.guest_id
+  AND seating_assignments.seat IS NULL;`;
+
 function seatingBlock(): string {
   const planRows = seatingPlans.map(
     (p) => `  (
@@ -300,29 +331,41 @@ function seatingBlock(): string {
     ${p.selected ? 1 : 0}, unixepoch(), unixepoch()
   )`,
   );
-  const tablePlan = (t: (typeof seatingTables)[number]) =>
+  const planOf = (t: { planId: string; eventId: string }) =>
     `COALESCE(
       (SELECT id FROM seating_plans WHERE id = ${sql(t.planId)} AND event_id = ${sql(t.eventId)}),
       (SELECT id FROM seating_plans WHERE event_id = ${sql(t.eventId)} AND selected = 1)
     )`;
+  const orNull = (n: number | null) => (n === null ? "NULL" : String(n));
   const tableRows = seatingTables.map(
     (t) => `  (
     ${sql(t.id)}, ${sql(bootstrapWedding.id)}, ${sql(t.eventId)},
-    ${tablePlan(t)},
-    ${sql(t.name)}, ${t.capacity}, ${t.sortOrder}, unixepoch(), unixepoch()
+    ${planOf(t)},
+    ${sql(t.name)}, ${t.capacity}, ${t.sortOrder}, ${sql(t.kind)}, ${orNull(t.seatsA)},
+    ${orNull(t.xCm)}, ${orNull(t.yCm)}, unixepoch(), unixepoch()
   )`,
   );
   const seatRows = seats.map(
     (s) =>
       `  (${sql(s.tableId)}, (SELECT plan_id FROM seating_tables WHERE id = ${sql(s.tableId)}), ${sql(s.eventId)}, ${sql(s.guestId)}, unixepoch())`,
   );
+  const featureRows = seatingFeatures.map(
+    (f) => `  (
+    ${sql(f.id)}, ${sql(bootstrapWedding.id)},
+    ${planOf(f)},
+    ${sql(f.kind)}, ${sql(f.name)}, ${f.xCm}, ${f.yCm}, ${f.widthCm}, ${f.lengthCm},
+    unixepoch(), unixepoch()
+  )`,
+  );
   return section(
-    `Seating chart (${planRows.length} plans, ${tableRows.length} tables, ${seatRows.length} seats) — the Reception`,
+    `Seating chart (${planRows.length} plans, ${tableRows.length} tables, ${seatRows.length} seats, ${featureRows.length} features) — the Reception`,
     `-- After the invitations: a seat's foreign key names its guest's invitation
 -- to the event, and its table's event and plan. Every row names its plan.
--- Tables and seats find their plan by query, never by the seed's id alone:
--- the plan a database holds may not be the seed's, and a table naming a plan
--- of another event aborts the import, OR IGNORE or not.
+-- Tables, seats and features find their plan by query, never by the seed's
+-- id alone: the plan a database holds may not be the seed's, and a row naming
+-- a plan of another event aborts the import, OR IGNORE or not. Seats go in
+-- with no chair; the last statement gives each the lowest free one, so a
+-- chart testers rearranged never trips the one-guest-a-chair guard.
 INSERT OR IGNORE INTO seating_plans (
   id, wedding_id, event_id, name,
   selected, created_at, updated_at
@@ -331,12 +374,19 @@ ${planRows.join(",\n")};
 
 INSERT OR IGNORE INTO seating_tables (
   id, wedding_id, event_id, plan_id, name,
-  capacity, sort_order, created_at, updated_at
+  capacity, sort_order, kind, seats_a, x_cm, y_cm, created_at, updated_at
 ) VALUES
 ${tableRows.join(",\n")};
 
 INSERT OR IGNORE INTO seating_assignments (table_id, plan_id, event_id, guest_id, created_at) VALUES
-${seatRows.join(",\n")};`,
+${seatRows.join(",\n")};
+
+INSERT OR IGNORE INTO seating_features (
+  id, wedding_id, plan_id, kind, name, x_cm, y_cm, width_cm, length_cm, created_at, updated_at
+) VALUES
+${featureRows.join(",\n")};
+
+${SEED_CHAIRS_SQL}`,
   );
 }
 

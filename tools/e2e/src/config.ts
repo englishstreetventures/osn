@@ -618,9 +618,9 @@ export const CIRE_ORGANISER = {
     fileName: "cire-seating-plans-seating-locked.csv",
     lines: [
       "Event,Plan,In Use,Table,Seat,Capacity,Guest,Household,RSVP",
-      "Reception,Plan 1,Yes,Table 1,4,Ada Alpha,Alpha,Attending",
-      "Reception,Garden,No,Lawn,6,Ada Alpha,Alpha,Attending",
-      "Reception,Garden,No,Lawn,6,Bo Alpha,Alpha,Attending",
+      "Reception,Plan 1,Yes,Table 1,1,4,Ada Alpha,Alpha,Attending",
+      "Reception,Garden,No,Lawn,1,6,Ada Alpha,Alpha,Attending",
+      "Reception,Garden,No,Lawn,2,6,Bo Alpha,Alpha,Attending",
     ],
   },
 } as const;

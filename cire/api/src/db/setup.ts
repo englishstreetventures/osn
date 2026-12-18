@@ -2726,11 +2726,11 @@ function seedE2eSeatingLocked(db: TestDb, now: Date): void {
         updatedAt: now,
       })
       .run();
-    for (const guestId of plan.seated) {
+    plan.seated.forEach((guestId, seat) => {
       db.insert(schema.seatingAssignments)
-        .values({ tableId: plan.table.id, planId: plan.id, eventId, guestId, createdAt: now })
+        .values({ tableId: plan.table.id, planId: plan.id, eventId, guestId, seat, createdAt: now })
         .run();
-    }
+    });
   }
 }
 
@@ -2854,11 +2854,11 @@ function seedE2eSeating(db: TestDb, now: Date): void {
         updatedAt: now,
       })
       .run();
-    for (const guestId of table.seated) {
+    table.seated.forEach((guestId, seat) => {
       db.insert(schema.seatingAssignments)
-        .values({ tableId: table.id, planId, eventId: reception, guestId, createdAt: now })
+        .values({ tableId: table.id, planId, eventId: reception, guestId, seat, createdAt: now })
         .run();
-    }
+    });
   });
   db.insert(schema.weddingInviteCustomisations)
     .values({

@@ -18,8 +18,10 @@ import { Chip, type ChipTone } from "@shared/ui/ui/chip";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@shared/ui/ui/dropdown-menu";
 import { EmptyState } from "@shared/ui/ui/empty-state";
@@ -44,6 +46,8 @@ import { ensureEventsLoaded, type EventRow, eventsAccessor } from "../lib/events
 import { FIELD_BAR_CLASS } from "../lib/form-field";
 import { downloadLockedExport, SEATING_VENUE_FILE } from "../lib/locked-exports";
 import {
+  byChair,
+  chairLabel,
   copyName,
   guestName,
   nextPlanName,
@@ -57,7 +61,9 @@ import {
   type SeatingPlan,
   SeatingRequestError,
   type SeatingTable,
+  type TableUpdate,
   seatAnnouncement,
+  unseatedMessage,
   seatingApi,
 } from "../lib/seating-api";
 import { sameButOrder } from "../lib/sortable-rows";
@@ -181,6 +187,9 @@ export default function SeatingView(props: SeatingViewProps) {
       if (list) list.push(guest);
       else byTable.set(key, [guest]);
     }
+    for (const [key, list] of byTable) {
+      if (key !== NOT_SEATED) byTable.set(key, byChair(list));
+    }
     return byTable;
   });
   const seatedCount = (tableId: string) => guestsAt().get(tableId)?.length ?? 0;
@@ -193,31 +202,47 @@ export default function SeatingView(props: SeatingViewProps) {
     return `${seated} of ${guests.length} seated · ${declined} declined · ${noReply} no reply`;
   });
 
-  const patchGuest = (guestId: string, tableId: string | null) =>
+  const patchGuest = (guestId: string, tableId: string | null, chair: number | null) =>
     setChart((now) =>
       now
-        ? { ...now, guests: now.guests.map((g) => (g.id === guestId ? { ...g, tableId } : g)) }
+        ? {
+            ...now,
+            guests: now.guests.map((g) => (g.id === guestId ? { ...g, tableId, seat: chair } : g)),
+          }
         : now,
     );
 
-  async function seat(guest: SeatingGuest, tableId: string | null) {
+  async function seat(guest: SeatingGuest, tableId: string | null, giveChair = false) {
     const id = eventId();
-    if (!id || guest.tableId === tableId) return;
+    const sameTable = guest.tableId === tableId;
+    if (!id || (sameTable && !(giveChair && tableId !== null && guest.seat === null))) return;
     const from = guest.tableId;
+    const fromSeat = guest.seat;
     const to = tableId === null ? null : (tableById().get(tableId) ?? null);
     const name = guestName(guest);
-    if (to && seatedCount(to.id) >= to.capacity) {
+    if (to && !sameTable && seatedCount(to.id) >= to.capacity) {
       haptic("reject");
       say(refusalMessage("table_full", name, to.name));
       return;
     }
-    patchGuest(guest.id, tableId);
+    patchGuest(guest.id, tableId, null);
     try {
-      await seatingApi.seat(authFetch, props.weddingId, scope(id), guest.id, tableId);
+      const answer = await seatingApi.seat(
+        authFetch,
+        props.weddingId,
+        scope(id),
+        guest.id,
+        tableId,
+      );
+      patchGuest(guest.id, tableId, answer.seat);
       haptic("commit");
-      say(seatAnnouncement(name, to, from));
+      say(
+        sameTable && to && answer.seat !== null
+          ? `${name} has seat ${answer.seat + 1} at ${to.name}.`
+          : seatAnnouncement(name, to, from),
+      );
     } catch (err) {
-      patchGuest(guest.id, from);
+      patchGuest(guest.id, from, fromSeat);
       haptic("reject");
       say(
         refusalMessage(
@@ -423,24 +448,76 @@ export default function SeatingView(props: SeatingViewProps) {
     review().withdrawnSeated.length +
     review().attendingUnseated.length;
 
+  const applyTableUpdate = (update: TableUpdate) =>
+    setChart((now) => {
+      if (!now) return now;
+      const { table: saved, seats, unseated } = update;
+      const chairs = new Map(seats?.map((row) => [row.guestId, row.seat]) ?? []);
+      const gone = new Set(unseated);
+      return {
+        ...now,
+        tables: now.tables.map((t) => (t.id === saved.id ? saved : t)),
+        guests: now.guests
+          .filter((g) => !(gone.has(g.id) && g.withdrawn))
+          .map((g) => {
+            if (gone.has(g.id)) return { ...g, tableId: null, seat: null };
+            if (seats !== null && g.tableId === saved.id) {
+              return { ...g, seat: chairs.get(g.id) ?? null };
+            }
+            return g;
+          }),
+      };
+    });
+
   async function saveTable(table: SeatingTable, patch: { name: string; capacity: number }) {
-    try {
-      const { table: saved } = await seatingApi.updateTable(
+    const guestsById = new Map((chart()?.guests ?? []).map((g) => [g.id, g]));
+    const named = (ids: readonly string[]) =>
+      ids.flatMap((guestId) => guestsById.get(guestId) ?? []);
+    const write = (unseat?: readonly string[]) =>
+      seatingApi.updateTable(
         authFetch,
         props.weddingId,
         table.id,
-        patch,
+        unseat === undefined ? patch : { ...patch, unseat },
       );
-      setChart((now) =>
-        now ? { ...now, tables: now.tables.map((t) => (t.id === saved.id ? saved : t)) } : now,
-      );
+    try {
+      let update: TableUpdate;
+      try {
+        update = await write();
+      } catch (err) {
+        const wouldUnseat =
+          err instanceof SeatingRequestError && err.code === "capacity_below_seated"
+            ? err.wouldUnseat
+            : null;
+        if (wouldUnseat === null || wouldUnseat.length === 0) throw err;
+        const going = named(wouldUnseat).map((g) => guestName(g));
+        const ok = window.confirm(
+          `Lower ${table.name} to ${patch.capacity}? ${going.join(", ")} ${going.length === 1 ? "goes" : "go"} back to Not seated.`,
+        );
+        if (!ok) return false;
+        update = await write(wouldUnseat);
+      }
+      applyTableUpdate(update);
       haptic("commit");
-      say(`${saved.name} saved.`);
+      say(
+        update.unseated.length > 0
+          ? `${update.table.name} saved. ${unseatedMessage(named(update.unseated))}`
+          : `${update.table.name} saved.`,
+      );
       return true;
     } catch (err) {
       haptic("reject");
+      const code = err instanceof SeatingRequestError ? err.code : null;
+      if (code === "seating_changed") {
+        const id = eventId();
+        if (id) await load(id);
+        say(
+          `${table.name} changed while you were saving. The chart is up to date again; try once more.`,
+        );
+        return false;
+      }
       say(
-        err instanceof SeatingRequestError && err.code === "capacity_below_seated"
+        code === "capacity_below_seated"
           ? `${table.name} has more guests seated than that. Move some first.`
           : `Could not save ${table.name}.`,
       );
@@ -463,7 +540,9 @@ export default function SeatingView(props: SeatingViewProps) {
           ? {
               ...now,
               tables: now.tables.filter((t) => t.id !== table.id),
-              guests: now.guests.map((g) => (g.tableId === table.id ? { ...g, tableId: null } : g)),
+              guests: now.guests.map((g) =>
+                g.tableId === table.id ? { ...g, tableId: null, seat: null } : g,
+              ),
             }
           : now,
       );
@@ -942,7 +1021,7 @@ function Place(props: {
   tables: SeatingTable[];
   seatedCount: (tableId: string) => number;
   canEdit: boolean;
-  onSeat: (guest: SeatingGuest, tableId: string | null) => Promise<void>;
+  onSeat: (guest: SeatingGuest, tableId: string | null, giveChair?: boolean) => Promise<void>;
   onSave?: (patch: { name: string; capacity: number }) => Promise<boolean>;
   onDelete?: () => void;
   class?: string;
@@ -1111,7 +1190,7 @@ function GuestRow(props: {
   tables: SeatingTable[];
   seatedCount: (tableId: string) => number;
   canEdit: boolean;
-  onSeat: (guest: SeatingGuest, tableId: string | null) => Promise<void>;
+  onSeat: (guest: SeatingGuest, tableId: string | null, giveChair?: boolean) => Promise<void>;
 }) {
   const item = createDraggable(props.guest.id);
   const name = () => guestName(props.guest);
@@ -1138,6 +1217,13 @@ function GuestRow(props: {
         </button>
       </Show>
       <span class="font-body text-text text-ui-sm min-w-0 flex-1 truncate">{name()}</span>
+      <Show when={chairLabel(props.guest)}>
+        {(chair) => (
+          <span class="font-body text-text-muted text-ui-xs shrink-0" data-numeric data-chair>
+            {chair()}
+          </span>
+        )}
+      </Show>
       <Show when={badge()}>
         {(word) => (
           <Chip variant="outline" tone={BADGE_TONE[word()]} data-rsvp-badge>
@@ -1161,11 +1247,13 @@ function GuestMenu(props: {
   guest: SeatingGuest;
   tables: SeatingTable[];
   seatedCount: (tableId: string) => number;
-  onSeat: (guest: SeatingGuest, tableId: string | null) => Promise<void>;
+  onSeat: (guest: SeatingGuest, tableId: string | null, giveChair?: boolean) => Promise<void>;
 }) {
   const action = () => (props.guest.tableId === null ? "Seat" : "Move");
   const label = () => `${action()} ${guestName(props.guest)}`;
   const choices = () => (props.guest.withdrawn ? [] : props.tables);
+  const chairless = () =>
+    !props.guest.withdrawn && props.guest.tableId !== null && props.guest.seat === null;
   const [opener, setOpener] = createSignal<MenuOpener | null>(null);
   const replay = (handOver: MenuOpener) => setOpener(() => handOver);
   const click: MenuOpener = (trigger) => trigger.click();
@@ -1238,6 +1326,14 @@ function GuestMenu(props: {
                   }}
                 </For>
               </DropdownMenuRadioGroup>
+              <Show when={chairless()}>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onSelect={() => void props.onSeat(props.guest, props.guest.tableId, true)}
+                >
+                  Give a chair
+                </DropdownMenuItem>
+              </Show>
             </DropdownMenuContent>
           </DropdownMenu>
         );
@@ -1271,8 +1367,10 @@ function PrintSheet(props: {
                     : guest.rsvp === "declined"
                       ? "declined"
                       : null;
+                  const chair = chairLabel(guest);
                   return (
                     <li>
+                      {chair ? `${chair} · ` : ""}
                       {guestName(guest)}
                       {note ? ` (${note})` : ""}
                     </li>

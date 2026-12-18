@@ -53,6 +53,7 @@ const guest = (
   rsvp: "attending",
   withdrawn: false,
   tableId: null,
+  seat: null,
   ...over,
 });
 
@@ -60,26 +61,74 @@ function charts(): Record<string, SeatingChart> {
   return {
     e_rec: {
       event: { id: "e_rec", name: "Reception" },
-      plans: [{ id: "p_rec", name: "Plan 1", selected: true }],
+      plans: [
+        {
+          id: "p_rec",
+          name: "Plan 1",
+          selected: true,
+          room: { ratio: "3:2", widthCm: null, lengthCm: null },
+        },
+      ],
       planId: "p_rec",
       tables: [
-        { id: "t1", name: "Table 1", capacity: 2, sortOrder: 0 },
-        { id: "t2", name: "Table 2", capacity: 8, sortOrder: 1 },
+        {
+          id: "t1",
+          name: "Table 1",
+          capacity: 2,
+          sortOrder: 0,
+          kind: "round",
+          xCm: null,
+          yCm: null,
+          rotation: 0,
+          seatsA: null,
+        },
+        {
+          id: "t2",
+          name: "Table 2",
+          capacity: 8,
+          sortOrder: 1,
+          kind: "round",
+          xCm: null,
+          yCm: null,
+          rotation: 0,
+          seatsA: null,
+        },
       ],
       guests: [
         guest("g_ada", "Ada", "Alpha"),
-        guest("g_bo", "Bo", "Alpha", { rsvp: "declined", tableId: "t1" }),
+        guest("g_bo", "Bo", "Alpha", { rsvp: "declined", tableId: "t1", seat: 0 }),
         guest("g_cy", "Cy", "Charlie", { rsvp: "maybe" }),
         guest("g_dot", "Dot", "Delta", { rsvp: null }),
-        guest("g_gwen", "Gwen", "Gone", { withdrawn: true, tableId: "t1", rsvp: null }),
+        guest("g_gwen", "Gwen", "Gone", { withdrawn: true, tableId: "t1", rsvp: null, seat: 1 }),
       ],
+      features: [],
     },
     e_cer: {
       event: { id: "e_cer", name: "Ceremony" },
-      plans: [{ id: "p_cer", name: "Plan 1", selected: true }],
+      plans: [
+        {
+          id: "p_cer",
+          name: "Plan 1",
+          selected: true,
+          room: { ratio: "3:2", widthCm: null, lengthCm: null },
+        },
+      ],
       planId: "p_cer",
-      tables: [{ id: "t9", name: "Front row", capacity: 4, sortOrder: 0 }],
-      guests: [guest("g_ada", "Ada", "Alpha", { tableId: "t9" })],
+      tables: [
+        {
+          id: "t9",
+          name: "Front row",
+          capacity: 4,
+          sortOrder: 0,
+          kind: "round",
+          xCm: null,
+          yCm: null,
+          rotation: 0,
+          seatsA: null,
+        },
+      ],
+      guests: [guest("g_ada", "Ada", "Alpha", { tableId: "t9", seat: 0 })],
+      features: [],
     },
   };
 }
@@ -91,7 +140,14 @@ interface Call {
 }
 
 interface FakeOptions {
-  refuse?: { method: string; status: number; error: string; url?: RegExp; raw?: string };
+  refuse?: {
+    method: string;
+    status: number;
+    error: string;
+    url?: RegExp;
+    raw?: string;
+    extra?: Record<string, unknown>;
+  };
   hold?: { url: RegExp; until: Promise<void> };
   edit?: (state: Record<string, SeatingChart>) => void;
   events?: EventRow[];
@@ -146,7 +202,7 @@ function fakeApi(opts: FakeOptions = {}) {
       const refusal = opts.refuse;
       opts.refuse = undefined;
       if (refusal.raw !== undefined) return new Response(refusal.raw, { status: refusal.status });
-      return json(refusal.status, { error: refusal.error });
+      return json(refusal.status, { error: refusal.error, ...refusal.extra });
     }
     if (method === "GET" && url === `${API}/events`) {
       return opts.events ? json(200, opts.events) : json(500, { error: "Internal error" });
@@ -170,7 +226,12 @@ function fakeApi(opts: FakeOptions = {}) {
       const eventId = plansMatch[1]!;
       const b = body as { name: string; copyFrom?: string };
       const id = `p_new_${++created}`;
-      const plan: SeatingPlan = { id, name: b.name, selected: plansOf(eventId).length === 0 };
+      const plan: SeatingPlan = {
+        id,
+        name: b.name,
+        selected: plansOf(eventId).length === 0,
+        room: { ratio: "3:2", widthCm: null, lengthCm: null },
+      };
       const source = b.copyFrom ? byPlan.get(b.copyFrom) : undefined;
       const ids = new Map(source?.tables.map((t) => [t.id, `${t.id}_${id}`]) ?? []);
       byPlan.set(id, {
@@ -215,9 +276,18 @@ function fakeApi(opts: FakeOptions = {}) {
     const seatMatch = /\/seating\/plans\/([^/]+)\/guests\/([^/]+)$/.exec(url);
     if (method === "PUT" && seatMatch) {
       const chart = byPlan.get(seatMatch[1]!)!;
-      const g = chart.guests.find((x) => x.id === seatMatch[2]);
-      g!.tableId = (body as { tableId: string | null }).tableId;
-      return json(200, { guestId: g!.id, tableId: g!.tableId });
+      const g = chart.guests.find((x) => x.id === seatMatch[2])!;
+      const tableId = (body as { tableId: string | null }).tableId;
+      const held = new Set(
+        chart.guests
+          .filter((x) => x.id !== g.id && x.tableId === tableId && x.seat !== null)
+          .map((x) => x.seat),
+      );
+      let chair = 0;
+      while (held.has(chair)) chair += 1;
+      g.seat = tableId === null ? null : g.tableId === tableId && g.seat !== null ? g.seat : chair;
+      g.tableId = tableId;
+      return json(200, { guestId: g.id, tableId: g.tableId, seat: g.seat });
     }
     const eventTablesMatch = /\/seating\/events\/([^/]+)\/tables$/.exec(url);
     if (method === "POST" && eventTablesMatch) {
@@ -225,7 +295,14 @@ function fakeApi(opts: FakeOptions = {}) {
       let planId = plansOf(eventId).find((p) => p.selected)?.id;
       if (!planId) {
         planId = `p_new_${++created}`;
-        state[eventId]!.plans = [{ id: planId, name: "Plan 1", selected: true }];
+        state[eventId]!.plans = [
+          {
+            id: planId,
+            name: "Plan 1",
+            selected: true,
+            room: { ratio: "3:2", widthCm: null, lengthCm: null },
+          },
+        ];
         eventOf.set(planId, eventId);
         byPlan.set(planId, {
           ...state[eventId]!,
@@ -241,6 +318,11 @@ function fakeApi(opts: FakeOptions = {}) {
         name: b.name,
         capacity: b.capacity,
         sortOrder: chart.tables.length,
+        kind: "round" as const,
+        xCm: null,
+        yCm: null,
+        rotation: 0,
+        seatsA: null,
       };
       chart.tables.push(table);
       return json(200, { table });
@@ -254,6 +336,11 @@ function fakeApi(opts: FakeOptions = {}) {
         name: b.name,
         capacity: b.capacity,
         sortOrder: chart.tables.length,
+        kind: "round" as const,
+        xCm: null,
+        yCm: null,
+        rotation: 0,
+        seatsA: null,
       };
       chart.tables.push(table);
       return json(200, { table });
@@ -261,11 +348,24 @@ function fakeApi(opts: FakeOptions = {}) {
     if (method === "PATCH" && url.endsWith("/tables/reorder")) return json(200, { ok: true });
     const tableMatch = /\/seating\/tables\/([^/]+)$/.exec(url);
     if (tableMatch && method === "PATCH") {
-      const table = [...byPlan.values()]
-        .flatMap((chart) => chart.tables)
-        .find((t) => t.id === tableMatch[1])!;
-      Object.assign(table, body);
-      return json(200, { table });
+      const chart = [...byPlan.values()].find((c) => c.tables.some((t) => t.id === tableMatch[1]))!;
+      const table = chart.tables.find((t) => t.id === tableMatch[1])!;
+      const { unseat, ...patch } = body as { unseat?: string[]; name?: string; capacity?: number };
+      Object.assign(table, patch);
+      if (unseat === undefined) return json(200, { table });
+      for (const g of chart.guests) {
+        if (unseat.includes(g.id)) Object.assign(g, { tableId: null, seat: null });
+      }
+      const seats = chart.guests
+        .filter((g) => g.tableId === table.id)
+        .map((g, chair) => ({ guestId: g.id, seat: chair }));
+      for (const { guestId, seat } of seats) {
+        Object.assign(
+          chart.guests.find((g) => g.id === guestId)!,
+          { seat },
+        );
+      }
+      return json(200, { table, seats, unseated: unseat });
     }
     if (tableMatch && method === "DELETE") return json(200, { ok: true });
     return json(404, { error: "not_found" });
@@ -1097,7 +1197,10 @@ describe("SeatingView — print", () => {
     expect(marked()).toBe(true);
     expect(sheet()!.querySelector("h1")!.textContent).toBe("Reception");
     expect(sections()).toEqual([
-      ["Table 1 (2 of 2)", ["Bo Alpha (declined)", "Gwen Gone (invite withdrawn)"]],
+      [
+        "Table 1 (2 of 2)",
+        ["Seat 1 · Bo Alpha (declined)", "Seat 2 · Gwen Gone (invite withdrawn)"],
+      ],
       ["Table 2 (0 of 8)", []],
     ]);
     fireEvent(window, new Event("afterprint"));
@@ -1108,8 +1211,11 @@ describe("SeatingView — print", () => {
     await screen.findByText("Ada Alpha seated at Table 2.");
     fireEvent(window, new Event("beforeprint"));
     expect(sections()).toEqual([
-      ["Table 1 (2 of 2)", ["Bo Alpha (declined)", "Gwen Gone (invite withdrawn)"]],
-      ["Table 2 (1 of 8)", ["Ada Alpha"]],
+      [
+        "Table 1 (2 of 2)",
+        ["Seat 1 · Bo Alpha (declined)", "Seat 2 · Gwen Gone (invite withdrawn)"],
+      ],
+      ["Table 2 (1 of 8)", ["Seat 1 · Ada Alpha"]],
     ]);
     view.unmount();
     expect(sheet()).toBeNull();
@@ -1862,5 +1968,131 @@ describe("SeatingView — plans", () => {
     await choose("Seat Ada Alpha", /^Table 2/);
     expect(await screen.findByText("Ada Alpha seated at Table 2.")).toBeTruthy();
     expect(writes).toEqual([`${API}/seating/events/e_rec/guests/g_ada`]);
+  });
+});
+
+describe("SeatingView — chairs", () => {
+  it("shows the chair a guest takes from the list, from 1, and in chair order", async () => {
+    fakeApi();
+    await renderView();
+    expect(within(table("Table 1")).getByText("Seat 1")).toBeTruthy();
+    await choose("Seat Ada Alpha", /^Table 2/);
+    await screen.findByText("Ada Alpha seated at Table 2.");
+    expect(within(table("Table 2")).getByText("Seat 1")).toBeTruthy();
+  });
+
+  it("asks before a lower capacity unseats anyone, names them, and says who went back", async () => {
+    const confirm = vi.fn(() => true);
+    vi.stubGlobal("confirm", confirm);
+    const api = fakeApi({
+      refuse: {
+        method: "PATCH",
+        status: 409,
+        error: "capacity_below_seated",
+        url: /\/tables\/t1$/,
+        extra: { wouldUnseat: ["g_gwen"] },
+      },
+    });
+    await renderView();
+    fireEvent.click(screen.getByRole("button", { name: "Edit Table 1" }));
+    fireEvent.input(screen.getByLabelText("Seats at Table 1"), { target: { value: "1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText("Table 1 saved. Gwen Gone (invite withdrawn) went back to Not seated.");
+    expect(confirm).toHaveBeenCalledWith("Lower Table 1 to 1? Gwen Gone goes back to Not seated.");
+    expect(api.writes().map((c) => c.body)).toEqual([
+      { name: "Table 1", capacity: 1 },
+      { name: "Table 1", capacity: 1, unseat: ["g_gwen"] },
+    ]);
+    expect(within(table("Table 1")).queryByText("Gwen Gone")).toBeNull();
+    expect(within(pool()).queryByText("Gwen Gone")).toBeNull();
+    expect(within(table("Table 1")).getByText("Bo Alpha")).toBeTruthy();
+  });
+
+  it("writes nothing more when the host keeps the guests seated", async () => {
+    vi.stubGlobal(
+      "confirm",
+      vi.fn(() => false),
+    );
+    const api = fakeApi({
+      refuse: {
+        method: "PATCH",
+        status: 409,
+        error: "capacity_below_seated",
+        url: /\/tables\/t1$/,
+        extra: { wouldUnseat: ["g_gwen"] },
+      },
+    });
+    await renderView();
+    fireEvent.click(screen.getByRole("button", { name: "Edit Table 1" }));
+    fireEvent.input(screen.getByLabelText("Seats at Table 1"), { target: { value: "1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.writes()).toHaveLength(1));
+    await nextTask();
+    expect(api.writes()).toHaveLength(1);
+    expect(within(table("Table 1")).getByText("Gwen Gone")).toBeTruthy();
+  });
+
+  it("reloads the chart when the table changed under a save, and says so", async () => {
+    const api = fakeApi({
+      refuse: { method: "PATCH", status: 409, error: "seating_changed", url: /\/tables\/t1$/ },
+    });
+    await renderView();
+    fireEvent.click(screen.getByRole("button", { name: "Edit Table 1" }));
+    fireEvent.input(screen.getByLabelText("Seats at Table 1"), { target: { value: "3" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText(
+      "Table 1 changed while you were saving. The chart is up to date again; try once more.",
+    );
+    expect(
+      api.calls.filter((c) => c.method === "GET" && /seating\/events/.test(c.url)),
+    ).toHaveLength(2);
+  });
+
+  it("gives a chair to a guest at a table with none, from the guest's menu", async () => {
+    const api = fakeApi({
+      edit: (state) => {
+        state.e_rec!.guests.find((g) => g.id === "g_bo")!.seat = null;
+      },
+    });
+    await renderView();
+    expect(within(table("Table 1")).queryByText("Seat 1")).toBeNull();
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Move Bo Alpha" }), { button: 0 });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Give a chair" }));
+    await screen.findByText("Bo Alpha has seat 1 at Table 1.");
+    expect(api.writes().map((c) => c.body)).toEqual([{ tableId: "t1" }]);
+    expect(within(table("Table 1")).getByText("Seat 1")).toBeTruthy();
+  });
+
+  it("reads a chart from an API before chairs, and seats from it with no chair shown", async () => {
+    fakeApi();
+    const served = authFetch.getMockImplementation()!;
+    authFetch.mockImplementation(async (url: string, init: RequestInit = {}) => {
+      const res = await served(url, init);
+      if (!res.ok) return res;
+      const body = (await res.json()) as Record<string, unknown>;
+      const strip = (row: Record<string, unknown>, keys: string[]) =>
+        Object.fromEntries(Object.entries(row).filter(([key]) => !keys.includes(key)));
+      const old = {
+        ...body,
+        plans: (body.plans as Array<Record<string, unknown>> | undefined)?.map((p) =>
+          strip(p, ["room"]),
+        ),
+        tables: (body.tables as Array<Record<string, unknown>> | undefined)?.map((t) =>
+          strip(t, ["kind", "xCm", "yCm", "rotation", "seatsA"]),
+        ),
+        guests: (body.guests as Array<Record<string, unknown>> | undefined)?.map((g) =>
+          strip(g, ["seat"]),
+        ),
+        features: undefined,
+        seat: undefined,
+      };
+      return new Response(JSON.stringify(old), { status: 200 });
+    });
+    await renderView();
+    expect(within(table("Table 1")).queryByText("Seat 1")).toBeNull();
+    await choose("Seat Ada Alpha", /^Table 2/);
+    await screen.findByText("Ada Alpha seated at Table 2.");
+    expect(within(table("Table 2")).getByText("Ada Alpha")).toBeTruthy();
+    expect(within(table("Table 2")).queryByText(/^Seat /)).toBeNull();
   });
 });
