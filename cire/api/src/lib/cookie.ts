@@ -31,10 +31,7 @@ export function clearSessionCookies(opts: { secure: boolean }): string[] {
   return buildClearHostCookies(GUEST_COOKIE_NAME, opts);
 }
 
-export function parseSessionToken(
-  cookieHeader: string | null,
-  secure: boolean = false,
-): string | null {
+export function parseSessionToken(cookieHeader: string | null, secure: boolean): string | null {
   return parseHostCookie(cookieHeader, GUEST_COOKIE_NAME, secure);
 }
 
@@ -56,7 +53,7 @@ export function clearOrganiserSessionCookies(opts: { secure: boolean }): string[
 
 export function parseOrganiserSessionToken(
   cookieHeader: string | null,
-  secure: boolean = false,
+  secure: boolean,
 ): string | null {
   return parseHostCookie(cookieHeader, ORGANISER_COOKIE_NAME, secure);
 }
@@ -83,10 +80,7 @@ export function clearOidcTxCookies(opts: { secure: boolean }): string[] {
   return buildClearHostCookies(OIDC_TX_COOKIE_NAME, opts);
 }
 
-export function parseOidcTxCookie(
-  cookieHeader: string | null,
-  secure: boolean = false,
-): string | null {
+export function parseOidcTxCookie(cookieHeader: string | null, secure: boolean): string | null {
   return parseHostCookie(cookieHeader, OIDC_TX_COOKIE_NAME, secure);
 }
 

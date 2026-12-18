@@ -948,7 +948,7 @@ async function guestSession(app: App, db: TestDb, firstName: string) {
     body: JSON.stringify({ publicId: row.publicId }),
   });
   expect(claimed.status).toBe(200);
-  const cookie = `cire_session=${parseSessionToken(claimed.headers.get("Set-Cookie"))}`;
+  const cookie = `cire_session=${parseSessionToken(claimed.headers.get("Set-Cookie"), false)}`;
   const guestCall = (method: string, path: string, body: object) =>
     appRequest(app, path, {
       method,

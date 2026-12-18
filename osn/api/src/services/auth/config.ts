@@ -172,7 +172,7 @@ export interface AuthConfig {
   /**
    * Per-account lockout for email recovery: wrong numbers typed on the
    * account's recovery links. Its own instance rather than a share of
-   * {@link recoveryLockoutStore}: an attacker grinding 64-bit recovery codes
+   * {@link recoveryLockoutStore}: an attacker grinding 128-bit recovery codes
    * must not deny the owner the email path, nor the reverse — the whole point
    * of a second recovery factor is that it is independent of the first.
    */

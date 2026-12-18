@@ -230,7 +230,7 @@ export const createAuthOidcRoutes = (
       }
 
       const priorToken = parseOrganiserSessionToken(request.headers.get("cookie"), secureCookies);
-      if (priorToken) {
+      if (priorToken && priorToken !== session.token) {
         try {
           await runCire(
             organiserSessionService.revoke(priorToken).pipe(

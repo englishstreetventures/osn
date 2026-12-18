@@ -118,7 +118,7 @@ const claimAndCookie = (publicId: string) =>
     expect(res.status).toBe(200);
     const setCookie = res.headers.get("Set-Cookie");
     expect(setCookie).not.toBeNull();
-    const token = parseSessionToken(setCookie);
+    const token = parseSessionToken(setCookie, false);
     expect(token).not.toBeNull();
     const cookie = `cire_session=${token}`;
     const body = yield* Effect.promise(() =>
@@ -831,7 +831,7 @@ describe("POST /api/rsvp — a plus-one's reply", () => {
         body: JSON.stringify({ publicId: "TESTTWO-OAK-BB22" }),
       }),
     );
-    const cookie = `cire_session=${parseSessionToken(claimRes.headers.get("Set-Cookie"))}`;
+    const cookie = `cire_session=${parseSessionToken(claimRes.headers.get("Set-Cookie"), false)}`;
     await chooseMember(plusApp, cookie, bo.id);
     const send = (rsvpBody: unknown) =>
       plusApp.fetch(

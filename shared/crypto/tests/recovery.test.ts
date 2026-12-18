@@ -1,3 +1,5 @@
+import { createHmac } from "node:crypto";
+
 import { describe, it, expect, vi } from "vitest";
 
 const fixedBytes = vi.hoisted(() => ({ next: null as number[] | null }));
@@ -18,6 +20,7 @@ import {
   generateRecoveryCode,
   generateRecoveryCodes,
   hashRecoveryCode,
+  hashRecoveryCodeCandidates,
   normaliseRecoveryCode,
   verifyRecoveryCode,
 } from "../src/recovery";
@@ -77,21 +80,44 @@ describe("hashRecoveryCode", () => {
     );
   });
 
-  it("produces a domain-separated peppered HMAC distinct from unpeppered SHA-256 and other peppers", () => {
+  it("produces a domain-separated peppered HMAC distinct from unpeppered SHA-256, raw HMAC, and other peppers", () => {
     const code = "abcd-1234-5678-ef00-0123-4567-89ab-cdef";
     const pepperA = "a".repeat(32);
     const pepperB = "b".repeat(32);
     const unpeppered = hashRecoveryCode(code);
     const withA = hashRecoveryCode(code, pepperA);
     const withB = hashRecoveryCode(code, pepperB);
+    const rawHmac = createHmac("sha256", pepperA).update(normaliseRecoveryCode(code)).digest("hex");
+    const expectedDomainSeparated = createHmac("sha256", pepperA)
+      .update("osn-recovery-code\0")
+      .update(normaliseRecoveryCode(code))
+      .digest("hex");
     expect(withA).toMatch(/^[0-9a-f]{64}$/);
     expect(withA).not.toBe(unpeppered);
+    expect(withA).not.toBe(rawHmac);
+    expect(withA).toBe(expectedDomainSeparated);
     expect(withA).not.toBe(withB);
     expect(hashRecoveryCode("ABCD 1234 5678 EF00 0123 4567 89AB CDEF", pepperA)).toBe(withA);
   });
 
   it("throws TypeError when given an empty string pepper", () => {
     expect(() => hashRecoveryCode("abcd-1234-5678-ef00", "")).toThrow(TypeError);
+  });
+
+  it("computes deduplicated candidate digests in one normalisation pass", () => {
+    const code = "ABCD 1234 5678 EF00 0123 4567 89AB CDEF";
+    const pepperA = "a".repeat(32);
+    const pepperB = "b".repeat(32);
+    expect(hashRecoveryCodeCandidates(code, [undefined, ""])).toEqual([hashRecoveryCode(code)]);
+    expect(hashRecoveryCodeCandidates(code, [pepperA, pepperA])).toEqual([
+      hashRecoveryCode(code, pepperA),
+      hashRecoveryCode(code),
+    ]);
+    expect(hashRecoveryCodeCandidates(code, [pepperA, pepperB])).toEqual([
+      hashRecoveryCode(code, pepperA),
+      hashRecoveryCode(code, pepperB),
+      hashRecoveryCode(code),
+    ]);
   });
 });
 

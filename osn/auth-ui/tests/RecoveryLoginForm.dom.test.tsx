@@ -195,7 +195,7 @@ describe("RecoveryLoginForm — recovery code", () => {
     fill(/Email or @handle/i, "alice@example.com");
     expect(submit.disabled).toBe(true);
 
-    fill(/Recovery code/i, "abcd-1234-5678-ef00");
+    fill(/Recovery code/i, "abcd-1234-5678-ef00-0123-4567-89ab-cdef");
     expect(submit.disabled).toBe(false);
   });
 
@@ -210,13 +210,13 @@ describe("RecoveryLoginForm — recovery code", () => {
     openRecoveryCode();
 
     fill(/Email or @handle/i, "alice@example.com");
-    fill(/Recovery code/i, "abcd-1234-5678-ef00");
+    fill(/Recovery code/i, "abcd-1234-5678-ef00-0123-4567-89ab-cdef");
     fireEvent.click(screen.getByRole("button", { name: /Sign in with recovery code/i }));
 
     await waitFor(() => {
       expect(stub.loginWithRecoveryCode).toHaveBeenCalledWith({
         identifier: "alice@example.com",
-        code: "abcd-1234-5678-ef00",
+        code: "abcd-1234-5678-ef00-0123-4567-89ab-cdef",
       });
       expect(hoisted.adoptSession).toHaveBeenCalledWith(sampleSession);
       expect(onSuccess).toHaveBeenCalledTimes(1);
@@ -233,13 +233,13 @@ describe("RecoveryLoginForm — recovery code", () => {
     openRecoveryCode();
 
     fill(/Email or @handle/i, "  alice  ");
-    fill(/Recovery code/i, "  abcd-1234-5678-ef00  ");
+    fill(/Recovery code/i, "  abcd-1234-5678-ef00-0123-4567-89ab-cdef  ");
     fireEvent.click(screen.getByRole("button", { name: /Sign in with recovery code/i }));
 
     await waitFor(() => {
       expect(stub.loginWithRecoveryCode).toHaveBeenCalledWith({
         identifier: "alice",
-        code: "abcd-1234-5678-ef00",
+        code: "abcd-1234-5678-ef00-0123-4567-89ab-cdef",
       });
     });
   });
@@ -252,7 +252,7 @@ describe("RecoveryLoginForm — recovery code", () => {
     openRecoveryCode();
 
     fill(/Email or @handle/i, "nobody@example.com");
-    fill(/Recovery code/i, "wrng-wrng-wrng-wrng");
+    fill(/Recovery code/i, "wrng-wrng-wrng-wrng-wrng-wrng-wrng-wrng");
     fireEvent.click(screen.getByRole("button", { name: /Sign in with recovery code/i }));
 
     await waitFor(() => {
@@ -261,7 +261,7 @@ describe("RecoveryLoginForm — recovery code", () => {
     expect(screen.queryByText(/User does not exist/)).toBeNull();
     expect(hoisted.adoptSession).not.toHaveBeenCalled();
 
-    fill(/Recovery code/i, "abcd-1234-5678-ef00");
+    fill(/Recovery code/i, "abcd-1234-5678-ef00-0123-4567-89ab-cdef");
     const submit = screen.getByRole("button", {
       name: /Sign in with recovery code/i,
     }) as HTMLButtonElement;

@@ -21,7 +21,11 @@ vi.mock("../../src/services/graphBridge", async (importOriginal) => ({
 
 import { createAuthRoutes } from "../../src/routes/auth";
 import * as bridge from "../../src/services/graphBridge";
-import { webSessionService, type WebIdentity } from "../../src/services/webSession";
+import {
+  webSessionService,
+  WebSessionWriteError,
+  type WebIdentity,
+} from "../../src/services/webSession";
 import { createTestLayer } from "../helpers/db";
 
 const RETURN_ORIGIN = "https://pulse.test.invalid";
@@ -343,6 +347,46 @@ describe("GET /api/auth/oidc/callback", () => {
     expect(await priorProbe.json()).toMatchObject({ signedIn: true, osnProfileId: "usr_alice" });
   });
 
+  it("leaves a pre-existing web session live on ?error=access_denied or session.create failure", async () => {
+    const { app, runtime, idToken } = harness();
+    const prior = await runtime.runPromise(webSessionService.create(identity));
+    const { state, nonce, cookie: txCookie } = await startLogin(app);
+
+    const denied = await get(app, `/api/auth/oidc/callback?error=access_denied&state=${state}`, {
+      cookie: `${txCookie}; __Host-pulse_web_session=${prior.token}`,
+    });
+    expect(denied.status).toBe(302);
+    expect(
+      await (
+        await get(app, "/api/auth/session", { cookie: `__Host-pulse_web_session=${prior.token}` })
+      ).json(),
+    ).toMatchObject({ signedIn: true, osnProfileId: "usr_alice" });
+
+    idToken.value = await issuer.signIdToken({ nonce });
+    const createSpy = vi
+      .spyOn(webSessionService, "create")
+      .mockReturnValueOnce(
+        Effect.fail(new WebSessionWriteError({ op: "insert", reason: "simulated write fail" })),
+      );
+    try {
+      const failed = await get(app, `/api/auth/oidc/callback?code=abc&state=${state}`, {
+        cookie: `${txCookie}; __Host-pulse_web_session=${prior.token}`,
+      });
+      expect(failed.status).toBe(302);
+      expect(new URL(failed.headers.get("location") ?? "").searchParams.get("auth_error")).toBe(
+        "sign_in_failed",
+      );
+      expect(cookieFrom(failed, "__Host-pulse_web_session")).toBeNull();
+      expect(
+        await (
+          await get(app, "/api/auth/session", { cookie: `__Host-pulse_web_session=${prior.token}` })
+        ).json(),
+      ).toMatchObject({ signedIn: true, osnProfileId: "usr_alice" });
+    } finally {
+      createSpy.mockRestore();
+    }
+  });
+
   it("completes sign-in even if revoking the pre-existing web session fails", async () => {
     const { app, runtime, idToken } = harness();
     const prior = await runtime.runPromise(webSessionService.create(identity));
@@ -473,21 +517,50 @@ describe("POST /api/auth/signout", () => {
       .find((c) => c.startsWith("pulse_web_session="));
     expect(clearedLegacy).toContain("pulse_web_session=;");
     expect(clearedLegacy).toContain("Max-Age=0");
+    expect(clearedLegacy).toContain("Secure");
 
     expect(await (await get(app, "/api/auth/session", { cookie })).json()).toEqual({
       signedIn: false,
     });
   });
 
-  it("answers 200 with no cookie, and for a token that was never issued", async () => {
+  it("ignores a live legacy unprefixed cookie for revocation over HTTPS while clearing both headers with Secure", async () => {
+    const { app, runtime } = harness();
+    const created = await runtime.runPromise(webSessionService.create(identity));
+
+    const res = await post(app, "/api/auth/signout", {
+      cookie: `pulse_web_session=${created.token}`,
+    });
+    expect(res.status).toBe(200);
+    const setCookies = res.headers.getSetCookie();
+    const clearedHost = setCookies.find((c) => c.startsWith("__Host-pulse_web_session="));
+    const clearedLegacy = setCookies.find((c) => c.startsWith("pulse_web_session="));
+    expect(clearedHost).toContain("Max-Age=0");
+    expect(clearedHost).toContain("Secure");
+    expect(clearedLegacy).toContain("Max-Age=0");
+    expect(clearedLegacy).toContain("Secure");
+
+    const stillLive = await get(app, "/api/auth/session", {
+      cookie: `__Host-pulse_web_session=${created.token}`,
+    });
+    expect(await stillLive.json()).toMatchObject({ signedIn: true, osnProfileId: "usr_alice" });
+  });
+
+  it("answers 200 with no cookie, and for an unknown __Host- or legacy token", async () => {
     const { app } = harness();
     expect((await post(app, "/api/auth/signout")).status).toBe(200);
 
-    const unknown = await post(app, "/api/auth/signout", {
+    const unknownHost = await post(app, "/api/auth/signout", {
+      cookie: "__Host-pulse_web_session=never-issued",
+    });
+    expect(unknownHost.status).toBe(200);
+    expect(await unknownHost.json()).toEqual({ ok: true });
+
+    const unknownLegacy = await post(app, "/api/auth/signout", {
       cookie: "pulse_web_session=never-issued",
     });
-    expect(unknown.status).toBe(200);
-    expect(await unknown.json()).toEqual({ ok: true });
+    expect(unknownLegacy.status).toBe(200);
+    expect(await unknownLegacy.json()).toEqual({ ok: true });
   });
 
   it("?all=1 signs the profile out of every browser", async () => {
@@ -521,5 +594,53 @@ describe("POST /api/auth/signout", () => {
     const { app } = harness({ sessionLimiter: block });
     const res = await post(app, "/api/auth/signout");
     expect(res.status).toBe(429);
+  });
+});
+
+describe("secureCookies: false (plain HTTP local dev)", () => {
+  it("uses single unprefixed cookies without Secure across start, callback, session, and signout", async () => {
+    const { app, idToken } = harness({ secureCookies: false });
+    const startRes = await get(
+      app,
+      `/api/auth/oidc/start?return_to=${encodeURIComponent(RETURN_TO)}`,
+    );
+    expect(startRes.status).toBe(302);
+    const startCookies = startRes.headers.getSetCookie();
+    expect(startCookies).toHaveLength(1);
+    expect(startCookies[0]).toMatch(/^pulse_oidc_tx=/);
+    expect(startCookies[0]).not.toContain("__Host-");
+    expect(startCookies[0]).not.toContain("Secure");
+
+    const authUrl = new URL(startRes.headers.get("location") ?? "");
+    const state = authUrl.searchParams.get("state") ?? "";
+    const nonce = authUrl.searchParams.get("nonce") ?? "";
+    const txCookie = startCookies[0]!.split(";")[0]!;
+
+    idToken.value = await issuer.signIdToken({ nonce });
+    const cbRes = await get(app, `/api/auth/oidc/callback?code=abc&state=${state}`, {
+      cookie: txCookie,
+    });
+    expect(cbRes.status).toBe(302);
+    const cbCookies = cbRes.headers.getSetCookie();
+    expect(cbCookies).toHaveLength(2);
+    const sessHeader = cbCookies.find((c) => c.startsWith("pulse_web_session="));
+    const clearTx = cbCookies.find((c) => c.startsWith("pulse_oidc_tx="));
+    expect(sessHeader).toBeDefined();
+    expect(sessHeader).not.toContain("Secure");
+    expect(clearTx).toContain("Max-Age=0");
+    expect(clearTx).not.toContain("Secure");
+    expect(cbCookies.some((c) => c.startsWith("__Host-"))).toBe(false);
+
+    const sessionCookie = sessHeader!.split(";")[0]!;
+    const probe = await get(app, "/api/auth/session", { cookie: sessionCookie });
+    expect(await probe.json()).toMatchObject({ signedIn: true, osnProfileId: TEST_PROFILE_ID });
+
+    const out = await post(app, "/api/auth/signout", { cookie: sessionCookie });
+    expect(out.status).toBe(200);
+    const outCookies = out.headers.getSetCookie();
+    expect(outCookies).toHaveLength(1);
+    expect(outCookies[0]).toMatch(/^pulse_web_session=;/);
+    expect(outCookies[0]).toContain("Max-Age=0");
+    expect(outCookies[0]).not.toContain("Secure");
   });
 });

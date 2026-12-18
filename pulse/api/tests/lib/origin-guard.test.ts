@@ -7,7 +7,7 @@ const ALLOWED = ["https://pulse.example"];
 
 const makeApp = (allowed: readonly string[] = ALLOWED) =>
   new Elysia({ aot: false })
-    .use(originGuard(allowed))
+    .use(originGuard(allowed, false))
     .get("/read", () => ({ ok: true }))
     .post("/write", () => ({ ok: true }))
     .delete("/write", () => ({ ok: true }));
@@ -71,7 +71,7 @@ describe("originGuard", () => {
     expect(res.status).toBe(200);
   });
 
-  it("guards __Host-pulse_web_session when secureCookies is true", async () => {
+  it("guards __Host-pulse_web_session and ignores legacy pulse_web_session when secureCookies is true", async () => {
     const secureApp = new Elysia({ aot: false })
       .use(originGuard(ALLOWED, true))
       .post("/write", () => ({ ok: true }));
@@ -92,5 +92,12 @@ describe("originGuard", () => {
       }),
     );
     expect(allowed.status).toBe(200);
+    const ignoredLegacy = await secureApp.handle(
+      new Request("http://localhost/write", {
+        method: "POST",
+        headers: { cookie: SESSION },
+      }),
+    );
+    expect(ignoredLegacy.status).toBe(200);
   });
 });

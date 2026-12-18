@@ -17,7 +17,7 @@ export class OrganiserSessionInvalid extends Data.TaggedError("OrganiserSessionI
   reason: "missing" | "expired";
 }> {}
 
-class OrganiserSessionWriteError extends Data.TaggedError("OrganiserSessionWriteError")<{
+export class OrganiserSessionWriteError extends Data.TaggedError("OrganiserSessionWriteError")<{
   op: "insert" | "delete" | "deleteAllForProfile" | "sweep" | "refreshProfile";
   reason: string;
 }> {}

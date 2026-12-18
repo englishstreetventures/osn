@@ -88,6 +88,7 @@ export default function UnlockCodeDialog(props: {
             {(field) => (
               <Input
                 size="form"
+                face="code"
                 {...field}
                 name="unlockCode"
                 value={code()}

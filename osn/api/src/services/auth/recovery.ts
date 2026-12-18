@@ -3,6 +3,7 @@ import { Db } from "@osn/db/service";
 import {
   generateRecoveryCodes as cryptoGenerateRecoveryCodes,
   hashRecoveryCode,
+  hashRecoveryCodeCandidates,
   RECOVERY_CODE_COUNT,
 } from "@shared/crypto";
 import { commitBatch } from "@shared/db-utils";
@@ -181,12 +182,7 @@ export function createRecoveryModule(
       const probe = serverMac.probeKey(normalised);
       const nowSec = Math.floor(Date.now() / 1000);
 
-      const candidateHashes: string[] = [];
-      if (pepper) candidateHashes.push(hashRecoveryCode(code, pepper));
-      if (previousPepper && previousPepper !== pepper) {
-        candidateHashes.push(hashRecoveryCode(code, previousPepper));
-      }
-      candidateHashes.push(hashRecoveryCode(code));
+      const candidateHashes = hashRecoveryCodeCandidates(code, [pepper, previousPepper]);
       const codeHashMatch =
         candidateHashes.length === 1
           ? eq(recoveryCodes.codeHash, candidateHashes[0]!)

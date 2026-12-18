@@ -504,8 +504,8 @@ Every unusable code gets the one 404, so a caller guessing codes learns nothing
 about which exist. The two 409s answer only for a live code with a use left,
 so they do tell someone already holding such a code that it is live, without
 spending it. Finding one by guessing is out of reach whatever the limiter
-does: at a million tries a second, one live code takes about 2^63 / 10^6
-seconds, some 290,000 years.
+does: at a million tries a second, one live code takes about 2^127 / 10^6
+seconds, far beyond the age of the universe.
 
 **One D1 batch, one round trip** (`unlockCodeService.redeem`,
 `cire/api/src/services/unlock-codes.ts`). D1 runs a batch as one transaction,

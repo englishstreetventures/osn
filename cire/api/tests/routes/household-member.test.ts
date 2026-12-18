@@ -104,7 +104,7 @@ async function claim(app: App, publicId: string): Promise<{ cookie: string; body
     }),
   );
   expect(res.status).toBe(200);
-  const token = parseSessionToken(res.headers.get("Set-Cookie"));
+  const token = parseSessionToken(res.headers.get("Set-Cookie"), false);
   return { cookie: `cire_session=${token}`, body: await jsonBody(res) };
 }
 

@@ -86,7 +86,11 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
           "OSN_TOTP_ENCRYPTION_KEY",
           "RESEND_API_KEY",
         ],
-        optional: ["CIRE_INTERNAL_REVOKE_SECRET", "OSN_TOTP_ENCRYPTION_KEY_PREVIOUS"],
+        optional: [
+          "CIRE_INTERNAL_REVOKE_SECRET",
+          "OSN_SESSION_IP_PEPPER_PREVIOUS",
+          "OSN_TOTP_ENCRYPTION_KEY_PREVIOUS",
+        ],
         forbidden: ["BILLING_HTTP_URL", "OSN_EMAIL_VERIFICATION_EMULATOR_URL", "RESEND_API_URL"],
       },
       production: {
@@ -107,6 +111,7 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
           "CIRE_INTERNAL_REVOKE_SECRET",
           "OSN_CHANGE_NOTICE_SECRET",
           "OSN_DELETION_REPLAY_SECRET",
+          "OSN_SESSION_IP_PEPPER_PREVIOUS",
           "OSN_TOTP_ENCRYPTION_KEY_PREVIOUS",
         ],
         forbidden: [

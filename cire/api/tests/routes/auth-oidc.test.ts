@@ -9,7 +9,10 @@ import { Effect } from "effect";
 import { createApp } from "../../src/app";
 import type { Db } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
-import { organiserSessionService } from "../../src/services/organiser-session";
+import {
+  organiserSessionService,
+  OrganiserSessionWriteError,
+} from "../../src/services/organiser-session";
 import { appRequest, jsonBody } from "../test-helpers";
 import {
   TEST_ISSUER,
@@ -591,6 +594,106 @@ describe("GET /api/auth/oidc/callback", () => {
       headers: { cookie: `${ORGANISER_COOKIE_NAME}=${prior}` },
     });
     expect(await jsonBody(probe)).toMatchObject({ signedIn: true, osnProfileId: TEST_PROFILE_ID });
+  });
+
+  it("keeps a pre-existing organiser session live on ?error=access_denied or session.create failure", async () => {
+    const db = freshDb();
+    const prior = await signIn(db);
+    const config = issuer.config();
+    const { tx, state, nonce } = await startedTx(config);
+    const idToken = await issuer.signIdToken({ nonce });
+    const app = mkApp(db, {
+      oidc: { ...config, _fetch: stubTokenEndpoint(() => tokenResponse(idToken)).fetch },
+    });
+
+    const denied = await appRequest(
+      app,
+      `/api/auth/oidc/callback?error=access_denied&state=${state}`,
+      { headers: { cookie: `${OIDC_TX_COOKIE_NAME}=${tx}; ${ORGANISER_COOKIE_NAME}=${prior}` } },
+    );
+    expect(denied.status).toBe(302);
+    expect(
+      await jsonBody(
+        await appRequest(app, "/api/auth/session", {
+          headers: { cookie: `${ORGANISER_COOKIE_NAME}=${prior}` },
+        }),
+      ),
+    ).toMatchObject({ signedIn: true, osnProfileId: TEST_PROFILE_ID });
+
+    const createSpy = spyOn(organiserSessionService, "create").mockReturnValueOnce(
+      Effect.fail(new OrganiserSessionWriteError({ op: "insert", reason: "simulated write fail" })),
+    );
+    try {
+      const failed = await appRequest(app, `/api/auth/oidc/callback?code=c&state=${state}`, {
+        headers: { cookie: `${OIDC_TX_COOKIE_NAME}=${tx}; ${ORGANISER_COOKIE_NAME}=${prior}` },
+      });
+      expect(failed.status).toBe(302);
+      expect(new URL(failed.headers.get("location")!).searchParams.get("auth_error")).toBe(
+        "sign_in_failed",
+      );
+      expect(setCookie(failed, ORGANISER_COOKIE_NAME)).toBeUndefined();
+      expect(
+        await jsonBody(
+          await appRequest(app, "/api/auth/session", {
+            headers: { cookie: `${ORGANISER_COOKIE_NAME}=${prior}` },
+          }),
+        ),
+      ).toMatchObject({ signedIn: true, osnProfileId: TEST_PROFILE_ID });
+    } finally {
+      createSpy.mockRestore();
+    }
+  });
+
+  it("revokes a pre-existing __Host-cire_org_session over HTTPS while ignoring legacy unprefixed cookie", async () => {
+    const db = freshDb();
+    const httpsOrigin = "https://host.cire.test";
+    const priorHost = await signIn(db);
+    const untouchedLegacy = await signIn(db, { osnProfileId: "usr_legacy", sub: "pw_legacy" });
+    const config = {
+      ...issuer.config(),
+      redirectUri: "https://api.cire.test/api/auth/oidc/callback",
+    };
+    const { tx, state, nonce } = await startedTx(config);
+    const idToken = await issuer.signIdToken({ nonce });
+    const app = mkApp(db, {
+      webOrigin: httpsOrigin,
+      organiserOrigin: httpsOrigin,
+      allowedOrigins: [httpsOrigin],
+      oidc: { ...config, _fetch: stubTokenEndpoint(() => tokenResponse(idToken)).fetch },
+    });
+
+    const res = await appRequest(app, `/api/auth/oidc/callback?code=c&state=${state}`, {
+      headers: {
+        cookie: `__Host-${OIDC_TX_COOKIE_NAME}=${tx}; __Host-${ORGANISER_COOKIE_NAME}=${priorHost}; ${ORGANISER_COOKIE_NAME}=${untouchedLegacy}`,
+      },
+    });
+    expect(res.status).toBe(302);
+    const nextHeader = setCookie(res, `__Host-${ORGANISER_COOKIE_NAME}`);
+    expect(nextHeader).toBeDefined();
+    expect(nextHeader).toContain("Secure");
+    const nextToken = nextHeader!.split(";")[0]!.slice(`__Host-${ORGANISER_COOKIE_NAME}=`.length);
+
+    expect(
+      await jsonBody(
+        await appRequest(app, "/api/auth/session", {
+          headers: { cookie: `__Host-${ORGANISER_COOKIE_NAME}=${priorHost}` },
+        }),
+      ),
+    ).toEqual({ signedIn: false });
+    expect(
+      await jsonBody(
+        await appRequest(app, "/api/auth/session", {
+          headers: { cookie: `__Host-${ORGANISER_COOKIE_NAME}=${untouchedLegacy}` },
+        }),
+      ),
+    ).toMatchObject({ signedIn: true, osnProfileId: "usr_legacy" });
+    expect(
+      await jsonBody(
+        await appRequest(app, "/api/auth/session", {
+          headers: { cookie: `__Host-${ORGANISER_COOKIE_NAME}=${nextToken}` },
+        }),
+      ),
+    ).toMatchObject({ signedIn: true, osnProfileId: TEST_PROFILE_ID });
   });
 
   it("completes sign-in even when revoking the pre-existing organiser session fails", async () => {

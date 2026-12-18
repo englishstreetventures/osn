@@ -10,7 +10,7 @@ const STATE_CHANGING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
  * `Origin` is missing or not in `allowedOrigins`. An empty allowlist disables
  * the guard (local dev, where `createApp` is called without `corsOrigins`).
  */
-export function originGuard(allowedOrigins: readonly string[], secureCookies: boolean = false) {
+export function originGuard(allowedOrigins: readonly string[], secureCookies: boolean) {
   const allow = new Set(allowedOrigins);
   return new Elysia().onBeforeHandle({ as: "global" }, ({ request, set }) => {
     if (!STATE_CHANGING.has(request.method)) return;

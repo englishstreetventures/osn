@@ -1862,8 +1862,8 @@ As built:
   which reads its line, and the session ending under it leaves nothing;
   nothing asks once ticked or Done, and unticked it asks again; focus on the
   heading as the codes draw and after Done; Done narrower than its column;
-  at 320, 390 and 768px each code one line box, inside the list, touching no
-  other, one column below `md` and two from it; Copy's region in the page
+  at 320, 390 and 768px each code fits inside the list in one column, touching
+  no other (at most two lines below `md` and one line from it); Copy's region in the page
   and empty before the press, "Copied" in it after and "Copied" with a
   no-break space on a second press, the checkbox under it unmoved at 320px,
   and a refused write's line with no "Copied", gone after Done; the

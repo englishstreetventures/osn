@@ -27,15 +27,12 @@ export function clearWebSessionCookies(opts: { secure: boolean }): string[] {
   return buildClearHostCookies(SESSION_COOKIE_NAME, opts);
 }
 
-export function parseWebSessionToken(
-  cookieHeader: string | null,
-  secure: boolean = false,
-): string | null {
+export function parseWebSessionToken(cookieHeader: string | null, secure: boolean): string | null {
   return parseHostCookie(cookieHeader, SESSION_COOKIE_NAME, secure);
 }
 
 /** True when the request carries a Pulse session cookie at all — the CSRF signal the origin guard keys on. */
-export function hasWebSessionCookie(cookieHeader: string | null, secure: boolean = false): boolean {
+export function hasWebSessionCookie(cookieHeader: string | null, secure: boolean): boolean {
   return parseWebSessionToken(cookieHeader, secure) !== null;
 }
 
@@ -61,9 +58,6 @@ export function clearOidcTxCookies(opts: { secure: boolean }): string[] {
   return buildClearHostCookies(OIDC_TX_COOKIE_NAME, opts);
 }
 
-export function parseOidcTxCookie(
-  cookieHeader: string | null,
-  secure: boolean = false,
-): string | null {
+export function parseOidcTxCookie(cookieHeader: string | null, secure: boolean): string | null {
   return parseHostCookie(cookieHeader, OIDC_TX_COOKIE_NAME, secure);
 }

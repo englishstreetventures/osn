@@ -38,14 +38,14 @@ interface CallerResolverOptions {
   /** Injected verifying key for tests (skips the JWKS fetch). */
   testKey?: CryptoKey | undefined;
   /** True on HTTPS tiers (`__Host-pulse_web_session`); false on local HTTP (`pulse_web_session`). */
-  secureCookies?: boolean;
+  secureCookies: boolean;
 }
 
 export function makeCallerResolver({
   runtime,
   verification,
   testKey,
-  secureCookies = false,
+  secureCookies,
 }: CallerResolverOptions): ResolveCaller {
   return async (headers) => {
     const authorization = headers["authorization"];

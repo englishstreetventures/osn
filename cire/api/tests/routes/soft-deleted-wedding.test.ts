@@ -179,7 +179,7 @@ async function fixture(deleted: boolean): Promise<Fixture> {
     body: JSON.stringify({ publicId: CODE }),
   });
   expect(claimed.status).toBe(200);
-  const cookie = `cire_session=${parseSessionToken(claimed.headers.get("Set-Cookie"))}`;
+  const cookie = `cire_session=${parseSessionToken(claimed.headers.get("Set-Cookie"), false)}`;
 
   if (deleted) {
     db.update(weddings)

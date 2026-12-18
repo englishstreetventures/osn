@@ -495,7 +495,7 @@ describe("POST /api/organiser/weddings/:weddingId/restore", () => {
     const { app, db } = buildApp();
     const claimed = await claimCookie(app);
     expect(claimed.status).toBe(200);
-    const cookie = `cire_session=${parseSessionToken(claimed.headers.get("Set-Cookie"))}`;
+    const cookie = `cire_session=${parseSessionToken(claimed.headers.get("Set-Cookie"), false)}`;
 
     expect((await del(app, CREATOR)).status).toBe(200);
     expect((await appRequest(app, `/api/invite/${SLUG}`)).status).toBe(404);

@@ -39,6 +39,7 @@ beforeEach(() => {
     runtime,
     verification: VERIFICATION,
     testKey: signer.publicKey,
+    secureCookies: false,
   });
 });
 

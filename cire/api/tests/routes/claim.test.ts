@@ -970,38 +970,85 @@ describe("account-link state on POST /api/claim and GET /api/claim/session", () 
     expect(body).not.toHaveProperty("member");
   });
 
-  it("uses __Host-cire_session strictly over HTTPS on claim, restore, member clear, and signout", async () => {
+  it("uses __Host-cire_session and __Host-cire_org_session strictly over HTTPS across claim, restore, member, accountLinkGate, deactivated-family clear, and signout", async () => {
     const origin = "https://invite.cire.test";
     const httpsDb = createDb(":memory:");
     seedDb(httpsDb);
+    const orgToken = await seedOrganiserSession(httpsDb, "usr_https_org");
     const httpsApp = createApp(httpsDb, {
       webOrigin: origin,
       allowedOrigins: [origin],
       claimLimiter: createRateLimiter({ maxRequests: 100, windowMs: 60_000 }),
       claimSessionLimiter: createRateLimiter({ maxRequests: 100, windowMs: 60_000 }),
+      flags: createStaticFlags({ "cire.account-linking": true }),
+      resolveOsnAccountId: async () => ({ ok: true, accountId: "acc_https_org" }),
     });
 
-    const claimed = await appRequest(httpsApp, "/api/claim", {
+    const claimedWithLegacyOrg = await appRequest(httpsApp, "/api/claim", {
       method: "POST",
-      headers: { "Content-Type": "application/json", origin },
-      body: JSON.stringify({ publicId: "TESTFOR-JOY-DD44" }),
+      headers: {
+        "Content-Type": "application/json",
+        origin,
+        cookie: `cire_org_session=${orgToken}`,
+      },
+      body: JSON.stringify({ publicId: "TESTONE-IVY-AA11" }),
     });
-    expect(claimed.status).toBe(200);
-    const setCookies = claimed.headers.getAll("set-cookie");
+    expect(claimedWithLegacyOrg.status).toBe(200);
+    const claimBodyLegacy = (await claimedWithLegacyOrg.json()) as {
+      accountLink: { enabled: boolean; signedIn?: boolean };
+    };
+    expect(claimBodyLegacy.accountLink).toMatchObject({ enabled: true, signedIn: false });
+    const setCookies = claimedWithLegacyOrg.headers.getAll("set-cookie");
     const hostCookie = setCookies.find((c) => c.startsWith("__Host-cire_session="))!;
     expect(hostCookie).toContain("Secure");
     expect(setCookies.find((c) => c.startsWith("cire_session=;"))).toContain("Max-Age=0");
     const token = hostCookie.split(";")[0]!.split("=")[1]!;
+    const guestId = guestNamed(httpsDb, "Ada").id;
 
     const refusedLegacy = await appRequest(httpsApp, "/api/claim/session?slug=cire-wedding", {
       headers: { cookie: `cire_session=${token}` },
     });
     expect(refusedLegacy.status).toBe(401);
 
-    const okHost = await appRequest(httpsApp, "/api/claim/session?slug=cire-wedding", {
-      headers: { cookie: `__Host-cire_session=${token}` },
+    const sessionWithLegacyOrg = await appRequest(
+      httpsApp,
+      "/api/claim/session?slug=cire-wedding",
+      {
+        headers: { cookie: `__Host-cire_session=${token}; cire_org_session=${orgToken}` },
+      },
+    );
+    expect(sessionWithLegacyOrg.status).toBe(200);
+    expect(
+      ((await sessionWithLegacyOrg.json()) as { accountLink: { signedIn?: boolean } }).accountLink
+        .signedIn,
+    ).toBe(false);
+
+    const sessionWithHostOrg = await appRequest(httpsApp, "/api/claim/session?slug=cire-wedding", {
+      headers: { cookie: `__Host-cire_session=${token}; __Host-cire_org_session=${orgToken}` },
     });
-    expect(okHost.status).toBe(200);
+    expect(sessionWithHostOrg.status).toBe(200);
+    expect(
+      ((await sessionWithHostOrg.json()) as { accountLink: { signedIn?: boolean } }).accountLink
+        .signedIn,
+    ).toBe(true);
+
+    const refusedMemberLegacy = await appRequest(httpsApp, "/api/claim/member", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", origin, cookie: `cire_session=${token}` },
+      body: JSON.stringify({ guestId }),
+    });
+    expect(refusedMemberLegacy.status).toBe(401);
+
+    const okMemberHost = await appRequest(httpsApp, "/api/claim/member", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        origin,
+        cookie: `__Host-cire_session=${token}; __Host-cire_org_session=${orgToken}`,
+      },
+      body: JSON.stringify({ guestId }),
+    });
+    expect(okMemberHost.status).toBe(200);
 
     const clearMember = await appRequest(httpsApp, "/api/claim/member", {
       method: "DELETE",
@@ -1022,5 +1069,34 @@ describe("account-link state on POST /api/claim and GET /api/claim/session", () 
       headers: { cookie: `__Host-cire_session=${token}` },
     });
     expect(afterSignout.status).toBe(401);
+
+    const reclaimed = await appRequest(httpsApp, "/api/claim", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", origin },
+      body: JSON.stringify({ publicId: "TESTFOR-JOY-DD44" }),
+    });
+    expect(reclaimed.status).toBe(200);
+    const reclaimedToken = reclaimed.headers
+      .getAll("set-cookie")
+      .find((c) => c.startsWith("__Host-cire_session="))!
+      .split(";")[0]!
+      .split("=")[1]!;
+    httpsDb
+      .update(families)
+      .set({ deactivatedAt: new Date() })
+      .where(eq(families.publicId, "TESTFOR-JOY-DD44"))
+      .run();
+
+    const deactivated = await appRequest(httpsApp, "/api/claim/session?slug=cire-wedding", {
+      headers: { cookie: `__Host-cire_session=${reclaimedToken}` },
+    });
+    expect(deactivated.status).toBe(401);
+    const clearDeactivated = deactivated.headers.getAll("set-cookie");
+    const hostCleared = clearDeactivated.find((c) => c.startsWith("__Host-cire_session=;"));
+    const legacyCleared = clearDeactivated.find((c) => c.startsWith("cire_session=;"));
+    expect(hostCleared).toContain("Max-Age=0");
+    expect(hostCleared).toContain("Secure");
+    expect(legacyCleared).toContain("Max-Age=0");
+    expect(legacyCleared).toContain("Secure");
   });
 });

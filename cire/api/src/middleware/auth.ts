@@ -19,7 +19,7 @@ import { sessionService } from "../services/session";
  * database. A `derive` would run in the transform phase, ahead of every
  * limiter whatever the order.
  */
-export function sessionAuth(db: Db, secureCookies: boolean = false) {
+export function sessionAuth(db: Db, secureCookies: boolean) {
   return new Elysia()
     .resolve({ as: "scoped" }, async ({ request }) => {
       const token = parseSessionToken(request.headers.get("cookie"), secureCookies);

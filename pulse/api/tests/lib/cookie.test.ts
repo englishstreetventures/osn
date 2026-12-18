@@ -68,14 +68,14 @@ describe("pulse_web_session", () => {
   });
 
   it("returns null for no header, a missing cookie, or an emptied one", () => {
-    expect(parseWebSessionToken(null)).toBeNull();
-    expect(parseWebSessionToken("other=1")).toBeNull();
-    expect(parseWebSessionToken("pulse_web_session=")).toBeNull();
+    expect(parseWebSessionToken(null, false)).toBeNull();
+    expect(parseWebSessionToken("other=1", false)).toBeNull();
+    expect(parseWebSessionToken("pulse_web_session=", false)).toBeNull();
     expect(parseWebSessionToken("__Host-pulse_web_session=", true)).toBeNull();
   });
 
   it("does not confuse a prefix-sharing cookie name for the session", () => {
-    expect(parseWebSessionToken("pulse_web_session_old=tok_abc123")).toBeNull();
+    expect(parseWebSessionToken("pulse_web_session_old=tok_abc123", false)).toBeNull();
   });
 
   it("hasWebSessionCookie is the origin guard's presence signal", () => {

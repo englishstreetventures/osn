@@ -319,11 +319,18 @@ describe("POST /login/recovery/complete", () => {
       });
       return Effect.gen(function* () {
         yield* h.auth.registerProfile("seq-rc-pep@example.com", "seqrcpep");
+        yield* h.auth.registerProfile("seq-rc-pep-lock@example.com", "seqrcpeplock");
+        for (let i = 0; i < RECOVERY_LOCKOUT_THRESHOLD; i++) {
+          yield* Effect.result(settle(h.auth.consumeRecoveryCode("seqrcpeplock", "wrong-code")));
+        }
+
         const wrong = yield* h.record(h.auth.consumeRecoveryCode("seqrcpep", "wrong-code"));
+        const locked = yield* h.record(h.auth.consumeRecoveryCode("seqrcpeplock", "wrong-code"));
         const nobody = yield* h.record(h.auth.consumeRecoveryCode("seqrcpepgone", "wrong-code"));
 
         expect(wrong.ops).toEqual(RECOVERY_CODE_REFUSED);
         expect(codeStatements(wrong.statements)).toHaveLength(2);
+        expect(locked).toEqual(wrong);
         expect(nobody).toEqual(wrong);
       }).pipe(Effect.provide(h.layer));
     },

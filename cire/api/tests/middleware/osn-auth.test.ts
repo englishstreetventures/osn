@@ -267,4 +267,63 @@ describe("resolveOsnProfileId", () => {
   it("is undefined with neither", async () => {
     expect(await resolveOsnProfileId(request({}), baseOptions)).toBeUndefined();
   });
+
+  it("enforces strict __Host-cire_org_session when secureCookies is true", async () => {
+    const db = createDb(":memory:");
+    const token = await seedOrganiserSession(db, "usr_secure_org");
+    const bearer = await auth.sign("usr_bearer_fallback");
+    const secureOpts = { ...baseOptions, db, secureCookies: true };
+
+    expect(
+      await resolveOsnProfileId(
+        request({ cookie: `__Host-cire_org_session=${token}` }),
+        secureOpts,
+      ),
+    ).toBe("usr_secure_org");
+    expect(
+      await resolveOsnProfileId(request({ cookie: `cire_org_session=${token}` }), secureOpts),
+    ).toBeUndefined();
+    expect(
+      await resolveOsnProfileId(
+        request({
+          cookie: "__Host-cire_org_session=dead-token",
+          authorization: `Bearer ${bearer}`,
+        }),
+        secureOpts,
+      ),
+    ).toBe("usr_bearer_fallback");
+    expect(
+      await resolveOsnProfileId(
+        request({
+          cookie: `cire_org_session=${token}`,
+          authorization: `Bearer ${bearer}`,
+        }),
+        secureOpts,
+      ),
+    ).toBe("usr_bearer_fallback");
+
+    const secureApp = new Elysia({ aot: false })
+      .use(osnAuth(secureOpts))
+      .get("/me", ({ osnProfileId }) => ({ osnProfileId }));
+
+    const ok = await appRequest(secureApp, "/me", {
+      headers: { cookie: `__Host-cire_org_session=${token}` },
+    });
+    expect(ok.status).toBe(200);
+    expect(await jsonBody(ok)).toEqual({ osnProfileId: "usr_secure_org" });
+
+    const refusedLegacy = await appRequest(secureApp, "/me", {
+      headers: { cookie: `cire_org_session=${token}` },
+    });
+    expect(refusedLegacy.status).toBe(401);
+
+    const bearerOverLegacy = await appRequest(secureApp, "/me", {
+      headers: {
+        cookie: `cire_org_session=${token}`,
+        authorization: `Bearer ${bearer}`,
+      },
+    });
+    expect(bearerOverLegacy.status).toBe(200);
+    expect(await jsonBody(bearerOverLegacy)).toEqual({ osnProfileId: "usr_bearer_fallback" });
+  });
 });

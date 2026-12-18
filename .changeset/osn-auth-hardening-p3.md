@@ -7,6 +7,7 @@
 "@osn/db": patch
 "@pulse/api": patch
 "@shared/crypto": patch
+"@shared/infra": patch
 "@shared/observability": patch
 "@shared/osn-auth-client": patch
 "@tools/e2e": patch
