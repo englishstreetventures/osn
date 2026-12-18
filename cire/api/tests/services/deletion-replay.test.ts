@@ -730,7 +730,7 @@ describe("each kind replays its live call on the rows restored to before it", ()
     ]);
   });
 
-  it("guest_email_removed leaves an address the guest gave once the restore finished, and sends the guest to the operator refused, live or dry", async () => {
+  it("guest_email_removed leaves an address the guest gave after the removal, a removal in the minute before the restore point included, and sends the guest to the operator refused, live or dry", async () => {
     const givenAt = async (
       db: TestDb,
       guestId: string,
@@ -752,16 +752,16 @@ describe("each kind replays its live call on the rows restored to before it", ()
     await seedGuest(db, "w_gst_old", "gst_old", "old@example.test", "guest");
     await seedGuest(db, "w_gst_new", "gst_new", "old@example.test", "guest");
     await seedGuest(db, "w_gst_put", "gst_put", "old@example.test", "guest");
-    await givenAt(db, "gst_old", "restored@example.test", "guest", UNTIL_MS - S);
-    await givenAt(db, "gst_new", "given-later@example.test", "guest", UNTIL_MS);
+    await givenAt(db, "gst_old", "restored@example.test", "guest", at(10) - S);
+    await givenAt(db, "gst_new", "given-later@example.test", "guest", SINCE_MS - 10 * S);
     await givenAt(db, "gst_put", "put-back@example.test", "organiser_attested", UNTIL_MS + MIN);
     await unsubscribed(db, "w_gst_new", "gst_new", "given-later@example.test");
     seedBystander(db);
     const bystander = bystanderRows(db);
     const later = db.select().from(guests).where(eq(guests.id, "gst_new")).get();
     const { bucket, keys } = await bucketWith([
+      emailRemoved("w_gst_new", "gst_new", SINCE_MS - 30 * S),
       emailRemoved("w_gst_old", "gst_old", at(10)),
-      emailRemoved("w_gst_new", "gst_new", at(20)),
       emailRemoved("w_gst_put", "gst_put", at(30)),
     ]);
     const counted = { guest_email_removed: { applied: 2, refused: 1 } };
@@ -805,19 +805,19 @@ describe("each kind replays its live call on the rows restored to before it", ()
       },
     ]);
     expect(await operatorEntries(bucket)).toEqual([
-      { reason: "refused", subject: "gst_new", key: keys[1], kind: "guest_email_removed" },
+      { reason: "refused", subject: "gst_new", key: keys[0], kind: "guest_email_removed" },
     ]);
     expect(bystanderRows(db)).toEqual(signedOut(bystander));
   });
 
-  it("an address counts as restored when given in the second the restore finished, or with no stamp or no source", async () => {
+  it("an address counts as one the removal found when given in the removal's own second, or with no stamp or no source", async () => {
     const db = makeDb();
     await seedGuest(db, "w_edge", "gst_edge", "edge@example.test", "guest");
     await seedGuest(db, "w_unstamped", "gst_unstamped", "unstamped@example.test", "guest");
     await seedGuest(db, "w_unsourced", "gst_unsourced", "unsourced@example.test", "guest");
     const stamp = (guestId: string, fields: Partial<typeof guests.$inferInsert>) =>
       db.update(guests).set(fields).where(eq(guests.id, guestId)).run();
-    stamp("gst_edge", { emailConsentAt: new Date(UNTIL_MS) });
+    stamp("gst_edge", { emailConsentAt: seconds(at(10)) });
     stamp("gst_unstamped", { emailConsentAt: null });
     stamp("gst_unsourced", { emailSource: null, emailConsentAt: new Date(UNTIL_MS + MIN) });
     const { bucket } = await bucketWith([
@@ -825,7 +825,7 @@ describe("each kind replays its live call on the rows restored to before it", ()
       emailRemoved("w_unstamped", "gst_unstamped", at(20)),
       emailRemoved("w_unsourced", "gst_unsourced", at(30)),
     ]);
-    const input = { ...replayInput(bucket), untilMs: UNTIL_MS + 500 };
+    const input = replayInput(bucket);
     const dry = await run(db, replayCireRecords({ ...input, dryRun: true }));
     const live = await run(db, replayCireRecords(input));
     for (const result of [dry, live]) {
@@ -1018,7 +1018,7 @@ describe("a guest's unsubscribe, replayed on the restored rows", () => {
     expect(await operatorEntries(bucket)).toEqual([]);
   });
 
-  it("P2 an account's unsubscribe stops the account's links made before the restore finished, and none made since", async () => {
+  it("P2 an account's unsubscribe stops the account's links made before it, and none made since", async () => {
     const db = makeDb();
     weddingOf(db, W);
     await addSeat(db, W, "gst_a", ADA);
@@ -1062,7 +1062,7 @@ describe("a guest's unsubscribe, replayed on the restored rows", () => {
     expect(addressOf(db, "gst_b")).toBe("bo@example.test");
   });
 
-  it("P3 an address its guest gave in or after the second the restore finished stays, and the mailbox is still stopped; one the hosts gave since is cleared", async () => {
+  it("P3 an address its guest gave after the unsubscribe stays, and the mailbox is still stopped; one the hosts gave since is cleared", async () => {
     const db = makeDb();
     weddingOf(db, W);
     await addSeat(db, W, "gst_a", ADA, { source: "guest", consentAt: new Date(UNTIL_MS) });
@@ -1092,6 +1092,32 @@ describe("a guest's unsubscribe, replayed on the restored rows", () => {
         at: seconds(at(20)),
       },
     ]);
+  });
+
+  it("P3b an unsubscribe in the minute before the restore point takes what was there then, and leaves an address its guest gave and a link made between it and the restore point", async () => {
+    const before = new Date(SINCE_MS - 40 * S);
+    const between = new Date(SINCE_MS - 10 * S);
+    const db = makeDb();
+    weddingOf(db, W);
+    await addSeat(db, W, "gst_gave_before", ADA, { source: "guest", consentAt: before });
+    await addSeat(db, W, "gst_gave_between", ADA, { source: "guest", consentAt: between });
+    await addSeat(db, W, "gst_linked_before", null);
+    await addSeat(db, W, "gst_linked_between", null);
+    link(db, W, "gst_linked_before", "acc_x", ACCT, before);
+    link(db, W, "gst_linked_between", "acc_x", ACCT, between);
+    const { bucket } = await bucketWith([
+      unsubscribeRecord(W, await hashIn(W, ADA), null, SINCE_MS - 30 * S),
+      unsubscribeRecord(W, await hashIn(W, ACCT), "acc_x", SINCE_MS - 25 * S),
+    ]);
+
+    expect(tallyAll(await replayAll(db, bucket))).toEqual({ guest_unsubscribed: { applied: 2 } });
+    expect(addressOf(db, "gst_gave_before")).toBeNull();
+    expect(addressOf(db, "gst_gave_between")).toBe(ADA);
+    expect(linksOf(db).map(({ id, mailStoppedAt }) => ({ id, mailStoppedAt }))).toEqual([
+      { id: "gal_gst_linked_before", mailStoppedAt: seconds(SINCE_MS - 25 * S) },
+      { id: "gal_gst_linked_between", mailStoppedAt: null },
+    ]);
+    expect(stops(db, W).map((stop) => stop.hash)).toContain(mailboxKey(await hashIn(W, ADA)));
   });
 
   it("P4 moves no time back: a later mailbox, seat and link row keep their time, and a seat's row under no seat keeps its earlier one", async () => {

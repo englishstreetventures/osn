@@ -263,7 +263,7 @@ type CireReplayError =
 
 const sec = (ms: number): number => Math.floor(ms / 1_000);
 
-const restoreFinished = (untilMs: number): Date => new Date(Math.ceil(untilMs / 1_000) * 1_000);
+const secondAfter = (atMs: number): Date => new Date(Math.ceil(atMs / 1_000) * 1_000);
 
 const SUBJECT = {
   account: "account:",
@@ -821,7 +821,7 @@ const applyGuest = (subject: ReplaySubject<GuestRecord>, step: SubjectStep) =>
     const guestId = idOf(subject.id);
     const newest = subject.records[subject.records.length - 1]!.record;
     const db = yield* DbService;
-    const finished = restoreFinished(step.untilMs);
+    const keepFrom = secondAfter(newest.at);
     let refused: boolean;
     let changed: boolean;
     if (step.dryRun) {
@@ -840,12 +840,12 @@ const applyGuest = (subject: ReplaySubject<GuestRecord>, step: SubjectStep) =>
         row?.email != null &&
         row.source === "guest" &&
         row.consentAt !== null &&
-        row.consentAt >= finished;
+        row.consentAt >= keepFrom;
       refused = row === undefined || givenLater;
       changed = row !== undefined && row.email !== null && !givenLater;
     } else {
       const now = new Date(newest.at);
-      const restored = restoredAddress(finished);
+      const restored = restoredAddress(keepFrom);
       const [, , cleared, standing] = yield* guestQuery(() =>
         commitBatchResults(db, [
           leaveUnsubscribesStatement(db, { weddingId: newest.weddingId, guestId }, restored),
@@ -904,7 +904,7 @@ const applyUnsubscribe = (subject: ReplaySubject<UnsubscribeRecord>, step: Subje
         db,
         { weddingId, mailboxes: [mailbox], spellings, osnAccountId },
         new Date(newest.at),
-        { finished: restoreFinished(step.untilMs) },
+        { keepFrom: secondAfter(newest.at) },
       );
       const results = yield* unsubscribeQuery(() => commitBatchResults(db, batch.statements));
       changed = batch.answer(results).written > 0;
