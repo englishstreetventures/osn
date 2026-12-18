@@ -1,0 +1,76 @@
+/* The seating module's List ↔ Floor switch (`lib/seating-swap.ts`).
+ *
+ * The switch runs inside `document.startViewTransition`. The parts both views
+ * show keep a name of their own, so each holds its place, or slides to its new
+ * one when the add-table form above it comes or goes; the rest of the panel —
+ * the table cards or the room — cross-fades in the root picture. The view bar
+ * and the phone's tab bar are named too: their old picture is dropped and the
+ * live one shows at once, above every moving part, so the tab glass glides as
+ * it always does and no part slides over a bar.
+ *
+ * Scoped to `:root.cire-seating-swap`, which the script sets only while its own
+ * transition runs, so the theme cross-fade (`styles/global.css`) and the Gilded
+ * wave never meet these names or rules. Timing sits inside `no-preference`: the
+ * reduced-motion switch reaches no pseudo-element, and the script starts no
+ * transition under `reduce` anyway.
+ */
+
+:root.cire-seating-swap [data-seating-part="event"] {
+  view-transition-name: cire-seating-event;
+}
+
+:root.cire-seating-swap [data-seating-part="plan"] {
+  view-transition-name: cire-seating-plan;
+}
+
+:root.cire-seating-swap [data-seating-part="summary"] {
+  view-transition-name: cire-seating-summary;
+}
+
+:root.cire-seating-swap [data-seating-part="status"] {
+  view-transition-name: cire-seating-status;
+}
+
+:root.cire-seating-swap [data-seating-part="review"] {
+  view-transition-name: cire-seating-review;
+}
+
+:root.cire-seating-swap [data-seating-part="unseated"] {
+  view-transition-name: cire-seating-unseated;
+}
+
+:root.cire-seating-swap [data-view-bar] {
+  view-transition-name: cire-seating-bar;
+}
+
+:root.cire-seating-swap nav[data-tab-bar] {
+  view-transition-name: cire-seating-tab-bar;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root.cire-seating-swap::view-transition-group(*) {
+    animation-duration: var(--dur-base);
+    animation-timing-function: var(--ease-in-out);
+  }
+
+  :root.cire-seating-swap::view-transition-old(*),
+  :root.cire-seating-swap::view-transition-new(*) {
+    animation-duration: var(--dur-base);
+    animation-timing-function: var(--ease-out);
+  }
+
+  :root.cire-seating-swap::view-transition-group(cire-seating-bar),
+  :root.cire-seating-swap::view-transition-group(cire-seating-tab-bar) {
+    z-index: 1;
+  }
+
+  :root.cire-seating-swap::view-transition-old(cire-seating-bar),
+  :root.cire-seating-swap::view-transition-old(cire-seating-tab-bar) {
+    display: none;
+  }
+
+  :root.cire-seating-swap::view-transition-new(cire-seating-bar),
+  :root.cire-seating-swap::view-transition-new(cire-seating-tab-bar) {
+    animation: none;
+  }
+}
