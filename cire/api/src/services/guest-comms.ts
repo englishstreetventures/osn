@@ -402,6 +402,7 @@ const deliver = (
   plans: readonly Deliverable[],
   opening: readonly LogRow[],
   before: readonly BatchItem<"sqlite">[],
+  restoreStopped: Effect.Effect<boolean>,
 ): Effect.Effect<LogRow[], GuestCommsWriteError, DbService> =>
   Effect.gen(function* () {
     const db = yield* DbService;
@@ -413,6 +414,18 @@ const deliver = (
     for (let n = 0; n * RESEND_BATCH < plans.length; n += 1) {
       const batch = plans.slice(n * RESEND_BATCH, (n + 1) * RESEND_BATCH);
       const later = plans.slice((n + 1) * RESEND_BATCH);
+      if (n > 0 && (yield* restoreStopped)) {
+        const rows = unsentRows([...batch, ...later], kind, {
+          result: "not_sent",
+          reason: "send_stopped",
+        });
+        ended.push(...rows);
+        resting.push(...rows);
+        yield* Effect.logWarning("guest comms paused by the restore stop").pipe(
+          Effect.annotateLogs({ kind, batch: n, left: batch.length + later.length }),
+        );
+        break;
+      }
       const written = yield* Effect.tryPromise(() =>
         Promise.all(batch.map((p) => writeMessages(writer, p))),
       ).pipe(Effect.option);
@@ -560,7 +573,9 @@ export const guestCommsService = {
    *
    * Nothing is read, written or mailed while the restore's stop stands or
    * cannot be read ({@link GuestCommsPaused}): until the replay has run, the
-   * database may hold an address someone unsubscribed.
+   * database may hold an address someone unsubscribed. The stop is read again
+   * before each batch after the first; found then, the send stops there, as at
+   * a rate limit, and that batch and the rest are logged `not_sent`.
    */
   send(
     request: GuestCommsRequest,
@@ -572,8 +587,11 @@ export const guestCommsService = {
   > {
     return Effect.gen(function* () {
       const now = options.now ?? new Date();
-      const stop = yield* restoreStopState({ ...options.restoreStop, nowMs: now.getTime() });
-      if (stop.stopped) {
+      const restoreStopped = restoreStopState({
+        ...options.restoreStop,
+        nowMs: now.getTime(),
+      }).pipe(Effect.map((stop) => stop.stopped));
+      if (yield* restoreStopped) {
         yield* Effect.logWarning("guest comms paused by the restore stop").pipe(
           Effect.annotateLogs({ kind: request.kind }),
         );
@@ -619,6 +637,7 @@ export const guestCommsService = {
           pending,
           skips,
           renew,
+          restoreStopped,
         );
       }
 

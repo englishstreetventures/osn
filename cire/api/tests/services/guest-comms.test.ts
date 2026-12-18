@@ -1003,6 +1003,38 @@ describe("guestCommsService.send — the restore stop", () => {
       ]);
     }
   });
+
+  it("T4 a stop put up, or a bucket that stops answering, while a send runs stops it before its next batch, and logs the rest not sent", async () => {
+    const db = freshDb();
+    await many(db, 150);
+    const bucket = memoryDeletionRecordBucket();
+    const { calls, layer } = fakeKeyedEmail(async (call, inputs) => {
+      if (call === 0) await bucket.put(SWEEP_STOP_KEY, "restore\n");
+      return acceptAll(inputs);
+    });
+    let result: Awaited<ReturnType<typeof send>> | undefined;
+    const lines = await captureLogs(async () => {
+      result = await send(db, layer, request(), { restoreStop: { bucket, deployed: true } });
+    });
+    expect(calls.map((c) => c.inputs.length)).toEqual([100]);
+    expect(results(db)).toEqual({ "sent/": 100, "not_sent/send_stopped": 50 });
+    expect(result!.outcomes.filter((o) => o.result === "not_sent")).toHaveLength(50);
+    expect(lines).toContain("guest comms paused by the restore stop");
+
+    const later = freshDb();
+    await many(later, 150);
+    let heads = 0;
+    const failing = {
+      head: () =>
+        heads++ === 0 ? Promise.resolve(null) : Promise.reject(new Error("R2 unavailable")),
+    };
+    const second = fakeKeyedEmail();
+    await send(later, second.layer, request(), {
+      restoreStop: { bucket: failing, deployed: true },
+    });
+    expect(second.calls.map((c) => c.inputs.length)).toEqual([100]);
+    expect(results(later)).toEqual({ "sent/": 100, "not_sent/send_stopped": 50 });
+  });
 });
 
 describe("guestCommsService.send — what the provider answers", () => {
