@@ -1,4 +1,3 @@
-import { CONTROL_HEIGHT } from "@shared/ui/ui/control";
 import { Field } from "@shared/ui/ui/field";
 import "@testing-library/jest-dom/vitest";
 import type { JSX } from "@solidjs/web";
@@ -735,10 +734,9 @@ describe("UsernameInput", () => {
     const box = input.parentElement!;
     expect([
       box.classList.contains("w-40"),
-      box.classList.contains("base:rounded-ui-field"),
       box.contains(getByText("@")),
       input.classList.contains("w-40"),
-    ]).toEqual([true, true, true, false]);
+    ]).toEqual([true, true, false]);
   });
 
   it("the @ is hidden from assistive tech and not in the value", () => {
@@ -748,8 +746,9 @@ describe("UsernameInput", () => {
     ));
     const input = getByRole("textbox") as HTMLInputElement;
     expect(getByText("@")).toHaveAttribute("aria-hidden", "true");
+    expect(input.value).toBe("");
     fireEvent.input(input, { target: { value: "alice" } });
-    expect([input.value, typed]).toEqual(["alice", ["alice"]]);
+    expect(typed).toEqual(["alice"]);
   });
 
   it("combobox attributes and handlers reach the input", () => {
@@ -829,16 +828,6 @@ describe("UsernameInput", () => {
       "alice",
       " ",
     ]);
-  });
-
-  it("size reaches the box, not the input", () => {
-    const { getByRole } = render(() => <UsernameInput size="form" />);
-    const input = getByRole("textbox");
-    const height = CONTROL_HEIGHT.form;
-    expect([
-      input.parentElement!.classList.contains(height),
-      input.classList.contains(height),
-    ]).toEqual([true, false]);
   });
 
   it("the face's markup lands on the input", () => {

@@ -238,6 +238,42 @@ describe("the box", () => {
     expect(box.getBoundingClientRect().height).toBe(34);
   });
 
+  it("takes a plain ink Input's edge, well and type size at fill ink", () => {
+    render(() => (
+      <Ramp ramp="dark">
+        <UsernameInput fill="ink" aria-label="Handle" />
+        <Input fill="ink" aria-label="Plain" />
+        <UsernameInput aria-label="Ground" />
+      </Ramp>
+    ));
+    const { box } = parts();
+    const plain = screen.getByRole("textbox", { name: "Plain" });
+    const read = (el: Element) => {
+      const style = getComputedStyle(el);
+      return [style.borderTopColor, style.backgroundColor, style.fontSize];
+    };
+    expect(read(box)).toEqual(read(plain));
+    expect(read(box)).not.toEqual(
+      read(screen.getByRole("textbox", { name: "Ground" }).parentElement!),
+    );
+  });
+
+  it("takes a plain claim Input's sides, tracking and type size at face claim", () => {
+    render(() => (
+      <Ramp ramp="dark">
+        <UsernameInput face="claim" aria-label="Handle" />
+        <Input face="claim" aria-label="Plain" />
+      </Ramp>
+    ));
+    const { box } = parts();
+    const plain = screen.getByRole("textbox", { name: "Plain" });
+    const read = (el: Element) => {
+      const style = getComputedStyle(el);
+      return [style.paddingLeft, style.letterSpacing, style.fontSize];
+    };
+    expect(read(box)).toEqual(read(plain));
+  });
+
   it("takes cire's 14px field corner", () => {
     render(() => (
       <Ramp ramp="dark">
