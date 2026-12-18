@@ -68,4 +68,62 @@ describe("UsernameInput", () => {
     renderUsername();
     expect(screen.getByRole("textbox").id).toBe("handle");
   });
+
+  it("the @ sits inside the box", () => {
+    renderUsername();
+    const at = screen.getByText("@");
+    const box = at.closest('[class~="base:rounded-ui-field"]');
+    expect(box).not.toBeNull();
+    expect(box!.contains(screen.getByRole("textbox"))).toBe(true);
+  });
+
+  it("the @ is hidden from assistive tech and not in the value", () => {
+    const { onInput } = renderUsername();
+    expect(screen.getByText("@").getAttribute("aria-hidden")).toBe("true");
+    fireEvent.input(screen.getByRole("textbox"), { target: { value: "alice" } });
+    expect(onInput).toHaveBeenLastCalledWith("alice");
+    expect((screen.getByRole("textbox") as HTMLInputElement).value).toBe("alice");
+  });
+
+  it("a caller's ref and native attributes reach the input", () => {
+    let got: HTMLInputElement | undefined;
+    render(() => (
+      <UsernameInput
+        ref={(el: HTMLInputElement) => (got = el)}
+        id="own"
+        required
+        aria-describedby="hint"
+        spellcheck="false"
+        enterkeyhint="go"
+        value=""
+        onInput={() => {}}
+      />
+    ));
+    const input = screen.getByRole("textbox") as HTMLInputElement;
+    expect(got).toBe(input);
+    expect([
+      input.id,
+      input.required,
+      input.getAttribute("aria-describedby"),
+      input.getAttribute("spellcheck"),
+      input.getAttribute("enterkeyhint"),
+    ]).toEqual(["own", true, "hint", "false", "go"]);
+  });
+
+  it("a placeholder of one space is supplied when the caller gives none, and the caller's wins", () => {
+    render(() => (
+      <>
+        <UsernameInput aria-label="none" value="" onInput={() => {}} />
+        <UsernameInput aria-label="own" placeholder="alice" value="" onInput={() => {}} />
+        <UsernameInput aria-label="empty" placeholder="" value="" onInput={() => {}} />
+      </>
+    ));
+    const placeholder = (name: string) =>
+      screen.getByRole("textbox", { name }).getAttribute("placeholder");
+    expect([placeholder("none"), placeholder("own"), placeholder("empty")]).toEqual([
+      " ",
+      "alice",
+      " ",
+    ]);
+  });
 });

@@ -29,6 +29,10 @@ type InputProps = Omit<SafeProps<"input">, "size"> & {
 const FILE =
   "base:file:border-0 base:file:bg-transparent base:file:text-ui-base base:file:font-medium";
 
+/**
+ * The markup a face adds to the `<input>` it sets: the claim code turns off
+ * spelling help and asks a phone for capitals. A caller's own attribute wins.
+ */
 const FACE_ATTRIBUTES = {
   text: {},
   code: {},
@@ -47,5 +51,5 @@ const Input: Component<InputProps> = (props) => {
   );
 };
 
-export { Input };
+export { FACE_ATTRIBUTES, Input };
 export type { InputProps };
