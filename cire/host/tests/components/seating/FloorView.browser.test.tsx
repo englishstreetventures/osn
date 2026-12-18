@@ -1,6 +1,6 @@
 import { contrastRatio, WCAG_TEXT_MIN, WCAG_UI_MIN } from "@cire/theme";
 import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
 import "../../../src/styles/global.css";
@@ -448,6 +448,8 @@ describe("the floor plan in Chromium", () => {
   it("lets the height cap set a short wide room's scale, and follows the window as it grows", async () => {
     await page.viewport(1280, 700);
     await theme("light");
+    document.documentElement.style.overflowY = "scroll";
+    onTestFinished(() => document.documentElement.style.removeProperty("overflow-y"));
     renderFloor({
       room: { ratio: "3:2", widthCm: 1200, lengthCm: 800 },
       tables: [
@@ -469,10 +471,16 @@ describe("the floor plan in Chromium", () => {
       };
     };
     expect(fits(700)).toEqual({ height: 490, cap: 490, narrower: true, scrolls: false });
+    const wide = frame().clientWidth;
+    await new Promise((settled) => requestAnimationFrame(() => requestAnimationFrame(settled)));
 
     await page.viewport(1280, 900);
     await waitFor(() => expect(fits(900).height).toBe(630));
     expect(fits(900)).toEqual({ height: 630, cap: 630, narrower: true, scrolls: false });
+    expect(
+      frame().clientWidth,
+      "the frame keeps its width, so only the window's resize reads the cap",
+    ).toBe(wide);
     await page.screenshot({ path: `${ARTIFACTS}/floor-real-size-flags.png` });
   });
 
