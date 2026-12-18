@@ -1006,7 +1006,7 @@ describe("guestCommsService.send — the restore stop", () => {
 
   it("T4 a stop put up, or a bucket that stops answering, while a send runs stops it before its next batch, and logs the rest not sent", async () => {
     const db = freshDb();
-    await many(db, 150);
+    await many(db, 250);
     const bucket = memoryDeletionRecordBucket();
     const { calls, layer } = fakeKeyedEmail(async (call, inputs) => {
       if (call === 0) await bucket.put(SWEEP_STOP_KEY, "restore\n");
@@ -1017,9 +1017,11 @@ describe("guestCommsService.send — the restore stop", () => {
       result = await send(db, layer, request(), { restoreStop: { bucket, deployed: true } });
     });
     expect(calls.map((c) => c.inputs.length)).toEqual([100]);
-    expect(results(db)).toEqual({ "sent/": 100, "not_sent/send_stopped": 50 });
-    expect(result!.outcomes.filter((o) => o.result === "not_sent")).toHaveLength(50);
-    expect(lines).toContain("guest comms paused by the restore stop");
+    expect(results(db)).toEqual({ "sent/": 100, "not_sent/send_stopped": 150 });
+    expect(result!.outcomes.filter((o) => o.result === "not_sent")).toHaveLength(150);
+    expect(lines).toContain(
+      'guest comms paused by the restore stop {"kind":"save_the_date","batch":1,"left":150}',
+    );
 
     const later = freshDb();
     await many(later, 150);
