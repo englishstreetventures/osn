@@ -14,7 +14,7 @@ import {
   maybeTransformStyle,
   SortableProvider,
 } from "@shared/sortable";
-import { Chip, type ChipTone } from "@shared/ui/ui/chip";
+import { Chip } from "@shared/ui/ui/chip";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -36,6 +36,8 @@ import {
   createUniqueId,
   flush,
   For,
+  lazy,
+  Loading,
   onSettled,
   Show,
   untrack,
@@ -54,7 +56,7 @@ import {
   nextPlanName,
   planReview,
   refusalMessage,
-  type RsvpBadge,
+  RSVP_BADGE_TONE,
   rsvpBadge,
   type SeatingChart,
   type SeatingGuest,
@@ -67,22 +69,27 @@ import {
   unseatedMessage,
   seatingApi,
 } from "../lib/seating-api";
+import { swapSeatingView } from "../lib/seating-swap";
 import { sameButOrder } from "../lib/sortable-rows";
 import { haptic } from "../lib/touch-feedback";
 import { DownloadButton } from "./CsvExportButton";
 import { FilterSelect } from "./FilterField";
+import PanelLoading from "./PanelLoading";
 import ReorderControls from "./ReorderControls";
+import { GUEST_NAME_CLASS, GUEST_ROW_CLASS } from "./seating/row-class";
+
+import "./seating/seating-swap.css";
+
+const FloorView = lazy(() => import("./seating/FloorView"));
+
+type SeatingViewName = "list" | "floor";
 
 const PLACE_CLASS = `${cardClass({ padding: "sm" })} transition-ui-colors duration-(--dur-fast) ease-(--ease-out)`;
 
 const NOT_SEATED = "not-seated";
 
-const BADGE_TONE = {
-  Declined: "danger",
-  "Invite withdrawn": "danger",
-  Maybe: "accent",
-  "No reply": "neutral",
-} as const satisfies Record<RsvpBadge, ChipTone>;
+const CLEAR_OF_STACK =
+  "[&_:is(button,input,select,textarea,a,[tabindex])]:scroll-mt-[calc(var(--chrome-h)+var(--bar-h,0px)+0.5rem)]";
 
 interface SeatingViewProps {
   weddingId: string;
@@ -91,6 +98,8 @@ interface SeatingViewProps {
   canEdit: boolean;
   /** Owner: may download the venue file. */
   canManage: boolean;
+  /** The list of tables and their guests, or the plan drawn as a room. */
+  view?: SeatingViewName;
 }
 
 /**
@@ -108,6 +117,10 @@ interface SeatingViewProps {
  * cannot scroll the page mid-gesture. Every change is said in the status line, which is also the
  * live region. Tables are re-ordered in "Arrange tables", a uniform list where
  * the sortable package's keyboard path applies as it does everywhere else.
+ *
+ * The floor view draws the same plan as a room, read-only, beside the same
+ * "Not seated" column: the list's add-table form, "Arrange tables" and table
+ * cards give way to it. Printing prints the list either way.
  *
  * State is the view's own: it is dropped with the view, so it holds a wedding's
  * guest names only while the chart is on screen.
@@ -194,6 +207,19 @@ export default function SeatingView(props: SeatingViewProps) {
     return byTable;
   });
   const seatedCount = (tableId: string) => guestsAt().get(tableId)?.length ?? 0;
+
+  const asked = (): SeatingViewName => props.view ?? "list";
+  const [shown, setShown] = createSignal<SeatingViewName>(untrack(asked));
+  const floor = () => shown() === "floor";
+  async function showView(next: SeatingViewName) {
+    await (next === "floor" ? FloorView.preload().catch(() => undefined) : undefined);
+    if (asked() !== next || shown() === next) return;
+    swapSeatingView(() => {
+      setShown(asked());
+      flush();
+    });
+  }
+  createEffect(asked, (next) => void showView(next));
 
   const summary = createMemo(() => {
     const guests = chart()?.guests ?? [];
@@ -632,7 +658,7 @@ export default function SeatingView(props: SeatingViewProps) {
   }
 
   return (
-    <div class="flex flex-col gap-6">
+    <div class={`flex flex-col gap-6 ${CLEAR_OF_STACK}`}>
       <Show
         when={sortedEvents().length > 0}
         fallback={
@@ -651,7 +677,7 @@ export default function SeatingView(props: SeatingViewProps) {
           </Show>
         }
       >
-        <div class="flex flex-col gap-2">
+        <div data-seating-part="event" class="flex flex-col gap-2">
           <div class="flex flex-wrap items-end justify-between gap-4">
             <Field label="Event">
               {(field) => (
@@ -697,7 +723,11 @@ export default function SeatingView(props: SeatingViewProps) {
 
         <Show when={chart()?.plans.length ? chart() : null}>
           {(current) => (
-            <section aria-label="Seating plans" class="flex flex-col gap-2">
+            <section
+              aria-label="Seating plans"
+              data-seating-part="plan"
+              class="flex flex-col gap-2"
+            >
               <Show
                 when={renaming()}
                 fallback={
@@ -713,7 +743,10 @@ export default function SeatingView(props: SeatingViewProps) {
                         >
                           <For each={current().plans}>
                             {(plan) => (
-                              <option value={plan.id}>
+                              <option
+                                value={plan.id}
+                                selected={plan.id === (current().planId ?? current().plans[0]?.id)}
+                              >
                                 {plan.selected ? `${plan.name} (in use)` : plan.name}
                               </option>
                             )}
@@ -820,17 +853,21 @@ export default function SeatingView(props: SeatingViewProps) {
               </p>
             }
           >
-            <p class="font-body text-text text-ui-sm" data-numeric>
+            <p data-seating-part="summary" class="font-body text-text text-ui-sm" data-numeric>
               {summary()}
             </p>
           </Show>
-          <output aria-live="polite" class="font-body text-gold-ink text-ui-sm block min-h-5">
+          <output
+            aria-live="polite"
+            data-seating-part="status"
+            class="font-body text-gold-ink text-ui-sm block min-h-5"
+          >
             {status()}
           </output>
         </div>
 
         <Show when={chart() && reviewCount() > 0}>
-          <Notice tone="warn">
+          <Notice tone="warn" data-seating-part="review">
             <section aria-labelledby="seating-review-heading" class="flex flex-col gap-1">
               <h3 id="seating-review-heading" class="font-medium">
                 {`Needs review: ${reviewCount()} ${reviewCount() === 1 ? "guest" : "guests"} in this plan`}
@@ -850,7 +887,7 @@ export default function SeatingView(props: SeatingViewProps) {
         <Show when={chart()}>
           {(current) => (
             <>
-              <Show when={props.canEdit}>
+              <Show when={props.canEdit && !floor()}>
                 <form class={FIELD_BAR_CLASS} onSubmit={addTable}>
                   <Field label="Table name">
                     {(field) => (
@@ -925,6 +962,7 @@ export default function SeatingView(props: SeatingViewProps) {
                   <Place
                     id={NOT_SEATED}
                     title="Not seated"
+                    part="unseated"
                     class="self-start"
                     guests={guestsAt().get(NOT_SEATED) ?? []}
                     tables={tables()}
@@ -932,40 +970,58 @@ export default function SeatingView(props: SeatingViewProps) {
                     canEdit={props.canEdit}
                     onSeat={seat}
                   />
-                  <div class="flex flex-col gap-4">
+                  <div data-seating-part="main" class="flex min-w-0 flex-col gap-4">
                     <Show
                       when={tables().length > 0}
                       fallback={
                         <EmptyState
                           title="No tables yet"
                           description={
-                            props.canEdit
-                              ? "Add a table, then drag guests onto it or choose their table from their menu."
-                              : "Nobody has set out tables for this event yet."
+                            !props.canEdit
+                              ? "Nobody has set out tables for this event yet."
+                              : floor()
+                                ? "Add tables in List, and they show here in the room."
+                                : "Add a table, then drag guests onto it or choose their table from their menu."
                           }
                         />
                       }
                     >
-                      <For each={tableIds()}>
-                        {(id) => (
-                          <Show when={tableRow(id)()} keyed>
-                            {(table) => (
-                              <Place
-                                id={table.id}
-                                title={table.name}
-                                table={table}
-                                guests={guestsAt().get(table.id) ?? []}
-                                tables={tables()}
-                                seatedCount={seatedCount}
-                                canEdit={props.canEdit}
-                                onSeat={seat}
-                                onSave={(patch) => saveTable(table, patch)}
-                                onDelete={() => void deleteTable(table)}
-                              />
-                            )}
-                          </Show>
-                        )}
-                      </For>
+                      <Show when={floor()}>
+                        <Loading fallback={<PanelLoading />}>
+                          <FloorView
+                            planKey={`${current().event.id}:${current().planId ?? ""}`}
+                            planName={shownPlan()?.name ?? current().event.name}
+                            room={
+                              shownPlan()?.room ?? { ratio: "3:2", widthCm: null, lengthCm: null }
+                            }
+                            tables={tables()}
+                            guestsAt={guestsAt()}
+                            features={current().features}
+                          />
+                        </Loading>
+                      </Show>
+                      <Show when={!floor()}>
+                        <For each={tableIds()}>
+                          {(id) => (
+                            <Show when={tableRow(id)()} keyed>
+                              {(table) => (
+                                <Place
+                                  id={table.id}
+                                  title={table.name}
+                                  table={table}
+                                  guests={guestsAt().get(table.id) ?? []}
+                                  tables={tables()}
+                                  seatedCount={seatedCount}
+                                  canEdit={props.canEdit}
+                                  onSeat={seat}
+                                  onSave={(patch) => saveTable(table, patch)}
+                                  onDelete={() => void deleteTable(table)}
+                                />
+                              )}
+                            </Show>
+                          )}
+                        </For>
+                      </Show>
                     </Show>
                   </div>
                 </div>
@@ -1033,6 +1089,7 @@ function Place(props: {
   onSeat: (guest: SeatingGuest, tableId: string | null, giveChair?: boolean) => Promise<void>;
   onSave?: (patch: { name: string; capacity: number }) => Promise<boolean>;
   onDelete?: () => void;
+  part?: "unseated";
   class?: string;
 }) {
   const zone = createDroppable(props.id);
@@ -1059,6 +1116,7 @@ function Place(props: {
       aria-labelledby={editing() ? undefined : headingId}
       aria-label={editing() ? props.title : undefined}
       data-table-id={props.table?.id}
+      data-seating-part={props.part}
       data-over={zone.isOver() ? "true" : "false"}
       class={[`${PLACE_CLASS} ${props.class ?? ""}`, { "border-gold bg-gold/10": zone.isOver() }]}
     >
@@ -1208,10 +1266,7 @@ function GuestRow(props: {
     <li
       ref={item.ref}
       style={maybeTransformStyle(item.transform())}
-      class={[
-        "bg-surface flex flex-wrap items-center gap-x-2 gap-y-1 rounded-sm px-2 py-1.5",
-        { "relative z-30 shadow-(--elev-2)": item.isActiveDraggable() },
-      ]}
+      class={[GUEST_ROW_CLASS, { "relative z-30 shadow-(--elev-2)": item.isActiveDraggable() }]}
     >
       <Show when={props.canEdit && !props.guest.withdrawn}>
         <button
@@ -1225,7 +1280,7 @@ function GuestRow(props: {
           ⠿
         </button>
       </Show>
-      <span class="font-body text-text text-ui-sm min-w-32 flex-1 truncate">{name()}</span>
+      <span class={GUEST_NAME_CLASS}>{name()}</span>
       <Show when={chairLabel(props.guest)}>
         {(chair) => (
           <span class="font-body text-text-muted text-ui-xs shrink-0" data-numeric data-chair>
@@ -1235,7 +1290,7 @@ function GuestRow(props: {
       </Show>
       <Show when={badge()}>
         {(word) => (
-          <Chip variant="outline" tone={BADGE_TONE[word()]} data-rsvp-badge>
+          <Chip variant="outline" tone={RSVP_BADGE_TONE[word()]} data-rsvp-badge>
             {word()}
           </Chip>
         )}

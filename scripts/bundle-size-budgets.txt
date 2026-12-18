@@ -172,7 +172,11 @@ cire/invites   worker  245700   # measured 245679
 # cire/host imports, after the line above was measured on a7bf19ac6 (608 B), and @cire/ui's UsernameInput takes the
 # same box (609 B). Merged with main at 7dff2eb82, the branch measured 582568 B on this machine. The threshold is the
 # measured total.
-cire/host      static  582568   # measured 582568
+# cire/host is then raised by 12450 B for the seating floor view (englishstreetventures/osn#2906, 2026-12-19): the
+# room drawn from the plan with its tables, chairs, reply marks and spacing checks, and the List-to-Floor view
+# transition. Merged with main at 4a7946eea, after #2913 merged, the branch measured 595018 B on this machine; all of
+# the growth over the line above is this branch's. The threshold is the measured total.
+cire/host      static  595018   # measured 595018
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own

@@ -27,7 +27,7 @@ import {
   writeRow,
 } from "../support/fixtures";
 
-const { weddingId, slug, eventId, planId, planName, tables, party, ada, bo, cy, questions } =
+const { weddingId, slug, eventId, planId, planName, tables, party, hall, ada, bo, cy, questions } =
   CIRE_ORGANISER.seating;
 const WEDDING_API = `${ORIGINS.cireApi}/api/organiser/weddings/${weddingId}`;
 
@@ -1518,6 +1518,162 @@ test("cire-seating", async ({ page, flow, context }) => {
   );
   flow.check("no seat moved in the copy", CHANGED, plansInDb()[COPY]?.seats ?? "missing");
 
+  const floorPlan = (name: string) => page.getByRole("group", { name: `Floor plan, ${name}` });
+  const onFloor = (plan: Locator, name: string) =>
+    plan.getByRole("button", { name: new RegExp(`^${name},`) });
+  const floor = await flow.step(`see ${planName} on the floor`, async () => {
+    await page.getByRole("tab", { name: "Floor" }).click();
+    await expect(page).toHaveURL(new RegExp(`#/w/${weddingId}/seating/floor$`));
+    const plan = floorPlan(planName);
+    await expect(plan).toBeVisible();
+    const one = onFloor(plan, tables.one);
+    const drawn = await plan
+      .getByRole("button")
+      .evaluateAll((buttons) => buttons.map((b) => b.getAttribute("aria-label") ?? ""));
+    const placed = (await page.locator("[data-unplaced-line]").textContent()) ?? "";
+    const problems = await page.locator("[data-spacing-problems]").count();
+    await one.focus();
+    await page.keyboard.press("Enter");
+    const panel = page.locator("[data-floor-panel]");
+    await expect(panel.getByRole("heading", { name: tables.one })).toBeVisible();
+    const rows = (await panel.locator("li").allTextContents())
+      .slice(0, 2)
+      .map((row) => row.replace(/\s+/g, " ").trim());
+    const names = await plan.locator("[data-names] [data-name-label]").allTextContents();
+    const pressed = (await one.getAttribute("aria-pressed")) ?? "missing";
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.screenshot({
+      path: resolve(SCREENSHOT_DIR, "cire-seating--floor.png"),
+      animations: "disabled",
+      fullPage: true,
+    });
+    await page.reload();
+    await expect(floorPlan(planName)).toBeVisible();
+    const kept =
+      (await page.getByRole("tab", { name: "Floor" }).getAttribute("aria-selected")) ?? "missing";
+    return { drawn, placed, problems, rows, names, pressed, kept };
+  });
+  flow.check(
+    "the floor draws both tables, each named by its fill",
+    [`${tables.one}, round, 2 of 4 seated, 1 declined`, `${tables.two}, round, 1 of 4 seated`].join(
+      " | ",
+    ),
+    floor.drawn.join(" | "),
+  );
+  flow.check(
+    "neither table has a place yet, so both are drawn where they fit",
+    "2 tables are not placed yet: shown where they fit. List shows every table and who sits at it.",
+    floor.placed,
+  );
+  flow.check("tables drawn where they fit raise no spacing problem", 0, floor.problems);
+  flow.check(`Enter selects ${tables.one}`, "true", floor.pressed);
+  flow.check(
+    `${tables.one}'s chairs, in words`,
+    [`Seat 1 ${ada.name}`, `Seat 2 ${bo.name} Declined`].join(" | "),
+    floor.rows.join(" | "),
+  );
+  flow.check(`${tables.one}'s first names beside its chairs`, "Ada | Bo", floor.names.join(" | "));
+  flow.check("a reload keeps the floor", "true", floor.kept);
+
+  const real = await flow.step(`see ${hall.plan}, a real room, on the floor`, async () => {
+    await openPlan(page, hall.plan);
+    const plan = floorPlan(hall.plan);
+    await expect(plan).toBeVisible();
+    const at = async (name: string) => {
+      const box = (await onFloor(plan, name)
+        .locator(":scope > rect, :scope > circle")
+        .nth(1)
+        .boundingBox())!;
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    };
+    const [long, round, top] = [await at(hall.long), await at(hall.round), await at(hall.top)];
+    const drawnAs = async (name: string) =>
+      (await plan.getByRole("img", { name, exact: true }).locator(":scope > rect").boundingBox())!;
+    const dance = await drawnAs(hall.dance);
+    const doors = await drawnAs(hall.doors);
+    const doorsWord = (await plan
+      .getByRole("img", { name: hall.doors, exact: true })
+      .locator("text")
+      .boundingBox())!;
+    const danceRatio = dance.width / dance.height;
+    const walls = (await plan.locator("[data-room]").boundingBox())!;
+    const problems = page.locator("[data-spacing-problems]");
+    const heading = (await problems.getByRole("heading").textContent()) ?? "";
+    const lines = await problems.locator("li").allTextContents();
+    const room = (await page.locator("[data-room-line]").textContent()) ?? "";
+    const picked =
+      (await page.getByLabel("Plan", { exact: true }).locator("option:checked").textContent()) ??
+      "none";
+    await page.screenshot({
+      path: resolve(SCREENSHOT_DIR, "cire-seating--floor-real.png"),
+      animations: "disabled",
+      fullPage: true,
+    });
+    return {
+      picked,
+      order: [
+        Math.abs(long.x - round.x) < 1 ? "the round table sits under the long one" : "apart",
+        round.y > long.y ? "below it" : "above it",
+        top.x > long.x && top.y < long.y ? "the top table above and to the right" : "elsewhere",
+      ],
+      features: [
+        dance.x > round.x && Math.abs(dance.y + dance.height / 2 - round.y) < 1
+          ? "the dance floor right of the round table, level with it"
+          : "the dance floor elsewhere",
+        Math.abs(danceRatio / (4 / 3) - 1) < 0.02 ? "4 wide to 3 long" : `${danceRatio} wide to 1`,
+        Math.abs(doors.y + doors.height - (walls.y + walls.height)) < 1 &&
+        Math.abs((doors.x + doors.width / 2 - walls.x) / walls.width - 0.5) < 0.01
+          ? "the doors on the far wall, halfway along"
+          : "the doors elsewhere",
+        doorsWord.y >= doors.y + doors.height ? "named below the door" : "named over the door",
+      ],
+      heading,
+      lines,
+      room,
+    };
+  });
+  flow.check(
+    "each table is drawn at its stored place",
+    [
+      "the round table sits under the long one",
+      "below it",
+      "the top table above and to the right",
+    ].join(" | "),
+    real.order.join(" | "),
+  );
+  flow.check(
+    "each feature is drawn at its stored place and size",
+    [
+      "the dance floor right of the round table, level with it",
+      "4 wide to 3 long",
+      "the doors on the far wall, halfway along",
+      "named below the door",
+    ].join(" | "),
+    real.features.join(" | "),
+  );
+  flow.check(`the plan picker names ${hall.plan}`, hall.plan, real.picked);
+  flow.check("a real room is named by its size", hall.room, real.room);
+  flow.check(
+    "one spacing problem, in words",
+    `1 spacing problem | ${hall.problem}`,
+    [real.heading, ...real.lines].join(" | "),
+  );
+
+  const back = await flow.step(`delete ${hall.plan} and go back to the list`, async () => {
+    const response = page.waitForResponse(
+      (r) =>
+        r.request().method() === "DELETE" && r.url().startsWith(`${WEDDING_API}/seating/plans/`),
+    );
+    await page.getByRole("button", { name: "Delete plan" }).click();
+    const status = (await response).status();
+    await expect(page.getByText(`${hall.plan} deleted.`)).toBeVisible();
+    await page.getByRole("tab", { name: "List" }).click();
+    await expect(page).toHaveURL(new RegExp(`#/w/${weddingId}/seating$`));
+    await expect(page.getByRole("region", { name: tables.two })).toBeVisible();
+    return status;
+  });
+  flow.check(`${hall.plan} deleted`, 200, back);
+
   const used = await flow.step(`put ${COPY} in use`, async () => {
     await openPlan(page, COPY);
     const response = page.waitForResponse(
@@ -1656,6 +1812,18 @@ test("cire-seating", async ({ page, flow, context }) => {
     "the blank plan drawn without a read lists the guests the API serves",
     reread,
     blank.drawn,
+  );
+  const emptyFloor = await flow.step(`see ${BLANK} on the floor, with no tables`, async () => {
+    await page.getByRole("tab", { name: "Floor" }).click();
+    await expect(page).toHaveURL(new RegExp(`#/w/${weddingId}/seating/floor$`));
+    const main = page.locator("[data-seating-part='main']");
+    await expect(main.getByText("No tables yet")).toBeVisible();
+    return (await main.locator("p").allTextContents()).join(" | ");
+  });
+  flow.check(
+    "an empty floor sends the organiser to List to add tables",
+    "No tables yet | Add tables in List, and they show here in the room.",
+    emptyFloor,
   );
 
   const locked = CIRE_ORGANISER.seatingLocked;

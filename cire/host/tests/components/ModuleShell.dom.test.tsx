@@ -242,12 +242,14 @@ vi.mock("../../src/components/SeatingView", () => ({
     weddingSlug: string;
     canEdit: boolean;
     canManage: boolean;
+    view?: "list" | "floor";
   }) => (
     <div
       data-testid="seating"
       data-slug={p.weddingSlug}
       data-can-edit={String(p.canEdit)}
       data-can-manage={String(p.canManage)}
+      data-view={p.view ?? "absent"}
     >
       {p.weddingId}
     </div>
@@ -738,7 +740,7 @@ describe("ModuleShell", () => {
 
   describe("tier gating — seating module (Gold)", () => {
     it("renders Overview instead on Ivory, and never asks for the chunk", () => {
-      renderShell({ module: "seating", sub: "index", tier: "ivory" });
+      renderShell({ module: "seating", sub: "list", tier: "ivory" });
       expect(screen.getByTestId("overview")).toBeTruthy();
       expect(screen.queryByTestId("seating")).toBeNull();
     });
@@ -751,7 +753,7 @@ describe("ModuleShell", () => {
       ] as const) {
         const { unmount } = renderShell({
           module: "seating",
-          sub: "index",
+          sub: "list",
           tier: "gold",
           canEdit,
           canManage,
@@ -764,6 +766,24 @@ describe("ModuleShell", () => {
         }).toEqual({ edit: String(canEdit), manage: String(canManage), slug: "r-and-v" });
         unmount();
       }
+    });
+
+    it("offers List and Floor, and hands the view to the one seating panel", async () => {
+      const { onSub } = renderShell({ module: "seating", sub: "floor", tier: "gold" });
+      expect(screen.getByRole("tab", { name: /List/ }).getAttribute("aria-selected")).toBe("false");
+      expect(screen.getByRole("tab", { name: /Floor/ }).getAttribute("aria-selected")).toBe("true");
+      const view = await screen.findByTestId("seating");
+      expect(view.getAttribute("data-view")).toBe("floor");
+
+      fireEvent.click(screen.getByRole("tab", { name: /List/ }));
+      expect(onSub).toHaveBeenCalledWith("list");
+      expect(screen.getByTestId("seating")).toBe(view);
+      expect(view.getAttribute("data-view")).toBe("list");
+    });
+
+    it("reads an old index route as the list", async () => {
+      renderShell({ module: "seating", sub: "index", tier: "gold" });
+      expect((await screen.findByTestId("seating")).getAttribute("data-view")).toBe("list");
     });
   });
 
