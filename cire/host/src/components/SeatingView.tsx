@@ -719,7 +719,10 @@ export default function SeatingView(props: SeatingViewProps) {
                         >
                           <For each={current().plans}>
                             {(plan) => (
-                              <option value={plan.id}>
+                              <option
+                                value={plan.id}
+                                selected={plan.id === (current().planId ?? current().plans[0]?.id)}
+                              >
                                 {plan.selected ? `${plan.name} (in use)` : plan.name}
                               </option>
                             )}

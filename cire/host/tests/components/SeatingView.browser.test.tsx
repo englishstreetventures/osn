@@ -318,6 +318,7 @@ describe("SeatingView in Chromium", () => {
     await screen.findByRole("button", { name: "Use this plan" });
     screen.getByRole("button", { name: "Delete plan" });
     screen.getByText("This plan is not in use. The venue file prints Plan 1.");
+    expect(picker.selectedOptions[0]?.textContent).toBe("Garden layout");
     expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
     await page.screenshot({ path: `${ARTIFACTS}/plan-not-in-use-phone-dark.png` });
   });
