@@ -2523,14 +2523,16 @@ list sheet.
   uppercase with 0.08em tracking; the dance floor has a 60cm parquet and doors
   a swing arc.
 - **Chair key.** Under the room, naming only the chair states present.
-- **Spacing problems.** A count line, then a warn `Notice` at `sm` listing them
-  in words, at most 20 lines, then "and N more". No outlines on the floor until
-  Arrange mode (the owner's choice).
-- **FloorPanel.** Under the floor, the selected table's card: its name and
-  "n of m seated", then a row per chair: "Seat n", then the guest's full name
-  and, unless they are attending, their reply as an outline chip, or "Empty
-  chair" in `--text-muted`. Guests at the table with no chair follow under "At
-  the table, no chair yet". The panel is where the floor's names, seats and
+- **Spacing problems.** A warn `Notice` at `sm`, headed by the count, listing
+  them in words, at most 20 lines, then "and N more". No outlines on the floor
+  until Arrange mode (the owner's choice).
+- **FloorPanel.** Under the floor, the selected table's card, headed as List's
+  table card is: its name as a muted `Eyebrow` heading, then "n of m seated" in
+  `--text-muted`. Then a row per chair, on List's guest row
+  (`seating/row-class.ts`): "Seat n", then the guest's full name and, unless
+  they are attending, their reply as an outline chip, or "Empty chair" in
+  `--text-muted`. Guests at the table with no chair follow under "At the
+  table, no chair yet". The panel is where the floor's names, seats and
   replies are words.
 - **Motion.** Nothing on the floor moves: selection, the names and the panel
   arrive at once. The List ↔ Floor switch follows §4's view transition rule.

@@ -76,6 +76,7 @@ import { DownloadButton } from "./CsvExportButton";
 import { FilterSelect } from "./FilterField";
 import PanelLoading from "./PanelLoading";
 import ReorderControls from "./ReorderControls";
+import { GUEST_NAME_CLASS, GUEST_ROW_CLASS } from "./seating/row-class";
 
 import "./seating/seating-swap.css";
 
@@ -1265,10 +1266,7 @@ function GuestRow(props: {
     <li
       ref={item.ref}
       style={maybeTransformStyle(item.transform())}
-      class={[
-        "bg-surface flex flex-wrap items-center gap-x-2 gap-y-1 rounded-sm px-2 py-1.5",
-        { "relative z-30 shadow-(--elev-2)": item.isActiveDraggable() },
-      ]}
+      class={[GUEST_ROW_CLASS, { "relative z-30 shadow-(--elev-2)": item.isActiveDraggable() }]}
     >
       <Show when={props.canEdit && !props.guest.withdrawn}>
         <button
@@ -1282,7 +1280,7 @@ function GuestRow(props: {
           ⠿
         </button>
       </Show>
-      <span class="font-body text-text text-ui-sm min-w-32 flex-1 truncate">{name()}</span>
+      <span class={GUEST_NAME_CLASS}>{name()}</span>
       <Show when={chairLabel(props.guest)}>
         {(chair) => (
           <span class="font-body text-text-muted text-ui-xs shrink-0" data-numeric data-chair>

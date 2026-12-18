@@ -1,4 +1,5 @@
 import { cardClass } from "@cire/ui/card";
+import Eyebrow from "@cire/ui/eyebrow";
 import { Chip } from "@shared/ui/ui/chip";
 import type { JSX } from "@solidjs/web";
 import { createMemo, createUniqueId, For, Show } from "solid-js";
@@ -11,6 +12,7 @@ import {
   type SeatingTable,
 } from "../../lib/seating-api";
 import { chairsOf } from "../../lib/seating-floor";
+import { GUEST_NAME_CLASS, GUEST_ROW_CLASS } from "./row-class";
 
 /**
  * The selected table in words: every chair in seat order with the full name
@@ -29,18 +31,18 @@ export default function FloorPanel(props: {
   });
   return (
     <section class={cardClass({ padding: "sm" })} aria-labelledby={heading} data-floor-panel>
-      <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <h3 id={heading} class="font-body text-text text-ui-base font-semibold">
+      <header class="flex flex-wrap items-baseline justify-between gap-2">
+        <Eyebrow as="h3" id={heading} tone="muted">
           {props.table.name}
-        </h3>
-        <p class="font-body text-text-muted text-ui-sm" data-numeric>
+        </Eyebrow>
+        <span class="font-body text-text-muted text-ui-sm" data-numeric>
           {`${props.guests.length} of ${props.table.capacity} seated`}
-        </p>
-      </div>
+        </span>
+      </header>
       <ol class="flex flex-col gap-1">
         <For each={chairs()}>
           {(guest, index) => (
-            <li class="bg-surface flex flex-wrap items-center gap-x-2 gap-y-1 rounded-sm px-2 py-1.5">
+            <li class={GUEST_ROW_CLASS}>
               <span class="font-body text-text-muted text-ui-xs w-12 shrink-0" data-numeric>
                 {`Seat ${index() + 1}`}
               </span>{" "}
@@ -64,7 +66,7 @@ export default function FloorPanel(props: {
           <ul class="flex flex-col gap-1">
             <For each={unchaired()}>
               {(guest) => (
-                <li class="bg-surface flex flex-wrap items-center gap-x-2 gap-y-1 rounded-sm px-2 py-1.5">
+                <li class={GUEST_ROW_CLASS}>
                   <GuestLine guest={guest} />
                 </li>
               )}
@@ -80,9 +82,7 @@ function GuestLine(props: { guest: SeatingGuest }): JSX.Element {
   const badge = () => rsvpBadge(props.guest);
   return (
     <>
-      <span class="font-body text-text text-ui-sm min-w-32 flex-1 truncate">
-        {guestName(props.guest)}
-      </span>
+      <span class={GUEST_NAME_CLASS}>{guestName(props.guest)}</span>
       <Show when={badge()}>
         {(word) => (
           <>
