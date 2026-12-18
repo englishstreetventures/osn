@@ -325,7 +325,7 @@ describe("the dates on a row", () => {
     screen.getByRole("button", { name: `Sign out ${device}` }).closest("li")!.textContent ?? "";
 
   beforeEach(() => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
     vi.setSystemTime(NOW);
   });
   afterEach(() => {

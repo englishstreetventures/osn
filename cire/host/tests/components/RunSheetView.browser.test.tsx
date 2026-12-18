@@ -392,7 +392,7 @@ function expectReadable() {
 beforeEach(async () => {
   __resetRunSheetCache();
   authFetch.mockReset();
-  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
   vi.setSystemTime(NOW);
   await commands.servePhotos();
 });

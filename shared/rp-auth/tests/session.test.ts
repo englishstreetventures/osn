@@ -1,3 +1,4 @@
+import { Temporal } from "@shared/temporal";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -299,7 +300,9 @@ describe("resumeSession", () => {
 
   it("does not ping-pong when the app bounces straight back", async () => {
     const navigate = vi.fn();
-    const store = memoryStore({ "rp-auth.resumed-at": String(Date.now()) });
+    const store = memoryStore({
+      "rp-auth.resumed-at": String(Temporal.Now.instant().epochMilliseconds),
+    });
     const { fetch } = stubFetch(json(SIGNED_IN));
 
     const moved = await resumeSession(config({ fetch }), { home: HOME, storage: store, navigate });
@@ -310,7 +313,9 @@ describe("resumeSession", () => {
 
   it("carries a deliberate return visit through once the cooldown has passed", async () => {
     const navigate = vi.fn();
-    const store = memoryStore({ "rp-auth.resumed-at": String(Date.now() - 60_000) });
+    const store = memoryStore({
+      "rp-auth.resumed-at": String(Temporal.Now.instant().epochMilliseconds - 60_000),
+    });
     const { fetch } = stubFetch(json(SIGNED_IN));
 
     const moved = await resumeSession(config({ fetch }), { home: HOME, storage: store, navigate });
@@ -320,7 +325,9 @@ describe("resumeSession", () => {
   });
 
   it("forgets an earlier resume once the visitor is signed out", async () => {
-    const store = memoryStore({ "rp-auth.resumed-at": String(Date.now()) });
+    const store = memoryStore({
+      "rp-auth.resumed-at": String(Temporal.Now.instant().epochMilliseconds),
+    });
     const { fetch } = stubFetch(json({ signedIn: false }));
 
     await resumeSession(config({ fetch }), { home: HOME, storage: store, navigate: vi.fn() });

@@ -1,6 +1,6 @@
 {
   "name": "@shared/observability",
-  "version": "0.30.2",
+  "version": "0.30.3",
   "private": true,
   "type": "module",
   "author": "English Street Ventures Pty Ltd",
@@ -41,6 +41,7 @@
     "typebox": "1.4.8"
   },
   "devDependencies": {
+    "@shared/temporal": "workspace:*",
     "@shared/typescript-config": "workspace:*",
     "vitest": "5.1.2",
     "wrangler": "4.164.0"

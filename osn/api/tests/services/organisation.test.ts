@@ -920,7 +920,7 @@ describe("declineOwnership", () => {
 
     it.effect("refuses one received exactly 30 days ago", () =>
       Effect.gen(function* () {
-        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
         vi.setSystemTime(new Date("2026-11-16T12:00:00Z"));
         const { alice, orgId } = yield* setup("admin", "member");
         yield* inheritedNow(orgId, THIRTY_DAYS);
@@ -932,7 +932,7 @@ describe("declineOwnership", () => {
 
     it.effect("takes one received a second inside the 30 days", () =>
       Effect.gen(function* () {
-        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
         vi.setSystemTime(new Date("2026-11-16T12:00:00Z"));
         const { alice, orgId } = yield* setup("admin", "member");
         yield* inheritedNow(orgId, THIRTY_DAYS - 1);

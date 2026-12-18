@@ -31,6 +31,7 @@ beforeAll(async () => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 const REFRESH_TTL_MS = 2_592_000 * 1000;
@@ -783,12 +784,12 @@ describe("verifyRefreshToken: an expired session's delete", () => {
       const id = hashSessionToken(refreshToken);
       const expiresAt = expiryOf(id)!;
 
-      const clock = vi.spyOn(Date, "now").mockReturnValue(expiresAt * 1000);
+      vi.setSystemTime(expiresAt * 1000);
       const remove = queries.hold(/^delete from "sessions"/);
       const late = yield* Effect.forkChild(Effect.result(auth.verifyRefreshToken(refreshToken)));
       yield* Effect.promise(() => remove.reached);
 
-      clock.mockReturnValue((expiresAt - 1) * 1000);
+      vi.setSystemTime((expiresAt - 1) * 1000);
       yield* auth.verifyRefreshToken(refreshToken);
       remove.release();
 

@@ -12,7 +12,7 @@ related:
   - "[[design-tokens]]"
   - "[[agent-tooling]]"
   - "[[dates-and-times]]"
-last-reviewed: 2026-12-17
+last-reviewed: 2026-12-18
 ---
 
 # House lint rules
@@ -35,7 +35,7 @@ Each rule's own source file holds the full reasoning and the bug that prompted i
 | `no-serial-effect-concurrency`    | error, `**/src/**` only                               | `{ concurrency: 1 }` on an Effect batch — items run one at a time; suppress with the reason when the order is the point                                                           |
 | `no-literal-motion`               | error, product `src/**` only                          | A written duration, delay or easing where a motion token belongs, and `transition: all` — see §Literal motion below; `.css` and `.astro` files are checked by a script            |
 | `no-date`                         | error, off for the paths still on `Date`              | `new Date(…)`, `Date(…)`, `Date.now`, `Date.parse` or `Date.UTC` — see §Dates and times below                                                                                     |
-| `fake-temporal-with-date`         | error, off for the paths still on `Date`              | A fake-timer `toFake` list that holds `"Date"` but not `"Temporal"`                                                                                                               |
+| `fake-temporal-with-date`         | error                                                 | A fake-timer `toFake` list that holds `"Date"` but not `"Temporal"`                                                                                                               |
 
 ## Suppressing a house rule
 
@@ -86,7 +86,7 @@ The rule reads one file's JSX, so it cannot see a control a component from anoth
 
 Code takes time from `Temporal`, imported from `@shared/temporal` ([[dates-and-times]]). `no-date` reports `new Date(…)`, `Date(…)`, `Date.now`, `Date.parse` and `Date.UTC`, written bare or through `globalThis`, `window` or `self`, destructured (`const { now } = Date`), or with `Date` passed to `Reflect.construct` or `Reflect.apply`. It leaves the `Date` type, `instanceof Date`, a `Date`'s own methods and a local binding named `Date`, `globalThis`, `window` or `self` alone. `fake-temporal-with-date` reports a `toFake` list that fakes `Date` and leaves `Temporal.Now` on the real clock.
 
-Both run at error. One `overrides` entry in `oxlintrc.json` turns them off for every path whose code still uses `Date`; a path leaves that list when its code moves, and none joins it. The same file refuses the global `Temporal` everywhere but `shared/temporal/src/**` with oxlint's own `no-restricted-globals` and `no-restricted-properties`; the second matches `globalThis.Temporal`, `window.Temporal` and `self.Temporal` by name, so it also refuses a local binding called `self` or `window` that holds a `Temporal` property. `tools/oxlint/house/tests/temporal-global.test.ts`, `no-date.test.ts` and `fake-temporal-with-date.test.ts` lint probe files with the root config, so turning either house rule off, or dropping the global ban, fails a test.
+Both run at error. One `overrides` entry in `oxlintrc.json` turns `no-date` off for every path whose code still uses `Date`; a path leaves that list when its code moves, and none joins it. `fake-temporal-with-date` holds everywhere, since a test of an unmoved package still runs shared code that reads `Temporal.Now`. A moved line that must hand a library a real `Date` (a drizzle `mode: "timestamp"` column, Alchemy's `prettyLine`) carries `// oxlint-disable-next-line house/no-date -- <library> takes a Date`, the one directive form the rule takes ([[dates-and-times#Lint]]). The same file refuses the global `Temporal` everywhere but `shared/temporal/src/**`, the E2E suite clock (`tools/e2e/src/clock.mjs`) and its test's `tools/e2e/tests/support/temporal-out-of-reach.mjs` with oxlint's own `no-restricted-globals` and `no-restricted-properties`; the second matches `globalThis.Temporal`, `window.Temporal` and `self.Temporal` by name, so it also refuses a local binding called `self` or `window` that holds a `Temporal` property. `tools/oxlint/house/tests/temporal-global.test.ts`, `no-date.test.ts` and `fake-temporal-with-date.test.ts` lint probe files with the root config, so turning either house rule off, or dropping the global ban, fails a test.
 
 ## Per-element `IN` lists
 

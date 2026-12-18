@@ -1,3 +1,5 @@
+import { epochMilliseconds } from "@shared/temporal/now";
+
 /** What `GET {basePath}/session` reports about the signed-in user. */
 export interface RpSession {
   /** The real OSN profile id (`usr_*`) — what the app's own rows are keyed on. */
@@ -201,8 +203,9 @@ export async function resumeSession(
   }
 
   const last = Number(store?.getItem(RESUME_GUARD_KEY) ?? 0);
-  if (Number.isFinite(last) && Date.now() - last < RESUME_COOLDOWN_MS) return false;
-  store?.setItem(RESUME_GUARD_KEY, String(Date.now()));
+  const now = epochMilliseconds();
+  if (Number.isFinite(last) && now - last < RESUME_COOLDOWN_MS) return false;
+  store?.setItem(RESUME_GUARD_KEY, String(now));
 
   const target = options.home ?? new URL("/", window.location.origin).toString();
   (options.navigate ?? ((url: string) => window.location.replace(url)))(target);

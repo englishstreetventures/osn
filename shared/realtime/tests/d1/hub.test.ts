@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 
+import { Temporal } from "@shared/temporal";
 import { Miniflare } from "miniflare";
 
 const ORIGIN = "https://host.example.test";
@@ -39,9 +40,10 @@ afterAll(async () => {
 const elapse = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function until(check: () => boolean, what: string, timeoutMs = 5_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
+  const deadline = Temporal.Now.instant().epochMilliseconds + timeoutMs;
   while (!check()) {
-    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+    if (Temporal.Now.instant().epochMilliseconds > deadline)
+      throw new Error(`timed out waiting for ${what}`);
     await elapse(5);
   }
 }
@@ -401,8 +403,8 @@ describe("TopicHub", () => {
     await closed(socket, "the closing socket");
     expect(socket.closes).toEqual([1000]);
     let sockets = -1;
-    const deadline = Date.now() + 5_000;
-    while (sockets !== 0 && Date.now() < deadline) {
+    const deadline = Temporal.Now.instant().epochMilliseconds + 5_000;
+    while (sockets !== 0 && Temporal.Now.instant().epochMilliseconds < deadline) {
       sockets = (await stats("cire:wedding:wed_bye")).sockets;
       if (sockets !== 0) await elapse(20);
     }

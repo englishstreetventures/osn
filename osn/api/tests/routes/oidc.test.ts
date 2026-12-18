@@ -1041,12 +1041,12 @@ describe("POST /authorize/decline", () => {
     const { requestId, binding } = await startAuthorize(h, null);
     const unknownBody = await (await h.app.handle(declineRequest(UNKNOWN_REQUEST_ID, null))).text();
 
-    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 601_000);
+    vi.setSystemTime(Date.now() + 601_000);
     const res = await (async () => {
       try {
         return await h.app.handle(declineRequest(requestId, binding));
       } finally {
-        clock.mockRestore();
+        vi.useRealTimers();
       }
     })();
 

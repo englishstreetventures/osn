@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 
+import { Temporal } from "@shared/temporal";
+
 const PACKAGE = join(import.meta.dir, "..", "..");
 const ROOT = join(PACKAGE, "..", "..");
 const FIXTURE = join(import.meta.dir, "fixtures", "workers-observability", "worker.ts");
@@ -111,12 +113,13 @@ async function startDevServer(): Promise<string> {
     } catch {}
   });
 
-  const deadline = Date.now() + READY_TIMEOUT_MS;
+  const deadline = Temporal.Now.instant().epochMilliseconds + READY_TIMEOUT_MS;
   for (;;) {
     const ready = READY_LINE.exec(stripVTControlCharacters(output));
     if (ready !== null) return `http://127.0.0.1:${ready[1]}`;
     if (exited) throw new Error(`wrangler dev exited before it was ready:\n${output}`);
-    if (Date.now() > deadline) throw new Error(`wrangler dev not ready:\n${output}`);
+    if (Temporal.Now.instant().epochMilliseconds > deadline)
+      throw new Error(`wrangler dev not ready:\n${output}`);
     await Bun.sleep(200);
   }
 }
@@ -169,7 +172,7 @@ describe("Workers traces and logs from the shared observability layer", () => {
     let spans: SpanRow[] = [];
     let logs: LogRow[] = [];
     let handlers: Record<"a" | "b", SpanRow | undefined> = { a: undefined, b: undefined };
-    const deadline = Date.now() + ROWS_TIMEOUT_MS;
+    const deadline = Temporal.Now.instant().epochMilliseconds + ROWS_TIMEOUT_MS;
     for (;;) {
       const all = (
         await query<Omit<SpanRow, "attributes"> & { attributes: unknown }>(
@@ -207,7 +210,7 @@ describe("Workers traces and logs from the shared observability layer", () => {
         effectSpans("b") === EXPECTED_EFFECT_SPANS.b &&
         logs.filter((l) => l.level === "error").length >= 2;
       if (done) break;
-      if (Date.now() > deadline) {
+      if (Temporal.Now.instant().epochMilliseconds > deadline) {
         throw new Error(`rows never arrived: ${JSON.stringify({ spans, logs }, null, 2)}`);
       }
       await Bun.sleep(250);

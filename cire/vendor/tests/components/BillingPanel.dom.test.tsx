@@ -559,7 +559,7 @@ describe("BillingPanel: the free state's words", () => {
 
 describe("BillingPanel: what each state says", () => {
   beforeEach(() => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
     vi.setSystemTime(new Date("2026-12-08T12:00:00Z"));
   });
   afterEach(() => vi.useRealTimers());

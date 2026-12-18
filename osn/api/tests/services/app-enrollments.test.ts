@@ -115,7 +115,7 @@ describe("app enrolments", () => {
 
   it.effect("a leave while the account's deletion is pending stays left after a cancel", () =>
     Effect.gen(function* () {
-      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
       vi.setSystemTime(new Date("2026-06-01T12:00:00Z"));
       const accountId = yield* seedAccount;
       yield* joinApp(accountId, "pulse");

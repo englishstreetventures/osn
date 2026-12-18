@@ -1,5 +1,6 @@
 import { serviceAccounts, serviceAccountKeys } from "@osn/db";
 import { Db } from "@osn/db/service";
+import { Temporal } from "@shared/temporal";
 import { and, eq, isNull, gt, or } from "drizzle-orm";
 import { Effect } from "effect";
 import { jwtVerify, type JWTVerifyOptions } from "jose";
@@ -60,33 +61,35 @@ export async function createArcToken(
 }
 
 /**
- * Verifies an ARC token's signature, expiry, audience, and scope.
+ * Verifies an ARC token's signature, expiry, audience, issuer and scope.
  *
  * @param token - The JWT string
  * @param publicKey - The issuer's public key
  * @param expectedAudience - The service ID that this token should be addressed to
- * @param requiredScope - If provided, the token must include this scope
- * @param expectedIssuer - If provided, the token's `iss` claim must match.
- *   Receivers should pass the service-account issuer the public key was
- *   resolved for, so jose cryptographically binds the signed `iss` to the
- *   kid→issuer DB mapping. Optional for backward compatibility with callers
- *   that don't yet enforce issuer.
+ * @param requiredScope - If given, the token must include this scope
+ * @param expectedIssuer - The token's `iss` claim must equal it. Pass the
+ *   service-account issuer the public key was resolved for, so jose
+ *   cryptographically binds the signed `iss` to the kid→issuer DB mapping.
+ *   An empty string throws {@link ArcTokenError} before the token is read.
  */
 export async function verifyArcToken(
   token: string,
   publicKey: CryptoKey,
   expectedAudience: string,
-  requiredScope?: string,
-  expectedIssuer?: string,
+  requiredScope: string | undefined,
+  expectedIssuer: string,
 ): Promise<ArcTokenPayload> {
+  if (expectedIssuer === "") {
+    throw new ArcTokenError({ message: "ARC token verification needs an expected issuer" });
+  }
   let issForMetric = "unknown";
   try {
     const verifyOptions: JWTVerifyOptions = {
       algorithms: [ARC_ALG],
       audience: expectedAudience,
+      issuer: expectedIssuer,
       requiredClaims: ["exp", "iat", "iss", "aud"],
     };
-    if (expectedIssuer) verifyOptions.issuer = expectedIssuer;
     const { payload } = await jwtVerify(token, publicKey, verifyOptions).catch((cause) => {
       throw new ArcTokenError({ message: "ARC token verification failed", cause });
     });
@@ -168,7 +171,7 @@ export const resolvePublicKey = (
   tokenScopes?: string[],
 ): Effect.Effect<CryptoKey, ArcTokenError, Db> =>
   Effect.gen(function* () {
-    const now = Math.floor(Date.now() / 1000);
+    const now = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
 
     const pkKey = pkCacheKey(issuer, kid);
     const cached = publicKeyCache.get(pkKey);
@@ -351,13 +354,14 @@ export async function getOrCreateArcToken(
   validateTtl(ttl);
 
   const key = cacheKey(claims.kid, claims.iss, claims.aud, claims.scope, ttl);
-  const now = Math.floor(Date.now() / 1000);
+  const nowMs = Temporal.Now.instant().epochMilliseconds;
+  const now = Math.floor(nowMs / 1000);
 
-  maybeSweepExpiredTokens();
+  maybeSweepExpiredTokens(nowMs);
 
   const cached = tokenCache.get(key);
   if (cached && cached.expiresAt - CACHE_REISSUE_BUFFER_SECONDS > now) {
-    tokenLastAccess.set(key, Date.now());
+    tokenLastAccess.set(key, nowMs);
     metricArcTokenCacheHit(claims.iss);
     return cached.token;
   }
@@ -381,7 +385,7 @@ export async function getOrCreateArcToken(
   }
 
   tokenCache.set(key, { token, expiresAt: now + ttl });
-  tokenLastAccess.set(key, Date.now());
+  tokenLastAccess.set(key, Temporal.Now.instant().epochMilliseconds);
   return token;
 }
 
@@ -397,9 +401,7 @@ export function clearTokenCache(): void {
 let _lastEvictionMs = 0;
 const EVICTION_DEBOUNCE_MS = 30_000;
 
-function maybeSweepExpiredTokens(): void {
-  const nowMs = Date.now();
-  if (nowMs - _lastEvictionMs < EVICTION_DEBOUNCE_MS) return;
+function sweepExpiredTokens(nowMs: number): void {
   _lastEvictionMs = nowMs;
   const now = Math.floor(nowMs / 1000);
   for (const [key, entry] of tokenCache) {
@@ -410,20 +412,18 @@ function maybeSweepExpiredTokens(): void {
   }
 }
 
+function maybeSweepExpiredTokens(nowMs: number): void {
+  if (nowMs - _lastEvictionMs < EVICTION_DEBOUNCE_MS) return;
+  sweepExpiredTokens(nowMs);
+}
+
 /**
  * Evicts all expired entries from the token cache immediately (no debounce).
  * Also resets the debounce window so the next automatic sweep can run.
  * Exported for testing and explicit cache management.
  */
 export function evictExpiredTokens(): void {
-  _lastEvictionMs = Date.now();
-  const now = Math.floor(Date.now() / 1000);
-  for (const [key, entry] of tokenCache) {
-    if (entry.expiresAt <= now) {
-      tokenCache.delete(key);
-      tokenLastAccess.delete(key);
-    }
-  }
+  sweepExpiredTokens(Temporal.Now.instant().epochMilliseconds);
 }
 
 /** Exposed for testing — returns the current token cache size. */

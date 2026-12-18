@@ -111,6 +111,7 @@ afterEach(() => {
   _resetOutboundKeyForTests();
   clearJwksCache();
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 describe("GET /.well-known/arc-jwks.json?kid= — what is read", () => {
@@ -137,7 +138,7 @@ describe("GET /.well-known/arc-jwks.json?kid= — what is read", () => {
 
   it("answers a made-up kid it cannot verify by one read each, holds none, and refuses past 30 a minute per lane", async () => {
     const api = osnApi();
-    vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    vi.setSystemTime(Date.now());
     for (let i = 0; i < OSN_RATE_LIMITS.arcJwksIp.maxRequests; i++) {
       // eslint-disable-next-line no-await-in-loop -- a window counts hits in order
       expect(await api.ask(madeUp(), APP)).toEqual({ status: 200, kids: [] });
@@ -157,7 +158,7 @@ describe("GET /.well-known/arc-jwks.json?kid= — what is read", () => {
     const api = osnApi();
     const kid = await api.publish();
     const start = Date.now();
-    const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    vi.setSystemTime(start);
     for (let i = 0; i < 50; i++) {
       // eslint-disable-next-line no-await-in-loop -- one ask at a time
       expect(await api.ask(kid)).toEqual({ status: 200, kids: [kid] });
@@ -165,7 +166,7 @@ describe("GET /.well-known/arc-jwks.json?kid= — what is read", () => {
     expect(await api.ask(swapped(kid, 2))).toEqual({ status: 200, kids: [kid] });
     expect(await api.ask(swapped(kid, 3))).toEqual({ status: 200, kids: [kid] });
     expect(api.keyReads()).toBe(1);
-    clock.mockReturnValue(start + MINUTE_MS + 1_000);
+    vi.setSystemTime(start + MINUTE_MS + 1_000);
     expect(await api.ask(kid)).toEqual({ status: 200, kids: [kid] });
     expect(api.keyReads()).toBe(2);
   });
@@ -198,18 +199,18 @@ describe("GET /.well-known/arc-jwks.json?kid= — what is read", () => {
     const api = osnApi();
     const kid = await api.publish();
     const start = Date.now();
-    const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    vi.setSystemTime(start);
     expect(await api.ask(kid)).toEqual({ status: 200, kids: [kid] });
     await api.db.delete(arcOutboundKeys).where(eq(arcOutboundKeys.keyId, kid));
-    clock.mockReturnValue(start + MINUTE_MS - 1_000);
+    vi.setSystemTime(start + MINUTE_MS - 1_000);
     expect(await api.ask(kid)).toEqual({ status: 200, kids: [kid] });
-    clock.mockReturnValue(start + MINUTE_MS);
+    vi.setSystemTime(start + MINUTE_MS);
     expect(await api.ask(kid)).toEqual({ status: 200, kids: [] });
     expect(api.keyReads()).toBe(2);
-    clock.mockReturnValue(start + MINUTE_MS + 29_000);
+    vi.setSystemTime(start + MINUTE_MS + 29_000);
     expect(await api.ask(kid)).toEqual({ status: 200, kids: [] });
     expect(api.keyReads()).toBe(2);
-    clock.mockReturnValue(start + MINUTE_MS + 30_000);
+    vi.setSystemTime(start + MINUTE_MS + 30_000);
     expect(await api.ask(kid)).toEqual({ status: 200, kids: [] });
     expect(api.keyReads()).toBe(3);
   });
@@ -258,7 +259,7 @@ describe("GET /.well-known/arc-jwks.json?kid= — what is read", () => {
   it("answers a key minted under a secret value it does not hold from memory once read, past a spent budget", async () => {
     const api = osnApi(HOLDS["another value"]);
     const kid = await api.publish(HOLDS["the kid secret"]);
-    vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    vi.setSystemTime(Date.now());
     expect(await api.ask(kid)).toEqual({ status: 200, kids: [kid] });
     for (let i = 1; i < OSN_RATE_LIMITS.arcJwksIp.maxRequests; i++) {
       // eslint-disable-next-line no-await-in-loop -- a window counts hits in order
@@ -276,7 +277,7 @@ describe("GET /.well-known/arc-jwks.json?kid= — what is read", () => {
   it(`holds at most ${KEY_MEMORY_MAX} keys, answers past that from a read, and says so once a minute`, async () => {
     const api = osnApi();
     const start = Date.now();
-    const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    vi.setSystemTime(start);
     const kids: string[] = [];
     for (let i = 0; i <= KEY_MEMORY_MAX + 1; i++) {
       // eslint-disable-next-line no-await-in-loop -- one write at a time
@@ -294,7 +295,7 @@ describe("GET /.well-known/arc-jwks.json?kid= — what is read", () => {
     const full = () =>
       api.lines.filter((line) => JSON.stringify(line.message).includes("key memory is full"));
     await vi.waitFor(() => expect(full()).toHaveLength(1));
-    clock.mockReturnValue(start + MINUTE_MS + 1_000);
+    vi.setSystemTime(start + MINUTE_MS + 1_000);
     const last = kids[KEY_MEMORY_MAX + 1]!;
     await api.ask(last);
     await api.ask(last);
@@ -306,7 +307,7 @@ describe("GET /.well-known/arc-jwks.json?kid= — budgets", () => {
   it("answers an app by kid after its zone's list budgets and its probe budget are spent, and asks the store nothing", async () => {
     const api = osnApi();
     const kid = await api.publish();
-    vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    vi.setSystemTime(Date.now());
     for (let i = 0; i < OSN_RATE_LIMITS.arcJwksIp.maxRequests; i++) {
       // eslint-disable-next-line no-await-in-loop -- a window counts hits in order
       await api.list(APP);
@@ -326,7 +327,7 @@ describe("GET /.well-known/arc-jwks.json?kid= — budgets", () => {
   it("budgets a direct caller's asks at 30 a minute by its address, never asking the store, and refuses one with no address", async () => {
     const api = osnApi();
     const kid = await api.publish();
-    vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    vi.setSystemTime(Date.now());
     for (let i = 0; i < OSN_RATE_LIMITS.arcJwksIp.maxRequests; i++) {
       // eslint-disable-next-line no-await-in-loop -- a window counts hits in order
       expect((await api.ask(kid, ADDRESS)).status).toBe(200);
@@ -339,7 +340,7 @@ describe("GET /.well-known/arc-jwks.json?kid= — budgets", () => {
 
   it("gives every address one hour budget for the whole list, and each app zone its own", async () => {
     const api = osnApi();
-    vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    vi.setSystemTime(Date.now());
     const statuses: number[] = [];
     for (const address of ["203.0.113.60", "203.0.113.61", "203.0.113.62"]) {
       for (let i = 0; i < OSN_RATE_LIMITS.arcJwksIp.maxRequests; i++) {
@@ -504,7 +505,7 @@ describe("an app verifying osn-api's calls by asking for one key", () => {
 
   it("refuses no real call once strangers spend the whole list's shared hour budget", async () => {
     const api = osnApi(HOLDS["the kid secret"]);
-    vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    vi.setSystemTime(Date.now());
     for (const address of ["203.0.113.70", "203.0.113.71", "203.0.113.72"]) {
       for (let i = 0; i < OSN_RATE_LIMITS.arcJwksIp.maxRequests; i++) {
         // eslint-disable-next-line no-await-in-loop -- a window counts hits in order

@@ -609,7 +609,7 @@ describe("a poll whose finish fails after the claim", () => {
       });
       expect(h.accounts(address)).toBe(0);
 
-      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
       vi.setSystemTime(Date.now() + EMAIL_LINK_CLAIM_HOLD_MS + 1_000);
       const done = yield* settle(h.auth.registrationStatus(s.requestId, s.claimSecret));
       expect(done.status === "complete" && done.profileId).toBe(claimed?.claim?.profileId);
@@ -907,7 +907,7 @@ describe("a poll that overran its hold", () => {
         settle(h.auth.registrationStatus(s.requestId, s.claimSecret)),
       );
       yield* held.reached;
-      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
       vi.setSystemTime(Date.now() + EMAIL_LINK_CLAIM_HOLD_MS + 1_000);
       const second = yield* settle(h.auth.registrationStatus(s.requestId, s.claimSecret));
       held.release();

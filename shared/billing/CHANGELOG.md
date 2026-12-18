@@ -1,5 +1,13 @@
 # @shared/billing
 
+## 0.6.2
+
+### Patch Changes
+
+- Updated dependencies [76d47c6]
+  - @shared/db-utils@0.16.0
+  - @shared/observability@0.30.3
+
 ## 0.6.1
 
 ### Patch Changes

@@ -601,7 +601,7 @@ describe("POST /internal/step-up/verify, for an app's request", () => {
     {
       const h = late;
       const { id, secret: s, code } = await h.confirmed();
-      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 5 * 60_000 + 1_000 });
+      vi.useFakeTimers({ toFake: ["Date", "Temporal"], now: Date.now() + 5 * 60_000 + 1_000 });
       expect(
         await (
           await h.verify({ profile_id: h.a.id, request: { id, binding: sha256(s), code } })
