@@ -43,7 +43,7 @@ Locked tests: <commit sha>
 - `cire/api/tests/routes/rsvp.test.ts`
 ```
 
-From then on, [[agent-tooling#The Stop check]] fails while `git diff <sha>` shows any removed or changed line in a listed file. Added lines pass, so a mutation run or a review can still add cases. A locked test that is wrong goes back to the owner, who changes it or moves the lock to a new commit.
+From then on, [[agent-tooling#The Stop check]] fails while `git diff <sha>` removes or changes an assertion line (`expect`, `assert`, `test`, `it`, `describe`) in a listed file. Added cases, an import that grows and a reflowed line pass, so a mutation run or a review can still add cases; the lock survives a rebase, since it diffs against the commit's content. Only the owner unlocks: a test that turns out wrong, or one `review-tests` says to delete, goes to them, and they move the lock to a new commit or remove the line. The lock lives in an ignored, agent-written file, so it catches slips, not a session set on getting past it.
 
 ### Cutting tests
 

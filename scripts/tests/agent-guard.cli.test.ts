@@ -367,6 +367,8 @@ describe("the matchers", () => {
       "mcp__github__issue_write",
       "mcp__github__push_files",
       "mcp__github__merge_pull_request",
+      "mcp__plugin_github_github__create_pull_request",
+      "mcp__plugin_github_github__add_issue_comment",
     ]) {
       expect(`${tool}: ${matched(tool)}`).toBe(`${tool}: true`);
     }
@@ -378,6 +380,8 @@ describe("the matchers", () => {
       "mcp__github__get_me",
       "mcp__github__search_issues",
       "mcp__github__issue_read",
+      "mcp__plugin_github_github__get_me",
+      "mcp__other_github__create_pull_request",
     ]) {
       expect(`${tool}: ${matched(tool)}`).toBe(`${tool}: false`);
     }

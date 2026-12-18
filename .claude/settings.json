@@ -62,7 +62,7 @@
         ]
       },
       {
-        "matcher": "^mcp__github__(create_|update_|add_|issue_write|push_files|pull_request_review_write|sub_issue_write|delete_file|merge_pull_request)",
+        "matcher": "^mcp__(?:plugin_github_)?github__(create_|update_|add_|issue_write|push_files|pull_request_review_write|sub_issue_write|delete_file|merge_pull_request)",
         "hooks": [
           {
             "type": "command",

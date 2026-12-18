@@ -1,19 +1,23 @@
 #!/usr/bin/env bun
 
 import { createHash } from "node:crypto";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 /** What the hook remembers between stops, per session and subagent. */
 export interface StopState {
   readonly fingerprint: string;
   readonly streak: number;
+  /** Whether this hook blocked the last stop it saw. */
+  readonly blocked: boolean;
 }
 
 /** Everything the hook reads from outside its input, so tests can stand it in. */
 export interface StopIo {
   readonly toplevel: (dir: string) => string | null;
+  /** The end of a transcript file, or an empty string. */
+  readonly transcript: (path: string) => string;
   readonly branch: (root: string) => string | null;
-  /** A hash of HEAD, the diff against it and every untracked file, or null. */
+  /** A hash of HEAD, the diff against it, every untracked file, NEW-FEAT.md and whether `node_modules` exists, or null. */
   readonly fingerprint: (root: string) => string | null;
   readonly readState: (key: string) => StopState | null;
   readonly writeState: (key: string, state: StopState) => void;
@@ -30,8 +34,6 @@ export interface StopVerdict {
 /** The checks a set of changed files calls for. */
 export interface CheckPlan {
   readonly lint: readonly string[];
-  readonly typecheck: boolean;
-  readonly scripts: boolean;
   readonly missingInstall: boolean;
 }
 
@@ -43,12 +45,49 @@ const CODE_WRITERS: ReadonlySet<string> = new Set([
 ]);
 const MAX_RETRIES = 3;
 const LINTABLE = /\.(?:ts|tsx|js|jsx|mjs|cjs)$/;
-const TYPECHECKED =
-  /\.(?:ts|tsx|js|jsx|mjs|cjs|astro)$|(?:^|\/)(?:package\.json|tsconfig[^/]*\.json)$|^shared\/typescript-config\//;
+const EDIT_TOOLS: ReadonlySet<string> = new Set(["Edit", "Write", "NotebookEdit", "MultiEdit"]);
+const ASSERTION = /\b(?:expect|assert|test|it|describe)\s*[.(]/;
 const LINT_EXCLUDED = /^(?:\.agents\/|shared\/ui\/vendor\/|cire\/waves\/vendor\/)/;
 
 const text = (value: unknown): string | null =>
   typeof value === "string" && value !== "" ? value : null;
+
+const entriesOf = (value: unknown): Map<string, unknown> | null =>
+  value !== null && typeof value === "object" && !Array.isArray(value)
+    ? new Map(Object.entries(value))
+    : null;
+
+function blockPaths(block: unknown): string[] {
+  const entries = entriesOf(block);
+  const name = entries?.get("name");
+  if (entries?.get("type") !== "tool_use" || typeof name !== "string" || !EDIT_TOOLS.has(name)) {
+    return [];
+  }
+  const args = entriesOf(entries.get("input"));
+  const path = args?.get("file_path") ?? args?.get("notebook_path");
+  return typeof path === "string" && path.startsWith("/") ? [path] : [];
+}
+
+function entryPaths(entry: unknown): string[] {
+  const content = entriesOf(entriesOf(entry)?.get("message"))?.get("content");
+  return Array.isArray(content) ? content.flatMap(blockPaths) : [];
+}
+
+/** The files an assistant edited, read from a transcript's JSON lines. */
+export function editedPaths(jsonl: string): string[] {
+  const paths = new Set<string>();
+  for (const line of jsonl.split("\n")) {
+    if (!line.includes('"tool_use"')) continue;
+    let entry: unknown;
+    try {
+      entry = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    for (const path of entryPaths(entry)) paths.add(path);
+  }
+  return [...paths];
+}
 
 /** Decides one Stop or SubagentStop event. */
 export function decideStop(raw: unknown, io: StopIo): StopVerdict {
@@ -58,38 +97,56 @@ export function decideStop(raw: unknown, io: StopIo): StopVerdict {
   const session = text(input.get("session_id"));
   if (cwd === null || session === null) return {};
   let key = session;
+  let transcript = text(input.get("transcript_path"));
   if (input.get("hook_event_name") === "SubagentStop") {
     const agent = text(input.get("agent_type"));
     if (agent === null || !CODE_WRITERS.has(agent)) return {};
     key = `${session}.${text(input.get("agent_id")) ?? agent}`;
+    transcript = text(input.get("agent_transcript_path"));
+  } else {
+    const background = input.get("background_tasks");
+    if (Array.isArray(background) && background.length > 0) return {};
   }
 
-  const root = io.toplevel(cwd);
-  if (root === null) return {};
-  const branch = io.branch(root);
-  if (branch === null || branch === "main") return {};
-  const fingerprint = io.fingerprint(root);
-  if (fingerprint === null) return {};
+  const dirs = [
+    cwd,
+    ...(transcript === null ? [] : editedPaths(io.transcript(transcript)).map(dirname)),
+  ];
+  const roots = new Set<string>();
+  for (const dir of dirs) {
+    const root = io.toplevel(dir);
+    if (root === null || roots.has(root)) continue;
+    const branch = io.branch(root);
+    if (branch !== null && branch !== "main") roots.add(root);
+  }
+  if (roots.size === 0) return {};
+  const ordered = [...roots].toSorted();
+  const prints = ordered.map((root) => io.fingerprint(root));
+  if (prints.some((print) => print === null)) return {};
+  const fingerprint = ordered.map((root, k) => `${root}=${prints[k]}`).join("\n");
 
   const saved = io.readState(key);
-  const streak = input.get("stop_hook_active") === true ? (saved?.streak ?? 0) : 0;
+  const retry = input.get("stop_hook_active") === true && saved?.blocked === true;
+  const streak = retry ? (saved?.streak ?? 0) : 0;
   if (saved?.fingerprint === fingerprint) {
-    io.writeState(key, { fingerprint, streak });
+    io.writeState(key, { fingerprint, streak, blocked: false });
     return {};
   }
 
-  const failures = io.runChecks(root);
+  const failures = ordered.flatMap((root) =>
+    io.runChecks(root).map((failure) => (ordered.length > 1 ? `${root}: ${failure}` : failure)),
+  );
   if (failures.length === 0) {
-    io.writeState(key, { fingerprint, streak: 0 });
+    io.writeState(key, { fingerprint, streak: 0, blocked: false });
     return {};
   }
   if (streak >= MAX_RETRIES) {
-    io.writeState(key, { fingerprint, streak });
+    io.writeState(key, { fingerprint, streak, blocked: false });
     return {
       systemMessage: `stop-check gave up after ${MAX_RETRIES} retries in a row; these still fail and CI will refuse them:\n${failures.join("\n")}`,
     };
   }
-  io.writeState(key, { fingerprint, streak: streak + 1 });
+  io.writeState(key, { fingerprint, streak: streak + 1, blocked: true });
   return {
     block: `stop-check: the branch's checks fail. Fix these before stopping, or say why they cannot pass yet:\n${failures.join("\n")}`,
   };
@@ -100,16 +157,11 @@ export function planChecks(
   changed: readonly string[],
   exists: (path: string) => boolean,
 ): CheckPlan {
-  const typecheck = changed.some((path) => TYPECHECKED.test(path));
-  if (!typecheck) return { lint: [], typecheck: false, scripts: false, missingInstall: false };
-  if (!exists("node_modules"))
-    return { lint: [], typecheck: false, scripts: false, missingInstall: true };
-  return {
-    lint: changed.filter((path) => LINTABLE.test(path) && !LINT_EXCLUDED.test(path)),
-    typecheck: true,
-    scripts: changed.some((path) => path.startsWith("scripts/") && LINTABLE.test(path)),
-    missingInstall: false,
-  };
+  const lint = changed.filter((path) => LINTABLE.test(path) && !LINT_EXCLUDED.test(path));
+  if (lint.length === 0) return { lint: [], missingInstall: false };
+  return exists("node_modules")
+    ? { lint, missingInstall: false }
+    : { lint: [], missingInstall: true };
 }
 
 /** The lock commit and paths from NEW-FEAT.md's `Locked tests: <sha>` line, or null. */
@@ -127,9 +179,11 @@ export function lockedTests(plan: string): { sha: string; paths: string[] } | nu
   return { sha, paths };
 }
 
-/** The lines a unified diff removes, headers excluded. */
+/** The assertion lines a unified diff removes or changes: `expect`, `assert`, `test`, `it`, `describe`. */
 export function removedLines(diff: string): string[] {
-  return diff.split("\n").filter((line) => line.startsWith("-") && !line.startsWith("---"));
+  return diff
+    .split("\n")
+    .filter((line) => line.startsWith("-") && !line.startsWith("---") && ASSERTION.test(line));
 }
 
 interface Ran {
@@ -167,8 +221,8 @@ function checkLockedTests(root: string): string[] {
   }
   const lock = lockedTests(plan);
   if (lock === null || lock.paths.length === 0) return [];
-  if (run(root, "git", ["merge-base", "--is-ancestor", lock.sha, "HEAD"], 10_000).status !== 0) {
-    return [`locked tests: ${lock.sha} in NEW-FEAT.md is not a commit on this branch`];
+  if (git(root, ["cat-file", "-e", `${lock.sha}^{commit}`]) === null) {
+    return [`locked tests: ${lock.sha} in NEW-FEAT.md is not a commit in this repository`];
   }
   const diff = git(root, ["diff", "--no-ext-diff", "--unified=0", lock.sha, "--", ...lock.paths]);
   if (diff === null) return [`locked tests: git diff against ${lock.sha} failed`];
@@ -176,11 +230,11 @@ function checkLockedTests(root: string): string[] {
   return removed.length === 0
     ? []
     : [
-        `locked tests: ${removed.length} line(s) removed or changed since ${lock.sha}; locked tests only grow (wiki/conventions/testing-patterns.md §Locked tests):\n${removed.slice(0, 20).join("\n")}`,
+        `locked tests: ${removed.length} assertion line(s) removed or changed since ${lock.sha}; locked tests only grow (wiki/conventions/testing-patterns.md §Locked tests):\n${removed.slice(0, 20).join("\n")}`,
       ];
 }
 
-/** Runs every check on the worktree at `root`; one entry per failure. */
+/** Runs oxlint on changed files and the locked-tests check on the worktree at `root`; one entry per failure. */
 export function runChecks(root: string): string[] {
   const base = git(root, ["merge-base", "HEAD", "refs/remotes/origin/main"]);
   if (base === null) return [];
@@ -202,20 +256,6 @@ export function runChecks(root: string): string[] {
       }
     }
   }
-  if (plan.typecheck) {
-    const types = run(root, "bunx", [
-      "--bun",
-      "turbo",
-      "typecheck",
-      `--filter=...[${base}]`,
-      "--output-logs=errors-only",
-    ]);
-    if (types.status !== 0) failures.push(`typecheck:\n${tail(types.out)}`);
-  }
-  if (plan.scripts) {
-    const scripts = run(root, "bun", ["check", "--no-script", "-p", "scripts/tsconfig.json"]);
-    if (scripts.status !== 0) failures.push(`typecheck scripts/:\n${tail(scripts.out)}`);
-  }
   return failures;
 }
 
@@ -226,6 +266,20 @@ function stateFile(key: string): string {
 
 export const realIo: StopIo = {
   toplevel: (dir) => git(dir, ["rev-parse", "--show-toplevel"]),
+  transcript: (path) => {
+    try {
+      const fs = process.getBuiltinModule("node:fs");
+      const size = fs.statSync(path).size;
+      const length = Math.min(size, 8 * 1024 * 1024);
+      const buffer = Buffer.alloc(length);
+      const fd = fs.openSync(path, "r");
+      fs.readSync(fd, buffer, 0, length, size - length);
+      fs.closeSync(fd);
+      return buffer.toString("utf8");
+    } catch {
+      return "";
+    }
+  },
   branch: (root) => {
     const name = git(root, ["branch", "--show-current"]);
     return name === "" ? null : name;
@@ -235,7 +289,13 @@ export const realIo: StopIo = {
     const diff = git(root, ["diff", "--no-ext-diff", "HEAD"]);
     const untracked = git(root, ["ls-files", "--others", "--exclude-standard"]);
     if (head === null || diff === null || untracked === null) return null;
-    const hash = createHash("sha256").update(`${head}\n${diff}\n`);
+    const fs = process.getBuiltinModule("node:fs");
+    let plan = "";
+    try {
+      plan = fs.readFileSync(join(root, "NEW-FEAT.md"), "utf8");
+    } catch {}
+    const installed = fs.existsSync(join(root, "node_modules"));
+    const hash = createHash("sha256").update(`${head}\n${installed}\n${plan}\n${diff}\n`);
     const paths = untracked.split("\n").filter((p) => p !== "");
     if (paths.length > 0) {
       const objects = run(root, "git", ["-C", root, "hash-object", "--", ...paths], 10_000);
@@ -254,7 +314,7 @@ export const realIo: StopIo = {
       const fingerprint = state.get("fingerprint");
       const streak = state.get("streak");
       return typeof fingerprint === "string" && typeof streak === "number"
-        ? { fingerprint, streak }
+        ? { fingerprint, streak, blocked: state.get("blocked") === true }
         : null;
     } catch {
       return null;

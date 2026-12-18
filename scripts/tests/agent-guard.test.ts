@@ -566,6 +566,43 @@ describe("19. discarding uncommitted work", () => {
   });
 });
 
+describe("20. merging past the ruleset", () => {
+  test("an admin merge, a PUT to the merge endpoint and the mergePullRequest mutation are refused", () => {
+    for (const command of [
+      "gh pr merge 12 --admin --squash",
+      "gh pr merge --admin",
+      "FOO=1 gh pr merge 12 --squash --admin --repo englishstreetventures/osn",
+      "gh api -X PUT repos/englishstreetventures/osn/pulls/12/merge -f merge_method=squash",
+      "gh api --method PUT /repos/englishstreetventures/osn/pulls/12/merge",
+      "gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'",
+    ]) {
+      expect(refused(bash(command))).toBe(true);
+    }
+  });
+
+  test("queueing with --auto, reading merge state and enabling auto-merge pass", () => {
+    for (const command of [
+      "gh pr merge 12 --squash --auto",
+      "gh api repos/englishstreetventures/osn/pulls/12/merge",
+      "gh api graphql -f query='mutation { enablePullRequestAutoMerge(input: {pullRequestId: \"x\"}) { clientMutationId } }'",
+    ]) {
+      expect(refused(bash(command))).toBe(false);
+    }
+  });
+});
+
+describe("21. bun run clean", () => {
+  test("it runs git clean -fdX, so it is refused", () => {
+    expect(refused(bash("bun run clean"))).toBe(true);
+    expect(refused(bash("cd osn/api && bun run clean"))).toBe(true);
+  });
+
+  test("other scripts and a clean outside this repository pass", () => {
+    expect(refused(bash("bun run clean:dist"))).toBe(false);
+    expect(refused(bash("bun run clean", "/tmp/scratch"))).toBe(false);
+  });
+});
+
 describe("17. fail open", () => {
   test("a missing message file and an unknown repo pass", () => {
     expect(refused(bash("git commit -F missing.txt"))).toBe(false);

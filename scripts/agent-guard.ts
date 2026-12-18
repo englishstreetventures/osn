@@ -39,7 +39,7 @@ const TRACKER_REPO = "englishstreetventures/osn-tracker";
 const TEST_FILE = /[._](?:test|spec)\./i;
 /** The GitHub MCP writes the guard reads; `.claude/settings.json` matches the same pattern. */
 export const GITHUB_WRITE =
-  /^mcp__github__(create_|update_|add_|issue_write|push_files|pull_request_review_write|sub_issue_write|delete_file|merge_pull_request)/;
+  /^mcp__(?:plugin_github_)?github__(create_|update_|add_|issue_write|push_files|pull_request_review_write|sub_issue_write|delete_file|merge_pull_request)/;
 
 /** One simple command: its words, the text it reads on stdin, what it writes. */
 interface Command {
@@ -542,7 +542,38 @@ function gitRule(words: string[], command: Command, state: State, ctx: Context):
   return null;
 }
 
+const BYPASS_REASON =
+  "a merge that bypasses the `main` ruleset (admin merge, a PUT to `pulls/<n>/merge`, or `mergePullRequest`). Queue it with `gh pr merge <n> --squash --auto` (wiki/conventions/agent-tooling.md §Deny rules).";
+
+function mergeBypassRule(
+  words: string[],
+  command: Command,
+  state: State,
+  ctx: Context,
+): string | null {
+  const area = words[1] ?? "";
+  if (area === "pr" && words[2] === "merge")
+    return words.includes("--admin") ? BYPASS_REASON : null;
+  if (area !== "api") return null;
+  const method = (flagValues(words, ["-X", "--method"])[0] ?? "").toUpperCase();
+  const path = words.slice(2).find((word) => !word.startsWith("-") && word.includes("/")) ?? "";
+  if (method === "PUT" && /pulls\/\d+\/merge$/.test(path)) return BYPASS_REASON;
+  if (!words.includes("graphql")) return null;
+  const texts = [
+    ...flagValues(words, ["-f", "--raw-field", "-F", "--field"]).map((pair) => {
+      const value = pair.slice(pair.indexOf("=") + 1);
+      return value.startsWith("@") ? fileText(value.slice(1), command, state, ctx) : value;
+    }),
+    ...flagValues(words, ["--input"]).map((input) => fileText(input, command, state, ctx)),
+  ];
+  return texts.some((text) => text !== null && /\bmergePullRequest\b/.test(text))
+    ? BYPASS_REASON
+    : null;
+}
+
 function ghRule(words: string[], command: Command, state: State, ctx: Context): string | null {
+  const bypass = mergeBypassRule(words, command, state, ctx);
+  if (bypass !== null) return bypass;
   const repo = flagValues(words, ["-R", "--repo"])[0];
   if (repo === TRACKER_REPO) return null;
   const area = words[1] ?? "";
@@ -687,6 +718,11 @@ function isCleanDevCommand(
 
 function installRule(words: string[], state: State, ctx: Context): string | null {
   const verb = words[1] ?? "";
+  if (words[0] === "bun" && verb === "run" && words[2] === "clean") {
+    return state.dir !== null && inBunWorkspace(state.dir, ctx.io)
+      ? "`bun run clean` runs `git clean -fdX`, which deletes ignored files: `.env`, `.dev.vars`, `node_modules`, `NEW-FEAT.md`. Remove what you mean by name (wiki/conventions/agent-tooling.md §The guard hook)."
+      : null;
+  }
   if (words[0] !== "bun" || !["install", "i", "update", "add"].includes(verb)) return null;
   if (state.dir === null || !inBunWorkspace(state.dir, ctx.io)) return null;
   const flags = words.slice(2);
