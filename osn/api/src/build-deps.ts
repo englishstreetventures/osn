@@ -12,6 +12,7 @@ import {
 import type { DeletionRecordBucket } from "@shared/db-utils/deletion-replay";
 import type { EmailService } from "@shared/email";
 import { parseDeploymentEnvironment } from "@shared/observability/config";
+import type { Temporal } from "@shared/temporal";
 import { createTurnstileVerifier } from "@shared/turnstile";
 import { Effect, Layer, ManagedRuntime } from "effect";
 
@@ -207,7 +208,34 @@ export async function loadJwtKeyPair(env: EnvVars) {
   return { privateKey, publicKey, kid, jwtPublicKeyJwk, ephemeral: true };
 }
 
+const DEFAULT_ACCESS_TOKEN_TTL = duration({ minutes: 5 });
+
 const DEFAULT_REFRESH_TOKEN_TTL = duration({ hours: 30 * 24 });
+
+const parseTtlSeconds = (
+  variable: string,
+  raw: string | undefined,
+  fallback: Temporal.Duration,
+): number => {
+  if (raw === undefined || raw.trim() === "") return fallback.total("seconds");
+  const n = Number(raw);
+  if (!Number.isSafeInteger(n) || n <= 0) {
+    throw new Error(
+      `${variable} must be a whole number of seconds above 0 (got ${JSON.stringify(raw)})`,
+    );
+  }
+  return n;
+};
+
+/**
+ * `OSN_ACCESS_TOKEN_TTL`: an access token's lifetime in whole seconds, 5
+ * minutes when unset or blank. Anything else throws at boot: the value is
+ * every access token's `exp` and the `expires_in` a grant answers, so a typo
+ * must stop the deploy rather than sign tokens with a lifetime nobody chose.
+ */
+export function parseAccessTokenTtl(raw: string | undefined): number {
+  return parseTtlSeconds("OSN_ACCESS_TOKEN_TTL", raw, DEFAULT_ACCESS_TOKEN_TTL);
+}
 
 /**
  * `OSN_REFRESH_TOKEN_TTL`: the session lifetime in whole seconds, 30 days when
@@ -216,14 +244,7 @@ const DEFAULT_REFRESH_TOKEN_TTL = duration({ hours: 30 * 24 });
  * deploy rather than fall back quietly.
  */
 export function parseRefreshTokenTtl(raw: string | undefined): number {
-  if (raw === undefined || raw.trim() === "") return DEFAULT_REFRESH_TOKEN_TTL.total("seconds");
-  const n = Number(raw);
-  if (!Number.isSafeInteger(n) || n <= 0) {
-    throw new Error(
-      `OSN_REFRESH_TOKEN_TTL must be a whole number of seconds above 0 (got ${JSON.stringify(raw)})`,
-    );
-  }
-  return n;
+  return parseTtlSeconds("OSN_REFRESH_TOKEN_TTL", raw, DEFAULT_REFRESH_TOKEN_TTL);
 }
 
 export function parseTrustedProxyCount(raw: string | undefined): number {
@@ -407,7 +428,7 @@ export async function buildAppDeps(env: EnvVars, parts: BuildParts): Promise<Bui
     jwtPublicKey,
     jwtKid,
     jwtPublicKeyJwk,
-    accessTokenTtl: Number(env.OSN_ACCESS_TOKEN_TTL) || 300,
+    accessTokenTtl: parseAccessTokenTtl(env.OSN_ACCESS_TOKEN_TTL),
     refreshTokenTtl: parseRefreshTokenTtl(env.OSN_REFRESH_TOKEN_TTL),
     sessionIpPepper,
     totpEncryptionKeys,
