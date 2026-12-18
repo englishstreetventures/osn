@@ -163,7 +163,7 @@ function transitionAnimations() {
 
 const pseudo = (selector: string) => getComputedStyle(root(), selector);
 
-function frames(animations: Animation[], name: string) {
+function keyframesOf(animations: Animation[], name: string) {
   const group = animations.find(
     (a) => (a.effect as KeyframeEffect).pseudoElement === `::view-transition-group(${name})`,
   );
@@ -171,12 +171,12 @@ function frames(animations: Animation[], name: string) {
 }
 
 function slides(animations: Animation[], name: string): boolean {
-  const run = frames(animations, name);
+  const run = keyframesOf(animations, name);
   return run[0]!.transform !== run.at(-1)!.transform;
 }
 
 function shift(animations: Animation[], name: string): [number, number] {
-  const run = frames(animations, name);
+  const run = keyframesOf(animations, name);
   const from = new DOMMatrix(String(run[0]!.transform));
   const to = new DOMMatrix(String(run.at(-1)!.transform));
   return [to.e - from.e, to.f - from.f];
