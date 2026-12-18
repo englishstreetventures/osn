@@ -579,6 +579,12 @@ describe("20. merging past the ruleset", () => {
       "gh api --method=put repos/englishstreetventures/osn/pulls/12/merge?x=1",
       "gh api repos/englishstreetventures/osn/pulls/12/merge -f merge_method=squash",
       "gh api -H 'Accept: x' repos/englishstreetventures/osn/pulls/12/merge/ -X POST",
+      "gh api repos/englishstreetventures/osn/pulls/12/merge -fmerge_method=squash",
+      "gh api repos/englishstreetventures/osn/pulls/12/merge --raw-field=merge_method=squash",
+      "gh api -X=PUT repos/englishstreetventures/osn/pulls/12/merge",
+      "gh api -iXPUT repos/englishstreetventures/osn/pulls/12/merge",
+      "gh api repos/englishstreetventures/osn/pulls/12/merge",
+      "gh api -X GET repos/x/y/pulls/12/merge -X PUT",
       "gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'",
     ]) {
       expect(refused(bash(command))).toBe(true);
@@ -588,8 +594,8 @@ describe("20. merging past the ruleset", () => {
   test("queueing with --auto, reading merge state and enabling auto-merge pass", () => {
     for (const command of [
       "gh pr merge 12 --squash --auto",
-      "gh api repos/englishstreetventures/osn/pulls/12/merge",
       "gh api -X GET repos/englishstreetventures/osn/pulls/12/merge",
+      "gh api --method=get repos/englishstreetventures/osn/pulls/12/merge",
       "gh pr merge 12 --admin=false --auto --squash",
       "gh api graphql -f query='mutation { enablePullRequestAutoMerge(input: {pullRequestId: \"x\"}) { clientMutationId } }'",
     ]) {
