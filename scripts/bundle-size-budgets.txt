@@ -70,7 +70,11 @@
 # Then +469 B for the link-preview tags on the invitation and gift pages (englishstreetventures/osn#1855):
 # main at 56fa4a6d3 measured 244745 B on this machine and the branch 245214 B. The preview image is a
 # static file, so it adds nothing. Rounded up to the next 100 B, as above.
-cire/invites   worker  245300   # measured 245214
+# cire/invites is then raised by 154 B for @shared/temporal/now (englishstreetventures/osn#2891, 2026-12-18):
+# @shared/rp-auth reads its clock through it, and the Worker takes its workerd module, which carries no polyfill. Its
+# base, 33cb7706a, measured 244705 B on this machine, and the branch 244859 B. Rounded up to the next 100 B, as above.
+# The guest site's browser JS, which this guard does not measure, grows 189 B, from 308500 B to 308689 B.
+cire/invites   worker  244900   # measured 244859
 # cire/host is set for the phone menu's shared bottom sheet (englishstreetventures/osn#2584), a lazy
 # chunk only a phone fetches, on top of the invite builder's two preview waves (englishstreetventures/osn#2415),
 # lazy chunks fetched only when the narrow preview opens. Measured 429585 in a build that could not fetch
@@ -156,7 +160,10 @@ cire/invites   worker  245300   # measured 245214
 # tabs.tsx, which no portal page draws. Its base, ffc396394, measured 579903 B on this machine, 11 B over the line
 # above for a change to @cire/ui's dietary presets that reached main after it was set. The threshold is the
 # measured total.
-cire/host      static  579865   # measured 579865
+# cire/host is then raised by 73 B for @shared/temporal/now (englishstreetventures/osn#2891, 2026-12-18): @shared/rp-auth
+# and @shared/realtime's client read their clocks through it, which ships no polyfill (wiki/shared/dates-and-times.md).
+# Its base, 33cb7706a, measured 579865 B on this machine. The threshold is the measured total.
+cire/host      static  579938   # measured 579938
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
@@ -180,7 +187,10 @@ cire/host      static  579865   # measured 579865
 # ends the threshold is the measured total. It is then lowered by 19 B with Kobalte gone (englishstreetventures/osn#2805,
 # 2026-12-17): global.css stops scanning @shared/ui's tabs.tsx, which no vendor page draws. The threshold is the
 # measured total.
-cire/vendor    static  191295   # measured 191295
+# cire/vendor is then raised by 68 B for @shared/temporal/now (englishstreetventures/osn#2891, 2026-12-18):
+# @shared/rp-auth reads its clock through it, which ships no polyfill. Its base, 33cb7706a, measured 191295 B on this
+# machine. The threshold is the measured total.
+cire/vendor    static  191363   # measured 191363
 # cire/landing is raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
 # (@solidjs/signals, @solidjs/web, solid-js), +23492 B on main's 48227. No headroom: the threshold is the
 # measured total.
