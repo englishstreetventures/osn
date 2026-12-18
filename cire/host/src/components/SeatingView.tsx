@@ -87,6 +87,9 @@ const PLACE_CLASS = `${cardClass({ padding: "sm" })} transition-ui-colors durati
 
 const NOT_SEATED = "not-seated";
 
+const CLEAR_OF_STACK =
+  "[&_:is(button,input,select,textarea,a,[tabindex])]:scroll-mt-[calc(var(--chrome-h)+var(--bar-h,0px)+0.5rem)]";
+
 interface SeatingViewProps {
   weddingId: string;
   weddingSlug: string;
@@ -654,7 +657,7 @@ export default function SeatingView(props: SeatingViewProps) {
   }
 
   return (
-    <div class="flex flex-col gap-6">
+    <div class={`flex flex-col gap-6 ${CLEAR_OF_STACK}`}>
       <Show
         when={sortedEvents().length > 0}
         fallback={
