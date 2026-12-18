@@ -219,7 +219,12 @@ describe("organisation-ownership-received", () => {
     expect(out.text).toContain("@adaco");
     expect(out.text).toContain("deleted their account");
     expect(out.text).toContain("https://app.example.test/organisations/adaco?decline=1");
-    expect(out.text).toContain("23 December 2026");
+    expect(out.text).toContain("before 23 December 2026 at 14:05 UTC.");
+    const early = renderTemplate("organisation-ownership-received", {
+      ...received,
+      declineUntil: Temporal.Instant.from("2026-12-23T04:07:00Z").epochMilliseconds / 1_000,
+    });
+    expect(early.text).toContain("before 23 December 2026 at 04:07 UTC.");
   });
 
   it("says why when the one before declined it", () => {
