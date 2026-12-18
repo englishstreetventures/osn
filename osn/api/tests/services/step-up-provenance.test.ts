@@ -316,6 +316,77 @@ describe("what the rule must not break", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
+  for (const [age, permitted] of [
+    [RECOVERY_COOLDOWN.total("milliseconds"), true],
+    [RECOVERY_COOLDOWN.total("milliseconds") - 1_000, false],
+  ] as const) {
+    it.effect(
+      `a credential ${age} ms old ${permitted ? "may" : "may not"} delete an older one`,
+      () =>
+        Effect.gen(function* () {
+          vi.setSystemTime(1_767_225_600_000);
+          const { profile, original } = yield* seedWithOldPasskey(
+            `prov-edge${age}@example.com`,
+            `provedge${age}`,
+          );
+          const registerToken = yield* mintStepUpToken(
+            auth,
+            profile.accountId,
+            "otp",
+            "passkey_register",
+          );
+          const fresh = yield* enrol(profile.accountId, registerToken);
+          yield* backdate(fresh.id, age);
+
+          const deleteToken = yield* assertFor(
+            profile.accountId,
+            fresh.credentialId,
+            "passkey_delete",
+          );
+          const outcome = yield* Effect.exit(
+            auth.verifyStepUpForPasskeyDelete(profile.accountId, deleteToken, original.id),
+          );
+          expect(outcome._tag).toBe(permitted ? "Success" : "Failure");
+        }).pipe(
+          Effect.provide(createTestLayer()),
+          Effect.ensuring(Effect.sync(() => vi.useRealTimers())),
+        ),
+    );
+
+    it.effect(
+      `a parent ${age} ms old stamps its child ${permitted ? "webauthn" : "with its own claim"}`,
+      () =>
+        Effect.gen(function* () {
+          vi.setSystemTime(1_767_225_600_000);
+          const { profile } = yield* seedWithOldPasskey(
+            `prov-child${age}@example.com`,
+            `provchild${age}`,
+          );
+          const registerToken = yield* mintStepUpToken(
+            auth,
+            profile.accountId,
+            "otp",
+            "passkey_register",
+          );
+          const parent = yield* enrol(profile.accountId, registerToken);
+          yield* backdate(parent.id, age);
+
+          yield* auth.beginStepUpPasskey(profile.accountId);
+          const { stepUpToken: viaParent } = yield* completePasskeyStepUp(
+            auth,
+            profile.accountId,
+            fakeAssertion(parent.credentialId),
+            "passkey_register",
+          );
+          const child = yield* enrol(profile.accountId, viaParent);
+          expect(child.provenanceAmr).toBe(permitted ? "webauthn" : parent.provenanceAmr);
+        }).pipe(
+          Effect.provide(createTestLayer()),
+          Effect.ensuring(Effect.sync(() => vi.useRealTimers())),
+        ),
+    );
+  }
+
   it.effect("effective inheritance: a parent past its window stamps its child webauthn", () =>
     Effect.gen(function* () {
       const { profile, original } = yield* seedWithOldPasskey("prov-eff@example.com", "proveff");

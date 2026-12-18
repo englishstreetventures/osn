@@ -416,17 +416,21 @@ describe("GET /.well-known/arc-jwks.json — lanes and budgets at their edges", 
         await status(app, caller);
       }
     }
-    vi.setSystemTime(start + 3 * minute);
+    const refusedAt = start + 3 * minute;
+    vi.setSystemTime(refusedAt);
     expect(await status(app, caller)).toBe(429);
     const asked = hour.counter.checks;
     expect(await status(app, caller)).toBe(429);
     expect(hour.counter.checks).toBe(asked);
-    vi.setSystemTime(start + 4 * minute);
+    vi.setSystemTime(refusedAt + 59_999);
+    expect(await status(app, caller)).toBe(429);
+    expect(hour.counter.checks).toBe(asked);
+    vi.setSystemTime(refusedAt + 60_000);
     expect(await status(app, caller)).toBe(429);
     expect(hour.counter.checks).toBe(asked + 1);
   });
 
-  it("logs each lane's first refusal in a minute, and again once the minute has passed", async () => {
+  it("logs each lane's first refusal in a minute, and again from exactly a minute after it", async () => {
     const { layer } = createTestLayerWithSqlite();
     const lines: { message: unknown }[] = [];
     const app = build(layer, ["api.cire.example"], undefined, lines);
@@ -443,7 +447,10 @@ describe("GET /.well-known/arc-jwks.json — lanes and budgets at their edges", 
       await status(app, direct);
     }
     await vi.waitFor(() => expect(refusals()).toHaveLength(2));
-    vi.setSystemTime(start + MINUTE.total("milliseconds") + 1_000);
+    vi.setSystemTime(start + 59_999);
+    expect(await status(app, direct)).toBe(429);
+    expect(refusals()).toHaveLength(2);
+    vi.setSystemTime(start + 60_000);
     for (let i = 0; i <= OSN_RATE_LIMITS.arcJwksIp.maxRequests; i++) {
       // eslint-disable-next-line no-await-in-loop -- a window counts hits in order
       await status(app, direct);

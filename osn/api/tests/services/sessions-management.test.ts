@@ -229,6 +229,46 @@ describe("listAccountSessions", () => {
     }),
   );
 
+  for (const [elapsed, flagged] of [
+    [ROTATION_GRACE.total("milliseconds"), false],
+    [ROTATION_GRACE.total("milliseconds") - 1, true],
+  ] as const) {
+    it.effect(
+      `a cookie rotated past ${elapsed} ms ago ${flagged ? "flags" : "flags no"} session`,
+      () =>
+        Effect.gen(function* () {
+          const { layer, sqlite } = createTestLayerWithSqlite();
+          return yield* Effect.gen(function* () {
+            vi.setSystemTime(1_767_225_600_789);
+            const profile = yield* registerWithPasskey(
+              auth,
+              `list-edge${elapsed}@example.com`,
+              `listedge${elapsed}`,
+            );
+            const me = (yield* auth.issueTokens(
+              profile.id,
+              profile.accountId,
+              profile.email,
+              profile.handle,
+              profile.displayName,
+            )).refreshToken;
+            yield* auth.refreshTokens(me);
+            sqlite
+              .query("UPDATE rotated_sessions SET rotated_at = ?")
+              .run(now().epochMilliseconds - elapsed);
+
+            const { sessions } = yield* auth.listAccountSessions(
+              profile.accountId,
+              auth.hashSessionToken(me),
+            );
+
+            expect(sessions).toHaveLength(1);
+            expect(sessions.some((s) => s.isCurrent)).toBe(flagged);
+          }).pipe(Effect.provide(layer), Effect.ensuring(Effect.sync(() => vi.useRealTimers())));
+        }),
+    );
+  }
+
   it.effect("a cookie rotated past within the grace window flags the live session", () =>
     Effect.gen(function* () {
       const profile = yield* registerWithPasskey(auth, "list-tabs@example.com", "listtabs");
@@ -926,10 +966,10 @@ describe("logout of a rotated-out token", () => {
       const current = (yield* auth.refreshTokens(old)).refreshToken;
       return { profile, old, current, familyId };
     });
-    const ageRecords = () =>
+    const ageRecords = (elapsedMs = ROTATION_GRACE.total("milliseconds") + 1) =>
       sqlite
         .query("UPDATE rotated_sessions SET rotated_at = ?")
-        .run(now().subtract(ROTATION_GRACE).epochMilliseconds - 1);
+        .run(now().epochMilliseconds - elapsedMs);
     const records = (accountId: string) =>
       (
         sqlite
@@ -984,6 +1024,31 @@ describe("logout of a rotated-out token", () => {
       }
     }).pipe(Effect.provide(db.layer), Effect.provide(log.layer));
   });
+
+  for (const [elapsed, counted] of [
+    [ROTATION_GRACE.total("milliseconds"), true],
+    [ROTATION_GRACE.total("milliseconds") - 1, false],
+  ] as const) {
+    it.effect(
+      `${elapsed} ms after its rotation ${counted ? "counts" : "counts no"} reuse, and ends the family`,
+      () => {
+        vi.setSystemTime(1_767_225_600_789);
+        const db = refreshedOnce(`lo_edge${elapsed}`);
+        const reuse = vi.spyOn(metrics, "metricSessionReuseDetected");
+        const revoked = vi.spyOn(metrics, "metricSessionFamilyRevoked");
+        return Effect.gen(function* () {
+          const { old, current } = yield* db.setUp;
+          db.ageRecords(elapsed);
+
+          yield* auth.invalidateSession(old);
+
+          expect(reuse).toHaveBeenCalledTimes(counted ? 1 : 0);
+          expect(revoked).toHaveBeenCalledTimes(counted ? 1 : 0);
+          expect(yield* dead(current)).toBe(true);
+        }).pipe(Effect.provide(db.layer), Effect.ensuring(Effect.sync(() => vi.useRealTimers())));
+      },
+    );
+  }
 
   it.effect("sent with a sign-in, counts reuse once and says the sign-in found it", () => {
     const db = refreshedOnce("si_reuse");

@@ -482,6 +482,38 @@ describe("refreshTokens: a replayed rotated-out token", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  for (const [elapsed, revokes] of [
+    [ROTATION_GRACE.total("milliseconds"), true],
+    [ROTATION_GRACE.total("milliseconds") - 1, false],
+  ] as const) {
+    it.effect(
+      `${revokes ? "revokes" : "keeps"} the family when replayed ${elapsed} ms after its rotation`,
+      () => {
+        const { layer, db } = createTestLayerWithSqlite();
+        const revoked = vi.spyOn(metrics, "metricSessionFamilyRevoked");
+        const race = vi.spyOn(metrics, "metricSessionRotationRace");
+        return Effect.gen(function* () {
+          vi.setSystemTime(1_767_225_600_789);
+          const { refreshToken: t0 } = yield* signIn(
+            `grace${elapsed}@example.com`,
+            `grace${elapsed}`,
+          );
+          const t1 = (yield* auth.refreshTokens(t0)).refreshToken;
+          yield* Effect.promise(() =>
+            db.update(rotatedSessions).set({ rotatedAt: now().epochMilliseconds - elapsed }),
+          );
+
+          yield* Effect.flip(auth.refreshTokens(t0));
+
+          expect(revoked).toHaveBeenCalledTimes(revokes ? 1 : 0);
+          expect(race).toHaveBeenCalledTimes(revokes ? 0 : 1);
+          const live = yield* Effect.result(auth.verifyRefreshToken(t1));
+          expect(live._tag).toBe(revokes ? "Failure" : "Success");
+        }).pipe(Effect.provide(layer));
+      },
+    );
+  }
+
   it.effect("revokes only its own family", () => {
     const { layer, db } = createTestLayerWithSqlite();
     return Effect.gen(function* () {
@@ -778,6 +810,36 @@ describe("runRotatedSessionSweep", () => {
       ]);
     }).pipe(Effect.provide(layer));
   });
+});
+
+describe("verifyRefreshToken: last_used_at", () => {
+  it.effect(
+    "writes it once a minute has passed since the stored value, and not a second sooner",
+    () => {
+      const { layer, sqlite } = createTestLayerWithSqlite();
+      const lastUsedOf = (id: string) =>
+        (
+          sqlite.query("SELECT last_used_at AS at FROM sessions WHERE id = ?").get(id) as {
+            at: number;
+          }
+        ).at;
+      return Effect.gen(function* () {
+        const start = 1_767_225_600_000;
+        vi.setSystemTime(start);
+        const { refreshToken } = yield* signIn("last-used@example.com", "lastused");
+        const id = hashSessionToken(refreshToken);
+        expect(lastUsedOf(id)).toBe(start / 1000);
+
+        vi.setSystemTime(start + 59_000);
+        yield* auth.verifyRefreshToken(refreshToken);
+        expect(lastUsedOf(id)).toBe(start / 1000);
+
+        vi.setSystemTime(start + 60_000);
+        yield* auth.verifyRefreshToken(refreshToken);
+        expect(lastUsedOf(id)).toBe(start / 1000 + 60);
+      }).pipe(Effect.provide(layer));
+    },
+  );
 });
 
 describe("verifyRefreshToken: an expired session's delete", () => {

@@ -4,8 +4,9 @@ import { it, expect, describe } from "@effect/vitest";
 import { handleHolds, passkeys } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import { EmailError, EmailService, makeLogEmailLive } from "@shared/email";
+import { Temporal } from "@shared/temporal";
 import { Deferred, Effect, Layer, Logger, References } from "effect";
-import { beforeAll, vi } from "vitest";
+import { afterEach, beforeAll, vi } from "vitest";
 
 import { now, toDbDate, toEpochSeconds, duration } from "../../src/lib/clock";
 import { makeHeldHandleDigest } from "../../src/lib/handle-hold";
@@ -384,6 +385,59 @@ describe("sign-up through the emailed link", () => {
       );
       expect(error._tag).toBe("ValidationError");
     }).pipe(Effect.provide(layer));
+  });
+
+  describe("COPPA on a fixed clock", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const at = (iso: string) => vi.setSystemTime(Temporal.Instant.from(iso).epochMilliseconds);
+
+    for (const [when, birthdate, handle] of [
+      ["2025-02-28T12:00:00Z", "2012-02-29", "leapday12"],
+      ["2026-06-14T23:59:59Z", "2013-06-15", "daybefore13"],
+    ] as const) {
+      it.effect(`begin refuses ${birthdate} as under 13 at ${when}`, () => {
+        const { svc, recorded, layer } = makeAuth();
+        return Effect.gen(function* () {
+          at(when);
+          const error = yield* Effect.flip(
+            svc.beginRegistration(`${handle}@example.com`, handle, birthdate),
+          );
+          expect(error._tag).toBe("AgeRestrictionError");
+          expect(recorded()).toEqual([]);
+        }).pipe(Effect.provide(layer));
+      });
+    }
+
+    for (const [when, birthdate, handle] of [
+      ["2025-03-01T00:00:00Z", "2012-02-29", "leapday13"],
+      ["2026-06-14T23:59:59Z", "2013-06-14", "dayof13"],
+    ] as const) {
+      it.effect(`begin accepts ${birthdate} as 13 at ${when}`, () => {
+        const { svc, recorded, layer } = makeAuth();
+        return Effect.gen(function* () {
+          at(when);
+          const result = yield* settle(
+            svc.beginRegistration(`${handle}@example.com`, handle, birthdate),
+          );
+          expect(result.requestId).toMatch(/^signup_/);
+          expect(latestLinkTo(recorded(), `${handle}@example.com`)).not.toBeNull();
+        }).pipe(Effect.provide(layer));
+      });
+    }
+
+    it.effect("begin refuses a birthdate after today, UTC, as malformed", () => {
+      const { svc, layer } = makeAuth();
+      return Effect.gen(function* () {
+        at("2026-06-14T23:59:59Z");
+        const error = yield* Effect.flip(
+          svc.beginRegistration("tomorrow@example.com", "tomorrow", "2026-06-15"),
+        );
+        expect(error._tag).toBe("ValidationError");
+      }).pipe(Effect.provide(layer));
+    });
   });
 
   it.effect("begin mails nothing when the handle is already taken", () => {

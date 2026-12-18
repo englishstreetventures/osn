@@ -47,6 +47,7 @@ const { registerWithPasskey, signUpCaller } = await import("../helpers/passkey-r
 const { mintStepUpToken } = await import("../helpers/step-up-session");
 const { cancelErasure, requestErasure } = await import("../../src/services/account-erasure");
 const { makeHeldHandleDigest } = await import("../../src/lib/handle-hold");
+const { ROTATION_GRACE } = await import("../../src/services/auth/constants");
 const {
   beginThroughRoutes,
   confirmThroughRoutes,
@@ -888,6 +889,31 @@ describe("a sign-in over the cancel handle of a deletion scheduled before restor
     expect((await renewal).status).toBe(400);
     expect((await grantFor(h, leaving.token, leaving.profile.id)).status).toBe(200);
   });
+
+  for (const [elapsed, ended] of [
+    [ROTATION_GRACE.total("milliseconds"), true],
+    [ROTATION_GRACE.total("milliseconds") - 1, false],
+  ] as const) {
+    it(`${ended ? "ends" : "marks"} the handle's renewed session when its cookie was rotated ${elapsed} ms before the sign-in`, async () => {
+      vi.setSystemTime(1_767_225_600_789);
+      try {
+        const h = makeHarness();
+        const leaving = await scheduledBeforeRestoreRecords(h);
+        const newcomer = await withPasskey(h, "newcomer");
+        expect((await grantFor(h, leaving.token, leaving.profile.id)).status).toBe(200);
+        h.sqlite
+          .query("UPDATE rotated_sessions SET rotated_at = ? WHERE account_id = ?")
+          .run(now().epochMilliseconds - elapsed, leaving.profile.accountId);
+
+        expect((await passkeySignIn(h, newcomer, leaving.token)).status).toBe(200);
+
+        expect(h.familyRows(leaving.familyId!)).toBe(ended ? 0 : 1);
+        expect(markedRows(h, leaving.familyId!)).toBe(ended ? 0 : 1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  }
 
   it("marks the handle's renewed session when the sign-in carries the cookie it just rotated", async () => {
     const h = makeHarness();

@@ -506,6 +506,48 @@ describe("beginEmailChange + completeEmailChange", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  for (const [age, refused] of [
+    [604_800, true],
+    [604_801, false],
+  ] as const) {
+    it.effect(
+      `${refused ? "counts" : "no longer counts"} two changes completed ${age} s ago toward the cap`,
+      () => {
+        const { layer, captured, sqlite } = makeEmailCapture();
+        return Effect.gen(function* () {
+          vi.setSystemTime(1_767_225_600_000);
+          const { auth, profile } = yield* setup(
+            `ec-window${age}@example.com`,
+            `ecwindow${age}`,
+            captured,
+          );
+          const completedAt = toEpochSeconds(now()) - age;
+          for (const suffix of ["1", "2"]) {
+            sqlite
+              .query(
+                `INSERT INTO email_changes (id, account_id, previous_email, new_email, completed_at)
+                 VALUES (?, ?, ?, ?, ?)`,
+              )
+              .run(
+                `ech_window${age}_${suffix}`,
+                profile.accountId,
+                `ec-window${age}-old@example.com`,
+                `ec-window${age}-new-${suffix}@example.com`,
+                completedAt,
+              );
+          }
+
+          const begun = yield* Effect.result(
+            auth.beginEmailChange(profile.accountId, `ec-window${age}-next@example.com`),
+          );
+
+          expect(begun._tag).toBe(refused ? "Failure" : "Success");
+          if (begun._tag === "Failure") expect(begun.failure.message).toMatch(/limit reached/i);
+        }).pipe(Effect.provide(layer), Effect.ensuring(Effect.sync(() => vi.useRealTimers())));
+      },
+    );
+  }
+
   it.effect("caps identically regardless of whether the target address is taken", () => {
     const { layer, captured, sqlite } = makeEmailCapture();
     return Effect.gen(function* () {

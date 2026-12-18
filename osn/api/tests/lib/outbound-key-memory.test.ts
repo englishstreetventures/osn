@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { now } from "../../src/lib/clock";
 import type { PublishedArcKey } from "../../src/lib/outbound-arc";
 import {
+  ABSENT_KEY_HELD,
   ABSENT_MEMORY_MAX,
   createOutboundKeyMemory,
   FOUND_KEY_HELD,
@@ -59,6 +60,27 @@ describe("osn-api's key memory", () => {
     expect(none.reads.count).toBe(before + 1);
     await memory.answer("absent.0", none.read, true);
     expect(none.reads.count).toBe(before + 1);
+  });
+
+  it("answers an absence from memory until thirty seconds from its read, and reads again then", async () => {
+    const memory = createOutboundKeyMemory();
+    const start = 1_767_225_600_789;
+    vi.setSystemTime(start);
+    const { reads, read } = counting(null);
+    await memory.answer("k.gone", read, true);
+    vi.setSystemTime(start + ABSENT_KEY_HELD.total("milliseconds") - 1);
+    expect(await memory.answer("k.gone", read, true)).toEqual({
+      key: null,
+      read: false,
+      full: false,
+    });
+    vi.setSystemTime(start + 30_000);
+    expect(await memory.answer("k.gone", read, true)).toEqual({
+      key: null,
+      read: true,
+      full: false,
+    });
+    expect(reads.count).toBe(2);
   });
 
   it("never holds an absence it was not asked to", async () => {

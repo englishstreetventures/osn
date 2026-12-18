@@ -64,6 +64,26 @@ describe("createInMemoryCeremonyStore", () => {
     }
   });
 
+  it("sweeps on the set exactly the debounce window after the last sweep, and not a millisecond before", async () => {
+    const onEntryDelta = vi.fn();
+    const store = createInMemoryCeremonyStore<Entry>("login_challenge", { onEntryDelta });
+    vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
+    try {
+      vi.setSystemTime(1_000_000);
+      await store.set("stale", entry("s"), duration({ seconds: 1 }));
+
+      vi.setSystemTime(1_000_000 + 29_999);
+      await store.set("fresh1", entry("f1"), duration({ minutes: 1 }));
+      expect(onEntryDelta).not.toHaveBeenCalledWith(-1, "login_challenge");
+
+      vi.setSystemTime(1_000_000 + 30_000);
+      await store.set("fresh2", entry("f2"), duration({ minutes: 1 }));
+      expect(onEntryDelta).toHaveBeenCalledWith(-1, "login_challenge");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("carries an updated attempts counter across set/get (attempts carry-over)", async () => {
     const store = createInMemoryCeremonyStore<Entry>("pending_totp_enroll");
     await store.set("k", entry("c", 0), duration({ minutes: 1 }));

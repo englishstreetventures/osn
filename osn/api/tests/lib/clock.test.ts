@@ -8,6 +8,7 @@ import {
   now,
   toDbDate,
   toEpochSeconds,
+  ttlUntil,
 } from "../../src/lib/clock";
 
 afterEach(() => {
@@ -62,5 +63,21 @@ describe("toDbDate and fromDbDate", () => {
 
   it("reads anything with getTime", () => {
     expect(fromDbDate({ getTime: () => 42 }).epochMilliseconds).toBe(42);
+  });
+});
+
+describe("ttlUntil", () => {
+  it("is the time left until a moment ahead", () => {
+    vi.setSystemTime(1_767_225_600_789);
+    const at = Temporal.Instant.fromEpochMilliseconds(1_767_225_601_789);
+    expect(ttlUntil(at).total("milliseconds")).toBe(1000);
+  });
+
+  it.each([
+    ["now", 1_767_225_600_789],
+    ["5 ms ago", 1_767_225_600_784],
+  ])("never goes under a millisecond, for a moment %s", (_when, ms) => {
+    vi.setSystemTime(1_767_225_600_789);
+    expect(ttlUntil(Temporal.Instant.fromEpochMilliseconds(ms)).total("milliseconds")).toBe(1);
   });
 });

@@ -421,6 +421,24 @@ describe("GET /step-up/requests/:id and POST …/confirm", () => {
     });
   });
 
+  it("answer a pending request until ten minutes from its begin, and 404 from then", async () => {
+    const start = clockNow().epochMilliseconds;
+    vi.setSystemTime(start);
+    const h = await harness();
+    const { id } = await h.begun();
+    const freshAccessToken = async () =>
+      (
+        await h.run(
+          h.auth.issueTokens(h.a.id, h.a.accountId, h.a.email, h.a.handle, h.a.displayName),
+        )
+      ).accessToken;
+
+    vi.setSystemTime(start + 599_999);
+    expect((await h.read(id, await freshAccessToken())).status).toBe(200);
+    vi.setSystemTime(start + 600_000);
+    expect((await h.read(id, await freshAccessToken())).status).toBe(404);
+  });
+
   it("answer a session of an account whose deletion is pending 404, even for its own request", async () => {
     const h = await harness();
     const { id } = await h.begun();

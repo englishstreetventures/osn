@@ -449,6 +449,42 @@ describe("the deletion fan-out", () => {
       }).pipe(Effect.provide(createTestLayer()), Effect.provide(log));
     },
   );
+  for (const [age, overdue] of [
+    [86_400, false],
+    [86_401, true],
+  ] as const) {
+    it.effect(
+      `${overdue ? "logs" : "logs no"} fan-out overdue for a job ${age} s past its window`,
+      () => {
+        const lines: { level: string; message: unknown }[] = [];
+        const log = Logger.layer([
+          Logger.map(Logger.formatStructured, (line) => void lines.push(line)),
+        ]);
+        return Effect.gen(function* () {
+          answer = () => ({ status: 500, body: {} });
+          yield* dueAccount(`overdue${age}`, { hardDeleteAt: NOW - age });
+
+          yield* runFanOutRetrySweep({
+            config: apps.config(),
+            now: Temporal.Instant.fromEpochMilliseconds(nowMs),
+          });
+
+          expect(
+            lines.filter((line) => JSON.stringify(line.message).includes("overdue")),
+          ).toHaveLength(overdue ? 3 : 0);
+        }).pipe(
+          Effect.provide(createTestLayer()),
+          Effect.provide(log),
+          Effect.ensuring(
+            Effect.sync(() => {
+              answer = () => undefined;
+            }),
+          ),
+        );
+      },
+    );
+  }
+
   it("never writes over a mark another pass wrote while the app answered, and counts no erasure for it", async () => {
     const { layer, sqlite } = createTestLayerWithSqlite();
     const counted = vi.spyOn(metrics, "metricAccountDeletionFanout");

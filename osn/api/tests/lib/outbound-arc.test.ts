@@ -281,6 +281,20 @@ describe("the background publish on a request", () => {
     expect(inserts(captured)).toHaveLength(1);
   });
 
+  it("after a failed write, starts no other until a minute has passed to the millisecond", async () => {
+    const failedAt = 1_767_225_600_789;
+    vi.setSystemTime(failedAt);
+    await publishOutboundKeyInBackground(arc, runOn(Layer.succeed(Db, { db: brokenDb })));
+    const { layer, captured } = createCapturingTestLayer();
+    vi.setSystemTime(failedAt + 59_999);
+    expect(publishOutboundKeyInBackground(arc, runOn(layer))).toBeNull();
+    vi.setSystemTime(failedAt + 60_000);
+    const writing = publishOutboundKeyInBackground(arc, runOn(layer));
+    expect(writing).not.toBeNull();
+    await writing;
+    expect(inserts(captured)).toHaveLength(1);
+  });
+
   it("after a key that failed to mint, starts no other for a minute", async () => {
     vi.spyOn(crypto.subtle, "generateKey").mockRejectedValueOnce(new Error("no key pair"));
     const { layer, captured } = createCapturingTestLayer();
@@ -303,6 +317,23 @@ describe("the background publish on a request", () => {
     const ids = (await Effect.runPromise(keyRows.pipe(Effect.provide(layer)))).map((r) => r.keyId);
     expect(ids).toHaveLength(2);
     expect(new Set(ids).size).toBe(2);
+  });
+
+  it("replaces the key at the second two hours before its expiry, and not a millisecond sooner", async () => {
+    const { layer } = createTestLayerWithSqlite();
+    const run = runOn(layer);
+    vi.setSystemTime(1_767_225_600_789);
+    await publishOutboundKeyInBackground(arc, run);
+    const [first] = await Effect.runPromise(keyRows.pipe(Effect.provide(layer)));
+    expect(expiryOf(first!.keyId)).toBe(1_767_225_600 + 4 * 3_600);
+    const rotateAt = (expiryOf(first!.keyId) - 2 * 3_600) * 1000;
+    vi.setSystemTime(rotateAt - 1);
+    expect(publishOutboundKeyInBackground(arc, run)).toBeNull();
+    vi.setSystemTime(rotateAt);
+    const replacing = publishOutboundKeyInBackground(arc, run);
+    expect(replacing).not.toBeNull();
+    await replacing;
+    expect(await Effect.runPromise(keyRows.pipe(Effect.provide(layer)))).toHaveLength(2);
   });
 
   it("a call to an app after it writes no key and signs with the key it wrote", async () => {
@@ -362,6 +393,21 @@ describe("the bounded read of the published keys", () => {
     await read(layer, lines);
     expect(linesWith(lines, "left out")).toHaveLength(1);
     expect(linesWith(lines, "nearing")).toHaveLength(0);
+  });
+
+  it("warns again exactly a minute after its last warning, and not a millisecond before", async () => {
+    const { layer, db } = createTestLayerWithSqlite();
+    const start = 1_767_225_600_789;
+    vi.setSystemTime(start);
+    await seed(db, PUBLISHED_OUTBOUND_KEYS_BOUND + 1);
+    const lines: LogLine[] = [];
+    await read(layer, lines);
+    vi.setSystemTime(start + 59_999);
+    await read(layer, lines);
+    expect(linesWith(lines, "left out")).toHaveLength(1);
+    vi.setSystemTime(start + 60_000);
+    await read(layer, lines);
+    expect(linesWith(lines, "left out")).toHaveLength(2);
   });
 
   it("at the bound exactly, serves every key and says none is left out", async () => {
@@ -455,6 +501,21 @@ describe("a key the published set does not serve", () => {
     await publish();
     expect(checks(captured)).toHaveLength(1);
     vi.setSystemTime(clockNow().epochMilliseconds + 31_000);
+    await publish();
+    expect(checks(captured)).toHaveLength(2);
+  });
+
+  it("checks again exactly thirty seconds after the last check, and not a millisecond before", async () => {
+    const { layer, captured } = createCapturingTestLayer();
+    const publish = () => Effect.runPromise(publishOutboundKey(arc).pipe(Effect.provide(layer)));
+    const start = 1_767_225_600_789;
+    vi.setSystemTime(start);
+    await publish();
+    expect(checks(captured)).toHaveLength(1);
+    vi.setSystemTime(start + 29_999);
+    await publish();
+    expect(checks(captured)).toHaveLength(1);
+    vi.setSystemTime(start + 30_000);
     await publish();
     expect(checks(captured)).toHaveLength(2);
   });

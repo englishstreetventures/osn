@@ -5,7 +5,7 @@ import type { CoordinationNamespace, CoordinationOp, CoordinationStub } from "@s
 import { makeLogEmailLive } from "@shared/email";
 import { and, eq } from "drizzle-orm";
 import { Effect, Fiber, Layer } from "effect";
-import { beforeAll } from "vitest";
+import { beforeAll, vi } from "vitest";
 
 import { now as clockNow, toEpochSeconds, duration } from "../../src/lib/clock";
 import { createDurableCoordination } from "../../src/lib/coordination/durable";
@@ -378,6 +378,7 @@ describe("cross-device login on the shared store", () => {
     () => {
       const { svc, layer, store } = harness();
       return Effect.gen(function* () {
+        vi.setSystemTime(1_767_225_600_123);
         const profile = yield* svc.registerProfile("cdl-store@example.com", "cdlstore");
         const { requestId, cdlSecret } = yield* svc.beginCrossDeviceLogin();
         yield* svc.approveCrossDeviceLogin(requestId, cdlSecret, profile.accountId);
@@ -406,8 +407,9 @@ describe("cross-device login on the shared store", () => {
           db.select().from(sessions).where(eq(sessions.accountId, profile.accountId)),
         );
         expect(rows.map((r) => r.id)).toEqual([entry!.sessionId]);
-        expect(rows[0]!.expiresAt).toBeLessThanOrEqual(Math.ceil(entry!.expiresAt / 1000));
-      }).pipe(Effect.provide(layer));
+        expect(entry!.expiresAt).toBe(1_767_225_900_123);
+        expect(rows[0]!.expiresAt).toBe(1_767_225_901);
+      }).pipe(Effect.provide(layer), Effect.ensuring(Effect.sync(() => vi.useRealTimers())));
     },
   );
 

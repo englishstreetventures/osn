@@ -304,6 +304,40 @@ describe("GET /.well-known/arc-jwks.json?kid= — what is read", () => {
   });
 });
 
+describe("GET /.well-known/arc-jwks.json?kid= — a full key memory's warning", () => {
+  it("says the memory is full again from exactly a minute after it last said so", async () => {
+    const api = osnApi();
+    const start = now().epochMilliseconds;
+    vi.setSystemTime(start);
+    const kids: string[] = [];
+    for (let i = 0; i < KEY_MEMORY_MAX + 3; i++) {
+      // eslint-disable-next-line no-await-in-loop -- one write at a time
+      kids.push(await api.publish());
+    }
+    const fill = async () => {
+      for (const kid of kids.slice(0, KEY_MEMORY_MAX)) {
+        // eslint-disable-next-line no-await-in-loop -- one ask at a time
+        await api.ask(kid);
+      }
+    };
+    const full = () =>
+      api.lines.filter((line) => JSON.stringify(line.message).includes("key memory is full"));
+
+    await fill();
+    await api.ask(kids[KEY_MEMORY_MAX]!);
+    await vi.waitFor(() => expect(full()).toHaveLength(1));
+
+    vi.setSystemTime(start + 59_999);
+    await api.ask(kids[KEY_MEMORY_MAX + 1]!);
+    expect(full()).toHaveLength(1);
+
+    vi.setSystemTime(start + 60_000);
+    await fill();
+    await api.ask(kids[KEY_MEMORY_MAX + 2]!);
+    await vi.waitFor(() => expect(full()).toHaveLength(2));
+  });
+});
+
 describe("GET /.well-known/arc-jwks.json?kid= — budgets", () => {
   it("answers an app by kid after its zone's list budgets and its probe budget are spent, and asks the store nothing", async () => {
     const api = osnApi();

@@ -464,7 +464,7 @@ describe("restricted recovery session — rotation and expiry", () => {
         const restrictedUntil = fromEpochSeconds(row!.restrictedUntil!);
 
         const clockSpy = vi.spyOn(Temporal.Now, "instant");
-        clockSpy.mockReturnValueOnce(restrictedUntil.subtract({ seconds: 1 }));
+        clockSpy.mockReturnValueOnce(restrictedUntil.subtract({ seconds: 5 }));
         clockSpy.mockReturnValue(restrictedUntil);
 
         const rotated = yield* auth.refreshTokens(restricted.refreshToken);
@@ -1246,6 +1246,47 @@ describe("restricted recovery session — the passkey ceiling", () => {
       expect(rows.map((r) => r.provenanceAmr)).toEqual(["webauthn"]);
     }).pipe(Effect.provide(layer));
   });
+
+  for (const [sinceRecovery, provenance] of [
+    [RECOVERY_COOLDOWN.total("seconds"), "webauthn"],
+    [RECOVERY_COOLDOWN.total("seconds") - 1, "recovery"],
+  ] as const) {
+    it.effect(
+      `a first passkey enrolled ${sinceRecovery} s after a recovery is \`${provenance}\``,
+      () => {
+        const { layer, db } = makeHarness();
+        return Effect.gen(function* () {
+          vi.setSystemTime(1_767_225_600_000);
+          const user = yield* auth.registerProfile(
+            `rs-edge${sinceRecovery}@example.com`,
+            `rsedge${sinceRecovery}`,
+          );
+          yield* stampRecovery(db, user.accountId, toEpochSeconds(clockNow()) - sinceRecovery);
+          const signedIn = yield* auth.issueTokens(
+            user.id,
+            user.accountId,
+            user.email,
+            user.handle,
+            user.displayName,
+          );
+
+          yield* auth.beginPasskeyRegistration(
+            user.accountId,
+            undefined,
+            yield* signUpCaller(user.accountId),
+          );
+          yield* auth.completePasskeyRegistration(
+            user.accountId,
+            attestation(),
+            auth.hashSessionToken(signedIn.refreshToken),
+          );
+
+          const rows = yield* passkeyRows(db, user.accountId);
+          expect(rows.map((r) => r.provenanceAmr)).toEqual([provenance]);
+        }).pipe(Effect.provide(layer));
+      },
+    );
+  }
 
   it.effect("an account at the cap can recover, and ends up one credential above it", () => {
     const { layer, db } = makeHarness();
