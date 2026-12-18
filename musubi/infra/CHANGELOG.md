@@ -1,5 +1,14 @@
 # @musubi/infra
 
+## 0.12.6
+
+### Patch Changes
+
+- Updated dependencies [76d47c6]
+  - @shared/crypto@0.19.0
+  - @shared/infra@0.20.1
+  - @osn/db@0.34.5
+
 ## 0.12.5
 
 ### Patch Changes
