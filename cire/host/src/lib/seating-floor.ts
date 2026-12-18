@@ -36,6 +36,9 @@ export const MIN_GRID_STEP_CM = 50;
 export const HEIGHT_CAP_PX = 720;
 /** The floor's box is never taller than this share of the window's height. */
 export const HEIGHT_CAP_SHARE = 0.7;
+/** A floor frame narrower than this is a phone's: there a ratio room keeps
+ *  {@link MIN_PX_PER_M} and scrolls; on a wider one it fits the width. */
+export const NARROW_PANEL_PX = 480;
 
 const TOLERANCE_CM = 0.5;
 const ROUND_MIN_DIAMETER_CM = 80;
@@ -536,10 +539,17 @@ export function floorBox(room: Room, outlines: readonly Outline[]): Box {
 
 /**
  * Pixels a centimetre, so `box` fills `widthPx` and stays inside
- * `heightCapPx`, but never under {@link MIN_PX_PER_M}: below it the floor
- * scrolls in its box. `null` until the panel has a width.
+ * `heightCapPx`. A real room, or any room in a frame narrower than
+ * {@link NARROW_PANEL_PX}, is never drawn under {@link MIN_PX_PER_M}: below it
+ * the floor scrolls in its box. A ratio room in a wider frame always fits.
+ * `null` until the panel has a width.
  */
-export function floorScale(widthPx: number, heightCapPx: number, box: Box): number | null {
+export function floorScale(
+  widthPx: number,
+  heightCapPx: number,
+  box: Box,
+  room: Pick<Room, "real">,
+): number | null {
   if (!Number.isFinite(widthPx) || widthPx <= 0) return null;
   const metresWide = (box.x1 - box.x0) / 100;
   const metresLong = (box.y1 - box.y0) / 100;
@@ -547,7 +557,8 @@ export function floorScale(widthPx: number, heightCapPx: number, box: Box): numb
     widthPx / metresWide,
     heightCapPx > 0 ? heightCapPx / metresLong : Number.POSITIVE_INFINITY,
   );
-  return Math.max(MIN_PX_PER_M, fit) / 100;
+  const least = !room.real && widthPx >= NARROW_PANEL_PX ? 0 : MIN_PX_PER_M;
+  return Math.max(least, fit) / 100;
 }
 
 /** The guest in each chair of a table, `null` for an empty one. A guest with
