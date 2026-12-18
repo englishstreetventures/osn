@@ -166,8 +166,8 @@ others reference is rebuilt.
 | Column | Type | Notes |
 |---|---|---|
 | `id` | `text` PK | `sft_<uuid>`; `sft_` and 32 hex digits when a copy mints it |
-| `wedding_id` | `text` NOT NULL | → `weddings(id)` ON DELETE CASCADE |
-| `plan_id` | `text` NOT NULL | → `seating_plans(id)` ON DELETE CASCADE |
+| `wedding_id` | `text` NOT NULL | references `weddings(id)`, ON DELETE CASCADE |
+| `plan_id` | `text` NOT NULL | references `seating_plans(id)`, ON DELETE CASCADE |
 | `kind` | `text` NOT NULL | `dance`, `stage`, `bar` or `doors` (`seating_features_kind_ck`) |
 | `name` | `text` NOT NULL | 1–80 characters |
 | `x_cm`, `y_cm` | `integer` NOT NULL | the centre, 0–12,000 |
@@ -188,7 +188,7 @@ others reference is rebuilt.
 
 | Column | Type | Notes |
 |---|---|---|
-| `wedding_id` | `text` NOT NULL | → `weddings(id)` ON DELETE CASCADE |
+| `wedding_id` | `text` NOT NULL | references `weddings(id)`, ON DELETE CASCADE |
 | `day` | `text` NOT NULL | `YYYY-MM-DD`, UTC |
 | `copied` | `integer` NOT NULL | default 0; tables and seats copied that day |
 
