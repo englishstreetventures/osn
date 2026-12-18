@@ -1332,7 +1332,7 @@ describe("the sign-out after a restore", () => {
     unsubscribeRecord("w_gone", await hashGuestEmail("w_gone", ADA), null, at(10)),
     unsubscribeRecord(W, await hashGuestEmail(W, ADA), null, at(30)),
   ];
-  const ONE_SUBJECT = { budget: CIRE_REPLAY_COST.unsubscribe };
+  const ONE_SUBJECT = { budget: CIRE_REPLAY_COST.unsubscribe.account };
 
   it("S1 the first live call ends every organiser and household session but the revoke marks, and clears no address", async () => {
     const db = makeDb();
@@ -2571,12 +2571,12 @@ describe("a run", () => {
       unsubscribeRecord(
         first.weddingId,
         await hashGuestEmail(first.weddingId, first.address),
-        null,
+        "acc_first",
         at(10),
       ),
       record,
     ]);
-    const budget = CIRE_REPLAY_COST.unsubscribe;
+    const budget = CIRE_REPLAY_COST.unsubscribe.account;
     const statements = recordStatements(db);
     const erasureEnds = () =>
       statements.filter((s) => s.sql.startsWith('delete from "organiser_sessions" where "')).length;
@@ -2594,7 +2594,7 @@ describe("a run", () => {
     const exactStatements = recordStatements(exact);
     const left = sessionsTheRecordsLeave(exact);
     const one = await replay(exact, bucket, {
-      budget: CIRE_REPLAY_COST.unsubscribe + REPLAY_ERASURE_COST.endSessions,
+      budget: CIRE_REPLAY_COST.unsubscribe.account + REPLAY_ERASURE_COST.endSessions,
     });
     expect(one.done).toBe(true);
     expect(
@@ -2626,6 +2626,49 @@ describe("a run", () => {
     );
     expect(EVERY_KIND_COST).toBeLessThanOrEqual(CIRE_REPLAY_STATEMENT_BUDGET);
   });
+
+  it.each([
+    { to: "an address", osnAccountId: null, charge: CIRE_REPLAY_COST.unsubscribe.address },
+    { to: "an account", osnAccountId: "acc_x", charge: CIRE_REPLAY_COST.unsubscribe.account },
+  ])(
+    "an unsubscribe from an email to $to is charged the statements it sends, so two fit a call of twice that and not one less",
+    async ({ osnAccountId, charge }) => {
+      const seeded = async () => {
+        const db = makeDb();
+        for (const w of ["w_one", "w_two"]) {
+          // oxlint-disable-next-line no-await-in-loop -- one wedding at a time
+          await seedGuest(db, w, `gst_${w}`, "ada@example.test", "guest");
+        }
+        return db;
+      };
+      const { bucket } = await bucketWith([
+        unsubscribeRecord(
+          "w_one",
+          await hashGuestEmail("w_one", "ada@example.test"),
+          osnAccountId,
+          at(10),
+        ),
+        unsubscribeRecord(
+          "w_two",
+          await hashGuestEmail("w_two", "ada@example.test"),
+          osnAccountId,
+          at(20),
+        ),
+      ]);
+
+      const db = await seeded();
+      const statements = recordStatements(db);
+      const both = await replay(db, bucket, { budget: 2 * charge });
+      expect(both.done).toBe(true);
+      expect(tally(both.counts)).toEqual({ guest_unsubscribed: { applied: 2 } });
+      expect(statements).toHaveLength(2 * charge + HOLD_HOOKS + FIRST_SIGN_OUT + LAST_SIGN_OUT);
+
+      const short = await seeded();
+      const one = await replay(short, bucket, { budget: 2 * charge - 1 });
+      expect(one.done).toBe(false);
+      expect(tally(one.counts)).toEqual({ guest_unsubscribed: { applied: 1 } });
+    },
+  );
 
   it("a live account's stages reach the database as one batch, and a wedding's write and hold as another", async () => {
     const db = makeDb();
@@ -2953,13 +2996,13 @@ describe("a run", () => {
       unsubscribeRecord(
         "w_guest",
         await hashGuestEmail("w_guest", "ada@example.test"),
-        null,
+        "acc_x",
         at(30),
       ),
     ]);
 
     const results = await replayAll(db, bucket, { budget: 1 });
-    expect(CIRE_REPLAY_BUDGET_FLOOR).toBe(CIRE_REPLAY_COST.unsubscribe);
+    expect(CIRE_REPLAY_BUDGET_FLOOR).toBe(CIRE_REPLAY_COST.unsubscribe.account);
     expect(results).toHaveLength(2);
     expect(tallyAll(results)).toEqual({
       wedding_deleted: { applied: 1 },

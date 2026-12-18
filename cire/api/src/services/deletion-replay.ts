@@ -129,9 +129,9 @@ export const CIRE_REPLAY_COST = {
   deletersKept: 1,
   /**
    * The read of the spellings links keep, and the unsubscribe's batch: ten
-   * statements for an account's, six for an address's, charged as ten.
+   * statements from an email to an account, six from one to an address.
    */
-  unsubscribe: 11,
+  unsubscribe: { account: 11, address: 7 },
 } as const;
 
 /**
@@ -156,7 +156,8 @@ export const CIRE_REPLAY_DRY_COST = {
 export const CIRE_REPLAY_BUDGET_FLOOR = Math.max(
   CIRE_REPLAY_COST.wedding,
   CIRE_REPLAY_COST.guest,
-  CIRE_REPLAY_COST.unsubscribe,
+  CIRE_REPLAY_COST.unsubscribe.account,
+  CIRE_REPLAY_COST.unsubscribe.address,
 );
 
 /**
@@ -883,10 +884,12 @@ const unsubscribeQuery = <A>(query: () => A | Promise<A>) =>
 
 const applyUnsubscribe = (subject: ReplaySubject<UnsubscribeRecord>, step: SubjectStep) =>
   Effect.gen(function* () {
-    const charge = step.dryRun ? CIRE_REPLAY_DRY_COST.unsubscribe : CIRE_REPLAY_COST.unsubscribe;
-    if (charge > step.budgetLeft) return { spent: 0, stoppedAt: subject.records[0]!.key };
     const newest = subject.records[subject.records.length - 1]!.record;
     const { weddingId, mailbox, osnAccountId } = newest;
+    const charge = step.dryRun
+      ? CIRE_REPLAY_DRY_COST.unsubscribe
+      : CIRE_REPLAY_COST.unsubscribe[osnAccountId === null ? "address" : "account"];
+    if (charge > step.budgetLeft) return { spent: 0, stoppedAt: subject.records[0]!.key };
     const db = yield* DbService;
     let changed: boolean;
     if (step.dryRun) {
