@@ -7,6 +7,7 @@ import { Elysia } from "elysia";
 import { DbService } from "../db";
 import type { Db } from "../db";
 import { instrumentDeletionRecords } from "../lib/deletion-records";
+import { getWaitUntil } from "../lib/execution-ctx";
 import { type GuestLinkKeys, type GuestLinkTarget, openGuestLink } from "../lib/guest-comms-links";
 import { linkPage, linkPageResponse, tooManyLinksResponse } from "../lib/link-page";
 import { metricGuestCommsLink } from "../metrics";
@@ -54,8 +55,9 @@ import {
  * An unsubscribe that changed something, a time moved on aside, is recorded
  * outside the database once its batch has run (`guest_unsubscribed`: the
  * wedding, the mailbox's hash and the account, or none), so a restore of the
- * database cannot bring the address back unseen. One try: a record that cannot
- * be written is logged and counted, and the page says what the batch did.
+ * database cannot bring the address back unseen. One try, after the page
+ * answers where the Worker can wait for it: a record that cannot be written is
+ * logged and counted, and the page says what the batch did.
  */
 export interface GuestCommsLinkRouteOptions {
   /** Both link keys, derived on first use, or `null` when guest links are off. */
@@ -222,7 +224,7 @@ export const createGuestCommsLinkRoutes = (
         const ofAccount = link === "unsubscribe" && target.osnAccountId !== null;
         return linkPageResponse(ofAccount ? ACCOUNT_ASK : PAGES[link].ask, 200);
       })
-      .post(path, { parse: () => ({}) }, async ({ query }) => {
+      .post(path, { parse: () => ({}) }, async ({ query, request }) => {
         if (!keys) {
           metricGuestCommsLink(link, "unavailable");
           return linkPageResponse(PAGES[link].unavailable, 503);
@@ -242,7 +244,10 @@ export const createGuestCommsLinkRoutes = (
         }
         const { result, changed } = done;
         if (changed > 0 && deletionRecords !== undefined) {
-          await recordUnsubscribe(deletionRecords, target, at);
+          const recording = recordUnsubscribe(deletionRecords, target, at);
+          const waitUntil = getWaitUntil(request);
+          if (waitUntil) waitUntil(recording);
+          else await recording;
         }
         const outcome = result === "nothing" ? "nothing" : "done";
         metricGuestCommsLink(link, outcome);
