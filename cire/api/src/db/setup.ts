@@ -2860,6 +2860,78 @@ function seedE2eSeating(db: TestDb, now: Date): void {
         .run();
     });
   });
+  const hallId = "spl_e2e_seating_hall";
+  db.insert(schema.seatingPlans)
+    .values({
+      id: hallId,
+      weddingId,
+      eventId: reception,
+      name: "Hall",
+      selected: false,
+      roomRatio: "3:2",
+      roomWidthCm: 1200,
+      roomLengthCm: 800,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run();
+  const hallTables = [
+    {
+      id: "stb_e2e_seating_hall_long",
+      name: "Long table",
+      kind: "long",
+      capacity: 8,
+      seatsA: 4,
+      xCm: 400,
+      yCm: 300,
+    },
+    {
+      id: "stb_e2e_seating_hall_3",
+      name: "Table 3",
+      kind: "round",
+      capacity: 6,
+      seatsA: null,
+      xCm: 400,
+      yCm: 560,
+    },
+    {
+      id: "stb_e2e_seating_hall_top",
+      name: "Top table",
+      kind: "top",
+      capacity: 4,
+      seatsA: null,
+      xCm: 900,
+      yCm: 120,
+    },
+  ] as const;
+  hallTables.forEach((table, sortOrder) => {
+    db.insert(schema.seatingTables)
+      .values({
+        ...table,
+        weddingId,
+        eventId: reception,
+        planId: hallId,
+        sortOrder,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+  });
+  db.insert(schema.seatingFeatures)
+    .values({
+      id: "sft_e2e_seating_hall_dance",
+      weddingId,
+      planId: hallId,
+      kind: "dance",
+      name: "Dance floor",
+      xCm: 900,
+      yCm: 560,
+      widthCm: 400,
+      lengthCm: 300,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run();
   db.insert(schema.weddingInviteCustomisations)
     .values({
       weddingId,
