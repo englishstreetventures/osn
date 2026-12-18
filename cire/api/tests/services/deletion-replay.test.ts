@@ -2984,6 +2984,34 @@ describe("a run", () => {
     expect(statements).toHaveLength(budget + 1 + DRY_SIGN_OUT);
   });
 
+  it("a too_large account with no sessions to end is listed in a live call with no statement left", async () => {
+    const db = makeDb();
+    wedding(db, "w_first");
+    seat(db, "w_first", Q, "owner");
+    const { bucket, keys } = await bucketWith([
+      unsubscribeRecord(
+        "w_first",
+        await hashGuestEmail("w_first", "first@example.test"),
+        "acc_first",
+        at(10),
+      ),
+      erasure("organiser_data_removed", at(20), outcome({ cleanUp: "done" })),
+    ]);
+    const budget = CIRE_REPLAY_COST.unsubscribe.account;
+    const statements = recordStatements(db);
+
+    const call = await replay(db, bucket, { budget });
+    expect(call).toMatchObject({ done: true, cursor: null });
+    expect(tally(call.counts)).toEqual({
+      guest_unsubscribed: { applied: 1 },
+      organiser_data_removed: { needs_operator: 1 },
+    });
+    expect(await operatorEntries(bucket)).toEqual([
+      { reason: "too_large", subject: ACCOUNT, key: keys[1], kind: "organiser_data_removed" },
+    ]);
+    expect(statements).toHaveLength(budget + HOLD_HOOKS + FIRST_SIGN_OUT + LAST_SIGN_OUT);
+  });
+
   it("a dry call charges each subject the reads it sends, and still sends an account too big for a live call to the operator", async () => {
     const seed = async () => {
       const live = makeDb();
