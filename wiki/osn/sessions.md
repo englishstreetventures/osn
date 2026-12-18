@@ -11,7 +11,7 @@ related:
   - "[[coordination-store]]"
   - "[[social]]"
   - "[[testing-patterns]]"
-last-reviewed: 2026-12-17
+last-reviewed: 2026-12-18
 ---
 
 # Session introspection + revocation
@@ -116,6 +116,7 @@ cire's organiser portal keeps its own 7-day session, minted from an OSN sign-in 
 - **Off until configured.** All three settings must be usable: `CIRE_API_URL` an `https:` origin (plain `http:` only to a loopback host, for the local and E2E stacks), `CIRE_INTERNAL_REVOKE_SECRET` at least 32 characters, and `CIRE_OIDC_CLIENT_ID` set. Otherwise each request that would reach cire logs `cire organiser sessions not revoked: back-channel unconfigured` with the unusable names under `missing`, and sends nothing. cire-api answers 503 until it holds the same secret. A client id that is set but differs from cire-api's own sends nothing and logs nothing; `cire/infra/tests/cross-stack.test.ts` holds the committed values equal. Setting it up: [[production-deploy]].
 - **Deleting one profile ends that profile's sessions and hands its guest links on.** `POST /profiles/delete` sends one call for the deleted profile, with trigger `profile_deleted`, and leaves the account id out of the body: the account's other profiles keep their cire sessions. `linksProfileId` names the profile that holds its guest links from then on: the one the account last signed in to cire with (its consent row names that profile). cire moves the links to it with the address they hold ([[cire-auth#Sign-in chain (click → cookie)|how]]). When the delete's write fails, osn-api reads the profile's row: if it is gone, the call is the same one. If the row stands or the read fails too, the call names the profile itself there: its cire sessions end and its links stay as they are. A replay of osn-api's deletion records after a restore of its database sends the same call for each profile it deletes again ([[backup-dr#Deletion records outside the databases]]).
 - **Only these six requests, and that replay, reach cire:** sign out everywhere else (`sign_out_everywhere`), revoking cire's OIDC connection (`connection_revoked`), scheduling account deletion (`account_deletion`), disowning an account recovery (`recovery_disowned`), completing an email change (`email_changed`), and deleting a profile (`profile_deleted`). Every other path that ends OSN sessions leaves cire's organiser sessions to their 7-day lifetime.
+- **A restore of cire's database** brings back the cire sessions these calls ended. cire's own replay of its deletion records ends every organiser and household session instead, and clears the account address on every guest link ([[backup-dr#cire-api, after a restore of cire-db]]).
 
 The code is [`services/cire-organiser-revoke.ts`](../../osn/api/src/services/cire-organiser-revoke.ts); route tests are in [`tests/routes/cire-organiser-revoke.test.ts`](../../osn/api/tests/routes/cire-organiser-revoke.test.ts), and three E2E flows drive it against the real cire-api: `cire-registry-money` ends with a sign out everywhere else, `musubi-step-up-email` with an email change, and `musubi-account-deletion` deletes one profile, then the account ([[testing-patterns#The end-to-end suite]]).
 

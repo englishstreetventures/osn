@@ -15,7 +15,8 @@ related:
   - "[[cire-entitlements]]"
   - "[[social-graph]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-17
+  - "[[backup-dr]]"
+last-reviewed: 2026-12-18
 ---
 
 # Cire auth model
@@ -137,6 +138,8 @@ Four routes make up the surface, plus the middleware:
 **OSN ends these sessions too.** `POST /internal/revoke-organiser-sessions` ([internal-revoke.ts](../../cire/api/src/routes/internal-revoke.ts)) takes `{ "osnProfileId": …, "osnAccountId": …, "linksProfileId": …, "requestId": … }` (the last three optional) and `Authorization: Bearer <CIRE_INTERNAL_REVOKE_SECRET>`, compared in constant time, and runs `revokeAllForProfile`, which also clears the address kept on the account's guest links ([[cire-guest-comms#Linked Musubi accounts]]). It answers 503 while the secret is unset or shorter than 32 characters, 401 for a wrong one, 400 unless `osnProfileId` and `linksProfileId`, when sent, are `usr_` ids and `osnAccountId`, when sent, an `acc_` id, each of at most 64 characters, and `requestId`, when sent, a UUID (an Effect Schema decode, which ignores a field it does not know, since the two Workers deploy apart), and `{ ok: true }` whether or not the profile held a session. osn-api calls it once per live profile of an account that has signed in to cire, when the account signs out everywhere else, revokes cire's connection, changes its email, disowns a recovery or asks for its deletion, and once for a profile the account deletes, with `linksProfileId` in place of the account id ([[sessions#Sign out everywhere else reaches cire]]). Mounted before the CSRF origin guard. Its per-IP limiter, 30 a minute, counts only callers refused for a wrong or missing secret: osn-api's requests come through Cloudflare's Worker egress, which Cloudflare documents as one address shared by every Worker, so a bucket every request spent could be emptied by anyone's Worker. The secret is one value held by both Workers ([[infrastructure-as-code]]).
 
 **A sign-in must begin after the profile's last revoke.** `revokeAllForProfile`, which `POST /api/auth/signout?all=1` runs too, leaves one row in `organiser_sessions` whose id is `osr_<profile id>`: the profile id, the time and the random ids of its last eight requests, with no session token, address or name. `organiserSessionService.create` is given when the sign-in came back to cire. In the batch that makes the session, a mark from that second or later takes the session away again and no address reaches a guest link; the callback answers `auth_error=sign_in_failed`, sets no cookie, and the person signs in again. `cire.organiser_session.created` counts it as `revoked`. The row expires after an hour, well past the five minutes an ID token lives, and the daily sweep deletes it. A query that counts sign-ins leaves out ids that start `osr_`.
+
+**After a restore of `cire-db`.** A restore brings back every session a sign-out or a revoke ended since the restore point, with the addresses the revoke cleared from guest links, and no record names them. So the operator's replay ends every organiser session but the `osr_` marks, and every household session, on its first live call, and again on the call that finishes the run, which also clears `account_email` on every guest account link ([[backup-dr#cire-api, after a restore of cire-db]]). Everyone signs in to cire again, and each sign-in stores the account's address on its links afresh.
 
 **One mark, whatever order the requests arrive in.** cire dates a request when it receives it, and the batch compares that time and the request's id with the mark:
 
