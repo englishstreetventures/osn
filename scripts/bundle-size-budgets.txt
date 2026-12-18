@@ -164,7 +164,11 @@ cire/invites   worker  245700   # measured 245679
 # cire/host is then raised by 73 B for @shared/temporal/now (englishstreetventures/osn#2891, 2026-12-18): @shared/rp-auth
 # and @shared/realtime's client read their clocks through it, which ships no polyfill (wiki/shared/dates-and-times.md).
 # Rebased on main at eb03b61ef, the branch measured 580158 B on this machine. The threshold is the measured total.
-cire/host      static  580158   # measured 580158
+# cire/host is then raised by 1217 B for the "@" inside the handle field (englishstreetventures/osn#2914,
+# 2026-12-18). Main at 06290d0ce measured 580766 B, 608 B over the line above after @shared/ui's UsernameInput
+# (englishstreetventures/osn#2916) changed control.ts, which every Input in cire/host imports; @cire/ui's
+# UsernameInput taking the same box adds 609 B. The threshold is the measured total.
+cire/host      static  581375   # measured 581375
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
