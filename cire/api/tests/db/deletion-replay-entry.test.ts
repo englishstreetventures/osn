@@ -627,7 +627,7 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
         REPLAY_ERASURE_COST.clearDeleters +
         REPLAY_ERASURE_COST.endSessions +
         CIRE_REPLAY_COST.wedding +
-        CIRE_REPLAY_COST.unsubscribe,
+        CIRE_REPLAY_COST.unsubscribe.account,
     ).toBe(CIRE_REPLAY_STATEMENT_BUDGET);
 
     const body = { since, restoredAt, run, dryRun: true };
