@@ -71,6 +71,7 @@ The owner's Claude Code configs turn on Claude Code's OS sandbox for Bash: write
 
 - `git commit` runs outside the sandbox (`excludedCommands`), because commits are signed with an SSH key the sandbox hides; lefthook's pre-commit runs outside with it. A compound or piped command (`git add x && git commit`, `git commit … | tail`) and `git -C <dir> commit` stay inside and fail to sign: run a plain `git commit` on its own, from the worktree, with the message inline (`-m`) or in a file inside the worktree, since `$TMPDIR` differs outside the sandbox.
 - `bun install --frozen-lockfile` installs everything, then ends with `lefthook install` failing on `operation not permitted` for the shared `hooks/` directory. The sandbox keeps hooks out of reach on purpose, since they run unsandboxed. When the hooks already exist (`git rev-parse --git-path hooks/pre-commit` names a file), ignore that error.
+- macOS `mktemp` writes to `/var/folders` whatever `TMPDIR` says, and the sandbox refuses that, so a script that calls it (`scripts/guard-lint-warnings.sh`, the secret scan) fails there with `Operation not permitted`. Run it outside the sandbox.
 - A hook (the guard, the Stop check) runs outside the sandbox.
 
 ### The Stop check
