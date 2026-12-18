@@ -22,7 +22,7 @@
     },
     "cire/api": {
       "name": "@cire/api",
-      "version": "0.78.1",
+      "version": "0.78.2",
       "dependencies": {
         "@cire/db": "workspace:*",
         "@cire/dietary": "workspace:*",
@@ -91,7 +91,7 @@
     },
     "cire/db": {
       "name": "@cire/db",
-      "version": "0.50.3",
+      "version": "0.50.4",
       "dependencies": {
         "drizzle-orm": "1.0.0-rc.6",
         "effect": "4.1.7",
