@@ -14,7 +14,7 @@ related:
   - "[[review-findings]]"
   - "[[testing-patterns]]"
   - "[[cire-development]]"
-last-reviewed: 2026-12-15
+last-reviewed: 2026-12-18
 ---
 
 # State transitions
@@ -139,7 +139,7 @@ BEGIN
 END;
 ```
 
-`cire/db/migrations/20261215092243_rsvp_value_sets.sql` holds `rsvps.status` and `rsvps.consent_source` this way. `NULL NOT IN (…)` is not true, so a NULL passes the trigger and meets the column's own `NOT NULL`. Rows already stored are not checked. Where one might hold a value outside the set, the update trigger's `WHEN` adds ``AND NEW.`status` IS NOT OLD.`status` ``, as that migration does, so an update that leaves the value as it is still passes. In cire the test DDL in `cire/api/src/db/setup.ts` gets the same triggers ([[cire-development]], three DDL surfaces).
+`cire/db/migrations-archive/long-lived/20261215092243_rsvp_value_sets.sql` holds `rsvps.status` and `rsvps.consent_source` this way. `NULL NOT IN (…)` is not true, so a NULL passes the trigger and meets the column's own `NOT NULL`. Rows already stored are not checked. Where one might hold a value outside the set, the update trigger's `WHEN` adds ``AND NEW.`status` IS NOT OLD.`status` ``, as that migration does, so an update that leaves the value as it is still passes. In cire the test DDL in `cire/api/src/db/setup.ts` gets the same triggers ([[cire-development]], three DDL surfaces).
 
 ### Refusal order
 
