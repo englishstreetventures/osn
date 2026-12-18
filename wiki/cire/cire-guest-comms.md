@@ -91,7 +91,7 @@ This one email goes to an address that was unsubscribed, so the hosts' words in 
 
 ## Sending
 
-A send reads `sweep/stop` in the deletion-record bucket before anything else, as the wedding purge does ([`purge-stop.ts`](../../cire/api/src/services/purge-stop.ts)). While it stands, or when the bucket cannot answer, or on a deployed Worker with no bucket bound, the send reads, writes and mails nothing, fails `GuestCommsPaused` and logs `guest comms paused by the restore stop`: the operator puts the stop before a restore of `cire-db`, and until the replay has run the restored rows may hold an address someone unsubscribed ([[backup-dr#cire-api, after a restore of cire-db]]). A local run with no bucket bound sends.
+A send reads `sweep/stop` in the deletion-record bucket before anything else, as the wedding purge does ([`purge-stop.ts`](../../cire/api/src/services/purge-stop.ts)). While it stands, or when the bucket cannot answer, or on a deployed Worker with no bucket bound, the send reads, writes and mails nothing, fails `GuestCommsPaused` and logs `guest comms paused by the restore stop`: the operator puts the stop before a restore of `cire-db`, and until the replay has run the restored rows may hold an address someone unsubscribed ([[backup-dr#cire-api, after a restore of cire-db]]). A local run with no bucket bound sends. It reads the stop again before each batch after the first: when it stands then, or the bucket cannot answer, the send stops there, as at a 429, logs the same line, and writes that batch and every later one `not_sent` / `send_stopped`, with the batch before it settled. So a restore that lands while a send runs costs at most the batch already on its way.
 
 Delivery is on only when the `EmailService` has `sendKeyedBatch` (the Resend transport) and links are configured (`CIRE_GUEST_LINK_SECRET`, the API origin and the privacy notice URL). cire-api holds no `RESEND_API_KEY` on any tier, so delivery is off everywhere: a send logs `not_sent` / `delivery_off` and asks nothing.
 
@@ -110,7 +110,7 @@ With delivery on, seats go in batches of 100, one after another, under the key `
 | 429 | this batch and every later one `not_sent` / `rate_limited` | stops |
 | Timeout, network error, 409, 5xx | retried once under the same key: `sent` if the retry is accepted, else `unknown` whatever the retry says, its asks kept; later rows `not_sent` / `send_stopped` | stops |
 
-A batch that cannot be built is `failed` / `render_failed`, and the send stops there with the batch before it settled. A failed log write stops the send before that batch goes.
+A batch that cannot be built is `failed` / `render_failed`, and the send stops there with the batch before it settled. A failed log write stops the send before that batch goes, and so does the restore's stop, above.
 
 Guest email shares cire's Resend account and its free plan's daily quota (100 emails a day on [Resend's pricing page](https://resend.com/pricing), re-verify), so a large send stops at the first 429 and nothing queues the rest. A send costs 2 + ⌈seats mailed or held back ÷ 100⌉ D1 calls; a renewal of hashes ([[#Suppressions]]) rides in its first write. A send to 1,000 addresses fits Workers Paid and not Workers Free ([[free-tier-limits]]).
 
