@@ -31,6 +31,20 @@ Three rules decide what kind of test a change gets. They come before every patte
 
 The bar for keeping any non-E2E test: **name the real bug it catches that no E2E test would.** No name, no test. One exception: a test that checks a refusal or a redaction (an authorisation gate, a permission table, a rate limit, a CSP, an input rejection, log redaction) stays unless a named, existing test checks the same refusal. "An E2E test could catch it" is not enough; one has to exist. [[#Assertions that cannot fail]] lists the shapes that fail that bar most often.
 
+### Locked tests
+
+Tests written before the code are locked once they fail for the right reason, so the code cannot pass by bending them. Commit them, then add the lock to `NEW-FEAT.md`:
+
+```markdown
+## Locked tests
+
+Locked tests: <commit sha>
+- `tools/e2e/tests/flows.test.ts`
+- `cire/api/tests/routes/rsvp.test.ts`
+```
+
+From then on, [[agent-tooling#The Stop check]] fails while `git diff <sha>` shows any removed or changed line in a listed file. Added lines pass, so a mutation run or a review can still add cases. A locked test that is wrong goes back to the owner, who changes it or moves the lock to a new commit.
+
 ### Cutting tests
 
 Size and speed follow from the bar above, not from a ratio of test lines to source lines: every agent session reruns the suite, so a test that catches nothing costs time on every change. A test goes when it matches one of these shapes:

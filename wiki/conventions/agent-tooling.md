@@ -1,6 +1,6 @@
 ---
 title: Agent tooling
-description: How this repository configures coding agents — where sessions start, code search with LSP and git grep, polling GitHub within its API quota, skills and their evals, third-party skills, subagent definitions, committed settings, the guard hook, the mods in .claude/mods, and the vendored trees agents must not edit
+description: How this repository configures coding agents — where sessions start, code search with LSP and git grep, polling GitHub within its API quota, skills and their evals, third-party skills, subagent definitions, committed settings, deny rules, the guard hook, the Stop check, the mods in .claude/mods, and the vendored trees agents must not edit
 tags: [convention, agents, tooling]
 related:
   - "[[house-lint-rules]]"
@@ -8,7 +8,7 @@ related:
   - "[[contributing]]"
   - "[[wiki-search]]"
   - "[[review-findings]]"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-18
 ---
 
 # Agent tooling
@@ -40,8 +40,10 @@ A `PreToolUse` hook runs [`scripts/agent-guard.ts`](../../scripts/agent-guard.ts
 | A Write or Edit of a test or spec file under a workspace's `src/`, in any worktree of this repository | Tests |
 | `wrangler d1 execute` or `export`, or `wrangler d1 migrations apply` or `list` (Wrangler migrates no deployed database: [[production-deploy#4.1 How a production database is migrated]]), unless `--local` is present, or the database is named with a `-dev` suffix (`cire-db-dev`, `osn-db-dev`, `zap-db-dev`) and no `--env`, `CLOUDFLARE_ENV` or `WRANGLER_ENV` names production. Binding names (`DB`), production names, `--env dev` on a production name, `--config`, `-c`, `--cwd`, `--env-file`, an unknown flag before the name, and more than one database word are refused. Real enforcement is the Cloudflare credential, not this hook: an agent shell whose Wrangler login reaches the production account can still read it by means the hook cannot see | Production data; one migrator per database |
 | An `Agent` call with no `subagent_type`, which starts `general-purpose` | Choose subagents by definition |
+| `git reset --hard`, `git clean` (any run that is not `-n`), `git checkout .` or `-f`, `git restore .`, `git switch --discard-changes` or `-f`, and `git worktree remove --force`, when the worktree they touch holds uncommitted work. Only worktrees of this repository are read, with `core.fsmonitor` off. Naming the files to drop (`git restore a.ts`, `git checkout -- a.ts`) passes | Lose no uncommitted work: commit, or `git stash push -u -m <tag>` first |
+| `git clean -x` or `-X`, always: it deletes ignored files, `.env`, `.dev.vars`, `node_modules` and `NEW-FEAT.md` among them | Lose no uncommitted work |
 
-It catches slips; it is not enforcement (it does not see a wrapper script, a variable or `eval` building the command, a dashboard or API call, or a script that reads production without naming `wrangler`), and `AGENTS.md` keeps every rule for agents that run no hooks. It reads only the call itself, never file contents already in the repository. Every failure lets the call through: unreadable input, an unreadable file, a `git` error, a directory it cannot resolve, a thrown check. A broken guard must never stop every tool call, which is also why the script imports only Node built-ins: it runs alone from a temporary directory, with nothing installed.
+It catches slips; it is not enforcement (it does not see a wrapper script, a variable or `eval` building the command, a dashboard or API call, or a script that reads production without naming `wrangler`), and `AGENTS.md` keeps every rule for agents that run no hooks. It reads the call itself, a message or body file the call names, and `git status` for the discard rule; never other file contents. Every failure lets the call through: unreadable input, an unreadable file, a `git` error, a directory it cannot resolve, a thrown check. A broken guard must never stop every tool call, which is also why the script imports only Node built-ins: it runs alone from a temporary directory, with nothing installed.
 
 For `--local`, the guard reads the command the way Wrangler's own parser does. Wrangler takes the next word as a flag's value (`--local false` is remote), keeps every copy of a repeated flag, and reads no flag after `--`. So only a bare `--local`, followed by another flag or by nothing, counts as local, and the command must hold no `--remote`, `--preview` or `--`.
 
@@ -50,6 +52,32 @@ The hook command, inline in `settings.json`, runs **main's copy** of the script:
 `AGENT_GUARD_REF=<ref>` runs another ref's copy, which is how a branch tests a change to the guard in a fresh `claude -p` session. [`scripts/tests/agent-guard.test.ts`](../../scripts/tests/agent-guard.test.ts) covers the rules and [`agent-guard.cli.test.ts`](../../scripts/tests/agent-guard.cli.test.ts) runs the command as `settings.json` holds it. Both run in `bun run test:scripts`. A call costs a `mktemp`, one `git` call and a Bun start.
 
 *Measured 2026-10-26 — median of 15 runs of the hook command on a `Bash` input, in a cloud container: 16 ms.*
+
+### Deny rules
+
+`permissions.deny` in `.claude/settings.json` refuses, before any hook or the auto-mode classifier sees the call:
+
+| Denied | Why |
+|---|---|
+| `Read` of `.env`, `.env.local`, `.env.*.local` and `.dev.vars`, at any depth | Real secrets; the `.example` files and the tracked public `pulse/web/.env.development` and `.env.production` stay readable |
+| `gh pr merge … --admin`, `gh api …pulls/<n>/merge`, the GitHub MCP merge tools | Organisation admins may bypass the `main` ruleset, so these would merge past the merge queue and every required check. `orchestrate` queues with `gh pr merge <n> --squash --auto`, which stays allowed |
+
+A deny at any settings level wins over every allow, so a rule here cannot be lifted for one run: a command some runbook needs is never denied. That is why there are no `wrangler` rules (runbooks run `wrangler secret delete` and `deploy --dry-run` against production) and no `ask` rules (an `ask` rule prompts a person even in auto mode, which stalls a background session). Bash rules match command text only, so they catch slips, like the guard. Cloud threads inside a Claude Project load none of this file's permissions or hooks; there the `main` ruleset's required checks are the backstop.
+
+### The Stop check
+
+A `Stop` and `SubagentStop` hook runs [`scripts/stop-check.ts`](../../scripts/stop-check.ts), main's copy, the same way the guard runs (`AGENT_GUARD_REF` picks another ref). When a session, or an `implementer`, `mechanic`, `designer` or `design-mechanic` subagent, stops on a branch, it runs:
+
+- oxlint on the changed code files, minus the vendored trees lefthook skips;
+- `turbo typecheck` on the packages the branch changed and their dependents;
+- `bun check -p scripts/tsconfig.json` when a `scripts/` file changed;
+- the locked tests, [[testing-patterns#Locked tests]].
+
+A failure blocks the stop: Claude Code hands the reason back and the agent keeps working. The hook skips `main`, a detached HEAD, read-only subagents, a branch with no code, manifest or tsconfig change, and a tree unchanged since its last check in the session, so a question asked while the tree is red ends normally. After three hook-driven retries in a row it gives up with a note; the next ordinary stop starts the count again. With no `node_modules` it asks for `bun install --frozen-lockfile`. Run the same checks by hand with `bun scripts/stop-check.ts --check .`.
+
+A hook runs outside Claude Code's sandbox, so these checks run the branch's own package `typecheck` scripts and oxlint plugins unsandboxed, as lefthook's pre-push typecheck already does on every push. Its state, a fingerprint of the tree and the retry count, lives in `$TMPDIR/claude-stop-check/`; it catches slips, not a session set on getting past it. [`stop-check.test.ts`](../../scripts/tests/stop-check.test.ts) covers the decisions and [`stop-check.cli.test.ts`](../../scripts/tests/stop-check.cli.test.ts) runs the commands as `settings.json` holds them.
+
+*Measured 2026-12-18 — `bunx --bun turbo typecheck --filter="...[<base>]"` in a worktree: 2.2 s after editing `shared/crypto/src/index.ts` (11 packages), 7.1 s after editing `shared/typescript-config/base.json` (every dependent).*
 
 ### Mods
 

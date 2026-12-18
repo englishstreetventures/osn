@@ -7,7 +7,7 @@ related:
   - "[[stacked-prs]]"
   - "[[state-transitions]]"
   - "[[component-library]]"
-last-reviewed: 2026-12-17
+last-reviewed: 2026-12-18
 ---
 
 # Review Finding IDs
@@ -108,7 +108,8 @@ as one of the three.
 Some findings ask for no work. An `info` finding is filed in the tracker for
 its record and closed at once, so it never counts as open. A `T-S` suggestion, a
 nit or an observation is fixed on this branch or recorded in the report, never
-filed.
+filed. Style and naming nits are all
+reported, with no cap and no finding ID.
 
 ### One follow-up pull request, not one per fix
 
