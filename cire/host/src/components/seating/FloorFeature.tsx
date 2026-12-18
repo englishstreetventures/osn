@@ -81,10 +81,9 @@ export default function FloorFeature(props: {
         class="pointer-events-none"
       >
         <text
-          class="fill-text-muted font-body font-medium uppercase"
+          class="fill-text-muted font-body tracking-ui-wider font-medium uppercase"
           text-anchor="middle"
           dominant-baseline="central"
-          letter-spacing="0.08em"
           font-size={String(props.font(28))}
         >
           {shorten(props.feature.name, doors() ? 18 : 12)}

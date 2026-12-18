@@ -2520,8 +2520,8 @@ list sheet.
   characters, 8cm out from the chair, with a `--surface-sunk` halo, in a layer
   drawn after every table, so a neighbour never covers them.
 - **Features.** Dance floor, stage, bar and doors are muted labels in
-  uppercase with 0.08em tracking; the dance floor has a 60cm parquet and doors
-  a swing arc.
+  uppercase at `tracking-ui-wider`; the dance floor has a 60cm parquet and
+  doors a swing arc.
 - **Chair key.** Under the room, naming only the chair states present.
 - **Spacing problems.** A warn `Notice` at `sm`, headed by the count, listing
   them in words, at most 20 lines, then "and N more". No outlines on the floor
