@@ -545,37 +545,38 @@ function gitRule(words: string[], command: Command, state: State, ctx: Context):
 const BYPASS_REASON =
   "a merge that bypasses the `main` ruleset (admin merge, a PUT to `pulls/<n>/merge`, or `mergePullRequest`). Queue it with `gh pr merge <n> --squash --auto` (wiki/conventions/agent-tooling.md §Deny rules).";
 
-const API_VALUE_FLAGS: ReadonlySet<string> = new Set([
-  "-H",
-  "--header",
-  "-f",
-  "--raw-field",
-  "-F",
-  "--field",
-  "--input",
+const API_READ_SWITCHES: ReadonlySet<string> = new Set([
+  "-i",
+  "--include",
+  "--silent",
+  "--paginate",
+  "--verbose",
+]);
+const API_READ_VALUES: ReadonlySet<string> = new Set([
   "-q",
   "--jq",
   "-t",
   "--template",
-  "-p",
-  "--preview",
   "--hostname",
-  "--cache",
 ]);
 
-function apiMethod(words: readonly string[]): string {
-  let method = "";
+function apiPlainGet(words: readonly string[]): boolean {
+  let endpoints = 0;
   for (let k = 2; k < words.length; k += 1) {
     const word = words[k] ?? "";
-    const attached = /^(?:-X=?|--method=)(.+)$/.exec(word);
-    if (API_VALUE_FLAGS.has(word)) k += 1;
-    else if (word === "-X" || word === "--method") {
-      method = (words[k + 1] ?? "").toUpperCase();
+    if (API_READ_SWITCHES.has(word)) continue;
+    if (API_READ_VALUES.has(word) || word === "-X" || word === "--method") {
+      const value = words[k + 1];
+      if (value === undefined) return false;
+      if ((word === "-X" || word === "--method") && value.toUpperCase() !== "GET") return false;
       k += 1;
-    } else if (attached !== null) method = (attached[1] ?? "").toUpperCase();
-    else if (/^-[A-Za-z]+X/.test(word)) method = "?";
+    } else if (/^(?:--jq|--template|--hostname)=/.test(word)) continue;
+    else if (/^(?:-X=?|--method=)/.test(word)) {
+      if (word.replace(/^(?:-X=?|--method=)/, "").toUpperCase() !== "GET") return false;
+    } else if (word.startsWith("-")) return false;
+    else endpoints += 1;
   }
-  return method;
+  return endpoints === 1;
 }
 
 function mergeBypassRule(
@@ -593,7 +594,7 @@ function mergeBypassRule(
   }
   if (area !== "api") return null;
   const mergeEndpoint = words.some((word) => /pulls\/\d+\/merge(?:[/?#]|$)/.test(word));
-  if (mergeEndpoint && apiMethod(words) !== "GET") return BYPASS_REASON;
+  if (mergeEndpoint && !apiPlainGet(words)) return BYPASS_REASON;
   if (!words.includes("graphql")) return null;
   const texts = [
     ...flagValues(words, ["-f", "--raw-field", "-F", "--field"]).map((pair) => {

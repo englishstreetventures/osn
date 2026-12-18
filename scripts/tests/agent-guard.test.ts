@@ -583,11 +583,14 @@ describe("20. merging past the ruleset", () => {
       "gh api repos/englishstreetventures/osn/pulls/12/merge --raw-field=merge_method=squash",
       "gh api -X=PUT repos/englishstreetventures/osn/pulls/12/merge",
       "gh api -iXPUT repos/englishstreetventures/osn/pulls/12/merge",
-      "gh api repos/englishstreetventures/osn/pulls/12/merge",
       "gh api -X GET repos/x/y/pulls/12/merge -X PUT",
       "gh api -f -XGET repos/englishstreetventures/osn/pulls/12/merge",
       "gh api -H -XGET repos/englishstreetventures/osn/pulls/12/merge",
       "gh api --input -XGET repos/englishstreetventures/osn/pulls/12/merge",
+      "gh api -iH -XGET -f a=b repos/englishstreetventures/osn/pulls/12/merge",
+      "gh api -X GET -f merge_method=squash repos/englishstreetventures/osn/pulls/12/merge",
+      "gh api -H 'X-HTTP-Method-Override: PUT' repos/englishstreetventures/osn/pulls/12/merge",
+      "gh api -X GET repos/englishstreetventures/osn/pulls/12/merge repos/englishstreetventures/osn/pulls/13/merge",
       "gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'",
     ]) {
       expect(refused(bash(command))).toBe(true);
@@ -599,6 +602,10 @@ describe("20. merging past the ruleset", () => {
       "gh pr merge 12 --squash --auto",
       "gh api -X GET repos/englishstreetventures/osn/pulls/12/merge",
       "gh api --method=get repos/englishstreetventures/osn/pulls/12/merge",
+      "gh api -XGET repos/englishstreetventures/osn/pulls/12/merge --jq .merged",
+      "gh api -i --silent repos/englishstreetventures/osn/pulls/12/merge",
+      "gh api repos/englishstreetventures/osn/pulls/12/merge",
+      "gh api repos/englishstreetventures/osn/pulls/12/merge -q '.message'",
       "gh pr merge 12 --admin=false --auto --squash",
       "gh api graphql -f query='mutation { enablePullRequestAutoMerge(input: {pullRequestId: \"x\"}) { clientMutationId } }'",
     ]) {
