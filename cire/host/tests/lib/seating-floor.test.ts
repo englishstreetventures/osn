@@ -7,6 +7,7 @@ import {
   chairPositions,
   chairsOf,
   CHAIR_CM,
+  drawnLocal,
   END_OVERHANG_CM,
   featureLocal,
   flagLines,
@@ -239,15 +240,22 @@ describe("G14 the worst case", () => {
     expect(layout.evaluated).toBeLessThanOrEqual(MAX_LAYOUT_CANDIDATES);
   });
 
-  it("lays out 100 tables in a ratio room where not all fit inside 200 ms", () => {
-    const tables = Array.from({ length: 100 }, (_, n) =>
-      table(`t${n}`, { capacity: 10, sortOrder: n }),
-    );
-    const start = performance.now();
-    const layout = autoLayout(RATIO, tables, []);
-    expect(performance.now() - start).toBeLessThan(200);
-    expect(layout.noSpot.length).toBeGreaterThan(0);
+  const hundred = () =>
+    Array.from({ length: 100 }, (_, n) => table(`t${n}`, { capacity: 10, sortOrder: n }));
+
+  it("finds no spot for some of 100 tables in a ratio room", () => {
+    expect(autoLayout(RATIO, hundred(), []).noSpot.length).toBeGreaterThan(0);
   });
+
+  it.skipIf(process.env.CIRE_MUTATION_RUN === "1")(
+    "lays out 100 tables in a ratio room where not all fit inside 200 ms",
+    () => {
+      const tables = hundred();
+      const start = performance.now();
+      autoLayout(RATIO, tables, []);
+      expect(performance.now() - start).toBeLessThan(200);
+    },
+  );
 });
 
 describe("G15 a malformed ratio", () => {
@@ -390,5 +398,236 @@ describe("G26 the scale", () => {
   it("never drops below 30 px a metre on a 390 px panel", () => {
     const box = floorBox(RATIO, []);
     expect(floorScale(390, 600, box)! * 100).toBeCloseTo(MIN_PX_PER_M);
+  });
+});
+
+describe("seating-floor, what mutation testing asked of it", () => {
+  const LONG = table("long", { kind: "long", capacity: 4, seatsA: 2 });
+  const TOP = table("top", { kind: "top", capacity: 3 });
+  const ROUND = table("round", { capacity: 4 });
+
+  it("sizes each kind of table from its chairs", () => {
+    expect(tableBody(table("t", { kind: "long", capacity: 8, seatsA: 5 }))).toEqual({
+      round: false,
+      w: 325,
+      h: 80,
+    });
+    expect(tableBody(table("t", { kind: "long", capacity: 2, seatsA: 1 }))).toEqual({
+      round: false,
+      w: 120,
+      h: 80,
+    });
+    expect(tableBody(TOP)).toEqual({ round: false, w: 195, h: 80 });
+    expect(tableBody(table("t", { capacity: 1 }))).toEqual({ round: true, r: 45 });
+    expect(tableBody(ROUND)).toEqual({ round: true, r: 60 });
+    expect(tableBody(table("t", { capacity: 20 }))).toEqual({ round: true, r: 158 });
+  });
+
+  it("seats a long table's chairs evenly along both sides, facing out", () => {
+    expect(chairPositions(LONG)).toEqual([
+      { x: -32.5, y: -74, nx: 0, ny: -1 },
+      { x: 32.5, y: -74, nx: 0, ny: -1 },
+      { x: 32.5, y: 74, nx: 0, ny: 1 },
+      { x: -32.5, y: 74, nx: 0, ny: 1 },
+    ]);
+  });
+
+  it("keeps a table's clear space and its drawn outline to its chairs", () => {
+    expect(tableLocal(LONG)).toEqual({ x0: -75, x1: 75, y0: -85, y1: 85 });
+    expect(tableLocal(TOP)).toEqual({ x0: -107.5, x1: 107.5, y0: -85, y1: 50 });
+    expect(tableLocal(ROUND)).toEqual({ r: 105 });
+    expect(drawnLocal(LONG)).toEqual({ x0: -75, x1: 75, y0: -104, y1: 104 });
+    expect(drawnLocal(TOP)).toEqual({ x0: -107.5, x1: 107.5, y0: -104, y1: 50 });
+    expect(drawnLocal(ROUND)).toEqual({ r: 124 });
+  });
+
+  it("centres a feature on its place", () => {
+    expect(featureLocal({ widthCm: 400, lengthCm: 200 })).toEqual({
+      x0: -200,
+      x1: 200,
+      y0: -100,
+      y1: 100,
+    });
+  });
+
+  it("pads every corner of a footprint outwards", () => {
+    expect(
+      footprint({ x0: -75, x1: 75, y0: -85, y1: 85 }, { x: 1000, y: 1000, rotation: 0 }, 50),
+    ).toEqual({
+      p: [
+        [875, 865],
+        [1125, 865],
+        [1125, 1135],
+        [875, 1135],
+      ],
+    });
+  });
+
+  it("turns a footprint clockwise about its place", () => {
+    const local = { x0: -10, x1: 30, y0: -20, y1: 5 };
+    const flat = bbox(footprint(local, { x: 1000, y: 1000, rotation: 0 }));
+    expect(flat).toEqual({ x0: 990, x1: 1030, y0: 980, y1: 1005 });
+    const turned = bbox(footprint(local, { x: 1000, y: 1000, rotation: 90 }));
+    expect(turned.x0).toBeCloseTo(995);
+    expect(turned.x1).toBeCloseTo(1020);
+    expect(turned.y0).toBeCloseTo(990);
+    expect(turned.y1).toBeCloseTo(1030);
+  });
+
+  it("clears two squares that meet within half a centimetre, on either side, and no further", () => {
+    const square = (x: number, y = 0) =>
+      footprint({ x0: -50, x1: 50, y0: -50, y1: 50 }, { x, y, rotation: 0 });
+    expect(overlaps(square(0), square(99.5))).toBe(false);
+    expect(overlaps(square(0), square(-99.5))).toBe(false);
+    expect(overlaps(square(0), square(99.6))).toBe(false);
+    expect(overlaps(square(0), square(-99.6))).toBe(false);
+    expect(overlaps(square(0), square(400))).toBe(false);
+    expect(overlaps(square(0), square(0, 400))).toBe(false);
+    expect(overlaps(square(0), square(99))).toBe(true);
+    expect(overlaps(square(0), square(-99, 30))).toBe(true);
+  });
+
+  it("clears two circles that meet within half a centimetre", () => {
+    const circle = (x: number) => footprint({ r: 40 }, { x, y: 0, rotation: 0 });
+    expect(overlaps(circle(0), circle(79.5))).toBe(false);
+    expect(overlaps(circle(0), circle(79))).toBe(true);
+  });
+
+  it("reads a ratio with three parts, or a length with no width, as 3 : 2", () => {
+    expect(parseRatio("1:2:3")).toEqual([3, 2]);
+    expect(roomSize({ ratio: "3:2", widthCm: null, lengthCm: 800 })).toEqual({
+      w: 2800,
+      h: 1867,
+      real: false,
+      ratio: [3, 2],
+    });
+  });
+
+  it("keeps an auto-placed table off a feature", () => {
+    const dance = feature("dance", { xCm: 500, yCm: 500, widthCm: 1000, lengthCm: 1000 });
+    const round = table("round");
+    const layout = autoLayout(RATIO, [round], [dance]);
+    const at = layout.at.get("round")!;
+    expect(layout.noSpot).toEqual([]);
+    expect(
+      overlaps(
+        footprint(tableLocal(round), { ...at, rotation: 0 }),
+        footprint(featureLocal(dance), { x: 500, y: 500, rotation: 0 }),
+      ),
+    ).toBe(false);
+  });
+
+  it("finds no spot for a table longer than the room, flat or turned, and still places a smaller one after", () => {
+    const long = { kind: "long" as const, capacity: 100, seatsA: 50 };
+    const tables = [
+      table("flat", { ...long, sortOrder: 0 }),
+      table("turned", { ...long, sortOrder: 1, rotation: 90 }),
+      table("round", { sortOrder: 2 }),
+      table("top", { kind: "top", capacity: 10, sortOrder: 3 }),
+    ];
+    const layout = autoLayout(RATIO, tables, []);
+    expect(layout.noSpot).toEqual(["flat", "turned"]);
+    expect(layout.evaluated).toBeGreaterThan(0);
+    for (const id of ["round", "top"]) {
+      const placed = tables.find((t) => t.id === id)!;
+      const box = bbox(footprint(tableLocal(placed), { ...layout.at.get(id)!, rotation: 0 }));
+      expect(box.x0).toBeGreaterThanOrEqual(-0.5);
+      expect(box.y0).toBeGreaterThanOrEqual(-0.5);
+      expect(box.x1).toBeLessThanOrEqual(RATIO.w + 0.5);
+      expect(box.y1).toBeLessThanOrEqual(RATIO.h + 0.5);
+    }
+  });
+
+  it("lets an auto-placed table touch the wall", () => {
+    const layout = autoLayout(RATIO, [table("t", { capacity: 13 })], []);
+    expect(tableLocal(table("t", { capacity: 13 }))).toEqual({ r: 150 });
+    expect(layout.at.get("t")).toEqual({ x: 150, y: 150 });
+  });
+
+  it("places tables of the same order by id", () => {
+    const layout = autoLayout(RATIO, [table("b"), table("a")], []);
+    const a = layout.at.get("a")!;
+    const b = layout.at.get("b")!;
+    expect(a.y < b.y || (a.y === b.y && a.x < b.x)).toBe(true);
+  });
+
+  it("flags each table past a wall, and none within half a centimetre of it", () => {
+    const at = (id: string, xCm: number, yCm: number) => table(id, { xCm, yCm });
+    const flags = spacingFlags(
+      RATIO,
+      [
+        at("left", 50, 600),
+        at("top", 700, 50),
+        at("right", 2750, 600),
+        at("bottom", 700, 1817),
+        at("left, half a centimetre past", 124.5, 1200),
+        at("top, half a centimetre past", 1400, 124.5),
+        at("right, half a centimetre past", 2675.5, 1200),
+        at("bottom, half a centimetre past", 1400, 1742.5),
+      ],
+      [],
+    );
+    expect(flags).toEqual(
+      ["bottom", "left", "right", "top"].map((id) => ({
+        ids: [id],
+        kind: "wall",
+        text: `${id} runs past the wall`,
+      })),
+    );
+  });
+
+  it("flags two features over each other, and a table over a feature, in words", () => {
+    const flags = spacingFlags(
+      RATIO,
+      [table("Table 1", { xCm: 2000, yCm: 1000 })],
+      [
+        feature("Dance floor", { xCm: 1000, yCm: 1000 }),
+        feature("Stage", { kind: "stage", xCm: 1200, yCm: 1000 }),
+        feature("Bar", { kind: "bar", xCm: 2200, yCm: 1000 }),
+      ],
+    );
+    expect(flags).toEqual([
+      { ids: ["Table 1", "Bar"], kind: "overlap", text: "Table 1 and Bar overlap" },
+      { ids: ["Dance floor", "Stage"], kind: "overlap", text: "Dance floor and Stage overlap" },
+    ]);
+  });
+
+  it("names the table under a metre from the doors, and never two features", () => {
+    const flags = spacingFlags(
+      REAL,
+      [table("Table 1", { xCm: 1000, yCm: 205 }), table("Table 2", { xCm: 1300, yCm: 205 })],
+      [
+        feature("Doors", { kind: "doors", xCm: 1000, yCm: 20, widthCm: 200, lengthCm: 40 }),
+        feature("Dance floor", { xCm: 400, yCm: 1000 }),
+        feature("Stage", { kind: "stage", xCm: 860, yCm: 1000 }),
+      ],
+    );
+    expect(flags).toEqual([
+      {
+        ids: ["Table 1", "Table 2"],
+        kind: "walkway",
+        text: "Under 1 m to walk between Table 1 and Table 2",
+      },
+      {
+        ids: ["Table 1", "Doors"],
+        kind: "walkway",
+        text: "Table 1 is under 1 m from Doors",
+      },
+    ]);
+  });
+
+  it("grows the drawing past anything outside the room, by the margin", () => {
+    const outside = footprint({ r: 50 }, { x: 100, y: -200, rotation: 0 });
+    expect(floorBox(RATIO, [outside])).toEqual({
+      x0: -MARGIN_CM,
+      y0: -250 - MARGIN_CM,
+      x1: RATIO.w + MARGIN_CM,
+      y1: RATIO.h + MARGIN_CM,
+    });
+  });
+
+  it("fits the width when there is no height cap", () => {
+    const box = floorBox(RATIO, []);
+    expect((box.x1 - box.x0) * floorScale(1000, 0, box)!).toBeCloseTo(1000);
   });
 });

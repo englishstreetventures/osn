@@ -813,6 +813,17 @@ parses the source files, which Stryker has instrumented, and fails the dry run.
 *Measured 2026-10-26 — `bun run --cwd cire/api test:mutation --changed` on the
 seating plans branch, at the default concurrency and again with the flags above.*
 
+**`cire/host/stryker/vitest.config.ts` sets `CIRE_MUTATION_RUN=1` in every
+project it keeps.** Stryker's coverage instrumentation slows the code many times
+over, so a wall-clock budget fails the dry run and the whole run stops. A case
+that times code skips on that variable
+(`it.skipIf(process.env.CIRE_MUTATION_RUN === "1")`) and asserts nothing else;
+what the timed code returns goes in a case of its own, which still runs. The
+seating floor's 100-table layout runs in 13 ms plain and 382 ms instrumented,
+against a 200 ms budget (`tests/lib/seating-floor.test.ts`, G14).
+
+*Measured 2026-12-18 — `bunx --bun vitest run --project unit tests/lib/seating-floor.test.ts -t G14` in `cire/host`, and the dry run of `test:mutation --base feat/cire-seating-floor-view`.*
+
 Run a long one in the background: the agent shell's foreground limit is ten
 minutes, and an interrupted run only wastes the time already spent. The report
 is printed as it finishes and written to `reports/mutation/mutation.html` in

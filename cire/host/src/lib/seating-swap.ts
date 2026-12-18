@@ -19,7 +19,6 @@ let running = 0;
 export function swapSeatingView(update: () => void): void {
   if (
     typeof document.startViewTransition !== "function" ||
-    typeof window.matchMedia !== "function" ||
     window.matchMedia(REDUCED_MOTION_QUERY).matches
   ) {
     update();
