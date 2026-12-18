@@ -27,6 +27,11 @@ export interface GuardIo {
   readonly exists: (path: string) => boolean;
   /** `git rev-parse --git-common-dir` for `dir`, absolute, or null. */
   readonly commonDir: (dir: string) => string | null;
+  /**
+   * Whether the worktree holding `dir` has uncommitted changes to tracked files,
+   * or, when `untracked` is true, untracked files too. Null when git cannot tell.
+   */
+  readonly changes: (dir: string, untracked: boolean) => boolean | null;
 }
 
 const TRACKER_ID = /(^|[^A-Za-z0-9])[SPC]-[A-Z][0-9]+/;
@@ -380,6 +385,86 @@ const trackerReason = (where: string) =>
 const hasTrackerId = (texts: readonly (string | null)[]) =>
   texts.some((text) => text !== null && TRACKER_ID.test(text));
 
+const WHOLE_TREE: ReadonlySet<string> = new Set([".", "./", ":/", ":(top)", "*"]);
+
+const shortFlags = (words: readonly string[]): string =>
+  words
+    .filter((word) => /^-[A-Za-z]+$/.test(word))
+    .map((word) => word.slice(1))
+    .join("");
+
+function beforeDashDash(words: readonly string[]): readonly string[] {
+  const at = words.indexOf("--");
+  return at < 0 ? words : words.slice(0, at);
+}
+
+function namesWholeTree(rest: readonly string[], valueFlags: readonly string[]): boolean {
+  const at = rest.indexOf("--");
+  if (at >= 0) return rest.slice(at + 1).some((word) => WHOLE_TREE.has(word));
+  for (let k = 0; k < rest.length; k += 1) {
+    const word = rest[k] ?? "";
+    if (valueFlags.includes(word)) k += 1;
+    else if (!word.startsWith("-") && WHOLE_TREE.has(word)) return true;
+  }
+  return false;
+}
+
+const discardReason = (command: string, dir: string) =>
+  `\`git ${command}\` would discard uncommitted work in \`${dir}\`. Commit it, or \`git stash push -u -m <tag>\` first, or name the files to drop (\`git restore <file>\`) (wiki/conventions/agent-tooling.md §The guard hook).`;
+
+function discardRule(
+  verb: string,
+  rest: string[],
+  dir: string | null,
+  ctx: Context,
+): string | null {
+  const flags = beforeDashDash(rest);
+  const letters = shortFlags(flags);
+  if (verb === "clean") {
+    if (/[xX]/.test(letters)) {
+      return "`git clean -x` deletes ignored files: `.env`, `.dev.vars`, `node_modules`, `NEW-FEAT.md`. Never run it; remove the files you mean by name (global CLAUDE.md, wiki/conventions/agent-tooling.md §The guard hook).";
+    }
+    const force = letters.includes("f") || flags.includes("--force");
+    const dry = letters.includes("n") || flags.includes("--dry-run");
+    if (!force || dry || dir === null) return null;
+    return ctx.io.changes(dir, true) === true ? discardReason("clean", dir) : null;
+  }
+  if (dir === null) return null;
+  const tracked = () => ctx.io.changes(dir, false) === true;
+  if (verb === "reset") {
+    return flags.includes("--hard") && tracked() ? discardReason("reset --hard", dir) : null;
+  }
+  if (verb === "checkout") {
+    const forced = letters.includes("f") || flags.includes("--force");
+    const whole = namesWholeTree(rest, ["-b", "-B", "--orphan"]);
+    return (forced || whole) && tracked() ? discardReason(`checkout ${rest.join(" ")}`, dir) : null;
+  }
+  if (verb === "restore") {
+    const staged = letters.includes("S") || flags.includes("--staged");
+    const worktree = letters.includes("W") || flags.includes("--worktree");
+    if (staged && !worktree) return null;
+    return namesWholeTree(rest, ["-s", "--source"]) && tracked()
+      ? discardReason(`restore ${rest.join(" ")}`, dir)
+      : null;
+  }
+  if (verb === "switch") {
+    const forced =
+      letters.includes("f") || flags.includes("--force") || flags.includes("--discard-changes");
+    return forced && tracked() ? discardReason(`switch ${rest.join(" ")}`, dir) : null;
+  }
+  if (verb === "worktree" && rest[0] === "remove") {
+    const args = rest.slice(1);
+    const forced = shortFlags(args).includes("f") || args.includes("--force");
+    const target = args.find((word) => !word.startsWith("-"));
+    if (!forced || target === undefined) return null;
+    const path = resolve(dir, target);
+    return ctx.io.changes(path, true) === true
+      ? discardReason(`worktree remove --force`, path)
+      : null;
+  }
+  return null;
+}
+
 function gitRule(words: string[], command: Command, state: State, ctx: Context): string | null {
   let k = 1;
   let dir = state.dir;
@@ -398,6 +483,9 @@ function gitRule(words: string[], command: Command, state: State, ctx: Context):
   const verb = words[k] ?? "";
   const rest = words.slice(k + 1);
   const scoped: State = dir === state.dir ? state : { dir, branch: "?", written: state.written };
+
+  const discard = discardRule(verb, rest, dir, ctx);
+  if (discard !== null) return discard;
 
   if (verb === "commit" || verb === "push") {
     if (branchOf(scoped, ctx) === "main") {
@@ -748,6 +836,14 @@ export const realIo: GuardIo = {
     }
   },
   exists: (path) => fs().existsSync(path),
+  changes: (dir, untracked) => {
+    const status = git(dir, [
+      "status",
+      "--porcelain",
+      untracked ? "--untracked-files=normal" : "--untracked-files=no",
+    ]);
+    return status === null ? null : status !== "";
+  },
   commonDir: (dir) => {
     const common = git(dir, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
     return common === null ? null : resolve(common);

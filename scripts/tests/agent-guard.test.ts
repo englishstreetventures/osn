@@ -9,6 +9,7 @@ const MAIN_WT = "/r/osn-main";
 interface World {
   readonly files?: Readonly<Record<string, string>>;
   readonly branches?: Readonly<Record<string, string>>;
+  readonly dirty?: Readonly<Record<string, { tracked?: boolean; untracked?: boolean }>>;
 }
 
 function io(world: World = {}): GuardIo {
@@ -39,6 +40,14 @@ function io(world: World = {}): GuardIo {
     exists: (path) =>
       path in files || Object.keys(files).some((file) => file.startsWith(`${path}/`)),
     commonDir: (dir) => (inside(dir, ROOT) || inside(dir, MAIN_WT) ? "/r/osn.git" : null),
+    changes: (dir, untracked) => {
+      const root = [...Object.keys(branches), ...Object.keys(world.dirty ?? {})]
+        .filter((r) => inside(dir, r))
+        .toSorted((a, b) => b.length - a.length)[0];
+      if (root === undefined) return null;
+      const state = world.dirty?.[root];
+      return state?.tracked === true || (untracked && state?.untracked === true);
+    },
   };
 }
 
@@ -423,6 +432,122 @@ describe("18c. what counts as --local", () => {
   ];
   test.each(allowed)("lets through %s", (command) => {
     expect(refused(bash(command))).toBe(false);
+  });
+});
+
+describe("19. discarding uncommitted work", () => {
+  const tracked: World = { dirty: { [FEATURE]: { tracked: true } } };
+  const untracked: World = { dirty: { [FEATURE]: { untracked: true } } };
+  const other = "/r/osn-other";
+  const otherDirty: World = {
+    branches: { [other]: "feat/y" },
+    dirty: { [other]: { tracked: true } },
+  };
+
+  test("reset --hard on tracked changes is refused", () => {
+    expect(refused(bash("git reset --hard"), tracked)).toBe(true);
+    expect(refused(bash("git reset --hard origin/main"), tracked)).toBe(true);
+    expect(refused(bash("git reset -q --hard HEAD~1"), tracked)).toBe(true);
+  });
+
+  test("reset --hard on a clean tree, or with only untracked files, passes", () => {
+    expect(refused(bash("git reset --hard abc123"))).toBe(false);
+    expect(refused(bash("git reset --hard"), untracked)).toBe(false);
+  });
+
+  test("git -C reads the named worktree, not the cwd", () => {
+    expect(refused(bash(`git -C ${other} reset --hard`), otherDirty)).toBe(true);
+    expect(refused(bash(`git -C ${other} reset --hard`), tracked)).toBe(false);
+    expect(refused(bash(`cd ${other} && git reset --hard`), otherDirty)).toBe(true);
+  });
+
+  test("resets that keep the work tree pass", () => {
+    for (const command of [
+      "git reset",
+      "git reset --soft HEAD~1",
+      "git reset --mixed",
+      "git reset --keep HEAD~1",
+      "git reset HEAD a.ts",
+    ]) {
+      expect(refused(bash(command), tracked)).toBe(false);
+    }
+  });
+
+  test("clean -f with untracked files is refused; with none, or a dry run, it passes", () => {
+    expect(refused(bash("git clean -f"), untracked)).toBe(true);
+    expect(refused(bash("git clean -fd"), untracked)).toBe(true);
+    expect(refused(bash("git clean --force -d"), untracked)).toBe(true);
+    expect(refused(bash("git clean -fd"))).toBe(false);
+    expect(refused(bash("git clean -nd"), untracked)).toBe(false);
+    expect(refused(bash("git clean --dry-run -d"), untracked)).toBe(false);
+  });
+
+  test("clean -x or -X is refused whatever the tree holds", () => {
+    for (const command of [
+      "git clean -fdx",
+      "git clean -x -f",
+      "git clean -fX",
+      "git clean -fdxn",
+      "git -C /r/osn clean -xdf",
+    ]) {
+      expect(refused(bash(command))).toBe(true);
+    }
+  });
+
+  test("whole-tree checkout and restore on changes are refused", () => {
+    for (const command of [
+      "git checkout .",
+      "git checkout -- .",
+      "git restore .",
+      "git restore --worktree .",
+      "git restore -SW .",
+      "git checkout HEAD -- .",
+      "git restore :/",
+    ]) {
+      expect(refused(bash(command), tracked)).toBe(true);
+    }
+  });
+
+  test("path-named checkout and restore, and unstaging, pass", () => {
+    for (const command of [
+      "git checkout -- a.ts",
+      "git checkout HEAD -- src/a.ts",
+      "git restore a.ts",
+      "git restore --staged .",
+      "git restore -S .",
+    ]) {
+      expect(refused(bash(command), tracked)).toBe(false);
+    }
+  });
+
+  test("forced branch changes on changes are refused; a plain switch passes", () => {
+    for (const command of [
+      "git checkout -f main",
+      "git checkout --force feat/y",
+      "git switch --discard-changes feat/y",
+      "git switch -f feat/y",
+    ]) {
+      expect(refused(bash(command), tracked)).toBe(true);
+    }
+    expect(refused(bash("git checkout feat/y"), tracked)).toBe(false);
+    expect(refused(bash("git switch -c feat/z"), tracked)).toBe(false);
+    expect(refused(bash("git checkout -f main"))).toBe(false);
+  });
+
+  test("worktree remove --force reads the worktree it removes", () => {
+    expect(refused(bash(`git worktree remove --force ${other}`), otherDirty)).toBe(true);
+    expect(refused(bash(`git worktree remove -f ${other}`), otherDirty)).toBe(true);
+    expect(refused(bash(`git worktree remove --force ${other}`), tracked)).toBe(false);
+    expect(refused(bash(`git worktree remove ${other}`), otherDirty)).toBe(false);
+  });
+
+  test("a tree git cannot read passes", () => {
+    expect(refused(bash("git -C /nowhere reset --hard"))).toBe(false);
+    expect(refused(bash("cd $DIR && git reset --hard"), tracked)).toBe(false);
+  });
+
+  test("stash drop passes", () => {
+    expect(refused(bash("git stash drop stash@{0}"), tracked)).toBe(false);
   });
 });
 
