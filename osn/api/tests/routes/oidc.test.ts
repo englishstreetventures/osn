@@ -8,6 +8,7 @@ import { describe, it, expect, beforeAll, vi } from "vitest";
 import { createApp } from "../../src/app";
 import { buildAppDeps } from "../../src/build-deps";
 import type { CeremonyStore } from "../../src/lib/ceremony-store";
+import { now, toEpochSeconds } from "../../src/lib/clock";
 import { createDurableCeremonyStore } from "../../src/lib/coordination/durable";
 import { createInMemoryCoordination } from "../../src/lib/coordination/memory";
 import { osnLoggerLayer } from "../../src/observability";
@@ -81,7 +82,7 @@ function seedClientRow(
       c.clientSecretHash,
       new URL(c.redirectUris[0]).host,
       c.firstParty ? 1 : 0,
-      Math.floor(Date.now() / 1000),
+      toEpochSeconds(now()),
     ],
   );
 }
@@ -1041,7 +1042,7 @@ describe("POST /authorize/decline", () => {
     const { requestId, binding } = await startAuthorize(h, null);
     const unknownBody = await (await h.app.handle(declineRequest(UNKNOWN_REQUEST_ID, null))).text();
 
-    vi.setSystemTime(Date.now() + 601_000);
+    vi.setSystemTime(now().epochMilliseconds + 601_000);
     const res = await (async () => {
       try {
         return await h.app.handle(declineRequest(requestId, binding));
@@ -1236,7 +1237,7 @@ describe("POST /authorize/decline", () => {
     h.seedClient();
     const session = await signIn(h, "untouched@example.com", "untouched_user");
     const { requestId, binding } = await startAuthorize(h, session);
-    const hourAgo = Math.floor(Date.now() / 1000) - 3600;
+    const hourAgo = toEpochSeconds(now()) - 3600;
     h.sqlite.run("UPDATE sessions SET last_used_at = ?", [hourAgo]);
     const lastUsed = () => h.sqlite.query("SELECT last_used_at FROM sessions").all();
 
@@ -1879,7 +1880,7 @@ describe("auth freshness", () => {
     const claims = JSON.parse(
       Buffer.from(id_token.split(".")[1], "base64url").toString("utf8"),
     ) as { auth_time: number };
-    expect(claims.auth_time).toBeLessThanOrEqual(Math.floor(Date.now() / 1000) - 7000);
+    expect(claims.auth_time).toBeLessThanOrEqual(toEpochSeconds(now()) - 7000);
   });
 
   it("prompt=login parked signed-out still demands a fresh session at decision", async () => {
@@ -2461,7 +2462,7 @@ describe("GET /authorize with a sign-up's session before its passkey", () => {
 
 describe("GET /authorize for an account whose deletion is pending", () => {
   const tombstoneEveryAccount = (h: Harness) =>
-    h.sqlite.run("UPDATE accounts SET deleted_at = ?", [Math.floor(Date.now() / 1000)]);
+    h.sqlite.run("UPDATE accounts SET deleted_at = ?", [toEpochSeconds(now())]);
 
   const count = (h: Harness, table: "oauth_consents" | "oauth_authorization_codes") =>
     (h.sqlite.query(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;

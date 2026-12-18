@@ -7,6 +7,7 @@ import { EmailError, EmailService, makeLogEmailLive } from "@shared/email";
 import { Deferred, Effect, Layer, Logger, References } from "effect";
 import { beforeAll, vi } from "vitest";
 
+import { now, toDbDate, toEpochSeconds, duration } from "../../src/lib/clock";
 import { makeHeldHandleDigest } from "../../src/lib/handle-hold";
 import { createAuthService } from "../../src/services/auth";
 import * as authConstants from "../../src/services/auth/constants";
@@ -335,7 +336,7 @@ describe("sign-up through the emailed link", () => {
   it.effect("COPPA: begin rejects an under-13 birthdate with AgeRestrictionError", () => {
     const { svc, recorded, layer } = makeAuth();
     return Effect.gen(function* () {
-      const tenYearsAgo = new Date();
+      const tenYearsAgo = toDbDate(now());
       tenYearsAgo.setUTCFullYear(tenYearsAgo.getUTCFullYear() - 10);
       const dob = tenYearsAgo.toISOString().slice(0, 10);
       const error = yield* Effect.flip(
@@ -351,7 +352,7 @@ describe("sign-up through the emailed link", () => {
   it.effect("COPPA: begin accepts a birthdate exactly on the 13th birthday", () => {
     const { svc, recorded, layer } = makeAuth();
     return Effect.gen(function* () {
-      const thirteenToday = new Date();
+      const thirteenToday = toDbDate(now());
       thirteenToday.setUTCFullYear(thirteenToday.getUTCFullYear() - 13);
       const dob = thirteenToday.toISOString().slice(0, 10);
       const result = yield* settle(svc.beginRegistration("teen@example.com", "teenuser", dob));
@@ -363,7 +364,7 @@ describe("sign-up through the emailed link", () => {
   it.effect("COPPA: rejects when the 13th birthday has not yet occurred this year", () => {
     const { svc, recorded, layer } = makeAuth();
     return Effect.gen(function* () {
-      const d = new Date();
+      const d = toDbDate(now());
       d.setUTCFullYear(d.getUTCFullYear() - 13);
       d.setUTCDate(d.getUTCDate() + 2);
       const dob = d.toISOString().slice(0, 10);
@@ -481,7 +482,9 @@ describe("sign-up through the emailed link", () => {
         );
         const entry = (yield* Effect.promise(() => stores.emailLinks.get(begun.requestId)))!;
         const { retireSecretHash: _dropped, ...withoutDigest } = entry;
-        yield* Effect.promise(() => stores.emailLinks.set(begun.requestId, withoutDigest, 600_000));
+        yield* Effect.promise(() =>
+          stores.emailLinks.set(begun.requestId, withoutDigest, duration({ minutes: 10 })),
+        );
 
         const again = yield* settle(
           svc.beginRegistration("noretire@example.com", "noretire", "1990-01-01", undefined, {
@@ -510,7 +513,11 @@ describe("sign-up through the emailed link", () => {
       const entry = (yield* Effect.promise(() => stores.emailLinks.get(begun.requestId)))!;
       const { pairingHash: _dropped, ...withoutDigest } = entry;
       yield* Effect.promise(() =>
-        stores.emailLinks.set(begun.requestId, withoutDigest as typeof entry, 600_000),
+        stores.emailLinks.set(
+          begun.requestId,
+          withoutDigest as typeof entry,
+          duration({ minutes: 10 }),
+        ),
       );
 
       const answer = yield* svc.confirmEmailLink(link.requestId, {
@@ -589,8 +596,8 @@ describe("sign-up through the emailed link", () => {
             db.insert(handleHolds).values({
               handle: svc.heldHandleDigest("heldwait"),
               accountId: null,
-              releaseAt: Math.floor(Date.now() / 1000) + 86_400,
-              createdAt: Math.floor(Date.now() / 1000),
+              releaseAt: toEpochSeconds(now()) + 86_400,
+              createdAt: toEpochSeconds(now()),
             }),
           );
         }),
@@ -650,7 +657,7 @@ describe("sign-up through the emailed link", () => {
       const profile = yield* svc.findProfileByEmail("committed@example.com");
       sqlite.run(
         "INSERT INTO handle_holds (handle, account_id, release_at, created_at) VALUES (?, NULL, ?, 0)",
-        [svc.heldHandleDigest("committed"), Math.floor(Date.now() / 1000) + 86_400],
+        [svc.heldHandleDigest("committed"), toEpochSeconds(now()) + 86_400],
       );
 
       const done = yield* settle(svc.registrationStatus(begun.requestId, begun.claimSecret));
@@ -820,7 +827,7 @@ describe("issuer pinning + clock tolerance", () => {
           .setProtectedHeader({ alg: "ES256", kid: config.jwtKid })
           .setIssuedAt()
           .setIssuer("https://evil.example.com")
-          .setExpirationTime(Math.floor(Date.now() / 1000) + 300)
+          .setExpirationTime(toEpochSeconds(now()) + 300)
           .sign(config.jwtPrivateKey),
       );
       const error = yield* Effect.flip(auth.verifyAccessToken(wrongIss));
@@ -832,7 +839,7 @@ describe("issuer pinning + clock tolerance", () => {
     Effect.gen(function* () {
       const profile = yield* auth.registerProfile("iss-skew@example.com", "issskew");
       const { SignJWT } = yield* Effect.tryPromise(() => import("jose"));
-      const nowSec = Math.floor(Date.now() / 1000);
+      const nowSec = toEpochSeconds(now());
       const mint = (nbfOffset: number) =>
         Effect.tryPromise(() =>
           new SignJWT({
@@ -946,7 +953,7 @@ describe("passkey login", () => {
           publicKey: "AAAA",
           counter: 0,
           transports: null,
-          createdAt: new Date(),
+          createdAt: toDbDate(now()),
           label: null,
           lastUsedAt: null,
           aaguid: null,
@@ -1072,7 +1079,7 @@ describe("verifyAccessToken", () => {
           .setProtectedHeader({ alg: "ES256", kid: config.jwtKid })
           .setIssuedAt()
           .setIssuer(config.issuerUrl)
-          .setExpirationTime(Math.floor(Date.now() / 1000) + 300)
+          .setExpirationTime(toEpochSeconds(now()) + 300)
           .sign(config.jwtPrivateKey),
       );
       const error = yield* Effect.flip(auth.verifyAccessToken(forged));

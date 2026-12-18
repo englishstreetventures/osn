@@ -6,6 +6,7 @@ import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { describe, it, expect, beforeAll, beforeEach } from "vitest";
 
+import { now, toDbDate } from "../../src/lib/clock";
 import { createAuthService } from "../../src/services/auth";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { createTestLayer } from "../helpers/db";
@@ -75,7 +76,7 @@ describe("passkey management routes", () => {
             publicKey: "AAAA",
             counter: 0,
             transports: null,
-            createdAt: new Date(),
+            createdAt: toDbDate(now()),
             label,
             lastUsedAt: null,
             aaguid: null,

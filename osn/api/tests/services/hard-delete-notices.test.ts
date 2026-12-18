@@ -2,6 +2,7 @@ import { it, expect, describe } from "@effect/vitest";
 import { accounts, deletionJobs, organisationMembers, organisations } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import { EmailError, EmailService } from "@shared/email";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Deferred, Effect, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
@@ -80,7 +81,10 @@ describe("hard-delete notices", () => {
           zap: { status: "skipped" },
           cire: { status: "done", kept: [] },
         });
-        const result = yield* accountErasure.runHardDeleteSweep({ nowMs, notices });
+        const result = yield* accountErasure.runHardDeleteSweep({
+          now: Temporal.Instant.fromEpochMilliseconds(nowMs),
+          notices,
+        });
         expect(result).toEqual({ purged: 1 });
 
         const deleted = email.recorded().filter((m) => m.template === "account-deleted");
@@ -127,8 +131,14 @@ describe("hard-delete notices", () => {
 
       yield* Effect.all(
         [
-          accountErasure.runHardDeleteSweep({ nowMs, notices }),
-          accountErasure.runHardDeleteSweep({ nowMs, notices }),
+          accountErasure.runHardDeleteSweep({
+            now: Temporal.Instant.fromEpochMilliseconds(nowMs),
+            notices,
+          }),
+          accountErasure.runHardDeleteSweep({
+            now: Temporal.Instant.fromEpochMilliseconds(nowMs),
+            notices,
+          }),
         ],
         { concurrency: "unbounded" },
       );
@@ -157,7 +167,12 @@ describe("hard-delete notices", () => {
       const nowMs = yield* scheduleAndFinishApps(alice.accountId, {});
       yield* scheduleAndFinishApps(carol.accountId, {});
 
-      expect(yield* accountErasure.runHardDeleteSweep({ nowMs, notices })).toEqual({ purged: 2 });
+      expect(
+        yield* accountErasure.runHardDeleteSweep({
+          now: Temporal.Instant.fromEpochMilliseconds(nowMs),
+          notices,
+        }),
+      ).toEqual({ purged: 2 });
       const left = yield* Effect.promise(() => db.select({ id: accounts.id }).from(accounts));
       expect(left.map((r) => r.id)).toEqual([bob.accountId]);
       const members = yield* Effect.promise(() =>
@@ -187,7 +202,10 @@ describe("hard-delete notices", () => {
         const nowMs = yield* scheduleAndFinishApps(alice.accountId, {});
 
         const sweep = yield* Effect.forkChild(
-          accountErasure.runHardDeleteSweep({ nowMs, notices }),
+          accountErasure.runHardDeleteSweep({
+            now: Temporal.Instant.fromEpochMilliseconds(nowMs),
+            notices,
+          }),
         );
         yield* Deferred.await(reached);
         yield* TestClock.adjust("10 seconds");
@@ -211,7 +229,12 @@ describe("hard-delete notices", () => {
         yield* joinOrg(orgs, org.id, alice.id, bob.id, "member");
       }
       const nowMs = yield* scheduleAndFinishApps(alice.accountId, {});
-      expect(yield* accountErasure.runHardDeleteSweep({ nowMs, notices })).toEqual({ purged: 1 });
+      expect(
+        yield* accountErasure.runHardDeleteSweep({
+          now: Temporal.Instant.fromEpochMilliseconds(nowMs),
+          notices,
+        }),
+      ).toEqual({ purged: 1 });
 
       expect(sent.filter((t) => t === "organisation-ownership-received")).toHaveLength(10);
       expect(sent.filter((t) => t === "account-deleted")).toHaveLength(1);
@@ -230,7 +253,10 @@ describe("hard-delete notices", () => {
         {},
         { [`osn:organisation:${acme.id}`]: { choice: "delete" } },
       );
-      yield* accountErasure.runHardDeleteSweep({ nowMs, notices });
+      yield* accountErasure.runHardDeleteSweep({
+        now: Temporal.Instant.fromEpochMilliseconds(nowMs),
+        notices,
+      });
 
       const deleted = email.recorded().find((m) => m.template === "account-deleted");
       expect(deleted!.text).toContain("@acme was deleted.");
@@ -254,7 +280,10 @@ describe("hard-delete notices", () => {
         {},
         { [`osn:organisation:${acme.id}`]: { choice: "successor", successorProfileId: carol.id } },
       );
-      yield* accountErasure.runHardDeleteSweep({ nowMs, notices });
+      yield* accountErasure.runHardDeleteSweep({
+        now: Temporal.Instant.fromEpochMilliseconds(nowMs),
+        notices,
+      });
 
       const heirs = email
         .recorded()
@@ -277,7 +306,12 @@ describe("hard-delete notices", () => {
           .set({ restore: null })
           .where(eq(deletionJobs.accountId, alice.accountId)),
       );
-      expect(yield* accountErasure.runHardDeleteSweep({ nowMs, notices })).toEqual({ purged: 1 });
+      expect(
+        yield* accountErasure.runHardDeleteSweep({
+          now: Temporal.Instant.fromEpochMilliseconds(nowMs),
+          notices,
+        }),
+      ).toEqual({ purged: 1 });
 
       const deleted = email.recorded().filter((m) => m.template === "account-deleted");
       expect(deleted).toHaveLength(1);
@@ -292,7 +326,10 @@ describe("hard-delete notices", () => {
       const nowMs = yield* scheduleAndFinishApps(alice.accountId, {
         pulse: { status: "done", kept: [{ erasedOn: 1_900_000_000, requestUrl: null }] },
       });
-      yield* accountErasure.runHardDeleteSweep({ nowMs, notices });
+      yield* accountErasure.runHardDeleteSweep({
+        now: Temporal.Instant.fromEpochMilliseconds(nowMs),
+        notices,
+      });
 
       const deleted = email.recorded().filter((m) => m.template === "account-deleted");
       expect(deleted).toHaveLength(1);
@@ -305,7 +342,11 @@ describe("hard-delete notices", () => {
     return Effect.gen(function* () {
       const alice = yield* auth.registerProfile("alice@example.com", "alice");
       const nowMs = yield* scheduleAndFinishApps(alice.accountId, {});
-      expect(yield* accountErasure.runHardDeleteSweep({ nowMs })).toEqual({ purged: 1 });
+      expect(
+        yield* accountErasure.runHardDeleteSweep({
+          now: Temporal.Instant.fromEpochMilliseconds(nowMs),
+        }),
+      ).toEqual({ purged: 1 });
       expect(email.recorded().filter((m) => m.template === "account-deleted")).toEqual([]);
     }).pipe(Effect.provide(layer));
   });

@@ -1,10 +1,12 @@
 import { it, expect, describe } from "@effect/vitest";
 import { organisationBillingForgets, organisationMembers, organisations } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
+import { Temporal } from "@shared/temporal";
 import { and, eq, sql } from "drizzle-orm";
 import { Effect, Fiber, Layer, type Result } from "effect";
 import { afterEach, beforeAll, vi } from "vitest";
 
+import { fromEpochSeconds, now, toDbDate, toEpochSeconds } from "../../src/lib/clock";
 import { makeHeldHandleDigest } from "../../src/lib/handle-hold";
 import { createAuthService } from "../../src/services/auth";
 import { createOrganisationService } from "../../src/services/organisation";
@@ -782,7 +784,7 @@ const joinedAt = (orgId: string, profileId: string, seconds: number) =>
     yield* Effect.promise(() =>
       db
         .update(organisationMembers)
-        .set({ createdAt: new Date(seconds * 1_000) })
+        .set({ createdAt: toDbDate(fromEpochSeconds(seconds)) })
         .where(
           and(
             eq(organisationMembers.organisationId, orgId),
@@ -798,7 +800,7 @@ const inheritedNow = (orgId: string, secondsAgo = 0) =>
     yield* Effect.promise(() =>
       db
         .update(organisations)
-        .set({ ownerInheritedAt: Math.floor(Date.now() / 1_000) - secondsAgo })
+        .set({ ownerInheritedAt: toEpochSeconds(now()) - secondsAgo })
         .where(eq(organisations.id, orgId)),
     );
   });
@@ -921,7 +923,7 @@ describe("declineOwnership", () => {
     it.effect("refuses one received exactly 30 days ago", () =>
       Effect.gen(function* () {
         vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
-        vi.setSystemTime(new Date("2026-11-16T12:00:00Z"));
+        vi.setSystemTime(Temporal.Instant.from("2026-11-16T12:00:00Z").epochMilliseconds);
         const { alice, orgId } = yield* setup("admin", "member");
         yield* inheritedNow(orgId, THIRTY_DAYS);
         expect(yield* declineById(orgId, alice.id)).toEqual({
@@ -933,7 +935,7 @@ describe("declineOwnership", () => {
     it.effect("takes one received a second inside the 30 days", () =>
       Effect.gen(function* () {
         vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
-        vi.setSystemTime(new Date("2026-11-16T12:00:00Z"));
+        vi.setSystemTime(Temporal.Instant.from("2026-11-16T12:00:00Z").epochMilliseconds);
         const { alice, orgId } = yield* setup("admin", "member");
         yield* inheritedNow(orgId, THIRTY_DAYS - 1);
         expect((yield* declineById(orgId, alice.id)).outcome).toBe("passed");

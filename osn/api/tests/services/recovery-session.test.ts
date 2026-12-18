@@ -2,19 +2,21 @@ import { it, expect, describe } from "@effect/vitest";
 import { accounts, passkeys, securityEvents, sessions } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import { extractClaims } from "@shared/osn-auth-client/verify";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect, Fiber, Layer } from "effect";
 import { beforeAll, afterEach, vi } from "vitest";
 
 import { resolveAccessTokenPrincipal, resolveAccountId } from "../../src/lib/auth-derive";
+import { fromEpochSeconds, now as clockNow, toDbDate, toEpochSeconds } from "../../src/lib/clock";
 import { buildSessionCookies, readSessionCookie } from "../../src/lib/cookie-session";
 import {
   ACCESS_TOKEN_AUDIENCE,
   MAX_PASSKEYS_PER_ACCOUNT,
   MAX_SESSIONS_PER_ACCOUNT,
-  RECOVERY_COOLDOWN_MS,
+  RECOVERY_COOLDOWN,
   RECOVERY_ENROLMENT_PASSKEY_CEILING,
-  RECOVERY_SESSION_TTL_SEC,
+  RECOVERY_SESSION_TTL,
   RECOVERY_TOKEN_AUDIENCE,
   isReservedOidcClientId,
 } from "../../src/services/auth/constants";
@@ -109,14 +111,14 @@ const seedPasskey = (
       publicKey: "AQIDBA==",
       counter: 0,
       transports: null,
-      createdAt: options?.createdAt ?? new Date(),
+      createdAt: options?.createdAt ?? toDbDate(clockNow()),
       label: null,
       provenanceAmr: options?.provenanceAmr ?? null,
       lastUsedAt: null,
       aaguid: null,
       backupEligible: false,
       backupState: false,
-      updatedAt: Math.floor(Date.now() / 1000),
+      updatedAt: toEpochSeconds(clockNow()),
     }),
   );
 
@@ -149,7 +151,7 @@ describe("restricted recovery session — minting", () => {
       const row = yield* sessionRow(db, restricted.refreshToken);
       expect(row?.restrictedUntil).not.toBeNull();
       expect(row!.expiresAt).toBe(row!.restrictedUntil);
-      expect(row!.expiresAt - row!.createdAt).toBe(RECOVERY_SESSION_TTL_SEC);
+      expect(row!.expiresAt - row!.createdAt).toBe(RECOVERY_SESSION_TTL.total("seconds"));
     }).pipe(Effect.provide(layer));
   });
 
@@ -375,7 +377,7 @@ describe("restricted recovery session — rotation and expiry", () => {
       const before = yield* sessionRow(db, ordinary.refreshToken);
 
       vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
-      vi.setSystemTime(new Date(Date.now() + 16 * 24 * 60 * 60 * 1000));
+      vi.setSystemTime(clockNow().add({ hours: 16 * 24 }).epochMilliseconds);
 
       yield* auth.verifyRefreshToken(ordinary.refreshToken);
 
@@ -405,7 +407,7 @@ describe("restricted recovery session — rotation and expiry", () => {
       );
 
       vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
-      vi.setSystemTime(new Date(Date.now() + (RECOVERY_SESSION_TTL_SEC + 60) * 1000));
+      vi.setSystemTime(clockNow().add(RECOVERY_SESSION_TTL).add({ seconds: 60 }).epochMilliseconds);
 
       const err = yield* Effect.flip(auth.refreshTokens(restricted.refreshToken));
       expect(err._tag).toBe("AuthError");
@@ -418,7 +420,7 @@ describe("restricted recovery session — rotation and expiry", () => {
   it.effect("a rotation late in the window mints a token that dies with the row", () => {
     const { layer } = makeHarness();
     return Effect.gen(function* () {
-      const base = Date.UTC(2026, 0, 1, 12, 0, 0);
+      const base = Temporal.Instant.from("2026-01-01T12:00:00Z").epochMilliseconds;
       vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
       vi.setSystemTime(base);
 
@@ -433,7 +435,7 @@ describe("restricted recovery session — rotation and expiry", () => {
       );
 
       const remaining = 30;
-      vi.setSystemTime(base + (RECOVERY_SESSION_TTL_SEC - remaining) * 1000);
+      vi.setSystemTime(base + RECOVERY_SESSION_TTL.total("milliseconds") - remaining * 1000);
 
       const rotated = yield* auth.refreshTokens(restricted.refreshToken);
 
@@ -459,14 +461,14 @@ describe("restricted recovery session — rotation and expiry", () => {
           "otp",
         );
         const row = yield* sessionRow(db, restricted.refreshToken);
-        const restrictedUntilMs = row!.restrictedUntil! * 1000;
+        const restrictedUntil = fromEpochSeconds(row!.restrictedUntil!);
 
-        const dateNowSpy = vi.spyOn(Date, "now");
-        dateNowSpy.mockReturnValueOnce(restrictedUntilMs - 1000);
-        dateNowSpy.mockReturnValue(restrictedUntilMs);
+        const clockSpy = vi.spyOn(Temporal.Now, "instant");
+        clockSpy.mockReturnValueOnce(restrictedUntil.subtract({ seconds: 1 }));
+        clockSpy.mockReturnValue(restrictedUntil);
 
         const rotated = yield* auth.refreshTokens(restricted.refreshToken);
-        dateNowSpy.mockRestore();
+        clockSpy.mockRestore();
 
         expect(rotated.expiresIn).toBe(1);
         const payload = payloadOf(rotated.accessToken);
@@ -481,7 +483,7 @@ describe("restricted recovery session — rotation and expiry", () => {
     () => {
       const { layer } = makeHarness();
       return Effect.gen(function* () {
-        const longTtl = RECOVERY_SESSION_TTL_SEC * 2;
+        const longTtl = RECOVERY_SESSION_TTL.total("seconds") * 2;
         const generous = createAuthService({ ...config, accessTokenTtl: longTtl });
 
         const user = yield* generous.registerProfile("rs-capmint@example.com", "rscapmint");
@@ -502,9 +504,9 @@ describe("restricted recovery session — rotation and expiry", () => {
         );
 
         const restrictedPayload = payloadOf(restricted.accessToken);
-        expect(restricted.expiresIn).toBe(RECOVERY_SESSION_TTL_SEC);
+        expect(restricted.expiresIn).toBe(RECOVERY_SESSION_TTL.total("seconds"));
         expect((restrictedPayload["exp"] as number) - (restrictedPayload["iat"] as number)).toBe(
-          RECOVERY_SESSION_TTL_SEC,
+          RECOVERY_SESSION_TTL.total("seconds"),
         );
 
         const ordinaryPayload = payloadOf(ordinary.accessToken);
@@ -608,7 +610,9 @@ describe("restricted recovery session — enrolling a passkey lifts the restrict
 
       const row = yield* sessionRow(db, restricted.refreshToken);
       expect(row?.restrictedUntil).toBeNull();
-      expect(row!.expiresAt - row!.createdAt).toBeGreaterThan(RECOVERY_SESSION_TTL_SEC);
+      expect(row!.expiresAt - row!.createdAt).toBeGreaterThan(
+        RECOVERY_SESSION_TTL.total("seconds"),
+      );
 
       const rotated = yield* auth.refreshTokens(restricted.refreshToken);
       expect(payloadOf(rotated.accessToken)["aud"]).toBe(ACCESS_TOKEN_AUDIENCE);
@@ -652,7 +656,9 @@ describe("restricted recovery session — enrolling a passkey lifts the restrict
       const row = yield* sessionRow(db, outcome.success.refreshToken);
       expect(row?.restrictedUntil).toBeNull();
       expect(row?.restrictedAmr).toBeNull();
-      expect(row!.expiresAt - row!.createdAt).toBeGreaterThan(RECOVERY_SESSION_TTL_SEC);
+      expect(row!.expiresAt - row!.createdAt).toBeGreaterThan(
+        RECOVERY_SESSION_TTL.total("seconds"),
+      );
     }).pipe(Effect.provide(layer));
   });
 
@@ -701,7 +707,9 @@ describe("restricted recovery session — enrolling a passkey lifts the restrict
           const row = yield* sessionRow(db, outcome.success.refreshToken);
           expect(row?.restrictedUntil).toBeNull();
           expect(row?.restrictedAmr).toBeNull();
-          expect(row!.expiresAt - row!.createdAt).toBeGreaterThan(RECOVERY_SESSION_TTL_SEC);
+          expect(row!.expiresAt - row!.createdAt).toBeGreaterThan(
+            RECOVERY_SESSION_TTL.total("seconds"),
+          );
         }).pipe(Effect.provide(layer));
       },
     );
@@ -750,7 +758,7 @@ describe("restricted recovery session — enrolling a passkey lifts the restrict
       const before = yield* sessionRow(db, ordinary.refreshToken);
 
       vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
-      vi.setSystemTime(new Date(Date.now() + 60_000));
+      vi.setSystemTime(clockNow().add({ minutes: 1 }).epochMilliseconds);
 
       yield* auth.beginPasskeyRegistration(
         user.accountId,
@@ -976,7 +984,7 @@ describe("restricted recovery session — the factor the bypass rests on", () =>
       expect(allowed.options.challenge).toBeTruthy();
 
       vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
-      vi.setSystemTime(new Date(Date.now() + (RECOVERY_SESSION_TTL_SEC + 60) * 1000));
+      vi.setSystemTime(clockNow().add(RECOVERY_SESSION_TTL).add({ seconds: 60 }).epochMilliseconds);
 
       const refused = yield* Effect.flip(
         auth.beginPasskeyRegistration(user.accountId, undefined, caller),
@@ -1012,7 +1020,7 @@ describe("restricted recovery session — what the lift refuses to do", () => {
       const callerHash = auth.hashSessionToken(restricted.refreshToken);
 
       vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
-      vi.setSystemTime(new Date(Date.now() + (RECOVERY_SESSION_TTL_SEC + 60) * 1000));
+      vi.setSystemTime(clockNow().add(RECOVERY_SESSION_TTL).add({ seconds: 60 }).epochMilliseconds);
 
       yield* auth.beginPasskeyRegistration(
         user.accountId,
@@ -1066,7 +1074,7 @@ describe("restricted recovery session — the caps it does not lift", () => {
     const { layer, db } = makeHarness();
     return Effect.gen(function* () {
       const user = yield* auth.registerProfile("rs-scap@example.com", "rsscap");
-      const nowSec = Math.floor(Date.now() / 1000);
+      const nowSec = toEpochSeconds(clockNow());
       yield* Effect.promise(() =>
         db.insert(sessions).values(
           Array.from({ length: MAX_SESSIONS_PER_ACCOUNT }, (_, i) => ({
@@ -1114,10 +1122,12 @@ describe("restricted recovery session — the passkey ceiling", () => {
       clientExtensionResults: {},
     }) as never;
 
-  const NOW = Date.now();
+  const NOW = clockNow().epochMilliseconds;
   const RECOVERED_AT_SEC = Math.floor(NOW / 1000) - 60;
-  const LENT_BY_THIS = new Date((RECOVERED_AT_SEC + 5) * 1000);
-  const MATURED = new Date(NOW - RECOVERY_COOLDOWN_MS - 60 * 60 * 1000);
+  const LENT_BY_THIS = toDbDate(fromEpochSeconds(RECOVERED_AT_SEC + 5));
+  const MATURED = toDbDate(
+    Temporal.Instant.fromEpochMilliseconds(NOW).subtract(RECOVERY_COOLDOWN).subtract({ hours: 1 }),
+  );
 
   const stampRecovery = (
     db: ReturnType<typeof makeHarness>["db"],
@@ -1211,7 +1221,7 @@ describe("restricted recovery session — the passkey ceiling", () => {
       yield* stampRecovery(
         db,
         user.accountId,
-        Math.floor((Date.now() - RECOVERY_COOLDOWN_MS) / 1000) - 1,
+        toEpochSeconds(clockNow().subtract(RECOVERY_COOLDOWN)) - 1,
       );
       const signedIn = yield* auth.issueTokens(
         user.id,

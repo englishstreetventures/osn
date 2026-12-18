@@ -17,11 +17,13 @@ import {
 } from "@shared/db-utils/deletion-replay";
 import type { EmailService } from "@shared/email";
 import type { RateLimiterBackend } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { Effect, Layer, Logger } from "effect";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { withBackgroundSink } from "../../src/lib/background";
+import { now as clockNow, toEpochSeconds } from "../../src/lib/clock";
 import type { AccountErasureRateLimiters } from "../../src/routes/account-erasure";
 import { createDeletionReplayRoutes } from "../../src/routes/deletion-replay";
 import { runHardDeleteSweep } from "../../src/services/account-erasure";
@@ -169,7 +171,7 @@ async function world() {
         [accountId, CIRE.clientId, id],
       );
     },
-    snapshot: () => ({ bytes: base.sqlite.serialize(), at: Date.now() }),
+    snapshot: () => ({ bytes: base.sqlite.serialize(), at: clockNow().epochMilliseconds }),
     record: (record: DeletionRecord) => Effect.runPromise(store.write(record)),
   };
 }
@@ -210,7 +212,12 @@ function restore(
     Layer.succeed(Db, { db: held.db }),
     logged,
     undefined,
-    { now: options.now ?? (() => Date.now() + AHEAD_MS) },
+    {
+      now: () =>
+        Temporal.Instant.fromEpochMilliseconds(
+          options.now?.() ?? clockNow().epochMilliseconds + AHEAD_MS,
+        ),
+    },
   );
   const call = async (
     body: Record<string, unknown>,
@@ -264,7 +271,7 @@ function restore(
     ]);
   let lastList: string | null = null;
   const bodyOf = (since: number, extra: Record<string, unknown> = {}) => {
-    const run = Date.now();
+    const run = clockNow().epochMilliseconds;
     return { since, restoredAt: run + 1_000, run, dryRun: false, ...extra };
   };
   const replay = async (since: number, extra: Record<string, unknown> = {}) => {
@@ -405,10 +412,10 @@ describe("an account deletion accepted after the restore point", () => {
     await w.record({
       v: 1,
       kind: "account_deletion_requested",
-      at: Date.now(),
+      at: clockNow().epochMilliseconds,
       accountId: w.eraser.profile.accountId,
       jobId,
-      hardDeleteAt: Math.floor(Date.now() / 1000) + 7 * 86_400,
+      hardDeleteAt: toEpochSeconds(clockNow()) + 7 * 86_400,
       deleteEverything: false,
       choices: [
         {
@@ -450,7 +457,7 @@ describe("an account deletion accepted after the restore point", () => {
     );
     const sweep = (nowMs: number) =>
       Effect.runPromise(
-        runHardDeleteSweep({ nowMs }).pipe(
+        runHardDeleteSweep({ now: Temporal.Instant.fromEpochMilliseconds(nowMs) }).pipe(
           Effect.provide(Layer.succeed(Db, { db: drizzle({ client: r.sqlite }) })),
         ),
       );
@@ -586,13 +593,13 @@ describe("a withdrawal", () => {
       w.eraser.profile.accountId,
     )!;
     r.sqlite.run("UPDATE deletion_jobs SET hard_delete_at = ? WHERE account_id = ?", [
-      Math.floor(Date.now() / 1000) - 60,
+      toEpochSeconds(clockNow()) - 60,
       w.eraser.profile.accountId,
     ]);
     await w.record({
       v: 1,
       kind: "account_deletion_withdrawn",
-      at: Date.now(),
+      at: clockNow().epochMilliseconds,
       accountId: w.eraser.profile.accountId,
       jobId: job.job_id,
     });
@@ -612,7 +619,7 @@ describe("a withdrawal", () => {
     await w.record({
       v: 1,
       kind: "account_deletion_withdrawn",
-      at: Date.now(),
+      at: clockNow().epochMilliseconds,
       accountId: w.eraser.profile.accountId,
       jobId: `djob_${"d".repeat(32)}`,
     });
@@ -638,10 +645,10 @@ describe("what the records cannot settle goes to the operator", () => {
     await w.record({
       v: 1,
       kind: "account_deletion_requested",
-      at: Date.now(),
+      at: clockNow().epochMilliseconds,
       accountId: w.eraser.profile.accountId,
       jobId: `djob_${"e".repeat(32)}`,
-      hardDeleteAt: Math.floor(Date.now() / 1000) + 7 * 86_400,
+      hardDeleteAt: toEpochSeconds(clockNow()) + 7 * 86_400,
       deleteEverything: false,
       choices: [],
     });
@@ -665,7 +672,7 @@ describe("what the records cannot settle goes to the operator", () => {
       await w.requestDeletion();
       if (lost === "unreadable") {
         await w.bucket.put(
-          `records/${String(Date.now() + 1)}-account_deletion_withdrawn-${"f".repeat(32)}.json`,
+          `records/${String(clockNow().epochMilliseconds + 1)}-account_deletion_withdrawn-${"f".repeat(32)}.json`,
           "{",
         );
       }
@@ -674,7 +681,7 @@ describe("what the records cannot settle goes to the operator", () => {
       // oxlint-disable-next-line no-await-in-loop -- one world each
       const { counts: got } = await r.replay(
         snap.at,
-        lost === "logs" ? { holdRequestsBefore: Date.now() } : {},
+        lost === "logs" ? { holdRequestsBefore: clockNow().epochMilliseconds } : {},
       );
       expect(got.account_deletion_requested).toEqual({
         applied: 0,
@@ -714,7 +721,7 @@ describe("what the records cannot settle goes to the operator", () => {
     const snap = w.snapshot();
     const r = restore(w, snap);
     const bystanderBefore = r.accountRows(w.bystander.profile.accountId);
-    const t0 = Date.now();
+    const t0 = clockNow().epochMilliseconds;
     for (const [i, profile] of eraserExtra.entries()) {
       // oxlint-disable-next-line no-await-in-loop -- in order
       await w.record({
@@ -846,7 +853,7 @@ describe("a profile deletion", () => {
     const second = await w.addProfile("erasertwo");
     const snap = w.snapshot();
     const r = restore(w, snap);
-    const at = Date.now();
+    const at = clockNow().epochMilliseconds;
     for (const [i, profileId] of [w.eraser.profile.id, second.id].entries()) {
       // oxlint-disable-next-line no-await-in-loop -- in order
       await w.record({
@@ -880,7 +887,7 @@ describe("a profile deletion", () => {
     await wo.record({
       v: 1,
       kind: "profile_deleted",
-      at: Date.now(),
+      at: clockNow().epochMilliseconds,
       accountId: wo.eraser.profile.accountId,
       profileId: owner.id,
     });
@@ -902,7 +909,7 @@ describe("a profile deletion", () => {
     await w2.record({
       v: 1,
       kind: "profile_deleted",
-      at: Date.now(),
+      at: clockNow().epochMilliseconds,
       accountId: w2.eraser.profile.accountId,
       profileId: third.id,
     });
@@ -974,10 +981,10 @@ describe("a run", () => {
     const requestOf = (accountId: string, i: number): DeletionRecord => ({
       v: 1,
       kind: "account_deletion_requested",
-      at: Date.now(),
+      at: clockNow().epochMilliseconds,
       accountId,
       jobId: `djob_other${i}`,
-      hardDeleteAt: Math.floor(Date.now() / 1000) + 7 * 86_400,
+      hardDeleteAt: toEpochSeconds(clockNow()) + 7 * 86_400,
       deleteEverything: true,
       choices: [],
     });
@@ -1076,7 +1083,7 @@ describe("a request a later record shows was withdrawn", () => {
     await w.record({
       v: 1,
       kind: "profile_deleted",
-      at: Date.now(),
+      at: clockNow().epochMilliseconds,
       accountId: w.eraser.profile.accountId,
       profileId: second.id,
     });
@@ -1103,7 +1110,7 @@ describe("a request a later record shows was withdrawn", () => {
     await w.record({
       v: 1,
       kind: "account_deletion_withdrawn",
-      at: Date.now(),
+      at: clockNow().epochMilliseconds,
       accountId: w.eraser.profile.accountId,
       jobId: `djob_${"9".repeat(32)}`,
     });
@@ -1145,7 +1152,7 @@ describe("the hold on every job that stood at the restore point", () => {
       ).accountId;
     }
     const snap = w.snapshot();
-    const r = restore(w, snap, { now: () => Date.now() + 20 * 60_000 });
+    const r = restore(w, snap, { now: () => clockNow().epochMilliseconds + 20 * 60_000 });
     const since = Math.floor(snap.at / 1_000) * 1_000;
     const restoredAt = since + 10 * 60_000;
     const sinceSec = since / 1_000;
@@ -1271,7 +1278,7 @@ describe("the hold", () => {
     const w = await world();
     const snap = w.snapshot();
     const r = restore(w, snap);
-    const at = Date.now() - REPLAY_LOG_RETENTION_MS - 3_600_000;
+    const at = clockNow().epochMilliseconds - REPLAY_LOG_RETENTION_MS - 3_600_000;
     await w.record({
       v: 1,
       kind: "account_deletion_requested",
@@ -1304,7 +1311,7 @@ describe("the hold", () => {
       },
     };
     const r = restore(w, snap, { bucket: secondFails });
-    const at = Date.now() - REPLAY_LOG_RETENTION_MS - 3_600_000;
+    const at = clockNow().epochMilliseconds - REPLAY_LOG_RETENTION_MS - 3_600_000;
     await w.record({
       v: 1,
       kind: "account_deletion_requested",
@@ -1372,7 +1379,7 @@ describe("found in review", () => {
       await w.record({
         v: 1,
         kind: "account_deletion_withdrawn",
-        at: Date.now(),
+        at: clockNow().epochMilliseconds,
         accountId: w.eraser.profile.accountId,
         jobId: null,
       });
@@ -1423,12 +1430,12 @@ describe("found in review", () => {
       "INSERT INTO deletion_jobs (account_id, soft_deleted_at, hard_delete_at, job_id) VALUES (?, ?, ?, 'djob_live')",
       [
         w2.eraser.profile.accountId,
-        Math.floor(Date.now() / 1000),
-        Math.floor(Date.now() / 1000) + 86_400,
+        toEpochSeconds(clockNow()),
+        toEpochSeconds(clockNow()) + 86_400,
       ],
     );
     r2.sqlite.run("UPDATE accounts SET deleted_at = ? WHERE id = ?", [
-      Math.floor(Date.now() / 1000),
+      toEpochSeconds(clockNow()),
       w2.eraser.profile.accountId,
     ]);
     insert.release();
@@ -1446,7 +1453,7 @@ describe("found in review", () => {
     const replaying = r.replay(snap.at);
     await insert.reached;
     r.sqlite.run("UPDATE accounts SET deleted_at = ? WHERE id = ?", [
-      Math.floor(Date.now() / 1000),
+      toEpochSeconds(clockNow()),
       w.eraser.profile.accountId,
     ]);
     insert.release();
@@ -1467,7 +1474,7 @@ describe("found in review", () => {
     const r = restore(w, snap);
     await r.replay(snap.at);
     expect(r.holdOf(w.eraser.profile.accountId)).toBeNull();
-    const again = await r.replay(snap.at, { holdRequestsBefore: Date.now() });
+    const again = await r.replay(snap.at, { holdRequestsBefore: clockNow().epochMilliseconds });
     expect(again.counts.account_deletion_requested?.needs_operator).toBe(1);
     expect(r.holdOf(w.eraser.profile.accountId)).toMatch(/^[0-9a-f]{32}$/);
     expect((await r.holds())?.map((e) => e.subject)).toEqual([w.eraser.profile.accountId]);
@@ -1482,7 +1489,7 @@ describe("found in review", () => {
     await w.record({
       v: 1,
       kind: "profile_deleted",
-      at: Date.now(),
+      at: clockNow().epochMilliseconds,
       accountId: w.eraser.profile.accountId,
       profileId: second.id,
     });
@@ -1657,7 +1664,7 @@ describe("the window", () => {
   it("refuses a restore point past the age bound or in the future, a restore that ends before it, a lost-withdrawal time outside the window, and a cursor that is not one", async () => {
     const w = await world();
     const r = restore(w, w.snapshot());
-    const now = Date.now();
+    const now = clockNow().epochMilliseconds;
     const body = { since: now - DAY_MS, restoredAt: now - 1_000, run: now, dryRun: true };
     for (const since of [now + AHEAD_MS - REPLAY_MAX_AGE_MS - 1_000, now + 2 * AHEAD_MS]) {
       // oxlint-disable-next-line no-await-in-loop -- one at a time
@@ -1743,7 +1750,7 @@ describe("who may call it", () => {
     await w.deleteProfile(second.id);
     await w.requestDeletion();
     await w.bucket.put(
-      `records/${String(Date.now() + 5)}-account_deletion_withdrawn-${"a".repeat(32)}.json`,
+      `records/${String(clockNow().epochMilliseconds + 5)}-account_deletion_withdrawn-${"a".repeat(32)}.json`,
       "{",
     );
     await w.bucket.put(SWEEP_STOP_KEY, "restore");

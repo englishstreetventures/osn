@@ -7,6 +7,7 @@ import { and, eq } from "drizzle-orm";
 import { Effect, Fiber, Layer } from "effect";
 import { beforeAll } from "vitest";
 
+import { now as clockNow, toEpochSeconds, duration } from "../../src/lib/clock";
 import { createDurableCoordination } from "../../src/lib/coordination/durable";
 import { createAuthService } from "../../src/services/auth";
 import { MAX_SESSIONS_PER_ACCOUNT } from "../../src/services/auth/constants";
@@ -47,7 +48,7 @@ describe("cross-device login", () => {
       const result = yield* svc.beginCrossDeviceLogin({ uaLabel: "Chrome on macOS" });
       expect(result.requestId).toMatch(/^cdl_[a-f0-9]{12}$/);
       expect(result.cdlSecret).toHaveLength(64);
-      expect(result.expiresAt).toBeGreaterThan(Math.floor(Date.now() / 1000));
+      expect(result.expiresAt).toBeGreaterThan(toEpochSeconds(clockNow()));
     });
   });
 
@@ -343,7 +344,7 @@ describe("cross-device login on the shared store", () => {
     Effect.promise(async () => {
       const { expiresAt, createdAt, ...head } = (await store.get(requestId))!;
       const earlier = { ...head, ipHash: "a".repeat(64), expiresAt, createdAt };
-      await store.set(requestId, earlier, 60_000);
+      await store.set(requestId, earlier, duration({ minutes: 1 }));
     });
 
   it.live("an approval decides a request an earlier osn-api stored", () => {
@@ -449,7 +450,7 @@ describe("cross-device login on the shared store", () => {
         yield* Effect.promise(() =>
           db
             .update(accounts)
-            .set({ deletedAt: Math.floor(Date.now() / 1000) })
+            .set({ deletedAt: toEpochSeconds(clockNow()) })
             .where(eq(accounts.id, profile.accountId)),
         );
       }),
@@ -691,7 +692,7 @@ describe("cross-device login on the shared store", () => {
         yield* Effect.promise(() =>
           db.update(sessions).set({ lastUsedAt: 2 }).where(eq(sessions.id, survivors[11]!)),
         );
-        const nowSec = Math.floor(Date.now() / 1000);
+        const nowSec = toEpochSeconds(clockNow());
         yield* Effect.promise(() =>
           db.insert(sessions).values({
             id: "reserved-by-another-request",
@@ -730,7 +731,7 @@ describe("cross-device login on the shared store", () => {
       expect(rows.map((row) => row.id)).toEqual([id]);
       expect(rows[0]!.familyId).toMatch(/^sfam_/);
       expect(rows[0]!.uaLabel).toBe("Device B");
-      expect(rows[0]!.expiresAt).toBeGreaterThan(Math.floor(Date.now() / 1000) + 86_400);
+      expect(rows[0]!.expiresAt).toBeGreaterThan(toEpochSeconds(clockNow()) + 86_400);
 
       const claims = JSON.parse(
         Buffer.from(poll.session.accessToken.split(".")[1]!, "base64url").toString("utf8"),
@@ -769,7 +770,11 @@ describe("cross-device login on the shared store", () => {
     const pastItsExpiry = (store: ReturnType<typeof harness>["store"], requestId: string) =>
       Effect.promise(async () => {
         const entry = await store.get(requestId);
-        await store.set(requestId, { ...entry!, expiresAt: Date.now() - 1_000 }, 60_000);
+        await store.set(
+          requestId,
+          { ...entry!, expiresAt: clockNow().epochMilliseconds - 1_000 },
+          duration({ minutes: 1 }),
+        );
       });
     const failRemoves = (fake: ReturnType<typeof createFakeNamespace>) =>
       fake.failWhen((call) => call.store === "cross_device" && call.op === "remove");

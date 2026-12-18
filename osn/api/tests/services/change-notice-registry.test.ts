@@ -29,7 +29,7 @@ describe("parseChangeNotices", () => {
     const notices = parseChangeNotices(good);
     const notice = notices.get("privacy-2027-01");
     expect(notice).toEqual(good["privacy-2027-01"]);
-    expect(takesEffectSeconds(notice!)).toBe(Date.UTC(2027, 0, 1) / 1_000);
+    expect(takesEffectSeconds(notice!)).toBe(1_798_761_600);
   });
 
   it("accepts each field at its cap", () => {

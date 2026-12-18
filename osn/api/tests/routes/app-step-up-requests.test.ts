@@ -16,6 +16,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { createApp } from "../../src/app";
 import { buildAppDeps, type EnvVars } from "../../src/build-deps";
+import { now as clockNow, toDbDate, toEpochSeconds } from "../../src/lib/clock";
 import { buildSessionCookies } from "../../src/lib/cookie-session";
 import { createDurableCoordination } from "../../src/lib/coordination/durable";
 import { osnLoggerLayer } from "../../src/observability";
@@ -49,7 +50,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const nowSec = () => Math.floor(Date.now() / 1000);
+const nowSec = () => toEpochSeconds(clockNow());
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
 const secret = () => randomBytes(32).toString("base64url");
 
@@ -60,7 +61,7 @@ async function arcCaller(
   clearPublicKeyCache();
   const kp = await generateArcKeyPair();
   const keyId = crypto.randomUUID();
-  const now = new Date();
+  const now = toDbDate(clockNow());
   await run(
     Effect.gen(function* () {
       const { db } = yield* Db;
@@ -363,7 +364,7 @@ describe("POST /internal/step-up/requests", () => {
     });
 
     h.sqlite.run("UPDATE accounts SET deleted_at = ? WHERE id = ?", [
-      Math.floor(Date.now() / 1000),
+      toEpochSeconds(clockNow()),
       h.b.accountId,
     ]);
     const pending = await h.begin({ profile_id: h.b.id, binding });
@@ -575,7 +576,7 @@ describe("POST /internal/step-up/verify, for an app's request", () => {
       const h = pendingDeletion;
       const { id, secret: s, code } = await h.confirmed();
       h.sqlite.run("UPDATE accounts SET deleted_at = ? WHERE id = ?", [
-        Math.floor(Date.now() / 1000),
+        toEpochSeconds(clockNow()),
         h.a.accountId,
       ]);
       expect(
@@ -601,7 +602,10 @@ describe("POST /internal/step-up/verify, for an app's request", () => {
     {
       const h = late;
       const { id, secret: s, code } = await h.confirmed();
-      vi.useFakeTimers({ toFake: ["Date", "Temporal"], now: Date.now() + 5 * 60_000 + 1_000 });
+      vi.useFakeTimers({
+        toFake: ["Date", "Temporal"],
+        now: clockNow().epochMilliseconds + 5 * 60_000 + 1_000,
+      });
       expect(
         await (
           await h.verify({ profile_id: h.a.id, request: { id, binding: sha256(s), code } })

@@ -6,12 +6,13 @@ import { eq } from "drizzle-orm";
 import { Effect, Fiber, Layer, Logger } from "effect";
 import { afterEach, beforeAll, vi } from "vitest";
 
+import { now, toEpochSeconds } from "../../src/lib/clock";
 import { ROTATION_RACE_MESSAGE } from "../../src/lib/grant-failure";
 import { makeHeldHandleDigest } from "../../src/lib/handle-hold";
 import * as metrics from "../../src/metrics";
 import * as accountErasure from "../../src/services/account-erasure";
 import { createAuthService } from "../../src/services/auth";
-import { ROTATION_GRACE_MS } from "../../src/services/auth/constants";
+import { ROTATION_GRACE } from "../../src/services/auth/constants";
 import { sessionHandleFromHash } from "../../src/services/auth/helpers";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import {
@@ -84,7 +85,7 @@ describe("listAccountSessions", () => {
           profile.handle,
           profile.displayName,
         )).refreshToken;
-        const signedIn = Math.floor(Date.now() / 1000) - 3 * 86_400;
+        const signedIn = toEpochSeconds(now()) - 3 * 86_400;
         sqlite
           .query("UPDATE sessions SET authenticated_at = ?, created_at = ? WHERE account_id = ?")
           .run(signedIn, signedIn, profile.accountId);
@@ -114,7 +115,7 @@ describe("listAccountSessions", () => {
           profile.handle,
           profile.displayName,
         );
-        const written = Math.floor(Date.now() / 1000) - 86_400;
+        const written = toEpochSeconds(now()) - 86_400;
         sqlite
           .query("UPDATE sessions SET authenticated_at = NULL, created_at = ? WHERE account_id = ?")
           .run(written, profile.accountId);
@@ -145,7 +146,7 @@ describe("listAccountSessions", () => {
         yield* open("Live phone");
         sqlite
           .query("UPDATE sessions SET expires_at = ? WHERE id = ?")
-          .run(Math.floor(Date.now() / 1000) - 1, auth.hashSessionToken(lapsed));
+          .run(toEpochSeconds(now()) - 1, auth.hashSessionToken(lapsed));
 
         const { sessions } = yield* auth.listAccountSessions(profile.accountId, null);
 
@@ -215,7 +216,7 @@ describe("listAccountSessions", () => {
         yield* auth.refreshTokens(me);
         sqlite
           .query("UPDATE rotated_sessions SET rotated_at = ?")
-          .run(Date.now() - ROTATION_GRACE_MS - 1);
+          .run(now().subtract(ROTATION_GRACE).epochMilliseconds - 1);
 
         const { sessions } = yield* auth.listAccountSessions(
           profile.accountId,
@@ -873,7 +874,7 @@ describe("logout and revoke follow the caller's device across its own refresh", 
       const refreshed = yield* auth.refreshTokens(me);
       sqlite
         .query("UPDATE rotated_sessions SET expires_at = ? WHERE token_hash = ?")
-        .run(Date.now() - 1, auth.hashSessionToken(me));
+        .run(now().epochMilliseconds - 1, auth.hashSessionToken(me));
 
       yield* auth.invalidateSession(me);
 
@@ -928,7 +929,7 @@ describe("logout of a rotated-out token", () => {
     const ageRecords = () =>
       sqlite
         .query("UPDATE rotated_sessions SET rotated_at = ?")
-        .run(Date.now() - ROTATION_GRACE_MS - 1);
+        .run(now().subtract(ROTATION_GRACE).epochMilliseconds - 1);
     const records = (accountId: string) =>
       (
         sqlite
@@ -1160,7 +1161,12 @@ describe("logout of a rotated-out token", () => {
         .query(
           "INSERT INTO rotated_sessions (token_hash, family_id, account_id, rotated_at, expires_at) VALUES (?, ?, ?, 0, ?)",
         )
-        .run(auth.hashSessionToken(current), familyId, profile.accountId, Date.now() + 60_000);
+        .run(
+          auth.hashSessionToken(current),
+          familyId,
+          profile.accountId,
+          now().epochMilliseconds + 60_000,
+        );
       db.ageRecords();
 
       yield* auth.invalidateSession(current);

@@ -10,6 +10,7 @@ import { eq } from "drizzle-orm";
 import { Deferred, Effect, Layer } from "effect";
 import { Miniflare } from "miniflare";
 
+import { fromEpochSeconds, toDbDate } from "../../src/lib/clock";
 import {
   changeNoticeCounts,
   sendChangeNoticeBatch,
@@ -21,12 +22,12 @@ import { holdQueries } from "../helpers/held-query";
 const MF_TIMEOUT_MS = 30_000;
 setDefaultTimeout(MF_TIMEOUT_MS);
 
-const T0 = Date.UTC(2026, 11, 1) / 1_000;
+const T0 = 1_796_083_200;
 const data = {
   instanceName: "Acme",
   document: "privacy notice",
   changes: ["We now keep sign-in records for 12 months."],
-  takesEffect: Date.UTC(2027, 0, 1) / 1_000,
+  takesEffect: 1_798_761_600,
   url: "https://app.example.test/privacy",
 };
 
@@ -65,8 +66,8 @@ async function fixture(addresses: readonly string[]) {
       id: `acc_${notice}_${i}`,
       email,
       passkeyUserId: crypto.randomUUID(),
-      createdAt: new Date((T0 - 86_400) * 1_000),
-      updatedAt: new Date((T0 - 86_400) * 1_000),
+      createdAt: toDbDate(fromEpochSeconds(T0 - 86_400)),
+      updatedAt: toDbDate(fromEpochSeconds(T0 - 86_400)),
     });
   }
   const resend = fakeResend();
@@ -82,7 +83,7 @@ async function fixture(addresses: readonly string[]) {
         data,
         limit: 100,
         resendUnconfirmed: false,
-        now: T0,
+        now: fromEpochSeconds(T0),
         timeout: "200 millis",
         newKey: () => `change-notice/${noticeId}/${(keys += 1)}`,
         ...overrides,
@@ -91,7 +92,9 @@ async function fixture(addresses: readonly string[]) {
   const row = async () =>
     (await db.select().from(changeNoticeRuns).where(eq(changeNoticeRuns.noticeId, noticeId)))[0];
   const counts = () =>
-    Effect.runPromise(changeNoticeCounts(noticeId, T0).pipe(Effect.provide(layer)));
+    Effect.runPromise(
+      changeNoticeCounts(noticeId, fromEpochSeconds(T0)).pipe(Effect.provide(layer)),
+    );
   const readdress = (i: number, email: string) =>
     db
       .update(accounts)
@@ -219,9 +222,9 @@ describe("change-notice run on D1", () => {
   it("finishes a run once, keeping the first finish time", async () => {
     const f = await fixture([]);
     const finish = hold(/^update "change_notice_runs" set "cursor" = \?, "finished_at"/);
-    const a = f.call({ now: T0 + 50 });
+    const a = f.call({ now: fromEpochSeconds(T0 + 50) });
     await finish.reached;
-    expect(await f.call({ now: T0 + 10 })).toMatchObject({ kind: "finished" });
+    expect(await f.call({ now: fromEpochSeconds(T0 + 10) })).toMatchObject({ kind: "finished" });
     finish.release();
     expect(await a).toEqual({ kind: "busy" });
     expect(await f.row()).toMatchObject({ finishedAt: T0 + 10 });

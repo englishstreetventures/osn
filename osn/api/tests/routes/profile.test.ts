@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { describe, it, expect, beforeEach, beforeAll } from "vitest";
 
+import { now, toEpochSeconds } from "../../src/lib/clock";
 import { createAuthService } from "../../src/services/auth";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { createTestLayer } from "../helpers/db";
@@ -445,7 +446,7 @@ describe("profile routes", () => {
           yield* Effect.promise(() =>
             db
               .update(accounts)
-              .set({ deletedAt: Math.floor(Date.now() / 1000) })
+              .set({ deletedAt: toEpochSeconds(now()) })
               .where(eq(accounts.id, a.profile.accountId)),
           );
         }).pipe(Effect.provide(layer)),
