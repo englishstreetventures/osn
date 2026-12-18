@@ -1,5 +1,17 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "deny": [
+      "Read(**/.env)",
+      "Read(**/.env.local)",
+      "Read(**/.env.*.local)",
+      "Read(**/.dev.vars)",
+      "Bash(gh pr merge *--admin*)",
+      "Bash(gh api *pulls/*/merge*)",
+      "mcp__github__merge_pull_request",
+      "mcp__plugin_github_github__merge_pull_request"
+    ]
+  },
   "hooks": {
     "SessionStart": [
       {
@@ -68,6 +80,28 @@
             "type": "command",
             "command": "cd \"${CLAUDE_PROJECT_DIR:-.}\" && bun run --cwd tools/pr-metrics card -- --if-absent --resolve-issue >/dev/null 2>&1 || true",
             "timeout": 60
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "r=\"${AGENT_GUARD_REF:-refs/remotes/origin/main}\"; p=\"${CLAUDE_PROJECT_DIR:-.}\"; d=$(mktemp -d) || { cat >/dev/null; exit 0; }; trap 'rm -rf \"$d\"' EXIT; git -C \"$p\" cat-file blob \"${r}:scripts/stop-check.ts\" > \"$d/s.ts\" 2>/dev/null && : > \"$d/empty.toml\" && cd \"$d\" && bun --no-env-file --no-install --config=\"$d/empty.toml\" \"$d/s.ts\" || { cat >/dev/null; true; }",
+            "timeout": 300
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "r=\"${AGENT_GUARD_REF:-refs/remotes/origin/main}\"; p=\"${CLAUDE_PROJECT_DIR:-.}\"; d=$(mktemp -d) || { cat >/dev/null; exit 0; }; trap 'rm -rf \"$d\"' EXIT; git -C \"$p\" cat-file blob \"${r}:scripts/stop-check.ts\" > \"$d/s.ts\" 2>/dev/null && : > \"$d/empty.toml\" && cd \"$d\" && bun --no-env-file --no-install --config=\"$d/empty.toml\" \"$d/s.ts\" || { cat >/dev/null; true; }",
+            "timeout": 300
           }
         ]
       }

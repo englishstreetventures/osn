@@ -412,7 +412,7 @@ function namesWholeTree(rest: readonly string[], valueFlags: readonly string[]):
 const discardReason = (command: string, dir: string) =>
   `\`git ${command}\` would discard uncommitted work in \`${dir}\`. Commit it, or \`git stash push -u -m <tag>\` first, or name the files to drop (\`git restore <file>\`) (wiki/conventions/agent-tooling.md §The guard hook).`;
 
-function ours(dir: string, ctx: Context): boolean {
+function inThisRepo(dir: string, ctx: Context): boolean {
   const common = ctx.io.commonDir(dir);
   return common !== null && common === ctx.io.commonDir(ctx.projectDir);
 }
@@ -431,11 +431,11 @@ function discardRule(
     }
     const dry = letters.includes("n") || flags.includes("--dry-run");
     if (dry || dir === null) return null;
-    return ours(dir, ctx) && ctx.io.changes(dir, true) === true
+    return inThisRepo(dir, ctx) && ctx.io.changes(dir, true) === true
       ? discardReason("clean", dir)
       : null;
   }
-  if (dir === null || !ours(dir, ctx)) return null;
+  if (dir === null || !inThisRepo(dir, ctx)) return null;
   const tracked = () => ctx.io.changes(dir, false) === true;
   if (verb === "reset") {
     return flags.includes("--hard") && tracked() ? discardReason("reset --hard", dir) : null;
@@ -464,7 +464,7 @@ function discardRule(
     const target = args.find((word) => !word.startsWith("-"));
     if (!forced || target === undefined) return null;
     const path = resolve(dir, target);
-    return ours(path, ctx) && ctx.io.changes(path, true) === true
+    return inThisRepo(path, ctx) && ctx.io.changes(path, true) === true
       ? discardReason(`worktree remove --force`, path)
       : null;
   }
