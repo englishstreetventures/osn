@@ -23,6 +23,7 @@ import { DbService } from "../../src/db";
 import { createDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { deriveDigestStopKey, signDigestStopToken } from "../../src/lib/digest-stop";
+import { setExecutionCtx } from "../../src/lib/execution-ctx";
 import {
   deriveGuestLinkKeys,
   guestLinkKeysFor,
@@ -1743,6 +1744,47 @@ describe("guest comms links", () => {
       expect(res.status).toBe(200);
       expect(await res.text()).toContain("<h1>Emails stopped</h1>");
       expect(addresses(db)).toEqual({ gst_x: null, gst_y: null });
+    });
+
+    it("DR6 on a Worker the page answers before the record's put lands, and the Worker waits for the put", async () => {
+      const puts: string[] = [];
+      let land: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => {
+        land = resolve;
+      });
+      const { db, app } = await build({
+        records: r2DeletionRecordStore({
+          put: async (_key: string, value: string) => {
+            await gate;
+            puts.push(value);
+          },
+          delete: async () => {},
+        }),
+      });
+      const request = new Request(
+        `http://localhost/api/guest-comms/unsubscribe?t=${encodeURIComponent(await token("unsubscribe"))}`,
+        { method: "POST", headers: { "cf-connecting-ip": TEST_CF_IP } },
+      );
+      const kept: Promise<unknown>[] = [];
+      setExecutionCtx(request, { waitUntil: (promise) => kept.push(promise) });
+
+      const res = await app.fetch(request);
+      expect(res.status).toBe(200);
+      expect(await res.text()).toContain("<h1>Emails stopped</h1>");
+      expect(addresses(db)).toEqual({ gst_x: null, gst_y: null });
+      expect(kept).toHaveLength(1);
+      expect(puts).toEqual([]);
+
+      land();
+      await Promise.all(kept);
+      expect(puts.map((body) => JSON.parse(body) as Record<string, unknown>)).toEqual([
+        expect.objectContaining({
+          kind: "guest_unsubscribed",
+          weddingId: W,
+          mailbox: mailboxKey(await hashGuestEmail(W, ADDRESS)),
+          osnAccountId: null,
+        }),
+      ]);
     });
   });
 
