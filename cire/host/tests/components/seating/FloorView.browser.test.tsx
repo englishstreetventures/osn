@@ -332,6 +332,37 @@ describe("the floor plan in Chromium", () => {
     expect(screen.getByText("4 m × 120 m room")).toBeTruthy();
   });
 
+  it("lets the height cap set a short wide room's scale, and follows the window as it grows", async () => {
+    await page.viewport(1280, 700);
+    await theme("light");
+    renderFloor({
+      room: { ratio: "3:2", widthCm: 1200, lengthCm: 800 },
+      tables: [
+        table("Long", { kind: "long", capacity: 8, seatsA: 4, xCm: 400, yCm: 300 }),
+        table("Table 2", { sortOrder: 1, capacity: 6, xCm: 400, yCm: 550 }),
+        table("Top table", { sortOrder: 2, kind: "top", capacity: 6, xCm: 600, yCm: 80 }),
+      ],
+      guests: [guest("g_a", "Ada", { tableId: "Long", seat: 0 })],
+      features: [{ ...DANCE, xCm: 900, yCm: 550, widthCm: 400, lengthCm: 300 }],
+    });
+    await waitFor(() => expect(floorSvg()).toBeTruthy());
+    const fits = (height: number) => {
+      const svg = floorSvg().getBoundingClientRect();
+      return {
+        height: Math.round(svg.height),
+        cap: Math.round(Math.min(HEIGHT_CAP_SHARE * height, HEIGHT_CAP_PX)),
+        narrower: svg.width < frame().clientWidth,
+        scrolls: frame().scrollHeight > frame().clientHeight + 1,
+      };
+    };
+    expect(fits(700)).toEqual({ height: 490, cap: 490, narrower: true, scrolls: false });
+
+    await page.viewport(1280, 900);
+    await waitFor(() => expect(fits(900).height).toBe(630));
+    expect(fits(900)).toEqual({ height: 630, cap: 630, narrower: true, scrolls: false });
+    await page.screenshot({ path: `${ARTIFACTS}/floor-real-size-flags.png` });
+  });
+
   it("paints the focus ring 2px wide outside a selection drawn wider than the body's edge, both themes", async () => {
     await page.viewport(1280, 900);
     const solo = [table("Solo", { capacity: 6, xCm: 1400, yCm: 900 })];
@@ -510,70 +541,73 @@ describe("the floor plan in Chromium", () => {
     expect(off).toEqual([]);
   });
 
-  it("lists a real room's spacing problems under the floor", async () => {
-    await page.viewport(1280, 900);
-    await theme("light");
-    renderFloor({
-      room: { ratio: "3:2", widthCm: 1200, lengthCm: 800 },
-      tables: [
-        table("Long", { kind: "long", capacity: 8, seatsA: 4, xCm: 400, yCm: 300 }),
-        table("Table 2", { sortOrder: 1, capacity: 6, xCm: 400, yCm: 550 }),
-        table("Top table", { sortOrder: 2, kind: "top", capacity: 6, xCm: 600, yCm: 80 }),
-      ],
-      guests: [guest("g_a", "Ada", { tableId: "Long", seat: 0 })],
-      features: [{ ...DANCE, xCm: 900, yCm: 550, widthCm: 400, lengthCm: 300 }],
+  for (const viewport of [
+    {
+      name: "1280",
+      width: 1280,
+      height: 800,
+      want: { scrollsSideways: false, widerThanFrame: false, heldAt30: false },
+    },
+    {
+      name: "390",
+      width: 390,
+      height: 844,
+      want: { scrollsSideways: true, widerThanFrame: true, heldAt30: true },
+    },
+  ]) {
+    it(`fits a ratio room beside Not seated on a laptop, and scrolls it in its own box on a phone, at ${viewport.name}`, async () => {
+      await page.viewport(viewport.width, viewport.height);
+      setCachedEvents("wed_1", [
+        {
+          id: "e_rec",
+          name: "Reception",
+          slug: "reception",
+          sortOrder: 0,
+          startAt: "2027-03-01T18:00",
+          endAt: "",
+          timezone: "UTC",
+          address: null,
+          description: "",
+          dressCodeDescription: null,
+          dressCodePalette: null,
+          pinterestUrl: null,
+          mapsUrl: null,
+          imageUrl: null,
+          imageCrop: null,
+        },
+      ]);
+      const chart: SeatingChart = {
+        event: { id: "e_rec", name: "Reception" },
+        plans: [{ id: "p1", name: "Plan 1", selected: true, room: RATIO }],
+        planId: "p1",
+        tables: TABLES,
+        guests: GUESTS,
+        features: [DANCE],
+      };
+      authFetch.mockImplementation(
+        async () => new Response(JSON.stringify(chart), { status: 200 }),
+      );
+      render(() => (
+        <div class="bg-bg text-text @container/panel min-h-screen p-4">
+          <SeatingView
+            weddingId="wed_1"
+            weddingSlug="w"
+            canEdit={true}
+            canManage={true}
+            view="floor"
+          />
+        </div>
+      ));
+      await waitFor(() => expect(floorSvg()).toBeTruthy());
+      expect(screen.queryByRole("button", { name: "Add table" })).toBeNull();
+      expect(screen.getByRole("region", { name: "Not seated" })).toBeTruthy();
+      expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
+      const perM = Number(floorSvg().getAttribute("data-scale")) * 100;
+      expect({
+        scrollsSideways: frame().scrollWidth > frame().clientWidth,
+        widerThanFrame: floorSvg().getBoundingClientRect().width > frame().clientWidth + 0.5,
+        heldAt30: Math.abs(perM - MIN_PX_PER_M) < 0.01,
+      }).toEqual(viewport.want);
     });
-    await waitFor(() => expect(floorSvg()).toBeTruthy());
-    const problems = document.querySelector("[data-spacing-problems]")!;
-    expect(problems.querySelector("h3")!.textContent).toMatch(/^\d+ spacing problems?$/);
-    expect(screen.getByText("12 m × 8 m room")).toBeTruthy();
-    await page.screenshot({ path: `${ARTIFACTS}/floor-real-size-flags.png` });
-  });
-
-  it("scrolls no page sideways when the seating view shows the floor at 390px", async () => {
-    await page.viewport(390, 844);
-    setCachedEvents("wed_1", [
-      {
-        id: "e_rec",
-        name: "Reception",
-        slug: "reception",
-        sortOrder: 0,
-        startAt: "2027-03-01T18:00",
-        endAt: "",
-        timezone: "UTC",
-        address: null,
-        description: "",
-        dressCodeDescription: null,
-        dressCodePalette: null,
-        pinterestUrl: null,
-        mapsUrl: null,
-        imageUrl: null,
-        imageCrop: null,
-      },
-    ]);
-    const chart: SeatingChart = {
-      event: { id: "e_rec", name: "Reception" },
-      plans: [{ id: "p1", name: "Plan 1", selected: true, room: RATIO }],
-      planId: "p1",
-      tables: TABLES,
-      guests: GUESTS,
-      features: [DANCE],
-    };
-    authFetch.mockImplementation(async () => new Response(JSON.stringify(chart), { status: 200 }));
-    render(() => (
-      <div class="bg-bg text-text @container/panel min-h-screen p-4">
-        <SeatingView
-          weddingId="wed_1"
-          weddingSlug="w"
-          canEdit={true}
-          canManage={true}
-          view="floor"
-        />
-      </div>
-    ));
-    await waitFor(() => expect(floorSvg()).toBeTruthy());
-    expect(screen.queryByRole("button", { name: "Add table" })).toBeNull();
-    expect(screen.getByRole("region", { name: "Not seated" })).toBeTruthy();
-    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
-  });
+  }
 });

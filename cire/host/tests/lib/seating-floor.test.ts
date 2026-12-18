@@ -18,6 +18,7 @@ import {
   MAX_FLAG_LINES,
   MAX_LAYOUT_CANDIDATES,
   MIN_PX_PER_M,
+  NARROW_PANEL_PX,
   overlaps,
   parseRatio,
   roomSize,
@@ -355,8 +356,8 @@ describe("G22 an item outside the room", () => {
 describe("G23 a panel with no width", () => {
   it("draws nothing", () => {
     const box = floorBox(RATIO, []);
-    expect(floorScale(0, 600, box)).toBeNull();
-    expect(floorScale(Number.NaN, 600, box)).toBeNull();
+    expect(floorScale(0, 600, box, RATIO)).toBeNull();
+    expect(floorScale(Number.NaN, 600, box, RATIO)).toBeNull();
   });
 });
 
@@ -391,13 +392,34 @@ describe("G26 the scale", () => {
   it("keeps to the height cap", () => {
     const room = roomSize({ ratio: "1:1", widthCm: 400, lengthCm: 400 });
     const box = floorBox(room, []);
-    const perCm = floorScale(2000, 340, box)!;
+    const perCm = floorScale(2000, 340, box, room)!;
     expect((box.y1 - box.y0) * perCm).toBeCloseTo(340);
   });
 
   it("never drops below 30 px a metre on a 390 px panel", () => {
     const box = floorBox(RATIO, []);
-    expect(floorScale(390, 600, box)! * 100).toBeCloseTo(MIN_PX_PER_M);
+    expect(floorScale(390, 600, box, RATIO)! * 100).toBeCloseTo(MIN_PX_PER_M);
+  });
+});
+
+describe("G29 a ratio room on a laptop's panel", () => {
+  const box = floorBox(RATIO, []);
+  const wide = (px: number) => (box.x1 - box.x0) * floorScale(px, 2000, box, RATIO)!;
+
+  it("fits the panel's width, under 30 px a metre", () => {
+    expect(wide(640)).toBeCloseTo(640);
+    expect(wide(NARROW_PANEL_PX)).toBeCloseTo(NARROW_PANEL_PX);
+    expect(floorScale(640, 2000, box, RATIO)! * 100).toBeLessThan(MIN_PX_PER_M);
+  });
+
+  it("keeps 30 px a metre on a phone's panel, one pixel narrower", () => {
+    expect(floorScale(NARROW_PANEL_PX - 1, 2000, box, RATIO)! * 100).toBeCloseTo(MIN_PX_PER_M);
+  });
+
+  it("keeps 30 px a metre for a real room on the same panel", () => {
+    const room = roomSize({ ratio: "3:2", widthCm: 4000, lengthCm: 2000 });
+    const real = floorBox(room, []);
+    expect(floorScale(640, 2000, real, room)! * 100).toBeCloseTo(MIN_PX_PER_M);
   });
 });
 
@@ -628,6 +650,6 @@ describe("seating-floor, what mutation testing asked of it", () => {
 
   it("fits the width when there is no height cap", () => {
     const box = floorBox(RATIO, []);
-    expect((box.x1 - box.x0) * floorScale(1000, 0, box)!).toBeCloseTo(1000);
+    expect((box.x1 - box.x0) * floorScale(1000, 0, box, RATIO)!).toBeCloseTo(1000);
   });
 });

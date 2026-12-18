@@ -68,8 +68,9 @@ function heightCap(box: HTMLElement): number {
  * lists them in full under the floor.
  *
  * The drawing is in centimetres and scaled to the panel's width, within a
- * height cap; below 30 px a metre it stops shrinking and scrolls in its own
- * box instead. Nothing is drawn until the box has a width.
+ * height cap. A real room, or any room on a phone's narrow panel, stops
+ * shrinking at 30 px a metre and scrolls in its own box instead; a ratio room
+ * on a wider panel always fits. Nothing is drawn until the box has a width.
  */
 export default function FloorView(props: FloorViewProps): JSX.Element {
   const [selected, setSelected] = createSignal<string | null>(null);
@@ -163,7 +164,7 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
     };
   });
 
-  const scale = createMemo(() => floorScale(width(), cap(), drawing().box));
+  const scale = createMemo(() => floorScale(width(), cap(), drawing().box, drawing().room));
 
   const guestsOf = (id: string) => props.guestsAt.get(id) ?? NOBODY;
   const placeOf = (id: string) =>

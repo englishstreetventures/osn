@@ -2475,8 +2475,13 @@ list sheet.
 
 - **Room.** A `--surface-sunk` fill with a 2px `--border-strong` edge, drawn at
   screen width whatever the scale. The floor fits the panel's width and is
-  capped at `min(70svh, 720px)` tall; it never drops below 30px a metre, and
-  past that it scrolls both ways in its own box, never the page sideways.
+  capped at `min(70svh, 720px)` tall. A ratio room fits on any floor at least
+  480px wide, a laptop's or a tablet's, however small that makes it (the
+  owner's choice, 2026-12-18: "Fit ratio rooms to width"). A real-size room,
+  and any room on a narrower floor (a phone's), never drops below 30px a
+  metre, and past that scrolls both ways in its own box, never the page
+  sideways. The window's height is read again when it grows, since a floor
+  shorter than its cap does not change size then.
 - **Room line.** Muted, above the room: "3 : 2 room · not to scale", or
   "12 m × 8 m room" when the plan has real sizes.
 - **Tables.** A `--surface-raised` top with a 1px `--border-strong` edge; the
