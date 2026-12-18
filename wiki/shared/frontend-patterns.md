@@ -27,7 +27,7 @@ packages:
   - "@shared/ui"
   - "@musubi/social"
   - "@osn/auth-ui"
-last-reviewed: 2026-12-17
+last-reviewed: 2026-12-18
 ---
 
 # Frontend Patterns
@@ -191,8 +191,11 @@ deploy workflow's list of root build files, so an edit to it rebuilds and
 redeploys everything.
 
 Temporal is polyfilled by import, not by target: code that imports
-`@shared/temporal` ships temporal-polyfill to every browser, and uses the
-browser's own `Temporal` where it has one ([[dates-and-times]]).
+`@shared/temporal`'s main entry ships temporal-polyfill to every browser, and
+uses the browser's own `Temporal` where it has one ([[dates-and-times]]). Code
+that only reads the current time imports `epochMilliseconds` from
+`@shared/temporal/now`, which ships no polyfill
+([[dates-and-times#Reading the clock in browser code]]).
 
 ## Type-checking .astro files
 

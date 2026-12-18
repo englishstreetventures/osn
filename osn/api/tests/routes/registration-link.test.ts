@@ -200,7 +200,7 @@ describe("a taken address", () => {
   });
 
   it("gives the same poll answers as a free one over the request's whole life", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
     const h = harness();
     await registerThroughRoutes(h.app, h.recorded, "taken-life@example.com", "takenlife");
     const free = await beginThroughRoutes(h.app, { email: "free-life@example.com", handle: "fl" });
@@ -287,7 +287,7 @@ describe("the tab that began", () => {
 
 describe("an expired request", () => {
   it("answers expired to confirm, poll and resend", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
     const h = harness();
     const s = await begun(h, "late@example.com", "late");
     vi.setSystemTime(Date.now() + 11 * MINUTE);
@@ -1128,7 +1128,7 @@ describe("the candidates read", () => {
 
 describe("a request its reader ended", () => {
   const scenario = async (act: "decline" | "wrong pick") => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
     const h = harness();
     const tag = act === "decline" ? "d" : "w";
     await registerThroughRoutes(
@@ -1282,7 +1282,7 @@ describe("the first-link window", () => {
   });
 
   it("always mails the mailbox's first begin of a fresh hour", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
     const h = harness();
     for (let n = 0; n <= MAX; n++) {
       await beginThroughRoutes(

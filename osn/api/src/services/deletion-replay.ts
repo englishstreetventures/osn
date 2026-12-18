@@ -450,7 +450,7 @@ const kindOf = (kind: string): OsnReplayKind | "unknown" =>
   (OSN_REPLAY_KINDS as ReadonlyArray<string>).includes(kind) ? (kind as OsnReplayKind) : "unknown";
 
 interface OsnBefore {
-  readonly stop: { readonly uploaded: Date } | null;
+  readonly stop: { readonly uploaded: Pick<Date, "getTime"> } | null;
   readonly holdsPlaced: number | null;
   readonly held: number | null;
   readonly holdsList: boolean | null;

@@ -372,7 +372,7 @@ describe("beginEmailChange + completeEmailChange", () => {
         "email_change",
         captured.recorded,
       );
-      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
       const code = yield* confirmedEmailChange(
         auth,
         profile.accountId,

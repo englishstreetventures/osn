@@ -18,7 +18,7 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[testing-patterns]]"
   - "[[monorepo-structure]]"
-last-reviewed: 2026-12-17
+last-reviewed: 2026-12-18
 ---
 
 # Dates and times
@@ -69,7 +69,7 @@ Pass a Temporal value as its ISO string across `postMessage`, `history.state` an
 
 ## How the package picks an implementation
 
-`@shared/temporal` has one entry, `src/index.ts`, which imports `#implementation`. The package's `imports` field routes that by export condition, in this order (`tests/index.test.ts` holds the order):
+`@shared/temporal` has two entries: the main one, `src/index.ts`, and `@shared/temporal/now`, which reads the clock and nothing else ([[#Reading the clock in browser code]]). The main entry imports `#implementation`, and the package's `imports` field routes that by export condition, in this order (`tests/index.test.ts` holds the order):
 
 | Condition     | Who resolves it                                       | Module                              | Behaviour                                                                                                                                                                                                                                        |
 | ------------- | ----------------------------------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -77,7 +77,7 @@ Pass a Temporal value as its ISO string across `postMessage`, `history.state` an
 | `development` | Vitest, Vite's dev server                             | `src/implementation/development.ts` | reads `globalThis.Temporal` on every access, else the polyfill, so Vitest's fake timers are followed ([[#Fake timers]])                                                                                                                          |
 | `default`     | browser builds, Bun, Node, `tsc` and `bun check`      | `src/implementation/default.ts`     | the global when the module loads, else the polyfill, exported as plain values with no lookup per access; that choice is kept for the life of the module                                                                                          |
 
-The conditions sit in `imports`, not `exports`, because the type namespace (`export declare namespace Temporal`) merges with the value only inside one module. Three `exports` entries would need three copies of every type alias.
+The main entry's conditions sit in `imports`, not `exports`, because the type namespace (`export declare namespace Temporal`) merges with the value only inside one module. Three `exports` entries would need three copies of every type alias. `./now` exports one function and no types, so its two conditions sit in `exports`.
 
 The package takes `globalThis.Temporal` only when its `Now.instant` is a function; any other value gets the polyfill. A page script that defines a partial `globalThis.Temporal` with a callable `Now.instant` before `@shared/temporal` loads would be used. That is accepted.
 
@@ -85,7 +85,7 @@ Vitest caches transformed modules on disk (`node_modules/.vitest-cache`). After 
 
 ### What a bundle costs
 
-An app that imports `@shared/temporal` ships the polyfill, also to browsers that have Temporal natively. A Worker bundle carries none of it.
+An app that imports `@shared/temporal`'s main entry ships the polyfill, also to browsers that have Temporal natively. A Worker bundle carries none of it.
 
 | Bundle                                             | Minified | gzip     |
 | -------------------------------------------------- | -------- | -------- |
@@ -95,6 +95,41 @@ An app that imports `@shared/temporal` ships the polyfill, also to browsers that
 _Measured 2026-12-17 — `Bun.build` with `target: "browser"`, `minify: true` and the conditions shown, over a two-line entry that imports `Temporal` and `DateTimeFormat` from `@shared/temporal` and calls each once; gzip at level 9._
 
 Import it only in code that uses Temporal, so a bundle grows only when it holds Temporal code.
+
+Four apps read the clock through `@shared/rp-auth` and, in `cire/host`, `@shared/realtime`'s client. Both read it through `@shared/temporal/now`, so none of the four ships the polyfill:
+
+| App            | Measured                                                 | Before    | After     | Growth |
+| -------------- | -------------------------------------------------------- | --------- | --------- | ------ |
+| `cire/host`    | `dist/_astro/*.js` and `*.css`, the bundle-size guard's  | 579,865 B | 579,938 B | 73 B   |
+| `cire/vendor`  | `dist/_astro/*.js` and `*.css`, the bundle-size guard's  | 191,295 B | 191,363 B | 68 B   |
+| `cire/invites` | `dist/client/**/*.js`, which the guard does not measure  | 308,500 B | 308,689 B | 189 B  |
+| `cire/invites` | `dist/server`, the guard's; the Worker takes `workerd`   | 244,705 B | 244,859 B | 154 B  |
+| `pulse/web`    | `dist/**/*.js`; no guard                                 | 256,823 B | 256,823 B | 0 B    |
+
+_Measured 2026-12-18 — `bun run build` in each app, then the sum of `gzip -nc <file> | wc -c` over the files named; before is `shared/` at `33cb7706a`, before either package read Temporal, after is both packages on `@shared/temporal/now`. The same builds with the two packages on the main entry grew each browser total by 19,229–19,625 B, the polyfill._
+
+The budgets in `scripts/bundle-size-budgets.txt` record the same builds ([[bundle-size-guards]]).
+
+### Reading the clock in browser code
+
+Browser code that needs only the current time as epoch milliseconds — a cooldown, a "remember until" time — imports `epochMilliseconds` from `@shared/temporal/now`, never `Temporal` from the main entry:
+
+```ts
+import { epochMilliseconds } from "@shared/temporal/now";
+
+const until = epochMilliseconds() + 60_000;
+```
+
+The main entry's `default` module imports temporal-polyfill whole, so one `Temporal.Now.instant()` in a browser package costs every app that bundles it about 19 KB gzip, Chrome and Firefox users included, for the integer `Date.now()` already gives. `epochMilliseconds()` returns the runtime's own `Temporal.Now.instant().epochMilliseconds` where there is a Temporal namespace, and `Date.now()` elsewhere, the clock the polyfill reads too. It imports no polyfill under any condition, and it looks the global up on every call, so Vitest's fake timers are followed whether they are installed before it loads or after. Workers take its `workerd` module, which loads the main entry's `workerd` check first, so a Worker without the flag still fails to load. `tests/now.test.ts` holds each of these. Playwright's `page.clock` replaces the global too, so it should be followed the same way ([[#Fake timers]]).
+
+| Bundle of one `epochMilliseconds()` call           | Minified | gzip  |
+| -------------------------------------------------- | -------- | ----- |
+| Browser (`browser`, `production` conditions)       | 172 B    | 156 B |
+| Worker (`workerd`, `worker`, `browser` conditions) | 415 B    | 291 B |
+
+_Measured 2026-12-18 — `Bun.build` with `target: "browser"`, `minify: true` and the conditions shown, over an entry that imports `epochMilliseconds` from `@shared/temporal/now` and logs one call; gzip at level 9._
+
+Code that does Temporal arithmetic or formatting takes the main entry, and its bundle carries the polyfill.
 
 ## Types
 
@@ -126,6 +161,12 @@ What holds it, in each infra package's `bun run test:d1` (`pulse/infra` included
 
 The helpers they share are in `shared/infra/tests/support/worker-compatibility.ts`.
 
+### The clock in a Worker
+
+workerd's `Temporal.Now` reads the same clock as `Date.now()`, to the millisecond and no finer, so it gives a Worker no sharper timer than `Date` does and stands still between I/O wherever `Date.now()` does. Miniflare moves both clocks during CPU work, so the freeze itself cannot be seen locally; that the two clocks are one can.
+
+_Measured 2026-12-18 — a Worker in Miniflare 4.20260730.0 on workerd 1.20261117.1, at osn-api's compatibility date and flags, reading `Date.now()`, `Temporal.Now.instant()`, `Date.now()` in a loop for 300 ms: 854,765 reads, every Temporal read between the two `Date` reads around it, none with a nanosecond part (`epochNanoseconds % 1_000_000n === 0n`)._
+
 ### The workerd override
 
 The root `package.json` `overrides` pins `workerd` to 1.20261117.1, which knows the `temporal` flag, so Miniflare 4 (which asks for 1.20260730.1) and `@alchemy.run/cloudflare-runtime` (1.20261026.1) boot the same binary. Remove the override once both ask for 1.20261117.1 or later themselves, then check that `bun.lock` names one `workerd`.
@@ -138,9 +179,13 @@ Vitest fakes `Temporal` beside `Date`. A `toFake` list that names `"Date"` names
 vi.useFakeTimers({ toFake: ["Date", "Temporal"], now: 1_767_225_600_000 });
 ```
 
-`vi.setSystemTime` called without `vi.useFakeTimers` fakes both. Whether Playwright's `page.clock` moves `Temporal.Now` in a browser is unchecked; the phase that first puts Temporal code in a browser finds out.
+`vi.setSystemTime` called without `vi.useFakeTimers` fakes both, frozen, and `vi.useRealTimers` restores both. It is what replaces a spy on `Date.now`: `vi.spyOn(Date, "now")` leaves `Temporal.Now` on the real clock, so shared code that reads `Temporal` stays on the real clock while the test moves `Date`. It installs no fake timers, so `vi.waitFor` does not move the clock before each look, as it does under `vi.useFakeTimers` ([[testing-patterns#Rules]]). `bun:test`'s `setSystemTime` moves `Temporal.Now` too.
 
-_Unverified — no end-to-end flow runs Temporal code in a browser yet._
+**In a browser.** Playwright's `page.clock` moves native `Temporal.Now` and the polyfill's alike: after `pauseAt`, `runFor` and `fastForward`, both equal `Date.now()` to the millisecond. The `development` entry follows it whenever it is installed. The `default` entry follows it only when `page.clock.install` runs before the page loads `@shared/temporal`, since it keeps the `Temporal` it found at load; the E2E fixtures install the clock before they navigate (`tools/e2e/tests/support/fixtures.ts`). `@shared/temporal/now` looks the global up on every call, as the `development` entry does, so it should follow the clock in either order; no browser run has checked it.
+
+_Measured 2026-12-18 — Playwright 1.64.1 and Chromium 156.0.8078.4: `page.clock.install({ time })`, then `pauseAt`, `runFor(60_000)` and `fastForward("02:00:00")`, reading `Date.now()` and `Now.instant()` and `Now.zonedDateTimeISO("UTC")` from native `Temporal`, from browser bundles of the `development` and `default` modules and from `temporal-polyfill/implementation`, with the clock installed before the bundles loaded and after._
+
+**In the E2E suite's servers.** `tools/e2e/src/clock.mjs` shifts `Temporal.Now` beside `Date` in Bun, whose `Temporal` is native: it replaces `Now.instant`, `zonedDateTimeISO`, `plainDateISO`, `plainDateTimeISO` and `plainTimeISO` in place with ones read off the shifted `Date.now()`, and leaves `timeZoneId` and the classes alone. Node 24 has no `Temporal`, and the polyfill reads `Date.now()` on every call, so it follows the shifted `Date` with no help. The launcher checks both runtimes before a run ([[testing-patterns#What one run does]]).
 
 ## Lint
 
@@ -148,10 +193,19 @@ Three rules hold this, all at `error` ([[house-lint-rules]]):
 
 | Rule                                                | Refuses                                                                                                                                                                                                    | Where                                   |
 | --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
-| `no-restricted-globals`, `no-restricted-properties` | `Temporal`, `globalThis.Temporal`, `window.Temporal` and `self.Temporal`                                                                                                                                   | everywhere but `shared/temporal/src/**` |
+| `no-restricted-globals`, `no-restricted-properties` | `Temporal`, `globalThis.Temporal`, `window.Temporal` and `self.Temporal`                                                                                                                                   | everywhere but `shared/temporal/src/**`, the E2E suite clock (`tools/e2e/src/clock.mjs`) and the module its test hides `Temporal.Now` with (`tools/e2e/tests/support/temporal-out-of-reach.mjs`) |
 | `house/no-date`                                     | `new Date(…)`, `Date(…)`, `Date.now`, `Date.parse`, `Date.UTC`, also through `globalThis`, `window` and `self`, destructured (`const { now } = Date`), or passed to `Reflect.construct` or `Reflect.apply` | every path not on the off-list          |
-| `house/fake-temporal-with-date`                     | a `toFake` list holding `"Date"` without `"Temporal"`                                                                                                                                                      | every path not on the off-list          |
+| `house/fake-temporal-with-date`                     | a `toFake` list holding `"Date"` without `"Temporal"`                                                                                                                                                      | everywhere                              |
 
-The off-list is one `overrides` entry in `oxlintrc.json` that names every path still calling `Date`: each package not yet moved, `scripts/` and `.claude/mods/branch-gates/`. A path leaves the list when its code moves to Temporal; none joins it, so a new package gets both rules from its first commit. The `Date` type, `instanceof Date` and a `Date`'s own methods stay allowed: a value from a library is still a `Date`.
+The off-list is one `overrides` entry in `oxlintrc.json` that turns `house/no-date` off for every path still calling `Date`: each package not yet moved, `scripts/` and `.claude/mods/branch-gates/`. A path leaves the list when its code moves to Temporal; none joins it, so a new package gets the rule from its first commit. `house/fake-temporal-with-date` holds everywhere, moved or not: a test of an unmoved package still runs shared code that reads `Temporal.Now`. The `Date` type, `instanceof Date` and a `Date`'s own methods stay allowed: a value from a library is still a `Date`.
+
+**A library that takes a `Date`.** Where a moved path must hand a library a real `Date` — a drizzle column in `mode: "timestamp"`, Alchemy's `prettyLine({ date })` — that one line carries this directive, and no other form:
+
+```ts
+// oxlint-disable-next-line house/no-date -- drizzle takes a Date
+const now = new Date();
+```
+
+A `Date` a library hands back and code reads only for its time is typed `Pick<Date, "getTime">`, so a stand-in needs no `Date`: `DeletionRecordBucket.head` in `@shared/db-utils` answers R2's `uploaded` that way, and its memory bucket answers `{ getTime: () => ms }`.
 
 `.astro` files are outside oxlint (`ignorePatterns`), so no rule sees a `Date` call in one; none has one today.

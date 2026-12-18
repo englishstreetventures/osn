@@ -168,7 +168,7 @@ describe("an address with no account answers as one with", () => {
   });
 
   it("polls alike over the request's whole life", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
     const h = harness();
     await h.seed("rl-life@example.com", "rllife");
     const known = await beginRecoveryThroughRoutes(h.app, "rl-life@example.com", from(1));
@@ -540,7 +540,7 @@ describe("only the tab holding the claim secret gets a session", () => {
   });
 
   it("an expired link confirms, reads, polls and resends nothing", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
     const h = harness();
     await h.seed("rl-old@example.com", "rlold");
     const r = await begun(h, "rl-old@example.com", 1);
@@ -797,7 +797,7 @@ describe("completion", () => {
 
 describe("a request its reader ended", () => {
   const scenario = async (act: "decline" | "wrong number") => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
     const h = harness();
     const tag = act === "decline" ? "d" : "w";
     await h.seed(`rl-ended-${tag}@example.com`, `rlended${tag}`);

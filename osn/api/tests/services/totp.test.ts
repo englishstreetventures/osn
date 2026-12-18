@@ -214,7 +214,7 @@ describe("TOTP single use (RFC 6238 §5.2)", () => {
     Effect.gen(function* () {
       const { profile, secret } = yield* enrolled("totp-i@example.com", "totpi");
 
-      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
       advanceOneStep();
       yield* completeTotpStepUp(auth, profile.accountId, yield* codeAtStep(secret, currentStep()));
 
@@ -583,7 +583,7 @@ describe("TOTP per-account lockout", () => {
         yield* Effect.flip(completeTotpStepUp(service, profile.accountId, "000000"));
       }
 
-      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
       advanceOneStep();
       yield* settle(
         completeTotpStepUp(service, profile.accountId, yield* codeAtStep(secret, currentStep())),

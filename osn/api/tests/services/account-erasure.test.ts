@@ -2088,7 +2088,7 @@ describe("account-erasure: a cancel and a purge", () => {
   const inOneSecond = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     Effect.acquireUseRelease(
       Effect.sync(() => {
-        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
         vi.setSystemTime(new Date("2026-11-15T00:00:00Z"));
       }),
       () => effect,

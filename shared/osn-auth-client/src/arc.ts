@@ -1,6 +1,7 @@
 import { checkArcKid, type ArcKidSecrets } from "@shared/crypto/arc-kid";
 import { classifyArcVerifyError, metricArcTokenVerification } from "@shared/crypto/arc-metrics";
 import { normaliseScopes } from "@shared/crypto/jwk";
+import { Temporal } from "@shared/temporal";
 import { decodeJwt, decodeProtectedHeader, errors, jwtVerify } from "jose";
 
 import { resolvePublicKeyForKid } from "./jwks-cache";
@@ -109,7 +110,11 @@ export async function verifyOsnArcToken(
   const scope = expected.scope.trim().toLowerCase();
   if (!expected.allowedScopes.has(scope)) return refuse("scope_denied", OSN_ARC_ISSUER);
 
-  const lookup = await checkArcKid(kid, verification, Math.floor(Date.now() / 1000));
+  const lookup = await checkArcKid(
+    kid,
+    verification,
+    Math.floor(Temporal.Now.instant().epochMilliseconds / 1000),
+  );
   if (!lookup) return refuse("unknown_issuer", OSN_ARC_ISSUER);
 
   const jwksUrl = `${verification.osnIssuer}${OSN_ARC_JWKS_PATH}`;

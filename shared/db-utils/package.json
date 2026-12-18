@@ -25,6 +25,7 @@
   },
   "dependencies": {
     "@effect/sql-d1": "4.1.7",
+    "@shared/temporal": "workspace:*",
     "drizzle-orm": "1.0.0-rc.6",
     "effect": "4.1.7"
   },

@@ -13,7 +13,7 @@ describe("signArcToken (Worker-safe ARC signer)", () => {
       kid: "kid-1",
     });
 
-    const payload = await verifyArcToken(token, publicKey, "osn-api", "graph:read");
+    const payload = await verifyArcToken(token, publicKey, "osn-api", "graph:read", "cire-api");
     expect(payload.iss).toBe("cire-api");
     expect(payload.aud).toBe("osn-api");
     expect(payload.scope).toBe("graph:read");
@@ -59,7 +59,13 @@ describe("signArcToken (Worker-safe ARC signer)", () => {
       scope,
       kid: "kid-hyphen",
     });
-    const payload = await verifyArcToken(token, publicKey, "osn-api", "app-enrollment:write");
+    const payload = await verifyArcToken(
+      token,
+      publicKey,
+      "osn-api",
+      "app-enrollment:write",
+      "pulse-api",
+    );
     expect(payload.scope).toBe(scope);
   });
 });

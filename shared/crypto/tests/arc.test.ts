@@ -1,6 +1,7 @@
 import { it as effectIt } from "@effect/vitest";
 import { serviceAccounts, serviceAccountKeys } from "@osn/db";
 import { Db } from "@osn/db/service";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
@@ -107,7 +108,7 @@ describe("createArcToken / verifyArcToken", () => {
     expect(typeof token).toBe("string");
     expect(token.split(".")).toHaveLength(3);
 
-    const payload = await verifyArcToken(token, publicKey, "osn-core");
+    const payload = await verifyArcToken(token, publicKey, "osn-core", undefined, "pulse-api");
     expect(payload.iss).toBe("pulse-api");
     expect(payload.aud).toBe("osn-core");
     expect(payload.scope).toBe("graph:read");
@@ -120,7 +121,7 @@ describe("createArcToken / verifyArcToken", () => {
       { iss: "pulse-api", aud: "osn-core", scope: "graph:read", kid: "test-kid" },
       60,
     );
-    const payload = await verifyArcToken(token, publicKey, "osn-core");
+    const payload = await verifyArcToken(token, publicKey, "osn-core", undefined, "pulse-api");
     expect(payload.exp - payload.iat).toBeLessThanOrEqual(61);
     expect(payload.exp - payload.iat).toBeGreaterThanOrEqual(59);
   });
@@ -163,9 +164,9 @@ describe("createArcToken / verifyArcToken", () => {
       kid: "test-kid",
     });
 
-    await expect(verifyArcToken(token, publicKey, "wrong-service")).rejects.toThrow(
-      "ARC token verification failed",
-    );
+    await expect(
+      verifyArcToken(token, publicKey, "wrong-service", undefined, "pulse-api"),
+    ).rejects.toThrow("ARC token verification failed");
   });
 
   it("rejects token signed with a different key", async () => {
@@ -177,7 +178,7 @@ describe("createArcToken / verifyArcToken", () => {
       kid: "evil-kid",
     });
 
-    await expect(verifyArcToken(token, publicKey, "osn-core")).rejects.toThrow(
+    await expect(verifyArcToken(token, publicKey, "osn-core", undefined, "evil")).rejects.toThrow(
       "ARC token verification failed",
     );
   });
@@ -190,12 +191,12 @@ describe("createArcToken / verifyArcToken", () => {
       kid: "test-kid",
     });
 
-    const payload = await verifyArcToken(token, publicKey, "osn-core", "graph:read");
+    const payload = await verifyArcToken(token, publicKey, "osn-core", "graph:read", "pulse-api");
     expect(payload.scope).toBe("graph:read");
 
-    await expect(verifyArcToken(token, publicKey, "osn-core", "graph:write")).rejects.toThrow(
-      "missing required scope: graph:write",
-    );
+    await expect(
+      verifyArcToken(token, publicKey, "osn-core", "graph:write", "pulse-api"),
+    ).rejects.toThrow("missing required scope: graph:write");
   });
 
   it("supports comma-separated scopes", async () => {
@@ -206,10 +207,10 @@ describe("createArcToken / verifyArcToken", () => {
       kid: "test-kid",
     });
 
-    const payload = await verifyArcToken(token, publicKey, "osn-core", "graph:read");
+    const payload = await verifyArcToken(token, publicKey, "osn-core", "graph:read", "pulse-api");
     expect(payload.scope).toBe("graph:read,graph:write");
 
-    const payload2 = await verifyArcToken(token, publicKey, "osn-core", "graph:write");
+    const payload2 = await verifyArcToken(token, publicKey, "osn-core", "graph:write", "pulse-api");
     expect(payload2.scope).toBe("graph:read,graph:write");
   });
 
@@ -220,7 +221,7 @@ describe("createArcToken / verifyArcToken", () => {
       scope: "Graph:Read",
       kid: "test-kid",
     });
-    const payload = await verifyArcToken(token, publicKey, "osn-core", "graph:read");
+    const payload = await verifyArcToken(token, publicKey, "osn-core", "graph:read", "pulse-api");
     expect(payload.scope).toBe("graph:read");
   });
 
@@ -253,15 +254,16 @@ describe("createArcToken / verifyArcToken", () => {
     ).rejects.toThrow("ARC token verification failed");
   });
 
-  it("does not enforce iss when expectedIssuer is omitted (backward compatible)", async () => {
+  it("refuses an empty expectedIssuer rather than leave iss unchecked", async () => {
     const token = await createArcToken(privateKey, {
-      iss: "any-issuer",
+      iss: "pulse-api",
       aud: "osn-core",
       scope: "graph:read",
       kid: "test-kid",
     });
-    const payload = await verifyArcToken(token, publicKey, "osn-core", "graph:read");
-    expect(payload.iss).toBe("any-issuer");
+    const refused = verifyArcToken(token, publicKey, "osn-core", "graph:read", "");
+    await expect(refused).rejects.toBeInstanceOf(ArcTokenError);
+    await expect(refused).rejects.toThrow("ARC token verification needs an expected issuer");
   });
 });
 
@@ -302,7 +304,7 @@ describe("getOrCreateArcToken", () => {
   it("cached token is valid", async () => {
     const claims = { iss: "pulse-api", aud: "osn-core", scope: "graph:read", kid: "test-kid" };
     const token = await getOrCreateArcToken(privateKey, claims);
-    const payload = await verifyArcToken(token, publicKey, "osn-core");
+    const payload = await verifyArcToken(token, publicKey, "osn-core", undefined, "pulse-api");
     expect(payload.iss).toBe("pulse-api");
   });
 
@@ -433,6 +435,7 @@ describe("resolvePublicKey", () => {
       const { db } = yield* Db;
       const keyPair = yield* Effect.promise(() => generateArcKeyPair());
       const jwk = yield* Effect.promise(() => exportKeyToJwk(keyPair.publicKey));
+      // oxlint-disable-next-line house/no-date -- drizzle takes a Date
       const now = new Date();
       const keyId = "test-key-1";
 
@@ -471,7 +474,9 @@ describe("resolvePublicKey", () => {
           kid: keyId,
         }),
       );
-      const payload = yield* Effect.promise(() => verifyArcToken(token, resolvedKey, "osn-core"));
+      const payload = yield* Effect.promise(() =>
+        verifyArcToken(token, resolvedKey, "osn-core", undefined, "pulse-api"),
+      );
       expect(payload.iss).toBe("pulse-api");
     }).pipe(Effect.provide(createTestLayer())),
   );
@@ -489,6 +494,7 @@ describe("resolvePublicKey", () => {
       const { db } = yield* Db;
       const keyPair = yield* Effect.promise(() => generateArcKeyPair());
       const jwk = yield* Effect.promise(() => exportKeyToJwk(keyPair.publicKey));
+      // oxlint-disable-next-line house/no-date -- drizzle takes a Date
       const now = new Date();
       const keyId = "limited-key-1";
 
@@ -529,6 +535,7 @@ describe("resolvePublicKey", () => {
       const { db } = yield* Db;
       const keyPair = yield* Effect.promise(() => generateArcKeyPair());
       const jwk = yield* Effect.promise(() => exportKeyToJwk(keyPair.publicKey));
+      // oxlint-disable-next-line house/no-date -- drizzle takes a Date
       const now = new Date();
       const keyId = "revoked-key-1";
 
@@ -550,7 +557,7 @@ describe("resolvePublicKey", () => {
             publicKeyJwk: jwk,
             registeredAt: now,
             expiresAt: null,
-            revokedAt: Math.floor(Date.now() / 1000) - 60,
+            revokedAt: Math.floor(Temporal.Now.instant().epochMilliseconds / 1000) - 60,
           }),
         catch: (e) => new ArcTokenError({ message: "insert key failed", cause: e }),
       });
@@ -566,6 +573,7 @@ describe("resolvePublicKey", () => {
       const { db } = yield* Db;
       const keyPair = yield* Effect.promise(() => generateArcKeyPair());
       const jwk = yield* Effect.promise(() => exportKeyToJwk(keyPair.publicKey));
+      // oxlint-disable-next-line house/no-date -- drizzle takes a Date
       const now = new Date();
       const keyId = "expired-key-1";
 
@@ -586,7 +594,7 @@ describe("resolvePublicKey", () => {
             serviceId: "expired-svc",
             publicKeyJwk: jwk,
             registeredAt: now,
-            expiresAt: Math.floor(Date.now() / 1000) - 60,
+            expiresAt: Math.floor(Temporal.Now.instant().epochMilliseconds / 1000) - 60,
             revokedAt: null,
           }),
         catch: (e) => new ArcTokenError({ message: "insert key failed", cause: e }),
@@ -603,6 +611,7 @@ describe("resolvePublicKey", () => {
       const { db } = yield* Db;
       const keyPair = yield* Effect.promise(() => generateArcKeyPair());
       const jwk = yield* Effect.promise(() => exportKeyToJwk(keyPair.publicKey));
+      // oxlint-disable-next-line house/no-date -- drizzle takes a Date
       const now = new Date();
       const keyId = "cache-hit-scope-key";
 
@@ -643,6 +652,7 @@ describe("resolvePublicKey", () => {
       const { db } = yield* Db;
       const keyPair = yield* Effect.promise(() => generateArcKeyPair());
       const jwk = yield* Effect.promise(() => exportKeyToJwk(keyPair.publicKey));
+      // oxlint-disable-next-line house/no-date -- drizzle takes a Date
       const now = new Date();
       const keyId = "evict-cache-key";
 
@@ -676,7 +686,7 @@ describe("resolvePublicKey", () => {
         try: () =>
           db
             .update(serviceAccountKeys)
-            .set({ revokedAt: Math.floor(Date.now() / 1000) })
+            .set({ revokedAt: Math.floor(Temporal.Now.instant().epochMilliseconds / 1000) })
             .where(eq(serviceAccountKeys.keyId, keyId)),
         catch: (e) => new ArcTokenError({ message: "revoke failed", cause: e }),
       });
@@ -696,6 +706,7 @@ describe("resolvePublicKey", () => {
       const { db } = yield* Db;
       const keyPair = yield* Effect.promise(() => generateArcKeyPair());
       const jwk = yield* Effect.promise(() => exportKeyToJwk(keyPair.publicKey));
+      // oxlint-disable-next-line house/no-date -- drizzle takes a Date
       const now = new Date();
       const keyId = "shared-kid";
 
@@ -743,6 +754,7 @@ describe("publicKeyCache LRU eviction", () => {
 
     const kp = await generateArcKeyPair();
     const jwk = await exportKeyToJwk(kp.publicKey);
+    // oxlint-disable-next-line house/no-date -- drizzle takes a Date
     const now = new Date();
 
     await run(
@@ -916,6 +928,7 @@ describe("publicKeyCache LRU eviction", () => {
 
     const layer = createTestLayer();
     const privateJwk = await exportKeyToJwk(privateKey);
+    // oxlint-disable-next-line house/no-date -- drizzle takes a Date
     const now = new Date();
     await Effect.runPromise(
       Effect.gen(function* () {

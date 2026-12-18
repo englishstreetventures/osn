@@ -219,7 +219,7 @@ describe("a used step-up token stays used for as long as it verifies", () => {
     it.effect(`${name}: presented again just inside the tolerance past exp, it is refused`, () => {
       const svc = createAuthService({ ...config, ...guard() });
       return Effect.gen(function* () {
-        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
         const profile = yield* svc.registerProfile(
           `su-late-${name.length}@example.com`,
           `sulate${name.length}`,

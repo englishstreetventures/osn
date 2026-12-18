@@ -835,7 +835,7 @@ const applyGuest = (subject: ReplaySubject<GuestRecord>, step: SubjectStep) =>
   );
 
 interface CireBefore {
-  readonly stop: { readonly uploaded: Date } | null;
+  readonly stop: { readonly uploaded: Pick<Date, "getTime"> } | null;
   readonly holdsPlaced: number | null;
   readonly held: number | null;
   readonly holdsList: boolean | null;

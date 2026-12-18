@@ -21,6 +21,7 @@
   },
   "dependencies": {
     "@shared/observability": "workspace:*",
+    "@shared/temporal": "workspace:*",
     "effect": "4.1.7"
   },
   "devDependencies": {
