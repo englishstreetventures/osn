@@ -165,7 +165,16 @@ const centreOf = (el: Element) => {
 const overlap = (a: DOMRect, b: DOMRect) =>
   a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 
+async function parkPointer() {
+  const spot = document.createElement("div");
+  spot.style.cssText = "position:fixed;left:0;top:0;width:2px;height:2px;z-index:2147483647";
+  document.body.append(spot);
+  await userEvent.hover(spot);
+  spot.remove();
+}
+
 async function pick(name: string) {
+  await parkPointer();
   tableButton(name).focus();
   await userEvent.keyboard("{Enter}");
   await screen.findByRole("heading", { name });
