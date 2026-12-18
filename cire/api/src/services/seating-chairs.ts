@@ -60,10 +60,7 @@ export function renumber(
   capacity: number,
 ): Renumbered {
   const a = sideA(table.kind, table.capacity, table.seatsA);
-  const held = heldChairs(
-    rows.toSorted((x, y) => (x.seat ?? Infinity) - (y.seat ?? Infinity)),
-    table.capacity,
-  );
+  const held = heldChairs(rows, table.capacity);
   const slots: Slot[] = Array.from({ length: table.capacity }, (_, i) => ({
     side: a === null ? null : i < a ? "a" : "b",
     guestId: null,

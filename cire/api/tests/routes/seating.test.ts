@@ -2554,4 +2554,93 @@ describe("seating — chairs", () => {
       "Reception,Table 1,,4,Bo,Alpha,Declined,,,",
     ]);
   });
+
+  it("refuses a taken or out-of-range chair at the event's own address too", async () => {
+    const { app, db } = setup();
+    const one = await createTable(app, REC, "Table 1", 2);
+    const atEvent = (guestId: string, seat: number) =>
+      req(app, "PUT", `${base}/seating/events/${REC}/guests/${guestId}`, EDITOR, {
+        tableId: one.id,
+        seat,
+      });
+    expect((await atEvent("g_ada", 1)).status).toBe(200);
+    const taken = await atEvent("g_bo", 1);
+    expect([taken.status, await errorOf(taken)]).toEqual([409, "chair_taken"]);
+    const past = await atEvent("g_bo", 2);
+    expect([past.status, await errorOf(past)]).toEqual([409, "seat_out_of_range"]);
+    expect(chairsAt(db, one.id)).toEqual({ g_ada: 1 });
+  });
+
+  it("reads each table's chairs apart, so the same chair at two tables shows for both guests", async () => {
+    const { app } = setup();
+    const one = await createTable(app, REC, "Table 1", 4);
+    const two = await createTable(app, REC, "Table 2", 4);
+    await seatAt(app, "g_ada", one.id, 0);
+    await seatAt(app, "g_bo", two.id, 0);
+    const read = await chart(app, REC);
+    expect(read.guests.filter((g) => g.tableId !== null).map((g) => [g.id, g.seat])).toEqual(
+      expect.arrayContaining([
+        ["g_ada", 0],
+        ["g_bo", 0],
+      ]),
+    );
+  });
+
+  it("answers a rename, or a save at the same capacity, with the table and moves no chair", async () => {
+    const { app, db } = setup();
+    const one = await createTable(app, REC, "Table 1", 4);
+    await seatAt(app, "g_ada", one.id, 3);
+    const updates = () => counterValue(CIRE_METRICS.seatingTableWrite, { action: "update" });
+    const before = await updates();
+    for (const [name, patch] of [
+      ["Top", { name: "Top" }],
+      ["Head", { name: "Head", capacity: 4 }],
+    ] as const) {
+      const res = await req(app, "PATCH", tablePath(one.id), EDITOR, patch);
+      expect(res.status).toBe(200);
+      const body = (await jsonBody(res)) as unknown as { table: TableDto };
+      expect([body.table.id, body.table.name, body.table.capacity]).toEqual([one.id, name, 4]);
+    }
+    expect(await updates()).toBe(before + 2);
+    expect(chairsAt(db, one.id)).toEqual({ g_ada: 3 });
+  });
+
+  it("answers 404 for a capacity change to a table it cannot find", async () => {
+    const { app } = setup();
+    const res = await req(app, "PATCH", tablePath("stb_missing"), EDITOR, { capacity: 3 });
+    expect([res.status, await errorOf(res)]).toEqual([404, "table_not_found"]);
+  });
+
+  it("refuses an unseat list that names a guest the change would keep, and writes nothing", async () => {
+    const { app, db } = setup();
+    const one = await createTable(app, REC, "Table 1", 3);
+    await seatAt(app, "g_ada", one.id, 0);
+    await seatAt(app, "g_bo", one.id, 1);
+    const res = await req(app, "PATCH", tablePath(one.id), EDITOR, {
+      capacity: 1,
+      unseat: ["g_bo", "g_ada"],
+    });
+    expect([res.status, await errorOf(res)]).toEqual([409, "seating_changed"]);
+    expect(chairsAt(db, one.id)).toEqual({ g_ada: 0, g_bo: 1 });
+    expect(tableRow(db, one.id).capacity).toBe(3);
+  });
+
+  it("leaves the chair blank in the every-plan file for a table nobody sits at and a guest with none", async () => {
+    const { app, db } = setup();
+    const one = await createTable(app, REC, "Table 1", 4);
+    await createTable(app, REC, "Empty", 2);
+    await seatAt(app, "g_ada", one.id, 2);
+    await seatAt(app, "g_bo", one.id, 0);
+    db.update(seatingAssignments)
+      .set({ seat: null })
+      .where(eq(seatingAssignments.guestId, "g_bo"))
+      .run();
+    const file = await (await req(app, "GET", `${base}/seating.csv?plans=all`, OWNER)).text();
+    const rows = file.split("\r\n").filter((line) => line.startsWith("Reception"));
+    expect(rows.map((line) => line.split(",").slice(3, 7))).toEqual([
+      ["Table 1", "3", "4", "Ada"],
+      ["Table 1", "", "4", "Bo"],
+      ["Empty", "", "2", ""],
+    ]);
+  });
 });

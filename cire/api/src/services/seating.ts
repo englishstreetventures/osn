@@ -579,7 +579,7 @@ export const seatingService = {
           tableId: row.tableId,
           seat: chairs.get(row.id) ?? null,
         })),
-        features: read ? featureRows : [],
+        features: featureRows,
       };
     }).pipe(Effect.withSpan("cire.seating.chart"));
   },
@@ -1027,8 +1027,10 @@ export const seatingService = {
         if (!row) return yield* Effect.fail(new SeatingTableNotFound());
         return { table: asTable(row) };
       }
-      const named: Partial<typeof seatingTables.$inferInsert> = { updatedAt: now };
-      if (input.name !== undefined) named.name = input.name;
+      const named: Partial<typeof seatingTables.$inferInsert> = {
+        updatedAt: now,
+        name: input.name,
+      };
       const rename = (where: SQL | undefined) =>
         db.update(seatingTables).set(named).where(where).returning(tableColumns);
       if (input.capacity === undefined) {
@@ -1089,8 +1091,8 @@ export const seatingService = {
         ...named,
         capacity,
         renumberToken: token,
+        seatsA: plan.seatsA,
       };
-      if (plan.seatsA !== null) renumbered.seatsA = plan.seatsA;
       const snap = alias(seatingAssignments, "seat_snap");
       const gate = alias(seatingTables, "seat_gate");
       const stamped = exists(

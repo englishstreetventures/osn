@@ -314,8 +314,8 @@ read is `Cache-Control: no-store`.
   (with kind, place, rotation and `seatsA`), its features, and its guests
   (name, reply, withdrawn, table and chair in that plan — what the screen and
   the print sheet show, and no more) as five SELECTs in one batch. A chair a
-  second guest holds, or one past capacity, reads as no chair; a viewer gets
-  no features. The guests are capped at 1,000
+  second guest holds, or one past capacity, reads as no chair; an event with no plan
+  has no features. The guests are capped at 1,000
   (`MAX_CHART_GUESTS`; the tier cap keeps every real event under it). The plan
   is the one named by `plan`, or the plan in use; an event with no plan yet
   answers `planId: null`, no tables, and every guest unseated. A `plan` of
