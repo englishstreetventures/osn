@@ -426,6 +426,13 @@ read is `Cache-Control: no-store`.
 `ModuleShell` (a Gold module's bytes are not paid by those who cannot open it).
 One event at a time, chosen from the wedding's events, and one plan at a time.
 
+The module bar holds two views, **List** (`#/w/<id>/seating`) and **Floor**
+(`#/w/<id>/seating/floor`); an old `index` address reads as List. One
+`SeatingView` stays mounted across both and takes the view from the route, so
+the event and plan on screen hold when the view changes. The floor's code,
+`components/seating/`, is its own chunk, fetched with `SeatingView` when
+Floor is chosen or the bar senses the intent to choose it.
+
 - **Plans.** Under the event picker, a plan picker names every plan, the one
   in use marked "(in use)", and a line says whether the plan on screen is the
   one the venue file prints. An editor can **Duplicate** the plan on screen
@@ -498,6 +505,28 @@ One event at a time, chosen from the wedding's events, and one plan at a time.
   (`SEATING_VENUE_FILE`); the locked card's is every plan
   (`LOCKED_EXPORTS.seating`). A line under the button, shown with it, says the
   file includes meals and dietary needs, so an owner knows what they pass on.
+- **The floor** draws the plan on screen as a room, read-only: the event and
+  plan pickers, the summary, the status line, Needs review and Not seated stay;
+  the add-table form, Arrange tables and the table cards give way to it. The
+  geometry is `cire/host/src/lib/seating-floor.ts`, in whole centimetres. A
+  plan with no real size draws its ratio on a 28 m long side and says "3 : 2
+  room · not to scale"; one with a size says "12 m × 8 m room". The drawing
+  fills the panel's width under a height of `min(70svh, 720px)`; below 30 px a
+  metre it stops shrinking and scrolls in its own box, never the page. A
+  table with no stored place is drawn where `autoLayout` finds room, and a line
+  says how many; one with no clear spot is drawn in the middle and named.
+  Spacing problems come from stored places only: tables whose chairs collide,
+  a table or feature over another (the doors may sit on a feature), anything
+  but the doors past the wall, and, in a room with a real size, under 1 m to
+  walk between a table and anything else. They are listed
+  in words in a warn notice under the drawing, twenty lines at most, then "and
+  N more". Each table
+  is a toggle button named by its kind, fill and replies ("Table 1, round, 2
+  of 4 seated, 1 declined"); Enter, Space or a click selects it, Escape or a
+  change of plan or event clears it. A selected table shows first names beside
+  its chairs, and a panel under the drawing lists every chair in words,
+  then any guest at the table with no chair. The chair marks are
+  `cire/host/DESIGN.md` §The floor plan.
 - State is the view's own, dropped with it: no wedding cache store holds the
   chart.
 
@@ -532,7 +561,7 @@ One event at a time, chosen from the wedding's events, and one plan at a time.
 
 | What | Where |
 |---|---|
-| The portal on this API: the plan in use read, an event's first table making its plan and a seat in it; copying, changing, renaming, choosing and deleting plans, a table added to a plan not in use, a decline listed for review in both plans, the venue file following the plan in use and, in the wedding download, each guest's meal, and a wedding below Gold taking every plan back from Settings | `tools/e2e/tests/flows/cire-seating.flow.ts` |
+| The portal on this API: the plan in use read, an event's first table making its plan and a seat in it; copying, changing, renaming, choosing and deleting plans, a table added to a plan not in use, a decline listed for review in both plans, the floor (tables named by their fill, a table chosen from the keyboard, its chairs in words, Floor kept over a reload, a real-size plan's tables at their stored places with its one spacing problem), the venue file following the plan in use and, in the wedding download, each guest's meal, and a wedding below Gold taking every plan back from Settings | `tools/e2e/tests/flows/cire-seating.flow.ts` |
 | Gates, refusals, the database's one-seat, one-selected and table-in-its-event's-plan rules, plans, the daily copy ceiling, the event's own addresses, the plan limiter, who a chart holds, both CSVs, the metrics, and what a failure answers and logs | `cire/api/tests/routes/seating.test.ts` |
 | The same rules, the copy (with its day's count), select and event-address seat batches on real D1, a race for the last place and for an event's first plan, and the plans migration replayed with data from two weddings | `cire/api/tests/db/d1-integration.test.ts` (seating) |
 | The plans migration: backfill across events and weddings, seats kept, the Worker before it replayed, the triggers | `cire/api/tests/db/migration-20261026040620.test.ts` |
@@ -544,6 +573,9 @@ One event at a time, chosen from the wedding's events, and one plan at a time.
 | Retention deletes seats without the cascade, keeps plans and tables | `cire/api/tests/services/retention.test.ts` |
 | The view's controls, plans, focus, review and both chart shapes against a fake API | `cire/host/tests/components/SeatingView.dom.test.tsx` |
 | Real pointer drag, print, phone layout, a plan not in use, screenshots | `cire/host/tests/components/SeatingView.browser.test.tsx` |
+| The floor's geometry: room sizes, chair places, footprints, auto-layout, spacing problems and the drawing's scale, one case per way it can fail | `cire/host/tests/lib/seating-floor.test.ts` |
+| The floor's marks, table names, selection by click, Enter and Space, Escape, a plan change, a chart from an API before chairs, the caps on problems listed | `cire/host/tests/components/seating/FloorView.dom.test.tsx` |
+| The floor as painted: chairs where the geometry puts them, a phone, the height cap, the focus ring and selection, contrast in both themes, glyphs upright and centred, screenshots | `cire/host/tests/components/seating/FloorView.browser.test.tsx` |
 
 The flow writes its checks, requests and trace to `e2e-artifacts/`; the browser
 tier writes the screenshots a reviewer checks, to
