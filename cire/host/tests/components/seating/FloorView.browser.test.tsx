@@ -234,6 +234,14 @@ function discCentre(img: Pixels, ground: Rgb, fill: Rgb): { x: number; y: number
 const cssColour = (el: Element, property: "fill" | "stroke" | "color") =>
   over(getComputedStyle(el)[property], "rgb(255, 255, 255)");
 
+function painted(colour: string): boolean {
+  const ctx = document.createElement("canvas").getContext("2d")!;
+  ctx.clearRect(0, 0, 1, 1);
+  ctx.fillStyle = colour;
+  ctx.fillRect(0, 0, 1, 1);
+  return ctx.getImageData(0, 0, 1, 1).data[3]! > 0;
+}
+
 describe("the floor plan in Chromium", () => {
   it("puts every chair where the geometry says, round, long turned 90° and top", async () => {
     await page.viewport(1280, 900);
@@ -403,24 +411,34 @@ describe("the floor plan in Chromium", () => {
     }
   });
 
-  it("holds the chair marks to their contrast in both themes", async () => {
+  it("gives every chair state a shape cue and an edge at 3:1, in both themes", async () => {
     await page.viewport(1280, 900);
     const failures: object[] = [];
+    const STATES = ["empty", "attending", "none", "maybe", "declined", "withdrawn"];
     for (const name of THEMES) {
       await theme(name);
       renderFloor();
       await waitFor(() => expect(floorSvg()).toBeTruthy());
       const floor = cssColour(floorSvg().querySelector("[data-room]")!, "fill");
       const chair = (state: string) => floorSvg().querySelector(`[data-chair="${state}"]`)!;
-      const ring = (state: string) => cssColour(chair(state).querySelector("circle")!, "stroke");
-      for (const state of ["none", "empty", "attending"]) {
-        const circle = getComputedStyle(chair(state).querySelector("circle")!);
-        if (circle.stroke === "none" || parseFloat(circle.strokeWidth) < 1) {
-          failures.push({ name, state, stroke: circle.stroke, width: circle.strokeWidth });
-          continue;
-        }
-        const ratio = contrastRatio(ring(state), floor)!;
-        if (ratio < WCAG_UI_MIN) failures.push({ name, state, ratio });
+      const shapes = new Map<string, string>();
+      for (const state of STATES) {
+        const circle = chair(state).querySelector("circle")!;
+        const style = getComputedStyle(circle);
+        const ringed = style.stroke !== "none" && parseFloat(style.strokeWidth) >= 1;
+        const filled = painted(style.fill);
+        if (!ringed) failures.push({ name, state, ring: style.stroke, width: style.strokeWidth });
+        const edge = Math.max(
+          ringed ? contrastRatio(cssColour(circle, "stroke"), floor)! : 0,
+          filled ? contrastRatio(cssColour(circle, "fill"), floor)! : 0,
+        );
+        if (edge < WCAG_UI_MIN) failures.push({ name, state, edge });
+        const ring = !ringed ? "none" : style.strokeDasharray === "none" ? "solid" : "dashed";
+        const glyph = chair(state).querySelector("[data-glyph]")?.getAttribute("data-glyph");
+        const shape = [filled ? "filled" : "hollow", ring, glyph ?? "no glyph"].join(", ");
+        const twin = [...shapes].find(([, other]) => other === shape);
+        if (twin) failures.push({ name, state, sameShapeAs: twin[0], shape });
+        shapes.set(state, shape);
       }
       for (const state of ["maybe", "declined", "withdrawn"]) {
         const fill = cssColour(chair(state).querySelector("circle")!, "fill");
