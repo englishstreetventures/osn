@@ -30,6 +30,7 @@ export default function FloorFeature(props: {
   };
   return (
     <g
+      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- an SVG `<g>` drawing, not an HTML `<img>`
       role="img"
       aria-label={props.feature.name}
       data-feature={props.feature.kind}

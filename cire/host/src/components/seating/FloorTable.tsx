@@ -235,6 +235,7 @@ export default function FloorTable(props: FloorTableProps): JSX.Element {
 
   return (
     <g
+      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- SVG has no `<button>`; a table is a `<g>` in the drawing
       role="button"
       tabindex="0"
       aria-pressed={props.selected ? "true" : "false"}
