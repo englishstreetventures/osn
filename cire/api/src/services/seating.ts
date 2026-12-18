@@ -306,7 +306,7 @@ function chairHeldByAnother(db: Db, tableId: string, guestId: string, seat: SQLW
 }
 
 function nextFreeChair(tableId: string, guestId: string): SQL {
-  return sql`(SELECT min(free_chair.c) FROM (SELECT 0 AS c UNION ALL SELECT seat_held.seat + 1 FROM ${seatingAssignments} AS seat_held WHERE seat_held.table_id = ${tableId} AND seat_held.seat IS NOT NULL) AS free_chair WHERE free_chair.c < (SELECT seat_cap.capacity FROM ${seatingTables} AS seat_cap WHERE seat_cap.id = ${tableId}) AND NOT EXISTS (SELECT 1 FROM ${seatingAssignments} AS seat_holder WHERE seat_holder.table_id = ${tableId} AND seat_holder.seat = free_chair.c AND seat_holder.guest_id <> ${guestId}))`;
+  return sql`(SELECT min(free_chair.c) FROM (SELECT 0 AS c UNION ALL SELECT seat_held.seat + 1 FROM ${seatingAssignments} AS seat_held WHERE seat_held.table_id = ${tableId} AND seat_held.seat IS NOT NULL) AS free_chair WHERE free_chair.c < (SELECT seat_cap.capacity FROM ${seatingTables} AS seat_cap WHERE seat_cap.id = ${tableId}) AND free_chair.c NOT IN (SELECT seat_holder.seat FROM ${seatingAssignments} AS seat_holder WHERE seat_holder.table_id = ${tableId} AND seat_holder.seat IS NOT NULL AND seat_holder.guest_id <> ${guestId}))`;
 }
 
 const keyPath = (column: SQL) => sql`'$."' || ${column} || '"'`;
@@ -559,10 +559,16 @@ export const seatingService = {
         );
       }
       const shown = guestRows.slice(0, MAX_CHART_GUESTS);
+      const atTable = new Map<string, Array<{ guestId: string; seat: number | null }>>();
+      for (const row of shown) {
+        if (row.tableId === null) continue;
+        const rows = atTable.get(row.tableId) ?? [];
+        rows.push({ guestId: row.id, seat: row.seat });
+        atTable.set(row.tableId, rows);
+      }
       const chairs = new Map<string, number>();
       for (const table of tableRows) {
-        const at = shown.filter((row) => row.tableId === table.id);
-        const rows = at.map((row) => ({ guestId: row.id, seat: row.seat }));
+        const rows = atTable.get(table.id) ?? [];
         for (const [guestId, seat] of heldChairs(rows, table.capacity)) chairs.set(guestId, seat);
       }
       return {
@@ -1041,8 +1047,11 @@ export const seatingService = {
       }
       const capacity = input.capacity;
 
-      const [tableRows, seatRows] = (yield* dbQuery(() =>
+      const sameCapacity = and(ofWedding, eq(seatingTables.capacity, capacity));
+      const changing = alias(seatingTables, "seat_changing");
+      const [renamed, tableRows, seatRows] = (yield* dbQuery(() =>
         commitBatchResults(db, [
+          rename(sameCapacity),
           db
             .select({
               capacity: seatingTables.capacity,
@@ -1054,17 +1063,30 @@ export const seatingService = {
           db
             .select({ guestId: seatingAssignments.guestId, seat: seatingAssignments.seat })
             .from(seatingAssignments)
-            .where(eq(seatingAssignments.tableId, input.tableId)),
+            .where(
+              and(
+                eq(seatingAssignments.tableId, input.tableId),
+                exists(
+                  db
+                    .select({ one: sql`1` })
+                    .from(changing)
+                    .where(and(eq(changing.id, input.tableId), ne(changing.capacity, capacity))),
+                ),
+              ),
+            ),
         ]),
-      )) as [Array<{ capacity: number; kind: string; seatsA: number | null }>, SeatRow[]];
+      )) as [
+        TableRow[],
+        Array<{ capacity: number; kind: string; seatsA: number | null }>,
+        SeatRow[],
+      ];
+      const sameRow = renamed[0];
+      if (sameRow) {
+        metricSeatingTableWrite("update");
+        return { table: asTable(sameRow) };
+      }
       const read = tableRows[0];
       if (!read) return yield* Effect.fail(new SeatingTableNotFound());
-      if (read.capacity === capacity) {
-        const [updated] = (yield* dbQuery(() => rename(ofWedding).all())) as TableRow[];
-        if (!updated) return yield* Effect.fail(new SeatingTableNotFound());
-        metricSeatingTableWrite("update");
-        return { table: asTable(updated) };
-      }
 
       const plan = renumber(read, seatRows, capacity);
       if (plan.unseated.length > 0 && input.unseat === undefined) {
@@ -1102,6 +1124,7 @@ export const seatingService = {
           .where(and(eq(gate.id, input.tableId), eq(gate.renumberToken, token))),
       );
       const atTable = eq(seatingAssignments.tableId, input.tableId);
+      const movingIds = moving.map((row) => row.guestId);
       const statements = [
         db
           .update(seatingTables)
@@ -1130,34 +1153,38 @@ export const seatingService = {
             ),
           )
           .returning(tableColumns),
-        db
-          .delete(seatingAssignments)
-          .where(
-            and(atTable, inArray(seatingAssignments.guestId, jsonEachIn(plan.unseated)), stamped),
-          ),
-        db
-          .update(seatingAssignments)
-          .set({ seat: null })
-          .where(
-            and(
-              atTable,
-              inArray(seatingAssignments.guestId, jsonEachIn(moving.map((row) => row.guestId))),
-              stamped,
-            ),
-          ),
-        db
-          .update(seatingAssignments)
-          .set({
-            seat: sql`json_extract(${chairMap}, ${keyPath(outerColumn(seatingAssignments.guestId))})`,
-          })
-          .where(
-            and(
-              atTable,
-              inArray(seatingAssignments.guestId, jsonEachIn(moving.map((row) => row.guestId))),
-              stamped,
-            ),
-          ),
-      ] as const;
+        ...(plan.unseated.length === 0
+          ? []
+          : [
+              db
+                .delete(seatingAssignments)
+                .where(
+                  and(
+                    atTable,
+                    inArray(seatingAssignments.guestId, jsonEachIn(plan.unseated)),
+                    stamped,
+                  ),
+                ),
+            ]),
+        ...(movingIds.length === 0
+          ? []
+          : [
+              db
+                .update(seatingAssignments)
+                .set({ seat: null })
+                .where(
+                  and(atTable, inArray(seatingAssignments.guestId, jsonEachIn(movingIds)), stamped),
+                ),
+              db
+                .update(seatingAssignments)
+                .set({
+                  seat: sql`json_extract(${chairMap}, ${keyPath(outerColumn(seatingAssignments.guestId))})`,
+                })
+                .where(
+                  and(atTable, inArray(seatingAssignments.guestId, jsonEachIn(movingIds)), stamped),
+                ),
+            ]),
+      ];
       const [updated] = (yield* dbQuery(() => commitBatchResults(db, [...statements]))) as [
         TableRow[],
         ...unknown[],
