@@ -1,4 +1,4 @@
-import { Temporal } from "@shared/temporal";
+import { epochMilliseconds } from "@shared/temporal/now";
 
 import {
   CLOSE_CODES,
@@ -134,7 +134,7 @@ export function createTopicSubscription(
   function startingFailures(): number {
     const until = memory.get(origin);
     if (until === undefined) return 0;
-    if (until > Temporal.Now.instant().epochMilliseconds) return maxAttempts - 1;
+    if (until > epochMilliseconds()) return maxAttempts - 1;
     memory.delete(origin);
     return 0;
   }
@@ -178,11 +178,7 @@ export function createTopicSubscription(
   function fallBack(outcome: FallbackOutcome): void {
     stop();
     if (everOpened) emit({ reason: "stopped" });
-    else
-      memory.set(
-        origin,
-        Temporal.Now.instant().epochMilliseconds + SUBSCRIPTION_DEFAULTS.fallbackMemoryMs,
-      );
+    else memory.set(origin, epochMilliseconds() + SUBSCRIPTION_DEFAULTS.fallbackMemoryMs);
     try {
       options.onFallback?.(outcome);
     } catch {}

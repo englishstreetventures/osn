@@ -1,4 +1,4 @@
-import { Temporal } from "@shared/temporal";
+import { epochMilliseconds } from "@shared/temporal/now";
 
 /** What `GET {basePath}/session` reports about the signed-in user. */
 export interface RpSession {
@@ -203,9 +203,9 @@ export async function resumeSession(
   }
 
   const last = Number(store?.getItem(RESUME_GUARD_KEY) ?? 0);
-  if (Number.isFinite(last) && Temporal.Now.instant().epochMilliseconds - last < RESUME_COOLDOWN_MS)
-    return false;
-  store?.setItem(RESUME_GUARD_KEY, String(Temporal.Now.instant().epochMilliseconds));
+  const now = epochMilliseconds();
+  if (Number.isFinite(last) && now - last < RESUME_COOLDOWN_MS) return false;
+  store?.setItem(RESUME_GUARD_KEY, String(now));
 
   const target = options.home ?? new URL("/", window.location.origin).toString();
   (options.navigate ?? ((url: string) => window.location.replace(url)))(target);
