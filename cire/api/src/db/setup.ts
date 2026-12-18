@@ -2932,9 +2932,9 @@ function seedE2eSeating(db: TestDb, now: Date): void {
       kind: "doors",
       name: "Doors",
       xCm: 600,
-      yCm: 790,
-      widthCm: 180,
-      lengthCm: 20,
+      yCm: 775,
+      widthCm: 120,
+      lengthCm: 50,
     },
   ] as const;
   hallFeatures.forEach((feature) => {
