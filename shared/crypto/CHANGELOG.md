@@ -1,5 +1,14 @@
 # @osn/crypto
 
+## 0.19.2
+
+### Patch Changes
+
+- c231d41: Use 128-bit recovery codes with peppered HMAC storage, 256-bit OSN session tokens, strict `__Host-` HTTPS cookies across Cire and Pulse, and prior-session revocation on OIDC callback.
+- Updated dependencies [c231d41]
+  - @osn/db@0.34.7
+  - @shared/observability@0.30.4
+
 ## 0.19.1
 
 ### Patch Changes

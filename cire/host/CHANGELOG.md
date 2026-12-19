@@ -1,5 +1,12 @@
 # @cire/host
 
+## 0.68.1
+
+### Patch Changes
+
+- c231d41: Use 128-bit recovery codes with peppered HMAC storage, 256-bit OSN session tokens, strict `__Host-` HTTPS cookies across Cire and Pulse, and prior-session revocation on OIDC callback.
+- @shared/realtime@0.3.8
+
 ## 0.68.0
 
 ### Minor Changes

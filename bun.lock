@@ -22,7 +22,7 @@
     },
     "cire/api": {
       "name": "@cire/api",
-      "version": "0.79.1",
+      "version": "0.79.2",
       "dependencies": {
         "@cire/db": "workspace:*",
         "@cire/dietary": "workspace:*",
@@ -132,7 +132,7 @@
     },
     "cire/host": {
       "name": "@cire/host",
-      "version": "0.67.1",
+      "version": "0.68.0",
       "dependencies": {
         "@astrojs/solid-js": "8.0.0",
         "@cire/dietary": "workspace:*",
@@ -1043,7 +1043,7 @@
     },
     "tools/e2e": {
       "name": "@tools/e2e",
-      "version": "0.3.6",
+      "version": "0.3.7",
       "dependencies": {
         "@osn/db": "workspace:*",
         "@pulse/db": "workspace:*",
