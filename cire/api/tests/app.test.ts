@@ -6,7 +6,7 @@ import { createRateLimiter } from "@shared/rate-limit";
 import { sql } from "drizzle-orm";
 import { Effect } from "effect";
 
-import { createApp } from "../src/app";
+import { createApp, organiserAuthOptions } from "../src/app";
 import type { AppOptions } from "../src/app";
 import { createDb, seedDb } from "../src/db/setup";
 import type { StripeClient } from "../src/services/stripe";
@@ -661,5 +661,17 @@ describe("a refused request does no credential work", () => {
       expect(res.status).toBe(429);
       expect(asked).toEqual([]);
     });
+  });
+});
+
+describe("organiserAuthOptions", () => {
+  it("sets secureCookies strictly from https webOrigin", () => {
+    expect(organiserAuthOptions(db, {}).secureCookies).toBe(false);
+    expect(organiserAuthOptions(db, { webOrigin: "http://localhost:4321" }).secureCookies).toBe(
+      false,
+    );
+    expect(organiserAuthOptions(db, { webOrigin: "https://invite.cire.test" }).secureCookies).toBe(
+      true,
+    );
   });
 });

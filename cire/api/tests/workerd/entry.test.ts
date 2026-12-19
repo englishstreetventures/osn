@@ -104,7 +104,7 @@ describe("the wedding archive on workerd", () => {
     for (const statement of ddlStatements(DDL)) await d1.prepare(statement).run();
     const db = createD1Db(d1);
     for (const statement of fullWeddingStatements(W, { owner: OWNER })) await db.run(statement);
-    cookie = `cire_org_session=${await seedOrganiserSession(db, OWNER)}`;
+    cookie = `__Host-cire_org_session=${await seedOrganiserSession(db, OWNER)}`;
     const assets = await archiveMf.getR2Bucket("ASSETS");
     for (const key of fullWeddingKeys(W).assets) {
       await assets.put(key, new Uint8Array([0xff, 0xd8, 0xff, 1, 2, 3]), {

@@ -88,9 +88,15 @@ export const createSeriesRoutes = (
     seriesCreate?: RateLimiterBackend;
     seriesUpdate?: RateLimiterBackend;
   } = {},
+  secureCookies: boolean = false,
 ) => {
   const runtime = ManagedRuntime.make(dbLayer);
-  const resolveCaller = makeCallerResolver({ runtime, verification, testKey: _testKey });
+  const resolveCaller = makeCallerResolver({
+    runtime,
+    verification,
+    testKey: _testKey,
+    secureCookies,
+  });
   const seriesCreateLimiter =
     writeRateLimiters.seriesCreate ?? createDefaultWriteRateLimiter("series_create");
   const seriesUpdateLimiter =

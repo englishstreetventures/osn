@@ -669,6 +669,7 @@ export function organiserAuthOptions(
     audience: options.osnAudience ?? "osn-access",
     _testKey: options.osnTestKey,
     db,
+    secureCookies: Boolean(options.webOrigin?.startsWith("https://")),
   };
 }
 
@@ -779,6 +780,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
   } = options;
   const corsOrigins = allowedOrigins ?? [webOrigin];
   const corsOriginSet = new Set(corsOrigins);
+  const secureCookies = webOrigin.startsWith("https://");
 
   const connectWebhookSecret = stripeWebhookSecret?.trim() || null;
   const giftStripe = connectWebhookSecret ? stripe : null;
@@ -978,7 +980,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     .use(
       createAuthOidcRoutes(db, {
         oidc,
-        secureCookies: webOrigin.startsWith("https://"),
+        secureCookies,
         loginFallbackUrl: `${organiserOrigin.replace(/\/+$/, "")}/login/`,
         portalOrigins: [new URL(organiserOrigin).origin, new URL(vendorPortalOrigin).origin],
         startLimiter: oidcStartLimiter,
@@ -1007,14 +1009,15 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         limiter: claimSessionLimiter,
         accountLinking,
         deletionRecords,
+        secureCookies,
       }),
     )
-    .use(createRsvpRoutes(db, { limiter: rsvpLimiter, accountLinking }))
-    .use(createPlusOneRoutes(db, { limiter: plusOneLimiter, accountLinking }))
+    .use(createRsvpRoutes(db, { limiter: rsvpLimiter, accountLinking, secureCookies }))
+    .use(createPlusOneRoutes(db, { limiter: plusOneLimiter, accountLinking, secureCookies }))
     .use(createRegistryGuestImageRoutes(db, { assets, images, takesPayments }))
-    .use(createRegistryGuestListRoutes(db, { takesPayments }))
-    .use(createRegistryGuestMineRoutes(db))
-    .use(createRegistryGuestClaimRoutes(db, { limiter: registryGuestLimiter }))
+    .use(createRegistryGuestListRoutes(db, { takesPayments, secureCookies }))
+    .use(createRegistryGuestMineRoutes(db, secureCookies))
+    .use(createRegistryGuestClaimRoutes(db, { limiter: registryGuestLimiter, secureCookies }))
     .use(
       giftStripe
         ? createRegistryContributeRoutes(db, {
@@ -1144,10 +1147,10 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         directoryService: vendorDirectoryService,
       }),
     )
-    .use(createInvitePublicRoutes(db, assets, images))
+    .use(createInvitePublicRoutes(db, assets, images, secureCookies))
     .use(createInviteOrganiserRoutes(db, assets, osnAuthOptions, inviteLimiter, inviteDesigns))
     .use(createInviteFaqRoutes(db, osnAuthOptions, inviteLimiter))
-    .use(createAccountLinkRoutes(db, accountLinkLimiter, accountLinking))
+    .use(createAccountLinkRoutes(db, accountLinkLimiter, accountLinking, secureCookies))
     .use(
       createAccountLinkPostRoute(
         db,
@@ -1225,7 +1228,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         ownerNotices,
         signals: weddingSignals,
         organiserOrigin,
-        secureCookies: webOrigin.startsWith("https://"),
+        secureCookies,
         deletionRecords,
       }),
     )

@@ -1233,7 +1233,7 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   flow.check("no Security GET refused", 0, sum(securityGets(" 401")) - refusedGetsBefore);
   flow.check("the grant answered before any GET left", "grant", seen[0] ?? "");
 
-  const code = page.getByRole("listitem").filter({ hasText: /^[0-9a-f]{4}(-[0-9a-f]{4}){3}$/ });
+  const code = page.getByRole("listitem").filter({ hasText: /^[0-9a-f]{4}(-[0-9a-f]{4}){7}$/ });
   const where = () => {
     const url = new URL(page.url());
     return `${url.pathname}${url.hash}`;

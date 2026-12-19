@@ -69,7 +69,7 @@ describe("mintUnlockCode", () => {
     const req = parseMintArgs(args("--tier gold --by ops"), NOW);
     const a = mintUnlockCode(req, NOW);
     const b = mintUnlockCode(req, NOW);
-    expect(a.code).toMatch(/^[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}$/);
+    expect(a.code).toMatch(/^[0-9a-f]{4}(-[0-9a-f]{4}){7}$/);
     expect(a.code).not.toBe(b.code);
     expect(a.id).toMatch(/^ulc_[0-9a-f-]{36}$/);
     expect(a.codeHash).toBe(hashRecoveryCode(a.code));
@@ -147,7 +147,7 @@ describe("the command", () => {
     expect(result.exitCode).toBe(0);
     const [codeLine, sqlLine] = result.stdout.toString().trim().split("\n");
     const code = /^code: (\S+)$/.exec(codeLine ?? "")?.[1];
-    expect(code).toMatch(/^[0-9a-f]{4}(-[0-9a-f]{4}){3}$/);
+    expect(code).toMatch(/^[0-9a-f]{4}(-[0-9a-f]{4}){7}$/);
     expect(sqlLine).toStartWith("sql: INSERT INTO unlock_codes");
     expect(sqlLine).toContain(hashRecoveryCode(code!));
   });

@@ -13,7 +13,7 @@ import { DbService } from "../db";
 import type { Db } from "../db";
 import {
   buildRemovalCookie,
-  clearOrganiserSessionCookie,
+  clearOrganiserSessionCookies,
   clearRemovalCookie,
   parseRemovalCookie,
 } from "../lib/cookie";
@@ -400,7 +400,9 @@ export const createOrganiserAccountRoutes = (
             return counted("not_finished", { status: "not_finished" as const });
           }
           const headers = new Headers({ "content-type": "application/json" });
-          headers.append("set-cookie", clearOrganiserSessionCookie({ secure: secureCookies }));
+          for (const cookie of clearOrganiserSessionCookies({ secure: secureCookies })) {
+            headers.append("set-cookie", cookie);
+          }
           headers.append("set-cookie", clearRemovalCookie({ secure: secureCookies }));
           return counted(
             "done",

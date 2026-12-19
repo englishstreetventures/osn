@@ -372,7 +372,7 @@ async function organiserCookie(weddingId: string, osnProfileId: string): Promise
         now,
       ),
   ]);
-  return `cire_org_session=${token}`;
+  return `__Host-cire_org_session=${token}`;
 }
 
 describe("cire-api's bundle selling an upgrade through the local billing Worker", () => {

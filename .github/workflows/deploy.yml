@@ -428,8 +428,9 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEV_ACCOUNT_API_TOKEN }}
           # osn-api's dev Worker secrets. OSN_ARC_KID_SECRET is shared with
           # cire-api and zap-api; CIRE_INTERNAL_REVOKE_SECRET (shared with
-          # cire-api) and OSN_TOTP_ENCRYPTION_KEY_PREVIOUS are declared only
-          # while they hold a value.
+          # cire-api), OSN_SESSION_IP_PEPPER_PREVIOUS and
+          # OSN_TOTP_ENCRYPTION_KEY_PREVIOUS are declared only while they hold
+          # a value.
           CIRE_INTERNAL_REVOKE_SECRET: ${{ secrets.CIRE_INTERNAL_REVOKE_SECRET }}
           DEV_LOGIN_SECRET: ${{ secrets.DEV_LOGIN_SECRET }}
           INTERNAL_SERVICE_SECRET: ${{ secrets.INTERNAL_SERVICE_SECRET }}
@@ -438,6 +439,7 @@ jobs:
           OSN_JWT_PUBLIC_KEY: ${{ secrets.OSN_JWT_PUBLIC_KEY }}
           OSN_PAIRWISE_SALT: ${{ secrets.OSN_PAIRWISE_SALT }}
           OSN_SESSION_IP_PEPPER: ${{ secrets.OSN_SESSION_IP_PEPPER }}
+          OSN_SESSION_IP_PEPPER_PREVIOUS: ${{ secrets.OSN_SESSION_IP_PEPPER_PREVIOUS }}
           OSN_TOTP_ENCRYPTION_KEY: ${{ secrets.OSN_TOTP_ENCRYPTION_KEY }}
           OSN_TOTP_ENCRYPTION_KEY_PREVIOUS: ${{ secrets.OSN_TOTP_ENCRYPTION_KEY_PREVIOUS }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}

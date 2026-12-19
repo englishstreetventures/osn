@@ -89,7 +89,7 @@ function call(app: App, method: string, path: string, cookie: string | null, bod
 async function claim(app: App, publicId: string): Promise<string> {
   const res = await call(app, "POST", "/api/claim", null, { publicId });
   expect(res.status).toBe(200);
-  return `cire_session=${parseSessionToken(res.headers.get("Set-Cookie"))}`;
+  return `cire_session=${parseSessionToken(res.headers.get("Set-Cookie"), false)}`;
 }
 
 function guestId(db: TestDb, firstName: string): string {

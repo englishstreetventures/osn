@@ -328,10 +328,21 @@ describe("redact", () => {
     }
   });
 
-  it("redacts cire guest PII + the cire_session credential (both spellings)", () => {
+  it("redacts cire & pulse session/tx/removal cookies (host-prefixed and unprefixed) and cire guest PII", () => {
     const input = {
       weddingId: "wed_123",
+      "__Host-cire_session": "ses_raw_256bit",
       cire_session: "ses_raw_256bit",
+      "__Host-cire_org_session": "org_raw_256bit",
+      cire_org_session: "org_raw_256bit",
+      "__Host-cire_oidc_tx": "tx.hmac",
+      cire_oidc_tx: "tx.hmac",
+      "__Host-cire_removal": "rem_tok",
+      cire_removal: "rem_tok",
+      "__Host-pulse_web_session": "pws_raw_256bit",
+      pulse_web_session: "pws_raw_256bit",
+      "__Host-pulse_oidc_tx": "ptx.hmac",
+      pulse_oidc_tx: "ptx.hmac",
       firstName: "Ivy",
       first_name: "Ivy",
       lastName: "Sharma",
@@ -525,7 +536,18 @@ describe("redact", () => {
       "handle",
       "displayname",
       "display_name",
+      "__host-cire_session",
       "cire_session",
+      "__host-cire_org_session",
+      "cire_org_session",
+      "__host-cire_oidc_tx",
+      "cire_oidc_tx",
+      "__host-cire_removal",
+      "cire_removal",
+      "__host-pulse_web_session",
+      "pulse_web_session",
+      "__host-pulse_oidc_tx",
+      "pulse_oidc_tx",
       "firstname",
       "first_name",
       "lastname",

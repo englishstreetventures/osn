@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { it, expect, describe } from "@effect/vitest";
-import { handleHolds, passkeys } from "@osn/db/schema";
+import { handleHolds, passkeys, sessions } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import { EmailError, EmailService, makeLogEmailLive } from "@shared/email";
 import { Temporal } from "@shared/temporal";
@@ -12,6 +12,7 @@ import { now, toDbDate, toEpochSeconds, duration } from "../../src/lib/clock";
 import { makeHeldHandleDigest } from "../../src/lib/handle-hold";
 import { createAuthService } from "../../src/services/auth";
 import * as authConstants from "../../src/services/auth/constants";
+import { hashSessionToken } from "../../src/services/auth/helpers";
 import { createServerMac } from "../../src/services/auth/server-mac";
 import { createDefaultCeremonyStores } from "../../src/services/auth/stores";
 import { createOrganisationService } from "../../src/services/organisation";
@@ -1200,7 +1201,7 @@ describe("two-tier token model", () => {
         profile.handle,
         profile.displayName,
       );
-      expect(tokens.refreshToken).toMatch(/^ses_[0-9a-f]{40}$/);
+      expect(tokens.refreshToken).toMatch(/^ses_[0-9a-f]{64}$/);
     }).pipe(Effect.provide(createTestLayer())),
   );
 
@@ -1233,11 +1234,35 @@ describe("two-tier token model", () => {
       );
       const refreshed = yield* auth.refreshTokens(tokens.refreshToken);
       expect(refreshed.refreshToken).not.toBe(tokens.refreshToken);
-      expect(refreshed.refreshToken).toMatch(/^ses_[0-9a-f]{40}$/);
+      expect(refreshed.refreshToken).toMatch(/^ses_[0-9a-f]{64}$/);
       const { accountId } = yield* auth.verifyRefreshToken(refreshed.refreshToken);
       expect(accountId).toBe(profile.accountId);
       const err = yield* Effect.flip(auth.verifyRefreshToken(tokens.refreshToken));
       expect(err._tag).toBe("AuthError");
+    }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  it.effect("verifyRefreshToken still accepts a pre-existing 160-bit ses_ token row", () =>
+    Effect.gen(function* () {
+      const profile = yield* registerWithPasskey(auth, "legacy160@example.com", "legacy160");
+      const legacyToken = `ses_${"ab".repeat(20)}`;
+      const nowSec = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
+      const { db } = yield* Db;
+      yield* Effect.promise(() =>
+        db.insert(sessions).values({
+          id: hashSessionToken(legacyToken),
+          accountId: profile.accountId,
+          familyId: "sfam_legacy160",
+          expiresAt: nowSec + 3600,
+          createdAt: nowSec,
+          authenticatedAt: nowSec,
+          lastUsedAt: nowSec,
+        }),
+      );
+      const verified = yield* auth.verifyRefreshToken(legacyToken);
+      expect(verified.accountId).toBe(profile.accountId);
+      const rotated = yield* auth.refreshTokens(legacyToken);
+      expect(rotated.refreshToken).toMatch(/^ses_[0-9a-f]{64}$/);
     }).pipe(Effect.provide(createTestLayer())),
   );
 

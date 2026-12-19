@@ -24,7 +24,7 @@ async function setup(rsvpLimit: number) {
     headers: { "Content-Type": "application/json", Origin: ORIGIN },
     body: JSON.stringify({ publicId: "TESTONE-IVY-AA11" }),
   });
-  const cookie = `cire_session=${parseSessionToken(claim.headers.get("Set-Cookie"))}`;
+  const cookie = `cire_session=${parseSessionToken(claim.headers.get("Set-Cookie"), false)}`;
   const ada = db
     .select({ id: guests.id })
     .from(guests)

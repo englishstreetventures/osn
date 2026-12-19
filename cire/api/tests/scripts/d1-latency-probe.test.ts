@@ -267,7 +267,10 @@ describe("probeRequests", () => {
     expect(control.url).toBe("https://api.dev.example.com/api/claim/session");
     expect(query.url).toBe(control.url);
     expect(control.headers).toEqual({ "user-agent": CI_USER_AGENT });
-    expect(query.headers).toEqual({ "user-agent": CI_USER_AGENT, cookie: "cire_session=tok" });
+    expect(query.headers).toEqual({
+      "user-agent": CI_USER_AGENT,
+      cookie: "__Host-cire_session=tok",
+    });
   });
 });
 

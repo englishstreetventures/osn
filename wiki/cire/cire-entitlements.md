@@ -18,7 +18,7 @@ related:
   - "[[cire-invite-builder]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-seating]]"
-last-reviewed: 2026-12-18
+last-reviewed: 2026-12-19
 ---
 # Plan tiers — what a wedding has paid for
 
@@ -464,14 +464,12 @@ The platform owner mints it; any **owner** of a wedding redeems it from Settings
 
 ### The code
 
-A code is a recovery code in form: 16 hex characters in four groups
-(`3f9a-0c1e-b7d2-48aa`), 64 bits from `generateRecoveryCode` in
+A code is a recovery code in form: 32 hex characters in eight groups
+(`3f9a-0c1e-b7d2-48aa-…`), 128 bits from `generateRecoveryCode` in
 `@shared/crypto/recovery`. The owner can type it in any case, with or without
 the dashes or with spaces; `hashRecoveryCode` folds all of those before hashing.
-Only the SHA-256 is stored, so the table holds no code as written. The hash is
-unsalted over 64 bits, so whoever holds a copy of the table, or the mint SQL,
-can still search for codes offline. Treat a D1 export, and the shell history
-the mint SQL was applied from, as you would the codes.
+Only the SHA-256 is stored, so the table holds no code as written. Treat a D1
+export, and the shell history the mint SQL was applied from, as sensitive.
 
 ### Minting
 
@@ -522,8 +520,8 @@ Every unusable code gets the one 404, so a caller guessing codes learns nothing
 about which exist. The two 409s answer only for a live code with a use left,
 so they do tell someone already holding such a code that it is live, without
 spending it. Finding one by guessing is out of reach whatever the limiter
-does: at a million tries a second, one live code takes about 2^63 / 10^6
-seconds, some 290,000 years.
+does: at a million tries a second, one live code takes about 2^127 / 10^6
+seconds, far beyond the age of the universe.
 
 **One D1 batch, one round trip** (`unlockCodeService.redeem`,
 `cire/api/src/services/unlock-codes.ts`). D1 runs a batch as one transaction,

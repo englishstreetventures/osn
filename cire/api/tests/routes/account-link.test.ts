@@ -91,7 +91,7 @@ async function claimCookie(app: ReturnType<typeof createApp>, publicId: string):
     }),
   );
   expect(res.status).toBe(200);
-  const token = parseSessionToken(res.headers.get("Set-Cookie"));
+  const token = parseSessionToken(res.headers.get("Set-Cookie"), false);
   expect(token).not.toBeNull();
   return `cire_session=${token}`;
 }
@@ -155,7 +155,7 @@ async function postLink(
 const requests = (result: string) => counterValue(CIRE_METRICS.accountLinkRequests, { result });
 
 function rotatedCookie(res: Response, prior: string): string {
-  const token = parseSessionToken(res.headers.get("Set-Cookie"));
+  const token = parseSessionToken(res.headers.get("Set-Cookie"), false);
   return token ? `cire_session=${token}` : prior;
 }
 
@@ -189,7 +189,7 @@ describe("POST /api/account/link", () => {
 
     const setCookie = res.headers.get("Set-Cookie");
     expect(setCookie).not.toBeNull();
-    const newToken = parseSessionToken(setCookie);
+    const newToken = parseSessionToken(setCookie, false);
     expect(newToken).not.toBeNull();
     expect(newToken).not.toBe(oldToken);
 

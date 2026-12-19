@@ -74,7 +74,7 @@ async function cookieFor(publicId: string): Promise<string> {
     body: JSON.stringify({ publicId }),
   });
   expect(res.status).toBe(200);
-  return `cire_session=${parseSessionToken(res.headers.get("Set-Cookie"))}`;
+  return `cire_session=${parseSessionToken(res.headers.get("Set-Cookie"), false)}`;
 }
 
 type Reply = { guestId: string; eventId: string; status: string; dietary?: string };

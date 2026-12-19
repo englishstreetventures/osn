@@ -142,7 +142,7 @@ async function organiserWithoutSession(
 async function cookieWrites(mf: Miniflare, stage: Stage): Promise<Record<string, Sent>> {
   const write = (origin: string | undefined) =>
     dispatch(mf, "POST", "/api/organiser/weddings", {
-      cookie: "cire_org_session=k11-not-a-session",
+      cookie: "__Host-cire_org_session=k11-not-a-session",
       "cf-connecting-ip": nextIp(),
       ...(origin === undefined ? {} : { origin }),
     });
@@ -191,7 +191,7 @@ async function seatGate(mf: Miniflare, stage: Stage): Promise<Record<string, Sen
     .run();
   const ask = async (osnProfileId: string) =>
     dispatch(mf, "GET", "/api/organiser/weddings/wed_k11/changes/head", {
-      cookie: `cire_org_session=${await organiserSession(mf, osnProfileId)}`,
+      cookie: `__Host-cire_org_session=${await organiserSession(mf, osnProfileId)}`,
       origin: allowedOrigin(stage),
       "cf-connecting-ip": nextIp(),
     });

@@ -875,7 +875,7 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
                       autocomplete="one-time-code"
                       autocapitalize="none"
                       spellcheck="false"
-                      placeholder="xxxx-xxxx-xxxx-xxxx"
+                      placeholder="xxxx-xxxx-xxxx-xxxx-…"
                       value={code()}
                       onInput={(e) => typed(setCode)(e.currentTarget.value)}
                       required

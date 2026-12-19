@@ -1556,7 +1556,7 @@ describe("auth routes", () => {
       const json = (await res.json()) as { recoveryCodes: string[] };
       expect(json.recoveryCodes).toHaveLength(10);
       for (const c of json.recoveryCodes) {
-        expect(c).toMatch(/^[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}$/);
+        expect(c).toMatch(/^[0-9a-f]{4}(-[0-9a-f]{4}){7}$/);
       }
     });
 
