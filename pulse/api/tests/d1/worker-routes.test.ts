@@ -158,7 +158,7 @@ async function cookieWrites(mf: Miniflare): Promise<Record<string, Sent>> {
   const write = (origin: string | undefined) =>
     send(mf, "DELETE", "/events/k11", {
       headers: {
-        cookie: "pulse_web_session=k11-not-a-session",
+        cookie: "__Host-pulse_web_session=k11-not-a-session",
         ...(origin === undefined ? {} : { origin }),
       },
     });

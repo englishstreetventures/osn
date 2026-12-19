@@ -1,6 +1,7 @@
 ---
 "@cire/api": patch
 "@cire/host": patch
+"@cire/infra": patch
 "@musubi/social": patch
 "@osn/api": patch
 "@osn/auth-ui": patch
