@@ -1919,8 +1919,8 @@ describe("PUT /api/organiser/weddings/:weddingId/hosts/:osnProfileId/run-sheet-s
   it("is what the run-sheet gate resolves on the helper's next read: full, then own", async () => {
     const { db, app } = buildApp();
     seedHostSeat(db, COHOST, "helper");
-    const probe = new Elysia({ aot: false })
-      .resolve(() => ({ osnProfileId: COHOST }))
+    const probe = new Elysia()
+      .derive(() => ({ osnProfileId: COHOST }))
       .group("/weddings/:weddingId", (group) =>
         group
           .use(weddingRunSheet(db))

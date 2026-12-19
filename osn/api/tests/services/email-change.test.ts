@@ -6,6 +6,7 @@ import { eq } from "drizzle-orm";
 import { Effect, Fiber, Layer } from "effect";
 import { beforeAll, vi } from "vitest";
 
+import { now, toEpochSeconds, duration } from "../../src/lib/clock";
 import { createAuthService } from "../../src/services/auth";
 import { createInMemoryAccountCap } from "../../src/services/auth/stores";
 import { makeTestAuthConfig } from "../helpers/auth-config";
@@ -293,7 +294,7 @@ describe("beginEmailChange + completeEmailChange", () => {
     return Effect.gen(function* () {
       const auth = createAuthService({
         ...baseConfig,
-        emailChangeBeginCap: createInMemoryAccountCap(2, 60_000),
+        emailChangeBeginCap: createInMemoryAccountCap(2, duration({ minutes: 1 })),
       });
       const profile = yield* registerWithPasskey(auth, "ec-begincap@example.com", "ecbegincap");
       yield* auth.beginEmailChange(profile.accountId, "ec-begincap-1@example.com");
@@ -334,7 +335,7 @@ describe("beginEmailChange + completeEmailChange", () => {
         email: string;
       };
       expect(row.email).toBe("ec-fault-new@example.com");
-      expect(recipientsOf(captured.notices())).toEqual(["ec-fault@example.com"]);
+      expect(captured.notices()).toEqual([]);
     }).pipe(Effect.provide(layer));
   });
 
@@ -372,7 +373,7 @@ describe("beginEmailChange + completeEmailChange", () => {
         "email_change",
         captured.recorded,
       );
-      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
       const code = yield* confirmedEmailChange(
         auth,
         profile.accountId,
@@ -380,7 +381,7 @@ describe("beginEmailChange + completeEmailChange", () => {
         captured.recorded,
       );
 
-      vi.setSystemTime(Date.now() + 1_001);
+      vi.setSystemTime(now().epochMilliseconds + 1_001);
 
       const err = yield* Effect.flip(
         auth.completeEmailChange(
@@ -505,6 +506,48 @@ describe("beginEmailChange + completeEmailChange", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  for (const [age, refused] of [
+    [604_800, true],
+    [604_801, false],
+  ] as const) {
+    it.effect(
+      `${refused ? "counts" : "no longer counts"} two changes completed ${age} s ago toward the cap`,
+      () => {
+        const { layer, captured, sqlite } = makeEmailCapture();
+        return Effect.gen(function* () {
+          vi.setSystemTime(1_767_225_600_000);
+          const { auth, profile } = yield* setup(
+            `ec-window${age}@example.com`,
+            `ecwindow${age}`,
+            captured,
+          );
+          const completedAt = toEpochSeconds(now()) - age;
+          for (const suffix of ["1", "2"]) {
+            sqlite
+              .query(
+                `INSERT INTO email_changes (id, account_id, previous_email, new_email, completed_at)
+                 VALUES (?, ?, ?, ?, ?)`,
+              )
+              .run(
+                `ech_window${age}_${suffix}`,
+                profile.accountId,
+                `ec-window${age}-old@example.com`,
+                `ec-window${age}-new-${suffix}@example.com`,
+                completedAt,
+              );
+          }
+
+          const begun = yield* Effect.result(
+            auth.beginEmailChange(profile.accountId, `ec-window${age}-next@example.com`),
+          );
+
+          expect(begun._tag).toBe(refused ? "Failure" : "Success");
+          if (begun._tag === "Failure") expect(begun.failure.message).toMatch(/limit reached/i);
+        }).pipe(Effect.provide(layer), Effect.ensuring(Effect.sync(() => vi.useRealTimers())));
+      },
+    );
+  }
+
   it.effect("caps identically regardless of whether the target address is taken", () => {
     const { layer, captured, sqlite } = makeEmailCapture();
     return Effect.gen(function* () {
@@ -515,7 +558,7 @@ describe("beginEmailChange + completeEmailChange", () => {
       );
       yield* registerWithPasskey(auth, "ec-capcollision-taken@example.com", "eccapcollisiontaken");
 
-      const nowSec = Math.floor(Date.now() / 1000);
+      const nowSec = toEpochSeconds(now());
       for (const suffix of ["1", "2"]) {
         sqlite
           .query(
@@ -611,7 +654,7 @@ describe("the change notice", () => {
         "ec-capev-new@example.com",
         captured.recorded,
       );
-      const nowSec = Math.floor(Date.now() / 1000);
+      const nowSec = toEpochSeconds(now());
       for (const suffix of ["1", "2"]) {
         sqlite
           .query(
@@ -733,6 +776,121 @@ describe("the change notice", () => {
   );
 });
 
+describe("a retry that meets its own earlier commit", () => {
+  const OLD = "ec-late@example.com";
+  const NEW = "ec-late-new@example.com";
+
+  const answered = { _tag: "Success", success: { email: NEW } };
+  const failed = { _tag: "Failure", failure: { _tag: "DatabaseError" } };
+
+  for (const [name, earlier, at, fault, outcome, events] of [
+    [
+      "is answered as the change it is when its own record is already there",
+      0,
+      /^update "accounts" set "email"/,
+      null,
+      answered,
+      1,
+    ],
+    [
+      "is answered as the change it is when that commit was the week's last change",
+      1,
+      /^update "accounts" set "email"/,
+      null,
+      answered,
+      1,
+    ],
+    [
+      "is answered as the change it is when that commit lands before the retry counts the week's changes",
+      1,
+      /^select "email" from "accounts"/,
+      null,
+      answered,
+      1,
+    ],
+    [
+      "fails when the database does",
+      0,
+      /^select "email" from "accounts"/,
+      `CREATE TRIGGER fail_record BEFORE INSERT ON email_changes
+         BEGIN SELECT RAISE(ABORT, 'refused by test'); END;`,
+      failed,
+      0,
+    ],
+  ] as const) {
+    it.live(`${name}, and tells the old address once`, () => {
+      const { db, sqlite, email } = createTestLayerWithSqlite();
+      const held = holdQueries(db);
+      const layer = Layer.merge(Layer.succeed(Db, { db: held.db }), email.layer);
+      const notices = () => email.recorded().filter((e) => e.template === "email-changed");
+      return Effect.gen(function* () {
+        const auth = createAuthService(baseConfig);
+        const profile = yield* registerWithPasskey(auth, OLD, "eclate");
+        const { accountId } = profile;
+        for (let n = 0; n < earlier; n += 1) {
+          sqlite.run(
+            `INSERT INTO email_changes (id, account_id, previous_email, new_email, completed_at)
+           VALUES (?, ?, 'was@example.com', 'is@example.com', ?)`,
+            [`ech_earlier_${n}`, accountId, toEpochSeconds(now())],
+          );
+        }
+        const stepUp = mintStepUpToken(auth, accountId, "otp", "email_change");
+        const code = yield* confirmedEmailChange(auth, accountId, NEW, () => email.recorded());
+        const asked: string[] = [];
+        const complete = (token: string) =>
+          settle(
+            auth.completeEmailChange(
+              accountId,
+              profile.id,
+              code.requestId,
+              code.claimSecret,
+              token,
+              NO_LIVE_SESSION,
+              undefined,
+              (id) => Effect.sync(() => void asked.push(id)),
+            ),
+          );
+
+        sqlite.run(
+          `CREATE TRIGGER fail_event BEFORE INSERT ON security_events
+         BEGIN SELECT RAISE(ABORT, 'refused by test'); END;`,
+        );
+        expect((yield* Effect.flip(complete(yield* stepUp)))._tag).toBe("DatabaseError");
+        sqlite.run("DROP TRIGGER fail_event");
+        const stored = sqlite
+          .query<{ id: string; completed_at: number }, [string]>(
+            "SELECT id, completed_at FROM email_changes WHERE new_email = ?",
+          )
+          .get(NEW)!;
+        const setEmail = (address: string) =>
+          sqlite.run("UPDATE accounts SET email = ? WHERE id = ?", [address, accountId]);
+        sqlite.run("DELETE FROM email_changes WHERE id = ?", [stored.id]);
+        setEmail(OLD);
+        const before = notices().length;
+        asked.length = 0;
+
+        const token = yield* stepUp;
+        const step = held.hold(at);
+        const retry = yield* Effect.forkChild(Effect.result(complete(token)));
+        yield* Effect.promise(() => step.reached);
+        setEmail(NEW);
+        sqlite.run(
+          `INSERT INTO email_changes (id, account_id, previous_email, new_email, completed_at)
+         VALUES (?, ?, ?, ?, ?)`,
+          [stored.id, accountId, OLD, NEW, stored.completed_at],
+        );
+        if (fault !== null) sqlite.run(fault);
+        step.release();
+
+        expect(yield* Fiber.join(retry)).toMatchObject(outcome);
+        expect(asked).toEqual([accountId]);
+        expect(recipientsOf(notices().slice(before))).toEqual([OLD]);
+        expect(changeEventsOf(sqlite, accountId)).toBe(events);
+      }).pipe(Effect.provide(layer));
+    });
+  }
+});
+
 describe("the 2-per-7-days cap under concurrent completions", () => {
   function makeHeldEmailCapture() {
     const { db, sqlite, email } = createTestLayerWithSqlite();
@@ -754,7 +912,7 @@ describe("the 2-per-7-days cap under concurrent completions", () => {
       )
       .run(`ech_seed_${id}`, id, "seed-old@example.com", "seed-new@example.com", nowSec());
 
-  const nowSec = () => Math.floor(Date.now() / 1000);
+  const nowSec = () => toEpochSeconds(now());
 
   const changesOf = (
     sqlite: ReturnType<typeof makeHeldEmailCapture>["sqlite"],

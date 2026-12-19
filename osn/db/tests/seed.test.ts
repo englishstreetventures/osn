@@ -15,6 +15,7 @@ import {
   seedProfileRows,
 } from "../src/seed";
 import { applySchema } from "../src/testing";
+import { nowDate } from "./helpers/clock";
 
 function createTestDb() {
   const sqlite = new Database(":memory:");
@@ -24,7 +25,7 @@ function createTestDb() {
 
 describe("buildSeedUsers", () => {
   it("only one multi-account profile is default", () => {
-    const multiProfiles = buildSeedUsers(new Date()).filter((u) =>
+    const multiProfiles = buildSeedUsers(nowDate()).filter((u) =>
       u.id.startsWith("usr_seed_multi_"),
     );
     const defaults = multiProfiles.filter((u) => u.isDefault);
@@ -36,7 +37,7 @@ describe("buildSeedUsers", () => {
 describe("seedProfileRows", () => {
   it("leaves a seeded default plain when its account already has another default", async () => {
     const db = createTestDb();
-    const now = new Date();
+    const now = nowDate();
     await db.insert(schema.accounts).values(buildSeedAccounts(now)).onConflictDoNothing();
     await db.insert(schema.users).values({
       id: "usr_seed_multi_chosen",
@@ -94,7 +95,7 @@ describe("seedDisplayName", () => {
 describe("buildSeedConnections", () => {
   it("no duplicate pairs", () => {
     const pairs = new Set<string>();
-    for (const c of buildSeedConnections(new Date())) {
+    for (const c of buildSeedConnections(nowDate())) {
       const pair = `${c.requesterId}:${c.addresseeId}`;
       expect(pairs.has(pair)).toBe(false);
       pairs.add(pair);
@@ -105,7 +106,7 @@ describe("buildSeedConnections", () => {
 describe("seed idempotency", () => {
   it("inserting all seed data twice does not duplicate rows", async () => {
     const db = createTestDb();
-    const now = new Date();
+    const now = nowDate();
 
     await db.insert(schema.accounts).values(buildSeedAccounts(now)).onConflictDoNothing();
     await db.insert(schema.users).values(buildSeedUsers(now)).onConflictDoNothing();

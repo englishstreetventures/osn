@@ -639,14 +639,16 @@ INSERT OR IGNORE INTO guest_events (guest_id, event_id) VALUES
   ('b0000000-0000-4000-8000-000000000006', '9f7a2c14-1b3d-4e5f-8a01-000000000005');
 
 -- ────────────────────────────────────────────────────────────────────────────
--- Seating chart (2 plans, 3 tables, 6 seats) — the Reception
+-- Seating chart (2 plans, 3 tables, 6 seats, 1 features) — the Reception
 -- ────────────────────────────────────────────────────────────────────────────
 
 -- After the invitations: a seat's foreign key names its guest's invitation
 -- to the event, and its table's event and plan. Every row names its plan.
--- Tables and seats find their plan by query, never by the seed's id alone:
--- the plan a database holds may not be the seed's, and a table naming a plan
--- of another event aborts the import, OR IGNORE or not.
+-- Tables, seats and features find their plan by query, never by the seed's
+-- id alone: the plan a database holds may not be the seed's, and a row naming
+-- a plan of another event aborts the import, OR IGNORE or not. Seats go in
+-- with no chair; the last statement gives each the lowest free one, so a
+-- chart testers rearranged never trips the one-guest-a-chair guard.
 INSERT OR IGNORE INTO seating_plans (
   id, wedding_id, event_id, name,
   selected, created_at, updated_at
@@ -662,7 +664,7 @@ INSERT OR IGNORE INTO seating_plans (
 
 INSERT OR IGNORE INTO seating_tables (
   id, wedding_id, event_id, plan_id, name,
-  capacity, sort_order, created_at, updated_at
+  capacity, sort_order, kind, seats_a, x_cm, y_cm, created_at, updated_at
 ) VALUES
   (
     'stb_c1d2e3f4-0000-4000-8000-000000000001', 'wed_bootstrap', '9f7a2c14-1b3d-4e5f-8a01-000000000004',
@@ -670,7 +672,8 @@ INSERT OR IGNORE INTO seating_tables (
       (SELECT id FROM seating_plans WHERE id = 'spl_c1d2e3f4-0000-4000-8000-000000000001' AND event_id = '9f7a2c14-1b3d-4e5f-8a01-000000000004'),
       (SELECT id FROM seating_plans WHERE event_id = '9f7a2c14-1b3d-4e5f-8a01-000000000004' AND selected = 1)
     ),
-    'Table 1', 8, 0, unixepoch(), unixepoch()
+    'Table 1', 8, 0, 'round', NULL,
+    600, 933, unixepoch(), unixepoch()
   ),
   (
     'stb_c1d2e3f4-0000-4000-8000-000000000002', 'wed_bootstrap', '9f7a2c14-1b3d-4e5f-8a01-000000000004',
@@ -678,7 +681,8 @@ INSERT OR IGNORE INTO seating_tables (
       (SELECT id FROM seating_plans WHERE id = 'spl_c1d2e3f4-0000-4000-8000-000000000001' AND event_id = '9f7a2c14-1b3d-4e5f-8a01-000000000004'),
       (SELECT id FROM seating_plans WHERE event_id = '9f7a2c14-1b3d-4e5f-8a01-000000000004' AND selected = 1)
     ),
-    'Table 2', 10, 1, unixepoch(), unixepoch()
+    'Table 2', 10, 1, 'round', NULL,
+    2200, 933, unixepoch(), unixepoch()
   ),
   (
     'stb_c1d2e3f4-0000-4000-8000-000000000003', 'wed_bootstrap', '9f7a2c14-1b3d-4e5f-8a01-000000000004',
@@ -686,7 +690,8 @@ INSERT OR IGNORE INTO seating_tables (
       (SELECT id FROM seating_plans WHERE id = 'spl_c1d2e3f4-0000-4000-8000-000000000002' AND event_id = '9f7a2c14-1b3d-4e5f-8a01-000000000004'),
       (SELECT id FROM seating_plans WHERE event_id = '9f7a2c14-1b3d-4e5f-8a01-000000000004' AND selected = 1)
     ),
-    'Long table', 20, 0, unixepoch(), unixepoch()
+    'Long table', 20, 0, 'long', 10,
+    NULL, NULL, unixepoch(), unixepoch()
   );
 
 INSERT OR IGNORE INTO seating_assignments (table_id, plan_id, event_id, guest_id, created_at) VALUES
@@ -697,6 +702,49 @@ INSERT OR IGNORE INTO seating_assignments (table_id, plan_id, event_id, guest_id
   ('stb_c1d2e3f4-0000-4000-8000-000000000003', (SELECT plan_id FROM seating_tables WHERE id = 'stb_c1d2e3f4-0000-4000-8000-000000000003'), '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'b0000000-0000-4000-8000-000000000002', unixepoch()),
   ('stb_c1d2e3f4-0000-4000-8000-000000000003', (SELECT plan_id FROM seating_tables WHERE id = 'stb_c1d2e3f4-0000-4000-8000-000000000003'), '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'b0000000-0000-4000-8000-000000000006', unixepoch());
 
+INSERT OR IGNORE INTO seating_features (
+  id, wedding_id, plan_id, kind, name, x_cm, y_cm, width_cm, length_cm, created_at, updated_at
+) VALUES
+  (
+    'sft_c1d2e3f4-0000-4000-8000-000000000001', 'wed_bootstrap',
+    COALESCE(
+      (SELECT id FROM seating_plans WHERE id = 'spl_c1d2e3f4-0000-4000-8000-000000000001' AND event_id = '9f7a2c14-1b3d-4e5f-8a01-000000000004'),
+      (SELECT id FROM seating_plans WHERE event_id = '9f7a2c14-1b3d-4e5f-8a01-000000000004' AND selected = 1)
+    ),
+    'dance', 'Dance floor', 1400, 933, 600, 600,
+    unixepoch(), unixepoch()
+  );
+
+WITH RECURSIVE chair(table_id, n, capacity) AS (
+  SELECT id, 0, capacity FROM seating_tables
+  WHERE wedding_id = 'wed_bootstrap' AND capacity > 0
+  UNION ALL
+  SELECT table_id, n + 1, capacity FROM chair WHERE n + 1 < capacity
+), free_chair AS (
+  SELECT chair.table_id, chair.n,
+    row_number() OVER (PARTITION BY chair.table_id ORDER BY chair.n) AS rank
+  FROM chair
+  WHERE NOT EXISTS (
+    SELECT 1 FROM seating_assignments AS held
+    WHERE held.table_id = chair.table_id AND held.seat = chair.n
+  )
+), waiting AS (
+  SELECT waiting_row.plan_id, waiting_row.guest_id, waiting_row.table_id,
+    row_number() OVER (PARTITION BY waiting_row.table_id ORDER BY waiting_row.guest_id) AS rank
+  FROM seating_assignments AS waiting_row
+  JOIN seating_tables AS waiting_table ON waiting_table.id = waiting_row.table_id
+  WHERE waiting_table.wedding_id = 'wed_bootstrap' AND waiting_row.seat IS NULL
+), pick AS (
+  SELECT waiting.plan_id, waiting.guest_id, free_chair.n
+  FROM waiting
+  JOIN free_chair ON free_chair.table_id = waiting.table_id AND free_chair.rank = waiting.rank
+)
+UPDATE seating_assignments SET seat = pick.n
+FROM pick
+WHERE seating_assignments.plan_id = pick.plan_id
+  AND seating_assignments.guest_id = pick.guest_id
+  AND seating_assignments.seat IS NULL;
+
 -- ────────────────────────────────────────────────────────────────────────────
 -- Replies (10) — the canonical families
 -- ────────────────────────────────────────────────────────────────────────────
@@ -706,7 +754,7 @@ INSERT OR IGNORE INTO seating_assignments (table_id, plan_id, event_id, guest_id
 -- (TESTFOR-JOY-DD44) is deliberately left reply-free — it is the manual smoke-test
 -- code, so its invite must still open on a blank RSVP form.
 INSERT OR IGNORE INTO rsvps (id, guest_id, event_id, status, dietary, dietary_presets, dietary_consent_at, dietary_consent_version, consent_source, created_at) VALUES
-  ('c0000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-000000000001', '9f7a2c14-1b3d-4e5f-8a01-000000000001', 'attending', 'Strictly gluten free, including sauces.', 'gluten,other', unixepoch() - 1814400, '2026-09-17', 'guest', unixepoch() - 1814400),
+  ('c0000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-000000000001', '9f7a2c14-1b3d-4e5f-8a01-000000000001', 'attending', 'Strictly gluten free, including sauces.', 'gluten,other', unixepoch() - 1814400, '2026-12-15', 'guest', unixepoch() - 1814400),
   ('c0000000-0000-4000-8000-000000000002', 'b0000000-0000-4000-8000-000000000001', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 1814400),
   ('c0000000-0000-4000-8000-000000000003', 'b0000000-0000-4000-8000-000000000001', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'maybe', '', '', NULL, NULL, 'guest', unixepoch() - 1814400),
   ('c0000000-0000-4000-8000-000000000004', 'b0000000-0000-4000-8000-000000000002', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', 'vegetarian,egg', unixepoch() - 1209600, 'organiser-2026-10-01', 'organiser_attested', unixepoch() - 1209600),
@@ -714,7 +762,7 @@ INSERT OR IGNORE INTO rsvps (id, guest_id, event_id, status, dietary, dietary_pr
   ('c0000000-0000-4000-8000-000000000006', 'b0000000-0000-4000-8000-000000000003', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'declined', '', '', NULL, NULL, 'guest', unixepoch() - 777600),
   ('c0000000-0000-4000-8000-000000000007', 'b0000000-0000-4000-8000-000000000003', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 777600),
   ('c0000000-0000-4000-8000-000000000008', 'b0000000-0000-4000-8000-000000000004', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'maybe', '', '', NULL, NULL, 'guest', unixepoch() - 259200),
-  ('c0000000-0000-4000-8000-000000000009', 'b0000000-0000-4000-8000-000000000005', '9f7a2c14-1b3d-4e5f-8a01-000000000001', 'attending', 'Please keep preparation separate.', 'nuts,other', unixepoch() - 518400, '2026-09-17', 'guest', unixepoch() - 518400),
+  ('c0000000-0000-4000-8000-000000000009', 'b0000000-0000-4000-8000-000000000005', '9f7a2c14-1b3d-4e5f-8a01-000000000001', 'attending', 'Please keep preparation separate.', 'nuts,other', unixepoch() - 518400, '2026-12-15', 'guest', unixepoch() - 518400),
   ('c0000000-0000-4000-8000-000000000010', 'b0000000-0000-4000-8000-000000000005', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 518400);
 
 -- ────────────────────────────────────────────────────────────────────────────
@@ -2620,7 +2668,7 @@ INSERT OR IGNORE INTO rsvps (
 ) VALUES
   ('c1000000-0000-4000-8000-000000000001', 'b1000000-0000-4000-8000-000000000019', '9f7a2c14-1b3d-4e5f-8a01-000000000001', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 86400),
   ('c1000000-0000-4000-8000-000000000002', 'b1000000-0000-4000-8000-000000000019', '9f7a2c14-1b3d-4e5f-8a01-000000000005', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 86400),
-  ('c1000000-0000-4000-8000-000000000003', 'b1000000-0000-4000-8000-000000000019', '9f7a2c14-1b3d-4e5f-8a01-000000000002', 'attending', '', 'no_alcohol', unixepoch() - 86400, '2026-09-17', 'guest', unixepoch() - 86400),
+  ('c1000000-0000-4000-8000-000000000003', 'b1000000-0000-4000-8000-000000000019', '9f7a2c14-1b3d-4e5f-8a01-000000000002', 'attending', '', 'no_alcohol', unixepoch() - 86400, '2026-12-15', 'guest', unixepoch() - 86400),
   ('c1000000-0000-4000-8000-000000000004', 'b1000000-0000-4000-8000-000000000019', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 86400),
   ('c1000000-0000-4000-8000-000000000005', 'b1000000-0000-4000-8000-000000000019', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 86400),
   ('c1000000-0000-4000-8000-000000000006', 'b1000000-0000-4000-8000-000000000026', '9f7a2c14-1b3d-4e5f-8a01-000000000001', 'maybe', '', '', NULL, NULL, 'guest', unixepoch() - 864000),
@@ -2631,36 +2679,36 @@ INSERT OR IGNORE INTO rsvps (
   ('c1000000-0000-4000-8000-00000000000b', 'b1000000-0000-4000-8000-000000000030', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'declined', '', '', NULL, NULL, 'guest', unixepoch() - 2851200),
   ('c1000000-0000-4000-8000-00000000000c', 'b1000000-0000-4000-8000-000000000031', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 2851200),
   ('c1000000-0000-4000-8000-00000000000d', 'b1000000-0000-4000-8000-000000000032', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'maybe', '', '', NULL, NULL, 'guest', unixepoch() - 2851200),
-  ('c1000000-0000-4000-8000-00000000000e', 'b1000000-0000-4000-8000-000000000053', '9f7a2c14-1b3d-4e5f-8a01-000000000001', 'attending', '', 'gluten', unixepoch() - 259200, '2026-09-17', 'guest', unixepoch() - 259200),
+  ('c1000000-0000-4000-8000-00000000000e', 'b1000000-0000-4000-8000-000000000053', '9f7a2c14-1b3d-4e5f-8a01-000000000001', 'attending', '', 'gluten', unixepoch() - 259200, '2026-12-15', 'guest', unixepoch() - 259200),
   ('c1000000-0000-4000-8000-00000000000f', 'b1000000-0000-4000-8000-000000000053', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 259200),
   ('c1000000-0000-4000-8000-000000000010', 'b1000000-0000-4000-8000-000000000053', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 259200),
-  ('c1000000-0000-4000-8000-000000000011', 'b1000000-0000-4000-8000-000000000054', '9f7a2c14-1b3d-4e5f-8a01-000000000001', 'attending', 'Coeliac — needs a separately prepared plate.', 'gluten,other', unixepoch() - 259200, '2026-09-17', 'guest', unixepoch() - 259200),
+  ('c1000000-0000-4000-8000-000000000011', 'b1000000-0000-4000-8000-000000000054', '9f7a2c14-1b3d-4e5f-8a01-000000000001', 'attending', 'Coeliac — needs a separately prepared plate.', 'gluten,other', unixepoch() - 259200, '2026-12-15', 'guest', unixepoch() - 259200),
   ('c1000000-0000-4000-8000-000000000012', 'b1000000-0000-4000-8000-000000000054', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 259200),
   ('c1000000-0000-4000-8000-000000000013', 'b1000000-0000-4000-8000-000000000054', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 259200),
   ('c1000000-0000-4000-8000-000000000014', 'b1000000-0000-4000-8000-000000000055', '9f7a2c14-1b3d-4e5f-8a01-000000000001', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 259200),
-  ('c1000000-0000-4000-8000-000000000015', 'b1000000-0000-4000-8000-000000000055', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', 'gluten', unixepoch() - 259200, '2026-09-17', 'guest', unixepoch() - 259200),
-  ('c1000000-0000-4000-8000-000000000016', 'b1000000-0000-4000-8000-000000000055', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'attending', 'Two toddler meals if that is possible.', 'other', unixepoch() - 259200, '2026-09-17', 'guest', unixepoch() - 259200),
+  ('c1000000-0000-4000-8000-000000000015', 'b1000000-0000-4000-8000-000000000055', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', 'gluten', unixepoch() - 259200, '2026-12-15', 'guest', unixepoch() - 259200),
+  ('c1000000-0000-4000-8000-000000000016', 'b1000000-0000-4000-8000-000000000055', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'attending', 'Two toddler meals if that is possible.', 'other', unixepoch() - 259200, '2026-12-15', 'guest', unixepoch() - 259200),
   ('c1000000-0000-4000-8000-000000000017', 'b1000000-0000-4000-8000-00000000006c', '9f7a2c14-1b3d-4e5f-8a01-000000000001', 'maybe', '', '', NULL, NULL, 'guest', unixepoch() - 3888000),
   ('c1000000-0000-4000-8000-000000000018', 'b1000000-0000-4000-8000-00000000006c', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 3888000),
   ('c1000000-0000-4000-8000-000000000019', 'b1000000-0000-4000-8000-00000000006d', '9f7a2c14-1b3d-4e5f-8a01-000000000001', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 3888000),
   ('c1000000-0000-4000-8000-00000000001a', 'b1000000-0000-4000-8000-00000000006d', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 3888000),
-  ('c1000000-0000-4000-8000-00000000001b', 'b1000000-0000-4000-8000-00000000006e', '9f7a2c14-1b3d-4e5f-8a01-000000000001', 'attending', '', 'dairy', unixepoch() - 3888000, '2026-09-17', 'guest', unixepoch() - 3888000),
+  ('c1000000-0000-4000-8000-00000000001b', 'b1000000-0000-4000-8000-00000000006e', '9f7a2c14-1b3d-4e5f-8a01-000000000001', 'attending', '', 'dairy', unixepoch() - 3888000, '2026-12-15', 'guest', unixepoch() - 3888000),
   ('c1000000-0000-4000-8000-00000000001c', 'b1000000-0000-4000-8000-00000000006e', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'maybe', '', '', NULL, NULL, 'guest', unixepoch() - 3888000),
   ('c1000000-0000-4000-8000-00000000001d', 'b1000000-0000-4000-8000-00000000006f', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 2332800),
   ('c1000000-0000-4000-8000-00000000001e', 'b1000000-0000-4000-8000-000000000070', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 2332800),
   ('c1000000-0000-4000-8000-00000000001f', 'b1000000-0000-4000-8000-000000000071', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'declined', '', '', NULL, NULL, 'guest', unixepoch() - 2332800),
   ('c1000000-0000-4000-8000-000000000020', 'b1000000-0000-4000-8000-000000000072', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 2332800),
-  ('c1000000-0000-4000-8000-000000000021', 'b1000000-0000-4000-8000-000000000073', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'attending', 'Lactose intolerant — a little butter is fine.', 'dairy,other', unixepoch() - 2332800, '2026-09-17', 'guest', unixepoch() - 2332800),
+  ('c1000000-0000-4000-8000-000000000021', 'b1000000-0000-4000-8000-000000000073', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'attending', 'Lactose intolerant — a little butter is fine.', 'dairy,other', unixepoch() - 2332800, '2026-12-15', 'guest', unixepoch() - 2332800),
   ('c1000000-0000-4000-8000-000000000022', 'b1000000-0000-4000-8000-000000000082', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 2246400),
   ('c1000000-0000-4000-8000-000000000023', 'b1000000-0000-4000-8000-000000000082', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'declined', '', '', NULL, NULL, 'guest', unixepoch() - 2246400),
-  ('c1000000-0000-4000-8000-000000000024', 'b1000000-0000-4000-8000-000000000083', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', 'Low salt, on doctor''s orders.', 'other', unixepoch() - 2246400, '2026-09-17', 'guest', unixepoch() - 2246400),
+  ('c1000000-0000-4000-8000-000000000024', 'b1000000-0000-4000-8000-000000000083', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', 'Low salt, on doctor''s orders.', 'other', unixepoch() - 2246400, '2026-12-15', 'guest', unixepoch() - 2246400),
   ('c1000000-0000-4000-8000-000000000025', 'b1000000-0000-4000-8000-000000000083', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 2246400),
   ('c1000000-0000-4000-8000-000000000026', 'b1000000-0000-4000-8000-000000000090', '9f7a2c14-1b3d-4e5f-8a01-000000000001', 'declined', '', '', NULL, NULL, 'guest', unixepoch() - 3196800),
   ('c1000000-0000-4000-8000-000000000027', 'b1000000-0000-4000-8000-000000000090', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 3196800),
   ('c1000000-0000-4000-8000-000000000028', 'b1000000-0000-4000-8000-000000000091', '9f7a2c14-1b3d-4e5f-8a01-000000000001', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 3196800),
   ('c1000000-0000-4000-8000-000000000029', 'b1000000-0000-4000-8000-000000000091', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'maybe', '', '', NULL, NULL, 'guest', unixepoch() - 3196800),
   ('c1000000-0000-4000-8000-00000000002a', 'b1000000-0000-4000-8000-000000000092', '9f7a2c14-1b3d-4e5f-8a01-000000000001', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 3196800),
-  ('c1000000-0000-4000-8000-00000000002b', 'b1000000-0000-4000-8000-000000000092', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', 'no_alcohol', unixepoch() - 3196800, '2026-09-17', 'guest', unixepoch() - 3196800),
+  ('c1000000-0000-4000-8000-00000000002b', 'b1000000-0000-4000-8000-000000000092', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', 'no_alcohol', unixepoch() - 3196800, '2026-12-15', 'guest', unixepoch() - 3196800),
   ('c1000000-0000-4000-8000-00000000002c', 'b1000000-0000-4000-8000-0000000000af', '9f7a2c14-1b3d-4e5f-8a01-000000000002', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 1641600),
   ('c1000000-0000-4000-8000-00000000002d', 'b1000000-0000-4000-8000-0000000000af', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 1641600),
   ('c1000000-0000-4000-8000-00000000002e', 'b1000000-0000-4000-8000-0000000000af', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'maybe', '', '', NULL, NULL, 'guest', unixepoch() - 1641600),
@@ -2668,7 +2716,7 @@ INSERT OR IGNORE INTO rsvps (
   ('c1000000-0000-4000-8000-000000000030', 'b1000000-0000-4000-8000-0000000000b0', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 1641600),
   ('c1000000-0000-4000-8000-000000000031', 'b1000000-0000-4000-8000-0000000000b0', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 1641600),
   ('c1000000-0000-4000-8000-000000000032', 'b1000000-0000-4000-8000-0000000000b1', '9f7a2c14-1b3d-4e5f-8a01-000000000002', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 1641600),
-  ('c1000000-0000-4000-8000-000000000033', 'b1000000-0000-4000-8000-0000000000b1', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', 'no_pork', unixepoch() - 1641600, '2026-09-17', 'guest', unixepoch() - 1641600),
+  ('c1000000-0000-4000-8000-000000000033', 'b1000000-0000-4000-8000-0000000000b1', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', 'no_pork', unixepoch() - 1641600, '2026-12-15', 'guest', unixepoch() - 1641600),
   ('c1000000-0000-4000-8000-000000000034', 'b1000000-0000-4000-8000-0000000000b1', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 1641600),
   ('c1000000-0000-4000-8000-000000000035', 'b1000000-0000-4000-8000-0000000000b2', '9f7a2c14-1b3d-4e5f-8a01-000000000002', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 1641600),
   ('c1000000-0000-4000-8000-000000000036', 'b1000000-0000-4000-8000-0000000000b2', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 1641600),
@@ -2678,13 +2726,13 @@ INSERT OR IGNORE INTO rsvps (
   ('c1000000-0000-4000-8000-00000000003a', 'b1000000-0000-4000-8000-0000000000b3', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 1641600),
   ('c1000000-0000-4000-8000-00000000003b', 'b1000000-0000-4000-8000-0000000000bd', '9f7a2c14-1b3d-4e5f-8a01-000000000001', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 3542400),
   ('c1000000-0000-4000-8000-00000000003c', 'b1000000-0000-4000-8000-0000000000bd', '9f7a2c14-1b3d-4e5f-8a01-000000000005', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 3542400),
-  ('c1000000-0000-4000-8000-00000000003d', 'b1000000-0000-4000-8000-0000000000bd', '9f7a2c14-1b3d-4e5f-8a01-000000000002', 'attending', 'No onion or garlic.', 'vegetarian,other', unixepoch() - 3542400, '2026-09-17', 'guest', unixepoch() - 3542400),
+  ('c1000000-0000-4000-8000-00000000003d', 'b1000000-0000-4000-8000-0000000000bd', '9f7a2c14-1b3d-4e5f-8a01-000000000002', 'attending', 'No onion or garlic.', 'vegetarian,other', unixepoch() - 3542400, '2026-12-15', 'guest', unixepoch() - 3542400),
   ('c1000000-0000-4000-8000-00000000003e', 'b1000000-0000-4000-8000-0000000000bd', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 3542400),
   ('c1000000-0000-4000-8000-00000000003f', 'b1000000-0000-4000-8000-0000000000bd', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 3542400),
-  ('c1000000-0000-4000-8000-000000000040', 'b1000000-0000-4000-8000-0000000000f2', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', 'gluten', unixepoch() - 1814400, '2026-09-17', 'guest', unixepoch() - 1814400),
+  ('c1000000-0000-4000-8000-000000000040', 'b1000000-0000-4000-8000-0000000000f2', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', 'gluten', unixepoch() - 1814400, '2026-12-15', 'guest', unixepoch() - 1814400),
   ('c1000000-0000-4000-8000-000000000041', 'b1000000-0000-4000-8000-0000000000f2', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 1814400),
-  ('c1000000-0000-4000-8000-000000000042', 'b1000000-0000-4000-8000-0000000000f3', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', 'Two toddler meals if that is possible.', 'other', unixepoch() - 1814400, '2026-09-17', 'guest', unixepoch() - 1814400),
-  ('c1000000-0000-4000-8000-000000000043', 'b1000000-0000-4000-8000-0000000000f4', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', 'gluten', unixepoch() - 1814400, '2026-09-17', 'guest', unixepoch() - 1814400),
+  ('c1000000-0000-4000-8000-000000000042', 'b1000000-0000-4000-8000-0000000000f3', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', 'Two toddler meals if that is possible.', 'other', unixepoch() - 1814400, '2026-12-15', 'guest', unixepoch() - 1814400),
+  ('c1000000-0000-4000-8000-000000000043', 'b1000000-0000-4000-8000-0000000000f4', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', 'gluten', unixepoch() - 1814400, '2026-12-15', 'guest', unixepoch() - 1814400),
   ('c1000000-0000-4000-8000-000000000044', 'b1000000-0000-4000-8000-0000000000f4', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 1814400),
   ('c1000000-0000-4000-8000-000000000045', 'b1000000-0000-4000-8000-0000000000f5', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'declined', '', '', NULL, NULL, 'guest', unixepoch() - 1814400),
   ('c1000000-0000-4000-8000-000000000046', 'b1000000-0000-4000-8000-0000000000f5', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 1814400),
@@ -2694,10 +2742,10 @@ INSERT OR IGNORE INTO rsvps (
   ('c1000000-0000-4000-8000-00000000004a', 'b1000000-0000-4000-8000-0000000000f7', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 1814400),
   ('c1000000-0000-4000-8000-00000000004b', 'b1000000-0000-4000-8000-000000000104', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 2505600),
   ('c1000000-0000-4000-8000-00000000004c', 'b1000000-0000-4000-8000-000000000104', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'maybe', '', '', NULL, NULL, 'guest', unixepoch() - 2505600),
-  ('c1000000-0000-4000-8000-00000000004d', 'b1000000-0000-4000-8000-000000000105', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', 'vegetarian', unixepoch() - 2505600, '2026-09-17', 'guest', unixepoch() - 2505600),
+  ('c1000000-0000-4000-8000-00000000004d', 'b1000000-0000-4000-8000-000000000105', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', 'vegetarian', unixepoch() - 2505600, '2026-12-15', 'guest', unixepoch() - 2505600),
   ('c1000000-0000-4000-8000-00000000004e', 'b1000000-0000-4000-8000-000000000105', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 2505600),
   ('c1000000-0000-4000-8000-00000000004f', 'b1000000-0000-4000-8000-000000000106', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 2505600),
-  ('c1000000-0000-4000-8000-000000000050', 'b1000000-0000-4000-8000-000000000106', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'attending', 'Two toddler meals if that is possible.', 'other', unixepoch() - 2505600, '2026-09-17', 'guest', unixepoch() - 2505600),
+  ('c1000000-0000-4000-8000-000000000050', 'b1000000-0000-4000-8000-000000000106', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'attending', 'Two toddler meals if that is possible.', 'other', unixepoch() - 2505600, '2026-12-15', 'guest', unixepoch() - 2505600),
   ('c1000000-0000-4000-8000-000000000051', 'b1000000-0000-4000-8000-000000000114', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', '', NULL, NULL, 'organiser_attested', unixepoch() - 3801600),
   ('c1000000-0000-4000-8000-000000000052', 'b1000000-0000-4000-8000-000000000114', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'attending', '', '', NULL, NULL, 'organiser_attested', unixepoch() - 3801600),
   ('c1000000-0000-4000-8000-000000000053', 'b1000000-0000-4000-8000-000000000115', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', '', NULL, NULL, 'organiser_attested', unixepoch() - 3801600),
@@ -2720,10 +2768,10 @@ INSERT OR IGNORE INTO rsvps (
   ('c1000000-0000-4000-8000-000000000064', 'b1000000-0000-4000-8000-000000000142', '9f7a2c14-1b3d-4e5f-8a01-000000000001', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 2073600),
   ('c1000000-0000-4000-8000-000000000065', 'b1000000-0000-4000-8000-000000000142', '9f7a2c14-1b3d-4e5f-8a01-000000000005', 'declined', '', '', NULL, NULL, 'guest', unixepoch() - 2073600),
   ('c1000000-0000-4000-8000-000000000066', 'b1000000-0000-4000-8000-000000000142', '9f7a2c14-1b3d-4e5f-8a01-000000000002', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 2073600),
-  ('c1000000-0000-4000-8000-000000000067', 'b1000000-0000-4000-8000-000000000142', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', 'shellfish', unixepoch() - 2073600, '2026-09-17', 'guest', unixepoch() - 2073600),
+  ('c1000000-0000-4000-8000-000000000067', 'b1000000-0000-4000-8000-000000000142', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', 'shellfish', unixepoch() - 2073600, '2026-12-15', 'guest', unixepoch() - 2073600),
   ('c1000000-0000-4000-8000-000000000068', 'b1000000-0000-4000-8000-000000000142', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 2073600),
   ('c1000000-0000-4000-8000-000000000069', 'b1000000-0000-4000-8000-000000000148', '9f7a2c14-1b3d-4e5f-8a01-000000000001', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 3628800),
-  ('c1000000-0000-4000-8000-00000000006a', 'b1000000-0000-4000-8000-000000000148', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', 'Airborne is fine, contact is not.', 'nuts,other', unixepoch() - 3628800, '2026-09-17', 'guest', unixepoch() - 3628800),
+  ('c1000000-0000-4000-8000-00000000006a', 'b1000000-0000-4000-8000-000000000148', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', 'Airborne is fine, contact is not.', 'nuts,other', unixepoch() - 3628800, '2026-12-15', 'guest', unixepoch() - 3628800),
   ('c1000000-0000-4000-8000-00000000006b', 'b1000000-0000-4000-8000-000000000155', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'maybe', '', '', NULL, NULL, 'guest', unixepoch() - 777600),
   ('c1000000-0000-4000-8000-00000000006c', 'b1000000-0000-4000-8000-000000000156', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'declined', '', '', NULL, NULL, 'guest', unixepoch() - 777600),
   ('c1000000-0000-4000-8000-00000000006d', 'b1000000-0000-4000-8000-00000000015c', '9f7a2c14-1b3d-4e5f-8a01-000000000001', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 1555200),
@@ -2735,30 +2783,30 @@ INSERT OR IGNORE INTO rsvps (
   ('c1000000-0000-4000-8000-000000000073', 'b1000000-0000-4000-8000-00000000015e', '9f7a2c14-1b3d-4e5f-8a01-000000000001', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 1555200),
   ('c1000000-0000-4000-8000-000000000074', 'b1000000-0000-4000-8000-00000000015e', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 1555200),
   ('c1000000-0000-4000-8000-000000000075', 'b1000000-0000-4000-8000-00000000015e', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'declined', '', '', NULL, NULL, 'guest', unixepoch() - 1555200),
-  ('c1000000-0000-4000-8000-000000000076', 'b1000000-0000-4000-8000-00000000015f', '9f7a2c14-1b3d-4e5f-8a01-000000000001', 'attending', '', 'dairy', unixepoch() - 1555200, '2026-09-17', 'guest', unixepoch() - 1555200),
+  ('c1000000-0000-4000-8000-000000000076', 'b1000000-0000-4000-8000-00000000015f', '9f7a2c14-1b3d-4e5f-8a01-000000000001', 'attending', '', 'dairy', unixepoch() - 1555200, '2026-12-15', 'guest', unixepoch() - 1555200),
   ('c1000000-0000-4000-8000-000000000077', 'b1000000-0000-4000-8000-00000000015f', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'declined', '', '', NULL, NULL, 'guest', unixepoch() - 1555200),
   ('c1000000-0000-4000-8000-000000000078', 'b1000000-0000-4000-8000-00000000015f', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'maybe', '', '', NULL, NULL, 'guest', unixepoch() - 1555200),
   ('c1000000-0000-4000-8000-000000000079', 'b1000000-0000-4000-8000-000000000160', '9f7a2c14-1b3d-4e5f-8a01-000000000001', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 1555200),
   ('c1000000-0000-4000-8000-00000000007a', 'b1000000-0000-4000-8000-000000000160', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 1555200),
   ('c1000000-0000-4000-8000-00000000007b', 'b1000000-0000-4000-8000-000000000160', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'declined', '', '', NULL, NULL, 'guest', unixepoch() - 1555200),
-  ('c1000000-0000-4000-8000-00000000007c', 'b1000000-0000-4000-8000-000000000161', '9f7a2c14-1b3d-4e5f-8a01-000000000001', 'attending', 'Low salt, on doctor''s orders.', 'other', unixepoch() - 3542400, '2026-09-17', 'guest', unixepoch() - 3542400),
+  ('c1000000-0000-4000-8000-00000000007c', 'b1000000-0000-4000-8000-000000000161', '9f7a2c14-1b3d-4e5f-8a01-000000000001', 'attending', 'Low salt, on doctor''s orders.', 'other', unixepoch() - 3542400, '2026-12-15', 'guest', unixepoch() - 3542400),
   ('c1000000-0000-4000-8000-00000000007d', 'b1000000-0000-4000-8000-000000000161', '9f7a2c14-1b3d-4e5f-8a01-000000000005', 'declined', '', '', NULL, NULL, 'guest', unixepoch() - 3542400),
-  ('c1000000-0000-4000-8000-00000000007e', 'b1000000-0000-4000-8000-000000000161', '9f7a2c14-1b3d-4e5f-8a01-000000000002', 'attending', '', 'vegetarian', unixepoch() - 3542400, '2026-09-17', 'guest', unixepoch() - 3542400),
-  ('c1000000-0000-4000-8000-00000000007f', 'b1000000-0000-4000-8000-000000000161', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', 'Low salt, on doctor''s orders.', 'other', unixepoch() - 3542400, '2026-09-17', 'guest', unixepoch() - 3542400),
+  ('c1000000-0000-4000-8000-00000000007e', 'b1000000-0000-4000-8000-000000000161', '9f7a2c14-1b3d-4e5f-8a01-000000000002', 'attending', '', 'vegetarian', unixepoch() - 3542400, '2026-12-15', 'guest', unixepoch() - 3542400),
+  ('c1000000-0000-4000-8000-00000000007f', 'b1000000-0000-4000-8000-000000000161', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', 'Low salt, on doctor''s orders.', 'other', unixepoch() - 3542400, '2026-12-15', 'guest', unixepoch() - 3542400),
   ('c1000000-0000-4000-8000-000000000080', 'b1000000-0000-4000-8000-000000000161', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'declined', '', '', NULL, NULL, 'guest', unixepoch() - 3542400),
-  ('c1000000-0000-4000-8000-000000000081', 'b1000000-0000-4000-8000-000000000162', '9f7a2c14-1b3d-4e5f-8a01-000000000001', 'attending', 'Coeliac — needs a separately prepared plate.', 'gluten,other', unixepoch() - 3542400, '2026-09-17', 'guest', unixepoch() - 3542400),
-  ('c1000000-0000-4000-8000-000000000082', 'b1000000-0000-4000-8000-000000000162', '9f7a2c14-1b3d-4e5f-8a01-000000000005', 'attending', '', 'shellfish', unixepoch() - 3542400, '2026-09-17', 'guest', unixepoch() - 3542400),
+  ('c1000000-0000-4000-8000-000000000081', 'b1000000-0000-4000-8000-000000000162', '9f7a2c14-1b3d-4e5f-8a01-000000000001', 'attending', 'Coeliac — needs a separately prepared plate.', 'gluten,other', unixepoch() - 3542400, '2026-12-15', 'guest', unixepoch() - 3542400),
+  ('c1000000-0000-4000-8000-000000000082', 'b1000000-0000-4000-8000-000000000162', '9f7a2c14-1b3d-4e5f-8a01-000000000005', 'attending', '', 'shellfish', unixepoch() - 3542400, '2026-12-15', 'guest', unixepoch() - 3542400),
   ('c1000000-0000-4000-8000-000000000083', 'b1000000-0000-4000-8000-000000000162', '9f7a2c14-1b3d-4e5f-8a01-000000000002', 'declined', '', '', NULL, NULL, 'guest', unixepoch() - 3542400),
   ('c1000000-0000-4000-8000-000000000084', 'b1000000-0000-4000-8000-000000000162', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'declined', '', '', NULL, NULL, 'guest', unixepoch() - 3542400),
   ('c1000000-0000-4000-8000-000000000085', 'b1000000-0000-4000-8000-000000000162', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 3542400),
   ('c1000000-0000-4000-8000-000000000086', 'b1000000-0000-4000-8000-000000000167', '9f7a2c14-1b3d-4e5f-8a01-000000000001', 'maybe', '', '', NULL, NULL, 'guest', unixepoch() - 345600),
-  ('c1000000-0000-4000-8000-000000000087', 'b1000000-0000-4000-8000-000000000167', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', 'shellfish', unixepoch() - 345600, '2026-09-17', 'guest', unixepoch() - 345600),
-  ('c1000000-0000-4000-8000-000000000088', 'b1000000-0000-4000-8000-000000000168', '9f7a2c14-1b3d-4e5f-8a01-000000000001', 'attending', 'Low salt, on doctor''s orders.', 'other', unixepoch() - 345600, '2026-09-17', 'guest', unixepoch() - 345600),
-  ('c1000000-0000-4000-8000-000000000089', 'b1000000-0000-4000-8000-000000000168', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', 'Two toddler meals if that is possible.', 'other', unixepoch() - 345600, '2026-09-17', 'guest', unixepoch() - 345600),
+  ('c1000000-0000-4000-8000-000000000087', 'b1000000-0000-4000-8000-000000000167', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', 'shellfish', unixepoch() - 345600, '2026-12-15', 'guest', unixepoch() - 345600),
+  ('c1000000-0000-4000-8000-000000000088', 'b1000000-0000-4000-8000-000000000168', '9f7a2c14-1b3d-4e5f-8a01-000000000001', 'attending', 'Low salt, on doctor''s orders.', 'other', unixepoch() - 345600, '2026-12-15', 'guest', unixepoch() - 345600),
+  ('c1000000-0000-4000-8000-000000000089', 'b1000000-0000-4000-8000-000000000168', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', 'Two toddler meals if that is possible.', 'other', unixepoch() - 345600, '2026-12-15', 'guest', unixepoch() - 345600),
   ('c1000000-0000-4000-8000-00000000008a', 'b1000000-0000-4000-8000-000000000195', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 2246400),
-  ('c1000000-0000-4000-8000-00000000008b', 'b1000000-0000-4000-8000-000000000196', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', 'dairy', unixepoch() - 2246400, '2026-09-17', 'guest', unixepoch() - 2246400),
+  ('c1000000-0000-4000-8000-00000000008b', 'b1000000-0000-4000-8000-000000000196', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', 'dairy', unixepoch() - 2246400, '2026-12-15', 'guest', unixepoch() - 2246400),
   ('c1000000-0000-4000-8000-00000000008c', 'b1000000-0000-4000-8000-000000000199', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'maybe', '', '', NULL, NULL, 'guest', unixepoch() - 3628800),
-  ('c1000000-0000-4000-8000-00000000008d', 'b1000000-0000-4000-8000-00000000019a', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', 'Lactose intolerant — a little butter is fine.', 'dairy,other', unixepoch() - 3628800, '2026-09-17', 'guest', unixepoch() - 3628800),
+  ('c1000000-0000-4000-8000-00000000008d', 'b1000000-0000-4000-8000-00000000019a', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', 'Lactose intolerant — a little butter is fine.', 'dairy,other', unixepoch() - 3628800, '2026-12-15', 'guest', unixepoch() - 3628800),
   ('c1000000-0000-4000-8000-00000000008e', 'b1000000-0000-4000-8000-00000000019a', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'declined', '', '', NULL, NULL, 'guest', unixepoch() - 3628800),
   ('c1000000-0000-4000-8000-00000000008f', 'b1000000-0000-4000-8000-00000000019b', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 3628800),
   ('c1000000-0000-4000-8000-000000000090', 'b1000000-0000-4000-8000-00000000019b', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'declined', '', '', NULL, NULL, 'guest', unixepoch() - 3628800),
@@ -2768,11 +2816,11 @@ INSERT OR IGNORE INTO rsvps (
   ('c1000000-0000-4000-8000-000000000094', 'b1000000-0000-4000-8000-0000000001ab', '9f7a2c14-1b3d-4e5f-8a01-000000000001', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 864000),
   ('c1000000-0000-4000-8000-000000000095', 'b1000000-0000-4000-8000-0000000001ab', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 864000),
   ('c1000000-0000-4000-8000-000000000096', 'b1000000-0000-4000-8000-0000000001ab', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 864000),
-  ('c1000000-0000-4000-8000-000000000097', 'b1000000-0000-4000-8000-0000000001cb', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', 'pescatarian', unixepoch() - 2851200, '2026-09-17', 'guest', unixepoch() - 2851200),
+  ('c1000000-0000-4000-8000-000000000097', 'b1000000-0000-4000-8000-0000000001cb', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', 'pescatarian', unixepoch() - 2851200, '2026-12-15', 'guest', unixepoch() - 2851200),
   ('c1000000-0000-4000-8000-000000000098', 'b1000000-0000-4000-8000-0000000001cb', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 2851200),
-  ('c1000000-0000-4000-8000-000000000099', 'b1000000-0000-4000-8000-0000000001cc', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', 'shellfish', unixepoch() - 2851200, '2026-09-17', 'guest', unixepoch() - 2851200),
+  ('c1000000-0000-4000-8000-000000000099', 'b1000000-0000-4000-8000-0000000001cc', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', 'shellfish', unixepoch() - 2851200, '2026-12-15', 'guest', unixepoch() - 2851200),
   ('c1000000-0000-4000-8000-00000000009a', 'b1000000-0000-4000-8000-0000000001cc', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'declined', '', '', NULL, NULL, 'guest', unixepoch() - 2851200),
   ('c1000000-0000-4000-8000-00000000009b', 'b1000000-0000-4000-8000-0000000001cd', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 2851200),
-  ('c1000000-0000-4000-8000-00000000009c', 'b1000000-0000-4000-8000-0000000001cd', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'attending', '', 'pescatarian', unixepoch() - 2851200, '2026-09-17', 'guest', unixepoch() - 2851200),
+  ('c1000000-0000-4000-8000-00000000009c', 'b1000000-0000-4000-8000-0000000001cd', '9f7a2c14-1b3d-4e5f-8a01-000000000004', 'attending', '', 'pescatarian', unixepoch() - 2851200, '2026-12-15', 'guest', unixepoch() - 2851200),
   ('c1000000-0000-4000-8000-00000000009d', 'b1000000-0000-4000-8000-0000000001d1', '9f7a2c14-1b3d-4e5f-8a01-000000000001', 'maybe', '', '', NULL, NULL, 'guest', unixepoch() - 1209600),
   ('c1000000-0000-4000-8000-00000000009e', 'b1000000-0000-4000-8000-0000000001d1', '9f7a2c14-1b3d-4e5f-8a01-000000000003', 'attending', '', '', NULL, NULL, 'guest', unixepoch() - 1209600);

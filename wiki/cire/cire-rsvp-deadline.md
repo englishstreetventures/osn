@@ -7,7 +7,8 @@ related:
   - "[[cire-auth]]"
   - "[[cire-budget]]"
   - "[[cire-invite-designs]]"
-last-reviewed: 2026-12-09
+  - "[[cire-rsvp-questions]]"
+last-reviewed: 2026-12-15
 ---
 # RSVP deadline
 
@@ -73,8 +74,8 @@ Locking guests out of an invite because of a data problem is the worse failure. 
 
 | Path | Gated? | Why |
 |---|---|---|
-| `POST /api/rsvp` (guest invite) | **Yes** — 403 `{ "error": "rsvp_closed" }` | The point of the feature. |
-| `PUT …/guests/:guestId/rsvps/:eventId` (organiser-recorded) | **No** | A phone/paper reply arriving after the date is exactly the case the deadline creates. The organiser set the date; they can answer for it. |
+| `POST /api/rsvp` (guest invite) | **Yes** — 403 `{ "error": "rsvp_closed" }` | The point of the feature. Meals and answers to the couple's questions ride the same request, so they close with it ([[cire-rsvp-questions]]). |
+| `PUT …/guests/:guestId/rsvps/:eventId` (organiser-recorded) | **No** | A phone/paper reply arriving after the date is exactly the case the deadline creates. The organiser set the date; they can answer for it, the couple's questions included. |
 | Host-preview family | Already 403 | Preview sessions never write real RSVP data, deadline or not. |
 | `PUT` / `DELETE /api/plus-one/:guestId` (the household's plus-one) | **Yes** — 403 `rsvp_closed` | Same predicate and instant as the reply: the plus-one prompt locks when the replies do ([[cire-plus-ones]]). |
 | `PUT …/plus-one` permission routes (organiser) | **No** | Same reasoning as the organiser-recorded reply. |
@@ -84,7 +85,7 @@ Locking guests out of an invite because of a data problem is the worse failure. 
 
 Enforcement lives on the **write**, not only in the UI: a stale tab, or anything talking to the API directly, must not be able to slip a late reply in. The route reads the deadline in the same join it already makes for the family's `kind`, so the gate costs no extra round-trip — and **fails closed on a zero-row join**, since both gates read that one result and optional chaining would have made a missing row answer "allow" to each of them.
 
-`cire.rsvp.blocked{reason}` counts refusals — `deadline` or `preview`. The plus-one routes count theirs on `cire.plus_one.blocked{reason}`.
+`cire.rsvp.blocked{reason}` counts the route's refusals, `deadline` and `preview` among them. The plus-one routes count theirs on `cire.plus_one.blocked{reason}`.
 
 ---
 
@@ -153,7 +154,7 @@ One verdict drives **four** surfaces, in both the `classic` and `gala` designs:
    The badge is a plain `<span>` after the `<h3>`, never inside it — inside, it would rename the heading for anyone moving by headings — with no live region of its own: the notice above already announces. It wears the notice's closed treatment (hairline border, muted ink, no tint).
 
    The button can unmount while it holds focus: the deadline passes with it focused, or passes while the sheet is open over it, in which case the sheet returns focus to an opener that is gone when it closes. Either way `EventCard` moves focus to Event details, and only when focus has fallen to `<body>`.
-4. **The event sheet** ([[cire-invite-designs#The event sheet]]) — its RSVP form goes read-only: no submit button at all, the dismiss button says "Close", and the title reads "Your RSVP" in place of "Respond". Each member's answer on file is written out — "Attending", "Not attending", "Not decided" for a stored "maybe", "No reply" — in place of the two answer buttons, since with nothing left to press, which greyed button is lit would show the answer by colour alone. The dietary choices stay on show, disabled, for every member whose reply on file is not a decline — a stored "maybe" included, since the caterers' sheet blanks only declines. The view reads the replies on file alone: edits left unsaved when the deadline passes under an open form are dropped. The consent and plus-one attestation boxes give way to one line, "Dietary requirements on file are shared with the caterers for this wedding", shown when any such reply carries dietary data, with the privacy-notice link: a box that cannot be pressed reads as the record, and its unticked default would misstate consent recorded on another basis (a row the couple entered, an earlier wording). A household with a reply reaches it from the card's "RSVP given" or from the details, whose badge beside the sheet's close button reads "View your RSVP →" in place of "Give RSVP →"; a household with none gets no badge and no swipe into the form, and the details panel's closed notice says "RSVPs closed on …" and the next step — to reply, or to change a reply, contact the couple directly — in a live region present from the start. The deadline can also pass with the form already open — in which case unmounting the submit button would strand focus outside an `aria-modal` dialog, so a focus rescue moves it to the dismiss button *when nothing else holds it*. The sheet does the same when the details' badge goes, moving focus to the details' title; a household with a reply keeps the same badge under its new label, so its focus never moves. Each rescue acts only in the panel on screen: the other one is kept mounted but hidden, and focus moved into it would be invisible.
+4. **The event sheet** ([[cire-invite-designs#The event sheet]]) — its RSVP form goes read-only: no submit button at all, the dismiss button says "Close", and the title reads "Your RSVP" in place of "Respond". Each member's answer on file is written out — "Attending", "Not attending", "Not decided" for a stored "maybe", "No reply" — in place of the two answer buttons, since with nothing left to press, which greyed button is lit would show the answer by colour alone. The dietary choices stay on show, disabled, for every member whose reply on file is not a decline — a stored "maybe" included, since the caterers' sheet blanks only declines. The view reads the replies on file alone: edits left unsaved when the deadline passes under an open form are dropped. The meal choice and answers on file are written out in words, with no Clear ([[cire-rsvp-questions#After RSVPs close]]). The consent box gives way to one line, "Dietary requirements, meal choices and answers on file are shared with the couple, their caterers and the venue", naming only what the couple can see, with whom to ask for a change and the privacy-notice link: a box that cannot be pressed reads as the record, and its unticked default would misstate consent recorded on another basis (a row the couple entered, an earlier wording). A household with a reply reaches it from the card's "RSVP given" or from the details, whose badge beside the sheet's close button reads "View your RSVP →" in place of "Give RSVP →"; a household with none gets no badge and no swipe into the form, and the details panel's closed notice says "RSVPs closed on …" and the next step — to reply, or to change a reply, contact the couple directly — in a live region present from the start. The deadline can also pass with the form already open — in which case unmounting the submit button would strand focus outside an `aria-modal` dialog, so a focus rescue moves it to the dismiss button *when nothing else holds it*. The sheet does the same when the details' badge goes, moving focus to the details' title; a household with a reply keeps the same badge under its new label, so its focus never moves. Each rescue acts only in the panel on screen: the other one is kept mounted but hidden, and focus moved into it would be invisible.
 
 The dates render in the **wedding's** zone, so a guest abroad sees the date the couple wrote, not the one their own clock rolls it to.
 

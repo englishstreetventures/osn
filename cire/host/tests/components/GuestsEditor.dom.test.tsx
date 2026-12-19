@@ -216,6 +216,7 @@ describe("GuestsEditor", () => {
               email: "ada@example.test",
               emailSource: "organiser_attested",
               emailOptedOut: false,
+              emailUnsubscribed: false,
             })),
           ),
         );

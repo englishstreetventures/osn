@@ -18,6 +18,7 @@ import {
   type ReplayWindowChanged,
   runReplayCall,
 } from "@shared/db-utils/replay-engine";
+import type { Temporal } from "@shared/temporal";
 import { and, eq, gt, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
@@ -44,8 +45,9 @@ export const REPLAY_STATEMENT_BUDGET = 40;
 
 /**
  * What each step costs at most, counted from the services, charged only to a
- * step that writes: the account's state read; `deleteProfile`'s profile read, two checks, six writes, its
- * answer and its refusal's read; `cancelErasure`'s read and its six writes;
+ * step that writes: the account's state read; `deleteProfile`'s profile read, two checks, six writes and
+ * its answer, then its refusal's read, or the read of its row after a failed write and the read of the
+ * account's consent to cire; `cancelErasure`'s read and its six writes;
  * `requestErasure`'s read, its ten writes and its read after a batch that
  * failed or wrote no tombstone.
  */
@@ -53,7 +55,7 @@ export const REPLAY_STEP_COST = {
   state: 1,
   /** Holding the job of a request a later record shows was withdrawn. */
   hold: 1,
-  profile_deleted: 11,
+  profile_deleted: 12,
   account_deletion_withdrawn: 7,
   account_deletion_requested: 12,
 } as const;
@@ -117,7 +119,7 @@ export interface OsnReplayInput {
   readonly holdRequestsBefore: number | null;
   readonly heldHandleDigest: HeldHandleDigest;
   readonly deleteProfile: DeleteProfile;
-  readonly nowMs: number;
+  readonly now: Temporal.Instant;
 }
 
 export interface OsnReplayResult {
@@ -177,7 +179,7 @@ const placeHolds = (sinceMs: number, untilMs: number, dryRun: boolean) =>
     return rowsChanged(placed);
   });
 
-const readHolds = (nowMs: number) =>
+const readHolds = (at: Temporal.Instant) =>
   Effect.gen(function* () {
     const { db } = yield* Db;
     const rows = yield* Effect.tryPromise({
@@ -195,16 +197,16 @@ const readHolds = (nowMs: number) =>
     return rows.map((row): OperatorEntry => ({
       key: row.key ?? "",
       kind: "held_job",
-      reason: (row.softDeletedAt * 1_000 < nowMs - REPLAY_LOG_RETENTION_MS
+      reason: (row.softDeletedAt * 1_000 < at.epochMilliseconds - REPLAY_LOG_RETENTION_MS
         ? "logs_gone"
         : "logs_cover") satisfies OsnHoldReason,
       subject: row.accountId,
     }));
   });
 
-const writeHolds = (bucket: DeletionRecordBucket, nowMs: number) =>
+const writeHolds = (bucket: DeletionRecordBucket, at: Temporal.Instant) =>
   Effect.gen(function* () {
-    const entries = yield* readHolds(nowMs);
+    const entries = yield* readHolds(at);
     const holdsList = yield* writeHoldsList(bucket, entries);
     if (!holdsList) yield* Effect.logError("deletion replay holds list not written");
     return { held: entries.length, holdsList };
@@ -431,7 +433,7 @@ const perform = (
           at: record.at,
           hardDeleteAt: record.hardDeleteAt,
           since: input.sinceMs,
-          hold: record.at < input.nowMs - REPLAY_LOG_RETENTION_MS,
+          hold: record.at < input.now.epochMilliseconds - REPLAY_LOG_RETENTION_MS,
         },
       }).pipe(
         Effect.map((result) => result.newlyScheduled),
@@ -449,7 +451,7 @@ const kindOf = (kind: string): OsnReplayKind | "unknown" =>
   (OSN_REPLAY_KINDS as ReadonlyArray<string>).includes(kind) ? (kind as OsnReplayKind) : "unknown";
 
 interface OsnBefore {
-  readonly stop: { readonly uploaded: Date } | null;
+  readonly stop: { readonly uploaded: Pick<Date, "getTime"> } | null;
   readonly holdsPlaced: number | null;
   readonly held: number | null;
   readonly holdsList: boolean | null;
@@ -488,11 +490,10 @@ const osnReplay = (
         if (holdsPlaced > 0) metricDeletionReplayHolds("placed", holdsPlaced, dryRun);
       }
       if (!firstCall || dryRun) return { stop, holdsPlaced, held: null, holdsList: null };
-      const { held, holdsList } = yield* writeHolds(input.bucket, input.nowMs);
+      const { held, holdsList } = yield* writeHolds(input.bucket, input.now);
       return { stop, holdsPlaced, held, holdsList };
     }),
-  after: ({ finished }) =>
-    finished ? writeHolds(input.bucket, input.nowMs) : Effect.succeed(null),
+  after: ({ finished }) => (finished ? writeHolds(input.bucket, input.now) : Effect.succeed(null)),
   context: ({ unreadable, pending, dryRun }) =>
     Effect.gen(function* () {
       const lostAt = Math.max(
@@ -614,7 +615,7 @@ export const releaseOsnHolds = (input: {
   readonly bucket: DeletionRecordBucket;
   readonly keys: ReadonlyArray<string>;
   readonly dryRun: boolean;
-  readonly nowMs: number;
+  readonly now: Temporal.Instant;
 }): Effect.Effect<
   {
     readonly released: number;
@@ -647,7 +648,7 @@ export const releaseOsnHolds = (input: {
       released = rowsChanged(result);
     }
     if (released > 0) metricDeletionReplayHolds("released", released, input.dryRun);
-    const holds = input.dryRun ? null : yield* writeHolds(input.bucket, input.nowMs);
+    const holds = input.dryRun ? null : yield* writeHolds(input.bucket, input.now);
     return {
       released,
       notHeld: input.keys.length - released,

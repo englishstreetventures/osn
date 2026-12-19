@@ -1,5 +1,6 @@
 import { timingSafeEqualString } from "@shared/crypto/timing-safe";
 import { generateToken, sha256Base64Url } from "@shared/crypto/tokens";
+import { Temporal } from "@shared/temporal";
 
 import { verifyIdToken } from "./verify-id-token";
 
@@ -16,6 +17,7 @@ export interface OsnIdentity {
   osnProfileId: string;
   /** The pairwise `sub`. Kept for audit; never a foreign key. */
   osnSub: string;
+  /** The account's address, or null when the token has none its issuer says is proven. */
   email: string | null;
   handle: string | null;
   displayName: string | null;
@@ -246,7 +248,7 @@ export async function beginLogin(
         n: nonce,
         cv: codeVerifier,
         r: returnTo,
-        x: Date.now() + TX_TTL_SECONDS * 1000,
+        x: Temporal.Now.instant().epochMilliseconds + TX_TTL_SECONDS * 1000,
       },
       config.clientSecret,
       config.txHmacInfo,
@@ -286,7 +288,8 @@ export async function completeLogin(
   const returnTo = tx && isAllowedReturnTo(tx.r, config.allowedReturnOrigins) ? tx.r : null;
 
   if (!tx || !input.state) return { ok: false, reason: "state_mismatch", returnTo };
-  if (tx.x <= Date.now()) return { ok: false, reason: "state_mismatch", returnTo };
+  if (tx.x <= Temporal.Now.instant().epochMilliseconds)
+    return { ok: false, reason: "state_mismatch", returnTo };
   if (!timingSafeEqualString(tx.s, input.state)) {
     return { ok: false, reason: "state_mismatch", returnTo };
   }
@@ -340,7 +343,7 @@ export async function completeLogin(
     identity: {
       osnProfileId: claims.osnProfileId,
       osnSub: claims.sub,
-      email: claims.email,
+      email: claims.emailVerified ? claims.email : null,
       handle: claims.handle,
       displayName: claims.displayName,
       avatarUrl: claims.avatarUrl,

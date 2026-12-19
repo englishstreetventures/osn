@@ -1,5 +1,59 @@
 # @shared/billing
 
+## 0.6.2
+
+### Patch Changes
+
+- Updated dependencies [76d47c6]
+  - @shared/db-utils@0.16.0
+  - @shared/observability@0.30.3
+
+## 0.6.1
+
+### Patch Changes
+
+- 48ff5a6: Bump patch and minor dependency versions that have passed the release-age wait: Tailwind 4.3.5, Vite 8.4.2, oxlint 1.96, turbo 2.11.14, OpenTelemetry api 1.10 and semantic conventions 1.45, better-sqlite3 13.2, lucide 1.86, fflate 0.8.4, Cloudflare Workers types, fonts and type packages.
+- Updated dependencies [48ff5a6]
+  - @shared/db-utils@0.15.4
+  - @shared/observability@0.30.2
+
+## 0.6.0
+
+### Minor Changes
+
+- 99ff893: Cire settles a wedding upgrade the billing Worker holds the payment for. On dev, cire-api consumes the Worker's purchase changes and grants the tier, or claims the refund, and tells the Worker what it recorded. Each purchase and refund record says who holds its payment. A daily count logs the refunded upgrades whose wedding still holds the tier, so a person can lower it. The billing package and Worker answer the Checkout session's id when a purchase starts, and list the products on sale with their prices; one whose price names no amount is listed as not available. Nothing starts a purchase through the Worker yet.
+
+## 0.5.0
+
+### Minor Changes
+
+- 070ee2a: Sell one-off products from the billing Worker. A catalogue names one consumer and its products; the Worker sells them only when `BILLING_EVENTS` and `BILLING_TICK` are bound and `BILLING_PURCHASE_RETURN_ORIGINS` names an origin, and otherwise answers every purchase call `purchases_off`. `BillingService` gains `purchase`, `purchaseStatus`, `completePurchase`, `refundPurchase` and `acknowledgePurchase`; `purchase` stays off until `BILLING_PURCHASE_ENABLED` is `true`. Checkout and `purchase` accept a test-mode Stripe key only when `OSN_ENV` is `dev` or `local`; any other value, or none, needs a live-mode key. Each change goes to `BILLING_EVENTS` as its reference and status, and the cron drops a tick on `BILLING_TICK`, which the Worker consumes to run the purchase cron, with each purchase gap a minute short of the 15-minute ticks. A migration adds `billing_purchases`. `@shared/billing`: an instance with no products over a storage that has the purchases table answers a purchase event for a purchase it holds 500 `selling_off` before any claim, so Stripe delivers it again, and still answers 200 `ignored` when it holds none. `@cire/billing` sells the three wedding upgrades to `cire`, and the cire stack gives the dev billing Worker its two queues and the tick consumer; production and investigation stages sell nothing.
+
+## 0.4.2
+
+### Patch Changes
+
+- Updated dependencies [6437210]
+  - @shared/db-utils@0.15.3
+
+## 0.4.1
+
+### Patch Changes
+
+- Updated dependencies [cf828a6]
+  - @shared/observability@0.30.1
+
+## 0.4.0
+
+### Minor Changes
+
+- 8890164: The billing webhook runs without Elysia: `@shared/billing/webhook` exports `billingWebhookHandler(billing, { run })`, a plain handler from `Request` to `Promise<Response>`, and the `@shared/billing/elysia` export is removed. billing-api routes `POST /webhook` to it and answers 404 to anything else.
+
+### Patch Changes
+
+- Updated dependencies [8890164]
+  - @shared/observability@0.30.0
+
 ## 0.3.3
 
 ### Patch Changes

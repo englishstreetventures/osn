@@ -14,7 +14,10 @@ const SESSION = {
 };
 
 function openMenu() {
-  fireEvent.pointerDown(screen.getByRole("button", { name: /account menu/i }), { button: 0 });
+  const trigger = screen.getByRole("button", { name: /account menu/i });
+  fireEvent.pointerDown(trigger, { button: 0 });
+  fireEvent.pointerUp(trigger, { button: 0 });
+  fireEvent.click(trigger);
 }
 
 describe("ProfileMenu", () => {

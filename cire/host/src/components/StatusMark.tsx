@@ -1,6 +1,7 @@
 import type { JSX } from "@solidjs/web";
 import { type Component, Show } from "solid-js";
 
+import { QUESTION_GLYPH } from "../lib/reply-glyph-paths";
 import { Check, X } from "./icons";
 
 /**
@@ -56,8 +57,9 @@ const QuestionGlyph: Glyph = (props) => (
     aria-hidden={props["aria-hidden"]}
     class={props.class}
   >
-    <path d="M8.5 10.4a3.5 3.5 0 1 1 5.3 3c-1.1.6-1.8 1.4-1.8 2.6" />
-    <path d="M12 19.9h.01" />
+    {QUESTION_GLYPH.map(([, attrs]) => (
+      <path d={String(attrs.d)} />
+    ))}
   </svg>
 );
 

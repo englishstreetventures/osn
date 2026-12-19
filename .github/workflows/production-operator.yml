@@ -20,11 +20,12 @@
 #   |                           |                            | this run; with dry_run, nothing: counts  |
 #   | set-cire-manage-data-link | the production Cloudflare  | manage_data_url on cid_cire's row in     |
 #   |                           | account pair               | osn-db-prod; prints the rows changed     |
-#   | replay-deletions          | OSN_DELETION_REPLAY_SECRET | the chosen product's deletion records,   |
-#   |                           | or ZAP_DELETION_REPLAY_    | applied again after a restore of its     |
-#   |                           | SECRET, the product's alone| database; on osn, holds on the restored  |
-#   |                           |                            | deletion jobs, or their release; with    |
-#   |                           |                            | dry_run, nothing: counts                 |
+#   | replay-deletions          | OSN_DELETION_REPLAY_SECRET,| the chosen product's deletion records,   |
+#   |                           | ZAP_DELETION_REPLAY_SECRET | applied again after a restore of its     |
+#   |                           | or CIRE_DELETION_REPLAY_   | database; on osn and cire, holds on the  |
+#   |                           | SECRET, the product's alone| restored deletion jobs or soft-deleted   |
+#   |                           |                            | weddings or their release; with dry_run, |
+#   |                           |                            | nothing: counts                          |
 #
 # Rules every action keeps:
 #   - The job that holds a secret runs under `environment: production`, after
@@ -81,10 +82,14 @@
 # Travel restore of its database (wiki/compliance/backup-dr.md, "After a
 # restore", is the runbook). The check job checks the restore point and when
 # the restore finished, and says by when the run must start. The job passes
-# only the chosen product's secret. On osn, release_holds names hold keys from
-# the operator's holds list instead, and the run releases those alone. Hold
-# keys name no one: random keys, mapped to a job only in the private bucket
-# and the database. Run it with dry_run first.
+# only the chosen product's secret. On osn and cire, release_holds names hold
+# keys from the operator's holds list instead, and the run releases those
+# alone. Hold keys name no one: random keys, mapped to a job or a wedding only
+# in the private bucket and the database. Run it with dry_run first.
+# CIRE_DELETION_REPLAY_SECRET is put for one run, a release included: the
+# owner puts a fresh value on cire-api and in the production Environment
+# before the dispatch and deletes both after, since a release that ships
+# cire-api refuses while the Worker holds it.
 #
 # count-deletion-fanouts' window defaults to the one the account-deletion
 # follow-up asked about: from the production release of 2026-11-16T02:17:49Z to
@@ -148,12 +153,13 @@ on:
         type: boolean
         default: false
       product:
-        description: "replay-deletions: whose deletion records to replay, osn or zap."
+        description: "replay-deletions: whose deletion records to replay, osn, zap or cire."
         required: false
         type: choice
         options:
           - osn
           - zap
+          - cire
       restore_point:
         description: "replay-deletions: the restore point, YYYY-MM-DDTHH:MM:SSZ: the minute `time-travel info` ran for the bookmark restored, rounded down. Never later."
         required: false
@@ -167,7 +173,7 @@ on:
         required: false
         type: string
       release_holds:
-        description: "replay-deletions, osn: hold keys from operator/holds.json to release, separated by spaces or commas. Given, the run releases them and replays nothing."
+        description: "replay-deletions, osn or cire: hold keys from operator/holds.json to release, separated by spaces or commas. Given, the run releases them and replays nothing."
         required: false
         type: string
 
@@ -437,6 +443,7 @@ jobs:
           # Only the chosen product's secret reaches the step.
           OSN_DELETION_REPLAY_SECRET: ${{ inputs.product == 'osn' && secrets.OSN_DELETION_REPLAY_SECRET || '' }}
           ZAP_DELETION_REPLAY_SECRET: ${{ inputs.product == 'zap' && secrets.ZAP_DELETION_REPLAY_SECRET || '' }}
+          CIRE_DELETION_REPLAY_SECRET: ${{ inputs.product == 'cire' && secrets.CIRE_DELETION_REPLAY_SECRET || '' }}
           PRODUCT: ${{ inputs.product }}
           RESTORE_POINT: ${{ inputs.restore_point }}
           RESTORED_AT: ${{ inputs.restored_at }}

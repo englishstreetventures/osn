@@ -93,7 +93,7 @@ describe("TopBar", () => {
       />
     ));
 
-  it("does not pull Kobalte onto the first frame", () => {
+  it("does not pull the menu onto the first frame", () => {
     renderBar();
     const trigger = screen.getByRole("button", { name: /account menu/i });
     expect(trigger).not.toHaveAttribute("aria-expanded");

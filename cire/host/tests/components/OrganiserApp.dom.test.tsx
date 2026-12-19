@@ -780,7 +780,7 @@ describe("OrganiserApp Dashboard", () => {
 
     fireEvent.pointerDown(screen.getByRole("button", { name: /account menu/i }), { button: 0 });
     const item = await screen.findByText(/Security & passkeys/i);
-    fireEvent.pointerUp(item, { button: 0 });
+    fireEvent.click(item);
     expect(screen.getByTestId("security-panel")).toBeTruthy();
     expect(screen.queryByTestId("wedding-list")).toBeNull();
     expect(window.location.hash).toBe("#/security");
@@ -811,7 +811,7 @@ describe("OrganiserApp Dashboard", () => {
 
     fireEvent.pointerDown(screen.getByRole("button", { name: /account menu/i }), { button: 0 });
     const item = await screen.findByText(/Sign out/i);
-    fireEvent.pointerUp(item, { button: 0 });
+    fireEvent.click(item);
 
     await waitFor(() => expect(logoutMock).toHaveBeenCalled());
     await waitFor(() => expect(leaveSpy).toHaveBeenCalled());
@@ -1749,6 +1749,7 @@ describe("OrganiserApp Dashboard", () => {
     eventCount: 1,
   };
   const banner = () => screen.queryByTestId("guest-data-bound");
+  const announced = () => banner()?.querySelector('[role="alert"]') ?? null;
 
   it("shows the guest-data warning there at first paint as a standing note, and announces one a schedule save brings", async () => {
     history.replaceState(null, "", "#/w/wed_a");
@@ -1758,7 +1759,7 @@ describe("OrganiserApp Dashboard", () => {
     );
     render(() => <OrganiserApp />);
     await waitFor(() => expect(banner()).not.toBeNull());
-    expect(banner()!.getAttribute("role")).toBeNull();
+    expect(announced()).toBeNull();
 
     bound = undefined;
     scheduleChanged("wed_a");
@@ -1768,9 +1769,9 @@ describe("OrganiserApp Dashboard", () => {
 
     bound = { ...BOUND, state: "passed", reason: "no-events", events: [], eventCount: 0 };
     scheduleChanged("wed_a");
-    await waitFor(() => expect(banner()?.getAttribute("role")).toBe("alert"));
+    await waitFor(() => expect(announced()).not.toBeNull());
     expect(banner()!.closest("[hidden]")).toBeNull();
-    expect(banner()!.textContent).toContain("Cire is deleting this wedding's guest list.");
+    expect(announced()!.textContent).toContain("Cire is deleting this wedding's guest list.");
   });
 
   it("keeps a schedule save's newer list over an older one a redeemed code read", async () => {

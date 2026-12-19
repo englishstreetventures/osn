@@ -34,6 +34,7 @@ it("scrolls the guest list inside a panel that fits, with no fade under the titl
   await page.viewport(390, 600);
   render(() => (
     <RsvpModal
+      open
       event={{
         id: "evt_1",
         guestListVisibility: "public",

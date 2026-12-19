@@ -69,6 +69,7 @@ beforeEach(async () => {
 afterEach(() => {
   osn.restore();
   vi.restoreAllMocks();
+  vi.useRealTimers();
   if (savedOsnEnv === undefined) delete process.env.OSN_ENV;
   else process.env.OSN_ENV = savedOsnEnv;
   if (savedZapEnv === undefined) delete process.env.ZAP_ENV;
@@ -565,7 +566,7 @@ describe("zap internal routes — register-service gates", () => {
     ).toBe(201);
 
     const baseMs = Date.now();
-    const nowSpy = vi.spyOn(Date, "now").mockReturnValue(baseMs);
+    vi.setSystemTime(baseMs);
     try {
       const expKid = "short-lived-kid";
       expect(
@@ -599,7 +600,7 @@ describe("zap internal routes — register-service gates", () => {
         ).status,
       ).toBe(201);
 
-      nowSpy.mockReturnValue(baseMs + 31_000);
+      vi.setSystemTime(baseMs + 31_000);
       expect(
         (
           await post(
@@ -611,7 +612,7 @@ describe("zap internal routes — register-service gates", () => {
         ).status,
       ).toBe(401);
     } finally {
-      nowSpy.mockRestore();
+      vi.useRealTimers();
     }
   });
 

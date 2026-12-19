@@ -1,8 +1,10 @@
 import { type Db, DbLive } from "@osn/db/service";
+import type { Temporal } from "@shared/temporal";
 import { Effect, Layer } from "effect";
 import { Elysia, t } from "elysia";
 
 import { refuseWithoutBearerSecret } from "../lib/bearer-secret";
+import { now as clockNow } from "../lib/clock";
 import { makeAppRunner, type AppRuntime } from "../lib/route-runtime";
 import { safeErrorSummary } from "../metrics";
 import { displayNameSweepCall } from "../services/display-name-sweep";
@@ -20,7 +22,7 @@ export interface DisplayNameSweepRouteConfig {
 }
 
 export interface DisplayNameSweepRouteOptions {
-  readonly now?: () => Date;
+  readonly now?: () => Temporal.Instant;
   readonly newRunId?: () => string;
 }
 
@@ -45,11 +47,17 @@ export function createDisplayNameSweepRoutes(
   options: DisplayNameSweepRouteOptions = {},
 ) {
   const { run } = makeAppRunner(runtime, Layer.merge(dbLayer, loggerLayer));
-  const now = options.now ?? (() => new Date());
+  const now = options.now ?? clockNow;
   const newRunId = options.newRunId ?? (() => crypto.randomUUID());
 
   return new Elysia({ prefix: "/internal/display-names" }).post(
     "/normalise",
+    {
+      body: t.Object({
+        dryRun: t.Boolean(),
+        runId: t.Optional(t.String({ pattern: RUN_ID_PATTERN })),
+      }),
+    },
     async ({ body, headers, set }) => {
       set.headers["cache-control"] = "no-store";
       const refused = refuseWithoutBearerSecret(
@@ -89,12 +97,6 @@ export function createDisplayNameSweepRoutes(
         set.status = 500;
         return { error: "internal" };
       }
-    },
-    {
-      body: t.Object({
-        dryRun: t.Boolean(),
-        runId: t.Optional(t.String({ pattern: RUN_ID_PATTERN })),
-      }),
     },
   );
 }

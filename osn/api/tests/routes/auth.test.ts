@@ -8,6 +8,7 @@ import { Effect, Layer } from "effect";
 import { SignJWT } from "jose";
 import { describe, it, expect, beforeEach, beforeAll } from "vitest";
 
+import { now, toDbDate, toEpochSeconds } from "../../src/lib/clock";
 import {
   createAuthRoutes as createAuthRoutesRaw,
   createDefaultAuthRateLimiters,
@@ -170,7 +171,7 @@ describe("auth routes", () => {
     it("rejects an under-13 birthdate with 422 and a generic message", async () => {
       const capture = buildEmailCapture(layer);
       const gatedApp = createAuthRoutes(config, capture.layer);
-      const twelveYearsAgo = new Date();
+      const twelveYearsAgo = toDbDate(now());
       twelveYearsAgo.setUTCFullYear(twelveYearsAgo.getUTCFullYear() - 12);
       const res = await settledHandle(
         gatedApp,
@@ -655,7 +656,7 @@ describe("auth routes", () => {
               credentialId,
               publicKey: "AAAA",
               counter: 0,
-              createdAt: new Date(),
+              createdAt: toDbDate(now()),
             }),
           );
         }).pipe(Effect.provide(layer)),
@@ -913,7 +914,7 @@ describe("auth routes", () => {
       })
         .setProtectedHeader({ alg: "ES256", kid: config.jwtKid })
         .setIssuedAt()
-        .setExpirationTime(Math.floor(Date.now() / 1000) + 300)
+        .setExpirationTime(toEpochSeconds(now()) + 300)
         .sign(config.jwtPrivateKey);
 
       const res = await app.handle(
@@ -957,7 +958,7 @@ describe("auth routes", () => {
               publicKey: "AAAA",
               counter: 0,
               transports: null,
-              createdAt: new Date(),
+              createdAt: toDbDate(now()),
               label: null,
               lastUsedAt: null,
               aaguid: null,
@@ -1009,8 +1010,8 @@ describe("auth routes", () => {
               handle: "wendy_alt",
               displayName: null,
               isDefault: false,
-              createdAt: new Date(),
-              updatedAt: new Date(),
+              createdAt: toDbDate(now()),
+              updatedAt: toDbDate(now()),
             }),
           );
         }).pipe(Effect.provide(layer)),

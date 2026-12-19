@@ -1,6 +1,6 @@
 {
   "name": "@cire/invites",
-  "version": "0.36.1",
+  "version": "0.39.5",
   "private": true,
   "license": "UNLICENSED",
   "author": "English Street Ventures Pty Ltd",
@@ -16,6 +16,7 @@
     "preview": "astro preview",
     "typecheck": "bun ../../scripts/astro-typecheck.ts && bun check --no-script -p tests/tsconfig.json",
     "favicon": "bun scripts/favicon.ts",
+    "link-preview": "bun scripts/link-preview.ts",
     "test": "vitest run --project 'unit*' --project ssr",
     "test:mutation": "bun ../../tools/stryker/src/cli.ts",
     "test:browser": "vitest run --project browser"
@@ -30,18 +31,18 @@
     "@cire/theme": "workspace:*",
     "@cire/ui": "workspace:*",
     "@cloudflare/vite-plugin": "1.70.1",
-    "@fontsource/cormorant-garamond": "^5.3.0",
-    "@fontsource/lato": "^5.3.0",
+    "@fontsource/cormorant-garamond": "^5.3.1",
+    "@fontsource/lato": "^5.3.1",
     "@shared/design-tokens": "workspace:*",
     "@shared/legal": "workspace:*",
     "@shared/rp-auth": "workspace:*",
     "@shared/toast": "workspace:*",
     "@shared/ui": "workspace:*",
     "@solidjs/web": "^2.0.5",
-    "@tailwindcss/vite": "^4.3.3",
+    "@tailwindcss/vite": "^4.3.5",
     "astro": "7.4.14",
     "solid-js": "^2.0.5",
-    "tailwindcss": "^4.3.3"
+    "tailwindcss": "^4.3.5"
   },
   "devDependencies": {
     "@astrojs/ts-content-mapper": "0.2.0",

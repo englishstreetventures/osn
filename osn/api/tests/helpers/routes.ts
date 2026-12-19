@@ -12,14 +12,17 @@ const DEFAULT_TEST_XFF = "127.0.0.1";
 
 function withDefaultXff<App extends { handle: (request: Request) => unknown }>(app: App): App {
   const originalHandle = app.handle.bind(app);
-  app.handle = ((request: Request) => {
-    if (!request.headers.has("x-forwarded-for")) {
-      const patched = new Request(request, { headers: new Headers(request.headers) });
-      patched.headers.set("x-forwarded-for", DEFAULT_TEST_XFF);
-      return originalHandle(patched);
-    }
-    return originalHandle(request);
-  }) as App["handle"];
+  Object.defineProperty(app, "handle", {
+    configurable: true,
+    value: (request: Request) => {
+      if (!request.headers.has("x-forwarded-for")) {
+        const patched = new Request(request, { headers: new Headers(request.headers) });
+        patched.headers.set("x-forwarded-for", DEFAULT_TEST_XFF);
+        return originalHandle(patched);
+      }
+      return originalHandle(request);
+    },
+  });
   return app;
 }
 
@@ -51,8 +54,16 @@ export function createAuthRoutes(...args: Parameters<typeof createAuthRoutesRaw>
 
 /** `createProfileRoutes` with XFF-trusting client-IP config + default-XFF patch. */
 export function createProfileRoutes(...args: Parameters<typeof createProfileRoutesRaw>) {
-  const [authConfig, dbLayer, loggerLayer, rateLimiters, clientIpConfig, runtime, deletionRecords] =
-    args;
+  const [
+    authConfig,
+    dbLayer,
+    loggerLayer,
+    rateLimiters,
+    clientIpConfig,
+    runtime,
+    deletionRecords,
+    cireOrganiserRevoke,
+  ] = args;
   return withDefaultXff(
     createProfileRoutesRaw(
       authConfig,
@@ -62,6 +73,7 @@ export function createProfileRoutes(...args: Parameters<typeof createProfileRout
       clientIpConfig ?? { trustedProxyCount: 1 },
       runtime,
       deletionRecords ?? memoryDeletionRecordStore(),
+      cireOrganiserRevoke,
     ),
   );
 }

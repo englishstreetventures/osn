@@ -164,6 +164,7 @@ afterEach(() => {
 });
 
 async function settle() {
+  await vi.waitFor(() => expect(document.querySelector("[data-starting-style]")).toBeNull());
   const ending = document
     .getAnimations()
     .filter((a) => Number.isFinite(a.effect?.getComputedTiming().endTime ?? 0))
@@ -498,39 +499,39 @@ describe("a drag down the step-up sheet at 390px", () => {
     expect(goneAtHandOver, "the outcome arrived while the sheet was on screen").toBe(true);
   });
 
-  it("hands over within 2.1s however long the exit runs", async () => {
+  it("hands over once the exit's run has passed, when its slide never finishes", async () => {
     await page.viewport(390, 844);
-    const slow = document.createElement("style");
-    slow.textContent = '[role="dialog"][data-closed] { transition-duration: 60s !important; }';
-    document.head.append(slow);
+    let handedOver = 0;
+    const onCancel = vi.fn(() => {
+      handedOver = performance.now();
+    });
+    render(() => (
+      <StepUpDialog
+        client={{} as StepUpClient}
+        onToken={() => {}}
+        onCancel={onCancel}
+        purpose="passkey_delete"
+        reason="To rename Work laptop, confirm it's you."
+      />
+    ));
+    const sheet = await waitFor(() => screen.getByRole("dialog", { name: "Confirm it's you" }));
+    await settle();
+    let closed = 0;
+    const hold = (event: TransitionEvent) => {
+      if (event.target !== sheet || !sheet.hasAttribute("data-ending-style")) return;
+      if (!closed) closed = performance.now();
+      for (const run of sheet.getAnimations()) run.pause();
+    };
+    document.addEventListener("transitionrun", hold, true);
     try {
-      let handedOver = 0;
-      const onCancel = vi.fn(() => {
-        handedOver = performance.now();
-      });
-      render(() => (
-        <StepUpDialog
-          client={{} as StepUpClient}
-          onToken={() => {}}
-          onCancel={onCancel}
-          purpose="passkey_delete"
-          reason="To rename Work laptop, confirm it's you."
-        />
-      ));
-      const sheet = await waitFor(() => screen.getByRole("dialog", { name: "Confirm it's you" }));
-      let closed = 0;
-      const seen = new MutationObserver(() => {
-        if (!closed && sheet.hasAttribute("data-closed")) closed = performance.now();
-      });
-      seen.observe(sheet, { attributes: true, attributeFilter: ["data-closed"] });
       await userEvent.click(within(sheet).getByRole("button", { name: "Cancel" }));
       await waitFor(() => expect(onCancel).toHaveBeenCalledOnce(), { timeout: 3000 });
-      seen.disconnect();
-      expect(handedOver - closed).toBeGreaterThanOrEqual(2000);
-      expect(handedOver - closed).toBeLessThan(2300);
     } finally {
-      slow.remove();
+      document.removeEventListener("transitionrun", hold, true);
     }
+    expect(closed, "the sheet started no slide out").toBeGreaterThan(0);
+    expect(handedOver - closed).toBeLessThan(600);
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it.each(["light", "dark"])(

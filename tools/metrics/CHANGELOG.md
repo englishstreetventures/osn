@@ -1,5 +1,59 @@
 # @tools/metrics
 
+## 0.3.8
+
+### Patch Changes
+
+- Updated dependencies [97ef377]
+  - @shared/ui@0.30.0
+
+## 0.3.7
+
+### Patch Changes
+
+- Updated dependencies [76d47c6]
+  - @shared/ui@0.29.2
+
+## 0.3.6
+
+### Patch Changes
+
+- 48ff5a6: Bump patch and minor dependency versions that have passed the release-age wait: Tailwind 4.3.5, Vite 8.4.2, oxlint 1.96, turbo 2.11.14, OpenTelemetry api 1.10 and semantic conventions 1.45, better-sqlite3 13.2, lucide 1.86, fflate 0.8.4, Cloudflare Workers types, fonts and type packages.
+- Updated dependencies [48ff5a6]
+  - @shared/ui@0.29.1
+
+## 0.3.5
+
+### Patch Changes
+
+- Updated dependencies [7205ea7]
+- Updated dependencies [2349974]
+  - @shared/ui@0.29.0
+
+## 0.3.4
+
+### Patch Changes
+
+- Updated dependencies [be37fc2]
+- Updated dependencies [be37fc2]
+- Updated dependencies [d9cd22e]
+  - @shared/ui@0.28.0
+
+## 0.3.3
+
+### Patch Changes
+
+- Updated dependencies [841861e]
+- Updated dependencies [e45c9b2]
+  - @shared/ui@0.27.0
+
+## 0.3.2
+
+### Patch Changes
+
+- Updated dependencies [3caca19]
+  - @shared/ui@0.26.0
+
 ## 0.3.1
 
 ### Patch Changes

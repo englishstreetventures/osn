@@ -1,5 +1,5 @@
-import { cors } from "@elysiajs/cors";
-import { openapi } from "@elysiajs/openapi";
+import { cors } from "@elysia/cors";
+import { openapi } from "@elysia/openapi";
 import { DbLive } from "@osn/db/service";
 import type { DeletionRecordStore } from "@shared/db-utils/deletion-records";
 import type { DeletionRecordBucket } from "@shared/db-utils/deletion-replay";
@@ -57,7 +57,7 @@ export interface AppDeps {
    */
   includeObservabilityPlugin: boolean;
   /**
-   * Whether to mount the `@elysiajs/openapi` plugin — the Scalar UI at
+   * Whether to mount the `@elysia/openapi` plugin — the Scalar UI at
    * `/openapi` and the document at `/openapi/json`. True on `local` and on the
    * `dev` tier; false on `staging` and `production`.
    *
@@ -206,16 +206,10 @@ export interface AppDeps {
   deletionRecords: DeletionRecordStore;
   /**
    * Where a deleted organisation's billing is forgotten: the `BILLING`
-   * binding (or the local stand-in) and the issuer its references name. See
+   * binding (or the local billing Worker) and the issuer its references name. See
    * `services/organisation-billing`.
    */
   organisationBilling: OrganisationBillingConfig;
-  /**
-   * Elysia ahead-of-time handler compilation. AOT uses `new Function(...)`,
-   * which workerd forbids ("Code generation from strings disallowed"). The Bun
-   * path leaves this `true` (default, faster); the Workers entry passes `false`.
-   */
-  aot: boolean;
 }
 
 /**
@@ -277,10 +271,9 @@ export function createApp(deps: AppDeps) {
     deletionApps,
     deletionRecords,
     organisationBilling,
-    aot,
   } = deps;
 
-  const base = new Elysia({ aot })
+  const base = new Elysia()
     .use(
       cors({
         origin: corsOrigins,
@@ -308,6 +301,7 @@ export function createApp(deps: AppDeps) {
   const withDocs = includeOpenapiPlugin
     ? withRoot.use(
         openapi({
+          embedSpec: true,
           documentation: {
             info: { title: "OSN Identity API", version: "1.0.0" },
             components: {
@@ -385,6 +379,7 @@ export function createApp(deps: AppDeps) {
         clientIpConfig,
         appRuntime,
         deletionRecords,
+        cireOrganiserRevoke,
       ),
     )
     .use(
@@ -462,6 +457,7 @@ export function createApp(deps: AppDeps) {
           secret: deletionReplaySecret,
           bucket: deletionRecordBucket,
           authConfig: sharedAuthConfig,
+          cireOrganiserRevoke,
         },
         DbLive,
         observabilityLayer,

@@ -18,20 +18,19 @@ import { Credentials } from "@alchemy.run/cloudflare";
 import { CloudflareEnvironment } from "@alchemy.run/cloudflare/CloudflareEnvironment";
 import * as D1 from "@alchemy.run/cloudflare/D1/Database";
 import * as BunServices from "@effect/platform-bun/BunServices";
+import { Temporal } from "@shared/temporal";
 import * as Provider from "alchemy/Provider";
 import { Cause, Effect, Exit, Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import {
+  BILLING_DB_MIGRATIONS,
   CIRE_DB_LONG_LIVED_MIGRATIONS,
   CIRE_DB_MIGRATIONS,
   CIRE_DB_PRODUCTION_MIGRATIONS,
 } from "../../../../cire/infra/src/declaration";
-import {
-  BILLING_DB_MIGRATIONS,
-  OSN_DB_PRODUCTION_MIGRATIONS,
-} from "../../../../musubi/infra/src/declaration";
+import { OSN_DB_PRODUCTION_MIGRATIONS } from "../../../../musubi/infra/src/declaration";
 import { ZAP_DB_PRODUCTION_MIGRATIONS } from "../../../../zap/infra/src/declaration";
 import {
   FREEZE_MIGRATION,
@@ -530,7 +529,7 @@ describe.skipIf(!TIER)(
           expect(writes(api.sent)).toEqual([
             "CREATE TABLE conversion_probe (id INTEGER PRIMARY KEY, note TEXT NOT NULL);\n" +
               "INSERT INTO conversion_probe (note) VALUES ('applied once');\n" +
-              `INSERT INTO "__alchemy_migrations" (hash, created_at, name, applied_at) VALUES ('${migrated.migrationsHashes[PROBE]}', ${Date.UTC(2999, 11, 31, 23, 59, 59)}, '${PROBE}', datetime('now'));`,
+              `INSERT INTO "__alchemy_migrations" (hash, created_at, name, applied_at) VALUES ('${migrated.migrationsHashes[PROBE]}', ${Temporal.Instant.from("2999-12-31T23:59:59Z").epochMilliseconds}, '${PROBE}', datetime('now'));`,
           ]);
           api.sent.length = 0;
           value(await reconcile(api.fetch, news, migrated));
@@ -853,9 +852,9 @@ describe.skipIf(!TIER)(
 describe.skipIf(!TIER)("billing-db-prod: the empty database the release adopts", () => {
   const BILLING: Target = {
     name: "billing-db-prod",
-    stack: join(REPO, "musubi", "infra"),
+    stack: join(REPO, "cire", "infra"),
     sources: BILLING_DB_MIGRATIONS,
-    history: [join(REPO, "musubi/billing-api/migrations")],
+    history: [join(REPO, "shared/billing-worker/migrations")],
     readReplication: "disabled",
   };
 
@@ -974,6 +973,68 @@ describe.skipIf(!TIER)("billing-db-prod: the empty database the release adopts",
     }
   });
 
+  test("B4: a database the musubi stack built from musubi/billing-api/migrations, then adopted by the cire stack from shared/billing-worker/migrations, applies nothing: its ledger, its objects and its rows stay as they were", async () => {
+    const { dir, local, DB } = await fresh("moved-source");
+    try {
+      const tree = join(dir, "before-the-move");
+      const moved = join(tree, "musubi", "billing-api", "migrations");
+      mkdirSync(join(tree, "musubi", "infra"), { recursive: true });
+      mkdirSync(moved, { recursive: true });
+      for (const name of readdirSync(BILLING.history[0]!)) {
+        copyFileSync(join(BILLING.history[0]!, name), join(moved, name));
+      }
+      const MUSUBI: Target = {
+        ...BILLING,
+        stack: join(tree, "musubi", "infra"),
+        sources: { source: "../billing-api/migrations" },
+      };
+      const before = cloudflare(DB, MUSUBI);
+      const built = value(
+        await reconcile(
+          before.fetch,
+          productionProps(MUSUBI, flattened(MUSUBI, join(dir, "musubi-stack"))),
+          await adoptedState(before.fetch, MUSUBI),
+        ),
+      );
+      expect(built.migrationsTable).toBe("__alchemy_migrations");
+      await DB.prepare(
+        "INSERT INTO billing_customers (id, customer_ref, created_at) VALUES ('cus_kept', 'ref_kept', 1)",
+      ).run();
+      const ledger = await rows(DB, 'SELECT * FROM "__alchemy_migrations" ORDER BY id');
+      const held = await snapshot(DB);
+      const files = migrationFiles(BILLING.sources, BILLING.stack);
+      expect(ledger.map((row) => String(row.name))).toEqual(files.map((file) => file.name));
+
+      const api = cloudflare(DB, BILLING);
+      const adopted = await adoptedState(api.fetch, BILLING);
+      api.sent.length = 0;
+      const news = productionProps(BILLING, flattened(BILLING, join(dir, "cire-stack")));
+      expect(value(await reconcile(api.fetch, news, adopted)).migrationsTable).toBe(
+        "__alchemy_migrations",
+      );
+      const sent = writes(api.sent);
+      record(BILLING, "writesOfTheAdoptionFromTheMovedChain", sent);
+      expect(sent).toEqual([]);
+      expect(await rows(DB, 'SELECT * FROM "__alchemy_migrations" ORDER BY id')).toEqual(ledger);
+      expect(await snapshot(DB)).toEqual(held);
+      expect(await rows(DB, "SELECT id FROM billing_customers")).toEqual([{ id: "cus_kept" }]);
+      const post = await counted(DB, BILLING);
+      record(BILLING, "countsAfterTheAdoptionFromTheMovedChain", post.ledger);
+      expect(post.ledger).toMatchObject({
+        table: "__alchemy_migrations",
+        rows: files.length,
+        matched: files.length,
+        unmatched: 0,
+        rewritten: 0,
+        pending: 0,
+        skipped: 0,
+      } satisfies Partial<LedgerCounts>);
+      expect(post.judged.refusals).toEqual([]);
+    } finally {
+      await local.dispose();
+    }
+  });
+
   test("B3: a table and an index of its own are both counted and refused, built by the release or not; no table of its own can take a `_cf_` name; once the table is dropped the database counts none", async () => {
     const { local, DB } = await fresh("own-objects");
     try {
@@ -1077,14 +1138,17 @@ for (const [key, over, make] of SQUASH_LIVE_DIRECTORIES) {
       const [, year, month, day, hour, minute, second] =
         /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})_/.exec(name) ?? [];
       expect(second, `${name} is not timestamped`).toBeDefined();
-      return Date.UTC(
-        Number(year),
-        Number(month) - 1,
-        Number(day),
-        Number(hour),
-        Number(minute),
-        Number(second),
-      );
+      return Temporal.PlainDateTime.from(
+        {
+          year: Number(year),
+          month: Number(month),
+          day: Number(day),
+          hour: Number(hour),
+          minute: Number(minute),
+          second: Number(second),
+        },
+        { overflow: "reject" },
+      ).toZonedDateTime("UTC").epochMilliseconds;
     };
 
     const appliedAs = (
@@ -1291,7 +1355,7 @@ for (const [key, over, make] of SQUASH_LIVE_DIRECTORIES) {
       }
     });
 
-    test("S5 production, dev and a new database hold one schema; the dev seed fills dev's and a new one's alike", async () => {
+    test("S5 production, dev and a new database hold one schema at the squash", async () => {
       const atProduction = await productionBeforeTheSquash(
         production(SQUASH()),
         "squash-schema",
@@ -1305,22 +1369,6 @@ for (const [key, over, make] of SQUASH_LIVE_DIRECTORIES) {
         record(target, at("schemaObjects"), schema.length);
         expect(await schemaOf(atDev.DB)).toEqual(schema);
         expect(await schemaOf(atProduction.DB)).toEqual(schema);
-
-        const seed = wrangler.unstable_splitSqlQuery(readFileSync(DEV_SEED, "utf8"));
-        const counts: Record<string, unknown>[] = [];
-        for (const DB of [atDev.DB, atFresh.DB]) {
-          // oxlint-disable-next-line no-await-in-loop -- one database, then the other
-          await DB.batch(seed.map((statement) => DB.prepare(statement)));
-          // oxlint-disable-next-line no-await-in-loop -- one database, then the other
-          const { counts: each } = await snapshot(DB);
-          counts.push(
-            Object.fromEntries(
-              Object.entries(each).filter(([name]) => name !== "__alchemy_migrations"),
-            ),
-          );
-        }
-        record(target, at("seededRowCounts"), counts[1]);
-        expect(counts[0]).toEqual(counts[1]);
       } finally {
         await atProduction.local.dispose();
         await atDev.local.dispose();
@@ -1389,7 +1437,7 @@ for (const [key, over, make] of SQUASH_LIVE_DIRECTORIES) {
       }
     });
 
-    test("S8 dev and a new database take the same later migrations, and all three hold one schema", async () => {
+    test("S8 dev and a new database take the same later migrations, all three hold one schema, and the dev seed fills dev's and a new one's alike", async () => {
       const atSquash = production(SQUASH());
       const atProduction = await productionBeforeTheSquash(
         atSquash,
@@ -1430,6 +1478,22 @@ for (const [key, over, make] of SQUASH_LIVE_DIRECTORIES) {
         record(target, at("schemaObjectsAfterTheSquash"), schema.length);
         expect(await schemaOf(atDev.DB)).toEqual(schema);
         expect(await schemaOf(atProduction.DB)).toEqual(schema);
+
+        const seed = wrangler.unstable_splitSqlQuery(readFileSync(DEV_SEED, "utf8"));
+        const counts: Record<string, unknown>[] = [];
+        for (const DB of [atDev.DB, atFresh.DB]) {
+          // oxlint-disable-next-line no-await-in-loop -- one database, then the other
+          await DB.batch(seed.map((statement) => DB.prepare(statement)));
+          // oxlint-disable-next-line no-await-in-loop -- one database, then the other
+          const { counts: each } = await snapshot(DB);
+          counts.push(
+            Object.fromEntries(
+              Object.entries(each).filter(([name]) => name !== "__alchemy_migrations"),
+            ),
+          );
+        }
+        record(target, at("seededRowCounts"), counts[1]);
+        expect(counts[0]).toEqual(counts[1]);
       } finally {
         await atProduction.local.dispose();
         await atDev.local.dispose();

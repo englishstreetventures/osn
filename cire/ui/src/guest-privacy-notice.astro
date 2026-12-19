@@ -29,7 +29,7 @@ const { level = 2 } = Astro.props
 const Section = level === 2 ? 'h2' : 'h3'
 const Sub = level === 2 ? 'h3' : 'h4'
 
-const updated = '2026-12-08'
+const updated = '2026-12-17'
 
 // The third-party lists are generated from the consent vendor registry, so the
 // notice cannot disagree with what the guest site's consent framework governs:
@@ -53,7 +53,7 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
   <p>
     Each wedding invitation sent with Cire is a private website (“the site” in this
     notice). It asks for the small amount of information your hosts need to plan the
-    day and cater for you. This notice explains what is collected, why, how long it
+    day and cater for you, and any questions they add themselves. This notice explains what is collected, why, how long it
     is kept, who decides what, and the rights you have over it.
   </p>
 
@@ -99,6 +99,12 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
       belief-based dietary needs).
     </li>
     <li>
+      <strong>Your meal choice and answers to your hosts’ questions, if they ask any</strong> —
+      the meal you pick for an event, and what you answer to questions your hosts write
+      themselves, such as whether you need a seat on the bus. Some questions are for each
+      guest and some for your household as a whole. Answering is optional.
+    </li>
+    <li>
       <strong>When your household first opened the invitation</strong> — a single
       timestamp, shown to your hosts as a “Sent / Opened” marker so they know whether an
       invitation arrived. Not a record of every visit, and not what you looked at.
@@ -117,6 +123,8 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
       you is answering. Your household sees “Answered by” and that guest’s first name under
       each reply, and your hosts see it too. It rests on your word, not on a check of who
       you are.
+      For a meal choice or an answer, your hosts also see whether you, someone in your household
+      or one of them gave it.
     </li>
     <li>
       <strong>Where you sit, if your hosts plan seating</strong> — the table each guest
@@ -127,9 +135,9 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
       <strong>Your email address, if you or your hosts add one</strong> — so your hosts can
       send you news about the wedding through us. Until RSVPs close you can add, change or
       remove your own on your invitation; after that you can still remove it, and put back
-      one you just removed. If your hosts add it, they confirm to us that you agreed, and your
-      invitation shows it as added by them. With it we keep who added it, when, and the wording
-      that was agreed to. We use it for nothing else.
+      one that you removed or that the stop link in an email deleted. If your hosts add it, they
+      confirm to us that you agreed, and your invitation shows it as added by them. With it we
+      keep who added it, when, and the wording that was agreed to. We use it for nothing else.
     </li>
     <li>
       <strong>Gifts, if you give one through the registry</strong> — what your household
@@ -149,21 +157,29 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
     have let you bring.
   </p>
 
-  <Sub>A note on dietary information</Sub>
+  <Sub>A note on dietary information, meal choices and answers</Sub>
   <p>
     Some dietary or access details are treated as a protected category of information
     — under the <em>Privacy Act 1988</em> (Cth) as “sensitive information”, and under
     the GDPR and UK GDPR as “special category” data — because they can reveal your
-    health or your religious beliefs. Both regimes say such information should be
-    collected only with your explicit consent (APP 3.3; GDPR Art. 9(2)(a)). The field
-    is therefore optional, you tick a box to confirm before it is submitted, and a record of
-    which version of this wording you agreed to is stored alongside it. If you give your
+    health or your religious beliefs. A meal choice, or an answer to one of your hosts’
+    questions, can reveal the same, so we ask for the same consent for all of them. Both regimes
+    say such information should be collected only with your explicit consent (APP 3.3; GDPR Art. 9(2)(a)).
+  </p>
+  <p>
+    Each of these is therefore optional, you tick a box to confirm before it is submitted, and a record of
+    which version of this wording you agreed to is stored alongside it. If you answer for others in your
+    household, or for the household as a whole, your tick says they agree too, so check with them
+    first. If you give your
     answer to your hosts another way — over the phone, say — they can record it for you,
     and what is stored then is their confirmation that you agreed, not yours. If you
-    are bringing a guest, you can give their dietary requirements only by ticking a
-    separate box confirming that they agreed, and what is stored for them is your
+    are bringing a guest, you can give their dietary requirements, meal choice or answers only
+    by ticking a box to confirm that they agreed, and what is stored for them is your
     confirmation and the version of the wording you confirmed. Either way the person
-    the information is about can withdraw it with us directly. Please don’t include any
+    the information is about can withdraw it with us directly.
+  </p>
+  <p>
+    Please don’t include any
     health or other sensitive detail you’d rather not share — a simple note such as
     “vegetarian” or “no nuts” is all that is needed.
   </p>
@@ -185,14 +201,21 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
       bringing them.
     </li>
     <li>
+      <strong>Meal choices and answers to your hosts’ questions</strong> — so your hosts can
+      cater for you and plan the day around what you tell them. The basis is the same
+      <strong>explicit consent</strong>, yours or that of a guest you bring. Withdraw it by
+      clearing the answer on your invitation, or by replying that you are not coming, while
+      RSVPs are open, or by asking your hosts or us at any time.
+    </li>
+    <li>
       <strong>Your email address</strong> — so your hosts can send you news about the
       wedding. The basis is your consent: given when you add it on your invitation, or given
       to your hosts when they add it. Remove the address on your invitation to withdraw it at
       any time, and we delete it. After that we will not email it to you about this wedding,
       even if it is added again, unless you add it back yourself; and if your hosts added it,
-      we will not email it to anyone else at the wedding either. Once RSVPs have closed you
-      can still remove your address, and put back one you removed, but you can no longer add
-      or change one on your invitation.
+      we will not email it to anyone else at the wedding either. You can also withdraw it with
+      the stop link in any of the emails. That link, and the other basis for a linked Musubi
+      account’s address, are under “Emails about the wedding” below.
     </li>
     <li>
       <strong>The first-opened timestamp</strong> — so your hosts can tell a delivered
@@ -227,21 +250,79 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
     Your information is never sold, and never used for marketing or advertising.
   </p>
 
+  <Sub>Emails about the wedding</Sub>
+  <p>
+    <strong>The first email.</strong> We do not ask you to confirm an address before we send this
+    wedding’s emails to it.
+  </p>
+  <p>
+    <strong>Stopping.</strong> Every email has a link to stop this wedding’s emails to that
+    address.
+  </p>
+  <p>
+    When you use it, we delete the address from every guest at the wedding who has it, in any
+    spelling that we know reaches the same mailbox, unless the email went to a Musubi account.
+    We keep a fingerprint of it, not the address itself,
+    so that we can recognise it if it is added again.
+  </p>
+  <p>
+    <strong>Starting again.</strong> You can add the address again under “Wedding emails” on your
+    invitation. Another guest or your hosts can add it too. Whoever adds it, the only email we then
+    send there asks you to confirm that you want these emails, and we send no other unless you do.
+  </p>
+  <p>
+    <strong>We ask three times at most, at least a week apart.</strong> That count starts again only when someone
+    saves the address on an invitation, or links the Musubi account it belongs to.
+  </p>
+  <p>
+    <strong>If you link a Musubi account.</strong> The wedding’s emails go to its email address
+    instead. The link box says so first. The basis for using it is your hosts’ legitimate interest
+    in reaching you where you use the account you linked.
+  </p>
+  <ul>
+    <li>
+      We copy the address from your Musubi sign-in when you link, and when you sign in to Cire
+      with the same Musubi profile, unless you have stopped these emails. If we hold no address
+      for your account, we use the one on your invitation.
+    </li>
+    <li>
+      We delete the copy when you remove the link, when you stop these emails, when you sign out
+      everywhere or withdraw Cire’s access in Musubi, or with the rest of your information. Your
+      hosts cannot remove the link.
+    </li>
+    <li>
+      If you stop the emails to your account, we tell your hosts that you stopped these emails, but
+      not your account’s address. The stop link stops emails to the address that email was sent to,
+      wherever it is on the guest list. It stops every email about this wedding to your account, and still
+      holds after you remove the link.
+    </li>
+    <li>
+      If your invitation has a different address for you, it stays there, and we send nothing to it
+      either. Another guest who has that address still gets their emails.
+    </li>
+    <li>
+      To start the emails again, remove the link and link again, and we ask your account’s address
+      to confirm, as above. Or remove the link and save the address on your invitation again, and we
+      ask that address.
+    </li>
+  </ul>
+
   <Section>If a guest is bringing you</Section>
   <p>
     Your hosts may let a guest bring someone with them. If that is you, the guest who is
     bringing you gave us your name, and may give us your RSVP and — only if you agreed —
-    your dietary requirements. One of your hosts may also record your RSVP and dietary
-    requirements on your behalf; when they record your dietary requirements, what is
-    stored is their confirmation that you agreed. You have no invitation code of your own
+    your dietary requirements, your meal choice and your answers to your hosts’ questions. One
+    of your hosts may also record your RSVP, dietary requirements, meal choice and answers on
+    your behalf; when they record any of the last three, what is stored is their confirmation
+    that you agreed. You have no invitation code of your own
     and may never see the invitation itself, which is why we ask that guest to pass this
     notice on to you.
   </p>
   <p>
     We hold your details for your hosts on the same terms as every other guest’s, set out
     in this notice, and delete them on the same schedule. Your name and RSVP rest on your
-    hosts’ legitimate interest in running their wedding. Your dietary requirements rest on
-    your explicit consent, and what is stored is the confirmation of the guest who is
+    hosts’ legitimate interest in running their wedding. Your dietary requirements, meal
+    choice and answers rest on your explicit consent, and what is stored is the confirmation of the guest who is
     bringing you that you agreed, with the version of the wording they confirmed.
   </p>
   <p>
@@ -249,8 +330,8 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
     use them: ask your hosts, or email us at
     <a href={`mailto:${LEGAL_ENTITY.privacyEmail}`}>
       <span class={ph(LEGAL_ENTITY.privacyEmail)}>{LEGAL_ENTITY.privacyEmail}</span></a>, to
-    correct your name, withdraw your agreement to your dietary requirements being kept, or
-    have your details deleted. The guest who is bringing you can also change your name or
+    correct your name, withdraw your agreement to your dietary requirements, meal choice or
+    answers being kept, or have your details deleted. The guest who is bringing you can also change your name or
     remove you until RSVPs close.
   </p>
 
@@ -261,16 +342,34 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
     is; we don’t.
   </p>
   <p>
+    Your meal choice and answers are seen by whoever opens your invitation with your household’s
+    code, and by your hosts and everyone helping them with the guest list; their caterers and the
+    venue may be given them. If your reply changes to not coming, we delete your meal choice and
+    your own answers for that event, whoever records it. Answers given for your household go once
+    everyone in it who is invited to that event has said no, and no guest you bring is coming. If
+    your hosts record your reply as maybe, your own meal choice and answers stop showing to your
+    hosts, and your invitation still shows them to your household, so that you can clear them. You
+    can ask us to delete them at any time.
+  </p>
+  <p>
     Your email address, if one is held, is seen by your hosts and everyone helping them with
     the guest list. Your invitation shows it to whoever opens it with your household’s code and
     says they are you, so that you can check it, and correct it until RSVPs close (after that,
-    ask your hosts), and never shows one member’s
-    address to someone who says they are another.
+    ask your hosts). It also shows them if someone on your invitation stopped emails to that
+    address, or if a stop link deleted it. Your hosts see when a stop link was used for an address
+    on their guest list, and are told so if they add it again, unless the link was in an email to a
+    Musubi account. Your invitation never shows one
+    member’s address to someone who says they are another.
+  </p>
+  <p>
+    Your hosts never see your Musubi account’s email address: they see only that your invitation
+    is linked to an account. Your invitation does not show the address either.
   </p>
   <p>
     On our side, the site and its data are hosted on <strong>Cloudflare</strong>, which
-    provides hosting, the database and security. Beyond that, information is disclosed
-    only where the law requires it.
+    provides hosting, the database and security. Emails about the wedding are sent through
+    <strong>Resend</strong>, in the United States, which receives the address and the message
+    to deliver it. Beyond that, information is disclosed only where the law requires it.
   </p>
   <p>
     If you send money through the registry, the payment is taken by <strong>Stripe</strong>
@@ -365,7 +464,8 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
 
   <Section>How long it is kept</Section>
   <p>
-    Guest information — names, RSVPs, dietary needs, email addresses — is deleted
+    Guest information — names, RSVPs, dietary needs, meal choices, answers to your hosts’
+    questions, email addresses — is deleted
     <strong>1 year after the final wedding event</strong>. If the wedding has no events, or we cannot
     read the date of one of them, guest information is deleted 3 years after your
     hosts created the wedding on Cire instead, whatever the other events’ dates.
@@ -383,16 +483,25 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
     <strong>90 days</strong>, or less if the rest of your information goes first.
   </p>
   <p>
-    When you remove your email address, or replace one your hosts added, it comes off your guest
-    record at once, though copies can remain in your hosts’ saved guest-list history until that
-    is deleted on the schedule above. We keep a fingerprint of the removed address, not the
-    address itself, so that we can recognise it and not email it again, and delete that with the
-    rest of the wedding’s guest information. For an address you added yourself, the fingerprint
-    applies to you alone: your hosts are told if they add it back for you, and it does not stop
-    anyone else at the wedding adding it for themselves.
+    We keep a record of each email sent to you about the wedding — which email, when, and
+    whether it went — with no address in it. We also keep how often we asked a stopped address to
+    confirm, under a fingerprint of it. We delete all of it with the rest of the wedding’s guest
+    information.
+  </p>
+  <p>
+    When you remove your email address, replace one your hosts added, or use the stop link in an
+    email sent to it, the address comes off the guest list at once, though copies can remain in your hosts’
+    saved guest-list history until that is deleted on the schedule above. We keep a fingerprint of
+    the removed address, not the address itself, so that we can recognise it and not email it
+    again, and delete that with the rest of the wedding’s guest information, or, after a stop link,
+    when you confirm that you want the emails again. For an address you added and removed yourself,
+    the fingerprint applies to you alone: your hosts are told if they add it back for you, and it
+    does not stop anyone else at the wedding adding it for themselves.
   </p>
   <p>
     Deleted information can stay in our database provider’s restore copies for up to 30 days.
+    A list your hosts have already downloaded, or given to a caterer or the venue, is theirs to
+    delete; ask them.
   </p>
 
   <Section>Your rights</Section>
@@ -402,8 +511,8 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
     <li><strong>Correct</strong> anything wrong or out of date;</li>
     <li><strong>Delete</strong> your information;</li>
     <li>
-      <strong>Withdraw your consent</strong> to the dietary and access information, or to your
-      email address being used, at any time — this doesn’t undo anything done while it stood.
+      <strong>Withdraw your consent</strong> to the dietary and access information, to your
+      meal choice and answers, or to your email address being used, at any time — this doesn’t undo anything done while it stood.
     </li>
   </ul>
   <p>

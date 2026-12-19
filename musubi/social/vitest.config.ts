@@ -18,7 +18,6 @@ const executablePath = process.env.VITEST_BROWSER_EXECUTABLE_PATH;
 
 const BUILD_DIRS = ["**/node_modules/**", "**/dist/**"];
 const SETUP_FILES = ["../../shared/test-config/no-jest-dom.ts"];
-const INLINE_DEPS = { deps: { inline: [/[\\/]node_modules[\\/]@solid-primitives[\\/]/] } };
 
 export default defineConfig({
   test: {
@@ -29,7 +28,6 @@ export default defineConfig({
           name: "unit",
           // WARNING: "node" here makes @solidjs/vite-plugin compile Solid for the server, where effects never re-run.
           environment: "happy-dom",
-          server: INLINE_DEPS,
           include: ["tests/**/*.test.{ts,tsx}"],
           exclude: [
             ...BUILD_DIRS,
@@ -46,7 +44,6 @@ export default defineConfig({
         test: {
           name: "unit-dom",
           environment: "happy-dom",
-          server: INLINE_DEPS,
           include: ["tests/**/*.dom.test.{ts,tsx}"],
           exclude: BUILD_DIRS,
           setupFiles: SETUP_FILES,

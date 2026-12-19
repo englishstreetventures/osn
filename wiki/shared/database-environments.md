@@ -18,7 +18,7 @@ related:
   - "[[d1-read-replication]]"
   - "[[cire-development]]"
   - "[[infrastructure-as-code]]"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-14
 ---
 
 # Database Environments
@@ -29,7 +29,7 @@ drivers** behind a single driver-agnostic Drizzle type:
 | Environment | Driver | Where it runs | How |
 |---|---|---|---|
 | `local` | **bun:sqlite** | Dev machine | `bun run dev` (Bun.serve) + in-memory unit tests |
-| `dev` | **Cloudflare D1** | Deployed, in the dev account (zap and pulse also run a local `wrangler dev --env dev`) | the Alchemy stacks, from `deploy.yml` ([[infrastructure-as-code]]) |
+| `dev` | **Cloudflare D1** | Deployed, in the dev account | the Alchemy stacks, from `deploy.yml` ([[infrastructure-as-code]]) |
 | `staging` | **Cloudflare D1** | Deployed | `wrangler deploy --env staging` |
 | `production` | **Cloudflare D1** | Deployed | the Alchemy stacks, from `production-release.yml`, which adopt each production database by name and apply its migrations ([[production-deploy#4. Database migrations]]) |
 
@@ -96,9 +96,9 @@ bun:sqlite result is a harmless no-op; D1 returns a real Promise.
 
 ## Per-service wiring
 
-Each migrated API is factored into a `createApp({ dbLayer })` factory
-(`new Elysia({ aot: false })` — Workers forbid Elysia's `new Function` AOT
-codegen) plus two entry points:
+Each migrated API is factored into a `createApp({ dbLayer })` factory plus two
+entry points (the Worker ships an Elysia bundle compiled at build time:
+[[backend-patterns#Elysia AOT build on Workers]]):
 
 - `src/local.ts` — long-lived `Bun.serve` over the bun:sqlite `DbLive` layer.
 - `src/index.ts` — Workers `fetch` handler that builds the app once per isolate
@@ -110,7 +110,7 @@ package's `db:migrate:*` scripts apply Drizzle-generated migrations to the local
 and staging databases:
 
 ```bash
-bun run --cwd zap/db db:migrate:local     # miniflare local D1 (for `wrangler dev`)
+bun run --cwd zap/db db:migrate:local     # miniflare local D1 (`zap/api/.wrangler/state`)
 bun run --cwd zap/db db:migrate:staging
 ```
 
@@ -192,7 +192,7 @@ Production account:
 | `osn-db-staging` | unused | `eb71428e-8540-4a30-815f-fb9cd4ae97ea` |
 | `osn-db` | unused (pre-split) | `a1dfceb8-2e7a-48eb-a161-ad428f3ddff5` |
 | `zap-db-prod` | zap prod | `9b75f81a-7439-412a-9aad-cf47836bca07` |
-| `billing-db-prod` | billing prod ([[billing-api#Production]]) | none in a file: the owner made it, and the musubi stack adopts it by name |
+| `billing-db-prod` | billing prod ([[cire-billing#Production]]) | none in a file: the owner made it, and the cire stack adopts it by name |
 
 Dev account: `cire-db-dev`, `osn-db-dev`, `zap-db-dev` and `billing-db-dev`, created
 by the stacks. No file holds their ids; Alchemy binds each by resource. Each is
@@ -206,8 +206,7 @@ pipeline — the dev tier is the only step before production. See [[free-tier-li
 
 The dev databases are a **deployed, isolated tier**, not the "run it locally"
 sense of the word used in the table at the top of this page. zap and pulse keep
-an `[env.dev]` block in their `wrangler.toml` for local `wrangler dev`; it names
-no deployed database.
+an `[env.dev]` block in their `wrangler.toml`; it names no deployed database.
 
 ## Worker bundling: keep `bun:sqlite` out of the Worker
 

@@ -2,11 +2,12 @@ import { join } from "node:path";
 
 import type * as Cloudflare from "@alchemy.run/cloudflare";
 import {
-  BILLING_SERVICE,
+  CIRE_BILLING_SERVICE,
   declaredDomains,
   adoptedBucketOf,
   deletionRecordsBucket,
   adoptedWorkerOf,
+  isLongLivedStage,
   origin,
   physicalName,
   PRODUCTION_HOST_HOLDS,
@@ -35,6 +36,8 @@ import {
   type StageNames,
 } from "@shared/infra";
 
+import { BILLING_WORKER_COMPATIBILITY } from "./billing-worker";
+
 /** A Worker binding described as data; the stack turns each into an Alchemy value. */
 export type BindingDescription =
   | { readonly kind: "d1" }
@@ -47,7 +50,42 @@ export type BindingDescription =
       readonly limit: number;
       readonly period: 10 | 60;
     }
-  | { readonly kind: "service"; readonly target: ServiceTarget };
+  | { readonly kind: "service"; readonly target: ServiceTarget }
+  | { readonly kind: "queue"; readonly queue: BillingQueue };
+
+/** The billing Worker's two queues, by the key a queue binding names. */
+export type BillingQueue = "billingEvents" | "billingTick";
+
+/**
+ * The billing Worker's queues: purchase changes for cire, and the cron's
+ * tick, which the Worker consumes itself. A queue declares its name alone,
+ * never a retention period, which a Workers Free account refuses to change.
+ */
+export interface BillingQueues {
+  readonly billingEvents: { readonly name: string };
+  readonly billingTick: { readonly name: string };
+  /** How the billing Worker reads its tick queue: a failed run waits for the next tick, so none is retried. */
+  readonly tickConsumer: {
+    readonly batchSize: number;
+    readonly maxRetries: number;
+    readonly maxWaitTimeMs: number;
+  };
+  /**
+   * How cire-api reads the purchase changes: a batch small enough that its
+   * settles stay inside two limits on one run, 50 D1 queries on Workers Free
+   * and 32 Worker invocations on every plan, the run and each call to the
+   * billing Worker counting as one. At worst a message costs 12 queries and 6
+   * calls, so four come to 48 and 25. A failed message is tried again after
+   * `retryDelay` seconds. A message out of retries is dropped, since the
+   * billing Worker sends the change again.
+   */
+  readonly eventsConsumer: {
+    readonly batchSize: number;
+    readonly maxRetries: number;
+    readonly retryDelay: number;
+    readonly maxWaitTimeMs: number;
+  };
+}
 
 /** cire-api's Worker input apart from the values only the stack holds: resources and secrets. */
 interface CireApiDeclaration extends Omit<ApiWorkerInput, "bindings" | "secrets"> {
@@ -60,6 +98,14 @@ type CireInvitesDeclaration = Omit<ApiWorkerInput, "secrets">;
 interface CireDeclaration {
   readonly cireApi: CireApiDeclaration;
   readonly cireDb: RetainedD1Input;
+  /** Cire's billing Worker: Stripe subscriptions for Cire's organisations, reached over a service binding. */
+  readonly billingApi: CireApiDeclaration;
+  readonly billingDb: RetainedD1Input;
+  /**
+   * The billing Worker's queues: on dev alone, since `cireDeclaration` refuses
+   * production; `null` on an investigation stage, whose billing Worker sells nothing.
+   */
+  readonly billingQueues: BillingQueues | null;
   readonly cireAssets: RetainedBucketInput;
   readonly cireSheets: RetainedBucketInput;
   /** Where cire-api records each erasure request it accepts, outside `cire-db`. */
@@ -92,6 +138,52 @@ const VENDOR_DIST = "../vendor/dist";
 const LANDING_DIST = "../landing/dist";
 
 const DEV_SEED = "../db/seed/dev-seed.sql";
+
+const BILLING_ENTRY = "../billing/src/entry.ts";
+
+const BILLING_API_NAMES: StageNames = {
+  base: "billing-api-cire",
+  dev: "billing-api-cire-dev",
+  production: "billing-api-cire-production",
+};
+
+const BILLING_DB_NAMES: StageNames = {
+  base: "billing-db",
+  dev: "billing-db-dev",
+  production: "billing-db-prod",
+};
+
+const DEV_BILLING_QUEUES: BillingQueues = {
+  billingEvents: { name: "billing-events-cire-dev" },
+  billingTick: { name: "billing-tick-dev" },
+  tickConsumer: { batchSize: 10, maxRetries: 0, maxWaitTimeMs: 5000 },
+  eventsConsumer: { batchSize: 4, maxRetries: 5, retryDelay: 60, maxWaitTimeMs: 5000 },
+};
+
+function devBillingVars(hosts: StageHosts, sells: boolean) {
+  const vars = {
+    OSN_ENV: "dev",
+    // DEFER: Checkout stays off until englishstreetventures/osn#1177 and englishstreetventures/osn#2773 land.
+    BILLING_CHECKOUT_ENABLED: "false",
+    BILLING_RETURN_ORIGINS: origin(hosts.cireVendor),
+  };
+  if (!sells) return vars;
+  return {
+    ...vars,
+    BILLING_PURCHASE_ENABLED: "true",
+    BILLING_PURCHASE_RETURN_ORIGINS: origin(hosts.cireHost),
+  };
+}
+
+/**
+ * The billing Worker's database migrations, which `@shared/billing-worker`
+ * owns. The same chain on every stage; Alchemy's ledger keys each migration by
+ * file name, so the databases the musubi stack migrated find every one
+ * applied.
+ */
+export const BILLING_DB_MIGRATIONS: MigrationSources = {
+  source: "../../shared/billing-worker/migrations",
+};
 
 /**
  * cire/db's migrations for a new database, an investigation stage's: the
@@ -268,6 +360,7 @@ const sitePrebuilt = (key: CireSite, hosts: StageHosts): PrebuiltSite => ({
 export const API_LOGICAL_IDS = {
   cire_api: "CireApi",
   cire_invites: "CireInvites",
+  cire_billing: "BillingApiCire",
 } as const satisfies Readonly<Partial<Record<ApiSurface, string>>>;
 
 const ADOPTED_KINDS = {
@@ -277,6 +370,8 @@ const ADOPTED_KINDS = {
   CireAssets: "r2",
   CireSheets: "r2",
   CireDeletionRecords: "r2",
+  BillingApiCire: "api-worker",
+  BillingDb: "d1",
 } as const satisfies Readonly<Record<string, ResourceKind>>;
 
 /** Every resource the cire stack declares on production at `modes`, by logical id, with its kind for the plan guard. */
@@ -318,6 +413,8 @@ interface CireProductionApis {
   readonly cireAssets: RetainedBucketInput;
   readonly cireSheets: RetainedBucketInput;
   readonly cireDeletionRecords: RetainedBucketInput;
+  readonly billingApi: CireApiDeclaration;
+  readonly billingDb: RetainedD1Input;
   readonly cireInvites: CireInvitesDeclaration;
   readonly invitesServer: CireDeclaration["invitesServer"];
   readonly prebuilt: readonly PrebuiltSite[];
@@ -330,14 +427,17 @@ const productionBucket = (name: string): RetainedBucketInput => ({
 
 /**
  * What the cire stack declares on production beside its sites: cire-api with
- * its database and buckets, and the guest site's Worker, each under today's
- * name and adopted in place. Every var, binding, domain, cron and setting is
- * `[env.production]`'s in `cire/api/wrangler.toml` and `cire/invites/wrangler.jsonc`
- * (tests/parity.test.ts holds them equal), plus `legacy_module_registry` for
- * the bundled Worker. No secret: production's stay on the Workers. Alchemy
- * migrates the database from `CIRE_DB_PRODUCTION_MIGRATIONS`, flattened into
- * `generatedDir`, in the stack job's migrate step before the deploy. Pure;
- * every host comes from `hosts`.
+ * its database and buckets, the guest site's Worker, and the billing Worker
+ * with its database, each under the name the owner made it with and adopted in
+ * place. cire-api's and the guest site's every var, binding, domain, cron and
+ * setting is `[env.production]`'s in `cire/api/wrangler.toml` and
+ * `cire/invites/wrangler.jsonc` (tests/parity.test.ts holds them equal), plus
+ * `legacy_module_registry` for the bundled Worker; the billing Worker's are
+ * dev's, with production's environment, return origin and host, and native
+ * traces off. No secret: production's stay on the Workers. Alchemy migrates
+ * cire-db from `CIRE_DB_PRODUCTION_MIGRATIONS` and billing-db-prod from
+ * `BILLING_DB_MIGRATIONS`, each flattened into `generatedDir`, in the stack
+ * job's migrate step before the deploy. Pure; every host comes from `hosts`.
  */
 export function cireProductionApis(input: {
   readonly hosts: StageHosts;
@@ -356,9 +456,16 @@ export function cireProductionApis(input: {
       main: "../api/src/entry.ts",
       bundle: true,
       assets: null,
+      aot: { entry: "../api/src/aot-capture.ts" },
       compatibility: {
         date: "2025-03-01",
-        flags: ["nodejs_compat", "nodejs_compat_populate_process_env", "legacy_module_registry"],
+        flags: [
+          "nodejs_compat",
+          "nodejs_compat_populate_process_env",
+          "temporal",
+          "legacy_module_registry",
+          "enable_weak_ref",
+        ],
       },
       domain: hosts.cireApi,
       crons: ["0 4 * * *", "30 4 * * *"],
@@ -404,19 +511,58 @@ export function cireProductionApis(input: {
     cireAssets: productionBucket("cire-assets"),
     cireSheets: productionBucket("cire-sheets"),
     cireDeletionRecords: deletionRecordsBucket("cire-deletion-records", stage),
+    billingApi: {
+      worker: "billing-api-cire",
+      name: BILLING_API_NAMES.production,
+      stage,
+      main: BILLING_ENTRY,
+      bundle: true,
+      assets: null,
+      aot: null,
+      compatibility: BILLING_WORKER_COMPATIBILITY,
+      domain: hosts.cireBilling,
+      crons: ["*/15 * * * *"],
+      workersDev: false,
+      previewUrls: false,
+      vars: {
+        OSN_ENV: "production",
+        // DEFER: Checkout stays off until englishstreetventures/osn#1177 and englishstreetventures/osn#2773 land and the Worker holds live Stripe values.
+        BILLING_CHECKOUT_ENABLED: "false",
+        BILLING_RETURN_ORIGINS: origin(hosts.cireVendor),
+      },
+      bindings: { DB: { kind: "d1" } },
+      observability: {
+        logs: true,
+        headSamplingRate: 1,
+        redactQueryString: true,
+        traces: { enabled: false },
+        invocationLogs: true,
+        issues: true,
+      },
+    },
+    billingDb: {
+      name: BILLING_DB_NAMES.production,
+      stage,
+      readReplication: "disabled",
+      jurisdiction: "default",
+      locationHint: null,
+      migrations: join(input.generatedDir, "migrations", "billing-db"),
+      importFiles: [],
+    },
     cireInvites: {
       worker: "cire-invites",
       name: "cire-invites",
       stage,
       main: join(invitesServer, INVITES_ENTRY),
       bundle: false,
+      aot: null,
       assets: {
         directory: INVITES_CLIENT,
         htmlHandling: "auto-trailing-slash",
         notFoundHandling: "none",
         runWorkerFirst: false,
       },
-      compatibility: { date: "2026-04-15", flags: ["nodejs_compat"] },
+      compatibility: { date: "2026-04-15", flags: ["nodejs_compat", "temporal"] },
       domain: hosts.cireInvites,
       crons: [],
       workersDev: false,
@@ -478,13 +624,17 @@ export const PRODUCTION_DOMAINS: DeclaredDomains = declaredDomains(
       hosts: PRODUCTION_STAGE_HOSTS,
       generatedDir: ".generated",
     }).cireInvites,
+    [API_LOGICAL_IDS.cire_billing]: cireProductionApis({
+      hosts: PRODUCTION_STAGE_HOSTS,
+      generatedDir: ".generated",
+    }).billingApi,
   },
 );
 
 /**
  * Every name, var, binding, domain and setting the cire stack declares at
- * `stage`: cire-api with its database and buckets, cire-invites, and the
- * host, vendor and landing sites. Pure; every host comes from `hosts`.
+ * `stage`: cire-api with its database and buckets, the billing Worker with its
+ * database, cire-invites, and the host, vendor and landing sites. Pure; every host comes from `hosts`.
  * `ownerSeat` says whether the stack seeds the sample wedding's owner seat.
  * The production tier is refused: `cireProductionSites` declares it.
  */
@@ -500,6 +650,7 @@ export function cireDeclaration(input: {
   const api = origin(hosts.cireApi);
   const ownerSeat = join(generatedDir, "seeds", "cire-owner-seat.sql");
   const invitesServer = join(generatedDir, "invites-server");
+  const sells = isLongLivedStage(stage);
   return {
     cireApi: {
       worker: "cire-api",
@@ -511,9 +662,16 @@ export function cireDeclaration(input: {
       main: "../api/src/entry.ts",
       bundle: true,
       assets: null,
+      aot: { entry: "../api/src/aot-capture.ts" },
       compatibility: {
         date: "2025-03-01",
-        flags: ["nodejs_compat", "nodejs_compat_populate_process_env", "legacy_module_registry"],
+        flags: [
+          "nodejs_compat",
+          "nodejs_compat_populate_process_env",
+          "temporal",
+          "legacy_module_registry",
+          "enable_weak_ref",
+        ],
       },
       domain: hosts.cireApi,
       crons: ["0 4 * * *", "30 4 * * *"],
@@ -534,6 +692,7 @@ export function cireDeclaration(input: {
         VENDOR_BILLING_CHECKOUT_ENABLED: "true",
         VENDOR_BILLING_ENFORCED: "false",
         VENDOR_BILLING_INR_ENABLED: "false",
+        WEDDING_UPGRADES_ENABLED: sells ? "true" : "false",
       },
       bindings: {
         DB: { kind: "d1" },
@@ -542,7 +701,7 @@ export function cireDeclaration(input: {
         DELETION_RECORDS: { kind: "r2" },
         IMAGES: { kind: "images" },
         REALTIME_HUB: { kind: "durable-object", className: "TopicHub" },
-        BILLING: { kind: "service", target: BILLING_SERVICE },
+        BILLING: { kind: "service", target: CIRE_BILLING_SERVICE },
         ...Object.fromEntries(
           RATE_LIMITS.map((limit): [string, BindingDescription] => [
             limit.name,
@@ -570,6 +729,47 @@ export function cireDeclaration(input: {
       stage,
     ),
     cireDeletionRecords: deletionRecordsBucket("cire-deletion-records", stage),
+    billingApi: {
+      worker: "billing-api-cire",
+      name: physicalName(BILLING_API_NAMES, stage),
+      stage,
+      main: BILLING_ENTRY,
+      bundle: true,
+      assets: null,
+      aot: null,
+      compatibility: BILLING_WORKER_COMPATIBILITY,
+      domain: hosts.cireBilling,
+      crons: ["*/15 * * * *"],
+      workersDev: false,
+      // DEFER: preview URLs stay off, since no Access application covers their public hosts, until englishstreetventures/osn#1578 lands.
+      previewUrls: false,
+      vars: devBillingVars(hosts, sells),
+      bindings: sells
+        ? {
+            DB: { kind: "d1" },
+            BILLING_EVENTS: { kind: "queue", queue: "billingEvents" },
+            BILLING_TICK: { kind: "queue", queue: "billingTick" },
+          }
+        : { DB: { kind: "d1" } },
+      observability: {
+        logs: true,
+        headSamplingRate: 1,
+        redactQueryString: true,
+        traces: { enabled: true, headSamplingRate: 1 },
+        invocationLogs: true,
+        issues: true,
+      },
+    },
+    billingQueues: sells ? DEV_BILLING_QUEUES : null,
+    billingDb: {
+      name: physicalName(BILLING_DB_NAMES, stage),
+      stage,
+      readReplication: "disabled",
+      jurisdiction: "default",
+      locationHint: "oc",
+      migrations: join(generatedDir, "migrations", "billing-db"),
+      importFiles: [],
+    },
     cireInvites: {
       worker: "cire-invites",
       name: physicalName(
@@ -579,13 +779,14 @@ export function cireDeclaration(input: {
       stage,
       main: join(invitesServer, INVITES_ENTRY),
       bundle: false,
+      aot: null,
       assets: {
         directory: INVITES_CLIENT,
         htmlHandling: "auto-trailing-slash",
         notFoundHandling: "none",
         runWorkerFirst: false,
       },
-      compatibility: { date: "2026-04-15", flags: ["nodejs_compat"] },
+      compatibility: { date: "2026-04-15", flags: ["nodejs_compat", "temporal"] },
       domain: hosts.cireInvites,
       crons: [],
       workersDev: false,
@@ -619,12 +820,19 @@ export const PRODUCTION_ADOPTED: AdoptedResources = (() => {
     workers: {
       [API_LOGICAL_IDS.cire_api]: adoptedWorkerOf(apis.cireApi),
       [API_LOGICAL_IDS.cire_invites]: adoptedWorkerOf({ ...apis.cireInvites, bindings: {} }),
+      [API_LOGICAL_IDS.cire_billing]: adoptedWorkerOf(apis.billingApi),
     },
     databases: {
       CireDb: {
         name: apis.cireDb.name,
         readReplication: apis.cireDb.readReplication,
         migrations: CIRE_DB_PRODUCTION_MIGRATIONS,
+      },
+      BillingDb: {
+        name: apis.billingDb.name,
+        readReplication: apis.billingDb.readReplication,
+        migrations: BILLING_DB_MIGRATIONS,
+        boundBy: [API_LOGICAL_IDS.cire_billing],
       },
     },
     buckets: {

@@ -71,7 +71,6 @@ const appOptions: AppOptions = {
   corsOrigins,
   oidc,
   secureCookies: !!nonLocal,
-  aot: true,
 };
 if (process.env.PULSE_LOGIN_URL) appOptions.loginFallbackUrl = process.env.PULSE_LOGIN_URL;
 

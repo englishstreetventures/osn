@@ -92,9 +92,9 @@ export const createClaimRoutes = (
   { webOrigin, limiter, turnstileVerifier = null, accountLinking }: ClaimRouteOptions,
 ) => {
   const secureCookies = webOrigin.startsWith("https://");
-  return new Elysia({ prefix: "/api/claim" }).use(rateLimitMiddleware(limiter)).post(
-    "/",
-    async ({ request, set }) => {
+  return new Elysia({ prefix: "/api/claim" })
+    .use(rateLimitMiddleware(limiter))
+    .post("/", { parse: () => ({}) }, async ({ request, set }) => {
       set.headers["cache-control"] = "no-store";
       set.headers.vary = "Origin, Cookie";
 
@@ -143,9 +143,7 @@ export const createClaimRoutes = (
           ),
         ),
       );
-    },
-    { parse: () => ({}) },
-  );
+    });
 };
 
 export interface ClaimSignoutRouteOptions {
@@ -255,7 +253,7 @@ export const createClaimSessionRoutes = (
   const secureCookies = webOrigin.startsWith("https://");
   return new Elysia({ prefix: "/api/claim" })
     .use(rateLimitMiddleware(limiter))
-    .onBeforeHandle({ as: "scoped" }, ({ set }) => {
+    .onBeforeHandle("plugin", ({ set }) => {
       set.headers["cache-control"] = "no-store";
       set.headers.vary = "Origin, Cookie";
     })
@@ -446,121 +444,117 @@ export const createClaimMemberRoutes = (
 ) =>
   new Elysia({ prefix: "/api/claim" })
     .use(rateLimitMiddleware(limiter))
-    .onBeforeHandle({ as: "scoped" }, ({ set }) => {
+    .onBeforeHandle("plugin", ({ set }) => {
       set.headers["cache-control"] = "no-store";
     })
     .use(sessionAuth(db, secureCookies))
-    .post(
-      "/member",
-      async ({ familyId, request, set }) => {
-        if (!familyId) {
-          set.status = 401;
-          return { error: "Unauthorized" };
-        }
-        const token = parseSessionToken(request.headers.get("cookie"), secureCookies);
-        if (!token) {
-          set.status = 401;
-          return { error: "Unauthorized" };
-        }
-        const waitUntil = getWaitUntil(request);
-        const linkingRead = isAccountLinkingOn(accountLinking, familyId, waitUntil);
-        waitUntil?.(linkingRead);
-        const raw: unknown = await request.json().catch(() => null);
-        return runCire(
-          Effect.gen(function* () {
-            const { guestId } = yield* Schema.decodeUnknownEffect(ChooseMemberBody)(raw);
-            const excluded = accountLinking.memberStepExcludedWeddings ?? new Set<string>();
-            const keptOut =
-              excluded.size > 0 && !(yield* Effect.promise(() => linkingRead)) ? [...excluded] : [];
-            const linkState: Effect.Effect<AccountLinkState, never, DbService> = Effect.promise(
-              () => linkingRead,
-            ).pipe(
-              Effect.flatMap((on): Effect.Effect<AccountLinkState, never, DbService> =>
-                on
-                  ? accountLinkService
-                      .householdState(
-                        familyId,
-                        parseOrganiserSessionToken(request.headers.get("cookie"), secureCookies),
-                        {
-                          guestId,
-                          resolveAccountId: accountLinking.resolveAccountId,
-                          avatarOrigins: accountLinking.avatarOrigins,
-                          resolveProfileDisplays: accountLinking.resolveProfileDisplays,
-                        },
-                      )
-                      .pipe(Effect.map(({ match: _match, ...state }) => state))
-                  : Effect.succeed(LINKING_OFF),
-              ),
+    .post("/member", { parse: () => ({}) }, async ({ familyId, request, set }) => {
+      if (!familyId) {
+        set.status = 401;
+        return { error: "Unauthorized" };
+      }
+      const token = parseSessionToken(request.headers.get("cookie"), secureCookies);
+      if (!token) {
+        set.status = 401;
+        return { error: "Unauthorized" };
+      }
+      const waitUntil = getWaitUntil(request);
+      const linkingRead = isAccountLinkingOn(accountLinking, familyId, waitUntil);
+      waitUntil?.(linkingRead);
+      const raw: unknown = await request.json().catch(() => null);
+      return runCire(
+        Effect.gen(function* () {
+          const { guestId } = yield* Schema.decodeUnknownEffect(ChooseMemberBody)(raw);
+          const excluded = accountLinking.memberStepExcludedWeddings ?? new Set<string>();
+          const keptOut =
+            excluded.size > 0 && !(yield* Effect.promise(() => linkingRead)) ? [...excluded] : [];
+          const linkState: Effect.Effect<AccountLinkState, never, DbService> = Effect.promise(
+            () => linkingRead,
+          ).pipe(
+            Effect.flatMap((on): Effect.Effect<AccountLinkState, never, DbService> =>
+              on
+                ? accountLinkService
+                    .householdState(
+                      familyId,
+                      parseOrganiserSessionToken(request.headers.get("cookie"), secureCookies),
+                      {
+                        guestId,
+                        resolveAccountId: accountLinking.resolveAccountId,
+                        avatarOrigins: accountLinking.avatarOrigins,
+                        resolveProfileDisplays: accountLinking.resolveProfileDisplays,
+                      },
+                    )
+                    .pipe(Effect.map(({ match: _match, ...state }) => state))
+                : Effect.succeed(LINKING_OFF),
+            ),
+          );
+          const [written, accountLink, mail] = yield* Effect.all(
+            [
+              sessionService.chooseMember(token, familyId, guestId, keptOut),
+              linkState,
+              guestEmailService.memberMail(familyId, guestId),
+            ],
+            { concurrency: "unbounded" },
+          );
+          if (!written) {
+            const database = yield* DbService;
+            const [row] = yield* dbQuery(() =>
+              database
+                .select({
+                  plusOneOf: guests.plusOneOfGuestId,
+                  kind: families.kind,
+                  weddingId: families.weddingId,
+                })
+                .from(guests)
+                .innerJoin(families, eq(families.id, guests.familyId))
+                .where(and(eq(guests.id, guestId), eq(guests.familyId, familyId)))
+                .all(),
             );
-            const [written, accountLink, email] = yield* Effect.all(
-              [
-                sessionService.chooseMember(token, familyId, guestId, keptOut),
-                linkState,
-                guestEmailService.memberEmail(familyId, guestId),
-              ],
-              { concurrency: "unbounded" },
-            );
-            if (!written) {
-              const database = yield* DbService;
-              const [row] = yield* dbQuery(() =>
-                database
-                  .select({
-                    plusOneOf: guests.plusOneOfGuestId,
-                    kind: families.kind,
-                    weddingId: families.weddingId,
-                  })
-                  .from(guests)
-                  .innerJoin(families, eq(families.id, guests.familyId))
-                  .where(and(eq(guests.id, guestId), eq(guests.familyId, familyId)))
-                  .all(),
-              );
-              if (!row || row.kind !== "guest") return yield* Effect.fail(new NotHouseholdMember());
-              if (row.plusOneOf !== null) return yield* Effect.fail(new PlusOneSeat());
-              if (keptOut.includes(row.weddingId)) return yield* Effect.fail(new MemberStepOff());
-              return yield* Effect.fail(new SessionGone());
-            }
-            yield* Effect.sync(() => metricHouseholdMemberChosen("picked"));
-            return { member: email ? { guestId, email } : { guestId }, accountLink };
-          }).pipe(
-            Effect.provideService(DbService, db),
-            Effect.withSpan("cire.claim.chooseMember"),
-            Effect.catchTags({
-              SchemaError: () =>
-                Effect.sync(() => {
-                  set.status = 400;
-                  return { error: "Missing or invalid fields" };
-                }),
-              NotHouseholdMember: () =>
-                Effect.sync(() => {
-                  set.status = 403;
-                  return { error: "not_household_member" };
-                }),
-              PlusOneSeat: () =>
-                Effect.sync(() => {
-                  set.status = 403;
-                  return { error: "plus_one_seat" };
-                }),
-              MemberStepOff: () =>
-                Effect.sync(() => {
-                  set.status = 404;
-                  return { error: "Not found" };
-                }),
-              SessionGone: () =>
-                Effect.sync(() => {
-                  set.status = 401;
-                  return { error: "Unauthorized" };
-                }),
-              SessionWriteError: () =>
-                Effect.sync(() => {
-                  set.status = 500;
-                  return { error: "Could not save your choice" };
-                }),
-            }),
-          ),
-        );
-      },
-      { parse: () => ({}) },
-    )
+            if (!row || row.kind !== "guest") return yield* Effect.fail(new NotHouseholdMember());
+            if (row.plusOneOf !== null) return yield* Effect.fail(new PlusOneSeat());
+            if (keptOut.includes(row.weddingId)) return yield* Effect.fail(new MemberStepOff());
+            return yield* Effect.fail(new SessionGone());
+          }
+          yield* Effect.sync(() => metricHouseholdMemberChosen("picked"));
+          return { member: { guestId, ...mail }, accountLink };
+        }).pipe(
+          Effect.provideService(DbService, db),
+          Effect.withSpan("cire.claim.chooseMember"),
+          Effect.catchTags({
+            SchemaError: () =>
+              Effect.sync(() => {
+                set.status = 400;
+                return { error: "Missing or invalid fields" };
+              }),
+            NotHouseholdMember: () =>
+              Effect.sync(() => {
+                set.status = 403;
+                return { error: "not_household_member" };
+              }),
+            PlusOneSeat: () =>
+              Effect.sync(() => {
+                set.status = 403;
+                return { error: "plus_one_seat" };
+              }),
+            MemberStepOff: () =>
+              Effect.sync(() => {
+                set.status = 404;
+                return { error: "Not found" };
+              }),
+            SessionGone: () =>
+              Effect.sync(() => {
+                set.status = 401;
+                return { error: "Unauthorized" };
+              }),
+            SessionWriteError: () =>
+              Effect.sync(() => {
+                set.status = 500;
+                return { error: "Could not save your choice" };
+              }),
+          }),
+        ),
+      );
+    })
     .delete("/member", async ({ familyId, request, set }) => {
       const token = parseSessionToken(request.headers.get("cookie"), secureCookies);
       if (familyId && token) {
@@ -583,6 +577,7 @@ export const createClaimMemberRoutes = (
     })
     .put(
       "/member/email",
+      { parse: () => ({}) },
       async ({ familyId, memberGuestId, request, set }) => {
         if (!familyId) {
           set.status = 401;
@@ -602,16 +597,15 @@ export const createClaimMemberRoutes = (
             });
             const address = parseGuestEmail(body.email);
             if (seat.rsvpClosed) {
-              const givesBack =
-                address !== null && (yield* guestEmailService.withdrewOwn(seat, address));
-              if (!givesBack) return yield* addressRefusal("rsvp_closed", set);
+              const own =
+                address !== null && (yield* guestEmailService.isOwnAddress(seat, address));
+              if (!own) return yield* addressRefusal("rsvp_closed", set);
             }
             if (address === null) return yield* addressRefusal("invalid", set);
             if (body.consentVersion !== GUEST_EMAIL_CONSENT.version) {
               return yield* addressRefusal("consent_outdated", set);
             }
-            const email = yield* guestEmailService.setOwn(seat, address);
-            return { email };
+            return yield* guestEmailService.setOwn(seat, address);
           }).pipe(
             Effect.provideService(DbService, db),
             Effect.catchTags({
@@ -636,10 +630,10 @@ export const createClaimMemberRoutes = (
           ),
         );
       },
-      { parse: () => ({}) },
     )
     .delete(
       "/member/email",
+      { parse: () => ({}) },
       async ({ familyId, memberGuestId, request, set }) => {
         if (!familyId) {
           set.status = 401;
@@ -692,5 +686,4 @@ export const createClaimMemberRoutes = (
           ),
         );
       },
-      { parse: () => ({}) },
     );

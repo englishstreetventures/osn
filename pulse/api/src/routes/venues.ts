@@ -167,6 +167,15 @@ export const createVenuesRoutes = (
     })
     .get(
       "/",
+      {
+        query: bboxQuery,
+        response: {
+          200: t.Object({ venues: t.Array(t.Ref("VenuePin")) }),
+          400: errorResponse,
+          429: errorResponse,
+        },
+        detail: { operationId: "listVenues" },
+      },
       async ({ query, set }) => {
         const validation = validateBbox(query);
         if (!validation.ok) {
@@ -178,18 +187,18 @@ export const createVenuesRoutes = (
         );
         return { venues: rows };
       },
-      {
-        query: bboxQuery,
-        response: {
-          200: t.Object({ venues: t.Array(t.Ref("VenuePin")) }),
-          400: errorResponse,
-          429: errorResponse,
-        },
-        detail: { operationId: "listVenues" },
-      },
     )
     .get(
       "/:orgHandle/:venueHandle",
+      {
+        params: t.Object({ orgHandle: t.String(), venueHandle: t.String() }),
+        response: {
+          200: t.Object({ venue: t.Ref("Venue") }),
+          404: messageResponse,
+          429: errorResponse,
+        },
+        detail: { operationId: "getVenue" },
+      },
       async ({ params, set }) => {
         const venue = await runtime.runPromise(
           getVenue(params.orgHandle, params.venueHandle, { recordMetric: true }).pipe(
@@ -202,31 +211,9 @@ export const createVenuesRoutes = (
         }
         return { venue: serializeVenue(venue) };
       },
-      {
-        params: t.Object({ orgHandle: t.String(), venueHandle: t.String() }),
-        response: {
-          200: t.Object({ venue: t.Ref("Venue") }),
-          404: messageResponse,
-          429: errorResponse,
-        },
-        detail: { operationId: "getVenue" },
-      },
     )
     .get(
       "/:orgHandle/:venueHandle/events",
-      async ({ params, query, set }) => {
-        const result = await runtime.runPromise(
-          listVenueEvents(params.orgHandle, params.venueHandle, {
-            scope: query.scope ?? "upcoming",
-            limit: query.limit,
-          }).pipe(Effect.catchTag("VenueNotFound", () => Effect.succeed(null))),
-        );
-        if (result === null) {
-          set.status = 404;
-          return { message: "Venue not found" } as const;
-        }
-        return { events: result.map(toPublicVenueEvent) };
-      },
       {
         params: t.Object({ orgHandle: t.String(), venueHandle: t.String() }),
         query: t.Object({
@@ -240,9 +227,35 @@ export const createVenuesRoutes = (
         },
         detail: { operationId: "listVenueEvents" },
       },
+      async ({ params, query, set }) => {
+        const result = await runtime.runPromise(
+          listVenueEvents(params.orgHandle, params.venueHandle, {
+            scope: query.scope ?? "upcoming",
+            limit: query.limit,
+          }).pipe(Effect.catchTag("VenueNotFound", () => Effect.succeed(null))),
+        );
+        if (result === null) {
+          set.status = 404;
+          return { message: "Venue not found" } as const;
+        }
+        return { events: result.map(toPublicVenueEvent) };
+      },
     )
     .get(
       "/:orgHandle/:venueHandle/events/:eventId/lineup",
+      {
+        params: t.Object({
+          orgHandle: t.String(),
+          venueHandle: t.String(),
+          eventId: t.String(),
+        }),
+        response: {
+          200: t.Object({ slots: t.Array(lineupSlotSchema) }),
+          404: messageResponse,
+          429: errorResponse,
+        },
+        detail: { operationId: "getVenueEventLineup" },
+      },
       async ({ params, set }) => {
         const venue = await runtime.runPromise(
           getVenue(params.orgHandle, params.venueHandle).pipe(
@@ -261,19 +274,6 @@ export const createVenuesRoutes = (
         }
         const slots = await runtime.runPromise(listEventLineup(params.eventId));
         return { slots: slots.map(serializeLineupSlot) };
-      },
-      {
-        params: t.Object({
-          orgHandle: t.String(),
-          venueHandle: t.String(),
-          eventId: t.String(),
-        }),
-        response: {
-          200: t.Object({ slots: t.Array(lineupSlotSchema) }),
-          404: messageResponse,
-          429: errorResponse,
-        },
-        detail: { operationId: "getVenueEventLineup" },
       },
     );
 };

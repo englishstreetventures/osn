@@ -112,6 +112,16 @@ export const EMAIL_CHANGE_ADDRESS = "192.0.2.13";
 export const CIRE_GUEST_REMOVAL_ADDRESS = "192.0.2.14";
 
 /**
+ * The client address `cire-helper-scope`'s declined sign-in, and the sign-in
+ * after it, reach cire-api's OIDC legs and osn-api from (TEST-NET-1, never
+ * routed). The other six organiser sign-ins spend twelve of cire-api's
+ * fifteen redirect legs a minute from the suite's own address, so the
+ * decline's two legs, its `/authorize` and `/authorize/decline`, and the
+ * sign-in after it spend their own windows.
+ */
+export const CIRE_DECLINE_ADDRESS = "192.0.2.15";
+
+/**
  * The fixed ports `PORTLESS=0` uses. Written out rather than imported because
  * Playwright loads this file under Node, which cannot run a workspace package's
  * TypeScript; `tests/config.test.ts` holds them equal to `DEV_APPS` in
@@ -148,8 +158,8 @@ export const PORTS = {
    * `throughKeyOnlyCireApi`. Not a dev app.
    */
   cireApiKeyOnly: 4594,
-  /** The billing Worker stand-in cire-api's and osn-api's `BILLING` calls go to (`src/billing.ts`). Not a dev app. */
-  billing: 4595,
+  /** Cire's billing Worker, run locally (`tools/local-billing`): cire-api's and osn-api's `BILLING` calls go to it. */
+  billing: 8790,
   /** The zap-api stand-in cire-api's vendor chat calls go to (`src/zap.ts`). Not a dev app. */
   zap: 4596,
 } as const;
@@ -159,6 +169,9 @@ export type AppName = keyof typeof PORTS;
 export const ORIGINS: Record<AppName, string> = Object.fromEntries(
   Object.entries(PORTS).map(([name, port]) => [name, `http://localhost:${port}`]),
 ) as Record<AppName, string>;
+
+/** `@cire/vendor`'s dev origin (`DEV_APPS`). Not booted; cire-api and the billing Worker are told it. */
+export const VENDOR_PORTAL_ORIGIN = "http://localhost:4326";
 
 /**
  * Cloudflare's Turnstile test sitekey that always passes and shows a visible
@@ -175,15 +188,9 @@ export const TURNSTILE_ORIGIN = "https://challenges.cloudflare.com";
 export const E2E_RESEND_KEY = "re_e2e_local";
 
 /**
- * The secret cire-api checks a platform Stripe event's signature with, and the
- * Stripe stand-in signs the events the flows deliver with. Local only.
- */
-export const STRIPE_PLATFORM_WEBHOOK_SECRET = "whsec_e2e_platform_not_a_real_secret";
-
-/**
  * The Connect webhook's secret: cire-api checks a gift event's signature with
- * it, and the Stripe stand-in signs a connected account's events with it. Not
- * the platform's value, as no deployed tier may share one. Local only.
+ * it, and the Stripe stand-in signs a connected account's events with it.
+ * Local only.
  */
 export const STRIPE_CONNECT_WEBHOOK_SECRET = "whsec_e2e_connect_not_a_real_secret";
 
@@ -480,9 +487,44 @@ export const CIRE_ORGANISER = {
     /** The reception's two tables, and the name a flow gives a table it adds. */
     tables: { one: "Table 1", two: "Table 2", three: "Table 3" },
     party: { id: "evt_e2e_seating_party", name: "After party", table: "Front row" },
+    /**
+     * The reception's second plan, not in use: a real 12 × 8 m room with a
+     * long table, a round one 60 cm behind it, a top table, a 4 × 3 m dance
+     * floor level with the round table, and doors on the far wall, every one
+     * at a stored place, so the floor shows one spacing problem.
+     */
+    hall: {
+      plan: "Hall",
+      room: "12 m × 8 m room",
+      long: "Long table",
+      round: "Table 3",
+      top: "Top table",
+      dance: "Dance floor",
+      doors: "Doors",
+      problem: "Under 1 m to walk between Long table and Table 3",
+    },
     ada: { guestId: "gst_e2e_seating_ada", name: "Ada Alpha" },
     bo: { guestId: "gst_e2e_seating_bo", name: "Bo Alpha" },
     cy: { guestId: "gst_e2e_seating_cy", name: "Cy Charlie" },
+    /**
+     * What the flow asks about the Reception, and the plus-one Ada's household
+     * names to answer. The words and versions are `@cire/dietary`'s: the box
+     * the guest ticks, and what a reply with answers records. A reworded box
+     * fails the flow here.
+     */
+    questions: {
+      householdCode: "TESTSEAT-ALP-0001",
+      meal: {
+        prompt: "What would you like to eat?",
+        options: ["Slow-roast lamb", "Barramundi", "Pumpkin pie"],
+      },
+      bus: { prompt: "Will your household take the bus home?" },
+      plusOne: { firstName: "Pat", lastName: "Okafor" },
+      consentWords:
+        "I agree to any dietary requirements, meal choices and answers above — for Ada and Bo — being stored for this wedding and shared with the couple, their caterers and the venue. I confirm that Pat agreed to this too. See our privacy notice (opens in a new tab).",
+      guestConsent: "2026-12-15",
+      plusOneConsent: "inviter-2026-12-15",
+    },
   },
   /**
    * One household: Gus with no address, and Hana with one she gave herself
@@ -591,10 +633,10 @@ export const CIRE_ORGANISER = {
     /** The locked Seating card's file, as the API names it. */
     fileName: "cire-seating-plans-seating-locked.csv",
     lines: [
-      "Event,Plan,In Use,Table,Capacity,Guest,Household,RSVP",
-      "Reception,Plan 1,Yes,Table 1,4,Ada Alpha,Alpha,Attending",
-      "Reception,Garden,No,Lawn,6,Ada Alpha,Alpha,Attending",
-      "Reception,Garden,No,Lawn,6,Bo Alpha,Alpha,Attending",
+      "Event,Plan,In Use,Table,Seat,Capacity,Guest,Household,RSVP",
+      "Reception,Plan 1,Yes,Table 1,1,4,Ada Alpha,Alpha,Attending",
+      "Reception,Garden,No,Lawn,1,6,Ada Alpha,Alpha,Attending",
+      "Reception,Garden,No,Lawn,2,6,Bo Alpha,Alpha,Attending",
     ],
   },
 } as const;
@@ -609,8 +651,8 @@ export const CIRE_ORGANISER = {
 export const billingRef = (orgId: string): string => `${ORIGINS.osnApi}:${orgId}`;
 
 /**
- * The organisations that hold `vendor_pro` when the billing stand-in starts
- * (`src/billing.ts`); every other organisation does not, so while the stack
+ * The organisations the launcher subscribes to `vendor_pro` at the billing
+ * Worker before any flow runs (`src/billing.ts`); every other organisation does not, so while the stack
  * enforces the vendor gate (`VENDOR_BILLING_ENFORCED`), an enquiry to a
  * listing it owns goes by email. Willow & Fern holds it, so the enquiry the
  * registry-money flow sends it still waits on its listing; so does Lumen,

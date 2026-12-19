@@ -1,14 +1,17 @@
 import type { ComponentProps, JSX } from "@solidjs/web";
 import { clsx } from "clsx";
 import {
+  createContext,
   createEffect,
   createMemo,
   createSignal,
+  flush,
   omit,
   onCleanup,
   onSettled,
   Show,
   untrack,
+  useContext,
   type Accessor,
 } from "solid-js";
 
@@ -16,11 +19,15 @@ export type ModalProps = Omit<ComponentProps<"dialog">, "open" | "onClose" | "ch
   /** Whether the dialog is showing. Reactive — set it false to close. */
   open: boolean;
   /**
-   * Called whenever the dialog closes, from any cause: the Escape key, a
-   * backdrop click, or a form submit inside it. Treat it as the single place
-   * that flips `open` back to false — the element can close itself without
-   * asking, so a caller that only clears `open` in its own button handler will
-   * fall out of sync with the DOM the first time someone presses Escape.
+   * Called once for each close. Treat it as the single place that flips `open`
+   * back to false.
+   *
+   * Escape and a backdrop press ask: `Modal` calls `onClose` and plays its exit
+   * only if the caller then sets `open` false, in the same handler. A caller
+   * that is busy ignores the call and the dialog stays open. A close the caller
+   * starts by setting `open` false calls it once the exit has finished. A close
+   * the element makes by itself — a `form method="dialog"`, an outside
+   * `close()` — calls it at once. Unmounting an open `Modal` calls nothing.
    */
   onClose: () => void;
   /**
@@ -34,6 +41,14 @@ export type ModalProps = Omit<ComponentProps<"dialog">, "open" | "onClose" | "ch
   label?: string;
   /** `id` of the element naming this dialog — a visible heading, usually. Wins over {@link ModalProps.label}. */
   labelledBy?: string;
+  /**
+   * Called once the dialog has closed and its exit has finished, after any
+   * `onClose` call, for every close whatever started it. Not called when an
+   * open `Modal` is unmounted. A caller that mounts `Modal` only while it is
+   * wanted keeps its own `open`, sets it false in `onClose`, and unmounts from
+   * here, so the exit plays first.
+   */
+  afterClose?: () => void;
   /** Whether clicking the backdrop closes it. Default `true`; turn it off for a dialog with unsaved input. */
   dismissable?: boolean;
   /**
@@ -51,9 +66,9 @@ export type ModalProps = Omit<ComponentProps<"dialog">, "open" | "onClose" | "ch
    *
    * The frame panel clips rather than hides. `overflow: clip` is not a scroll
    * container, so nothing inside it can scroll the dialog itself — which a
-   * `hidden` panel accepts from `scrollIntoView` and from focus. A popover that
-   * mounts its panel into the open dialog is clipped by it either way; see
-   * englishstreetventures/osn#1089.
+   * `hidden` panel accepts from `scrollIntoView` and from focus. A
+   * `PopoverContent` or `DropdownMenuContent` inside it paints in the top
+   * layer and is not clipped where the browser has the Popover API.
    */
   frame?: boolean;
   /**
@@ -156,18 +171,17 @@ const MODAL_STYLE = `
   transition: opacity var(--ui-modal-exit, 150ms) ease-in;
 }
 
-/* Near-zero rather than \`none\`: the exit is awaited, and a transition that was
-   never started is one there is nothing to wait for. 1ms keeps the code path
-   identical and the motion imperceptible. Every rule above that sets a
-   transition is named here, and this block stays last, so none outranks it. */
+/* Under reduced motion the panel and its backdrop still fade, on the same
+   times, but the panel neither rises nor sinks. Every rule above that moves the
+   panel is named here, and this block stays last, so none outranks it. */
 @media (prefers-reduced-motion: reduce) {
   .ui-modal,
-  .ui-modal[open],
-  .ui-modal[data-closing],
-  .ui-modal::backdrop,
-  .ui-modal[open]::backdrop,
-  .ui-modal[data-closing]::backdrop {
-    transition-duration: 1ms;
+  .ui-modal[data-closing] {
+    transform: none;
+    transition-property: opacity;
+  }
+  @starting-style {
+    .ui-modal[open] { transform: none; }
   }
 }
 `;
@@ -181,6 +195,55 @@ function injectModalStyle(): void {
   style.textContent = MODAL_STYLE;
   document.head.append(style);
   styleInjected = true;
+}
+
+const ModalCloseContext = /* @__PURE__ */ createContext<(() => void) | null>(null);
+
+/**
+ * Asks the `Modal` it is called inside to close, as Escape and a backdrop
+ * press do: `Modal` calls its `onClose` once, and plays the exit if the caller
+ * sets `open` false there. For a button inside the body that ends the task —
+ * Apply, Done — so the close is announced once, not once by the button and
+ * again when the exit ends. Undefined outside a `Modal`.
+ */
+export function useModalClose(): (() => void) | undefined {
+  return useContext(ModalCloseContext) ?? undefined;
+}
+
+const EXIT_SLACK_MS = 50;
+
+const OPEN_MODALS: HTMLDialogElement[] = [];
+
+const HELD_INPUT = ["keydown", "pointerdown", "click"] as const;
+
+function focusAutofocus(dialog: HTMLDialogElement): void {
+  if (!dialog.open || document.activeElement !== dialog) return;
+  dialog.querySelector<HTMLElement>("[autofocus]")?.focus();
+}
+
+function leave(dialog: HTMLDialogElement): void {
+  const at = OPEN_MODALS.indexOf(dialog);
+  if (at !== -1) OPEN_MODALS.splice(at, 1);
+}
+
+function exitOf(dialog: HTMLDialogElement): Promise<void> {
+  if (typeof dialog.getAnimations !== "function") return Promise.resolve();
+  const running = dialog.getAnimations({ subtree: true }).filter((animation) => {
+    const end = animation.effect?.getComputedTiming().endTime;
+    return animation.timeline === dialog.ownerDocument.timeline && end !== Infinity;
+  });
+  if (running.length === 0) return Promise.resolve();
+  const left = Math.max(
+    ...running.map((animation) => {
+      const end = Number(animation.effect?.getComputedTiming().endTime ?? 0);
+      const at = Number(animation.currentTime ?? 0);
+      return (end - at) / Math.abs(animation.playbackRate || 1);
+    }),
+  );
+  return Promise.race([
+    Promise.allSettled(running.map((animation) => animation.finished)).then(() => undefined),
+    new Promise<void>((resolve) => setTimeout(resolve, Math.max(0, left) + EXIT_SLACK_MS)),
+  ]);
 }
 
 /**
@@ -217,6 +280,7 @@ export function Modal(props: ModalProps) {
     "label",
     "labelledBy",
     "dismissable",
+    "afterClose",
     "frame",
     "presentation",
     "surface",
@@ -229,6 +293,10 @@ export function Modal(props: ModalProps) {
   injectModalStyle();
 
   let closingToken = 0;
+  let asking = false;
+  let announced = false;
+  let quiet = false;
+  let disposed = false;
 
   const [rendered, setRendered] = createSignal(untrack(() => props.open));
 
@@ -240,10 +308,15 @@ export function Modal(props: ModalProps) {
 
       if (wanted) {
         closingToken++;
+        announced = false;
+        const mounted = untrack(rendered);
         setRendered(true);
         dialog.removeAttribute("data-closing");
-        if (!dialog.open) open(dialog);
+        if (dialog.open) return;
+        open(dialog);
+        if (!mounted) queueMicrotask(() => focusAutofocus(dialog));
       } else if (dialog.open) {
+        announced = asking;
         void closeWhenAnimationsFinish(dialog);
       }
     },
@@ -252,6 +325,8 @@ export function Modal(props: ModalProps) {
   function open(dialog: HTMLDialogElement): void {
     if (typeof dialog.showModal === "function") dialog.showModal();
     else dialog.setAttribute("open", "");
+    leave(dialog);
+    OPEN_MODALS.push(dialog);
   }
 
   function close(dialog: HTMLDialogElement): void {
@@ -263,39 +338,98 @@ export function Modal(props: ModalProps) {
     dialog.dispatchEvent(new Event("close"));
   }
 
+  function request(dialog: HTMLDialogElement): void {
+    if (dialog.hasAttribute("data-closing")) return;
+    asking = true;
+    try {
+      props.onClose();
+      flush();
+    } finally {
+      asking = false;
+    }
+  }
+
   async function closeWhenAnimationsFinish(dialog: HTMLDialogElement): Promise<void> {
     const token = ++closingToken;
     dialog.setAttribute("data-closing", "");
 
     void dialog.offsetHeight;
 
-    const running =
-      typeof dialog.getAnimations === "function"
-        ? dialog
-            .getAnimations({ subtree: true })
-            .filter((a) => a.effect?.getComputedTiming().endTime !== Infinity)
-        : [];
-    await Promise.allSettled(running.map((a) => a.finished));
+    await exitOf(dialog);
 
     if (token !== closingToken || !dialog.isConnected) return;
 
     dialog.removeAttribute("data-closing");
-    if (dialog.open) close(dialog);
+    if (dialog.open) {
+      quiet = announced;
+      close(dialog);
+    }
+    announced = false;
     setRendered(false);
   }
 
   onSettled(() => {
     const dialog = ref;
-    if (!dialog) return;
+    const view = dialog?.ownerDocument.defaultView;
+    if (!dialog || !view) return;
 
-    const handleClose = () => props.onClose();
+    const handleClose = () => {
+      const announcedAlready = quiet;
+      quiet = false;
+      leave(dialog);
+      if (disposed) return;
+      if (!announcedAlready) props.onClose();
+      props.afterClose?.();
+    };
+
+    const handleCancel = (event: Event) => {
+      if (!event.isTrusted || !event.cancelable || event.defaultPrevented) return;
+      event.preventDefault();
+      request(dialog);
+    };
+
+    const decide = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      if (!dialog.open) return;
+      const home = event.target instanceof Element ? event.target.closest("dialog") : null;
+      if (home !== dialog && (home !== null || OPEN_MODALS.at(-1) !== dialog)) return;
+      event.preventDefault();
+      if (dialog.getAttribute("closedby") === "none") return;
+      if (dialog.hasAttribute("data-closing")) return;
+      if (!dialog.dispatchEvent(new Event("cancel", { cancelable: true }))) return;
+      request(dialog);
+    };
+
+    const hold = (event: Event) => {
+      if (!dialog.hasAttribute("data-closing")) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+
+    const arm = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || !dialog.open) return;
+      view.removeEventListener("keydown", decide);
+      view.addEventListener("keydown", decide, { once: true });
+    };
+
     dialog.addEventListener("close", handleClose);
-    return () => dialog.removeEventListener("close", handleClose);
+    dialog.addEventListener("cancel", handleCancel);
+    for (const type of HELD_INPUT) dialog.addEventListener(type, hold, { capture: true });
+    view.addEventListener("keydown", arm, { capture: true });
+    return () => {
+      dialog.removeEventListener("close", handleClose);
+      dialog.removeEventListener("cancel", handleCancel);
+      for (const type of HELD_INPUT) dialog.removeEventListener(type, hold, { capture: true });
+      view.removeEventListener("keydown", arm, { capture: true });
+      view.removeEventListener("keydown", decide);
+    };
   });
 
   onCleanup(() => {
+    disposed = true;
     closingToken++;
     if (ref?.open) close(ref);
+    if (ref) leave(ref);
   });
 
   return (
@@ -313,7 +447,7 @@ export function Modal(props: ModalProps) {
           event.clientX <= box.right &&
           event.clientY >= box.top &&
           event.clientY <= box.bottom;
-        if (!inside) props.onClose();
+        if (!inside) request(event.currentTarget);
       }}
       class={clsx(
         "ui-modal",
@@ -329,7 +463,9 @@ export function Modal(props: ModalProps) {
       )}
       {...rest}
     >
-      <Show when={rendered()}>{props.children}</Show>
+      <ModalCloseContext value={() => ref && request(ref)}>
+        <Show when={rendered()}>{props.children}</Show>
+      </ModalCloseContext>
     </dialog>
   );
 }

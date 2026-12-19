@@ -1,9 +1,10 @@
-import type { RsvpChangeKind } from "@cire/db";
+import type { RsvpAnswerWriter, RsvpChangeKind, RsvpQuestionKind } from "@cire/db";
 import type { DietaryPreset } from "@cire/dietary";
 import type {
   DeletionRecordKind,
   DeletionRecordWriteResult,
 } from "@shared/db-utils/deletion-records";
+import type { ReplayOutcome } from "@shared/db-utils/deletion-replay";
 import {
   BYTE_BUCKETS,
   createCounter,
@@ -41,9 +42,12 @@ export const CIRE_METRICS = {
   rsvpUpserted: "cire.rsvp.upserted",
   rsvpBatchSize: "cire.rsvp.batch.size",
   rsvpBlocked: "cire.rsvp.blocked",
+  rsvpAnswerSaved: "cire.rsvp.answer.saved",
   rsvpChangeRecorded: "cire.rsvp_change.recorded",
   rsvpChangeSwept: "cire.rsvp_change.swept",
   rsvpDigestEmails: "cire.rsvp_digest.emails",
+  guestCommsAddresses: "cire.guest_comms.addresses",
+  guestCommsLinks: "cire.guest_comms.links",
   dietaryPreset: "cire.rsvp.dietary_preset.selected",
   plusOneChanged: "cire.plus_one.changed",
   plusOneBlocked: "cire.plus_one.blocked",
@@ -109,8 +113,12 @@ export const CIRE_METRICS = {
   seatingTableWrite: "cire.seating.table.write",
   seatingSeatWrite: "cire.seating.seat.write",
   seatingWriteRefused: "cire.seating.write.refused",
+  rsvpQuestionChanged: "cire.rsvp_question.changed",
+  rsvpQuestionRefused: "cire.rsvp_question.refused",
   upgradeCheckoutStarted: "cire.upgrade.checkout.started",
   upgradePurchaseSettled: "cire.upgrade.purchase.settled",
+  upgradeQueueMessages: "cire.upgrade.queue.messages",
+  upgradeInlineSettles: "cire.upgrade.inline_settles",
   tierGatePaymentRequired: "cire.tier.gate.payment_required",
   tierUnlockCodeRedemptions: "cire.tier.unlock_code.redemptions",
   registryLinkPreview: "cire.registry.link_preview",
@@ -118,6 +126,9 @@ export const CIRE_METRICS = {
   registryLinkThumb: "cire.registry.link_thumb",
   d1SessionMissing: "cire.d1.session_missing",
   deletionRecordWrites: "cire.deletion.record.writes",
+  deletionReplayRecords: "cire.deletion.replay.records",
+  deletionReplayHolds: "cire.deletion.replay.holds",
+  deletionReplayBearerRefusals: "cire.deletion.replay.bearer_refusals",
   billingCalls: "cire.billing.call.count",
   enquiryRouting: "cire.enquiry.routing.count",
   enquiryDisclosureRefused: "cire.enquiry.disclosure_refused.count",
@@ -151,6 +162,8 @@ type AccountLinkResult =
   | "profile_not_found"
   | "osn_unavailable"
   | "already_linked"
+  | "other_guest_matches"
+  | "confirmation_required"
   | "disabled"
   | "error";
 
@@ -428,7 +441,8 @@ type VendorClaimReviewEvent =
 type VendorClaimReviewAttrs = { event: VendorClaimReviewEvent };
 
 type StalePreviewsSweptAttrs = { result: "ok" | "error" };
-type OrganiserSessionCreatedAttrs = { result: "ok" | "error" };
+/** `revoked`: none made, as the profile's sessions were revoked since the sign-in began. */
+type OrganiserSessionCreatedAttrs = { result: "ok" | "error" | "revoked" };
 type OrganiserSessionSweptAttrs = { result: "ok" | "error" };
 type OrganiserSessionProfileRefreshedAttrs = { result: "ok" | "unavailable" };
 /** Back-channel revocation (OSN-side revoke / account-delete) outcome. */
@@ -492,20 +506,40 @@ type RsvpUpsertedAttrs = { status: RsvpStatus; source: RsvpWriter; result: "ok" 
  *  the route. `deadline` = the wedding's RSVP-by date has passed; `preview` =
  *  the organiser's host-preview family, which never writes;
  *  `plus_one_dietary` = dietary data on a plus-one's reply without the
- *  household's attestation in the wording this API stamps, or attested for a
- *  name the plus-one no longer has — found by the route's read, or inside the
- *  write when a rename lands between the two. `member_required` = a household
+ *  household's attestation in the wording this API stamps, or a plus-one's reply
+ *  for a name they no longer have, or for none over what they hold — found by
+ *  the route's read, or inside the write when a rename lands between the two. `member_required` = a household
  *  of several that has said nobody is answering; `member_changed` = the page
- *  showed a member the session no longer holds. */
+ *  showed a member the session no longer holds. `answer_invalid` = an answer
+ *  the household may not give: a question of an event the person is not
+ *  invited to or not attending, a value of the wrong kind, or a person or
+ *  reply not in the save; `question_changed` = an answer to wording, an option
+ *  or a question the couple has changed or retired since the page loaded, or
+ *  an answer given while the wedding is below gold; `consent_required` = answers
+ *  without a tick on the RSVP consent wording that names them;
+ *  `consent_outdated` = a member's dietary-only tick over an answered reply
+ *  whose consent another kind of writer recorded;
+ *  `reply_changed` = a reply a part of which the page left alone, when that
+ *  part is no longer what is stored, found by the route's read or inside the
+ *  write;
+ *  `too_many_answers` = a save whose answers and the replies they ride with
+ *  cannot commit in one D1 batch. */
 type RsvpBlockedReason =
   | "deadline"
   | "preview"
   | "dietary_consent"
   | "plus_one_dietary"
   | "member_required"
-  | "member_changed";
+  | "member_changed"
+  | "answer_invalid"
+  | "question_changed"
+  | "consent_required"
+  | "consent_outdated"
+  | "reply_changed"
+  | "too_many_answers";
 type RsvpBlockedAttrs = { reason: RsvpBlockedReason };
 type RsvpChangeRecordedAttrs = { kind: RsvpChangeKind };
+type RsvpAnswerSavedAttrs = { kind: RsvpQuestionKind; writer: RsvpAnswerWriter };
 type RsvpChangeSweptAttrs = { result: "ok" | "error" };
 /**
  * What happened to one digest recipient in one run. `no_address` — osn-api
@@ -514,6 +548,20 @@ type RsvpChangeSweptAttrs = { result: "ok" | "error" };
  * the next run.
  */
 export type RsvpDigestOutcome = "sent" | "failed" | "no_address" | "lookup_failed" | "deferred";
+/** Which guest email a comms log row is about. */
+export type GuestCommsMetricKind =
+  | "address_confirmation"
+  | "save_the_date"
+  | "invite_live"
+  | "rsvp_chaser"
+  | "rsvp_reminder"
+  | "event_update";
+/** What happened to one address: the comms log's result. */
+export type GuestCommsMetricOutcome = "sent" | "failed" | "unknown" | "not_sent" | "skipped";
+type GuestCommsAddressesAttrs = { kind: GuestCommsMetricKind; outcome: GuestCommsMetricOutcome };
+/** One follow of a guest email's link, by what came of it. */
+export type GuestCommsLinkOutcome = "done" | "nothing" | "invalid" | "failed" | "unavailable";
+type GuestCommsLinksAttrs = { link: "unsubscribe" | "confirm"; outcome: GuestCommsLinkOutcome };
 type RsvpDigestEmailsAttrs = { outcome: RsvpDigestOutcome };
 /** What happened to a plus-one row. Bounded, one per write path. */
 type PlusOneAction = "added" | "renamed" | "removed";
@@ -594,12 +642,14 @@ type RegistryItemWriteAttrs = { action: RegistryItemAction; kind: RegistryItemKi
  *  a change of the selected plan, or a delete. */
 type SeatingPlanAction = "create" | "duplicate" | "rename" | "select" | "remove";
 type SeatingPlanWriteAttrs = { action: SeatingPlanAction };
-/** Which seating-table write ran. One per route. */
-type SeatingTableAction = "create" | "update" | "remove" | "reorder";
+/** Which seating-table write ran. One per route, and `renumber` for a
+ *  capacity change, which moves or frees chairs. */
+type SeatingTableAction = "create" | "update" | "remove" | "reorder" | "renumber";
 type SeatingTableWriteAttrs = { action: SeatingTableAction };
-/** What a seat write did: a new seat, a move to another table, or a seat
- *  given up. A write that changed nothing counts nowhere. */
-type SeatingSeatAction = "seat" | "move" | "unseat";
+/** What a seat write did: a new seat, a move to another table, a seat given
+ *  up, or a change of chair at the same table. A write that changed nothing
+ *  counts nowhere. */
+type SeatingSeatAction = "seat" | "move" | "unseat" | "chair";
 type SeatingSeatWriteAttrs = { action: SeatingSeatAction };
 /** Why the chart refused a write that was otherwise allowed. */
 type SeatingRefusedReason =
@@ -609,8 +659,39 @@ type SeatingRefusedReason =
   | "household_withdrawn"
   | "plan_limit"
   | "plan_selected"
-  | "copy_budget";
+  | "copy_budget"
+  | "chair_taken"
+  | "seat_out_of_range"
+  | "seating_changed";
 type SeatingWriteRefusedAttrs = { reason: SeatingRefusedReason };
+/** Which organiser write changed an RSVP question or one of its options. One
+ *  per route, the retire route split by direction. */
+type RsvpQuestionAction =
+  | "create"
+  | "update"
+  | "retire"
+  | "unretire"
+  | "remove"
+  | "reorder"
+  | "option_add"
+  | "option_update"
+  | "option_retire"
+  | "option_unretire"
+  | "option_remove";
+/** The question's kind; `mixed` for a reorder, which moves several. */
+type RsvpQuestionKindAttr = RsvpQuestionKind | "mixed";
+type RsvpQuestionChangedAttrs = { action: RsvpQuestionAction; kind: RsvpQuestionKindAttr };
+/** Why an RSVP question write was refused once the role and tier gates passed. */
+type RsvpQuestionRefusedReason =
+  | "question_limit"
+  | "question_history_limit"
+  | "option_limit"
+  | "option_history_limit"
+  | "meal_exists"
+  | "question_answered"
+  | "option_answered"
+  | "options_not_allowed";
+type RsvpQuestionRefusedAttrs = { reason: RsvpQuestionRefusedReason };
 /** What happened to a gift-log row. `thanked`/`unthanked` are the toggle's two
  *  directions — worth separating, since a couple un-thanking in bulk is a
  *  different (and more suspicious) signal than thanking. `note_hidden` /
@@ -619,18 +700,19 @@ type SeatingWriteRefusedAttrs = { reason: SeatingRefusedReason };
  *  want to read. */
 type RegistryGiftAction = "thanked" | "unthanked" | "note_hidden" | "note_unhidden";
 type RegistryGiftAttrs = { action: RegistryGiftAction };
-/** Which tier an upgrade counter is about. `unmapped` is a purchase row whose
- *  product names no tier — only ever counted beside the `defect` outcome. */
+/** Which tier an upgrade counter is about. `unmapped` is a purchase whose
+ *  product names no tier. */
 type UpgradeTier = PaidTier | "unmapped";
 /** How an attempt to start a checkout ended. `reused` and `processing` are the
  *  two that keep a customer from paying twice and are worth watching apart:
  *  `reused` handed back a payment page still open, `processing` refused because
- *  a paid session has not been settled by the webhook yet. A sustained rise in
- *  `processing` means deliveries are lagging, not that organisers are confused.
- *  `unconfigured` is a tier with no Stripe Price in this deployment for the
- *  tier the wedding is on now. `already_held` is a wedding already on that tier
- *  or above it. `error` is Stripe refusing to read the Price or to open the
- *  session. */
+ *  the wedding's open purchase has not settled yet, or is one on Cire's own
+ *  Stripe account that nothing in Cire can settle. A sustained rise in
+ *  `processing` means settles are lagging, not that organisers are confused.
+ *  `unconfigured` is a product the billing Worker does not sell now, or a
+ *  refusal no retry mends. `already_held` is a wedding already on that tier
+ *  or above it. `error` is the billing Worker out of reach, or the purchase
+ *  row not written. */
 type UpgradeCheckoutResult =
   | "ok"
   | "reused"
@@ -643,24 +725,18 @@ type UpgradeCheckoutStartedAttrs = {
   from_tier: Tier;
   result: UpgradeCheckoutResult;
 };
-/** What the webhook concluded about a purchase. `granted` is the only one that
- *  could move a tier; `replayed` is Stripe's ordinary redelivery and is
- *  expected, not a fault. `unknown` is an event this deployment has no purchase
- *  row for — on a platform endpoint shared with whatever else the account does,
- *  that is a normal outcome rather than an error. `unpaid` should be zero while
- *  sessions are card-only; a non-zero count means that restriction slipped.
- *  `auto_refunded` is a paid checkout cire could not grant — the product names
- *  no tier, the wedding was deleted, or it already held the tier — whose
- *  payment Stripe has accepted to refund. `refund_failed` is one refund
- *  attempt Stripe refused or could not take, counted on every attempt, or a
- *  refund the bank later returned: every count is a customer owed money until
- *  a retry or a person returns it. `refunded` is a delivery for a purchase a
- *  person has refunded, which grants nothing. */
+/** What a settle from the billing Worker concluded about a purchase. `granted`
+ *  is the only one that could move a tier; `replayed` is a change settled
+ *  before, and is expected, not a fault. `expired` is a page closed unpaid.
+ *  `unknown` is a change whose records Cire cannot place, an old-shape row
+ *  among them. `auto_refunded` is a paid purchase Cire could not grant — the
+ *  wedding was deleted, or it already held the tier — whose refund the Worker
+ *  made. `refund_failed` is a refund the Worker gave up on: every count is a
+ *  customer owed money until a person returns it. `refunded` is a purchase a
+ *  person refunded, which grants nothing. */
 type UpgradeSettleOutcome =
   | "granted"
   | "replayed"
-  | "unpaid"
-  | "failed"
   | "expired"
   | "unknown"
   | "refunded"
@@ -670,6 +746,10 @@ type UpgradePurchaseSettledAttrs = {
   tier: UpgradeTier;
   outcome: UpgradeSettleOutcome;
 };
+/** What became of one purchase change off the queue, or from the local billing Worker: `retried` went back to it, `malformed` was acked unread. */
+type UpgradeQueueOutcome = "settled" | "retried" | "malformed";
+/** Who settled a purchase while a person waited (`start`, before handing out a page; `poll`, on the return), and what the settle answered. */
+type UpgradeInlineSettleAttrs = { caller: "start" | "poll"; answer: "done" | "retry" };
 type TierGatePaymentRequiredAttrs = { required_tier: PaidTier };
 /** How an unlock-code redemption ended. `refused` is every code that cannot be
  *  used — unknown, expired, used up, or already used by this wedding — which
@@ -723,7 +803,7 @@ export type RegistryLinkThumbResult =
   | "transform_paused";
 type RegistryLinkThumbAttrs = { result: RegistryLinkThumbResult };
 /** The Worker entry point a session-routed D1 client was built for. */
-export type D1SessionEntry = "fetch" | "scheduled";
+export type D1SessionEntry = "fetch" | "scheduled" | "queue";
 type D1SessionMissingAttrs = { entry: D1SessionEntry };
 type ImportSimpleAttrs = { result: "ok" | "error" };
 type ImportRowsAttrs = { entity: ImportEntity };
@@ -968,6 +1048,18 @@ const seatingWriteRefused = createCounter<SeatingWriteRefusedAttrs>({
   unit: "{write}",
 });
 
+const rsvpQuestionChanged = createCounter<RsvpQuestionChangedAttrs>({
+  name: CIRE_METRICS.rsvpQuestionChanged,
+  description: "RSVP question and option writes, by action and question kind",
+  unit: "{write}",
+});
+
+const rsvpQuestionRefused = createCounter<RsvpQuestionRefusedAttrs>({
+  name: CIRE_METRICS.rsvpQuestionRefused,
+  description: "RSVP question and option writes refused, by reason",
+  unit: "{write}",
+});
+
 const upgradeCheckoutStarted = createCounter<UpgradeCheckoutStartedAttrs>({
   name: CIRE_METRICS.upgradeCheckoutStarted,
   description: "Self-serve upgrade checkouts started, by tier, starting tier and outcome",
@@ -976,8 +1068,20 @@ const upgradeCheckoutStarted = createCounter<UpgradeCheckoutStartedAttrs>({
 
 const upgradePurchaseSettled = createCounter<UpgradePurchaseSettledAttrs>({
   name: CIRE_METRICS.upgradePurchaseSettled,
-  description: "Upgrade purchases settled by the platform webhook, by tier and outcome",
+  description: "Upgrade purchases settled from the billing Worker, by tier and outcome",
   unit: "{purchase}",
+});
+
+const upgradeQueueMessages = createCounter<{ outcome: UpgradeQueueOutcome }>({
+  name: CIRE_METRICS.upgradeQueueMessages,
+  description: "Purchase changes taken off the billing Worker's queue, by outcome",
+  unit: "{message}",
+});
+
+const upgradeInlineSettles = createCounter<UpgradeInlineSettleAttrs>({
+  name: CIRE_METRICS.upgradeInlineSettles,
+  description: "Purchases settled while a person waited, by the route that settled and its answer",
+  unit: "{settle}",
 });
 
 const tierGatePaymentRequired = createCounter<TierGatePaymentRequiredAttrs>({
@@ -1023,6 +1127,12 @@ const rsvpBlocked = createCounter<RsvpBlockedAttrs>({
   unit: "{rsvp}",
 });
 
+const rsvpAnswerSaved = createCounter<RsvpAnswerSavedAttrs>({
+  name: CIRE_METRICS.rsvpAnswerSaved,
+  description: "Answers to RSVP questions written, by question kind and writer",
+  unit: "{answer}",
+});
+
 const rsvpChangeRecorded = createCounter<RsvpChangeRecordedAttrs>({
   name: CIRE_METRICS.rsvpChangeRecorded,
   description: "Guest-side RSVP changes written to the change log, by kind",
@@ -1040,6 +1150,18 @@ const rsvpDigestEmails = createCounter<RsvpDigestEmailsAttrs>({
   name: CIRE_METRICS.rsvpDigestEmails,
   description: "Daily RSVP digest recipients handled by the cron, by outcome",
   unit: "{email}",
+});
+
+const guestCommsAddresses = createCounter<GuestCommsAddressesAttrs>({
+  name: CIRE_METRICS.guestCommsAddresses,
+  description: "Guest addresses a guest comms send handled, by email kind and result",
+  unit: "{address}",
+});
+
+const guestCommsLinks = createCounter<GuestCommsLinksAttrs>({
+  name: CIRE_METRICS.guestCommsLinks,
+  description: "Guest email unsubscribe and confirm links acted on, by outcome",
+  unit: "{request}",
 });
 
 const plusOneChanged = createCounter<PlusOneChangedAttrs>({
@@ -1447,8 +1569,9 @@ export const metricSessionCreated = (result: "ok" | "error"): void =>
 export const metricSessionSwept = (result: "ok" | "error", count = 1): void =>
   sessionSwept.add(count, { result });
 
-export const metricOrganiserSessionCreated = (result: "ok" | "error"): void =>
-  organiserSessionCreated.inc({ result });
+export const metricOrganiserSessionCreated = (
+  result: OrganiserSessionCreatedAttrs["result"],
+): void => organiserSessionCreated.inc({ result });
 
 /** Same shape as `metricSessionSwept`, for the organiser table. */
 export const metricOrganiserSessionSwept = (result: "ok" | "error", count = 1): void =>
@@ -1514,6 +1637,12 @@ export const metricRsvpUpserted = (
 
 export const metricRsvpBlocked = (reason: RsvpBlockedReason): void => rsvpBlocked.inc({ reason });
 
+/** Answers to RSVP questions written by one save, counted once each, by the
+ *  question's kind and who wrote it: the guest about themself, the household
+ *  about another of its people or for itself, or an organiser. */
+export const metricRsvpAnswerSaved = (kind: RsvpQuestionKind, writer: RsvpAnswerWriter): void =>
+  rsvpAnswerSaved.inc({ kind, writer });
+
 /** One guest-side RSVP change written to the change log. */
 export const metricRsvpChangeRecorded = (kind: RsvpChangeKind): void =>
   rsvpChangeRecorded.inc({ kind });
@@ -1525,6 +1654,19 @@ export const metricRsvpChangeSwept = (result: "ok" | "error", count = 1): void =
 /** `count` digest recipients reached `outcome` in one run. */
 export const metricRsvpDigestEmails = (outcome: RsvpDigestOutcome, count = 1): void =>
   rsvpDigestEmails.add(count, { outcome });
+
+/** `count` addresses of one kind of guest email ended as `outcome`. */
+export const metricGuestCommsAddresses = (
+  kind: GuestCommsMetricKind,
+  outcome: GuestCommsMetricOutcome,
+  count: number,
+): void => guestCommsAddresses.add(count, { kind, outcome });
+
+/** One POST to a guest email's unsubscribe or confirm link. */
+export const metricGuestCommsLink = (
+  link: "unsubscribe" | "confirm",
+  outcome: GuestCommsLinkOutcome,
+): void => guestCommsLinks.add(1, { link, outcome });
 
 export const metricPlusOneChanged = (action: PlusOneAction, actor: PlusOneActor, count = 1): void =>
   plusOneChanged.add(count, { action, actor });
@@ -1587,6 +1729,14 @@ export const metricSeatingSeatWrite = (action: SeatingSeatAction): void =>
 export const metricSeatingWriteRefused = (reason: SeatingRefusedReason): void =>
   seatingWriteRefused.inc({ reason });
 
+export const metricRsvpQuestionChanged = (
+  action: RsvpQuestionAction,
+  kind: RsvpQuestionKindAttr,
+): void => rsvpQuestionChanged.inc({ action, kind });
+
+export const metricRsvpQuestionRefused = (reason: RsvpQuestionRefusedReason): void =>
+  rsvpQuestionRefused.inc({ reason });
+
 export const metricUpgradeCheckoutStarted = (
   tier: PaidTier,
   fromTier: Tier,
@@ -1597,6 +1747,14 @@ export const metricUpgradePurchaseSettled = (
   tier: UpgradeTier,
   outcome: UpgradeSettleOutcome,
 ): void => upgradePurchaseSettled.inc({ tier, outcome });
+
+export const metricUpgradeQueueMessage = (outcome: UpgradeQueueOutcome): void =>
+  upgradeQueueMessages.inc({ outcome });
+
+export const metricUpgradeInlineSettle = (
+  caller: UpgradeInlineSettleAttrs["caller"],
+  answer: UpgradeInlineSettleAttrs["answer"],
+): void => upgradeInlineSettles.inc({ caller, answer });
 
 export const metricTierGatePaymentRequired = (requiredTier: PaidTier): void =>
   tierGatePaymentRequired.inc({ required_tier: requiredTier });
@@ -1918,8 +2076,62 @@ export const metricDeletionRecordWrite = (
   result: DeletionRecordWriteResult,
 ): void => deletionRecordWrites.inc({ kind, result });
 
+const deletionReplayRecords = createCounter<{
+  kind: DeletionRecordKind | "unknown";
+  outcome: ReplayOutcome | "unreadable";
+  dry_run: boolean;
+}>({
+  name: CIRE_METRICS.deletionReplayRecords,
+  description:
+    "Deletion records a replay after a restore of cire-db read, by kind and by what it did with each",
+  unit: "{record}",
+});
+
+export const metricDeletionReplayRecord = (
+  kind: DeletionRecordKind | "unknown",
+  outcome: ReplayOutcome | "unreadable",
+  dryRun: boolean,
+): void => deletionReplayRecords.inc({ kind, outcome, dry_run: dryRun });
+
+const deletionReplayHolds = createCounter<{ action: "placed" | "released"; dry_run: boolean }>({
+  name: CIRE_METRICS.deletionReplayHolds,
+  description:
+    "Holds a replay after a restore of cire-db placed, or moved to a wedding's new deletion (both placed), and holds the operator released",
+  unit: "{wedding}",
+});
+
+export const metricDeletionReplayHolds = (
+  action: "placed" | "released",
+  count: number,
+  dryRun: boolean,
+): void => deletionReplayHolds.add(count, { action, dry_run: dryRun });
+
+/** Why the replay route refused a bearer: `unauthorised` (401) or `limited` (429). */
+export type DeletionReplayBearerRefusal = "unauthorised" | "limited";
+
+const deletionReplayBearerRefusals = createCounter<{ result: DeletionReplayBearerRefusal }>({
+  name: CIRE_METRICS.deletionReplayBearerRefusals,
+  description:
+    "Calls to the deletion replay route refused for their bearer, by whether the address's limit had run out",
+  unit: "{request}",
+});
+
+export const metricDeletionReplayBearerRefused = (result: DeletionReplayBearerRefusal): void =>
+  deletionReplayBearerRefusals.inc({ result });
+
 /** The binding methods cire-api calls (`services/billing.ts`). */
-export type BillingCallMethod = "check" | "status" | "checkout" | "portal" | "catalogue";
+export type BillingCallMethod =
+  | "check"
+  | "status"
+  | "checkout"
+  | "portal"
+  | "catalogue"
+  | "products"
+  | "purchase"
+  | "purchaseStatus"
+  | "completePurchase"
+  | "refundPurchase"
+  | "acknowledgePurchase";
 /** `refused`: the Worker answered with a reason; `unavailable`: it failed, timed out or is not bound. */
 type BillingCallOutcome = "ok" | "refused" | "unavailable";
 

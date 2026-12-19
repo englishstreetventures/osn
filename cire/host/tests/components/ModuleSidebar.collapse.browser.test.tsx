@@ -388,6 +388,33 @@ describe("the collapsed rail at desktop width", () => {
     await userEvent.keyboard("{Escape}");
     await vi.waitFor(() => expect(document.activeElement).toBe(vendors()));
     await vi.waitFor(() => expect(tip()?.textContent).toBe("VendorsIncluded with Crimson"));
+    vendors().blur();
+    await vi.waitFor(() => expect(tip()).toBeNull());
+  });
+
+  it("takes a row's label away in one frame with a transition running inside it", async () => {
+    await page.viewport(1280, 800);
+    await ready(renderPage());
+    await slide(COLLAPSED);
+    await userEvent.hover(row("Overview"));
+    const label = await openTip();
+    expect(getComputedStyle(label).animationName).toBe("rail-tip-in");
+
+    const slow = document.createElement("style");
+    slow.textContent = "@layer utilities { .slow-fade { transition: opacity 10s linear; } }";
+    document.head.append(slow);
+    try {
+      label.classList.add("slow-fade");
+      void getComputedStyle(label).opacity;
+      label.style.opacity = "0.5";
+      expect(label.getAnimations().length).toBeGreaterThan(0);
+
+      await userEvent.keyboard("{Escape}");
+      await new Promise(requestAnimationFrame);
+      expect(label.checkVisibility()).toBe(false);
+    } finally {
+      slow.remove();
+    }
   });
 
   it("goes straight to the narrow rail for a reader who asked for no motion", async () => {
@@ -509,6 +536,7 @@ describe("on a phone", () => {
 
       await userEvent.click(screen.getByRole("button", { name: /open wedding navigation$/ }));
       const sheet = await vi.waitFor(() => screen.getByRole("dialog", { name: "Wedding modules" }));
+      await expect.poll(() => sheet.hasAttribute("data-starting-style")).toBe(false);
       await Promise.all(sheet.getAnimations().map((animation) => animation.finished));
       for (const label of ["Overview", "Guests", "Settings"]) {
         expect(width(within(sheet).getByText(label))).toBeGreaterThan(20);

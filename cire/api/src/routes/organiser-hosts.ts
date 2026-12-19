@@ -249,6 +249,7 @@ export const createOrganiserHostsWriteRoutes = (
         .use(rateLimitMiddlewareByUser(limiter))
         .post(
           "/hosts",
+          { parse: () => ({}) },
           async ({ request, weddingId, osnProfileId, set }) => {
             if (!weddingId || !osnProfileId) {
               set.status = 500;
@@ -397,10 +398,10 @@ export const createOrganiserHostsWriteRoutes = (
               ),
             );
           },
-          { parse: () => ({}) },
         )
         .put(
           "/hosts/:osnProfileId/role",
+          { parse: () => ({}) },
           async ({ request, weddingId, osnProfileId, params, set }) => {
             if (!weddingId || !osnProfileId) {
               set.status = 500;
@@ -503,10 +504,10 @@ export const createOrganiserHostsWriteRoutes = (
               ),
             );
           },
-          { parse: () => ({}) },
         )
         .put(
           "/hosts/:osnProfileId/run-sheet-scope",
+          { parse: () => ({}) },
           async ({ request, weddingId, osnProfileId, params, set }) => {
             if (!weddingId || !osnProfileId) {
               set.status = 500;
@@ -579,7 +580,6 @@ export const createOrganiserHostsWriteRoutes = (
               ),
             );
           },
-          { parse: () => ({}) },
         )
         .delete("/hosts/:osnProfileId", ({ request, weddingId, osnProfileId, params, set }) => {
           if (!weddingId || !osnProfileId) {

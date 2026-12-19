@@ -1,6 +1,15 @@
 import { describe, it, expect, beforeAll } from "bun:test";
 
-import { BOOTSTRAP_WEDDING_ID, events, families, guestAccountLinks, guests, rsvps } from "@cire/db";
+import {
+  BOOTSTRAP_WEDDING_ID,
+  events,
+  families,
+  guestAccountLinks,
+  guests,
+  organiserSessions,
+  rsvps,
+} from "@cire/db";
+import { ACCOUNT_EMAIL_NOTICE } from "@cire/guest-email";
 import { createStaticFlags } from "@shared/feature-flags";
 import { createRateLimiter } from "@shared/rate-limit";
 import { eq, sql } from "drizzle-orm";
@@ -11,10 +20,21 @@ import { DbService } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { parseSessionToken } from "../../src/lib/cookie";
+import { CIRE_METRICS } from "../../src/metrics";
+import { hashGuestEmail } from "../../src/services/email-suppression";
+import { guestCommsService } from "../../src/services/guest-comms";
 import { hostCodeService } from "../../src/services/host-code";
 import { organiserSessionService } from "../../src/services/organiser-session";
 import type { OsnAccountResolver } from "../../src/services/osn-bridge";
-import { beforeStatement, failLikeD1, jsonBody, recordStatements } from "../test-helpers";
+import {
+  beforeStatement,
+  failLikeD1,
+  failStatements,
+  jsonBody,
+  recordStatements,
+} from "../test-helpers";
+import { insertGuestAccountLink } from "../test-helpers/guest-account-link";
+import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
@@ -100,7 +120,13 @@ function chooseMember(
 
 async function postLink(
   app: ReturnType<typeof createApp>,
-  opts: { cookie?: string; bearer?: string; guestId?: string },
+  opts: {
+    cookie?: string;
+    bearer?: string;
+    guestId?: string;
+    body?: unknown;
+    unconfirmed?: boolean;
+  },
 ): Promise<Response> {
   if (opts.guestId !== undefined) {
     const chosen = await chooseMember(app, opts.cookie, opts.guestId);
@@ -112,8 +138,21 @@ async function postLink(
   };
   if (opts.cookie) headers["Cookie"] = opts.cookie;
   if (opts.bearer) headers["Authorization"] = `Bearer ${opts.bearer}`;
-  return app.fetch(new Request("http://localhost/api/account/link", { method: "POST", headers }));
+  const body =
+    opts.guestId === undefined || opts.unconfirmed || typeof opts.body === "string"
+      ? opts.body
+      : { confirmedGuestId: opts.guestId, ...(opts.body as object | undefined) };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  return app.fetch(
+    new Request("http://localhost/api/account/link", {
+      method: "POST",
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    }),
+  );
 }
+
+const requests = (result: string) => counterValue(CIRE_METRICS.accountLinkRequests, { result });
 
 function rotatedCookie(res: Response, prior: string): string {
   const token = parseSessionToken(res.headers.get("Set-Cookie"), false);
@@ -186,6 +225,91 @@ describe("POST /api/account/link", () => {
       }));
       expect(res.status).toBe(201);
       expect(db.select().from(guestAccountLinks).all()[0]?.osnProfileId).toBe("usr_alice");
+    });
+
+    const noticed = { emailNoticeVersion: ACCOUNT_EMAIL_NOTICE.version };
+    const linkRow = (db: TestDb) =>
+      db
+        .select({
+          accountEmail: guestAccountLinks.accountEmail,
+          version: guestAccountLinks.emailNoticeVersion,
+        })
+        .from(guestAccountLinks)
+        .all();
+
+    it("keeps the signed-in account's address, normalised, when the notice was shown", async () => {
+      const { db, app } = buildApp();
+      const guestCookie = await claimCookie(app, SAMPLETON);
+      const org = await seedOrganiserSession(db, "usr_Alice");
+      const res = await postLink(app, {
+        cookie: `${guestCookie}; cire_org_session=${org}`,
+        guestId: guestIdByName(db, "Bo"),
+        body: noticed,
+      });
+      expect(res.status).toBe(201);
+      expect(linkRow(db)).toEqual([
+        { accountEmail: "usr_alice@example.test", version: ACCOUNT_EMAIL_NOTICE.version },
+      ]);
+    });
+
+    it("keeps no address when the notice was not shown, or the sign-in is a bearer token", async () => {
+      const shown = buildApp();
+      const shownCookie = await claimCookie(shown.app, SAMPLETON);
+      const org = await seedOrganiserSession(shown.db, "usr_alice");
+      const unshown = await postLink(shown.app, {
+        cookie: `${shownCookie}; cire_org_session=${org}`,
+        guestId: guestIdByName(shown.db, "Bo"),
+      });
+      expect(unshown.status).toBe(201);
+      expect(linkRow(shown.db)).toEqual([{ accountEmail: null, version: null }]);
+
+      const bearer = buildApp();
+      const bearerCookie = await claimCookie(bearer.app, SAMPLETON);
+      const res = await postLink(bearer.app, {
+        cookie: bearerCookie,
+        bearer: await auth.sign("usr_alice"),
+        guestId: guestIdByName(bearer.db, "Bo"),
+        body: noticed,
+      });
+      expect(res.status).toBe(201);
+      expect(linkRow(bearer.db)).toEqual([
+        { accountEmail: null, version: ACCOUNT_EMAIL_NOTICE.version },
+      ]);
+    });
+
+    it("takes no address when a dead organiser cookie falls through to a bearer token", async () => {
+      const { db, app } = buildApp();
+      const guestCookie = await claimCookie(app, SAMPLETON);
+      const res = await postLink(app, {
+        cookie: `${guestCookie}; cire_org_session=not-a-live-session-token`,
+        bearer: await auth.sign("usr_alice"),
+        guestId: guestIdByName(db, "Bo"),
+        body: noticed,
+      });
+      expect(res.status).toBe(201);
+      expect(linkRow(db)[0]?.accountEmail).toBeNull();
+    });
+
+    it("refuses a notice version that is not the current one, or a body it cannot read, and links nothing", async () => {
+      for (const [body, error] of [
+        [{ emailNoticeVersion: "account-email-2020-01-01" }, "email_notice_outdated"],
+        [{ emailNoticeVersion: 7 }, "invalid_request"],
+        [{ confirmedGuestId: true }, "invalid_request"],
+        [{ confirmedGuestId: "g".repeat(65) }, "invalid_request"],
+        ["not an object", "invalid_request"],
+      ] as const) {
+        const { db, app } = buildApp();
+        const guestCookie = await claimCookie(app, SAMPLETON);
+        const org = await seedOrganiserSession(db, "usr_alice");
+        const res = await postLink(app, {
+          cookie: `${guestCookie}; cire_org_session=${org}`,
+          guestId: guestIdByName(db, "Bo"),
+          body,
+        });
+        expect(res.status).toBe(400);
+        expect(await res.json()).toEqual({ error });
+        expect(linkRow(db)).toEqual([]);
+      }
     });
 
     it("falls through a dead organiser cookie to a valid bearer token", async () => {
@@ -270,7 +394,7 @@ describe("POST /api/account/link", () => {
           "cf-connecting-ip": TEST_CF_IP,
           Origin: TEST_ORIGIN,
         },
-        body: JSON.stringify({ guestId: guestIdByName(db, "Cleo") }),
+        body: JSON.stringify({ guestId: guestIdByName(db, "Cleo"), confirmedGuestId: bo }),
       }),
     );
     expect(res.status).toBe(201);
@@ -286,9 +410,14 @@ describe("POST /api/account/link", () => {
   it("links a one-member household's only member with no choice made", async () => {
     const { db, app } = buildApp();
     const cookie = await claimCookie(app, TESTFAMILY);
-    const res = await postLink(app, { cookie, bearer: await auth.sign("usr_alice") });
+    const ada = guestIdByName(db, "Ada");
+    const res = await postLink(app, {
+      cookie,
+      bearer: await auth.sign("usr_alice"),
+      body: { confirmedGuestId: ada },
+    });
     expect(res.status).toBe(201);
-    expect(await jsonBody(res)).toEqual({ linked: true, guestId: guestIdByName(db, "Ada") });
+    expect(await jsonBody(res)).toEqual({ linked: true, guestId: ada });
   });
 
   it("returns 409 when the same invitee is linked twice", async () => {
@@ -319,28 +448,32 @@ describe("POST /api/account/link", () => {
     expect(await jsonBody(res)).toEqual({ error: "already_linked" });
   });
 
-  it("answers both conflicts 409 when the reason is on the error's cause, as on D1", async () => {
-    const { db, app } = buildApp(async (profileId) => ({
-      ok: true,
-      accountId: `acc_${profileId}`,
-    }));
-    failLikeD1(db);
-    const cookie = await claimCookie(app, SAMPLETON);
-    const bo = guestIdByName(db, "Bo");
-    const cleo = guestIdByName(db, "Cleo");
-    const first = await postLink(app, { cookie, bearer: await auth.sign("usr_a"), guestId: bo });
-    expect(first.status).toBe(201);
-    const fresh = rotatedCookie(first, cookie);
-
-    for (const [profile, guestId] of [
-      ["usr_b", bo],
-      ["usr_a", cleo],
-    ] as const) {
-      const res = await postLink(app, { cookie: fresh, bearer: await auth.sign(profile), guestId });
-      expect(res.status, profile).toBe(409);
+  it.each([
+    ["the seat", "Bo", "acc_other"],
+    ["the account a seat in the household", "Cleo", "acc_usr_a"],
+  ])(
+    "answers the same 409 when another request links %s between the read and the insert, as D1 words it",
+    async (_, taken, osnAccountId) => {
+      const { db, app } = buildApp(async (profileId) => ({
+        ok: true,
+        accountId: `acc_${profileId}`,
+      }));
+      failLikeD1(db);
+      const cookie = await claimCookie(app, SAMPLETON);
+      const bearer = await auth.sign("usr_a");
+      beforeStatement(db, /^insert into "guest_account_links"/i, () => {
+        insertGuestAccountLink(db, {
+          guestId: guestIdByName(db, taken),
+          osnAccountId,
+          osnProfileId: "usr_other",
+        });
+      });
+      const res = await postLink(app, { cookie, bearer, guestId: guestIdByName(db, "Bo") });
+      expect(res.status).toBe(409);
       expect(await jsonBody(res)).toEqual({ error: "already_linked" });
-    }
-  });
+      expect(db.select().from(guestAccountLinks).all()).toHaveLength(1);
+    },
+  );
 
   it("returns 404 when OSN reports the profile does not exist", async () => {
     const { db, app } = buildApp(async () => ({ ok: false, reason: "profile_not_found" }));
@@ -366,6 +499,153 @@ describe("POST /api/account/link", () => {
     const bearer = await auth.sign("usr_alice");
     const res = await postLink(app, { cookie, bearer });
     expect(res.status).toBe(503);
+  });
+});
+
+describe("POST /api/account/link — whose seat", () => {
+  async function signedInAs(displayName: string | null) {
+    const { db, app } = buildApp();
+    const bo = guestIdByName(db, "Bo");
+    const cleo = guestIdByName(db, "Cleo");
+    const rename = (id: string, firstName: string, lastName: string, nickname: string | null) =>
+      db.update(guests).set({ firstName, lastName, nickname }).where(eq(guests.id, id)).run();
+    rename(bo, "Zoë", "van der Berg", "Zed");
+    rename(cleo, "José", "Núñez", null);
+    const guestCookie = await claimCookie(app, SAMPLETON);
+    const org = await seedOrganiserSession(db, "usr_alice", displayName);
+    const cookie = `${guestCookie}; cire_org_session=${org}`;
+    const link = async (guestId: string, body?: unknown) => {
+      const res = await postLink(app, { cookie, guestId, body, unconfirmed: true });
+      return { status: res.status, body: await jsonBody(res) };
+    };
+    const linked = () =>
+      db
+        .select({ guestId: guestAccountLinks.guestId })
+        .from(guestAccountLinks)
+        .all()
+        .map((r) => r.guestId);
+    return { db, bo, cleo, link, linked };
+  }
+
+  it.each([
+    "Zoë",
+    "zoe",
+    "  ZOE  ",
+    "Zoë van der Berg",
+    "zoe vanderberg",
+    "Van der Berg, Zoë",
+    "Zed",
+    "zed van-der-berg",
+  ])("links at once when the account's name is the guest's: %p", async (displayName) => {
+    const { bo, link, linked } = await signedInAs(displayName);
+    expect((await link(bo)).status).toBe(201);
+    expect(linked()).toEqual([bo]);
+  });
+
+  it.each([null, "", "   ", "!?", "van der Berg", "Zo", "Zoë Smith", "Alice"])(
+    "asks for confirmation when the account's name is nobody's in the household: %p",
+    async (displayName) => {
+      const { bo, link, linked } = await signedInAs(displayName);
+      const before = await requests("confirmation_required");
+      expect(await link(bo)).toEqual({ status: 422, body: { error: "confirmation_required" } });
+      expect((await requests("confirmation_required")) - before).toBe(1);
+      expect(linked()).toEqual([]);
+    },
+  );
+
+  it("names the other guest the account's name is, and links nobody", async () => {
+    const { bo, cleo, link, linked } = await signedInAs("jose nunez");
+    const before = await requests("other_guest_matches");
+    expect(await link(bo)).toEqual({
+      status: 422,
+      body: {
+        error: "other_guest_matches",
+        guest: { guestId: cleo, firstName: "José", lastName: "Núñez", nickname: null },
+      },
+    });
+    expect((await requests("other_guest_matches")) - before).toBe(1);
+    expect(linked()).toEqual([]);
+  });
+
+  it("links the chosen guest when both share the account's name", async () => {
+    const { db, bo, cleo, link, linked } = await signedInAs("Zoë");
+    db.update(guests).set({ firstName: "Zoe" }).where(eq(guests.id, cleo)).run();
+    expect((await link(bo)).status).toBe(201);
+    expect(linked()).toEqual([bo]);
+  });
+
+  it("never names a guest no account could take: one already linked, or a plus-one", async () => {
+    const taken = await signedInAs("José");
+    insertGuestAccountLink(taken.db, {
+      guestId: taken.cleo,
+      osnAccountId: "acc_other",
+      osnProfileId: "usr_other",
+    });
+    expect((await taken.link(taken.bo)).body).toEqual({ error: "confirmation_required" });
+
+    const plusOne = await signedInAs("Sam");
+    seedPlusOne(plusOne.db, plusOne.bo, { firstName: "Sam" });
+    expect((await plusOne.link(plusOne.bo)).body).toEqual({ error: "confirmation_required" });
+  });
+
+  it("never names a guest of another household", async () => {
+    const { bo, link } = await signedInAs("Ada");
+    expect((await link(bo)).body).toEqual({ error: "confirmation_required" });
+  });
+
+  it.each([null, "José Núñez"])(
+    "links on a confirmation that names the session's guest, and on no other: %p",
+    async (displayName) => {
+      const { bo, cleo, link, linked } = await signedInAs(displayName);
+      expect((await link(bo, { confirmedGuestId: cleo })).status).toBe(422);
+      expect(linked()).toEqual([]);
+      expect((await link(bo, { confirmedGuestId: bo })).status).toBe(201);
+      expect(linked()).toEqual([bo]);
+    },
+  );
+
+  it("answers 409 for a linked seat before any question about names", async () => {
+    const { db, bo, link } = await signedInAs("José");
+    insertGuestAccountLink(db, {
+      guestId: bo,
+      osnAccountId: "acc_other",
+      osnProfileId: "usr_other",
+    });
+    expect(await link(bo)).toEqual({ status: 409, body: { error: "already_linked" } });
+  });
+
+  it("answers 409 for an account already linked in the household before any question about names", async () => {
+    const { db, bo, cleo, link } = await signedInAs("Alice");
+    insertGuestAccountLink(db, {
+      guestId: cleo,
+      osnAccountId: "acc_default",
+      osnProfileId: "usr_alice_other",
+    });
+    expect(await link(bo)).toEqual({ status: 409, body: { error: "already_linked" } });
+  });
+
+  it("asks a sign-in with no name to confirm", async () => {
+    const { db, app } = buildApp();
+    const res = await postLink(app, {
+      cookie: await claimCookie(app, SAMPLETON),
+      bearer: await auth.sign("usr_alice"),
+      guestId: guestIdByName(db, "Bo"),
+      unconfirmed: true,
+    });
+    expect(res.status).toBe(422);
+    expect(await jsonBody(res)).toEqual({ error: "confirmation_required" });
+  });
+
+  it("keeps no address when the sign-in is revoked while the link is made", async () => {
+    const { db, bo, link } = await signedInAs("Zoë");
+    beforeStatement(db, /^insert into "guest_account_links"/i, () => {
+      db.delete(organiserSessions).run();
+    });
+    const body = { emailNoticeVersion: ACCOUNT_EMAIL_NOTICE.version };
+    expect((await link(bo, body)).status).toBe(201);
+    expect(
+      db.select({ accountEmail: guestAccountLinks.accountEmail }).from(guestAccountLinks).all(),
+    ).toEqual([{ accountEmail: null }]);
   });
 });
 
@@ -399,14 +679,17 @@ describe("DELETE /api/account/link/:guestId", () => {
   async function orgCookie(db: TestDb, profileId: string): Promise<string> {
     const { token } = await Effect.runPromise(
       organiserSessionService
-        .create({
-          osnProfileId: profileId,
-          osnSub: `sub_${profileId}`,
-          email: null,
-          handle: null,
-          displayName: null,
-          avatarUrl: null,
-        })
+        .create(
+          {
+            osnProfileId: profileId,
+            osnSub: `sub_${profileId}`,
+            email: null,
+            handle: null,
+            displayName: null,
+            avatarUrl: null,
+          },
+          new Date(),
+        )
         .pipe(Effect.provideService(DbService, db)),
     );
     return `cire_org_session=${token}`;
@@ -420,6 +703,25 @@ describe("DELETE /api/account/link/:guestId", () => {
       }),
     );
 
+  const unlinks = (result: "ok" | "error") =>
+    counterValue(CIRE_METRICS.accountLinkUnlinks, { result });
+
+  it("answers 500, keeps the link and counts an error when the removal fails", async () => {
+    const { db, app } = buildApp();
+    const cookie = await claimCookie(app, SAMPLETON);
+    const guestId = guestIdByName(db, "Bo");
+    const linked = await postLink(app, { cookie, bearer: await auth.sign("usr_alice"), guestId });
+    const both = `${rotatedCookie(linked, cookie)}; ${await orgCookie(db, "usr_alice")}`;
+    const before = await unlinks("error");
+    const failing = failStatements(db, (q) => /^delete from "guest_account_links"/i.test(q));
+    const res = await del(app, both, guestId);
+    failing.restore();
+    expect(res.status).toBe(500);
+    expect(await jsonBody(res)).toEqual({ error: "Could not unlink account" });
+    expect(db.select().from(guestAccountLinks).all()).toHaveLength(1);
+    expect((await unlinks("error")) - before).toBe(1);
+  });
+
   it("lets the linked account release its own seat, idempotently", async () => {
     const { db, app } = buildApp();
     const cookie = await claimCookie(app, SAMPLETON);
@@ -428,12 +730,62 @@ describe("DELETE /api/account/link/:guestId", () => {
     expect(db.select().from(guestAccountLinks).all()).toHaveLength(1);
     const both = `${rotatedCookie(linked, cookie)}; ${await orgCookie(db, "usr_alice")}`;
 
+    const before = await unlinks("ok");
     const res1 = await del(app, both, guestId);
     expect(res1.status).toBe(200);
+    expect((await unlinks("ok")) - before).toBe(1);
     expect(await jsonBody(res1)).toEqual({ linked: false, guestId });
     expect(db.select().from(guestAccountLinks).all()).toHaveLength(0);
     expect((await del(app, both, guestId)).status).toBe(200);
   });
+
+  it.each([
+    ["emails had been stopped from the account", true, { delivery: "unsubscribed" }],
+    ["they had not", false, {}],
+  ] as const)(
+    "says where the seat's emails go once it is unlinked, when %s",
+    async (_, stopped, expected) => {
+      const { db, app } = buildApp();
+      const cookie = await claimCookie(app, SAMPLETON);
+      const guestId = guestIdByName(db, "Bo");
+      const address = "bo@example.test";
+      const { weddingId } = db
+        .select({ weddingId: families.weddingId })
+        .from(families)
+        .where(eq(families.publicId, SAMPLETON))
+        .get()!;
+      db.update(guests)
+        .set({
+          email: address,
+          emailHash: await hashGuestEmail(weddingId, address),
+          emailSource: "guest",
+        })
+        .where(eq(guests.id, guestId))
+        .run();
+      insertGuestAccountLink(db, {
+        guestId,
+        osnAccountId: "acc_default",
+        osnProfileId: "usr_alice",
+        accountEmail: "account@example.test",
+      });
+      if (stopped) {
+        const emailHash = await hashGuestEmail(weddingId, "account@example.test");
+        const target = { weddingId, guestId, emailHash, osnAccountId: "acc_default" };
+        await Effect.runPromise(
+          guestCommsService
+            .unsubscribe({ ...target, sentAt: new Date() })
+            .pipe(Effect.provideService(DbService, db)),
+        );
+      }
+      expect((await chooseMember(app, cookie, guestId)).status).toBe(200);
+      const both = `${cookie}; ${await orgCookie(db, "usr_alice")}`;
+      for (let i = 0; i < 2; i += 1) {
+        const res = await del(app, both, guestId);
+        expect(res.status).toBe(200);
+        expect(await jsonBody(res)).toEqual({ linked: false, guestId, ...expected });
+      }
+    },
+  );
 
   it("refuses another account, or no sign-in, on the member's own seat", async () => {
     const { db, app } = buildApp(async (profileId) => ({
@@ -449,11 +801,13 @@ describe("DELETE /api/account/link/:guestId", () => {
     });
     const session = rotatedCookie(linked, cookie);
 
+    const before = await unlinks("error");
     const signedOut = await del(app, session, bo);
     expect(signedOut.status).toBe(403);
     const eve = await del(app, `${session}; ${await orgCookie(db, "usr_eve")}`, bo);
     expect(eve.status).toBe(403);
     expect(await jsonBody(eve)).toEqual({ error: "not_linked_account" });
+    expect((await unlinks("error")) - before).toBe(2);
     expect(db.select().from(guestAccountLinks).all()).toHaveLength(1);
   });
 
@@ -469,7 +823,9 @@ describe("DELETE /api/account/link/:guestId", () => {
     const org = await orgCookie(db, "usr_alice");
 
     const testfamilyCookie = await claimCookie(app, TESTFAMILY);
+    const before = await unlinks("error");
     const res = await del(app, `${testfamilyCookie}; ${org}`, bo);
+    expect((await unlinks("error")) - before).toBe(1);
     expect(res.status).toBe(403);
     expect(await jsonBody(res)).toEqual({ error: "not_your_seat" });
     expect(db.select().from(guestAccountLinks).all()).toHaveLength(1);

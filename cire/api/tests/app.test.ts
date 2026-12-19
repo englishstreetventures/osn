@@ -71,12 +71,6 @@ const unreachedStripe: StripeClient = {
   retrieveAccount: unreached,
   createCheckoutSession: unreached,
   retrieveCheckoutSession: unreached,
-  createPlatformCheckoutSession: unreached,
-  retrievePlatformCheckoutSession: unreached,
-  expirePlatformCheckoutSession: unreached,
-  createPlatformRefund: unreached,
-  findPlatformRefund: unreached,
-  retrievePrice: unreached,
 };
 
 const unreachedOAuth: StripeConnectOAuth = {
@@ -93,7 +87,6 @@ const deployedApp = createApp(createDb(":memory:"), {
   stripe: unreachedStripe,
   stripeConnectOAuth: unreachedOAuth,
   stripeWebhookSecret: "whsec_test_connect",
-  stripePlatformWebhookSecret: "whsec_test_platform",
 });
 
 const CHECKLIST_REORDER = "/api/organiser/weddings/w1/tasks/reorder";
@@ -170,13 +163,16 @@ const BEFORE_GUARD = new Set([
   "POST /api/csp-report/",
   "POST /internal/revoke-organiser-sessions",
   "POST /internal/erase-cire-data",
+  "POST /internal/deletion-records/replay",
   "POST /internal/account-deletion-preview",
   "POST /internal/account-deleted",
   "POST /internal/account-export",
   "POST /api/rsvp-digest/stop",
+  "POST /api/guest-comms/unsubscribe",
+  "POST /api/guest-comms/confirm",
   "POST /api/invite/resolve",
 ]);
-const EXEMPT = new Set(["POST /api/stripe/webhook", "POST /api/stripe/platform-webhook"]);
+const EXEMPT = new Set(["POST /api/stripe/webhook"]);
 
 const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const writeRoutes = deployedApp.routes
@@ -256,6 +252,7 @@ describe("unhandled errors", () => {
     expect(out).toContain("unhandled request error");
     expect(out).toContain("name");
     expect(out).toContain("DrizzleQueryError");
+    expect(out).toContain('"code":"unknown"');
     expect(out).not.toContain("no such table");
   });
 });

@@ -5,6 +5,8 @@ import type {
   CoordinationStubOptions,
 } from "@shared/coordination";
 
+import { now } from "../../src/lib/clock";
+
 /** One call an object received: the store (the name before `:`) and the operation. */
 export interface RecordedCall {
   readonly store: string;
@@ -55,7 +57,7 @@ export function createFakeNamespace(): FakeNamespace {
 
   const live = (name: string): Entry | undefined => {
     const entry = entries.get(name);
-    return entry && entry.exp > Date.now() ? entry : undefined;
+    return entry && entry.exp > now().epochMilliseconds ? entry : undefined;
   };
 
   const ns: CoordinationNamespace = {
@@ -75,7 +77,7 @@ export function createFakeNamespace(): FakeNamespace {
             assertDuration(windowMs);
             const entry = live(name);
             if (!entry) {
-              entries.set(name, { n: 1, exp: Date.now() + windowMs });
+              entries.set(name, { n: 1, exp: now().epochMilliseconds + windowMs });
               return 1;
             }
             entry.n = (entry.n ?? 0) + 1;
@@ -90,7 +92,7 @@ export function createFakeNamespace(): FakeNamespace {
               return;
             }
             assertDuration(ttlMs);
-            entries.set(name, { v: value, exp: Date.now() + ttlMs });
+            entries.set(name, { v: value, exp: now().epochMilliseconds + ttlMs });
           }),
         remove: (expected) =>
           run("remove", () => {
@@ -113,7 +115,7 @@ export function createFakeNamespace(): FakeNamespace {
           run("claim", () => {
             assertDuration(ttlMs);
             if (live(name)) return false;
-            entries.set(name, { v: "1", exp: Date.now() + ttlMs });
+            entries.set(name, { v: "1", exp: now().epochMilliseconds + ttlMs });
             return true;
           }),
         guess: () =>
@@ -133,7 +135,7 @@ export function createFakeNamespace(): FakeNamespace {
           run("swap", () => {
             assertDuration(ttlMs);
             if ((live(name)?.v ?? null) !== expected) return false;
-            entries.set(name, { v: value, exp: Date.now() + ttlMs });
+            entries.set(name, { v: value, exp: now().epochMilliseconds + ttlMs });
             return true;
           }),
       };

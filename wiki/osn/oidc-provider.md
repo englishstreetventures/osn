@@ -9,7 +9,7 @@ related:
   - "[[rate-limiting]]"
   - "[[cire-auth]]"
   - "[[musubi-identity-migration]]"
-last-reviewed: 2026-12-02
+last-reviewed: 2026-12-16
 ---
 
 # OIDC provider
@@ -151,7 +151,7 @@ First-party clients skip the consent screen — the link is recorded for the def
 Three tables in `@osn/db` (migration `0002_wet_gamora`):
 
 - `oauth_clients` — the registry. `redirect_uris` is a JSON array; exact match, no wildcards. `sector_identifier` feeds the pairwise subject. `client_secret_hash` is null for public clients. `manage_data_url` is the app's own remove-my-data screen, null when it has none ([[#Manage-your-data link]]). Confidential clients register themselves through the routes below; first-party rows are seeded by hand, because `is_first_party` is not a registration input.
-- `oauth_authorization_codes` — id is the hash of the code. 60-second TTL. A redeemed code is deleted on the spot; an abandoned one is left behind, so `runExpiredAuthCodeSweep` (a `DELETE … WHERE expires_at <= now`, riding `oauth_codes_expires_idx`) runs from the Worker's `scheduled` handler alongside the session and deletion sweeps. Nothing reads an expired code — the sweep only keeps the table from growing without bound.
+- `oauth_authorization_codes` — id is the hash of the code. 60-second TTL. A redeemed code is deleted on the spot; one still in flight goes when its account signs out everywhere else, revokes the connection, changes its email or disowns a recovery; an abandoned one is left behind, so `runExpiredAuthCodeSweep` (a `DELETE … WHERE expires_at <= now`, riding `oauth_codes_expires_idx`) runs from the Worker's `scheduled` handler alongside the session and deletion sweeps. Nothing reads an expired code — the sweep only keeps the table from growing without bound.
 - `oauth_consents` — one row per (account, client), holding the linked profile and the granted scope. Scope **merges** on re-consent, never replaces. The write is insert-first (`INSERT … ON CONFLICT DO NOTHING`, then merge only on conflict, written only while the row is as read). Revoking (`DELETE /oidc/connections/:clientId`) stamps `revoked_at`, deletes the pair's in-flight codes, and the row is kept as the withdrawal record until account erasure purges it.
 
 `code_challenge_method` has no column. S256 is the only value the provider accepts, so storing it would only record a constant.

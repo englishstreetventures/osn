@@ -43,6 +43,7 @@ import {
   IdCard,
   Inbox,
   KeyRound,
+  LayoutGridCircles,
   List,
   MailCheck,
   PackageCheck,
@@ -73,6 +74,8 @@ const loadVendors = () => import("./VendorsView");
 const loadDirectoryBrowse = () => import("./DirectoryBrowseView");
 const loadEnquiries = () => import("./EnquiriesView");
 const loadSeating = () => import("./SeatingView");
+const loadSeatingFloor = () =>
+  Promise.all([loadSeating(), import("./seating/FloorView")]).then(([seating]) => seating);
 const loadRunSheet = () => import("./RunSheetView");
 
 const EventsEditor = lazy(loadEventsEditor);
@@ -105,6 +108,8 @@ const PANEL_LOADERS: PanelLoaders = {
   "vendors:index": loadVendors,
   "vendors:browse": loadDirectoryBrowse,
   "vendors:enquiries": loadEnquiries,
+  "seating:list": loadSeating,
+  "seating:floor": loadSeatingFloor,
 };
 
 /** The map's keys, for the drift guard in `ModuleShell.dom.test.tsx`. */
@@ -199,6 +204,10 @@ const MODULE_SUB_TABS: ModuleSubTabs = {
     { id: "style", label: "Style", icon: Type, edit: true },
     { id: "content", label: "Content", icon: Rows3, edit: true },
     { id: "codes", label: "Codes", icon: KeyRound, edit: true },
+  ],
+  seating: [
+    { id: "list", label: "List", icon: List },
+    { id: "floor", label: "Floor", icon: LayoutGridCircles },
   ],
   settings: [
     { id: "wedding", label: "Profile", icon: IdCard },
@@ -706,6 +715,7 @@ export default function ModuleShell(props: ModuleShellProps) {
                       weddingSlug={props.weddingSlug}
                       canEdit={props.canEdit}
                       canManage={props.canManage}
+                      view={active() === "floor" ? "floor" : "list"}
                     />
                   </Loading>
                 </Show>

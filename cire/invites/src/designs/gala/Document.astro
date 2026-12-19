@@ -2,6 +2,8 @@
 import '../../styles/global.css'
 import { apiPreconnectHref } from '../../lib/api-origin'
 import { inviteTitle } from '../../lib/invite-title'
+import { linkPreviewTags } from '../../lib/link-preview'
+import { invitePath } from '../../lib/invite'
 import { heroPreloadHref } from '../../components/invite-images'
 import InviteHeader from './InviteHeader'
 import InvitePage from './InvitePage'
@@ -26,8 +28,17 @@ const { apiUrl, slug, initialInvite, siteUrl } = Astro.props
 const preloadHeroHref = heroPreloadHref(apiUrl, initialInvite)
 
 // Tab title follows the couple's hero title when they've set one (e.g.
-// "Anita & Ben — You're Invited"); the built-in default otherwise.
+// "Anita & Ben · You're Invited"); the built-in default otherwise.
 const pageTitle = inviteTitle(initialInvite?.hero.title)
+// The tags a messaging app reads to unfurl the shared link. Built from the
+// public payload and the slug alone, never `Astro.url`, which can carry `?code=`.
+const previewTags = linkPreviewTags({
+  invite: initialInvite,
+  title: pageTitle,
+  path: invitePath(slug),
+  siteOrigin: siteUrl || Astro.url.origin,
+  apiUrl,
+})
 // The invite's colour scheme, derived once and written into the SSR'd HTML so
 // the FIRST paint is already themed. Without this a cream invite would flash
 // the built-in dark green until the island hydrated. When the route had no
@@ -86,6 +97,7 @@ const registryVars = filterThemeVars(sectionVars(initialInvite?.theme ?? null, '
     {/* S-L1: keep the ?code= preview credential out of cross-origin Referer headers. */}
     <meta name="referrer" content="strict-origin-when-cross-origin" />
     <title>{pageTitle}</title>
+    {previewTags.map((tag) => (tag.attr === 'property' ? <meta property={tag.key} content={tag.content} /> : <meta name={tag.key} content={tag.content} />))}
     {/* First-party API origin, hinted BEFORE the third-party font hosts: the
         claim POST (and the session restore beside it) is the interaction the
         guest is waiting on, and the hero image is served from here too.

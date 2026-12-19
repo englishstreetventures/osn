@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@tools/solid-testing";
+import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -55,6 +55,18 @@ describe("DeleteWeddingDialog", () => {
     }
     fireEvent.input(input, { target: { value: SLUG } });
     expect(confirmButton()).toBeEnabled();
+  });
+
+  it("forgets what was typed once Cancel has closed it", async () => {
+    const { input } = open();
+    fireEvent.input(input, { target: { value: SLUG } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Delete wedding…" }));
+
+    expect((screen.getByLabelText(/to confirm/i) as HTMLInputElement).value).toBe("");
+    expect(confirmButton()).toBeDisabled();
   });
 
   it("18. points at the whole-wedding download, opened in the dashboard on a plain click", () => {

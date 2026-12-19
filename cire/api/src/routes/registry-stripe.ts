@@ -265,6 +265,7 @@ export const createRegistryStripeRoutes = (
         })
         .post(
           "/registry/stripe/reuse",
+          manualParse,
           async ({ weddingId, osnProfileId, request, set }) => {
             if (!weddingId || !osnProfileId) return internalSync(set);
             const raw: unknown = await request.json().catch(() => null);
@@ -321,7 +322,6 @@ export const createRegistryStripeRoutes = (
               ),
             );
           },
-          manualParse,
         ),
     );
 
@@ -379,6 +379,7 @@ export const createRegistryStripeRetireRoutes = (
         .use(rateLimitMiddlewareByUser(deps.limiter))
         .post(
           "/registry/stripe/retire",
+          manualParse,
           async ({ weddingId, osnProfileId, request, set }) => {
             if (!weddingId || !osnProfileId) return internalSync(set);
             const raw: unknown = await request.json().catch(() => null);
@@ -449,6 +450,5 @@ export const createRegistryStripeRetireRoutes = (
               ),
             );
           },
-          manualParse,
         ),
     );

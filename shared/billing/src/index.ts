@@ -4,7 +4,7 @@
  * Drizzle on SQLite as the store.
  *
  * Entry points: this module (the Effect API), `./promise`, `./stripe`,
- * `./storage/sqlite-schema`, `./storage/sqlite`, `./webhook-body`, `./elysia`,
+ * `./storage/sqlite-schema`, `./storage/sqlite`, `./webhook-body`, `./webhook`,
  * `./sync`. See wiki/shared/billing.md.
  */
 
@@ -26,6 +26,7 @@ export {
   type PaidPeriodStatus,
   type PortalError,
   type ProductIdFor,
+  type ProductOffer,
   type PurchaseCalls,
   type PurchaseChange,
   type PurchaseError,

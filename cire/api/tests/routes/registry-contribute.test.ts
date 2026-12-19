@@ -45,13 +45,6 @@ function stripeStub(
     createAccount: () => Effect.fail(new StripeError({ reason: "not used here" })),
     createAccountLink: () => Effect.fail(new StripeError({ reason: "not used here" })),
     retrieveAccount: () => Effect.fail(new StripeError({ reason: "not used here" })),
-    createPlatformCheckoutSession: () => Effect.fail(new StripeError({ reason: "not used here" })),
-    retrievePlatformCheckoutSession: () =>
-      Effect.fail(new StripeError({ reason: "not used here" })),
-    expirePlatformCheckoutSession: () => Effect.fail(new StripeError({ reason: "not used here" })),
-    createPlatformRefund: () => Effect.fail(new StripeError({ reason: "not used here" })),
-    findPlatformRefund: () => Effect.fail(new StripeError({ reason: "not used here" })),
-    retrievePrice: () => Effect.fail(new StripeError({ reason: "not used here" })),
     createCheckoutSession(input) {
       sessions.push(input);
       options.onCreate?.();

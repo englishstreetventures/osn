@@ -16,13 +16,13 @@ import {
   PORTS,
   PULSE_OIDC,
   REPO_ROOT,
+  STATE_DIR,
   TURNSTILE_TEST_SITEKEY,
   STRIPE_CONNECT_WEBHOOK_SECRET,
-  STRIPE_PLATFORM_WEBHOOK_SECRET,
   type AppName,
+  VENDOR_PORTAL_ORIGIN,
 } from "./config";
 import type { CireArcKey } from "./seed";
-import { STRIPE_STANDIN_GOLD_PRICE } from "./stripe";
 
 export const CLOCK_MODULE = resolve(import.meta.dirname, "clock.mjs");
 
@@ -33,9 +33,6 @@ export const MUSUBI_WRANGLER_CONFIG = resolve(
   import.meta.dirname,
   "../musubi-social.wrangler.jsonc",
 );
-
-/** `@cire/vendor`'s dev origin (`DEV_APPS`). Not booted; cire-api is told it. */
-export const VENDOR_PORTAL_ORIGIN = "http://localhost:4326";
 
 /**
  * The only variables a child inherits from the shell that starts the suite.
@@ -135,8 +132,6 @@ function cireStripeEnv(testMode: StripeTestModeSettings | undefined): AppSpec["e
     STRIPE_CONNECT_URL: ORIGINS.stripe,
     STRIPE_WEBHOOK_SECRET: STRIPE_CONNECT_WEBHOOK_SECRET,
     STRIPE_CONNECT_CLIENT_ID: "ca_e2eStandIn",
-    STRIPE_UPGRADE_PRICE_GOLD: STRIPE_STANDIN_GOLD_PRICE.id,
-    STRIPE_PLATFORM_WEBHOOK_SECRET,
   };
 }
 
@@ -145,6 +140,8 @@ function cireStripeEnv(testMode: StripeTestModeSettings | undefined): AppSpec["e
  * start. `cireArc` is cire-api's ARC key, which `seedOsn` registered with
  * osn-api; without it cire-api finds no owner's address and mails no owner.
  * `stripeTestMode` replaces cire-api's Stripe settings (`cireStripeEnv`).
+ * The billing Worker runs off the suite clock: workerd and the Stripe it talks
+ * to read the real one, and no flow compares its times with the suite's.
  */
 export function appSpecs(cireArc?: CireArcKey, stripeTestMode?: StripeTestModeSettings): AppSpec[] {
   const ownerAddresses: Record<string, string> = {};
@@ -260,6 +257,7 @@ export function appSpecs(cireArc?: CireArcKey, stripeTestMode?: StripeTestModeSe
         OSN_ARC_KID_SECRET,
         VENDOR_BILLING_ENFORCED: "true",
         BILLING_HTTP_URL: ORIGINS.billing,
+        WEDDING_UPGRADES_ENABLED: "true",
         CIRE_LOCAL_VENDOR_CHAT: "true",
         ZAP_API_URL: ORIGINS.zap,
       },
@@ -278,6 +276,21 @@ export function appSpecs(cireArc?: CireArcKey, stripeTestMode?: StripeTestModeSe
         STRIPE_SECRET_KEY: CIRE_STRIPE_KEY,
         STRIPE_API_URL: ORIGINS.stripe,
         STRIPE_CONNECT_URL: ORIGINS.stripe,
+      },
+    },
+    {
+      name: "billing",
+      dir: "tools/local-billing",
+      command: ["bun", "--no-env-file", "src/main.ts"],
+      readyUrl: `${ORIGINS.billing}/__local/calls`,
+      env: {
+        BILLING_LOCAL_HOST: API_HOSTNAME,
+        BILLING_LOCAL_PORT: String(PORTS.billing),
+        BILLING_LOCAL_STATE: resolve(STATE_DIR, "billing"),
+        BILLING_LOCAL_CRON: "off",
+        BILLING_RETURN_ORIGINS: VENDOR_PORTAL_ORIGIN,
+        BILLING_PURCHASE_RETURN_ORIGINS: ORIGINS.cireHost,
+        BILLING_EVENTS_URL: `http://${API_HOSTNAME}:${PORTS.cireApi}`,
       },
     },
     {

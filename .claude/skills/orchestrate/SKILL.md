@@ -5,7 +5,7 @@ description: Use when driving one or more tasks end to end from the local bare r
 
 Orchestrate `$ARGUMENTS` end to end. If it is empty, or asks what to work on next, run the `next-batch` skill first: it reads the project board and returns the task list.
 
-You are the orchestrator: you order the work and drive the loop, and you **do not plan or write the implementation of any task** — a subagent does that through `new-feat`. Your context is the scarce one; theirs is disposable.
+You are the orchestrator: you order the work and drive the loop, and you **do not plan or write the implementation of any task** — a subagent does that through `new-feat`. The spec, phase plans and outlines of Step 00 are the one planning you do. Your context is the scarce one; theirs is disposable.
 
 ## What this run must produce
 
@@ -30,8 +30,8 @@ session records look like afterwards. A bare repo has no checked-out branch, so
 Claude Code stamps every record of a session started there with
 `gitBranch: "HEAD"` — an anonymous bucket that no card and no report can name.
 From `main/` the same records read `main`, which is a label you can measure and
-subtract. 64% of this repository's recorded token spend currently sits in that
-anonymous `HEAD` pool, and moving the orchestrator is most of the fix.
+subtract. An orchestrator started at the root puts its own spend, and that of
+every subagent dispatched without a `TASK-BRANCH:` line, in that anonymous pool.
 
 Anywhere else — the remote environment, a container, or inside a *task*
 worktree — **stop** and say: "orchestrate needs the local bare repo so it can
@@ -121,8 +121,8 @@ Classify the input before ordering anything.
 **The design phase is interactive; the build loop is not.** Do it with the user, synchronously, before any subagent exists:
 
 1. `superpowers:brainstorming` turns the idea into an approved spec at `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md`. It has a hard gate — no worktree, no plan, no implementation until the user approves — and a feature spanning independent subsystems comes out as sub-project specs, which become your phases.
-2. `superpowers:writing-plans` turns each approved spec into a task-by-task plan at `docs/superpowers/plans/YYYY-MM-DD-<name>.md`, one per phase. Note each plan's **Global Constraints**; they go into every dispatch.
-3. Run the `stress-plan` skill on each phase's plan before dispatching that phase, in that phase's own session (§One phase per session). A wrong assumption in a plan is copied faithfully by a good implementer and comes back as a clean diff doing the wrong thing; no downstream review catches it, because every downstream review checks the work against the plan rather than the plan against the repo. Every finding is closed before Step 2 cuts the worktree: fixed in the plan, rejected in writing only when you can name the fact it got wrong, or escalated to the user when its facts stand and the choice is theirs. An escalated finding waits for the answer.
+2. `superpowers:writing-plans` writes phase 1's task-by-task plan at `docs/superpowers/plans/YYYY-MM-DD-<name>.md`. For each later phase, write only an outline yourself, at the path its plan will take: its title, then a `Status: outline` line, which is how a later session knows it is one, then the phase's scope, the files it touches, its **Global Constraints** and its place in the order. A full plan written this early has drifted from `main` by the time its phase starts. Note each plan's Global Constraints, an outline's too; they go into every dispatch.
+3. Each phase's session readies its own plan before dispatching that phase (§One phase per session). When the plan is an outline, it first writes the full plan over it with `superpowers:writing-plans`, at the same path and without the `Status: outline` line, against `main` as the phases before it left it. The full plan keeps the outline's scope and Global Constraints, which the owner approved; within them it needs no fresh approval, so the session does not stop at `writing-plans`' review handoff, and Step 3 sets how it runs. A change to that scope or those constraints is the owner's choice, put to them as an escalated `stress-plan` finding is. Then it runs the `stress-plan` skill on the plan, and only then Step 1. A wrong assumption in a plan is copied faithfully by a good implementer and comes back as a clean diff doing the wrong thing; no downstream review catches it, because every downstream review checks the work against the plan rather than the plan against the repo. Every finding is closed before Step 2 cuts the worktree: fixed in the plan, rejected in writing only when you can name the fact it got wrong, or escalated to the user when its facts stand and the choice is theirs. An escalated finding waits for the answer.
 4. The ordered phases are the tasks Step 0 orders — one phase, one branch, one PR, one session. Inside a phase, the plan's tasks are the subagent's work, not yours.
 
 Point every dispatch and every reviewer at the phase's **plan file path** and its Global Constraints. The plan is the single source of requirements; do not paste task detail into a dispatch.
@@ -133,7 +133,7 @@ For a feature with more phases than prose can hold, a `.canvas` beside the plan 
 
 A session finishes **at most one phase**, then hands off and stops. A long session pays again for every token it has read on each turn it takes, so a three-phase run in one session costs far more than three one-phase sessions. This holds whether the owner is watching or away, and a subagent this session dispatches counts as this session: no dispatch here starts the next phase.
 
-**The design phase is a phase.** The session that runs Step 00 ends once the spec and every phase's plan are approved. It does not run `stress-plan` on the plans; each phase's session does that for its own plan, against `main` as the phases before it left it.
+**The design phase is a phase.** The session that runs Step 00 ends once the spec, phase 1's plan and the later phases' outlines are approved. It does not run `stress-plan`; each phase's session does that for its own plan, after writing it in full from its outline when it is one, against `main` as the phases before it left it.
 
 **A phase ends** when its pull request has reached one of these:
 
@@ -156,19 +156,20 @@ A phase stopped short — a usage limit near, an owner question with no answer �
 
    ## Phases
    1. <name> — plan <path> — PR #<n>, merged <sha>
-   2. <name> — plan <path> — next
-   3. <name> — plan <path> — not started
+   2. <name> — outline <path> — next
+   3. <name> — outline <path> — not started
 
    ## Done this session
    Phase 1: PR #<n> (<one line>), its state, anything it left for the owner.
 
    ## Next phase
    Phase 2: <name>
-   Plan: <path>; Global Constraints: <copied from the plan>
+   Plan: <path> (an outline, or the full plan); Global Constraints: <copied from it>
    Issue: #<n> (claimed: <the claimed: line>)
    Base: origin/main (or the parent branch, for a stacked phase)
-   First steps: <wait or teardown left from the last phase, if any>; then stress-plan
-   on the plan, then Step 1 of orchestrate for it.
+   First steps: <wait or teardown left from the last phase, if any>; then, for an
+   outline, the full plan written over it with superpowers:writing-plans (Step 00
+   item 3); then stress-plan on the plan, then Step 1 of orchestrate for it.
 
    ## Owner decisions in force
    - <each standing rule or answer the owner gave in this run, in their words>
@@ -197,7 +198,7 @@ Parse the input into discrete tasks and plan **structure only**:
 
 **A frontend stack.** A component in `@shared/ui`, `@cire/ui` or `@osn/auth-ui` that only the feature uses is part of the feature task. A change to one another feature or app already uses, or a new one two or more features will use, is a task of its own: one per such component, then the feature task last, stacked in that order. `wiki/conventions/stacked-prs.md` §Frontend: when a component gets its own pull request is the rule; what changes in this loop when a stack results:
 
-- **Step 00 always runs**, since choosing the components is design. Its plan names each component, new or changed, and which get their own pull request; at most three do, or the issue splits.
+- **Step 00 always runs**, since choosing the components is design. Its one plan, written in full, names each component, new or changed, and which get their own pull request; at most three do, or the issue splits.
 - **Step 1**: a component task's contract is its plan task. Only the feature task quotes the issue's Done when.
 - **Step 2**: claim the issue once, at the first cut. Name branches `<prefix>/<slug>-<component>` and the feature `<prefix>/<slug>`. Cut each from the branch below once that has commits, set `gh-merge-base`, and write `base: <git merge-base parent child>` into the task's block. Rewrite that line after every rebase.
 - **Step 4**: every pull request in the stack opens as a draft. A component's `**Do not merge until**` line names the feature pull request being marked ready by the owner. Link the stack with `gh stack link` as each one opens. Move the card to In Review when the feature pull request opens, not before.
@@ -293,9 +294,8 @@ gets followed to the letter. Every dispatch carries:
   hand-off, Step 4's fix subagents, Step 5's shepherd, and every re-dispatch.
   A subagent's `gitBranch` is the *orchestrator session's*, captured once at
   session start and inherited, so without this line its spend is attributed to
-  `main` and lands on no card. It is 85.8% of subagent spend today. The
-  collector reads the marker back out of this prompt
-  (`tools/pr-metrics/index.ts`, `resolveDispatchBranch`); a subagent that
+  `main` and lands on no card. The collector reads the marker back out of this
+  prompt (`tools/pr-metrics/index.ts`, `resolveDispatchBranch`); a subagent that
   dispatches further work does not need to repeat it, because a child with no
   marker inherits its parent's. A Workflow script that starts agents puts the
   same line first in the task text it hands each one; the collector reads it
@@ -565,13 +565,13 @@ tell them from the tree.
 
 1. `git -C <worktree> status --porcelain` and `git log --oneline <base>..HEAD`.
    Committed work is salvage; an uncommitted tree is a draft with no author.
-2. Read the partial diff yourself. Decide one of three things and write the
-   decision into `ORCHESTRATE.md`: finish it yourself, re-dispatch with a brief
-   that names what is already done, or `git restore` and start the task over.
+2. Read the partial diff yourself. Decide one of two things and write the
+   decision into `ORCHESTRATE.md`: re-dispatch with a brief that names what is
+   already done, or set the work aside with `git stash push -u -m <task>` and start the task over (drop that stash entry, found by its tag, once the restarted task merges).
    A task dropped for good gets `next-batch` §Claim step 5, which puts the card back where it was.
-3. Re-dispatching wins only when the remaining work is large and separable. Below
-   roughly a file's worth, finishing it yourself is cheaper than writing a brief
-   that describes someone else's half-finished tree.
+3. You do not finish it yourself, however small the rest is: the orchestrator
+   writes no task's code. When the partial tree is hard to describe in a brief,
+   set it aside and start the task over.
 4. A limit that resets on a clock is a wait, not a failure. Park the task in
    `ORCHESTRATE.md` with `next:` filled in and pick up a task that touches no file
    this one touches. Once it resets, resume the stage rather than restart it:

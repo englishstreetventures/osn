@@ -1,24 +1,36 @@
+import type { ComponentProps, JSX } from "@solidjs/web";
+import type { Anchor, ChangeDetails } from "@ui-sdk/core";
 import {
-  DropdownMenu as KobalteDropdownMenu,
-  type DropdownMenuContentOptions,
-  type DropdownMenuRootProps,
-} from "@kobalte/core/dropdown-menu";
-import type { PolymorphicProps } from "@kobalte/core/polymorphic";
-import type { JSX, ValidComponent } from "@solidjs/web";
+  createMenuController,
+  Menu as SdkMenu,
+  MenuCheckboxItem as SdkMenuCheckboxItem,
+  MenuContent as SdkMenuContent,
+  MenuGroup as SdkMenuGroup,
+  MenuGroupLabel as SdkMenuGroupLabel,
+  MenuItem as SdkMenuItem,
+  MenuItemIndicator as SdkMenuItemIndicator,
+  MenuRadioGroup as SdkMenuRadioGroup,
+  MenuRadioItem as SdkMenuRadioItem,
+  MenuSeparator as SdkMenuSeparator,
+  MenuTrigger as SdkMenuTrigger,
+  type MenuFinalFocus,
+  type MenuOpenChangeReason,
+} from "@ui-sdk/solid/menu";
 import { clsx } from "clsx";
 import {
   createContext,
   createMemo,
   createSignal,
+  createUniqueId,
   omit,
   onSettled,
   Show,
+  untrack,
   useContext,
   type Accessor,
   type ParentComponent,
 } from "solid-js";
 
-import { createExitHold, ExitHoldContext, useExitPart } from "./exit-hold";
 import {
   MENU_CHECK_CLASS,
   menuLabelClass,
@@ -28,6 +40,7 @@ import {
   type MenuLabelTone,
   type MenuVariant,
 } from "./menu-classes";
+import { flippedAlign, type PanelAlign, type PanelRect, type PanelSide } from "./panel-placement";
 import { portalMount } from "./portal-mount";
 import type { PartProps, SafeProps } from "./props";
 import { SWITCH_THUMB_CLASS, SWITCH_TRACK_CLASS } from "./switch-classes";
@@ -35,95 +48,347 @@ import { SWITCH_THUMB_CLASS, SWITCH_TRACK_CLASS } from "./switch-classes";
 const MenuVariantContext = createContext<MenuVariant>("default");
 const useVariant = () => useContext(MenuVariantContext);
 
-/** Where focus lands as the menu opens: the panel (`true`), or its first or last row. */
+const MARKUP = new Set(["innerHTML", "innerText", "textContent"]);
+
+type MenuPartProps<E extends keyof JSX.IntrinsicElements> = Omit<
+  PartProps<SafeProps<E>>,
+  `prop:${string}`
+>;
+
+const ownOrRefused = (...own: string[]) => {
+  const kept = new Set(own);
+  return (key: string | symbol) =>
+    typeof key === "string" && (kept.has(key) || key.startsWith("prop:") || MARKUP.has(key));
+};
+
+/** Where focus lands as the menu opens: the panel (`true`), or its first or last usable row. */
 type MenuFocus = true | "first" | "last";
 
 /**
- * The menu's open state. The root holds it, rather than Kobalte, so a handle
- * can open the menu from outside it, a link row can close it, and the panel can
- * tell when it is drawn: Kobalte keeps its own menu state to itself.
+ * Where the panel opens against its trigger or `anchor`: a side, alone to
+ * centre the panel on that side, or with the end the panel lines up with.
  */
+type DropdownMenuPlacement = PanelSide | `${PanelSide}-${"start" | "end"}`;
+
+/** What `onOpenChange` hears: why the menu wants to open or close, in `reason`. */
+type DropdownMenuOpenChangeDetails = ChangeDetails<MenuOpenChangeReason>;
+
 interface MenuState {
   isOpen: Accessor<boolean>;
   /** Whether the panel is drawn, which outlasts `isOpen` while it leaves. */
   contentPresent: Accessor<boolean>;
   open: (focus?: MenuFocus) => void;
   close: () => void;
-  /** The row a handle asked to land on as it opened the menu, handed out once. */
-  takeFocus: () => MenuFocus | undefined;
-  /** Whether a handle asked for a row that has not been handed out yet. */
-  asksForRow: () => boolean;
   setPresent: (present: boolean) => void;
+  side: () => PanelSide;
+  align: () => PanelAlign;
+  gutter: () => number;
+  shift: () => number | undefined;
+  anchor: () => Anchor | undefined;
+  trigger: { el?: HTMLElement };
+  content: { el?: HTMLElement; finalFocus?: () => MenuFinalFocus | undefined };
 }
 const MenuStateContext = createContext<MenuState>();
 
+type DropdownMenuProps = {
+  /** Whether the menu is open. Pass it with `onOpenChange` to control the menu. */
+  open?: boolean;
+  /** Whether the menu starts open, when nothing passes `open`. Read once, as the menu mounts. */
+  defaultOpen?: boolean;
+  /**
+   * Runs when the menu asks to open or close, with why in `details.reason`.
+   * A controlled menu changes only when its caller passes the new `open`, so
+   * a caller refuses a close by not passing it on; an uncontrolled one stays
+   * as it is when the caller calls `details.cancel()`.
+   */
+  onOpenChange?: (open: boolean, details: DropdownMenuOpenChangeDetails) => void;
+  /**
+   * Runs once the menu has finished opening or closing, after its animation:
+   * on every close that finishes, whatever closed the menu, a press outside
+   * it included. A close that an open cuts short, before its panel has left,
+   * never finishes and runs nothing, so a caller that keys work to the close
+   * drops that work when the menu opens (`onOpenChange(true)`). A close runs
+   * it once focus has gone back where `DropdownMenuContent` says (unless
+   * `finalFocus` is `"none"`), so focus moved here stays where it is put. It
+   * runs before the next frame or event, so a caller that waits a frame for
+   * the panel to leave and then opens the menu again hears this close first.
+   */
+  onOpenChangeComplete?: (open: boolean) => void;
+  /**
+   * `"pointer"`, the default: a press outside only closes the menu, and the
+   * page neither locks its scroll nor goes inert. `false`: a press outside
+   * also reaches what it lands on. `true`: the page is locked and inert while
+   * the menu is open.
+   */
+  modal?: boolean | "pointer";
+  /** Where the panel opens. Defaults to `"bottom-start"`. */
+  placement?: DropdownMenuPlacement;
+  /** The gap between the panel and its trigger or anchor, in pixels. Defaults to 0. */
+  gutter?: number;
+  /** How far the panel slides along its trigger or anchor, in pixels. */
+  shift?: number;
+  /**
+   * What the panel is placed against instead of its trigger: an element, a
+   * point `{ x, y }`, or anything with `getBoundingClientRect()`, read again
+   * each time the panel is placed.
+   */
+  anchor?: Anchor;
+  children?: JSX.Element;
+};
+
 /**
- * The menu's root: Kobalte's, with the open state held here (`MenuState`), and
- * the panel kept drawn while it leaves (`exit-hold.ts`). It takes Kobalte's
- * root props, `open` and `onOpenChange` among them, as Kobalte's root does.
+ * The menu's root: UI SDK's menu, presented as a popover at every width. It
+ * holds the open state, so a handle (`DropdownMenuHandle`) can open the menu
+ * from outside it, a link row can close it, and the panel can tell when it is
+ * drawn.
  */
-function DropdownMenu(props: DropdownMenuRootProps) {
-  const [held, setHeld] = createSignal(() => props.defaultOpen ?? false);
+function DropdownMenu(props: DropdownMenuProps) {
+  const [held, setHeld] = createSignal(untrack(() => props.defaultOpen ?? false));
   const [present, setPresent] = createSignal(false, { ownedWrite: true });
+  const controller = createMenuController();
   const isOpen = () => props.open ?? held();
-  let focus: MenuFocus | undefined;
-  const change = (open: boolean) => {
-    if (!open) focus = undefined;
+  const placement = createMemo(() => (props.placement ?? "bottom-start").split("-"));
+  let opened: Opened | undefined;
+  const change = (open: boolean, details: DropdownMenuOpenChangeDetails) => {
+    props.onOpenChange?.(open, details);
+    if (details.canceled) return;
+    if (open) opened = { before: focusedNow(), byTrigger: details.reason !== "imperative" };
+    else if (details.reason === "focus-out") giveFocusBack(state, opened);
     setHeld(open);
-    props.onOpenChange?.(open);
   };
   const state: MenuState = {
     isOpen,
     contentPresent: present,
-    open: (to = true) => {
-      focus = to;
-      if (!isOpen()) change(true);
+    open: (focus = true) => {
+      void controller.open({ focus: focus === true ? "popup" : focus });
     },
     close: () => {
-      if (isOpen()) change(false);
-    },
-    asksForRow: () => focus === "first" || focus === "last",
-    takeFocus: () => {
-      const to = focus;
-      focus = undefined;
-      return to;
+      controller.close();
     },
     setPresent,
+    side: () => placement()[0] as PanelSide,
+    align: () => (placement()[1] ?? "center") as PanelAlign,
+    gutter: () => props.gutter ?? 0,
+    shift: () => props.shift,
+    anchor: () => props.anchor,
+    trigger: {},
+    content: {},
   };
-  const exit = createExitHold(isOpen);
-  const others = omit(props, "open", "defaultOpen", "onOpenChange", "forceMount", "children");
+  const complete = (open: boolean) => {
+    if (open) {
+      props.onOpenChangeComplete?.(true);
+      return;
+    }
+    const from = opened;
+    // WARNING: two microtasks, so this runs after the focus return UI SDK queues once this returns.
+    queueMicrotask(() =>
+      queueMicrotask(() => {
+        if (!isOpen()) giveFocusBack(state, from);
+        props.onOpenChangeComplete?.(false);
+      }),
+    );
+  };
   return (
     <MenuStateContext value={state}>
-      <ExitHoldContext value={exit}>
-        <KobalteDropdownMenu
-          {...others}
-          open={isOpen()}
-          onOpenChange={change}
-          forceMount={props.forceMount === true || exit.mounted()}
-        >
-          {props.children}
-        </KobalteDropdownMenu>
-      </ExitHoldContext>
+      <SdkMenu
+        open={isOpen()}
+        onOpenChange={change}
+        onOpenChangeComplete={complete}
+        modal={props.modal ?? "pointer"}
+        presentation="popover"
+        controller={controller}
+      >
+        {props.children}
+      </SdkMenu>
     </MenuStateContext>
   );
 }
 
-function PanelPresence(props: { state: MenuState }) {
+type Opened = { before?: HTMLElement; byTrigger: boolean };
+
+function focusedNow(): HTMLElement | undefined {
+  const active = document.activeElement;
+  return active instanceof HTMLElement && active !== document.body ? active : undefined;
+}
+
+function focusTargetOf(setting: MenuFinalFocus | undefined): HTMLElement | null | undefined {
+  if (setting === undefined || setting === "trigger" || setting === "none") return undefined;
+  if (typeof setting === "function") return setting();
+  return typeof setting === "string" ? document.querySelector<HTMLElement>(setting) : setting;
+}
+
+function giveFocusBack(state: MenuState, opened: Opened | undefined) {
+  const active = document.activeElement;
+  const panel = state.content.el;
+  const lost =
+    !active ||
+    active === document.body ||
+    !active.isConnected ||
+    (panel !== undefined && panel.contains(active));
+  if (!lost) return;
+  const setting = state.content.finalFocus?.();
+  if (setting === "none") return;
+  const trigger = state.trigger.el;
+  const before = opened?.before;
+  const chain = [
+    focusTargetOf(setting),
+    ...(opened?.byTrigger === false ? [before, trigger] : [trigger, before]),
+  ];
+  for (const el of chain) {
+    if (!el?.isConnected || el.closest("[inert]") || panel?.contains(el)) continue;
+    el.focus({ preventScroll: true });
+    if (document.activeElement === el) return;
+  }
+}
+
+function PanelPresence(props: {
+  state: MenuState;
+  onPanel: (panel: HTMLElement | undefined) => void;
+}) {
   onSettled(() => {
     props.state.setPresent(true);
-    return () => props.state.setPresent(false);
+    props.onPanel(props.state.content.el);
+    return () => {
+      props.onPanel(undefined);
+      props.state.setPresent(false);
+    };
   });
   return null;
 }
 
 const MENU_ROW = '[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]';
 
-function landOnRow(panel: HTMLElement, focus: MenuFocus | undefined) {
-  if (focus !== "first" && focus !== "last") return;
+const usable = (row: Element) => !row.hasAttribute("data-disabled");
+
+const rendered = (el: Element) =>
+  !el.closest("[inert]") &&
+  (typeof el.checkVisibility === "function"
+    ? el.checkVisibility({ visibilityProperty: true })
+    : !el.closest("[hidden]"));
+
+function rowsOf(panel: HTMLElement): HTMLElement[] {
   const rows = [...panel.querySelectorAll<HTMLElement>(MENU_ROW)].filter(
-    (row) => !row.hasAttribute("data-disabled") && row.closest('[role="menu"]') === panel,
+    (row) => row.closest('[role="menu"]') === panel,
   );
-  (focus === "first" ? rows[0] : rows[rows.length - 1])?.focus();
+  return rendered(panel) ? rows.filter(rendered) : rows;
+}
+
+function currentOf(rows: HTMLElement[]): number {
+  const at = rows.indexOf(document.activeElement as HTMLElement);
+  return at === -1 ? rows.findIndex((row) => row.hasAttribute("data-highlighted")) : at;
+}
+
+function reach(row: HTMLElement) {
+  row.focus({ preventScroll: true });
+  row.scrollIntoView({ block: "nearest" });
+}
+
+type Move = 1 | -1 | "first" | "last";
+
+function moveFor(key: string): Move | undefined {
+  switch (key) {
+    case "ArrowDown":
+      return 1;
+    case "ArrowUp":
+      return -1;
+    case "Home":
+    case "PageUp":
+      return "first";
+    case "End":
+    case "PageDown":
+      return "last";
+    default:
+      return undefined;
+  }
+}
+
+function rowFor(panel: HTMLElement, move: Move): HTMLElement | undefined {
+  const rows = rowsOf(panel);
+  const by = move === 1 || move === "first" ? 1 : -1;
+  const at = typeof move === "string" ? -1 : currentOf(rows);
+  const from = at === -1 ? (by === 1 ? -1 : rows.length) : at;
+  for (let step = 1; step <= rows.length; step++) {
+    const row = rows[(from + by * step + rows.length * 2) % rows.length];
+    if (row && usable(row)) return row;
+  }
+  return undefined;
+}
+
+const fold = (text: string) =>
+  text
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toLowerCase();
+
+function textOf(el: Element): string {
+  if (el.getAttribute("aria-hidden") === "true") return "";
+  let text = "";
+  for (let child = el.firstChild; child; child = child.nextSibling) {
+    if (child instanceof Element) {
+      if (!child.hasAttribute("hidden")) text += textOf(child);
+    } else if (child.nodeType === Node.TEXT_NODE) {
+      text += child.nodeValue ?? "";
+    }
+  }
+  return text;
+}
+
+function labelOf(row: Element): string {
+  return textOf(row).replace(/\s+/g, " ").trim() || (row.getAttribute("aria-label") ?? "");
+}
+
+const TYPEAHEAD_WAIT = 500;
+
+type Found = HTMLElement | "blocked" | undefined;
+
+function createRowSearch() {
+  let query = "";
+  let last = "";
+  let stepping = false;
+  let claimed = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const reset = () => {
+    query = "";
+    last = "";
+    stepping = false;
+    claimed = false;
+    clearTimeout(timer);
+  };
+  const scan = (rows: HTMLElement[], prefix: string, start: number): Found => {
+    let blocked = false;
+    for (let step = 0; step < rows.length; step++) {
+      const row = rows[(((start + step) % rows.length) + rows.length) % rows.length];
+      if (!row || !fold(labelOf(row)).startsWith(prefix)) continue;
+      if (usable(row)) return row;
+      blocked = true;
+    }
+    return blocked ? "blocked" : undefined;
+  };
+  const startOf = (at: number, typed: string) => (typed.length === 1 ? at + 1 : Math.max(at, 0));
+  const search = (rows: HTMLElement[], at: number, char: string): Found => {
+    if (!stepping) return scan(rows, query, startOf(at, query));
+    const whole = scan(rows, query, Math.max(at, 0));
+    if (whole instanceof HTMLElement) return whole;
+    return scan(rows, char, startOf(at, char)) ?? whole;
+  };
+  const find = (key: string, rows: HTMLElement[], at: number) => {
+    clearTimeout(timer);
+    timer = setTimeout(reset, TYPEAHEAD_WAIT);
+    const char = fold(key).trim() || key;
+    stepping = char === last && (stepping || query.length === 1);
+    last = char;
+    query += char;
+    const found = search(rows, at, char);
+    if (found) claimed = true;
+    return found;
+  };
+  return { find, reset, active: () => query.length > 0, claimed: () => claimed };
+}
+
+function rectOf(anchor: Anchor): PanelRect {
+  return "getBoundingClientRect" in anchor
+    ? anchor.getBoundingClientRect()
+    : { x: anchor.x, y: anchor.y, width: 0, height: 0 };
 }
 
 const DROPDOWN_MENU_TRIGGER_TREATMENT = {
@@ -133,98 +398,204 @@ const DROPDOWN_MENU_TRIGGER_TREATMENT = {
     "base:focus-visible:ring-2 base:focus-visible:ring-ui-focus base:focus-visible:ring-offset-2 base:focus-visible:outline-hidden",
 } satisfies Readonly<Record<"bare" | "pill", string>>;
 
-/**
- * The trigger's own props. The three that write markup over its children are
- * `never` (`props.ts`): overriding them, rather than omitting them, keeps
- * `as`'s element type inferred from the call site.
- */
-type DropdownMenuTriggerProps<T extends ValidComponent = "button"> = PolymorphicProps<
-  T,
-  {
-    treatment?: keyof typeof DROPDOWN_MENU_TRIGGER_TREATMENT;
-    class?: string;
-    children?: JSX.Element;
-    innerHTML?: never;
-    innerText?: never;
-    textContent?: never;
-  }
->;
+type DropdownMenuTriggerProps = Omit<
+  ComponentProps<typeof SdkMenuTrigger>,
+  | "class"
+  | "innerHTML"
+  | "innerText"
+  | "textContent"
+  | "controller"
+  | "payload"
+  | "shortcut"
+  | `prop:${string}`
+> & {
+  /** `pill` rounds the trigger and rings it for the keyboard; `bare`, the default, adds nothing. */
+  treatment?: keyof typeof DROPDOWN_MENU_TRIGGER_TREATMENT;
+  class?: string;
+};
 
-function DropdownMenuTrigger<T extends ValidComponent = "button">(
-  props: DropdownMenuTriggerProps<T>,
-) {
-  const own = props as DropdownMenuTriggerProps;
-  const others = omit(own, "class", "treatment");
+/**
+ * The button that opens the menu: a native `<button type="button">`, unless
+ * `render` draws it as another element, such as a `Button`, by spreading the
+ * attributes it is given.
+ */
+function DropdownMenuTrigger(props: DropdownMenuTriggerProps) {
+  const state = useContext(MenuStateContext);
+  const others = omit(props, ownOrRefused("class", "treatment", "ref"));
   return (
-    <KobalteDropdownMenu.Trigger
-      class={clsx(DROPDOWN_MENU_TRIGGER_TREATMENT[own.treatment ?? "bare"], own.class)}
-      {...(others as object)}
+    <SdkMenuTrigger
+      ref={[
+        (el: HTMLElement) => {
+          state.trigger.el = el;
+        },
+        props.ref,
+      ]}
+      class={clsx(DROPDOWN_MENU_TRIGGER_TREATMENT[props.treatment ?? "bare"], props.class)}
+      {...others}
     />
   );
 }
 
+type DropdownMenuContentProps = Omit<MenuPartProps<"div">, "onKeyDown" | "onFocusIn"> & {
+  /** Runs before the menu's own keys; `event.preventDefault()` stops them. */
+  onKeyDown?: JSX.EventHandler<HTMLDivElement, KeyboardEvent>;
+  /** Runs before the menu moves focus off a disabled row it opened onto. */
+  onFocusIn?: JSX.FocusEventHandler<HTMLDivElement, FocusEvent>;
+  /** The look of the panel and everything in it (`menu-classes.ts`). */
+  variant?: MenuVariant;
+  /** Where the panel renders; `null` leaves it where UI SDK puts it. */
+  container?: Element | null;
+  /**
+   * Where focus goes first when the menu closes, unless Tab closed a menu
+   * with a trigger: an element, a function returning one, or a selector.
+   * `"trigger"`, the default, goes straight on down the list
+   * `DropdownMenuContent` describes; `"none"` leaves focus wherever it falls,
+   * the page included.
+   */
+  finalFocus?: MenuFinalFocus;
+};
+
 /**
  * The panel. `variant` sets the look of everything in it (`menu-classes.ts`):
- * `default`, the shared look, or `accent`, cire's portal look.
- * `onCloseAutoFocus` is Kobalte's: where focus goes as the menu closes, for a
- * menu opened by something other than its own trigger.
+ * `default`, the shared look, or `accent`, cire's portal look. It opens where
+ * the root's `placement`, `gutter`, `shift` and `anchor` say, and lines up
+ * with the other end of its anchor where its own end would pass the window's
+ * 8px margin and the other passes it by less, worked out again on each open.
  *
- * With a modal dialog open it portals into it, as `PopoverContent` does
- * (`portal-mount.ts`): portalled to `<body>`, a menu opened inside `Modal`
- * would paint under the dialog and take no click. There it also carries
- * `data-kb-top-layer`, which keeps it out of the walk that hides everything
- * outside a modal from a screen reader. With no modal open it portals to
- * `<body>` with no such mark, as it always did: Kobalte reads the mark outside
- * modals too (a press inside a marked panel never counts as outside another
- * open layer), so carrying it everywhere would change every other menu.
+ * Arrow keys, Home and End move between the rows that are not disabled,
+ * wrapping from the last to the first and back, and a menu that opens onto
+ * its first or last row lands on the first or last that is not disabled.
+ * Typing a row's first letters moves to the next row that is not disabled
+ * and starts with them, and stays put when none does.
+ *
+ * When the menu closes, focus goes to the first still on the page of a list
+ * that starts with `finalFocus`. After Escape or a chosen row, UI SDK walks
+ * the list: for a menu its trigger opened, the trigger, what had focus
+ * before it opened, where a popup it opened from would send focus, then a
+ * nearby control that takes focus; for one a handle opened, what had focus
+ * before, where a popup it opened from would send focus, the trigger, then a
+ * nearby control. After a press outside, where UI SDK moves no focus, the
+ * menu walks a shorter list once the close has finished: the trigger and
+ * what had focus before, in the same order as UI SDK's, and with neither
+ * left focus stays on the page. Tab is the exception: a menu with a trigger
+ * sends focus to the trigger, `finalFocus` or not, and Tab moves on from
+ * there; a menu with no trigger walks the shorter list at once, so Tab moves
+ * on from where it lands. Focus that something else took, such as a field a
+ * touch outside focused, stays there, and `finalFocus="none"` leaves focus
+ * where it falls.
+ *
+ * It renders into the last open modal `<dialog>` (`portalMount`), else
+ * `<body>`, read as it opens; `container` overrides that, and
+ * `container={null}` leaves it where UI SDK puts it.
  */
-const DropdownMenuContent: ParentComponent<
-  PartProps<SafeProps<"div">> &
-    Pick<DropdownMenuContentOptions, "onCloseAutoFocus"> & { variant?: MenuVariant }
-> = (props) => {
-  const others = omit(props, "class", "variant", "children", "onFocusIn", "ref");
-  const ref = useExitPart<HTMLDivElement>(props.ref);
-  const variant = () => props.variant ?? "default";
+const DropdownMenuContent: ParentComponent<DropdownMenuContentProps> = (props) => {
   const state = useContext(MenuStateContext);
-  const modal = createMemo<HTMLElement | undefined>((prev) =>
-    state.isOpen() ? portalMount() : prev,
+  const [panel, setPanel] = createSignal<HTMLElement | undefined>(undefined, { ownedWrite: true });
+  state.content.finalFocus = () => props.finalFocus;
+  const others = omit(
+    props,
+    ownOrRefused(
+      "class",
+      "variant",
+      "container",
+      "finalFocus",
+      "children",
+      "ref",
+      "onKeyDown",
+      "onFocusIn",
+    ),
   );
-  const onFocusIn = (event: FocusEvent & { currentTarget: HTMLDivElement; target: Element }) => {
-    if (event.target === event.currentTarget) landOnRow(event.currentTarget, state.takeFocus());
-    if (typeof props.onFocusIn === "function") props.onFocusIn(event);
+  const variant = () => props.variant ?? "default";
+  const align = createMemo((was?: PanelAlign): PanelAlign => {
+    const wanted = state.align();
+    if (!state.isOpen()) return was ?? wanted;
+    const anchor = state.anchor() ?? state.trigger.el;
+    const el = panel();
+    if (wanted === "center" || !anchor || !el?.isConnected) return wanted;
+    return flippedAlign(wanted, state.side(), rectOf(anchor), el);
+  });
+  const container = () =>
+    props.container === null
+      ? null
+      : (props.container ??
+        portalMount() ??
+        (typeof document === "undefined" ? null : document.body));
+  const search = createRowSearch();
+  const onKeyDown: JSX.EventHandler<HTMLDivElement, KeyboardEvent> = (event) => {
+    props.onKeyDown?.(event);
+    const menu = event.currentTarget;
+    if (event.defaultPrevented || event.target.closest('[role="menu"]') !== menu) return;
+    const move = moveFor(event.key);
+    if (move !== undefined) {
+      event.preventDefault();
+      const row = rowFor(menu, move);
+      if (row) reach(row);
+      return;
+    }
+    if (event.key.length !== 1 || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key === " " && !search.active()) return;
+    const claimed = search.claimed();
+    const rows = rowsOf(menu);
+    const found = search.find(event.key, rows, currentOf(rows));
+    if (found instanceof HTMLElement) {
+      event.preventDefault();
+      reach(found);
+    } else if (found === "blocked" || (claimed && event.key !== " ")) {
+      event.preventDefault();
+    } else if (event.key === " ") {
+      search.reset();
+    }
   };
-  const onOpenAutoFocus = (event: Event) => {
-    const panel = event.currentTarget;
-    const active = document.activeElement;
-    const inside = panel instanceof Element && active !== panel && panel.contains(active);
-    if (inside || state.asksForRow()) event.preventDefault();
+  const onFocusIn: JSX.FocusEventHandler<HTMLDivElement, FocusEvent> = (event) => {
+    props.onFocusIn?.(event);
+    const menu = event.currentTarget;
+    const row = event.target;
+    const from = event.relatedTarget;
+    if (from instanceof Node && menu.contains(from)) return;
+    search.reset();
+    if (!row.matches(MENU_ROW) || usable(row)) return;
+    const rows = rowsOf(menu);
+    const to = rowFor(menu, row === rows.at(-1) ? "last" : "first");
+    if (!to) return;
+    queueMicrotask(() => {
+      if (document.activeElement === row) to.focus({ preventScroll: true });
+    });
   };
   return (
-    <KobalteDropdownMenu.Portal mount={modal()}>
-      <KobalteDropdownMenu.Content
-        ref={ref}
-        class={clsx(menuPanelClass(variant()), props.class)}
-        data-kb-top-layer={modal() ? "" : undefined}
-        onFocusIn={onFocusIn}
-        onOpenAutoFocus={onOpenAutoFocus}
-        {...others}
-      >
-        <PanelPresence state={state} />
-        <MenuVariantContext value={variant()}>{props.children}</MenuVariantContext>
-      </KobalteDropdownMenu.Content>
-    </KobalteDropdownMenu.Portal>
+    <SdkMenuContent
+      ref={[
+        (el: HTMLElement) => {
+          state.content.el = el;
+        },
+        props.ref,
+      ]}
+      side={state.side()}
+      align={align()}
+      sideOffset={state.gutter()}
+      alignOffset={state.shift()}
+      anchor={state.anchor()}
+      finalFocus={props.finalFocus}
+      container={container()}
+      class={clsx(menuPanelClass(variant()), props.class)}
+      onKeyDown={onKeyDown}
+      onFocusIn={onFocusIn}
+      {...others}
+    >
+      <PanelPresence state={state} onPanel={setPanel} />
+      <MenuVariantContext value={variant()}>{props.children}</MenuVariantContext>
+    </SdkMenuContent>
   );
 };
 
 /** What a row takes beyond its element's own props. */
 interface ItemOptions {
-  /** Kobalte's: runs when the row is chosen, by a click, Enter or Space. */
+  /** Runs when the row is chosen, by a click, Enter or Space. */
   onSelect?: () => void;
-  /** Kobalte's: the row stays in the menu, marked `data-disabled`, and cannot
+  /** The row stays in the menu, marked `data-disabled`, and cannot
    *  be chosen — for a choice that would change nothing right now, rather
-   *  than one the reader may never make. */
+   *  than one the reader may never make. The arrow keys pass over it. */
   disabled?: boolean;
-  /** Whether choosing the row closes the menu. Kobalte's default: it does. */
+  /** Whether choosing the row closes the menu. A plain row's does; a check or radio row's does not. */
   closeOnSelect?: boolean;
   class?: string;
   children?: JSX.Element;
@@ -240,10 +611,9 @@ interface ItemOptions {
  * the link's own click before it closes, and closes a task after it: an anchor
  * taken out of the document during its click goes nowhere. Every way of
  * choosing it ends in that click — a mouse, a tap (whose click can arrive well
- * after the finger lifts, where the menu's own close-on-select would already
- * have removed it), Enter, and Space, which the link answers with a click
- * because a link alone ignores Space. Disabled, it keeps no `href`, so nothing
- * follows it.
+ * after the finger lifts), Enter, and Space, which the menu answers with a
+ * click because a link alone ignores Space. Disabled, it keeps no `href`, so
+ * nothing follows it.
  *
  * It follows only an address a menu may lead to: a web page, a path or
  * fragment on this site, `mailto:` or `tel:`. Any other — `javascript:`,
@@ -256,9 +626,9 @@ interface ItemOptions {
  * this window nor the address it came from.
  */
 type DropdownMenuItemProps =
-  | (Omit<PartProps<SafeProps<"div">>, keyof ItemOptions> & ItemOptions & { as?: "div" })
+  | (Omit<MenuPartProps<"div">, keyof ItemOptions> & ItemOptions & { as?: "div" })
   | (Omit<
-      PartProps<SafeProps<"a">>,
+      MenuPartProps<"a">,
       keyof ItemOptions | "onClick" | "onKeyDown" | "href" | "target" | "rel"
     > &
       Omit<ItemOptions, "closeOnSelect"> & {
@@ -270,21 +640,25 @@ type DropdownMenuItemProps =
 
 type LinkItemProps = Extract<DropdownMenuItemProps, { as: "a" }>;
 
+type SdkItemProps = ComponentProps<typeof SdkMenuItem>;
+
 function DropdownMenuItem(props: DropdownMenuItemProps) {
   const variant = useVariant();
-  const others = omit(props, "class", "onSelect");
+  const others = omit(props, ownOrRefused("as", "class", "onSelect"));
   return (
     <Show
       when={props.as === "a"}
       fallback={
-        <KobalteDropdownMenu.Item
+        <SdkMenuItem
+          {...(others as SdkItemProps)}
           class={clsx(menuRowClass(variant), props.class)}
-          onSelect={props.onSelect}
-          {...(others as Omit<PartProps<SafeProps<"div">>, keyof ItemOptions> & ItemOptions)}
+          onSelect={() => {
+            props.onSelect?.();
+          }}
         />
       }
     >
-      <LinkItem {...(others as LinkItemProps)} class={props.class} onSelect={props.onSelect} />
+      <LinkItem {...(props as LinkItemProps)} />
     </Show>
   );
 }
@@ -315,28 +689,39 @@ function relFor(target: string | undefined, rel: string | undefined): string | u
   return kept.join(" ");
 }
 
+const linkOwn = ownOrRefused("as", "class", "disabled", "onSelect");
+
+const LINK_ADDRESS = new Set(["href", "target", "rel"]);
+
+const linkOwns = (key: string | symbol) =>
+  linkOwn(key) || (typeof key === "string" && LINK_ADDRESS.has(key.toLowerCase()));
+
 function LinkItem(props: LinkItemProps) {
   const variant = useVariant();
   const state = useContext(MenuStateContext);
-  const others = omit(props, "class", "href", "rel", "target", "disabled");
+  const others = omit(props, linkOwns);
   return (
-    <KobalteDropdownMenu.Item
-      {...(others as Omit<PartProps<SafeProps<"div">>, keyof ItemOptions> & ItemOptions)}
-      as="a"
+    <SdkMenuItem
+      {...(others as SdkItemProps)}
       class={clsx(menuRowClass(variant), props.class)}
-      href={props.disabled ? undefined : followable(props.href)}
-      target={props.target}
-      rel={relFor(props.target, props.rel)}
       disabled={props.disabled}
       closeOnSelect={false}
+      onSelect={() => {
+        props.onSelect?.();
+      }}
       onClick={() => {
         if (!props.disabled) setTimeout(() => state.close(), 0);
       }}
-      onKeyDown={(event: KeyboardEvent) => {
-        if (event.key !== " " || event.repeat || props.disabled) return;
-        event.preventDefault();
-        (event.currentTarget as HTMLAnchorElement).click();
-      }}
+      render={(attrs) => (
+        <a
+          {...attrs}
+          href={props.disabled ? undefined : followable(props.href)}
+          target={props.target}
+          rel={relFor(props.target, props.rel)}
+        >
+          {attrs.children}
+        </a>
+      )}
     />
   );
 }
@@ -358,6 +743,15 @@ function CheckMark() {
   );
 }
 
+type DropdownMenuCheckboxItemProps = Omit<MenuPartProps<"div">, "onChange" | keyof ItemOptions> &
+  Omit<ItemOptions, "onSelect"> & {
+    checked: boolean;
+    onChange?: (checked: boolean) => void;
+    indicator?: "check" | "switch";
+    /** Names the row to the menu; one is made up when none is given. */
+    value?: string;
+  };
+
 /**
  * A row that is on or off. `indicator` is how it says so: `check`, the default,
  * a trailing check while on; `switch`, the shared `Switch`'s own track and
@@ -365,22 +759,21 @@ function CheckMark() {
  * (`menuitemcheckbox`, `aria-checked`). It stays open when chosen unless
  * `closeOnSelect` says otherwise, so a setting can be tried and tried again.
  */
-const DropdownMenuCheckboxItem: ParentComponent<
-  Omit<PartProps<SafeProps<"div">>, "onChange" | keyof ItemOptions> &
-    Omit<ItemOptions, "onSelect"> & {
-      checked: boolean;
-      onChange?: (checked: boolean) => void;
-      indicator?: "check" | "switch";
-    }
-> = (props) => {
+const DropdownMenuCheckboxItem: ParentComponent<DropdownMenuCheckboxItemProps> = (props) => {
   const variant = useVariant();
-  const others = omit(props, "class", "children", "indicator", "checked");
+  const made = createUniqueId();
+  const others = omit(
+    props,
+    ownOrRefused("class", "children", "indicator", "checked", "onChange", "value"),
+  );
   const on = () => (props.checked ? "" : undefined);
   return (
-    <KobalteDropdownMenu.CheckboxItem
+    <SdkMenuCheckboxItem
+      {...(others as ComponentProps<typeof SdkMenuCheckboxItem>)}
       class={clsx(menuRowClass(variant), props.class)}
+      value={props.value ?? made}
       checked={props.checked}
-      {...others}
+      onCheckedChange={(checked) => props.onChange?.(checked)}
     >
       {props.children}
       {props.indicator === "switch" ? (
@@ -393,11 +786,11 @@ const DropdownMenuCheckboxItem: ParentComponent<
           <span data-checked={on()} class={SWITCH_THUMB_CLASS} />
         </span>
       ) : (
-        <KobalteDropdownMenu.ItemIndicator data-menu-check="" class={MENU_CHECK_CLASS}>
+        <SdkMenuItemIndicator data-menu-check="" class={MENU_CHECK_CLASS}>
           <CheckMark />
-        </KobalteDropdownMenu.ItemIndicator>
+        </SdkMenuItemIndicator>
       )}
-    </KobalteDropdownMenu.CheckboxItem>
+    </SdkMenuCheckboxItem>
   );
 };
 
@@ -406,55 +799,60 @@ const DropdownMenuRadioGroup: ParentComponent<{
   value: string;
   onChange?: (value: string) => void;
 }> = (props) => (
-  <KobalteDropdownMenu.RadioGroup value={props.value} onChange={props.onChange}>
+  <SdkMenuRadioGroup value={props.value} onValueChange={(value) => props.onChange?.(value)}>
     {props.children}
-  </KobalteDropdownMenu.RadioGroup>
+  </SdkMenuRadioGroup>
 );
 
+/** One row of a `DropdownMenuRadioGroup`; choosing it makes `value` the group's. */
 const DropdownMenuRadioItem: ParentComponent<
-  Omit<PartProps<SafeProps<"div">>, keyof ItemOptions> &
-    Omit<ItemOptions, "onSelect"> & { value: string }
+  Omit<MenuPartProps<"div">, keyof ItemOptions> & Omit<ItemOptions, "onSelect"> & { value: string }
 > = (props) => {
   const variant = useVariant();
-  const others = omit(props, "class", "children");
+  const others = omit(props, ownOrRefused("class", "children"));
   return (
-    <KobalteDropdownMenu.RadioItem class={clsx(menuRowClass(variant), props.class)} {...others}>
+    <SdkMenuRadioItem
+      {...(others as ComponentProps<typeof SdkMenuRadioItem>)}
+      class={clsx(menuRowClass(variant), props.class)}
+    >
       {props.children}
-      <KobalteDropdownMenu.ItemIndicator data-menu-check="" class={MENU_CHECK_CLASS}>
+      <SdkMenuItemIndicator data-menu-check="" class={MENU_CHECK_CLASS}>
         <CheckMark />
-      </KobalteDropdownMenu.ItemIndicator>
-    </KobalteDropdownMenu.RadioItem>
+      </SdkMenuItemIndicator>
+    </SdkMenuRadioItem>
   );
 };
 
 /**
- * A group's label. Three jobs:
+ * A group's label, a `span` that names its group. Three jobs:
  *
  * - `heading` names a group of items and leads the menu — semibold, full ink.
  * - `identity` is the block at the top of an account menu that says *who you
  *   are signed in as*: context rather than a heading, so it recedes.
  * - `eyebrow` leads a group of rows in small caps, in the secondary ink.
  */
-const DropdownMenuLabel: ParentComponent<
-  PartProps<SafeProps<"span">> & { tone?: MenuLabelTone }
-> = (props) => {
+const DropdownMenuLabel: ParentComponent<MenuPartProps<"span"> & { tone?: MenuLabelTone }> = (
+  props,
+) => {
   const variant = useVariant();
-  const others = omit(props, "class", "tone");
+  const others = omit(props, ownOrRefused("class", "tone"));
   return (
-    <KobalteDropdownMenu.GroupLabel
+    <SdkMenuGroupLabel
+      {...(others as ComponentProps<typeof SdkMenuGroupLabel>)}
       class={clsx(menuLabelClass(variant, props.tone ?? "heading"), props.class)}
-      {...others}
+      render={(attrs) => <span {...attrs} />}
     />
   );
 };
 
-const DropdownMenuSeparator: ParentComponent<PartProps<SafeProps<"hr">>> = (props) => {
+/** The hairline between groups. */
+const DropdownMenuSeparator: ParentComponent<MenuPartProps<"div">> = (props) => {
   const variant = useVariant();
-  const others = omit(props, "class");
+  const others = omit(props, ownOrRefused("class"));
   return (
-    <KobalteDropdownMenu.Separator
+    <SdkMenuSeparator
+      {...(others as ComponentProps<typeof SdkMenuSeparator>)}
       class={clsx(menuSeparatorClass(variant), props.class)}
-      {...others}
     />
   );
 };
@@ -466,8 +864,10 @@ type DropdownMenuHandleValue = Pick<MenuState, "isOpen" | "contentPresent" | "op
  * Hands out the menu its `DropdownMenu` root holds, from inside it. For one
  * menu shared by a list of plain buttons (`wiki/shared/component-library.md`
  * §One popup for a list): the buttons call its `open("first")`,
- * `open("last")` or `open(true)`, as Kobalte's own trigger does, so focus lands
- * where a keyboard user expects.
+ * `open("last")` or `open(true)`, as the menu's own trigger does, so focus
+ * lands where a keyboard user expects — on the first or last row that is not
+ * disabled, or on the panel. `contentPresent` says whether the panel is still
+ * drawn, which outlasts `isOpen` while it leaves.
  */
 function DropdownMenuHandle(props: { ref: (menu: DropdownMenuHandleValue) => void }) {
   const state = useContext(MenuStateContext);
@@ -481,8 +881,8 @@ function DropdownMenuHandle(props: { ref: (menu: DropdownMenuHandleValue) => voi
 }
 
 /** A group of rows, which a label names. Takes no markup props (`props.ts`). */
-const DropdownMenuGroup: ParentComponent<PartProps<SafeProps<"div">>> = (props) => (
-  <KobalteDropdownMenu.Group {...props} />
+const DropdownMenuGroup: ParentComponent<MenuPartProps<"div">> = (props) => (
+  <SdkMenuGroup {...(omit(props, ownOrRefused()) as ComponentProps<typeof SdkMenuGroup>)} />
 );
 
 export {
@@ -498,4 +898,12 @@ export {
   DropdownMenuGroup,
   DropdownMenuHandle,
 };
-export type { DropdownMenuHandleValue, DropdownMenuItemProps };
+export type {
+  DropdownMenuProps,
+  DropdownMenuTriggerProps,
+  DropdownMenuContentProps,
+  DropdownMenuPlacement,
+  DropdownMenuOpenChangeDetails,
+  DropdownMenuHandleValue,
+  DropdownMenuItemProps,
+};

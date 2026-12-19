@@ -1,6 +1,6 @@
 {
   "name": "@cire/host",
-  "version": "0.66.6",
+  "version": "0.68.0",
   "private": true,
   "type": "module",
   "author": "English Street Ventures Pty Ltd",
@@ -29,7 +29,6 @@
     "@cire/theme": "workspace:*",
     "@cire/ui": "workspace:*",
     "@cire/waves": "workspace:*",
-    "@kobalte/core": "^2.1.0",
     "@shared/db-utils": "workspace:*",
     "@shared/design-tokens": "workspace:*",
     "@shared/legal": "workspace:*",
@@ -39,15 +38,15 @@
     "@shared/toast": "workspace:*",
     "@shared/ui": "workspace:*",
     "@solidjs/web": "^2.0.5",
-    "@tailwindcss/vite": "^4.3.3",
-    "@tanstack/virtual-core": "3.19.17",
+    "@tailwindcss/vite": "^4.3.5",
+    "@tanstack/virtual-core": "3.19.18",
     "@ui-sdk/core": "0.1.0-beta.25",
     "@ui-sdk/solid": "0.1.0-beta.25",
     "astro": "7.4.14",
     "cropperjs": "2.3.1",
-    "lucide": "1.77.0",
+    "lucide": "1.86.0",
     "solid-js": "^2.0.5",
-    "tailwindcss": "^4.3.3"
+    "tailwindcss": "^4.3.5"
   },
   "devDependencies": {
     "@astrojs/ts-content-mapper": "0.2.0",
@@ -61,7 +60,7 @@
     "happy-dom": "^21.0.4",
     "playwright": "1.64.1",
     "typescript": "7.1.0-beta",
-    "vite": "8.4.1",
+    "vite": "8.4.2",
     "vitest": "5.1.2"
   },
   "portless": {

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { duration } from "../../src/lib/clock";
 import {
   createInMemoryRecoveryLockoutStore,
   RECOVERY_LOCKOUT_THRESHOLD,
@@ -48,17 +49,35 @@ describe("createInMemoryRecoveryLockoutStore", () => {
     expect(await store.status("acc_b")).toEqual({ status: "open", failures: 0 });
   });
 
+  it("stays locked until the window's last millisecond, and opens at its end", async () => {
+    const store = createInMemoryRecoveryLockoutStore({ lockout: duration({ seconds: 1 }) });
+    vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
+    try {
+      vi.setSystemTime(1_000_000);
+      for (let i = 0; i < RECOVERY_LOCKOUT_THRESHOLD; i++) {
+        // eslint-disable-next-line no-await-in-loop -- sequential
+        await store.recordFailure("acc_a");
+      }
+      vi.setSystemTime(1_000_000 + 999);
+      expect(await store.status("acc_a")).toMatchObject({ status: "locked" });
+      vi.setSystemTime(1_000_000 + 1_000);
+      expect(await store.status("acc_a")).toEqual({ status: "open", failures: 0 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("expires the lockout window (TTL expiry)", async () => {
-    const store = createInMemoryRecoveryLockoutStore({ lockoutMs: 1_000 });
+    const store = createInMemoryRecoveryLockoutStore({ lockout: duration({ seconds: 1 }) });
     vi.useFakeTimers();
     try {
-      vi.setSystemTime(new Date(1_000_000));
+      vi.setSystemTime(1_000_000);
       for (let i = 0; i < RECOVERY_LOCKOUT_THRESHOLD; i++) {
         // eslint-disable-next-line no-await-in-loop -- sequential
         await store.recordFailure("acc_a");
       }
       expect(await store.status("acc_a")).toMatchObject({ status: "locked" });
-      vi.setSystemTime(new Date(1_000_000 + 2_000));
+      vi.setSystemTime(1_000_000 + 2_000);
       expect(await store.status("acc_a")).toEqual({ status: "open", failures: 0 });
     } finally {
       vi.useRealTimers();

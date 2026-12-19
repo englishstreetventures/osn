@@ -12,7 +12,7 @@ related:
   - "[[toast]]"
   - "[[osn-and-musubi]]"
   - "[[house-lint-rules]]"
-last-reviewed: 2026-12-11
+last-reviewed: 2026-12-16
 ---
 
 # Design tokens — `@shared/design-tokens` and the `ui-*` contract
@@ -180,7 +180,7 @@ declares as `--font-weight-ui-title: var(--ui-weight-title, 600)` in its
 the key: `--font-weight-*` builds a weight utility, `--font-*` a family. The
 fallback is 600, Tailwind's `font-semibold`, so an app that maps nothing sets
 those parts semibold. `@shared/ui`'s `Badge`, `DialogTitle` and `CardTitle`
-read it ([[component-library]], §Variant components, §Kobalte components and
+read it ([[component-library]], §Variant components, §Overlay components and
 §Simple styled components). Musubi maps it to 500 in the contract block of
 `musubi/social/src/App.css`, and the lab and the metrics dashboard, which
 import that stylesheet, draw its 500. Pulse and cire map nothing: pulse draws
@@ -258,10 +258,10 @@ never `--ui-ease-out`: for the contract's curve write `ease-(--ui-ease-out)`
 | `--ui-dur-fast` | 120ms | A hover, a press, a small panel arriving |
 | `--ui-dur-base` | 200ms | A panel swap, a pill sliding, a `Dialog` sheet leaving |
 | `--ui-dur-slow` | 320ms | Something crossing the screen: a `Dialog` sheet rising |
-| `--ui-dur-exit` | 80ms | A Kobalte overlay closing: a menu, a popover, `Dialog` as a card. `Modal` exits on its own `--ui-modal-exit` ([[component-library]], §Overlays: `Modal`); a `Dialog` sheet below `md` on `--ui-dur-base` |
+| `--ui-dur-exit` | 80ms | An overlay closing: a menu, a popover, `Dialog` as a card. `Modal` exits on its own `--ui-modal-exit` ([[component-library]], §Overlays: `Modal`); a `Dialog` sheet below `md` on `--ui-dur-base` |
 | `--ui-ease-out` | `cubic-bezier(0.22, 1, 0.36, 1)` | Something arriving |
 | `--ui-ease-in-out` | `cubic-bezier(0.65, 0, 0.35, 1)` | Something moving between two places |
-| `--ui-ease-exit` | `cubic-bezier(0.22, 1, 0.36, 1)` | A Kobalte overlay closing: a menu, a popover, `Dialog` as a card. `Modal`'s exit runs `ease-in`; a `Dialog` sheet below `md` leaves on `--ui-ease-sheet` |
+| `--ui-ease-exit` | `cubic-bezier(0.22, 1, 0.36, 1)` | An overlay closing: a menu, a popover, `Dialog` as a card. `Modal`'s exit runs `ease-in`; a `Dialog` sheet below `md` leaves on `--ui-ease-sheet` |
 | `--ui-ease-sheet` | `cubic-bezier(0.32, 0.72, 0, 1)` | A `Dialog` sheet rising and leaving below `md`: quick off the mark, long to settle, as iOS sheets move |
 | `--ui-scale-enter` | 0.96 | How small a floating panel starts as it arrives: a menu, a popover, a tooltip, `Dialog` as a card (a sheet below `md` slides instead) |
 | `--ui-scale-exit` | 0.98 | How small an overlay ends as it leaves, `Modal` included |
@@ -277,7 +277,7 @@ durations or distances, so every app runs those, and pulse and cire run the
 scales too.
 
 **An exit has its own curve.** `--ui-ease-exit` carries the same curve as
-`--ui-ease-out`, so a Kobalte overlay leaves on the curve it arrives on. They
+`--ui-ease-out`, so an overlay leaves on the curve it arrives on. They
 are two tokens so that an app can map `--ui-ease-out` onto its own arriving
 curve without moving its overlays' exits, which `animate-out` times. Cire
 maps `--ui-ease-out` (below); no app sets `--ui-ease-exit`.
@@ -315,10 +315,9 @@ scrim, from `@starting-style` in and to the closed state out, through
 `animate-sheet-in` and `animate-sheet-out` in `tokens.css`. The slide is on
 `transform`, never `translate`, because the card's centring and the sheet's
 reset of it are both on `translate`: listed, it would fly a sheet in from the
-middle of the screen when a phone turns with it open. Kobalte unmounts a
-closed panel at once; `@shared/ui`'s exit hold keeps it drawn while the
-panel's own CSS animations and transitions run
-([[component-library#Kobalte components (Dialog, Popover, Tooltip, Tabs)]]),
+middle of the screen when a phone turns with it open. UI SDK keeps a
+closing panel drawn while the CSS animations and transitions its close starts
+run ([[component-library#Overlay components (Dialog, Popover, Tooltip, Tabs)]]),
 so the slide out is what keeps a closing sheet on the page, and the two
 utilities run no keyframes. At `md` and up the sheet is
 the centred card and runs the card's keyframes. Carried across `md` while
@@ -338,7 +337,7 @@ sliding and fading.
 
 **A `Dialog` sheet dragged and let go settles on a spring, not a token.**
 Below `md` a sheet follows a finger dragged down its title row
-([[component-library#Kobalte components (Dialog, Popover, Tooltip, Tabs)]] has the gesture), and once let go it closes
+([[component-library#Overlay components (Dialog, Popover, Tooltip, Tabs)]] has the gesture), and once let go it closes
 or goes back on a critically damped spring with a 0.3s response, started at
 the speed the sheet had: the owner's "Soft spring, 300-360ms" on #2288
 (2026-11-23). Its length and curve differ with every release, so no token
@@ -349,7 +348,7 @@ engine has none, and the drag writes that easing and its length inline as the
 panel's and the scrim's `transition-duration` and `transition-timing-function`.
 A close ends once 3px of travel is left (`endWithinPx`, the owner's answer
 on #2288), since nobody watches a sheet's last pixels leave the screen; a
-return runs on to rest. The exit hold waits on those transitions, so it keeps
+return runs on to rest. UI SDK waits on those transitions, so it keeps
 both drawn until the panel has left. Only the release takes the spring: a
 sheet closed by Cancel, Escape or the scrim still leaves over `--ui-dur-base` on
 `--ui-ease-sheet`. Under reduced motion (the sheet's transitions are
@@ -359,24 +358,25 @@ on `--ui-ease-sheet`. The drag writes `transform` on the panel itself, never a
 custom property a subtree inherits, and uses no `will-change`, which in
 Chromium shifts a panel scrolled to its top by a pixel as the drag begins.
 
-**A dialog's scroll edge follows the scroll.** Under a `DialogHeader` stuck
-to the top of a scrolling panel, a 16px band of `--ui-surface` fading to
-clear comes in over the first 16px of scroll and holds to the end, in place
+**A dialog's scroll edge follows the scroll.** Under a `DialogHeader` or a
+`ModalHeader` stuck to the top of a scrolling panel, a 16px band of the
+header's own fill fading to clear comes in over the first 16px of scroll and holds to the end, in place
 of the hairline (the owner's choice on #2034, 2026-11-14;
-[[component-library]] §Kobalte components). It is the one animation here
+[[component-library]] §Overlay components). It is the one animation here
 that runs on a scroll timeline, not on time, so no duration or easing token
 applies: `scroll-edge-timeline` on the panel names its block scroll
 `--ui-scroll-edge` and declares the band's length, `--ui-scroll-edge-size`
-(1rem), once; `scroll-edge-fade` on the header's `::after` is that tall, paints
-`--theme(--color-ui-surface)` (the header's own fill, fallback included) to
-clear, and runs `ui-scroll-edge` (opacity 0 to 1) on the timeline, `linear` so
+(1rem), once; `scroll-edge-fade` on the header's `::after` is that tall,
+inherits the header's background (`background-color: inherit`) under a
+`mask-image` from opaque to clear, so it matches a `raised`, `surface` or
+`ground` panel and a theme switch without a token of its own, and runs `ui-scroll-edge` (opacity 0 to 1) on the timeline, `linear` so
 the band keeps level with the distance scrolled, over the same length.
-`Dialog`'s scroll padding reads the length too. Its 1ms
+Both headers' scroll padding reads the length too. Its 1ms
 duration only scales to the scroll range; MDN's scroll-driven examples set
 one for Firefox, which runs nothing at `auto` or 0s. The band's own
 `opacity: 0` is what shows at rest in a panel whose body fits: such a panel
 has no scroll range, its timeline is inactive and no keyframe applies.
-`Dialog` writes the fade class behind
+Both headers write the fade class behind
 `supports-[animation-timeline:scroll()]:`, and as `base:after:`, since the
 other order puts the declarations inside `:where(…::after)`, which no browser
 reads. A browser below Chrome 115 or Safari 26 therefore never runs the
@@ -386,14 +386,14 @@ band alone, so it ramps over the same 16px there: it moves nothing and runs
 on no clock (the owner's "Ramp, same as normal" on #2391, 2026-11-18). A test or a script that finishes every animation on
 the page holds the band whole at rest: finish only those on the
 `DocumentTimeline`, as `dialog.browser.test.tsx` and the E2E suite's
-`animationsSettled` do. Playwright's `animations: "disabled"` cancels a
+`animationsSettled` do, and as `Modal`'s exit wait does. Playwright's `animations: "disabled"` cancels a
 scroll-driven run for the shot, so an E2E shot of a scrolled dialog shows no
 fade; `dialog-scroll-edge.browser.test.tsx` and Musubi's and pulse's browser
 tests take the scrolled shots.
 
 **A fade with no scale is the two scale tokens at 1.** An app whose overlays
 should fade without moving sets `--ui-scale-enter` and `--ui-scale-exit` to 1
-on its root. Every Kobalte overlay — `Dialog` as a card (and as a sheet at
+on its root. Every shared overlay — `Dialog` as a card (and as a sheet at
 `md` and up), `Popover`, both `DropdownMenu` looks and `Tooltip` — then
 changes only its opacity, since
 `zoom-in` and `zoom-out` read those tokens and nothing else in the keyframes
@@ -422,7 +422,7 @@ from `--ui-scale-enter` and `--ui-scale-exit`. Two pairs of names sit close:
 `--ui-scale-enter` is the token an app sets, `--ui-enter-scale` is what
 `zoom-in` writes on one element for the keyframes to read.
 
-**Reduced motion has one home for the Kobalte overlays.** Under
+**Reduced motion has one home for the overlays.** Under
 `prefers-reduced-motion: reduce`, a flat block in `tokens.css` sets
 `--ui-enter-animation` and `--ui-exit-animation` to `none` on the root, and
 `animate-in` and `animate-out` read their `animation-name` from them. Every
@@ -440,8 +440,8 @@ from and goes to, reads in place of its own height below the edge at full
 opacity. The scrim's fade is unchanged. The fade out, a transition like the
 slide, keeps a closing sheet drawn until it has ended. The accent menu's pop
 is its own `animation` shorthand, so it keeps its `motion-safe:` prefix. `Modal` is a transition, not these
-utilities: its own stylesheet drops every duration to 1ms
-([[component-library]] §Overlays: `Modal`).
+utilities: its own stylesheet keeps the fade and drops the movement, as a sheet
+does here ([[component-library]] §Overlays: `Modal`).
 `overlay-motion.browser.test.tsx` holds each of these in Chromium
 ([[browser-tests]]).
 

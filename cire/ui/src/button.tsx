@@ -245,8 +245,9 @@ export function buttonLook(options: { variant: ButtonVariant; size: ButtonSize }
 
 /**
  * The classes on their own, for a call site that needs a different element — an
- * `<a>` that looks like a button, a Kobalte trigger rendered `as`. Reaching for
- * this instead of `<button role="link">` is the right trade every time.
+ * `<a>` that looks like a button, or the `<button>` a menu's trigger draws.
+ * Reaching for this instead of `<button role="link">` is the right trade every
+ * time.
  */
 export function buttonClass(options: { variant?: ButtonVariant; size?: ButtonSize } = {}): string {
   const variant = options.variant ?? "quiet";

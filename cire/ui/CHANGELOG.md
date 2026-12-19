@@ -1,5 +1,115 @@
 # @cire/ui
 
+## 0.7.14
+
+### Patch Changes
+
+- 4a7946e: UsernameInput shows its @ inside the field, muted until the person types. Its wrapper is now the field's box, so the add-host handle field reads `@flora212` as one word at the form field's 34px height and 14px corner, and the box carries the focus ring, the danger edge and the disabled look. `class`, `size`, `fill` and `face` reach the box; the combobox's `role`, `aria-*`, handlers and `ref` still land on the input. The lab gains a `cire/ui/UsernameInput` story: empty, filled, invalid and disabled on both ramps.
+
+## 0.7.13
+
+### Patch Changes
+
+- Updated dependencies [97ef377]
+  - @shared/ui@0.30.0
+
+## 0.7.12
+
+### Patch Changes
+
+- Updated dependencies [76d47c6]
+  - @shared/rp-auth@0.3.2
+  - @shared/ui@0.29.2
+
+## 0.7.11
+
+### Patch Changes
+
+- cf13059: The guest and host privacy notices say how a wedding's emails work: no address is asked to confirm before the first one; the stop link in an email to an address deletes it from every guest of the wedding who has it and keeps a fingerprint; the stop link in an email to a linked musubi account stops emails to that address wherever it is, takes it off no guest and is told to the hosts on that guest alone; only a confirmation by email starts the emails again; and hosts cannot remove the link between a guest and their musubi account, or see its address.
+
+## 0.7.10
+
+### Patch Changes
+
+- 48ff5a6: Bump patch and minor dependency versions that have passed the release-age wait: Tailwind 4.3.5, Vite 8.4.2, oxlint 1.96, turbo 2.11.14, OpenTelemetry api 1.10 and semantic conventions 1.45, better-sqlite3 13.2, lucide 1.86, fflate 0.8.4, Cloudflare Workers types, fonts and type packages.
+- Updated dependencies [48ff5a6]
+  - @shared/rp-auth@0.3.1
+  - @shared/ui@0.29.1
+
+## 0.7.9
+
+### Patch Changes
+
+- 7205ea7: `@shared/ui`'s `DropdownMenu` runs on UI SDK's menu instead of Kobalte's, and keeps both looks, every row kind and `DropdownMenuHandle`. A trigger takes `render` in place of `as`; the menu takes `anchor` (an element, a point or anything with `getBoundingClientRect()`) in place of `getAnchorRect`, and `onOpenChangeComplete`, which runs once a close has finished; `DropdownMenuContent` takes `finalFocus` in place of `onCloseAutoFocus`. `@shared/ui/ui/exit-hold` leaves the exports: UI SDK keeps a closing panel drawn through its exit. A press outside only closes the menu; the page neither locks its scroll nor goes inert, and after a close, focus goes to `finalFocus`, else back to the trigger or what had focus before, unless another control has taken it. Tab is the exception: on a menu with a trigger, focus goes to the trigger and Tab moves on from there. The arrows, Home, End and typeahead pass over disabled rows, and letters no row starts with reach the page. The panel grows from the corner facing its trigger and, where the browser has the Popover API, paints in the top layer, so a dialog does not clip it. A separator is a `div` with `role="separator"`, a label a `span` naming its group, and a link row closes after the link's own click. `@cire/ui`'s message info opens on a right-click at the pointer, loads with the thread, closes when its message is deleted and gives focus back to the message, or once it has gone to the newest message left, else the reply box, else the line standing in for the messages (no messages yet, a failed read, or loading), which hands focus on to a message that arrives; its theme cross-fade drops a press on the page while it runs, ahead of any open menu; and it drops its `@kobalte/core` dependency. Cire's portal menus, musubi's account menu and theme toggle and the lab's stories move to the new props; `cire/vendor` takes UI SDK's layer stylesheet and depends on `@ui-sdk/core`. The token and stylesheet comments describe UI SDK's exit, and the end-to-end suite finds pulse's menu trigger by `aria-haspopup="menu"`.
+- 2349974: `@shared/ui`'s `Tabs` runs on UI SDK's tabs instead of Kobalte's, and no package in the monorepo, `@shared/ui` included, depends on `@kobalte/core`. `Tabs` takes `value`, `defaultValue` and `onValueChange`, in place of `onChange`, and `TabsList` takes `aria-label` or `aria-labelledby`; the parts keep their names and looks. The arrow keys, Home and End move and choose, wrapping at the ends, and a disabled tab takes the focus but is never chosen. A tab points `aria-controls` at its panel only while that panel is on the page. In a forced-colours theme the chosen tab is underlined. A disabled tab is dimmed to half and takes no hover fill, and a tab fades only its colour and background, on the fast motion step. A panel that takes focus from the keyboard shows the browser's focus ring, as a tab does. pulse's guest list names its tab row with the modal's title, and the lab's tab stories name theirs. `cire/host` drops the `global.css` rule that cancelled a padding scroll lock, which only Kobalte's lock needed, and it and `cire/vendor` stop scanning `@shared/ui`'s `tabs.tsx` for classes, since neither draws tabs. Every package's test config drops the `@solid-primitives` inline that Kobalte needed under happy-dom, and the tests and comments that named Kobalte name UI SDK.
+- Updated dependencies [7205ea7]
+- Updated dependencies [2349974]
+  - @shared/ui@0.29.0
+  - @shared/design-tokens@0.12.7
+
+## 0.7.8
+
+### Patch Changes
+
+- e8692e1: The RSVP form asks the couple's questions and the meal. Each guest who is coming answers for themself, the household answers its own questions once, and nothing is required. One tick covers the dietary requirements, meal choices and answers of everyone it names, and it unticks when someone new joins them, or when something new is given over an earlier agreement. A guest can clear any answer, and a no removes that guest's answers and says so first; the guest privacy notice says the same. A save sends only what was changed on the form. When another phone changed a reply or an answer meanwhile, the form stays open and says whose and what. The dietary pills wrap into rows at every width, phones included and in the read-only form too, instead of scrolling sideways.
+- Updated dependencies [e8692e1]
+  - @cire/dietary@0.2.1
+
+## 0.7.7
+
+### Patch Changes
+
+- Updated dependencies [be37fc2]
+- Updated dependencies [be37fc2]
+- Updated dependencies [d9cd22e]
+  - @shared/ui@0.28.0
+  - @shared/design-tokens@0.12.6
+
+## 0.7.6
+
+### Patch Changes
+
+- 29ffbe2: Add cire's guest comms pipeline: one service that picks who a wedding's email reaches, asks each address to confirm before its first email, sends in keyed Resend batches, logs each guest's result with no address, and carries a sealed one-click unsubscribe and confirm link in every email. The log row is the claim on an email, so two sends at once mail nobody twice and a send cut off leaves nothing unlogged. Confirmation emails are limited per mailbox in each wedding and, each day, per mailbox over every wedding, per host profile, and per host profile and mailbox. A send tells the host that an address was asked to confirm, never what came of it; the log keeps that. The emails show the wedding's name only when it is a plain name.
+
+  A guest who links their invite to a Musubi account after the link box's new notice is mailed at the account's address. A stop made there covers every seat of that account in the wedding, and stays with the seat when the guest unlinks. When a host takes the link off, or a linked guest is deleted and added again, the guest's own address is confirmed afresh before any other email. So is an address a linked guest had earlier, unless another guest still has it. `POST /api/account/link` links only the guest the account names, or on a confirmation (422 `other_guest_matches` or `confirmation_required`, then `confirmedGuestId`), and a new host route, `DELETE /api/organiser/weddings/:weddingId/guests/:guestId/account-link`, takes an account off a seat.
+
+  Adds the `guest_comms_log`, `email_confirmations` and `email_confirmation_asks` tables, `guests.email_confirm_after`, three `guest_account_links` columns, the `guest-address-confirmation` template, keyed batches' refused positions, an index on `owner_notice_budget.day`, and the optional `CIRE_GUEST_LINK_SECRET`. `@shared/osn-auth-client` reads `email_verified` and gives a relying party only a proven address. osn-api's session revoke to cire names the account as well as the profile. The guest and host privacy notices name Resend and say how guest email works.
+
+  On the invitation, the musubi link box asks "Are you {guest}?" when the account's name is another guest's or nobody's, and switches the household to the guest it suggests on a yes. The "Wedding emails" box says when emails to the address are stopped, with "Start emails again", and when they go to the linked account instead. The API tells it with `member.delivery` on the claim, restore and member-choice answers, and `delivery` on a saved address and an unlink. The unsubscribe and confirm links each have their own pages, the limit included, and share a shell with the reply digest's stop page. The guest privacy notice has a section on emails about the wedding, every email document says its language, and paragraphs on the legal pages stand apart.
+
+  A guest's email address may not start or end with a dot, or hold two together, in the part before the `@`, with or without a `+tag`. The invitation, the guest editor and a sheet refuse one; an address already stored stays as it is, and the guest editor checks only one the organiser changed.
+
+## 0.7.5
+
+### Patch Changes
+
+- 50d7fc9: The guest privacy notice names meal choices and the answers to a couple's own RSVP questions: what they are, the consent they rest on, who may be given them, how long they are kept and how to take them back. The hosts' notice and the privacy overview name them too. Paragraphs on both sites' legal pages stand apart.
+
+## 0.7.4
+
+### Patch Changes
+
+- Updated dependencies [cf828a6]
+  - @cire/dietary@0.2.0
+
+## 0.7.3
+
+### Patch Changes
+
+- 841861e: The guest editor's cut-short event name and an RSVP's dietary picker draw `PopoverContent` on its accent look, so every popover the host portal draws casts `--elev-2` with the inner lip, not `shadow-md`. Both set `text-ui-sm wrap-break-word` themselves, so their text size and wrapping do not change. `@shared/ui`'s default look is unchanged, and so are Pulse and Musubi.
+- Updated dependencies [841861e]
+- Updated dependencies [e45c9b2]
+  - @shared/ui@0.27.0
+
+## 0.7.2
+
+### Patch Changes
+
+- 3caca19: `@shared/ui`'s `Popover` and `InfoPopover` run on UI SDK's popover in place of Kobalte's, with the same look. `PopoverTrigger` takes `render` in place of `as`, `PopoverContent` takes `side`, `align`, `sideOffset`, `anchor`, `initialFocus`, `finalFocus` and `container` in place of Kobalte's placement and focus props, `InfoPopover` takes `side` in place of `placement`, and `PopoverAnchor` and `PopoverClose` are gone. A popover inside a `frame` `Modal` draws in full over the frame's edge, a press on a popover opened from a Kobalte `Dialog` stays out of the dialog's `onInteractOutside`, Tab from an open popover's trigger moves into its panel, which draws the focus ring when it holds no control, and a long word with no break in it wraps inside the panel. `musubi/social` and `pulse/web` load UI SDK's layer stylesheet and keep `@ui-sdk/core` out of Vite's dependency pre-bundling, as `cire/host` and now `tools/lab` do. The guest editor's cut-short event names, the dietary picker, the share button and the sign-up form's email note move to the new props; `cire/host` drops its `createPanelFocus` helper. `Toaster`'s TSDoc names the popover beside the modal dialog in the top layer.
+- Updated dependencies [3caca19]
+  - @shared/ui@0.26.0
+  - @shared/design-tokens@0.12.5
+
 ## 0.7.1
 
 ### Patch Changes

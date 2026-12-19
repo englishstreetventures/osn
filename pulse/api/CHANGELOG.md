@@ -1,5 +1,92 @@
 # @osn/api
 
+## 0.31.7
+
+### Patch Changes
+
+- Updated dependencies [805e158]
+  - @osn/db@0.34.6
+  - @shared/crypto@0.19.1
+  - @shared/osn-auth-client@0.9.4
+
+## 0.31.6
+
+### Patch Changes
+
+- 76d47c6: Move 12 shared packages off `Date` to `@shared/temporal`: email, coordination, crypto, osn-auth-client, rp-auth, rate-limit, db-utils, realtime, feature-flags, and the tests of observability, infra and ui. Every clock read takes the integer `Date.now()` gave, so stored and sent values keep their bytes: server code through `Temporal.Now.instant().epochMilliseconds`, read once per call on the rate limiter, the ARC token cache, the JWKS cache and Resend's send metrics. `@shared/temporal` gains `@shared/temporal/now`, whose `epochMilliseconds()` reads the runtime's own `Temporal.Now` or else `Date.now()` and imports no polyfill; rp-auth and realtime's browser client read the clock through it, so cire/host, cire/vendor, cire/invites and pulse/web ship no temporal-polyfill and grow by at most 189 B gzip. `verifyTotpCode` takes `at?: Temporal.Instant`. `verifyArcToken` takes a required `expectedIssuer`, always pins `iss` to it, and refuses an empty one. `DeletionRecordBucket.head` and `readSweepStop` answer `uploaded: Pick<Date, "getTime">`, which R2's `Date` still fits; osn-api's and cire-api's replay services take the same type. Tests that fake `Date` fake `Temporal` too, and `house/fake-temporal-with-date` holds everywhere. The E2E suite clock shifts Bun's `Temporal.Now` beside `Date`, and its launcher checks `instant`, `zonedDateTimeISO` and `plainDateTimeISO`.
+- Updated dependencies [76d47c6]
+  - @shared/crypto@0.19.0
+  - @shared/db-utils@0.16.0
+  - @shared/osn-auth-client@0.9.3
+  - @shared/rate-limit@0.4.5
+  - @shared/observability@0.30.3
+  - @osn/db@0.34.5
+  - @pulse/db@0.20.41
+  - @zap/db@0.8.3
+
+## 0.31.5
+
+### Patch Changes
+
+- 48ff5a6: Bump patch and minor dependency versions that have passed the release-age wait: Tailwind 4.3.5, Vite 8.4.2, oxlint 1.96, turbo 2.11.14, OpenTelemetry api 1.10 and semantic conventions 1.45, better-sqlite3 13.2, lucide 1.86, fflate 0.8.4, Cloudflare Workers types, fonts and type packages.
+- Updated dependencies [48ff5a6]
+  - @osn/db@0.34.4
+  - @pulse/db@0.20.40
+  - @shared/db-utils@0.15.4
+  - @shared/observability@0.30.2
+  - @shared/osn-auth-client@0.9.2
+  - @zap/db@0.8.2
+  - @shared/crypto@0.18.12
+
+## 0.31.4
+
+### Patch Changes
+
+- bf774ad: Make Temporal available everywhere. New `@shared/temporal` exports `Temporal` and a matching `DateTimeFormat` on every runtime: workerd's own in a Worker, else the runtime's global or temporal-polyfill's side-effect-free build, writing no global. Every deployed Worker gains the `temporal` compatibility flag, with tests that boot each one as Alchemy uploads it, and the root `workerd` override moves every Miniflare and Alchemy copy to 1.20261117.1. Lint refuses the global `Temporal` outside the package, and the new `house/no-date` and `house/fake-temporal-with-date` rules run at error outside the paths that still use `Date`.
+
+## 0.31.3
+
+### Patch Changes
+
+- Updated dependencies [6437210]
+  - @shared/db-utils@0.15.3
+  - @osn/db@0.34.3
+  - @pulse/db@0.20.39
+  - @zap/db@0.8.1
+  - @shared/crypto@0.18.11
+  - @shared/osn-auth-client@0.9.1
+
+## 0.31.2
+
+### Patch Changes
+
+- Updated dependencies [29ffbe2]
+  - @shared/osn-auth-client@0.9.0
+
+## 0.31.1
+
+### Patch Changes
+
+- Updated dependencies [cf828a6]
+  - @shared/observability@0.30.1
+  - @shared/crypto@0.18.10
+  - @shared/osn-auth-client@0.8.28
+
+## 0.31.0
+
+### Minor Changes
+
+- 8890164: Move every Elysia app to Elysia 2 (`elysia` 2.0.0-rc.7, `@elysia/cors`, `@elysia/openapi`, `@elysia/eden`, pinned exactly) and ship each API Worker with its routes compiled at build time by Elysia's AOT plugin, since Elysia 2's runtime compiler uses `new Function`, which workerd refuses. `@shared/infra` adds the plugin to every API Worker that declares an `aot` entry, refuses a Worker whose source imports `elysia` without one, refuses `ELYSIA_AOT_BUILD` as a var or secret name before it checks the secrets inventory, and gains the `bundle-worker.ts` helper the workerd tests and each API's `build` run. Each API Worker gains the `enable_weak_ref` compatibility flag, and builds its app, which claims the AOT manifest once per isolate, after every other step of its first build that can fail, so a failed build is retried by the next request. Unknown request properties are now dropped instead of answered with 422, and Elysia's own 404, 400 and 422 bodies are `problem+json`. pulse-api normalises responses with TypeBox; osn-api keeps the default normaliser, and its deletion-replay body is one object whose mixed or incomplete forms answer 422 from the handler. cire-api's error log `code` is now Elysia's lowercase error code or `unknown`. The `dev:wrangler` and pulse-api `deploy:*` scripts are removed: Wrangler's own build cannot serve these Workers.
+
+### Patch Changes
+
+- Updated dependencies [8890164]
+- Updated dependencies [8890164]
+  - @shared/observability@0.30.0
+  - @shared/openapi-tools@0.2.0
+  - @shared/crypto@0.18.9
+  - @shared/osn-auth-client@0.8.27
+
 ## 0.30.34
 
 ### Patch Changes

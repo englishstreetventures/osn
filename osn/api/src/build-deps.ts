@@ -12,10 +12,12 @@ import {
 import type { DeletionRecordBucket } from "@shared/db-utils/deletion-replay";
 import type { EmailService } from "@shared/email";
 import { parseDeploymentEnvironment } from "@shared/observability/config";
+import type { Temporal } from "@shared/temporal";
 import { createTurnstileVerifier } from "@shared/turnstile";
 import { Effect, Layer, ManagedRuntime } from "effect";
 
 import type { AppDeps } from "./app";
+import { duration } from "./lib/clock";
 import type { CookieSessionConfig } from "./lib/cookie-session";
 import type { CoordinationBuilder, CoordinationErrorReporter } from "./lib/coordination";
 import { assertCorsOriginsConfigured, resolveCorsOrigins } from "./lib/cors-config";
@@ -190,6 +192,12 @@ export async function loadJwtKeyPair(env: EnvVars) {
       );
     }
     const publicKey = await importPublicKeyFromJwk(atob(rawPub));
+    const probe = new TextEncoder().encode("osn-jwt-key-pair");
+    const algorithm = { name: "ECDSA", hash: "SHA-256" };
+    const signature = await crypto.subtle.sign(algorithm, privateKey, probe);
+    if (!(await crypto.subtle.verify(algorithm, publicKey, signature, probe))) {
+      throw new Error("OSN_JWT_PRIVATE_KEY and OSN_JWT_PUBLIC_KEY are not one key pair");
+    }
     const kid = await thumbprintKid(publicKey);
     const jwtPublicKeyJwk = await exportJWK(publicKey);
     return { privateKey, publicKey, kid, jwtPublicKeyJwk };
@@ -201,7 +209,34 @@ export async function loadJwtKeyPair(env: EnvVars) {
   return { privateKey, publicKey, kid, jwtPublicKeyJwk, ephemeral: true };
 }
 
-const DEFAULT_REFRESH_TOKEN_TTL_SEC = 2_592_000;
+const DEFAULT_ACCESS_TOKEN_TTL = duration({ minutes: 5 });
+
+const DEFAULT_REFRESH_TOKEN_TTL = duration({ hours: 30 * 24 });
+
+const parseTtlSeconds = (
+  variable: string,
+  raw: string | undefined,
+  fallback: Temporal.Duration,
+): number => {
+  if (raw === undefined || raw.trim() === "") return fallback.total("seconds");
+  const n = Number(raw);
+  if (!Number.isSafeInteger(n) || n <= 0) {
+    throw new Error(
+      `${variable} must be a whole number of seconds above 0 (got ${JSON.stringify(raw)})`,
+    );
+  }
+  return n;
+};
+
+/**
+ * `OSN_ACCESS_TOKEN_TTL`: an access token's lifetime in whole seconds, 5
+ * minutes when unset or blank. Anything else throws at boot: the value is
+ * every access token's `exp` and the `expires_in` a grant answers, so a typo
+ * must stop the deploy rather than sign tokens with a lifetime nobody chose.
+ */
+export function parseAccessTokenTtl(raw: string | undefined): number {
+  return parseTtlSeconds("OSN_ACCESS_TOKEN_TTL", raw, DEFAULT_ACCESS_TOKEN_TTL);
+}
 
 /**
  * `OSN_REFRESH_TOKEN_TTL`: the session lifetime in whole seconds, 30 days when
@@ -210,14 +245,7 @@ const DEFAULT_REFRESH_TOKEN_TTL_SEC = 2_592_000;
  * deploy rather than fall back quietly.
  */
 export function parseRefreshTokenTtl(raw: string | undefined): number {
-  if (raw === undefined || raw.trim() === "") return DEFAULT_REFRESH_TOKEN_TTL_SEC;
-  const n = Number(raw);
-  if (!Number.isSafeInteger(n) || n <= 0) {
-    throw new Error(
-      `OSN_REFRESH_TOKEN_TTL must be a whole number of seconds above 0 (got ${JSON.stringify(raw)})`,
-    );
-  }
-  return n;
+  return parseTtlSeconds("OSN_REFRESH_TOKEN_TTL", raw, DEFAULT_REFRESH_TOKEN_TTL);
 }
 
 export function parseTrustedProxyCount(raw: string | undefined): number {
@@ -300,7 +328,7 @@ export interface BuildParts {
   deletionRecordBucket?: DeletionRecordBucket | null;
   /**
    * The billing Worker's `forget`: the `BILLING` service binding on Workers,
-   * the loopback stand-in `BILLING_HTTP_URL` names on the Bun entry. Absent ⇒
+   * the local billing Worker `BILLING_HTTP_URL` names on the Bun entry. Absent ⇒
    * nothing is forgotten and every queued forget waits.
    */
   billing?: OrganisationBillingBinding | null;
@@ -407,7 +435,7 @@ export async function buildAppDeps(env: EnvVars, parts: BuildParts): Promise<Bui
     jwtPublicKey,
     jwtKid,
     jwtPublicKeyJwk,
-    accessTokenTtl: Number(env.OSN_ACCESS_TOKEN_TTL) || 300,
+    accessTokenTtl: parseAccessTokenTtl(env.OSN_ACCESS_TOKEN_TTL),
     refreshTokenTtl: parseRefreshTokenTtl(env.OSN_REFRESH_TOKEN_TTL),
     sessionIpPepper,
     sessionIpPepperPrevious,
@@ -512,7 +540,6 @@ export async function buildAppDeps(env: EnvVars, parts: BuildParts): Promise<Bui
     deletionApps: deletionAppsConfig(env),
     deletionRecords,
     organisationBilling: organisationBillingConfig(env, parts.billing ?? null),
-    aot: includeObservabilityPlugin,
   };
 
   return {

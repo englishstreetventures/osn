@@ -64,7 +64,7 @@ export function rootEasing(token: string): string {
   return value;
 }
 
-/** The keyframes a Kobalte overlay opens or closes on; a sheet below `md` runs neither. */
+/** The keyframes an overlay opens or closes on; a sheet below `md` runs neither. */
 export const OVERLAY_RUNS = ["ui-enter", "ui-exit"] as const;
 export type OverlayRun = (typeof OVERLAY_RUNS)[number];
 const isOverlayRun = (name: string): name is OverlayRun =>
@@ -99,6 +99,11 @@ export interface Ran {
   duration: number;
   /** The computed `transition-timing-function`, as the browser writes it. */
   easing: string;
+  /**
+   * Whether the element still carried UI SDK's `data-starting-style` as the
+   * run began: UI SDK finishes such a run at once, before any frame paints it.
+   */
+  starting: boolean;
 }
 
 /** Record every CSS transition created, on any element, until `stop()`. */
@@ -112,6 +117,7 @@ export function watchTransitions(): { ran: Ran[]; stop: () => void } {
       property: event.propertyName,
       duration: ms(style.transitionDuration),
       easing: style.transitionTimingFunction,
+      starting: target.hasAttribute("data-starting-style"),
     });
   };
   document.addEventListener("transitionrun", listen, true);

@@ -1,3 +1,4 @@
+import { Temporal } from "@shared/temporal";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -13,7 +14,7 @@ const invite: OrganisationInviteData = {
   inviterHandle: "ada",
   role: "member",
   joinUrl: "https://app.example.test/organisations",
-  expiresAt: Date.UTC(2027, 0, 9, 14, 5) / 1_000,
+  expiresAt: Temporal.Instant.from("2027-01-09T14:05:00Z").epochMilliseconds / 1_000,
 };
 
 const offer: OrganisationOwnershipOfferData = {
@@ -22,7 +23,7 @@ const offer: OrganisationOwnershipOfferData = {
   offeredHandle: "grace",
   ownerHandle: "ada",
   acceptUrl: "https://app.example.test/organisations",
-  expiresAt: Date.UTC(2027, 0, 9, 14, 5) / 1_000,
+  expiresAt: Temporal.Instant.from("2027-01-09T14:05:00Z").epochMilliseconds / 1_000,
 };
 
 describe("organisation-invite", () => {

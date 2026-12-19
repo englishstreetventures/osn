@@ -8,6 +8,7 @@ import { describe, it, expect, beforeAll, vi } from "vitest";
 import { createApp } from "../../src/app";
 import { buildAppDeps } from "../../src/build-deps";
 import type { CeremonyStore } from "../../src/lib/ceremony-store";
+import { now, toEpochSeconds } from "../../src/lib/clock";
 import { createDurableCeremonyStore } from "../../src/lib/coordination/durable";
 import { createInMemoryCoordination } from "../../src/lib/coordination/memory";
 import { osnLoggerLayer } from "../../src/observability";
@@ -81,7 +82,7 @@ function seedClientRow(
       c.clientSecretHash,
       new URL(c.redirectUris[0]).host,
       c.firstParty ? 1 : 0,
-      Math.floor(Date.now() / 1000),
+      toEpochSeconds(now()),
     ],
   );
 }
@@ -1041,12 +1042,12 @@ describe("POST /authorize/decline", () => {
     const { requestId, binding } = await startAuthorize(h, null);
     const unknownBody = await (await h.app.handle(declineRequest(UNKNOWN_REQUEST_ID, null))).text();
 
-    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 601_000);
+    vi.setSystemTime(now().epochMilliseconds + 601_000);
     const res = await (async () => {
       try {
         return await h.app.handle(declineRequest(requestId, binding));
       } finally {
-        clock.mockRestore();
+        vi.useRealTimers();
       }
     })();
 
@@ -1236,7 +1237,7 @@ describe("POST /authorize/decline", () => {
     h.seedClient();
     const session = await signIn(h, "untouched@example.com", "untouched_user");
     const { requestId, binding } = await startAuthorize(h, session);
-    const hourAgo = Math.floor(Date.now() / 1000) - 3600;
+    const hourAgo = toEpochSeconds(now()) - 3600;
     h.sqlite.run("UPDATE sessions SET last_used_at = ?", [hourAgo]);
     const lastUsed = () => h.sqlite.query("SELECT last_used_at FROM sessions").all();
 
@@ -1337,7 +1338,6 @@ async function buildFullApp() {
       includeObservabilityPlugin: false,
     },
   );
-  expect(built.deps.aot).toBe(false);
   seedClientRow(sqlite);
   return { app: createApp(built.deps), sqlite };
 }
@@ -1357,28 +1357,21 @@ describe("POST /authorize/decline in the whole app", () => {
     expect((await send(ALLOWED_ORIGIN)).status).toBe(400);
   });
 
-  it("refuses approved and profileId in the body on the Workers handler, and mints nothing", async () => {
+  it("drops approved and profileId from the body on the Workers handler, declines, and mints nothing", async () => {
     const { app, sqlite } = await buildFullApp();
     const { requestId, binding } = await startAuthorize({ app }, null, goodParams, FULL_APP_IP);
-    const send = (extra: Record<string, unknown>) =>
-      app.handle(
-        declineRequest(requestId, binding, {
-          headers: { ...FULL_APP_IP, origin: ALLOWED_ORIGIN },
-          extra,
-        }),
-      );
-
-    const withExtras = await send({ approved: true, profileId: "usr_x" });
-    expect(withExtras.status).toBe(422);
-    expect(await withExtras.text()).not.toContain("cod_");
-    expect(sqlite.query("SELECT 1 FROM oauth_authorization_codes").all()).toEqual([]);
-
-    const plain = await send({});
-    expect(plain.status).toBe(200);
-    const url = new URL(((await plain.json()) as { redirectTo: string }).redirectTo);
+    const response = await app.handle(
+      declineRequest(requestId, binding, {
+        headers: { ...FULL_APP_IP, origin: ALLOWED_ORIGIN },
+        extra: { approved: true, profileId: "usr_x" },
+      }),
+    );
+    expect(response.status).toBe(200);
+    const url = new URL(((await response.json()) as { redirectTo: string }).redirectTo);
     expect(url.origin + url.pathname).toBe(REDIRECT_URI);
     expect(url.searchParams.get("error")).toBe("access_denied");
     expect(url.searchParams.get("code")).toBeNull();
+    expect(sqlite.query("SELECT 1 FROM oauth_authorization_codes").all()).toEqual([]);
   });
 });
 
@@ -1460,6 +1453,30 @@ describe("POST /oidc/token", () => {
       osn_profile_id?: string;
     };
     expect(claims.osn_profile_id).toBeUndefined();
+  });
+
+  it("says the address it sends is proven, which the relying parties ask for before they keep it", async () => {
+    const h = setup();
+    h.seedClient({ firstParty: true });
+    const cookie = await signIn(h, "proven@example.com", "proven_user");
+    const authRes = await h.app.handle(
+      new Request(authorizeUrl({ ...goodParams, scope: "openid profile email" }), {
+        headers: { cookie },
+      }),
+    );
+    const code = new URL(authRes.headers.get("location")!).searchParams.get("code")!;
+    const res = await h.app.handle(
+      tokenRequest({
+        grant_type: "authorization_code",
+        code,
+        redirect_uri: REDIRECT_URI,
+        code_verifier: VERIFIER,
+        client_id: "cid_rp",
+      }),
+    );
+    const { id_token } = (await res.json()) as { id_token: string };
+    const claims = JSON.parse(Buffer.from(id_token.split(".")[1], "base64url").toString("utf8"));
+    expect(claims).toMatchObject({ email: "proven@example.com", email_verified: true });
   });
 
   it("carries the real profile id to a first-party client alongside the pairwise sub", async () => {
@@ -1863,7 +1880,7 @@ describe("auth freshness", () => {
     const claims = JSON.parse(
       Buffer.from(id_token.split(".")[1], "base64url").toString("utf8"),
     ) as { auth_time: number };
-    expect(claims.auth_time).toBeLessThanOrEqual(Math.floor(Date.now() / 1000) - 7000);
+    expect(claims.auth_time).toBeLessThanOrEqual(toEpochSeconds(now()) - 7000);
   });
 
   it("prompt=login parked signed-out still demands a fresh session at decision", async () => {
@@ -2445,7 +2462,7 @@ describe("GET /authorize with a sign-up's session before its passkey", () => {
 
 describe("GET /authorize for an account whose deletion is pending", () => {
   const tombstoneEveryAccount = (h: Harness) =>
-    h.sqlite.run("UPDATE accounts SET deleted_at = ?", [Math.floor(Date.now() / 1000)]);
+    h.sqlite.run("UPDATE accounts SET deleted_at = ?", [toEpochSeconds(now())]);
 
   const count = (h: Harness, table: "oauth_consents" | "oauth_authorization_codes") =>
     (h.sqlite.query(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;

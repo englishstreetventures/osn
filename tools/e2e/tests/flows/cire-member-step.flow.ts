@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import type { Request, Route } from "@playwright/test";
 
 import { CIRE_HOUSEHOLD, CIRE_RSVP_CLOSED_ISO, DB_FILES, ORIGINS } from "../../src/config";
+import { cireGuestLink } from "../support/cire-guest-link";
 import { expect, onSuiteClock, queryOne, test } from "../support/fixtures";
 
 const RECEPTION_ID = "9f7a2c14-1b3d-4e5f-8a01-000000000004";
@@ -451,10 +452,12 @@ test("cire-member-step", async ({ page, context, flow }) => {
       n: number;
       reason: string | null;
       hash: string | null;
+      at: number | null;
       weddingId: string;
     }>(
       DB_FILES.cire,
       `SELECT COUNT(*) AS n, MIN(s.reason) AS reason, MIN(s.email_hash) AS hash,
+              MIN(s.created_at) AS at,
               MIN(f.wedding_id) AS weddingId
          FROM email_suppressions s
          JOIN guests g ON g.id = s.guest_id
@@ -485,6 +488,91 @@ test("cire-member-step", async ({ page, context, flow }) => {
   flow.check("the address given back is saved", 200, givenBack);
   flow.check(
     "giving an address back clears the seat's own withdrawal of it",
+    0,
+    optOutsOf(CIRE_HOUSEHOLD.member)?.n ?? -1,
+  );
+
+  const seat = queryOne<{ guestId: string; weddingId: string }>(
+    DB_FILES.cire,
+    `SELECT g.id AS guestId, f.wedding_id AS weddingId
+       FROM guests g JOIN families f ON f.id = g.family_id
+      WHERE f.public_id = ? AND g.first_name = ?`,
+    CIRE_HOUSEHOLD.code,
+    CIRE_HOUSEHOLD.member,
+  );
+  const emailLink = (kind: "unsubscribe" | "confirm", sentAtS: number) =>
+    cireGuestLink(kind, {
+      guestId: seat?.guestId ?? "none",
+      weddingId: seat?.weddingId ?? "none",
+      email: CIRE_HOUSEHOLD.correctedEmail,
+      sentAtS,
+    });
+  await flow.step(`${CIRE_HOUSEHOLD.member} follows an email's stop link`, async () => {
+    const link = await flow.newPage(context);
+    await link.goto(emailLink("unsubscribe", 0));
+    await expect(
+      link.getByRole("heading", { name: "Stop emails about this wedding?" }),
+    ).toBeVisible();
+    await link.getByRole("button", { name: "Stop these emails" }).click();
+    await expect(link.getByRole("heading", { name: "Emails stopped" })).toBeVisible();
+    await expect(
+      link.getByText("We have taken this address off this wedding’s guest list", { exact: false }),
+    ).toBeVisible();
+    await link.close();
+  });
+  const stopped = optOutsOf(CIRE_HOUSEHOLD.member);
+  flow.check(
+    "the stop link deletes the address and keeps one opt-out for the seat",
+    "none, 1 unsubscribed",
+    `${storedAddress()}, ${stopped?.n ?? 0} ${stopped?.reason ?? "none"}`,
+  );
+
+  const askedAgain = await flow.step(
+    `${CIRE_HOUSEHOLD.member} sees why the address is gone, and adds it again`,
+    async () => {
+      await page.reload();
+      await expect(
+        emailBox.getByText("These emails were stopped from a link in one", { exact: false }),
+      ).toBeVisible({ timeout: 60_000 });
+      await yourEmail.fill(CIRE_HOUSEHOLD.correctedEmail);
+      await emailBox.getByRole("checkbox", { name: /emails about this wedding/ }).check();
+      const response = emailCall("PUT");
+      await emailBox.getByRole("button", { name: "Add email" }).click();
+      const status = (await response).status();
+      await expect(emailBox.getByRole("status")).toHaveText(
+        "We’ll ask you by email to confirm this address. No other wedding email comes to it until you do.",
+      );
+      await expect(
+        emailBox.getByText("It was unsubscribed from these emails", { exact: false }),
+      ).toBeVisible();
+      await expect(emailBox.getByRole("button", { name: "Start emails again" })).toBeVisible();
+      await expect(boxHeading).toBeFocused();
+      return status;
+    },
+  );
+  flow.check("the address added again is saved", 200, askedAgain);
+  const stillStopped = optOutsOf(CIRE_HOUSEHOLD.member);
+  flow.check(
+    "saving the address again lifts nothing",
+    `${CIRE_HOUSEHOLD.correctedEmail}, 1 unsubscribed`,
+    `${storedAddress()}, ${stillStopped?.n ?? 0} ${stillStopped?.reason ?? "none"}`,
+  );
+
+  await flow.step("the link in the email that asks confirms the address", async () => {
+    const link = await flow.newPage(context);
+    await link.goto(emailLink("confirm", (stillStopped?.at ?? 0) + 1));
+    await expect(link.getByRole("heading", { name: "Confirm your email?" })).toBeVisible();
+    await link.getByRole("button", { name: "Confirm my email" }).click();
+    await expect(link.getByRole("heading", { name: "Thank you" })).toBeVisible();
+    await link.close();
+    await page.reload();
+    await expect(
+      emailBox.getByText("It is for your hosts’ emails about the wedding.", { exact: false }),
+    ).toBeVisible({ timeout: 60_000 });
+    await expect(emailBox.getByText("unsubscribed", { exact: false })).toHaveCount(0);
+  });
+  flow.check(
+    "confirming the address lifts the opt-out",
     0,
     optOutsOf(CIRE_HOUSEHOLD.member)?.n ?? -1,
   );

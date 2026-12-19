@@ -3,11 +3,12 @@ import {
   type RateLimiterBackend,
   type WorkersRateLimitBinding,
 } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 
 import type { AccountErasureRateLimiters } from "../routes/account-erasure";
 import type { ArcJwksRateLimiters } from "../routes/arc-jwks";
 import type { AuthRateLimiters } from "../routes/auth";
-import { AUTH_RATE_LIMITS, MINUTE_MS, OSN_RATE_LIMITS } from "../routes/auth/limiters";
+import { AUTH_RATE_LIMITS, MINUTE, OSN_RATE_LIMITS } from "../routes/auth/limiters";
 import type { OrganisationRateLimiters } from "../routes/organisation";
 import type { ProfileRateLimiters } from "../routes/profile";
 import type { RecommendationRateLimiters } from "../routes/recommendations";
@@ -66,7 +67,7 @@ export const NATIVE_BINDING_FOR_AUTH_LIMITER: Readonly<
 > = Object.fromEntries(
   (Object.keys(AUTH_RATE_LIMITS) as AuthLimiterKey[]).flatMap((key) => {
     const budget = AUTH_RATE_LIMITS[key];
-    if (budget.windowMs !== MINUTE_MS) return [];
+    if (Temporal.Duration.compare(budget.window, MINUTE) !== 0) return [];
     const tier = authIpTierFor(budget.maxRequests);
     return tier ? [[key, { tier, ns: budget.ns }]] : [];
   }),
@@ -78,7 +79,7 @@ export const NATIVE_BINDING_FOR_AUTH_LIMITER: Readonly<
  */
 export const HOUR_WINDOW_IP_AUTH_LIMITERS: ReadonlySet<AuthLimiterKey> = new Set(
   (Object.keys(AUTH_RATE_LIMITS) as AuthLimiterKey[]).filter(
-    (key) => AUTH_RATE_LIMITS[key].windowMs !== MINUTE_MS,
+    (key) => Temporal.Duration.compare(AUTH_RATE_LIMITS[key].window, MINUTE) !== 0,
   ),
 );
 

@@ -10,7 +10,7 @@ related:
   - "[[cire]]"
   - "[[cire-auth]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-10
+last-reviewed: 2026-12-18
 ---
 
 # DSAR Runbook
@@ -104,7 +104,7 @@ Auth: bearer access token + step-up token. Rate-limit: 1 export per 24 h per acc
 Three fields are user-editable in `@musubi/social`:
 
 - **A profile's display name**, on Settings' Profile tab: "Edit name" beside the name in the card changes the display name of the profile in use (`PATCH /profiles/:profileId`, its owner only; [[identity-model]]). The name is trimmed, at most 100 characters, free of hidden and control characters and showing something, and an empty one clears it, so apps show the handle. Musubi and osn-api show the new name at once. An app signed in with Musubi through OpenID Connect holds the `name` claim it was given at sign-in until it asks again ([[oidc-provider]]); how Pulse and cire take up a new name is on their pages ([[pulse]], [[cire-auth]]).
-- **The account's email**, on the Security tab. "Change email" mails a link to the new address; once its reader picks the number the tab shows, the person confirms it's them with a passkey or a link to the current address (`email_change` step-up, [[step-up]]), and the account moves. The change revokes every other session, mails the old address, and is recorded in `email_changes` (two changes in 7 days at most; [[email-links#Email change]]). Settings' Account tab says where to change it.
+- **The account's email**, on the Security tab. "Change email" mails a link to the new address; once its reader picks the number the tab shows, the person confirms it's them with a passkey or a link to the current address (`email_change` step-up, [[step-up]]), and the account moves. The change revokes every other session, ends the account's Cire sessions and clears the old address from its Cire guest links ([[sessions#Sign out everywhere else reaches cire]]), mails the old address, and is recorded in `email_changes` (two changes in 7 days at most; [[email-links#Email change]]). Settings' Account tab says where to change it.
 - **A passkey's name**, on the Security tab, whose default the server sets at enrolment from fixed words (the authenticator's kind, the enrolling browser's coarse User-Agent label, or "Passkey", numbered on a clash).
 
 A profile's handle is user-supplied, set when the profile is made, and is not changed, by design: other people find and address the profile by it. No route sets a profile's avatar, so there is no avatar to correct. A request by email to correct a display name is answered with the Profile tab, within the deadlines above.
@@ -151,7 +151,9 @@ owners, each with an `owner` seat. Two consequences:
   limit kept out. It is owner-only, never locked by tier, and refuses a
   soft-deleted wedding as every organiser read does: an owner restores it
   first. Erasure reaches the `families` / `guests` / `rsvps` /
-  `seating_plans` / `seating_tables` / `seating_assignments` / `imports` rows
+  `rsvp_answers` / `rsvp_household_answers` / `rsvp_questions` /
+  `seating_plans` / `seating_tables` / `seating_assignments` /
+  `seating_features` / `imports` rows
   under the weddings they own, and the R2 `cire-sheets` CSVs. On a
   wedding with another owner, erasing one owner removes their seat and leaves
   the wedding to the others. **A wedding never exists without an owner**
@@ -214,7 +216,7 @@ owners, each with an `owner` seat. Two consequences:
     account links (by the account or a
     profile), first clearing `submitted_via_link` on the replies their seats
     sent; `registry_stripe_oauth_states`, `realtime_subscribe_budget` and
-    the `actor:` rows of `owner_notice_budget`; an enquiry the person opened
+    the `actor:`, `asks:` and `asks-by:` rows of `owner_notice_budget`; an enquiry the person opened
     that never reached a chat; and every column that names a profile, cleared
     as the entries below say (`'deleted'` where the column cannot be NULL, or
     beside a time that stays or where NULL would say the guest or household
@@ -340,15 +342,38 @@ owners, each with an `owner` seat. Two consequences:
   requests to an owner and assist as processor. An owner meets a guest's
   access request from the wedding's archive download, which holds every row
   about the guest the portal shows (their guest row, household, invitations,
-  replies, seats and gifts).
+  replies, meals and answers to the couple's questions, seats and gifts). Some
+  answers are stored that no screen or file shows
+  ([[cire-rsvp-questions#What the couple reads]]), in two tables: a guest's own in `rsvp_answers`, read by
+  **guest id**, and the household's in `rsvp_household_answers`, read by
+  **family id** (`guests.family_id`), which no guest id finds. A no leaves
+  none to read: it deletes the guest's own, and the household's once nobody of
+  it may come ([[cire-rsvp-questions#A no removes the answers]]). The rest are
+  hidden from the couple in four cases:
+  1. an organiser has since recorded the guest as maybe;
+  2. it is a household answer, and nobody invited attends while a member has
+     still to say no, or no member's own reply (a plus-one's does not count)
+     holds consent that covers answers;
+  3. the household's invite was withdrawn (`families.deactivated_at`);
+  4. the guest's reply holds no consent that covers answers.
+
+  Cire supplies those as processor: read both tables for every access request,
+  by both ids, whatever the replies say. To erase one answer and keep the rest
+  of the reply, the household's invite session sends the clear until the RSVP
+  deadline (`POST /api/rsvp`), or an editor's session records the same status
+  with `answers: [{ questionId, clear: true }]`
+  (`PUT …/guests/:guestId/rsvps/:eventId`), naming a plus-one in
+  `dietaryAttestedName`. Both pass at any plan tier. The invite's RSVP form
+  offers the first, and no portal screen offers the second yet. The last answer of a reply with no dietary needs takes the
+  consent record with it.
 - **Plus-ones (migration 0066).** A plus-one's `guests` row — their name, their
   replies and the link to the guest who brought them
   (`plus_one_of_guest_id`) — holds data another guest supplied, and the
   plus-one never holds the household's code. Their requests go to the
   organiser like any guest's. Access: the row, its `rsvps`, its
-  `guest_events` and its `seating_assignments`, found by `plus_one_of_guest_id`
+  `rsvp_answers`, its `guest_events` and its `seating_assignments`, found by `plus_one_of_guest_id`
   or by name within the household. Erasure has three ready paths, each deleting
-  the row with its replies, invitations and seats by cascade: the household removes them on the invite
+  the row with its replies, answers, invitations and seats by cascade: the household removes them on the invite
   (`DELETE /api/plus-one/:guestId`) until the RSVP deadline; an editor turns
   the inviting guest's permission off, confirming the plus-one by id and
   stored name (`PUT …/guests/:guestId/plus-one`,
@@ -357,8 +382,8 @@ owners, each with an `owner` seat. Two consequences:
   guest is removed. The round-trip export and the change history's
   before-images leave plus-ones out, so no before-image has to be reached for
   them. **Rectification** (Art. 16): the household can rename them until the
-  deadline — a rename clears the plus-one's dietary answers and consent
-  record, since a new name may be a different person; an editor can correct
+  deadline — a rename clears the plus-one's dietary answers, their answers to
+  the couple's questions and the consent record, since a new name may be a different person; an editor can correct
   the name at any time, keeping them
   (`PUT …/guests/:guestId/plus-one/name`, `:guestId` being the guest who
   brought them). See [[cire-plus-ones]].
@@ -456,9 +481,13 @@ owners, each with an `owner` seat. Two consequences:
   `email_attested_by_osn_profile_id`) are the guest's data, and their requests
   go to an owner like any guest's. Access: the six columns on their row
   (`email_hash` included); any `email_suppressions` row whose `email_hash`
-  equals the SHA-256 of `wedding_id + ":" + address` (the list holds no
-  address, so it is found only by hashing the requester's); and the copies in
-  the wedding's change history — read the `Guest Email` column of each object
+  equals the SHA-256 of `wedding_id + ":" + address` (a removal, with the
+  address as they spell it) or of `wedding_id + ":mailbox;" + mailbox` (an
+  unsubscribe, with a `+tag` taken off at the providers `guestMailbox` names,
+  and the dots for Gmail), or is the
+  latter after `seat:` (a seat's own address, stopped with its linked account's
+  emails; the list holds no address, so a row is found only by hashing the
+  requester's); and the copies in the wedding's change history — read the `Guest Email` column of each object
   its `imports` rows name in `cire-sheets` (uploads, editor drafts, previews,
   before-images). The attester's profile id identifies a co-host:
   an access answer says the hosts added the address, not which host
@@ -472,7 +501,40 @@ owners, each with an `owner` seat. Two consequences:
   it in the guest editor; deleting the guest deletes the row. A guest asking never to be
   emailed again keeps their suppression row, which is the record of that
   objection (Art. 21(3)); deleting it as well is erasure of the objection, and
-  an operator does it by hand on request. The same hand delete — by
+  an operator does it by hand on request.
+  The mailbox's hash also finds its `email_confirmation_asks` row (how often it
+  was asked to confirm after an unsubscribe, and when last). The guest's
+  `guest_comms_log` rows are found by their `guest_id`: which wedding emails went, were skipped or failed, and when; no
+  address is kept there. How many confirmation emails the mailbox had that day
+  sits in `owner_notice_budget` under a keyed tag of it (`asks-to:`, and
+  `asks-by:` with the host's profile id). Only cire-api's
+  `CIRE_GUEST_LINK_SECRET` can work out which tag is whose, and the rows go
+  with the next confirmation email or owner notice after the day. An
+  unsubscribe from a guest email to the address deletes it from every guest of the
+  wedding who has it and leaves an `unsubscribed` suppression row, which is
+  treated as the objection above. Only the confirmation link sent to that
+  mailbox lifts it ([[cire-guest-comms#Confirmation]]). When
+  the guest who made another opt-out for the whole wedding has been deleted,
+  saving the address again on any seat's invitation undoes it. A
+  guest whose seat is linked to a Musubi account is mailed at that
+  account's address instead, on the hosts' legitimate interest in reaching a
+  guest where they use the account they linked (Art. 6(1)(f); how to object is
+  in [[#Art. 21 — Right to object]]). It is kept in
+  `guest_account_links.account_email` with the
+  link-box wording's version (`email_notice_version`) and the time of any stop
+  (`mail_stopped_at`); access finds it by the account id with the rest of the
+  link, and erasure goes with the link. An account that was unsubscribed leaves
+  an `account_stopped` row, a hash of its address that names no account, where
+  that address had no row yet, and another for any other address its seat had,
+  so erasing the account does not start the emails again; access finds them by
+  hashing the account's address and any other the requester names. Each of its
+  links also leaves a row that holds the link's id after `link:` and names the
+  link's seat, found by that seat's `guest_id`; it says the seat's emails were
+  stopped, and stays, matching no link, after the link goes. That part of the
+  answer goes to the requester alone: hosts are told that the seat stopped its
+  emails, never the account's address. Only the linked account can unlink a seat, and no host can, so when a guest's seat is linked to an account
+  that is not theirs, an operator deletes the link by hand on request.
+  The same hand delete — by
   `(wedding_id, email_hash, guest_id)` — clears an opt-out another household
   made against someone's address the hosts had put on its seat, when the person whose address it is asks. An erasure request from the
   attesting **organiser** replaces their id in the same pass that removes their
@@ -664,9 +726,26 @@ Same `GET /account/export` JSON bundle. Format is machine-readable + commonly us
 
 ### Art. 21 — Right to object
 
-Today: no marketing email, no LI-based processing of individuals beyond
-fraud detection and security. Objection to fraud detection / security =
-account suspension (we cannot serve the user without those). Document.
+Today: no marketing email. [[data-map]] names every processing that rests on
+legitimate interests (Art. 6(1)(f)); an objection can be made to each. Objection
+to fraud detection / security = account suspension (we cannot serve the user
+without those). Document.
+
+**A wedding's emails at a linked Musubi account's address** (cire) rest on the
+hosts' legitimate interest in reaching a guest where they use the account they
+linked ([[dpia/cire-guest-data#2. Necessity and proportionality]]). The guest
+objects in any of these ways, and gives no reason:
+
+- The stop link in an email sent there. It deletes Cire's copy of the address,
+  and this wedding's emails end at every seat the account is linked to, whether
+  or not the seat has another address.
+- Unlinking on the invitation, or "Remove my Cire data" in the portal. Cire's
+  copy of the address goes with the link. A stop already made stays.
+- Writing to the privacy address, which the stop link's page names when a link
+  does not open. Nothing in the product takes this request: it is done by hand.
+
+Emails at the address a guest or a host gave rest on consent, so stopping those
+withdraws it ([[#Art. 17 — Right of erasure]], "Guest email addresses").
 
 If a marketing channel ever lands (e.g. event-host newsletter from
 Pulse), this becomes operational: object → flag account → exclude from

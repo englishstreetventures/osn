@@ -326,6 +326,7 @@ export function buildSeedOrgMembers(now: Date): NewOrganisationMember[] {
 
 const seed = Effect.gen(function* () {
   const { db } = yield* Db;
+  // oxlint-disable-next-line house/no-date -- drizzle takes a Date
   const now = new Date();
 
   yield* Effect.tryPromise({

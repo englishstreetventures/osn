@@ -1,5 +1,53 @@
 # @osn/crypto
 
+## 0.19.1
+
+### Patch Changes
+
+- Updated dependencies [805e158]
+  - @osn/db@0.34.6
+
+## 0.19.0
+
+### Minor Changes
+
+- 76d47c6: Move 12 shared packages off `Date` to `@shared/temporal`: email, coordination, crypto, osn-auth-client, rp-auth, rate-limit, db-utils, realtime, feature-flags, and the tests of observability, infra and ui. Every clock read takes the integer `Date.now()` gave, so stored and sent values keep their bytes: server code through `Temporal.Now.instant().epochMilliseconds`, read once per call on the rate limiter, the ARC token cache, the JWKS cache and Resend's send metrics. `@shared/temporal` gains `@shared/temporal/now`, whose `epochMilliseconds()` reads the runtime's own `Temporal.Now` or else `Date.now()` and imports no polyfill; rp-auth and realtime's browser client read the clock through it, so cire/host, cire/vendor, cire/invites and pulse/web ship no temporal-polyfill and grow by at most 189 B gzip. `verifyTotpCode` takes `at?: Temporal.Instant`. `verifyArcToken` takes a required `expectedIssuer`, always pins `iss` to it, and refuses an empty one. `DeletionRecordBucket.head` and `readSweepStop` answer `uploaded: Pick<Date, "getTime">`, which R2's `Date` still fits; osn-api's and cire-api's replay services take the same type. Tests that fake `Date` fake `Temporal` too, and `house/fake-temporal-with-date` holds everywhere. The E2E suite clock shifts Bun's `Temporal.Now` beside `Date`, and its launcher checks `instant`, `zonedDateTimeISO` and `plainDateTimeISO`.
+
+### Patch Changes
+
+- Updated dependencies [76d47c6]
+  - @shared/temporal@0.2.0
+  - @shared/observability@0.30.3
+  - @osn/db@0.34.5
+
+## 0.18.12
+
+### Patch Changes
+
+- Updated dependencies [48ff5a6]
+  - @osn/db@0.34.4
+  - @shared/observability@0.30.2
+
+## 0.18.11
+
+### Patch Changes
+
+- @osn/db@0.34.3
+
+## 0.18.10
+
+### Patch Changes
+
+- Updated dependencies [cf828a6]
+  - @shared/observability@0.30.1
+
+## 0.18.9
+
+### Patch Changes
+
+- Updated dependencies [8890164]
+  - @shared/observability@0.30.0
+
 ## 0.18.8
 
 ### Patch Changes

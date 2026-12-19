@@ -4,6 +4,7 @@ import type { StepUpFactor, StepUpPurpose } from "@shared/observability/metrics"
 import type { AuthenticationResponseJSON } from "@simplewebauthn/server";
 import { Effect } from "effect";
 
+import { now, toEpochSeconds } from "../../src/lib/clock";
 import type { createAuthService } from "../../src/services/auth";
 import type { MintingSession } from "../../src/services/auth/step-up";
 import type { AssertingCredential } from "../../src/services/auth/types";
@@ -28,7 +29,7 @@ export const mintingSession = (
 ): Effect.Effect<MintingSession & { readonly sessionHash: string }, never, Db> =>
   Effect.gen(function* () {
     const { db } = yield* Db;
-    const nowSec = Math.floor(Date.now() / 1000);
+    const nowSec = toEpochSeconds(now());
     const familyId = `sfam_${randomHex(6)}`;
     const sessionHash = randomHex(32);
     yield* Effect.promise(() =>

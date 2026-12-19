@@ -20,7 +20,12 @@ export { makeNoopEmailLive } from "./noop";
 
 export {
   renderTemplate,
+  GUEST_FRAME_FIELDS,
+  GUEST_TEMPLATES,
   type ChangeNoticeData,
+  type GuestContent,
+  type GuestMailFrame,
+  type GuestTemplate,
   type EmailTemplate,
   type EmailTemplateData,
   type EmailTemplateDataMap,

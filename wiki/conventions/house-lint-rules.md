@@ -11,7 +11,8 @@ related:
   - "[[d1-limits]]"
   - "[[design-tokens]]"
   - "[[agent-tooling]]"
-last-reviewed: 2026-12-09
+  - "[[dates-and-times]]"
+last-reviewed: 2026-12-18
 ---
 
 # House lint rules
@@ -26,12 +27,15 @@ Each rule's own source file holds the full reasoning and the bug that prompted i
 | `no-module-scope-process-env`     | error, `cire/api/src/**` only (`src/local.ts` exempt) | A `process.env` read that runs while a Worker module loads                                                                                                                        |
 | `no-non-subscribing-store-read`   | error, `cire/**/*-store.ts` only                      | A tracked read of an organiser cache that registers no dependency                                                                                                                 |
 | `no-base-variant-at-call-site`    | error                                                 | A `base:` utility passed to one of our components from its call site                                                                                                              |
+| `no-control-in-live-region`       | error                                                 | A button, link, field, frame or clickable element written inside a live region — see §Controls in live regions below                                                              |
 | `no-stacked-doc-block`            | error                                                 | Two or more doc blocks in front of one declaration                                                                                                                                |
 | `no-tracker-ref-in-comment`       | warn                                                  | A tracker issue, finding tag, phase code or history in a comment — see [[code-comments]]                                                                                          |
 | `no-unbounded-in-array`           | error                                                 | An `inArray` or `notInArray` list whose length the source does not fix — one D1 parameter per element                                                                             |
 | `no-sequential-independent-await` | error, `**/src/**` only                               | Two adjacent awaited reads (`get*`, `find*`, `list*`, `load*` ...) where the second does not use the first's result — start both and wait once with `Promise.all` or `Effect.all` |
 | `no-serial-effect-concurrency`    | error, `**/src/**` only                               | `{ concurrency: 1 }` on an Effect batch — items run one at a time; suppress with the reason when the order is the point                                                           |
-| `no-literal-motion`               | error, product `src/**` only                          | A written duration, delay or easing where a motion token belongs, and `transition: all` — see §Literal motion below; `.css` and `.astro` files are checked by a script |
+| `no-literal-motion`               | error, product `src/**` only                          | A written duration, delay or easing where a motion token belongs, and `transition: all` — see §Literal motion below; `.css` and `.astro` files are checked by a script            |
+| `no-date`                         | error, off for the paths still on `Date`              | `new Date(…)`, `Date(…)`, `Date.now`, `Date.parse` or `Date.UTC` — see §Dates and times below                                                                                     |
+| `fake-temporal-with-date`         | error                                                 | A fake-timer `toFake` list that holds `"Date"` but not `"Temporal"`                                                                                                               |
 
 ## Suppressing a house rule
 
@@ -70,6 +74,20 @@ The non-minting form is allowed only inside `peekCached*` and `hasCached*` funct
 
 A component's defaults use `base:` classes (`:where(&)`, zero specificity) so that a caller's **plain** utility wins. A caller that also writes `base:` ties on specificity, and the winner falls to the order Tailwind emitted the rules — visible nowhere at the call site. So a call site of one of our components (`@shared/ui`, `@osn/auth-ui`, `@cire/ui`, or a relative import) writes plain utilities. See [[component-library]].
 
+## Controls in live regions
+
+An open `Dialog` (UI SDK's) makes the page behind it `inert` but keeps every live region readable and operable, with all it holds, so a status line or an alert still reaches a screen reader ([[component-library#Overlay components (Dialog, Popover, Tooltip, Tabs)]]). A control inside a live region would therefore stay pressable by a screen reader or voice control behind the dialog. So a live region holds words only.
+
+The rule reports a control written anywhere inside an element that is a live region. A control is a `button`, `a`, `input`, `select`, `textarea`, `summary`, `iframe`, `Button`, `NoticeAction`, `A` or `Link`; any element with an `onClick` or a `tabindex` that is not negative; a component defined in the same file that draws one of those; and a `const` in the same file whose JSX holds one, written into the region by name. A live region is `role` `alert`, `status` or `log` (a literal, either branch of a conditional, or a `const` in the same file that holds one), `aria-live` other than `"off"`, `<output>`, `<Notice alert>` with any `alert` but a literal `false`, and Musubi's `<EmptyNote>`, whose words sit in an `<output>`. A control in the region's own attributes, such as `Notice`'s `action` or `EmptyNote`'s `after` and `action`, is not inside it. Move the control out: `Notice` takes it as `action` and draws it after the words, outside the region; `EmptyNote` takes the rest of a sentence that holds a link as `after`; elsewhere, put the role on the words' own element, as `ShellNotices`' signed-out line does.
+
+The rule reads one file's JSX, so it cannot see a control a component from another file draws. Suppress it only where no dialog can open over the region, and say why: the toaster, which every `Dialog` keeps operable on purpose, and `cire/vendor`, which renders no `Dialog` or `Modal`. `oxlintrc.json` holds that second reason: in `cire/vendor/src/**`, `no-restricted-imports` refuses `@shared/ui`'s `dialog` and `modal` and UI SDK's `dialog`, `alert-dialog` and `drawer`.
+
+## Dates and times
+
+Code takes time from `Temporal`, imported from `@shared/temporal` ([[dates-and-times]]). `no-date` reports `new Date(…)`, `Date(…)`, `Date.now`, `Date.parse` and `Date.UTC`, written bare or through `globalThis`, `window` or `self`, destructured (`const { now } = Date`), or with `Date` passed to `Reflect.construct` or `Reflect.apply`. It leaves the `Date` type, `instanceof Date`, a `Date`'s own methods and a local binding named `Date`, `globalThis`, `window` or `self` alone. `fake-temporal-with-date` reports a `toFake` list that fakes `Date` and leaves `Temporal.Now` on the real clock.
+
+Both run at error. One `overrides` entry in `oxlintrc.json` turns `no-date` off for every path whose code still uses `Date`; a path leaves that list when its code moves, and none joins it. `fake-temporal-with-date` holds everywhere, since a test of an unmoved package still runs shared code that reads `Temporal.Now`. A moved line that must hand a library a real `Date` (a drizzle `mode: "timestamp"` column, Alchemy's `prettyLine`) carries `// oxlint-disable-next-line house/no-date -- <library> takes a Date`, the one directive form the rule takes ([[dates-and-times#Lint]]). The same file refuses the global `Temporal` everywhere but `shared/temporal/src/**`, the E2E suite clock (`tools/e2e/src/clock.mjs`) and its test's `tools/e2e/tests/support/temporal-out-of-reach.mjs` with oxlint's own `no-restricted-globals` and `no-restricted-properties`; the second matches `globalThis.Temporal`, `window.Temporal` and `self.Temporal` by name, so it also refuses a local binding called `self` or `window` that holds a `Temporal` property. `tools/oxlint/house/tests/temporal-global.test.ts`, `no-date.test.ts` and `fake-temporal-with-date.test.ts` lint probe files with the root config, so turning either house rule off, or dropping the global ban, fails a test.
+
 ## Per-element `IN` lists
 
 drizzle's `inArray(column, list)` and `notInArray` bind one parameter per element of a JavaScript array. D1 refuses a statement with more than 100 bound parameters and `bun:sqlite` allows 999, so a list that outgrows the cap passes every test tier but the Miniflare one and fails only in production. [[d1-limits]] holds the numbers and the history.
@@ -95,10 +113,10 @@ A motion takes its duration, delay and curve from a token chosen by its job: the
 
 It runs in two halves that share one matcher, [scripts/lib/motion-literals.ts](../../scripts/lib/motion-literals.ts), so they cannot disagree. The matcher imports nothing and uses only TypeScript that type stripping can erase, because CI's `script-tests` job runs it with no install and `bun run lint` loads it under Node's type stripping:
 
-| Half | Reads | Runs in |
-| ---- | ----- | ------- |
-| `house/no-literal-motion` | `.ts`, `.tsx`, `.js` under `osn/*/src`, `musubi/*/src`, `pulse/*/src`, `cire/*/src`, `shared/*/src`, `zap/*/src`: class strings, style objects, `x.style.transition = …`, injected stylesheets in strings | `bun run lint`, locally and in CI |
-| [scripts/check-motion-literals.ts](../../scripts/check-motion-literals.ts) | `.css` files, and `.astro` `<style>` blocks, markup classes, quoted `style` attributes, and classes in the frontmatter and `<script>`, under the same trees | `bun run scripts/check-motion-literals.ts` locally; CI's `script-tests` job, and its tests in `bun run test:scripts` |
+| Half                                                                       | Reads                                                                                                                                                                                                     | Runs in                                                                                                              |
+| -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `house/no-literal-motion`                                                  | `.ts`, `.tsx`, `.js` under `osn/*/src`, `musubi/*/src`, `pulse/*/src`, `cire/*/src`, `shared/*/src`, `zap/*/src`: class strings, style objects, `x.style.transition = …`, injected stylesheets in strings | `bun run lint`, locally and in CI                                                                                    |
+| [scripts/check-motion-literals.ts](../../scripts/check-motion-literals.ts) | `.css` files, and `.astro` `<style>` blocks, markup classes, quoted `style` attributes, and classes in the frontmatter and `<script>`, under the same trees                                               | `bun run scripts/check-motion-literals.ts` locally; CI's `script-tests` job, and its tests in `bun run test:scripts` |
 
 oxlint never parses `.css`, and `oxlintrc.json` ignores `*.astro` (oxlint would read only an Astro file's frontmatter and `<script>`), which is why the second half exists. `bun run lint` does not run the script, so a literal in a stylesheet passes it and fails CI; run the script before you push a style change.
 
@@ -110,12 +128,12 @@ oxlint never parses `.css`, and `oxlintrc.json` ignores `*.astro` (oxlint would 
 
 **Keeping a literal.** Replace a literal with the token of its job, even when the value moves: a hover takes `--ui-dur-fast` whether it was written 150ms or 160ms. Keep one only where no token's job fits it: a loop, a stagger, choreography slower than the ladder's longest step, or a time shared with script. A number is never the reason. A kept literal stays with its reason, in the form its file takes:
 
-| Where | Form |
-| ----- | ---- |
-| A declaration in a stylesheet, an Astro `<style>` or a quoted `style` attribute | `/* motion-literal: <reason> */` inside the declaration, on the line above it, or after its `;` on the same line. It keeps that declaration and no other |
+| Where                                                                            | Form                                                                                                                                                                                                                                              |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A declaration in a stylesheet, an Astro `<style>` or a quoted `style` attribute  | `/* motion-literal: <reason> */` inside the declaration, on the line above it, or after its `;` on the same line. It keeps that declaration and no other                                                                                          |
 | Anything in `.ts`, `.tsx` or `.js`: a class string, a style object, a CSS string | `// oxlint-disable-next-line house/no-literal-motion -- <reason>` on the line above. It keeps every report on that line, so in a CSS string with several motion declarations, put `/* motion-literal: <reason> */` in the one declaration instead |
-| A class in Astro markup | `{/* motion-literal: <reason> */}` straight before the tag. Astro drops the comment from the page |
-| A class string in an Astro file's frontmatter or `<script>` | `// motion-literal: <reason>` (or `/* … */`) on the line directly above the line that holds the class |
+| A class in Astro markup                                                          | `{/* motion-literal: <reason> */}` straight before the tag. Astro drops the comment from the page                                                                                                                                                 |
+| A class string in an Astro file's frontmatter or `<script>`                      | `// motion-literal: <reason>` (or `/* … */`) on the line directly above the line that holds the class                                                                                                                                             |
 
 A marker with no reason keeps nothing. In a string that ships to the page, such as `Modal`'s injected stylesheet, keep the in-string reason to a short tag and write the full reason in the pull request. The rule does not read JavaScript animation options (`element.animate()`'s `{ duration: 350 }`), Tailwind's bare `transition` and `transition-colors`, which run its default 150ms, or a `style={…}` expression in Astro markup, where only a quoted `style` attribute is read — englishstreetventures/osn#2104 covers the first two.
 
@@ -123,17 +141,17 @@ A marker with no reason keeps nothing. In a string that ships to the page, such 
 
 `@interfere/landmines` is a published oxlint plugin of rules that stop a test passing for the wrong reason. It is a pinned root `devDependency`, and `oxlintrc.json` registers three of its four plugins: `landmines-testing`, `landmines-structure` and `landmines-style`. `landmines-style/no-comments` runs at `error` with `allow: ["WARNING", "DEFER"]`; what it keeps is in [[code-comments]]. `landmines-types` is not loaded, so `no-explicit-return-types` cannot be switched on by accident. Its rules need Node 22.18 or later; the `lint` CI job and `release.yml`'s lint count pin Node 24.
 
-| Rule                                  | Level                  | Reports                                                                                                                                                                                                  |
-| ------------------------------------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `landmines-testing/no-fixed-sleep`    | error, with an allow map | An awaited fixed delay in a test or hook body, or in an `act`, `waitFor` or `step` callback or a `.then`, `.catch` or `.finally` callback inside one: `new Promise((r) => setTimeout(r, n))`, `setTimeout` from `timers/promises`, `Bun.sleep`, `scheduler.wait` |
-| `landmines-testing/no-flake-masking`  | error, with an allow map | A raised timeout or a `retry` on a test or suite, in `vi.setConfig`, or as `testTimeout` or `hookTimeout` in a Vitest config                                                                              |
-| `landmines-testing/no-unsignaled-poll` | error, no allow map    | `vi.waitFor` or `expect.poll` over a spy or a request recorder                                                                                                                                            |
-| `landmines-testing/strict-msw`        | error                  | MSW started without `onUnhandledRequest: "error"` (msw 2) or `onUnhandledFrame: "error"` (msw 3)                                                                                                          |
-| `landmines-structure/package-exports` | error                  | A `package.json` export that opens a whole tree, such as `"./*": "./src/*.ts"`                                                                                                                           |
+| Rule                                   | Level                    | Reports                                                                                                                                                                                                                                                          |
+| -------------------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `landmines-testing/no-fixed-sleep`     | error, with an allow map | An awaited fixed delay in a test or hook body, or in an `act`, `waitFor` or `step` callback or a `.then`, `.catch` or `.finally` callback inside one: `new Promise((r) => setTimeout(r, n))`, `setTimeout` from `timers/promises`, `Bun.sleep`, `scheduler.wait` |
+| `landmines-testing/no-flake-masking`   | error, with an allow map | A raised timeout or a `retry` on a test or suite, in `vi.setConfig`, or as `testTimeout` or `hookTimeout` in a Vitest config                                                                                                                                     |
+| `landmines-testing/no-unsignaled-poll` | error, no allow map      | `vi.waitFor` or `expect.poll` over a spy or a request recorder                                                                                                                                                                                                   |
+| `landmines-testing/strict-msw`         | error                    | MSW started without `onUnhandledRequest: "error"` (msw 2) or `onUnhandledFrame: "error"` (msw 3)                                                                                                                                                                 |
+| `landmines-structure/package-exports`  | error                    | A `package.json` export that opens a whole tree, such as `"./*": "./src/*.ts"`                                                                                                                                                                                   |
 
 Three rules are off, each with its reason beside it in `oxlintrc.json`. `no-test-doubles` reports 4,358 sites in 430 test files (module mocks, `vi.fn(impl)`, stubbed globals), and the tests have no MSW server to use instead; englishstreetventures/osn#2436 adds one and turns the rule on. `no-comments` waits on englishstreetventures/osn#2437, which first settles which comments stay. `colocated-tests` and `test-file-names` reject the package-root `tests/` layout that `AGENTS.md` requires, in 577 and 1,584 files.
 
-*Measured 2026-11-19 on e4f812ccb — `bunx --bun oxlint -c oxlintrc.json --format json .` with each rule at `error`, diagnostics counted per rule*
+_Measured 2026-11-19 on e4f812ccb — `bunx --bun oxlint -c oxlintrc.json --format json .` with each rule at `error`, diagnostics counted per rule_
 
 **What they cannot see.** `no-unsignaled-poll` reads `vi.waitFor` and `expect.poll` only, so testing-library's `waitFor(() => expect(spy).toHaveBeenCalled())` races the same deadline unreported. `no-fixed-sleep` reads only the forms in the table written inline, so `await sleep(50)` through a helper passes, and one `vi.useFakeTimers()` anywhere in a file exempts every sleep in it. Where lint is blind, the rule in [[testing-patterns]] still holds: wait on the event, never on a fixed sleep or a polled spy.
 
@@ -141,15 +159,15 @@ Three rules are off, each with its reason beside it in `oxlintrc.json`. `no-test
 
 `no-fixed-sleep` and `no-flake-masking` each carry an `allow` map in `oxlintrc.json`: every file that had sites when the rules were turned on, keyed by repo-relative path, sorted, one line per file, with its exact count. They hold 128 sleeps in 59 files and 306 raised timeouts in 47 files; no file retries.
 
-*Measured 2026-11-30 on main 3b0d4fc55 — `bunx --bun oxlint -c oxlintrc.json --format json .` with both rules at `error`, each file over or under its entry counted from its reports*
+_Measured 2026-11-30 on main 3b0d4fc55 — `bunx --bun oxlint -c oxlintrc.json --format json .` with both rules at `error`, each file over or under its entry counted from its reports_
 
 The rule compares a file with its entry and nothing else:
 
-| The file has          | The rule                                                                    |
-| --------------------- | --------------------------------------------------------------------------- |
-| its count             | reports nothing                                                             |
-| more than its count   | reports every site in the file; fix the new one, never raise the count      |
-| fewer than its count  | reports the entry as stale until it is lowered to match; at none, delete it |
+| The file has         | The rule                                                                    |
+| -------------------- | --------------------------------------------------------------------------- |
+| its count            | reports nothing                                                             |
+| more than its count  | reports every site in the file; fix the new one, never raise the count      |
+| fewer than its count | reports the entry as stale until it is lowered to match; at none, delete it |
 
 Lower an entry in the pull request that removes the site: lint fails until you do. The stale message tells you to edit `.oxlintrc.jsonc`; in this repository that file is `oxlintrc.json`.
 

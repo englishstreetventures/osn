@@ -192,8 +192,8 @@
   --radius-ui-sheet: var(--ui-radius-sheet, var(--ui-radius-lg, 10px));
 
   /* `menu-row` is the fourth role radius: the corner of a row inside a menu
-   * panel — `DropdownMenu`'s rows in both looks, and the touch rows of a menu
-   * drawn without Kobalte (`menu-classes.ts`, `menu-touch-classes.ts`). It is
+   * panel — `DropdownMenu`'s rows in both looks, and the touch rows of the
+   * guest site's own link menu (`menu-classes.ts`, `menu-touch-classes.ts`). It is
    * apart from `sm` because `sm` is also the corner of small marks, and the
    * drawn `Checkbox`'s 16px box reads it: an app that wants its menu rows at
    * its list rows' corner, larger than `sm`, would turn its checkboxes round
@@ -319,14 +319,14 @@
     --ui-dur-base: 200ms;
     /* Something crossing the screen: a `Dialog` sheet rising. Retimes the sheet's entry. */
     --ui-dur-slow: 320ms;
-    /* A Kobalte overlay closing: a menu, a popover, `Dialog` as a card. `Modal` exits on
+    /* An overlay closing: a menu, a popover, `Dialog` as a card. `Modal` exits on
        `--ui-modal-exit`; a `Dialog` sheet below `md` leaves on `--ui-dur-base`. */
     --ui-dur-exit: 80ms;
     /* Something arriving. */
     --ui-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
     /* Something moving between two places. */
     --ui-ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
-    /* A Kobalte overlay closing: a menu, a popover, `Dialog` as a card. `Modal`'s exit runs
+    /* An overlay closing: a menu, a popover, `Dialog` as a card. `Modal`'s exit runs
        `ease-in`; a `Dialog` sheet below `md` leaves on `--ui-ease-sheet`. */
     --ui-ease-exit: cubic-bezier(0.22, 1, 0.36, 1);
     /* A `Dialog` sheet rising and leaving: quick off the mark, long to settle, as iOS sheets move. */
@@ -346,10 +346,11 @@
 }
 
 /*
- * Enter/exit utilities for the Kobalte-backed overlays.
+ * Enter/exit utilities for `@shared/ui`'s overlays.
  *
  * `Dialog`, `DropdownMenu`, `Popover` and `Tooltip` spell their transitions
- * the way shadcn/ui does — `data-[expanded]:animate-in`, `fade-out-0` — with
+ * the way shadcn/ui does — `data-[open]:animate-in`,
+ * `data-[ending-style]:animate-out`, `fade-out-0` — with
  * class names from the `tailwindcss-animate` plugin, which this repository
  * does not install. They are defined here instead: one mechanism, built on the
  * motion tokens above, with no dependency and nothing for an app to install.
@@ -372,15 +373,14 @@
  * `--ui-ease-out` and an exit's is `--ui-ease-exit`, so an app that maps its
  * arrivals onto its own curve leaves its exits where they were.
  *
- * Kobalte unmounts a closed panel at once. `@shared/ui`'s exit hold
- * (`exit-hold.ts`) keeps it drawn while the panel's own animations and
- * transitions run, and lets it go when they end.
+ * All four run on UI SDK, which holds a closing panel in `data-ending-style`
+ * while the exit it starts runs, and lets it go when that ends.
  *
  * Reduced motion has one home: the block after the utilities switches
  * `--ui-enter-animation` and `--ui-exit-animation` to `none`, which the two
  * `animation-name`s read. Every overlay drawn with these utilities stops
  * moving with nothing written on its own class string, and with nothing
- * running on a closing panel the exit hold lets it go at once. A `Dialog`
+ * running on a closing panel UI SDK lets it go at once. A `Dialog`
  * sheet below `md` is the one exception: the same block turns its slide into
  * a fade (below).
  *
@@ -388,13 +388,14 @@
  * through `@starting-style` and the top layer — see
  * wiki/decisions/native-dialog-over-kobalte.md.
  *
- * `Dialog` as a sheet below `md` is the one Kobalte overlay that moves by
+ * `Dialog` as a sheet below `md` is the one overlay that moves by
  * transitions: `animate-sheet-in` and `animate-sheet-out`, after the two
  * zoom utilities. It slides on `transform` and its scrim fades on `opacity`,
- * from `@starting-style` in and to the closed state out, so a sheet closed or
- * reopened part-way turns round from where it is, which keyframes cannot do.
- * The two utilities run no keyframes: the exit hold counts transitions, so
- * the slide out is what keeps a closing sheet drawn. `sheet-hidden` is where
+ * in from where `data-starting-style` puts it and out to where
+ * `data-ending-style` does, so a sheet closed or reopened part-way turns
+ * round from where it is, which keyframes cannot do. The two utilities run
+ * no keyframes: UI SDK counts transitions, so the slide out is what keeps a
+ * closing sheet drawn. `sheet-hidden` is where
  * a sheet comes from and goes to: its own height below the bottom edge, at
  * full opacity.
  */
@@ -461,13 +462,16 @@
 
 /*
  * A scroll edge: the 16px fade under a header stuck to the top of a panel that
- * scrolls, where the body passes under it. `Dialog` draws it, in place of a
- * hairline under its title (the owner's choice on #2034, 2026-11-14).
+ * scrolls, where the body passes under it. `Dialog`'s and `Modal`'s headers
+ * draw it, in place of a hairline under the title (the owner's choice on
+ * #2034, 2026-11-14).
  *
  * `scroll-edge-timeline` goes on the scrolling panel and names its scroll
  * position, so a fade inside it follows that panel and no other scroller.
- * `scroll-edge-fade` goes on the header's `::after`: a band of the panel's own
- * surface fading to clear, hung under the header, that takes no pointer. Its
+ * `scroll-edge-fade` goes on the header's `::after`: a band of the header's
+ * own fill fading to clear, hung under it, that takes no pointer. The band
+ * inherits the fill and a mask fades it, so it follows whatever surface the
+ * header paints, which is the panel's own. Its
  * opacity follows the panel's scroll, from 0 at the top to whole over the
  * first 16px, and holds there to the end. Its timing is the scroll's own
  * position, so no duration or easing token applies: `linear` keeps the band
@@ -477,8 +481,8 @@
  * its timeline is inactive, no keyframe applies, and the band keeps its own
  * `opacity: 0`.
  *
- * Only behind `@supports (animation-timeline: scroll())`, which `Dialog`
- * writes as a variant on the class: a browser that cannot read the timeline
+ * Only behind `@supports (animation-timeline: scroll())`, which the headers
+ * write as a variant on the class: a browser that cannot read the timeline
  * would run the keyframes once over 1ms, fill them at their end, and hold the
  * band whole at rest. Such a browser keeps the header's hairline instead.
  *
@@ -499,7 +503,7 @@
 @utility scroll-edge-timeline {
   scroll-timeline: --ui-scroll-edge block;
   /* The band's height, and the scroll it comes in over: one length, which the
-     band under the header inherits and `Dialog`'s scroll padding reads. */
+     band under the header inherits and the headers' scroll padding reads. */
   --ui-scroll-edge-size: 1rem;
 }
 
@@ -508,7 +512,8 @@
   inset-inline: 0;
   top: 100%;
   height: var(--ui-scroll-edge-size, 1rem);
-  background-image: linear-gradient(--theme(--color-ui-surface), transparent);
+  background-color: inherit;
+  mask-image: linear-gradient(black, transparent);
   pointer-events: none;
   opacity: 0;
   animation-name: ui-scroll-edge;

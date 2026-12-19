@@ -1,10 +1,12 @@
 import { organisationBillingForgets, organisations } from "@osn/db/schema";
 import { Db, type DbService } from "@osn/db/service";
 import { commitBatch } from "@shared/db-utils";
+import type { Temporal } from "@shared/temporal";
 import { and, asc, eq, isNotNull, isNull, notExists, sql, type SQL } from "drizzle-orm";
 import { Duration, Effect, Schema } from "effect";
 
 import { bound } from "../lib/bound";
+import { fromEpochSeconds, now, toEpochSeconds } from "../lib/clock";
 import {
   metricOrgBillingForgets,
   type OrgBillingForgetOutcome,
@@ -12,7 +14,7 @@ import {
 } from "../metrics";
 
 /**
- * The Worker's answer to `forget`, as `musubi/billing-api/src/service.ts`
+ * The Worker's answer to `forget`, as `shared/billing-worker/src/service.ts`
  * states it. An RPC answer is untyped at run time, so the drain decodes it
  * all the same before it reads a field.
  */
@@ -27,7 +29,7 @@ export interface OrganisationBillingBinding {
 
 /** How this tier reaches the billing Worker. */
 export interface OrganisationBillingConfig {
-  /** The `BILLING` binding, or the local stand-in; null when neither is there. */
+  /** The `BILLING` binding, or the local billing Worker; null when neither is there. */
   readonly binding: OrganisationBillingBinding | null;
   /** The origin of `OSN_ISSUER_URL`; null when it is unset or not an http(s) URL. */
   readonly issuerOrigin: string | null;
@@ -123,14 +125,18 @@ export const billingRef = (issuerOrigin: string, orgId: string): string =>
  * only the `(organisation_id, queued_at)` pairs it read, leaves it for the
  * next pass.
  */
-export const queueBillingForgets = (db: DbService["db"], which: SQL | undefined, nowSec: number) =>
+export const queueBillingForgets = (
+  db: DbService["db"],
+  which: SQL | undefined,
+  at: Temporal.Instant,
+) =>
   db
     .insert(organisationBillingForgets)
     .select(
       db
         .select({
           organisationId: sql<string>`${organisations.id}`.as("organisation_id"),
-          queuedAt: bound(nowSec, organisationBillingForgets.queuedAt),
+          queuedAt: bound(toEpochSeconds(at), organisationBillingForgets.queuedAt),
           failedAt: bound(null, organisationBillingForgets.failedAt),
         })
         .from(organisations)
@@ -181,9 +187,9 @@ const forgetOne = (
   issuerOrigin: string,
   timeoutMs: number,
   row: Queued,
-  nowSec: number,
+  at: Temporal.Instant,
 ): Effect.Effect<Sent> => {
-  const ageHours = Math.max(0, Math.floor((nowSec - row.queuedAt) / 3_600));
+  const ageHours = Math.max(0, Math.floor(fromEpochSeconds(row.queuedAt).until(at).total("hours")));
   return Effect.tryPromise({
     try: () => binding.forget(billingRef(issuerOrigin, row.orgId)),
     catch: (cause) => cause,
@@ -244,11 +250,11 @@ const forgetOne = (
  */
 export const drainOrganisationBilling = (
   config: OrganisationBillingConfig,
-  options: { readonly nowSec?: number; readonly only?: string } = {},
+  options: { readonly now?: Temporal.Instant; readonly only?: string } = {},
 ): Effect.Effect<DrainResult, never, Db> =>
   Effect.gen(function* () {
     const { db } = yield* Db;
-    const nowSec = options.nowSec ?? Math.floor(Date.now() / 1_000);
+    const at = options.now ?? now();
     const q = organisationBillingForgets;
     const waiting = (failed: boolean, limit: number, alias: string) =>
       db
@@ -301,7 +307,7 @@ export const drainOrganisationBilling = (
 
     const sent = yield* Effect.forEach(
       rows,
-      (row) => forgetOne(binding, issuerOrigin, config.timeoutMs, row, nowSec),
+      (row) => forgetOne(binding, issuerOrigin, config.timeoutMs, row, at),
       { concurrency: CONCURRENCY },
     );
     const cleared = sent.filter((s) => s.outcome === "forgotten" || s.outcome === "none_held");
@@ -310,7 +316,12 @@ export const drainOrganisationBilling = (
       commitBatch(db, [
         ...(cleared.length > 0 ? [db.delete(q).where(stillQueued(cleared))] : []),
         ...(kept.length > 0
-          ? [db.update(q).set({ failedAt: nowSec }).where(stillQueued(kept))]
+          ? [
+              db
+                .update(q)
+                .set({ failedAt: toEpochSeconds(at) })
+                .where(stillQueued(kept)),
+            ]
           : []),
       ]),
     );
@@ -344,12 +355,12 @@ export interface QueueDrainResult extends DrainResult {
  */
 export const drainOrganisationBillingQueue = (
   config: OrganisationBillingConfig,
-  options: { readonly maxPasses: number; readonly nowSec?: number },
+  options: { readonly maxPasses: number; readonly now?: Temporal.Instant },
 ): Effect.Effect<QueueDrainResult, never, Db> =>
   Effect.gen(function* () {
     let total: QueueDrainResult = { ...NOTHING, passes: 0 };
     while (total.passes < options.maxPasses) {
-      const pass = yield* drainOrganisationBilling(config, { nowSec: options.nowSec });
+      const pass = yield* drainOrganisationBilling(config, { now: options.now });
       total = {
         called: total.called + pass.called,
         cleared: total.cleared + pass.cleared,

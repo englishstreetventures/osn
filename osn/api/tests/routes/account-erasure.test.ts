@@ -2,12 +2,20 @@ import { accounts, deletionJobs, oauthConsents, users } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import type { EmailService } from "@shared/email";
 import type { RateLimiterBackend } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
+import type { TSchema } from "typebox";
+import { Value } from "typebox/value";
 import { describe, it, expect, afterAll, beforeAll, vi } from "vitest";
 
+import { now, toEpochSeconds } from "../../src/lib/clock";
 import * as metrics from "../../src/metrics";
 import { type AccountErasureRateLimiters } from "../../src/routes/account-erasure";
+import {
+  accountDeletionConflictResponse,
+  accountDeletionPreviewResponse,
+} from "../../src/routes/auth/response-schemas";
 import { runHardDeleteSweep } from "../../src/services/account-erasure";
 import { createAuthService } from "../../src/services/auth";
 import {
@@ -25,6 +33,11 @@ import { holdQueries } from "../helpers/held-query";
 import { joinOrg } from "../helpers/join-org";
 import { createAccountErasureRoutes } from "../helpers/routes";
 import { mintStepUpToken } from "../helpers/step-up-session";
+
+function expectExactly(schema: TSchema, body: unknown): void {
+  expect(Value.Check(schema, body)).toBe(true);
+  expect(Value.Clean(schema, structuredClone(body))).toEqual(body);
+}
 
 let config: Awaited<ReturnType<typeof makeTestAuthConfig>>;
 
@@ -579,6 +592,15 @@ describe("POST /account/restore asks for an account_restore step-up", () => {
     expect(missing.status).toBe(403);
     expect(await missing.json()).toEqual({ error: "step_up_required" });
 
+    const garbled = await app.handle(
+      new Request("http://localhost/account/restore", {
+        method: "POST",
+        headers: { ...authed, "content-type": "application/json" },
+        body: "{not json",
+      }),
+    );
+    expect(garbled.status).toBe(400);
+
     const wrongPurpose = await restore(app, authed, {
       step_up_token: await stepUpFor(auth, profile.accountId, "account_delete", layer),
     });
@@ -710,7 +732,12 @@ describe("a handle held through the erasure routes", () => {
       }),
     );
     expect(
-      await runOn(layer, runHardDeleteSweep({ nowMs: (job!.hardDeleteAt + 1) * 1_000 })),
+      await runOn(
+        layer,
+        runHardDeleteSweep({
+          now: Temporal.Instant.fromEpochMilliseconds((job!.hardDeleteAt + 1) * 1_000),
+        }),
+      ),
     ).toEqual({ purged: 1 });
     const left = await runOn(
       layer,
@@ -763,7 +790,9 @@ describe("the organisations an account owns", () => {
 
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
-    const { open_actions } = (await res.json()) as { open_actions: OpenAction[] };
+    const body: unknown = await res.json();
+    expectExactly(accountDeletionPreviewResponse, body);
+    const { open_actions } = body as { open_actions: OpenAction[] };
     const of = (orgId: string) => open_actions.find((a) => a.organisation.id === orgId);
     expect(open_actions).toHaveLength(3);
     expect(of(withAdmin.id)).toEqual({
@@ -841,7 +870,9 @@ describe("the organisations an account owns", () => {
 
     const waiting = await attempt();
     expect(waiting.status).toBe(409);
-    const open = (await waiting.json()) as { error: string; open_actions: OpenAction[] };
+    const openBody: unknown = await waiting.json();
+    expectExactly(accountDeletionConflictResponse, openBody);
+    const open = openBody as { error: string; open_actions: OpenAction[] };
     expect(open.error).toBe("open_actions");
     expect(open.open_actions.map((a) => a.id)).toEqual([action]);
 
@@ -1067,7 +1098,7 @@ describe("the apps' open actions", () => {
     );
     expect(call!.body.profileIds).toEqual([p.profile.id]);
     expect(call!.body).not.toHaveProperty("accountId");
-    expect(call!.body.deletesAt).toBeGreaterThan(Math.floor(Date.now() / 1000) + 6 * 86_400);
+    expect(call!.body.deletesAt).toBeGreaterThan(toEpochSeconds(now()) + 6 * 86_400);
   });
 
   it("GET /account/deletion-preview counts the open invites and offers of every profile of the account", async () => {

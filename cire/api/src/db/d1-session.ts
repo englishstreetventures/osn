@@ -79,7 +79,8 @@ export function withD1Session<T>(session: D1QueryClient, body: () => T): T {
 
 /**
  * Open a fresh D1 session on `d1` and run `body` inside it. Called once per
- * Worker invocation (`fetch` and `scheduled`), wrapping the whole dispatch.
+ * request in `fetch`, once per sweep in `scheduled`, and in `queue` once per
+ * batch and once for each read that must see every write committed before it.
  *
  * `withSession()` is local object construction — no network — so this costs
  * nothing per request beyond the allocation.

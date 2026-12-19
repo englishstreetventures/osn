@@ -268,6 +268,13 @@ describe("renderTemplate", () => {
       audience: "owner",
       moneyGiftsUrl: "https://host.example.test/#/w/wed_1/registry/settings",
     },
+    "guest-address-confirmation": {
+      weddingName: "Ama & Jonah",
+      unsubscribeUrl: "https://api.example.test/api/guest-comms/unsubscribe?t=abc",
+      privacyNoticeUrl: "https://invite.example.test/privacy",
+      hostAdded: true,
+      confirmUrl: "https://api.example.test/api/guest-comms/confirm?t=def",
+    },
     "rsvp-change-digest": {
       weddingName: "Ama & Jonah",
       households: 2,
@@ -323,6 +330,16 @@ describe("renderTemplate", () => {
       expect(out.text.length).toBeGreaterThan(0);
       expect(out.html.length).toBeGreaterThan(0);
     }
+  });
+
+  it("says what language every email is in", () => {
+    const unnamed = (Object.keys(fixtures) as readonly EmailTemplate[]).filter(
+      (template) =>
+        !renderTemplate(template, fixtures[template]).html.startsWith(
+          '<!doctype html><html lang="en">',
+        ),
+    );
+    expect(unnamed).toEqual([]);
   });
 
   it("draws every button as the email page's one button", () => {

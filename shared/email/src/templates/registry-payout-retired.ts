@@ -37,7 +37,7 @@ const esc = (s: string): string =>
 const oneLine = (s: string): string => s.replaceAll(/[\r\n]+/g, " ");
 
 const wrap = (bodyHtml: string): string =>
-  `<!doctype html><html><body style="font-family:system-ui,-apple-system,sans-serif;color:#0a0a0a;max-width:480px;margin:0 auto;padding:24px;overflow-wrap:anywhere;word-break:break-word">${bodyHtml}</body></html>`;
+  `<!doctype html><html lang="en"><body style="font-family:system-ui,-apple-system,sans-serif;color:#0a0a0a;max-width:480px;margin:0 auto;padding:24px;overflow-wrap:anywhere;word-break:break-word">${bodyHtml}</body></html>`;
 
 function leadOf(data: RegistryPayoutRetiredData, wedding: string): string {
   const actor = data.actorName ?? "Another owner";

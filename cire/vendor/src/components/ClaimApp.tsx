@@ -118,6 +118,7 @@ function ClaimContent() {
                 <Notice tone="warn" alert>
                   {org().name} already has a directory listing, and an organisation can have only
                   one. Pick another organisation, or{" "}
+                  {/* oxlint-disable-next-line house/no-control-in-live-region -- cire/vendor renders no Dialog or Modal, so no open dialog leaves this control pressable behind it */}
                   <a class={proseLinkClass()} href={`/#/orgs/${encodeURIComponent(org().id)}`}>
                     edit {org().name}'s listing
                   </a>

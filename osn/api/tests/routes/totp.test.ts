@@ -2,6 +2,7 @@ import { base32Decode, deriveTotpCode } from "@shared/crypto/totp";
 import { Effect } from "effect";
 import { beforeAll, describe, expect, it } from "vitest";
 
+import { now } from "../../src/lib/clock";
 import { createAuthService, type AuthConfig } from "../../src/services/auth";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { createTestLayer } from "../helpers/db";
@@ -66,6 +67,20 @@ describe("POST /totp/enroll/begin", () => {
     expect(await res.json()).toEqual({ error: "step_up_required" });
   });
 
+  it("400s on a body that is not JSON, before it asks for a step-up token", async () => {
+    const { app, seed } = makeApp();
+    const { tokens } = await seed("r-g@example.com", "rtotpg");
+
+    const res = await app.handle(
+      json("/totp/enroll/begin", {
+        method: "POST",
+        body: "{not json",
+        headers: { authorization: `Bearer ${tokens.accessToken}` },
+      }),
+    );
+    expect(res.status).toBe(400);
+  });
+
   it("returns the secret once, with no-store, on a gated call", async () => {
     const { app, auth, svc, seed } = makeApp();
     const { profile, tokens } = await seed("r-b@example.com", "rtotpb");
@@ -105,7 +120,7 @@ describe("the enrol → confirm → status round trip", () => {
 
     const code = await deriveTotpCode(
       base32Decode(begun.totpSecret),
-      Math.floor(Date.now() / 1000 / STEP_SECONDS),
+      Math.floor(now().epochMilliseconds / 1000 / STEP_SECONDS),
     );
 
     const completed = await app.handle(
@@ -208,6 +223,25 @@ describe("DELETE /totp", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ disabled: false });
   });
+
+  it("400s on a body that is not JSON without spending the step-up token, and reads a blank body as no body", async () => {
+    const { app, auth, svc, seed } = makeApp();
+    const { profile, tokens } = await seed("r-h@example.com", "rtotph");
+    const stepUp = await svc(mintStepUpToken(auth, profile.accountId, "passkey", "totp_disable"));
+    const send = (body: string) =>
+      app.handle(
+        json("/totp", {
+          method: "DELETE",
+          body,
+          headers: { authorization: `Bearer ${tokens.accessToken}`, "x-step-up-token": stepUp },
+        }),
+      );
+
+    expect((await send("{not json")).status).toBe(400);
+    const blank = await send("  \n");
+    expect(blank.status).toBe(200);
+    expect(await blank.json()).toEqual({ disabled: false });
+  });
 });
 
 describe("GET /totp/status", () => {
@@ -261,7 +295,7 @@ describe("POST /step-up/totp/complete", () => {
       )
     ).json()) as { totpSecret: string };
     const secret = base32Decode(begun.totpSecret);
-    const nowStep = Math.floor(Date.now() / 1000 / STEP_SECONDS);
+    const nowStep = Math.floor(now().epochMilliseconds / 1000 / STEP_SECONDS);
 
     await app.handle(
       json("/totp/enroll/complete", {

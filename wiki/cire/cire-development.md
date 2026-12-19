@@ -23,7 +23,7 @@ related:
   - "[[commands]]"
   - "[[bundle-size-guards]]"
   - "[[cire-registry]]"
-last-reviewed: 2026-12-11
+last-reviewed: 2026-12-18
 ---
 
 # Cire development guide
@@ -47,9 +47,12 @@ contract every route sits behind.
 
 The platform shape is in [[backend-patterns]]. Cire's departures:
 
-- **`createApp` uses `aot: false`.** Elysia's ahead-of-time compilation builds
-  handlers with `new Function`, which Cloudflare Workers forbids. This is not a
-  tuning knob — the Worker fails to boot without it.
+- **The Worker ships a precompiled Elysia app.** Elysia 2 compiles routes with
+  `new Function` at runtime, which Cloudflare Workers forbids, so the cire stack
+  builds cire-api through Elysia's AOT plugin from `src/aot-capture.ts`, and
+  `bun run --cwd cire/api build` does the same through the shared bundle helper.
+  Wrangler's own build cannot serve this Worker. The rules and tests:
+  [[backend-patterns#Elysia AOT build on Workers]].
 - **POST routes pass a sentinel `parse` hook** (`{ parse: () => ({}) }`) and read
   `request.json()` by hand, so malformed JSON degrades to the schema's own 400
   rather than a framework parse error.
@@ -84,10 +87,13 @@ The platform shape is in [[backend-patterns]]. Cire's departures:
   `cire/host` or `cire/vendor`.
 - **Cloudflare bindings are typed from `wrangler types`** output
   (`worker-configuration.d.ts`); regenerate after any schema or binding change.
-- **Elysia 1.4 hooks are local by default.** An auth or gate plugin declares its
-  `resolve` and `onBeforeHandle` with `{ as: "scoped" }`. Without it they never
-  run in the parent app, and every request passes unauthenticated
-  (`cire/api/src/middleware/osn-auth.ts`).
+- **Elysia hooks are local by default.** An auth or gate plugin declares its
+  `derive` and `onBeforeHandle` with the `"plugin"` scope
+  (`.derive("plugin", …)`). Without it they never run in the parent app, and
+  every request passes unauthenticated (`cire/api/src/middleware/osn-auth.ts`).
+- **The error handler maps `NotFound` to `{ error: "Not found" }` 404** and
+  everything else to a 500. The log's `code` is the Elysia `HTTPError`'s own
+  lowercase code (`parse`, …) or `unknown`.
 - **The error handler in `createApp` answers with a generic body** and logs only
   the error's code, name and `_tag`, never `error.message`: `redact()` scrubs by
   object key, not inside a string, so a message could carry guest data past it.
@@ -143,11 +149,11 @@ on one fluent Elysia chain. Where a new route goes:
 
 | Where | What goes there |
 |---|---|
-| Before `originGuard` | A route no browser session authenticates, whose callers do not all send an allowed `Origin`: the CSP collector, the internal revoke back-channel, osn-api's two account-deletion calls and its account-export call (ARC, [[cire-auth#osn-api's ARC calls (account deletion)]]), the RSVP digest's stop link and the invite lookup. A global `onBeforeHandle` covers only what is mounted after it, so these skip the guard with no entry in `EXEMPT_PATHS` |
-| After the chain | The Stripe mounts: the Connect webhook, the upgrade routes and the platform webhook. The upgrade routes and the platform webhook share one upgrade service and mount together, only with both a Stripe client and the platform webhook secret (on a deployed tier, one that differs from the Connect secret): the early return skips both otherwise, since only that webhook grants what the routes sell. No type limit keeps the two webhooks here |
+| Before `originGuard` | A route no browser session authenticates, whose callers do not all send an allowed `Origin`: the CSP collector, the internal revoke back-channel, osn-api's two account-deletion calls and its account-export call (ARC, [[cire-auth#osn-api's ARC calls (account deletion)]]), the RSVP digest's stop link, guest email's unsubscribe and confirm links ([[cire-guest-comms#Links]]) and the invite lookup. A global `onBeforeHandle` covers only what is mounted after it, so these skip the guard with no entry in `EXEMPT_PATHS` |
+| After the chain | The Stripe Connect webhook and the upgrade routes. The upgrade routes mount wherever the `BILLING` binding is, and sell only with `WEDDING_UPGRADES_ENABLED` ([[cire-upgrades#Buying through the billing Worker]]). No type limit keeps the webhook here |
 | Anywhere else | Inside the chain, after the guard. A route that exists only under a setting mounts as `setting ? routes : new Elysia()`, as Connect onboarding does |
 
-The two Stripe webhooks sit after the guard and skip it by exact path instead —
+The Stripe webhook sits after the guard and skips it by exact path instead —
 [[cire-auth#CSRF origin guard]].
 
 **Every response the app builds carries `X-Content-Type-Options: nosniff`.**
@@ -161,9 +167,9 @@ route needs nothing for it. The Worker's own 503 (`misconfigured()` in
 itself. The realtime route answers before the app; its refusals have no body.
 `cire/api/tests/app.test.ts` checks one response of each kind.
 
-`createApp` returns `AnyElysia`. Nothing reads its route types, and the chain's
-inferred type names DTOs that the route modules do not export, which
-`declaration` (on in `shared/typescript-config/base.json`) refuses with TS4058.
+`createApp` returns `AnyElysia`. Nothing reads its route types, so
+`ReturnType<typeof createApp>` (in `worker-app.ts` and the tests) carries none
+of them.
 
 Two type limits apply to the chain:
 
@@ -181,9 +187,11 @@ Two type limits apply to the chain:
   `LSP` tool run `tsc` ([[agent-tooling#Code search]]), so they show the error
   while `typecheck` passes.
 
-`createApp` makes **69** chained calls, counting `.headers`.
-
 *Measured 2026-10-27 on TypeScript 7.1.0-beta and Bun 1.4.4 — the chain's own mounts repeated or cut in a scratch copy of `createApp`, checked with `node_modules/.bin/tsc -p cire/api --noEmit` and `bun run --cwd cire/api typecheck`*
+
+`createApp` makes **78** chained calls, counting `.headers`.
+
+*Measured 2026-12-16 — the calls on the chain in `cire/api/src/app.ts` counted; `node_modules/.bin/tsc -p cire/api --noEmit` on 7.1.0-beta reports no TS2589*
 
 ### Soft-deleted weddings
 
@@ -217,7 +225,7 @@ heaviest, sits in its own instance (`createOrganiserGiftExportRoutes`), where a
 tighter limiter (`giftExportLimiter`, 3 a minute) answers before the shared
 one: a gift download it refuses spends nothing from the shared allowance, and
 one it admits spends one of each, so an owner's exports stay at 10 a minute in
-all. Both count in memory, per Worker isolate. A new export joins the shared
+all. `GET …/rsvps` and `GET …/module-rows` spend the shared allowance too. Both count in memory, per Worker isolate. A new export joins the shared
 limiter; one that reads far more than the others adds a tighter limiter in
 front of it, the same way. A new one
 also needs a **row ceiling enforced in the read**, not after it: order in SQL
@@ -227,14 +235,15 @@ already read, sorted and built bounds the file but not the Worker. A display
 order that is not the stored key's text order goes into the `ORDER BY` with
 `displayRank` (`cire/api/src/lib/display-rank.ts`). `giftsCsv`
 (`services/gift-export.ts`), `budgetCsv`/`tasksCsv`
-(`services/planning-export.ts`) and `seatingCsv` (`services/seating-export.ts`)
-are the patterns, and their tests read the statements back to pin the row
+(`services/planning-export.ts`), `seatingCsv` (`services/seating-export.ts`),
+`answersCsv` (`services/rsvp-answers-view.ts`) and `cateringCsv`
+(`services/catering-export.ts`) are the patterns, and their tests read the statements back to pin the row
 count each read returns. A file a locked module's card offers also needs its
 count in `GET …/module-rows` and an entry in the portal's `LOCKED_EXPORTS`.
 
 **The whole-wedding archive** (`POST /api/organiser/weddings/:weddingId/archive`,
 `routes/wedding-archive.ts`, `services/wedding-archive.ts`) puts every export
-in one ZIP, with households, vendors, the gift list, every seating plan, the
+in one ZIP, the RSVP answers and catering files among them ([[cire-rsvp-questions#The files]]), with households, vendors, the gift list, every seating plan, the
 wedding's settings, the invitation and the R2 files the wedding holds, and a
 `manifest.json` written last. The host portal's page for it is
 `#/w/<weddingId>/settings/export`; osn-api's account export links there. Owner
@@ -243,13 +252,14 @@ start one. Its own limiter answers first (`archiveLimiter`, 10 a day per
 owner, in memory), then the shared one, which it spends too. What it keeps to:
 
 - **Every D1 read before the first byte.** `read()` runs each exporter and the
-  file list (29 statements for a wedding with every module filled, the gates
-  included, under D1's 50 a request on Workers Free); a failure is the route's
-  500. R2 objects are read while the archive streams, one per pull
+  file list (32 statements for a wedding with every module filled, the gates
+  included, under D1's 50 a request on Workers Free, and one more when the RSVP
+  answers or the catering file reached its ceiling, to count what it holds
+  uncut); a failure is the route's 500. R2 objects are read while the archive streams, one per pull
   (`highWaterMark: 0`), each whole before its entry is written; one that is
   missing or fails is left out and named in the manifest.
 
-  *Measured 2026-11-16 — `recordStatements` (`cire/api/tests/test-helpers.ts`) over one `POST …/archive` for a `fullWeddingStatements` wedding, signed in with an organiser-session cookie, on bun:sqlite*
+  *Measured 2026-12-15 — `recordStatements` (`cire/api/tests/test-helpers.ts`) over one `POST …/archive` for a `fullWeddingStatements` wedding, signed in with an organiser-session cookie, on bun:sqlite*
 
 - **R2 limits.** At most 900 objects (each read is one of the 1,000 calls to
   Cloudflare services an invocation may make) and 256 MiB of them (the portal
@@ -281,21 +291,20 @@ Platform conventions are in [[testing-patterns]]; the real-Chromium tier is in
   `cire/api/tests/services/import.test.ts`, and test-only support code sits
   there too (`cire/api/tests/test-helpers/`, `cire/host/tests/test-support/`).
   Cire's Miniflare-backed D1 tier is `cire/api/tests/db/d1-integration.test.ts`
-  and `migrate-wrapper.test.ts`, run on their own with
+  and `migrate-wrapper.test.ts`, and the Worker entry and guest email send tests
+  under `cire/api/tests/workerd/`, run on their own with
   `bun run --cwd cire/api test:d1`. The package's ordinary `test` script leaves
-  the first out with `--path-ignore-patterns`, as the vitest packages exclude
-  theirs by path, but workerd still boots there for the index, D1 session, query
-  error, R2 reconcile and Worker entry tests.
-- **Exercising the upgrade checkout locally** needs TWO `stripe listen`
-  forwarders, because there are two endpoints: `--forward-connect-to` for gift
-  events (which happen on a couple's connected account) and `--forward-to` for
-  the platform's own (an upgrade, where cire is the merchant). One `stripe
-  listen` prints ONE signing secret for everything it forwards, so locally
-  `STRIPE_WEBHOOK_SECRET` and `STRIPE_PLATFORM_WEBHOOK_SECRET` carry the same
-  value; deployed tiers have two dashboard endpoints and two different secrets.
-  The full command is in `wiki/cire/cire-upgrades.md`.
-- **Integration tests run against a local D1 via `wrangler dev` — do not mock the
-  database.**
+  out the first and the `workerd` folder with `--path-ignore-patterns`, as the
+  vitest packages exclude theirs by path, but workerd still boots there for the
+  index, D1 session, query error and R2 reconcile tests.
+- **Exercising the upgrade checkout locally** needs no Stripe account: `bun run
+  dev` starts the local billing Worker, which sells the upgrades through local
+  Stripe and posts each purchase change to cire-api's Bun server
+  ([[cire-upgrades#Local development]]). The gift webhook takes
+  `stripe listen --forward-connect-to`, whose signing secret goes in
+  `STRIPE_WEBHOOK_SECRET` ([[stripe-webhooks#Local development]]).
+- **Integration tests run against a local D1 in Miniflare (`bun run test:d1`) —
+  do not mock the database.**
 - **`*.ssr.test.tsx` renders an island through Solid's server build**, the way
   the guest site's Worker does before hydration (`@cire/invites` only, its `ssr`
   Vitest project: Node environment,
@@ -327,9 +336,45 @@ the editor finds it for test files (see [[testing-patterns#Rules]]).
 
 | Package | `tsconfig.json` (shipped source) | `tests/tsconfig.json` |
 |---|---|---|
-| `@cire/api` | The Worker: Workers types only, `lib` ES2023. Leaves out `src/local.ts` and `src/db/setup.ts`, the two files that only run under Bun | Adds `bun-types`; includes the tests and those two files |
-| `@cire/invites` | `lib` ES2022 + DOM, set in the file rather than inherited, which the browser floor in the root `.browserslistrc` implements (see [[frontend-patterns#Supported browsers]]) | `lib` ES2023, for `toSorted` and `toReversed` in tests; also includes `scripts/`, whose scripts (such as `scripts/favicon.ts`) are run by hand under Bun, never in the Worker |
+| `@cire/api` | The Worker: Workers types and `node` types (the `node:` modules `nodejs_compat` serves), never Bun's; `lib` ES2023 plus `ES2024.Collection` and `ESNext.TypedArrays`. Leaves out `src/local.ts`, `src/db/setup.ts` and `src/db/local-d1.ts`, which only run under Bun. `declaration` off ([[#Declaration output is off in cire-api]]) | Swaps `node` for `bun-types`; includes the tests, `src/local.ts`, `src/db/setup.ts` and `src/aot-globals.d.ts`; inherits `declaration` off |
+| `@cire/invites` | `lib` ES2022 + DOM, set in the file rather than inherited, which the browser floor in the root `.browserslistrc` implements (see [[frontend-patterns#Supported browsers]]) | `lib` ES2023, for `toSorted` and `toReversed` in tests; also includes `scripts/`, whose scripts (such as `scripts/favicon.ts` and `scripts/link-preview.ts`, `bun run link-preview`) are run by hand under Bun, never in the Worker |
 | `@cire/dietary`, `@cire/theme` | `lib` ES2022 and no ambient types, the guest site's floor (see [[#The guest site's packages]]) | `lib` ES2023 and `bun-types`, for `bun:test`, `node:fs` and `toSorted` in tests |
+
+No config adds `ESNext`, `ESNext.Date`, `ESNext.Intl` or `ESNext.Temporal` to `lib`: `Temporal` and its types come from `@shared/temporal`, and with no global type a `Temporal` used without the import fails type-check ([[dates-and-times#Types]]).
+
+### Declaration output is off in cire-api
+
+`cire/api/tsconfig.json` sets `declaration` and `declarationMap` to `false`
+over `shared/typescript-config/base.json`, and `tests/tsconfig.json` inherits
+it. Nothing imports cire-api's types, and no config in the repository emits
+(`noEmit` is on in `base.json`), so `declaration` would only add declaration
+diagnostics. With it on, `bun check` prints the inferred Elysia type of every
+exported route factory (`createUpgradeRoutes` and the other 72). Bun gives each
+checking task a fixed 3 MB of stack, and in some task orders printing one of
+those types runs past it: Bun reports `ran out of stack in <file>. This is a
+bug in Bun: errors in this file may be missing.` and exits 1. Which file depends
+on how Bun's threads reach the types, so the name moves between runs
+(`upgrade.ts`, `vendor-portal.ts`, `organiser-settings.ts`, `rsvp.ts`), and a
+run with fewer threads hits it more often. Before turning `declaration` back
+on, give the exported route factories explicit return types.
+
+With `declaration` on, `bun check --no-script --threads=2` in `cire/api` ran
+out of stack in **6, 11 and 13 runs of 30** in three sets; with it off, in
+**0 of 30** in each of three sets. A file holding only
+`export const probe = createUpgradeRoutes(db, o, d)` runs out of stack on every
+run with it on, `--threads=1` included, and passes with it off, at 107 KB of
+stack.
+
+*Measured 2026-12-16 — Bun 1.4.5 on macOS arm64; the on runs with
+`--declaration=true --declarationMap=true` added, the off runs on the branch's
+config or with `--declaration=false --declarationMap=false`; `--timing` prints
+the stack figure*
+
+CI's Type Check job runs both of its steps through
+[`scripts/surface-out-of-stack.sh`](../../scripts/surface-out-of-stack.sh):
+when Bun does not finish a file, for running out of stack or for code nested
+too deeply, the step fails with Bun's line in an annotation and in the job
+summary.
 
 ### The guest site's packages
 
@@ -394,8 +439,8 @@ What this does and does not catch:
 
 - A `Bun.*` call or a `bun:*` import in `cire/api` Worker source fails `check`.
   `process` and the Node globals do not: `@cloudflare/workers-types` declares
-  `process` as `any`, and `@elysiajs/cors` pulls in `@types/node` through
-  `undici-types`. So a `process.env` read at module load — empty on workerd at
+  `process` as `any`, and the tsconfig lists `node` in `types` for the
+  `node:` modules `nodejs_compat` provides. So a `process.env` read at module load — empty on workerd at
   deploy-time evaluation, see [[backend-patterns]] — is still a review rule, not a
   compiler one.
 - `node:crypto` imports type-check and run (`nodejs_compat`), but `Buffer` is
@@ -426,10 +471,11 @@ answer on portless hostnames rather than ports ([[devloop-urls]]).
 
 ```bash
 # Dev — cire API + guest + organiser, plus @osn/api (organiser sign-in needs the issuer)
+# and the billing Worker on local Stripe (https://billing.cire.localhost)
 bun run dev:cire
 bun run --cwd cire/invites dev       # guest site only    → https://invite.cire.localhost
 bun run --cwd cire/host dev          # organiser portal   → https://host.cire.localhost
-bun run --cwd cire/api dev           # API only (Bun.serve entry; wrangler via dev:wrangler)
+bun run --cwd cire/api dev           # API only (Bun.serve entry)
 
 # Test
 bun run --cwd cire/api test
@@ -458,8 +504,7 @@ Why, and how to squash the chain: `cire/db/README.md`.
 Organiser sign-in needs five values, read by `oidcConfigFromEnv`
 (`cire/api/src/lib/oidc.ts`) in the Worker and the Bun server alike:
 `OSN_ISSUER_URL`, `OSN_JWKS_URL`, `CIRE_API_ORIGIN`, `CIRE_OIDC_CLIENT_ID` and
-`CIRE_OIDC_CLIENT_SECRET`. `wrangler dev` reads the first four from
-`wrangler.toml` and the secret from `cire/api/.dev.vars`. `bun run dev:cire`
+`CIRE_OIDC_CLIENT_SECRET`. `bun run dev:cire`
 gets the issuer, the JWKS URL and `CIRE_API_ORIGIN` from `dev-env` (the
 worktree's own portless host), and the client id and secret from
 `cire/api/.env`; the Bun server (`src/local.ts`) takes the issuer's own JWKS
@@ -474,7 +519,7 @@ its stack sets every value, against its own osn-api
 
 Local mail goes to the in-memory recorder. To read it in an inbox instead, run
 the Resend emulator and set `RESEND_API_KEY` and `RESEND_API_URL` in
-`cire/api/.env` (Bun) or `cire/api/.dev.vars` (`wrangler dev`): [[email#Local emulation]].
+`cire/api/.env`: [[email#Local emulation]].
 
 ### Picturing the signed-in portal
 
@@ -578,7 +623,8 @@ the chain still has it. This works only for a nullable column or one with a
 `DEFAULT`: every insert the Worker sends leaves the column out, and SQLite fills
 it with NULL or the default. A `NOT NULL` column with no default cannot be
 retired this way, since each insert would fail, and needs its own plan; the same
-test fails on one. The drop comes once the first release is in production:
+test fails on one. A whole table goes the same way, listed in `UNDECLARED_TABLES`
+there; no insert names it, so its columns need no default. The drop comes once the first release is in production:
 `db:generate --custom`, then `DROP INDEX` and `DROP COLUMN` as above.
 `tasks.assigned_host_id` is the example: `0091_task_assignees.sql` keeps it, and
 englishstreetventures/osn#1636 drops it.
@@ -593,7 +639,12 @@ the migration can serve, drops the trigger and makes the column refuse NULL.
 `20261026040620_seating_plans.sql` is the example (`seating_tables_adopt_plan`,
 `seating_assignments_adopt_plan`), `migration-20261026040620.test.ts` replays
 the old Worker's statements against it, and englishstreetventures/osn#1658
-drops the triggers.
+drops the triggers. A rebuild of `seating_tables` or `seating_assignments`
+then carries every column `20261218011039_seating_floor.sql` added (`kind`,
+`x_cm`, `y_cm`, `rotation`, `seats_a`, `renumber_token`, `seat`, with their
+named CHECKs) and re-creates its triggers: the `layout_known` pair, the two
+`one_per_chair` guards and `move_drops_chair`. Dropping a table drops its
+triggers, and nothing else holds one chair to one guest.
 
 **A table nothing cascades from may be rebuilt by hand.** The rule against a
 copy-and-swap guards the tables whose `DROP` would cascade. A leaf table, one

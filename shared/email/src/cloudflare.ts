@@ -1,3 +1,4 @@
+import { Temporal } from "@shared/temporal";
 import { Effect, Layer } from "effect";
 
 import {
@@ -118,7 +119,7 @@ export const makeCloudflareEmailLive = (
   return Layer.succeed(EmailService, {
     send: (input) =>
       Effect.gen(function* () {
-        const started = Date.now();
+        const started = Temporal.Now.instant().epochMilliseconds;
 
         const rendered = yield* Effect.try({
           try: () => renderTemplate(input.template, input.data),
@@ -127,12 +128,20 @@ export const makeCloudflareEmailLive = (
           Effect.withSpan("email.render", { attributes: { template: input.template } }),
           Effect.tap(() =>
             Effect.sync(() =>
-              metricEmailRenderDuration((Date.now() - started) / 1000, input.template, "ok"),
+              metricEmailRenderDuration(
+                (Temporal.Now.instant().epochMilliseconds - started) / 1000,
+                input.template,
+                "ok",
+              ),
             ),
           ),
           Effect.tapError(() =>
             Effect.sync(() =>
-              metricEmailRenderDuration((Date.now() - started) / 1000, input.template, "error"),
+              metricEmailRenderDuration(
+                (Temporal.Now.instant().epochMilliseconds - started) / 1000,
+                input.template,
+                "error",
+              ),
             ),
           ),
         );
@@ -175,20 +184,32 @@ export const makeCloudflareEmailLive = (
 
         if (response.status === 429) {
           metricEmailSendAttempt(input.template, "rate_limited");
-          metricEmailSendDuration((Date.now() - started) / 1000, input.template, "rate_limited");
+          metricEmailSendDuration(
+            (Temporal.Now.instant().epochMilliseconds - started) / 1000,
+            input.template,
+            "rate_limited",
+          );
           return yield* Effect.fail(new EmailError({ reason: "rate_limited" }));
         }
 
         if (!response.ok) {
           metricEmailSendAttempt(input.template, "failed");
-          metricEmailSendDuration((Date.now() - started) / 1000, input.template, "failed");
+          metricEmailSendDuration(
+            (Temporal.Now.instant().epochMilliseconds - started) / 1000,
+            input.template,
+            "failed",
+          );
           return yield* Effect.fail(
             new EmailError({ reason: "dispatch_failed", cause: { status: response.status } }),
           );
         }
 
         metricEmailSendAttempt(input.template, "sent");
-        metricEmailSendDuration((Date.now() - started) / 1000, input.template, "sent");
+        metricEmailSendDuration(
+          (Temporal.Now.instant().epochMilliseconds - started) / 1000,
+          input.template,
+          "sent",
+        );
       }).pipe(Effect.withSpan("email.send", { attributes: { template: input.template } })),
   });
 };

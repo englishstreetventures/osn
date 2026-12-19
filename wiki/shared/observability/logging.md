@@ -8,7 +8,7 @@ related:
   - "[[tracing]]"
   - "[[metrics]]"
 packages: ["@shared/observability"]
-last-reviewed: 2026-12-11
+last-reviewed: 2026-12-15
 ---
 
 # Logging
@@ -116,7 +116,7 @@ there by hand.
 - User PII fields that exist in the schema: `email`, `handle`, `displayName`
 - Billing: the provider's `secretKey` and `webhookSecret`, and the Stripe customer fields an invoice, a Checkout session or a customer object carries into the Worker — `customer_details`, `customer_address`, `customer_email`, `customer_name`, `customer_phone`, `customer_shipping`, `customer_tax_ids`, `address`, `tax_ids` ([[billing]]). Matching is exact-key, so `address` also scrubs any other object's `address`
 - TOTP: `totpSecret`, `otpauthUri` and `secretCiphertext` (+ snake_case). A TOTP secret cannot be stored as a hash ([[totp]]), so the raw secret, the `otpauth://` URI and the ciphertext column are all on the list: a log sink holding both the ciphertext and the Worker's key would join two trust domains the code keeps apart
-- Cire: `publicId` / `public_id`, which on `families` is the family claim code, a credential exchanged for a session rather than a public id ([[cire-auth]]), and `dietary` / `dietaryPresets`, free text or presets alike: both can reveal religion or health, and a structured value is not anonymous
+- Cire: `publicId` / `public_id`, which on `families` is the family claim code, a credential exchanged for a session rather than a public id ([[cire-auth]]), and `dietary` / `dietaryPresets`, free text or presets alike: both can reveal religion or health, and a structured value is not anonymous; and `textValue` / `text_value`, a guest's free-text answer to a couple's question ([[cire-rsvp-questions]]), for the same reason
 
 ### Why these keys and not others
 

@@ -34,6 +34,31 @@ describe("clockReaches", () => {
     expect(nodeFailures.some((f) => f.startsWith("node: Date() is"))).toBe(true);
     expect(nodeFailures.some((f) => f.startsWith("node: Date.now() is"))).toBe(false);
   });
+
+  test("sees a Bun clock that moves Date but not Temporal.Now", () => {
+    const env = baseEnv(process.env, Date.now());
+    env["BUN_OPTIONS"] =
+      `--preload ${resolve(import.meta.dirname, "support/temporal-out-of-reach.mjs")}`;
+    const bunFailures = clockReaches(env).filter((f) => f.startsWith("bun:"));
+    expect(bunFailures.some((f) => f.startsWith("bun: Temporal.Now.instant() is"))).toBe(true);
+    expect(bunFailures.some((f) => f.startsWith("bun: Temporal.Now.zonedDateTimeISO() is"))).toBe(
+      true,
+    );
+    expect(bunFailures.some((f) => f.startsWith("bun: Temporal.Now.plainDateTimeISO() is"))).toBe(
+      true,
+    );
+    expect(bunFailures.some((f) => f.startsWith("bun: Date.now() is"))).toBe(false);
+  });
+
+  test("sees a Bun clock that moves Temporal.Now.instant() but not plainDateTimeISO()", () => {
+    const env = baseEnv(process.env, Date.now());
+    env["BUN_OPTIONS"] =
+      `--preload ${resolve(import.meta.dirname, "support/temporal-out-of-reach.mjs")}`;
+    env["TEMPORAL_NOW_OUT_OF_REACH"] = "plainDateTimeISO";
+    expect(clockReaches(env).filter((f) => f.startsWith("bun:"))).toEqual([
+      expect.stringMatching(/^bun: Temporal\.Now\.plainDateTimeISO\(\) is \d+$/),
+    ]);
+  });
 });
 
 describe("pulseKeysRegistered", () => {
@@ -42,7 +67,7 @@ describe("pulseKeysRegistered", () => {
     const dbPath = join(dir, "osn.db");
     const sqlite = new Database(dbPath);
     try {
-      applySchema(sqlite);
+      sqlite.transaction(() => applySchema(sqlite))();
       sqlite.run(
         "INSERT INTO service_accounts (service_id, allowed_scopes, created_at, updated_at) VALUES ('pulse-api', 'graph:read', 0, 0)",
       );

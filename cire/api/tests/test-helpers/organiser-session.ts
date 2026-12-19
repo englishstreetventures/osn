@@ -13,17 +13,24 @@ import { organiserSessionService } from "../../src/services/organiser-session";
  * sign-in flow. `auth-oidc.test.ts` covers that flow and the `Set-Cookie` it
  * ends in.
  */
-export function seedOrganiserSession(db: Db, osnProfileId: string): Promise<string> {
+export function seedOrganiserSession(
+  db: Db,
+  osnProfileId: string,
+  displayName: string | null = "Organiser",
+): Promise<string> {
   return Effect.runPromise(
     organiserSessionService
-      .create({
-        osnProfileId,
-        osnSub: `pw_${osnProfileId}`,
-        email: `${osnProfileId}@example.test`,
-        handle: osnProfileId,
-        displayName: "Organiser",
-        avatarUrl: null,
-      })
+      .create(
+        {
+          osnProfileId,
+          osnSub: `pw_${osnProfileId}`,
+          email: `${osnProfileId}@example.test`,
+          handle: osnProfileId,
+          displayName,
+          avatarUrl: null,
+        },
+        new Date(),
+      )
       .pipe(
         Effect.provideService(DbService, db),
         Effect.map((session) => session.token),

@@ -89,9 +89,9 @@ export function ShellNotices() {
             )}
           </Show>
           <Show when={signedOut()}>
-            <Notice tone="info" size="sm" alert>
+            <Notice tone="info" size="sm">
               <div class="flex flex-wrap items-center justify-between gap-2">
-                <span>You've been signed out.</span>
+                <span role="alert">You've been signed out.</span>
                 <Button
                   variant="secondary"
                   size="sm"

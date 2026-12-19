@@ -1,7 +1,9 @@
 import { describe, expect, it } from "bun:test";
 
 import {
+  ACCOUNT_EMAIL_NOTICE,
   GUEST_EMAIL_CONSENT,
+  guestMailbox,
   isValidGuestEmail,
   MAX_GUEST_EMAIL_LENGTH,
   ORGANISER_EMAIL_ATTESTATION,
@@ -68,6 +70,40 @@ describe("isValidGuestEmail refuses", () => {
     expect(isValidGuestEmail("ada@example..com")).toBe(false);
     expect(isValidGuestEmail("ada@.example.com")).toBe(false);
     expect(isValidGuestEmail("ada@example.com.")).toBe(false);
+  });
+
+  it.each([
+    [".ada"],
+    ["ada."],
+    ["a..da"],
+    ["."],
+    [".."],
+    [".+wedding"],
+    ["ada.+wedding"],
+    ["a..da+wedding"],
+    ["ada+.wedding"],
+    ["ada+wedding."],
+    ["ada+a..b"],
+    ["ada+."],
+    ["ada+.."],
+    ["+.wedding"],
+    ["ada+one.+two"],
+    ["ada+one+.two"],
+  ])("a stray dot in the name or in a tag: %s", (local) => {
+    expect(isValidGuestEmail(`${local}@example.com`)).toBe(false);
+  });
+});
+
+describe("isValidGuestEmail admits", () => {
+  it.each([
+    ["a.d.a@example.com"],
+    ["a.d.a+w.e.d@example.com"],
+    ["ada+wedding+more@example.com"],
+    ["ada+@example.com"],
+    ["+wedding@example.com"],
+    ["!#$%&'*/=?^_`{|}~-@example.com"],
+  ])("%s", (address) => {
+    expect(isValidGuestEmail(address)).toBe(true);
   });
 });
 
@@ -142,9 +178,39 @@ describe("the consent wordings", () => {
     );
   });
 
-  it("never lets the two versions be confused", () => {
+  it("pins the account-email notice to its version", () => {
+    expect(ACCOUNT_EMAIL_NOTICE.version).toBe("account-email-2026-12-15");
+    expect(ACCOUNT_EMAIL_NOTICE.text).toBe(
+      "Once linked, this wedding’s emails go to your musubi account’s email address instead of any address saved on this invite.",
+    );
+  });
+
+  it("never lets the versions be confused", () => {
+    expect(ACCOUNT_EMAIL_NOTICE.version.startsWith("account-")).toBe(true);
     expect(GUEST_EMAIL_CONSENT.version).not.toBe(ORGANISER_EMAIL_ATTESTATION.version);
     expect(GUEST_EMAIL_CONSENT.version.startsWith("guest-")).toBe(true);
     expect(ORGANISER_EMAIL_ATTESTATION.version.startsWith("organiser-")).toBe(true);
+  });
+});
+
+describe("guestMailbox", () => {
+  it.each([
+    ["ada@example.test", "ada@example.test"],
+    ["ada+wedding@example.test", "ada+wedding@example.test"],
+    ["a.d.a@example.test", "a.d.a@example.test"],
+    ["ada+wedding@outlook.com", "ada@outlook.com"],
+    ["ada+a+b@proton.me", "ada@proton.me"],
+    ["a.d.a+x@hotmail.com", "a.d.a@hotmail.com"],
+    ["ada+x@live.com", "ada@live.com"],
+    ["ada+x@fastmail.com", "ada@fastmail.com"],
+    ["ada+x@protonmail.com", "ada@protonmail.com"],
+    ["ada+x@outlook.co.uk", "ada+x@outlook.co.uk"],
+    ["a.d.a+x@gmail.com", "ada@gmail.com"],
+    ["a.da@googlemail.com", "ada@gmail.com"],
+    ["a.da@mail.gmail.com", "a.da@mail.gmail.com"],
+    ["+tag@fastmail.com", "+tag@fastmail.com"],
+    ["..@gmail.com", "..@gmail.com"],
+  ])("reads %s as %s", (address, mailbox) => {
+    expect(guestMailbox(address)).toBe(mailbox);
   });
 });

@@ -7,6 +7,7 @@ import {
   resolveBareRefs,
   sortKeys,
   stripComponentIds,
+  stripElysiaKeys,
   stripRedundantNullable,
   stripVoidContent,
 } from "../src/normalize";
@@ -167,6 +168,46 @@ describe("excludePaths", () => {
 
   it("tolerates a document with no `paths`", () => {
     expect(() => excludePaths({ openapi: "3.1.0" }, [/./])).not.toThrow();
+  });
+});
+
+describe("stripElysiaKeys", () => {
+  it("drops Elysia 2's internal `~` keys from every schema, which no OpenAPI tool reads", () => {
+    const doc = {
+      paths: {
+        "/x": {
+          get: {
+            parameters: [
+              { schema: { anyOf: [{ type: "number" }, { type: "string" }], "~elyTyp": 1 } },
+            ],
+          },
+        },
+      },
+      components: { schemas: { A: { type: "array", items: { type: "string" }, "~elyTyp": 7 } } },
+    };
+    stripElysiaKeys(doc);
+    expect(doc).toEqual({
+      paths: {
+        "/x": {
+          get: { parameters: [{ schema: { anyOf: [{ type: "number" }, { type: "string" }] } }] },
+        },
+      },
+      components: { schemas: { A: { type: "array", items: { type: "string" } } } },
+    });
+  });
+
+  it("keeps a property named with a `~`, and cleans the schema under it", () => {
+    const doc = {
+      type: "object",
+      properties: { "~name": { type: "string", "~elyTyp": 3 } },
+      patternProperties: { "^~": { type: "string", "~elyTyp": 3 } },
+    };
+    stripElysiaKeys(doc);
+    expect(doc).toEqual({
+      type: "object",
+      properties: { "~name": { type: "string" } },
+      patternProperties: { "^~": { type: "string" } },
+    });
   });
 });
 

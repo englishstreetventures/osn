@@ -7,11 +7,12 @@ import {
   createArcToken,
   clearPublicKeyCache,
 } from "@shared/crypto";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Logger } from "effect";
-import { Elysia } from "elysia";
 import { describe, it, expect, beforeEach, afterEach, beforeAll, vi } from "vitest";
 
+import { now as clockNow, toDbDate, toEpochSeconds } from "../../src/lib/clock";
 import { osnLoggerLayer } from "../../src/observability";
 import { createInternalGraphRoutes } from "../../src/routes/graph-internal";
 import { createAuthService } from "../../src/services/auth";
@@ -52,7 +53,7 @@ describe("internal graph routes (ARC-protected)", () => {
   ): Promise<{ token: string; keyPair: CryptoKeyPair; keyId: string }> {
     const kp = await generateArcKeyPair();
     const pubJwk = await exportKeyToJwk(kp.publicKey);
-    const now = new Date();
+    const now = toDbDate(clockNow());
     const keyId = crypto.randomUUID();
 
     await runWithLayer(
@@ -205,9 +206,9 @@ describe("internal graph routes (ARC-protected)", () => {
         1,
       );
 
-      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
       try {
-        vi.setSystemTime(Date.now() + 2_000);
+        vi.setSystemTime(clockNow().epochMilliseconds + 2_000);
         const res = await app.handle(
           new Request("http://localhost/graph/internal/either-blocked?profileA=a&profileB=b", {
             headers: { Authorization: `ARC ${expiredToken}` },
@@ -716,7 +717,7 @@ describe("internal graph routes (ARC-protected)", () => {
             try: () =>
               db
                 .update(accounts)
-                .set({ deletedAt: Math.floor(Date.now() / 1000) })
+                .set({ deletedAt: toEpochSeconds(clockNow()) })
                 .where(eq(accounts.id, accountId)),
             catch: (e) => e,
           });
@@ -840,7 +841,7 @@ describe("internal graph routes (ARC-protected)", () => {
             try: () =>
               db
                 .update(accounts)
-                .set({ deletedAt: Math.floor(Date.now() / 1000) })
+                .set({ deletedAt: toEpochSeconds(clockNow()) })
                 .where(eq(accounts.id, accountId)),
             catch: (e) => e,
           });
@@ -1039,7 +1040,7 @@ describe("internal graph routes (ARC-protected)", () => {
             try: () =>
               db
                 .update(accounts)
-                .set({ deletedAt: Math.floor(Date.now() / 1000) })
+                .set({ deletedAt: toEpochSeconds(clockNow()) })
                 .where(eq(accounts.id, accountId)),
             catch: (e) => e,
           });
@@ -1208,7 +1209,7 @@ describe("internal graph routes (ARC-protected)", () => {
               try: () =>
                 db
                   .update(accounts)
-                  .set({ deletedAt: Math.floor(Date.now() / 1000) })
+                  .set({ deletedAt: toEpochSeconds(clockNow()) })
                   .where(eq(accounts.id, rows[0]!.accountId)),
               catch: (e) => e,
             });
@@ -1423,7 +1424,7 @@ describe("internal graph routes (ARC-protected)", () => {
             try: () =>
               db
                 .update(accounts)
-                .set({ deletedAt: Math.floor(Date.now() / 1000) })
+                .set({ deletedAt: toEpochSeconds(clockNow()) })
                 .where(eq(accounts.id, accountId)),
             catch: (e) => e,
           });
@@ -1940,32 +1941,6 @@ describe("internal graph routes (ARC-protected)", () => {
       expect(JSON.stringify(lines)).not.toContain(keyId);
     });
 
-    it("names the route's pattern on its failure line when served without compilation", async () => {
-      const withSqlite = createTestLayerWithSqlite();
-      layer = withSqlite.layer;
-      const lines: LogLine[] = [];
-      const dynamic = new Elysia({ aot: false }).use(
-        createInternalGraphRoutes(layer, undefined, SECRET, keepLines(lines)),
-      );
-      const { keyId } = await setupArcService("revoke-dynamic-svc", "graph:read");
-      withSqlite.sqlite.run(
-        "CREATE TRIGGER refuse_key_revoke BEFORE UPDATE ON service_account_keys BEGIN SELECT RAISE(ABORT, 'refused by test'); END;",
-      );
-
-      const res = await dynamic.handle(
-        new Request(`http://localhost/graph/internal/service-keys/${keyId}`, {
-          method: "DELETE",
-          headers: { Authorization: `Bearer ${SECRET}` },
-        }),
-      );
-
-      expect(res.status).toBe(500);
-      expect(errorLines(lines).map((line) => line.annotations["route"])).toEqual([
-        "/graph/internal/service-keys/:keyId",
-      ]);
-      expect(JSON.stringify(lines)).not.toContain(keyId);
-    });
-
     it("answers 404 for a key id that matches no key", async () => {
       const res = await app.handle(
         new Request("http://localhost/graph/internal/service-keys/no-such-key", {
@@ -2120,8 +2095,8 @@ describe("internal graph routes (ARC-protected)", () => {
 
   describe("PUT /graph/internal/service-scopes/:serviceId", () => {
     const SECRET = "test-internal-secret";
-    const OLD = new Date(1_700_000_000_000);
-    const nowSecs = () => Math.floor(Date.now() / 1000);
+    const OLD = toDbDate(Temporal.Instant.fromEpochMilliseconds(1_700_000_000_000));
+    const nowSecs = () => toEpochSeconds(clockNow());
 
     beforeEach(() => {
       app = createInternalGraphRoutes(layer, undefined, SECRET);
@@ -2315,7 +2290,7 @@ describe("internal graph routes (ARC-protected)", () => {
 
     it("counts a key as live until the second its expiry names", async () => {
       const at = 1_800_000_000;
-      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
       try {
         vi.setSystemTime(at * 1000);
         await seedService("scopes-ends-now-svc", "graph:read", [

@@ -24,8 +24,10 @@ related:
   - "[[data-map]]"
   - "[[dpia/cire-guest-data]]"
   - "[[cire-rsvp-changes]]"
+  - "[[cire-guest-comms]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-05
+  - "[[cire-rsvp-questions]]"
+last-reviewed: 2026-12-17
 ---
 
 # Cire
@@ -46,7 +48,7 @@ Cire is a digital wedding invite: an animated guest-facing site plus an organise
 
 Dev hosts are the portless names, branch-prefixed in a linked worktree — see [[devloop-urls]].
 
-Note: `@cire/api` runs Elysia with `aot: false` — Elysia's ahead-of-time compilation builds handlers via `new Function`, which Cloudflare Workers forbids. Organiser auth is cire's own `osnAuth()` resolve (`cire/api/src/middleware/osn-auth.ts`): the organiser session cookie first, then an OSN access token verified by `@shared/osn-auth-client`'s `extractClaims` (see [[cire-auth]]).
+Note: cire-api ships an Elysia app compiled at build time, since Elysia compiles routes with `new Function` at runtime and Cloudflare Workers forbids it ([[backend-patterns#Elysia AOT build on Workers]]). Organiser auth is cire's own `osnAuth()` resolve (`cire/api/src/middleware/osn-auth.ts`): the organiser session cookie first, then an OSN access token verified by `@shared/osn-auth-client`'s `extractClaims` (see [[cire-auth]]).
 
 ## Auth model (summary)
 
@@ -61,7 +63,7 @@ Two separate systems by design — full contract in [[cire-auth]]:
 
 ## Guest + organiser features (shipped by 2026-07-22)
 
-- **Per-section invite theming (#152)** — organisers theme each invite section with a bounded set of fonts + colours (migration `0014`). The allowlist is CSS-injection-safe: only known font keys and validated colour values reach the rendered styles, so a malicious value can't break out into arbitrary CSS. The colour validator's single source of truth is the zero-dependency `@cire/theme` package (`isSafeCssColor`) — `cire/api` validates at write time and `cire/invites` re-checks at render time from the same definition. A shared **scoped token bridge** (`sectionTokenBridge`, 2026-07-09) re-points the guest site's Tailwind tokens at the validated `--invite-*` vars per section, so the theme reaches every descendant (event-card buttons, hover states, the RSVP/details modals). This fixed the reported "details theme only changed the header" bug. Migration `0028` made the last hardcoded guest-facing copy editable (events-section eyebrow/heading + the post-claim welcome greeting), and the guest tab `<title>` follows the couple's hero title. Full contract in [[cire-invite-builder]].
+- **Per-section invite theming (#152)** — organisers theme each invite section with a bounded set of fonts + colours (migration `0014`). The allowlist is CSS-injection-safe: only known font keys and validated colour values reach the rendered styles, so a malicious value can't break out into arbitrary CSS. The colour validator's single source of truth is the zero-dependency `@cire/theme` package (`isSafeCssColor`) — `cire/api` validates at write time and `cire/invites` re-checks at render time from the same definition. A shared **scoped token bridge** (`sectionTokenBridge`, 2026-07-09) re-points the guest site's Tailwind tokens at the validated `--invite-*` vars per section, so the theme reaches every descendant (event-card buttons, hover states, the RSVP/details modals). This fixed the reported "details theme only changed the header" bug. Migration `0028` made the last hardcoded guest-facing copy editable (events-section eyebrow/heading + the post-claim welcome greeting), and the guest tab `<title>` follows the couple's hero title. A shared invite link unfurls as a card with that title and the couple's hero photo, or a fixed wax-seal image when there is none. Full contract in [[cire-invite-builder]].
 - **Google Maps Embed preview (#146)** — venue/location previews use the Maps Embed API, key-optional with a CSS-card fallback when no key is set (same graceful-degradation pattern as Turnstile and the optional email).
 - **Turnstile bot protection (#154)** — the guest claim is gated by Cloudflare Turnstile, key-optional and fail-closed; **inert until a widget is created**. RSVP carries no challenge, since the claim already gates it. See [[turnstile]].
 - **Organiser Security / Devices section (#155)** — the portal's `SecurityPanel` ("Your devices & passkeys") links to Musubi instead of mounting `@osn/auth-ui`'s `PasskeysView`. Passkeys are bound to `musubi.social`, so `host.cireweddings.com` cannot run the ceremony, and under the OIDC redirect the portal holds no OSN token to manage them with. "Manage on musubi" opens Musubi's Settings → Security (`/settings#security`) in a new tab, and says that signing out of Cire leaves the Musubi account signed in. See [[passkey-primary]], [[sessions]].
@@ -73,6 +75,7 @@ Two separate systems by design — full contract in [[cire-auth]]:
 - `wedding_hosts(wedding_id, osn_profile_id, role, …)` (#148) holds every organiser's **seat**, unique per `(wedding_id, osn_profile_id)`. A wedding's owners are its seats with role `owner` — it can have several, all equal, counted towards the 50-seat cap, and always at least one: the seat routes refuse to remove or demote the last owner, and an OSN account's erasure deletes a wedding its removal leaves with no owner, in the same batch (migration `0076` moved ownership here from the dropped `weddings.owner_osn_profile_id`). The profile id is an opaque `usr_*` string — **no cross-DB FK** (cire's D1 and OSN's DB are separate databases). See [[cire-auth#Equal owners]].
 - `weddings.deleted_at` + `deleted_by_osn_profile_id` (migration `0077`) make a wedding **soft-deleted**: an owner's delete sets them, or an account erasure (naming the profile whose owner seat went, until the erasure's last call clears it), and from that moment the wedding is hidden from every guest, vendor and co-host path. Any owner can restore it for 7 days; then the daily purge hard-deletes the row (at once, for a deleted wedding with no owner left to restore it) and, by FK cascade, every child, and reaps the R2 objects those rows name. See [[cire-auth#Soft-deleted weddings]].
 - A **plus-one** is an ordinary `guests` row whose `plus_one_of_guest_id` names the guest who brought them; `guests.plus_one_allowed` is the organiser's permission (migration 0066). The household names them on the invite; the change pipeline never matches one. See [[cire-plus-ones]].
+- `rsvp_questions` and `rsvp_question_options` hold what a couple asks guests with the RSVP, per event, a meal choice among them; `rsvp_answers` holds a guest's answers and `rsvp_household_answers` a household's (migration `20261215031733_rsvp_questions`). The couple reads an answer only while its reply attends and holds consent that covers answers, and a no deletes the guest's answers there. See [[cire-rsvp-questions]]. Two triggers a column hold `rsvps.status` and `rsvps.consent_source` to their values (migration `20261215092243_rsvp_value_sets`).
 - `rsvp_changes` logs each household RSVP change (ids, kind, time; `seq` AUTOINCREMENT cursor; cascades with the household and wedding, purged at 90 days) and each organiser status-only save, naming the organiser (migration 0084; read by nothing that tells organisers about changes), and `host_rsvp_notices` keeps each organiser's read marker and digest switch per wedding (migration 0068). See [[cire-rsvp-changes]].
 - `guest_account_links` records the optional per-invitee OSN link: `guest_id`/`family_id`/`wedding_id` (cascade FKs) + opaque `osn_account_id` / `osn_profile_id` (no cross-DB FK). See [[cire-auth]].
 - **No bootstrap owner / no boot gate (#156).** Earlier builds seeded a demo wedding `wed_bootstrap` and gated the whole Worker on a `BOOTSTRAP_OWNER_PROFILE_ID` env var (`ensureBootstrapOwner` threw → 503 in any deployed tier until a real `usr_*` owner was set). That entire mechanism is **removed**: migration `0015_drop_bootstrap_wedding.sql` deletes the demo wedding, the env var + `ensureBootstrapOwner` + `resolveBootstrapOwnerProfileId` are gone, and a freshly signed-in account gets `GET /api/organiser/weddings → 200 {weddings: []}` and creates its first wedding. (Migration `0006_multi_tenant.sql` still uses the `__keep_*` snapshot/restore pattern for the multi-tenant scaffold — DROP TABLE under enforced FKs fires ON DELETE CASCADE into children on D1, verified by testing.)
@@ -80,13 +83,14 @@ Two separate systems by design — full contract in [[cire-auth]]:
 ## Local dev
 
 ```bash
-bun run dev:cire   # @cire/api + @cire/invites + @cire/host + @osn/api
+bun run dev:cire   # @cire/api + @cire/invites + @cire/host + @osn/api + the local billing Worker
 ```
 
 `@osn/api` is included because organiser sign-in redirects to the OSN issuer. Every
 surface answers on its portless host rather than a port, and the `dev-env` launcher
 derives each app's view of its siblings from its own hostname — so a worktree's portal
-always talks to that worktree's API. See [[devloop-urls]].
+always talks to that worktree's API. See [[devloop-urls]]. The billing Worker runs
+against a local Stripe and moves no money ([[billing-worker#Running it locally]]).
 
 Local sign-in also needs an `oauth_clients` row in the local OSN D1 and
 `CIRE_OIDC_CLIENT_SECRET` in `cire/api/.dev.vars`. Without them `/api/auth/oidc/*`
@@ -309,7 +313,7 @@ one on 2026-08-21, so every cire page is now a wikilink away instead of a backti
 path that resolves nowhere:
 
 - Architecture — [[cire-platform-plan]], [[cire-invite-builder]], [[cire-guest-event-editor]], [[cire-consent]], [[cire-host-portal-layout]], [[drag-and-drop]]
-- Systems — [[cire-organiser]], [[cire-budget]], [[cire-checklist-tasks]], [[cire-run-sheet]], [[cire-entitlements]] (the Ivory, Gold and Crimson plan tiers), [[cire-upgrades]], [[cire-invite-designs]], [[cire-registry]], [[cire-seating]], [[cire-rsvp-deadline]], [[cire-rsvp-changes]], [[cire-rsvp-table]], [[cire-vendors]], [[feature-flags]]
+- Systems — [[cire-organiser]], [[cire-budget]], [[cire-checklist-tasks]], [[cire-run-sheet]], [[cire-entitlements]] (the Ivory, Gold and Crimson plan tiers), [[cire-upgrades]], [[cire-invite-designs]], [[cire-registry]], [[cire-seating]], [[cire-rsvp-deadline]], [[cire-rsvp-changes]], [[cire-rsvp-questions]], [[cire-rsvp-table]], [[cire-vendors]], [[feature-flags]]
 - Observability — [[cire-workerd]] · Conventions — [[browser-tests]]
 
 Cire's build conventions — the backend patterns, the two test tiers, and the
@@ -363,7 +367,7 @@ Guest data (family/guest names, RSVP status, **special-category dietary
 free-text**, claim codes) lives in cire's own Cloudflare D1 + R2 and is
 recorded in the OSN compliance programme:
 
-- [[data-map]] — cire section (fields, lawful basis, recipients); dietary Art. 9(2)(a) consent captured (PR #123), covering both `rsvps.dietary` and the `rsvps.dietary_presets` vocabulary; residual R2 retention + the age-gate note
+- [[data-map]] — cire section (fields, lawful basis, recipients); dietary Art. 9(2)(a) consent captured (PR #123), covering both `rsvps.dietary` and the `rsvps.dietary_presets` vocabulary, and, under its own versions, the answers to the couple's questions; residual R2 retention + the age-gate note
 - [[dpia/cire-guest-data]] — Art. 35 DPIA (dietary special-category, presets and free text alike; consent asked once per submission and never pre-ticked for a member with no record; gating consent mitigation RESOLVED PR #123, sign-off pending residual retention items)
 - [[retention]] — cire rows: guest data swept a year after the final event, or three years after creation for a wedding the sweep cannot date or with no events (PR #132) + expired guest sessions swept daily (PR #127); R2 objects reaped with their rows and by the daily reconcilers, with the cached copies of images left as residuals
 - [[subprocessors]] — Cloudflare D1/R2 (guest-PII volume) + Pinterest embed

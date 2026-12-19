@@ -13,10 +13,11 @@ import {
   type Request as MiniflareRequest,
 } from "miniflare";
 
+import { now } from "../../src/lib/clock";
 import { RECOVERY_LOCKOUT_THRESHOLD } from "../../src/lib/recovery-lockout-store";
 import { DEV_PRINCIPAL } from "../../src/routes/auth/dev-login";
 import { AUTH_RATE_LIMITS } from "../../src/routes/auth/limiters";
-import { ROTATION_GRACE_MS } from "../../src/services/auth/constants";
+import { ROTATION_GRACE } from "../../src/services/auth/constants";
 import { KEY_BY_ID_SQL } from "../helpers/arc-key-sql";
 
 const HOOK_TIMEOUT_MS = 120_000;
@@ -24,11 +25,17 @@ setDefaultTimeout(60_000);
 
 const REPO_ROOT = join(import.meta.dirname, "../../../..");
 const PACKAGE_ROOT = join(import.meta.dirname, "../..");
+const MUSUBI_INFRA = join(REPO_ROOT, "musubi", "infra");
+const BUNDLE_HELPER = join(REPO_ROOT, "shared", "infra", "scripts", "bundle-worker.ts");
+const MUSUBI_BUNDLE_SOURCE = join(MUSUBI_INFRA, "tests", "workerd", "bundle-source.ts");
+
+interface BuiltWorker {
+  readonly main: string;
+  readonly compatibility: { readonly date: string; readonly flags: readonly string[] };
+}
 const ARTIFACT_DIR = join(REPO_ROOT, "e2e-artifacts", "osn-api-workerd");
 
 interface WranglerToml {
-  readonly compatibility_date: string;
-  readonly compatibility_flags: string[];
   readonly vars: Readonly<Record<string, string>>;
   readonly durable_objects: {
     readonly bindings: readonly { readonly name: string; readonly class_name: string }[];
@@ -70,6 +77,7 @@ interface Mail {
 }
 
 let outdir: string;
+let built: BuiltWorker;
 let state: string;
 let mf: Miniflare;
 const steps: Step[] = [];
@@ -97,9 +105,9 @@ async function boot(): Promise<Miniflare> {
   const sqliteClasses = new Set(wrangler.migrations.flatMap((m) => m.new_sqlite_classes ?? []));
   const instance = new Miniflare({
     modulesRoot: outdir,
-    modules: [{ type: "ESModule", path: join(outdir, "entry.js") }],
-    compatibilityDate: wrangler.compatibility_date,
-    compatibilityFlags: wrangler.compatibility_flags,
+    modules: [{ type: "ESModule", path: join(outdir, built.main) }],
+    compatibilityDate: built.compatibility.date,
+    compatibilityFlags: [...built.compatibility.flags],
     bindings: {
       ...wrangler.vars,
       TRUSTED_PROXY_COUNT: "1",
@@ -201,7 +209,7 @@ async function linkMailedTo(
   to: string,
   after: number,
 ): Promise<{ requestId: string; linkSecret: string }> {
-  const deadline = Date.now() + 2_000;
+  const deadline = now().epochMilliseconds + 2_000;
   for (;;) {
     const sent = mail.slice(after).filter((m) => m.to.includes(to));
     const text = sent.at(-1)?.text ?? "";
@@ -210,7 +218,7 @@ async function linkMailedTo(
       expect(text).toContain(`https://musubi.example/verify/${match[1]}#`);
       return { requestId: match[1]!, linkSecret: match[2]! };
     }
-    const remaining = deadline - Date.now();
+    const remaining = deadline - now().epochMilliseconds;
     if (remaining <= 0) throw new Error(`no emailed link mailed to ${to}`);
     // eslint-disable-next-line no-await-in-loop -- waits for the next mail, then reads again
     await new Promise<void>((resolve) => {
@@ -230,13 +238,14 @@ async function storeObject(objectName: string): Promise<Pick<CoordinationStub, "
 
 async function outboundKeyIds(count: number): Promise<string[]> {
   const db = await mf.getD1Database("DB");
-  const deadline = Date.now() + 10_000;
+  const deadline = now().epochMilliseconds + 10_000;
   for (;;) {
     // eslint-disable-next-line no-await-in-loop -- polling for a write that runs after the answer
     const { results } = await db
       .prepare("SELECT key_id FROM arc_outbound_keys ORDER BY created_at, key_id")
       .all<{ key_id: string }>();
-    if (results.length >= count || Date.now() > deadline) return results.map((row) => row.key_id);
+    if (results.length >= count || now().epochMilliseconds > deadline)
+      return results.map((row) => row.key_id);
     // eslint-disable-next-line no-await-in-loop -- as above
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
@@ -254,10 +263,11 @@ beforeAll(async () => {
   outdir = await mkdtemp(join(tmpdir(), "osn-api-workerd-build-"));
   state = await mkdtemp(join(tmpdir(), "osn-api-workerd-state-"));
   const build = Bun.spawnSync(
-    ["bunx", "wrangler", "deploy", "--dry-run", "--env=", "--outdir", outdir],
-    { cwd: PACKAGE_ROOT, stdout: "pipe", stderr: "pipe" },
+    ["bun", BUNDLE_HELPER, MUSUBI_BUNDLE_SOURCE, "dev", "OsnApi", outdir],
+    { cwd: MUSUBI_INFRA, stdout: "pipe", stderr: "pipe" },
   );
-  if (build.exitCode !== 0) throw new Error(`wrangler build failed: ${build.stderr.toString()}`);
+  if (build.exitCode !== 0) throw new Error(`bundle-worker failed: ${build.stderr.toString()}`);
+  built = JSON.parse(await Bun.file(join(outdir, "worker.json")).text()) as BuiltWorker;
 
   mf = await boot();
   const db = await mf.getD1Database("DB");
@@ -389,6 +399,19 @@ describe("osn-api on workerd, with the coordination store on its Durable Object"
     const tokens = res.json["session"] as { access_token: string };
     access = tokens.access_token;
     session = sessionCookie(res);
+  });
+
+  it("answers the signed-in deletion preview, which skips Elysia's response normalising", async () => {
+    const res = await call("deletion preview", "GET", "/account/deletion-preview", {
+      ip: MAIN_IP,
+      bearer: access,
+    });
+    expect(res.status).toBe(200);
+    expect(Object.keys(res.json).toSorted()).toEqual([
+      "could_not_check",
+      "open_actions",
+      "pending_invites",
+    ]);
   });
 
   it("mints a step-up token through an emailed link", async () => {
@@ -562,7 +585,7 @@ describe("osn-api on workerd, with the coordination store on its Durable Object"
     const db = await mf.getD1Database("DB");
     await db
       .prepare("UPDATE rotated_sessions SET rotated_at = rotated_at - ?")
-      .bind(ROTATION_GRACE_MS + 1_000)
+      .bind(ROTATION_GRACE.total("milliseconds") + 1_000)
       .run();
 
     const replay = await call("refresh with the rotated-out token", "POST", "/token", {

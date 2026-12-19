@@ -90,6 +90,15 @@ an already-loaded face or a system stack, so no choice adds a font download.
   weight and style — reach the pack's headings and the body; a modal's title
   and an event card's name keep the pack's look.
 
+On the RSVP form the couple's questions and choices, and the guest's answers,
+each take the direction of their own words (`dir="auto"`), so one in Hebrew or
+Arabic ends on the correct side. Every one of them breaks inside a word too
+long for its line.
+
+The dietary pills wrap into rows, one band under another, at every width, phones
+and the closed read-only form included. Nothing in the form scrolls sideways, so
+a ticked pill is never out of sight.
+
 Labels are sentence case at normal tracking; small caps are for what is not a
 label (`wiki/cire/cire-invite-designs.md` §Corners, labels and motion).
 
@@ -114,6 +123,13 @@ point at a fault. A cropped image is a CSS background, which reports no
 failure, so a hidden lazy copy of its request does (`BackgroundProbe`).
 `tests/components/failed-image.browser.test.tsx` holds both at 390px and
 1280px.
+
+**The RSVP form says why it refused a save in its action bar, above Cancel and
+Save.** The bar stays on screen, so the reason shows wherever the guest was
+when they pressed. A long one scrolls inside a box of at most 6rem, or 12% of
+the screen, and never pushes Save out of reach. What the bar covers, it must
+not hide from the keyboard: a control that takes focus stops clear of it
+(`wiki/cire/cire-invite-designs.md` §The event sheet).
 
 ---
 
@@ -185,7 +201,7 @@ The portals' ladder, value for value, in `global.css`:
 | The event sheet's panel switch: a fade and the last 1.5rem from its own side   | `--dur-base`                                | `--ease-out`              |
 | The sheet's badge words after a press (`transition-badge-settle`)              | `--dur-base`                                | `--ease-out`              |
 | Respond's label ink following the bloom fill                                   | `--dur-base`                                | `--ease-out`              |
-| A block opening under a control (`Reveal` with `pace="slow"`): the dietary section and its "Anything else", the gift page's own amount, a gift's reserve form, the chosen member's email and musubi boxes | `--dur-slow`                                | `--ease-out`              |
+| A block opening under a control (`Reveal` with `pace="slow"`): the dietary section with the couple's questions under it, its "Anything else", the household's questions, the line that says what a no removes, the gift page's own amount, a gift's reserve form, the chosen member's email and musubi boxes | `--dur-slow`                                | `--ease-out`              |
 | The calendar and maps menus opening (`LinkMenu`, `menu-pop`): scaled up from 0.96 and faded in from the corner at their trigger | `--dur-base`                                | `--ease-out`              |
 | A FAQ answer opening (`Disclosure`): its box grows as the answer fades in and drops 0.25rem; its `+` turning | `--dur-slow`; the `+` `--dur-fast`          | `--ease-out`              |
 | A dialog — the event sheet, the consent prompt, privacy choices (`Modal`)      | at a desk `--dur-slow` in, `--dur-base` out; on touch 250ms fade and 350ms rise in, 150ms out | `--ease-out` in (through `--ui-ease-out`), CSS `ease-in` out |
@@ -255,8 +271,16 @@ blocks' rung, and where focus goes when the reserve form closes, are in
 - **No gold fill eases its opacity under a label.** A translucent gold under
   words is a pair no derivation measures; Respond's hover underlines its label
   instead.
+- **A question that replaces another in place swaps at once**, as the musubi
+  link box's do: focus moves to the new question in the same moment, and its
+  ring never fades. The email box's form opens over its address the same way.
 - **The event sheet keeps one height** through a panel switch, a swipe and a
   growing form.
+- **Answering one of the couple's questions moves nothing**, and nor does
+  clearing it or choosing again. "Clear" appears at the end of a line that
+  already holds "Optional", and that line keeps its height without it. The line
+  saying a choice is no longer on offer keeps its room, unseen, until the save;
+  so do the words of an answer that "Cleared" stands in for.
 - **Nothing that starts by itself moves for more than five seconds** without a
   way to stop it (WCAG 2.2.2): the scroll cue rests after 4.6s of motion.
 
@@ -270,7 +294,8 @@ its fix lands.
 ### Reduced motion
 
 `prefers-reduced-motion: reduce` is one global clamp in `global.css`, not a
-branch in each component. On `*`, `*::before` and `*::after` it sets every
+branch in each component. On every element but a `Modal` panel
+(`*:not(.ui-modal)`), and on `*::before` and `*::after`, it sets every
 animation to one run of 0.01ms that starts already finished (a -1ms delay), and
 every transition to 0.01ms with no delay, all with `!important`, which beats an
 inline style. So the tick is drawn, the scroll cue is there and still, and a
@@ -285,7 +310,9 @@ transition rather than stopping the change, so these carry their own gate:
   `prefers-reduced-motion: no-preference`;
 - `Button`'s press scale is declared only under `motion-safe:`, since the
   clamp would still land the scale at once;
-- `Modal` cuts its own transitions, `::backdrop` included, to 1ms;
+- `Modal` keeps its own fade, `::backdrop` included, on its usual times, with
+  no rise or sink: the owner's choice on #2804 (2026-12-15), so the clamp
+  leaves its panel alone;
 - the unlock reveal checks
   `matchMedia("(prefers-reduced-motion: reduce)")` and lands at once;
 - the envelope never plays: its boot script does not seal the page while the

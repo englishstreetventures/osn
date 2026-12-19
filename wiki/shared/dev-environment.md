@@ -10,7 +10,7 @@ related:
   - "[[cire-auth]]"
   - "[[oidc-provider]]"
   - "[[devloop-urls]]"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-18
 ---
 
 # Dev environment (cire + OSN identity)
@@ -57,7 +57,7 @@ its value. Each run's summary prints every host under **Dev hosts**.
 | Vendor portal | `vendor.cire.<D>` | `cire-vendor-dev` (cire) | `vendor.cireweddings.com` |
 | Cire marketing | `cire.<D>` | `cire-landing-dev` (cire) | `cireweddings.com` (apex) |
 | OSN identity API | `id.musubi.<D>` | `osn-api-dev` (musubi) | `id.musubi.social` |
-| Billing Worker, Stripe's webhook only ([[billing-api]]) | `billing.musubi.<D>` | `billing-api-dev` (musubi) | `billing.musubi.social` |
+| Cire's billing Worker, Stripe's webhook only ([[cire-billing]]) | `billing.cire.<D>` | `billing-api-cire-dev` (cire) | `billing.cireweddings.com` |
 | OSN social / consent | `musubi.<D>` | `osn-social-dev` (musubi) | `musubi.social` |
 | Musubi marketing | `www.musubi.<D>` | `musubi-landing-dev` (musubi) | `www.musubi.social` |
 | Zap API | `zap.cire.<D>` | `zap-api-dev` (zap) | `zap.cireweddings.com` |
@@ -183,9 +183,16 @@ at most 4 jobs ([[account-deletion#The app contract]]).
    alone.
    [`scripts/tests/deploy-surface-map.test.ts`](../../scripts/tests/deploy-surface-map.test.ts)
    fails when a surface's `package.json` gains a `@cire/*` dependency whose
-   manifest or entry its paths do not name. The production release reads the same map, so the two tiers
+   manifest or entry its paths do not name, unless every line of the surface's
+   shipped files that names it is a whole `import type … from` statement,
+   which the bundler erases: cire-api reads `@cire/billing` that way, so a
+   change to the billing Worker's catalogue deploys the billing Worker alone. The production release reads the same map, so the two tiers
    agree on what a change touches.
-2. **`build`** — install, `bun run build`, `bun run test`, `bun run test:d1`.
+2. **`build`** — install, `bun run build`, `bun run test` for every package but
+   `@cire/invites` and `@cire/api`, then each of those alone (sharing the
+   runner's four cores with every other package, `@cire/invites`' RsvpPanel
+   tests ran past Vitest's 5000 ms timeout and `@cire/api`'s cron cases past
+   bun's; `@cire/api` runs with `--parallel`, as in CI), then `bun run test:d1`.
    Everything below `needs:` it, so nothing ships from a broken tree.
 3. **`stack-<stack>-dev`** — `environment: dev`, no reviewers, runs unattended.
    It builds the stack's sites against the dev hosts, stops short of the
@@ -318,6 +325,7 @@ Permissions the dev deploy token holds, one line per thing the stack jobs call:
 | Account | `Workers Scripts: Edit` | Alchemy's Worker uploads, crons and rate-limit bindings; the snapshot, compare and rollback calls of the smoke check |
 | Account | `D1: Edit` | creating each dev database, migrating it and importing its seeds |
 | Account | `Workers R2 Storage: Edit` | creating the dev buckets |
+| Account | `Queues: Edit` | the cire stack's queues and the billing Worker's consumer of its tick queue ([[cire-billing#Queues]]) |
 | Account | `Secrets Store: Edit` | the Alchemy state store ([[infrastructure-as-code#State store]]) |
 | Account | `Account Settings: Read` | the account lookup on every call |
 | Zone (the dev zone) | `Zone: Read`, `DNS: Edit`, `Workers Routes: Edit` | each Worker's custom domain |
@@ -516,22 +524,25 @@ printf '%s' "$VALUE" | gh secret set NAME --env dev --repo englishstreetventures
      **raw** ES256 JWK), `CIRE_OIDC_CLIENT_SECRET`,
      `CIRE_OWNER_NOTICE_MARK_SECRET` (at least 32 characters, `openssl rand
      -base64 32`, cire-api's alone; [[production-deploy#5.12 The owner-notice mark key 🔑]]),
+     optionally `CIRE_GUEST_LINK_SECRET` (at least 32 characters, made the
+     same way, cire-api's alone; [[production-deploy#5.13 The guest link key 🔑]]),
      `STRIPE_SECRET_KEY` (a
-     test-mode key, starting `sk_test_` or `rk_test_`), `STRIPE_WEBHOOK_SECRET`,
-     `STRIPE_PLATFORM_WEBHOOK_SECRET`. The musubi stack job's `cire_seed` step
+     test-mode key, starting `sk_test_` or `rk_test_`), `STRIPE_WEBHOOK_SECRET`.
+     The musubi stack job's `cire_seed` step
      reads the first three too, to derive the OIDC client's hash and the ARC
      public key for osn-api's seed; the step that deploys the musubi stack holds
      none of them ([[infrastructure-as-code#Seeds and the ARC registration]]).
-   - billing-api: `BILLING_STRIPE_SECRET_KEY` (a test-mode key, starting
+   - billing-api-cire: `BILLING_STRIPE_SECRET_KEY` (a test-mode key, starting
      `sk_test_` or `rk_test_`, of its own: never cire-api's
      `STRIPE_SECRET_KEY`, which the inventory forbids on this Worker) and
-     `STRIPE_BILLING_WEBHOOK_SECRET` (starting `whsec_`, step 6). The musubi
-     stack refuses to deploy while either is missing, so osn-api's dev deploys
-     stop with it ([[billing-api#Configuration]]).
+     `STRIPE_BILLING_WEBHOOK_SECRET` (starting `whsec_`, step 6). The cire
+     stack refuses to deploy while either is missing, so cire's dev deploys
+     stop with it ([[cire-billing#Configuration]]).
    - Optional, one value for both osn-api and cire-api:
      `CIRE_INTERNAL_REVOKE_SECRET` (at least 32 characters, `openssl rand -base64 32`).
-     With it, sign out everywhere else and revoking cire's connection end the
-     account's cire organiser sessions
+     With it, sign out everywhere else, revoking cire's connection, an email
+     change, a disowned recovery and an account's deletion end the account's
+     cire organiser sessions, and a profile's deletion that profile's
      ([[sessions#Sign out everywhere else reaches cire]]). After setting or
      changing it, deploy both the musubi and cire stacks.
    - The guest site's build: `ASTRO_KEY`, from `bunx --bun astro create-key` in
@@ -547,7 +558,8 @@ printf '%s' "$VALUE" | gh secret set NAME --env dev --repo englishstreetventures
    dev rule: a `STRIPE_SECRET_KEY` or `BILLING_STRIPE_SECRET_KEY` that is not
    a test-mode key, a `STRIPE_BILLING_WEBHOOK_SECRET` that does not start
    `whsec_`, or a `DEV_LOGIN_SECRET`, `CIRE_INTERNAL_REVOKE_SECRET`,
-   `CIRE_OWNER_NOTICE_MARK_SECRET`, `INTERNAL_SERVICE_SECRET` or
+   `CIRE_OWNER_NOTICE_MARK_SECRET`, `CIRE_GUEST_LINK_SECRET` (when set),
+   `INTERNAL_SERVICE_SECRET` or
    `OSN_ARC_KID_SECRET` shorter than 32 characters, or an `OSN_ARC_KID_SECRET`
    equal to `INTERNAL_SERVICE_SECRET`
    ([[infrastructure-as-code#GitHub Environment secrets]]).
@@ -576,15 +588,16 @@ printf '%s' "$VALUE" | gh secret set NAME --env dev --repo englishstreetventures
    with no rollback, unless Access answers with its sign-in. A failed check
    leaves no dev record, so the dev gate holds that surface's production
    releases.
-6. **Stripe, test mode.** Two webhook endpoints, `https://api.cire.<D>/api/stripe/webhook`
-   and `https://api.cire.<D>/api/stripe/platform-webhook` (each stack run's
-   summary prints both as `stripe_webhook_url` and `stripe_platform_webhook_url`);
-   their signing secrets go in `STRIPE_WEBHOOK_SECRET` and
-   `STRIPE_PLATFORM_WEBHOOK_SECRET`. [[stripe-webhooks]] A third endpoint,
-   `https://billing.musubi.<D>/webhook`, on the Stripe account
+6. **Stripe, test mode.** One webhook endpoint for gifts,
+   `https://api.cire.<D>/api/stripe/webhook`, scoped to connected accounts
+   (each stack run's summary prints it as `stripe_webhook_url`); its signing
+   secret goes in `STRIPE_WEBHOOK_SECRET` ([[stripe-webhooks]]). A second endpoint,
+   `https://billing.cire.<D>/webhook`, on the Stripe account
    `BILLING_STRIPE_SECRET_KEY` belongs to, takes the events
    [[billing#Wiring a consumer]] lists; its signing secret goes in
-   `STRIPE_BILLING_WEBHOOK_SECRET`.
+   `STRIPE_BILLING_WEBHOOK_SECRET`. That Worker sells the wedding upgrades on
+   dev, with `BILLING_PURCHASE_ENABLED` and cire-api's
+   `WEDDING_UPGRADES_ENABLED` both `"true"` ([[cire-upgrades]]).
 7. **The state store.** Run **Actions → Alchemy state store** with `tier: dev,
    action: bootstrap`, then `action: check`.
 8. **The first deploys**, on `main`:
@@ -681,7 +694,7 @@ Things to know when building it:
 > `id.musubi.<D>` or `zap.cire.<D>` would break every dev fetch and the whole
 > OIDC redirect, and the failure looks like a CORS bug rather than an auth
 > policy. They stay guarded by the CORS allowlist and `origin-guard.ts`, exactly
-> as production is. `billing.musubi.<D>` stays open too: Stripe cannot pass
+> as production is. `billing.cire.<D>` stays open too: Stripe cannot pass
 > Access, and the Worker's one route checks Stripe's signature.
 
 ### The smoke check's service token
@@ -732,7 +745,7 @@ on dev. [[turnstile]]
 
 ### The API docs are a dev-only surface
 
-`osn-api` and `pulse-api` mount `@elysiajs/openapi` — the Scalar UI at
+`osn-api` and `pulse-api` mount `@elysia/openapi` (with `embedSpec: true`, which workerd needs) — the Scalar UI at
 `/openapi`, the document at `/openapi/json` — on **`local` and `dev` only**.
 On `staging` and `production` both paths are a 404, because the plugin is never
 mounted; there is no route there to authorise or block.
@@ -744,7 +757,7 @@ generated clients are built from those files, and each generator boots its own
 app to produce one. So a deployed public host gains nothing by serving it and
 saves an attacker the cheapest reconnaissance step there is.
 
-The committed documents pass through `normalize` ([normalize.ts](../../shared/openapi-tools/src/normalize.ts)), because swift-openapi-generator rejects what `@elysiajs/openapi` writes. It fixes four shapes: void content on a 204, OpenAPI 3.0's `nullable`, an `anyOf` with a null branch (from which the generator drops the whole field), and a bare name in a nested `$ref`. The plugin's `exclude.paths` matches by exact string and ignores a RegExp entry, so excluded prefixes are dropped after rendering. Keys are sorted, so CI's freshness diff compares a stable file.
+The committed documents pass through `normalize` ([normalize.ts](../../shared/openapi-tools/src/normalize.ts)), because swift-openapi-generator rejects what `@elysia/openapi` writes. It fixes five shapes: void content on a 204, OpenAPI 3.0's `nullable`, an `anyOf` with a null branch (from which the generator drops the whole field), a bare name in a nested `$ref`, and Elysia's internal schema keys beginning `~` (`stripElysiaKeys`; an OpenAPI extension must begin `x-`). The plugin's `exclude.paths` matches by exact string and ignores a RegExp entry, so excluded prefixes are dropped after rendering. Keys are sorted, so CI's freshness diff compares a stable file.
 
 > [!important] The tier comes from the `env` binding, never `process.env`
 > On workerd `process.env` is a shim populated from `[vars]` on first access,
@@ -752,7 +765,7 @@ The committed documents pass through `normalize` ([normalize.ts](../../shared/op
 > import time therefore reads `local` on every deployed tier and serves the
 > docs everywhere. `osn-api` derives the flag inside `buildAppDeps(env, …)`
 > (`osn/api/src/build-deps.ts`, `servesOpenapiDocs`); `pulse-api` derives it in
-> `buildApp(env)` (`pulse/api/src/index.ts`) and passes
+> `buildApp(env)` (`pulse/api/src/worker-app.ts`) and passes
 > `AppOptions.includeOpenapi`. Both read the request-scoped `env.OSN_ENV`.
 
 Both gates fail closed. `isNonLocal` counts anything that isn't exactly `local`
@@ -765,8 +778,9 @@ curl -s -o /dev/null -w '%{http_code}\n' https://id.musubi.<D>/openapi/json     
 curl -s -o /dev/null -w '%{http_code}\n' https://id.musubi.social/openapi/json  # 404
 ```
 
-`pulse-api` has no deployed tier. Its `[env.dev.vars]` point at localhost for
-`wrangler dev --env dev` and leave `OSN_ENV` unset, which reads as `local`.
+`pulse-api` has no deployed tier. Its `[env.dev.vars]` point at localhost and
+leave `OSN_ENV` unset, which reads as `local`; its workerd tests build the dev
+capture from them.
 
 ### Passkey-less sign-in on local and dev
 
@@ -801,8 +815,8 @@ widen a credential bypass):
 - tier is `local` or `dev`, named in `OSN_ENV` — a typo'd **or unset** `OSN_ENV`
   leaves it **off**, though every other gate reads unset as `local`. `bun run dev`
   names `local` itself when `OSN_ENV` is unset (`osn/api/src/local.ts`, started
-  with `--devloop`); `bun run start` does not; `wrangler dev` and the E2E stack
-  set `local`, and the musubi stack sets `dev`;
+  with `--devloop`); `bun run start` does not; the E2E stack sets `local`, and
+  the musubi stack sets `dev`;
 - `DEV_LOGIN_SECRET` is set.
 
 Fail either and the routes are **never mounted**, so the path answers 404 rather

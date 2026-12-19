@@ -5,8 +5,7 @@ import { join } from "node:path";
 import { DEV_APPS } from "@shared/dev-urls";
 import { PING, PING_INTERVAL_MS, PONG } from "@shared/realtime";
 
-import { PORTS, REALTIME_KEEPALIVE } from "../src/config";
-import { VENDOR_PORTAL_ORIGIN } from "../src/stack";
+import { PORTS, REALTIME_KEEPALIVE, VENDOR_PORTAL_ORIGIN } from "../src/config";
 
 describe("CLOCK_T0", () => {
   const load = (start: string | undefined) => {
@@ -49,6 +48,7 @@ describe("PORTS", () => {
     expect(PORTS.cireInvites).toBe(DEV_APPS["@cire/invites"].port);
     expect(PORTS.cireHost).toBe(DEV_APPS["@cire/host"].port);
     expect(PORTS.cireLanding).toBe(DEV_APPS["@cire/landing"].port);
+    expect(PORTS.billing).toBe(DEV_APPS["@tools/local-billing"].port);
   });
 
   test("the vendor portal origin cire-api is told is the vendor dev app's", () => {
@@ -62,7 +62,6 @@ describe("PORTS", () => {
     expect(devPorts).not.toContain(PORTS.issuer);
     expect(devPorts).not.toContain(PORTS.osnApiEvt);
     expect(devPorts).not.toContain(PORTS.cireApiKeyOnly);
-    expect(devPorts).not.toContain(PORTS.billing);
     expect(devPorts).not.toContain(PORTS.zap);
   });
 });

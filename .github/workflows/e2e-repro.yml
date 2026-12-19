@@ -37,16 +37,16 @@ jobs:
     # of its own, so this and CI's E2E job both take the suite's fixed ports
     # without meeting.
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
 
       - uses: ./.github/actions/e2e-setup
 
-      # Two runs take about 11 minutes (main, 2026-11-11). No retry: a second
-      # chance would hide the difference this job exists to find.
+      # Two runs take 17 to over 20 minutes (daily runs to 2026-12-16). No retry:
+      # a second chance would hide the difference this job exists to find.
       - name: E2E flows, twice, results.json compared byte for byte
-        timeout-minutes: 20
+        timeout-minutes: 30
         run: bun run test:e2e:repro
 
       # Traces, screenshots, results.json and server logs from the second

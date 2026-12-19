@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, setSystemTime } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -10,20 +10,28 @@ import {
   events,
   families,
   guestAccountLinks,
+  guestCommsLog,
   guestEvents,
   guests,
   hostRsvpNotices,
   imports,
+  organiserSessions,
+  ownerNoticeBudget,
   registryClaims,
   registryContributions,
   registryItems,
   registryRetiredAccounts,
   registrySettings,
+  rsvpAnswers,
   rsvpChanges,
+  rsvpHouseholdAnswers,
+  rsvpQuestionOptions,
+  rsvpQuestions,
   rsvps,
   runOfShowItems,
   seatingAssignments,
   seatingCopyBudget,
+  seatingFeatures,
   seatingPlans,
   seatingTables,
   taskAssignees,
@@ -40,15 +48,21 @@ import {
   weddingEntitlements,
   weddingHosts,
   weddingInviteCustomisations,
+  weddingReplayHolds,
   weddings,
   platformRefunds,
   weddingUpgradePurchases,
   BOOTSTRAP_WEDDING_ID,
 } from "@cire/db";
+import {
+  GUEST_RSVP_CONSENT,
+  ORGANISER_RSVP_ATTESTATION,
+  PLUS_ONE_RSVP_ATTESTATION,
+} from "@cire/dietary";
 import { hashRecoveryCode } from "@shared/crypto/recovery";
 import { insertManyViaJsonEach, jsonEachIn } from "@shared/db-utils";
 import { EmailService, type SendEmailInput } from "@shared/email";
-import { and, asc, count, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNotNull, like, sql } from "drizzle-orm";
 import { Cause, Effect, Exit, Layer, Option } from "effect";
 import { Miniflare } from "miniflare";
 
@@ -65,6 +79,7 @@ import type { Db } from "../../src/db/index";
 import { DDL } from "../../src/db/setup";
 import { CHECKLIST_TEMPLATES } from "../../src/lib/checklist-templates";
 import { decodeEnquiryCursor, type EnquiryCursor } from "../../src/lib/enquiry-page";
+import { guestLinkKeysFor } from "../../src/lib/guest-comms-links";
 import { isDirectoryDuplicate } from "../../src/routes/vendor-directory";
 import type { ImportPlan } from "../../src/schemas/import";
 import { INVITE_IMAGE_SLOTS } from "../../src/schemas/invite";
@@ -74,6 +89,7 @@ import { MAX_PLANS_PER_EVENT } from "../../src/schemas/seating";
 import { accountErasureService } from "../../src/services/account-erasure";
 import { AccountLinkConflict, accountLinkService } from "../../src/services/account-link";
 import { type AssetsBucket, assetReconcileService } from "../../src/services/asset-reconcile";
+import { createPurchaseClient } from "../../src/services/billing";
 import {
   ChangeConflict,
   claimChanges,
@@ -82,13 +98,25 @@ import {
 } from "../../src/services/changes";
 import { type AccountLinkGate, claimService } from "../../src/services/claim";
 import {
+  holdWedding,
+  placeWeddingHolds,
+  readWeddingHolds,
+  releaseWeddingHolds,
+} from "../../src/services/deletion-replay-holds";
+import {
   ClaimInvalid,
   createDirectoryService,
   OrgAlreadyHasListing,
 } from "../../src/services/directory";
-import { hashGuestEmail } from "../../src/services/email-suppression";
+import {
+  addressKey,
+  hashGuestEmail,
+  mailboxKey,
+  seatStopKey,
+} from "../../src/services/email-suppression";
 import { createEnquiryService, listingEnquiriesQuery } from "../../src/services/enquiries";
 import { giftExportService } from "../../src/services/gift-export";
+import { guestCommsService } from "../../src/services/guest-comms";
 import { guestEmailService } from "../../src/services/guest-email";
 import { hostsService, MAX_HOSTS_PER_WEDDING } from "../../src/services/hosts";
 import { applyImport, diffAgainstDb } from "../../src/services/import";
@@ -114,14 +142,17 @@ import {
   packGiftSummaries,
   retentionService,
 } from "../../src/services/retention";
-import { rsvpService } from "../../src/services/rsvp";
-import { rsvpChangeService } from "../../src/services/rsvp-changes";
+import { rsvpService, type RsvpInput } from "../../src/services/rsvp";
+import type { AnswerWrites } from "../../src/services/rsvp-answers";
+import { pairKey, rsvpChangeService } from "../../src/services/rsvp-changes";
 import { rsvpDigestService } from "../../src/services/rsvp-digest";
 import { rsvpExportService } from "../../src/services/rsvp-export";
 import { runSheetService } from "../../src/services/run-sheet";
 import {
   SeatingPlanLimit,
   SeatingPlanNotFound,
+  SeatingChairTaken,
+  SeatingChanged,
   SeatingTableFull,
   SeatingTableNotFound,
   seatingLoss,
@@ -132,22 +163,23 @@ import {
   sheetReconcileService,
   type SheetsBucket,
 } from "../../src/services/sheet-reconcile";
-import type { StripeClient } from "../../src/services/stripe";
 import { tableExportService } from "../../src/services/table-export";
 import { taskTemplatesService } from "../../src/services/task-templates";
 import { tasksService } from "../../src/services/tasks";
 import { BASE_GUEST_CAP, TIER_PEOPLE_LIMIT, tierService } from "../../src/services/tiers";
 import { unlockCodeService } from "../../src/services/unlock-codes";
-import { createUpgradeCatalogue } from "../../src/services/upgrade-catalogue";
-import { createUpgradeService } from "../../src/services/upgrades";
+import { createPurchaseSettler } from "../../src/services/upgrade-settle";
+import { createUpgradeShop } from "../../src/services/upgrade-shop";
 import { vendorsService } from "../../src/services/vendors";
 import { weddingLifecycleService } from "../../src/services/wedding-lifecycle";
 import {
   CurrencyLockedByCashGifts,
   weddingSettingsService,
 } from "../../src/services/wedding-settings";
+import { fakeBillingBinding } from "../test-helpers/billing-binding";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { ddlStatements } from "../test-helpers/ddl-statements";
+import { fakeKeyedEmail } from "../test-helpers/fake-keyed-email";
 import {
   fullWeddingKeys,
   fullWeddingStatements,
@@ -177,6 +209,7 @@ const MIGRATION_TASK_RUN_TIME = "20261021153838_task_run_time.sql";
 const MIGRATION_SEATING_PLANS = "20261026040620_seating_plans.sql";
 const MIGRATION_CONTRIBUTION_CURRENCY = "20261106023546_contribution_currency_check.sql";
 const MIGRATION_GIFT_ACCOUNT = "20261118180052_gifts_keep_their_account.sql";
+const MIGRATION_SEATING_FLOOR = "20261218011039_seating_floor.sql";
 
 function fileStatements(file: string, dir: string = ARCHIVE_DIR): readonly string[] {
   return migrationStatements(readFileSync(join(dir, file), "utf8"));
@@ -441,14 +474,17 @@ describe("cire/api over real D1 (Miniflare)", () => {
         updatedAt: now,
       });
       const { token } = await run(
-        organiserSessionService.create({
-          osnProfileId: "usr_d1",
-          osnSub: "pw_usr_d1",
-          email: null,
-          handle: null,
-          displayName: null,
-          avatarUrl: null,
-        }),
+        organiserSessionService.create(
+          {
+            osnProfileId: "usr_d1",
+            osnSub: "pw_usr_d1",
+            email: null,
+            handle: null,
+            displayName: null,
+            avatarUrl: null,
+          },
+          new Date(),
+        ),
       );
 
       const onBinding: string[] = [];
@@ -627,10 +663,10 @@ describe("cire/api over real D1 (Miniflare)", () => {
   );
 
   it(
-    "submitRsvp upserts over async D1 (insert then in-place update)",
+    "recordReply upserts over async D1 (insert then in-place update)",
     async () => {
       await run(
-        rsvpService.submitRsvp({
+        rsvpService.recordReply({
           guestId: GUEST_1,
           eventId: EVENT_A,
           status: "attending",
@@ -644,7 +680,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
       expect(rows[0]).toMatchObject({ guestId: GUEST_1, eventId: EVENT_A, status: "attending" });
 
       await run(
-        rsvpService.submitRsvp({
+        rsvpService.recordReply({
           guestId: GUEST_1,
           eventId: EVENT_A,
           status: "declined",
@@ -661,7 +697,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
   );
 
   it(
-    "submitRsvpIfNamed inserts, updates and refuses over async D1",
+    "recordReply inserts, updates and refuses by the attested name over async D1",
     async () => {
       const reply = {
         guestId: GUEST_1,
@@ -672,6 +708,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
         dietaryConsent: true,
         consentSource: "organiser_attested" as const,
         recordedByOsnProfileId: "usr_d1_organiser",
+        attestedName: "Alice Test",
       };
       const stored = () =>
         db
@@ -685,22 +722,25 @@ describe("cire/api over real D1 (Miniflare)", () => {
           .where(eq(rsvps.guestId, GUEST_1));
 
       const before = Date.now() - 1000;
-      expect(await run(rsvpService.submitRsvpIfNamed(reply, "Alice Test"))).toBe(true);
+      expect(await run(rsvpService.recordReply(reply))).toEqual({
+        consentSource: "organiser_attested",
+      });
       let rows = await stored();
       expect(rows).toHaveLength(1);
       expect(rows[0]?.attestedBy).toBe("usr_d1_organiser");
       expect(rows[0]?.createdAt.getTime()).toBeGreaterThanOrEqual(before);
       expect(rows[0]?.at?.getTime()).toBe(rows[0]?.createdAt.getTime());
 
-      expect(
-        await run(rsvpService.submitRsvpIfNamed({ ...reply, status: "maybe" }, "Alice Test")),
-      ).toBe(true);
+      await run(rsvpService.recordReply({ ...reply, status: "maybe" }));
       rows = await stored();
       expect(rows.map((r) => r.status)).toEqual(["maybe"]);
 
-      expect(
-        await run(rsvpService.submitRsvpIfNamed({ ...reply, status: "declined" }, "Alex Test")),
-      ).toBe(false);
+      const refused = await run(
+        Effect.flip(
+          rsvpService.recordReply({ ...reply, status: "declined", attestedName: "Alex Test" }),
+        ),
+      );
+      expect(refused._tag).toBe("PlusOneChanged");
       rows = await stored();
       expect(rows.map((r) => r.status)).toEqual(["maybe"]);
     },
@@ -949,7 +989,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
   });
 
   it("F39: unlinking a seat clears the signed-in mark and deletes the link together or not at all, on D1", async () => {
-    const now = new Date();
+    const now = new Date(Math.floor(Date.now() / 1000) * 1000);
     await db.insert(guestAccountLinks).values({
       id: "gal_d1_unlink",
       guestId: GUEST_1,
@@ -1001,6 +1041,436 @@ describe("cire/api over real D1 (Miniflare)", () => {
     expect(await state()).toEqual({ viaLink: false, links: 0 });
   });
 
+  it("a sign-in keeps the account's address in the batch that makes its session, and makes it alone when the address cannot be kept, on D1", async () => {
+    const now = new Date(Math.floor(Date.now() / 1000) * 1000);
+    await db.insert(guestAccountLinks).values({
+      id: "gal_d1_sign_in",
+      guestId: GUEST_1,
+      familyId: FAMILY_ID,
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      osnAccountId: "acc_d1_sign_in",
+      osnProfileId: "usr_d1_sign_in",
+      emailNoticeVersion: "account-email-2026-12-15",
+      linkedAt: now,
+      updatedAt: now,
+    });
+    let calls = 0;
+    const counted = createD1Db({
+      prepare: (query) => d1.prepare(query),
+      batch: (statements) => {
+        calls += 1;
+        return d1.batch(statements);
+      },
+    });
+    const signIn = (email: string, began = new Date()) =>
+      Effect.runPromise(
+        organiserSessionService
+          .create(
+            {
+              osnProfileId: "usr_d1_sign_in",
+              osnSub: "pw_d1_sign_in",
+              email,
+              handle: null,
+              displayName: null,
+              avatarUrl: null,
+            },
+            began,
+            60,
+          )
+          .pipe(Effect.provideService(DbService, counted)),
+      );
+    const state = async () => ({
+      sessions: (
+        await db
+          .select({ id: organiserSessions.id })
+          .from(organiserSessions)
+          .where(
+            and(
+              eq(organiserSessions.osnProfileId, "usr_d1_sign_in"),
+              isNotNull(organiserSessions.email),
+            ),
+          )
+      ).length,
+      kept: (
+        await db
+          .select({ email: guestAccountLinks.accountEmail })
+          .from(guestAccountLinks)
+          .where(eq(guestAccountLinks.id, "gal_d1_sign_in"))
+      )[0]?.email,
+    });
+
+    await signIn("first@example.test");
+    expect({ calls, ...(await state()) }).toEqual({
+      calls: 1,
+      sessions: 1,
+      kept: "first@example.test",
+    });
+
+    await d1
+      .prepare(
+        "CREATE TRIGGER fail_keep BEFORE UPDATE ON guest_account_links BEGIN SELECT RAISE(ABORT, 'boom'); END",
+      )
+      .run();
+    try {
+      await signIn("second@example.test");
+      expect(await state()).toEqual({ sessions: 2, kept: "first@example.test" });
+    } finally {
+      await d1.prepare("DROP TRIGGER IF EXISTS fail_keep").run();
+    }
+
+    const began = new Date();
+    await run(organiserSessionService.revokeAllForProfile("usr_d1_sign_in"));
+    expect(await state()).toEqual({ sessions: 0, kept: null });
+
+    await expect(signIn("second@example.test", began)).rejects.toMatchObject({
+      _tag: "OrganiserSessionRevoked",
+    });
+    expect(await state()).toEqual({ sessions: 0, kept: null });
+    await signIn("third@example.test", new Date(Date.now() + 60_000));
+    expect(await state()).toEqual({ sessions: 1, kept: "third@example.test" });
+  });
+
+  it("a revoke keeps its mark's later time and id, spares a sign-in made since, and does nothing a second time, on D1", async () => {
+    const profile = "usr_d1_revoke_order";
+    const start = Date.UTC(2026, 0, 1);
+    const [first, second] = [crypto.randomUUID(), crypto.randomUUID()];
+    const address = async () =>
+      (
+        await db
+          .select({ email: guestAccountLinks.accountEmail })
+          .from(guestAccountLinks)
+          .where(eq(guestAccountLinks.id, "gal_d1_revoke_order"))
+      )[0]?.email;
+    await db.insert(guestAccountLinks).values({
+      id: "gal_d1_revoke_order",
+      guestId: GUEST_1,
+      familyId: FAMILY_ID,
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      osnAccountId: "acc_d1_revoke_order",
+      osnProfileId: profile,
+      accountEmail: "old@example.test",
+      emailNoticeVersion: "account-email-2026-12-15",
+      linkedAt: new Date(start),
+      updatedAt: new Date(start),
+    });
+    const signIn = (began: number) =>
+      run(
+        organiserSessionService.create(
+          {
+            osnProfileId: profile,
+            osnSub: "pw_d1_revoke_order",
+            email: "new@example.test",
+            handle: null,
+            displayName: null,
+            avatarUrl: null,
+          },
+          new Date(start + began * 1000),
+        ),
+      );
+    const revoke = (at: number, requestId: string) => {
+      setSystemTime(new Date(start + at * 1000));
+      return run(
+        organiserSessionService.revokeAllForProfile(profile, "acc_d1_revoke_order", requestId),
+      );
+    };
+    const state = async () => {
+      const rows = await db
+        .select()
+        .from(organiserSessions)
+        .where(eq(organiserSessions.osnProfileId, profile));
+      const marks = rows.filter((row) => row.id.startsWith("osr_"));
+      return {
+        sessions: rows.length - marks.length,
+        marks: marks.map((row) => [(row.createdAt.getTime() - start) / 1000, row.token]),
+        address: await address(),
+      };
+    };
+
+    try {
+      setSystemTime(new Date(start + 5_000));
+      await signIn(5);
+      await revoke(10, second);
+      expect(await state()).toEqual({
+        sessions: 0,
+        marks: [[10, `osr_${profile} ${second}`]],
+        address: null,
+      });
+
+      setSystemTime(new Date(start + 11_000));
+      await signIn(11);
+      await revoke(9, first);
+      const marks = [[10, `osr_${profile} ${first} ${second}`]];
+      expect(await state()).toEqual({ sessions: 1, marks, address: "new@example.test" });
+      await expect(signIn(10)).rejects.toMatchObject({ _tag: "OrganiserSessionRevoked" });
+
+      await signIn(12);
+      await revoke(15, second);
+      await revoke(16, first);
+      expect(await state()).toEqual({ sessions: 2, marks, address: "new@example.test" });
+    } finally {
+      setSystemTime();
+    }
+  });
+
+  it("a deleted profile's guest links move with their address, and the profile that takes them stores the next one, on D1", async () => {
+    const [gone, heir] = ["usr_d1_gone", "usr_d1_heir"];
+    const account = "acc_d1_links_move";
+    const start = Date.UTC(2026, 0, 1);
+    const at = (second: number) => setSystemTime(new Date(start + second * 1000));
+    const link = async () =>
+      (
+        await db
+          .select({
+            profile: guestAccountLinks.osnProfileId,
+            email: guestAccountLinks.accountEmail,
+          })
+          .from(guestAccountLinks)
+          .where(eq(guestAccountLinks.id, "gal_d1_links_move"))
+      )[0];
+    const signIn = (second: number, osnProfileId: string, email: string) => {
+      at(second);
+      return run(
+        organiserSessionService.create(
+          {
+            osnProfileId,
+            osnSub: "pw_d1_links_move",
+            email,
+            handle: null,
+            displayName: null,
+            avatarUrl: null,
+          },
+          new Date(start + second * 1000),
+        ),
+      );
+    };
+    const revoke = (
+      second: number,
+      osnProfileId: string,
+      osnAccountId?: string,
+      links?: string,
+    ) => {
+      at(second);
+      return run(
+        organiserSessionService.revokeAllForProfile(
+          osnProfileId,
+          osnAccountId,
+          crypto.randomUUID(),
+          links,
+        ),
+      );
+    };
+
+    try {
+      at(0);
+      await db.insert(guestAccountLinks).values({
+        id: "gal_d1_links_move",
+        guestId: GUEST_1,
+        familyId: FAMILY_ID,
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        osnAccountId: account,
+        osnProfileId: gone,
+        accountEmail: "old@example.test",
+        emailNoticeVersion: "account-email-2026-12-15",
+        linkedAt: new Date(start),
+        updatedAt: new Date(start),
+      });
+      await signIn(1, gone, "old@example.test");
+
+      await revoke(10, gone, undefined, heir);
+      expect(await link()).toEqual({ profile: heir, email: "old@example.test" });
+      const left = await db
+        .select({ id: organiserSessions.id })
+        .from(organiserSessions)
+        .where(eq(organiserSessions.osnProfileId, gone));
+      expect(left).toEqual([{ id: `osr_${gone}` }]);
+
+      await revoke(9, gone, account);
+      expect(await link()).toEqual({ profile: heir, email: null });
+      await signIn(11, heir, "new@example.test");
+      expect(await link()).toEqual({ profile: heir, email: "new@example.test" });
+    } finally {
+      setSystemTime();
+      await db.delete(guestAccountLinks).where(eq(guestAccountLinks.id, "gal_d1_links_move"));
+      await db
+        .delete(organiserSessions)
+        .where(inArray(organiserSessions.osnProfileId, [gone, heir]));
+    }
+  });
+
+  it("an account's unsubscribe stops its seat's other address there alone, and its guest's removal is a row beside that stop, on D1", async () => {
+    const now = new Date(Math.floor(Date.now() / 1000) * 1000);
+    const typed = "typed.d1@example.test";
+    const typedHash = await hashGuestEmail(BOOTSTRAP_WEDDING_ID, typed);
+    const accountEmail = "account.stop.d1@example.test";
+    const accountHash = await hashGuestEmail(BOOTSTRAP_WEDDING_ID, accountEmail);
+    const own = { email: typed, emailHash: typedHash, emailSource: "guest" as const };
+    const seats = ["gst_d1_acct_a", "gst_d1_acct_b"] as const;
+    for (const id of seats) {
+      await db.insert(guests).values({
+        ...own,
+        id,
+        familyId: FAMILY_ID,
+        firstName: id,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+    await db.insert(guestAccountLinks).values({
+      id: "gal_d1_acct",
+      guestId: seats[0],
+      familyId: FAMILY_ID,
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      osnAccountId: "acc_d1_acct",
+      osnProfileId: "usr_d1_acct",
+      accountEmail,
+      emailNoticeVersion: "account-email-d1",
+      linkedAt: now,
+      updatedAt: now,
+    });
+    const rows = () =>
+      db
+        .select({
+          hash: emailSuppressions.emailHash,
+          guestId: emailSuppressions.guestId,
+          reason: emailSuppressions.reason,
+        })
+        .from(emailSuppressions)
+        .where(
+          inArray(
+            emailSuppressions.emailHash,
+            jsonEachIn(
+              [typedHash, accountHash].flatMap((h) => [
+                addressKey(h),
+                mailboxKey(h),
+                seatStopKey(h),
+              ]),
+            ),
+          ),
+        )
+        .orderBy(emailSuppressions.guestId, emailSuppressions.reason);
+    const target = {
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      guestId: seats[0],
+      emailHash: accountHash,
+      osnAccountId: "acc_d1_acct",
+      sentAt: now,
+    };
+    const stopped = [
+      { hash: mailboxKey(accountHash), guestId: null, reason: "account_stopped" as const },
+      { hash: seatStopKey(typedHash), guestId: seats[0], reason: "account_stopped" as const },
+    ];
+    for (let i = 0; i < 2; i += 1) {
+      expect(await run(guestCommsService.unsubscribe(target, now))).toBe("stopped");
+      expect(await rows()).toEqual(stopped);
+    }
+    const left = await db
+      .select({ id: guests.id, email: guests.email })
+      .from(guests)
+      .where(inArray(guests.id, [...seats]))
+      .orderBy(guests.id);
+    expect(left).toEqual([
+      { id: seats[0], email: typed },
+      { id: seats[1], email: typed },
+    ]);
+
+    const seat = { guestId: seats[0], weddingId: BOOTSTRAP_WEDDING_ID, email: typed };
+    for (const [emailSource, reason] of [
+      ["guest", "guest_removed_own"],
+      ["organiser_attested", "guest_removed"],
+    ] as const) {
+      await db
+        .update(guests)
+        .set({ ...own, emailSource })
+        .where(eq(guests.id, seats[0]));
+      await run(guestEmailService.removeOwn({ ...seat, rsvpClosed: false }));
+      expect(await rows()).toEqual([
+        ...stopped,
+        { hash: addressKey(typedHash), guestId: seats[0], reason },
+      ]);
+    }
+    await db.delete(guests).where(inArray(guests.id, [...seats]));
+  });
+
+  it("an unsubscribe keeps the hash, takes the address off its seats and stops the links that keep it together or not at all, and a confirmation lifts it, on D1", async () => {
+    const now = new Date(Math.floor(Date.now() / 1000) * 1000);
+    const email = "stopped.d1@example.test";
+    const emailHash = await hashGuestEmail(BOOTSTRAP_WEDDING_ID, email);
+    for (const id of ["gst_d1_stop_a", "gst_d1_stop_b"]) {
+      await db.insert(guests).values({
+        id,
+        familyId: FAMILY_ID,
+        firstName: id,
+        email: id === "gst_d1_stop_a" ? email : null,
+        emailHash: id === "gst_d1_stop_a" ? emailHash : null,
+        emailSource: id === "gst_d1_stop_a" ? "guest" : null,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+    await db.insert(guestAccountLinks).values({
+      id: "gal_d1_stop",
+      guestId: "gst_d1_stop_b",
+      familyId: FAMILY_ID,
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      osnAccountId: "acc_d1_stop",
+      osnProfileId: "usr_d1_stop",
+      accountEmail: email,
+      emailNoticeVersion: "account-email-d1",
+      linkedAt: now,
+      updatedAt: now,
+    });
+    const state = async () => ({
+      address: (await db.select().from(guests).where(eq(guests.id, "gst_d1_stop_a")))[0]?.email,
+      link: (
+        await db
+          .select({ email: guestAccountLinks.accountEmail, at: guestAccountLinks.mailStoppedAt })
+          .from(guestAccountLinks)
+          .where(eq(guestAccountLinks.id, "gal_d1_stop"))
+      )[0],
+      stops: await db
+        .select({ guestId: emailSuppressions.guestId, reason: emailSuppressions.reason })
+        .from(emailSuppressions)
+        .where(eq(emailSuppressions.emailHash, mailboxKey(emailHash))),
+    });
+    const target = {
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      guestId: "gst_d1_stop_a",
+      emailHash,
+      osnAccountId: null,
+      sentAt: now,
+    };
+    const unsubscribe = guestCommsService.unsubscribe(target, now);
+    const before = await state();
+    expect(before).toEqual({ address: email, link: { email, at: null }, stops: [] });
+
+    await d1
+      .prepare(
+        "CREATE TRIGGER fail_address_clear BEFORE UPDATE OF email ON guests BEGIN SELECT RAISE(ABORT, 'boom'); END",
+      )
+      .run();
+    try {
+      expect(Exit.isFailure(await run(Effect.exit(unsubscribe)))).toBe(true);
+      expect(await state()).toEqual(before);
+    } finally {
+      await d1.prepare("DROP TRIGGER IF EXISTS fail_address_clear").run();
+    }
+
+    for (let i = 0; i < 2; i += 1) {
+      expect(await run(unsubscribe)).toBe("stopped");
+      expect(await state()).toEqual({
+        address: null,
+        link: { email: null, at: now },
+        stops: [{ guestId: "gst_d1_stop_a", reason: "unsubscribed" }],
+      });
+    }
+    expect(await run(guestCommsService.confirm(target))).toBe("stopped");
+    expect((await state()).stops).toHaveLength(1);
+    const asked = { ...target, sentAt: new Date(now.getTime() + 1000) };
+    expect(await run(guestCommsService.confirm(asked))).toBe("confirmed");
+    expect((await state()).stops).toEqual([]);
+    await db.delete(guests).where(inArray(guests.id, ["gst_d1_stop_a", "gst_d1_stop_b"]));
+  });
+
   it(
     "guest email save is atomic — a failed opt-out delete keeps the old address and records no correction",
     async () => {
@@ -1018,7 +1488,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
       await db.insert(emailSuppressions).values({
         id: "sup_own",
         weddingId: BOOTSTRAP_WEDDING_ID,
-        emailHash: newHash,
+        emailHash: addressKey(newHash),
         guestId: GUEST_1,
         reason: "guest_removed",
         createdAt: new Date(),
@@ -1052,6 +1522,43 @@ describe("cire/api over real D1 (Miniflare)", () => {
     },
     MF_TIMEOUT_MS,
   );
+
+  it("guest email save answers, from inside its batch, where the seat's mail goes once it has run", async () => {
+    const address = "again@example.test";
+    const emailHash = await hashGuestEmail(BOOTSTRAP_WEDDING_ID, address);
+    const stopped = (guestId: string, reason: "unsubscribed" | "guest_removed") =>
+      db.insert(emailSuppressions).values({
+        id: `sup_${guestId}_${reason}`,
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        emailHash: (reason === "unsubscribed" ? mailboxKey : addressKey)(emailHash),
+        guestId,
+        reason,
+        createdAt: new Date(),
+      });
+    const seat = {
+      guestId: GUEST_1,
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      email: address,
+      rsvpClosed: false,
+      optOuts: 1,
+    };
+    const email = { address, source: "guest" as const };
+    const { familyId } = await run(claimService.lookup(PUBLIC_ID));
+    const read = () => run(guestEmailService.memberMail(familyId, GUEST_1));
+
+    await stopped(GUEST_1, "guest_removed");
+    expect(await run(guestEmailService.setOwn(seat, address))).toEqual({ email });
+    expect(await read()).toEqual({ email });
+
+    for (const [guestId, reason, delivery] of [
+      [GUEST_1, "unsubscribed", "unsubscribed"],
+      [GUEST_2, "guest_removed", "stopped"],
+    ] as const) {
+      await stopped(guestId, reason);
+      expect(await run(guestEmailService.setOwn(seat, address))).toEqual({ email, delivery });
+      expect(await read()).toEqual({ email, delivery });
+    }
+  });
 
   it(
     "applyImport removes events with their linked tasks in one D1 batch: chosen ones deleted, the rest frozen on their own event's clock",
@@ -1289,7 +1796,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
   );
 
   it(
-    "submitRsvps commits a 51-pair batch over D1's per-batch ceiling",
+    "submitRsvpsAndList commits a 51-pair save over D1's per-batch ceiling",
     async () => {
       const eventIds = Array.from({ length: 51 }, (_, i) => `evt_bulk_${i}`);
       for (const [i, id] of eventIds.entries()) {
@@ -1315,7 +1822,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
         dietaryConsent: false,
       }));
 
-      await run(rsvpService.submitRsvps(inputs));
+      await run(rsvpService.submitRsvpsAndList(inputs, FAMILY_ID));
 
       const rows = await db.select().from(rsvps).where(eq(rsvps.guestId, GUEST_1));
       expect(rows).toHaveLength(51);
@@ -1350,7 +1857,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
         dietaryConsent: false,
       }));
 
-      const rows = await run(rsvpService.submitRsvpsAndList(inputs, FAMILY_ID));
+      const { rsvps: rows } = await run(rsvpService.submitRsvpsAndList(inputs, FAMILY_ID));
 
       expect(rows).toHaveLength(50);
       expect(new Set(rows.map((r) => r.eventId))).toEqual(new Set(eventIds));
@@ -3207,16 +3714,14 @@ describe("cire/api over real D1 (Miniflare)", () => {
     "an organiser's status-only save and its change-log row commit together over D1",
     async () => {
       await run(
-        rsvpService.submitRsvps([
-          {
-            guestId: GUEST_1,
-            eventId: EVENT_A,
-            status: "attending",
-            dietary: "No nuts",
-            dietaryPresets: [],
-            dietaryConsent: true,
-          },
-        ]),
+        rsvpService.recordReply({
+          guestId: GUEST_1,
+          eventId: EVENT_A,
+          status: "attending",
+          dietary: "No nuts",
+          dietaryPresets: [],
+          dietaryConsent: true,
+        }),
       );
       const status = async () =>
         (await db.select({ status: rsvps.status }).from(rsvps).where(eq(rsvps.guestId, GUEST_1)))[0]
@@ -3229,6 +3734,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
           eventId: EVENT_A,
           status: "declined",
           recordedByOsnProfileId: "usr_test",
+          plusOne: false,
         });
 
       await d1
@@ -3464,6 +3970,9 @@ describe("cire/api over real D1 (Miniflare)", () => {
       async () => {
         const link = (guestId: string, osnAccountId: string) =>
           accountLinkService.link({
+            signIn: null,
+            confirmed: true,
+            emailNoticeVersion: null,
             familyId: FAMILY_ID,
             guestId,
             osnAccountId,
@@ -3488,53 +3997,71 @@ describe("cire/api over real D1 (Miniflare)", () => {
     );
 
     it(
-      "a purchase that loses the insert to another press's is UpgradeConflict processing",
+      "a start that loses the insert to another press's answers processing and leaves one row",
       async () => {
-        const minted: string[] = [];
-        const stripe = {
-          retrievePrice: () =>
-            Effect.promise(async () => {
-              const now = new Date();
-              await db.insert(weddingUpgradePurchases).values({
-                id: "upg_rival",
-                weddingId: BOOTSTRAP_WEDDING_ID,
-                entitlement: "gold",
-                fromTier: "ivory",
-                createdByOsnProfileId: "usr_test",
-                createdAt: now,
-                updatedAt: now,
-              });
-              return { unitAmountMinor: 4900, currency: "AUD" };
-            }),
-          createPlatformCheckoutSession: (input: { clientReferenceId: string }) => {
-            minted.push(input.clientReferenceId);
-            return Effect.succeed({ id: "cs_d1", url: "https://pay.test/cs_d1" });
+        const { binding, calls } = fakeBillingBinding({
+          products: async () => ({
+            ok: true,
+            products: [
+              {
+                productId: "wedding_gold",
+                name: "Gold",
+                currency: "AUD",
+                unitAmount: 7900,
+                available: true,
+              },
+            ],
+          }),
+          purchase: async ({ reference }) => {
+            const now = new Date();
+            await db.insert(weddingUpgradePurchases).values({
+              id: "upg_rival",
+              weddingId: BOOTSTRAP_WEDDING_ID,
+              entitlement: "gold",
+              fromTier: "ivory",
+              checkoutSessionId: "cs_rival",
+              createdByOsnProfileId: "usr_test",
+              createdAt: now,
+              updatedAt: now,
+            });
+            return {
+              ok: true,
+              sessionId: `cs_${reference}`,
+              url: `https://checkout.stripe.com/c/pay/cs_${reference}`,
+              reused: false,
+              expiresAt: now.getTime() + 60_000,
+            };
           },
-        } as unknown as StripeClient;
-        const upgrades = createUpgradeService({
-          stripe,
-          catalogue: createUpgradeCatalogue({ stripe, prices: { gold: "price_g" } }),
+        });
+        const shop = createUpgradeShop({
+          purchases: createPurchaseClient(binding),
+          settler: createPurchaseSettler({ purchases: createPurchaseClient(binding) }),
         });
 
         const error = await run(
-          upgrades
+          shop
             .startPurchase({
               weddingId: BOOTSTRAP_WEDDING_ID,
               tier: "gold",
               actorProfileId: "usr_test",
               successUrlFor: () => "https://host.test/",
               cancelUrl: "https://host.test/",
+              selling: true,
             })
             .pipe(Effect.flip),
         );
 
         expect(error).toMatchObject({ _tag: "UpgradeConflict", reason: "processing" });
-        expect(minted).toEqual([]);
-        const pending = await db
-          .select({ id: weddingUpgradePurchases.id })
+        expect(calls.map(({ method }) => method)).toEqual(["products", "purchase"]);
+        const held = await db
+          .select({
+            id: weddingUpgradePurchases.id,
+            status: weddingUpgradePurchases.status,
+            holder: weddingUpgradePurchases.paymentHolder,
+          })
           .from(weddingUpgradePurchases)
-          .where(eq(weddingUpgradePurchases.status, "pending"));
-        expect(pending).toEqual([{ id: "upg_rival" }]);
+          .where(eq(weddingUpgradePurchases.weddingId, BOOTSTRAP_WEDDING_ID));
+        expect(held).toEqual([{ id: "upg_rival", status: "pending", holder: "billing_worker" }]);
       },
       MF_TIMEOUT_MS,
     );
@@ -3666,7 +4193,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
       const samId = named.plusOne.guestId;
       const dietary = { dietary: "", dietaryPresets: ["nuts"] as const, dietaryConsent: true };
 
-      const rows = await run(
+      const { rsvps: rows } = await run(
         rsvpService.submitRsvpsAndList(
           [
             {
@@ -3675,6 +4202,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
               status: "attending",
               ...dietary,
               consentSource: "inviter_attested",
+              consentVersion: PLUS_ONE_RSVP_ATTESTATION.version,
             },
             {
               guestId: GUEST_2,
@@ -3682,18 +4210,19 @@ describe("cire/api over real D1 (Miniflare)", () => {
               status: "attending",
               ...dietary,
               consentSource: "organiser_attested",
+              consentVersion: ORGANISER_RSVP_ATTESTATION.version,
             },
           ],
           FAMILY_ID,
         ),
       );
       const sam = rows.find((r) => r.guestId === samId);
-      expect(sam?.dietaryConsentCurrent).toBe(true);
-      expect(rows.find((r) => r.guestId === GUEST_2)?.dietaryConsentCurrent).toBe(false);
+      expect(sam?.consentCurrent).toBe(true);
+      expect(rows.find((r) => r.guestId === GUEST_2)?.consentCurrent).toBe(false);
       expect(Object.keys(sam ?? {}).toSorted()).toEqual(
         [
+          "consentCurrent",
           "dietary",
-          "dietaryConsentCurrent",
           "dietaryPresets",
           "eventId",
           "guestId",
@@ -4445,9 +4974,54 @@ describe("cire/api over real D1 (Miniflare)", () => {
         }
 
         const after = listMigrations(MIGRATIONS_DIR).slice(1);
+        expect(after).toContain(MIGRATION_SEATING_FLOOR);
         for (const file of after) {
+          const seatingFloor = file === MIGRATION_SEATING_FLOOR;
+          if (seatingFloor) {
+            for (const stmt of [
+              "INSERT INTO weddings (id, slug, display_name, created_at, updated_at) VALUES ('wed_sf1', 'sf1', 'SF1', 1, 1), ('wed_sf2', 'sf2', 'SF2', 1, 1)",
+              "INSERT INTO events (id, wedding_id, slug, name, start_at, end_at, timezone, sort_order) VALUES ('evt_sf1', 'wed_sf1', 'r', 'R', '', '', 'UTC', 0), ('evt_sf2', 'wed_sf2', 'r', 'R', '', '', 'UTC', 0)",
+              "INSERT INTO families (id, wedding_id, public_id, family_name, created_at, updated_at) VALUES ('fam_sf_zed', 'wed_sf1', 'SF-ZED', 'Zed', 1, 1), ('fam_sf_abe', 'wed_sf1', 'SF-ABE', 'Abe', 1, 1), ('fam_sf_kay', 'wed_sf2', 'SF-KAY', 'Kay', 1, 1)",
+              "INSERT INTO guests (id, family_id, first_name, last_name, sort_order, created_at, updated_at) VALUES ('g_sf_zed', 'fam_sf_zed', 'Z', '', 0, 1, 1), ('g_sf_abe1', 'fam_sf_abe', 'A', '', 0, 1, 1), ('g_sf_abe2', 'fam_sf_abe', 'B', '', 1, 1, 1), ('g_sf_kay1', 'fam_sf_kay', 'K', '', 0, 1, 1), ('g_sf_kay2', 'fam_sf_kay', 'L', '', 1, 1, 1)",
+              "INSERT INTO guest_events (guest_id, event_id) VALUES ('g_sf_zed', 'evt_sf1'), ('g_sf_abe1', 'evt_sf1'), ('g_sf_abe2', 'evt_sf1'), ('g_sf_kay1', 'evt_sf2'), ('g_sf_kay2', 'evt_sf2')",
+              "INSERT INTO seating_tables (id, wedding_id, event_id, name, capacity, sort_order, created_at, updated_at) VALUES ('stb_sf1', 'wed_sf1', 'evt_sf1', 'T', 2, 0, 1, 1)",
+              "INSERT INTO seating_tables (id, wedding_id, event_id, name, capacity, sort_order, created_at, updated_at) VALUES ('stb_sf2', 'wed_sf2', 'evt_sf2', 'T', 4, 0, 1, 1)",
+              "INSERT INTO seating_assignments (table_id, event_id, guest_id, created_at) VALUES ('stb_sf1', 'evt_sf1', 'g_sf_zed', 1), ('stb_sf1', 'evt_sf1', 'g_sf_abe2', 1), ('stb_sf1', 'evt_sf1', 'g_sf_abe1', 1), ('stb_sf2', 'evt_sf2', 'g_sf_kay2', 1), ('stb_sf2', 'evt_sf2', 'g_sf_kay1', 1)",
+            ]) {
+              await chainD1.prepare(stmt).run();
+            }
+          }
           for (const stmt of fileStatements(file, MIGRATIONS_DIR)) {
             await chainD1.prepare(stmt).run();
+          }
+          if (seatingFloor) {
+            const chairs = await chainD1
+              .prepare(
+                "SELECT guest_id, seat FROM seating_assignments WHERE guest_id LIKE 'g_sf_%' ORDER BY guest_id",
+              )
+              .all();
+            expect(chairs.results).toEqual([
+              { guest_id: "g_sf_abe1", seat: 0 },
+              { guest_id: "g_sf_abe2", seat: 1 },
+              { guest_id: "g_sf_kay1", seat: 0 },
+              { guest_id: "g_sf_kay2", seat: 1 },
+              { guest_id: "g_sf_zed", seat: null },
+            ]);
+            let refusal = "accepted";
+            try {
+              await chainD1
+                .prepare("UPDATE seating_assignments SET seat = 0 WHERE guest_id = 'g_sf_abe2'")
+                .run();
+            } catch (error) {
+              refusal = String(error);
+            }
+            expect(refusal).toContain("seating chair is taken");
+            for (const stmt of [
+              "DELETE FROM seating_assignments WHERE guest_id LIKE 'g_sf_%'",
+              "DELETE FROM weddings WHERE id IN ('wed_sf1', 'wed_sf2')",
+            ]) {
+              await chainD1.prepare(stmt).run();
+            }
           }
         }
 
@@ -5002,7 +5576,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
         eventId: EVENT_A,
         kind: "reply_new" as const,
       }));
-      const rows = await run(
+      const { rsvps: rows } = await run(
         rsvpService.submitRsvpsAndList(
           [
             {
@@ -5185,17 +5759,61 @@ describe("cire/api over real D1 (Miniflare)", () => {
   );
 
   it(
-    "purges a past-window wedding on D1: the real key reads, the cascade, and the R2 reap",
+    "purges a past-window wedding on D1: the real key reads, the cascade, the R2 reap, and the replay holds' writes",
     async () => {
       const gone = "wed_d1_gone";
       const live = "wed_d1_live";
-      const eightDaysAgo = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000);
+      const dayMs = 24 * 60 * 60 * 1000;
+      const eightDaysAgo = new Date(Date.now() - 8 * dayMs);
       for (const statement of [
         ...fullWeddingStatements(gone, { deletedAt: eightDaysAgo }),
         ...fullWeddingStatements(live),
       ]) {
         await db.run(statement);
       }
+
+      const held = "wed_d1_held";
+      await db.insert(weddings).values({
+        id: held,
+        slug: held,
+        displayName: held,
+        createdAt: eightDaysAgo,
+        updatedAt: eightDaysAgo,
+        deletedAt: eightDaysAgo,
+      });
+      await db.insert(weddingHosts).values(ownerSeat(held, "usr_d1_held", eightDaysAgo));
+      const sinceMs = Date.now() - 6 * dayMs;
+      expect(await run(placeWeddingHolds(sinceMs, Date.now() - 5 * dayMs, false))).toBe(2);
+      const holdRow = async (weddingId: string) =>
+        (
+          await db
+            .select({
+              key: weddingReplayHolds.key,
+              deletedAt: weddingReplayHolds.deletedAt,
+              releasedAt: weddingReplayHolds.releasedAt,
+            })
+            .from(weddingReplayHolds)
+            .where(eq(weddingReplayHolds.weddingId, weddingId))
+        )[0];
+      const bystander = await holdRow(held);
+      expect(bystander!.key).toMatch(/^[0-9a-f]{32}$/);
+
+      const nineDaysAgo = new Date(Date.now() - 9 * dayMs);
+      await db.update(weddings).set({ deletedAt: nineDaysAgo }).where(eq(weddings.id, gone));
+      expect(await run(holdWedding(gone, sinceMs))).toBe(1);
+      const moved = await holdRow(gone);
+      expect(moved!.deletedAt.getTime()).toBe(Math.floor(nineDaysAgo.getTime() / 1000) * 1000);
+      const subjects = async () =>
+        (await run(readWeddingHolds(Date.now())))
+          .map((entry) => `${entry.subject}:${entry.reason}`)
+          .toSorted();
+      expect(await subjects()).toEqual([`${gone}:window_passed`, `${held}:window_passed`]);
+
+      expect(await run(releaseWeddingHolds([moved!.key]))).toBe(1);
+      expect(await subjects()).toEqual([`${held}:window_passed`]);
+      expect(await run(holdWedding(gone, sinceMs))).toBe(0);
+      expect((await holdRow(gone))!.releasedAt).not.toBeNull();
+      expect(await holdRow(held)).toEqual(bystander);
       const reaped: string[] = [];
       const bucket = { delete: (keys: string | string[]) => void reaped.push(...[keys].flat()) };
       await db.run(
@@ -5217,7 +5835,10 @@ describe("cire/api over real D1 (Miniflare)", () => {
       );
       expect(result.purged).toBe(1);
       expect(result.errors).toBe(0);
+      expect(result.replayHeld).toBe(1);
       expect(handedBack).toEqual([`acct_retired_${gone}`]);
+      expect(await holdRow(gone)).toBeUndefined();
+      expect(await holdRow(held)).toEqual(bystander);
 
       const keys = fullWeddingKeys(gone);
       expect(reaped.toSorted()).toEqual([...keys.sheets, ...keys.assets].toSorted());
@@ -5234,6 +5855,9 @@ describe("cire/api over real D1 (Miniflare)", () => {
           "sessions",
           "payments",
           "seating_assignments",
+          "rsvp_question_options",
+          "rsvp_answers",
+          "rsvp_household_answers",
         ].includes(table);
         if (direct) continue;
         const [row] = await db.all<{ n: number }>(
@@ -5338,140 +5962,102 @@ describe("cire/api over real D1 (Miniflare)", () => {
     MF_TIMEOUT_MS,
   );
 
-  it(
-    "settles an upgrade on D1: the tier grant, the sale and the flip in one batch",
-    async () => {
-      const stripe = {} as StripeClient;
-      const upgrades = createUpgradeService({
-        stripe,
-        catalogue: createUpgradeCatalogue({ stripe, prices: {} }),
-      });
+  it.each([
+    {
+      ends: "a grant",
+      id: "upg_d1_worker_grant",
+      tier: "ivory",
+      blocked: "platform_sales",
+      call: "completePurchase",
+      row: "succeeded",
+      after: { tier: "gold", sales: 1, refunds: 0 },
+    },
+    {
+      ends: "a refund claim",
+      id: "upg_d1_worker_claim",
+      tier: "crimson",
+      blocked: "platform_refunds",
+      call: "refundPurchase",
+      row: "refunding",
+      after: { tier: "crimson", sales: 0, refunds: 1 },
+    },
+  ] as const)(
+    "settles a payment the billing Worker holds on D1: $ends is one batch, whole or not at all",
+    async ({ id, tier, blocked, call, row, after }) => {
       const now = new Date();
-      await db.insert(weddingUpgradePurchases).values({
-        id: "upg_d1",
-        weddingId: BOOTSTRAP_WEDDING_ID,
-        entitlement: "crimson",
-        fromTier: "ivory",
-        status: "pending",
-        checkoutSessionId: "cs_d1",
-        createdByOsnProfileId: "usr_test",
+      const weddingId = `wed_${id}`;
+      await db.insert(weddings).values({
+        id: weddingId,
+        slug: id.replaceAll("_", "-"),
+        displayName: "Worker",
+        tier,
         createdAt: now,
         updatedAt: now,
       });
-      const settle = () =>
-        run(
-          upgrades.settlePurchase({
-            purchaseId: "upg_d1",
-            checkoutSessionId: "cs_d1",
-            paid: true,
-            paidAmountMinor: 9900,
-            paidCurrency: "aud",
-            paymentIntentId: "pi_d1",
-          }),
-        );
-
-      expect(await settle()).toBe("granted");
-      expect(await settle()).toBe("replayed");
-      expect(await run(tierService.tierOf(BOOTSTRAP_WEDDING_ID))).toBe("crimson");
-      const [wedding] = await db
-        .select({ source: weddings.tierSource, by: weddings.tierGrantedBy })
-        .from(weddings)
-        .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID));
-      expect(wedding).toEqual({ source: "purchase", by: "stripe:upg_d1" });
-      expect(await db.select({ id: platformSales.purchaseId }).from(platformSales)).toEqual([
-        { id: "upg_d1" },
-      ]);
-
-      await run(
-        tierService.grant(BOOTSTRAP_WEDDING_ID, "gold", {
-          source: "comp",
-          grantedBy: "script:ops",
-        }),
-      );
-      expect(await run(tierService.tierOf(BOOTSTRAP_WEDDING_ID))).toBe("crimson");
-    },
-    MF_TIMEOUT_MS,
-  );
-
-  it(
-    "refunds an upgrade on D1: the claim and its read-back in one batch, no grant, no sale",
-    async () => {
-      const refunds: string[] = [];
-      const stripe = {
-        createPlatformRefund: (input: { idempotencyKey: string }) => {
-          refunds.push(input.idempotencyKey);
-          return Effect.succeed({ id: "re_d1" });
-        },
-      } as unknown as StripeClient;
-      const upgrades = createUpgradeService({
-        stripe,
-        catalogue: createUpgradeCatalogue({ stripe, prices: {} }),
-      });
-      const now = new Date();
       await db.insert(weddingUpgradePurchases).values({
-        id: "upg_d1_refund",
-        weddingId: BOOTSTRAP_WEDDING_ID,
+        id,
+        weddingId,
         entitlement: "gold",
         fromTier: "ivory",
         status: "pending",
-        checkoutSessionId: "cs_d1_refund",
+        checkoutSessionId: `cs_${id}`,
         createdByOsnProfileId: "usr_test",
         createdAt: now,
         updatedAt: now,
+        paymentHolder: "billing_worker",
       });
-      await db
-        .update(weddings)
-        .set({ deletedAt: now })
-        .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID));
-
-      const outcome = await run(
-        upgrades.settlePurchase({
-          purchaseId: "upg_d1_refund",
-          checkoutSessionId: "cs_d1_refund",
-          paid: true,
-          paidAmountMinor: 4900,
-          paidCurrency: "aud",
-          paymentIntentId: "pi_d1_refund",
+      const { binding, calls } = fakeBillingBinding({
+        purchaseStatus: async ({ reference }) => ({
+          ok: true,
+          reference,
+          productId: "wedding_gold",
+          status: "paid",
+          acknowledgedStatus: null,
+          currency: "AUD",
+          amountTotal: 7900,
+          amountTax: 718,
+          amountRefundedByPerson: 0,
+          expiresAt: now.getTime(),
         }),
-      );
-      await db
-        .update(weddings)
-        .set({ deletedAt: null })
-        .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID));
-
-      expect(outcome).toBe("auto_refunded");
-      expect(refunds).toEqual(["cire-upgrade-refund-upg_d1_refund"]);
-      const [row] = await db
-        .select({
-          status: weddingUpgradePurchases.status,
-          refundId: weddingUpgradePurchases.refundId,
-        })
-        .from(weddingUpgradePurchases)
-        .where(eq(weddingUpgradePurchases.id, "upg_d1_refund"));
-      expect(row).toEqual({ status: "auto_refunded", refundId: "re_d1" });
-      const [record] = await db
-        .select({
-          status: platformRefunds.status,
-          refundId: platformRefunds.refundId,
-          paymentIntentId: platformRefunds.paymentIntentId,
-          reason: platformRefunds.reason,
-        })
-        .from(platformRefunds)
-        .where(eq(platformRefunds.purchaseId, "upg_d1_refund"));
-      expect(record).toEqual({
-        status: "auto_refunded",
-        refundId: "re_d1",
-        paymentIntentId: "pi_d1_refund",
-        reason: "wedding_not_live",
+        completePurchase: async () => ({ ok: true, status: "completed" }),
+        refundPurchase: async () => ({ ok: true, status: "refunding" }),
       });
-      expect(
-        await db
-          .select({ id: platformSales.purchaseId })
+      const { settle } = createPurchaseSettler({ purchases: createPurchaseClient(binding) });
+      const held = async () => {
+        const [purchase] = await db
+          .select({ status: weddingUpgradePurchases.status })
+          .from(weddingUpgradePurchases)
+          .where(eq(weddingUpgradePurchases.id, id));
+        const sales = await db
+          .select({ id: platformSales.id })
           .from(platformSales)
-          .where(eq(platformSales.purchaseId, "upg_d1_refund")),
-      ).toEqual([]);
+          .where(eq(platformSales.purchaseId, id));
+        const refunds = await db
+          .select({ id: platformRefunds.id })
+          .from(platformRefunds)
+          .where(eq(platformRefunds.purchaseId, id));
+        return {
+          row: purchase?.status,
+          tier: await run(tierService.tierOf(weddingId)),
+          sales: sales.length,
+          refunds: refunds.length,
+        };
+      };
+
+      await d1
+        .prepare(
+          `CREATE TRIGGER no_${blocked} BEFORE INSERT ON ${blocked} BEGIN SELECT RAISE(ABORT, 'blocked'); END`,
+        )
+        .run();
+      expect((await run(settle(id))).answer).toBe("retry");
+      await d1.prepare(`DROP TRIGGER no_${blocked}`).run();
+      expect(await held()).toEqual({ row: "pending", tier, sales: 0, refunds: 0 });
+      expect(calls.map(({ method }) => method)).toEqual(["purchaseStatus"]);
+
+      expect((await run(settle(id))).answer).toBe("done");
+      expect(await held()).toEqual({ row, ...after });
+      expect(calls.at(-1)).toEqual({ method: call, input: { reference: id } });
     },
-    MF_TIMEOUT_MS,
   );
 
   const seatSecondOwner = () =>
@@ -6103,10 +6689,12 @@ describe("seating over real D1 (Miniflare)", () => {
       expect(await run(seat(PLAN_A, GUEST_1, "stb_small"))).toEqual({
         guestId: GUEST_1,
         tableId: "stb_small",
+        seat: 0,
       });
       expect(await run(seat(PLAN_A, GUEST_2, "stb_big"))).toEqual({
         guestId: GUEST_2,
         tableId: "stb_big",
+        seat: 0,
       });
       const refused = await Effect.runPromiseExit(
         seat(PLAN_A, GUEST_2, "stb_small").pipe(Effect.provideService(DbService, db)),
@@ -6144,6 +6732,125 @@ describe("seating over real D1 (Miniflare)", () => {
     MF_TIMEOUT_MS,
   );
 
+  const chairsAt = async (tableId: string) =>
+    (
+      await db
+        .select({ guestId: seatingAssignments.guestId, seat: seatingAssignments.seat })
+        .from(seatingAssignments)
+        .where(eq(seatingAssignments.tableId, tableId))
+    ).toSorted((a, b) => a.guestId.localeCompare(b.guestId));
+
+  it("gives the seed's chairless guests the lowest free chairs, as the generated seed SQL runs on D1", async () => {
+    const seedSql = readFileSync(join(import.meta.dir, "../../../db/seed/dev-seed.sql"), "utf8");
+    const start = seedSql.indexOf("WITH RECURSIVE chair");
+    const end = seedSql.indexOf("seat IS NULL;", start);
+    expect(start).toBeGreaterThan(0);
+    expect(end).toBeGreaterThan(start);
+    await table("stb_seed", EVENT_A, 3);
+    await plan("spl_seed_full", EVENT_A, false);
+    await table("stb_seed_full", EVENT_A, 1, "spl_seed_full");
+    const now = new Date();
+    await db.insert(seatingAssignments).values([
+      {
+        tableId: "stb_seed",
+        planId: PLAN_A,
+        eventId: EVENT_A,
+        guestId: GUEST_1,
+        seat: 1,
+        createdAt: now,
+      },
+      { tableId: "stb_seed", planId: PLAN_A, eventId: EVENT_A, guestId: GUEST_2, createdAt: now },
+      {
+        tableId: "stb_seed_full",
+        planId: "spl_seed_full",
+        eventId: EVENT_A,
+        guestId: GUEST_1,
+        seat: 0,
+        createdAt: now,
+      },
+      {
+        tableId: "stb_seed_full",
+        planId: "spl_seed_full",
+        eventId: EVENT_A,
+        guestId: GUEST_2,
+        createdAt: now,
+      },
+    ]);
+    await d1.prepare(seedSql.slice(start, end + "seat IS NULL;".length)).run();
+    expect(await chairsAt("stb_seed")).toEqual([
+      { guestId: GUEST_1, seat: 1 },
+      { guestId: GUEST_2, seat: 0 },
+    ]);
+    expect(await chairsAt("stb_seed_full")).toEqual([
+      { guestId: GUEST_1, seat: 0 },
+      { guestId: GUEST_2, seat: null },
+    ]);
+  });
+
+  it("seats only one of two guests racing for one chair, and refuses the other as taken", async () => {
+    await table("stb_chairs", EVENT_A, 4);
+    const results = await Promise.all(
+      [GUEST_1, GUEST_2].map((guestId) =>
+        Effect.runPromiseExit(
+          seatingService
+            .seat({
+              weddingId: BOOTSTRAP_WEDDING_ID,
+              planId: PLAN_A,
+              guestId,
+              tableId: "stb_chairs",
+              seat: 2,
+            })
+            .pipe(Effect.provideService(DbService, db)),
+        ),
+      ),
+    );
+    expect(results.filter(Exit.isSuccess)).toHaveLength(1);
+    const refused = results.find(Exit.isFailure);
+    expect(refused && Cause.squash(refused.cause)).toBeInstanceOf(SeatingChairTaken);
+    expect((await chairsAt("stb_chairs")).map((row) => row.seat)).toEqual([2]);
+  });
+
+  it("lands one of two chair-count changes read from the same table, and the other writes nothing", async () => {
+    await table("stb_renumber", EVENT_A, 4);
+    for (const [guestId, chair] of [
+      [GUEST_1, 0],
+      [GUEST_2, 3],
+    ] as const) {
+      await run(
+        seatingService.seat({
+          weddingId: BOOTSTRAP_WEDDING_ID,
+          planId: PLAN_A,
+          guestId,
+          tableId: "stb_renumber",
+          seat: chair,
+        }),
+      );
+    }
+    const results = await Promise.all(
+      [2, 2].map((capacity) =>
+        Effect.runPromiseExit(
+          seatingService
+            .updateTable({ weddingId: BOOTSTRAP_WEDDING_ID, tableId: "stb_renumber", capacity })
+            .pipe(Effect.provideService(DbService, db)),
+        ),
+      ),
+    );
+    expect(results.filter(Exit.isSuccess)).toHaveLength(1);
+    const refused = results.find(Exit.isFailure);
+    expect(refused && Cause.squash(refused.cause)).toBeInstanceOf(SeatingChanged);
+    expect(await chairsAt("stb_renumber")).toEqual(
+      [
+        { guestId: GUEST_1, seat: 0 },
+        { guestId: GUEST_2, seat: 1 },
+      ].toSorted((a, b) => a.guestId.localeCompare(b.guestId)),
+    );
+    const [row] = await db
+      .select({ capacity: seatingTables.capacity })
+      .from(seatingTables)
+      .where(eq(seatingTables.id, "stb_renumber"));
+    expect(row).toEqual({ capacity: 2 });
+  });
+
   it(
     "reads the chart's four batched reads apart, and unseats, on D1",
     async () => {
@@ -6158,7 +6865,14 @@ describe("seating over real D1 (Miniflare)", () => {
       });
       const chart = await run(seatingService.chart(BOOTSTRAP_WEDDING_ID, EVENT_A));
       expect(chart.event).toEqual({ id: EVENT_A, name: "Ceremony" });
-      expect(chart.plans).toEqual([{ id: PLAN_A, name: PLAN_A, selected: true }]);
+      expect(chart.plans).toEqual([
+        {
+          id: PLAN_A,
+          name: PLAN_A,
+          selected: true,
+          room: { ratio: "3:2", widthCm: null, lengthCm: null },
+        },
+      ]);
       expect(chart.planId).toBe(PLAN_A);
       expect(chart.tables.map((t) => [t.id, t.capacity])).toEqual([["stb_a1", 8]]);
       expect(chart.guests.map((g) => [g.id, g.firstName, g.rsvp, g.tableId])).toEqual([
@@ -6166,7 +6880,11 @@ describe("seating over real D1 (Miniflare)", () => {
         [GUEST_2, "Bob", "declined", null],
       ]);
 
-      expect(await run(seat(PLAN_A, GUEST_1, null))).toEqual({ guestId: GUEST_1, tableId: null });
+      expect(await run(seat(PLAN_A, GUEST_1, null))).toEqual({
+        guestId: GUEST_1,
+        tableId: null,
+        seat: null,
+      });
       expect(await seatsAt(EVENT_A)).toEqual([]);
       const unknown = await Effect.runPromiseExit(
         seat("spl_nope", GUEST_1, null).pipe(Effect.provideService(DbService, db)),
@@ -6183,8 +6901,38 @@ describe("seating over real D1 (Miniflare)", () => {
     async () => {
       await table("stb_a1", EVENT_A, 8);
       await table("stb_a2", EVENT_A, 4);
+      await db
+        .update(seatingTables)
+        .set({ kind: "long", seatsA: 2, xCm: 300, yCm: 400, rotation: 90 })
+        .where(eq(seatingTables.id, "stb_a2"));
+      await db
+        .update(seatingPlans)
+        .set({ roomRatio: "16:9", roomWidthCm: 1600, roomLengthCm: 900 })
+        .where(eq(seatingPlans.id, PLAN_A));
+      const now = new Date();
+      await db.insert(seatingFeatures).values({
+        id: "sft_d1",
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        planId: PLAN_A,
+        kind: "stage",
+        name: "Stage",
+        xCm: 800,
+        yCm: 100,
+        widthCm: 600,
+        lengthCm: 200,
+        createdAt: now,
+        updatedAt: now,
+      });
       await run(seat(PLAN_A, GUEST_1, "stb_a1"));
-      await run(seat(PLAN_A, GUEST_2, "stb_a2"));
+      await run(
+        seatingService.seat({
+          weddingId: BOOTSTRAP_WEDDING_ID,
+          planId: PLAN_A,
+          guestId: GUEST_2,
+          tableId: "stb_a2",
+          seat: 3,
+        }),
+      );
       const copy = await run(
         seatingService.createPlan({
           weddingId: BOOTSTRAP_WEDDING_ID,
@@ -6198,7 +6946,7 @@ describe("seating over real D1 (Miniflare)", () => {
         await db
           .select({ weddingId: seatingCopyBudget.weddingId, copied: seatingCopyBudget.copied })
           .from(seatingCopyBudget),
-      ).toEqual([{ weddingId: BOOTSTRAP_WEDDING_ID, copied: 4 }]);
+      ).toEqual([{ weddingId: BOOTSTRAP_WEDDING_ID, copied: 5 }]);
       await run(
         seatingService.createPlan({
           weddingId: BOOTSTRAP_WEDDING_ID,
@@ -6208,7 +6956,7 @@ describe("seating over real D1 (Miniflare)", () => {
         }),
       );
       expect(await db.select({ copied: seatingCopyBudget.copied }).from(seatingCopyBudget)).toEqual(
-        [{ copied: 8 }],
+        [{ copied: 10 }],
       );
       await db.delete(seatingPlans).where(eq(seatingPlans.name, "Copy 2"));
       const read = await run(seatingService.chart(BOOTSTRAP_WEDDING_ID, EVENT_A, copy.id));
@@ -6218,9 +6966,24 @@ describe("seating over real D1 (Miniflare)", () => {
       ]);
       expect(read.tables.map((t) => t.id)).not.toContain("stb_a1");
       const at = new Map(read.tables.map((t) => [t.id, t.name]));
-      expect(read.guests.map((g) => [g.id, at.get(g.tableId ?? "")])).toEqual([
-        [GUEST_1, "stb_a1"],
-        [GUEST_2, "stb_a2"],
+      expect(read.guests.map((g) => [g.id, at.get(g.tableId ?? ""), g.seat])).toEqual([
+        [GUEST_1, "stb_a1", 0],
+        [GUEST_2, "stb_a2", 3],
+      ]);
+      expect(read.plans.find((p) => p.id === copy.id)?.room).toEqual({
+        ratio: "16:9",
+        widthCm: 1600,
+        lengthCm: 900,
+      });
+      expect(read.tables[1]).toMatchObject({
+        kind: "long",
+        seatsA: 2,
+        xCm: 300,
+        yCm: 400,
+        rotation: 90,
+      });
+      expect(read.features.map((f) => [f.kind, f.name, f.id === "sft_d1"])).toEqual([
+        ["stage", "Stage", false],
       ]);
       expect(
         (await run(seatingService.chart(BOOTSTRAP_WEDDING_ID, EVENT_A))).guests.map((g) => [
@@ -6234,7 +6997,7 @@ describe("seating over real D1 (Miniflare)", () => {
 
       const counts = async () =>
         Promise.all(
-          [seatingPlans, seatingTables, seatingAssignments].map(
+          [seatingPlans, seatingTables, seatingAssignments, seatingFeatures].map(
             async (t) => (await db.select({ n: count() }).from(t))[0]?.n,
           ),
         );
@@ -6323,7 +7086,11 @@ describe("seating over real D1 (Miniflare)", () => {
           guestId: GUEST_1,
           tableId,
         });
-      expect(await run(atEvent("stb_a1"))).toEqual({ guestId: GUEST_1, tableId: "stb_a1" });
+      expect(await run(atEvent("stb_a1"))).toEqual({
+        guestId: GUEST_1,
+        tableId: "stb_a1",
+        seat: 0,
+      });
       expect(
         (
           await db
@@ -6338,7 +7105,7 @@ describe("seating over real D1 (Miniflare)", () => {
       expect(Exit.isFailure(wrong) && Cause.squash(wrong.cause)).toBeInstanceOf(
         SeatingTableNotFound,
       );
-      expect(await run(atEvent(null))).toEqual({ guestId: GUEST_1, tableId: null });
+      expect(await run(atEvent(null))).toEqual({ guestId: GUEST_1, tableId: null, seat: null });
       expect(await seatsAt(EVENT_A)).toEqual([]);
     },
     MF_TIMEOUT_MS,
@@ -6899,5 +7666,792 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
         "UPDATE vendor_enquiries SET email_due_at = NULL, email_failed_at = 1 WHERE id = 'enq_email'",
       )
       .run();
+  });
+});
+
+describe("guest comms over real D1 (Miniflare)", () => {
+  const COMMS_NOW = new Date("2026-12-15T10:00:00Z");
+
+  const STOPPED_AT = new Date("2026-12-14T10:00:00Z");
+
+  async function commsWedding(weddingId: string, seats: number, mailed: boolean) {
+    const stamps = { createdAt: COMMS_NOW, updatedAt: COMMS_NOW };
+    await db
+      .insert(weddings)
+      .values({ id: weddingId, slug: weddingId, displayName: "Comms", ...stamps });
+    await db.run(
+      insertManyViaJsonEach(
+        families,
+        Array.from({ length: 100 }, (_, i) => ({
+          id: `fam_${weddingId}_${i}`,
+          weddingId,
+          publicId: `${weddingId}-${i}`,
+          familyName: `Family ${i}`,
+          ...stamps,
+        })),
+      ),
+    );
+    const guestRows = await Promise.all(
+      Array.from({ length: seats }, async (_, i) => {
+        const email = `guest${i}@example.test`;
+        return {
+          id: `gst_${weddingId}_${String(i).padStart(4, "0")}`,
+          familyId: `fam_${weddingId}_${i % 100}`,
+          firstName: `Guest ${i}`,
+          email,
+          emailHash: await hashGuestEmail(weddingId, email),
+          emailSource: "guest" as const,
+          emailConsentAt: COMMS_NOW,
+          ...stamps,
+        };
+      }),
+    );
+    for (let i = 0; i < guestRows.length; i += 250) {
+      const rows = guestRows.slice(i, i + 250);
+      await db.run(insertManyViaJsonEach(guests, rows));
+      if (mailed) continue;
+      await db.run(
+        insertManyViaJsonEach(
+          emailSuppressions,
+          rows.map((r) => ({
+            id: `sup_${r.id}`,
+            weddingId,
+            emailHash: mailboxKey(r.emailHash),
+            reason: "unsubscribed" as const,
+            createdAt: STOPPED_AT,
+          })),
+        ),
+      );
+    }
+  }
+
+  const sendComms = (
+    handle: Db,
+    weddingId: string,
+    hostOsnProfileId: string,
+    layer: ReturnType<typeof fakeKeyedEmail>["layer"],
+  ) =>
+    Effect.runPromise(
+      guestCommsService
+        .send(
+          {
+            weddingId,
+            kind: "save_the_date",
+            households: "all",
+            hostOsnProfileId,
+            compose: () => ({
+              template: "guest-address-confirmation",
+              data: { confirmUrl: "https://kind.example.test" },
+            }),
+          },
+          {
+            links: {
+              apiOrigin: "https://api.example.test",
+              keys: guestLinkKeysFor("guest-link-secret-for-d1-tests-0123456789")!,
+              privacyNoticeUrl: "https://invite.example.test/privacy",
+            },
+            now: COMMS_NOW,
+          },
+        )
+        .pipe(Effect.provideService(DbService, handle), Effect.provide(layer)),
+    );
+
+  const loggedIn = async (weddingId: string) =>
+    Object.fromEntries(
+      (
+        await db
+          .select({ kind: guestCommsLog.kind, result: guestCommsLog.result, n: count() })
+          .from(guestCommsLog)
+          .where(eq(guestCommsLog.weddingId, weddingId))
+          .groupBy(guestCommsLog.kind, guestCommsLog.result)
+      ).map((r) => [`${r.kind}/${r.result}`, r.n]),
+    );
+
+  it("D1 asks 1,000 unsubscribed addresses in 12 D1 calls and 10 keyed batches, and logs every one", async () => {
+    const weddingId = "wed_comms_d1";
+    await commsWedding(weddingId, 1000, false);
+    let prepared = 0;
+    let batched = 0;
+    let batches = 0;
+    const counted = createD1Db({
+      prepare: (query) => {
+        prepared += 1;
+        return d1.prepare(query);
+      },
+      batch: (statements) => {
+        batches += 1;
+        batched += statements.length;
+        return d1.batch(statements);
+      },
+    });
+    const { calls, layer } = fakeKeyedEmail();
+    await sendComms(counted, weddingId, "usr_comms_1000", layer);
+
+    expect(prepared - batched + batches).toBe(12);
+    expect(calls.map((c) => c.inputs.length)).toEqual(Array.from({ length: 10 }, () => 100));
+    expect(await loggedIn(weddingId)).toEqual({
+      "address_confirmation/sent": 1000,
+      "save_the_date/skipped": 1000,
+    });
+    expect(
+      await db
+        .select({ sent: ownerNoticeBudget.sent })
+        .from(ownerNoticeBudget)
+        .where(eq(ownerNoticeBudget.key, "asks:usr_comms_1000")),
+    ).toEqual([{ sent: 1000 }]);
+    expect(
+      await db
+        .select({ sent: ownerNoticeBudget.sent, mailboxes: count() })
+        .from(ownerNoticeBudget)
+        .where(like(ownerNoticeBudget.key, "asks-to:%"))
+        .groupBy(ownerNoticeBudget.sent),
+    ).toEqual([{ sent: 1, mailboxes: 1000 }]);
+    expect(
+      await db
+        .select({ sent: ownerNoticeBudget.sent, mailboxes: count() })
+        .from(ownerNoticeBudget)
+        .where(like(ownerNoticeBudget.key, "asks-by:usr_comms_1000:%"))
+        .groupBy(ownerNoticeBudget.sent),
+    ).toEqual([{ sent: 1, mailboxes: 1000 }]);
+    await db.delete(weddings).where(eq(weddings.id, weddingId));
+  });
+
+  it("two sends at once mail each guest once, and ask each unsubscribed one once", async () => {
+    for (const mailed of [true, false]) {
+      const weddingId = mailed ? "wed_comms_race" : "wed_comms_race_asks";
+      await commsWedding(weddingId, 150, mailed);
+      const senders = [fakeKeyedEmail(), fakeKeyedEmail()];
+      await Promise.all(
+        senders.map(({ layer }, i) => sendComms(db, weddingId, `usr_race_${i}`, layer)),
+      );
+      const sentTo = senders.flatMap(({ calls }) =>
+        calls.flatMap((c) => c.inputs.map((input) => input.to)),
+      );
+      expect(sentTo).toHaveLength(150);
+      expect(new Set(sentTo).size).toBe(150);
+      expect(await loggedIn(weddingId)).toEqual(
+        mailed
+          ? { "save_the_date/sent": 150, "save_the_date/skipped": 150 }
+          : { "address_confirmation/sent": 150, "save_the_date/skipped": 300 },
+      );
+      await db.delete(weddings).where(eq(weddings.id, weddingId));
+    }
+  });
+
+  it.each([
+    [
+      "eight hosts, each with their own wedding, mail it 5 times",
+      8,
+      (i: number) => `usr_many_${i}`,
+      5,
+    ],
+    ["one host with four weddings mails it twice", 4, () => "usr_many", 2],
+  ] as const)(
+    "sends at once ask one mailbox no more than its day allows: %s",
+    async (_, n, hostOf, most) => {
+      const stamps = { createdAt: COMMS_NOW, updatedAt: COMMS_NOW };
+      const email = `asked.by.${n}@example.test`;
+      const weddingIds = Array.from({ length: n }, (_unused, i) => `wed_comms_mailbox_${n}_${i}`);
+      for (const weddingId of weddingIds) {
+        const familyId = `fam_${weddingId}`;
+        await db
+          .insert(weddings)
+          .values({ id: weddingId, slug: weddingId, displayName: "Comms", ...stamps });
+        await db
+          .insert(families)
+          .values({ id: familyId, weddingId, publicId: weddingId, familyName: "Many", ...stamps });
+        await db.insert(guests).values({
+          id: `gst_${weddingId}`,
+          familyId,
+          firstName: "Asked",
+          email,
+          emailHash: await hashGuestEmail(weddingId, email),
+          emailSource: "guest",
+          emailConsentAt: COMMS_NOW,
+          ...stamps,
+        });
+        await db.insert(emailSuppressions).values({
+          id: `sup_${weddingId}`,
+          weddingId,
+          emailHash: mailboxKey(await hashGuestEmail(weddingId, email)),
+          reason: "unsubscribed",
+          createdAt: STOPPED_AT,
+        });
+      }
+      const senders = weddingIds.map((weddingId) => ({ weddingId, ...fakeKeyedEmail() }));
+      await Promise.all(
+        senders.map(({ weddingId, layer }, i) => sendComms(db, weddingId, hostOf(i), layer)),
+      );
+      expect(senders.flatMap(({ calls }) => calls.flatMap((c) => c.inputs))).toHaveLength(most);
+      for (const weddingId of weddingIds) {
+        await db.delete(weddings).where(eq(weddings.id, weddingId));
+      }
+    },
+  );
+
+  it("one host's sends at once, for two weddings, ask no more than 1,000 addresses in a day", async () => {
+    const weddingIds = ["wed_comms_cap_a", "wed_comms_cap_b"];
+    for (const weddingId of weddingIds) await commsWedding(weddingId, 120, false);
+    await db
+      .insert(ownerNoticeBudget)
+      .values({ key: "asks:usr_cap", day: "2026-12-15", sent: 850 });
+    const senders = weddingIds.map((weddingId) => ({ weddingId, ...fakeKeyedEmail() }));
+    await Promise.all(
+      senders.map(({ weddingId, layer }) => sendComms(db, weddingId, "usr_cap", layer)),
+    );
+    expect(senders.flatMap(({ calls }) => calls.flatMap((c) => c.inputs))).toHaveLength(150);
+    expect(
+      await db
+        .select({ sent: ownerNoticeBudget.sent })
+        .from(ownerNoticeBudget)
+        .where(eq(ownerNoticeBudget.key, "asks:usr_cap")),
+    ).toEqual([{ sent: 1000 }]);
+    for (const weddingId of weddingIds) {
+      await db.delete(weddings).where(eq(weddings.id, weddingId));
+    }
+  });
+});
+
+describe("RSVP answers over real D1 (Miniflare)", () => {
+  const MEAL = "rq_d1_meal";
+  const BUS = "rq_d1_bus";
+
+  async function seedQuestions(): Promise<void> {
+    const now = new Date();
+    await db.update(weddings).set({ tier: "gold" });
+    await db.insert(rsvpQuestions).values([
+      {
+        id: MEAL,
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        eventId: EVENT_A,
+        kind: "meal",
+        scope: "person",
+        prompt: "Dinner",
+        rev: 1,
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: BUS,
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        eventId: EVENT_A,
+        kind: "yes_no",
+        scope: "household",
+        prompt: "Bus?",
+        rev: 1,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ]);
+    await db.insert(rsvpQuestionOptions).values([
+      { id: "rqo_d1_beef", questionId: MEAL, label: "Beef", sortOrder: 0, createdAt: now },
+      { id: "rqo_d1_fish", questionId: MEAL, label: "Fish", sortOrder: 1, createdAt: now },
+    ]);
+  }
+
+  const reply = (guestId: string): RsvpInput => ({
+    guestId,
+    eventId: EVENT_A,
+    status: "attending",
+    dietary: "",
+    dietaryPresets: [],
+    dietaryConsent: true,
+    consentVersion: GUEST_RSVP_CONSENT.version,
+  });
+
+  const writes = (optionId: string, rev = 1): AnswerWrites => ({
+    familyId: FAMILY_ID,
+    person: [
+      {
+        questionId: MEAL,
+        eventId: EVENT_A,
+        guestId: GUEST_1,
+        rev,
+        kind: "meal",
+        value: { optionId },
+        answeredBy: "guest",
+        plusOne: false,
+      },
+    ],
+    household: [
+      {
+        questionId: BUS,
+        eventId: EVENT_A,
+        rev: 1,
+        kind: "yes_no",
+        value: { boolValue: true },
+        answeredBy: "household",
+      },
+    ],
+    personClears: [],
+    householdClears: [],
+    pairs: new Set([pairKey(GUEST_1, EVENT_A)]),
+  });
+
+  const save = (optionId: string, rev = 1) =>
+    rsvpService.submitRsvpsAndList(
+      [reply(GUEST_1)],
+      FAMILY_ID,
+      {
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        changes: [{ guestId: GUEST_1, eventId: EVENT_A, kind: "reply_edited" }],
+      },
+      writes(optionId, rev),
+    );
+
+  it("writes answers through one json_each upsert each, and a re-save updates them in place", async () => {
+    await seedQuestions();
+    await run(save("rqo_d1_beef"));
+    const saved = await run(save("rqo_d1_fish"));
+
+    const person = await db.select().from(rsvpAnswers);
+    expect(person).toHaveLength(1);
+    expect(person[0]).toMatchObject({
+      questionId: MEAL,
+      guestId: GUEST_1,
+      optionId: "rqo_d1_fish",
+      answeredBy: "guest",
+    });
+    const household = await db.select().from(rsvpHouseholdAnswers);
+    expect(household).toHaveLength(1);
+    expect(household[0]).toMatchObject({ familyId: FAMILY_ID, boolValue: true });
+    expect(saved.rsvps).toHaveLength(1);
+  });
+
+  it("a question changed between the read and the write refuses the whole first batch", async () => {
+    await seedQuestions();
+    const refused = await run(Effect.flip(save("rqo_d1_beef", 0)));
+    expect(refused._tag).toBe("QuestionChanged");
+    expect(await db.select().from(rsvps)).toEqual([]);
+    expect(await db.select().from(rsvpAnswers)).toEqual([]);
+    expect(await db.select().from(rsvpHouseholdAnswers)).toEqual([]);
+    expect(await db.select().from(rsvpChanges)).toEqual([]);
+
+    await db
+      .update(rsvpQuestionOptions)
+      .set({ retiredAt: new Date() })
+      .where(eq(rsvpQuestionOptions.id, "rqo_d1_beef"));
+    const retired = await run(Effect.flip(save("rqo_d1_beef")));
+    expect(retired._tag).toBe("QuestionChanged");
+    expect(await db.select().from(rsvps)).toEqual([]);
+    expect(await db.select().from(rsvpAnswers)).toEqual([]);
+  });
+
+  for (const path of ["recordStatus", "recordReply"] as const) {
+    it(`an answer or a name refused inside the organiser's ${path} leaves nothing of the save`, async () => {
+      await seedQuestions();
+      const record = (
+        rev: number,
+        attestedName?: string,
+      ): Effect.Effect<unknown, { _tag: string }, DbService> =>
+        path === "recordStatus"
+          ? rsvpService.recordStatus({
+              weddingId: BOOTSTRAP_WEDDING_ID,
+              familyId: FAMILY_ID,
+              guestId: GUEST_1,
+              eventId: EVENT_A,
+              status: "attending",
+              recordedByOsnProfileId: "usr_host",
+              plusOne: false,
+              attestedName,
+              answers: {
+                writes: writes("rqo_d1_beef", rev),
+                consentVersion: ORGANISER_RSVP_ATTESTATION.version,
+              },
+            })
+          : rsvpService.recordReply(
+              {
+                ...reply(GUEST_1),
+                consentSource: "organiser_attested",
+                consentVersion: ORGANISER_RSVP_ATTESTATION.version,
+                recordedByOsnProfileId: "usr_host",
+                attestedName,
+              },
+              writes("rqo_d1_beef", rev),
+            );
+      const tagOf = (eff: ReturnType<typeof record>) =>
+        run(Effect.flip(eff)).then((refused) => refused._tag);
+
+      expect(await tagOf(record(0))).toBe("QuestionChanged");
+      expect(await tagOf(record(1, "Somebody Else"))).toBe("PlusOneChanged");
+      expect(await db.select().from(rsvps)).toEqual([]);
+      expect(await db.select().from(rsvpAnswers)).toEqual([]);
+      expect(await db.select().from(rsvpHouseholdAnswers)).toEqual([]);
+      expect(await db.select().from(rsvpChanges)).toEqual([]);
+
+      await run(record(1));
+      expect(await db.select().from(rsvpAnswers)).toHaveLength(1);
+      expect(await db.select().from(rsvpHouseholdAnswers)).toHaveLength(1);
+    });
+  }
+
+  it("a reply over a row that moved since it was read leaves nothing of the save, and one over the row as read lands", async () => {
+    await seedQuestions();
+    const over = (onFile: NonNullable<RsvpInput["onFile"]>) =>
+      rsvpService.submitRsvpsAndList(
+        [{ ...reply(GUEST_1), onFile }, reply(GUEST_2)],
+        FAMILY_ID,
+        undefined,
+        writes("rqo_d1_beef"),
+      );
+    await run(over({ status: "attending", dietary: "", dietaryPresets: "" }));
+    await db.delete(rsvpAnswers);
+    await db.update(rsvps).set({ status: "declined" }).where(eq(rsvps.guestId, GUEST_1));
+    const before = await db.select().from(rsvps).orderBy(asc(rsvps.guestId));
+    const moved = { status: "attending", dietary: "", dietaryPresets: "" };
+    for (const onFile of [moved, { dietary: "Halal" }, { dietaryPresets: "halal" }]) {
+      expect((await run(Effect.flip(over(onFile))))._tag).toBe("ReplyChanged");
+      expect(await db.select().from(rsvps).orderBy(asc(rsvps.guestId))).toEqual(before);
+      expect(await db.select().from(rsvpAnswers)).toEqual([]);
+    }
+    await run(over({ dietary: "", dietaryPresets: "" }));
+    expect(await db.select().from(rsvpAnswers)).toHaveLength(1);
+  });
+
+  it("a clear or a tick refused inside the write leaves the answer and its record stored, by every path", async () => {
+    await seedQuestions();
+    await run(save("rqo_d1_beef"));
+    const stored = async () => ({
+      person: await db.select().from(rsvpAnswers),
+      household: await db.select().from(rsvpHouseholdAnswers),
+      replies: await db.select().from(rsvps),
+    });
+    const before = await stored();
+    const clears: AnswerWrites = {
+      ...writes("rqo_d1_beef"),
+      person: [],
+      household: [],
+      personClears: [{ questionId: MEAL, guestId: GUEST_1 }],
+      householdClears: [BUS],
+    };
+    const unticked = { ...reply(GUEST_1), dietaryConsent: false, consentVersion: undefined };
+    const renamed = { ...unticked, attestedName: "Somebody Else" };
+    const organisers = {
+      consentSource: "organiser_attested",
+      recordedByOsnProfileId: "usr_host",
+    } as const;
+    const dietaryOnly = { ...unticked, dietary: "Halal", dietaryConsent: true, ...organisers };
+    const refusals: [string, Effect.Effect<unknown, { _tag: string }, DbService>][] = [
+      ["PlusOneChanged", rsvpService.submitRsvpsAndList([renamed], FAMILY_ID, undefined, clears)],
+      ["PlusOneChanged", rsvpService.recordReply({ ...renamed, ...organisers }, clears)],
+      [
+        "PlusOneChanged",
+        rsvpService.recordStatus({
+          weddingId: BOOTSTRAP_WEDDING_ID,
+          familyId: FAMILY_ID,
+          guestId: GUEST_1,
+          eventId: EVENT_A,
+          status: "attending",
+          recordedByOsnProfileId: "usr_host",
+          plusOne: false,
+          attestedName: renamed.attestedName,
+          answers: { writes: clears, consentVersion: null },
+        }),
+      ],
+      ["ConsentOutdated", rsvpService.recordReply(dietaryOnly)],
+      ["ConsentOutdated", rsvpService.submitRsvpsAndList([reply(GUEST_2), dietaryOnly], FAMILY_ID)],
+    ];
+    for (const [tag, refusal] of refusals) {
+      expect((await run(Effect.flip(refusal)))._tag).toBe(tag);
+      expect(await stored()).toEqual(before);
+    }
+
+    await run(rsvpService.recordReply({ ...unticked, ...organisers }, clears));
+    const after = await stored();
+    expect([after.person, after.household]).toEqual([[], []]);
+    expect(after.replies.map((r) => r.dietaryConsentVersion)).toEqual([null]);
+  });
+
+  it("a no refused inside the write deletes no answer and no record, by every path, and the same no taken deletes them all", async () => {
+    await seedQuestions();
+    const stored = async () => ({
+      person: await db.select().from(rsvpAnswers),
+      household: await db.select().from(rsvpHouseholdAnswers),
+      replies: await db.select().from(rsvps).orderBy(asc(rsvps.guestId)),
+      changes: await db.select().from(rsvpChanges),
+    });
+    const no = (attestedName: string): RsvpInput => ({
+      ...reply(GUEST_1),
+      status: "declined",
+      dietaryConsent: false,
+      consentVersion: undefined,
+      attestedName,
+    });
+    const organisers = {
+      consentSource: "organiser_attested",
+      recordedByOsnProfileId: "usr_host",
+    } as const;
+    const paths: ((name: string) => Effect.Effect<unknown, { _tag: string }, DbService>)[] = [
+      (name) => rsvpService.submitRsvpsAndList([reply(GUEST_2), no(name)], FAMILY_ID),
+      (name) => rsvpService.recordReply({ ...no(name), ...organisers }),
+      (name) =>
+        rsvpService.recordStatus({
+          weddingId: BOOTSTRAP_WEDDING_ID,
+          familyId: FAMILY_ID,
+          guestId: GUEST_1,
+          eventId: EVENT_A,
+          status: "declined",
+          recordedByOsnProfileId: "usr_host",
+          plusOne: false,
+          attestedName: name,
+        }),
+    ];
+    for (const path of paths) {
+      await db.delete(rsvps);
+      await run(save("rqo_d1_beef"));
+      await db
+        .insert(rsvps)
+        .values({
+          id: "rsvp_d1_g2",
+          guestId: GUEST_2,
+          eventId: EVENT_A,
+          status: "declined",
+          dietaryConsentAt: new Date(),
+          dietaryConsentVersion: GUEST_RSVP_CONSENT.version,
+          createdAt: new Date(),
+        })
+        .onConflictDoNothing();
+      const before = await stored();
+      expect([before.person.length, before.household.length]).toEqual([1, 1]);
+      expect((await run(Effect.flip(path("Somebody Else"))))._tag).toBe("PlusOneChanged");
+      expect(await stored()).toEqual(before);
+
+      await run(path("Alice Test"));
+      const after = await stored();
+      expect(after.person).toEqual([]);
+      expect(after.household).toHaveLength(path === paths[0] ? 1 : 0);
+      expect(after.replies.find((r) => r.guestId === GUEST_1)).toMatchObject({
+        status: "declined",
+        dietaryConsentVersion: path === paths[0] ? GUEST_RSVP_CONSENT.version : null,
+      });
+    }
+  });
+
+  function cutShort(after: number) {
+    const sizes: number[] = [];
+    const real = (db as unknown as { batch: (s: unknown[]) => Promise<unknown[]> }).batch.bind(db);
+    const handle: Db = Object.create(db);
+    Object.defineProperty(handle, "batch", {
+      value: async (statements: unknown[]) => {
+        if (sizes.length === after) throw new Error("the Worker stopped here");
+        sizes.push(statements.length);
+        return real(statements);
+      },
+    });
+    return { handle, sizes };
+  }
+  const declined = (guestId: string, eventId: string): RsvpInput => ({
+    guestId,
+    eventId,
+    status: "declined",
+    dietary: "",
+    dietaryPresets: [],
+    dietaryConsent: false,
+  });
+  const declineOn = (handle: Db, replies: RsvpInput[]) =>
+    Effect.runPromiseExit(
+      rsvpService
+        .submitRsvpsAndList(replies, FAMILY_ID)
+        .pipe(Effect.provideService(DbService, handle)),
+    );
+
+  it("a save of more noes than one batch holds keeps each event's noes and deletes together, wherever it stops", async () => {
+    await db.update(weddings).set({ tier: "gold" });
+    const now = new Date();
+    const eventIds = Array.from({ length: 30 }, (_, i) => `evt_no_${i}`);
+    const eventRow = (i: number) => ({
+      id: `evt_no_${i}`,
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      slug: `no-${i}`,
+      name: `No ${i}`,
+      description: "",
+      startAt: "",
+      endAt: "",
+      timezone: "",
+      sortOrder: 30 + i,
+    });
+    const question = (i: number) =>
+      ({
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        eventId: `evt_no_${i}`,
+        kind: "yes_no",
+        prompt: "?",
+        createdAt: now,
+        updatedAt: now,
+      }) as const;
+    await commitBatch(db, [
+      db.insert(events).values(eventRow(0)),
+      ...eventIds.slice(1).map((_, i) => db.insert(events).values(eventRow(i + 1))),
+      ...eventIds.map((eventId) =>
+        db.insert(guestEvents).values([
+          { guestId: GUEST_1, eventId },
+          { guestId: GUEST_2, eventId },
+        ]),
+      ),
+      ...eventIds.map((_, i) =>
+        db.insert(rsvpQuestions).values([
+          { ...question(i), id: `rq_me_${i}`, scope: "person" },
+          { ...question(i), id: `rq_us_${i}`, scope: "household" },
+        ]),
+      ),
+    ]);
+    const yes = { boolValue: true, answeredBy: "guest", updatedAt: now } as const;
+    const answered = async () => {
+      await commitBatch(db, [
+        db.delete(rsvps),
+        db.delete(rsvpAnswers),
+        db.delete(rsvpHouseholdAnswers),
+        ...eventIds.map((eventId, i) =>
+          db.insert(rsvps).values(
+            [GUEST_1, GUEST_2].map((guestId) => ({
+              id: `rsvp_${guestId}_${i}`,
+              guestId,
+              eventId,
+              status: "attending" as const,
+              dietaryConsentAt: now,
+              dietaryConsentVersion: GUEST_RSVP_CONSENT.version,
+              createdAt: now,
+            })),
+          ),
+        ),
+        ...eventIds.map((eventId, i) =>
+          db
+            .insert(rsvpAnswers)
+            .values({ ...yes, eventId, questionId: `rq_me_${i}`, guestId: GUEST_1 }),
+        ),
+        ...eventIds.map((eventId, i) =>
+          db
+            .insert(rsvpHouseholdAnswers)
+            .values({ ...yes, eventId, questionId: `rq_us_${i}`, familyId: FAMILY_ID }),
+        ),
+      ]);
+    };
+    const replies = [GUEST_1, GUEST_2].flatMap((g) => eventIds.map((e) => declined(g, e)));
+    const stateOf = async () => {
+      const rows = await db.select().from(rsvps);
+      const person = new Set(
+        (await db.select({ e: rsvpAnswers.eventId }).from(rsvpAnswers)).map((a) => a.e),
+      );
+      const household = new Set(
+        (await db.select({ e: rsvpHouseholdAnswers.eventId }).from(rsvpHouseholdAnswers)).map(
+          (a) => a.e,
+        ),
+      );
+      return eventIds.map((e) => {
+        const here = rows.filter((r) => r.eventId === e);
+        return [
+          here.filter((r) => r.status === "declined").length,
+          person.has(e),
+          household.has(e),
+          here.filter((r) => r.dietaryConsentVersion !== null).length,
+        ].join(" ");
+      });
+    };
+
+    await answered();
+    const whole = cutShort(Infinity);
+    expect((await declineOn(whole.handle, replies))._tag).toBe("Success");
+    expect(new Set(await stateOf())).toEqual(new Set(["2 false false 0"]));
+    expect(whole.sizes.length).toBeGreaterThan(1);
+    expect(Math.max(...whole.sizes)).toBeLessThanOrEqual(50);
+
+    await answered();
+    const stopped = cutShort(1);
+    expect((await declineOn(stopped.handle, replies))._tag).toBe("Failure");
+    expect(new Set(await stateOf())).toEqual(new Set(["2 false false 0", "0 true true 2"]));
+  });
+
+  it("one event's noes past a batch keep the household's answers until the last of them lands", async () => {
+    await seedQuestions();
+    const now = new Date();
+    const more = Array.from({ length: 57 }, (_, i) => `g_big_${i}`);
+    await commitBatch(db, [
+      db.insert(guests).values({
+        id: "g_big",
+        familyId: FAMILY_ID,
+        firstName: "Big",
+        createdAt: now,
+        updatedAt: now,
+      }),
+      db.insert(guestEvents).values({ guestId: "g_big", eventId: EVENT_A }),
+      ...more.flatMap((id) => [
+        db
+          .insert(guests)
+          .values({ id, familyId: FAMILY_ID, firstName: id, createdAt: now, updatedAt: now }),
+        db.insert(guestEvents).values({ guestId: id, eventId: EVENT_A }),
+      ]),
+    ]);
+    const everyone = [GUEST_1, GUEST_2, "g_big", ...more];
+    const replies = everyone.map((g) => declined(g, EVENT_A));
+    await run(save("rqo_d1_beef"));
+
+    const stopped = cutShort(1);
+    expect((await declineOn(stopped.handle, replies))._tag).toBe("Failure");
+    expect(await db.select().from(rsvpHouseholdAnswers)).toHaveLength(1);
+    expect((await db.select().from(rsvps)).length).toBeLessThan(everyone.length);
+
+    const whole = cutShort(Infinity);
+    expect((await declineOn(whole.handle, replies))._tag).toBe("Success");
+    expect(Math.max(...whole.sizes)).toBeLessThanOrEqual(50);
+    expect(await db.select().from(rsvpAnswers)).toEqual([]);
+    expect(await db.select().from(rsvpHouseholdAnswers)).toEqual([]);
+    const rows = await db.select().from(rsvps);
+    expect(rows).toHaveLength(everyone.length);
+    expect(rows.filter((r) => r.dietaryConsentVersion !== null)).toEqual([]);
+  });
+
+  it("un-inviting a guest drops their answers there through the composite key, and keeps the household's", async () => {
+    await seedQuestions();
+    await run(save("rqo_d1_beef"));
+    await db
+      .delete(guestEvents)
+      .where(and(eq(guestEvents.guestId, GUEST_1), eq(guestEvents.eventId, EVENT_A)));
+    expect(await db.select().from(rsvpAnswers)).toEqual([]);
+    expect(await db.select().from(rsvpHouseholdAnswers)).toHaveLength(1);
+  });
+
+  it("an editor save that keeps an invitation keeps its answers, and the household's go with its last invitation", async () => {
+    await seedQuestions();
+    await run(save("rqo_d1_beef"));
+    const desired = (aliceEvents: string[], bobEvents: string[]) => [
+      {
+        id: FAMILY_ID,
+        publicId: PUBLIC_ID,
+        familyName: "Test",
+        guests: [
+          {
+            id: GUEST_1,
+            firstName: "Alice",
+            lastName: "Test",
+            nickname: null,
+            eventNames: aliceEvents,
+          },
+          {
+            id: GUEST_2,
+            firstName: "Robert",
+            lastName: "Test",
+            nickname: null,
+            eventNames: bobEvents,
+          },
+        ],
+      },
+    ];
+    const reconcile = async (importId: string, aliceEvents: string[], bobEvents: string[]) => {
+      const plan = await run(
+        diffAgainstDb([], desired(aliceEvents, bobEvents), BOOTSTRAP_WEDDING_ID, {
+          scope: "guests",
+          matchByName: false,
+        }),
+      );
+      await run(applyImport(importId, plan, BOOTSTRAP_WEDDING_ID));
+    };
+
+    await reconcile("imp_keep", ["Ceremony", "Reception"], []);
+    expect(await db.select({ q: rsvpAnswers.questionId }).from(rsvpAnswers)).toEqual([{ q: MEAL }]);
+    expect(await db.select().from(rsvpHouseholdAnswers)).toHaveLength(1);
+
+    await reconcile("imp_drop", ["Reception"], []);
+    expect(await db.select().from(rsvpAnswers)).toEqual([]);
+    expect(await db.select().from(rsvpHouseholdAnswers)).toEqual([]);
   });
 });

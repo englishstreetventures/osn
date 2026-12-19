@@ -161,7 +161,7 @@ export async function sheetForms(
   design: string,
 ): Promise<void> {
   const field = sheet.getByRole("textbox", { name: "Anything else" });
-  const consent = sheet.getByRole("checkbox", { name: /I agree to the dietary requirements/ });
+  const consent = sheet.getByRole("checkbox", { name: /^I agree to any dietary requirements/ });
   await guest.setViewportSize(PHONE);
   flow.check(
     `forms: ${design}'s Anything else on a phone`,

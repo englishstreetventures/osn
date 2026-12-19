@@ -66,6 +66,7 @@ describe("verifyIdToken", () => {
       name: "Alice",
       picture: "https://cdn.example.com/a.png",
       email: "alice@example.com",
+      email_verified: true,
       auth_time: 1_700_000_000,
     });
 
@@ -75,11 +76,22 @@ describe("verifyIdToken", () => {
       sub: "pw_abc123",
       osnProfileId: "usr_alice",
       email: "alice@example.com",
+      emailVerified: true,
       handle: "alice",
       displayName: "Alice",
       avatarUrl: "https://cdn.example.com/a.png",
       authTime: 1_700_000_000,
     });
+  });
+
+  it.each([
+    ["false", false],
+    ['the string "true"', "true"],
+    ["missing", undefined],
+  ])("reports the address as unproven when email_verified is %s", async (_, verified) => {
+    const token = await mint({ email: "alice@example.com", email_verified: verified });
+    const claims = await verifyIdToken(token, JWKS_URL, opts());
+    expect(claims).toMatchObject({ email: "alice@example.com", emailVerified: false });
   });
 
   it("reports a missing osn_profile_id as null rather than falling back to sub", async () => {

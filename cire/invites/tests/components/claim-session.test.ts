@@ -1,8 +1,9 @@
 import { render, cleanup } from "@tools/solid-testing";
-import { createSignal } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  createInviteSync,
   createSessionRestore,
   hasClaimedHint,
   hasPlusOneHint,
@@ -190,6 +191,125 @@ describe("createSessionRestore", () => {
     await settle();
 
     expect(document.cookie).toContain("cire_claimed=");
+  });
+});
+
+describe("createInviteSync", () => {
+  const reply = (guestId: string) => ({
+    guestId,
+    eventId: "e1",
+    status: "attending" as const,
+    dietary: "No nuts",
+    dietaryPresets: [],
+  });
+  const answer = (guestId: string | null) => ({ questionId: "q", eventId: "e1", guestId });
+  const named = (firstName: string) => {
+    const claim = claimResult();
+    const sam = { ...claim.members[0]!, guestId: "g-sam", firstName, plusOneOf: "g-chidi" };
+    return { ...claim, members: [claim.members[0]!, sam] };
+  };
+
+  function open(initial: ClaimResult | null, slug: string | undefined = "anita-and-ben") {
+    const [result, setResult] = createSignal(initial);
+    const sync = createInviteSync({
+      apiUrl: "https://api.test",
+      slug,
+      result,
+      onRead: (next) => setResult(next),
+    });
+    const now = () => {
+      flush();
+      return result();
+    };
+    return { ...sync, now };
+  }
+
+  it("takes what a save left on file, and a plus-one's only under the name it was sent for", async () => {
+    const fetched = vi.fn(async () => json({}, 500));
+    vi.stubGlobal("fetch", fetched);
+    const was = named("Sam");
+    const saved = [reply("g-chidi"), reply("g-sam")];
+    const answers = [answer(null), answer("g-chidi"), answer("g-sam"), "nonsense", null];
+
+    const same = open(was);
+    same.takeSaved(saved, answers, was.members);
+    expect(same.now()).toMatchObject({ rsvps: saved, answers: answers.slice(0, 3) });
+    expect(fetched).not.toHaveBeenCalled();
+
+    const renamed = open({ ...named("Quinn"), answers: [answer("g-chidi")] });
+    renamed.takeSaved(saved, answers, was.members);
+    expect(renamed.now()?.rsvps).toEqual([saved[0]]);
+    expect(renamed.now()?.answers).toEqual(answers.slice(0, 2));
+    expect(fetched).toHaveBeenCalledTimes(1);
+
+    const removed = open(claimResult());
+    removed.takeSaved(saved, answers, was.members);
+    expect(removed.now()?.rsvps).toEqual([saved[0]]);
+  });
+
+  it("takes nothing from a save once the household has signed out or is another", () => {
+    const was = claimResult();
+    const gone = open(null);
+    gone.takeSaved([reply("g-chidi")], [], was.members);
+    expect(gone.now()).toBeNull();
+    const lee = { ...was.members[0]!, guestId: "g-lee" };
+    const other = { ...claimResult("LEE-ELM-CD34"), members: [lee] };
+    const another = open(other);
+    another.takeSaved([reply("g-chidi")], [], was.members);
+    expect(another.now()).toBe(other);
+  });
+
+  const deferred = () => {
+    let resolve!: () => void;
+    let reject!: (reason: string) => void;
+    const promise = new Promise<void>((done, fail) => {
+      resolve = done;
+      reject = fail;
+    });
+    return { promise, resolve, reject };
+  };
+
+  it("runs saves one at a time, in the order they were pressed, one that failed included", async () => {
+    const { takeTurn } = open(claimResult());
+    const begun: string[] = [];
+    const press = (name: string) => {
+      const started = deferred();
+      const work = deferred();
+      const ended = takeTurn(() => {
+        begun.push(name);
+        started.resolve();
+        return work.promise;
+      });
+      return { started: started.promise, work, ended };
+    };
+    const first = press("first");
+    const second = press("second");
+    expect(begun).toEqual(["first"]);
+    first.work.reject("lost");
+    await expect(first.ended).rejects.toBe("lost");
+    await second.started;
+    const third = press("third");
+    expect(begun).toEqual(["first", "second"]);
+    second.work.resolve();
+    await third.started;
+    expect(begun).toEqual(["first", "second", "third"]);
+    third.work.resolve();
+    await third.ended;
+  });
+
+  it("reads the invite for an answer it has not read for yet, and never without a wedding", async () => {
+    const fetched = vi.fn(async () => json(claimResult()));
+    vi.stubGlobal("fetch", fetched);
+    const { reread } = open(claimResult());
+    expect(await reread(["a"])).toEqual({ rsvps: [], answers: [] });
+    expect(await reread(["a"])).toBeNull();
+    expect(fetched).toHaveBeenCalledTimes(1);
+    await reread(["a", "b"]);
+    expect(fetched).toHaveBeenCalledTimes(2);
+
+    expect(await open(null).reread()).toBeNull();
+    expect(await open(claimResult(), "").reread()).toBeNull();
+    expect(fetched).toHaveBeenCalledTimes(2);
   });
 });
 

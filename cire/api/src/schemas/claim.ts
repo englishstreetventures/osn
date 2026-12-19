@@ -1,6 +1,7 @@
+import { RSVP_QUESTION_KINDS, RSVP_QUESTION_SCOPES } from "@cire/db";
 import { Schema } from "effect";
 
-import { ReplySubmitter } from "./rsvp";
+import { GuestAnswer, ReplySubmitter } from "./rsvp";
 
 export const ClaimBody = Schema.Struct({
   publicId: Schema.NonEmptyString,
@@ -44,11 +45,39 @@ export const MemberEmail = Schema.Struct({
 });
 export type MemberEmail = Schema.Schema.Type<typeof MemberEmail>;
 
+/**
+ * Where a member's wedding emails go when not simply to their own address.
+ * `account`: the seat is linked to a Musubi account that was told the emails
+ * go to it. It says nothing more, because the whole household reads it: not
+ * whether cire holds that account's address, nor whether its emails are
+ * stopped. `stopped`: someone in this household removed or corrected the seat's
+ * own address. `unsubscribed`: they unsubscribed it, and it is gone until given
+ * again; only a confirmation from its mailbox starts its emails.
+ */
+export const MailDelivery = Schema.Literals(["account", "stopped", "unsubscribed"]);
+export type MailDelivery = Schema.Schema.Type<typeof MailDelivery>;
+
 export const DressSwatch = Schema.Struct({
   name: Schema.String,
   color: Schema.String,
 });
 export type DressSwatch = Schema.Schema.Type<typeof DressSwatch>;
+
+/**
+ * A question the couple ask about one event, as the household answers it:
+ * live, with its live options in order. An event carries them as `questions`,
+ * absent while the wedding is below gold. An answer sends back `rev`, so one
+ * given to wording that has since changed is refused.
+ */
+export const EventQuestion = Schema.Struct({
+  id: Schema.String,
+  kind: Schema.Literals(RSVP_QUESTION_KINDS),
+  scope: Schema.Literals(RSVP_QUESTION_SCOPES),
+  prompt: Schema.String,
+  rev: Schema.Number,
+  options: Schema.Array(Schema.Struct({ id: Schema.String, label: Schema.String })),
+});
+export type EventQuestion = Schema.Schema.Type<typeof EventQuestion>;
 
 const EventSummary = Schema.Struct({
   id: Schema.String,
@@ -80,6 +109,7 @@ const EventSummary = Schema.Struct({
       natH: Schema.optional(Schema.Number),
     }),
   ),
+  questions: Schema.optionalKey(Schema.Array(EventQuestion)),
 });
 type EventSummary = Schema.Schema.Type<typeof EventSummary>;
 
@@ -99,7 +129,7 @@ const RsvpSummary = Schema.Struct({
   status: Schema.String,
   dietary: Schema.String,
   dietaryPresets: Schema.Array(Schema.String),
-  dietaryConsentCurrent: Schema.Boolean,
+  consentCurrent: Schema.Boolean,
   submittedBy: Schema.optional(Schema.NullOr(ReplySubmitter)),
 });
 type RsvpSummary = Schema.Schema.Type<typeof RsvpSummary>;
@@ -159,8 +189,17 @@ export const ClaimResponse = Schema.Struct({
   }),
   accountLink: AccountLinkState,
   member: Schema.optional(
-    Schema.NullOr(Schema.Struct({ guestId: Schema.String, email: Schema.optional(MemberEmail) })),
+    Schema.NullOr(
+      Schema.Struct({
+        guestId: Schema.String,
+        email: Schema.optional(MemberEmail),
+        delivery: Schema.optional(MailDelivery),
+      }),
+    ),
   ),
+  /** The household's answers it may see: to live questions, from replies that
+   *  attend and hold consent. Absent while the wedding is below gold. */
+  answers: Schema.optionalKey(Schema.Array(GuestAnswer)),
 });
 export type ClaimResponse = Schema.Schema.Type<typeof ClaimResponse>;
 
@@ -181,6 +220,7 @@ export const OrganiserGuestRow = Schema.Struct({
   email: Schema.NullOr(Schema.String),
   emailSource: Schema.NullOr(Schema.Literals(["guest", "organiser_attested"])),
   emailOptedOut: Schema.Boolean,
+  emailUnsubscribed: Schema.Boolean,
 });
 export type OrganiserGuestRow = Schema.Schema.Type<typeof OrganiserGuestRow>;
 

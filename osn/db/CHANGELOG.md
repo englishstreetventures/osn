@@ -1,5 +1,33 @@
 # @osn/db
 
+## 0.34.6
+
+### Patch Changes
+
+- 805e158: The identity API and its database package read time through `Temporal` from `@shared/temporal` instead of `Date`. In `@osn/api` every moment is a `Temporal.Instant` and every length a `Temporal.Duration`, built by `src/lib/clock.ts`; length constants drop their unit suffix (`ROTATION_GRACE`, `RECOVERY_COOLDOWN`). Columns, JSON bodies, JWT claims, cookies and coordination-store values keep the same bytes. A set `OSN_ACCESS_TOKEN_TTL` that is not a whole number of seconds above 0 stops osn-api's boot with an error naming it, as `OSN_REFRESH_TOKEN_TTL` already did; unset or blank still means 300 seconds. `@osn/auth-ui`'s link-lockout contract test reads the renamed constants.
+
+## 0.34.5
+
+### Patch Changes
+
+- Updated dependencies [76d47c6]
+  - @shared/db-utils@0.16.0
+
+## 0.34.4
+
+### Patch Changes
+
+- 48ff5a6: Bump patch and minor dependency versions that have passed the release-age wait: Tailwind 4.3.5, Vite 8.4.2, oxlint 1.96, turbo 2.11.14, OpenTelemetry api 1.10 and semantic conventions 1.45, better-sqlite3 13.2, lucide 1.86, fflate 0.8.4, Cloudflare Workers types, fonts and type packages.
+- Updated dependencies [48ff5a6]
+  - @shared/db-utils@0.15.4
+
+## 0.34.3
+
+### Patch Changes
+
+- Updated dependencies [6437210]
+  - @shared/db-utils@0.15.3
+
 ## 0.34.2
 
 ### Patch Changes

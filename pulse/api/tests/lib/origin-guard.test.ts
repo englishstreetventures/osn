@@ -6,7 +6,7 @@ import { originGuard } from "../../src/lib/origin-guard";
 const ALLOWED = ["https://pulse.example"];
 
 const makeApp = (allowed: readonly string[] = ALLOWED) =>
-  new Elysia({ aot: false })
+  new Elysia()
     .use(originGuard(allowed, false))
     .get("/read", () => ({ ok: true }))
     .post("/write", () => ({ ok: true }))
@@ -72,7 +72,7 @@ describe("originGuard", () => {
   });
 
   it("guards __Host-pulse_web_session and ignores legacy pulse_web_session when secureCookies is true", async () => {
-    const secureApp = new Elysia({ aot: false })
+    const secureApp = new Elysia()
       .use(originGuard(ALLOWED, true))
       .post("/write", () => ({ ok: true }));
     const blocked = await secureApp.handle(

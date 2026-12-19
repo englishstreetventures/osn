@@ -18,10 +18,11 @@ related:
   - "[[cire-upgrades]]"
   - "[[shared/observability/overview]]"
   - "[[testing-patterns]]"
-  - "[[billing-api]]"
+  - "[[billing-worker]]"
+  - "[[cire-billing]]"
 packages:
   - "@shared/billing"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-17
 ---
 
 # @shared/billing
@@ -35,13 +36,14 @@ consumer each change until it says it has acted. The core is Effect v4;
 `./promise` serves an app that does not use Effect. Storage is Drizzle on
 SQLite: Cloudflare D1 deployed, `bun:sqlite` locally.
 
-**Consumers.** One: the billing Worker, `@musubi/billing-api` ([[billing-api]]),
-which holds every product's subscriptions with the vendor plans and answers
-products over a service binding. Cire is the first planned product to ask it:
+**Consumers.** One: the billing Worker, `@shared/billing-worker`
+([[billing-worker]]), which runs the package with a product's catalogue and
+answers products over a service binding. Its one deployment is Cire's,
+`billing-api-cire`, with the vendor plans ([[cire-billing]]). Cire is the first planned product to ask it:
 vendor subscriptions, epic englishstreetventures/osn#1173, wired in
-englishstreetventures/osn#1175. The Worker sells no one-off product yet:
-selling Cire's wedding upgrades through it is the rest of
-englishstreetventures/osn#1180. The introductions allowance ledger that reads
+englishstreetventures/osn#1175. The Worker also sells Cire's wedding upgrades
+as one-off products, on dev only until they go live
+([[billing-worker#Purchases]], englishstreetventures/osn#1180). The introductions allowance ledger that reads
 `status()` is englishstreetventures/osn#1485.
 
 **What it does not hold.** No wedding, vendor, listing or introduction
@@ -62,7 +64,7 @@ Cire's own Connect calls), and the webhook refuses any event naming an account.
 | `@shared/billing/storage/sqlite-schema` | `createBillingSqliteSchema({ prefix })` — drizzle only, so drizzle-kit can load it | yes |
 | `@shared/billing/storage/sqlite` | `createSqliteBillingStorage({ db, schema })` | yes |
 | `@shared/billing/webhook-body` | `readBoundedText`, `MAX_EVENT_BYTES` (64 KB) | yes |
-| `@shared/billing/elysia` | `billingWebhookRoute(billing, { path, run })` | yes |
+| `@shared/billing/webhook` | `billingWebhookHandler(billing, { run })`, a plain handler from `Request` to `Promise<Response>` | yes |
 | `@shared/billing/sync` | `syncPlans` — script only, never at request time | yes (unused there) |
 
 The Stripe request helper, the verifier and `readBoundedText` are copies of
@@ -183,9 +185,9 @@ plan's price back by lookup key, with each currency's amount and the price's
    `undefined` keeps its default.
 
 3. **The webhook** on its own endpoint with its own signing secret, mounted only
-   when the secret is set: `billingWebhookRoute(billing, { path, run })`. The
-   route sets `parse: () => ({})` so Elysia leaves the body unread: Stripe signs
-   the exact bytes. Exempt
+   when the secret is set: route `POST <path>` to
+   `billingWebhookHandler(billing, { run })`. The handler passes the request to
+   verification unread: Stripe signs the exact bytes. Exempt
    the path from any CSRF origin guard (Stripe sends no `Origin`). Subscribe the
    Stripe endpoint ("Your account", not connected accounts) to:
    `checkout.session.completed`, `checkout.session.expired`,
@@ -316,12 +318,17 @@ period: the consumer's ledger owns refunds.
    no early exit. A failure answers 400, with the reason.
 3. An event with `account` set (Connect) answers 200 `refused_connect`; nothing
    is read or written.
-4. A type outside the list above answers 200 `ignored`. So do a Checkout
-   session whose `mode` is `payment`, `charge.refunded` and `refund.failed`
-   when the instance has no products, before any claim, storage read or
-   Stripe call. With products, those four go through the same claim to the
-   purchase handlers ([[#Purchase events]]); any other session whose `mode`
-   is not `subscription` is ignored.
+4. A type outside the list above answers 200 `ignored`. With products, a
+   Checkout session whose `mode` is `payment`, `charge.refunded` and
+   `refund.failed` go through the same claim to the purchase handlers
+   ([[#Purchase events]]); any other session whose `mode` is not
+   `subscription` is ignored. With no products, those four are answered
+   before any claim or Stripe call. Over a storage with no purchases table
+   they answer 200 `ignored` and read nothing. Over one with the table they
+   read it once, by session or payment intent: no purchase answers 200
+   `ignored`; a purchase answers 500 `selling_off`, logged at error, so
+   Stripe delivers the event again once products are back rather than
+   losing a refund on a purchase already settled.
 5. The event id is claimed under a 60 s lease: one already done answers 200
    `duplicate`; one whose lease is held answers 500 so Stripe retries; one
    whose lease has expired is taken over. The lease's expiry is the claim's
@@ -418,12 +425,21 @@ none of them takes a consumer: another consumer's purchase does not exist for
 them. `consumer` is typed to the consumers the configured products name, and
 `productId` to that consumer's products. The handle exists in the Effect API
 and through `./promise`. On a billing that sells nothing, `purchase` fails
-`UnknownProduct`, the next four `PurchaseNotFound` and `forgetPurchase`
-answers `false`, with no Stripe call and no purchase read.
+`UnknownProduct`, the next four `PurchaseNotFound`, `forgetPurchase`
+answers `false` and `products` an empty list, with no Stripe call and no
+purchase read.
+
+`products` prices each product through the check and the per-instance cache
+`purchase` uses ([[#Starting a purchase]]), reading every price the cache lacks
+in one Stripe call, so a product it lists as `available` is one `purchase`
+sells. One whose price `purchase` would refuse as `ProductUnavailable` is
+`available: false` with a null `unitAmount`, and so is one whose price names no
+amount in the product's currency.
 
 | Call | Answers | Refuses |
 |---|---|---|
-| `purchase({ reference, productId, successUrl, cancelUrl, replaces? })` | `{ url, reused, expiresAt }` | `UnknownProduct`, `ReturnUrlRefused`, `ProductUnavailable` (`missing`, `mismatched`, `recurring`, `tax_behavior`, `currency`), `ReferenceUsed`, `ReferenceRetryChanged`, `PurchaseUnsettled`, provider and storage errors |
+| `products()` | this consumer's products: `productId`, `name`, `currency`, `unitAmount`, `available` | provider errors |
+| `purchase({ reference, productId, successUrl, cancelUrl, replaces? })` | `{ url, reused, sessionId, expiresAt }`, `sessionId` being the Checkout session's id | `UnknownProduct`, `ReturnUrlRefused`, `ProductUnavailable` (`missing`, `mismatched`, `recurring`, `tax_behavior`, `currency`), `ReferenceUsed`, `ReferenceRetryChanged`, `PurchaseUnsettled`, provider and storage errors |
 | `purchaseStatus({ reference })` | status, acknowledged status, currency, amounts, `expiresAt`; an `open` purchase past `expiresAt` reads `expired` | `PurchaseNotFound` |
 | `completePurchase({ reference })` | `{ status: "completed" }`; a repeat writes nothing | `PurchaseNotFound`, `PurchaseStateRefused` |
 | `refundPurchase({ reference })` | `{ status }`: `refunding`, `refunded`, `refund_failed` or `refunded_by_person`; a repeat calls no Stripe | `PurchaseNotFound`, `PurchaseStateRefused` |
@@ -617,7 +633,7 @@ whatever else the cron runs.
 | `reapplyAll` | about 6 queries per ref; the hook's own. The list is the bound. A busy lease adds about 6 reads |
 | `pruneWebhookEvents` | 1 query per run, writing up to 3 rows per claim deleted (the row and two indexes), so up to 3 × `limit` |
 
-*Measured 2026-12-05 — `bunx --bun vitest run tests/cron.test.ts` in `musubi/billing-api`, which counts every statement one cron run makes over a database that fills each limit, with no hook; the reconcile and sweep figures, and the busy lease's 8.*
+*Measured 2026-12-05 — `bunx --bun vitest run tests/cron.test.ts` in `shared/billing-worker`, which counts every statement one cron run makes over a database that fills each limit, with no hook; the reconcile and sweep figures, and the busy lease's 8.*
 
 `reconcilePurchases` makes at most **2 + 2 × `checkLimit` queries** a run:
 one claim for the due purchases, one for the re-send (whatever
@@ -801,10 +817,21 @@ Purchases were checked on 2026-12-09, at each page's current version:
 - **Invoices are read, never stored.** Confirming a paid period needs the
   invoice; its customer fields reach the Worker in the `invoice.paid` body and
   are on the redaction list ([[logging]]).
-- **The purchases table is optional.** The billing Worker passes a
-  four-table schema; with no products, purchase events are ignored before
-  any claim and the purchase cron returns at once, so a consumer that sells
-  nothing never needs the fifth table.
+- **The purchases table is optional.** With no products and no table,
+  purchase events are ignored before any claim and the purchase cron returns
+  at once, so a consumer that sells nothing never needs the fifth table. The
+  billing Worker passes all five, since one catalogue may sell on one stage
+  and not another.
+- **No products over a table holding purchases refuses their events.** A
+  deployment that sold and then stops (a queue unbound, a product refused)
+  answers 500 to an event for a purchase it holds, so Stripe keeps it while
+  it retries: up to three days in live mode, three times over a few hours in
+  test mode. An event refused past that is lost unless someone resends it
+  ([[billing-worker#Purchases]]). The purchase cron reads back only `open`, `refunding` and
+  `refund_failed` purchases, so a 200 would lose a person's refund on a
+  `paid` or `completed` one, or a bank return on a `refunded` one, for good.
+  An event no purchase holds, such as a subscription's `charge.refunded`,
+  still answers 200 after one indexed read.
 - **Products need the table and the hook.** `createBilling` throws without
   either: a purchase whose change reaches no one leaves its consumer waiting
   with no signal.
@@ -851,7 +878,7 @@ Purchases were checked on 2026-12-09, at each page's current version:
   `.access.apply`, `.reconcile`, `.sweep`, `.reapply`, `.prune_webhook_events`,
   `.forget_customer`, `.sync`, `.purchase`, `.purchase_status`,
   `.complete_purchase`, `.refund_purchase`, `.acknowledge_purchase`,
-  `.forget_purchase`, `.purchase_changes` (each hook call),
+  `.forget_purchase`, `.products`, `.purchase_changes` (each hook call),
   `.reconcile_purchases`,
   `billing.stripe.<op>`, `billing.storage.<operation>`. On a Worker,
   Cloudflare traces each outbound call as a `fetch` span.

@@ -1,6 +1,4 @@
-import type { PopoverRootOptions } from "@kobalte/core/popover";
-
-import { Popover, PopoverTrigger, PopoverContent } from "./popover";
+import { Popover, PopoverContent, PopoverTrigger, type PopoverContentProps } from "./popover";
 
 interface InfoPopoverProps {
   /** Accessible name for the trigger — the glyph alone announces nothing. */
@@ -10,12 +8,12 @@ interface InfoPopoverProps {
   /** Character in the circle. `?` asks a question, `i` offers a fact. */
   glyph?: string;
   /**
-   * Which side the panel opens on. Kobalte's default is `"bottom"`, which
-   * covers whatever sits below the trigger — pass `"top"` where that is a
-   * field the reader is about to type into. Popper flips to the opposite
-   * side when the chosen one does not fit.
+   * Which side the panel opens on. The default, `"bottom"`, covers whatever
+   * sits below the trigger — pass `"top"` where that is a field the reader is
+   * about to type into. It flips to the opposite side when the chosen one does
+   * not fit.
    */
-  placement?: PopoverRootOptions["placement"];
+  side?: PopoverContentProps["side"];
 }
 
 /**
@@ -23,19 +21,19 @@ interface InfoPopoverProps {
  * what the field is for.
  *
  * The trigger is a native `<button type="button">`: Enter and Space activate
- * it, and it never submits the form it sits inside. Kobalte owns Escape,
- * outside-click dismissal and focus return.
+ * it, and it never submits the form it sits inside. The popover owns Escape,
+ * outside-press dismissal and focus, which stays on the trigger.
  */
 export function InfoPopover(props: InfoPopoverProps) {
   return (
-    <Popover placement={props.placement}>
+    <Popover>
       <PopoverTrigger
         aria-label={props.label ?? "More info"}
-        class="bg-ui-surface-sunk text-ui-ink-secondary hover:bg-ui-surface-sunk/80 focus:ring-ui-focus rounded-ui-pill text-ui-xs ml-1 inline-flex h-4 w-4 items-center justify-center font-semibold focus:ring-2 focus:outline-none"
+        class="bg-ui-surface-sunk text-ui-ink-secondary hover:bg-ui-surface-sunk/80 focus-visible:ring-ui-focus rounded-ui-pill text-ui-xs ml-1 inline-flex h-4 w-4 items-center justify-center font-semibold focus-visible:ring-2 focus-visible:outline-hidden"
       >
         {props.glyph ?? "?"}
       </PopoverTrigger>
-      <PopoverContent onOpenAutoFocus={(e) => e.preventDefault()}>{props.body}</PopoverContent>
+      <PopoverContent side={props.side}>{props.body}</PopoverContent>
     </Popover>
   );
 }

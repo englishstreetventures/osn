@@ -7,7 +7,7 @@ related:
   - "[[stacked-prs]]"
   - "[[state-transitions]]"
   - "[[component-library]]"
-last-reviewed: 2026-11-05
+last-reviewed: 2026-12-18
 ---
 
 # Review Finding IDs
@@ -108,7 +108,8 @@ as one of the three.
 Some findings ask for no work. An `info` finding is filed in the tracker for
 its record and closed at once, so it never counts as open. A `T-S` suggestion, a
 nit or an observation is fixed on this branch or recorded in the report, never
-filed.
+filed. Style and naming nits are all
+reported, with no cap and no finding ID.
 
 ### One follow-up pull request, not one per fix
 
@@ -199,7 +200,7 @@ Rules:
 
 - **Close a finding, never delete it** -- the history matters, and a closed issue keeps the body, the fix commit, and the discussion. Deleting an issue is out of bounds for every script and command in this repo.
 - A finding fixed on a branch is closed by that branch's merge: its pull request carries a bare `Closes` line that names the tracker issue. A finding found and fixed on the same branch is filed first, in `/prep-pr` Step 7, so the merge has an issue to close and the tracker keeps the record. A finding dismissed as no defect is filed and closed as not planned, its reasoning in the body.
-- A public pull request -- its title, body, comments and commits -- carries a tracker issue only as that bare reference: never the finding ID, the title, the file and line, or a word about the defect. The `write-pr` skill (`.claude/skills/write-pr/SKILL.md`) holds the rule and what to do when the reference itself is refused.
+- A public pull request -- its title, body, comments and commits -- carries a tracker issue only as that bare reference: never the finding ID, the title, the file and line, or a word about the defect. The `write-pr` skill (`.claude/skills/write-pr/SKILL.md`) holds the rule and what to do when the reference itself is refused. Its Artifacts tab carries nothing at all from a branch that fixes or leaves open a tracker finding (`write-pr` §Artifacts).
 - Sorting is a filter now, not a file convention: `gh issue list --repo <private-tracker> --label severity:high --state open`.
 - File new findings from PR reviews immediately, in `/prep-pr` Step 7.
 - Findings one branch cannot fix in its own files go on **one** follow-up pull request, one commit per fix -- see [[#One follow-up pull request, not one per fix]] and [[stacked-prs]].
@@ -218,7 +219,7 @@ A `G-` finding is a correctness defect in a state transition -- a status written
 
 A `U-` finding is a departure from the design system — an element drawn by hand that a shared component already draws, a raw value where a token exists, a contrast pair under its document's floor — and names nothing an attacker can use, so it goes to the public **`englishstreetventures/osn`**, on the same terms as a `G-` finding: fixed on the branch like any finding, and filed only when it stays open or the follow-up pull request fixes it, as `--type Bug` with its ID leading the title, `product:`, `severity:` from its tier letter and no `area:`.
 
-**An accessibility defect gets no `U-` ID.** The design review hands on, with no ID, what the compliance programme tracks ([[eaa]]): no keyboard path, no visible focus at all, no programmatic label, a state shown by colour alone, missing alt text or captions, a hand-built ARIA widget where a Kobalte primitive exists. `/prep-pr` Step 6 gives each the next free `C-` ID and it is filed in the tracker. One element can be both: a hand-drawn radio group copies a shared component and is a hand-built ARIA widget. It then gets two entries on the same line — a `U-` finding that states the look alone and names no access gap, and the hand-off that names the gap — so nothing about the gap reaches the public issue. Contrast under the governing document's floor stays a `U-` finding: it is the design system's own contract, held by its own tests. A shortfall in a file the branch changes is fixed on that branch, like every in-scope finding; a `U-` issue is filed only for one outside the branch's scope.
+**An accessibility defect gets no `U-` ID.** The design review hands on, with no ID, what the compliance programme tracks ([[eaa]]): no keyboard path, no visible focus at all, no programmatic label, a state shown by colour alone, missing alt text or captions, a hand-built ARIA widget where a UI SDK primitive exists. `/prep-pr` Step 6 gives each the next free `C-` ID and it is filed in the tracker. One element can be both: a hand-drawn radio group copies a shared component and is a hand-built ARIA widget. It then gets two entries on the same line — a `U-` finding that states the look alone and names no access gap, and the hand-off that names the gap — so nothing about the gap reaches the public issue. Contrast under the governing document's floor stays a `U-` finding: it is the design system's own contract, held by its own tests. A shortfall in a file the branch changes is fixed on that branch, like every in-scope finding; a `U-` issue is filed only for one outside the branch's scope.
 
 ## When the fix needs a decision from the owner
 
@@ -254,7 +255,7 @@ Every session posts as the owner's account, and anyone can comment on the public
 
 ## Where a finding ID may appear
 
-The ID of a real `S-`, `P-` or `C-` finding names a defect, so it appears only where the tracker's readers are (the IDs on this page are made-up examples): the tracker issue's title, the local `/prep-pr` report, and discussion with the owner. It never appears in the public repository -- not in a pull request's title, body, comments or commits, not in a code comment, not on a wiki page.
+The ID of a real `S-`, `P-` or `C-` finding names a defect, so it appears only where the tracker's readers are (the IDs on this page are made-up examples): the tracker issue's title, the local `/prep-pr` report, and discussion with the owner. It never appears in the public repository -- not in a pull request's title, body, comments, commits or artifacts, not in a code comment, not on a wiki page.
 
 | Where | `S-`, `P-`, `C-` | `G-`, `U-` | `T-` |
 |---|---|---|---|
@@ -262,6 +263,7 @@ The ID of a real `S-`, `P-` or `C-` finding names a defect, so it appears only w
 | Public issue title and body | No | Yes | Not filed |
 | Local `/prep-pr` report, talk with the owner | Yes | Yes | Yes |
 | Public pull request, its comments and commits | No -- the bare reference to the tracker issue only | Yes | Yes |
+| Public pull request's artifacts | No -- and a branch that touches a tracker finding publishes none | No | No |
 | Code comments, wiki pages | No | No | No |
 
 `T-` IDs name coverage gaps, not defects, and nothing files them, so a public pull request may use them: "T-U3 -- this export has no test coverage". `G-` and `U-` IDs name correctness and design defects with nothing to disclose, so they may appear in public too. A code comment carries neither, since it states what the code guarantees ([[code-comments]]).

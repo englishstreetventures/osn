@@ -131,14 +131,17 @@ async function signIn(
 ): Promise<string> {
   const { token } = await Effect.runPromise(
     organiserSessionService
-      .create({
-        osnProfileId: profileId,
-        osnSub: `sub_${profileId}`,
-        email: null,
-        handle: "alice",
-        displayName: "Alice A",
-        avatarUrl,
-      })
+      .create(
+        {
+          osnProfileId: profileId,
+          osnSub: `sub_${profileId}`,
+          email: null,
+          handle: "alice",
+          displayName: "Alice A",
+          avatarUrl,
+        },
+        new Date(),
+      )
       .pipe(Effect.provideService(DbService, db)),
   );
   return `cire_org_session=${token}`;
@@ -687,6 +690,7 @@ describe("POST /api/rsvp and the member step", () => {
           eventId,
           status: "declined",
           recordedByOsnProfileId: "usr_organiser",
+          plusOne: false,
         })
         .pipe(Effect.provideService(DbService, db)),
     );
@@ -695,7 +699,7 @@ describe("POST /api/rsvp and the member step", () => {
     expect(db.select().from(rsvps).get()?.submittedByGuestId).toBe(bo);
     await Effect.runPromise(
       rsvpService
-        .submitRsvp({
+        .recordReply({
           guestId: bo,
           eventId,
           status: "attending",

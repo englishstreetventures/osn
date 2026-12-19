@@ -1,3 +1,4 @@
+import { Temporal } from "@shared/temporal";
 import { describe, it, expect } from "vitest";
 
 import {
@@ -41,7 +42,7 @@ describe("createRateLimiter", () => {
     expect(rl.check("ip1")).toBe(false);
 
     const entry = rl._store.get("ip1")!;
-    entry.windowStart = Date.now() - 100;
+    entry.windowStart = Temporal.Now.instant().epochMilliseconds - 100;
 
     expect(rl.check("ip1")).toBe(true);
   });
@@ -54,8 +55,8 @@ describe("createRateLimiter", () => {
     rl.check("ip3");
     expect(rl._store.size).toBe(3);
 
-    rl._store.get("ip1")!.windowStart = Date.now() - 100;
-    rl._store.get("ip2")!.windowStart = Date.now() - 100;
+    rl._store.get("ip1")!.windowStart = Temporal.Now.instant().epochMilliseconds - 100;
+    rl._store.get("ip2")!.windowStart = Temporal.Now.instant().epochMilliseconds - 100;
 
     rl.check("ip4");
     expect(rl._store.has("ip1")).toBe(false);

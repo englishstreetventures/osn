@@ -243,7 +243,9 @@ test("cire-event-details", async ({ page, context, flow }) => {
     return {
       trigger: await swatchTriggerText(),
       focusOnTrigger: await swatchTrigger.evaluate((el) => el === document.activeElement),
-      drawerOpen: await drawer.isVisible(),
+      drawerOpen:
+        (await drawer.isVisible()) &&
+        (await drawer.evaluate((el) => !el.hasAttribute("data-closing"))),
     };
   });
   flow.check("a typed hex reaches the swatch's trigger", SWATCH_HEX, typedHex.trigger);

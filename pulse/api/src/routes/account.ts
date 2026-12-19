@@ -44,6 +44,22 @@ export const createAccountRoutes = (
   return new Elysia({ prefix: "/account" })
     .delete(
       "",
+      {
+        parse: "application/json",
+        body: t.Object({
+          step_up_token: t.Optional(t.String()),
+        }),
+        response: {
+          202: t.Object({
+            scheduled_for: t.Number(),
+            already_pending: t.Boolean(),
+          }),
+          401: t.Object({ error: t.String() }),
+          403: t.Object({ error: t.String() }),
+          500: t.Object({ error: t.String() }),
+        },
+        detail: { operationId: "deleteAccount", security: [{ bearerAuth: [] }] },
+      },
       async ({ body, headers, set }) => {
         const claims = await resolveCaller(headers);
         if (!claims) {
@@ -101,25 +117,17 @@ export const createAccountRoutes = (
           return { error: "internal_error" } as const;
         }
       },
-      {
-        parse: "application/json",
-        body: t.Object({
-          step_up_token: t.Optional(t.String()),
-        }),
-        response: {
-          202: t.Object({
-            scheduled_for: t.Number(),
-            already_pending: t.Boolean(),
-          }),
-          401: t.Object({ error: t.String() }),
-          403: t.Object({ error: t.String() }),
-          500: t.Object({ error: t.String() }),
-        },
-        detail: { operationId: "deleteAccount", security: [{ bearerAuth: [] }] },
-      },
     )
     .post(
       "/restore",
+      {
+        response: {
+          200: t.Object({ cancelled: t.Boolean() }),
+          401: t.Object({ error: t.String() }),
+          500: t.Object({ error: t.String() }),
+        },
+        detail: { operationId: "restoreAccount", security: [{ bearerAuth: [] }] },
+      },
       async ({ headers, set }) => {
         const claims = await resolveCaller(headers);
         if (!claims) {
@@ -145,17 +153,24 @@ export const createAccountRoutes = (
           return { error: "internal_error" } as const;
         }
       },
-      {
-        response: {
-          200: t.Object({ cancelled: t.Boolean() }),
-          401: t.Object({ error: t.String() }),
-          500: t.Object({ error: t.String() }),
-        },
-        detail: { operationId: "restoreAccount", security: [{ bearerAuth: [] }] },
-      },
     )
     .get(
       "/deletion-status",
+      {
+        response: {
+          200: t.Union([
+            t.Object({ scheduled: t.Literal(false) }),
+            t.Object({
+              scheduled: t.Literal(true),
+              scheduledFor: t.Number(),
+              softDeletedAt: t.Number(),
+            }),
+          ]),
+          401: t.Object({ error: t.String() }),
+          500: t.Object({ error: t.String() }),
+        },
+        detail: { operationId: "getAccountDeletionStatus", security: [{ bearerAuth: [] }] },
+      },
       async ({ headers, set }) => {
         const claims = await resolveCaller(headers);
         if (!claims) {
@@ -176,21 +191,6 @@ export const createAccountRoutes = (
           set.status = 500;
           return { error: "internal_error" } as const;
         }
-      },
-      {
-        response: {
-          200: t.Union([
-            t.Object({ scheduled: t.Literal(false) }),
-            t.Object({
-              scheduled: t.Literal(true),
-              scheduledFor: t.Number(),
-              softDeletedAt: t.Number(),
-            }),
-          ]),
-          401: t.Object({ error: t.String() }),
-          500: t.Object({ error: t.String() }),
-        },
-        detail: { operationId: "getAccountDeletionStatus", security: [{ bearerAuth: [] }] },
       },
     );
 };

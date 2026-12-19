@@ -3,9 +3,11 @@ import { createRequire } from "node:module";
 import { dirname, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import type * as Cloudflare from "@alchemy.run/cloudflare";
 import {
+  aotEntryOf,
   archivedPlaceholder,
-  BILLING_SERVICE,
+  CIRE_BILLING_SERVICE,
   FREEZE_MIGRATION,
   migrationFiles,
   type MigrationSources,
@@ -17,10 +19,7 @@ import {
   stageHosts,
   tierSecrets,
 } from "@shared/infra";
-import * as Alchemy from "alchemy";
-import * as Output from "alchemy/Output";
-import { InMemoryService, State, type ResourceState } from "alchemy/State";
-import { Effect, Redacted } from "effect";
+import { Redacted } from "effect";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { SURFACES, type SurfaceKey } from "../../../scripts/deploy-surfaces";
@@ -29,6 +28,7 @@ import { devTarget, productionTarget } from "../../../scripts/smoke-check";
 import { refusedTargets } from "../../../shared/infra/tests/support/refused-targets";
 import {
   API_LOGICAL_IDS,
+  BILLING_DB_MIGRATIONS,
   CIRE_DB_LONG_LIVED_MIGRATIONS,
   CIRE_DB_MIGRATIONS,
   CIRE_DB_PRODUCTION_MIGRATIONS,
@@ -89,7 +89,7 @@ function expectKept(before: MigrationSources, after: MigrationSources): void {
   expect(added).toEqual(listMigrations(join(repoRoot, "cire/db/migrations")).slice(1));
 }
 
-const tierSecretNames = (worker: "cire-api" | "cire-invites"): string[] =>
+const tierSecretNames = (worker: "cire-api" | "cire-invites" | "billing-api-cire"): string[] =>
   (["dev", "production"] as const).flatMap((tier) => {
     const row = tierSecrets(worker, tier);
     return row.secrets.concat(row.optional, row.forbidden);
@@ -108,6 +108,7 @@ const withoutComments = (text: string): string =>
 const SURFACE_WORKERS = [
   ["cire_api", "CireApi"],
   ["cire_invites", "CireInvites"],
+  ["cire_billing", "BillingApiCire"],
   ["cire_host", "CireHost"],
   ["cire_vendor", "CireVendor"],
   ["cire_landing", "CireLanding"],
@@ -115,8 +116,17 @@ const SURFACE_WORKERS = [
 
 const DEV_SEED = "../db/seed/dev-seed.sql";
 
-const WORKERS = ["CireApi", "CireInvites", "CireHost", "CireVendor", "CireLanding"];
-const STORAGE = ["CireDb", "CireAssets", "CireSheets", "CireDeletionRecords"];
+const WORKERS = [
+  "CireApi",
+  "CireInvites",
+  "BillingApiCire",
+  "CireHost",
+  "CireVendor",
+  "CireLanding",
+];
+const STORAGE = ["CireDb", "CireAssets", "CireSheets", "CireDeletionRecords", "BillingDb"];
+const QUEUES = ["BillingEvents", "BillingTick", "BillingTickConsumer", "BillingEventsConsumer"];
+const QUEUE_TYPES = new Set(["Cloudflare.Queues.Queue", "Cloudflare.Queues.Consumer"]);
 
 const SITE_ORIGINS = [
   {
@@ -170,7 +180,9 @@ describe("the cire stack, evaluated offline", () => {
   test("K1: each Worker, database and bucket takes today's dev name, and each Worker its host under DEV_DOMAIN", async () => {
     const resources = resourcesOf(dev);
     expect(dev.fetches).toEqual([]);
-    expect(Object.keys(resources).toSorted()).toEqual([...WORKERS, ...STORAGE].toSorted());
+    expect(Object.keys(resources).toSorted()).toEqual(
+      [...WORKERS, ...STORAGE, ...QUEUES].toSorted(),
+    );
     expect(
       Object.fromEntries(
         Object.entries(resources).map(([logicalId, resource]) => [logicalId, resource.Props.name]),
@@ -178,6 +190,7 @@ describe("the cire stack, evaluated offline", () => {
     ).toEqual({
       CireApi: "cire-api-dev",
       CireInvites: "cire-invites-dev",
+      BillingApiCire: "billing-api-cire-dev",
       CireHost: "cire-host-dev",
       CireVendor: "cire-vendor-dev",
       CireLanding: "cire-landing-dev",
@@ -185,6 +198,11 @@ describe("the cire stack, evaluated offline", () => {
       CireAssets: "cire-assets-dev",
       CireSheets: "cire-sheets-dev",
       CireDeletionRecords: "cire-deletion-records-dev",
+      BillingDb: "billing-db-dev",
+      BillingEvents: "billing-events-cire-dev",
+      BillingTick: "billing-tick-dev",
+      BillingTickConsumer: undefined,
+      BillingEventsConsumer: undefined,
     });
     expect(
       Object.fromEntries(
@@ -193,6 +211,7 @@ describe("the cire stack, evaluated offline", () => {
     ).toEqual({
       CireApi: `api.cire.${DEV_DOMAIN}`,
       CireInvites: `invite.cire.${DEV_DOMAIN}`,
+      BillingApiCire: `billing.cire.${DEV_DOMAIN}`,
       CireHost: `host.cire.${DEV_DOMAIN}`,
       CireVendor: `vendor.cire.${DEV_DOMAIN}`,
       CireLanding: `cire.${DEV_DOMAIN}`,
@@ -249,6 +268,7 @@ describe("the cire stack, evaluated offline", () => {
     ).toEqual({
       CireApi: "cire-api-probe",
       CireInvites: "cire-invites-probe",
+      BillingApiCire: "billing-api-cire-probe",
       CireHost: "cire-host-probe",
       CireVendor: "cire-vendor-probe",
       CireLanding: "cire-landing-probe",
@@ -256,9 +276,27 @@ describe("the cire stack, evaluated offline", () => {
       CireAssets: "cire-assets-probe",
       CireSheets: "cire-sheets-probe",
       CireDeletionRecords: "cire-deletion-records-probe",
+      BillingDb: "billing-db-probe",
     });
     expect(investigation.CireApi?.Props.domain).toBe(`api.cire.probe.${DEV_DOMAIN}`);
+    expect(investigation.BillingApiCire?.Props.domain).toBe(`billing.cire.probe.${DEV_DOMAIN}`);
     expect(investigation.CireApi?.Props.env?.OSN_ENV).toBe("dev");
+  });
+
+  test("K15: cire-api sells wedding upgrades on dev, where its billing Worker sells; an investigation stage's billing Worker sells nothing, so its cire-api offers no page", async () => {
+    const investigation = resourcesOf(await evaluateCire({ stage: "probe", env: stackEnv() }));
+    const flags = (resources: ReturnType<typeof resourcesOf>) => ({
+      WEDDING_UPGRADES_ENABLED: resources.CireApi?.Props.env?.WEDDING_UPGRADES_ENABLED,
+      BILLING_PURCHASE_ENABLED: resources.BillingApiCire?.Props.env?.BILLING_PURCHASE_ENABLED,
+    });
+    expect(flags(resourcesOf(dev))).toEqual({
+      WEDDING_UPGRADES_ENABLED: "true",
+      BILLING_PURCHASE_ENABLED: "true",
+    });
+    expect(flags(investigation)).toEqual({
+      WEDDING_UPGRADES_ENABLED: "false",
+      BILLING_PURCHASE_ENABLED: undefined,
+    });
   });
 
   test("K11: no Worker serves a workers.dev host or version preview URLs, each a public host outside Access", async () => {
@@ -374,11 +412,18 @@ describe("the cire stack, evaluated offline", () => {
     }
   });
 
-  test("K5: every resource the dev stage keeps is retained on destroy and replacement", () => {
-    const resources = resourcesOf(dev);
+  test("K5: every resource the dev stage keeps is retained on destroy and replacement; its queues and their consumers, whose lost messages are sent again, are not", () => {
+    const resources = Object.values(resourcesOf(dev));
+    const kept = resources.filter((resource) => !QUEUE_TYPES.has(resource.Type));
+    expect(kept.map((resource) => [resource.LogicalId, resource.RemovalPolicy])).toEqual(
+      kept.map((resource) => [resource.LogicalId, "retain"]),
+    );
     expect(
-      Object.values(resources).map((resource) => [resource.LogicalId, resource.RemovalPolicy]),
-    ).toEqual(Object.keys(resources).map((logicalId) => [logicalId, "retain"]));
+      resources
+        .filter((resource) => QUEUE_TYPES.has(resource.Type))
+        .map((resource) => [resource.LogicalId, resource.RemovalPolicy])
+        .toSorted(),
+    ).toEqual(QUEUES.map((logicalId) => [logicalId, "destroy"]).toSorted());
   });
 
   test("K6: the dev buckets take production's settings; cire-db-dev takes production's read replication in oc, migrated from the long-lived chain; an investigation stage from the baseline", async () => {
@@ -486,7 +531,7 @@ describe("the cire stack, evaluated offline", () => {
     expect(refused.fetches).toEqual([]);
   });
 
-  test.each(refusedTargets(["cire-api", "cire-invites"], "declared"))(
+  test.each(refusedTargets(["cire-api", "cire-invites", "billing-api-cire"], "declared"))(
     "K12: $name refuses the run before it writes or calls anything",
     async (target) => {
       const refused = await evaluateCire({
@@ -503,7 +548,7 @@ describe("the cire stack, evaluated offline", () => {
   test("SB9: site output holding exactly the origins each dev build bakes in is accepted", async () => {
     const accepted = await evaluateCire({ stage: "dev", env: stackEnv(), sites: fixtures() });
     expect(Object.keys(resourcesOf(accepted)).toSorted()).toEqual(
-      [...WORKERS, ...STORAGE].toSorted(),
+      [...WORKERS, ...STORAGE, ...QUEUES].toSorted(),
     );
     expect(accepted.fetches).toEqual([]);
   });
@@ -539,8 +584,14 @@ describe("the cire stack, evaluated offline", () => {
 });
 
 const PRODUCTION_SITES = ["CireHost", "CireVendor", "CireLanding"];
-const PRODUCTION_APIS = ["CireApi", "CireInvites"];
-const PRODUCTION_STORAGE = ["CireDb", "CireAssets", "CireSheets", "CireDeletionRecords"];
+const PRODUCTION_APIS = ["CireApi", "CireInvites", "BillingApiCire"];
+const PRODUCTION_STORAGE = [
+  "CireDb",
+  "CireAssets",
+  "CireSheets",
+  "CireDeletionRecords",
+  "BillingDb",
+];
 
 const domainsOf = (evaluation: Evaluation): Record<string, unknown> =>
   Object.fromEntries(
@@ -556,7 +607,7 @@ describe("the cire stack on production", () => {
     production = await evaluateCire({ stage: "production", env: productionEnv() });
   });
 
-  test("KP1: declares cire-api, the guest site, the database, the buckets and the worker sites under today's production names, every one retained, and nothing the guard does not know", () => {
+  test("KP1: declares cire-api, the guest site, the billing Worker, the databases, the buckets and the worker sites under today's production names, every one retained, and nothing the guard does not know", () => {
     const resources = resourcesOf(production);
     expect(production.fetches).toEqual([]);
     expect(Object.keys(resources).toSorted()).toEqual(
@@ -572,7 +623,9 @@ describe("the cire stack on production", () => {
     ).toEqual({
       CireApi: ["Cloudflare.Worker", "cire-api-production", "retain"],
       CireInvites: ["Cloudflare.Worker", "cire-invites", "retain"],
+      BillingApiCire: ["Cloudflare.Worker", "billing-api-cire-production", "retain"],
       CireDb: ["Cloudflare.D1Database", "cire-db", "retain"],
+      BillingDb: ["Cloudflare.D1Database", "billing-db-prod", "retain"],
       CireAssets: ["Cloudflare.R2.Bucket", "cire-assets", "retain"],
       CireSheets: ["Cloudflare.R2.Bucket", "cire-sheets", "retain"],
       CireDeletionRecords: ["Cloudflare.R2.Bucket", "cire-deletion-records", "retain"],
@@ -583,7 +636,9 @@ describe("the cire stack on production", () => {
     expect(PRODUCTION_RESOURCE_KINDS).toEqual({
       CireApi: "api-worker",
       CireInvites: "api-worker",
+      BillingApiCire: "api-worker",
       CireDb: "d1",
+      BillingDb: "d1",
       CireAssets: "r2",
       CireSheets: "r2",
       CireDeletionRecords: "r2",
@@ -599,7 +654,11 @@ describe("the cire stack on production", () => {
       cire_vendor: "CireVendor",
       cire_landing: "CireLanding",
     });
-    expect(API_LOGICAL_IDS).toEqual({ cire_api: "CireApi", cire_invites: "CireInvites" });
+    expect(API_LOGICAL_IDS).toEqual({
+      cire_api: "CireApi",
+      cire_invites: "CireInvites",
+      cire_billing: "BillingApiCire",
+    });
   });
 
   test("KA1: the API Workers are declared to be adopted; the storage and the sites need no adopt policy", () => {
@@ -609,7 +668,9 @@ describe("the cire stack on production", () => {
     expect(adopt).toEqual({
       CireApi: true,
       CireInvites: true,
+      BillingApiCire: true,
       CireDb: undefined,
+      BillingDb: undefined,
       CireAssets: undefined,
       CireSheets: undefined,
       CireHost: undefined,
@@ -666,6 +727,7 @@ describe("the cire stack on production", () => {
     expect(domainsOf(production)).toEqual({
       CireApi: "api.cireweddings.com",
       CireInvites: "invite.cireweddings.com",
+      BillingApiCire: "billing.cireweddings.com",
       CireHost: "host.cireweddings.com",
       CireVendor: "vendor.cireweddings.com",
       CireLanding: "cireweddings.com",
@@ -678,6 +740,7 @@ describe("the cire stack on production", () => {
     expect(domainsOf(off)).toEqual({
       CireApi: "api.cireweddings.com",
       CireInvites: "invite.cireweddings.com",
+      BillingApiCire: "billing.cireweddings.com",
       CireHost: "host.cireweddings.com",
       CireLanding: "cireweddings.com",
     });
@@ -715,6 +778,7 @@ describe("the cire stack on production", () => {
     expect(domainsOf(held)).toEqual({
       CireApi: "api.cireweddings.com",
       CireInvites: "invite.cireweddings.com",
+      BillingApiCire: "billing.cireweddings.com",
       CireHost: "host.cireweddings.com",
       CireVendor: null,
       CireLanding: "cireweddings.com",
@@ -765,7 +829,7 @@ describe("the cire stack on production", () => {
     });
   });
 
-  test("KP3: reads no Worker secret, seed value or DEV_DOMAIN, and writes only the guest site's staged server output and the database's migrations", async () => {
+  test("KP3: reads no Worker secret, seed value or DEV_DOMAIN, and writes only the guest site's staged server output and the two databases' migrations", async () => {
     const env = productionEnv();
     expect(Object.keys(env).toSorted()).toEqual([
       "CLOUDFLARE_ACCOUNT_ID",
@@ -777,17 +841,17 @@ describe("the cire stack on production", () => {
       "invites-server",
       "migrations",
     ]);
-    expect(readdirSync(join(production.generatedDir, "migrations"))).toEqual(["cire-db"]);
+    expect(readdirSync(join(production.generatedDir, "migrations")).toSorted()).toEqual([
+      "billing-db",
+      "cire-db",
+    ]);
     const withSecrets = await evaluateCire({
       stage: "production",
       env: {
         ...stackEnv(),
         ...Object.fromEntries(
-          ["cire-api", "cire-invites"].flatMap((worker) =>
-            tierSecretNames(worker as "cire-api" | "cire-invites").map((name) => [
-              name,
-              `placeholder-${name}`,
-            ]),
+          (["cire-api", "cire-invites", "billing-api-cire"] as const).flatMap((worker) =>
+            tierSecretNames(worker).map((name) => [name, `placeholder-${name}`]),
           ),
         ),
         ...productionEnv(),
@@ -881,16 +945,25 @@ describe("the cire stack on production", () => {
     ).toEqual(["@cire/vendor", "@cire/landing"]);
   });
 
-  test("KP8: production bundles cire-api from the entry dev bundles, and serves the guest site's assets as dev does", () => {
+  test("KP8: production bundles cire-api from the entry and capture module dev bundles, with dev's externals, output and plugins, and serves the guest site's assets as dev does", () => {
     const prod = resourcesOf(production);
     const devs = resourcesOf(dev);
-    const upload = (id: string, resources: typeof prod) => ({
-      main: resources[id]?.Props.main,
-      build: resources[id]?.Props.build,
-      rules: resources[id]?.Props.rules,
-    });
+    const upload = (id: string, resources: typeof prod) => {
+      const build = resources[id]?.Props.build;
+      const plugins = [build?.input?.plugins].flat(4);
+      return {
+        main: resources[id]?.Props.main,
+        rules: resources[id]?.Props.rules,
+        external: build?.input?.external,
+        output: build?.output,
+        plugins: plugins.map((plugin) =>
+          plugin instanceof Object && "name" in plugin ? plugin.name : null,
+        ),
+        capture: plugins.map(aotEntryOf).find(Boolean)?.entry,
+      };
+    };
     expect(upload("CireApi", prod)).toEqual(upload("CireApi", devs));
-    expect(prod.CireApi?.Props.build).toBeDefined();
+    expect(upload("CireApi", prod).capture).toMatch(/cire\/api\/src\/aot-capture\.ts$/);
     const routing = (resources: typeof prod) => {
       const assets: unknown = resources.CireInvites?.Props.assets;
       return typeof assets === "object" && assets !== null
@@ -933,8 +1006,14 @@ describe("the cire stack on production", () => {
     expect(PRODUCTION_ADOPTED.workers.CireApi?.durableObjects).toEqual({
       REALTIME_HUB: "TopicHub",
     });
-    expect(Object.keys(PRODUCTION_ADOPTED.databases)).toEqual(["CireDb"]);
+    expect(Object.keys(PRODUCTION_ADOPTED.databases).toSorted()).toEqual(["BillingDb", "CireDb"]);
     expect(PRODUCTION_ADOPTED.databases.CireDb?.migrations).toEqual(CIRE_DB_PRODUCTION_MIGRATIONS);
+    expect(PRODUCTION_ADOPTED.databases.BillingDb).toEqual({
+      name: "billing-db-prod",
+      readReplication: "disabled",
+      migrations: BILLING_DB_MIGRATIONS,
+      boundBy: ["BillingApiCire"],
+    });
     expect(
       migrationFiles(CIRE_DB_PRODUCTION_MIGRATIONS)
         .map((file) => file.name)
@@ -947,7 +1026,7 @@ describe("the cire stack on production", () => {
         }
       ).scripts["migrate:production"],
     ).toBe(
-      "CI=true DO_NOT_TRACK=1 bun alchemy deploy --stage production --yes --force --include CireDb",
+      "CI=true DO_NOT_TRACK=1 bun alchemy deploy --stage production --yes --force --include CireDb --include BillingDb",
     );
     expect(Object.keys(PRODUCTION_ADOPTED.buckets).toSorted()).toEqual([
       "CireAssets",
@@ -1027,13 +1106,21 @@ describe("cire-api's binding to the billing Worker", () => {
     "VENDOR_BILLING_INR_ENABLED",
   ] as const;
 
-  test("KB1: on dev and an investigation stage, BILLING is a service binding to BillingService on the musubi stack's BillingApi, with the routes on, the gate off and INR hidden", async () => {
+  test("KB1: on dev and an investigation stage, BILLING is a service binding to BillingService on the BillingApiCire this stack declares, with the routes on, the gate off and INR hidden", async () => {
     const investigation = await evaluateCire({ stage: "probe", env: stackEnv() });
-    for (const [evaluation, stage, billingName] of [
-      [dev, "dev", "billing-api-dev"],
-      [investigation, "probe", "billing-api-probe"],
+    for (const [evaluation, billingName] of [
+      [dev, "billing-api-cire-dev"],
+      [investigation, "billing-api-cire-probe"],
     ] as const) {
-      expect(Object.keys(resourcesOf(evaluation))).not.toContain(BILLING_SERVICE.worker);
+      const resources = resourcesOf(evaluation);
+      const billing = resources[CIRE_BILLING_SERVICE.worker];
+      expect(billing?.Props.name).toBe(billingName);
+      const env = resources.CireApi?.Props.env ?? {};
+      expect(env.BILLING).toMatchObject({
+        kind: "Cloudflare.WorkerEntrypoint",
+        worker: billing,
+        entrypoint: "BillingService",
+      });
       const [binding, ...others] = serviceBindings(evaluation);
       expect(others).toEqual([]);
       expect(binding).toMatchObject({
@@ -1041,23 +1128,6 @@ describe("cire-api's binding to the billing Worker", () => {
         name: "BILLING",
         entrypoint: "BillingService",
       });
-
-      const state: Record<string, Record<string, Record<string, ResourceState>>> = {
-        musubi: {
-          [stage]: {
-            BillingApi: { attr: { workerName: billingName } } as unknown as ResourceState,
-          },
-        },
-      };
-      const service = await Effect.runPromise(
-        Output.evaluate(binding?.service, {}).pipe(
-          Effect.provideService(State, InMemoryService(state)),
-          Effect.provideService(Alchemy.Stage, stage),
-        ),
-      );
-      expect(service).toBe(billingName);
-
-      const env = resourcesOf(evaluation).CireApi?.Props.env ?? {};
       expect(Object.fromEntries(BILLING_FLAGS.map((flag) => [flag, env[flag]]))).toEqual({
         VENDOR_BILLING_CHECKOUT_ENABLED: "true",
         VENDOR_BILLING_ENFORCED: "false",
@@ -1072,6 +1142,262 @@ describe("cire-api's binding to the billing Worker", () => {
     const env = resourcesOf(production).CireApi?.Props.env ?? {};
     expect(Object.keys(env)).not.toContain("BILLING");
     for (const flag of BILLING_FLAGS) expect(Object.keys(env)).not.toContain(flag);
+  });
+});
+
+describe("the billing Worker", () => {
+  let production: Evaluation;
+
+  beforeAll(async () => {
+    production = await evaluateCire({ stage: "production", env: productionEnv() });
+  });
+
+  const boundTo = (evaluation: Evaluation, id: string): string[] => {
+    const resources = resourcesOf(evaluation);
+    const target = resources[id];
+    return Object.entries(resources).flatMap(([owner, resource]) =>
+      Object.entries(resource.Props.env ?? {}).flatMap(([binding, value]) =>
+        value === target ? [`${owner}.${binding}`] : [],
+      ),
+    );
+  };
+
+  test("BW1: on dev, keeps checkout off and sells wedding upgrades, sends vendors back to the vendor portal and hosts to the host site, binds its two queues, holds its two Stripe secrets, runs its cron every 15 minutes, bundles cire/billing's entry, and keeps logs, invocation logs and native traces on with query strings redacted", () => {
+    const resources = resourcesOf(dev);
+    const props = resources.BillingApiCire?.Props;
+    const env = props?.env ?? {};
+    expect({
+      OSN_ENV: env.OSN_ENV,
+      BILLING_CHECKOUT_ENABLED: env.BILLING_CHECKOUT_ENABLED,
+      BILLING_RETURN_ORIGINS: env.BILLING_RETURN_ORIGINS,
+      BILLING_PURCHASE_ENABLED: env.BILLING_PURCHASE_ENABLED,
+      BILLING_PURCHASE_RETURN_ORIGINS: env.BILLING_PURCHASE_RETURN_ORIGINS,
+    }).toEqual({
+      OSN_ENV: "dev",
+      BILLING_CHECKOUT_ENABLED: "false",
+      BILLING_RETURN_ORIGINS: `https://vendor.cire.${DEV_DOMAIN}`,
+      BILLING_PURCHASE_ENABLED: "true",
+      BILLING_PURCHASE_RETURN_ORIGINS: `https://host.cire.${DEV_DOMAIN}`,
+    });
+    expect(env.BILLING_EVENTS).toBe(resources.BillingEvents);
+    expect(env.BILLING_TICK).toBe(resources.BillingTick);
+    expect(
+      Object.fromEntries(
+        ["BILLING_STRIPE_SECRET_KEY", "STRIPE_BILLING_WEBHOOK_SECRET"].map((name) => [
+          name,
+          Redacted.isRedacted(env[name]) ? Redacted.value(env[name]) : env[name],
+        ]),
+      ),
+    ).toEqual({
+      BILLING_STRIPE_SECRET_KEY: "rk_test_placeholder-BILLING_STRIPE_SECRET_KEY",
+      STRIPE_BILLING_WEBHOOK_SECRET: "whsec_placeholder-STRIPE_BILLING_WEBHOOK_SECRET",
+    });
+    expect(props?.main).toBe("../billing/src/entry.ts");
+    expect(props?.bundle).toBe(true);
+    expect(props?.crons).toEqual(["*/15 * * * *"]);
+    expect(props?.observability).toEqual({
+      enabled: true,
+      headSamplingRate: 1,
+      redactQueryString: true,
+      logs: { enabled: true, invocationLogs: true },
+      traces: { enabled: true, headSamplingRate: 1 },
+      issues: { enabled: true },
+    });
+    expect(API_LOGICAL_IDS.cire_billing).toBe(CIRE_BILLING_SERVICE.worker);
+  });
+
+  test("BW2: billing-db-dev is the billing Worker's alone, bound as DB, and migrated from the shared billing Worker's chain", () => {
+    const db = resourcesOf(dev).BillingDb;
+    expect(boundTo(dev, "BillingDb")).toEqual(["BillingApiCire.DB"]);
+    expect(db?.Props.readReplication).toEqual({ mode: "disabled" });
+    expect(db?.Props.jurisdiction).toBe("default");
+    expect(db?.Props.primaryLocationHint).toBe("oc");
+    expect(db?.Props.importFiles).toBeUndefined();
+    const migrations = join(dev.generatedDir, "migrations", "billing-db");
+    expect(db?.Props.migrations).toEqual({ dir: migrations, table: "__alchemy_migrations" });
+    expect(readdirSync(migrations).toSorted()).toEqual(
+      listMigrations(join(repoRoot, "shared/billing-worker/migrations")).toSorted(),
+    );
+  });
+
+  test("BP1: on production, keeps checkout off, sends buyers back to cire's production vendor portal alone, uploads no secret, runs its cron every 15 minutes, builds as on dev, and keeps native traces off", () => {
+    const props = resourcesOf(production).BillingApiCire?.Props;
+    const env = props?.env ?? {};
+    expect({
+      OSN_ENV: env.OSN_ENV,
+      BILLING_CHECKOUT_ENABLED: env.BILLING_CHECKOUT_ENABLED,
+      BILLING_RETURN_ORIGINS: env.BILLING_RETURN_ORIGINS,
+    }).toEqual({
+      OSN_ENV: "production",
+      BILLING_CHECKOUT_ENABLED: "false",
+      BILLING_RETURN_ORIGINS: "https://vendor.cireweddings.com",
+    });
+    expect(Object.keys(env).toSorted()).toEqual([
+      "BILLING_CHECKOUT_ENABLED",
+      "BILLING_RETURN_ORIGINS",
+      "DB",
+      "OSN_ENV",
+    ]);
+    expect(props?.main).toBe("../billing/src/entry.ts");
+    expect(props?.crons).toEqual(["*/15 * * * *"]);
+    const devProps = resourcesOf(dev).BillingApiCire?.Props;
+    expect({
+      main: props?.main,
+      bundle: props?.bundle,
+      build: props?.build,
+      compatibility: props?.compatibility,
+    }).toEqual({
+      main: devProps?.main,
+      bundle: true,
+      build: devProps?.build,
+      compatibility: {
+        date: "2025-03-01",
+        flags: [
+          "nodejs_compat",
+          "nodejs_compat_populate_process_env",
+          "temporal",
+          "legacy_module_registry",
+        ],
+      },
+    });
+    expect(devProps?.compatibility).toEqual(props?.compatibility);
+    expect(props?.observability).toEqual({
+      enabled: true,
+      headSamplingRate: 1,
+      redactQueryString: true,
+      logs: { enabled: true, invocationLogs: true },
+      traces: { enabled: false },
+      issues: { enabled: true },
+    });
+    const adopted = PRODUCTION_ADOPTED.workers.BillingApiCire;
+    expect({
+      name: adopted?.name,
+      crons: adopted?.crons,
+      durableObjects: adopted?.durableObjects,
+    }).toEqual({
+      name: props?.name,
+      crons: props?.crons,
+      durableObjects: {},
+    });
+    const declaredNames = Object.keys(env).toSorted();
+    expect(adopted?.envNames.filter((name) => declaredNames.includes(name))).toEqual(declaredNames);
+  });
+
+  test("BP2: billing-db-prod is the billing Worker's alone, bound as DB, and migrated by Alchemy from the shared billing Worker's chain with no freeze: nothing imported, no location hint", () => {
+    const db = resourcesOf(production).BillingDb;
+    expect(boundTo(production, "BillingDb")).toEqual(["BillingApiCire.DB"]);
+    const migrations = join(production.generatedDir, "migrations", "billing-db");
+    expect(db?.Props).toEqual({
+      name: "billing-db-prod",
+      readReplication: { mode: "disabled" },
+      jurisdiction: "default",
+      migrations: { dir: migrations, table: "__alchemy_migrations" },
+    });
+    const chain = listMigrations(join(repoRoot, "shared/billing-worker/migrations"));
+    expect(readdirSync(migrations).toSorted()).toEqual(chain.toSorted());
+    expect(
+      migrationFiles(BILLING_DB_MIGRATIONS, packageDir)
+        .map((file) => file.name)
+        .toSorted(),
+    ).toEqual(chain.toSorted());
+  });
+
+  const referenceOf = (value: unknown): [string | undefined, string | undefined] => {
+    const reference = value as {
+      readonly identifier?: string;
+      readonly expr?: { readonly src?: { readonly LogicalId?: string } };
+    };
+    return [reference.expr?.src?.LogicalId, reference.identifier];
+  };
+
+  test("BQ1: on dev, the purchase-change and tick queues take their dev names and declare no setting, so a Workers Free account never refuses a change", () => {
+    const resources = resourcesOf(dev);
+    expect({
+      events: resources.BillingEvents?.Props,
+      tick: resources.BillingTick?.Props,
+    }).toEqual({
+      events: { name: "billing-events-cire-dev" },
+      tick: { name: "billing-tick-dev" },
+    });
+    expect(boundTo(dev, "BillingEvents")).toEqual(["BillingApiCire.BILLING_EVENTS"]);
+    expect(boundTo(dev, "BillingTick")).toEqual(["BillingApiCire.BILLING_TICK"]);
+  });
+
+  test("BQ2: on dev, the billing Worker consumes its tick queue, ten to a batch, never retrying, and cire-api consumes the purchase-change queue, four to a batch, five retries a minute apart", () => {
+    const resources = resourcesOf(dev);
+    const consumers = Object.values(resources)
+      .filter((resource) => resource.Type === "Cloudflare.Queues.Consumer")
+      .map((resource) => {
+        const props = resource.Props as unknown as Partial<Cloudflare.Queues.ConsumerProps>;
+        return [
+          resource.LogicalId,
+          {
+            queue: referenceOf(props.queueId),
+            worker: referenceOf(props.scriptName),
+            settings: props.settings,
+          },
+        ];
+      });
+    expect(Object.fromEntries(consumers)).toEqual({
+      BillingTickConsumer: {
+        queue: ["BillingTick", "queueId"],
+        worker: ["BillingApiCire", "workerName"],
+        settings: { batchSize: 10, maxRetries: 0, maxWaitTimeMs: 5000 },
+      },
+      BillingEventsConsumer: {
+        queue: ["BillingEvents", "queueId"],
+        worker: ["CireApi", "workerName"],
+        settings: { batchSize: 4, maxRetries: 5, retryDelay: 60, maxWaitTimeMs: 5000 },
+      },
+    });
+  });
+
+  test("BQ3: an investigation stage and production declare no queue or consumer, and their billing Workers sell nothing", async () => {
+    const investigation = await evaluateCire({ stage: "probe", env: stackEnv() });
+    for (const evaluation of [investigation, production]) {
+      const resources = resourcesOf(evaluation);
+      expect(
+        Object.values(resources)
+          .filter((resource) => QUEUE_TYPES.has(resource.Type))
+          .map((resource) => resource.LogicalId),
+      ).toEqual([]);
+      const env = resources.BillingApiCire?.Props.env ?? {};
+      expect(env.DB).toBe(resources.BillingDb);
+      expect(
+        Object.keys(env).filter(
+          (name) =>
+            name.startsWith("BILLING_PURCHASE_") ||
+            name === "BILLING_EVENTS" ||
+            name === "BILLING_TICK",
+        ),
+      ).toEqual([]);
+    }
+  });
+
+  test("BP3: the billing Worker binds no Worker of this stack, and no Worker but cire-api binds it", () => {
+    for (const evaluation of [dev, production]) {
+      const resources = resourcesOf(evaluation);
+      const billing = resources.BillingApiCire;
+      const env = billing?.Props.env ?? {};
+      expect(
+        Object.values(env).filter(
+          (value) =>
+            typeof value === "object" &&
+            value !== null &&
+            (value as { kind?: unknown }).kind === "Cloudflare.WorkerEntrypoint",
+        ),
+      ).toEqual([]);
+      const callers = Object.entries(resources).flatMap(([owner, resource]) =>
+        Object.entries(resource.Props.env ?? {}).flatMap(([binding, value]) =>
+          typeof value === "object" &&
+          value !== null &&
+          (value as { worker?: unknown }).worker === billing
+            ? [`${owner}.${binding}`]
+            : [],
+        ),
+      );
+      expect(callers).toEqual(evaluation === dev ? ["CireApi.BILLING"] : []);
+    }
   });
 });
 

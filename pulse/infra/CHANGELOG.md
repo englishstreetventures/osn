@@ -1,5 +1,89 @@
 # @pulse/infra
 
+## 0.2.10
+
+### Patch Changes
+
+- Updated dependencies [f0ef9f2]
+  - @shared/infra@0.20.2
+
+## 0.2.9
+
+### Patch Changes
+
+- Updated dependencies [76d47c6]
+  - @shared/infra@0.20.1
+
+## 0.2.8
+
+### Patch Changes
+
+- Updated dependencies [b7e26d6]
+  - @shared/infra@0.20.0
+
+## 0.2.7
+
+### Patch Changes
+
+- Updated dependencies [ca45152]
+  - @shared/infra@0.19.0
+
+## 0.2.6
+
+### Patch Changes
+
+- bf774ad: Make Temporal available everywhere. New `@shared/temporal` exports `Temporal` and a matching `DateTimeFormat` on every runtime: workerd's own in a Worker, else the runtime's global or temporal-polyfill's side-effect-free build, writing no global. Every deployed Worker gains the `temporal` compatibility flag, with tests that boot each one as Alchemy uploads it, and the root `workerd` override moves every Miniflare and Alchemy copy to 1.20261117.1. Lint refuses the global `Temporal` outside the package, and the new `house/no-date` and `house/fake-temporal-with-date` rules run at error outside the paths that still use `Date`.
+- Updated dependencies [bf774ad]
+  - @shared/infra@0.18.2
+
+## 0.2.5
+
+### Patch Changes
+
+- Updated dependencies [f083986]
+  - @shared/infra@0.18.1
+
+## 0.2.4
+
+### Patch Changes
+
+- 0219166: Move the billing Worker into the cire stack. `@shared/billing-worker` holds the Worker for any product, built from a catalogue the product supplies, and names its metrics `osn.billing_worker.*`. `@cire/billing` holds Cire's vendor plans and the entry the cire stack deploys as `billing-api-cire-<stage>`, at `billing.cireweddings.com` on production and `billing.cire.<DEV_DOMAIN>` on dev, with `billing-db-dev` and `billing-db-prod` adopted by the cire stack. cire-api binds it inside the stack. The musubi stack declares neither the Worker nor its database, and osn-api's `BILLING` binding waits for englishstreetventures/osn#2773. The musubi, zap and pulse stacks' tests skip billing Worker changes.
+- Updated dependencies [0219166]
+- Updated dependencies [070ee2a]
+  - @shared/infra@0.18.0
+
+## 0.2.3
+
+### Patch Changes
+
+- Updated dependencies [6437210]
+  - @shared/infra@0.17.1
+
+## 0.2.2
+
+### Patch Changes
+
+- Updated dependencies [29ffbe2]
+  - @shared/infra@0.17.0
+
+## 0.2.1
+
+### Patch Changes
+
+- Updated dependencies [024ec23]
+  - @shared/infra@0.16.1
+
+## 0.2.0
+
+### Minor Changes
+
+- 8890164: Move every Elysia app to Elysia 2 (`elysia` 2.0.0-rc.7, `@elysia/cors`, `@elysia/openapi`, `@elysia/eden`, pinned exactly) and ship each API Worker with its routes compiled at build time by Elysia's AOT plugin, since Elysia 2's runtime compiler uses `new Function`, which workerd refuses. `@shared/infra` adds the plugin to every API Worker that declares an `aot` entry, refuses a Worker whose source imports `elysia` without one, refuses `ELYSIA_AOT_BUILD` as a var or secret name before it checks the secrets inventory, and gains the `bundle-worker.ts` helper the workerd tests and each API's `build` run. Each API Worker gains the `enable_weak_ref` compatibility flag, and builds its app, which claims the AOT manifest once per isolate, after every other step of its first build that can fail, so a failed build is retried by the next request. Unknown request properties are now dropped instead of answered with 422, and Elysia's own 404, 400 and 422 bodies are `problem+json`. pulse-api normalises responses with TypeBox; osn-api keeps the default normaliser, and its deletion-replay body is one object whose mixed or incomplete forms answer 422 from the handler. cire-api's error log `code` is now Elysia's lowercase error code or `unknown`. The `dev:wrangler` and pulse-api `deploy:*` scripts are removed: Wrangler's own build cannot serve these Workers.
+
+### Patch Changes
+
+- Updated dependencies [8890164]
+  - @shared/infra@0.16.0
+
 ## 0.1.47
 
 ### Patch Changes

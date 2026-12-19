@@ -5,6 +5,7 @@ import { Elysia } from "elysia";
 import { DbService } from "../db";
 import type { Db } from "../db";
 import { verifyDigestStopToken } from "../lib/digest-stop";
+import { linkPage, linkPageResponse } from "../lib/link-page";
 import { rateLimitMiddleware } from "../middleware/rate-limit";
 import { runCire } from "../observability";
 import { rsvpDigestService } from "../services/rsvp-digest";
@@ -46,46 +47,30 @@ export interface RsvpDigestStopRouteOptions {
 
 const PATH = "/api/rsvp-digest/stop";
 
-const page = (title: string, body: string): string =>
-  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${title}</title><style>body{font-family:system-ui,-apple-system,sans-serif;color:#0a0a0a;max-width:480px;margin:0 auto;padding:48px 24px;line-height:1.5}button{font:inherit;padding:10px 22px;border-radius:999px;border:1px solid #0a0a0a;background:#0a0a0a;color:#fff;cursor:pointer}p.muted{color:#666;font-size:14px}</style></head><body>${body}<p class="muted">Cire Weddings</p></body></html>`;
-
-const CONFIRM = page(
+const CONFIRM = linkPage(
   "Stop the daily RSVP summary",
   `<h1>Stop the daily RSVP summary?</h1><p>You will stop getting the daily email about RSVP changes for this wedding. Your co-hosts keep theirs.</p><form method="post"><button type="submit">Stop these emails</button></form>`,
 );
 
-const STOPPED = page(
+const STOPPED = linkPage(
   "Daily RSVP summary stopped",
   `<h1>Done</h1><p>You will not get the daily RSVP summary for this wedding again. To turn it back on, sign in and tick "Email me a daily summary" on the wedding's Overview page.</p>`,
 );
 
-const INVALID = page(
+const INVALID = linkPage(
   "Link not recognised",
   `<h1>This link is not recognised</h1><p>It may be incomplete. To stop the daily RSVP summary, sign in and untick "Email me a daily summary" on the wedding's Overview page.</p>`,
 );
 
-const UNAVAILABLE = page(
+const UNAVAILABLE = linkPage(
   "Not available",
   `<h1>This link is not available right now</h1><p>To stop the daily RSVP summary, sign in and untick "Email me a daily summary" on the wedding's Overview page.</p>`,
 );
 
-const FAILED = page(
+const FAILED = linkPage(
   "Something went wrong",
   `<h1>Something went wrong</h1><p>Your daily RSVP summary was not stopped. Please try again in a moment.</p>`,
 );
-
-const html = (body: string, status: number): Response =>
-  new Response(body, {
-    status,
-    headers: {
-      "Content-Type": "text/html; charset=utf-8",
-      "Cache-Control": "no-store",
-      "Referrer-Policy": "no-referrer",
-      "X-Content-Type-Options": "nosniff",
-      "Content-Security-Policy":
-        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
-    },
-  });
 
 type StopOutcome = "stopped" | "no_seat" | "invalid";
 
@@ -96,38 +81,34 @@ export const createRsvpDigestStopRoutes = (db: Db, { key, limiter }: RsvpDigestS
   new Elysia()
     .use(rateLimitMiddleware(limiter))
     .get(PATH, async ({ query }) => {
-      if (!key) return html(UNAVAILABLE, 503);
+      if (!key) return linkPageResponse(UNAVAILABLE, 503);
       const token = typeof query.t === "string" ? query.t : "";
       const target = await verifyDigestStopToken(await key(), token);
       if (!target) {
         await logOutcome("invalid");
-        return html(INVALID, 400);
+        return linkPageResponse(INVALID, 400);
       }
-      return html(CONFIRM, 200);
+      return linkPageResponse(CONFIRM, 200);
     })
-    .post(
-      PATH,
-      async ({ query }) => {
-        if (!key) return html(UNAVAILABLE, 503);
-        const token = typeof query.t === "string" ? query.t : "";
-        const target = await verifyDigestStopToken(await key(), token);
-        if (!target) {
-          await logOutcome("invalid");
-          return html(INVALID, 400);
-        }
-        const outcome = await runCire(
-          rsvpDigestService.stop(target).pipe(
-            Effect.provideService(DbService, db),
-            Effect.catch(() => Effect.succeed(null)),
-            Effect.catchDefect(() => Effect.succeed(null)),
-          ),
-        );
-        if (outcome === null) {
-          await runCire(Effect.logError("rsvp digest stop failed"));
-          return html(FAILED, 500);
-        }
-        await logOutcome(outcome);
-        return html(STOPPED, 200);
-      },
-      { parse: () => ({}) },
-    );
+    .post(PATH, { parse: () => ({}) }, async ({ query }) => {
+      if (!key) return linkPageResponse(UNAVAILABLE, 503);
+      const token = typeof query.t === "string" ? query.t : "";
+      const target = await verifyDigestStopToken(await key(), token);
+      if (!target) {
+        await logOutcome("invalid");
+        return linkPageResponse(INVALID, 400);
+      }
+      const outcome = await runCire(
+        rsvpDigestService.stop(target).pipe(
+          Effect.provideService(DbService, db),
+          Effect.catch(() => Effect.succeed(null)),
+          Effect.catchDefect(() => Effect.succeed(null)),
+        ),
+      );
+      if (outcome === null) {
+        await runCire(Effect.logError("rsvp digest stop failed"));
+        return linkPageResponse(FAILED, 500);
+      }
+      await logOutcome(outcome);
+      return linkPageResponse(STOPPED, 200);
+    });

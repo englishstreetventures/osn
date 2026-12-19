@@ -1,11 +1,10 @@
 import { inspect } from "node:util";
 
 import { Effect, Logger, References } from "effect";
-import { Elysia } from "elysia";
 import { describe, expect, it } from "vitest";
 
 import { BillingStorageError } from "../../src/errors";
-import { billingWebhookRoute } from "../../src/http/elysia";
+import { billingWebhookHandler } from "../../src/http/webhook";
 import { MAX_EVENT_BYTES } from "../../src/http/webhook-body";
 import { subscriptionWrite } from "../storage/contract";
 import { createHarness, DAY, flip, run, T0, unix } from "../support/billing";
@@ -675,16 +674,14 @@ describe("paid periods", () => {
   });
 });
 
-describe("billingWebhookRoute", () => {
+describe("billingWebhookHandler", () => {
   it("hands the raw body to verification even when it is sent as JSON", async () => {
     const h = await createHarness();
     await customerWithStripe(h);
     stripeHas(h);
-    const app = new Elysia()
-      .onBeforeHandle(({ body }) => void body)
-      .use(billingWebhookRoute(h.billing, { path: "/billing/webhook", run: Effect.runPromise }));
+    const handle = billingWebhookHandler(h.billing, { run: Effect.runPromise });
     const delivery = await signedEvent(subEvent("evt_1"), h.now());
-    const response = await app.handle(new Request("http://localhost/billing/webhook", delivery));
+    const response = await handle(new Request("http://localhost/billing/webhook", delivery));
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ received: true, outcome: "processed" });
   });

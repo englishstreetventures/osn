@@ -13,6 +13,10 @@
         "$TURBO_ROOT$/musubi/infra/src/**",
         "$TURBO_ROOT$/cire/api/wrangler.toml",
         "$TURBO_ROOT$/cire/api/src/**",
+        "$TURBO_ROOT$/cire/billing/src/**",
+        "$TURBO_ROOT$/cire/billing/package.json",
+        "$TURBO_ROOT$/shared/billing-worker/migrations/**",
+        "$TURBO_ROOT$/shared/billing-worker/package.json",
         "$TURBO_ROOT$/cire/db/src/**",
         "$TURBO_ROOT$/cire/dietary/src/**",
         "$TURBO_ROOT$/cire/envelope/src/**",
@@ -28,6 +32,34 @@
         "$TURBO_ROOT$/scripts/cire-db-seed.sh",
         "$TURBO_ROOT$/bun.lock"
       ]
+    },
+    "test:d1": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!**/*.md",
+        "!e2e-artifacts/**",
+        "$TURBO_ROOT$/shared/*/src/**",
+        "$TURBO_ROOT$/shared/infra/scripts/bundle-worker.ts",
+        "$TURBO_ROOT$/shared/infra/tests/support/**",
+        "$TURBO_ROOT$/shared/temporal/package.json",
+        "$TURBO_ROOT$/scripts/migration-files.ts",
+        "$TURBO_ROOT$/cire/api/src/**",
+        "$TURBO_ROOT$/cire/billing/src/**",
+        "$TURBO_ROOT$/cire/billing/package.json",
+        "$TURBO_ROOT$/shared/billing-worker/migrations/**",
+        "$TURBO_ROOT$/shared/billing-worker/package.json",
+        "$TURBO_ROOT$/cire/db/src/**",
+        "$TURBO_ROOT$/cire/db/migrations/**",
+        "$TURBO_ROOT$/cire/dietary/src/**",
+        "$TURBO_ROOT$/cire/envelope/src/**",
+        "$TURBO_ROOT$/cire/guest-email/src/**",
+        "$TURBO_ROOT$/cire/invite-designs/src/**",
+        "$TURBO_ROOT$/cire/theme/src/**",
+        "$TURBO_ROOT$/patches/**",
+        "$TURBO_ROOT$/bun.lock"
+      ],
+      "outputs": ["e2e-artifacts/k11.json"]
     }
   }
 }

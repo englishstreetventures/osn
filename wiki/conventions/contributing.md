@@ -7,7 +7,7 @@ related:
   - "[[review-findings]]"
   - "[[stacked-prs]]"
   - "[[testing-patterns]]"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-17
 ---
 
 # Contributing
@@ -127,6 +127,7 @@ Before opening a PR, verify:
 - [ ] Linting passes (`bun run lint`)
 - [ ] Formatting passes (`bun run fmt:check`)
 - [ ] Type check passes (`bun run typecheck`)
+- [ ] Evidence too long for the body published to the pull request's Artifacts tab once it opens, tied to its head and published again after each push -- E2E results, measurements, screens; never a review report, and nothing from a branch that touches a tracker finding (the `write-pr` skill, §Artifacts)
 - [ ] Opened as a draft if it waits on the owner -- a decision about the change still open, an approval only the owner can give, or a "not ready" only they can settle. Its `**Do not merge until**` line says which, it still runs CI, and only the owner marks it ready (the `prep-pr` skill, Step 9). A CODEOWNERS path or a default the session took does not make it one
 
 ## What CI runs for a change
@@ -135,7 +136,7 @@ The `main` ruleset requires four checks: `CI` (the gate job in `.github/workflow
 
 *Measured 2026-11-24 — `gh api repos/englishstreetventures/osn/actions/runs/<id>/jobs` on four pull-request runs (45421980711, 45407529704, 45357789446, 45343275270): `E2E` took 8 min 42 s to 10 min 2 s.*
 
-**A prose-only change skips the heavy jobs.** The first job in `ci.yml`, `Detect a prose-only change`, diffs the change and pipes the paths through [`docs-only.sh`](../../scripts/docs-only.sh). When every path is prose, Type Check, Build & Test, the `@cire/api` unit tests, the D1 tests, the three browser legs, OpenAPI Freshness, the migration workflow and `E2E` are skipped, and the `CI` gate counts a skipped job as passed. Lint & Format, Scripts and the Secret scan run on every change. Prose is:
+**A prose-only change skips the heavy jobs.** The first job in `ci.yml`, `Detect a prose-only change`, diffs the change and pipes the paths through [`docs-only.sh`](../../scripts/docs-only.sh). When every path is prose, Type Check, Build & Test, the `@cire/api` and `@cire/invites` unit tests, the D1 tests, the three browser legs, OpenAPI Freshness, the migration workflow and `E2E` are skipped, and the `CI` gate counts a skipped job as passed. The Bend proofs run only when a law set (`<workspace>/laws/<topic>/`), `tools/bend/` or `ci.yml` changes. Lint & Format, Scripts and the Secret scan run on every change. Prose is:
 
 | Counts | Does not count |
 |---|---|

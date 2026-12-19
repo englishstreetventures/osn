@@ -126,15 +126,16 @@ describe("RsvpView — New badges", () => {
     expect(within(tab("Reception")).getByText("New")).toBeVisible();
   });
 
-  it("reads what New means to a screen reader, not from a hover title", async () => {
+  it("reads what New means to a screen reader as the badge's description, not from a hover title", async () => {
     routeFetch(feed([{ guestId: "g1", eventId: "evt_2" }], 5));
     render(() => <RsvpView weddingId="wed_a" />);
     await screen.findByRole("tab", { name: /^Reception/ });
     await waitFor(() => expect(within(rowOf("Reception", "Ada")).getByText("New")).toBeVisible());
     const row = rowOf("Reception", "Ada");
     expect(
-      within(row).getByRole("cell", {
-        name: (name) => name.includes("New Changed by the guest since you last looked"),
+      within(row).getByRole("button", {
+        name: "New",
+        description: "Changed by the guest since you last looked",
       }),
     ).toBeVisible();
     expect(row.querySelector("[title]")).toBeNull();

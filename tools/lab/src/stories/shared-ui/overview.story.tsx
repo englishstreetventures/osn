@@ -158,7 +158,7 @@ export const Everything = () => {
 
       <Entry name="Tabs" from="@shared/ui/ui/tabs">
         <Tabs defaultValue="going" class="w-full">
-          <TabsList>
+          <TabsList aria-label="Replies">
             <TabsTrigger value="going">Going</TabsTrigger>
             <TabsTrigger value="maybe">Maybe</TabsTrigger>
           </TabsList>
@@ -281,7 +281,7 @@ export const Everything = () => {
 
       <Entry name="Dialog" from="@shared/ui/ui/dialog">
         <Dialog>
-          <DialogTrigger as={Button} variant="outline">
+          <DialogTrigger render={(attrs) => <Button {...attrs} variant="outline" />}>
             Open dialog
           </DialogTrigger>
           <DialogContent>
@@ -297,7 +297,7 @@ export const Everything = () => {
 
       <Entry name="DropdownMenu" from="@shared/ui/ui/dropdown-menu">
         <DropdownMenu>
-          <DropdownMenuTrigger as={Button} variant="outline">
+          <DropdownMenuTrigger render={(attrs) => <Button {...attrs} variant="outline" />}>
             Account
           </DropdownMenuTrigger>
           <DropdownMenuContent>
@@ -310,7 +310,7 @@ export const Everything = () => {
 
       <Entry name="Popover" from="@shared/ui/ui/popover">
         <Popover>
-          <PopoverTrigger as={Button} variant="ghost">
+          <PopoverTrigger render={(attrs) => <Button {...attrs} variant="ghost" />}>
             What is a handle?
           </PopoverTrigger>
           <PopoverContent>The name people find you by, across every app.</PopoverContent>
@@ -319,9 +319,9 @@ export const Everything = () => {
 
       <Entry name="Tooltip" from="@shared/ui/ui/tooltip">
         <Tooltip text="Recorded by a host (phone/paper RSVP)">
-          <span class="border-border text-meta rounded border px-1.5 py-0.5 uppercase">
+          <Chip variant="outline" tone="neutral">
             Host-entered
-          </span>
+          </Chip>
         </Tooltip>
       </Entry>
     </div>

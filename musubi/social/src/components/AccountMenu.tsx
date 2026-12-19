@@ -64,7 +64,14 @@ export function AccountMenu(props: {
   return (
     <DropdownMenu
       onOpenChange={(isOpen) => {
-        if (isOpen) preloadCreateProfile();
+        if (!isOpen) return;
+        addOnClose = false;
+        preloadCreateProfile();
+      }}
+      onOpenChangeComplete={(isOpen) => {
+        if (isOpen || !addOnClose) return;
+        addOnClose = false;
+        void openCreateProfile();
       }}
     >
       <DropdownMenuTrigger
@@ -74,14 +81,7 @@ export function AccountMenu(props: {
       >
         {props.children}
       </DropdownMenuTrigger>
-      <DropdownMenuContent
-        class="w-60"
-        onCloseAutoFocus={() => {
-          if (!addOnClose) return;
-          addOnClose = false;
-          setTimeout(() => void openCreateProfile(), 0);
-        }}
-      >
+      <DropdownMenuContent class="w-60">
         <DropdownMenuGroup>
           <DropdownMenuLabel tone="identity">@{claims().handle ?? "…"}</DropdownMenuLabel>
         </DropdownMenuGroup>

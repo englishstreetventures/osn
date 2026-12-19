@@ -5,6 +5,7 @@ import { describe, it, expect, beforeAll } from "vitest";
 import {
   buildAppDeps,
   loadJwtKeyPair,
+  parseAccessTokenTtl,
   parseRefreshTokenTtl,
   parseTrustedProxyCount,
 } from "../src/build-deps";
@@ -66,6 +67,16 @@ describe("loadJwtKeyPair sign-usage guard", () => {
     await expect(
       loadJwtKeyPair({ OSN_JWT_PRIVATE_KEY: privB64, OSN_JWT_PUBLIC_KEY: privB64 }),
     ).rejects.toThrow(/expected a public key/i);
+  });
+
+  it("throws when the private and public keys are halves of different pairs", async () => {
+    const other = await generateArcKeyPair();
+    await expect(
+      loadJwtKeyPair({
+        OSN_JWT_PRIVATE_KEY: privB64,
+        OSN_JWT_PUBLIC_KEY: b64(await exportJWK(other.publicKey)),
+      }),
+    ).rejects.toThrow(/are not one key pair/);
   });
 
   it("accepts a genuine private key", async () => {
@@ -442,6 +453,28 @@ describe("parseRefreshTokenTtl", () => {
   it("refuses to boot with a malformed value", async () => {
     await expect(buildAppDeps({ OSN_REFRESH_TOKEN_TTL: "30d" }, nonLocalParts())).rejects.toThrow(
       /OSN_REFRESH_TOKEN_TTL must be a whole number/,
+    );
+  });
+});
+
+describe("parseAccessTokenTtl", () => {
+  it.each(["0", "-1", "300.5", "1e400", "x", "Infinity"])("throws on %j", (raw) => {
+    expect(() => parseAccessTokenTtl(raw)).toThrow(/OSN_ACCESS_TOKEN_TTL must be a whole number/);
+  });
+
+  it("defaults to 5 minutes when unset or blank", () => {
+    expect(parseAccessTokenTtl(undefined)).toBe(300);
+    expect(parseAccessTokenTtl("")).toBe(300);
+    expect(parseAccessTokenTtl("  ")).toBe(300);
+  });
+
+  it("parses a positive whole number of seconds", () => {
+    expect(parseAccessTokenTtl("600")).toBe(600);
+  });
+
+  it("refuses to boot with a fractional value, naming the setting", async () => {
+    await expect(buildAppDeps({ OSN_ACCESS_TOKEN_TTL: "300.5" }, nonLocalParts())).rejects.toThrow(
+      'OSN_ACCESS_TOKEN_TTL must be a whole number of seconds above 0 (got "300.5")',
     );
   });
 });

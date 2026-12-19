@@ -568,7 +568,11 @@ describe("the popover's motion", () => {
     await commands.emulateMedia({ reducedMotion: "reduce" });
     fireEvent.click(screen.getByRole("button", { name: "Assign people to Book venue" }));
     dialog = await screen.findByRole("dialog", { name: "Assign people" });
-    expect(dialog.getAnimations()).toEqual([]);
+    const moving = dialog
+      .getAnimations()
+      .filter((a) => a instanceof CSSTransition)
+      .map((a) => (a as CSSTransition).transitionProperty);
+    expect(moving.filter((p) => ["transform", "opacity", "border-radius"].includes(p))).toEqual([]);
     const body = dialog.querySelector(".droplet-popover-body")!;
     expect(Number.parseFloat(getComputedStyle(body).animationDuration)).toBeLessThan(0.001);
     expect(

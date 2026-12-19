@@ -1,6 +1,8 @@
-import { describe, it, expect } from "bun:test";
+import { afterEach, describe, it, expect, setSystemTime } from "bun:test";
 
+import { guestAccountLinks, guests } from "@cire/db";
 import type { RateLimiterBackend } from "@shared/rate-limit";
+import { eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { createApp } from "../../src/app";
@@ -9,6 +11,7 @@ import type { Db } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
 import { organiserSessionService } from "../../src/services/organiser-session";
 import { appRequest, jsonBody } from "../test-helpers";
+import { accountEmails, insertGuestAccountLink } from "../test-helpers/guest-account-link";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 
 const SECRET = "test-internal-revoke-secret-0123456789abcdef";
@@ -97,6 +100,146 @@ describe("POST /internal/revoke-organiser-sessions", () => {
     expect(await isLive(db, other)).toBe(true);
   });
 
+  it("drops the address kept for every guest seat the profile's account linked, and no other", async () => {
+    const db = createDb(":memory:");
+    seedDb(db);
+    const [ada, bo, cleo] = ["Ada", "Bo", "Cleo"].map(
+      (name) =>
+        db.select({ id: guests.id }).from(guests).where(eq(guests.firstName, name)).all()[0]!.id,
+    );
+    insertGuestAccountLink(db, {
+      guestId: ada!,
+      osnAccountId: "acc_target",
+      osnProfileId: "usr_target",
+      accountEmail: "target@example.test",
+    });
+    insertGuestAccountLink(db, {
+      guestId: bo!,
+      osnAccountId: "acc_target",
+      osnProfileId: "usr_target_other_profile",
+      accountEmail: "target@example.test",
+    });
+    insertGuestAccountLink(db, {
+      guestId: cleo!,
+      osnAccountId: "acc_bystander",
+      osnProfileId: "usr_bystander",
+      accountEmail: "bystander@example.test",
+    });
+    const app = createApp(db, { internalRevokeSecret: SECRET });
+
+    expect((await post(app, SECRET, { osnProfileId: "usr_target" })).status).toBe(200);
+    expect(accountEmails(db)).toEqual({
+      [ada!]: null,
+      [bo!]: null,
+      [cleo!]: "bystander@example.test",
+    });
+  });
+
+  it("drops the address kept for every guest seat of the named account, whichever profile made the link", async () => {
+    const db = createDb(":memory:");
+    seedDb(db);
+    const [ada, bo] = ["Ada", "Bo"].map(
+      (name) =>
+        db.select({ id: guests.id }).from(guests).where(eq(guests.firstName, name)).all()[0]!.id,
+    );
+    insertGuestAccountLink(db, {
+      guestId: ada!,
+      osnAccountId: "acc_target",
+      osnProfileId: "usr_target_gone",
+      accountEmail: "target@example.test",
+    });
+    insertGuestAccountLink(db, {
+      guestId: bo!,
+      osnAccountId: "acc_bystander",
+      osnProfileId: "usr_bystander",
+      accountEmail: "bystander@example.test",
+    });
+    const app = createApp(db, { internalRevokeSecret: SECRET });
+
+    const body = { osnProfileId: "usr_target", osnAccountId: "acc_target" };
+    expect((await post(app, SECRET, body)).status).toBe(200);
+    expect(accountEmails(db)).toEqual({ [ada!]: null, [bo!]: "bystander@example.test" });
+  });
+
+  it("moves the profile's guest links to the one the request names, with the address they hold", async () => {
+    const db = createDb(":memory:");
+    seedDb(db);
+    const ada = db
+      .select({ id: guests.id })
+      .from(guests)
+      .where(eq(guests.firstName, "Ada"))
+      .all()[0]!.id;
+    insertGuestAccountLink(db, {
+      guestId: ada,
+      osnAccountId: "acc_target",
+      osnProfileId: "usr_target",
+      accountEmail: "target@example.test",
+    });
+    const app = createApp(db, { internalRevokeSecret: SECRET });
+
+    const body = { osnProfileId: "usr_target", linksProfileId: "usr_heir" };
+    expect((await post(app, SECRET, body)).status).toBe(200);
+    expect(
+      db
+        .select({ profile: guestAccountLinks.osnProfileId, email: guestAccountLinks.accountEmail })
+        .from(guestAccountLinks)
+        .all(),
+    ).toEqual([{ profile: "usr_heir", email: "target@example.test" }]);
+  });
+
+  describe("a request with an id", () => {
+    const REQUEST = "0f0e0d0c-0b0a-4908-8706-050403020100";
+    const body = { osnProfileId: "usr_target", requestId: REQUEST };
+
+    afterEach(() => {
+      setSystemTime();
+    });
+
+    it("ends nothing when it comes again, and ends a sign-in made since under another id", async () => {
+      const start = Date.now();
+      const at = (second: number) => setSystemTime(new Date(start + second * 1000));
+      const db = freshDb();
+      const before = await seedOrganiserSession(db, "usr_target");
+      const app = createApp(db, { internalRevokeSecret: SECRET });
+
+      at(1);
+      expect((await post(app, SECRET, body)).status).toBe(200);
+      expect(await isLive(db, before)).toBe(false);
+      at(3);
+      const since = await seedOrganiserSession(db, "usr_target");
+      at(5);
+      const repeated = await post(app, SECRET, body);
+      expect(repeated.status).toBe(200);
+      expect(await jsonBody(repeated)).toEqual({ ok: true });
+      expect(await isLive(db, since)).toBe(true);
+
+      const other = { ...body, requestId: REQUEST.replace("0f", "ff") };
+      expect((await post(app, SECRET, other)).status).toBe(200);
+      expect(await isLive(db, since)).toBe(false);
+    });
+  });
+
+  it("answers 500, which osn-api asks again on, when its write fails", async () => {
+    const db = createDb(":memory:");
+    seedDb(db);
+    db.run(
+      sql`CREATE TRIGGER fail_mark BEFORE INSERT ON organiser_sessions BEGIN SELECT RAISE(ABORT, 'boom'); END`,
+    );
+    const app = createApp(db, { internalRevokeSecret: SECRET });
+    const res = await post(app, SECRET, { osnProfileId: "usr_target" });
+    expect(res.status).toBe(500);
+    expect(await jsonBody(res)).toEqual({ error: "revoke_failed" });
+  });
+
+  it("ignores a field it does not know", async () => {
+    const db = freshDb();
+    const session = await seedOrganiserSession(db, "usr_target");
+    const app = createApp(db, { internalRevokeSecret: SECRET });
+    const res = await post(app, SECRET, { osnProfileId: "usr_target", added_later: "x" });
+    expect(res.status).toBe(200);
+    expect(await isLive(db, session)).toBe(false);
+  });
+
   it("is idempotent — a profile with no sessions still succeeds", async () => {
     const app = createApp(freshDb(), { internalRevokeSecret: SECRET });
     const res = await post(app, SECRET, { osnProfileId: "usr_nobody" });
@@ -167,6 +310,32 @@ describe("POST /internal/revoke-organiser-sessions", () => {
     ["a character past the id", { osnProfileId: "usr_abc;" }],
     ["an id over 64 characters", { osnProfileId: `usr_${"a".repeat(61)}` }],
     ["an id that is not a string", { osnProfileId: 42 }],
+    ["an account id of another kind", { osnProfileId: "usr_abc", osnAccountId: "usr_abc" }],
+    ["a character past the account id", { osnProfileId: "usr_abc", osnAccountId: "acc_abc;" }],
+    ["text before an account id", { osnProfileId: "usr_abc", osnAccountId: "x acc_abc" }],
+    [
+      "an account id over 64 characters",
+      { osnProfileId: "usr_abc", osnAccountId: `acc_${"a".repeat(61)}` },
+    ],
+    ["a links profile of another kind", { osnProfileId: "usr_abc", linksProfileId: "acc_abc" }],
+    ["a character past the links profile", { osnProfileId: "usr_abc", linksProfileId: "usr_b;" }],
+    [
+      "a links profile over 64 characters",
+      { osnProfileId: "usr_abc", linksProfileId: `usr_${"a".repeat(61)}` },
+    ],
+    ["a request id that is no UUID", { osnProfileId: "usr_abc", requestId: "a" }],
+    [
+      "a character past the request id",
+      { osnProfileId: "usr_abc", requestId: "0f0e0d0c-0b0a-4908-8706-0504030201000" },
+    ],
+    [
+      "text before the request id",
+      { osnProfileId: "usr_abc", requestId: "x0f0e0d0c-0b0a-4908-8706-050403020100" },
+    ],
+    [
+      "a request id with a character out of place",
+      { osnProfileId: "usr_abc", requestId: "0f0e0d0c-0b0a-4908-8706-05040302010%" },
+    ],
   ] as const)("answers 400 to a body with %s", async (_, body) => {
     const app = createApp(freshDb(), { internalRevokeSecret: SECRET });
     const res = await post(app, SECRET, body);

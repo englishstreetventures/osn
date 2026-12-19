@@ -6,12 +6,13 @@ import { drizzle } from "drizzle-orm/bun-sqlite";
 import { Layer, Logger } from "effect";
 import { describe, expect, it } from "vitest";
 
+import { fromEpochSeconds } from "../../src/lib/clock";
 import { createDisplayNameSweepRoutes } from "../../src/routes/display-name-sweep";
 import { holdQueries } from "../helpers/held-query";
 
 const SECRET = "display-name-secret-for-tests-0123456789abcdef";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const T0 = Date.UTC(2026, 11, 1) / 1_000;
+const T0 = 1_796_083_200;
 const NOW = T0 + 86_400;
 
 interface LogLine {
@@ -37,7 +38,7 @@ function setup(options: { secret?: string } = {}) {
     Layer.succeed(Db, { db: held.db }),
     loggerLayer,
     undefined,
-    { now: () => new Date(NOW * 1_000) },
+    { now: () => fromEpochSeconds(NOW) },
   );
 
   function profile(id: string, name: string | Uint8Array | null): void {

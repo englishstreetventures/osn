@@ -11,7 +11,6 @@ import {
   type ImageCrop,
 } from "../../lib/image-crop";
 import { inviteImageSrc } from "../../lib/invite-image";
-import { haptic } from "../../lib/touch-feedback";
 import { InstantBadge } from "./fields";
 
 const ImageCropModal = lazy(() => import("../ImageCropModal"));
@@ -136,10 +135,7 @@ export default function ImageField(props: {
               initialCrop={props.crop}
               onSave={props.onSaveCrop}
               onReset={() => props.onSaveCrop(null)}
-              onClose={() => {
-                haptic("dismiss");
-                setCropping(null);
-              }}
+              onClose={() => setCropping(null)}
             />
           </Loading>
         )}
@@ -153,10 +149,7 @@ export default function ImageField(props: {
               initialCrop={props.cropMobile ?? null}
               onSave={(c) => props.onSaveCropMobile!(c)}
               onReset={() => props.onSaveCropMobile!(null)}
-              onClose={() => {
-                haptic("dismiss");
-                setCropping(null);
-              }}
+              onClose={() => setCropping(null)}
             />
           </Loading>
         )}

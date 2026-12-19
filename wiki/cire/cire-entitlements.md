@@ -18,7 +18,7 @@ related:
   - "[[cire-invite-builder]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-seating]]"
-last-reviewed: 2026-12-14
+last-reviewed: 2026-12-19
 ---
 # Plan tiers — what a wedding has paid for
 
@@ -37,7 +37,7 @@ everything a lower one does.
 | Tier | Price | Opens | Guest cap | People limit |
 |---|---|---|---|---|
 | `ivory` | free | The invite and its design, events, the guest list, RSVPs, import, settings, co-hosts | 100 | 6 |
-| `gold` | paid | Everything in Ivory, plus the budget, the checklist, the run sheet, the gift registry and the seating chart | 500 | 15 |
+| `gold` | paid | Everything in Ivory, plus the budget, the checklist, the run sheet, the gift registry, the seating chart and the couple's own RSVP questions | 500 | 15 |
 | `crimson` | paid | Everything in Gold, plus vendors (the CRM, the directory and enquiries) and every premium invite design | 1,000 | 40 |
 
 `cire/api/src/services/tiers.ts` is the authority (`TIERS`, `tierAtLeast`,
@@ -68,9 +68,9 @@ cannot drift.
 **A tier only ever moves up on its own.** The grant is one conditional
 `UPDATE … WHERE id = ? AND tier IN (<tiers below the target>)`
 (`tierGrantStatement` in `tiers.ts`), so a wedding already on the target or
-above it is left alone, with its attribution. A replayed webhook, or a late
-one for a Gold purchase on a wedding that has since reached Crimson, changes
-nothing. Lowering a tier — after a refund — is a deliberate operator act with
+above it is left alone, with its attribution. A purchase change settled
+twice, or a late one for a Gold purchase on a wedding that has since reached
+Crimson, changes nothing. Lowering a tier — after a refund — is a deliberate operator act with
 `grant-tier.ts --lower` (below); nothing lowers a tier automatically. A
 purchase priced as an upgrade from a tier adds one condition: its grant matches
 only while the wedding still holds that tier, so a from-Gold Crimson paid after
@@ -161,6 +161,7 @@ already validated it) degrades to the 402 rather than throwing.
 | Gold | `routes/run-sheet.ts` | 1 | The day-of run sheet, behind `weddingRunSheet()`, so a helper below Gold is refused 402 too ([[cire-run-sheet]]) |
 | Gold | `routes/registry-stripe.ts` | 1 | Connect onboarding for gift payouts |
 | Gold | `routes/seating.ts` | 3 | The seating chart's read, plan and write groups ([[cire-seating]]) |
+| Gold | `routes/rsvp-questions.ts` | 1 | Every write to an RSVP question or option; the reads are open at any tier ([[cire-rsvp-questions]]) |
 | Crimson | `routes/vendors.ts` | 2 | The vendor CRM ([[cire-vendors]]) |
 | Crimson | `routes/vendor-directory.ts` | 2 | Directory browse and add |
 | Crimson | `routes/organiser-enquiries.ts` | 2 | The couple's side of enquiries |
@@ -177,6 +178,13 @@ resolves the wedding from its slug (`services/registry.ts`). A wedding below
 Gold gets the same 404 as an unknown slug or an unpublished registry, so the
 guest surface never tells a caller which of those it is.
 
+The RSVP questions check Gold the same way, inside the claim's own statement: a
+guest of a wedding below Gold sees no question, only the answers their household
+has already given, and a save that gives an answer gets 409 `question_changed`.
+A save that only clears answers passes at any tier, so a household can take back
+what it gave. The organiser's reply route checks the tier only when the body
+gives an answer, and answers 402.
+
 ### Ungated on purpose
 
 | Route | Why |
@@ -186,6 +194,7 @@ guest surface never tells a caller which of those it is.
 | `GET …/gifts.csv` | The couple's own record of gifts; they can take it away whatever tier the wedding is on ([[cire-registry]]) |
 | `GET …/budget.csv`, `GET …/tasks.csv` | The budget lines, payments and tasks the couple entered; they can take them away whatever tier the wedding is on ([[cire-budget]], [[cire-checklist-tasks]]) |
 | `GET …/seating.csv` | The seating plans the couple set out: each event's plan in use, or every plan with `?plans=all` (the archive's `seating-plans.csv`), the file the locked card offers; they can take them away whatever tier the wedding is on ([[cire-seating]]) |
+| `GET …/rsvp-questions`, `GET …/rsvp-answers`, `GET …/rsvp-answers.csv`, `GET …/catering.csv`, `GET …/catering-totals.csv` | What the couple asked and what their guests answered; a wedding that leaves Gold keeps both, and its owners can take them away ([[cire-rsvp-questions#Leaving Gold]]) |
 | `GET …/module-rows` | How many rows `budget.csv`, `tasks.csv`, `gifts.csv` and `seating.csv?plans=all` would carry (`{ budgetLines, tasks, gifts, seats }`; `seats` counts a row for each seat in every plan, so a guest seated in two plans is two, and one for each table nobody sits at), so a locked card offers a download only when there is something in it |
 | `POST …/archive` | The whole wedding as one ZIP, the gift, budget, checklist, seating, vendor and registry rows included: how an owner takes the wedding away, at any tier, before deleting it or their account ([[cire-development#CSV exports]]). `cire/api/tests/routes/wedding-archive.test.ts` downloads it for an Ivory wedding |
 | `PUT …/settings` with `budgetTotalMinor` | A single number written by onboarding, not the budget module ([[cire-budget]]) |
@@ -414,25 +423,32 @@ validates its arguments and prints the SQL rather than running it:
 bun run cire/api/scripts/grant-tier.ts <weddingId> <gold|crimson> <operator>
 # Set outright — how a refund takes a wedding back down:
 bun run cire/api/scripts/grant-tier.ts <weddingId> <ivory|gold|crimson> <operator> --lower
+# The same, for a wedding whose guests have already answered its RSVP questions:
+bun run cire/api/scripts/grant-tier.ts <weddingId> <ivory|gold|crimson> <operator> --lower --allow-answers
 ```
 
 Every change records `tier_source = 'comp'` and
 `tier_granted_by = 'script:<operator>'`.
 
-`--lower` prints two statements, one per line, and both must be applied in the
-same `--command`. The first marks the wedding's `succeeded` purchases of
-anything above the new tier `refunded`; the second lowers the tier. The
-webhook grants nothing for a `refunded` purchase, so the refund holds when
-Stripe redelivers the original payment or an operator resends it from the
-dashboard, and marking first means a delivery landing between the two
-statements already finds the purchase refunded. Setting Crimson, or raising
+`--lower` to Gold or Ivory prints three statements, one per line, and all must
+be applied in the same `--command`. The first is a guard: a wedding that holds
+answers to its RSVP questions gets no refund, so the statement fails with
+`refused: this wedding holds <n> RSVP answers; lower it anyway with
+--allow-answers`, and D1 rolls the whole command back. `--allow-answers` leaves
+the guard out, for a refund the law requires; the answers stay stored either
+way ([[cire-rsvp-questions#Leaving Gold]]). The second marks the wedding's
+`succeeded` purchases of anything above the new tier `refunded`; the third
+lowers the tier. Settle grants nothing for a `refunded` purchase, so the
+refund holds when the billing Worker sends the purchase's change again, and
+marking first means a change settled between the last two statements already
+finds the purchase refunded. Setting Crimson, or raising
 without `--lower`, prints one statement and refunds nothing.
 
 A checkout still open when the wedding is lowered settles on its own once
 paid: a from-Gold Crimson page paid after a lowering below Gold is refunded
 automatically, never granted, and any other page grants the tier it sold
 ([[cire-upgrades#Taking money and granting nothing]]). Expire the wedding's
-open Checkout Session in the Stripe dashboard first if neither is wanted.
+open Checkout Session in billing's Stripe dashboard first if neither is wanted.
 
 > [!warning]
 > A production D1 write is an owner step: an agent never runs it, and it needs explicit authorisation naming `cire-db`.
@@ -528,10 +544,10 @@ D1 round trips. On bun:sqlite (tests and `local.ts`) the four statements run one
 at a time outside a transaction, so the atomicity holds on D1 only;
 `d1-integration.test.ts` stages the race.
 
-**An open checkout holds a code back.** The upgrade webhook grants raise-only but
-records the sale regardless ([[cire-upgrades]]), so a checkout opened before a
-code was redeemed and paid after it would take money for a tier the wedding
-already held. A code is therefore refused with `purchase_in_flight` while a
+**An open checkout holds a code back.** A checkout opened before a code was
+redeemed and paid after it would take money for a tier the wedding already
+held, which settle then refunds
+([[cire-upgrades#What a paid purchase settles to]]). A code is therefore refused with `purchase_in_flight` while a
 checkout can still be paid, up to a day (`PURCHASE_SESSION_LIFETIME_S`). The
 other order is already safe: the upgrade service refuses a checkout for a tier
 the wedding holds.
@@ -613,7 +629,7 @@ abuse; the people-limit checks ride the existing `cire.host.add` and
 
 ## Related
 
-- [[cire-upgrades]] — buying a tier: catalogue, checkout, the webhook that grants
+- [[cire-upgrades]] — buying a tier: catalogue, checkout, the settle that grants
 - [[cire-auth]] — the role gates the tier gate sits behind
 - [[cire-host-portal-layout]] — the locked nav row and its popover
 - [[cire-budget]], [[cire-checklist-tasks]], [[cire-registry]], [[cire-seating]] — the Gold modules

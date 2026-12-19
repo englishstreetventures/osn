@@ -282,8 +282,11 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      # When Bun stops checking a file (out of stack, or code nested too
+      # deeply), the wrapper puts Bun's line for it in an annotation and in the
+      # job summary, so the step never fails on turbo's bare "exited (1)".
       - name: Type check
-        run: bun run typecheck
+        run: bash scripts/surface-out-of-stack.sh "Type check" bun run typecheck
 
       # `scripts/` is in no workspace, so `turbo typecheck` never reaches it and a
       # type error there ships.
@@ -293,7 +296,7 @@ jobs:
       # `types: ["bun-types"]` from the root — without the install, `bun check` fails
       # on the missing type package rather than on the code.
       - name: Type check the scripts
-        run: bun check --no-script -p scripts/tsconfig.json
+        run: bash scripts/surface-out-of-stack.sh "Type check the scripts" bun check --no-script -p scripts/tsconfig.json
 
   build-test:
     name: Build & Test
@@ -371,11 +374,13 @@ jobs:
       - name: Build
         run: bun run build
 
-      # Every package's unit tests but `@cire/api`'s, which run in the job of
-      # their own below: they are the longest suite, and on this runner's four
-      # cores they compete with every other package's.
+      # Every package's unit tests but `@cire/api`'s and `@cire/invites`',
+      # which run in jobs of their own below: `@cire/api`'s are the longest
+      # suite, and on this runner's four cores, shared with every other
+      # package's, `@cire/invites`' RsvpPanel tests ran past Vitest's 5000 ms
+      # timeout.
       - name: Test
-        run: bun run test --filter='!@cire/api'
+        run: bun run test --filter='!@cire/api' --filter='!@cire/invites'
 
       # A bundle can grow by a whole library with nobody noticing: the
       # cire/invites SSR Worker bundle once reached 470 KB gzip, with an
@@ -476,8 +481,9 @@ jobs:
   # `@cire/api`'s unit suite: 217 files under `bun test`, the longest suite in
   # the repository. On a runner of its own it gets every core, and `--parallel`
   # spreads its files over one worker process per core. The flag is passed here
-  # rather than in the package's `test` script, so the deploy and release
-  # workflows' `bun run test` keep the one-process run. Each worker loads
+  # rather than in the package's `test` script, so a local `bun run test` keeps
+  # the one-process run; deploy.yml and production-release.yml pass it too, in
+  # a Build & Test step of `@cire/api`'s own. Each worker loads
   # `--preload`, so the metrics harness is installed in every worker before its
   # files run.
   cire-api-tests:
@@ -528,6 +534,62 @@ jobs:
         with:
           path: .turbo/cire-api
           key: ${{ runner.os }}-turbo-cire-api-${{ github.sha }}
+
+  # `@cire/invites`' unit tests: its `test` script's `unit`, `unit-node` and
+  # `ssr` Vitest projects. On a runner of their own, Vitest's workers get every
+  # core, so the RsvpPanel tests stay well inside the 5000 ms default they ran
+  # past in Build & Test. Its `browser` project runs in the `browser` job's
+  # `cire-invites` leg. No workspace package it depends on has a build step,
+  # so, like the job above, it needs no Build.
+  cire-invites-tests:
+    name: Unit tests (@cire/invites)
+    needs: changes
+    if: needs.changes.outputs.docs-only != 'true'
+    concurrency:
+      group: ${{ format('ci-{0}-cire-invites-tests', github.event_name == 'pull_request' && github.ref || github.run_id) }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      # `@cire/invites` runs vitest on Node 22 or later.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+
+      - name: Restore bun dependencies
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-noinfra-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-noinfra-
+
+      - name: Install dependencies except the infra packages
+        run: bun install --frozen-lockfile --filter '!@*/infra'
+
+      - name: Restore turbo cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .turbo/cire-invites
+          key: ${{ runner.os }}-turbo-cire-invites-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-turbo-cire-invites-
+
+      - name: Test
+        run: bun run test --filter=@cire/invites --cache-dir=.turbo/cire-invites
+
+      - name: Save turbo cache
+        if: github.event_name != 'merge_group'
+        uses: actions/cache/save@v4
+        with:
+          path: .turbo/cire-invites
+          key: ${{ runner.os }}-turbo-cire-invites-${{ github.sha }}
 
   # Each API's d1-integration.test.ts lives under `tests/d1/` (cire's under
   # `tests/db/`); `@shared/realtime`'s tests/d1/hub.test.ts joins this lane
@@ -620,6 +682,80 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+      # zap-api's AOT bundle on workerd, for the dev and production builds
+      # (zap/infra/tests/workerd/routes.test.ts): each route's status on a good
+      # and a bad request, and the bundle's size. On failure too; a cached run
+      # restores the file (zap/infra/turbo.json declares it as the task's output).
+      - name: Upload zap-api workerd route results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zap-api-workerd-routes
+          path: zap/infra/e2e-artifacts/k11.json
+          if-no-files-found: warn
+          retention-days: 14
+
+      # osn-api's AOT bundle on workerd, for the dev and production builds
+      # (musubi/infra/tests/workerd/routes.test.ts): each captured route's
+      # status, each validator's refusal, twenty cold requests at once, and the
+      # bundle's size. On failure too; a cached run restores the file
+      # (musubi/infra/turbo.json declares it as the task's output).
+      - name: Upload osn-api workerd route results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: osn-api-workerd-routes
+          path: musubi/infra/e2e-artifacts/k11.json
+          if-no-files-found: warn
+          retention-days: 14
+
+      # cire-api's AOT bundle on workerd, for the dev and production builds and
+      # for production holding every secret any tier may hold
+      # (cire/infra/tests/workerd/routes.test.ts): each captured route's
+      # status, twenty cold requests at once, each build's time and the
+      # bundle's size. On failure too; a cached run restores the file
+      # (cire/infra/turbo.json declares it as the task's output).
+      - name: Upload cire-api workerd route results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cire-api-workerd-routes
+          path: cire/infra/e2e-artifacts/k11.json
+          if-no-files-found: warn
+          retention-days: 14
+
+      # Cire's billing Worker, the bundle the stack deploys, run in workerd
+      # against local Stripe from that step
+      # (tools/local-billing/tests/d1/purchase.test.ts): each step's answer as
+      # a purchase is opened, paid, refunded and expired by its webhook and by
+      # the cron, the purchase changes the Worker queued, and each step of a
+      # vendor subscription. The test writes the files when it fails too; a
+      # cached run restores them (tools/local-billing/turbo.json declares them
+      # as the task's output).
+      - name: Upload the local billing Worker's purchase results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: billing-local
+          path: e2e-artifacts/billing-local/
+          if-no-files-found: warn
+          retention-days: 14
+
+      # cire-api's bundle settling that Worker's purchases off its queue
+      # (cire/api/tests/workerd/upgrade-queue.test.ts): for a grant, a refund,
+      # an expiry and a purged wedding, what the queue was told, what Cire
+      # recorded and where the Worker stood. The test writes the file when it
+      # fails too; a cached run restores it (cire/api/turbo.json declares it as
+      # the task's output), and a rerun writes the same bytes.
+      - name: Upload cire-api's upgrade settle results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cire-settle
+          path: e2e-artifacts/cire-settle/
+          if-no-files-found: warn
+          retention-days: 14
+
       # Each production database's move to Alchemy's migrator, proved on local
       # D1 (shared/infra/tests/d1/ledger-conversion.test.ts): per database,
       # the ledger counts before and after, and every write the move sent.
@@ -685,8 +821,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # `@cire/invites` runs vitest on Node, and `@pulse/web`'s dependency
-      # `@pulse/api` builds with wrangler; both need Node 22 or later.
+      # `@cire/invites` runs vitest on Node 22 or later.
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -1189,20 +1324,20 @@ jobs:
     if: github.event_name == 'pull_request' && needs.changes.outputs.docs-only != 'true'
     runs-on: ubuntu-latest
     # Room for the setup and two whole runs of the flows at their limit.
-    timeout-minutes: 40
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
       - uses: ./.github/actions/e2e-setup
 
-      # One run takes about five and a half minutes (11 min for two on main,
-      # 2026-11-11); each is cut at twelve. scripts/e2e-with-retry.sh says why
+      # One run takes 10 to 12 minutes (58 pull-request runs to 2026-12-16);
+      # each is cut at fifteen. scripts/e2e-with-retry.sh says why
       # the retry is the whole run and never one flow, and moves the failed
       # run's artifacts to e2e-artifacts-attempt-1/ before the next run clears
       # e2e-artifacts/.
       - name: E2E flows, and the whole run once more if it fails
-        timeout-minutes: 26
-        run: bash scripts/e2e-with-retry.sh 2 720 bun run test:e2e
+        timeout-minutes: 32
+        run: bash scripts/e2e-with-retry.sh 2 900 bun run test:e2e
 
       # The failed first run's traces, screenshots, results.json and server
       # logs, when the suite ran a second time. Nothing to upload otherwise.
@@ -1523,7 +1658,7 @@ jobs:
   ci:
     name: CI
     if: always()
-    needs: [changes, lint, typecheck, build-test, cire-api-tests, d1, browser, script-tests, openapi-freshness, migration-flow, e2e, bend-proofs, secrets]
+    needs: [changes, lint, typecheck, build-test, cire-api-tests, cire-invites-tests, d1, browser, script-tests, openapi-freshness, migration-flow, e2e, bend-proofs, secrets]
     runs-on: ubuntu-latest
     steps:
       - name: Check results

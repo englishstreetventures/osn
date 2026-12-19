@@ -1,0 +1,106 @@
+# @tools/local-billing
+
+## 0.4.5
+
+### Patch Changes
+
+- Updated dependencies [f0ef9f2]
+  - @shared/infra@0.20.2
+  - @cire/billing@0.2.2
+  - @cire/infra@0.10.3
+
+## 0.4.4
+
+### Patch Changes
+
+- Updated dependencies [76d47c6]
+  - @shared/infra@0.20.1
+  - @cire/infra@0.10.2
+  - @cire/billing@0.2.2
+
+## 0.4.3
+
+### Patch Changes
+
+- Updated dependencies [b7e26d6]
+  - @shared/infra@0.20.0
+  - @cire/infra@0.10.1
+  - @cire/billing@0.2.1
+
+## 0.4.2
+
+### Patch Changes
+
+- Updated dependencies [f4ff675]
+  - @tools/local-stripe@0.1.1
+
+## 0.4.1
+
+### Patch Changes
+
+- Updated dependencies [48ff5a6]
+  - @cire/billing@0.2.1
+  - @cire/infra@0.10.0
+
+## 0.4.0
+
+### Minor Changes
+
+- ca45152: Sell wedding upgrades through Cire's billing Worker. cire-api's upgrade routes mount wherever the `BILLING` binding is and sell only while `WEDDING_UPGRADES_ENABLED` is `"true"`: the catalogue lists the Worker's products (Gold 79.00, Crimson 149.00, Crimson from Gold 70.00), and the start opens, reuses or replaces a page through the Worker's `purchase`, settling the wedding's open purchase first when the Worker says its page cannot go out, all within one 20-second budget. The return poll settles a pending purchase before it answers and has its own limiter, 30 a minute per organiser. The `upgradePrices` option and the `STRIPE_UPGRADE_PRICE_*` vars are gone; the platform webhook mounts on its own condition and only settles purchases sold before, logging `platform webhook not mounted: …` when its secret equals the Connect one on a deployed tier. On the Bun server, `POST /` takes the local billing Worker's purchase changes as JSON from a loopback peer, under a `Host` that names the server.
+
+  `@cire/infra` turns `BILLING_PURCHASE_ENABLED` and `WEDDING_UPGRADES_ENABLED` on for dev (off for an investigation stage). `@shared/infra` forbids `STRIPE_PLATFORM_WEBHOOK_SECRET` on production cire-api. `@shared/dev-urls` gives the local billing Worker `BILLING_EVENTS_URL` and cire-api the flag under portless with TLS. `@tools/local-billing` takes an `https://*.localhost` `BILLING_EVENTS_URL`. `@tools/e2e` buys and refunds Gold through the local billing Worker, opening each page where the portal spends none of the organiser's shared export allowance, and drops the Stripe stand-in's platform checkout.
+
+### Patch Changes
+
+- Updated dependencies [ca45152]
+  - @cire/infra@0.10.0
+  - @shared/infra@0.19.0
+  - @cire/billing@0.2.0
+
+## 0.3.1
+
+### Patch Changes
+
+- Updated dependencies [bf774ad]
+  - @shared/infra@0.18.2
+  - @cire/infra@0.9.1
+  - @cire/billing@0.2.0
+
+## 0.3.0
+
+### Minor Changes
+
+- 99ff893: Cire settles a wedding upgrade the billing Worker holds the payment for. On dev, cire-api consumes the Worker's purchase changes and grants the tier, or claims the refund, and tells the Worker what it recorded. Each purchase and refund record says who holds its payment. A daily count logs the refunded upgrades whose wedding still holds the tier, so a person can lower it. The billing package and Worker answer the Checkout session's id when a purchase starts, and list the products on sale with their prices; one whose price names no amount is listed as not available. Nothing starts a purchase through the Worker yet.
+
+### Patch Changes
+
+- Updated dependencies [99ff893]
+  - @cire/billing@0.2.0
+  - @cire/infra@0.9.0
+
+## 0.2.1
+
+### Patch Changes
+
+- Updated dependencies [f083986]
+  - @shared/infra@0.18.1
+  - @cire/infra@0.8.2
+  - @cire/billing@0.1.0
+
+## 0.2.0
+
+### Minor Changes
+
+- deaf98f: The E2E suite and `bun run dev:cire` run Cire's real billing Worker against a local Stripe in place of a hand-written stand-in. The local cire-api and osn-api take a `*.localhost` origin for `BILLING_HTTP_URL`.
+
+## 0.1.0
+
+### Minor Changes
+
+- d736c13: Run Cire's billing Worker locally. `@tools/local-billing` bundles `cire/billing`'s entry as the cire stack does and runs it in workerd through Miniflare, with a local D1 migrated at boot, the tick and purchase-change queues, and a loopback-only bridge for the webhook, the `BillingService` calls, `forget` and the `/__local/*` admin routes (`bun run --cwd tools/local-billing start`). It refuses a Stripe key that is not test-mode, a listen host that is not loopback, and a `BILLING_EVENTS_URL` that is not a loopback origin, and follows no redirect from that URL. The webhook signing secret, and the Stripe key when none is set, are drawn at each boot; local Stripe answers only requests that carry the Worker's key. Local Stripe's objects are saved beside the D1, so a restart keeps both. `@tools/local-stripe` answers the Stripe calls the Worker makes, in process: it expires sessions, ends trials and renews periods by its clock, pays a subscription's invoices with `invoice.paid`, cancels a deleted customer's subscriptions, answers 409 to a second request under an idempotency key in flight, and signs and delivers its events, retrying a refused one in the background. `@cire/infra` exports the billing Worker's compatibility and build options as `BILLING_WORKER_COMPATIBILITY` and `BILLING_WORKER_BUILD` from `@cire/infra/billing-worker`, which the stack's Worker props match and the local runner reads; the deployed Worker does not change.
+
+### Patch Changes
+
+- Updated dependencies [d736c13]
+  - @tools/local-stripe@0.1.0
+  - @cire/infra@0.8.1

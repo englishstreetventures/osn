@@ -43,8 +43,8 @@ describe("RsvpModal", () => {
   it("shows the locked state for private guest lists when viewer isn't organiser", () => {
     render(() => (
       <RsvpModal
+        open
         event={{ ...baseEvent, guestListVisibility: "private" }}
-
         currentProfileId="usr_dan"
         onClose={() => {}}
       />
@@ -56,8 +56,8 @@ describe("RsvpModal", () => {
   it("does NOT show the locked state when viewer is the organiser", async () => {
     render(() => (
       <RsvpModal
+        open
         event={{ ...baseEvent, guestListVisibility: "private" }}
-
         currentProfileId="usr_alice"
         onClose={() => {}}
       />
@@ -71,8 +71,11 @@ describe("RsvpModal", () => {
     mockFetch.mockImplementation((_eventId: string, status: string) =>
       status === "going" ? Promise.resolve([rsvp("ana", "Ana Going", "going")]) : notGoing.promise,
     );
-    render(() => <RsvpModal event={baseEvent} currentProfileId="usr_dan" onClose={() => {}} />);
+    render(() => (
+      <RsvpModal open event={baseEvent} currentProfileId="usr_dan" onClose={() => {}} />
+    ));
     await screen.findByText("Ana Going");
+    expect(screen.getByRole("tablist", { name: "Guest list" })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("tab", { name: "Not going" }));
     await waitFor(() => expect(screen.getByText("Loading…")).toBeTruthy());

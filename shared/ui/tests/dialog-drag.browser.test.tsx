@@ -1,6 +1,7 @@
+import { Temporal } from "@shared/temporal";
 import type { JSX } from "@solidjs/web";
 import { cleanup, render, screen } from "@tools/solid-testing";
-import { createSignal, For } from "solid-js";
+import { createSignal, flush, For } from "solid-js";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { cdp, page, userEvent } from "vitest/browser";
 
@@ -48,11 +49,11 @@ function toTop(p: Point): Point {
 let clock = 0;
 
 function finger() {
-  let t = Math.max(Date.now() / 1000, clock + 0.05);
+  let t = Math.max(Temporal.Now.instant().epochMilliseconds / 1000, clock + 0.05);
   let at: Point = { x: 0, y: 0 };
   const send = async (type: "touchStart" | "touchMove" | "touchEnd", point?: Point) => {
     clock = t;
-    const ahead = t * 1000 - Date.now();
+    const ahead = t * 1000 - Temporal.Now.instant().epochMilliseconds;
     if (ahead > 0) await wait(ahead);
     return cdp().send("Input.dispatchTouchEvent", {
       type,
@@ -227,12 +228,13 @@ function UncontrolledSheet(props: {
   tall?: boolean;
   field?: boolean;
   dismissible?: boolean;
+  onDismissAttempt?: (details: { reason: string }) => void;
   presentation?: "sheet" | "centred" | "bottom";
 }) {
   return (
-    <Dialog>
+    <Dialog dismissible={props.dismissible} onDismissAttempt={props.onDismissAttempt}>
       <DialogTrigger>Open</DialogTrigger>
-      <DialogContent presentation={props.presentation ?? "sheet"} dismissible={props.dismissible}>
+      <DialogContent presentation={props.presentation ?? "sheet"}>
         <SheetParts {...props} />
       </DialogContent>
     </Dialog>
@@ -324,14 +326,14 @@ describe("a sheet dragged by its title row", () => {
   it("let go short, goes back to rest and leaves nothing of the drag on it", async () => {
     await atSize(390);
     const { el } = await openSheet();
-    const kobalte = el.style.pointerEvents;
+    const pointer = el.style.pointerEvents;
     const header = el.style.getPropertyValue("--ui-dialog-header-height");
     const f = finger();
     await f.down(handle(el));
     await f.by(30, 6);
     await f.up(150);
     await atRest(el);
-    expect(el.style.pointerEvents).toBe(kobalte);
+    expect(el.style.pointerEvents).toBe(pointer);
     expect(el.style.getPropertyValue("--ui-dialog-header-height")).toBe(header);
     await userEvent.click(screen.getByText("Stay"));
     const exit = getComputedStyle(el);
@@ -703,7 +705,11 @@ describe("a bottom sheet, at a desk's width", () => {
 describe("a sheet that cannot close", () => {
   it("gives with resistance and goes back; Escape and the scrim do nothing", async () => {
     await atSize(390);
-    const { el } = await openSheet({ dismissible: false });
+    const attempts: string[] = [];
+    const { el } = await openSheet({
+      dismissible: false,
+      onDismissAttempt: (details) => attempts.push(details.reason),
+    });
     const f = finger();
     await f.down(handle(el));
     await f.by(150, 10);
@@ -713,18 +719,20 @@ describe("a sheet that cannot close", () => {
     await wait(100);
     await f.up(16);
     await atRest(el);
+    expect(attempts, "the drag asked to close").toEqual([]);
     await userEvent.keyboard("{Escape}");
     await userEvent.click(scrimOf(el), { position: { x: 20, y: 20 } });
     await wait(300);
     expect(panel()).toBe(el);
+    expect(attempts).toEqual(["escape-key", "outside-press"]);
   });
 
   it("that turns unable to close in the middle of a drag, goes back however far it was pulled", async () => {
     await atSize(390);
     const [dismissible, setDismissible] = createSignal(true);
     render(() => (
-      <Dialog defaultOpen>
-        <DialogContent presentation="sheet" dismissible={dismissible()}>
+      <Dialog defaultOpen dismissible={dismissible()}>
+        <DialogContent presentation="sheet">
           <SheetParts />
         </DialogContent>
       </Dialog>
@@ -818,6 +826,129 @@ describe("a sheet that changes its mind", () => {
   });
 });
 
+describe("a sheet its host closes", () => {
+  it("in the middle of a drag, leaves from where it is", async () => {
+    await atSize(390);
+    const [open, setOpen] = createSignal(true);
+    render(() => (
+      <Dialog open={open()} onOpenChange={setOpen}>
+        <DialogContent presentation="sheet">
+          <SheetParts />
+        </DialogContent>
+      </Dialog>
+    ));
+    const el = await vi.waitFor(sheet);
+    await settled(el);
+    const f = finger();
+    await f.down(handle(el));
+    await f.by(60, 6);
+    expect(() => {
+      setOpen(false);
+      flush();
+    }).not.toThrow();
+    expect(owned(el)).toEqual(NOTHING_OWNED);
+    expect(el.hasAttribute("data-dragging")).toBe(false);
+    expect(getComputedStyle(el.querySelector("[data-dialog-header]")!).cursor).toBe("grab");
+    const at = offset(el);
+    expect(at, "it jumped back to rest first").toBeGreaterThan(50);
+    await frames(2);
+    expect(panel(), "it left the page as its host closed it").toBe(el);
+    expect(offset(el), "it did not slide on down from where it was").toBeGreaterThan(at);
+    await f.up(16);
+    await gone();
+  });
+
+  it("after refusing a slow release, leaves from where the spring back has it", async () => {
+    await atSize(390);
+    const [open, setOpen] = createSignal(true);
+    let asked = 0;
+    render(() => (
+      <Dialog
+        open={open()}
+        onOpenChange={(next) => {
+          if (next) return;
+          asked++;
+          setTimeout(() => setOpen(false), 40);
+        }}
+      >
+        <DialogContent presentation="sheet">
+          <SheetParts />
+        </DialogContent>
+      </Dialog>
+    ));
+    const el = await vi.waitFor(sheet);
+    await settled(el);
+    const f = finger();
+    await f.down(handle(el));
+    await f.by(el.offsetHeight * 0.5, 20);
+    await wait(150);
+    await f.up(150);
+    expect(asked).toBe(1);
+    expect(open(), "the host had not refused").toBe(true);
+    await vi.waitFor(() => expect(open()).toBe(false), { timeout: 500, interval: 1 });
+    flush();
+    expect(owned(el)).toEqual(NOTHING_OWNED);
+    const at = offset(el);
+    expect(at, "it had already landed").toBeGreaterThan(1);
+    await frames(2);
+    expect(offset(el), "it did not leave from where it was").toBeGreaterThan(at);
+    await gone();
+  });
+});
+
+describe("a sheet that leaves", () => {
+  it("lets no press through to the page while it slides out after a drag", async () => {
+    await atSize(390);
+    const behind = vi.fn();
+    render(() => (
+      <>
+        <button
+          type="button"
+          style={{ position: "fixed", inset: "0", width: "100%", height: "100%" }}
+          onClick={behind}
+        >
+          Behind
+        </button>
+        <Dialog defaultOpen>
+          <DialogContent presentation="sheet">
+            <SheetParts />
+          </DialogContent>
+        </Dialog>
+      </>
+    ));
+    const el = await vi.waitFor(sheet);
+    await settled(el);
+    const f = finger();
+    await f.down(handle(el));
+    await f.by(el.offsetHeight * 0.5, 20);
+    await f.up(150);
+    expect(panel(), "it left the page at once").toBe(el);
+    const spot = toTop({ x: 20, y: 20 });
+    for (const type of ["mousePressed", "mouseReleased"] as const) {
+      await cdp().send("Input.dispatchMouseEvent", {
+        type,
+        ...spot,
+        button: "left",
+        buttons: type === "mousePressed" ? 1 : 0,
+        clickCount: 1,
+      });
+    }
+    await gone();
+    expect(behind).not.toHaveBeenCalled();
+    await frames();
+    for (const type of ["mousePressed", "mouseReleased"] as const) {
+      await cdp().send("Input.dispatchMouseEvent", {
+        type,
+        ...spot,
+        button: "left",
+        buttons: type === "mousePressed" ? 1 : 0,
+        clickCount: 1,
+      });
+    }
+    expect(behind, "a press once it had gone did not reach the page").toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("a drag the browser takes back", () => {
   it("never closes the sheet, however far it was pulled", async () => {
     await atSize(390);
@@ -836,7 +967,7 @@ describe("a drag the browser takes back", () => {
     const one = handle(el);
     const two = { x: one.x + 60, y: one.y };
     const point = (p: Point, id: number) => ({ ...toTop(p), id, radiusX: 1, radiusY: 1, force: 1 });
-    const t0 = Math.max(Date.now() / 1000, clock + 0.05) - 1;
+    const t0 = Math.max(Temporal.Now.instant().epochMilliseconds / 1000, clock + 0.05) - 1;
     const touch = (type: "touchStart" | "touchMove", points: [Point, number][], dt: number) =>
       cdp().send("Input.dispatchTouchEvent", {
         type,

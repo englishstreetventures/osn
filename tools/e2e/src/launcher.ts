@@ -4,7 +4,7 @@ import { mkdirSync, rmSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { resolve } from "node:path";
 
-import { startBillingServer, type BillingServer } from "./billing";
+import { subscribe } from "./billing";
 import {
   ARTIFACT_DIR,
   BILLING_ACTIVE_AT_BOOT,
@@ -15,7 +15,6 @@ import {
   SCREENSHOT_DIR,
   STATE_DIR,
   STRIPE_CONNECT_WEBHOOK_SECRET,
-  STRIPE_PLATFORM_WEBHOOK_SECRET,
   TRACE_DIR,
   type AppName,
 } from "./config";
@@ -51,9 +50,14 @@ const say = (line: string): void => {
 
 const CLOCK_PROBE = [
   "const d = new Date();",
+  "const T = globalThis.Temporal;",
   "process.stdout.write(JSON.stringify({",
   "now: Date.now(), constructed: d.getTime(), called: Date.parse(Date()),",
-  "isDate: d instanceof Date, explicit: new Date(0).getTime() }));",
+  "isDate: d instanceof Date, explicit: new Date(0).getTime(),",
+  "temporal: T === undefined ? null : { instantClass: typeof T.Instant === 'function',",
+  "instant: T.Now.instant().epochMilliseconds,",
+  "zoned: T.Now.zonedDateTimeISO('UTC').epochMilliseconds,",
+  "plain: T.Now.plainDateTimeISO('UTC').toZonedDateTime('UTC').epochMilliseconds } }));",
 ].join(" ");
 
 interface ClockReport {
@@ -62,6 +66,12 @@ interface ClockReport {
   readonly called: number;
   readonly isDate: boolean;
   readonly explicit: number;
+  readonly temporal: {
+    readonly instantClass: boolean;
+    readonly instant: number;
+    readonly zoned: number;
+    readonly plain: number;
+  } | null;
 }
 
 const onSuiteClock = (ms: number): boolean => ms >= CLOCK_T0 - 1000 && ms < CLOCK_T0 + 60_000;
@@ -69,8 +79,10 @@ const onSuiteClock = (ms: number): boolean => ms >= CLOCK_T0 - 1000 && ms < CLOC
 /**
  * Runs the probe the way the stack runs its children — Bun with the API flags,
  * Node with the children's `NODE_OPTIONS` — and names every trap that did not
- * hold. A clock that fails to load otherwise shows up only as a closed RSVP or
- * a "start time is in the past", and only once the real date moves on.
+ * hold, `Temporal.Now` included. Bun must have `Temporal`; Node 24 has none,
+ * and the polyfill there reads the shifted `Date.now()`. A clock that fails to
+ * load otherwise shows up only as a closed RSVP or a "start time is in the
+ * past", and only once the real date moves on.
  */
 export function clockReaches(env: Record<string, string>): string[] {
   const failures: string[] = [];
@@ -93,6 +105,21 @@ export function clockReaches(env: Record<string, string>): string[] {
     if (!onSuiteClock(report.called)) failures.push(`${runtime}: Date() is ${report.called}`);
     if (!report.isDate) failures.push(`${runtime}: new Date() is not instanceof Date`);
     if (report.explicit !== 0) failures.push(`${runtime}: new Date(0) is ${report.explicit}`);
+    const { temporal } = report;
+    if (temporal === null) {
+      if (runtime === "bun") failures.push("bun: Temporal is missing");
+      continue;
+    }
+    if (!temporal.instantClass) failures.push(`${runtime}: Temporal.Instant is missing`);
+    if (!onSuiteClock(temporal.instant)) {
+      failures.push(`${runtime}: Temporal.Now.instant() is ${temporal.instant}`);
+    }
+    if (!onSuiteClock(temporal.zoned)) {
+      failures.push(`${runtime}: Temporal.Now.zonedDateTimeISO() is ${temporal.zoned}`);
+    }
+    if (!onSuiteClock(temporal.plain)) {
+      failures.push(`${runtime}: Temporal.Now.plainDateTimeISO() is ${temporal.plain}`);
+    }
   }
   return failures;
 }
@@ -254,6 +281,13 @@ async function bootStack(
       .map(async (spec) => {
         await built(spec);
         await ready(spec, start(spec));
+        if (spec.name !== "billing") return;
+        await Promise.all(
+          BILLING_ACTIVE_AT_BOOT.map(async (ref) => {
+            const status = await subscribe(ref);
+            if (status !== "trialing") throw new Error(`billing: ${ref} is "${status}" at boot`);
+          }),
+        );
       }),
   ]);
 }
@@ -268,7 +302,7 @@ async function apisOnLoopbackAlone(): Promise<void> {
   }
   const apis = Object.fromEntries(
     appSpecs()
-      .filter((spec) => spec.command === API_COMMAND)
+      .filter((spec) => spec.command === API_COMMAND || spec.name === "billing")
       .map((spec) => [spec.name, PORTS[spec.name]]),
   );
   const open = await answeringAt(address, apis);
@@ -298,13 +332,11 @@ export async function launch(options: LaunchOptions): Promise<number> {
   let mail: MailServer | null = null;
   let stripe: StripeServer | null = null;
   let issuer: IssuerServer | null = null;
-  let billing: BillingServer | null = null;
   let zap: ZapServer | null = null;
   const stopMail = async (): Promise<void> => {
     await mail?.stop();
     await stripe?.stop();
     await issuer?.stop();
-    await billing?.stop();
     await zap?.stop();
   };
   stopOnSignal(procs, stopMail);
@@ -312,12 +344,10 @@ export async function launch(options: LaunchOptions): Promise<number> {
   try {
     mail = startMailServer(PORTS.mail);
     stripe = startStripeServer(PORTS.stripe, {
-      platformWebhookSecret: STRIPE_PLATFORM_WEBHOOK_SECRET,
       connectWebhookSecret: STRIPE_CONNECT_WEBHOOK_SECRET,
       now: () => CLOCK_T0 + (Date.now() - realStart),
     });
     issuer = await startIssuerServer(PORTS.issuer, () => CLOCK_T0 + (Date.now() - realStart));
-    billing = startBillingServer(PORTS.billing, BILLING_ACTIVE_AT_BOOT);
     zap = startZapServer(
       PORTS.zap,
       () => CLOCK_T0 + (Date.now() - realStart),

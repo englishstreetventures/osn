@@ -7,12 +7,19 @@ import {
   REPLAY_LOOKBACK_MS,
 } from "@shared/db-utils/deletion-replay";
 import { checkReplayWindow } from "@shared/db-utils/replay-engine";
+import type { Temporal } from "@shared/temporal";
 import { Effect, Layer } from "effect";
-import { Elysia, t } from "elysia";
+import { Elysia, status, t } from "elysia";
 
+import { forkBackground } from "../lib/background";
 import { refuseWithoutBearerSecret } from "../lib/bearer-secret";
+import { now as clockNow } from "../lib/clock";
 import { makeAppRunner, type AppRuntime } from "../lib/route-runtime";
 import { createAuthService, type AuthConfig } from "../services/auth";
+import {
+  type CireOrganiserRevokeConfig,
+  revokeCireSessionsOfProfile,
+} from "../services/cire-organiser-revoke";
 import { releaseOsnHolds, REPLAY_RELEASE_MAX, replayOsnRecords } from "../services/deletion-replay";
 import { createProfileService } from "../services/profile";
 
@@ -25,11 +32,13 @@ export interface DeletionReplayRouteConfig {
   /** The `DELETION_RECORDS` bucket; null where none is bound, and every call answers 501. */
   readonly bucket: DeletionRecordBucket | null;
   readonly authConfig: AuthConfig;
+  /** cire's back-channel, for the sessions of a profile the replay deletes again. */
+  readonly cireOrganiserRevoke: CireOrganiserRevokeConfig;
 }
 
 export interface DeletionReplayRouteOptions {
-  /** Unix milliseconds. */
-  readonly now?: () => number;
+  /** Reads the clock. */
+  readonly now?: () => Temporal.Instant;
 }
 
 const MS = t.Integer({ minimum: 0, maximum: 9_999_999_999_999 });
@@ -38,6 +47,40 @@ const badRequest = (set: { status?: number | string }, error: string) => {
   set.status = 400;
   return { error };
 };
+
+interface ReplayBody {
+  readonly since?: number;
+  readonly restoredAt?: number;
+  readonly run?: number;
+  readonly dryRun: boolean;
+  readonly cursor?: string;
+  readonly holdRequestsBefore?: number;
+  readonly release?: ReadonlyArray<string>;
+}
+
+type ReplayCall =
+  | { readonly kind: "release"; readonly keys: ReadonlyArray<string>; readonly dryRun: boolean }
+  | {
+      readonly kind: "replay";
+      readonly since: number;
+      readonly restoredAt: number;
+      readonly run: number;
+      readonly dryRun: boolean;
+      readonly cursor: string | undefined;
+      readonly holdRequestsBefore: number | undefined;
+    };
+
+function replayCallOf(body: ReplayBody): ReplayCall | null {
+  const { since, restoredAt, run, dryRun, cursor, holdRequestsBefore, release } = body;
+  if (release !== undefined) {
+    const replayKeys = [since, restoredAt, run, cursor, holdRequestsBefore];
+    return replayKeys.every((value) => value === undefined)
+      ? { kind: "release", keys: release, dryRun }
+      : null;
+  }
+  if (since === undefined || restoredAt === undefined || run === undefined) return null;
+  return { kind: "replay", since, restoredAt, run, dryRun, cursor, holdRequestsBefore };
+}
 
 /**
  * `POST /internal/deletion-records/replay`: the operator's replay of osn-api's
@@ -51,7 +94,7 @@ const badRequest = (set: { status?: number | string }, error: string) => {
  * (the hold keys the operator names) and `dryRun`.
  *
  * Refusals, in order, before the bucket or the database is read: Elysia's
- * schema (422); the secret (501 off, 401); no bucket (501); inputs out of
+ * schema, or a body that is neither a replay call nor a release call (422); the secret (501 off, 401); no bucket (501); inputs out of
  * bounds or a malformed cursor (400). A live replay call then needs the
  * sweep stop in the bucket (409 `sweeps_not_stopped`). Every answer holds
  * counts, flags and fixed tokens: never an id or a key.
@@ -66,12 +109,33 @@ export function createDeletionReplayRoutes(
   const { run } = makeAppRunner(runtime, Layer.merge(dbLayer, loggerLayer));
   const auth = createAuthService(config.authConfig);
   const profiles = createProfileService(auth);
-  const now = options.now ?? (() => Date.now());
+  const now = options.now ?? clockNow;
 
   return new Elysia({ prefix: "/internal/deletion-records" }).post(
     "/replay",
+    {
+      body: t.Object(
+        {
+          since: t.Optional(MS),
+          restoredAt: t.Optional(MS),
+          run: t.Optional(MS),
+          dryRun: t.Boolean(),
+          cursor: t.Optional(t.String({ pattern: REPLAY_CURSOR_PATTERN, maxLength: 80 })),
+          holdRequestsBefore: t.Optional(MS),
+          release: t.Optional(
+            t.Array(t.String({ pattern: "^[0-9a-f]{32}$" }), {
+              minItems: 1,
+              maxItems: REPLAY_RELEASE_MAX,
+            }),
+          ),
+        },
+        { additionalProperties: false },
+      ),
+    },
     async ({ body, headers, set }) => {
       set.headers["cache-control"] = "no-store";
+      const call = replayCallOf(body);
+      if (call === null) return status(422, { error: "replay_or_release" });
       const refused = refuseWithoutBearerSecret(
         config.secret,
         headers.authorization,
@@ -85,42 +149,53 @@ export function createDeletionReplayRoutes(
         set.status = 501;
         return { error: "no_bucket" };
       }
-      const nowMs = now();
+      const at = now();
       try {
-        if (body.release !== undefined) {
-          const keys: ReadonlyArray<string> = body.release;
+        if (call.kind === "release") {
+          const keys = call.keys;
           if (new Set(keys).size !== keys.length) return badRequest(set, "bad_release");
-          const answer = await run(releaseOsnHolds({ bucket, keys, dryRun: body.dryRun, nowMs }));
-          return { ok: true, dryRun: body.dryRun, ...answer };
+          const answer = await run(releaseOsnHolds({ bucket, keys, dryRun: call.dryRun, now: at }));
+          return { ok: true, dryRun: call.dryRun, ...answer };
         }
         const outOfBounds = checkReplayWindow({
-          since: body.since,
-          restoredAt: body.restoredAt,
-          nowMs,
+          since: call.since,
+          restoredAt: call.restoredAt,
+          nowMs: at.epochMilliseconds,
         });
         if (outOfBounds === "restore_point") return badRequest(set, "bad_restore_point");
         if (outOfBounds === "restored_at") return badRequest(set, "bad_restored_at");
-        const before = body.holdRequestsBefore;
+        const before = call.holdRequestsBefore;
         if (
           before !== undefined &&
-          (before < body.since - REPLAY_LOOKBACK_MS || before > body.restoredAt)
+          (before < call.since - REPLAY_LOOKBACK_MS || before > call.restoredAt)
         ) {
           return badRequest(set, "bad_hold_requests_before");
         }
-        const cursor = body.cursor === undefined ? null : decodeReplayCursor(body.cursor);
-        if (body.cursor !== undefined && cursor === null) return badRequest(set, "bad_cursor");
+        const cursor = call.cursor === undefined ? null : decodeReplayCursor(call.cursor);
+        if (call.cursor !== undefined && cursor === null) return badRequest(set, "bad_cursor");
         const result = await run(
           replayOsnRecords({
             bucket,
-            sinceMs: body.since,
-            untilMs: body.restoredAt,
-            run: body.run,
-            dryRun: body.dryRun,
+            sinceMs: call.since,
+            untilMs: call.restoredAt,
+            run: call.run,
+            dryRun: call.dryRun,
             cursor,
             holdRequestsBefore: before ?? null,
             heldHandleDigest: auth.heldHandleDigest,
-            deleteProfile: (accountId, profileId) => profiles.deleteProfile(accountId, profileId),
-            nowMs,
+            deleteProfile: (accountId, profileId) =>
+              profiles.deleteProfile(accountId, profileId, undefined, (outcome) =>
+                forkBackground(
+                  revokeCireSessionsOfProfile(
+                    config.cireOrganiserRevoke,
+                    accountId,
+                    profileId,
+                    outcome,
+                    "profile_deleted",
+                  ),
+                ),
+              ),
+            now: at,
           }).pipe(
             Effect.map((answer) => ({ ok: true as const, answer })),
             Effect.catchTag("ReplayWindowTooLarge", (error) =>
@@ -150,7 +225,7 @@ export function createDeletionReplayRoutes(
         const { answer } = result;
         return {
           ok: true,
-          dryRun: body.dryRun,
+          dryRun: call.dryRun,
           done: answer.done,
           cursor: answer.cursor === null ? null : encodeReplayCursor(answer.cursor),
           records: answer.records,
@@ -173,37 +248,6 @@ export function createDeletionReplayRoutes(
         set.status = tag === "ReplayStoreError" ? 503 : 500;
         return { error: tag === "ReplayStoreError" ? "bucket_unavailable" : "internal" };
       }
-    },
-    {
-      body: t.Union([
-        t.Object(
-          {
-            since: MS,
-            restoredAt: MS,
-            run: MS,
-            dryRun: t.Boolean(),
-            cursor: t.Optional(t.String({ pattern: REPLAY_CURSOR_PATTERN, maxLength: 80 })),
-            holdRequestsBefore: t.Optional(MS),
-            release: t.Optional(t.Never()),
-          },
-          { additionalProperties: false },
-        ),
-        t.Object(
-          {
-            release: t.Array(t.String({ pattern: "^[0-9a-f]{32}$" }), {
-              minItems: 1,
-              maxItems: REPLAY_RELEASE_MAX,
-            }),
-            dryRun: t.Boolean(),
-            since: t.Optional(t.Never()),
-            restoredAt: t.Optional(t.Never()),
-            run: t.Optional(t.Never()),
-            cursor: t.Optional(t.Never()),
-            holdRequestsBefore: t.Optional(t.Never()),
-          },
-          { additionalProperties: false },
-        ),
-      ]),
     },
   );
 }

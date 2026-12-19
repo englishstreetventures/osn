@@ -140,32 +140,63 @@ export const guests = sqliteTable(
   ],
 );
 
+/** Why an address is on a wedding's suppression list. */
+export const SUPPRESSION_REASONS = [
+  "guest_removed",
+  "guest_corrected",
+  "guest_removed_own",
+  "unsubscribed",
+  "account_stopped",
+] as const;
+
 /**
  * Addresses a wedding must not email: the suppression list guest comms read
  * before every send (migration 20261026144244_guest_emails). A row is
  * written when a guest removes an address the hosts added to their seat
  * (`reason = 'guest_removed'`), when a guest replaces one with a different
  * address (`reason = 'guest_corrected'`: the guest has said the hosts' address
- * is wrong), and when a guest removes an address they gave themselves
- * (`reason = 'guest_removed_own'`). Sending code adds its own reasons (an
- * unsubscribe, a bounce) without DDL, since `reason` has no CHECK.
+ * is wrong), when a guest removes an address they gave themselves
+ * (`reason = 'guest_removed_own'`), and when someone stops the emails from a
+ * link in one of them (`reason = 'unsubscribed'`). When that email went to a
+ * linked account, the account's address and any other its seats have are stopped
+ * (`reason = 'account_stopped'`), and so is each of its links, which hosts are
+ * told of on the account's own seats, never by the account's address. A new
+ * reason needs the trigger pair changed with it.
  *
- * Holds no address: `email_hash` is the SHA-256 hex of
- * `wedding_id + ":" + address` (`hashGuestEmail` in
- * `cire/api/src/services/email-suppression.ts`), so a withdrawn address is not
+ * Holds no address. A removal's `email_hash` is the SHA-256 hex of
+ * `wedding_id + ":" + address`, as the address was spelled. That of an
+ * `unsubscribed` or `account_stopped` row is of `wedding_id + ":mailbox;"` and the
+ * mailbox (`guestMailbox` in `@cire/guest-email`), so it stops every spelling its
+ * provider is known to treat as one mailbox.
+ * Where a linked account's emails were stopped and the address is the seat's own,
+ * that is after `seat:`, since nobody who reads the mailbox asked for it. The row
+ * that marks a link stopped by its own account holds `link:` and the link's id.
+ * `guests.email_hash` holds the first two (`hashGuestEmail` in
+ * `cire/api/src/services/email-suppression.ts`). So a withdrawn address is not
  * kept in plain text here, and without a candidate address one person's rows
  * cannot be joined across weddings. Anyone holding a candidate address can
  * test it, so it is pseudonymous personal data.
  *
- * An address is suppressed for a seat when a row matches
- * `(wedding_id, email_hash)` and either binds the wedding — every reason but
- * `guest_removed_own` — or is a `guest_removed_own` row that seat made: one
- * seat's objection to an address the hosts added stops mail to every seat
- * holding it, while removing an address the guest typed binds that seat alone.
- * `guest_id` is the seat that made the row, and only that seat putting the
- * address back clears it, so one household cannot undo another's opt-out.
- * When the guest row goes the opt-out stays, with `guest_id` NULL; a
- * `guest_removed_own` row left so binds nobody.
+ * An address is suppressed for a seat when a row matches it and binds the seat.
+ * A `guest_removed_own` row and a `seat:` one bind the seat they name, since its
+ * guest may have typed the address and can type anybody's. Every other row
+ * binds the wedding: one seat's objection to an address the hosts added stops
+ * mail to every seat holding it. `guest_id` is the seat the row came from.
+ *
+ * An `unsubscribed` or `account_stopped` row of an address is lifted by one
+ * thing, a confirmation from its mailbox. Until then the address gets nothing from the
+ * wedding, or at that seat, but the email that asks for it, whoever gives it. An
+ * `unsubscribed` row names a seat whose address it took, until its guest gives
+ * another or removes one.
+ *
+ * Any other row is cleared by its own seat putting the address back, so one
+ * household cannot undo another's opt-out. When the guest row goes the row
+ * stays, with `guest_id` NULL: one that binds the wedding is then cleared by any
+ * guest who gives the address, and one that bound a seat binds the seats the
+ * hosts, or for a `seat:` row anyone, give the address to from then on
+ * (`bindsSeat`, same file). An `account_stopped` row for the account's address,
+ * and a second `seat:` one for an address the hosts gave, are written with no
+ * seat. A trigger pair refuses a reason outside the list.
  */
 export const emailSuppressions = sqliteTable(
   "email_suppressions",
@@ -176,9 +207,7 @@ export const emailSuppressions = sqliteTable(
       .references(() => weddings.id, { onDelete: "cascade" }),
     emailHash: text("email_hash").notNull(),
     guestId: text("guest_id").references(() => guests.id, { onDelete: "set null" }),
-    reason: text("reason", {
-      enum: ["guest_removed", "guest_corrected", "guest_removed_own"],
-    }).notNull(),
+    reason: text("reason", { enum: SUPPRESSION_REASONS }).notNull(),
     createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
   },
   (t) => [
@@ -186,6 +215,88 @@ export const emailSuppressions = sqliteTable(
     index("email_suppressions_guest_idx")
       .on(t.guestId)
       .where(sql`guest_id IS NOT NULL`),
+  ],
+);
+
+/** The kinds of email a wedding sends its guests. */
+export const GUEST_MAIL_KINDS = [
+  "address_confirmation",
+  "save_the_date",
+  "invite_live",
+  "rsvp_chaser",
+  "rsvp_reminder",
+  "event_update",
+] as const;
+export type GuestMailKind = (typeof GUEST_MAIL_KINDS)[number];
+
+/** What came of one email to one guest. */
+export const GUEST_MAIL_RESULTS = ["sent", "failed", "unknown", "not_sent", "skipped"] as const;
+
+/**
+ * One row per guest address the guest comms pipeline was asked to mail, per
+ * kind of email: what happened to it. Holds no address, no hash and no body.
+ * An `unknown` row is written before its email goes and is the send's claim on
+ * that guest and kind, so a second send finds it and does not mail them again.
+ * `via_account` marks a seat whose email goes, or would go, to its linked Musubi
+ * account's address.
+ * Those rows and the `address_confirmation` ones say what came of each email and
+ * not what a host is told: a host-facing answer comes from what the send
+ * answered (`GuestCommsAddressOutcome` in `cire/api/src/services/guest-comms.ts`).
+ */
+export const guestCommsLog = sqliteTable(
+  "guest_comms_log",
+  {
+    id: text("id").primaryKey(),
+    weddingId: text("wedding_id")
+      .notNull()
+      .references(() => weddings.id, { onDelete: "cascade" }),
+    guestId: text("guest_id")
+      .notNull()
+      .references(() => guests.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: GUEST_MAIL_KINDS }).notNull(),
+    result: text("result", { enum: GUEST_MAIL_RESULTS }).notNull(),
+    reason: text("reason"),
+    viaAccount: integer("via_account", { mode: "boolean" }).notNull().default(false),
+    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+  },
+  (t) => [
+    index("guest_comms_log_wedding_idx").on(t.weddingId, t.createdAt),
+    index("guest_comms_log_guest_idx").on(t.guestId, t.kind, t.createdAt),
+    check(
+      "guest_comms_log_kind_ck",
+      sql`kind in ('address_confirmation','save_the_date','invite_live','rsvp_chaser','rsvp_reminder','event_update')`,
+    ),
+    check(
+      "guest_comms_log_result_ck",
+      sql`result in ('sent','failed','unknown','not_sent','skipped')`,
+    ),
+  ],
+);
+
+/**
+ * The emails a wedding has sent one mailbox to ask whether an address it
+ * unsubscribed may be emailed again, which bound the next: one every 7 days, 3
+ * in all, until a guest saves an address of that mailbox or links an account
+ * that has one. `mailbox_hash` is the hash an `unsubscribed` row of the mailbox has
+ * in `email_suppressions`, taken over the address's mailbox form (`guestMailbox`
+ * in `@cire/guest-email`: no `+tag` at a few named providers, and no dots at
+ * Gmail), so one mailbox is counted once however its address is spelled there. `claim_id` names the batch that made the
+ * latest ask, so only that batch gives it back when the email did not go.
+ */
+export const emailConfirmationAsks = sqliteTable(
+  "email_confirmation_asks",
+  {
+    weddingId: text("wedding_id")
+      .notNull()
+      .references(() => weddings.id, { onDelete: "cascade" }),
+    mailboxHash: text("mailbox_hash").notNull(),
+    claimId: text("claim_id"),
+    requestedAt: integer("requested_at", { mode: "timestamp" }),
+    requests: integer("requests").notNull().default(0),
+  },
+  (t) => [
+    primaryKey({ columns: [t.weddingId, t.mailboxHash] }),
+    check("email_confirmation_asks_requests_ck", sql`requests >= 0`),
   ],
 );
 
@@ -863,10 +974,17 @@ export const hostRsvpNotices = sqliteTable(
 );
 
 /**
- * The owner-notice email budget: how many notice emails one key has caused on
- * one UTC day. A key is `wedding:<id>` or `actor:<osn profile id>`. Shared by
- * every Worker isolate, which an in-memory limiter is not. Rows older than the
- * current day are deleted by the next notice.
+ * Emails counted against a key on one UTC day, shared by every Worker isolate,
+ * which an in-memory limiter is not. Owner notices count on `wedding:<id>`,
+ * `refund:<wedding id>`, `retire:<wedding id>` and `actor:<osn profile id>`;
+ * address confirmations count on `asks:<osn profile id>`, the profile that sends,
+ * on `asks-to:<tag>`, the mailbox asked, for every wedding together, and on
+ * `asks-by:<osn profile id>:<tag>`, that profile's asks of that mailbox. The tag is
+ * an HMAC of the mailbox under a key from `CIRE_GUEST_LINK_SECRET` (`mailboxTag`
+ * in `cire/api/src/lib/guest-comms-links.ts`), so without that secret no guessed
+ * address can be tested against it. Rows older than the current day are deleted
+ * by the next notice or the next send to guests, through the index on `day`, so
+ * that delete reads only the rows it removes.
  */
 export const ownerNoticeBudget = sqliteTable(
   "owner_notice_budget",
@@ -875,7 +993,7 @@ export const ownerNoticeBudget = sqliteTable(
     day: text("day").notNull(),
     sent: integer("sent").notNull().default(0),
   },
-  (t) => [primaryKey({ columns: [t.key, t.day] })],
+  (t) => [primaryKey({ columns: [t.key, t.day] }), index("owner_notice_budget_day_idx").on(t.day)],
 );
 
 /**
@@ -920,6 +1038,12 @@ export const sessions = sqliteTable(
   ],
 );
 
+/**
+ * A sign-in to the organiser or vendor portal, or the guest site, with a
+ * Musubi account. A row whose id starts `osr_` is no sign-in: it marks when a
+ * profile's sessions were last revoked, holds nothing else about the person,
+ * and expires within the hour (`cire/api/src/services/organiser-session.ts`).
+ */
 export const organiserSessions = sqliteTable(
   "organiser_sessions",
   {
@@ -941,6 +1065,13 @@ export const organiserSessions = sqliteTable(
   ],
 );
 
+/**
+ * A household member's seat tied to their Musubi account. `account_email` is
+ * the account's address, kept only for a link made with the account-email
+ * notice on screen, whose version `email_notice_version` names; a trigger pair
+ * refuses an address with no version. `mail_stopped_at` is when the account's
+ * holder stopped this wedding's emails from a link in one of them.
+ */
 export const guestAccountLinks = sqliteTable(
   "guest_account_links",
   {
@@ -956,6 +1087,9 @@ export const guestAccountLinks = sqliteTable(
       .references(() => weddings.id, { onDelete: "cascade" }),
     osnAccountId: text("osn_account_id").notNull(),
     osnProfileId: text("osn_profile_id").notNull(),
+    accountEmail: text("account_email"),
+    emailNoticeVersion: text("email_notice_version"),
+    mailStoppedAt: integer("mail_stopped_at", { mode: "timestamp" }),
     linkedAt: integer("linked_at", { mode: "timestamp" }).notNull(),
     updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
   },
@@ -1066,6 +1200,18 @@ export const imports = sqliteTable(
   (t) => [index("imports_wedding_uploaded_at_idx").on(t.weddingId, t.uploadedAt)],
 );
 
+/**
+ * Who holds an upgrade's payment: `billing_worker`, the billing Worker, which
+ * tells Cire what happened to it, or `stripe_platform`, Cire's own Stripe
+ * account, which sold upgrades before the Worker and which Cire no longer
+ * reads, closes or refunds. An ORM `.values()` insert that leaves it out is the
+ * Worker's; the SQL default still names the old holder, so an
+ * `insert().select()` or a raw insert must name the holder itself.
+ */
+export const PAYMENT_HOLDERS = ["stripe_platform", "billing_worker"] as const;
+
+export type PaymentHolder = (typeof PAYMENT_HOLDERS)[number];
+
 export const weddingUpgradePurchases = sqliteTable(
   "wedding_upgrade_purchases",
   {
@@ -1112,6 +1258,10 @@ export const weddingUpgradePurchases = sqliteTable(
     createdByOsnProfileId: text("created_by_osn_profile_id").notNull(),
     createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
     updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
+    paymentHolder: text("billing_shape", { enum: PAYMENT_HOLDERS })
+      .notNull()
+      .default("stripe_platform")
+      .$defaultFn(() => "billing_worker"),
   },
   (t) => [
     index("wedding_upgrade_purchases_wedding_entitlement_idx").on(t.weddingId, t.entitlement),
@@ -1120,6 +1270,10 @@ export const weddingUpgradePurchases = sqliteTable(
     uniqueIndex("wedding_upgrade_purchases_one_pending_uniq")
       .on(t.weddingId)
       .where(sql`status = 'pending'`),
+    check(
+      "wedding_upgrade_purchases_billing_shape_ck",
+      sql`billing_shape in ('stripe_platform','billing_worker')`,
+    ),
   ],
 );
 
@@ -1158,12 +1312,20 @@ export const platformRefunds = sqliteTable(
     ownersNotifiedAt: integer("owners_notified_at", { mode: "timestamp" }),
     createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
     updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
+    paymentHolder: text("billing_shape", { enum: PAYMENT_HOLDERS })
+      .notNull()
+      .default("stripe_platform")
+      .$defaultFn(() => "billing_worker"),
   },
   (t) => [
     index("platform_refunds_status_updated_idx").on(t.status, t.updatedAt),
     check(
       "platform_refunds_status_ck",
       sql`status in ('refunding','auto_refunded','refunded','refund_failed')`,
+    ),
+    check(
+      "platform_refunds_billing_shape_ck",
+      sql`billing_shape in ('stripe_platform','billing_worker')`,
     ),
   ],
 );
@@ -1221,6 +1383,12 @@ export const seatingPlans = sqliteTable(
     eventId: text("event_id").notNull(),
     name: text("name").notNull(),
     selected: integer("selected", { mode: "boolean" }).notNull().default(false),
+    /** The room's shape, width to length; a trigger holds it to
+     *  {@link SEATING_ROOM_RATIOS}. */
+    roomRatio: text("room_ratio").notNull().default("3:2"),
+    /** The room's real size, both or neither, 400–12,000 cm. */
+    roomWidthCm: integer("room_width_cm"),
+    roomLengthCm: integer("room_length_cm"),
     createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
     updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
   },
@@ -1246,6 +1414,19 @@ export const seatingTables = sqliteTable(
     name: text("name").notNull(),
     capacity: integer("capacity").notNull(),
     sortOrder: integer("sort_order").notNull().default(0),
+    /** A trigger holds it to {@link SEATING_TABLE_KINDS}. */
+    kind: text("kind").notNull().default("round"),
+    /** The table's centre from the room's top-left, both or neither; `null`
+     *  is not placed yet. */
+    xCm: integer("x_cm"),
+    yCm: integer("y_cm"),
+    rotation: integer("rotation").notNull().default(0),
+    /** Chairs on side A of a long table; every long table stores it. Readers
+     *  clamp it to the capacity. */
+    seatsA: integer("seats_a"),
+    /** The last chair-count change's request id: its later statements run
+     *  only where its first wrote this. */
+    renumberToken: text("renumber_token"),
     createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
     updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
   },
@@ -1256,6 +1437,8 @@ export const seatingTables = sqliteTable(
     }).onDelete("cascade"),
     uniqueIndex("seating_tables_event_id_uniq").on(t.eventId, t.id),
     uniqueIndex("seating_tables_plan_id_uniq").on(t.planId, t.id),
+    check("seating_tables_rotation_ck", sql`rotation BETWEEN 0 AND 359`),
+    check("seating_tables_seats_a_ck", sql`seats_a IS NULL OR seats_a BETWEEN 0 AND 100`),
   ],
 );
 
@@ -1267,6 +1450,9 @@ export const seatingAssignments = sqliteTable(
     eventId: text("event_id").notNull(),
     guestId: text("guest_id").notNull(),
     createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+    /** The guest's chair, from 0, clockwise. `null`, or a chair at or past the
+     *  table's capacity, is at the table with no chair yet. */
+    seat: integer("seat"),
   },
   (t) => [
     primaryKey({ columns: [t.tableId, t.guestId] }),
@@ -1284,6 +1470,52 @@ export const seatingAssignments = sqliteTable(
     }).onDelete("cascade"),
     uniqueIndex("seating_assignments_plan_guest_uniq").on(t.planId, t.guestId),
     index("seating_assignments_event_guest_idx").on(t.eventId, t.guestId),
+    check("seating_assignments_seat_ck", sql`seat IS NULL OR seat >= 0`),
+  ],
+);
+
+/** The room shapes a plan may take, width to length. */
+export const SEATING_ROOM_RATIOS = ["1:1", "4:3", "3:2", "16:9", "2:1"] as const;
+/** The table shapes a plan may hold: round, long and top. */
+export const SEATING_TABLE_KINDS = ["round", "long", "top"] as const;
+/** The room features a plan may hold. */
+export const SEATING_FEATURE_KINDS = ["dance", "stage", "bar", "doors"] as const;
+
+/** A room feature of a plan's floor: a dance floor, a stage, a bar or doors. */
+export const seatingFeatures = sqliteTable(
+  "seating_features",
+  {
+    id: text("id").primaryKey(),
+    weddingId: text("wedding_id")
+      .notNull()
+      .references(() => weddings.id, { onDelete: "cascade" }),
+    planId: text("plan_id")
+      .notNull()
+      .references(() => seatingPlans.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    name: text("name").notNull(),
+    xCm: integer("x_cm").notNull(),
+    yCm: integer("y_cm").notNull(),
+    rotation: integer("rotation").notNull().default(0),
+    widthCm: integer("width_cm").notNull(),
+    lengthCm: integer("length_cm").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
+  },
+  (t) => [
+    index("seating_features_plan_idx").on(t.planId),
+    index("seating_features_wedding_idx").on(t.weddingId),
+    check("seating_features_kind_ck", sql`kind in ('dance','stage','bar','doors')`),
+    check("seating_features_name_ck", sql`length(name) BETWEEN 1 AND 80`),
+    check(
+      "seating_features_position_ck",
+      sql`x_cm BETWEEN 0 AND 12000 AND y_cm BETWEEN 0 AND 12000`,
+    ),
+    check("seating_features_rotation_ck", sql`rotation BETWEEN 0 AND 359`),
+    check(
+      "seating_features_size_ck",
+      sql`width_cm BETWEEN 50 AND 12000 AND length_cm BETWEEN 50 AND 12000`,
+    ),
   ],
 );
 
@@ -1300,4 +1532,163 @@ export const seatingCopyBudget = sqliteTable(
     primaryKey({ columns: [t.day, t.weddingId] }),
     index("seating_copy_budget_wedding_idx").on(t.weddingId),
   ],
+);
+
+/**
+ * What an RSVP question asks for. `text` — a short free answer; `single_choice`
+ * — one of the question's options; `yes_no` — a yes or a no; `meal` — one of
+ * the question's options, read as the guest's meal by the catering exports. An
+ * event holds at most one live `meal` question, and it is always asked per
+ * person.
+ */
+export const RSVP_QUESTION_KINDS = ["text", "single_choice", "yes_no", "meal"] as const;
+
+export type RsvpQuestionKind = (typeof RSVP_QUESTION_KINDS)[number];
+
+/** Whom a question is asked of: each invited person, or the household once. */
+export const RSVP_QUESTION_SCOPES = ["person", "household"] as const;
+
+export type RsvpQuestionScope = (typeof RSVP_QUESTION_SCOPES)[number];
+
+/**
+ * Who wrote an answer: the guest about themself, the household about another
+ * of its people (a plus-one, or a member replying for the household), or an
+ * organiser recording a phone or paper reply.
+ */
+export const RSVP_ANSWER_WRITERS = ["guest", "household", "organiser"] as const;
+
+export type RsvpAnswerWriter = (typeof RSVP_ANSWER_WRITERS)[number];
+
+export const rsvpQuestions = sqliteTable(
+  "rsvp_questions",
+  {
+    id: text("id").primaryKey(),
+    weddingId: text("wedding_id").notNull(),
+    eventId: text("event_id").notNull(),
+    kind: text("kind", { enum: RSVP_QUESTION_KINDS }).notNull(),
+    scope: text("scope", { enum: RSVP_QUESTION_SCOPES }).notNull(),
+    prompt: text("prompt").notNull(),
+    sortOrder: integer("sort_order").notNull().default(0),
+    rev: integer("rev").notNull().default(0),
+    retiredAt: integer("retired_at", { mode: "timestamp" }),
+    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
+  },
+  (t) => [
+    foreignKey({
+      columns: [t.eventId, t.weddingId],
+      foreignColumns: [events.id, events.weddingId],
+    }).onDelete("cascade"),
+    uniqueIndex("rsvp_questions_event_id_uniq").on(t.eventId, t.id),
+    uniqueIndex("rsvp_questions_one_live_meal_per_event")
+      .on(t.eventId)
+      .where(sql`kind = 'meal' AND retired_at IS NULL`),
+    index("rsvp_questions_wedding_idx").on(t.weddingId),
+    check("rsvp_questions_kind_ck", sql`kind in ('text','single_choice','yes_no','meal')`),
+    check("rsvp_questions_scope_ck", sql`scope in ('person','household')`),
+    check("rsvp_questions_meal_scope_ck", sql`kind <> 'meal' OR scope = 'person'`),
+  ],
+);
+
+export const rsvpQuestionOptions = sqliteTable(
+  "rsvp_question_options",
+  {
+    id: text("id").primaryKey(),
+    questionId: text("question_id")
+      .notNull()
+      .references(() => rsvpQuestions.id, { onDelete: "cascade" }),
+    label: text("label").notNull(),
+    sortOrder: integer("sort_order").notNull().default(0),
+    retiredAt: integer("retired_at", { mode: "timestamp" }),
+    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+  },
+  (t) => [uniqueIndex("rsvp_question_options_question_id_uniq").on(t.questionId, t.id)],
+);
+
+export const rsvpAnswers = sqliteTable(
+  "rsvp_answers",
+  {
+    questionId: text("question_id").notNull(),
+    eventId: text("event_id").notNull(),
+    guestId: text("guest_id").notNull(),
+    optionId: text("option_id"),
+    textValue: text("text_value"),
+    boolValue: integer("bool_value", { mode: "boolean" }),
+    answeredBy: text("answered_by", { enum: RSVP_ANSWER_WRITERS }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.questionId, t.guestId] }),
+    foreignKey({
+      columns: [t.questionId, t.eventId],
+      foreignColumns: [rsvpQuestions.id, rsvpQuestions.eventId],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.guestId, t.eventId],
+      foreignColumns: [guestEvents.guestId, guestEvents.eventId],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.questionId, t.optionId],
+      foreignColumns: [rsvpQuestionOptions.questionId, rsvpQuestionOptions.id],
+    }),
+    index("rsvp_answers_guest_event_idx").on(t.guestId, t.eventId),
+    index("rsvp_answers_event_idx").on(t.eventId),
+    check("rsvp_answers_answered_by_ck", sql`answered_by in ('guest','household','organiser')`),
+    check(
+      "rsvp_answers_one_value_ck",
+      sql`(option_id IS NOT NULL) + (text_value IS NOT NULL) + (bool_value IS NOT NULL) = 1`,
+    ),
+  ],
+);
+
+export const rsvpHouseholdAnswers = sqliteTable(
+  "rsvp_household_answers",
+  {
+    questionId: text("question_id").notNull(),
+    eventId: text("event_id").notNull(),
+    familyId: text("family_id")
+      .notNull()
+      .references(() => families.id, { onDelete: "cascade" }),
+    optionId: text("option_id"),
+    textValue: text("text_value"),
+    boolValue: integer("bool_value", { mode: "boolean" }),
+    answeredBy: text("answered_by", { enum: RSVP_ANSWER_WRITERS }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.questionId, t.familyId] }),
+    foreignKey({
+      columns: [t.questionId, t.eventId],
+      foreignColumns: [rsvpQuestions.id, rsvpQuestions.eventId],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.questionId, t.optionId],
+      foreignColumns: [rsvpQuestionOptions.questionId, rsvpQuestionOptions.id],
+    }),
+    index("rsvp_household_answers_family_idx").on(t.familyId),
+    index("rsvp_household_answers_event_idx").on(t.eventId),
+    check(
+      "rsvp_household_answers_answered_by_ck",
+      sql`answered_by in ('guest','household','organiser')`,
+    ),
+    check(
+      "rsvp_household_answers_one_value_ck",
+      sql`(option_id IS NOT NULL) + (text_value IS NOT NULL) + (bool_value IS NOT NULL) = 1`,
+    ),
+  ],
+);
+
+export const weddingReplayHolds = sqliteTable(
+  "wedding_replay_holds",
+  {
+    weddingId: text("wedding_id")
+      .notNull()
+      .references(() => weddings.id, { onDelete: "cascade" }),
+    since: integer("since").notNull(),
+    deletedAt: integer("deleted_at", { mode: "timestamp" }).notNull(),
+    placedAt: integer("placed_at", { mode: "timestamp" }).notNull(),
+    releasedAt: integer("released_at", { mode: "timestamp" }),
+    key: text("key").notNull().unique(),
+  },
+  (t) => [primaryKey({ columns: [t.weddingId, t.since] })],
 );

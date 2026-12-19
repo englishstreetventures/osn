@@ -52,7 +52,30 @@
 # main's 170533, with Solid's unused server-component runtime kept out (src/lib/stub-solid-server-components.ts).
 # The threshold is the measured total rounded up to the next 100 B and no more: Astro writes a random key
 # into each Worker build, which moved the total between 232864 and 232866 over six builds of one tree.
-cire/invites   worker  232900   # measured 232864
+# cire/invites is then raised by 2445 B for guest email (2026-12-16), on main's 232804 from the same machine: the
+# questions and the notice the musubi link box shows before it links (+1799 B) and the states the "Wedding emails"
+# box tells, with the address rules the two boxes share in a chunk of their own (+545 B).
+# cire/invites is then raised for englishstreetventures/osn#2804 (2026-12-15): @shared/ui's Modal takes Escape
+# itself (its window listeners, the stack of open modals and the cap on its exit wait), holds a closing dialog's
+# input and focus, and gains afterClose and useModalClose; the guest site's animated modal and consent preferences
+# leave their parent from afterClose. Its base, main at 92f9b48c1, measured 235300 B on this machine, and the
+# branch adds 148 B. Rounded up to the next 100 B, as above.
+# cire/invites is then set for @shared/ui's Dialog on UI SDK (englishstreetventures/osn#2804, 2026-12-16): the
+# shared Popover and Tooltip drop the wrapper and mark they kept for Kobalte's dialog, -135 B, and Notice gains the
+# action it draws outside its live region, +138 B, the two measured on main at ab4d3fc48. On main at 92f9b48c1
+# they come to -14 B on the branch below, which measured 235448 B. Rounded up to the next 100 B, as above.
+# Then +9126 B for the RSVP form's questions and meal choice (englishstreetventures/osn#1404,
+# englishstreetventures/osn#1405): the form, its controls and its action bar +4982 B, the rules for what it
+# shows and sends +2556 B. No dependency was added.
+# Then +469 B for the link-preview tags on the invitation and gift pages (englishstreetventures/osn#1855):
+# main at 56fa4a6d3 measured 244745 B on this machine and the branch 245214 B. The preview image is a
+# static file, so it adds nothing. Rounded up to the next 100 B, as above.
+# cire/invites is then raised for @shared/temporal/now (englishstreetventures/osn#2891, 2026-12-18): @shared/rp-auth
+# reads its clock through it, and the Worker takes its workerd module, which carries no polyfill. The branch,
+# rebased on main at eb03b61ef, measured 245679 B in a worktree whose path is longer than main's: the server
+# bundle embeds the checkout path, so the figure moves with it. Rounded up to the next 100 B, as above. The guest
+# site's browser JS, which this guard does not measure, grows 189 B, from 308500 B to 308689 B.
+cire/invites   worker  245700   # measured 245679
 # cire/host is set for the phone menu's shared bottom sheet (englishstreetventures/osn#2584), a lazy
 # chunk only a phone fetches, on top of the invite builder's two preview waves (englishstreetventures/osn#2415),
 # lazy chunks fetched only when the narrow preview opens. Measured 429585 in a build that could not fetch
@@ -76,8 +99,84 @@ cire/invites   worker  232900   # measured 232864
 # rules. 28 B is this branch's own: the colour picker's dialog container, the palette's Escape moving into
 # onQueryChange, and wrap-anywhere on the palette's empty line. Nothing in cire/host's own code could be
 # trimmed; the owner approved the raise on 2026-12-11.
+# cire/host is then raised by 824 B for ActionTip and DatePicker on UI SDK's popover (englishstreetventures/osn#2802,
+# 2026-12-11): the page's one tooltip panel and the date picker leave Kobalte's Popper and Popover, which the
+# rail and the RSVP key keep until the next pull request. UI SDK's popup engine now loads with the shell, since
+# the tooltip layer mounts there: the first load grows from 281445 B to 330510 B gzip, as it would when the
+# rail moves; the total grows by the split chunk and the tooltip's own code.
+# cire/host is then raised by 488 B for the checklist row's time and people popovers on UI SDK's popover
+# (englishstreetventures/osn#2802, 2026-12-14): the bundler regroups the popover code Kobalte's rail and RSVP
+# key still share with UI SDK's (shared Kobalte code splits into a chunk of its own, and lib/popover-open's
+# chunk folds into the popover chunks), plus the droplet's placement helper and the panels' contrast-theme
+# focus outline (63 B). Nothing could be trimmed.
+# cire/host is then raised by 3106 B for the rail's tooltips, its locked-module card and the RSVP key on UI SDK
+# (englishstreetventures/osn#2802, 2026-12-14), which takes @kobalte/core out of cire/host's package.json.
+# Kobalte's Popover and Tooltip stay in the build through @shared/ui. UI SDK's tooltip is new to the build;
+# the portal's first chunk, which holds the sidebar and the RSVP view, grows by their code (the card's foot
+# alignment, the tip's return on Escape), and the bundler regroups the UI SDK code the palette's chunk shared.
 # No headroom: the threshold is the measured total.
-cire/host      static  601938   # measured 601938
+# cire/host is then lowered by 921 B for @shared/ui's Popover on UI SDK (englishstreetventures/osn#2803,
+# 2026-12-14): the guest editor's cut-short event names leave Kobalte's popover, whose chunk shrinks 1086 B,
+# and lib/popover-open goes (the editor's chunk −159 B); the stylesheet grows 314 B for the panel's corner,
+# exit, focus-ring and word-wrap rules. The threshold is the measured total.
+# cire/host is then raised by 116 B for six of its popovers on @shared/ui's Popover (englishstreetventures/osn#2803,
+# 2026-12-15): the date and colour pickers, the checklist row's two popovers, the rail's card and the RSVP key
+# leave UI SDK's raw popover for the wrapper. The bundler moves the wrapper's chunk under a new name (+108 B),
+# the two pickers' chunks grow 104 B for the wrapper's props, and the portal's first chunk and the tooltip's
+# shrink 119 B; 23 B more is spread over the other files. The threshold is the measured total.
+# cire/host is then lowered by 1953 B for @shared/ui's Tooltip on UI SDK (englishstreetventures/osn#2803,
+# 2026-12-15): the RSVP badges, the run sheet's flag and the top bar's chip leave Kobalte's tooltip. Two chunks go
+# (-18888 B) and two grow (+17672 B) as the bundler regroups the Kobalte code the other overlays still share; the
+# tooltip chunk shrinks 851 B and the stylesheet grows 200 B for the focus ring and panel rules; 86 B less is
+# spread over the other files. ActionTip's TipNote then becomes a keyboard stop the same way, on the label's
+# classes from @shared/ui's tooltip-classes.ts (+314 B: that module's chunk 232 B, TipNote's chunk +167 B, the
+# tooltip chunk -106 B, 21 B more elsewhere), so the branch lowers cire/host by 1639 B in all. The base measured
+# 605609 B on this machine. The threshold is the measured total.
+# cire/host is then raised by 26 B for the guest editor's cut-short event name and an RSVP's dietary picker on the
+# accent look (englishstreetventures/osn#2839, 2026-12-15), 24 B on the branch below this one. The threshold is the measured total.
+# cire/host is then raised by 7 B once main's fix for the sheet card's Tab (englishstreetventures/osn#2849) is
+# merged in: the rail's card renders in place and the sheet's into its row's <li> (2026-12-15). The fix reaches this
+# branch through the branch below and raises both by 7 B; here the total is 604003 B across 110 files. The threshold
+# is the measured total.
+# cire/host is then raised by 147 B for the line under the seating chart's download that says what the file holds
+# (englishstreetventures/osn#1404, 2026-12-15). The threshold is the measured total.
+# cire/host is then raised by 52 B for the guest editor's check on stray dots in an address, its check of only an
+# address the organiser changed, and the import error that names stray dots (2026-12-16), on main's 604150 from the
+# same machine. The threshold is the measured total.
+# cire/host is then raised by 885 B for englishstreetventures/osn#2804 (2026-12-15): @shared/ui's Modal takes
+# Escape itself (its window listeners, the stack of open modals and the cap on its exit wait), holds a closing
+# dialog's input and focus, and gains afterClose and useModalClose; the event drawer and the image crop hold their
+# own open state and leave from afterClose, and the delete-wedding and unlock-code dialogs clear their field from
+# it. Its base, main at 92f9b48c1, measured 604202 B on this machine. The threshold is the measured total.
+# cire/host is then lowered by 1469 B for @shared/ui's Dialog on UI SDK (englishstreetventures/osn#2804,
+# 2026-12-16): the phone module menu leaves Kobalte's dialog for UI SDK's, and the shared Popover and Tooltip drop
+# the wrapper and mark they kept for Kobalte's dialog, -1649 B; Notice gains the action it draws outside its live
+# region, +198 B, the two measured on main at ab4d3fc48. The branch below measured 605087 B. The threshold is the
+# measured total.
+# cire/host is then lowered by 23726 B for the menus on UI SDK (englishstreetventures/osn#2805, 2026-12-16): its
+# menus leave Kobalte's dropdown for UI SDK's menu, which shares the UI SDK runtime cire/host already ships. Its
+# base, 1af6360fe, measured 603618 B on this machine. Until phase 5 ends the threshold is the measured total.
+# cire/host is then lowered by 38 B with Kobalte gone (englishstreetventures/osn#2805, 2026-12-17): global.css loses
+# the rule that cancelled a padding scroll lock, which only Kobalte's lock needed, and stops scanning @shared/ui's
+# tabs.tsx, which no portal page draws. Its base, ffc396394, measured 579903 B on this machine, 11 B over the line
+# above for a change to @cire/ui's dietary presets that reached main after it was set. The threshold is the
+# measured total.
+# cire/host is then raised by 73 B for @shared/temporal/now (englishstreetventures/osn#2891, 2026-12-18): @shared/rp-auth
+# and @shared/realtime's client read their clocks through it, which ships no polyfill (wiki/shared/dates-and-times.md).
+# Rebased on main at eb03b61ef, the branch measured 580158 B on this machine. The threshold is the measured total.
+# cire/host is then raised by 1191 B for chairs on the seating chart (englishstreetventures/osn#2906, 2026-12-18): each
+# seated guest's chair on screen and on the print sheet, the menu's "Give a seat", and the question before a lower
+# capacity sends guests back. Its base, a7bf19ac6, measured 580158 B on this machine. The threshold is the measured total.
+# cire/host is then raised by 1219 B for the "@" inside the handle field (englishstreetventures/osn#2914,
+# 2026-12-18): @shared/ui's UsernameInput (englishstreetventures/osn#2916) changed control.ts, which every Input in
+# cire/host imports, after the line above was measured on a7bf19ac6 (608 B), and @cire/ui's UsernameInput takes the
+# same box (609 B). Merged with main at 7dff2eb82, the branch measured 582568 B on this machine. The threshold is the
+# measured total.
+# cire/host is then raised by 12450 B for the seating floor view (englishstreetventures/osn#2906, 2026-12-19): the
+# room drawn from the plan with its tables, chairs, reply marks and spacing checks, and the List-to-Floor view
+# transition. Merged with main at 4a7946eea, after #2913 merged, the branch measured 595018 B on this machine; all of
+# the growth over the line above is this branch's. The threshold is the measured total.
+cire/host      static  595018   # measured 595018
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
@@ -86,11 +185,36 @@ cire/host      static  601938   # measured 601938
 # (@solidjs/signals, @solidjs/web, solid-js) and Kobalte 2.1, +41602 B on main's 113198. No headroom: the
 # threshold is the measured total. It then rose 62 B for two fixes in shared code it ships: @shared/ui's exit
 # hold waiting for Kobalte 2.1's focus hand-back, and @cire/ui's sign-in press showing its state at once.
-cire/vendor    static  154862   # measured 154862
+# cire/vendor is then set to its measured total on main at 92f9b48c1 (englishstreetventures/osn#2804, 2026-12-16),
+# 155398 B on this machine, which @shared/ui's changes since the line above had grown past it. That branch adds
+# nothing to it: vendor leaves modal-parts.tsx out of its Tailwind scan and ships no Modal code. The threshold is
+# the measured total.
+# cire/vendor is then raised by 151 B for @shared/ui's Dialog on UI SDK (englishstreetventures/osn#2804, 2026-12-16):
+# the shared Popover and Tooltip drop the wrapper and mark they kept for Kobalte's dialog, -9 B, and Notice gains
+# the action it draws outside its live region, +160 B. The threshold is the measured total.
+# cire/vendor is then raised by 35659 B for the menus on UI SDK (englishstreetventures/osn#2805, 2026-12-16), the
+# first UI SDK code vendor takes: its account menu and the enquiry thread's message info run on UI SDK's menu, whose
+# dropdown-menu chunk (54457 B) replaces Kobalte's menu-classes chunk (31445 B), and the build carries UI SDK's
+# sheet presentation (15245 B), a lazy chunk the menu never loads at presentation="popover" but the guard counts.
+# The other files lose 2598 B between them. Its base, 1af6360fe, measured 155655 B on this machine. Until phase 5
+# ends the threshold is the measured total. It is then lowered by 19 B with Kobalte gone (englishstreetventures/osn#2805,
+# 2026-12-17): global.css stops scanning @shared/ui's tabs.tsx, which no vendor page draws. The threshold is the
+# measured total.
+# cire/vendor is then raised by 68 B for @shared/temporal/now (englishstreetventures/osn#2891, 2026-12-18):
+# @shared/rp-auth reads its clock through it, which ships no polyfill. Its base, 33cb7706a, measured 191295 B on this
+# machine. The threshold is the measured total.
+cire/vendor    static  191363   # measured 191363
 # cire/landing is raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
 # (@solidjs/signals, @solidjs/web, solid-js), +23492 B on main's 48227. No headroom: the threshold is the
 # measured total.
-cire/landing   static  71719    # measured 71719
+# cire/landing is then raised for englishstreetventures/osn#2804 (2026-12-15): @shared/ui's Modal takes Escape
+# itself (its window listeners, the stack of open modals and the cap on its exit wait), holds a closing dialog's
+# input and focus, and gains afterClose and useModalClose. Its base, main at 92f9b48c1, measured 72158 B on this
+# machine, and the branch adds 777 B. The threshold is the measured total.
+# cire/landing is then raised by 137 B for @shared/ui's Dialog on UI SDK (englishstreetventures/osn#2804,
+# 2026-12-16): the shared Popover and Tooltip drop the wrapper and mark they kept for Kobalte's dialog, -13 B, and
+# Notice gains the action it draws outside its live region, +150 B. The threshold is the measured total.
+cire/landing   static  73072    # measured 73072
 # musubi/landing and pulse/landing are raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-10): Solid 2's
 # client runtime (@solidjs/signals, @solidjs/web, solid-js) and the Astro Solid renderer's island props store,
 # +19938 B and +21391 B on the Task 1 tree's 15387 and 17057. No headroom: the threshold is the measured total.

@@ -192,7 +192,7 @@ Dependencies flow one way: `shared/*` depends on nothing internal; `osn/*` depen
 
 ### Backend
 
-- **Elysia** on Bun locally, on Cloudflare Workers in production. Workers builds run with `aot: false` — Elysia's ahead-of-time compilation uses `new Function`, which workerd forbids
+- **Elysia** on Bun locally, on Cloudflare Workers in production. each Worker ships its Elysia app compiled at build time by Elysia's AOT plugin, because Elysia's runtime compiler uses `new Function`, which workerd forbids
 - **Effect.ts** for services. The layer graph is built once at boot as a shared `ManagedRuntime`, never per request
 - **Eden treaty** for type-safe internal calls; plain REST for third-party consumers
 - **ARC tokens** — self-issued ES256 JWTs with `kid`, scope and audience — for service-to-service auth
@@ -207,7 +207,7 @@ Four environments, two drivers, one Drizzle type:
 | Environment | Driver | Where |
 |---|---|---|
 | `local` | bun:sqlite | Dev machine — `bun run dev` and in-memory tests |
-| `dev` | Cloudflare D1 | deployed in the dev account by the Alchemy stacks; zap and pulse also run `wrangler dev --env dev` (miniflare) locally |
+| `dev` | Cloudflare D1 | deployed in the dev account by the Alchemy stacks |
 | `staging` | Cloudflare D1 | Deployed |
 | `production` | Cloudflare D1 | Deployed |
 
@@ -218,7 +218,7 @@ Four environments, two drivers, one Drizzle type:
 - **Standalone apps first**, working toward a hybrid super-app
 - **iOS first**, then web, then Android (Android deferred)
 - **SolidJS** everywhere; **Astro + Solid** for the web surfaces and marketing sites
-- Components in three layers, all built on Kobalte in the Zaidan (shadcn-for-Solid) style: `@shared/ui` primitives, `@osn/auth-ui` ceremony views, `@cire/ui` for cire's house style
+- Components in three layers, built on UI SDK in the Zaidan (shadcn-for-Solid) style: `@shared/ui` primitives, `@osn/auth-ui` ceremony views, `@cire/ui` for cire's house style
 
 ### Messaging architecture
 
@@ -271,7 +271,7 @@ bun run dev:osn          # identity API
 bun run dev:social       # identity API + social app
 bun run dev:pulse        # pulse API + app, identity API, zap API
 bun run dev:zap          # zap API + identity API
-bun run dev:cire         # cire API + guest + organiser, identity API
+bun run dev:cire         # cire API + guest + organiser, identity API, billing Worker on a local Stripe
 bun run dev:apis         # backends only
 ```
 

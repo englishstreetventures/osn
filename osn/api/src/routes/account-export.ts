@@ -76,6 +76,27 @@ export function createAccountExportRoutes(
 
   return new Elysia({ prefix: "/account" }).get(
     "/export",
+    {
+      response: {
+        400: errorResponse,
+        401: errorResponse,
+        403: stepUpRequiredResponse,
+        409: errorResponse,
+        429: errorResponse,
+        500: errorResponse,
+      },
+      detail: {
+        operationId: "exportAccount",
+        security: [{ bearerAuth: [] }],
+        responses: {
+          "200": {
+            description:
+              "The export bundle as newline-delimited JSON, streamed. Sent as an attachment; each line is one record and the set of record types is the DSAR contract in `services/account-export.ts`.",
+            content: { "application/x-ndjson": { schema: { type: "string" } } },
+          },
+        },
+      },
+    },
     async ({ headers, set, server, request }) => {
       const ip = getClientIp(headers, {
         ...clientIpConfig,
@@ -190,27 +211,6 @@ export function createAccountExportRoutes(
         set.status = status;
         return errBody;
       }
-    },
-    {
-      response: {
-        400: errorResponse,
-        401: errorResponse,
-        403: stepUpRequiredResponse,
-        409: errorResponse,
-        429: errorResponse,
-        500: errorResponse,
-      },
-      detail: {
-        operationId: "exportAccount",
-        security: [{ bearerAuth: [] }],
-        responses: {
-          "200": {
-            description:
-              "The export bundle as newline-delimited JSON, streamed. Sent as an attachment; each line is one record and the set of record types is the DSAR contract in `services/account-export.ts`.",
-            content: { "application/x-ndjson": { schema: { type: "string" } } },
-          },
-        },
-      },
     },
   );
 }

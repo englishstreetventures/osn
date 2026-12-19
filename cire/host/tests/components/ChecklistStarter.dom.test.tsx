@@ -317,7 +317,7 @@ describe("the starter with a wedding date", () => {
   ];
 
   beforeEach(() => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
     vi.setSystemTime(new Date(2026, 9, 20, 12));
   });
 
@@ -488,8 +488,8 @@ describe("the starter with a wedding date", () => {
     await dialog.findByRole("button", { name: "Adding…" });
 
     const element = screen.getByRole("dialog", { name: "Starter checklist" });
-    element.removeAttribute("open");
-    element.dispatchEvent(new Event("close"));
+    fireEvent.keyDown(element, { key: "Escape" });
+    await waitFor(() => expect((element as HTMLDialogElement).open).toBe(false));
     answer(json({ error: "Internal error" }, 500));
     await waitFor(() =>
       expect(toastError).toHaveBeenCalledWith("Couldn't add those tasks. Try again in a moment."),

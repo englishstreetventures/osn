@@ -5,22 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { handler, type Env } from "../src/index";
 import { osnLoggerLayer, runOsn, runOsnSync } from "../src/observability";
-
-async function captureLogs(run: () => unknown | Promise<unknown>): Promise<string> {
-  const lines: string[] = [];
-  const sink = (...args: unknown[]): void => {
-    lines.push(args.map((a) => (typeof a === "string" ? a : JSON.stringify(a))).join(" "));
-  };
-  const c = globalThis.console;
-  const original = { log: c.log, info: c.info, warn: c.warn, error: c.error, debug: c.debug };
-  Object.assign(c, { log: sink, info: sink, warn: sink, error: sink, debug: sink });
-  try {
-    await run();
-  } finally {
-    Object.assign(c, original);
-  }
-  return lines.join("\n");
-}
+import { captureLogs } from "./helpers/capture-logs";
 
 describe("osn observability logger layer", () => {
   it("scrubs PII keys in an osn log message object (runOsn)", async () => {

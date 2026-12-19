@@ -109,6 +109,25 @@ const environmentOf = (job: Job) =>
   typeof job.environment === "string" ? job.environment : job.environment?.name;
 const needsOf = (job: Job) =>
   typeof job.needs === "string" ? [job.needs] : [...(job.needs ?? [])];
+const filterNames = (filter: string, dir: string, name: string) => {
+  const bare = filter.replace(/^\.\.\.|\.\.\.$/g, "").replace(/^\{(.*)\}$/, "$1");
+  return new Bun.Glob(bare).match(name) || new Bun.Glob(bare.replace(/^\.\//, "")).match(dir);
+};
+const runsUnitTests = (run: string, dir: string, name: string) =>
+  run
+    .replace(/\\\n\s*/g, " ")
+    .split("\n")
+    .some((line) => {
+      if (new RegExp(`(^|\\s)bun run --cwd (\\./)?${dir} test(\\s|$)`).test(line)) return true;
+      if (!/(^|\s)(bun run test|turbo (run )?test)(\s|$)/.test(line)) return false;
+      const filters = [...line.matchAll(/--filter[= ]['"]?([^'"\s]+)/g)].map((m) => m[1] ?? "");
+      const kept = filters.filter((filter) => !filter.startsWith("!"));
+      const dropped = filters.filter((filter) => filter.startsWith("!")).map((f) => f.slice(1));
+      return (
+        (kept.length === 0 || kept.some((filter) => filterNames(filter, dir, name))) &&
+        !dropped.some((filter) => filterNames(filter, dir, name))
+      );
+    });
 const jobsIn = (workflow: Workflow, environment: string) =>
   Object.entries(workflow.jobs).filter(([, job]) => environmentOf(job) === environment);
 
@@ -133,11 +152,11 @@ const ON_ORDER = "${{ steps.order.outputs.deploy == 'true' }}";
 const DEV_HOST_OUTPUT: Readonly<Record<SurfaceKey, string>> = {
   cire_api: "cire_api_origin",
   cire_invites: "cire_invites_origin",
+  cire_billing: "cire_billing_origin",
   cire_host: "cire_host_origin",
   cire_vendor: "cire_vendor_origin",
   cire_landing: "cire_landing_origin",
   osn_api: "osn_api_origin",
-  billing_api: "billing_api_origin",
   osn_social: "musubi_social_origin",
   musubi_landing: "musubi_landing_origin",
   zap_api: "zap_api_origin",
@@ -963,16 +982,49 @@ describe("ci.yml's `CI` gate, the one required check, covers every job beside Bu
     }
   });
 
-  test("`@cire/api`'s unit tests are left out of Build & Test by the name of a real workspace, and run in their own job", () => {
-    const runsOf = (id: string) => stepsOf(ci.jobs[id]).map((step) => step.run ?? "");
-    const name = (
-      JSON.parse(readFileSync(join(root, "cire/api/package.json"), "utf8")) as { name: string }
-    ).name;
-    expect(name).toBe("@cire/api");
-    expect(runsOf("build-test")).toContain(`bun run test --filter='!${name}'`);
-    expect(runsOf("cire-api-tests")).toContain(
-      `bun run test --filter=${name} --cache-dir=.turbo/cire-api -- --parallel`,
-    );
+  test.each([
+    ["cire/api", "cire-api-tests", " -- --parallel"],
+    ["cire/invites", "cire-invites-tests", ""],
+  ])(
+    "%s's unit tests are left out of Build & Test by the name of a real workspace, and run in their own job alone",
+    (dir, job, extra) => {
+      const workspaceName = (path: string) =>
+        (JSON.parse(readFileSync(join(root, path, "package.json"), "utf8")) as { name: string })
+          .name;
+      const name = workspaceName(dir);
+      expect(name).toBe(`@${dir}`);
+      const own = dir.replace("/", "-");
+      const excluded = ["cire/api", "cire/invites"]
+        .map((one) => `--filter='!${workspaceName(one)}'`)
+        .join(" ");
+      const runsOf = (id: string) => stepsOf(ci.jobs[id]).map((step) => step.run ?? "");
+      expect(runsOf("build-test")).toContain(`bun run test ${excluded}`);
+      expect(runsOf(job)).toContain(
+        `bun run test --filter=${name} --cache-dir=.turbo/${own}${extra}`,
+      );
+      const running = Object.entries(ci.jobs).flatMap(([id, one]) =>
+        stepsOf(one)
+          .filter((step) => runsUnitTests(step.run ?? "", dir, name))
+          .map(() => id),
+      );
+      expect(running).toEqual([job]);
+    },
+  );
+
+  test.each([
+    ["bun run test --filter='!@cire/api'", true],
+    ["bun run test --filter='!@cire/api' --filter='!@cire/invites'", false],
+    ["bun run test --filter=@cire/api --cache-dir=.turbo/cire-api -- --parallel", false],
+    ["bun run --cwd cire/invites test", true],
+    ["bun run --cwd cire/invites test:browser", false],
+    ["bunx --no-install turbo run test --filter=@cire/invites", true],
+    ["bunx --no-install turbo run test:browser --filter=@cire/invites", false],
+    ["bun run test --filter='@cire/*'", true],
+    ["bun run test --filter=./cire/invites", true],
+    ["bun run build\nbun run test \\\n  --filter=@cire/invites", true],
+    ["bash scripts/test-with-retry.sh 2 300 Scripts bun run test:scripts", false],
+  ])("the one-job check reads %j as running @cire/invites' unit tests: %p", (run, expected) => {
+    expect(runsUnitTests(run, "cire/invites", "@cire/invites")).toBe(expected);
   });
 
   test("no actions/cache/save step runs on a merge-queue run", () => {
@@ -1183,6 +1235,7 @@ describe("ci.yml's `CI` gate, the one required check, covers every job beside Bu
         "browser",
         "build-test",
         "cire-api-tests",
+        "cire-invites-tests",
         "d1",
         "e2e",
         "migration-flow",
@@ -1246,6 +1299,41 @@ describe("ci.yml's `CI` gate, the one required check, covers every job beside Bu
   });
 });
 
+describe("deploy.yml's and production-release.yml's Build & Test jobs test `@cire/invites` and `@cire/api` each in a step of its own, after every other package", () => {
+  test.each([
+    ["deploy.yml", dev],
+    ["production-release.yml", production],
+  ] as const)("%s", (_file, workflow) => {
+    const nameOf = (dir: string) =>
+      (JSON.parse(readFileSync(join(root, dir, "package.json"), "utf8")) as { name: string }).name;
+    const invites = nameOf("cire/invites");
+    const api = nameOf("cire/api");
+    expect([invites, api]).toEqual(["@cire/invites", "@cire/api"]);
+    const steps = stepsOf(workflow.jobs.build);
+    const runs = steps.map((step) => step.run ?? "");
+    const rest = runs.indexOf(`bun run test --filter='!${invites}' --filter='!${api}'`);
+    const invitesAlone = runs.indexOf(`bun run test --filter=${invites}`);
+    const apiAlone = runs.indexOf(`bun run test --filter=${api} -- --parallel`);
+    expect(rest).toBeGreaterThanOrEqual(0);
+    expect(invitesAlone).toBeGreaterThan(rest);
+    expect(apiAlone).toBeGreaterThan(rest);
+    for (const step of [steps[rest], steps[invitesAlone], steps[apiAlone]]) {
+      expect({ if: step?.if, "continue-on-error": step?.["continue-on-error"] }).toEqual({
+        if: undefined,
+        "continue-on-error": undefined,
+      });
+    }
+    const running = (dir: string, pkg: string) =>
+      Object.entries(workflow.jobs).flatMap(([id, job]) =>
+        stepsOf(job).flatMap((step, index) =>
+          runsUnitTests(step.run ?? "", dir, pkg) ? [`${id}#${index}`] : [],
+        ),
+      );
+    expect(running("cire/invites", invites)).toEqual([`build#${invitesAlone}`]);
+    expect(running("cire/api", api)).toEqual([`build#${apiAlone}`]);
+  });
+});
+
 describe("bendtt-release.yml publishes the BendTT kernel only from main, by hand, and replaces nothing", () => {
   const release = load(".github/workflows/bendtt-release.yml");
   const text = readFileSync(join(root, ".github/workflows/bendtt-release.yml"), "utf8");
@@ -1295,6 +1383,7 @@ describe("ci.yml skips its build, test and E2E jobs for a prose-only change, and
     "browser",
     "build-test",
     "cire-api-tests",
+    "cire-invites-tests",
     "d1",
     "e2e",
     "migration-flow",
@@ -1562,7 +1651,7 @@ describe("CI's E2E job runs the suite once and retries the whole run only when i
       );
     });
     expect(suiteSteps).toEqual([
-      ".github/workflows/ci.yml e2e: bash scripts/e2e-with-retry.sh 2 720 bun run test:e2e",
+      ".github/workflows/ci.yml e2e: bash scripts/e2e-with-retry.sh 2 900 bun run test:e2e",
     ]);
   });
 
@@ -2492,10 +2581,17 @@ describe("every Worker deploy is smoke-checked, and rolls back the Worker it dep
   });
 });
 
+const ALCHEMY_OUTSIDE_INFRA: ReadonlyMap<string, string> = new Map([
+  [
+    "@tools/local-billing",
+    "bundles the billing Worker with the bundler the cire stack deploys with; it depends on @shared/infra, as @cire/billing does, so a filtered install already holds every Alchemy package it reads",
+  ],
+]);
+
 const PRODUCTION_ONLY_INSTALLS = [
-  "bun install --frozen-lockfile --filter @cire/infra --filter @cire/api --filter @musubi/infra --filter @osn/api --filter @osn/db --filter @musubi/billing-api --filter @zap/infra --filter @zap/api",
-  "bun install --frozen-lockfile --filter @cire/infra --filter @cire/api",
-  "bun install --frozen-lockfile --filter @musubi/infra --filter @osn/api --filter @osn/db --filter @musubi/billing-api",
+  "bun install --frozen-lockfile --filter @cire/infra --filter @cire/api --filter @cire/billing --filter @shared/billing-worker --filter @musubi/infra --filter @osn/api --filter @osn/db --filter @zap/infra --filter @zap/api",
+  "bun install --frozen-lockfile --filter @cire/infra --filter @cire/api --filter @cire/billing --filter @shared/billing-worker",
+  "bun install --frozen-lockfile --filter @musubi/infra --filter @osn/api --filter @osn/db",
   "bun install --frozen-lockfile --filter @zap/infra --filter @zap/api",
 ];
 
@@ -2610,7 +2706,12 @@ describe("installs", () => {
       .map((manifest) => manifest.name);
     expect(onAlchemy.length).toBeGreaterThan(0);
     const infra = new Bun.Glob("@*/infra");
-    expect(onAlchemy.filter((name) => !infra.match(name))).toEqual([]);
+    expect(
+      onAlchemy.filter((name) => !infra.match(name) && !ALCHEMY_OUTSIDE_INFRA.has(name)),
+    ).toEqual([]);
+    expect([...ALCHEMY_OUTSIDE_INFRA.keys()].filter((name) => !onAlchemy.includes(name))).toEqual(
+      [],
+    );
   });
 });
 

@@ -8,6 +8,7 @@ vi.mock("../../src/components/PreviewInviteButton", () => ({
 }));
 
 import TopBar from "../../src/components/TopBar";
+import { ROLE_COPY } from "../../src/lib/wedding-roles";
 
 const SESSION = {
   osnProfileId: "usr_1",
@@ -83,8 +84,11 @@ describe("TopBar", () => {
 
   it("badges the caller's role with the reason it matters", () => {
     mount();
-    const reason = screen.getByText(/you own this wedding/i);
-    expect(reason.closest("[data-badge-tip]")?.textContent).toContain("Owner");
+    const chip = screen.getByRole("button", {
+      name: ROLE_COPY.owner.label,
+      description: ROLE_COPY.owner.badgeTitle,
+    });
+    expect(chip.closest("[data-badge-tip]")).not.toBeNull();
   });
 
   it("badges a viewer with what to do about it", () => {
@@ -102,8 +106,11 @@ describe("TopBar", () => {
         onOpenPalette={() => {}}
       />
     ));
-    const reason = screen.getByText(/ask an owner for editor access/i);
-    expect(reason.closest("[data-badge-tip]")?.textContent).toContain("Viewer");
+    const chip = screen.getByRole("button", {
+      name: ROLE_COPY.viewer.label,
+      description: ROLE_COPY.viewer.badgeTitle,
+    });
+    expect(chip.closest("[data-badge-tip]")).not.toBeNull();
   });
 
   it("falls back to the least privileged badge for a role it does not know", () => {
@@ -192,11 +199,11 @@ describe("TopBar", () => {
     const { onSecurity, onSignOut } = mount();
     const account = screen.getByRole("button", { name: /account menu/i });
     fireEvent.pointerDown(account, { button: 0 });
-    fireEvent.pointerUp(await screen.findByText(/security & passkeys/i), { button: 0 });
+    fireEvent.click(await screen.findByText(/security & passkeys/i));
     expect(onSecurity).toHaveBeenCalledOnce();
 
     fireEvent.pointerDown(account, { button: 0 });
-    fireEvent.pointerUp(await screen.findByText(/sign out/i), { button: 0 });
+    fireEvent.click(await screen.findByText(/sign out/i));
     expect(onSignOut).toHaveBeenCalledOnce();
   });
 

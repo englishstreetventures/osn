@@ -472,7 +472,7 @@ describe("RecoveryCodesView", () => {
     expect(screen.queryByText("HOST FALLBACK")).toBeNull();
     expect(screen.getByRole("button", { name: /Generate/ })).toBeTruthy();
 
-    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.getByText(/4 of 10 codes unused/)).toBeTruthy());
     expect(screen.queryByRole("alert")).toBeNull();
   });

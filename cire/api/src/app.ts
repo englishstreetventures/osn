@@ -1,7 +1,8 @@
 import type { DesignMeta } from "@cire/invite-designs";
-import { cors } from "@elysiajs/cors";
+import { cors } from "@elysia/cors";
 import { arcKidMacSecret } from "@shared/crypto/arc-kid";
 import type { DeletionRecordStore } from "@shared/db-utils/deletion-records";
+import type { DeletionRecordBucket } from "@shared/db-utils/deletion-replay";
 import { EmailService, makeLogEmailLive } from "@shared/email";
 import type { SendEmailInput } from "@shared/email";
 import { createFeatureFlags } from "@shared/feature-flags";
@@ -12,17 +13,19 @@ import type { RateLimiterBackend } from "@shared/rate-limit";
 import type { HubNamespace } from "@shared/realtime/server";
 import type { TurnstileVerifier } from "@shared/turnstile";
 import { Effect, Layer } from "effect";
-import { Elysia } from "elysia";
+import { Elysia, HTTPError, NotFound } from "elysia";
 import type { AnyElysia } from "elysia";
 
 import type { Db } from "./db";
 import type { EffectD1Db } from "./db/effect-handle";
 import type { AccountLinking } from "./lib/account-linking";
 import { deriveDigestStopKey } from "./lib/digest-stop";
+import { guestLinkKeysFor } from "./lib/guest-comms-links";
 import { DEFAULT_ORGANISER_ORIGIN } from "./lib/organiser-origin";
 import { originGuard } from "./lib/origin-guard";
 import { createOwnerNotices } from "./lib/owner-notice-email";
 import type { OwnerNoticeMarkerStore } from "./lib/owner-notice-markers";
+import type { RunSecret } from "./lib/run-secret";
 import type { OsnAuthOptions } from "./middleware/osn-auth";
 import { runCireSync } from "./observability";
 import { createAccountLinkPostRoute, createAccountLinkRoutes } from "./routes/account-link";
@@ -35,8 +38,10 @@ import {
   createClaimSignoutRoutes,
 } from "./routes/claim";
 import { createCspReportRoutes } from "./routes/csp-report";
+import { createGuestCommsLinkRoutes } from "./routes/guest-comms-links";
 import { createInternalAccountDeletionRoutes } from "./routes/internal-account-deletion";
 import { createInternalAccountExportRoutes } from "./routes/internal-account-export";
+import { createInternalDeletionReplayRoutes } from "./routes/internal-deletion-replay";
 import { createInternalOperatorErasureRoutes } from "./routes/internal-operator-erasure";
 import { createInternalRevokeRoutes } from "./routes/internal-revoke";
 import {
@@ -100,9 +105,9 @@ import {
 } from "./routes/registry-stripe-oauth";
 import { createRsvpRoutes } from "./routes/rsvp";
 import { createRsvpDigestStopRoutes } from "./routes/rsvp-digest-stop";
+import { createRsvpQuestionRoutes } from "./routes/rsvp-questions";
 import { createRunSheetRoutes } from "./routes/run-sheet";
 import { createSeatingRoutes } from "./routes/seating";
-import { createStripePlatformWebhookRoutes } from "./routes/stripe-platform-webhook";
 import { createStripeWebhookRoutes } from "./routes/stripe-webhook";
 import { createTaskReadRoutes, createTaskWriteRoutes } from "./routes/tasks";
 import { createUnlockCodeRoutes } from "./routes/unlock-code";
@@ -139,8 +144,7 @@ import type { R2Bucket } from "./services/r2-imports";
 import { createWeddingSignals } from "./services/realtime";
 import type { StripeClient } from "./services/stripe";
 import type { StripeConnectOAuth } from "./services/stripe-connect-oauth";
-import { createUpgradeCatalogue, type UpgradePriceConfig } from "./services/upgrade-catalogue";
-import { createUpgradeService } from "./services/upgrades";
+import { createBillingUpgradeShop } from "./services/upgrade-shop";
 import type { ZapChatClient } from "./services/zap-bridge";
 
 const defaultClaimLimiter = createRateLimiter({ maxRequests: 5, windowMs: 60_000 });
@@ -158,6 +162,8 @@ const defaultOrganiserRsvpLimiter = createRateLimiter({ maxRequests: 60, windowM
 const defaultTaskWriteLimiter = createRateLimiter({ maxRequests: 120, windowMs: 60_000 });
 const defaultRunSheetReadLimiter = createRateLimiter({ maxRequests: 120, windowMs: 60_000 });
 const defaultSeatingPlanLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
+const defaultRsvpQuestionLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 });
+const defaultRsvpQuestionReadLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 });
 const defaultWeddingLifecycleLimiter = createRateLimiter({ maxRequests: 5, windowMs: 60_000 });
 
 const defaultAccountRemovalLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
@@ -179,13 +185,16 @@ const defaultPlusOneLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_
 const defaultRegistryStripeLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
 const defaultStripeOAuthCallbackLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_000 });
 const defaultUpgradeLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
+const defaultUpgradePollLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000 });
 const defaultUnlockCodeLimiter = createRateLimiter({ maxRequests: 5, windowMs: 60_000 });
 const defaultRegistryContributeLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_000 });
 const defaultOidcStartLimiter = createRateLimiter({ maxRequests: 15, windowMs: 60_000 });
 const defaultOidcSessionLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 });
 const defaultInternalRevokeLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000 });
 const defaultOperatorErasureLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
+const defaultDeletionReplayLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
 const defaultDigestStopLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000 });
+const defaultGuestCommsLinkLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000 });
 
 function digestStopKeyOnce(secret: string): () => Promise<CryptoKey> {
   let key: Promise<CryptoKey> | undefined;
@@ -270,6 +279,10 @@ export interface AppOptions {
   runSheetReadLimiter?: RateLimiterBackend;
   /** Override the seating plan create + delete rate limiter (useful for testing). */
   seatingPlanLimiter?: RateLimiterBackend;
+  /** Override the RSVP question write rate limiter (useful for testing). */
+  rsvpQuestionLimiter?: RateLimiterBackend;
+  /** Override the RSVP questions and answers read rate limiter (useful for testing). */
+  rsvpQuestionReadLimiter?: RateLimiterBackend;
   /** Override the co-host handle-search rate limiter (useful for testing). */
   handleSearchLimiter?: RateLimiterBackend;
   /** Override the public CSP-report collector rate limiter (useful for testing). */
@@ -287,6 +300,23 @@ export interface AppOptions {
    * tests. Absent, every such route answers 503.
    */
   deletionRecords?: DeletionRecordStore;
+  /**
+   * The bucket `deletionRecords` writes to, read whole by the operator's
+   * replay of the deletion records after a restore
+   * (`POST /internal/deletion-records/replay`): the `cire-deletion-records`
+   * bucket on Workers, memory on the Bun entry. Absent, the replay answers
+   * 501.
+   */
+  deletionRecordBucket?: DeletionRecordBucket | null;
+  /**
+   * The bearer the operator presents to that replay. Built from
+   * `CIRE_DELETION_REPLAY_SECRET`, which the operator puts on the Worker for a
+   * run and deletes after. Absent, or shorter than 32 characters ⇒ the route
+   * answers 501.
+   */
+  deletionReplaySecret?: RunSecret;
+  /** Override the deletion replay's rate limiter (useful for testing). */
+  deletionReplayLimiter?: RateLimiterBackend;
   /**
    * Where the email to a wedding's remaining owners, when an account erasure
    * takes their payout account's holder, is marked with each owner told, so a
@@ -335,10 +365,10 @@ export interface AppOptions {
   /**
    * Shared secret for the internal back-channel organiser-session revoke
    * endpoint (`POST /internal/revoke-organiser-sessions`). osn-api presents it
-   * as `Authorization: Bearer` when an account signs out everywhere else or
-   * revokes cire's connection. Absent ⇒
-   * the endpoint is DISABLED (503). Built from `CIRE_INTERNAL_REVOKE_SECRET` in
-   * `index.ts`; tests inject a literal.
+   * as `Authorization: Bearer` when an account's cire sessions must end
+   * (`routes/internal-revoke.ts`). Absent ⇒ the endpoint is DISABLED (503).
+   * Built from `CIRE_INTERNAL_REVOKE_SECRET` in `index.ts`; tests inject a
+   * literal.
    */
   internalRevokeSecret?: string | null;
   /**
@@ -358,7 +388,7 @@ export interface AppOptions {
    * for a run and deletes after. Absent, or shorter than 32 characters ⇒ the
    * route answers 503.
    */
-  operatorErasureSecret?: string | null;
+  operatorErasureSecret?: RunSecret;
   /** Override the operator erasure's rate limiter (useful for testing). */
   operatorErasureLimiter?: RateLimiterBackend;
   /**
@@ -370,6 +400,15 @@ export interface AppOptions {
   digestStopSecret?: string | null;
   /** Override the digest stop-link rate limiter (useful for testing). */
   digestStopLimiter?: RateLimiterBackend;
+  /**
+   * `CIRE_GUEST_LINK_SECRET`, read in `worker-app.ts` (and `local.ts`): the guest
+   * email unsubscribe and confirm links are sealed under keys derived from it
+   * (`lib/guest-comms-links.ts`). Absent or under 32 characters ⇒ the link
+   * routes answer 503 and the guest comms pipeline's delivery is off.
+   */
+  guestLinkSecret?: string | null;
+  /** Override the guest email link routes' rate limiter (useful for testing). */
+  guestCommsLinkLimiter?: RateLimiterBackend;
   /**
    * Resolves an OSN profile id to its account id (server-to-server, ARC) for
    * the optional guest account-linking POST. When omitted, the link endpoint
@@ -537,40 +576,26 @@ export interface AppOptions {
    */
   stripe?: StripeClient | null;
   stripeWebhookSecret?: string | null;
-  /**
-   * Signing secret for the PLATFORM webhook — upgrade purchases, where cire is
-   * the merchant. A DIFFERENT secret from `stripeWebhookSecret`, because they
-   * are different Stripe endpoints: that one is Connect-scoped and hears about
-   * gifts on a couple's account. Absent or blank ⇒ the platform route is not
-   * mounted, for the same reason as the other: nothing could be verified.
-   *
-   * Upgrades need BOTH this and `stripe`: the client opens the checkout and
-   * only this webhook grants the tier. With the client alone an owner would
-   * pay and the purchase would stay `pending` for good, so the upgrade routes
-   * exist only with both, and building the app logs a warning when the client
-   * and a Price id come without the secret.
-   */
-  stripePlatformWebhookSecret?: string | null;
-  /**
-   * True on a deployed tier, where the two webhooks are two Stripe dashboard
-   * endpoints and each signs with its own secret: one value in both
-   * variables means one endpoint verifies nothing, so the upgrade routes are
-   * not mounted and building the app logs an error. False locally, where one
-   * `stripe listen` signs for both and the same value is right.
-   */
-  requireDistinctStripeSecrets?: boolean;
   /** Country for a newly created connected account (`AU` unless overridden). */
   stripeAccountCountry?: string;
   /**
-   * Stripe Price ids for the self-serve tier upgrades. A tier with no Price
-   * here is not for sale in this deployment: it never appears in the catalogue
-   * and the checkout route 404s for it. cire-api holds no money amount: the
-   * price is read back from Stripe. The marketing site's published offer
-   * (`cire/landing/src/lib/plans.ts`) is checked against these by hand.
+   * `WEDDING_UPGRADES_ENABLED`: the upgrade catalogue lists the billing
+   * Worker's products and the start opens a page. Off, the catalogue lists
+   * nothing and the start 404s, while the poll and the queue keep settling.
    */
-  upgradePrices?: UpgradePriceConfig;
-  /** Override the upgrade purchase limiter (useful for testing). */
+  weddingUpgradesEnabled?: boolean;
+  /** Override the upgrade catalogue and start limiter (useful for testing). */
   upgradeLimiter?: RateLimiterBackend;
+  /** Override the upgrade return poll's own limiter (useful for testing). */
+  upgradePollLimiter?: RateLimiterBackend;
+  /**
+   * Runs a read in a fresh D1 session, so it sees every commit made before
+   * it, as the first read of a `first-primary` session does. The settle a
+   * person waits on reads through it, and so does the read after that settle.
+   * Called only while a request runs, never while the app is built. Absent
+   * where the database has no replicas.
+   */
+  settleFromPrimary?: <A>(read: () => Promise<A>) => Promise<A>;
   /** Override the unlock-code redemption limiter (useful for testing). */
   unlockCodeLimiter?: RateLimiterBackend;
   /** Override the Stripe onboarding limiter (useful for testing). */
@@ -604,10 +629,11 @@ export interface AppOptions {
    */
   flags?: FeatureFlags;
   /**
-   * The `BILLING` service binding to the billing Worker
-   * (`@musubi/billing-api`). The app builds its billing client from it and
-   * the OSN issuer. KEY-OPTIONAL: omitted, the billing routes are not mounted,
-   * and the enquiry gate, when enforced, finds billing unavailable.
+   * The `BILLING` service binding to Cire's billing Worker
+   * (`@cire/billing`). The app builds its billing client from it and
+   * the OSN issuer. KEY-OPTIONAL: omitted, the vendor billing and upgrade
+   * routes are not mounted, and the enquiry gate, when enforced, finds
+   * billing unavailable.
    */
   billingBinding?: BillingBinding;
   /** `VENDOR_BILLING_CHECKOUT_ENABLED`: mount the vendor billing routes (with a binding). */
@@ -649,8 +675,8 @@ export function organiserAuthOptions(
 
 /**
  * The cire API's Elysia app. Returned as `AnyElysia`: nothing reads its route
- * types, and the chain's inferred type names DTOs the route modules do not
- * export, which `declaration` refuses with TS4058.
+ * types, so `ReturnType<typeof createApp>` (in `worker-app.ts` and the tests)
+ * carries none of them.
  *
  * @see wiki/cire/cire-development.md — where a route is mounted, and the type
  * limits on the chain.
@@ -679,6 +705,8 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     taskWriteLimiter = defaultTaskWriteLimiter,
     runSheetReadLimiter = defaultRunSheetReadLimiter,
     seatingPlanLimiter = defaultSeatingPlanLimiter,
+    rsvpQuestionLimiter = defaultRsvpQuestionLimiter,
+    rsvpQuestionReadLimiter = defaultRsvpQuestionReadLimiter,
     handleSearchLimiter = defaultHandleSearchLimiter,
     cspReportLimiter = defaultCspReportLimiter,
     vendorPortalLimiter = defaultVendorPortalLimiter,
@@ -690,6 +718,9 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     vendorBillingLimiter = defaultVendorBillingLimiter,
     r2,
     deletionRecords,
+    deletionRecordBucket = null,
+    deletionReplaySecret = null,
+    deletionReplayLimiter = defaultDeletionReplayLimiter,
     ownerNoticeMarkers,
     assets,
     images,
@@ -703,6 +734,8 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     operatorErasureLimiter = defaultOperatorErasureLimiter,
     digestStopSecret = null,
     digestStopLimiter = defaultDigestStopLimiter,
+    guestLinkSecret = null,
+    guestCommsLinkLimiter = defaultGuestCommsLinkLimiter,
     resolveOsnAccountId,
     resolveOsnProfileByHandle,
     osnBlockCheck,
@@ -731,15 +764,15 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     registryContributeLimiter = defaultRegistryContributeLimiter,
     stripe = null,
     stripeWebhookSecret = null,
-    stripePlatformWebhookSecret = null,
-    requireDistinctStripeSecrets = false,
     stripeAccountCountry,
     registryStripeLimiter = defaultRegistryStripeLimiter,
     stripeConnectOAuth = null,
     stripeOAuthCallbackLimiter = defaultStripeOAuthCallbackLimiter,
+    weddingUpgradesEnabled = false,
     upgradeLimiter = defaultUpgradeLimiter,
+    upgradePollLimiter = defaultUpgradePollLimiter,
+    settleFromPrimary,
     unlockCodeLimiter = defaultUnlockCodeLimiter,
-    upgradePrices = {},
     registryLinkPreviewOptions,
     realtimeHub,
     realtimeFallbackLimiter = defaultRealtimeFallbackLimiter,
@@ -750,7 +783,6 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
   const secureCookies = webOrigin.startsWith("https://");
 
   const connectWebhookSecret = stripeWebhookSecret?.trim() || null;
-  const platformWebhookSecret = stripePlatformWebhookSecret?.trim() || null;
   const giftStripe = connectWebhookSecret ? stripe : null;
   const takesPayments = giftStripe !== null;
   const oauthDeps =
@@ -852,7 +884,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
 
   const weddingSignals = createWeddingSignals(realtimeHub);
 
-  const app = new Elysia({ aot: false })
+  const app = new Elysia()
     .headers({ "x-content-type-options": "nosniff" })
     .decorate("flags", flags)
     .use(
@@ -863,8 +895,8 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         credentials: true,
       }),
     )
-    .onError(({ code, error, set }) => {
-      if (code === "NOT_FOUND") {
+    .onError(({ error, set }) => {
+      if (error instanceof NotFound) {
         set.status = 404;
         return { error: "Not found" };
       }
@@ -873,7 +905,10 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         typeof error === "object" && error !== null && "_tag" in error
           ? String((error as { _tag: unknown })._tag)
           : undefined;
-      const errorFields = { code, name: errorName };
+      const errorFields = {
+        code: error instanceof HTTPError ? (error.code ?? "unknown") : "unknown",
+        name: errorName,
+      };
       runCireSync(
         Effect.logError(
           "unhandled request error",
@@ -906,6 +941,13 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
       }),
     )
     .use(
+      createInternalDeletionReplayRoutes(db, {
+        secret: deletionReplaySecret,
+        bucket: deletionRecordBucket,
+        limiter: deletionReplayLimiter,
+      }),
+    )
+    .use(
       createInternalAccountDeletionRoutes(db, {
         osnArc: { osnIssuer: osnIssuerUrl, kidSecret: osnArcKidSecret },
         organiserOrigin,
@@ -924,6 +966,12 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
       createRsvpDigestStopRoutes(db, {
         key: digestStopSecret ? digestStopKeyOnce(digestStopSecret) : null,
         limiter: digestStopLimiter,
+      }),
+    )
+    .use(
+      createGuestCommsLinkRoutes(db, {
+        keys: guestLinkKeysFor(guestLinkSecret),
+        limiter: guestCommsLinkLimiter,
       }),
     )
     .use(createInviteResolveRoutes(db))
@@ -1146,6 +1194,14 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
       }),
     )
     .use(createSeatingRoutes(db, osnAuthOptions, seatingPlanLimiter))
+    .use(
+      createRsvpQuestionRoutes(
+        db,
+        osnAuthOptions,
+        { read: rsvpQuestionReadLimiter, write: rsvpQuestionLimiter },
+        options.effectDb,
+      ),
+    )
     .use(createInviteImageServeRoutes(db, osnAuthOptions, { assets, images }))
     .use(
       createOrganiserWeddingDeleteRoute(
@@ -1182,55 +1238,21 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
   const withStripeWebhook: AnyElysia = connectWebhookSecret
     ? rootApp.use(createStripeWebhookRoutes(db, { webhookSecret: connectWebhookSecret }))
     : rootApp;
-  const sharesConnectSecret =
-    requireDistinctStripeSecrets &&
-    platformWebhookSecret !== null &&
-    platformWebhookSecret === connectWebhookSecret;
-  if (stripe && sharesConnectSecret) {
-    runCireSync(
-      Effect.logError(
-        "upgrades disabled: STRIPE_PLATFORM_WEBHOOK_SECRET is the same value as STRIPE_WEBHOOK_SECRET",
-        {
-          detail:
-            "each Stripe endpoint signs with its own secret; set the platform endpoint's and redeploy the Worker",
-        },
-      ),
-    );
-  } else if (
-    stripe &&
-    !platformWebhookSecret &&
-    Object.values(upgradePrices).some((priceId) => Boolean(priceId?.trim()))
-  ) {
-    runCireSync(
-      Effect.logWarning(
-        "upgrades disabled: STRIPE_SECRET_KEY is set without STRIPE_PLATFORM_WEBHOOK_SECRET",
-        {
-          detail:
-            "no plan tier is offered until the platform webhook secret is set and the Worker redeployed",
-        },
-      ),
-    );
-  }
-  if (!stripe || !platformWebhookSecret || sharesConnectSecret) return withStripeWebhook;
-  const upgradeCatalogue = createUpgradeCatalogue({ stripe, prices: upgradePrices });
-  const upgrades = createUpgradeService({
-    stripe,
-    catalogue: upgradeCatalogue,
-    notifyRefund: ownerNotices?.refundIssued,
-  });
-  return withStripeWebhook
-    .use(
-      createUpgradeRoutes(db, osnAuthOptions, {
-        catalogue: upgradeCatalogue,
-        upgrades,
-        limiter: upgradeLimiter,
-        organiserOrigin,
-      }),
-    )
-    .use(
-      createStripePlatformWebhookRoutes(db, {
-        webhookSecret: platformWebhookSecret,
-        upgrades,
-      }),
-    );
+  const upgradeShop = billingBinding
+    ? createBillingUpgradeShop(billingBinding, {
+        notifyRefund: ownerNotices?.refundIssued,
+        fromPrimary: settleFromPrimary,
+      })
+    : null;
+  return withStripeWebhook.use(
+    upgradeShop
+      ? createUpgradeRoutes(db, osnAuthOptions, {
+          shop: upgradeShop,
+          limiter: upgradeLimiter,
+          pollLimiter: upgradePollLimiter,
+          organiserOrigin,
+          selling: weddingUpgradesEnabled,
+        })
+      : new Elysia(),
+  );
 }

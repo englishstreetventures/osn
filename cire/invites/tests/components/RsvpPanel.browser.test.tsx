@@ -236,3 +236,30 @@ describe("the sheet's controls, as tall as each other", () => {
     });
   }
 });
+
+describe("Save, as painted", () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it("dims while the reply saves, then says Saved at full strength", async () => {
+    let answer: (response: Response) => void = () => {};
+    vi.stubGlobal(
+      "fetch",
+      () =>
+        new Promise<Response>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const { getByRole, findByRole } = await open();
+    fireEvent.click(pair().attending);
+    fireEvent.click(getByRole("button", { name: "Save" }));
+    expect(getComputedStyle(await findByRole("button", { name: "Saving…" })).opacity).toBe("0.4");
+
+    answer(Response.json({ rsvps: [] }));
+    const saved = getComputedStyle(await findByRole("button", { name: "Saved" }));
+    expect(saved.opacity).toBe("1");
+    expect(saved.cursor).toBe("default");
+  });
+});

@@ -7,6 +7,7 @@ import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { now, toEpochSeconds } from "../../src/lib/clock";
 import { settledHandle } from "../helpers/background";
 import { createTestLayerWithSqlite } from "../helpers/db";
 import { holdInertPasskeyIn } from "../helpers/passkey-row";
@@ -74,7 +75,7 @@ function harness() {
         sector_identifier, allowed_scopes, is_first_party, created_at, disabled_at)
      VALUES ('oc_cid_rp', 'cid_rp', 'Relying Party', NULL, ?, NULL, 'rp.example.com',
              'openid profile email', 0, ?, NULL)`,
-    [JSON.stringify([REDIRECT_URI]), Math.floor(Date.now() / 1000)],
+    [JSON.stringify([REDIRECT_URI]), toEpochSeconds(now())],
   );
 
   const handle = (path: string, init: RequestInit = {}) =>
@@ -91,7 +92,7 @@ function harness() {
 
   const fixtureSession = (accountId: string) => {
     const token = `ses_${randomBytes(20).toString("hex")}`;
-    const nowSec = Math.floor(Date.now() / 1000);
+    const nowSec = toEpochSeconds(now());
     sqlite.run(
       `INSERT INTO sessions (id, account_id, family_id, expires_at, created_at, authenticated_at, last_used_at)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -219,7 +220,7 @@ describe("an ordinary session of an account with no passkey and no deletion job"
     const h = harness();
     const profile = await h.account("pl_job");
     const cookie = h.fixtureSession(profile.accountId);
-    const nowSec = Math.floor(Date.now() / 1000);
+    const nowSec = toEpochSeconds(now());
     h.sqlite.run("UPDATE accounts SET deleted_at = ? WHERE id = ?", [nowSec, profile.accountId]);
     h.sqlite.run(
       "INSERT INTO deletion_jobs (account_id, soft_deleted_at, hard_delete_at) VALUES (?, ?, ?)",

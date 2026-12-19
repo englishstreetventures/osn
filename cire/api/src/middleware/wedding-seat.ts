@@ -48,7 +48,7 @@ const pass = (weddingId: string, role: WeddingRole) => ({
  */
 export function weddingSeat(db: Db) {
   return new Elysia()
-    .resolve({ as: "scoped" }, async (ctx) => {
+    .derive("plugin", async (ctx) => {
       const { params } = ctx;
       const osnProfileId = readOsnProfileId(ctx);
 
@@ -64,7 +64,7 @@ export function weddingSeat(db: Db) {
       if (!result.role) return fail(403, "forbidden");
       return pass(weddingId, result.role);
     })
-    .onBeforeHandle({ as: "scoped" }, ({ weddingGateError, set }) => {
+    .onBeforeHandle("plugin", ({ weddingGateError, set }) => {
       if (weddingGateError) {
         set.status = weddingGateError.status;
         return weddingGateError.body;

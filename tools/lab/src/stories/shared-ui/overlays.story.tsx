@@ -1,5 +1,6 @@
 import { Button } from "@shared/ui/ui/button";
 import { Checkbox } from "@shared/ui/ui/checkbox";
+import { Chip } from "@shared/ui/ui/chip";
 import {
   Dialog,
   DialogClose,
@@ -26,8 +27,15 @@ import { Field } from "@shared/ui/ui/field";
 import { InfoPopover } from "@shared/ui/ui/info-popover";
 import { Input } from "@shared/ui/ui/input";
 import { Label } from "@shared/ui/ui/label";
-import { Modal } from "@shared/ui/ui/modal";
-import { Popover, PopoverContent, PopoverTrigger } from "@shared/ui/ui/popover";
+import { Modal, type ModalSurface, useModalClose } from "@shared/ui/ui/modal";
+import { ModalClose, ModalFooter, ModalHeader, ModalTitle } from "@shared/ui/ui/modal-parts";
+import {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@shared/ui/ui/popover";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@shared/ui/ui/tabs";
 import { Tooltip } from "@shared/ui/ui/tooltip";
 import type { JSX } from "@solidjs/web";
@@ -67,7 +75,7 @@ function LeaveDialog(props: {
 }) {
   return (
     <Dialog>
-      <DialogTrigger as={Button}>Open dialog</DialogTrigger>
+      <DialogTrigger render={(attrs) => <Button {...attrs} />}>Open dialog</DialogTrigger>
       <DialogContent presentation={props.presentation}>
         <DialogHeader>
           <DialogTitle ref={props.title}>Leave this event?</DialogTitle>
@@ -79,10 +87,10 @@ function LeaveDialog(props: {
           {props.children}
         </div>
         <DialogFooter>
-          <DialogClose as={Button} variant="outline">
+          <DialogClose render={(attrs) => <Button {...attrs} variant="outline" />}>
             Stay
           </DialogClose>
-          <DialogClose as={Button} variant="destructive">
+          <DialogClose render={(attrs) => <Button {...attrs} variant="destructive" />}>
             Leave
           </DialogClose>
         </DialogFooter>
@@ -138,8 +146,8 @@ export const DialogTitleWeight: Story<{ weight: string } & StoryArgs> = {
 
 /**
  * The fade with no scale an app opts into: `--ui-scale-enter` and
- * `--ui-scale-exit` at 1, so `Dialog` as a card (and every Kobalte overlay
- * but a sheet) changes only its opacity as it opens and closes. `unmapped` is
+ * `--ui-scale-exit` at 1, so `Dialog` as a card, and every menu, popover
+ * and tooltip, changes only its opacity as it opens and closes. `unmapped` is
  * the contract's default, which pulse draws: in from 96%, out to 98%. The run
  * is 120ms in and 80ms out, so slow it in the browser's animation tools to
  * judge it. As a sheet it fades like this only at `md` and up; at a phone
@@ -203,9 +211,9 @@ export const DialogSheetDrag: Story<{ body: string; dismissible: boolean } & Sto
     dismissible: { kind: "boolean" },
   },
   render: (args) => (
-    <Dialog>
-      <DialogTrigger as={Button}>Open a sheet</DialogTrigger>
-      <DialogContent presentation="sheet" dismissible={args.dismissible}>
+    <Dialog dismissible={args.dismissible}>
+      <DialogTrigger render={(attrs) => <Button {...attrs} />}>Open a sheet</DialogTrigger>
+      <DialogContent presentation="sheet">
         <DialogHeader>
           <DialogTitle>{args.body === "tall" ? "Switch profile" : "Leave this event?"}</DialogTitle>
         </DialogHeader>
@@ -225,10 +233,10 @@ export const DialogSheetDrag: Story<{ body: string; dismissible: boolean } & Sto
           )}
         </div>
         <DialogFooter>
-          <DialogClose as={Button} variant="outline">
+          <DialogClose render={(attrs) => <Button {...attrs} variant="outline" />}>
             Stay
           </DialogClose>
-          <DialogClose as={Button} variant="destructive">
+          <DialogClose render={(attrs) => <Button {...attrs} variant="destructive" />}>
             Leave
           </DialogClose>
         </DialogFooter>
@@ -252,7 +260,7 @@ export const DialogScrollEdge: Story<{ presentation: string } & StoryArgs> = {
   controls: { presentation: { kind: "select", options: ["sheet", "centred"] } },
   render: (args) => (
     <Dialog>
-      <DialogTrigger as={Button}>Open a long dialog</DialogTrigger>
+      <DialogTrigger render={(attrs) => <Button {...attrs} />}>Open a long dialog</DialogTrigger>
       <DialogContent presentation={args.presentation === "centred" ? "centred" : "sheet"}>
         <DialogHeader>
           <DialogTitle>Edit organisation</DialogTitle>
@@ -263,10 +271,10 @@ export const DialogScrollEdge: Story<{ presentation: string } & StoryArgs> = {
           ))}
         </div>
         <DialogFooter>
-          <DialogClose as={Button} variant="outline">
+          <DialogClose render={(attrs) => <Button {...attrs} variant="outline" />}>
             Cancel
           </DialogClose>
-          <DialogClose as={Button}>Save</DialogClose>
+          <DialogClose render={(attrs) => <Button {...attrs} />}>Save</DialogClose>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -278,7 +286,7 @@ export const Dropdown = () => {
   return (
     <div class="flex flex-col gap-3">
       <DropdownMenu>
-        <DropdownMenuTrigger as={Button} variant="outline">
+        <DropdownMenuTrigger render={(attrs) => <Button {...attrs} variant="outline" />}>
           Account
         </DropdownMenuTrigger>
         <DropdownMenuContent>
@@ -308,7 +316,7 @@ function EveryRow(props: { variant?: "default" | "accent"; theme?: CireTheme }) 
       style={style()}
     >
       <DropdownMenu defaultOpen modal={false} placement="bottom-start">
-        <DropdownMenuTrigger as={Button} variant="outline">
+        <DropdownMenuTrigger render={(attrs) => <Button {...attrs} variant="outline" />}>
           Account
         </DropdownMenuTrigger>
         <DropdownMenuContent variant={props.variant} style={style()} class="w-60">
@@ -411,7 +419,7 @@ export const MenuRowCorner: Story<{ corner: string } & StoryArgs> = {
           Role {read().corner}, read back: row {read().row} · box {read().box}
         </p>
         <DropdownMenu defaultOpen modal={false} placement="bottom-start">
-          <DropdownMenuTrigger as={Button} variant="outline">
+          <DropdownMenuTrigger render={(attrs) => <Button {...attrs} variant="outline" />}>
             Account
           </DropdownMenuTrigger>
           <DropdownMenuContent class="w-52">
@@ -427,7 +435,7 @@ export const MenuRowCorner: Story<{ corner: string } & StoryArgs> = {
 
 export const PopoverStory = () => (
   <Popover>
-    <PopoverTrigger as={Button} variant="ghost">
+    <PopoverTrigger render={(attrs) => <Button {...attrs} variant="ghost" />}>
       What is a handle?
     </PopoverTrigger>
     <PopoverContent>
@@ -437,9 +445,49 @@ export const PopoverStory = () => (
   </Popover>
 );
 
+function AccentPanel(props: { theme: CireTheme }) {
+  const style = () => cireStyle(props.theme);
+  return (
+    <div
+      class="bg-ui-ground text-ui-ink rounded-ui-lg flex min-h-72 items-start p-5"
+      style={style()}
+    >
+      <Popover defaultOpen>
+        <PopoverTrigger render={(attrs) => <Button {...attrs} variant="outline" />}>
+          Who sees the guest list?
+        </PopoverTrigger>
+        <PopoverContent
+          variant="accent"
+          padding="loose"
+          align="start"
+          style={style()}
+          class="flex flex-col gap-2"
+        >
+          <PopoverTitle>Guest list</PopoverTitle>
+          <PopoverDescription>
+            Only you and the hosts you invite see who is coming.
+          </PopoverDescription>
+        </PopoverContent>
+      </Popover>
+    </div>
+  );
+}
+
+/**
+ * The `accent` panel under cire's mapping, dark: the raised panel with the
+ * floating shadow, the text of where it is written, the loose padding step,
+ * and a `PopoverTitle` and `PopoverDescription` that name and describe it.
+ * `cire/host`'s pickers, checklist popovers, locked-module card and RSVP reply
+ * key draw this panel.
+ */
+export const PopoverAccentCireDark = () => <AccentPanel theme="dark" />;
+
+/** The same, on cire's light ramp. */
+export const PopoverAccentCireLight = () => <AccentPanel theme="light" />;
+
 /**
  * The same Popover packaged as a form-field affordance: a circled glyph
- * beside a label. `placement` matters here — the default opens the panel over
+ * beside a label. `side` matters here — the default opens the panel over
  * whatever sits below the trigger, which is usually the field itself.
  */
 export const InfoPopoverStory = () => (
@@ -450,7 +498,7 @@ export const InfoPopoverStory = () => (
         <InfoPopover
           label="What this address is used for"
           glyph="i"
-          placement="top"
+          side="top"
           body="We send a six-digit code here to confirm the address — your account is not created until you enter it. It is also how you get back in if you lose every device with a passkey on it. Security notices come here too."
         />
       </div>
@@ -469,31 +517,32 @@ export const InfoPopoverStory = () => (
 );
 
 /**
- * A short label that explains itself on hover. The panel is for the eye only:
- * a screen reader gets the same words once, as hidden text inside the trigger,
- * and the panel is `aria-hidden`. Hover only — the badge adds no tab stop, so
- * keyboard and touch users see the label alone. The second badge wraps, which
- * is why the trigger is `inline-block`: the panel sits above both lines.
+ * A short label that explains itself on hover and on keyboard focus. The panel
+ * is for the eye only: each badge is a tab stop, a screen reader hears the same
+ * words once as its description, and the panel is `aria-hidden`. Tab onto a
+ * badge to see its ring, drawn inside the badge's own edge. Touch users see the
+ * label alone. The second badge wraps, which is why the trigger is
+ * `inline-block`: the panel sits above both lines.
  */
 export const TooltipStory = () => (
   <div class="text-body flex max-w-xs flex-wrap items-center gap-3">
     Ada Lovelace
     <Tooltip text="Recorded by a host (phone/paper RSVP)">
-      <span class="border-border text-meta rounded border px-1.5 py-0.5 uppercase">
+      <Chip variant="outline" tone="neutral">
         Host-entered
-      </span>
+      </Chip>
     </Tooltip>
     <Tooltip text="Given by the household that brought them, not by the plus-one. A host may have changed the status since; the dietary requirements are the household's.">
-      <span class="border-border text-meta inline-block w-24 rounded border px-1.5 py-0.5 uppercase">
+      <Chip variant="outline" tone="neutral" treatment="tag" class="w-24">
         Household-entered
-      </span>
+      </Chip>
     </Tooltip>
   </div>
 );
 
 export const TabsStory = () => (
   <Tabs defaultValue="going" class="max-w-md">
-    <TabsList>
+    <TabsList aria-label="Replies">
       <TabsTrigger value="going">Going</TabsTrigger>
       <TabsTrigger value="maybe">Maybe</TabsTrigger>
       <TabsTrigger value="invited">Invited</TabsTrigger>
@@ -514,12 +563,12 @@ export const TabsStory = () => (
 );
 
 /**
- * `Modal` is the other dialog, and it is not Kobalte.
+ * `Modal` is the other dialog, and it is not UI SDK's.
  *
  * It is the platform's `<dialog>` + `showModal()`, which gives the focus trap,
- * Escape, background inertness and a `::backdrop` for nothing — Kobalte's
- * `Dialog` costs 15.3 KB gzip, against roughly 11.7 KB of headroom in each of
- * the two cire apps that carry no Kobalte at all.
+ * Escape, background inertness and a `::backdrop` for nothing — `Dialog` brings
+ * UI SDK's shared popup code, about 48 KB gzip, which the guest site and the
+ * marketing site, the two cire apps that ship no UI SDK, have no room for.
  *
  * The bench below is the part worth seeing. A `showModal()` dialog renders in
  * the **top layer**, so it is above every stacking context in the document by
@@ -557,8 +606,8 @@ export const NativeModal = () => {
       <Modal open={open()} onClose={() => setOpen(false)} label="Leave this event?">
         <h2 class="text-title font-semibold">Leave this event?</h2>
         <p class="text-body text-muted-foreground mt-2">
-          Your RSVP is removed and the host is told. Press Escape, click the backdrop, or use the
-          button — all three close it, and all three report the close.
+          Your RSVP is removed and the host is told. Press Escape, click the backdrop, or use a
+          button: each plays the same exit, and each reports the close once.
         </p>
         <div class="mt-6 flex justify-end gap-2">
           <Button variant="ghost" onClick={() => setOpen(false)}>
@@ -578,7 +627,7 @@ export const NativeModal = () => {
       >
         <h2 class="text-title font-semibold">Unsaved changes</h2>
         <p class="text-body text-muted-foreground mt-2">
-          Clicking the backdrop does nothing here. Escape still closes it, from the platform.
+          Clicking the backdrop does nothing here. Escape still closes it, with the same exit.
         </p>
         <div class="mt-6 flex justify-end">
           <Button variant="outline" onClick={() => setGuarded(false)}>
@@ -588,6 +637,58 @@ export const NativeModal = () => {
       </Modal>
     </div>
   );
+};
+
+function ModalDone() {
+  const close = useModalClose();
+  return <Button onClick={() => close?.()}>Save</Button>;
+}
+
+/**
+ * A `Modal` whose body is taller than its cap, built from the parts in
+ * `@shared/ui/ui/modal-parts`. Scroll it: the title row stays at the top with
+ * no line under it, and a 16px fade of the panel's own surface comes in under
+ * the row over the first 16px, then holds. Switch the surface: the row and the
+ * fade follow it. The ×, Save, Escape and the backdrop each play the exit and
+ * report the close once. Shift+Tab up the fields: none stops under the row or
+ * the fade.
+ */
+export const ModalWithHeader: Story<{ surface: string } & StoryArgs> = {
+  args: { surface: "raised" },
+  controls: { surface: { kind: "select", options: ["raised", "surface", "ground"] } },
+  render: (args) => {
+    const [open, setOpen] = createSignal(false);
+    return (
+      <>
+        <Button variant="outline" onClick={() => setOpen(true)}>
+          Open a long modal
+        </Button>
+        <Modal
+          open={open()}
+          onClose={() => setOpen(false)}
+          labelledBy="lab-modal-header-title"
+          surface={args.surface as ModalSurface}
+          frame
+          class="max-h-[85dvh] max-w-lg"
+        >
+          <div class="min-h-0 flex-1 overflow-y-auto">
+            <ModalHeader>
+              <ModalTitle id="lab-modal-header-title">Edit organisation</ModalTitle>
+              <ModalClose aria-label="Close">×</ModalClose>
+            </ModalHeader>
+            <div class="flex flex-col gap-4 p-4">
+              {Array.from({ length: 16 }, (_, i) => (
+                <Field label={`Field ${i + 1}`}>{(field) => <Input {...field} />}</Field>
+              ))}
+            </div>
+            <ModalFooter>
+              <ModalDone />
+            </ModalFooter>
+          </div>
+        </Modal>
+      </>
+    );
+  },
 };
 
 /**

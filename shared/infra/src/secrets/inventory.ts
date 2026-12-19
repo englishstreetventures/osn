@@ -25,7 +25,7 @@ import type { Tier } from "../stage";
  * <tier>` compares either tier with what is live and reports any forbidden
  * name a Worker still holds.
  */
-export type WorkerKey = "osn-api" | "billing-api" | "cire-api" | "zap-api" | "cire-invites";
+export type WorkerKey = "osn-api" | "billing-api-cire" | "cire-api" | "zap-api" | "cire-invites";
 
 /**
  * Where a tier's Worker secrets come from: the GitHub Environment, which the
@@ -124,18 +124,18 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
     },
   },
   {
-    worker: "billing-api",
-    sourceDir: "musubi/billing-api/src",
+    worker: "billing-api-cire",
+    sourceDir: "shared/billing-worker/src",
     tiers: {
       dev: {
-        scriptName: "billing-api-dev",
+        scriptName: "billing-api-cire-dev",
         source: "environment",
         secrets: ["BILLING_STRIPE_SECRET_KEY", "STRIPE_BILLING_WEBHOOK_SECRET"],
         optional: [],
         forbidden: ["STRIPE_SECRET_KEY"],
       },
       production: {
-        scriptName: "billing-api-production",
+        scriptName: "billing-api-cire-production",
         source: "worker",
         secrets: ["BILLING_STRIPE_SECRET_KEY", "STRIPE_BILLING_WEBHOOK_SECRET"],
         optional: [],
@@ -156,11 +156,11 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
           "CIRE_OIDC_CLIENT_SECRET",
           "CIRE_OWNER_NOTICE_MARK_SECRET",
           "OSN_ARC_KID_SECRET",
-          "STRIPE_PLATFORM_WEBHOOK_SECRET",
           "STRIPE_SECRET_KEY",
           "STRIPE_WEBHOOK_SECRET",
         ],
         optional: [
+          "CIRE_GUEST_LINK_SECRET",
           "CIRE_INTERNAL_REVOKE_SECRET",
           "CIRE_MEMBER_STEP_EXCLUDED_WEDDING_IDS",
           "STRIPE_CONNECT_CLIENT_ID",
@@ -187,17 +187,20 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
           "OSN_ARC_KID_SECRET",
         ],
         optional: [
+          "CIRE_GUEST_LINK_SECRET",
           "CIRE_INTERNAL_REVOKE_SECRET",
           "CIRE_MEMBER_STEP_EXCLUDED_WEDDING_IDS",
           "CIRE_OPS_EMAIL",
         ],
         forbidden: [
           "BILLING_HTTP_URL",
+          "CIRE_DELETION_REPLAY_SECRET",
           "CIRE_LOCAL_VENDOR_CHAT",
           "CIRE_OPERATOR_ERASURE_SECRET",
           "RESEND_API_URL",
           "STRIPE_API_URL",
           "STRIPE_CONNECT_URL",
+          "STRIPE_PLATFORM_WEBHOOK_SECRET",
         ],
       },
     },
@@ -277,6 +280,19 @@ export const SHARED_SECRET_VALUES: readonly {
 export const WORKFLOW_SECRETS = {
   dev: ["ASTRO_KEY", "CF_ACCESS_CLIENT_ID", "CF_ACCESS_CLIENT_SECRET"],
   production: [],
+} as const satisfies Readonly<Record<Tier, readonly string[]>>;
+
+/**
+ * Secrets a tier's GitHub Environment holds for one operator run alone: put
+ * before the run, deleted after it, and read by a workflow job only while it
+ * stands. `secrets:check-github` allows each and requires none, since the
+ * Environment lacks it between runs. No Worker holds one past a run: each is
+ * forbidden on the Worker row that takes it for the run.
+ * `tests/secrets/environments.test.ts` counts these among what the jobs read.
+ */
+export const PER_RUN_WORKFLOW_SECRETS = {
+  dev: [],
+  production: ["CIRE_DELETION_REPLAY_SECRET"],
 } as const satisfies Readonly<Record<Tier, readonly string[]>>;
 
 /**

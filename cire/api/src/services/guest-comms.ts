@@ -1,0 +1,684 @@
+import { emailSuppressions, guestAccountLinks, guests, weddings } from "@cire/db";
+import {
+  EmailError,
+  EmailService,
+  type GuestContent,
+  type GuestTemplate,
+  type KeyedBatchResult,
+  type SendEmailInput,
+} from "@shared/email";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
+import type { BatchItem } from "drizzle-orm/batch";
+import { Cause, Data, type Duration, Effect, Exit, Option } from "effect";
+
+import { commitBatchResults, DbService, dbQuery } from "../db";
+import type { Db } from "../db";
+import {
+  type GuestLinkKeys,
+  type GuestLinkTarget,
+  guestLinkUrl,
+  mailboxTag,
+  sealGuestLink,
+} from "../lib/guest-comms-links";
+import { metricGuestCommsAddresses } from "../metrics";
+import {
+  bindsAccount,
+  bindsSeat,
+  confirmAddressStatement,
+  isRowOf,
+  mailboxHash,
+  mailboxKey,
+  rehashStatement,
+  unsubscribeStatements,
+} from "./email-suppression";
+import {
+  type AskedMailbox,
+  claimAsksStatements,
+  countAsksStatements,
+  type GuestCommsResult,
+  insertLogStatement,
+  type LogRow,
+  logRow,
+  type Outcome,
+  releaseAsksStatements,
+  type SendContext,
+  settleStatements,
+  type WrittenRow,
+} from "./guest-comms-log";
+import {
+  type GuestCommsKind,
+  HELD_UNSHOWN,
+  type Plan,
+  planGuestMail,
+  type PlannedSkipReason,
+} from "./guest-comms-plan";
+
+export type { GuestCommsResult } from "./guest-comms-log";
+export type { GuestCommsKind, GuestCommsSkipReason } from "./guest-comms-plan";
+
+/** What a caller composes for one seat: a guest template and its own data. */
+export type GuestMessage = {
+  [T in GuestTemplate]: { readonly template: T; readonly data: GuestContent<T> };
+}[GuestTemplate];
+
+/** One send or preview: which wedding, which email, to whom, for which host. */
+export interface GuestCommsRequest {
+  readonly weddingId: string;
+  readonly kind: GuestCommsKind;
+  /** Family ids, or every household of the wedding. */
+  readonly households: readonly string[] | "all";
+  /**
+   * The OSN profile id of the host the send is for, whom the day's confirmation
+   * emails count against. A scheduled send names the host who scheduled it.
+   */
+  readonly hostOsnProfileId: string;
+  /** The email for one seat. Called once per address mailed, never for a skipped one. */
+  readonly compose: (seat: { readonly guestId: string; readonly familyId: string }) => GuestMessage;
+}
+
+/** What the links in a guest email need. */
+export interface GuestCommsLinks {
+  /** cire-api's own origin (`CIRE_API_ORIGIN`): the links answer there. */
+  readonly apiOrigin: string;
+  readonly keys: () => Promise<GuestLinkKeys>;
+  /** The guest privacy notice on the guest site (`<WEB_ORIGIN entry 1>/privacy`). */
+  readonly privacyNoticeUrl: string;
+}
+
+export interface GuestCommsOptions {
+  /** `null` when `CIRE_GUEST_LINK_SECRET` or an origin is missing: delivery is off. */
+  readonly links: GuestCommsLinks | null;
+  readonly now?: Date;
+  /** How long one keyed batch may take before its outcome counts as unknown. */
+  readonly timeout?: Duration.Input;
+}
+
+/** Whether a send can deliver, and if not, what is missing. */
+export type GuestCommsDelivery =
+  | { readonly state: "on" }
+  | { readonly state: "off"; readonly missing: "transport" | "links" };
+
+/**
+ * What a host is told came of one email to one seat: what its comms log row
+ * says, with two exceptions, so that nothing a host sees turns on a linked
+ * musubi account's address.
+ *
+ * - A seat planned at its linked account reads `linked_account` and no more,
+ *   whatever holds the account's address, and so does one whose link a stop of
+ *   that address stopped from an email to somebody else.
+ * - An email that only the stop of a linked account's own address, made while
+ *   the send ran, held back reads `sent`.
+ *
+ * An unsubscribed address, whoever stopped it and from which email, reads
+ * `unconfirmed`, whether or not a request to confirm went to it: the log alone
+ * keeps what came of those. One held only by the stop of a linked account's own
+ * address reads as an address nobody stopped would: `sent`, or what came of the
+ * request to confirm that went to it where that did not go, and `repeat` within
+ * the window. The hosts can type any address, so no answer about one may say
+ * that it is a linked account's.
+ */
+export interface GuestCommsAddressOutcome {
+  readonly guestId: string;
+  readonly kind: GuestCommsKind;
+  readonly result: GuestCommsResult | "linked_account";
+  readonly reason: string | null;
+}
+
+export interface GuestCommsSendResult {
+  readonly delivery: GuestCommsDelivery;
+  /** In seat order: by household, then the household's own order. */
+  readonly outcomes: readonly GuestCommsAddressOutcome[];
+  /** Seats with no address and no kept account address: not logged. */
+  readonly noAddress: number;
+}
+
+/** What a send would do now, with no write and no email. */
+export interface GuestCommsPreview {
+  readonly delivery: GuestCommsDelivery;
+  /** Addresses that would get the email. */
+  readonly toSend: number;
+  /** Seats that would not get the email, by why. `unconfirmed`: the address is unsubscribed, until its mailbox confirms. */
+  readonly skipped: Readonly<Record<PlannedSkipReason, number>>;
+  readonly noAddress: number;
+  /** Seats mailed at their linked musubi account's address, whatever would happen but an unsubscribe. */
+  readonly linkedAccount: number;
+}
+
+/** What a POST to an email's unsubscribe link did. `nothing`: the wedding is gone. */
+export type UnsubscribeResult = "stopped" | "nothing";
+
+/**
+ * What a POST to an email's confirm link did. `stopped`: the address was
+ * unsubscribed again after that email, or its guest has removed it, so it still
+ * gets nothing. `nothing`: the wedding is gone.
+ */
+export type ConfirmResult = "confirmed" | "stopped" | "nothing";
+
+/** The database refused a write. A send stops there: nothing later is mailed. */
+export class GuestCommsWriteError extends Data.TaggedError("GuestCommsWriteError")<{
+  readonly stage: "log" | "link";
+  readonly cause: unknown;
+}> {}
+
+const RESEND_BATCH = 100;
+const DEFAULT_TIMEOUT: Duration.Input = "10 seconds";
+
+const deliveryOf = (
+  email: EmailService["Service"],
+  links: GuestCommsLinks | null,
+): GuestCommsDelivery =>
+  email.sendKeyedBatch === undefined
+    ? { state: "off", missing: "transport" }
+    : links === null
+      ? { state: "off", missing: "links" }
+      : { state: "on" };
+
+type Answer =
+  | { readonly kind: "accepted"; readonly refused: ReadonlySet<number> }
+  | { readonly kind: "refused"; readonly reason: "render_failed" | "dispatch_failed" }
+  | { readonly kind: "rate_limited" }
+  | {
+      readonly kind: "unknown";
+      readonly reason: "timeout" | "api_unreachable" | "dispatch_failed";
+    };
+
+function readAnswer(exit: Exit.Exit<Option.Option<KeyedBatchResult>, EmailError>): Answer {
+  if (Exit.isSuccess(exit)) {
+    return Option.isSome(exit.value)
+      ? { kind: "accepted", refused: new Set(exit.value.value.refusedIndexes) }
+      : { kind: "unknown", reason: "timeout" };
+  }
+  const failure = Cause.findErrorOption(exit.cause);
+  if (Option.isNone(failure)) return { kind: "unknown", reason: "dispatch_failed" };
+  const error = failure.value;
+  if (error.reason === "rate_limited" || error.status === 429) return { kind: "rate_limited" };
+  if (error.reason === "render_failed") return { kind: "refused", reason: "render_failed" };
+  if (error.reason === "api_unreachable") return { kind: "unknown", reason: "api_unreachable" };
+  if (error.status === 409) return { kind: "unknown", reason: "dispatch_failed" };
+  if (error.status === undefined || (error.status >= 400 && error.status < 500)) {
+    return { kind: "refused", reason: "dispatch_failed" };
+  }
+  return { kind: "unknown", reason: "dispatch_failed" };
+}
+
+const outcomeAt = (answer: Answer, index: number): Outcome => {
+  switch (answer.kind) {
+    case "accepted":
+      return answer.refused.has(index)
+        ? { result: "failed", reason: "refused" }
+        : { result: "sent", reason: null };
+    case "refused":
+      return { result: "failed", reason: answer.reason };
+    case "rate_limited":
+      return { result: "not_sent", reason: "rate_limited" };
+    case "unknown":
+      return { result: "unknown", reason: answer.reason };
+  }
+};
+
+const stoppedBy = (answer: Answer): Outcome | null =>
+  answer.kind === "rate_limited"
+    ? { result: "not_sent", reason: "rate_limited" }
+    : answer.kind === "unknown"
+      ? { result: "not_sent", reason: "send_stopped" }
+      : null;
+
+type Deliverable = Exclude<Plan, { kind: "skip" }>;
+
+const heldRow = (plan: Extract<Plan, { kind: "hold" }>, kind: GuestCommsKind): LogRow =>
+  logRow({
+    guestId: plan.row.guestId,
+    kind,
+    result: "skipped",
+    reason: plan.shown || plan.via ? "unconfirmed" : HELD_UNSHOWN,
+    via: plan.via,
+  });
+
+const unsentRows = (
+  plans: readonly Deliverable[],
+  kind: GuestCommsKind,
+  outcome: Outcome,
+): LogRow[] =>
+  plans.flatMap((p) => {
+    const unsent = (guestId: string, of: LogRow["kind"]) =>
+      logRow({ guestId, kind: of, ...outcome, via: p.via });
+    const ask =
+      p.kind === "hold" && p.asks !== null ? [unsent(p.asks.guestId, "address_confirmation")] : [];
+    return p.kind === "hold" && p.shown
+      ? [heldRow(p, kind), ...ask]
+      : [unsent(p.row.guestId, kind), ...ask];
+  });
+
+interface Message {
+  readonly row: LogRow;
+  readonly input?: SendEmailInput;
+  readonly asks?: AskedMailbox;
+}
+
+interface Writer {
+  readonly request: GuestCommsRequest;
+  readonly links: GuestCommsLinks;
+  readonly keys: GuestLinkKeys;
+  readonly weddingName: string;
+  readonly now: Date;
+}
+
+async function writeMessages(
+  { request, links, keys, weddingName, now }: Writer,
+  plan: Deliverable,
+): Promise<readonly Message[]> {
+  const { weddingId, kind } = request;
+  const { via } = plan;
+  const { email: to, hash: emailHash, osnAccountId } = plan.to!;
+  const claim = { guestId: plan.row.guestId, kind, result: "unknown", reason: null, via } as const;
+  const held: Message[] = plan.kind === "mail" ? [] : [{ row: heldRow(plan, kind) }];
+  const seat = plan.kind === "mail" ? plan.row : plan.asks;
+  if (seat === null) return held;
+  const { guestId, familyId, hostAdded } = seat;
+  const account = osnAccountId === null ? undefined : { osnAccountId, email: to };
+  const link: GuestLinkTarget = { weddingId, guestId, emailHash, osnAccountId, sentAt: now };
+  const frame = {
+    weddingName,
+    unsubscribeUrl: guestLinkUrl(
+      links.apiOrigin,
+      "unsubscribe",
+      await sealGuestLink(keys.unsubscribe, link),
+    ),
+    privacyNoticeUrl: links.privacyNoticeUrl,
+    hostAdded: osnAccountId === null && hostAdded === 1,
+  };
+  if (plan.kind === "mail") {
+    const composed = request.compose({ guestId, familyId });
+    return [
+      {
+        row: logRow({ ...claim, to: { emailHash, account } }),
+        input: { template: composed.template, to, data: { ...composed.data, ...frame } },
+      },
+    ];
+  }
+  const confirm = await sealGuestLink(keys.confirm, link);
+  const asks = { hash: mailboxKey(emailHash), tag: await mailboxTag(keys.mailbox, to) };
+  return [
+    ...held,
+    {
+      row: logRow({
+        ...claim,
+        guestId,
+        kind: "address_confirmation",
+        to: { emailHash, account, asks },
+      }),
+      input: {
+        template: "guest-address-confirmation",
+        to,
+        data: { ...frame, confirmUrl: guestLinkUrl(links.apiOrigin, "confirm", confirm) },
+      },
+      asks,
+    },
+  ];
+}
+
+const toldToHosts = (
+  kind: GuestCommsKind,
+  plans: readonly Plan[],
+  rows: readonly LogRow[],
+): GuestCommsAddressOutcome[] => {
+  const ofKind = (of: LogRow["kind"]) =>
+    new Map(rows.flatMap((r) => (r.kind === of ? [[r.guestId, r] as const] : [])));
+  const ended = ofKind(kind);
+  const asked = ofKind("address_confirmation");
+  return plans.map((p) => {
+    const seat = { guestId: p.row.guestId, kind };
+    if (p.via) return { ...seat, result: "linked_account", reason: null };
+    if (p.kind === "skip") return { ...seat, result: "skipped", reason: p.reason };
+    const { result, reason } = ended.get(p.row.guestId)!;
+    if (reason !== HELD_UNSHOWN) return { ...seat, result, reason };
+    const ask = asked.get(p.row.guestId) ?? { result: "sent", reason: null };
+    return { ...seat, result: ask.result, reason: ask.reason };
+  });
+};
+
+const didNotGo = ({ result }: Outcome): boolean => result === "failed" || result === "not_sent";
+
+const recordMetrics = (rows: readonly LogRow[]): void => {
+  for (const group of Map.groupBy(rows, (r) => `${r.kind} ${r.result}`).values()) {
+    const [first] = group;
+    if (first) metricGuestCommsAddresses(first.kind, first.result, group.length);
+  }
+};
+
+const countsOf = (rows: readonly LogRow[]): Record<string, number> =>
+  Object.fromEntries(
+    [
+      ...Map.groupBy(
+        rows.filter((r) => !r.via || r.kind !== "address_confirmation"),
+        (r) => (r.via ? "linked_account" : r.result),
+      ),
+    ].map(([key, group]) => [key, group.length]),
+  );
+
+const write = (
+  db: Db,
+  statements: BatchItem<"sqlite">[],
+  stage: GuestCommsWriteError["stage"],
+): Effect.Effect<unknown[], GuestCommsWriteError> =>
+  Effect.tryPromise({
+    try: () => commitBatchResults(db, statements),
+    catch: (cause) => new GuestCommsWriteError({ stage, cause }),
+  });
+
+const deliver = (
+  send: SendContext,
+  writer: Writer,
+  sendKeyedBatch: NonNullable<EmailService["Service"]["sendKeyedBatch"]>,
+  timeout: Duration.Input,
+  plans: readonly Deliverable[],
+  opening: readonly LogRow[],
+  before: readonly BatchItem<"sqlite">[],
+): Effect.Effect<LogRow[], GuestCommsWriteError, DbService> =>
+  Effect.gen(function* () {
+    const db = yield* DbService;
+    const { kind } = writer.request;
+    const sendId = crypto.randomUUID();
+    const ended: LogRow[] = [...opening];
+    let settling: BatchItem<"sqlite">[] = [...before];
+    let resting: LogRow[] = [...opening];
+    for (let n = 0; n * RESEND_BATCH < plans.length; n += 1) {
+      const batch = plans.slice(n * RESEND_BATCH, (n + 1) * RESEND_BATCH);
+      const later = plans.slice((n + 1) * RESEND_BATCH);
+      const written = yield* Effect.tryPromise(() =>
+        Promise.all(batch.map((p) => writeMessages(writer, p))),
+      ).pipe(Effect.option);
+      if (Option.isNone(written)) {
+        const rows = [
+          ...unsentRows(batch, kind, { result: "failed", reason: "render_failed" }),
+          ...unsentRows(later, kind, { result: "not_sent", reason: "send_stopped" }),
+        ];
+        ended.push(...rows);
+        resting.push(...rows);
+        yield* Effect.logError("guest comms: a batch could not be built — send stopped").pipe(
+          Effect.annotateLogs({ kind, batch: n, size: batch.length, left: later.length }),
+        );
+        break;
+      }
+
+      const messages = written.value.flat();
+      const claimId = `${sendId}/${n}`;
+      const rows = messages.map((m) => m.row);
+      const first = [...settling, ...claimAsksStatements(db, send, claimId, rows)];
+      const answers = yield* write(
+        db,
+        [
+          ...first,
+          insertLogStatement(db, send, claimId, [...resting, ...rows]),
+          ...countAsksStatements(db, send, claimId, rows),
+        ],
+        "log",
+      );
+      settling = [];
+      resting = [];
+      const kept = new Map((answers[first.length] as WrittenRow[]).map((r) => [r.id, r]));
+      const going: Message[] = [];
+      for (const m of messages) {
+        const row = kept.get(m.row.id);
+        if (row?.result === "unknown") going.push(m);
+        else if (m.asks === undefined) {
+          const reason = row?.reason === "suppressed" ? "changed" : (row?.reason ?? "changed");
+          ended.push({ ...m.row, result: "skipped", reason });
+        }
+      }
+      if (going.length === 0) continue;
+
+      const inputs = going.map((m) => m.input!);
+      const attempt = () =>
+        Effect.exit(
+          sendKeyedBatch(inputs, { idempotencyKey: `guest-comms/${claimId}` }).pipe(
+            Effect.timeoutOption(timeout),
+          ),
+        ).pipe(Effect.map(readAnswer));
+      let answer = yield* attempt();
+      if (answer.kind === "unknown") {
+        const again = yield* attempt();
+        if (again.kind === "accepted") answer = again;
+      }
+
+      const outcomes = going.map((_, i) => outcomeAt(answer, i));
+      const settled = going.map((m, i) => Object.assign({}, m.row, outcomes[i]));
+      ended.push(...settled);
+      settling = [
+        ...settleStatements(db, settled),
+        ...releaseAsksStatements(
+          db,
+          send,
+          claimId,
+          going.flatMap((m, i) => (m.asks !== undefined && didNotGo(outcomes[i]!) ? [m.asks] : [])),
+        ),
+      ];
+      if (answer.kind === "refused") {
+        yield* Effect.logWarning("guest comms: batch refused").pipe(
+          Effect.annotateLogs({ kind, batch: n, reason: answer.reason, size: inputs.length }),
+        );
+      }
+      const stop = stoppedBy(answer);
+      if (stop !== null) {
+        resting = unsentRows(later, kind, stop);
+        ended.push(...resting);
+        yield* Effect.logWarning("guest comms: send stopped").pipe(
+          Effect.annotateLogs({ kind, batch: n, reason: answer.kind, left: later.length }),
+        );
+        break;
+      }
+    }
+    yield* write(
+      db,
+      resting.length === 0
+        ? settling
+        : [...settling, insertLogStatement(db, send, sendId, resting)],
+      "log",
+    );
+    return ended;
+  });
+
+export const guestCommsService = {
+  /** What {@link guestCommsService.send} would do now. Reads only. */
+  preview(
+    request: GuestCommsRequest,
+    options: GuestCommsOptions,
+  ): Effect.Effect<GuestCommsPreview, never, DbService | EmailService> {
+    return Effect.gen(function* () {
+      const email = yield* EmailService;
+      const delivery = deliveryOf(email, options.links);
+      const { plans, noAddress } = yield* planGuestMail(
+        request,
+        options.now ?? new Date(),
+        delivery.state === "on",
+      );
+      const skipped = {
+        suppressed: 0,
+        host_preview: 0,
+        withdrawn: 0,
+        unconfirmed: 0,
+        same_address: 0,
+        repeat: 0,
+      };
+      let toSend = 0;
+      let linkedAccount = 0;
+      for (const p of plans) {
+        if (p.kind === "hold" && p.shown) skipped.unconfirmed += 1;
+        else if (p.via) linkedAccount += 1;
+        else if (p.kind === "skip") skipped[p.reason] += 1;
+        else toSend += 1;
+      }
+      return {
+        delivery,
+        toSend,
+        skipped,
+        noAddress,
+        linkedAccount,
+      };
+    }).pipe(Effect.withSpan("cire.guest_comms.preview"));
+  },
+
+  /**
+   * Send one kind of email to the request's households, through Resend's
+   * keyed batch, and log what came of every address. An unsubscribed address
+   * is asked to confirm in place of the email, and no other is. Batches of up to 100 go one
+   * after another, each with one database call before it: the call settles the
+   * batch before, claims this batch's asks and writes this batch's rows as
+   * `unknown`, and only a row written so is mailed ({@link insertLogStatement}).
+   * So a send cut off anywhere leaves no email unlogged and asks nobody it did
+   * not log, a second send within the repeat window mails nobody twice, and a
+   * stop, a deletion or a changed address since the read keeps its seat from
+   * being mailed. The first rate limit or unanswered batch stops the send.
+   */
+  send(
+    request: GuestCommsRequest,
+    options: GuestCommsOptions,
+  ): Effect.Effect<GuestCommsSendResult, GuestCommsWriteError, DbService | EmailService> {
+    return Effect.gen(function* () {
+      const db = yield* DbService;
+      const email = yield* EmailService;
+      const now = options.now ?? new Date();
+      const { kind, weddingId, hostOsnProfileId } = request;
+      const delivery = deliveryOf(email, options.links);
+      const { plans, noAddress, weddingName, rehash } = yield* planGuestMail(
+        request,
+        now,
+        delivery.state === "on",
+      );
+      const renew = rehash.length > 0 ? [rehashStatement(db, rehash)] : [];
+      const send: SendContext = { weddingId, hostOsnProfileId, now };
+      const skips: LogRow[] = [];
+      const pending: Deliverable[] = [];
+      for (const p of plans) {
+        if (p.kind === "skip") {
+          const { guestId } = p.row;
+          skips.push(logRow({ guestId, kind, result: "skipped", reason: p.reason, via: p.via }));
+        } else pending.push(p);
+      }
+
+      const { links } = options;
+      const { sendKeyedBatch } = email;
+      let rows: LogRow[];
+      if (links === null || sendKeyedBatch === undefined) {
+        rows = [
+          ...skips,
+          ...unsentRows(pending, kind, { result: "not_sent", reason: "delivery_off" }),
+        ];
+        const logged = rows.length > 0 ? [insertLogStatement(db, send, "", rows)] : [];
+        yield* write(db, [...renew, ...logged], "log");
+      } else {
+        const keys = yield* Effect.promise(() => links.keys());
+        rows = yield* deliver(
+          send,
+          { request, links, keys, weddingName, now },
+          sendKeyedBatch,
+          options.timeout ?? DEFAULT_TIMEOUT,
+          pending,
+          skips,
+          renew,
+        );
+      }
+
+      recordMetrics(rows);
+      const counts = { kind, ...countsOf(rows) };
+      yield* delivery.state === "off"
+        ? Effect.logInfo("guest comms: delivery off — nothing sent").pipe(
+            Effect.annotateLogs({ ...counts, missing: delivery.missing }),
+          )
+        : Effect.logInfo("guest comms send complete").pipe(Effect.annotateLogs(counts));
+      return { delivery, outcomes: toldToHosts(kind, plans, rows), noAddress };
+    }).pipe(
+      Effect.tapError((error) =>
+        Effect.logError("guest comms: a write failed — send stopped").pipe(
+          Effect.annotateLogs({ kind: request.kind, stage: error.stage }),
+        ),
+      ),
+      Effect.withSpan("cire.guest_comms.send"),
+    );
+  },
+
+  /**
+   * Stop the wedding's emails to the mailbox a link was sent to and keep its
+   * hash, whatever has become of the seat since ({@link unsubscribeStatements}).
+   * A link of any account that keeps an address of it, as the batch finds it, goes
+   * with it, and the hosts are not told of that link.
+   *
+   * From an email to a seat's address, the mailbox comes off every seat. From an
+   * email to a linked account's address, it comes off none: the account stops,
+   * every link it has in the wedding and every email to the seats they name, and
+   * the hosts are told so of those seats alone. Only the mailbox the link was sent
+   * to leaves the wedding: the account may have another address since, and
+   * whoever reads the old mailbox holds the link. A seat the account is no longer
+   * linked to is left as it is: its address may be somebody else's by now.
+   */
+  unsubscribe(
+    target: GuestLinkTarget,
+    at?: Date,
+  ): Effect.Effect<UnsubscribeResult, GuestCommsWriteError, DbService> {
+    return Effect.gen(function* () {
+      const db = yield* DbService;
+      const { weddingId, emailHash, osnAccountId } = target;
+      const rows = yield* dbQuery(() =>
+        db
+          .selectDistinct({
+            accountEmail: sql<string>`${guestAccountLinks.accountEmail}`.as("account_email"),
+          })
+          .from(guestAccountLinks)
+          .where(
+            and(
+              eq(guestAccountLinks.weddingId, weddingId),
+              isNotNull(guestAccountLinks.accountEmail),
+            ),
+          )
+          .all(),
+      );
+      const mailbox = mailboxKey(emailHash);
+      const spellings = yield* Effect.promise(() =>
+        Promise.all(
+          rows.map(async ({ accountEmail }) =>
+            (await mailboxHash(weddingId, accountEmail)) === mailbox ? [accountEmail] : [],
+          ),
+        ),
+      );
+      const results = yield* write(
+        db,
+        unsubscribeStatements(
+          db,
+          { weddingId, mailboxes: [mailbox], spellings: spellings.flat(), osnAccountId },
+          at ?? new Date(),
+        ),
+        "link",
+      );
+      return (results.at(-1) as unknown[]).length > 0 ? ("stopped" as const) : ("nothing" as const);
+    }).pipe(Effect.withSpan("cire.guest_comms.unsubscribe"));
+  },
+
+  /**
+   * Lift the unsubscribe of the address a confirmation link was sent to
+   * ({@link confirmAddressStatement}), and say whether it gets the wedding's
+   * emails now. Where its guest has removed it, or it was unsubscribed again
+   * since the link was sent, it does not. A link used twice answers the same.
+   */
+  confirm(target: GuestLinkTarget): Effect.Effect<ConfirmResult, GuestCommsWriteError, DbService> {
+    return Effect.gen(function* () {
+      const db = yield* DbService;
+      const { weddingId, guestId, emailHash, osnAccountId, sentAt } = target;
+      const stops = osnAccountId === null ? bindsSeat() : bindsAccount;
+      const stopped = sql<number>`exists (select 1 from ${emailSuppressions} left join ${guests} on ${guests.id} = ${guestId} left join ${guestAccountLinks} on ${guestAccountLinks.guestId} = ${guests.id} where ${isRowOf(weddingId, sql`${emailHash}`)} and (${stops} or (${guests.id} is null and ${emailSuppressions.guestId} is null)))`;
+      const results = yield* write(
+        db,
+        [
+          confirmAddressStatement(db, { weddingId, emailHash, guestId }, sentAt),
+          db
+            .select({ id: weddings.id, stopped: stopped.mapWith(Number).as("stopped") })
+            .from(weddings)
+            .where(eq(weddings.id, weddingId)),
+        ],
+        "link",
+      );
+      const [wedding] = results.at(-1) as { stopped: number }[];
+      if (wedding === undefined) return "nothing" as const;
+      return wedding.stopped === 1 ? ("stopped" as const) : ("confirmed" as const);
+    }).pipe(Effect.withSpan("cire.guest_comms.confirm"));
+  },
+};

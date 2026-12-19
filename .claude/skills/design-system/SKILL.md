@@ -131,7 +131,10 @@ Eight things these skills do that an agent here must not follow:
   The one exception is `stageshow`'s preview and filming scripts, which need
   its own npm tree. Run them only from a copy of the pinned
   `.agents/skills/stageshow` folder, in a fresh `mktemp -d` directory outside
-  the checkout: `npm ci --ignore-scripts`, then start the preview with
+  the checkout: `npm ci --ignore-scripts`, then
+  `npm install --ignore-scripts --no-save vite@6.4.6` (its pinned lockfile
+  holds vite 6.4.5, which has a remote code execution flaw on a dev server
+  reachable from the network), then start the preview with
   `node node_modules/vite/bin/vite.js playground --config playground/vite.config.ts`,
   never `npm run dev`, which starts its own older `portless` against the
   machine's trusted CA. Never run it in place, which would put a
@@ -163,7 +166,9 @@ Eight things these skills do that an agent here must not follow:
   write `var(--ease-out)`, which only cire defines; elsewhere the token is
   `--ui-ease-out`, and an undefined one silently stops the transition.
 
-**Not used here:** `write-swift`, because no Swift lives in this repository, and
+**Not used here:** `write-swift`, because the Swift under `osn/ios`,
+`pulse/ios` and `shared/swift` is not a surface this skill maps (an iOS screen
+task has no design document here: ask the owner which governs it), and
 `pick-ui-library`, which runs only when the owner calls it by name and proposes
 dependencies. `animate` and `gestures` tell you to read its `SKILL.md` by path;
 do not: name the need in your report and leave the library to the owner. `break-ui` and `review-animations` belong to `review-design`, which

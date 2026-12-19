@@ -15,6 +15,7 @@ import { Data, Effect, Schema } from "effect";
 
 import { canBatch, commitNamedBatch } from "../lib/batch";
 import { bound } from "../lib/bound";
+import { now, toDbDate } from "../lib/clock";
 import { handleArms } from "../lib/handle-hold";
 import { withProfileCrud } from "../metrics";
 import type { AuthService, PublicProfile } from "./auth";
@@ -36,12 +37,15 @@ class ValidationError extends Data.TaggedError("ValidationError")<{
 
 class ProfileLimitError extends Data.TaggedError("ProfileLimitError")<{}> {}
 
+/**
+ * How a profile delete ended: its row is `"deleted"`, also when the write
+ * failed and a read after it finds no row. When that read finds the row or
+ * fails too, whether the row goes is `"unknown"`.
+ */
+export type ProfileDeleteOutcome = "deleted" | "unknown";
+
 function genId(prefix: string): string {
   return prefix + crypto.randomUUID().replace(/-/g, "").slice(0, 12);
-}
-
-function now(): Date {
-  return new Date();
 }
 
 const HandleSchema = Schema.String.check(
@@ -143,7 +147,7 @@ export function createProfileService(authService: AuthService) {
       }
 
       const id = genId("usr_");
-      const ts = now();
+      const ts = toDbDate(now());
 
       if (account.profileCount >= account.maxProfiles) {
         return yield* Effect.fail(new ProfileLimitError());
@@ -187,6 +191,8 @@ export function createProfileService(authService: AuthService) {
     accountId: string,
     targetProfileId: string,
     beforeWrite: (deletion: { readonly at: number }) => Effect.Effect<void, E> = () => Effect.void,
+    onWritten: (outcome: ProfileDeleteOutcome) => Effect.Effect<void, never, Db> = () =>
+      Effect.void,
   ): Effect.Effect<{ defaultProfileId: string }, AuthError | DatabaseError | E, Db> =>
     Effect.gen(function* () {
       const { db } = yield* Db;
@@ -235,7 +241,7 @@ export function createProfileService(authService: AuthService) {
         return yield* Effect.fail(new AuthError({ message: "Cannot delete the last profile" }));
       }
 
-      yield* beforeWrite({ at: Date.now() });
+      yield* beforeWrite({ at: now().epochMilliseconds });
 
       const others = alias(users, "others");
       const otherProfileRemains = exists(
@@ -285,7 +291,7 @@ export function createProfileService(authService: AuthService) {
           .where(and(eq(users.id, targetProfileId), otherProfileRemains, ownsNone)),
         newDefault: db
           .update(users)
-          .set({ isDefault: true, updatedAt: now() })
+          .set({ isDefault: true, updatedAt: toDbDate(now()) })
           .where(
             and(
               inArray(
@@ -320,7 +326,21 @@ export function createProfileService(authService: AuthService) {
       const { outcome: after } = yield* Effect.tryPromise({
         try: () => commitNamedBatch(db, statements),
         catch: (cause) => new DatabaseError({ cause }),
-      });
+      }).pipe(
+        Effect.tapError(() =>
+          Effect.tryPromise(async () => {
+            const rows = await db
+              .select({ id: users.id })
+              .from(users)
+              .where(eq(users.id, targetProfileId))
+              .limit(1);
+            return rows.length === 0;
+          }).pipe(
+            Effect.catch(() => Effect.succeed(false)),
+            Effect.flatMap((gone) => onWritten(gone ? "deleted" : "unknown")),
+          ),
+        ),
+      );
       const first = after[0];
       if (!first || first.id === targetProfileId) {
         const ownsNow = yield* Effect.tryPromise({
@@ -341,6 +361,7 @@ export function createProfileService(authService: AuthService) {
         }
         return yield* Effect.fail(new AuthError({ message: "Cannot delete the last profile" }));
       }
+      yield* onWritten("deleted");
       return { defaultProfileId: first.id };
     }).pipe(withProfileCrud("delete"));
 
@@ -360,7 +381,7 @@ export function createProfileService(authService: AuthService) {
       }
 
       const { db } = yield* Db;
-      const ts = now();
+      const ts = toDbDate(now());
       const target = alias(users, "target");
 
       const writes = [
@@ -431,7 +452,7 @@ export function createProfileService(authService: AuthService) {
 
       const write = db
         .update(users)
-        .set({ displayName: dn, updatedAt: now() })
+        .set({ displayName: dn, updatedAt: toDbDate(now()) })
         .where(and(owned, exists(db.select({ id: accounts.id }).from(accounts).where(live))));
       const outcome = db
         .select({

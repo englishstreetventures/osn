@@ -26,18 +26,19 @@ import {
   hasMemberStep,
   notYou,
   withChosenMember,
-  withMemberEmail,
+  withMemberMail,
   withoutMember,
 } from "./household-member";
 import { inviteProgress } from "./invite-progress";
 import { filterThemeVars } from "./invite-theme";
 import { invitedMembers, isPlusOne } from "./plus-one";
+import { moveFocus, pressedByPointer } from "./quiet-focus";
 import { REPLIES_OWED, setReturningHousehold, WELCOME_BACK } from "./returning-household";
 import type { RsvpDeadlineState } from "./rsvp-deadline";
 import { RsvpDeadlineNotice } from "./RsvpDeadlineNotice";
 import { TurnstileWidget, turnstileEnabled, type TurnstileControls } from "./TurnstileWidget";
-import type { AccountLinkState, ClaimResult } from "./types";
-import { readAccountLink, readMemberEmail } from "./utils";
+import type { AccountLinkState, ClaimResult, MailDelivery } from "./types";
+import { readAccountLink, readMemberMail } from "./utils";
 
 const PulseAccountLink = lazy(() =>
   import("./PulseAccountLink").then((m) => ({ default: m.PulseAccountLink })),
@@ -246,22 +247,28 @@ export function LoginSection(props: LoginSectionProps) {
     props.onMemberChange?.(update);
   }
 
+  async function choose(guestId: string): Promise<"linked" | "unlinked" | "failed"> {
+    const answer = await chooseMember(props.apiUrl, guestId);
+    if (answer === null) return "failed";
+    updateResult((result) => withChosenMember(result, guestId, answer.accountLink, answer.mail));
+    const link = readAccountLink(answer.accountLink);
+    return link?.linkedGuestIds.includes(guestId) ? "linked" : "unlinked";
+  }
+
   async function pickMember(guestId: string) {
     setMemberError(null);
     setChoosing(true);
-    const answer = await chooseMember(props.apiUrl, guestId);
+    const chose = await choose(guestId);
     setChoosing(false);
-    if (answer === null) {
-      setMemberError("Couldn't save that. Please try again.");
-      return;
-    }
-    updateResult((result) => withChosenMember(result, guestId, answer.accountLink, answer.email));
+    if (chose === "failed") setMemberError("Couldn't save that. Please try again.");
   }
 
   const [clearing, setClearing] = createSignal(false);
   const [notYouError, setNotYouError] = createSignal<string | null>(null);
 
-  async function handleNotYou() {
+  let whoAreYou: HTMLLegendElement | undefined;
+
+  async function handleNotYou(quiet: boolean) {
     if (clearing()) return;
     setNotYouError(null);
     setClearing(true);
@@ -272,10 +279,15 @@ export function LoginSection(props: LoginSectionProps) {
       return;
     }
     updateResult(withoutMember);
+    queueMicrotask(() => moveFocus(whoAreYou, quiet));
   }
 
-  function setLinked(guestId: string, linked: boolean) {
-    updateResult((result) => {
+  function setLinked(guestId: string, linked: boolean, delivery: MailDelivery | null) {
+    updateResult((held) => {
+      const result =
+        chosenMember(held)?.guestId === guestId
+          ? withMemberMail(held, { email: readMemberMail(held).email, delivery })
+          : held;
       const link = readAccountLink(result.accountLink);
       if (!link) return result;
       const others = link.linkedGuestIds.filter((id) => id !== guestId);
@@ -488,6 +500,7 @@ export function LoginSection(props: LoginSectionProps) {
                 apiUrl={props.apiUrl}
                 members={members()}
                 rsvps={props.result?.rsvps ?? []}
+                answers={props.result?.answers}
                 closed={props.rsvpDeadlineState === "closed"}
                 onChange={onChange()}
                 class={`mb-8 ${layout().measure} ${layout().box}`}
@@ -500,7 +513,11 @@ export function LoginSection(props: LoginSectionProps) {
             when={chosen()}
             fallback={
               <fieldset class={`mb-8 border-0 p-0 ${layout().measure}`}>
-                <legend class="font-display text-gold-ink text-ui-lg leading-ui-tight mx-auto mb-3 font-light italic">
+                <legend
+                  ref={(el) => (whoAreYou = el)}
+                  tabindex={-1}
+                  class="font-display text-gold-ink text-ui-lg leading-ui-tight mx-auto mb-3 font-light italic"
+                >
                   Who are you?
                 </legend>
                 <div class="flex flex-wrap justify-center gap-2">
@@ -537,7 +554,7 @@ export function LoginSection(props: LoginSectionProps) {
                       variant="touchLink"
                       type="button"
                       disabled={clearing()}
-                      onClick={() => void handleNotYou()}
+                      onClick={(e) => void handleNotYou(pressedByPointer(e))}
                     >
                       Not you?
                     </Button>
@@ -558,17 +575,16 @@ export function LoginSection(props: LoginSectionProps) {
           <Show when={memberStep() && !props.result?.preview ? chosen() : null} keyed>
             {(m) => {
               const offered =
-                props.rsvpDeadlineState !== "closed" ||
-                (props.result ? readMemberEmail(props.result) : null) !== null;
+                props.rsvpDeadlineState !== "closed" || readMemberMail(props.result).email !== null;
               return (
                 <Show when={offered}>
                   <Loading fallback={null}>
                     <GuestEmailBox
                       apiUrl={props.apiUrl}
                       member={m}
-                      email={props.result ? readMemberEmail(props.result) : null}
+                      mail={readMemberMail(props.result)}
                       closed={props.rsvpDeadlineState === "closed"}
-                      onChange={(email) => updateResult((result) => withMemberEmail(result, email))}
+                      onChange={(mail) => updateResult((result) => withMemberMail(result, mail))}
                       onMemberRequired={() =>
                         updateResult((result) => ({ ...result, member: null }))
                       }
@@ -588,9 +604,11 @@ export function LoginSection(props: LoginSectionProps) {
                       apiUrl={props.apiUrl}
                       member={m()}
                       state={state()}
-                      onLinked={(id) => setLinked(id, true)}
-                      onUnlinked={(id) => setLinked(id, false)}
-                      onNotYou={() => void handleNotYou()}
+                      delivery={readMemberMail(props.result).delivery}
+                      onLinked={(id) => setLinked(id, true, "account")}
+                      onUnlinked={(id, delivery) => setLinked(id, false, delivery)}
+                      onChoose={choose}
+                      onNotYou={(quiet) => void handleNotYou(quiet)}
                       class={`mb-8 ${layout().measure} ${layout().box}`}
                     />
                   </Loading>

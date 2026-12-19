@@ -6,30 +6,30 @@ import { Miniflare } from "miniflare";
 
 import { createD1Db } from "../../src/db";
 import { DDL } from "../../src/db/setup";
+import {
+  deriveGuestLinkKeys,
+  type GuestLinkTarget,
+  sealGuestLink,
+} from "../../src/lib/guest-comms-links";
+import { hashGuestEmail, mailboxKey } from "../../src/services/email-suppression";
 import { ddlStatements } from "../test-helpers/ddl-statements";
 import { fullWeddingKeys, fullWeddingStatements } from "../test-helpers/full-wedding";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { readZip } from "../test-helpers/zip";
+import { BUNDLE_DIR, cireApiBundle } from "./cire-api-bundle";
 
-const HOOK_TIMEOUT_MS = 60_000;
-const wrangler = Bun.TOML.parse(
-  await Bun.file(new URL("../../wrangler.toml", import.meta.url)).text(),
-) as { compatibility_date: string; compatibility_flags: string[] };
+const HOOK_TIMEOUT_MS = 120_000;
+
+let built: ReturnType<typeof cireApiBundle>;
 let mf: Miniflare;
 
 beforeAll(async () => {
-  const outdir = `${import.meta.dirname}/../../.wrangler/entry-test`;
-  const build = Bun.spawnSync(["bunx", "wrangler", "deploy", "--dry-run", "--outdir", outdir], {
-    cwd: `${import.meta.dirname}/../..`,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  if (build.exitCode !== 0) throw new Error(`wrangler build failed: ${build.stderr.toString()}`);
+  built = cireApiBundle();
   mf = new Miniflare({
-    modules: true,
-    scriptPath: `${outdir}/entry.js`,
-    compatibilityDate: wrangler.compatibility_date,
-    compatibilityFlags: wrangler.compatibility_flags,
+    modules: [{ type: "ESModule", path: `${BUNDLE_DIR}/${built.main}` }],
+    modulesRoot: BUNDLE_DIR,
+    compatibilityDate: built.compatibility.date,
+    compatibilityFlags: [...built.compatibility.flags],
     d1Databases: { DB: "cire-test-entry" },
     durableObjects: { REALTIME_HUB: { className: "TopicHub", useSQLite: true } },
     bindings: {
@@ -78,11 +78,6 @@ describe("src/entry.ts on workerd", () => {
 });
 
 describe("the wedding archive on workerd", () => {
-  const PRODUCTION_FLAGS = [
-    "nodejs_compat",
-    "nodejs_compat_populate_process_env",
-    "legacy_module_registry",
-  ];
   const W = "wed_workerd";
   const OWNER = "usr_workerd_owner";
   let archiveMf: Miniflare;
@@ -90,10 +85,10 @@ describe("the wedding archive on workerd", () => {
 
   beforeAll(async () => {
     archiveMf = new Miniflare({
-      modules: true,
-      scriptPath: `${import.meta.dirname}/../../.wrangler/entry-test/entry.js`,
-      compatibilityDate: wrangler.compatibility_date,
-      compatibilityFlags: PRODUCTION_FLAGS,
+      modules: [{ type: "ESModule", path: `${BUNDLE_DIR}/${built.main}` }],
+      modulesRoot: BUNDLE_DIR,
+      compatibilityDate: built.compatibility.date,
+      compatibilityFlags: [...built.compatibility.flags],
       d1Databases: { DB: "cire-test-archive" },
       r2Buckets: ["ASSETS", "SHEETS", "DELETION_RECORDS"],
       durableObjects: { REALTIME_HUB: { className: "TopicHub", useSQLite: true } },
@@ -163,5 +158,155 @@ describe("the wedding archive on workerd", () => {
       weddingId: W,
       profileId: OWNER,
     });
+  });
+});
+
+describe("the guest email links on workerd", () => {
+  const W = "wed_links";
+  const SECRET = "guest-link-secret-for-workerd-0123456789";
+  const ORIGINS = "https://invite.example.test,https://host.example.test";
+  let linksMf: Miniflare;
+  let d1: D1Database;
+
+  beforeAll(async () => {
+    linksMf = new Miniflare({
+      modules: [{ type: "ESModule", path: `${BUNDLE_DIR}/${built.main}` }],
+      modulesRoot: BUNDLE_DIR,
+      compatibilityDate: built.compatibility.date,
+      compatibilityFlags: [...built.compatibility.flags],
+      d1Databases: { DB: "cire-test-links" },
+      durableObjects: { REALTIME_HUB: { className: "TopicHub", useSQLite: true } },
+      bindings: {
+        OSN_ENV: "local",
+        WEB_ORIGIN: ORIGINS,
+        OSN_JWKS_URL: "https://id.example.test/.well-known/jwks.json",
+        OSN_ISSUER_URL: "https://id.example.test",
+        OSN_AUDIENCE: "osn-access",
+        CIRE_GUEST_LINK_SECRET: SECRET,
+      },
+    });
+    d1 = (await linksMf.getD1Database("DB")) as unknown as D1Database;
+    for (const statement of ddlStatements(DDL)) await d1.prepare(statement).run();
+    const db = createD1Db(d1);
+    for (const statement of fullWeddingStatements(W)) await db.run(statement);
+    await d1.prepare("DELETE FROM email_suppressions").run();
+  }, HOOK_TIMEOUT_MS);
+
+  afterAll(async () => {
+    await linksMf?.dispose();
+  });
+
+  const tokenFor = async (
+    link: "unsubscribe" | "confirm",
+    target: Partial<GuestLinkTarget> = {},
+  ): Promise<string> =>
+    sealGuestLink((await deriveGuestLinkKeys(SECRET))[link], {
+      weddingId: W,
+      guestId: `gst_${W}`,
+      emailHash: await hashGuestEmail(W, "ada@example.test"),
+      osnAccountId: null,
+      sentAt: new Date(),
+      ...target,
+    });
+
+  async function open(
+    method: "GET" | "POST",
+    link: "unsubscribe" | "confirm",
+    token: string,
+    ip = "198.51.100.20",
+  ) {
+    const res = await linksMf.dispatchFetch(
+      `https://api.example.test/api/guest-comms/${link}?t=${encodeURIComponent(token)}`,
+      method === "GET"
+        ? { headers: { "cf-connecting-ip": ip } }
+        : {
+            method,
+            headers: {
+              "cf-connecting-ip": ip,
+              "content-type": "application/x-www-form-urlencoded",
+            },
+            body: "List-Unsubscribe=One-Click",
+          },
+    );
+    return { status: res.status, headers: res.headers, title: titleOf(await res.text()) };
+  }
+
+  const titleOf = (page: string): string => /<title>(.*?)<\/title>/.exec(page)?.[1] ?? page;
+
+  const stops = async () =>
+    (await d1.prepare("SELECT email_hash, reason FROM email_suppressions").all()).results;
+
+  it("compiles every route the links use", () => {
+    expect(built.routes).toEqual(
+      expect.arrayContaining([
+        "GET /api/guest-comms/unsubscribe",
+        "POST /api/guest-comms/unsubscribe",
+        "GET /api/guest-comms/confirm",
+        "POST /api/guest-comms/confirm",
+      ]),
+    );
+  });
+
+  it("takes a mail client's one-click POST, with a form body, no Origin and no cookie", async () => {
+    const token = await tokenFor("unsubscribe");
+    expect(await open("GET", "unsubscribe", token)).toMatchObject({
+      status: 200,
+      title: "Stop emails about this wedding",
+    });
+    expect(await stops()).toEqual([]);
+
+    const stopped = await open("POST", "unsubscribe", token);
+    expect(stopped).toMatchObject({ status: 200, title: "Emails stopped" });
+    expect(Object.fromEntries(stopped.headers)).toMatchObject({
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      "referrer-policy": "no-referrer",
+      "x-content-type-options": "nosniff",
+      "content-security-policy":
+        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+    });
+    expect(await stops()).toEqual([
+      {
+        email_hash: mailboxKey(await hashGuestEmail(W, "ada@example.test")),
+        reason: "unsubscribed",
+      },
+    ]);
+  });
+
+  it("answers each link with its own pages, and opens neither with the other's token", async () => {
+    const other = { emailHash: "a".repeat(128) };
+    expect(await open("GET", "confirm", await tokenFor("confirm", other))).toMatchObject({
+      status: 200,
+      title: "Confirm your email",
+    });
+    expect(await open("POST", "confirm", await tokenFor("confirm", other))).toMatchObject({
+      status: 200,
+      title: "Email confirmed",
+    });
+    for (const [link, token] of [
+      ["confirm", await tokenFor("unsubscribe")],
+      ["unsubscribe", await tokenFor("confirm")],
+    ] as const) {
+      for (const method of ["GET", "POST"] as const) {
+        expect(await open(method, link, token)).toMatchObject({
+          status: 400,
+          title: "Link not recognised",
+        });
+      }
+    }
+  });
+
+  it("answers a page, with Retry-After, past 30 opens a minute from one address", async () => {
+    const statuses: number[] = [];
+    for (let i = 0; i < 30; i++) {
+      statuses.push((await open("GET", "unsubscribe", "x", "198.51.100.21")).status);
+    }
+    expect(new Set(statuses)).toEqual(new Set([400]));
+    for (const method of ["GET", "POST"] as const) {
+      const refused = await open(method, "confirm", "x", "198.51.100.21");
+      expect(refused).toMatchObject({ status: 429, title: "Too many tries" });
+      expect(refused.headers.get("retry-after")).toBe("60");
+      expect(refused.headers.get("content-type")).toBe("text/html; charset=utf-8");
+    }
   });
 });

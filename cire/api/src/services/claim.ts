@@ -1,6 +1,6 @@
 import {
-  emailSuppressions,
   families,
+  guestAccountLinks,
   guests,
   events,
   guestEvents,
@@ -13,7 +13,7 @@ import { isSafeCssColor } from "@cire/theme";
 import { jsonEachIn } from "@shared/db-utils";
 import { eq, and, asc, count, getTableColumns, inArray, ne, isNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
-import { Effect, Data } from "effect";
+import { Effect, Data, type Types } from "effect";
 
 import { DbService, dbQuery, outerColumn } from "../db";
 import { memberStepOn } from "../lib/account-linking";
@@ -28,19 +28,31 @@ import type { AccountLinkMatchResult } from "../metrics";
 import type {
   AccountLinkState,
   ClaimResponse,
-  MemberEmail,
   OrganiserGuestRow,
   OrganiserHouseholdRow,
   DressSwatch,
+  EventQuestion,
 } from "../schemas/claim";
 import type { ChildrenPolicy, PlusOnePolicy, RunOfShowItem } from "../schemas/import";
 import { decodeCrop, type ImageCrop } from "../schemas/invite";
 import { type LinkFacts, linkStateFor, readLinkFacts } from "./account-link";
-import { bindsSeat } from "./email-suppression";
+import {
+  accountStoppedSeat,
+  ADDRESS_STOP,
+  storedAddressStops,
+  unsubscribedSeat,
+} from "./email-suppression";
 import { eventImagePath, versionFromKey } from "./event-image";
+import { type MemberMail, memberMailColumns, memberMailFrom } from "./guest-email";
 import { inviteFaqService } from "./invite-faq";
 import type { OsnAccountResolver, OsnProfileDisplayResolver } from "./osn-bridge";
-import { isDietaryConsentCurrent, withoutSubmitter } from "./rsvp";
+import { isConsentCurrent, withoutSubmitter } from "./rsvp";
+import {
+  decodeGuestAnswers,
+  decodeGuestQuestions,
+  guestAnswersJson,
+  guestQuestionsJson,
+} from "./rsvp-answers";
 import { runOfShowColumn, runOfShowFrom } from "./run-of-show";
 
 export class InvalidCredentials extends Data.TaggedError("InvalidCredentials") {}
@@ -214,7 +226,7 @@ function buildClaimResponse(
   return Effect.all([buildInvite(family), accountLinkState(family, gate)], {
     concurrency: "unbounded",
   }).pipe(
-    Effect.flatMap(([{ invite, emails }, { state: linkState, facts }]) =>
+    Effect.flatMap(([{ invite, mail }, { state: linkState, facts }]) =>
       Effect.gen(function* () {
         if (
           family.kind === "host" ||
@@ -241,11 +253,10 @@ function buildClaimResponse(
         }
         if (state.match) metricAccountLinkMatch(state.match);
         const { match: _match, ...accountLink } = state;
-        const email = member === null ? undefined : emails.get(member);
         return {
           ...invite,
           accountLink,
-          member: member === null ? null : email ? { guestId: member, email } : { guestId: member },
+          member: member === null ? null : { guestId: member, ...mail.get(member) },
         };
       }),
     ),
@@ -268,7 +279,7 @@ export function singleChoosableMember(
 function buildInvite(family: FamilyRow): Effect.Effect<
   {
     invite: Omit<ClaimResponse, "accountLink">;
-    emails: ReadonlyMap<string, MemberEmail>;
+    mail: ReadonlyMap<string, MemberMail>;
   },
   never,
   DbService
@@ -277,6 +288,11 @@ function buildInvite(family: FamilyRow): Effect.Effect<
     const db = yield* DbService;
 
     const submitter = alias(guests, "submitter");
+    const household = {
+      familyId: sql`${family.id}`,
+      weddingId: outerColumn(weddings.id),
+      tier: outerColumn(weddings.tier),
+    };
     const {
       wedding: [wedding],
       closingRow: [closing],
@@ -291,6 +307,8 @@ function buildInvite(family: FamilyRow): Effect.Effect<
               slug: weddings.slug,
               rsvpDeadline: weddings.rsvpDeadline,
               rsvpDeadlineTimezone: weddings.rsvpDeadlineTimezone,
+              questions: guestQuestionsJson(household).as("asked_questions"),
+              answers: guestAnswersJson(household).as("asked_answers"),
             })
             .from(weddings)
             .where(eq(weddings.id, family.weddingId))
@@ -321,11 +339,12 @@ function buildInvite(family: FamilyRow): Effect.Effect<
               sortOrder: guests.sortOrder,
               plusOneAllowed: guests.plusOneAllowed,
               plusOneOf: guests.plusOneOfGuestId,
-              email: guests.email,
-              emailSource: guests.emailSource,
+              ...memberMailColumns,
               eventId: guestEvents.eventId,
             })
             .from(guests)
+            .innerJoin(families, eq(families.id, guests.familyId))
+            .leftJoin(guestAccountLinks, eq(guestAccountLinks.guestId, guests.id))
             .leftJoin(guestEvents, eq(guestEvents.guestId, guests.id))
             .where(eq(guests.familyId, family.id))
             .orderBy(asc(guests.sortOrder))
@@ -355,6 +374,14 @@ function buildInvite(family: FamilyRow): Effect.Effect<
       { concurrency: "unbounded" },
     );
     const slug = wedding?.slug ?? family.weddingId;
+    const questions = decodeGuestQuestions(wedding?.questions ?? null);
+    const answers = decodeGuestAnswers(wedding?.answers ?? null);
+    const questionsByEvent = new Map<string, EventQuestion[]>();
+    for (const { eventId, ...question } of questions ?? []) {
+      const ofEvent = questionsByEvent.get(eventId) ?? [];
+      ofEvent.push(question);
+      questionsByEvent.set(eventId, ofEvent);
+    }
 
     const memberMap = new Map<
       string,
@@ -369,13 +396,11 @@ function buildInvite(family: FamilyRow): Effect.Effect<
       }
     >();
     const eventIds = new Set<string>();
-    const emails = new Map<string, MemberEmail>();
+    const mail = new Map<string, MemberMail>();
     for (const row of guestRows) {
       let member = memberMap.get(row.guestId);
       if (!member) {
-        if (row.email !== null && row.emailSource !== null) {
-          emails.set(row.guestId, { address: row.email, source: row.emailSource });
-        }
+        mail.set(row.guestId, memberMailFrom(row));
         member = {
           guestId: row.guestId,
           firstName: row.firstName,
@@ -418,7 +443,7 @@ function buildInvite(family: FamilyRow): Effect.Effect<
       if (malformed) {
         yield* Effect.logWarning(`malformed dress_code_palette`, { eventId: e.id });
       }
-      eventList.push({
+      const summary: Types.Mutable<ClaimResponse["events"][number]> = {
         id: e.id,
         name: e.name,
         description: e.description,
@@ -442,7 +467,9 @@ function buildInvite(family: FamilyRow): Effect.Effect<
         sortOrder: e.sortOrder ?? 0,
         imageUrl: eventImageUrl(slug, e.id, e.eventImageKey),
         imageCrop: eventImageCrop(e.eventImageKey, e.eventImageCrop),
-      });
+      };
+      if (questions !== undefined) summary.questions = questionsByEvent.get(e.id) ?? [];
+      eventList.push(summary);
     }
     eventList.sort((a, b) => a.sortOrder - b.sortOrder);
 
@@ -473,7 +500,7 @@ function buildInvite(family: FamilyRow): Effect.Effect<
               ? { guestId: submittedByGuestId, firstName: submittedByFirstName }
               : null,
           dietaryPresets: parsePresets(row.dietaryPresets),
-          dietaryConsentCurrent: isDietaryConsentCurrent({
+          consentCurrent: isConsentCurrent({
             version: dietaryConsentVersion,
             source: consentSource,
             isPlusOne: (memberMap.get(row.guestId)?.plusOneOf ?? null) !== null,
@@ -496,7 +523,7 @@ function buildInvite(family: FamilyRow): Effect.Effect<
         entries: faqEntries,
       },
     };
-    return { invite, emails };
+    return { invite: answers === undefined ? invite : { ...invite, answers }, mail };
   });
 }
 
@@ -698,52 +725,40 @@ export const claimService = {
             deactivatedAt: families.deactivatedAt,
             email: guests.email,
             emailSource: guests.emailSource,
-            emailOptedOut:
-              sql<number>`exists (select 1 from ${emailSuppressions} where ${emailSuppressions.weddingId} = ${outerColumn(families.weddingId)} and ${emailSuppressions.emailHash} = ${outerColumn(guests.emailHash)} and ${bindsSeat(outerColumn(guests.id))})`.mapWith(
+            mailStops: sql<number>`${storedAddressStops}`.mapWith(Number),
+            unsubscribedAway:
+              sql<number>`(${unsubscribedSeat(sql`0`)} or (${guests.emailHash} is null and ${accountStoppedSeat}))`.mapWith(
                 Number,
               ),
-            eventId: guestEvents.eventId,
+            events: sql<string>`(select json_group_array(${guestEvents.eventId}) from ${guestEvents} where ${guestEvents.guestId} = ${guests.id})`,
           })
           .from(guests)
           .innerJoin(families, eq(guests.familyId, families.id))
-          .leftJoin(guestEvents, eq(guestEvents.guestId, guests.id))
           .where(and(eq(families.weddingId, weddingId), ne(families.kind, "host")))
           .orderBy(asc(guests.sortOrder))
           .all(),
       );
 
-      const byGuest = new Map<
-        string,
-        Omit<{ -readonly [K in keyof OrganiserGuestRow]: OrganiserGuestRow[K] }, "events"> & {
-          events: string[];
-        }
-      >();
-      for (const row of rows) {
-        let entry = byGuest.get(row.guestId);
-        if (!entry) {
-          entry = {
-            guestId: row.guestId,
-            familyId: row.familyId,
-            publicId: row.publicId,
-            familyName: row.familyName,
-            firstName: row.firstName,
-            lastName: row.lastName,
-            nickname: row.nickname,
-            events: [],
-            plusOneAllowed: row.plusOneAllowed,
-            plusOneOf: row.plusOneOf,
-            codeSharedAt: row.codeSharedAt === null ? null : row.codeSharedAt.getTime(),
-            firstOpenedAt: row.firstOpenedAt === null ? null : row.firstOpenedAt.getTime(),
-            deactivatedAt: row.deactivatedAt === null ? null : row.deactivatedAt.getTime(),
-            email: row.email,
-            emailSource: row.email === null ? null : row.emailSource,
-            emailOptedOut: Boolean(row.emailOptedOut),
-          };
-          byGuest.set(row.guestId, entry);
-        }
-        if (row.eventId !== null) entry.events.push(row.eventId);
-      }
-      return Array.from(byGuest.values());
+      return rows.map((row) => ({
+        guestId: row.guestId,
+        familyId: row.familyId,
+        publicId: row.publicId,
+        familyName: row.familyName,
+        firstName: row.firstName,
+        lastName: row.lastName,
+        nickname: row.nickname,
+        events: (JSON.parse(row.events) as string[]).toSorted(),
+        plusOneAllowed: row.plusOneAllowed,
+        plusOneOf: row.plusOneOf,
+        codeSharedAt: row.codeSharedAt === null ? null : row.codeSharedAt.getTime(),
+        firstOpenedAt: row.firstOpenedAt === null ? null : row.firstOpenedAt.getTime(),
+        deactivatedAt: row.deactivatedAt === null ? null : row.deactivatedAt.getTime(),
+        email: row.email,
+        emailSource: row.email === null ? null : row.emailSource,
+        emailOptedOut: (row.mailStops & ADDRESS_STOP.optedOut) !== 0,
+        emailUnsubscribed:
+          row.unsubscribedAway === 1 || (row.mailStops & ADDRESS_STOP.unsubscribedShown) !== 0,
+      }));
     }).pipe(Effect.withSpan("cire.claim.getAllGuests"));
   },
 

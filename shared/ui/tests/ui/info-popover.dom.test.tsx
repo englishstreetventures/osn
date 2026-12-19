@@ -4,14 +4,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Dialog, DialogContent } from "../../src/ui/dialog";
 import { InfoPopover } from "../../src/ui/info-popover";
 
-async function flushAriaHiding() {
-  for (let i = 0; i < 3; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+async function flushHiding() {
+  for (let i = 0; i < 10; i++) await new Promise((resolve) => setTimeout(resolve, 20));
 }
 
-function ariaHiddenAncestors(node: HTMLElement): string[] {
+function hiddenAncestors(node: HTMLElement): string[] {
   const hidden: string[] = [];
   for (let el: HTMLElement | null = node; el && el !== document.body; el = el.parentElement) {
-    if (el.getAttribute("aria-hidden") === "true") hidden.push(el.tagName);
+    if (el.getAttribute("aria-hidden") === "true" || el.inert) hidden.push(el.tagName);
   }
   return hidden;
 }
@@ -35,9 +35,7 @@ describe("InfoPopover", () => {
     fireEvent.click(trigger);
 
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
-    const panel = screen.getByText("Toggle me");
-    expect(panel.hasAttribute("data-expanded")).toBe(false);
-    expect(panel.hasAttribute("data-closed")).toBe(true);
+    await waitFor(() => expect(screen.queryByText("Toggle me")).toBeNull());
   });
 
   it("dismisses on Escape key", async () => {
@@ -51,9 +49,7 @@ describe("InfoPopover", () => {
     fireEvent.keyDown(document, { key: "Escape" });
 
     await waitFor(() => expect(trigger.getAttribute("aria-expanded")).toBe("false"));
-    const panel = screen.getByText("Press Escape");
-    expect(panel.hasAttribute("data-expanded")).toBe(false);
-    expect(panel.hasAttribute("data-closed")).toBe(true);
+    await waitFor(() => expect(screen.queryByText("Press Escape")).toBeNull());
   });
 
   it("is reachable by keyboard: enabled and left in the natural tab order", () => {
@@ -65,18 +61,22 @@ describe("InfoPopover", () => {
 
   it("stays in the accessibility tree when opened inside a modal dialog", async () => {
     render(() => (
-      <Dialog open>
-        <DialogContent>
-          <InfoPopover body="Readable inside a dialog" />
-        </DialogContent>
-      </Dialog>
+      <>
+        <button type="button">Behind</button>
+        <Dialog open>
+          <DialogContent>
+            <InfoPopover body="Readable inside a dialog" />
+          </DialogContent>
+        </Dialog>
+      </>
     ));
 
     fireEvent.click(screen.getByLabelText("More info"));
     const panel = await screen.findByText("Readable inside a dialog");
-    await flushAriaHiding();
+    await flushHiding();
 
-    expect(ariaHiddenAncestors(panel)).toEqual([]);
+    expect(hiddenAncestors(screen.getByText("Behind"))).not.toEqual([]);
+    expect(hiddenAncestors(panel)).toEqual([]);
   });
 
   it("does not submit the form it sits inside", async () => {

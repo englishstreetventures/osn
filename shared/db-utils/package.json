@@ -1,6 +1,6 @@
 {
   "name": "@shared/db-utils",
-  "version": "0.15.2",
+  "version": "0.16.0",
   "private": true,
   "type": "module",
   "author": "English Street Ventures Pty Ltd",
@@ -25,11 +25,12 @@
   },
   "dependencies": {
     "@effect/sql-d1": "4.1.7",
+    "@shared/temporal": "workspace:*",
     "drizzle-orm": "1.0.0-rc.6",
     "effect": "4.1.7"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "5.20261128.1",
+    "@cloudflare/workers-types": "5.20261201.1",
     "@shared/typescript-config": "workspace:*",
     "vitest": "5.1.2"
   }

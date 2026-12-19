@@ -2,6 +2,7 @@
  * genre: editorial · theme: cire house, two ramps · scope: app shell
  * contrast: asserted in tokens.test.ts · motion: cut (CSS only) · nav: one-row bar
  */
+@import "@ui-sdk/core/layer.css";
 @import "tailwindcss";
 @import "@shared/toast/toast.css";
 @import "@shared/design-tokens/tokens.css";
@@ -20,6 +21,12 @@
 /* Nor the shared `Dialog`: no page here draws it (cire's dialogs are `Modal`).
    A page that draws `Dialog` needs this line gone. */
 @source not "../../../../shared/ui/src/ui/dialog.tsx";
+/* Nor `Modal`'s header, title, close and footer parts: no page here draws
+   them. A page that draws one needs this line gone. */
+@source not "../../../../shared/ui/src/ui/modal-parts.tsx";
+/* Nor `@shared/ui`'s `Tabs`: no page here draws it (cire's tabs are
+   `SegmentedTabs`). A page that draws `Tabs` needs this line gone. */
+@source not "../../../../shared/ui/src/ui/tabs.tsx";
 
 /* ── The two ramps ──────────────────────────────────────────────────────────
  * Lifted wholesale from `cire/host`, deliberately value-for-value. The

@@ -2,6 +2,7 @@ import { it, expect, describe } from "@effect/vitest";
 import { recoveryCodes } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import { hashRecoveryCode } from "@shared/crypto";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { beforeAll } from "vitest";
@@ -450,7 +451,7 @@ describe("peppered recovery code hashing and legacy read compatibility", () => {
         const profile = yield* svc.registerProfile("legacy-rc@example.com", "legacyrc");
         const legacy64 = "abcd-1234-5678-ef00";
         const legacy128 = "0123-4567-89ab-cdef-fedc-ba98-7654-3210";
-        const nowSec = Math.floor(Date.now() / 1000);
+        const nowSec = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
         const { db } = yield* Db;
         yield* Effect.promise(() =>
           db.insert(recoveryCodes).values([

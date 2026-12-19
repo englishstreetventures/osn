@@ -38,23 +38,25 @@ interface GoldFill {
   labels: string[];
 }
 
-function goldFills(): GoldFill[] {
-  return sourceFiles(SRC).flatMap((path) => {
-    const file = path.slice(SRC.length + 1).replaceAll("\\", "/");
-    return strings(stripComments(readFileSync(path, "utf8"))).flatMap((classes) => {
-      const tokens = classes.split(/\s+/);
-      return tokens.flatMap((token) => {
-        const match = GOLD_FILL.exec(token);
-        if (!match) return [];
-        const variant = match[1] ?? "";
-        const labels = tokens.filter(
-          (t) => t.startsWith(`${variant}text-`) && !t.slice(variant.length + 5).includes(":"),
-        );
-        return [{ file, variant, labels }];
-      });
+function goldFillsIn(file: string, source: string): GoldFill[] {
+  return strings(stripComments(source)).flatMap((classes) => {
+    const tokens = classes.split(/\s+/);
+    return tokens.flatMap((token) => {
+      const match = GOLD_FILL.exec(token);
+      if (!match) return [];
+      const variant = match[1] ?? "";
+      const labels = tokens.filter(
+        (t) => t.startsWith(`${variant}text-`) && !t.slice(variant.length + 5).includes(":"),
+      );
+      return [{ file, variant, labels }];
     });
   });
 }
+
+const goldFills = (): GoldFill[] =>
+  sourceFiles(SRC).flatMap((path) =>
+    goldFillsIn(path.slice(SRC.length + 1).replaceAll("\\", "/"), readFileSync(path, "utf8")),
+  );
 
 describe("labels on a gold fill", () => {
   it("never writes the page colour on gold, in any state", () => {
@@ -70,9 +72,10 @@ describe("labels on a gold fill", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("finds the gold fills it is meant to be checking", () => {
-    const fills = goldFills();
-    expect(fills.length).toBeGreaterThanOrEqual(2);
-    expect(new Set(fills.map((f) => f.variant))).toEqual(new Set(["", "hover:"]));
+  it("finds the gold fills it is meant to be checking, in any state", () => {
+    expect(goldFills().map((fill) => fill.file)).toContain("components/EventCard.tsx");
+    expect(
+      goldFillsIn("a.tsx", 'class="text-gold-ink hover:bg-gold hover:text-bg focus:text-on-gold"'),
+    ).toEqual([{ file: "a.tsx", variant: "hover:", labels: ["hover:text-bg"] }]);
   });
 });

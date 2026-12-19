@@ -11,11 +11,11 @@ const avatar = readFileSync(
 
 describe("person-avatar.tsx", () => {
   it("loads no menu library", () => {
-    expect(source).not.toMatch(/@kobalte/);
+    expect(source).not.toMatch(/@ui-sdk\/solid\/menu|ui\/dropdown-menu/);
     expect(source.match(/from "([^"]+)"/g)).toEqual([
       'from "@shared/ui/ui/avatar"',
       'from "solid-js"',
     ]);
-    expect(avatar).not.toMatch(/@kobalte/);
+    expect(avatar).not.toMatch(/@ui-sdk\/solid\/menu|ui\/dropdown-menu/);
   });
 });

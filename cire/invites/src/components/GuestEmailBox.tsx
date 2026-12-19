@@ -6,8 +6,8 @@ import { Notice } from "@shared/ui/ui/notice";
 import { createEffect, createSignal, createUniqueId, Show } from "solid-js";
 
 import { moveFocus, pressedByPointer } from "./quiet-focus";
-import type { FamilyMember, MemberEmail } from "./types";
-import { readEmail } from "./utils";
+import type { FamilyMember, MemberMail } from "./types";
+import { readMail } from "./utils";
 
 /**
  * "Wedding emails": the chosen member gives, corrects or removes their own
@@ -26,6 +26,28 @@ import { readEmail } from "./utils";
  * which the guest can put back: the API takes that save alone, since a removal
  * would otherwise be final for anyone holding the household code.
  *
+ * With no address stored the box is a form, and shows the address in its place
+ * as soon as one is.
+ *
+ * The box says only what is so wherever the address is read. While emails to
+ * it are stopped it says that and offers "Start emails again": the same save,
+ * of the same address, with the consent box ticked afresh, before the deadline
+ * and after it. When someone else in the household made the stop, the save
+ * does not undo it, and the note says who can.
+ *
+ * An unsubscribe, from the link in an email, takes the address off the seat:
+ * the form says so, and what adding it again does. No save lifts one. An
+ * unsubscribed address that is given again offers the same button, and what
+ * follows is an email asking it to confirm, which the box says. After the
+ * deadline that form still stands, since the API takes the address back; it
+ * refuses any other, and the box says why.
+ *
+ * While the member's musubi account is linked, the box says the emails go to
+ * that account; it knows no more than the API tells the household, which is
+ * neither the account's address nor whether its emails are stopped. A stop or
+ * an unsubscribe made in another household is not told either, so a plain
+ * address is said to be for the emails, never that they will come.
+ *
  * Purely additive, like the account-link box: a failure says so in the box and
  * never touches the invite around it. Its buttons are named for the address
  * and never contain "Save", so they never collide with the RSVP sheet's.
@@ -41,10 +63,10 @@ interface GuestEmailBoxProps {
   apiUrl: string;
   /** The household member this session chose. */
   member: FamilyMember;
-  /** Their stored address, or null for none. */
-  email: MemberEmail | null;
-  /** The address changed on the server: store it on the page. */
-  onChange: (email: MemberEmail | null) => void;
+  /** Their stored address, and where their wedding emails go. */
+  mail: MemberMail;
+  /** The address, or where its emails go, changed on the server: store it on the page. */
+  onChange: (mail: MemberMail) => void;
   /** The server holds no member, or another one: ask "Who are you?" again. */
   onMemberRequired: () => void;
   /**
@@ -66,16 +88,45 @@ const REMOVED_HOSTS_NOTE =
 const REMOVED_HOSTS_NOTE_CLOSED = "Removed. Your hosts won’t email that address about the wedding.";
 const CLOSED_NOTE = "RSVPs have closed, so we can’t take a new email address.";
 const REMOVED_OWN_NOTE = "Removed. We’ve deleted that address from your invitation.";
+const STARTED_NOTE =
+  "You’ve asked for wedding emails to this address again. We may email you first to confirm it.";
+const UNSUBSCRIBED_NOTE =
+  "We’ll ask you by email to confirm this address. No other wedding email comes to it until you do.";
+const UNSUBSCRIBED_AWAY =
+  "These emails were stopped from a link in one, so we deleted your address. If you want them again, add it here. We’ll then ask you by email to confirm it.";
+const TAKES_BACK_ONLY = "RSVPs have closed, so we can only take back the address you had.";
+const STILL_STOPPED_NOTE =
+  "These emails are still stopped. Someone else on your invitation stopped them. They can start them again under their own name";
+const TO_ACCOUNT =
+  "While your musubi account is linked, any wedding emails go to its email address.";
 
-function blockedReason(address: "empty" | "invalid" | "valid", consented: boolean): string | null {
+function blockedReason(
+  address: "empty" | "invalid" | "valid",
+  consented: boolean,
+  toDo = "To save",
+): string | null {
   const fix =
     address === "empty"
       ? "enter your email address"
       : address === "invalid"
         ? "check your email address"
         : null;
-  if (fix === null) return consented ? null : "To save, tick the box above.";
-  return consented ? `To save, ${fix}.` : `To save, ${fix} and tick the box above.`;
+  if (fix === null) return consented ? null : `${toDo}, tick the box above.`;
+  return consented ? `${toDo}, ${fix}.` : `${toDo}, ${fix} and tick the box above.`;
+}
+
+function aboutStored({ email, delivery }: MemberMail, closed: boolean): string {
+  if (delivery === "account") {
+    return `${TO_ACCOUNT} We use this one only if we have none for that account.`;
+  }
+  if (delivery === "stopped") return "Wedding emails to it are stopped.";
+  if (delivery === "unsubscribed") {
+    return "It was unsubscribed from these emails, so it gets none until you confirm it by email.";
+  }
+  if (email?.source === "guest") return "It is for your hosts’ emails about the wedding.";
+  return closed
+    ? "Remove it to stop wedding emails to it."
+    : "Change it if it’s wrong, or remove it to stop wedding emails to it.";
 }
 
 async function refusalOf(
@@ -95,7 +146,7 @@ export function GuestEmailBox(props: GuestEmailBoxProps) {
   const invalidId = createUniqueId();
   const reasonId = createUniqueId();
   const errorId = createUniqueId();
-  const [editing, setEditing] = createSignal(props.email === null);
+  const [form, setForm] = createSignal<"address" | "restart" | null>(null);
   const [draft, setDraft] = createSignal("");
   const [consent, setConsent] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
@@ -104,6 +155,13 @@ export function GuestEmailBox(props: GuestEmailBoxProps) {
   const [serverClosed, setServerClosed] = createSignal(false);
   const [removedAddress, setRemovedAddress] = createSignal<string | null>(null);
   const isClosed = () => props.closed === true || serverClosed();
+  const restarting = () => form() === "restart";
+  const unsubscribedAway = () =>
+    props.mail.delivery === "unsubscribed" && props.mail.email === null;
+  const formStands = () =>
+    !isClosed() || restarting() || removedAddress() !== null || unsubscribedAway();
+  const stored = () =>
+    restarting() || (form() === "address" && !isClosed()) ? null : props.mail.email;
   const status = () =>
     note() !== ""
       ? isClosed()
@@ -117,7 +175,8 @@ export function GuestEmailBox(props: GuestEmailBoxProps) {
 
   const address = (): "empty" | "invalid" | "valid" =>
     draft().trim() === "" ? "empty" : parseGuestEmail(draft()) === null ? "invalid" : "valid";
-  const blocked = () => blockedReason(address(), consent());
+  const blocked = () =>
+    blockedReason(address(), consent(), restarting() ? "To start them" : undefined);
   const showInvalid = () => touched() && address() === "invalid";
   const refused = () => error() === INVALID_ADDRESS;
   const describedBy = () =>
@@ -131,26 +190,35 @@ export function GuestEmailBox(props: GuestEmailBoxProps) {
     queueMicrotask(() => moveFocus(target(), quiet));
 
   createEffect(isClosed, (closed, was) => {
-    if (!closed || was !== false) return;
+    if (!closed || was !== false || restarting() || unsubscribedAway()) return;
     const active = document.activeElement;
     if (active === null || active === document.body || section?.contains(active)) {
       moveFocus(heading, false);
     }
   });
 
-  function startEditing() {
-    setDraft(props.email?.address ?? "");
+  function open(next: "address" | "restart") {
+    setDraft(props.mail.email?.address ?? "");
     setConsent(false);
     setTouched(false);
     setError(null);
-    setEditing(true);
+    setNote("");
+    setForm(next);
     focusAfterRender(() => input);
+  }
+
+  function showStored(quiet = false) {
+    setForm(null);
+    focusAfterRender(() => heading, quiet);
   }
 
   async function save(e: SubmitEvent) {
     e.preventDefault();
     if (blocked() !== null) setTouched(true);
     if (blocked() !== null || busy()) return;
+    const restart = restarting();
+    const stillStopped = () =>
+      `${STILL_STOPPED_NOTE}${isClosed() ? "." : ", or you can use a different address."}`;
     setBusy(true);
     setError(null);
     setNote("");
@@ -174,6 +242,12 @@ export function GuestEmailBox(props: GuestEmailBoxProps) {
         if (refusal === "closed") {
           setServerClosed(true);
           setRemovedAddress(null);
+          if (restart) {
+            setNote(stillStopped());
+            showStored();
+          } else if (unsubscribedAway()) {
+            setError(TAKES_BACK_ONLY);
+          }
           return;
         }
         setError(
@@ -185,13 +259,13 @@ export function GuestEmailBox(props: GuestEmailBoxProps) {
         );
         return;
       }
-      const body: unknown = await res.json().catch(() => null);
-      const saved =
-        typeof body === "object" && body !== null && "email" in body ? readEmail(body.email) : null;
+      const saved = readMail(await res.json().catch(() => null));
       props.onChange(saved);
       setRemovedAddress(null);
-      setEditing(false);
-      focusAfterRender(() => heading);
+      if (saved.delivery === "stopped") setNote(stillStopped());
+      else if (saved.delivery === "unsubscribed") setNote(UNSUBSCRIBED_NOTE);
+      else if (restart) setNote(STARTED_NOTE);
+      showStored();
     } catch {
       setError("Couldn’t save your email. Please try again.");
     } finally {
@@ -201,8 +275,8 @@ export function GuestEmailBox(props: GuestEmailBoxProps) {
 
   async function remove(quiet = false) {
     if (busy()) return;
-    const hostsAdded = props.email?.source === "organiser_attested";
-    const removed = props.email?.address ?? null;
+    const hostsAdded = props.mail.email?.source === "organiser_attested";
+    const removed = props.mail.email?.address ?? null;
     setBusy(true);
     setError(null);
     try {
@@ -220,7 +294,10 @@ export function GuestEmailBox(props: GuestEmailBoxProps) {
         setError("Couldn’t remove your email. Please try again.");
         return;
       }
-      props.onChange(null);
+      props.onChange({
+        email: null,
+        delivery: props.mail.delivery === "account" ? "account" : null,
+      });
       setNote(
         hostsAdded
           ? isClosed()
@@ -232,8 +309,7 @@ export function GuestEmailBox(props: GuestEmailBoxProps) {
       setDraft(isClosed() && removed !== null ? removed : "");
       setConsent(false);
       setTouched(false);
-      setEditing(true);
-      focusAfterRender(() => heading, quiet);
+      showStored(quiet);
     } catch {
       setError("Couldn’t remove your email. Please try again.");
     } finally {
@@ -259,22 +335,24 @@ export function GuestEmailBox(props: GuestEmailBoxProps) {
         class={[
           "text-text-muted text-ui-sm leading-ui-normal block font-light",
           {
-            "mb-3":
-              status() !== "" && (!isClosed() || props.email !== null || removedAddress() !== null),
+            "mb-3": status() !== "" && (formStands() || props.mail.email !== null),
           },
         ]}
       >
         {status()}
       </output>
       <Show
-        when={(isClosed() || !editing()) && props.email}
+        when={stored()}
         fallback={
-          <Show when={!isClosed() || removedAddress() !== null}>
+          <Show when={formStands()}>
             <form class="flex flex-col gap-3" onSubmit={(e) => void save(e)}>
-              <Show when={note() === ""}>
+              <Show when={note() === "" && !restarting()}>
                 <p class="text-text-muted text-ui-sm leading-ui-normal font-light">
-                  Optional. Add your email so your hosts can send you news about the wedding through
-                  Cire.
+                  {props.mail.delivery === "account"
+                    ? `${TO_ACCOUNT} An address you add here is used only if we have none for that account.`
+                    : unsubscribedAway()
+                      ? UNSUBSCRIBED_AWAY
+                      : "Optional. Add your email so your hosts can send you news about the wedding through Cire."}
                 </p>
               </Show>
               <div>
@@ -297,7 +375,7 @@ export function GuestEmailBox(props: GuestEmailBoxProps) {
                   name="email"
                   autocomplete="email"
                   spellcheck="false"
-                  readonly={isClosed()}
+                  readonly={restarting() || (isClosed() && !unsubscribedAway())}
                   disabled={busy()}
                   aria-invalid={showInvalid() || refused() ? "true" : undefined}
                   aria-describedby={describedBy()}
@@ -347,20 +425,19 @@ export function GuestEmailBox(props: GuestEmailBoxProps) {
                 >
                   {busy()
                     ? "Saving…"
-                    : props.email
-                      ? "Use this email"
-                      : isClosed()
-                        ? "Put it back"
-                        : "Add email"}
+                    : restarting()
+                      ? "Start emails again"
+                      : props.mail.email
+                        ? "Use this email"
+                        : isClosed()
+                          ? "Put it back"
+                          : "Add email"}
                 </Button>
-                <Show when={props.email}>
+                <Show when={props.mail.email}>
                   <Button
                     variant="touchLink"
                     type="button"
-                    onClick={(e) => {
-                      setEditing(false);
-                      focusAfterRender(() => heading, pressedByPointer(e));
-                    }}
+                    onClick={(e) => showStored(pressedByPointer(e))}
                     disabled={busy()}
                   >
                     Keep it as it is
@@ -378,19 +455,33 @@ export function GuestEmailBox(props: GuestEmailBoxProps) {
           </Show>
         }
       >
-        {(stored) => (
+        {(address) => (
           <div class="flex flex-col gap-3">
-            <p class="text-text text-ui-base font-light break-all">{stored().address}</p>
+            <p class="text-text text-ui-base font-light break-all">{address().address}</p>
             <p class="text-text-muted text-ui-sm leading-ui-normal font-light">
-              {stored().source === "guest"
-                ? "You added this. Your hosts can email you about the wedding here."
-                : isClosed()
-                  ? "Your hosts added this. Remove it to stop wedding emails to it."
-                  : "Your hosts added this. Change it if it’s wrong, or remove it to stop wedding emails to it."}
+              {address().source === "guest" ? "You added this. " : "Your hosts added this. "}
+              {aboutStored(props.mail, isClosed())}
             </p>
             <span class="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <Show
+                when={props.mail.delivery === "stopped" || props.mail.delivery === "unsubscribed"}
+              >
+                <Button
+                  variant="touchLink"
+                  type="button"
+                  onClick={() => open("restart")}
+                  disabled={busy()}
+                >
+                  Start emails again
+                </Button>
+              </Show>
               <Show when={!isClosed()}>
-                <Button variant="touchLink" type="button" onClick={startEditing} disabled={busy()}>
+                <Button
+                  variant="touchLink"
+                  type="button"
+                  onClick={() => open("address")}
+                  disabled={busy()}
+                >
                   Change email
                 </Button>
               </Show>

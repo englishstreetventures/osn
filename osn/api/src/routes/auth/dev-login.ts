@@ -7,6 +7,7 @@ import { sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { Elysia, t } from "elysia";
 
+import { now, toDbDate } from "../../lib/clock";
 import type { AuthRouteContext } from "./context";
 import { toTokenResponseCookieOnly } from "./context";
 import { errorResponse, publicProfile, tokenResponse } from "./response-schemas";
@@ -63,7 +64,7 @@ export interface DevLoginConfig {
 
 const provision = Effect.gen(function* () {
   const { db } = yield* Db;
-  const now = new Date();
+  const ts = toDbDate(now());
   yield* Effect.tryPromise(() =>
     commitBatch(db, [
       db
@@ -72,8 +73,8 @@ const provision = Effect.gen(function* () {
           id: DEV_PRINCIPAL.accountId,
           email: DEV_PRINCIPAL.email,
           passkeyUserId: DEV_PRINCIPAL.passkeyUserId,
-          createdAt: now,
-          updatedAt: now,
+          createdAt: ts,
+          updatedAt: ts,
         })
         .onConflictDoNothing(),
       db
@@ -84,8 +85,8 @@ const provision = Effect.gen(function* () {
           handle: DEV_PRINCIPAL.handle,
           displayName: DEV_PRINCIPAL.displayName,
           isDefault: sql<boolean>`(NOT EXISTS (SELECT 1 FROM ${users} WHERE ${users.accountId} = ${DEV_PRINCIPAL.accountId} AND ${users.isDefault} = 1))`,
-          createdAt: now,
-          updatedAt: now,
+          createdAt: ts,
+          updatedAt: ts,
         })
         .onConflictDoNothing(),
       db
@@ -95,8 +96,8 @@ const provision = Effect.gen(function* () {
           handle: DEV_PRINCIPAL.organisationHandle,
           name: DEV_PRINCIPAL.organisationName,
           ownerId: DEV_PRINCIPAL.profileId,
-          createdAt: now,
-          updatedAt: now,
+          createdAt: ts,
+          updatedAt: ts,
         })
         .onConflictDoNothing(),
       db
@@ -106,7 +107,7 @@ const provision = Effect.gen(function* () {
           organisationId: DEV_PRINCIPAL.organisationId,
           profileId: DEV_PRINCIPAL.profileId,
           role: "admin",
-          createdAt: now,
+          createdAt: ts,
         })
         .onConflictDoNothing(),
     ]),
@@ -124,7 +125,7 @@ const ensurePasskey = Effect.gen(function* () {
         credentialId: DEV_PRINCIPAL.passkeyCredentialId,
         publicKey: "AAAA",
         counter: 0,
-        createdAt: new Date(),
+        createdAt: toDbDate(now()),
         label: "Dev sign-in (no device)",
         provenanceAmr: "webauthn",
       })
@@ -242,9 +243,27 @@ export function createDevLoginRoutes(ctx: AuthRouteContext, config: DevLoginConf
   return new Elysia({ prefix: "/dev" })
     .get(
       "/login",
-      ({ query, set }) => {
+      {
+        query: t.Object({ return_to: t.Optional(t.String()) }),
+        response: {
+          200: t.String(),
+          400: errorResponse,
+          422: errorResponse,
+        },
+        detail: {
+          summary: "Dev sign-in form (local + dev tiers only)",
+          description:
+            "A page with a form that posts the dev secret to /dev/login/form. The secret never appears in a URL.",
+          tags: ["Auth"],
+        },
+      },
+      ({ query, set, request }) => {
         set.headers["referrer-policy"] = "no-referrer";
         set.headers["cache-control"] = "no-store";
+        if (new URL(request.url).searchParams.has("secret")) {
+          set.status = 422;
+          return { error: "secret_in_url" };
+        }
         const returnTo = query.return_to ?? "";
         if (returnTo && !returnToAllowed(returnTo, config.allowedReturnOrigins)) {
           set.status = 400;
@@ -256,22 +275,26 @@ export function createDevLoginRoutes(ctx: AuthRouteContext, config: DevLoginConf
           `default-src 'none'; style-src 'unsafe-inline'; form-action ${formActions}`;
         return devLoginPage(returnTo);
       },
-      {
-        query: t.Object({ return_to: t.Optional(t.String()) }),
-        response: {
-          200: t.String(),
-          400: errorResponse,
-        },
-        detail: {
-          summary: "Dev sign-in form (local + dev tiers only)",
-          description:
-            "A page with a form that posts the dev secret to /dev/login/form. The secret never appears in a URL.",
-          tags: ["Auth"],
-        },
-      },
     )
     .post(
       "/login/form",
+      {
+        body: t.Object({ secret: t.String(), return_to: t.Optional(t.String()) }),
+        response: {
+          200: t.Object({ session: tokenResponse, profile: publicProfile }),
+          302: t.String(),
+          400: errorResponse,
+          401: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
+        },
+        detail: {
+          summary: "Dev sign-in, from the form (local + dev tiers only)",
+          description:
+            "Mints a real OSN session for the fixed dev principal and, when return_to is allowlisted, redirects there with the cookie set.",
+          tags: ["Auth"],
+        },
+      },
       async ({ body, headers, set, server, request }) => {
         try {
           set.headers["referrer-policy"] = "no-referrer";
@@ -299,26 +322,24 @@ export function createDevLoginRoutes(ctx: AuthRouteContext, config: DevLoginConf
           return errBody;
         }
       },
+    )
+    .post(
+      "/login",
       {
-        body: t.Object({ secret: t.String(), return_to: t.Optional(t.String()) }),
+        body: t.Object({ secret: t.String() }),
         response: {
           200: t.Object({ session: tokenResponse, profile: publicProfile }),
-          302: t.String(),
-          400: errorResponse,
           401: errorResponse,
           429: errorResponse,
           500: errorResponse,
         },
         detail: {
-          summary: "Dev sign-in, from the form (local + dev tiers only)",
+          summary: "Dev sign-in, POST form (needs an Origin header)",
           description:
-            "Mints a real OSN session for the fixed dev principal and, when return_to is allowlisted, redirects there with the cookie set.",
+            "Same session as the GET form. The origin guard rejects a POST without an allowlisted Origin header, so callers from a shell should use GET.",
           tags: ["Auth"],
         },
       },
-    )
-    .post(
-      "/login",
       async ({ body, headers, set, server, request }) => {
         try {
           set.headers["referrer-policy"] = "no-referrer";
@@ -334,21 +355,6 @@ export function createDevLoginRoutes(ctx: AuthRouteContext, config: DevLoginConf
           set.status = status;
           return errBody;
         }
-      },
-      {
-        body: t.Object({ secret: t.String() }),
-        response: {
-          200: t.Object({ session: tokenResponse, profile: publicProfile }),
-          401: errorResponse,
-          429: errorResponse,
-          500: errorResponse,
-        },
-        detail: {
-          summary: "Dev sign-in, POST form (needs an Origin header)",
-          description:
-            "Same session as the GET form. The origin guard rejects a POST without an allowlisted Origin header, so callers from a shell should use GET.",
-          tags: ["Auth"],
-        },
       },
     );
 }

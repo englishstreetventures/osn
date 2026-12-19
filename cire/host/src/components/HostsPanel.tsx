@@ -771,17 +771,13 @@ export default function HostsPanel(props: HostsPanelProps) {
       <Show when={canManage() && atLimit() ? peopleLimit() : null}>
         {(limit) => (
           <div ref={limitNotice} tabindex="-1">
-            <Notice tone="info" alert={limitJustReached()}>
-              <div class="flex flex-col gap-3">
-                <p>
-                  {peopleLimitMessage(limit())}
-                  {canAddSecondOwner()
-                    ? " You can still add a second owner: the first two owners don't count."
-                    : ""}
-                </p>
+            <Notice
+              tone="info"
+              alert={limitJustReached()}
+              action={
                 <Show when={upgradeTierFor(limit())}>
                   {(tier) => (
-                    <div>
+                    <div class="mt-3">
                       <Button
                         variant="primary"
                         size="sm"
@@ -793,7 +789,14 @@ export default function HostsPanel(props: HostsPanelProps) {
                     </div>
                   )}
                 </Show>
-              </div>
+              }
+            >
+              <p>
+                {peopleLimitMessage(limit())}
+                {canAddSecondOwner()
+                  ? " You can still add a second owner: the first two owners don't count."
+                  : ""}
+              </p>
             </Notice>
           </div>
         )}

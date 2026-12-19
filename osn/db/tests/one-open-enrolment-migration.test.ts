@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { listMigrations, migrationStatements } from "../../../scripts/migration-files";
+import { nowSeconds } from "./helpers/clock";
 
 const MIGRATIONS_DIR = join(fileURLToPath(new URL(".", import.meta.url)), "..", "drizzle");
 const FILE = "20261208093709_app_enrollments_one_open_per_app.sql";
@@ -101,7 +102,7 @@ describe("the one-open-enrolment migration", () => {
       ["aenr_nojob_a", "pulse", 10, 500],
       ["aenr_nojob_b", "pulse", 20, 500],
     ]);
-    const start = Math.floor(Date.now() / 1000);
+    const start = nowSeconds();
 
     apply(db, FILE);
 

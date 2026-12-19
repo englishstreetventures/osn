@@ -100,6 +100,22 @@ export const createOnboardingRoutes = (
   return new Elysia({ prefix: "/me/onboarding" })
     .get(
       "/",
+      {
+        response: {
+          200: t.Object({
+            completedAt: t.Nullable(t.String({ format: "date-time" })),
+            interests: t.Array(interestLiteral),
+            notificationsOptIn: t.Boolean(),
+            eventRemindersOptIn: t.Boolean(),
+            notificationsPerm: permLiteral,
+            locationPerm: permLiteral,
+          }),
+          401: t.Object({ message: t.String() }),
+          429: t.Object({ error: t.String() }),
+          503: t.Object({ error: t.String() }),
+        },
+        detail: { operationId: "getOnboardingStatus", security: [{ bearerAuth: [] }] },
+      },
       async ({ headers, set }) => {
         const ip = getClientIp(headers);
         let allowed: boolean;
@@ -136,7 +152,18 @@ export const createOnboardingRoutes = (
         }
         return toWire(result.status);
       },
+    )
+    .post(
+      "/complete",
       {
+        parse: "application/json",
+        body: t.Object({
+          interests: t.Array(interestLiteral, { maxItems: 8 }),
+          notificationsOptIn: t.Boolean(),
+          eventRemindersOptIn: t.Boolean(),
+          notificationsPerm: permLiteral,
+          locationPerm: permLiteral,
+        }),
         response: {
           200: t.Object({
             completedAt: t.Nullable(t.String({ format: "date-time" })),
@@ -147,14 +174,12 @@ export const createOnboardingRoutes = (
             locationPerm: permLiteral,
           }),
           401: t.Object({ message: t.String() }),
+          422: t.Object({ error: t.String() }),
           429: t.Object({ error: t.String() }),
-          503: t.Object({ error: t.String() }),
+          500: t.Object({ error: t.String() }),
         },
-        detail: { operationId: "getOnboardingStatus", security: [{ bearerAuth: [] }] },
+        detail: { operationId: "completeOnboarding", security: [{ bearerAuth: [] }] },
       },
-    )
-    .post(
-      "/complete",
       async ({ body, headers, set }) => {
         const ip = getClientIp(headers);
         let allowed: boolean;
@@ -193,31 +218,6 @@ export const createOnboardingRoutes = (
           return { error: "Failed to complete onboarding" } as const;
         }
         return toWire(result.status);
-      },
-      {
-        parse: "application/json",
-        body: t.Object({
-          interests: t.Array(interestLiteral, { maxItems: 8 }),
-          notificationsOptIn: t.Boolean(),
-          eventRemindersOptIn: t.Boolean(),
-          notificationsPerm: permLiteral,
-          locationPerm: permLiteral,
-        }),
-        response: {
-          200: t.Object({
-            completedAt: t.Nullable(t.String({ format: "date-time" })),
-            interests: t.Array(interestLiteral),
-            notificationsOptIn: t.Boolean(),
-            eventRemindersOptIn: t.Boolean(),
-            notificationsPerm: permLiteral,
-            locationPerm: permLiteral,
-          }),
-          401: t.Object({ message: t.String() }),
-          422: t.Object({ error: t.String() }),
-          429: t.Object({ error: t.String() }),
-          500: t.Object({ error: t.String() }),
-        },
-        detail: { operationId: "completeOnboarding", security: [{ bearerAuth: [] }] },
       },
     );
 };

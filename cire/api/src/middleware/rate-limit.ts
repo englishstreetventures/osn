@@ -35,24 +35,17 @@ export class RateLimiterUnbound extends Error {
  * budget (its header in `routes/registry-guest.ts` says why). There a caller
  * with no session gets `sessionAuth`'s 401 and never reaches this deny, and a
  * session holder with no resolvable address still gets the 429.
+ *
+ * `refused` is the 429 of a route a person opens in a browser, which answers
+ * with a page; it keeps the same `Retry-After`. Without it the answer is JSON.
  */
-export function rateLimitMiddleware(limiter: RateLimiterBackend) {
-  return new Elysia().onBeforeHandle({ as: "scoped" }, async ({ request, set }) => {
+export function rateLimitMiddleware(limiter: RateLimiterBackend, refused?: () => Response) {
+  return new Elysia().onBeforeHandle("plugin", async ({ request, set }) => {
     const ip = getClientIp(request.headers);
-
-    if (isUnresolvedIp(ip)) {
-      set.status = 429;
-      set.headers["retry-after"] = "60";
-      return { error: "Too many requests" };
-    }
-
-    const allowed = await limiter.check(ip);
-
-    if (!allowed) {
-      set.status = 429;
-      set.headers["retry-after"] = "60";
-      return { error: "Too many requests" };
-    }
+    if (!isUnresolvedIp(ip) && (await limiter.check(ip))) return;
+    set.status = 429;
+    set.headers["retry-after"] = "60";
+    return refused?.() ?? { error: "Too many requests" };
   });
 }
 
@@ -70,7 +63,7 @@ export function rateLimitMiddleware(limiter: RateLimiterBackend) {
  * {@link RateLimiterUnbound} gets 503 `rate_limiter_unavailable`.
  */
 export function rateLimitMiddlewareByUser(limiter: RateLimiterBackend) {
-  return new Elysia().onBeforeHandle({ as: "scoped" }, async (ctx) => {
+  return new Elysia().onBeforeHandle("plugin", async (ctx) => {
     const { set } = ctx;
     const osnProfileId = readOsnProfileId(ctx);
 

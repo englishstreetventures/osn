@@ -4,10 +4,11 @@ import { makeLogEmailLive } from "@shared/email";
 import { Cause, Effect, Fiber, Layer, Logger, References } from "effect";
 import { afterEach, beforeAll, vi } from "vitest";
 
+import { now, duration } from "../../../src/lib/clock";
 import { createDurableCoordination } from "../../../src/lib/coordination/durable";
 import { createAuthService } from "../../../src/services/auth";
 import {
-  EMAIL_LINK_CLAIM_HOLD_MS,
+  EMAIL_LINK_CLAIM_HOLD,
   EMAIL_LINK_PAIRING_CANDIDATES,
   MAX_OTP_ATTEMPTS,
 } from "../../../src/services/auth/constants";
@@ -144,7 +145,7 @@ function harness() {
       Effect.promise(() => bundle.ceremonyStores.emailLinks.get(requestId)),
     putEntry: (requestId: string, value: unknown) =>
       Effect.promise(() =>
-        bundle.ceremonyStores.emailLinks.set(requestId, value as never, 600_000),
+        bundle.ceremonyStores.emailLinks.set(requestId, value as never, duration({ minutes: 10 })),
       ),
     parked: (address: string) =>
       Effect.promise(() => bundle.ceremonyStores.pendingRegistrations.get(address)),
@@ -609,8 +610,8 @@ describe("a poll whose finish fails after the claim", () => {
       });
       expect(h.accounts(address)).toBe(0);
 
-      vi.useFakeTimers({ toFake: ["Date"] });
-      vi.setSystemTime(Date.now() + EMAIL_LINK_CLAIM_HOLD_MS + 1_000);
+      vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
+      vi.setSystemTime(now().add(EMAIL_LINK_CLAIM_HOLD).add({ seconds: 1 }).epochMilliseconds);
       const done = yield* settle(h.auth.registrationStatus(s.requestId, s.claimSecret));
       expect(done.status === "complete" && done.profileId).toBe(claimed?.claim?.profileId);
       expect(h.accounts(address)).toBe(1);
@@ -907,8 +908,8 @@ describe("a poll that overran its hold", () => {
         settle(h.auth.registrationStatus(s.requestId, s.claimSecret)),
       );
       yield* held.reached;
-      vi.useFakeTimers({ toFake: ["Date"] });
-      vi.setSystemTime(Date.now() + EMAIL_LINK_CLAIM_HOLD_MS + 1_000);
+      vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
+      vi.setSystemTime(now().add(EMAIL_LINK_CLAIM_HOLD).add({ seconds: 1 }).epochMilliseconds);
       const second = yield* settle(h.auth.registrationStatus(s.requestId, s.claimSecret));
       held.release();
       const first = yield* Fiber.join(firstPoll);
@@ -952,7 +953,11 @@ describe("the waiting screen's number among the sorted candidates", () => {
       const places = Array.from({ length: EMAIL_LINK_PAIRING_CANDIDATES }, () => 0);
       return Effect.gen(function* () {
         for (let i = 0; i < begins; i++) {
-          const opened = yield* links.open("registration", `place-${i}@example.com`, 600_000);
+          const opened = yield* links.open(
+            "registration",
+            `place-${i}@example.com`,
+            duration({ minutes: 10 }),
+          );
           const read = yield* links.candidates(opened.requestId, new URL(opened.url).hash.slice(1));
           if (read.status !== "ready") {
             return yield* Effect.die(new Error(`the read answered ${read.status}`));
@@ -979,14 +984,14 @@ describe("the retire secret", () => {
       const links = createEmailLinkModule(createAuthContext(base));
       return Effect.gen(function* () {
         for (const flow of ["recovery", "step_up", "email_change", "registration"] as const) {
-          const opened = yield* links.open(flow, `subject-${flow}`, 600_000);
+          const opened = yield* links.open(flow, `subject-${flow}`, duration({ minutes: 10 }));
           expect(opened.entry.retireSecretHash).toBeUndefined();
           expect(Object.keys(opened)).not.toContain("retireSecret");
         }
         const retirable = yield* links.openRetirable(
           "registration",
           "retirable@example.com",
-          600_000,
+          duration({ minutes: 10 }),
         );
         expect(retirable.entry.retireSecretHash).toMatch(/^[a-f0-9]{64}$/);
         expect(

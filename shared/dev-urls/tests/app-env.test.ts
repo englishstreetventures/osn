@@ -21,7 +21,11 @@ describe("buildDevEnv", () => {
       PULSE_API_URL: "https://api.pulse.localhost",
       ZAP_API_URL: "https://zap.cire.localhost",
       CIRE_API_URL: "https://api.cire.localhost",
+      BILLING_HTTP_URL: "https://billing.cire.localhost",
     });
+    expect(buildDevEnv("@osn/api", urlFor("@osn/api"))).not.toHaveProperty(
+      "WEDDING_UPGRADES_ENABLED",
+    );
   });
 
   it("gives @cire/api the three guest/organiser origins and the JWKS path", () => {
@@ -32,7 +36,43 @@ describe("buildDevEnv", () => {
       OSN_JWKS_URL: "https://id.musubi.localhost/.well-known/jwks.json",
       CIRE_API_ORIGIN: "https://api.cire.localhost",
       ZAP_API_URL: "https://zap.cire.localhost",
+      BILLING_HTTP_URL: "https://billing.cire.localhost",
+      WEDDING_UPGRADES_ENABLED: "true",
     });
+  });
+
+  it("gives the local billing Worker the origins its checkouts may return to, and cire-api for its purchase changes", () => {
+    expect(buildDevEnv("@tools/local-billing", urlFor("@tools/local-billing"))).toEqual({
+      BILLING_RETURN_ORIGINS: "https://vendor.cire.localhost",
+      BILLING_PURCHASE_RETURN_ORIGINS: "https://host.cire.localhost",
+      BILLING_EVENTS_URL: "https://api.cire.localhost",
+    });
+  });
+
+  it("names no billing Worker under another TLD, where both APIs would refuse it and not start", () => {
+    for (const id of ["@osn/api", "@cire/api"] as const) {
+      const env = buildDevEnv(id, { PORTLESS_URL: `https://${DEV_APPS[id].name}.local.test` });
+      expect(env.OSN_ISSUER_URL).toBe("https://id.musubi.local.test");
+      expect(env).not.toHaveProperty("BILLING_HTTP_URL");
+      expect(env).not.toHaveProperty("WEDDING_UPGRADES_ENABLED");
+    }
+    const billing = buildDevEnv("@tools/local-billing", {
+      PORTLESS_URL: "https://billing.cire.local.test",
+    });
+    expect(billing).not.toHaveProperty("BILLING_EVENTS_URL");
+  });
+
+  it("names no billing Worker over plain http, which both APIs would refuse too", () => {
+    for (const id of ["@osn/api", "@cire/api"] as const) {
+      const env = buildDevEnv(id, { PORTLESS_URL: `http://${DEV_APPS[id].name}.localhost` });
+      expect(env.OSN_ISSUER_URL).toBe("http://id.musubi.localhost");
+      expect(env).not.toHaveProperty("BILLING_HTTP_URL");
+      expect(env).not.toHaveProperty("WEDDING_UPGRADES_ENABLED");
+    }
+    const billing = buildDevEnv("@tools/local-billing", {
+      PORTLESS_URL: "http://billing.cire.localhost",
+    });
+    expect(billing).not.toHaveProperty("BILLING_EVENTS_URL");
   });
 
   it("gives @pulse/api the S2S URL as well as the issuer", () => {
@@ -72,7 +112,7 @@ describe("buildDevEnv", () => {
   it("derives only absolute http(s) origins", () => {
     for (const id of Object.keys(DEV_APPS) as DevAppId[]) {
       for (const [key, value] of Object.entries(buildDevEnv(id, urlFor(id)))) {
-        if (key === "OSN_RP_ID") continue;
+        if (key === "OSN_RP_ID" || key === "WEDDING_UPGRADES_ENABLED") continue;
         for (const origin of value.split(",")) {
           expect(origin).toMatch(/^https?:\/\/[^,\s]+$/);
         }

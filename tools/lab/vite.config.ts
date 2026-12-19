@@ -10,6 +10,7 @@ const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
 export default defineConfig({
   plugins: [tailwindcss(), solid()],
   resolve: { dedupe: ["solid-js", "@solidjs/web"] },
+  optimizeDeps: { exclude: ["@ui-sdk/core"] },
   clearScreen: false,
   server: {
     port: devPort(4400),

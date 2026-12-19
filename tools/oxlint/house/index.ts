@@ -1,6 +1,9 @@
 import { eslintCompatPlugin } from "@oxlint/plugins";
 
+import { fakeTemporalWithDateRule } from "./rules/fake-temporal-with-date.ts";
 import { noBaseVariantAtCallSiteRule } from "./rules/no-base-variant-at-call-site.ts";
+import { noControlInLiveRegionRule } from "./rules/no-control-in-live-region.ts";
+import { noDateRule } from "./rules/no-date.ts";
 import { noInOperatorKeyGuardRule } from "./rules/no-in-operator-key-guard.ts";
 import { noLiteralMotionRule } from "./rules/no-literal-motion.ts";
 import { noModuleScopeProcessEnvRule } from "./rules/no-module-scope-process-env.ts";
@@ -15,7 +18,10 @@ import { noUnboundedInArrayRule } from "./rules/no-unbounded-in-array.ts";
 const housePlugin = eslintCompatPlugin({
   meta: { name: "house" },
   rules: {
+    "fake-temporal-with-date": fakeTemporalWithDateRule,
     "no-base-variant-at-call-site": noBaseVariantAtCallSiteRule,
+    "no-control-in-live-region": noControlInLiveRegionRule,
+    "no-date": noDateRule,
     "no-in-operator-key-guard": noInOperatorKeyGuardRule,
     "no-literal-motion": noLiteralMotionRule,
     "no-module-scope-process-env": noModuleScopeProcessEnvRule,

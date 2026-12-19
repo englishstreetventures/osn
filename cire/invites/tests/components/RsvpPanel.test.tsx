@@ -1,4 +1,4 @@
-import { PLUS_ONE_DIETARY_ATTESTATION } from "@cire/dietary";
+import { GUEST_RSVP_CONSENT, PLUS_ONE_RSVP_ATTESTATION } from "@cire/dietary";
 import { toast } from "@shared/toast";
 import { render, cleanup, fireEvent, screen, waitFor, within } from "@tools/solid-testing";
 import { createSignal, flush, Show } from "solid-js";
@@ -72,16 +72,9 @@ const openOtherText = (fs: HTMLElement): HTMLInputElement => {
 const pickPreset = (fs: HTMLElement, label: RegExp) =>
   fireEvent.click(within(fs).getByRole("checkbox", { name: label }));
 
-const consentBox = () =>
-  screen.getByRole("checkbox", { name: /being stored and shared with the caterers/i });
-
-const queryConsentBox = () =>
-  screen.queryByRole("checkbox", { name: /being stored and shared with the caterers/i });
-
-const ownBox = () => screen.getByRole("checkbox", { name: /^I agree/ }) as HTMLInputElement;
-const queryOwnBox = () => screen.queryByRole("checkbox", { name: /^I agree/ });
-const attestBox = () => screen.getByRole("checkbox", { name: /^I confirm/ }) as HTMLInputElement;
-const queryAttestBox = () => screen.queryByRole("checkbox", { name: /^I confirm/ });
+const CONSENT = { name: /^I (agree|confirm)/ };
+const consentBox = () => screen.getByRole("checkbox", CONSENT) as HTMLInputElement;
+const queryConsentBox = () => screen.queryByRole("checkbox", CONSENT);
 
 const bo: FamilyMember = {
   guestId: "guest-bo",
@@ -101,6 +94,21 @@ const sam: FamilyMember = {
   eventIds: ["event-1"],
   plusOneAllowed: false,
   plusOneOf: "guest-bo",
+};
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+
+const priyaReply: RsvpSummary = {
+  guestId: "guest-priya",
+  eventId: "event-1",
+  status: "attending",
+  dietary: "",
+  dietaryPresets: [],
+  consentCurrent: false,
 };
 
 describe("RsvpPanel", () => {
@@ -180,7 +188,7 @@ describe("RsvpPanel", () => {
             status: "attending",
             dietary: "Coeliac — strictly gluten free.",
             dietaryPresets: [],
-            dietaryConsentCurrent: true,
+            consentCurrent: true,
           },
         ]}
         apiUrl="https://api.test"
@@ -228,7 +236,7 @@ describe("RsvpPanel", () => {
         status: "attending",
         dietary: "",
         dietaryPresets: [],
-        dietaryConsentCurrent: false,
+        consentCurrent: false,
       },
     ];
     const fetchSpy = vi.fn().mockResolvedValue(
@@ -265,7 +273,7 @@ describe("RsvpPanel", () => {
     expect(parsed.rsvps).toHaveLength(1);
     expect(parsed.rsvps[0]).toMatchObject({ guestId: "guest-priya", eventId: "event-1" });
     expect(parsed).not.toHaveProperty("memberGuestId");
-    expect(onSubmitted).toHaveBeenCalledWith(updatedRsvps);
+    expect(onSubmitted).toHaveBeenCalledWith(updatedRsvps, undefined, [priya, raj]);
 
     expect(vi.mocked(toast.success)).toHaveBeenCalledTimes(1);
     expect(vi.mocked(toast.success)).toHaveBeenCalledWith(
@@ -324,7 +332,7 @@ describe("RsvpPanel", () => {
         status: "attending",
         dietary: "Vegetarian",
         dietaryPresets: [],
-        dietaryConsentCurrent: true,
+        consentCurrent: true,
       },
       {
         guestId: "guest-raj",
@@ -332,7 +340,7 @@ describe("RsvpPanel", () => {
         status: "declined",
         dietary: "",
         dietaryPresets: [],
-        dietaryConsentCurrent: false,
+        consentCurrent: false,
       },
     ];
     const fetchSpy = vi.fn().mockResolvedValue(
@@ -378,6 +386,7 @@ describe("RsvpPanel", () => {
     const parsed = JSON.parse(init.body);
     expect(parsed).not.toHaveProperty("familyPublicId");
     expect(parsed).toEqual({
+      consentVersion: GUEST_RSVP_CONSENT.version,
       rsvps: [
         {
           guestId: "guest-priya",
@@ -398,7 +407,7 @@ describe("RsvpPanel", () => {
       ],
     });
 
-    expect(onSubmitted).toHaveBeenCalledWith(updatedRsvps);
+    expect(onSubmitted).toHaveBeenCalledWith(updatedRsvps, undefined, [priya, raj]);
     expect(vi.mocked(toast.success)).toHaveBeenCalledTimes(1);
     expect(onClose).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(SAVED_DWELL_MS);
@@ -414,7 +423,7 @@ describe("RsvpPanel", () => {
         status: "attending",
         dietary: "",
         dietaryPresets: [],
-        dietaryConsentCurrent: false,
+        consentCurrent: false,
       },
       {
         guestId: "guest-raj",
@@ -422,13 +431,15 @@ describe("RsvpPanel", () => {
         status: "attending",
         dietary: "",
         dietaryPresets: [],
-        dietaryConsentCurrent: false,
+        consentCurrent: false,
       },
     ];
+    const [priyaYes] = alreadyComplete;
+    const rajNo = { guestId: "guest-raj", status: "declined" };
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(
-        new Response(JSON.stringify({ rsvps: alreadyComplete }), {
+        new Response(JSON.stringify({ rsvps: [priyaYes, { ...priyaYes, ...rajNo }] }), {
           status: 200,
           headers: { "Content-Type": "application/json" },
         }),
@@ -466,7 +477,7 @@ describe("RsvpPanel", () => {
         status: "attending",
         dietary: "",
         dietaryPresets: [],
-        dietaryConsentCurrent: false,
+        consentCurrent: false,
       },
       {
         guestId: "guest-raj",
@@ -474,7 +485,7 @@ describe("RsvpPanel", () => {
         status: "attending",
         dietary: "",
         dietaryPresets: [],
-        dietaryConsentCurrent: false,
+        consentCurrent: false,
       },
     ];
     vi.stubGlobal(
@@ -583,34 +594,43 @@ describe("RsvpPanel", () => {
     expect(await findByText("Could not connect. Please check your connection.")).toBeTruthy();
   });
 
-  it("swallows AbortError silently when the modal unmounts mid-submit", async () => {
-    let rejectFetch: ((err: Error) => void) | null = null;
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockReturnValue(
-        new Promise((_resolve, reject) => {
-          rejectFetch = reject;
-        }),
-      ),
-    );
+  it.each([
+    ["lands", () => json(200, { rsvps: [priyaReply] }), true],
+    ["is refused", () => json(409, { error: "plus_one_changed" }), false],
+  ])(
+    "goes on with a save the sheet closed on, and says nothing when it %s",
+    async (_, answer, kept) => {
+      let answerWith!: (response: Response) => void;
+      const fetchSpy = vi.fn(
+        (_url: string, _init: RequestInit) =>
+          new Promise<Response>((resolve) => (answerWith = resolve)),
+      );
+      vi.stubGlobal("fetch", fetchSpy);
+      const onSubmitted = vi.fn();
+      const onClose = vi.fn();
+      const { unmount } = render(() => (
+        <RsvpPanel
+          event={event}
+          members={[priya]}
+          apiUrl="https://api.test"
+          onClose={onClose}
+          onSubmitted={onSubmitted}
+        />
+      ));
+      vi.useFakeTimers();
+      fireEvent.click(within(fieldsetFor("Priya")).getByText("Attending"));
+      fireEvent.submit(document.querySelector("form")!);
+      unmount();
+      expect(fetchSpy.mock.calls[0]![1].signal!.aborted).toBe(false);
 
-    const { unmount } = render(() => (
-      <RsvpPanel event={event} members={[priya]} apiUrl="https://api.test" onClose={() => {}} />
-    ));
-
-    const priyaFs = fieldsetFor("Priya");
-    fireEvent.click(within(priyaFs).getByText("Attending"));
-    fireEvent.submit(document.querySelector("form")!);
-
-    unmount();
-
-    const abort = new Error("aborted");
-    abort.name = "AbortError";
-    rejectFetch!(abort);
-
-    await new Promise((r) => setTimeout(r, 0));
-    expect(document.querySelector('[role="alert"]')).toBeNull();
-  });
+      answerWith(answer());
+      await vi.advanceTimersByTimeAsync(SAVED_DWELL_MS);
+      expect(onSubmitted.mock.calls).toEqual(kept ? [[[priyaReply], undefined, [priya]]] : []);
+      expect(onClose).not.toHaveBeenCalled();
+      expect(vi.mocked(toast.success)).not.toHaveBeenCalled();
+      expect(document.querySelector('[role="alert"]')).toBeNull();
+    },
+  );
 
   it("prefills attending status and dietary from existingRsvps", () => {
     const existing: RsvpSummary[] = [
@@ -620,7 +640,7 @@ describe("RsvpPanel", () => {
         status: "attending",
         dietary: "Vegan",
         dietaryPresets: [],
-        dietaryConsentCurrent: true,
+        consentCurrent: true,
       },
       {
         guestId: "guest-raj",
@@ -628,7 +648,7 @@ describe("RsvpPanel", () => {
         status: "declined",
         dietary: "",
         dietaryPresets: [],
-        dietaryConsentCurrent: false,
+        consentCurrent: false,
       },
     ];
 
@@ -659,7 +679,7 @@ describe("RsvpPanel", () => {
         status: "maybe",
         dietary: "",
         dietaryPresets: [],
-        dietaryConsentCurrent: false,
+        consentCurrent: false,
       },
     ];
 
@@ -689,7 +709,7 @@ describe("RsvpPanel", () => {
     expect(queryConsentBox()).toBeNull();
 
     pickPreset(fs, /^vegan$/i);
-    const checkbox = consentBox() as HTMLInputElement;
+    const checkbox = consentBox();
     expect(checkbox.checked).toBe(false);
     const privacyLink = screen.getByRole("link", {
       name: /^privacy notice ?\(opens in a new tab\)$/,
@@ -714,10 +734,10 @@ describe("RsvpPanel", () => {
     pickPreset(priyaFs, /^vegan$/i);
     pickPreset(rajFs, /^nuts$/i);
 
-    expect(
-      screen.getAllByRole("checkbox", { name: /stored and shared with the caterers/i }),
-    ).toHaveLength(1);
-    expect(screen.getByText(/Priya and Raj/)).toBeTruthy();
+    expect(screen.getAllByRole("checkbox", CONSENT)).toHaveLength(1);
+    expect(consentBox().closest("label")?.textContent).toContain(
+      GUEST_RSVP_CONSENT.text("Priya and Raj"),
+    );
   });
 
   it("never pre-ticks consent on behalf of a member who has never given it", () => {
@@ -732,7 +752,7 @@ describe("RsvpPanel", () => {
             status: "attending",
             dietary: "",
             dietaryPresets: ["vegan"],
-            dietaryConsentCurrent: true,
+            consentCurrent: true,
           },
         ]}
         apiUrl="https://api.test"
@@ -740,13 +760,13 @@ describe("RsvpPanel", () => {
       />
     ));
 
-    expect((consentBox() as HTMLInputElement).checked).toBe(true);
+    expect(consentBox().checked).toBe(true);
 
     const rajFs = fieldsetFor("Raj");
     fireEvent.click(within(rajFs).getByText("Attending"));
     pickPreset(rajFs, /^nuts$/i);
 
-    expect((consentBox() as HTMLInputElement).checked).toBe(false);
+    expect(consentBox().checked).toBe(false);
   });
 
   it("lets a pre-ticked consent box be unticked, and then blocks submit", async () => {
@@ -764,7 +784,7 @@ describe("RsvpPanel", () => {
             status: "attending",
             dietary: "",
             dietaryPresets: ["vegan"],
-            dietaryConsentCurrent: true,
+            consentCurrent: true,
           },
         ]}
         apiUrl="https://api.test"
@@ -772,11 +792,11 @@ describe("RsvpPanel", () => {
       />
     ));
 
-    const box = consentBox() as HTMLInputElement;
+    const box = consentBox();
     expect(box.checked).toBe(true);
 
     fireEvent.click(box);
-    expect((consentBox() as HTMLInputElement).checked).toBe(false);
+    expect(consentBox().checked).toBe(false);
 
     fireEvent.click(getByText("Save"));
     await waitFor(() => expect(getByText(/tick the box/i)).toBeTruthy());
@@ -795,14 +815,14 @@ describe("RsvpPanel", () => {
             status: "attending",
             dietary: "",
             dietaryPresets: ["vegan"],
-            dietaryConsentCurrent: false,
+            consentCurrent: false,
           },
         ]}
         apiUrl="https://api.test"
         onClose={() => {}}
       />
     ));
-    expect((consentBox() as HTMLInputElement).checked).toBe(false);
+    expect(consentBox().checked).toBe(false);
   });
 
   it("opens a row from an API that sends neither dietary field with nothing picked and no consent", () => {
@@ -822,7 +842,7 @@ describe("RsvpPanel", () => {
       expect(box.checked).toBe(false);
     }
     pickPreset(fs, /^nuts$/i);
-    expect((consentBox() as HTMLInputElement).checked).toBe(false);
+    expect(consentBox().checked).toBe(false);
   });
 
   it("sends back a preset key this build does not know after the guest edits the picker", async () => {
@@ -845,7 +865,7 @@ describe("RsvpPanel", () => {
             status: "attending",
             dietary: "",
             dietaryPresets: ["vegan", "a_future_key"],
-            dietaryConsentCurrent: true,
+            consentCurrent: true,
           },
         ]}
         apiUrl="https://api.test"
@@ -854,6 +874,7 @@ describe("RsvpPanel", () => {
     ));
 
     pickPreset(fieldsetFor("Priya"), /^nuts$/i);
+    fireEvent.click(consentBox());
     fireEvent.click(getByText("Save"));
 
     await waitFor(() => expect(fetchSpy).toHaveBeenCalled());
@@ -882,7 +903,7 @@ describe("RsvpPanel", () => {
             status: "attending",
             dietary: "",
             dietaryPresets: ["a_future_key"],
-            dietaryConsentCurrent: false,
+            consentCurrent: false,
           },
         ]}
         apiUrl="https://api.test"
@@ -895,7 +916,7 @@ describe("RsvpPanel", () => {
     }) as HTMLInputElement;
     expect(pill.checked).toBe(true);
 
-    expect((consentBox() as HTMLInputElement).checked).toBe(false);
+    expect(consentBox().checked).toBe(false);
     fireEvent.click(getByText("Save"));
     await waitFor(() => expect(getByText(/tick the box/i)).toBeTruthy());
     expect(fetchSpy).not.toHaveBeenCalled();
@@ -928,7 +949,7 @@ describe("RsvpPanel", () => {
             status: "attending",
             dietary: "",
             dietaryPresets: ["a_future_key"],
-            dietaryConsentCurrent: false,
+            consentCurrent: false,
           },
         ]}
         apiUrl="https://api.test"
@@ -960,7 +981,7 @@ describe("RsvpPanel", () => {
             status: "attending",
             dietary: "",
             dietaryPresets: ["vegan"],
-            dietaryConsentCurrent: true,
+            consentCurrent: true,
           },
         ]}
         apiUrl="https://api.test"
@@ -994,7 +1015,7 @@ describe("RsvpPanel", () => {
 
     await waitFor(() => {
       expect(
-        getByText("Please tick the box to let us store your dietary requirements."),
+        getByText("Please tick the box to let us store this for Priya, or clear it."),
       ).toBeTruthy();
     });
     expect(fetchSpy).not.toHaveBeenCalled();
@@ -1025,6 +1046,7 @@ describe("RsvpPanel", () => {
       dietary: "",
       dietaryPresets: [],
       dietaryConsent: false,
+      unchanged: { dietary: "", dietaryPresets: [] },
     });
   });
 
@@ -1036,7 +1058,7 @@ describe("RsvpPanel", () => {
         status: "attending",
         dietary: "Vegan",
         dietaryPresets: [],
-        dietaryConsentCurrent: true,
+        consentCurrent: true,
       },
     ];
     render(() => (
@@ -1049,7 +1071,7 @@ describe("RsvpPanel", () => {
       />
     ));
 
-    const checkbox = consentBox() as HTMLInputElement;
+    const checkbox = consentBox();
     expect(checkbox.checked).toBe(true);
   });
 
@@ -1226,7 +1248,7 @@ describe("RsvpPanel", () => {
             status: "attending",
             dietary: "Vegan",
             dietaryPresets: [],
-            dietaryConsentCurrent: true,
+            consentCurrent: true,
           },
         ]}
         apiUrl="https://api.test"
@@ -1252,7 +1274,7 @@ describe("RsvpPanel", () => {
     expect(openOtherText(fs).disabled).toBe(true);
   });
 
-  it("states what is stored in place of the consent boxes once closed", () => {
+  it("states what is stored in place of the consent box once closed", () => {
     render(() => (
       <RsvpPanel
         event={event}
@@ -1264,7 +1286,7 @@ describe("RsvpPanel", () => {
             status: "attending",
             dietary: "No nuts",
             dietaryPresets: [],
-            dietaryConsentCurrent: false,
+            consentCurrent: false,
           },
           {
             guestId: "guest-sam",
@@ -1272,7 +1294,7 @@ describe("RsvpPanel", () => {
             status: "attending",
             dietary: "",
             dietaryPresets: ["vegan"],
-            dietaryConsentCurrent: false,
+            consentCurrent: false,
           },
         ]}
         apiUrl="https://api.test"
@@ -1281,11 +1303,10 @@ describe("RsvpPanel", () => {
       />
     ));
 
-    expect(queryOwnBox()).toBeNull();
-    expect(queryAttestBox()).toBeNull();
-    const line = screen.getByText(/Dietary requirements on file are shared with the caterers/);
+    expect(queryConsentBox()).toBeNull();
+    const line = screen.getByText(/Dietary requirements on file are shared/);
     expect(line.textContent).toBe(
-      "Dietary requirements on file are shared with the caterers for this wedding. See our privacy notice (opens in a new tab).",
+      "Dietary requirements on file are shared with the couple, their caterers and the venue. To change or remove any of it, ask the couple, or ask us: see our privacy notice (opens in a new tab).",
     );
     expect(
       within(line)
@@ -1304,7 +1325,7 @@ describe("RsvpPanel", () => {
       status: "attending" as const,
       dietary,
       dietaryPresets: [],
-      dietaryConsentCurrent: true,
+      consentCurrent: true,
     });
     render(() => (
       <RsvpPanel
@@ -1317,8 +1338,7 @@ describe("RsvpPanel", () => {
       />
     ));
     expect(screen.getByText(/Dietary requirements on file are shared/)).toBeTruthy();
-    expect(queryOwnBox()).toBeNull();
-    expect(queryAttestBox()).toBeNull();
+    expect(queryConsentBox()).toBeNull();
   });
 
   it("says nothing about dietary data once closed when none is on file", () => {
@@ -1333,7 +1353,7 @@ describe("RsvpPanel", () => {
             status: "attending",
             dietary: "",
             dietaryPresets: [],
-            dietaryConsentCurrent: false,
+            consentCurrent: false,
           },
         ]}
         apiUrl="https://api.test"
@@ -1356,7 +1376,7 @@ describe("RsvpPanel", () => {
             status: "attending",
             dietary: "",
             dietaryPresets: ["vegan"],
-            dietaryConsentCurrent: true,
+            consentCurrent: true,
           },
           {
             guestId: "guest-sam",
@@ -1364,7 +1384,7 @@ describe("RsvpPanel", () => {
             status: "attending",
             dietary: "No shellfish",
             dietaryPresets: ["other"],
-            dietaryConsentCurrent: true,
+            consentCurrent: true,
           },
         ]}
         apiUrl="https://api.test"
@@ -1407,7 +1427,7 @@ describe("RsvpPanel", () => {
             status: "maybe",
             dietary: "",
             dietaryPresets: [],
-            dietaryConsentCurrent: false,
+            consentCurrent: false,
           },
           {
             guestId: "guest-raj",
@@ -1415,7 +1435,7 @@ describe("RsvpPanel", () => {
             status: "declined",
             dietary: "",
             dietaryPresets: [],
-            dietaryConsentCurrent: false,
+            consentCurrent: false,
           },
         ]}
         apiUrl="https://api.test"
@@ -1443,7 +1463,7 @@ describe("RsvpPanel", () => {
             status: "maybe",
             dietary: "",
             dietaryPresets: ["vegan"],
-            dietaryConsentCurrent: true,
+            consentCurrent: true,
           },
         ]}
         apiUrl="https://api.test"
@@ -1475,7 +1495,7 @@ describe("RsvpPanel", () => {
             status: "declined",
             dietary: "",
             dietaryPresets: [],
-            dietaryConsentCurrent: false,
+            consentCurrent: false,
           },
         ]}
         apiUrl="https://api.test"
@@ -1575,7 +1595,7 @@ describe("RsvpPanel", () => {
             status: "maybe",
             dietary: "",
             dietaryPresets: [],
-            dietaryConsentCurrent: false,
+            consentCurrent: false,
           },
           {
             guestId: "guest-raj",
@@ -1583,7 +1603,7 @@ describe("RsvpPanel", () => {
             status: "maybe",
             dietary: "",
             dietaryPresets: [],
-            dietaryConsentCurrent: false,
+            consentCurrent: false,
           },
         ]}
         apiUrl="https://api.test"
@@ -1613,7 +1633,7 @@ describe("RsvpPanel", () => {
             status: "attending",
             dietary: "",
             dietaryPresets: [],
-            dietaryConsentCurrent: false,
+            consentCurrent: false,
           },
         ]}
         apiUrl="https://api.test"
@@ -1641,7 +1661,7 @@ describe("RsvpPanel", () => {
             status: "attending",
             dietary: "",
             dietaryPresets: [],
-            dietaryConsentCurrent: false,
+            consentCurrent: false,
           },
         ]}
         apiUrl="https://api.test"
@@ -1745,9 +1765,9 @@ describe("RsvpPanel", () => {
           guestId: "guest-priya",
           eventId: "event-1",
           status: "attending",
-          dietary: "",
+          dietary: props.withDietary ? "Vegetarian" : "",
           dietaryPresets: [],
-          dietaryConsentCurrent: false,
+          consentCurrent: props.withDietary === true,
         },
       ];
       const fetchSpy = vi.fn().mockResolvedValue(
@@ -1806,7 +1826,7 @@ describe("RsvpPanel", () => {
           status: "attending",
           dietary: "",
           dietaryPresets: [],
-          dietaryConsentCurrent: false,
+          consentCurrent: false,
         },
       ];
       vi.stubGlobal(
@@ -1868,7 +1888,7 @@ describe("RsvpPanel", () => {
           status: "attending",
           dietary: "",
           dietaryPresets: [],
-          dietaryConsentCurrent: false,
+          consentCurrent: false,
         },
       ];
       return () =>
@@ -1940,7 +1960,7 @@ describe("RsvpPanel", () => {
                 status: "attending",
                 dietary: "",
                 dietaryPresets: [],
-                dietaryConsentCurrent: false,
+                consentCurrent: false,
               },
             ],
           }),
@@ -1964,7 +1984,7 @@ describe("RsvpPanel", () => {
           status: "attending",
           dietary: "",
           dietaryPresets: [],
-          dietaryConsentCurrent: false,
+          consentCurrent: false,
         },
       ];
       vi.stubGlobal(
@@ -2082,17 +2102,12 @@ describe("RsvpPanel", () => {
       expect((getByRole("button", { name: "Cancel" }) as HTMLButtonElement).disabled).toBe(true);
     });
 
-    it("locks the dietary field and its C-H2 consent box too", async () => {
+    it("locks the dietary field and the consent box too, disabling neither", async () => {
       await confirmOnce({ withDietary: true });
-      const fs = fieldsetFor("Priya");
-      expect(openOtherText(fs).disabled).toBe(true);
-      expect((consentBox() as HTMLInputElement).disabled).toBe(true);
-    });
-
-    it("never wears the in-flight fade while confirming", async () => {
-      await confirmOnce();
-      const submit = document.querySelector("button[type='submit']") as HTMLElement;
-      expect(submit.className).not.toContain("opacity-40");
+      const text = openOtherText(fieldsetFor("Priya"));
+      expect([text.readOnly, text.disabled]).toEqual([true, false]);
+      fireEvent.click(consentBox());
+      expect([consentBox().checked, consentBox().disabled]).toEqual([true, false]);
     });
 
     it("still rescues focus if the deadline passes DURING the confirmation", async () => {
@@ -2104,7 +2119,7 @@ describe("RsvpPanel", () => {
           status: "attending",
           dietary: "",
           dietaryPresets: [],
-          dietaryConsentCurrent: false,
+          consentCurrent: false,
         },
       ];
       vi.stubGlobal(
@@ -2155,7 +2170,7 @@ describe("RsvpPanel", () => {
                   status: "attending",
                   dietary: "",
                   dietaryPresets: [],
-                  dietaryConsentCurrent: false,
+                  consentCurrent: false,
                 },
               ],
             }),
@@ -2199,7 +2214,7 @@ describe("RsvpPanel", () => {
           status: "attending",
           dietary: "",
           dietaryPresets: [],
-          dietaryConsentCurrent: false,
+          consentCurrent: false,
         },
       ];
       vi.stubGlobal(
@@ -2290,7 +2305,7 @@ describe("RsvpPanel", () => {
       expect(fieldsetFor("Bo").querySelector("legend")?.textContent).not.toContain("guest");
     });
 
-    it("asks the household to confirm the plus-one agreed, apart from its own consent", () => {
+    it("asks the household to confirm the plus-one agreed, in the same tick as its own consent", () => {
       render(() => (
         <RsvpPanel event={event} members={[bo, sam]} apiUrl="https://api.test" onClose={() => {}} />
       ));
@@ -2299,18 +2314,10 @@ describe("RsvpPanel", () => {
       pickPreset(fieldsetFor("Bo"), /^vegan$/i);
       pickPreset(fieldsetFor("Sam"), /^nuts$/i);
 
-      const own = ownBox();
-      const attest = attestBox();
-      const ownWords = own.closest("label")?.textContent;
-      const attestWords = attest.closest("label")?.textContent;
-      expect(ownWords).toMatch(/for Bo —/);
-      expect(ownWords).not.toContain("Sam");
-      expect(attestWords).toContain(PLUS_ONE_DIETARY_ATTESTATION.text("Sam"));
-      expect(own.checked).toBe(false);
-      expect(attest.checked).toBe(false);
-      expect(ownWords).toContain("for this wedding. See our privacy notice");
-      expect(attestWords).toContain(
-        `${PLUS_ONE_DIETARY_ATTESTATION.text("Sam")} See our privacy notice`,
+      expect(screen.getAllByRole("checkbox", CONSENT)).toHaveLength(1);
+      expect(consentBox().checked).toBe(false);
+      expect(consentBox().closest("label")?.textContent).toBe(
+        `${GUEST_RSVP_CONSENT.text("Bo")} ${PLUS_ONE_RSVP_ATTESTATION.added("Sam")} See our privacy notice (opens in a new tab).`,
       );
     });
 
@@ -2320,11 +2327,13 @@ describe("RsvpPanel", () => {
       ));
       fireEvent.click(within(fieldsetFor("Sam")).getByText("Attending"));
       pickPreset(fieldsetFor("Sam"), /^nuts$/i);
-      expect(queryOwnBox()).toBeNull();
-      expect(queryAttestBox()).not.toBeNull();
+      expect(consentBox().closest("label")?.textContent).toContain(
+        `${PLUS_ONE_RSVP_ATTESTATION.text("Sam")} See our privacy notice`,
+      );
+      expect(consentBox().closest("label")?.textContent).not.toContain("I agree");
     });
 
-    it("blocks submit until the attestation is ticked, whatever the household's own box says", async () => {
+    it("unticks a box ticked for the household alone when the plus-one joins it, and blocks submit", async () => {
       const fetchSpy = vi.fn();
       vi.stubGlobal("fetch", fetchSpy);
       render(() => (
@@ -2333,15 +2342,16 @@ describe("RsvpPanel", () => {
       fireEvent.click(within(fieldsetFor("Bo")).getByText("Attending"));
       fireEvent.click(within(fieldsetFor("Sam")).getByText("Attending"));
       pickPreset(fieldsetFor("Bo"), /^vegan$/i);
+      fireEvent.click(consentBox());
       pickPreset(fieldsetFor("Sam"), /^nuts$/i);
-      fireEvent.click(ownBox());
+      expect(consentBox().checked).toBe(false);
 
       fireEvent.click(screen.getByText("Save"));
       await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/Sam agreed/));
       expect(fetchSpy).not.toHaveBeenCalled();
     });
 
-    it("names each consent box by its own refusal, and neither by another", async () => {
+    it("names the box by its refusal, and not by a later error", async () => {
       vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("offline")));
       render(() => (
         <RsvpPanel event={event} members={[bo, sam]} apiUrl="https://api.test" onClose={() => {}} />
@@ -2350,44 +2360,28 @@ describe("RsvpPanel", () => {
       fireEvent.click(within(fieldsetFor("Sam")).getByText("Attending"));
       pickPreset(fieldsetFor("Bo"), /^vegan$/i);
       pickPreset(fieldsetFor("Sam"), /^nuts$/i);
-      const own = ownBox();
-      const attest = attestBox();
+      const box = consentBox();
       const save = screen.getByText("Save");
-      const unlinked = (box: HTMLInputElement) => [
-        box.hasAttribute("aria-describedby"),
-        box.hasAttribute("aria-invalid"),
+      const linked = () => [
+        consentBox().hasAttribute("aria-describedby"),
+        consentBox().hasAttribute("aria-invalid"),
       ];
-      expect(unlinked(own)).toEqual([false, false]);
-      expect(unlinked(attest)).toEqual([false, false]);
+      expect(linked()).toEqual([false, false]);
 
       fireEvent.click(save);
       await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/tick the box/));
-      expect(description(own)).toMatch(
-        /Please tick the box to let us store your dietary requirements\./,
+      expect(description(box)).toContain(
+        "Please tick the box to let us store this for Bo and to confirm that Sam agreed, or clear it.",
       );
-      expect(own.getAttribute("aria-invalid")).toBe("true");
-      expect(unlinked(attest)).toEqual([false, false]);
+      expect(box.getAttribute("aria-invalid")).toBe("true");
 
-      fireEvent.click(own);
-      fireEvent.click(save);
-      await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/Sam agreed/));
-      expect(description(attest)).toMatch(/Please confirm that Sam agreed/);
-      expect(attest.getAttribute("aria-invalid")).toBe("true");
-      expect(unlinked(own)).toEqual([false, false]);
-
-      fireEvent.click(attest);
+      fireEvent.click(box);
       fireEvent.click(save);
       await waitFor(() =>
         expect(screen.getByRole("alert").textContent).toMatch(/Could not connect/),
       );
-      const boxes = screen.getAllByRole("checkbox", {
-        name: /stored and shared with the caterers/i,
-      });
-      expect(boxes).toHaveLength(2);
-      expect(boxes[0]).toBe(own);
-      expect(boxes[1]).toBe(attest);
-      expect(unlinked(own)).toEqual([false, false]);
-      expect(unlinked(attest)).toEqual([false, false]);
+      expect(consentBox()).toBe(box);
+      expect(linked()).toEqual([false, false]);
     });
 
     it("sends the attestation's version on the plus-one's reply, and only there", async () => {
@@ -2400,8 +2394,7 @@ describe("RsvpPanel", () => {
       fireEvent.click(within(fieldsetFor("Sam")).getByText("Attending"));
       pickPreset(fieldsetFor("Bo"), /^vegan$/i);
       pickPreset(fieldsetFor("Sam"), /^nuts$/i);
-      fireEvent.click(ownBox());
-      fireEvent.click(attestBox());
+      fireEvent.click(consentBox());
 
       fireEvent.click(screen.getByText("Save"));
       await waitFor(() => expect(fetchSpy).toHaveBeenCalled());
@@ -2414,6 +2407,7 @@ describe("RsvpPanel", () => {
           dietary: "",
           dietaryPresets: ["vegan"],
           dietaryConsent: true,
+          unchanged: { dietary: "" },
         },
         {
           guestId: "guest-sam",
@@ -2422,13 +2416,14 @@ describe("RsvpPanel", () => {
           dietary: "",
           dietaryPresets: ["nuts"],
           dietaryConsent: true,
-          dietaryAttestation: PLUS_ONE_DIETARY_ATTESTATION.version,
+          dietaryAttestation: PLUS_ONE_RSVP_ATTESTATION.version,
           dietaryAttestedName: "Sam Park",
+          unchanged: { dietary: "" },
         },
       ]);
     });
 
-    it("sends a plus-one's status-only reply with no attestation", async () => {
+    it("sends a plus-one's no with no attestation, under the name on the page", async () => {
       const fetchSpy = okResponse();
       vi.stubGlobal("fetch", fetchSpy);
       render(() => (
@@ -2447,55 +2442,34 @@ describe("RsvpPanel", () => {
           dietaryPresets: [],
           dietaryConsent: false,
           dietaryAttestation: "",
-          dietaryAttestedName: "",
+          dietaryAttestedName: "Sam Park",
         },
       ]);
     });
 
-    it("opens each box ticked only from its own people's records", () => {
-      const rows = (boCurrent: boolean, samCurrent: boolean): RsvpSummary[] => [
-        {
-          guestId: "guest-bo",
-          eventId: "event-1",
-          status: "attending",
-          dietary: "",
-          dietaryPresets: ["vegan"],
-          dietaryConsentCurrent: boCurrent,
-        },
-        {
-          guestId: "guest-sam",
-          eventId: "event-1",
-          status: "attending",
-          dietary: "",
-          dietaryPresets: ["nuts"],
-          dietaryConsentCurrent: samCurrent,
-        },
-      ];
-
-      const first = render(() => (
-        <RsvpPanel
-          event={event}
-          members={[bo, sam]}
-          existingRsvps={rows(true, false)}
-          apiUrl="https://api.test"
-          onClose={() => {}}
-        />
-      ));
-      expect(ownBox().checked).toBe(true);
-      expect(attestBox().checked).toBe(false);
-      first.unmount();
-
+    it.each([
+      ["both records are current", true, true, true],
+      ["only the household's is", true, false, false],
+      ["only the plus-one's is", false, true, false],
+    ])("opens the box ticked only when %s", (_, boCurrent, samCurrent, checked) => {
+      const row = (guestId: string, consentCurrent: boolean): RsvpSummary => ({
+        guestId,
+        eventId: "event-1",
+        status: "attending",
+        dietary: "",
+        dietaryPresets: ["vegan"],
+        consentCurrent,
+      });
       render(() => (
         <RsvpPanel
           event={event}
           members={[bo, sam]}
-          existingRsvps={rows(false, true)}
+          existingRsvps={[row("guest-bo", boCurrent), row("guest-sam", samCurrent)]}
           apiUrl="https://api.test"
           onClose={() => {}}
         />
       ));
-      expect(ownBox().checked).toBe(false);
-      expect(attestBox().checked).toBe(true);
+      expect(consentBox().checked).toBe(checked);
     });
 
     it("lets a pre-ticked attestation be unticked, and then blocks submit", async () => {
@@ -2512,16 +2486,16 @@ describe("RsvpPanel", () => {
               status: "attending",
               dietary: "",
               dietaryPresets: ["nuts"],
-              dietaryConsentCurrent: true,
+              consentCurrent: true,
             },
           ]}
           apiUrl="https://api.test"
           onClose={() => {}}
         />
       ));
-      expect(attestBox().checked).toBe(true);
-      fireEvent.click(attestBox());
-      expect(attestBox().checked).toBe(false);
+      expect(consentBox().checked).toBe(true);
+      fireEvent.click(consentBox());
+      expect(consentBox().checked).toBe(false);
       fireEvent.click(screen.getByText("Save"));
       await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
       expect(fetchSpy).not.toHaveBeenCalled();
@@ -2542,10 +2516,32 @@ describe("RsvpPanel", () => {
       ));
       fireEvent.click(within(fieldsetFor("Sam")).getByText("Attending"));
       pickPreset(fieldsetFor("Sam"), /^nuts$/i);
-      fireEvent.click(attestBox());
+      fireEvent.click(consentBox());
       fireEvent.click(screen.getByText("Save"));
       await waitFor(() =>
         expect(screen.getByRole("alert").textContent).toMatch(/guest's dietary requirements/),
+      );
+    });
+
+    it("asks for a reload when the guest's own dietary needs need newer wording", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue(
+          new Response(JSON.stringify({ error: "dietary_consent_outdated" }), {
+            status: 422,
+            headers: { "Content-Type": "application/json" },
+          }),
+        ),
+      );
+      render(() => (
+        <RsvpPanel event={event} members={[bo, sam]} apiUrl="https://api.test" onClose={() => {}} />
+      ));
+      fireEvent.click(within(fieldsetFor("Bo")).getByText("Attending"));
+      fireEvent.click(screen.getByText("Save"));
+      await waitFor(() =>
+        expect(screen.getByRole("alert").textContent).toMatch(
+          /Your dietary requirements couldn't be saved. Please reload/,
+        ),
       );
     });
 
@@ -2564,7 +2560,7 @@ describe("RsvpPanel", () => {
       ));
       fireEvent.click(within(fieldsetFor("Sam")).getByText("Attending"));
       pickPreset(fieldsetFor("Sam"), /^nuts$/i);
-      fireEvent.click(attestBox());
+      fireEvent.click(consentBox());
       fireEvent.click(screen.getByText("Save"));
       await waitFor(() =>
         expect(screen.getByRole("alert").textContent).toMatch(/name has changed.*reload/),

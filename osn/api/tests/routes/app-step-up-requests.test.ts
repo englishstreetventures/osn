@@ -16,6 +16,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { createApp } from "../../src/app";
 import { buildAppDeps, type EnvVars } from "../../src/build-deps";
+import { now as clockNow, toDbDate, toEpochSeconds } from "../../src/lib/clock";
 import { buildSessionCookies } from "../../src/lib/cookie-session";
 import { createDurableCoordination } from "../../src/lib/coordination/durable";
 import { osnLoggerLayer } from "../../src/observability";
@@ -49,7 +50,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const nowSec = () => Math.floor(Date.now() / 1000);
+const nowSec = () => toEpochSeconds(clockNow());
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
 const secret = () => randomBytes(32).toString("base64url");
 
@@ -60,7 +61,7 @@ async function arcCaller(
   clearPublicKeyCache();
   const kp = await generateArcKeyPair();
   const keyId = crypto.randomUUID();
-  const now = new Date();
+  const now = toDbDate(clockNow());
   await run(
     Effect.gen(function* () {
       const { db } = yield* Db;
@@ -363,7 +364,7 @@ describe("POST /internal/step-up/requests", () => {
     });
 
     h.sqlite.run("UPDATE accounts SET deleted_at = ? WHERE id = ?", [
-      Math.floor(Date.now() / 1000),
+      toEpochSeconds(clockNow()),
       h.b.accountId,
     ]);
     const pending = await h.begin({ profile_id: h.b.id, binding });
@@ -418,6 +419,24 @@ describe("GET /step-up/requests/:id and POST …/confirm", () => {
       status: 200,
       body: { purpose: "cire_app_delete", return_host: "localhost:4322" },
     });
+  });
+
+  it("answer a pending request until ten minutes from its begin, and 404 from then", async () => {
+    const start = clockNow().epochMilliseconds;
+    vi.setSystemTime(start);
+    const h = await harness();
+    const { id } = await h.begun();
+    const freshAccessToken = async () =>
+      (
+        await h.run(
+          h.auth.issueTokens(h.a.id, h.a.accountId, h.a.email, h.a.handle, h.a.displayName),
+        )
+      ).accessToken;
+
+    vi.setSystemTime(start + 599_999);
+    expect((await h.read(id, await freshAccessToken())).status).toBe(200);
+    vi.setSystemTime(start + 600_000);
+    expect((await h.read(id, await freshAccessToken())).status).toBe(404);
   });
 
   it("answer a session of an account whose deletion is pending 404, even for its own request", async () => {
@@ -575,7 +594,7 @@ describe("POST /internal/step-up/verify, for an app's request", () => {
       const h = pendingDeletion;
       const { id, secret: s, code } = await h.confirmed();
       h.sqlite.run("UPDATE accounts SET deleted_at = ? WHERE id = ?", [
-        Math.floor(Date.now() / 1000),
+        toEpochSeconds(clockNow()),
         h.a.accountId,
       ]);
       expect(
@@ -601,7 +620,10 @@ describe("POST /internal/step-up/verify, for an app's request", () => {
     {
       const h = late;
       const { id, secret: s, code } = await h.confirmed();
-      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 5 * 60_000 + 1_000 });
+      vi.useFakeTimers({
+        toFake: ["Date", "Temporal"],
+        now: clockNow().epochMilliseconds + 5 * 60_000 + 1_000,
+      });
       expect(
         await (
           await h.verify({ profile_id: h.a.id, request: { id, binding: sha256(s), code } })

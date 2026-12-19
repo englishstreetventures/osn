@@ -17,7 +17,7 @@ related:
   - "[[passkey-primary]]"
   - "[[rate-limiting]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-10
+last-reviewed: 2026-12-16
 ---
 
 # Social
@@ -73,7 +73,8 @@ reads `useShellDialogs().ready()` and stays `invisible` until the dialogs
 have mounted, so it holds its place and offers no dialog that cannot open.
 If the chunk fails, `ShellNotices` says to reload above the page; a later
 load that succeeds (the other shell's, after a crossing) mounts them. Every app dialog gives focus back to the control that opened it
-(`ResponsiveDialogContent`). Each page in the shell (every route but
+(`@shared/ui`'s `Dialog`; `ShellDialogs` names the current shell's control
+when that one has gone). Each page in the shell (every route but
 `/authorize`) names the browser tab after its `h1` through `usePageTitle`
 (`src/lib/page-title.ts`).
 The mobile UX audit and the design rules the responsive work follows live in
@@ -408,7 +409,7 @@ Per-user limiters on the two recommendations endpoints, both fail-closed — 20 
 
 ## Testing
 
-`musubi/social/tests/` covers the sidebar mount path under `AuthContext` and an in-memory router (`renderAt`) using `@tools/solid-testing` + `happy-dom` ([[testing-patterns#Solid component tests]]). The tests do not assert the full open-and-click interaction for the Kobalte dropdown: Kobalte's trigger relies on pointer-capture behaviour that happy-dom does not reproduce.
+`musubi/social/tests/` covers the sidebar mount path under `AuthContext` and an in-memory router (`renderAt`) using `@tools/solid-testing` + `happy-dom` ([[testing-patterns#Solid component tests]]). The account menu's open-and-click paths run in the browser tier, in `tests/App.profiles.browser.test.tsx`, `tests/App.signed-in.browser.test.tsx` (choosing and switching a profile) and `tests/components/AccountMenu.browser.test.tsx`.
 
 `tests/lib/search.dom.test.ts` drives `createSearchController` directly, covering three properties no component test can reach: it searches only while enabled (signed in) and never handles a token, the previous page stays on screen while the next loads, and disposal aborts the in-flight request.
 

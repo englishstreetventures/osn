@@ -25,6 +25,7 @@ import type { StripeClient } from "../../src/services/stripe";
 import type { StripeConnectOAuth } from "../../src/services/stripe-connect-oauth";
 import type { ZapChatClient } from "../../src/services/zap-bridge";
 import { appRequest, jsonBody } from "../test-helpers";
+import { type BillingBindingCall, fakeBillingBinding } from "../test-helpers/billing-binding";
 import {
   fullWeddingCode,
   fullWeddingKeys,
@@ -72,6 +73,7 @@ const LIMITER_OPTIONS = [
   "oidcSessionLimiter",
   "internalRevokeLimiter",
   "digestStopLimiter",
+  "guestCommsLinkLimiter",
   "enquiryLimiter",
   "registryPreviewLimiter",
   "registryImageLimiter",
@@ -80,6 +82,7 @@ const LIMITER_OPTIONS = [
   "plusOneLimiter",
   "registryContributeLimiter",
   "upgradeLimiter",
+  "upgradePollLimiter",
   "unlockCodeLimiter",
   "registryStripeLimiter",
   "stripeOAuthCallbackLimiter",
@@ -100,12 +103,6 @@ const stripe: StripeClient = {
   retrieveAccount: unreached,
   createCheckoutSession: unreached,
   retrieveCheckoutSession: unreached,
-  createPlatformCheckoutSession: unreached,
-  retrievePlatformCheckoutSession: unreached,
-  expirePlatformCheckoutSession: unreached,
-  createPlatformRefund: unreached,
-  findPlatformRefund: unreached,
-  retrievePrice: unreached,
 };
 const stripeConnectOAuth: StripeConnectOAuth = {
   clientId: "ca_net",
@@ -120,6 +117,7 @@ type Fixture = {
   app: ReturnType<typeof createApp>;
   cookie: string;
   zapCalls: string[];
+  billingCalls: BillingBindingCall[];
 };
 
 async function fixture(deleted: boolean): Promise<Fixture> {
@@ -150,6 +148,7 @@ async function fixture(deleted: boolean): Promise<Fixture> {
       return { messages: [] };
     },
   };
+  const billing = fakeBillingBinding();
   const assets = createAssetsStub();
   for (const key of fullWeddingKeys(WID).assets) {
     await assets.put(key, new Uint8Array([137, 80, 78, 71]), {
@@ -164,7 +163,8 @@ async function fixture(deleted: boolean): Promise<Fixture> {
     stripe,
     stripeConnectOAuth,
     stripeWebhookSecret: "whsec_net",
-    stripePlatformWebhookSecret: "whsec_net_platform",
+    billingBinding: billing.binding,
+    weddingUpgradesEnabled: true,
     assets,
     enquiryZapClient: zap,
     orgMembership: async (orgId, profileId) =>
@@ -187,7 +187,7 @@ async function fixture(deleted: boolean): Promise<Fixture> {
       .where(eq(weddings.id, WID))
       .run();
   }
-  return { db, app, cookie, zapCalls };
+  return { db, app, cookie, zapCalls, billingCalls: billing.calls };
 }
 
 function snapshot(f: Fixture): string {
@@ -199,6 +199,7 @@ function snapshot(f: Fixture): string {
     gifts: db.select().from(registryContributions).all(),
     enquiries: db.select().from(vendorEnquiries).all(),
     zap: f.zapCalls,
+    billing: f.billingCalls,
   });
 }
 
@@ -426,10 +427,20 @@ const NOT_WEDDING_SCOPED: Record<string, string> = {
     "osn-api's ARC call: lists the seats an account's profiles hold, by profile, never by a wedding id it is given",
   "POST /internal/erase-cire-data":
     "an operator's erasure of an account's seats and attribution across weddings, deleted ones included, by profile, never by a wedding id it is given",
+  "POST /internal/deletion-records/replay":
+    "an operator's replay of the deletion records after a restore: reaches the weddings the records list, deleted ones included, by design, never a wedding id the body gives",
   "GET /api/rsvp-digest/stop":
     "a signed, seat-scoped digest preference; harmless on a deleted wedding and kept for a restore",
   "POST /api/rsvp-digest/stop":
     "a signed, seat-scoped digest preference; harmless on a deleted wedding and kept for a restore",
+  "GET /api/guest-comms/unsubscribe":
+    "a sealed, seat-scoped guest email preference; harmless on a deleted wedding and kept for a restore",
+  "POST /api/guest-comms/unsubscribe":
+    "a sealed, seat-scoped guest email preference; harmless on a deleted wedding and kept for a restore",
+  "GET /api/guest-comms/confirm":
+    "a sealed, seat-scoped guest email preference; harmless on a deleted wedding and kept for a restore",
+  "POST /api/guest-comms/confirm":
+    "a sealed, seat-scoped guest email preference; harmless on a deleted wedding and kept for a restore",
   "GET /api/auth/oidc/start": "organiser sign-in",
   "GET /api/auth/oidc/callback": "organiser sign-in",
   "GET /api/auth/session": "organiser sign-in",
@@ -445,8 +456,6 @@ const NOT_WEDDING_SCOPED: Record<string, string> = {
     "money settles into a soft-deleted wedding by decision; tests/routes/stripe-webhook.test.ts",
   "GET /api/organiser/stripe/oauth/callback":
     "Stripe's redirect, which names a wedding only through a state its start minted, and refuses a deleted one before the exchange; tests/routes/registry-stripe-oauth.test.ts",
-  "POST /api/stripe/platform-webhook":
-    "an upgrade paid for a soft-deleted wedding is refunded, never granted, by decision; tests/routes/stripe-platform-webhook.test.ts",
   "GET /api/organiser/weddings":
     "the caller's own list; its live/deleted split is tests/services/weddings.test.ts",
   "POST /api/organiser/weddings": "creates a new wedding",
@@ -512,6 +521,13 @@ describe("a soft-deleted wedding, across every mounted route", () => {
         route.path !== `${ORGANISER_PREFIX}/restore`,
     );
     expect(organiserRoutes.length).toBeGreaterThan(90);
+    expect(organiserRoutes.map((route) => `${route.method} ${route.path}`)).toEqual(
+      expect.arrayContaining([
+        `GET ${ORGANISER_PREFIX}/upgrade/catalogue`,
+        `POST ${ORGANISER_PREFIX}/upgrade/session`,
+        `GET ${ORGANISER_PREFIX}/upgrade/purchases/:purchaseId`,
+      ]),
+    );
     const wrong: string[] = [];
     for (const route of organiserRoutes) {
       const path = route.path.replace(":weddingId", WID).replace(/:[^/]+/g, "x");
@@ -525,6 +541,7 @@ describe("a soft-deleted wedding, across every mounted route", () => {
       }
     }
     expect(wrong).toEqual([]);
+    expect(f.billingCalls).toEqual([]);
   });
 
   it("lets the owner through the organiser routes while the wedding is live", async () => {

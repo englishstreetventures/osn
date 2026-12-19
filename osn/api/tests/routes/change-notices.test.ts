@@ -7,6 +7,7 @@ import { drizzle } from "drizzle-orm/bun-sqlite";
 import { Deferred, Effect, Layer, Logger } from "effect";
 import { describe, expect, it } from "vitest";
 
+import { fromEpochSeconds } from "../../src/lib/clock";
 import { createChangeNoticeRoutes } from "../../src/routes/change-notices";
 import { noticeDigest, parseChangeNotices } from "../../src/services/change-notice-registry";
 import { fakeResend } from "../helpers/fake-resend";
@@ -22,7 +23,7 @@ const REGISTRY = {
   },
 };
 const DIGEST = await noticeDigest(parseChangeNotices(REGISTRY).get(NOTICE_ID)!);
-const T0 = Date.UTC(2026, 11, 1) / 1_000;
+const T0 = 1_796_083_200;
 
 interface LogLine {
   readonly level: string;
@@ -61,7 +62,7 @@ function setup(
     Layer.merge(Layer.succeed(Db, { db }), Layer.succeed(EmailService, email)),
     loggerLayer,
     undefined,
-    { now: () => clock.now, batchTimeout: "50 millis" },
+    { now: () => fromEpochSeconds(clock.now), batchTimeout: "50 millis" },
   );
 
   let created = 0;
@@ -272,7 +273,7 @@ describe("who is mailed", () => {
         instanceName: "Acme",
         document: "privacy notice",
         changes: ["We now keep sign-in records for 12 months, not 6."],
-        takesEffect: Date.UTC(2027, 0, 1) / 1_000,
+        takesEffect: 1_798_761_600,
         url: "https://app.example.test/privacy",
       });
     }

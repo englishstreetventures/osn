@@ -1,3 +1,4 @@
+import { Temporal } from "@shared/temporal";
 import { DurableObject } from "cloudflare:workers";
 
 import { MAX_TTL_MS, type RemoveCondition } from "./client";
@@ -72,7 +73,7 @@ export class CoordinationStore extends DurableObject<unknown> {
    */
   async increment(windowMs: number): Promise<number> {
     assertDuration(windowMs, "windowMs");
-    const now = Date.now();
+    const now = Temporal.Now.instant().epochMilliseconds;
     const entry = this.live(now);
     if (entry === undefined) {
       await this.store({ n: 1, exp: now + windowMs });
@@ -85,12 +86,12 @@ export class CoordinationStore extends DurableObject<unknown> {
 
   /** Hits in the live window, or 0. Writes nothing. */
   count(): number {
-    return this.live(Date.now())?.n ?? 0;
+    return this.live(Temporal.Now.instant().epochMilliseconds)?.n ?? 0;
   }
 
   /** The live value, or null. Writes nothing. */
   read(): string | null {
-    return this.live(Date.now())?.v ?? null;
+    return this.live(Temporal.Now.instant().epochMilliseconds)?.v ?? null;
   }
 
   /** Replaces the entry with `value` for `ttlMs`. A TTL at or below zero removes it instead. */
@@ -101,7 +102,7 @@ export class CoordinationStore extends DurableObject<unknown> {
       return;
     }
     assertDuration(ttlMs, "ttlMs");
-    await this.store({ v: value, exp: Date.now() + ttlMs });
+    await this.store({ v: value, exp: Temporal.Now.instant().epochMilliseconds + ttlMs });
   }
 
   /**
@@ -115,7 +116,7 @@ export class CoordinationStore extends DurableObject<unknown> {
    */
   async remove(expected?: RemoveCondition): Promise<boolean> {
     assertCondition(expected);
-    const entry = this.live(Date.now());
+    const entry = this.live(Temporal.Now.instant().epochMilliseconds);
     if (entry !== undefined && expected !== undefined) {
       if ("value" in expected) {
         if (entry.v !== expected.value) return false;
@@ -140,7 +141,7 @@ export class CoordinationStore extends DurableObject<unknown> {
    * value's.
    */
   async guess(): Promise<{ value: string | null; n: number }> {
-    const entry = this.live(Date.now());
+    const entry = this.live(Temporal.Now.instant().epochMilliseconds);
     if (entry === undefined) return { value: null, n: 0 };
     const n = (entry.n ?? 0) + 1;
     this.ctx.storage.kv.put<Entry>(ENTRY, { ...entry, n });
@@ -149,7 +150,7 @@ export class CoordinationStore extends DurableObject<unknown> {
 
   /** The live value, removed in the same call, or null. Of two takes at once, one gets it. */
   async take(): Promise<string | null> {
-    const entry = this.live(Date.now());
+    const entry = this.live(Temporal.Now.instant().epochMilliseconds);
     await this.clear();
     return entry?.v ?? null;
   }
@@ -165,7 +166,7 @@ export class CoordinationStore extends DurableObject<unknown> {
   async swap(expected: string | null, value: string, ttlMs: number): Promise<boolean> {
     if (typeof value !== "string") throw new TypeError("value must be a string");
     assertDuration(ttlMs, "ttlMs");
-    const now = Date.now();
+    const now = Temporal.Now.instant().epochMilliseconds;
     const entry = this.live(now);
     if ((entry?.v ?? null) !== expected) {
       if (entry !== undefined) this.ctx.storage.kv.put<Entry>(ENTRY, entry);
@@ -178,7 +179,7 @@ export class CoordinationStore extends DurableObject<unknown> {
   /** Stores a marker for `ttlMs` if there is no live entry. True only when it stored one. */
   async claim(ttlMs: number): Promise<boolean> {
     assertDuration(ttlMs, "ttlMs");
-    const now = Date.now();
+    const now = Temporal.Now.instant().epochMilliseconds;
     if (this.live(now) !== undefined) return false;
     await this.store({ v: "1", exp: now + ttlMs });
     return true;
@@ -192,7 +193,7 @@ export class CoordinationStore extends DurableObject<unknown> {
   override async alarm(): Promise<void> {
     const entry = this.ctx.storage.kv.get<Entry>(ENTRY);
     if (entry === undefined) return;
-    if (entry.exp > Date.now()) {
+    if (entry.exp > Temporal.Now.instant().epochMilliseconds) {
       await this.ctx.storage.setAlarm(entry.exp);
       return;
     }

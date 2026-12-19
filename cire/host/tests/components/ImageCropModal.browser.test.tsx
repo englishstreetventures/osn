@@ -1,9 +1,12 @@
 import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
 import type { CropperImage, CropperSelection } from "cropperjs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cdp, page } from "vitest/browser";
+import { cdp, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
+
+const { haptic } = vi.hoisted(() => ({ haptic: vi.fn() }));
+vi.mock("../../src/lib/touch-feedback", () => ({ haptic }));
 
 import ImageCropModal from "../../src/components/ImageCropModal";
 import type { ImageCrop } from "../../src/lib/image-crop";
@@ -50,8 +53,13 @@ async function fixtureUrl(): Promise<string> {
   return url;
 }
 
-function open(imageUrl: string, initialCrop: ImageCrop | null = null) {
-  const onSave = vi.fn(async (_crop: ImageCrop) => {});
+function open(
+  imageUrl: string,
+  initialCrop: ImageCrop | null = null,
+  save: (crop: ImageCrop) => Promise<void> = async () => {},
+) {
+  const onSave = vi.fn(save);
+  const onClose = vi.fn();
   render(() => (
     <ImageCropModal
       imageUrl={imageUrl}
@@ -59,12 +67,12 @@ function open(imageUrl: string, initialCrop: ImageCrop | null = null) {
       initialCrop={initialCrop}
       onSave={onSave}
       onReset={async () => {}}
-      onClose={() => {}}
+      onClose={onClose}
     />
   ));
   const dialog = document.querySelector("dialog");
   if (!dialog) throw new Error("the modal rendered no dialog");
-  return { dialog, onSave };
+  return { dialog, onSave, onClose };
 }
 
 function entryAnimations(dialog: HTMLDialogElement): Animation[] {
@@ -430,5 +438,88 @@ describe("ImageCropModal in Chromium", () => {
       spy.mock.calls.filter(([type]) => type === "resize").map(([, handler]) => handler);
     const left = handlers(added).filter((h) => !handlers(removed).includes(h));
     expect(left).toEqual([]);
+  });
+
+  it("plays the exit on Escape, buzzes once, and tells its parent once it has gone", async () => {
+    await page.viewport(1280, 900);
+    const { dialog, onClose } = open(await fixtureUrl());
+    settle(dialog);
+    await boxOpened();
+    haptic.mockClear();
+
+    await userEvent.keyboard("{Escape}");
+    await new Promise(requestAnimationFrame);
+    expect(dialog.open).toBe(true);
+    expect(dialog.hasAttribute("data-closing")).toBe(true);
+    expect(onClose).not.toHaveBeenCalled();
+
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(dialog.open).toBe(false);
+    expect(haptic.mock.calls).toEqual([["dismiss"]]);
+  });
+
+  it("closes once on Save crop, buzzes commit once, and tells its parent once", async () => {
+    await page.viewport(1280, 900);
+    const { dialog, onSave, onClose } = open(await fixtureUrl());
+    settle(dialog);
+    await boxOpened();
+    haptic.mockClear();
+
+    screen.getByRole("button", { name: "Save crop" }).click();
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(dialog.open).toBe(false);
+    expect(haptic.mock.calls).toEqual([["commit"]]);
+  });
+
+  it("closes once on Reset to full image, buzzes commit once, and tells its parent once", async () => {
+    await page.viewport(1280, 900);
+    const { dialog, onClose } = open(await fixtureUrl());
+    settle(dialog);
+    await boxOpened();
+    haptic.mockClear();
+
+    screen.getByRole("button", { name: "Reset to full image" }).click();
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(dialog.open).toBe(false);
+    expect(haptic.mock.calls).toEqual([["commit"]]);
+  });
+
+  it("closes once on Cancel, buzzes dismiss once, and tells its parent once", async () => {
+    await page.viewport(1280, 900);
+    const { dialog, onSave, onClose } = open(await fixtureUrl());
+    settle(dialog);
+    await boxOpened();
+    haptic.mockClear();
+
+    screen.getByRole("button", { name: "Cancel" }).click();
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(onSave).not.toHaveBeenCalled();
+    expect(dialog.open).toBe(false);
+    expect(haptic.mock.calls).toEqual([["dismiss"]]);
+  });
+
+  it("keeps the dialog open on Escape while a save runs, then closes as a save does", async () => {
+    await page.viewport(1280, 900);
+    let finish = () => {};
+    const pending = new Promise<void>((resolve) => (finish = resolve));
+    const { dialog, onSave, onClose } = open(await fixtureUrl(), null, () => pending);
+    settle(dialog);
+    await boxOpened();
+    haptic.mockClear();
+
+    screen.getByRole("button", { name: "Save crop" }).click();
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    await userEvent.keyboard("{Escape}");
+    await new Promise(requestAnimationFrame);
+    expect(dialog.matches(":modal")).toBe(true);
+    expect(dialog.hasAttribute("data-closing")).toBe(false);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(haptic).not.toHaveBeenCalled();
+
+    finish();
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(dialog.open).toBe(false);
+    expect(haptic.mock.calls).toEqual([["commit"]]);
   });
 });

@@ -1,3 +1,4 @@
+import { Temporal } from "@shared/temporal";
 import { generateKeyPair, exportJWK } from "jose";
 import { describe, expect, it, beforeAll, beforeEach, afterEach, vi } from "vitest";
 
@@ -111,35 +112,35 @@ describe("jwks-cache", () => {
 
   it("keeps an access-token key five minutes, then fetches again", async () => {
     routes.set(URL_1, [jwkA]);
-    const start = Date.now();
-    const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    const start = Temporal.Now.instant().epochMilliseconds;
+    vi.setSystemTime(start);
     try {
       expect(await resolvePublicKeyForKid("shared-kid", URL_1)).not.toBeNull();
-      clock.mockReturnValue(start + 5 * 60_000 - 1_000);
+      vi.setSystemTime(start + 5 * 60_000 - 1_000);
       expect(await resolvePublicKeyForKid("shared-kid", URL_1)).not.toBeNull();
       expect(calls.get(URL_1)).toBe(1);
-      clock.mockReturnValue(start + 5 * 60_000 + 1_000);
+      vi.setSystemTime(start + 5 * 60_000 + 1_000);
       expect(await resolvePublicKeyForKid("shared-kid", URL_1)).not.toBeNull();
       expect(calls.get(URL_1)).toBe(2);
     } finally {
-      clock.mockRestore();
+      vi.useRealTimers();
     }
   });
 
   it("keeps a refreshed key five minutes too", async () => {
     routes.set(URL_1, [jwkA]);
-    const start = Date.now();
-    const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    const start = Temporal.Now.instant().epochMilliseconds;
+    vi.setSystemTime(start);
     try {
       expect(await refreshPublicKeyForKid("shared-kid", URL_1)).not.toBeNull();
-      clock.mockReturnValue(start + 5 * 60_000 - 1_000);
+      vi.setSystemTime(start + 5 * 60_000 - 1_000);
       expect(await resolvePublicKeyForKid("shared-kid", URL_1)).not.toBeNull();
       expect(calls.get(URL_1)).toBe(1);
-      clock.mockReturnValue(start + 5 * 60_000 + 1_000);
+      vi.setSystemTime(start + 5 * 60_000 + 1_000);
       expect(await resolvePublicKeyForKid("shared-kid", URL_1)).not.toBeNull();
       expect(calls.get(URL_1)).toBe(2);
     } finally {
-      clock.mockRestore();
+      vi.useRealTimers();
     }
   });
 

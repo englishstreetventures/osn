@@ -172,6 +172,23 @@ describe("seating statements reach their rows by an index", () => {
         links: [{ guestId: ada!, eventId: RECEPTION }],
       }),
     );
+    await run(
+      db,
+      seatingService.seat({ weddingId: W, planId: plan, guestId: bo!, tableId: t2, seat: 3 }),
+    );
+    await run(
+      db,
+      seatingService.seat({ weddingId: W, planId: plan, guestId: ada!, tableId: t2, seat: 3 }),
+    );
+    await run(
+      db,
+      seatingService.seat({ weddingId: W, planId: plan, guestId: ada!, tableId: t2, seat: 9 }),
+    );
+    await run(db, seatingService.updateTable({ weddingId: W, tableId: t2, capacity: 1 }));
+    await run(
+      db,
+      seatingService.updateTable({ weddingId: W, tableId: t2, capacity: 1, unseat: [bo!] }),
+    );
     await run(db, seatingService.removeTable(W, t2));
 
     expect(seen.filter((s) => /seating_/.test(s.sql)).length).toBeGreaterThan(15);
@@ -226,5 +243,36 @@ describe("seating statements reach their rows by an index", () => {
       seen.filter((s) => s.sql.startsWith('delete from "seating_')).length,
     ).toBeGreaterThanOrEqual(4);
     expect(seatingScans(db, seen)).toEqual([]);
+  });
+
+  it("for the reads inside the chair, layout, room and feature triggers, which EXPLAIN does not enter", () => {
+    const db = seeded();
+    const triggers = db.$client
+      .query<{ name: string; sql: string }, []>(
+        `SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND name IN (
+           'seating_plans_room_known', 'seating_plans_room_known_update',
+           'seating_tables_layout_known', 'seating_tables_layout_known_update',
+           'seating_features_plan_of_wedding', 'seating_features_plan_of_wedding_update',
+           'seating_assignments_one_per_chair', 'seating_assignments_one_per_chair_update',
+           'seating_assignments_move_drops_chair')`,
+      )
+      .all();
+    expect(triggers).toHaveLength(9);
+    const bound = (sql: string) =>
+      sql.replaceAll(/\b(?:NEW|OLD)\.`?\w+`?/g, "?").replaceAll(/RAISE\(ABORT, '[^']*'\)/g, "1");
+    const statements = triggers.flatMap(({ sql }) => {
+      const [head = "", rest = ""] = sql.split(/\bBEGIN\b/);
+      const when = /\bWHEN\b([\s\S]*)$/.exec(head)?.[1];
+      const body = rest.replace(/\bEND;?\s*$/, "");
+      return [
+        ...(when ? [`SELECT 1 WHERE ${when}`] : []),
+        ...body
+          .split(";")
+          .map((statement) => statement.trim())
+          .filter(Boolean),
+      ].map((statement) => ({ sql: bound(statement), params: [] }));
+    });
+    expect(statements.length).toBeGreaterThanOrEqual(9);
+    expect(seatingScans(db, statements)).toEqual([]);
   });
 });

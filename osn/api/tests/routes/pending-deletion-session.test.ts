@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
+import { now as clockNow, toEpochSeconds } from "../../src/lib/clock";
 import { NO_DELETION_APPS } from "../../src/services/deletion-apps";
 
 vi.mock("@simplewebauthn/server", async (importOriginal) => {
@@ -168,7 +169,7 @@ async function liveAccount(h: Harness, handle: string, displayName = "Pending Pe
 }
 
 function tombstone(h: Harness, accountId: string, restore: unknown = null): void {
-  const now = Math.floor(Date.now() / 1000);
+  const now = toEpochSeconds(clockNow());
   h.sqlite.run("UPDATE accounts SET deleted_at = ? WHERE id = ?", [now, accountId]);
   h.sqlite.run(
     "INSERT INTO deletion_jobs (account_id, soft_deleted_at, hard_delete_at, restore) VALUES (?, ?, ?, ?)",
@@ -236,7 +237,12 @@ async function enrolTotp(h: Harness, accountId: string, accessToken: string) {
   const secret = base32Decode(begun.totpSecret);
   const done = await h.post(
     "/totp/enroll/complete",
-    { code: await deriveTotpCode(secret, Math.floor(Date.now() / 1000 / STEP_SECONDS)) },
+    {
+      code: await deriveTotpCode(
+        secret,
+        Math.floor(clockNow().epochMilliseconds / 1000 / STEP_SECONDS),
+      ),
+    },
     { authorization: `Bearer ${accessToken}` },
   );
   expect(done.status).toBe(200);
@@ -244,7 +250,7 @@ async function enrolTotp(h: Harness, accountId: string, accessToken: string) {
 }
 
 const nextCode = (secret: Uint8Array) =>
-  deriveTotpCode(secret, Math.floor(Date.now() / 1000 / STEP_SECONDS) + 1);
+  deriveTotpCode(secret, Math.floor(clockNow().epochMilliseconds / 1000 / STEP_SECONDS) + 1);
 
 const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 

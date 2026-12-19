@@ -79,14 +79,14 @@ export interface StageHosts {
   readonly musubiSocial: string;
   /** osn-api, and so the OIDC issuer. */
   readonly osnApi: string;
-  /** The billing Worker: Stripe's webhook, its one public route. */
-  readonly billingApi: string;
   readonly musubiLanding: string;
   readonly cireLanding: string;
   readonly cireApi: string;
   readonly cireInvites: string;
   readonly cireHost: string;
   readonly cireVendor: string;
+  /** Cire's billing Worker: Stripe's webhook, its one public route. */
+  readonly cireBilling: string;
   readonly zapApi: string;
   readonly pulseLanding: string;
 }
@@ -103,13 +103,13 @@ export function stageHosts(domain: string, stage: string): StageHosts {
   const hosts: StageHosts = {
     musubiSocial: `musubi.${base}`,
     osnApi: `id.musubi.${base}`,
-    billingApi: `billing.musubi.${base}`,
     musubiLanding: `www.musubi.${base}`,
     cireLanding: `cire.${base}`,
     cireApi: `api.cire.${base}`,
     cireInvites: `invite.cire.${base}`,
     cireHost: `host.cire.${base}`,
     cireVendor: `vendor.cire.${base}`,
+    cireBilling: `billing.cire.${base}`,
     zapApi: `zap.cire.${base}`,
     pulseLanding: `pulse.${base}`,
   };
@@ -149,8 +149,7 @@ const snakeCase = (key: string): string =>
  * The values the `dev-hosts` command writes, one GitHub step output each:
  * every host's origin as `<host_key>_origin`, then the URLs registered
  * outside the repository that name cire-api, built from its routes
- * (cire/api/src/index.ts OIDC callback, cire/api/src/routes/stripe-webhook.ts,
- * cire/api/src/routes/stripe-platform-webhook.ts).
+ * (cire/api/src/index.ts OIDC callback, cire/api/src/routes/stripe-webhook.ts).
  */
 export function devHostOutputs(domain: string, stage: string): ReadonlyMap<string, string> {
   const hosts = stageHosts(domain, stage);
@@ -162,6 +161,5 @@ export function devHostOutputs(domain: string, stage: string): ReadonlyMap<strin
     ]),
     ["oidc_redirect_uri", `${cireApi}/api/auth/oidc/callback`],
     ["stripe_webhook_url", `${cireApi}/api/stripe/webhook`],
-    ["stripe_platform_webhook_url", `${cireApi}/api/stripe/platform-webhook`],
   ]);
 }

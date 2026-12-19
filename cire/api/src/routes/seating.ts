@@ -86,6 +86,7 @@ const createSeatingPlanRoutes = (
         .use(weddingTier(db, "gold"))
         .post(
           "/seating/events/:eventId/plans",
+          manualParse,
           async ({ weddingId, params, request, set }) => {
             if (!weddingId) return noWedding(set);
             const raw: unknown = await request.json().catch(() => null);
@@ -112,7 +113,6 @@ const createSeatingPlanRoutes = (
               ),
             );
           },
-          manualParse,
         )
         .delete("/seating/plans/:planId", ({ weddingId, params, set }) => {
           if (!weddingId) return noWedding(set);
@@ -139,6 +139,7 @@ const createSeatingWriteRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =>
         .use(weddingTier(db, "gold"))
         .post(
           "/seating/events/:eventId/tables",
+          manualParse,
           async ({ weddingId, params, request, set }) => {
             if (!weddingId) return noWedding(set);
             const raw: unknown = await request.json().catch(() => null);
@@ -163,10 +164,10 @@ const createSeatingWriteRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =>
               ),
             );
           },
-          manualParse,
         )
         .patch(
           "/seating/events/:eventId/tables/reorder",
+          manualParse,
           async ({ weddingId, params, request, set }) => {
             if (!weddingId) return noWedding(set);
             const raw: unknown = await request.json().catch(() => null);
@@ -186,10 +187,10 @@ const createSeatingWriteRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =>
               ),
             );
           },
-          manualParse,
         )
         .put(
           "/seating/events/:eventId/guests/:guestId",
+          manualParse,
           async ({ weddingId, params, request, set }) => {
             if (!weddingId) return noWedding(set);
             const raw: unknown = await request.json().catch(() => null);
@@ -201,6 +202,7 @@ const createSeatingWriteRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =>
                   eventId: params.eventId,
                   guestId: params.guestId,
                   tableId: body.tableId,
+                  seat: body.seat,
                 });
               }).pipe(
                 Effect.provideService(DbService, db),
@@ -211,15 +213,17 @@ const createSeatingWriteRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =>
                   SeatingGuestNotFound: () => refuse(set, 404, "guest_not_found"),
                   SeatingHouseholdWithdrawn: () => refuse(set, 409, "household_withdrawn"),
                   SeatingTableFull: () => refuse(set, 409, "table_full"),
+                  SeatingChairTaken: () => refuse(set, 409, "chair_taken"),
+                  SeatingSeatOutOfRange: () => refuse(set, 409, "seat_out_of_range"),
                 }),
                 Effect.catchDefect(() => defect(set, weddingId, "seat")),
               ),
             );
           },
-          manualParse,
         )
         .put(
           "/seating/events/:eventId/selected-plan",
+          manualParse,
           async ({ weddingId, params, request, set }) => {
             if (!weddingId) return noWedding(set);
             const raw: unknown = await request.json().catch(() => null);
@@ -242,10 +246,10 @@ const createSeatingWriteRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =>
               ),
             );
           },
-          manualParse,
         )
         .patch(
           "/seating/plans/:planId",
+          manualParse,
           async ({ weddingId, params, request, set }) => {
             if (!weddingId) return noWedding(set);
             const raw: unknown = await request.json().catch(() => null);
@@ -268,10 +272,10 @@ const createSeatingWriteRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =>
               ),
             );
           },
-          manualParse,
         )
         .post(
           "/seating/plans/:planId/tables",
+          manualParse,
           async ({ weddingId, params, request, set }) => {
             if (!weddingId) return noWedding(set);
             const raw: unknown = await request.json().catch(() => null);
@@ -296,10 +300,10 @@ const createSeatingWriteRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =>
               ),
             );
           },
-          manualParse,
         )
         .patch(
           "/seating/plans/:planId/tables/reorder",
+          manualParse,
           async ({ weddingId, params, request, set }) => {
             if (!weddingId) return noWedding(set);
             const raw: unknown = await request.json().catch(() => null);
@@ -315,10 +319,10 @@ const createSeatingWriteRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =>
               ),
             );
           },
-          manualParse,
         )
         .put(
           "/seating/plans/:planId/guests/:guestId",
+          manualParse,
           async ({ weddingId, params, request, set }) => {
             if (!weddingId) return noWedding(set);
             const raw: unknown = await request.json().catch(() => null);
@@ -330,6 +334,7 @@ const createSeatingWriteRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =>
                   planId: params.planId,
                   guestId: params.guestId,
                   tableId: body.tableId,
+                  seat: body.seat,
                 });
               }).pipe(
                 Effect.provideService(DbService, db),
@@ -340,40 +345,46 @@ const createSeatingWriteRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =>
                   SeatingGuestNotFound: () => refuse(set, 404, "guest_not_found"),
                   SeatingHouseholdWithdrawn: () => refuse(set, 409, "household_withdrawn"),
                   SeatingTableFull: () => refuse(set, 409, "table_full"),
+                  SeatingChairTaken: () => refuse(set, 409, "chair_taken"),
+                  SeatingSeatOutOfRange: () => refuse(set, 409, "seat_out_of_range"),
                 }),
                 Effect.catchDefect(() => defect(set, weddingId, "seat")),
               ),
             );
           },
-          manualParse,
         )
         .patch(
           "/seating/tables/:tableId",
+          manualParse,
           async ({ weddingId, params, request, set }) => {
             if (!weddingId) return noWedding(set);
             const raw: unknown = await request.json().catch(() => null);
             return runCire(
               Effect.gen(function* () {
                 const body = yield* Schema.decodeUnknownEffect(UpdateTableBody)(raw);
-                const table = yield* seatingService.updateTable({
+                return yield* seatingService.updateTable({
                   weddingId,
                   tableId: params.tableId,
                   name: body.name,
                   capacity: body.capacity,
+                  unseat: body.unseat,
                 });
-                return { table };
               }).pipe(
                 Effect.provideService(DbService, db),
                 Effect.catchTags({
                   SchemaError: () => invalidBody(set),
                   SeatingTableNotFound: () => refuse(set, 404, "table_not_found"),
-                  SeatingCapacityBelowSeated: () => refuse(set, 409, "capacity_below_seated"),
+                  SeatingCapacityBelowSeated: ({ wouldUnseat }) =>
+                    Effect.sync(() => {
+                      set.status = 409;
+                      return { error: "capacity_below_seated", wouldUnseat };
+                    }),
+                  SeatingChanged: () => refuse(set, 409, "seating_changed"),
                 }),
                 Effect.catchDefect(() => defect(set, weddingId, "updateTable")),
               ),
             );
           },
-          manualParse,
         )
         .delete("/seating/tables/:tableId", ({ weddingId, params, set }) => {
           if (!weddingId) return noWedding(set);

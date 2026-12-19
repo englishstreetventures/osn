@@ -12,6 +12,7 @@ import { localD1Binding } from "../../src/db/local-d1";
 import { createDb, DEV_OWNER_PROFILE_ID, seedDb } from "../../src/db/setup";
 import type { StripeClient } from "../../src/services/stripe";
 import { appRequest, jsonBody, setTier } from "../test-helpers";
+import { fakeBillingBinding } from "../test-helpers/billing-binding";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 
@@ -26,10 +27,6 @@ beforeAll(async () => {
 });
 
 const stripe = {
-  retrievePrice: () => Effect.succeed({ unitAmountMinor: 4900, currency: "AUD" }),
-  createPlatformCheckoutSession: () =>
-    Effect.succeed({ id: "cs_second", url: "https://pay.test/cs_second" }),
-  retrievePlatformCheckoutSession: () => Effect.succeed({ status: "expired" as const }),
   createAccount: () =>
     Effect.succeed({
       id: "acct_second",
@@ -86,8 +83,28 @@ function buildApp() {
     osnTestKey: auth.key,
     organiserOrigin: "https://host.test",
     stripe,
-    stripePlatformWebhookSecret: "whsec_second_owner_platform",
-    upgradePrices: { crimsonFromGold: "price_cg" },
+    billingBinding: fakeBillingBinding({
+      products: async () => ({
+        ok: true,
+        products: [
+          {
+            productId: "wedding_crimson_from_gold",
+            name: "Crimson, from Gold",
+            currency: "AUD",
+            unitAmount: 7000,
+            available: true,
+          },
+        ],
+      }),
+      purchase: async () => ({
+        ok: true,
+        sessionId: "cs_second",
+        url: "https://checkout.stripe.com/c/pay/cs_second",
+        reused: false,
+        expiresAt: 1_800_000_000_000,
+      }),
+    }).binding,
+    weddingUpgradesEnabled: true,
     upgradeLimiter: limiter(),
     unlockCodeLimiter: limiter(),
     resolveOsnProfileByHandle: async (handle) => ({
@@ -218,6 +235,9 @@ const OWNER_ROUTES: readonly OwnerRoute[] = [
       "/budget.csv",
       "/tasks.csv",
       "/seating.csv",
+      "/rsvp-answers.csv",
+      "/catering.csv",
+      "/catering-totals.csv",
       "/module-rows",
       "/export/events.csv",
       "/export/guests.csv",

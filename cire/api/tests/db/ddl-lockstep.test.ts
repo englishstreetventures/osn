@@ -388,8 +388,11 @@ describe("lockstep: setup.ts test DDL ↔ migrated D1 shape", () => {
 });
 
 const UNDECLARED_COLUMNS: Readonly<Record<string, readonly string[]>> = {
+  guests: ["email_confirm_after"],
   tasks: ["assigned_host_id"],
 };
+
+const UNDECLARED_TABLES: readonly string[] = ["email_confirmations"];
 
 function withoutUndeclared(table: string, shape: TableShape): TableShape {
   const gone = new Set(UNDECLARED_COLUMNS[table] ?? []);
@@ -404,9 +407,9 @@ function withoutUndeclared(table: string, shape: TableShape): TableShape {
 
 describe("lockstep: Drizzle schema.ts ↔ migrated D1 shape", () => {
   it("declares the same set of tables", () => {
-    expect(drizzleTables.map((t) => getTableConfig(t).name).toSorted()).toEqual(
-      Object.keys(migrated.tables).toSorted(),
-    );
+    expect(
+      [...drizzleTables.map((t) => getTableConfig(t).name), ...UNDECLARED_TABLES].toSorted(),
+    ).toEqual(Object.keys(migrated.tables).toSorted());
   });
 
   for (const table of drizzleTables) {
@@ -419,6 +422,17 @@ describe("lockstep: Drizzle schema.ts ↔ migrated D1 shape", () => {
       });
     });
   }
+
+  it("excuses only tables the migrated database still holds and nothing declares", () => {
+    const declared = new Set(drizzleTables.map((t) => getTableConfig(t).name));
+    for (const table of UNDECLARED_TABLES) {
+      expect({
+        table,
+        present: migrated.tables[table] !== undefined,
+        declared: declared.has(table),
+      }).toEqual({ table, present: true, declared: false });
+    }
+  });
 
   it("excuses only columns the migrated database still holds, each nullable or with a default", () => {
     for (const [table, columns] of Object.entries(UNDECLARED_COLUMNS)) {

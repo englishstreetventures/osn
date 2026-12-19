@@ -24,6 +24,7 @@ describe("localStripeOrigins", () => {
       "http://user:pass@127.0.0.1:4810",
       "http://127.0.0.1:4810/v1",
       "ftp://127.0.0.1",
+      "https://stripe.cire.localhost",
       "not a url",
     ]) {
       expect(() => localStripeOrigins({ STRIPE_API_URL: value })).toThrow(/STRIPE_API_URL/);

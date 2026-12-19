@@ -208,7 +208,7 @@ describe("RunSheetView", () => {
   });
 
   it("flags a task coming up from thirty minutes before it, on a timer, with no re-read", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "Temporal"] });
     vi.setSystemTime(ARRIVAL - 30 * 60_000 - 40 * 60_000);
     authFetchMock.mockResolvedValue(json(DAY));
     view();
@@ -225,7 +225,7 @@ describe("RunSheetView", () => {
   });
 
   it("waits at most 2^31 − 1 ms for a flag weeks away: one timer, never a loop", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "Temporal"] });
     vi.setSystemTime(ARRIVAL - 60 * 24 * 60 * 60_000);
     const timers = vi.spyOn(globalThis, "setTimeout");
     authFetchMock.mockResolvedValue(json(DAY));
@@ -239,7 +239,7 @@ describe("RunSheetView", () => {
   });
 
   it("looks at the clock again when the tab wakes", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
     vi.setSystemTime(ARRIVAL - 3 * 60 * 60_000);
     authFetchMock.mockResolvedValue(json(DAY));
     view();
@@ -252,7 +252,7 @@ describe("RunSheetView", () => {
   });
 
   it("never flags a done task", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
     vi.setSystemTime(Date.parse("2099-06-20T13:50:00+10:00"));
     authFetchMock.mockResolvedValue(
       json({
@@ -269,7 +269,12 @@ describe("RunSheetView", () => {
     authFetchMock.mockResolvedValue(json(DAY));
     view();
     await waitFor(() => expect(rowOf("cake")).toBeTruthy());
-    expect(within(rowOf("cake")!).getByText("Event removed")).toBeTruthy();
+    expect(
+      within(rowOf("cake")!).getByRole("button", {
+        name: "Event removed",
+        description: "Its event was taken off the schedule. The task kept its last time.",
+      }),
+    ).toBeTruthy();
   });
 
   it("says how far a linked task is from its event", async () => {
@@ -566,7 +571,7 @@ describe("RunSheetView", () => {
   });
 
   it("keeps the run of show inside its event: no row of its own, nothing to press, never coming up", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
     vi.setSystemTime(Date.parse("2099-06-20T18:50:00+05:30"));
     authFetchMock.mockResolvedValue(json({ ...DAY, items: [RECEPTION], people: [] }));
     view();

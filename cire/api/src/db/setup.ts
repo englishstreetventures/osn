@@ -23,6 +23,7 @@ import type { Db } from "./index";
 export { DEV_OWNER_PROFILE_ID, DEV_OWNER_SEAT_ID };
 
 // DEFER: DDL keeps tasks.assigned_host_id and its index until englishstreetventures/osn#1636 lands.
+// DEFER: DDL keeps email_confirmations and guests.email_confirm_after until englishstreetventures/osn#2872 lands.
 export const DDL = `
 CREATE TABLE IF NOT EXISTS weddings (
   id TEXT PRIMARY KEY,
@@ -98,7 +99,8 @@ CREATE TABLE IF NOT EXISTS guests (
   email_consent_at INTEGER,
   email_consent_version TEXT,
   email_attested_by_osn_profile_id TEXT,
-  email_hash TEXT
+  email_hash TEXT,
+  email_confirm_after INTEGER
 );
 CREATE INDEX IF NOT EXISTS guests_family_id_sort_idx ON guests(family_id, sort_order);
 CREATE UNIQUE INDEX IF NOT EXISTS guests_plus_one_of_uniq ON guests(plus_one_of_guest_id) WHERE plus_one_of_guest_id IS NOT NULL;
@@ -113,6 +115,38 @@ CREATE TABLE IF NOT EXISTS email_suppressions (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS email_suppressions_seat_uniq ON email_suppressions(wedding_id, email_hash, guest_id);
 CREATE INDEX IF NOT EXISTS email_suppressions_guest_idx ON email_suppressions(guest_id) WHERE guest_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS guest_comms_log (
+  id TEXT PRIMARY KEY,
+  wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,
+  guest_id TEXT NOT NULL REFERENCES guests(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  result TEXT NOT NULL,
+  reason TEXT,
+  via_account INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  CONSTRAINT guest_comms_log_kind_ck CHECK (kind in ('address_confirmation','save_the_date','invite_live','rsvp_chaser','rsvp_reminder','event_update')),
+  CONSTRAINT guest_comms_log_result_ck CHECK (result in ('sent','failed','unknown','not_sent','skipped'))
+);
+CREATE INDEX IF NOT EXISTS guest_comms_log_wedding_idx ON guest_comms_log(wedding_id, created_at);
+CREATE INDEX IF NOT EXISTS guest_comms_log_guest_idx ON guest_comms_log(guest_id, kind, created_at);
+
+CREATE TABLE IF NOT EXISTS email_confirmations (
+  wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,
+  email_hash TEXT NOT NULL,
+  confirmed_at INTEGER NOT NULL,
+  PRIMARY KEY (wedding_id, email_hash)
+);
+
+CREATE TABLE IF NOT EXISTS email_confirmation_asks (
+  wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,
+  mailbox_hash TEXT NOT NULL,
+  claim_id TEXT,
+  requested_at INTEGER,
+  requests INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (wedding_id, mailbox_hash),
+  CONSTRAINT email_confirmation_asks_requests_ck CHECK (requests >= 0)
+);
 
 CREATE TABLE IF NOT EXISTS events (
   id TEXT PRIMARY KEY,
@@ -212,6 +246,7 @@ CREATE TABLE IF NOT EXISTS owner_notice_budget (
   sent INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (key, day)
 );
+CREATE INDEX IF NOT EXISTS owner_notice_budget_day_idx ON owner_notice_budget (day);
 
 CREATE TABLE IF NOT EXISTS realtime_subscribe_budget (
   osn_profile_id TEXT NOT NULL,
@@ -255,6 +290,9 @@ CREATE TABLE IF NOT EXISTS guest_account_links (
   wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,
   osn_account_id TEXT NOT NULL,
   osn_profile_id TEXT NOT NULL,
+  account_email TEXT,
+  email_notice_version TEXT,
+  mail_stopped_at INTEGER,
   linked_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
@@ -662,7 +700,9 @@ CREATE TABLE IF NOT EXISTS wedding_upgrade_purchases (
   refund_id TEXT,
   created_by_osn_profile_id TEXT NOT NULL,
   created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
+  updated_at INTEGER NOT NULL,
+  billing_shape TEXT NOT NULL DEFAULT 'stripe_platform',
+  CONSTRAINT wedding_upgrade_purchases_billing_shape_ck CHECK (billing_shape in ('stripe_platform','billing_worker'))
 );
 CREATE INDEX IF NOT EXISTS wedding_upgrade_purchases_wedding_entitlement_idx ON wedding_upgrade_purchases(wedding_id, entitlement);
 CREATE INDEX IF NOT EXISTS wedding_upgrade_purchases_payment_intent_idx ON wedding_upgrade_purchases(payment_intent_id);
@@ -689,7 +729,9 @@ CREATE TABLE IF NOT EXISTS platform_refunds (
   owners_notified_at INTEGER,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
-  CONSTRAINT platform_refunds_status_ck CHECK (status in ('refunding','auto_refunded','refunded','refund_failed'))
+  billing_shape TEXT NOT NULL DEFAULT 'stripe_platform',
+  CONSTRAINT platform_refunds_status_ck CHECK (status in ('refunding','auto_refunded','refunded','refund_failed')),
+  CONSTRAINT platform_refunds_billing_shape_ck CHECK (billing_shape in ('stripe_platform','billing_worker'))
 );
 CREATE INDEX IF NOT EXISTS platform_refunds_status_updated_idx ON platform_refunds(status, updated_at);
 CREATE TABLE IF NOT EXISTS link_thumb_transforms (
@@ -726,6 +768,9 @@ CREATE TABLE IF NOT EXISTS seating_plans (
   selected INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
+  room_ratio TEXT NOT NULL DEFAULT '3:2',
+  room_width_cm INTEGER,
+  room_length_cm INTEGER,
   FOREIGN KEY (event_id, wedding_id) REFERENCES events(id, wedding_id) ON DELETE CASCADE
 );
 CREATE UNIQUE INDEX IF NOT EXISTS seating_plans_event_id_uniq ON seating_plans(event_id, id);
@@ -740,6 +785,12 @@ CREATE TABLE IF NOT EXISTS seating_tables (
   sort_order INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'round',
+  x_cm INTEGER,
+  y_cm INTEGER,
+  rotation INTEGER NOT NULL DEFAULT 0 CONSTRAINT seating_tables_rotation_ck CHECK(rotation BETWEEN 0 AND 359),
+  seats_a INTEGER CONSTRAINT seating_tables_seats_a_ck CHECK(seats_a IS NULL OR seats_a BETWEEN 0 AND 100),
+  renumber_token TEXT,
   FOREIGN KEY (event_id, wedding_id) REFERENCES events(id, wedding_id) ON DELETE CASCADE
 );
 CREATE UNIQUE INDEX IF NOT EXISTS seating_tables_event_id_uniq ON seating_tables(event_id, id);
@@ -750,6 +801,7 @@ CREATE TABLE IF NOT EXISTS seating_assignments (
   event_id TEXT NOT NULL,
   guest_id TEXT NOT NULL,
   created_at INTEGER NOT NULL,
+  seat INTEGER CONSTRAINT seating_assignments_seat_ck CHECK(seat IS NULL OR seat >= 0),
   PRIMARY KEY (table_id, guest_id),
   FOREIGN KEY (table_id, event_id) REFERENCES seating_tables(id, event_id) ON DELETE CASCADE,
   FOREIGN KEY (table_id, plan_id) REFERENCES seating_tables(id, plan_id) ON DELETE CASCADE,
@@ -764,6 +816,100 @@ CREATE TABLE IF NOT EXISTS seating_copy_budget (
   PRIMARY KEY (day, wedding_id)
 );
 CREATE INDEX IF NOT EXISTS seating_copy_budget_wedding_idx ON seating_copy_budget(wedding_id);
+CREATE TABLE IF NOT EXISTS seating_features (
+  id TEXT PRIMARY KEY NOT NULL,
+  wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,
+  plan_id TEXT NOT NULL REFERENCES seating_plans(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  name TEXT NOT NULL,
+  x_cm INTEGER NOT NULL,
+  y_cm INTEGER NOT NULL,
+  rotation INTEGER NOT NULL DEFAULT 0,
+  width_cm INTEGER NOT NULL,
+  length_cm INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  CONSTRAINT seating_features_kind_ck CHECK(kind in ('dance','stage','bar','doors')),
+  CONSTRAINT seating_features_name_ck CHECK(length(name) BETWEEN 1 AND 80),
+  CONSTRAINT seating_features_position_ck CHECK(x_cm BETWEEN 0 AND 12000 AND y_cm BETWEEN 0 AND 12000),
+  CONSTRAINT seating_features_rotation_ck CHECK(rotation BETWEEN 0 AND 359),
+  CONSTRAINT seating_features_size_ck CHECK(width_cm BETWEEN 50 AND 12000 AND length_cm BETWEEN 50 AND 12000)
+);
+CREATE INDEX IF NOT EXISTS seating_features_plan_idx ON seating_features(plan_id);
+CREATE INDEX IF NOT EXISTS seating_features_wedding_idx ON seating_features(wedding_id);
+CREATE TABLE IF NOT EXISTS rsvp_questions (
+  id TEXT PRIMARY KEY NOT NULL,
+  wedding_id TEXT NOT NULL,
+  event_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  scope TEXT NOT NULL,
+  prompt TEXT NOT NULL,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  rev INTEGER NOT NULL DEFAULT 0,
+  retired_at INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  FOREIGN KEY (event_id, wedding_id) REFERENCES events(id, wedding_id) ON DELETE CASCADE,
+  CONSTRAINT rsvp_questions_kind_ck CHECK (kind in ('text','single_choice','yes_no','meal')),
+  CONSTRAINT rsvp_questions_scope_ck CHECK (scope in ('person','household')),
+  CONSTRAINT rsvp_questions_meal_scope_ck CHECK (kind <> 'meal' OR scope = 'person')
+);
+CREATE UNIQUE INDEX IF NOT EXISTS rsvp_questions_event_id_uniq ON rsvp_questions(event_id, id);
+CREATE UNIQUE INDEX IF NOT EXISTS rsvp_questions_one_live_meal_per_event ON rsvp_questions(event_id) WHERE kind = 'meal' AND retired_at IS NULL;
+CREATE INDEX IF NOT EXISTS rsvp_questions_wedding_idx ON rsvp_questions(wedding_id);
+CREATE TABLE IF NOT EXISTS rsvp_question_options (
+  id TEXT PRIMARY KEY NOT NULL,
+  question_id TEXT NOT NULL REFERENCES rsvp_questions(id) ON DELETE CASCADE,
+  label TEXT NOT NULL,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  retired_at INTEGER,
+  created_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS rsvp_question_options_question_id_uniq ON rsvp_question_options(question_id, id);
+CREATE TABLE IF NOT EXISTS rsvp_answers (
+  question_id TEXT NOT NULL,
+  event_id TEXT NOT NULL,
+  guest_id TEXT NOT NULL,
+  option_id TEXT,
+  text_value TEXT,
+  bool_value INTEGER,
+  answered_by TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (question_id, guest_id),
+  FOREIGN KEY (question_id, event_id) REFERENCES rsvp_questions(id, event_id) ON DELETE CASCADE,
+  FOREIGN KEY (guest_id, event_id) REFERENCES guest_events(guest_id, event_id) ON DELETE CASCADE,
+  FOREIGN KEY (question_id, option_id) REFERENCES rsvp_question_options(question_id, id),
+  CONSTRAINT rsvp_answers_answered_by_ck CHECK (answered_by in ('guest','household','organiser')),
+  CONSTRAINT rsvp_answers_one_value_ck CHECK ((option_id IS NOT NULL) + (text_value IS NOT NULL) + (bool_value IS NOT NULL) = 1)
+);
+CREATE INDEX IF NOT EXISTS rsvp_answers_guest_event_idx ON rsvp_answers(guest_id, event_id);
+CREATE INDEX IF NOT EXISTS rsvp_answers_event_idx ON rsvp_answers(event_id);
+CREATE TABLE IF NOT EXISTS rsvp_household_answers (
+  question_id TEXT NOT NULL,
+  event_id TEXT NOT NULL,
+  family_id TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,
+  option_id TEXT,
+  text_value TEXT,
+  bool_value INTEGER,
+  answered_by TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (question_id, family_id),
+  FOREIGN KEY (question_id, event_id) REFERENCES rsvp_questions(id, event_id) ON DELETE CASCADE,
+  FOREIGN KEY (question_id, option_id) REFERENCES rsvp_question_options(question_id, id),
+  CONSTRAINT rsvp_household_answers_answered_by_ck CHECK (answered_by in ('guest','household','organiser')),
+  CONSTRAINT rsvp_household_answers_one_value_ck CHECK ((option_id IS NOT NULL) + (text_value IS NOT NULL) + (bool_value IS NOT NULL) = 1)
+);
+CREATE INDEX IF NOT EXISTS rsvp_household_answers_family_idx ON rsvp_household_answers(family_id);
+CREATE INDEX IF NOT EXISTS rsvp_household_answers_event_idx ON rsvp_household_answers(event_id);
+CREATE TABLE IF NOT EXISTS wedding_replay_holds (
+  wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,
+  since INTEGER NOT NULL,
+  deleted_at INTEGER NOT NULL,
+  placed_at INTEGER NOT NULL,
+  released_at INTEGER,
+  key TEXT NOT NULL UNIQUE,
+  PRIMARY KEY (wedding_id, since)
+);
 CREATE TRIGGER IF NOT EXISTS seating_tables_adopt_plan AFTER INSERT ON seating_tables
 WHEN NEW.plan_id IS NULL
 BEGIN
@@ -801,6 +947,85 @@ WHEN NEW.plan_id IS NOT NULL AND NOT EXISTS (
 BEGIN
   SELECT RAISE(ABORT, 'seating table plan is not a plan of its event');
 END;
+CREATE TRIGGER IF NOT EXISTS seating_plans_room_known BEFORE INSERT ON seating_plans
+WHEN NEW.room_ratio NOT IN ('1:1', '4:3', '3:2', '16:9', '2:1')
+  OR (NEW.room_width_cm IS NULL) <> (NEW.room_length_cm IS NULL)
+  OR NEW.room_width_cm NOT BETWEEN 400 AND 12000
+  OR NEW.room_length_cm NOT BETWEEN 400 AND 12000
+BEGIN
+  SELECT RAISE(ABORT, 'seating room is not a known size');
+END;
+CREATE TRIGGER IF NOT EXISTS seating_plans_room_known_update BEFORE UPDATE OF room_ratio, room_width_cm, room_length_cm ON seating_plans
+WHEN (NEW.room_ratio IS NOT OLD.room_ratio OR NEW.room_width_cm IS NOT OLD.room_width_cm OR NEW.room_length_cm IS NOT OLD.room_length_cm)
+  AND (NEW.room_ratio NOT IN ('1:1', '4:3', '3:2', '16:9', '2:1')
+  OR (NEW.room_width_cm IS NULL) <> (NEW.room_length_cm IS NULL)
+  OR NEW.room_width_cm NOT BETWEEN 400 AND 12000
+  OR NEW.room_length_cm NOT BETWEEN 400 AND 12000)
+BEGIN
+  SELECT RAISE(ABORT, 'seating room is not a known size');
+END;
+CREATE TRIGGER IF NOT EXISTS seating_tables_layout_known BEFORE INSERT ON seating_tables
+WHEN NEW.kind NOT IN ('round', 'long', 'top')
+  OR (NEW.kind = 'long' AND NEW.seats_a IS NULL)
+  OR (NEW.x_cm IS NULL) <> (NEW.y_cm IS NULL)
+  OR NEW.x_cm NOT BETWEEN 0 AND 12000
+  OR NEW.y_cm NOT BETWEEN 0 AND 12000
+BEGIN
+  SELECT RAISE(ABORT, 'seating table layout is not a known shape or place');
+END;
+CREATE TRIGGER IF NOT EXISTS seating_tables_layout_known_update BEFORE UPDATE OF kind, seats_a, x_cm, y_cm ON seating_tables
+WHEN (NEW.kind IS NOT OLD.kind OR NEW.seats_a IS NOT OLD.seats_a OR NEW.x_cm IS NOT OLD.x_cm OR NEW.y_cm IS NOT OLD.y_cm)
+  AND (NEW.kind NOT IN ('round', 'long', 'top')
+  OR (NEW.kind = 'long' AND NEW.seats_a IS NULL)
+  OR (NEW.x_cm IS NULL) <> (NEW.y_cm IS NULL)
+  OR NEW.x_cm NOT BETWEEN 0 AND 12000
+  OR NEW.y_cm NOT BETWEEN 0 AND 12000)
+BEGIN
+  SELECT RAISE(ABORT, 'seating table layout is not a known shape or place');
+END;
+CREATE TRIGGER IF NOT EXISTS seating_features_plan_of_wedding BEFORE INSERT ON seating_features
+WHEN NOT EXISTS (
+  SELECT 1 FROM seating_plans seat_feature_plan
+  WHERE seat_feature_plan.id = NEW.plan_id AND seat_feature_plan.wedding_id = NEW.wedding_id
+)
+BEGIN
+  SELECT RAISE(ABORT, 'seating feature plan is not a plan of its wedding');
+END;
+CREATE TRIGGER IF NOT EXISTS seating_features_plan_of_wedding_update BEFORE UPDATE OF plan_id, wedding_id ON seating_features
+WHEN NOT EXISTS (
+  SELECT 1 FROM seating_plans seat_feature_plan
+  WHERE seat_feature_plan.id = NEW.plan_id AND seat_feature_plan.wedding_id = NEW.wedding_id
+)
+BEGIN
+  SELECT RAISE(ABORT, 'seating feature plan is not a plan of its wedding');
+END;
+CREATE TRIGGER IF NOT EXISTS seating_assignments_one_per_chair AFTER INSERT ON seating_assignments
+WHEN NEW.seat IS NOT NULL AND EXISTS (
+  SELECT 1 FROM seating_assignments seat_other
+  WHERE seat_other.table_id = NEW.table_id AND seat_other.seat = NEW.seat AND seat_other.guest_id <> NEW.guest_id
+)
+BEGIN
+  SELECT RAISE(ABORT, 'seating chair is taken');
+END;
+CREATE TRIGGER IF NOT EXISTS seating_assignments_one_per_chair_update AFTER UPDATE OF seat ON seating_assignments
+WHEN NEW.seat IS NOT NULL AND EXISTS (
+  SELECT 1 FROM seating_assignments seat_other
+  WHERE seat_other.table_id = NEW.table_id AND seat_other.seat = NEW.seat AND seat_other.guest_id <> NEW.guest_id
+)
+BEGIN
+  SELECT RAISE(ABORT, 'seating chair is taken');
+END;
+CREATE TRIGGER IF NOT EXISTS seating_assignments_move_drops_chair AFTER UPDATE OF table_id ON seating_assignments
+WHEN NEW.seat IS NOT NULL AND NEW.seat IS OLD.seat AND NEW.table_id IS NOT OLD.table_id AND (
+  NEW.seat >= (SELECT seat_moved_to.capacity FROM seating_tables seat_moved_to WHERE seat_moved_to.id = NEW.table_id)
+  OR EXISTS (
+    SELECT 1 FROM seating_assignments seat_other
+    WHERE seat_other.table_id = NEW.table_id AND seat_other.seat = NEW.seat AND seat_other.guest_id <> NEW.guest_id
+  )
+)
+BEGIN
+  UPDATE seating_assignments SET seat = NULL WHERE table_id = NEW.table_id AND guest_id = NEW.guest_id;
+END;
 CREATE TRIGGER IF NOT EXISTS wedding_upgrade_purchases_status_known BEFORE INSERT ON wedding_upgrade_purchases
 WHEN NEW.status NOT IN ('pending', 'succeeded', 'failed', 'expired', 'refunded', 'mismatch', 'refunding', 'auto_refunded', 'refund_failed')
 BEGIN
@@ -811,6 +1036,26 @@ WHEN NEW.status NOT IN ('pending', 'succeeded', 'failed', 'expired', 'refunded',
 BEGIN
   SELECT RAISE(ABORT, 'upgrade purchase status is not one cire writes');
 END;
+CREATE TRIGGER IF NOT EXISTS rsvps_status_value BEFORE INSERT ON rsvps
+WHEN NEW.status NOT IN ('attending', 'declined', 'maybe')
+BEGIN
+  SELECT RAISE(ABORT, 'rsvp status is not a known value');
+END;
+CREATE TRIGGER IF NOT EXISTS rsvps_status_value_update BEFORE UPDATE OF status ON rsvps
+WHEN NEW.status NOT IN ('attending', 'declined', 'maybe') AND NEW.status IS NOT OLD.status
+BEGIN
+  SELECT RAISE(ABORT, 'rsvp status is not a known value');
+END;
+CREATE TRIGGER IF NOT EXISTS rsvps_consent_source_value BEFORE INSERT ON rsvps
+WHEN NEW.consent_source NOT IN ('guest', 'organiser_attested', 'inviter_attested')
+BEGIN
+  SELECT RAISE(ABORT, 'rsvp consent source is not a known value');
+END;
+CREATE TRIGGER IF NOT EXISTS rsvps_consent_source_value_update BEFORE UPDATE OF consent_source ON rsvps
+WHEN NEW.consent_source NOT IN ('guest', 'organiser_attested', 'inviter_attested') AND NEW.consent_source IS NOT OLD.consent_source
+BEGIN
+  SELECT RAISE(ABORT, 'rsvp consent source is not a known value');
+END;
 CREATE TRIGGER IF NOT EXISTS vendors_status_stage BEFORE INSERT ON vendors
 WHEN NEW.status NOT IN ('researching', 'contacted', 'quoted', 'booked', 'declined')
 BEGIN
@@ -820,6 +1065,26 @@ CREATE TRIGGER IF NOT EXISTS vendors_status_stage_update BEFORE UPDATE OF status
 WHEN NEW.status NOT IN ('researching', 'contacted', 'quoted', 'booked', 'declined')
 BEGIN
   SELECT RAISE(ABORT, 'vendor status is not a pipeline stage');
+END;
+CREATE TRIGGER IF NOT EXISTS email_suppressions_reason_known BEFORE INSERT ON email_suppressions
+WHEN NEW.reason NOT IN ('guest_removed', 'guest_corrected', 'guest_removed_own', 'unsubscribed', 'account_stopped')
+BEGIN
+  SELECT RAISE(ABORT, 'suppression reason is not one cire writes');
+END;
+CREATE TRIGGER IF NOT EXISTS email_suppressions_reason_known_update BEFORE UPDATE OF reason ON email_suppressions
+WHEN NEW.reason NOT IN ('guest_removed', 'guest_corrected', 'guest_removed_own', 'unsubscribed', 'account_stopped')
+BEGIN
+  SELECT RAISE(ABORT, 'suppression reason is not one cire writes');
+END;
+CREATE TRIGGER IF NOT EXISTS guest_account_links_email_noticed BEFORE INSERT ON guest_account_links
+WHEN NEW.account_email IS NOT NULL AND NEW.email_notice_version IS NULL
+BEGIN
+  SELECT RAISE(ABORT, 'account email needs the version of the notice shown');
+END;
+CREATE TRIGGER IF NOT EXISTS guest_account_links_email_noticed_update BEFORE UPDATE OF account_email, email_notice_version ON guest_account_links
+WHEN NEW.account_email IS NOT NULL AND NEW.email_notice_version IS NULL
+BEGIN
+  SELECT RAISE(ABORT, 'account email needs the version of the notice shown');
 END;
 CREATE TRIGGER IF NOT EXISTS registry_items_group_gift_shape BEFORE INSERT ON registry_items
 WHEN NEW.allow_partial NOT IN (0, 1)
@@ -2461,11 +2726,11 @@ function seedE2eSeatingLocked(db: TestDb, now: Date): void {
         updatedAt: now,
       })
       .run();
-    for (const guestId of plan.seated) {
+    plan.seated.forEach((guestId, seat) => {
       db.insert(schema.seatingAssignments)
-        .values({ tableId: plan.table.id, planId: plan.id, eventId, guestId, createdAt: now })
+        .values({ tableId: plan.table.id, planId: plan.id, eventId, guestId, seat, createdAt: now })
         .run();
-    }
+    });
   }
 }
 
@@ -2589,11 +2854,93 @@ function seedE2eSeating(db: TestDb, now: Date): void {
         updatedAt: now,
       })
       .run();
-    for (const guestId of table.seated) {
+    table.seated.forEach((guestId, seat) => {
       db.insert(schema.seatingAssignments)
-        .values({ tableId: table.id, planId, eventId: reception, guestId, createdAt: now })
+        .values({ tableId: table.id, planId, eventId: reception, guestId, seat, createdAt: now })
         .run();
-    }
+    });
+  });
+  const hallId = "spl_e2e_seating_hall";
+  db.insert(schema.seatingPlans)
+    .values({
+      id: hallId,
+      weddingId,
+      eventId: reception,
+      name: "Hall",
+      selected: false,
+      roomRatio: "3:2",
+      roomWidthCm: 1200,
+      roomLengthCm: 800,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run();
+  const hallTables = [
+    {
+      id: "stb_e2e_seating_hall_long",
+      name: "Long table",
+      kind: "long",
+      capacity: 8,
+      seatsA: 4,
+      xCm: 400,
+      yCm: 300,
+    },
+    {
+      id: "stb_e2e_seating_hall_3",
+      name: "Table 3",
+      kind: "round",
+      capacity: 6,
+      seatsA: null,
+      xCm: 400,
+      yCm: 560,
+    },
+    {
+      id: "stb_e2e_seating_hall_top",
+      name: "Top table",
+      kind: "top",
+      capacity: 4,
+      seatsA: null,
+      xCm: 900,
+      yCm: 120,
+    },
+  ] as const;
+  hallTables.forEach((table, sortOrder) => {
+    db.insert(schema.seatingTables)
+      .values({
+        ...table,
+        weddingId,
+        eventId: reception,
+        planId: hallId,
+        sortOrder,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+  });
+  const hallFeatures = [
+    {
+      id: "sft_e2e_seating_hall_dance",
+      kind: "dance",
+      name: "Dance floor",
+      xCm: 900,
+      yCm: 560,
+      widthCm: 400,
+      lengthCm: 300,
+    },
+    {
+      id: "sft_e2e_seating_hall_doors",
+      kind: "doors",
+      name: "Doors",
+      xCm: 600,
+      yCm: 775,
+      widthCm: 120,
+      lengthCm: 50,
+    },
+  ] as const;
+  hallFeatures.forEach((feature) => {
+    db.insert(schema.seatingFeatures)
+      .values({ ...feature, weddingId, planId: hallId, createdAt: now, updatedAt: now })
+      .run();
   });
   db.insert(schema.weddingInviteCustomisations)
     .values({

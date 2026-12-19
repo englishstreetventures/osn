@@ -60,6 +60,7 @@ import type {
 } from "@shared/observability/metrics";
 import { Effect } from "effect";
 
+import { now } from "./lib/clock";
 import type { CeremonyStoreName, CoordinationStoreName } from "./lib/coordination/names";
 import type { ManageDataRefusal } from "./services/auth/client-links";
 
@@ -361,10 +362,11 @@ const measureSeconds =
   (onDuration: (seconds: number, outcome: "ok" | "error") => void) =>
   <A, E, Ctx>(effect: Effect.Effect<A, E, Ctx>): Effect.Effect<A, E, Ctx> =>
     Effect.suspend(() => {
-      const start = Date.now();
+      const startMs = now().epochMilliseconds;
+      const seconds = () => (now().epochMilliseconds - startMs) / 1000;
       return effect.pipe(
-        Effect.tap(() => Effect.sync(() => onDuration((Date.now() - start) / 1000, "ok"))),
-        Effect.tapError(() => Effect.sync(() => onDuration((Date.now() - start) / 1000, "error"))),
+        Effect.tap(() => Effect.sync(() => onDuration(seconds(), "ok"))),
+        Effect.tapError(() => Effect.sync(() => onDuration(seconds(), "error"))),
       );
     });
 
@@ -702,17 +704,23 @@ const authSessionPasskeylessRefused = createCounter<PasskeylessRefusedAttrs>({
 export const metricSessionPasskeylessRefused = (reader: PasskeylessRefusedReader): void =>
   authSessionPasskeylessRefused.inc({ reader });
 
-/** What made osn-api end the account's cire organiser sessions. */
+/**
+ * What made osn-api end cire organiser sessions: those of the whole account,
+ * or, for `profile_deleted`, those of the profile deleted from it.
+ */
 export type CireSessionRevokeTrigger =
   | "sign_out_everywhere"
   | "connection_revoked"
   | "account_deletion"
-  | "recovery_disowned";
+  | "recovery_disowned"
+  | "email_changed"
+  | "profile_deleted";
 /**
- * One request's outcome: `ok` (cire answered 2xx), `rejected` (any other
- * status, a redirect included), `timeout`, `error` (unreachable, or the
- * profile lookup failed and nothing was sent), or `unconfigured` (a setting
- * unset or unusable, so nothing was sent).
+ * One profile's outcome, after any retry: `ok` (cire answered 2xx), `rejected`
+ * (any other status, a redirect included), `timeout` (also counted once for a
+ * run its 25-second limit ended, whatever it still had to ask), `error`
+ * (unreachable, or the profile lookup failed and nothing was sent), or
+ * `unconfigured` (a setting unset or unusable, so nothing was sent).
  */
 export type CireSessionRevokeResult = "ok" | "rejected" | "timeout" | "error" | "unconfigured";
 type CireSessionRevokeAttrs = {
@@ -722,8 +730,8 @@ type CireSessionRevokeAttrs = {
 
 const authCireSessionRevocations = createCounter<CireSessionRevokeAttrs>({
   name: OSN_METRICS.authCireSessionRevocations,
-  description: "Requests asking cire-api to end an OSN profile's organiser sessions",
-  unit: "{request}",
+  description: "OSN profiles whose organiser sessions cire-api was asked to end",
+  unit: "{profile}",
 });
 
 export const metricCireSessionRevocation = (

@@ -112,14 +112,17 @@ function seedOtherWedding(db: TestDb) {
 function seedOrganiserSession(db: Db, osnProfileId: string): Promise<string> {
   return Effect.runPromise(
     organiserSessionService
-      .create({
-        osnProfileId,
-        osnSub: `pw_${osnProfileId}`,
-        email: `${osnProfileId}@example.test`,
-        handle: osnProfileId,
-        displayName: "Organiser",
-        avatarUrl: null,
-      })
+      .create(
+        {
+          osnProfileId,
+          osnSub: `pw_${osnProfileId}`,
+          email: `${osnProfileId}@example.test`,
+          handle: osnProfileId,
+          displayName: "Organiser",
+          avatarUrl: null,
+        },
+        new Date(),
+      )
       .pipe(
         Effect.provideService(DbService, db),
         Effect.map((session) => session.token),
@@ -1513,6 +1516,9 @@ describe("organiser CSV exports read the wedding row once", () => {
     ["events.csv", "cire-events-cire-wedding.csv"],
     ["gifts.csv", "cire-gifts-cire-wedding.csv"],
     ["tasks.csv", "cire-tasks-cire-wedding.csv"],
+    ["rsvp-answers.csv", "cire-rsvp-answers-cire-wedding.csv"],
+    ["catering.csv", "cire-catering-cire-wedding.csv"],
+    ["catering-totals.csv", "cire-catering-totals-cire-wedding.csv"],
     ["export/events.csv", "cire-export-events-cire-wedding.csv"],
     ["export/guests.csv", "cire-export-guests-cire-wedding.csv"],
   ] as const;
@@ -2438,23 +2444,30 @@ describe("the gift export's own per-user limit", () => {
 });
 
 describe("the wedding exports when the app has no Effect handle", () => {
-  it.each(["rsvps.csv", "guests.csv", "events.csv", "gifts.csv", "seating.csv", "rsvps"])(
-    "%s answers 500 and logs the failed export",
-    async (exportName) => {
-      const { app } = buildApp({ withoutEffect: true });
-      let res: Response | undefined;
-      const logs = await captureLogs(async () => {
-        res = await get(
-          app,
-          `/api/organiser/weddings/${BOOTSTRAP_WEDDING_ID}/${exportName}`,
-          BOOTSTRAP_OWNER,
-        );
-      });
-      expect(res!.status).toBe(500);
-      expect(res!.headers.get("content-disposition")).toBeNull();
-      expect(logs).toContain("csv export failed");
-      expect(logs).toContain(`"export":"${exportName}"`);
-      expect(logs).not.toContain("unhandled request error");
-    },
-  );
+  it.each([
+    "rsvps.csv",
+    "guests.csv",
+    "events.csv",
+    "gifts.csv",
+    "seating.csv",
+    "rsvp-answers.csv",
+    "catering.csv",
+    "catering-totals.csv",
+    "rsvps",
+  ])("%s answers 500 and logs the failed export", async (exportName) => {
+    const { app } = buildApp({ withoutEffect: true });
+    let res: Response | undefined;
+    const logs = await captureLogs(async () => {
+      res = await get(
+        app,
+        `/api/organiser/weddings/${BOOTSTRAP_WEDDING_ID}/${exportName}`,
+        BOOTSTRAP_OWNER,
+      );
+    });
+    expect(res!.status).toBe(500);
+    expect(res!.headers.get("content-disposition")).toBeNull();
+    expect(logs).toContain("csv export failed");
+    expect(logs).toContain(`"export":"${exportName}"`);
+    expect(logs).not.toContain("unhandled request error");
+  });
 });

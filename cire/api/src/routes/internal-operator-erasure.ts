@@ -6,7 +6,7 @@ import {
 } from "@shared/db-utils/deletion-records";
 import type { RateLimiterBackend } from "@shared/rate-limit";
 import { Effect, Option, Schema } from "effect";
-import { Elysia } from "elysia";
+import { Elysia, type HTTPHeaders } from "elysia";
 
 import { DbService } from "../db";
 import type { Db } from "../db";
@@ -16,6 +16,7 @@ import {
   instrumentDeletionRecords,
   settleDeletionRecord,
 } from "../lib/deletion-records";
+import { type RunSecret, runSecretFor } from "../lib/run-secret";
 import { metricOperatorErasure } from "../metrics";
 import type { OperatorErasureResult } from "../metrics";
 import { runCire } from "../observability";
@@ -69,7 +70,7 @@ const answersInBounds = (choices: Readonly<Record<string, "delete">> | undefined
 
 export interface OperatorErasureRouteOptions {
   /** The bearer the operator presents; absent, or too short, the route answers 503. */
-  readonly secret: string | null;
+  readonly secret: RunSecret;
   /** Per-IP limiter for refused callers (fail-closed on an unresolved IP). */
   readonly limiter: RateLimiterBackend;
   /** osn-api's account lookup; absent (no ARC key), the route answers 503. */
@@ -82,7 +83,7 @@ export interface OperatorErasureRouteOptions {
   readonly signals?: WeddingSignals;
 }
 
-type SetStatus = { status?: number | string; headers: Record<string, string | number> };
+type SetStatus = { status?: number | string; headers: HTTPHeaders };
 
 const BEARER = "Bearer ";
 
@@ -127,7 +128,7 @@ async function accountOf(
 export const createInternalOperatorErasureRoutes = (
   db: Db,
   {
-    secret,
+    secret: runSecret,
     limiter,
     bridge,
     organiserOrigin,
@@ -146,7 +147,9 @@ export const createInternalOperatorErasureRoutes = (
 
   return new Elysia({ prefix: PREFIX }).post(
     "/erase-cire-data",
+    { parse: () => ({}) },
     async ({ request, set }) => {
+      const secret = runSecretFor(runSecret, request);
       if (!secret || secret.length < MIN_OPERATOR_ERASURE_SECRET_LENGTH) {
         return answer(set, 503, "disabled", { error: "unavailable" });
       }
@@ -285,6 +288,5 @@ export const createInternalOperatorErasureRoutes = (
         ),
       );
     },
-    { parse: () => ({}) },
   );
 };

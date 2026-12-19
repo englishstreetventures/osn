@@ -6,6 +6,7 @@ import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { describe, it, expect, beforeAll, beforeEach } from "vitest";
 
+import { now, toDbDate } from "../../src/lib/clock";
 import { createAuthService } from "../../src/services/auth";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { createTestLayer } from "../helpers/db";
@@ -75,7 +76,7 @@ describe("passkey management routes", () => {
             publicKey: "AAAA",
             counter: 0,
             transports: null,
-            createdAt: new Date(),
+            createdAt: toDbDate(now()),
             label,
             lastUsedAt: null,
             aaguid: null,
@@ -247,6 +248,23 @@ describe("passkey management routes", () => {
       expect(res.status).toBe(403);
       const json = (await res.json()) as { error?: string };
       expect(json.error).toBe("step_up_required");
+    });
+
+    it("returns 400 for a body that is not JSON, before it asks for a step-up token", async () => {
+      const { tokens, profile } = await seedAccount();
+      const pk = await seedPasskey(profile.accountId);
+      await seedPasskey(profile.accountId);
+      const res = await app.handle(
+        new Request(`http://localhost/passkeys/${pk}`, {
+          method: "DELETE",
+          headers: {
+            Authorization: `Bearer ${tokens.accessToken}`,
+            "content-type": "application/json",
+          },
+          body: "{not json",
+        }),
+      );
+      expect(res.status).toBe(400);
     });
 
     it("succeeds with a valid step-up token and returns { remaining }", async () => {

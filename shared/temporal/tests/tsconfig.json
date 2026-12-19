@@ -1,0 +1,10 @@
+{
+  // The tests run under Vitest on Bun (`node:fs`, `bun-types`); the shipped
+  // source keeps the narrower `../tsconfig.json`.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2023"],
+    "types": ["bun-types"]
+  },
+  "include": ["./**/*"]
+}

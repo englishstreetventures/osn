@@ -98,7 +98,7 @@ const OVERLAYS: Record<"dialog" | "popover" | "menu" | "accent" | "tooltip", Ove
     )),
     open: () => userEvent.click(button("Open popover")()),
     trigger: button("Open popover"),
-    panel: () => document.querySelector<HTMLElement>('[role="dialog"]'),
+    panel: () => document.querySelector<HTMLElement>('[data-slot="popover-content"]'),
     close: () => escape(OVERLAYS.popover.panel),
   },
   menu: {
@@ -359,21 +359,38 @@ describe("a fade with no scale", () => {
 });
 
 describe("an anchored panel's origin", () => {
-  for (const overlay of [OVERLAYS.popover, OVERLAYS.tooltip, OVERLAYS.menu]) {
-    it(`${overlay.name}: grows from its trigger, through Kobalte's origin variable`, async () => {
+  for (const [where, padding, side, y] of [
+    ["above its trigger", "160px 40px", "top", 1],
+    ["flipped below its trigger, for want of room above", "4px 40px", "bottom", 0],
+  ] as const) {
+    it(`Tooltip: grows from the middle of its edge facing the trigger, ${where}`, async () => {
+      render(() => (
+        <div style={{ padding }}>
+          <Tooltip text="What the badge means">
+            <span>Badge</span>
+          </Tooltip>
+          <button type="button" style={{ "margin-left": "240px" }}>
+            Away
+          </button>
+        </div>
+      ));
+      const panel = await openPanel(OVERLAYS.tooltip);
+      expect(panel.dataset.side).toBe(side);
+      const [ox, oy] = getComputedStyle(panel).transformOrigin.split(" ").map(Number.parseFloat);
+      expect(ox).toBeCloseTo(panel.offsetWidth / 2, 0);
+      expect(oy).toBeCloseTo(panel.offsetHeight * y, 0);
+      await OVERLAYS.tooltip.close();
+    });
+  }
+
+  for (const overlay of [OVERLAYS.menu, OVERLAYS.accent]) {
+    it(`${overlay.name}: grows from the corner facing its trigger, by its side and alignment`, async () => {
       render(overlay.view);
       const panel = await openPanel(overlay);
-      const positioner = panel.closest<HTMLElement>("[data-popper-positioner]");
-      expect(positioner, "no Kobalte positioner").not.toBeNull();
-      const style = getComputedStyle(panel);
-      const probe = document.createElement("div");
-      probe.style.cssText = `position:absolute;width:${style.width};height:${style.height};transform-origin:var(--kb-popper-content-transform-origin)`;
-      positioner!.append(probe);
-      const fromTrigger = getComputedStyle(probe).transformOrigin;
-      probe.remove();
-      expect(style.transformOrigin).toBe(fromTrigger);
-      const centre = `${Number.parseFloat(style.width) / 2}px ${Number.parseFloat(style.height) / 2}px`;
-      expect(style.transformOrigin).not.toBe(centre);
+      expect([panel.dataset.side, panel.dataset.align]).toEqual(["bottom", "start"]);
+      const [x, y] = getComputedStyle(panel).transformOrigin.split(" ").map(Number.parseFloat);
+      expect(x).toBeCloseTo(0, 0);
+      expect(y).toBeCloseTo(0, 0);
       await overlay.close();
     });
   }
@@ -514,12 +531,12 @@ describe("a sheet's slide", () => {
 
   function holdSheet(way: "in" | "out", seek: Seek) {
     let caught: Caught | undefined;
-    const state = way === "in" ? "data-expanded" : "data-closed";
+    const state = way === "in" ? "data-open" : "data-ending-style";
     const listen = (event: TransitionEvent) => {
       if (caught || !SHEET_MOVES.has(event.propertyName)) return;
       const panel = event.target;
       if (!(panel instanceof HTMLElement) || panel.getAttribute("role") !== "dialog") return;
-      if (!panel.hasAttribute(state)) return;
+      if (!panel.hasAttribute(state) || panel.hasAttribute("data-starting-style")) return;
       const runs = [...panel.getAnimations(), ...scrimOf(panel).getAnimations()];
       for (const run of runs) {
         run.pause();
@@ -593,7 +610,7 @@ describe("a sheet's slide", () => {
     moved.stop();
     runs.stop();
     const on = (target: Element, property: string) =>
-      moved.ran.filter((r) => r.target === target && r.property === property);
+      moved.ran.filter((r) => r.target === target && r.property === property && !r.starting);
     return {
       panel: on(panel, "transform"),
       scrim: on(scrim, "opacity"),
@@ -860,7 +877,7 @@ describe("a sheet's slide", () => {
     release([...held.runs, ...turned.runs]);
     await settled(turned.panel);
     expect(Math.abs(readSheet(turned.panel).shift)).toBeLessThanOrEqual(0.5);
-    expect(turned.panel.hasAttribute("data-expanded")).toBe(true);
+    expect(turned.panel.hasAttribute("data-open")).toBe(true);
   });
 
   it("carried from 1440px to 390px while open, moves to the bottom edge without sliding", async () => {
@@ -1000,7 +1017,9 @@ describe("a sheet's slide", () => {
       await gone();
       moved.stop();
       runs.stop();
-      const mine = moved.ran.filter((r) => r.target === panel || r.target === scrim);
+      const mine = moved.ran.filter(
+        (r) => (r.target === panel || r.target === scrim) && !r.starting,
+      );
       expect(mine.filter((r) => r.property !== "opacity").map((r) => r.property)).toEqual([]);
       const curve = rootEasing("--ui-ease-sheet");
       const sheetPace = [

@@ -8,7 +8,7 @@ related:
   - "[[osn-and-musubi]]"
   - "[[monorepo-structure]]"
   - "[[compliance/index]]"
-last-reviewed: 2026-12-11
+last-reviewed: 2026-12-17
 ---
 
 # OSN Wiki
@@ -27,16 +27,18 @@ Applies to every product: architecture, platform systems, observability, deploys
 - [[schema-layers]] — Elysia TypeBox (HTTP) vs Effect Schema (domain)
 - [[state-transitions]] — writes of a status, flag or lifecycle timestamp: the prior state in the WHERE, paired columns in one statement, first-time values, batches, unique-index races, triggers for a value set, and the tests that prove each guard
 - [[effect-v4-api]] — the v3 forms that no longer compile, and the v4 form to write instead
+- [[dates-and-times]] — `Temporal` from `@shared/temporal` on every runtime: which type for which value, formatting, the `temporal` flag on every Worker, fake timers, and the lint rules that refuse `Date` and the global
 - [[s2s-patterns]] — graphBridge, cross-package calls, ARC token flow
 - [[frontend-patterns]] — SolidJS, shared UI tokens, lazy loading
 - [[design-tokens]] — the `ui-*` contract every shared component reads, the scales under it, and the conformance harness
-- [[component-library]] — Zaidan/shadcn-style components in three layers (`@shared/ui` primitives, `@osn/auth-ui` ceremony views, `@cire/ui` house style), Kobalte primitives, CVA variants
+- [[component-library]] — Zaidan/shadcn-style components in three layers (`@shared/ui` primitives, `@osn/auth-ui` ceremony views, `@cire/ui` house style), UI SDK primitives, CVA variants
 - [[drag-and-drop]] — `@shared/sortable` for drag-to-reorder, multi-container lists, and the keyboard + announcement path it owns
 - [[rate-limiting]] — per-IP fixed-window rate limiting on auth endpoints
 - [[turnstile]] — Cloudflare Turnstile bot protection (key-optional, fail-closed; shipped inert)
 - [[email]] — transactional mail through `@shared/email`: the Resend, Cloudflare, log and no-op transports, and how one is chosen
 - [[feature-flags]] — GrowthBook flags via `@shared/feature-flags`, key-optional and fail-safe
-- [[billing]] — `@shared/billing`: code-defined plans, Stripe subscriptions and their webhook, feature access answered from our database, paid periods, one-off product purchases and their refunds, and the plan and product sync to Stripe; the billing Worker ([[billing-api]]) is its consumer
+- [[billing]] — `@shared/billing`: code-defined plans, Stripe subscriptions and their webhook, feature access answered from our database, paid periods, one-off product purchases and their refunds, and the plan and product sync to Stripe; the billing Worker ([[billing-worker]]) is its consumer
+- [[billing-worker]] — the billing Worker (`@shared/billing-worker`): a product's Stripe subscriptions in one Worker and D1, asked over a service binding; its calls, erasure, webhook, configuration, cron and observability
 - [[i18n]] — translation: the x18n checker's root config, how to run it, and the steps for the first package that adds locale files
 - [[d1-limits]] — D1's 100 bound parameters and 5 compound-select terms, and why `bun:sqlite` never sees either
 - [[d1-read-replication]] — the Sessions API, why every request opens one `first-primary` session, and how to turn replicas on
@@ -87,14 +89,13 @@ The identity core: accounts, sessions, passkeys, step-up, OIDC, ARC tokens, the 
 
 ## Musubi
 
-Our identity and social app, its consent screen and marketing site, and the billing Worker every product's subscriptions go through.
+Our identity and social app, its consent screen and marketing site.
 
 - [[social]] — identity & social-graph management UI (`@musubi/social`)
 - [[social-mobile-ux]] — mobile UX audit + phased responsive-shell plan for `@musubi/social`
 - [[authorize-ui]] — the OIDC consent screen (`/authorize` in `@musubi/social`)
 - [[osn-landing]] — marketing site for Musubi (`@musubi/landing`) — dark/dotted, connections-led
 - [[musubi-identity-migration]] — moving osn-api to `id.musubi.social` and making musubi.social the OSN identity home (blockers, credential bridge, config inventory, cutover order)
-- [[billing-api]] — the billing Worker (`@musubi/billing-api`): every product's Stripe subscriptions in one Worker and D1, asked over a service binding; its calls, webhook, cron, secrets and production steps
 
 ## Pulse
 
@@ -132,9 +133,12 @@ Weddings: guest site, organiser portal, vendor portal, API.
 - [[cire-gift-payout-laws]] — the payout account's rules as a Bend model: the laws proved about it, the test that ties it to the code, and what it does not cover
 - [[cire-rsvp-deadline]] — the "respond by" date and how the invite locks past it
 - [[cire-plus-ones]] — a guest's plus-one: the organiser's permission, the household's naming, how the change pipeline treats them
+- [[cire-guest-comms]] — every email to a wedding's guests: who is mailed, unsubscribing and confirming, keyed sends and the comms log, the unsubscribe and confirm links, linked Musubi accounts
 - [[cire-rsvp-changes]] — the RSVP change log, the organisers' daily digest email and the "since your last visit" card and badges
+- [[cire-rsvp-questions]] — the couple's own RSVP questions and meal choices: the API contract, one consent tick, who reads an answer, the caterer's files
 - [[cire-rsvp-table]] — the host portal's RSVP page: one event at a time, the event in the address, search and chips, sorting
 - [[cire-vendors]] — vendor directory, CRM, and the email-verification claim
+- [[cire-billing]] — Cire's billing Worker, `billing-api-cire` (`@cire/billing`): the vendor plans, cire-api's and osn-api's bindings, hosts, configuration, launch order, production and the live-mode swap
 - [[cire-vendor-billing]] — Cire Vendor Pro: the billing routes, the vendor gate that sends an enquiry by email or into a thread, what the couple is told first, and the launch order
 - [[cire-workerd]] — what cire does differently on workerd (no OTel SDK, deferred export)
 - [[cire]] — wedding-invite stack (`@cire/invites` + `@cire/host` + `@cire/api` + `@cire/db`)
@@ -183,7 +187,7 @@ decided it — see [[decisions/README]] for what belongs here and what does not.
 - [[d1-session-first-primary]] — one D1 session per request, `first-primary` Worker-wide, over a per-route constraint
 - [[coordination-store-on-durable-objects]] — why osn-api's shared state lives on one Durable Object per key; rotated sessions in D1, per-user minute limiters on native bindings, production on Workers Paid
 - [[one-account-with-profiles-over-osn-multi-profile]] — one account per person, managed profiles in OSN, personal alts in each app, per-app follows reported to OSN; decided, not built
-- [[ui-sdk-pilot]] — cire/host's colour picker and command palette on UI SDK, not Kobalte: two defects gone, lazy chunks heavier while both libraries ship, and the decision to move every Kobalte component to UI SDK
+- [[ui-sdk-pilot]] — cire/host's colour picker and command palette on UI SDK, not Kobalte: two defects gone, the decision to move every Kobalte component to UI SDK, and what `cire/host` ships with Kobalte gone, against the Kobalte baseline
 
 ## Compliance
 

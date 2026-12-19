@@ -3,6 +3,7 @@ import type { RateLimiterBackend } from "@shared/rate-limit";
 import { Effect, Layer } from "effect";
 import { Elysia, t } from "elysia";
 
+import { now } from "../lib/clock";
 import { makeAppRunner, type AppRuntime } from "../lib/route-runtime";
 import { createAuthService, type AuthConfig } from "../services/auth";
 import { createRecommendationService } from "../services/recommendations";
@@ -91,25 +92,6 @@ export function createRecommendationRoutes(
   return new Elysia({ prefix: "/recommendations" })
     .get(
       "/connections",
-      async ({ query, headers, set }) => {
-        set.headers["cache-control"] = "private, no-store";
-
-        const caller = await requireAuth(headers.authorization, set);
-        if (!caller) return { error: "Unauthorized" };
-        if (!(await requireRateLimit(rateLimiters.suggest, caller.profileId, set))) {
-          return { error: "Rate limit exceeded" };
-        }
-        try {
-          const limit = query.limit ?? 10;
-          const suggestions = await run(
-            recommendations.suggestConnections(caller.profileId, limit),
-          );
-          return { suggestions, generatedAt: new Date().toISOString() };
-        } catch {
-          set.status = 500;
-          return { error: "Request failed" };
-        }
-      },
       {
         query: t.Object({
           limit: t.Optional(t.Numeric({ minimum: 1, maximum: 50 })),
@@ -125,9 +107,48 @@ export function createRecommendationRoutes(
         },
         detail: { operationId: "suggestConnections", security: [{ bearerAuth: [] }] },
       },
+      async ({ query, headers, set }) => {
+        set.headers["cache-control"] = "private, no-store";
+
+        const caller = await requireAuth(headers.authorization, set);
+        if (!caller) return { error: "Unauthorized" };
+        if (!(await requireRateLimit(rateLimiters.suggest, caller.profileId, set))) {
+          return { error: "Rate limit exceeded" };
+        }
+        try {
+          const limit = query.limit ?? 10;
+          const suggestions = await run(
+            recommendations.suggestConnections(caller.profileId, limit),
+          );
+          return {
+            suggestions,
+            generatedAt: now().toString({ smallestUnit: "millisecond" }),
+          };
+        } catch {
+          set.status = 500;
+          return { error: "Request failed" };
+        }
+      },
     )
     .get(
       "/search",
+      {
+        query: t.Object({
+          q: t.String({ maxLength: 64 }),
+          limit: t.Optional(t.Numeric({ minimum: 1, maximum: 20 })),
+          orgLimit: t.Optional(t.Numeric({ minimum: 1, maximum: 20 })),
+        }),
+        response: {
+          200: t.Object({
+            people: t.Array(profileSearchResult),
+            organisations: t.Array(organisationSearchResult),
+          }),
+          401: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "searchProfilesAndOrganisations", security: [{ bearerAuth: [] }] },
+      },
       async ({ query, headers, set }) => {
         set.headers["cache-control"] = "private, no-store";
 
@@ -148,23 +169,6 @@ export function createRecommendationRoutes(
           set.status = 500;
           return { error: "Request failed" };
         }
-      },
-      {
-        query: t.Object({
-          q: t.String({ maxLength: 64 }),
-          limit: t.Optional(t.Numeric({ minimum: 1, maximum: 20 })),
-          orgLimit: t.Optional(t.Numeric({ minimum: 1, maximum: 20 })),
-        }),
-        response: {
-          200: t.Object({
-            people: t.Array(profileSearchResult),
-            organisations: t.Array(organisationSearchResult),
-          }),
-          401: errorResponse,
-          429: errorResponse,
-          500: errorResponse,
-        },
-        detail: { operationId: "searchProfilesAndOrganisations", security: [{ bearerAuth: [] }] },
       },
     );
 }

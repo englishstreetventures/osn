@@ -2,6 +2,26 @@ import { DEV_APPS, devOriginList, devRpId, devUrls, type DevAppId, type DevEnv }
 
 type Urls = Record<DevAppId, string>;
 
+const portlessHttps = (url: string): boolean => {
+  const { protocol, hostname } = new URL(url);
+  return protocol === "https:" && hostname.endsWith(".localhost");
+};
+
+// WARNING: cire-api and osn-api refuse any other origin in BILLING_HTTP_URL and do not start.
+const localBillingUrl = (urls: Urls): Record<string, string> => {
+  const url = urls["@tools/local-billing"];
+  return portlessHttps(url) ? { BILLING_HTTP_URL: url } : {};
+};
+
+const weddingUpgrades = (urls: Urls): Record<string, string> =>
+  portlessHttps(urls["@tools/local-billing"]) ? { WEDDING_UPGRADES_ENABLED: "true" } : {};
+
+// WARNING: the local billing Worker refuses any other origin in BILLING_EVENTS_URL and does not start.
+const billingEventsUrl = (urls: Urls): Record<string, string> => {
+  const url = urls["@cire/api"];
+  return portlessHttps(url) ? { BILLING_EVENTS_URL: url } : {};
+};
+
 /**
  * Keyed by package name; each entry returns the env vars that app needs.
  *
@@ -29,6 +49,7 @@ export const DEV_ENV = {
       PULSE_API_URL: urls["@pulse/api"],
       ZAP_API_URL: urls["@zap/api"],
       CIRE_API_URL: urls["@cire/api"],
+      ...localBillingUrl(urls),
     };
   },
   "@cire/api": (urls: Urls, self: DevAppId, env: DevEnv) => ({
@@ -37,6 +58,8 @@ export const DEV_ENV = {
     OSN_JWKS_URL: `${urls["@osn/api"]}/.well-known/jwks.json`,
     CIRE_API_ORIGIN: urls["@cire/api"],
     ZAP_API_URL: urls["@zap/api"],
+    ...localBillingUrl(urls),
+    ...weddingUpgrades(urls),
   }),
   "@pulse/api": (urls: Urls, _self: DevAppId, _env: DevEnv) => ({
     OSN_ISSUER_URL: urls["@osn/api"],
@@ -85,6 +108,11 @@ export const DEV_ENV = {
   "@cire/landing": (urls: Urls, _self: DevAppId, _env: DevEnv) => ({
     PUBLIC_ORGANISER_URL: urls["@cire/host"],
     PUBLIC_DEMO_INVITE_URL: urls["@cire/invites"],
+  }),
+  "@tools/local-billing": (urls: Urls, _self: DevAppId, _env: DevEnv) => ({
+    BILLING_RETURN_ORIGINS: urls["@cire/vendor"],
+    BILLING_PURCHASE_RETURN_ORIGINS: urls["@cire/host"],
+    ...billingEventsUrl(urls),
   }),
   "@tools/lab": () => ({}),
   "@tools/metrics": () => ({}),

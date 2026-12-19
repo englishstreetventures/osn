@@ -1,9 +1,8 @@
 # The steps that need a repository, a network, or a person
 
-These four are lifted out of `SKILL.md` to hold it under the token budget a
-skill is read at. Each is a real part of preparing a pull request; none can run
-in a sandbox with no network, no package manager and nobody to answer a
-question, which is where this skill is measured.
+These three live here to keep `SKILL.md` short. Each is a real part of preparing
+a pull request, and none can run with no network, no package manager or nobody
+to answer a question.
 
 **Open this file when you reach the step, if its prerequisites are actually
 available.** If they are not, the rule in `SKILL.md` still applies: do the

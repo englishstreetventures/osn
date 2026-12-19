@@ -44,12 +44,6 @@ const stubStripe: StripeClient = {
   createCheckoutSession: () =>
     Effect.succeed({ id: "cs_https_1", url: "https://checkout.stripe.test/https" }),
   retrieveCheckoutSession: () => Effect.fail(new StripeError({ reason: "unused" })),
-  createPlatformCheckoutSession: () => Effect.fail(new StripeError({ reason: "unused" })),
-  retrievePlatformCheckoutSession: () => Effect.fail(new StripeError({ reason: "unused" })),
-  expirePlatformCheckoutSession: () => Effect.fail(new StripeError({ reason: "unused" })),
-  createPlatformRefund: () => Effect.fail(new StripeError({ reason: "unused" })),
-  findPlatformRefund: () => Effect.fail(new StripeError({ reason: "unused" })),
-  retrievePrice: () => Effect.fail(new StripeError({ reason: "unused" })),
 };
 
 async function buildHttpsApp(db: TestDb) {
@@ -152,9 +146,11 @@ describe("Cire HTTPS strict __Host- cookie wiring across routes", () => {
     const linked = await appRequest(app, "/api/account/link", {
       method: "POST",
       headers: {
+        "Content-Type": "application/json",
         origin: ORIGIN,
         cookie: `__Host-cire_session=${guestToken}; __Host-cire_org_session=${orgToken}`,
       },
+      body: JSON.stringify({ confirmedGuestId: ada.id }),
     });
     expect(linked.status).toBe(201);
     const rotatedHeaders = linked.headers.getAll("set-cookie");
@@ -219,9 +215,11 @@ describe("Cire HTTPS strict __Host- cookie wiring across routes", () => {
     const linkRes = await appRequest(app, "/api/account/link", {
       method: "POST",
       headers: {
+        "Content-Type": "application/json",
         origin: ORIGIN,
         cookie: `__Host-cire_session=${guestToken}; __Host-cire_org_session=${orgToken}`,
       },
+      body: JSON.stringify({ confirmedGuestId: ada.id }),
     });
     expect(linkRes.status).toBe(201);
     const activeToken = parseSessionToken(

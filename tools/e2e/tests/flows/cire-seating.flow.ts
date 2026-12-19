@@ -1,20 +1,33 @@
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import type { Locator, Page } from "@playwright/test";
+import type { BrowserContext, Locator, Page } from "@playwright/test";
 import { unzipSync } from "fflate";
 
-import { CIRE_ORGANISER, DB_FILES, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
+import { ARTIFACT_DIR, CIRE_ORGANISER, DB_FILES, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
+import { cireGuestLink } from "../support/cire-guest-link";
 import {
+  answersFor,
+  choicesFor,
+  chosenIn,
+  consentBox,
+  openRsvpForm,
+  saveRsvpForm,
+  shootRsvpForm,
+  wordsBeside,
+} from "../support/cire-rsvp-form";
+import {
+  claimFromOrganiserAddress,
   expect,
   onSuiteClock,
   queryOne,
   signInToCireHost,
   test,
   type Flow,
+  writeRow,
 } from "../support/fixtures";
 
-const { weddingId, slug, eventId, planId, planName, tables, party, ada, bo, cy } =
+const { weddingId, slug, eventId, planId, planName, tables, party, hall, ada, bo, cy, questions } =
   CIRE_ORGANISER.seating;
 const WEDDING_API = `${ORIGINS.cireApi}/api/organiser/weddings/${weddingId}`;
 
@@ -280,6 +293,105 @@ async function guestEmailSteps(flow: Flow, page: Page): Promise<void> {
   await expect(dialog).toBeHidden();
 
   await revertSteps(flow, page, { apply: applyImport, attestation });
+  await unsubscribeSteps(flow, page, { upload, apply: applyImport, attestation });
+}
+
+async function unsubscribeSteps(
+  flow: Flow,
+  page: Page,
+  controls: {
+    upload: (gusAddress: string) => Promise<unknown>;
+    apply: Locator;
+    attestation: Locator;
+  },
+): Promise<void> {
+  const address = sheetAddresses.first;
+  const applySheet = async () => {
+    await controls.attestation.check();
+    const response = page.waitForResponse(
+      (r) => r.url() === `${EMAILS_CHANGES_API}/apply` && r.request().method() === "POST",
+    );
+    const reloaded = page.waitForEvent("load");
+    await controls.apply.click();
+    const status = (await response).status();
+    await reloaded;
+    return status;
+  };
+  const gave = await flow.step(`a sheet gives ${noAddress} ${address}`, async () => {
+    await page.goto(`${ORIGINS.cireHost}/#/w/${emailsWeddingId}/guests/edit`);
+    await page.getByRole("radio", { name: /Spreadsheet import/ }).click();
+    await controls.upload(address);
+    return applySheet();
+  });
+  flow.check("the sheet applies", 200, gave);
+  const seat = queryOne<{ guestId: string }>(
+    DB_FILES.cire,
+    `SELECT g.id AS guestId FROM guests g JOIN families f ON f.id = g.family_id
+      WHERE f.wedding_id = ? AND g.first_name = ?`,
+    emailsWeddingId,
+    noAddress,
+  );
+  await flow.step(`${noAddress}'s reader follows an email's stop link`, async () => {
+    await page.goto(
+      cireGuestLink("unsubscribe", {
+        weddingId: emailsWeddingId,
+        guestId: seat?.guestId ?? "none",
+        email: address,
+        sentAtS: 0,
+      }),
+    );
+    await page.getByRole("button", { name: "Stop these emails" }).click();
+    await expect(page.getByRole("heading", { name: "Emails stopped" })).toBeVisible();
+  });
+  flow.check(`${noAddress}'s address is taken off`, "none", addressOf(noAddress)?.email ?? "none");
+
+  const stoppedLine = await flow.step(
+    `the guest list says ${noAddress}'s address was unsubscribed`,
+    async () => {
+      await page.goto(`${ORIGINS.cireHost}/#/w/${emailsWeddingId}/guests`);
+      const line = page.getByText("unsubscribed from wedding emails").locator("xpath=..");
+      await expect(line).toContainText(noAddress);
+      return (await line.innerText()).replace(/\s+/g, " ").trim();
+    },
+  );
+  flow.check(
+    `${noAddress}'s line on the guest list`,
+    `${noAddress} ${household} unsubscribed from wedding emails`,
+    stoppedLine,
+  );
+
+  const warned = await flow.step(
+    `a sheet that gives ${address} back warns that the guest has to confirm`,
+    async () => {
+      await page.goto(`${ORIGINS.cireHost}/#/w/${emailsWeddingId}/guests/edit`);
+      await page.getByRole("radio", { name: /Spreadsheet import/ }).click();
+      await controls.upload(address);
+      const warning = page.getByText("unsubscribed from this wedding's emails", { exact: false });
+      await expect(warning).toBeVisible();
+      return { warning: (await warning.innerText()).trim(), status: await applySheet() };
+    },
+  );
+  flow.check(
+    "the sheet's warning",
+    "1 email address you are adding was unsubscribed from this wedding's emails. It is stored, but the guest has to confirm before any other wedding email goes to it.",
+    warned.warning,
+  );
+  flow.check("the sheet applies", 200, warned.status);
+
+  const heldLine = await flow.step(
+    `the guest list says ${address} waits for the guest to confirm`,
+    async () => {
+      await page.goto(`${ORIGINS.cireHost}/#/w/${emailsWeddingId}/guests`);
+      const line = page.getByText(address).locator("xpath=..");
+      await expect(line).toContainText("unsubscribed: the guest must confirm first");
+      return (await line.innerText()).replace(/\s+/g, " ").trim();
+    },
+  );
+  flow.check(
+    `${noAddress}'s line on the guest list`,
+    `${noAddress} ${household} unsubscribed: the guest must confirm first · ${address} · added by a host`,
+    heldLine,
+  );
 }
 
 function householdsInDb(): string {
@@ -420,7 +532,7 @@ function plansInDb(): Record<string, { selected: number; seats: string }> {
        FROM (
          SELECT p.name, p.selected,
                 coalesce((SELECT group_concat(seat, ',') FROM (
-                  SELECT a.guest_id || '@' || t.name AS seat
+                  SELECT a.guest_id || '@' || t.name || '#' || coalesce(a.seat, '-') AS seat
                     FROM seating_assignments a JOIN seating_tables t ON t.id = a.table_id
                    WHERE a.plan_id = p.id ORDER BY seat)), '') AS seats
            FROM seating_plans p WHERE p.event_id = ?
@@ -430,22 +542,23 @@ function plansInDb(): Record<string, { selected: number; seats: string }> {
   return JSON.parse(row?.plans ?? "{}") as Record<string, { selected: number; seats: string }>;
 }
 
-const seats = (...pairs: Array<[string, string]>) =>
-  pairs
-    .map(([guestId, table]) => `${guestId}@${table}`)
+const seats = (...rows: Array<[string, string, number | null]>) =>
+  rows
+    .map(([guestId, table, chair]) => `${guestId}@${table}#${chair ?? "-"}`)
     .toSorted()
     .join(",");
 
 const ORIGINAL = seats(
-  [ada.guestId, tables.one],
-  [bo.guestId, tables.one],
-  [cy.guestId, tables.two],
+  [ada.guestId, tables.one, 0],
+  [bo.guestId, tables.one, 1],
+  [cy.guestId, tables.two, 0],
 );
 const CHANGED = seats(
-  [ada.guestId, tables.one],
-  [bo.guestId, tables.one],
-  [cy.guestId, tables.one],
+  [ada.guestId, tables.one, 0],
+  [bo.guestId, tables.one, 1],
+  [cy.guestId, tables.one, 2],
 );
+const LOWERED = seats([ada.guestId, tables.one, 0], [bo.guestId, tables.one, 1]);
 
 const holdsFocus = (target: Locator) => target.evaluate((el) => el === document.activeElement);
 
@@ -482,10 +595,520 @@ async function venueFile(page: Page): Promise<string> {
   return Buffer.concat(chunks).toString("utf8").split("\r\n").join("\n");
 }
 
-test("cire-seating", async ({ page, flow }) => {
+async function callApi<T>(page: Page, method: string, url: string, body?: object) {
+  const { status, text } = await page.evaluate(
+    async (call) => {
+      const response = await fetch(call.url, {
+        method: call.method,
+        credentials: "include",
+        headers: call.body ? { "Content-Type": "application/json" } : {},
+        body: call.body,
+      });
+      return { status: response.status, text: await response.text() };
+    },
+    { method, url, body: body && JSON.stringify(body) },
+  );
+  return { status, json: () => JSON.parse(text) as T };
+}
+
+interface AskedQuestion {
+  id: string;
+  rev: number;
+  options: { id: string }[];
+}
+
+interface AnswersView {
+  meal: {
+    attending: number;
+    confirmed: { label: string; count: number }[];
+    needsReview: { firstName: string; label: string }[];
+    noChoice: { firstName: string }[];
+  } | null;
+}
+
+const plusOneName = `${questions.plusOne.firstName} ${questions.plusOne.lastName}`;
+
+async function readMeals(page: Page): Promise<string> {
+  const { json } = await callApi<AnswersView>(
+    page,
+    "GET",
+    `${WEDDING_API}/rsvp-answers?event=${eventId}`,
+  );
+  const { meal } = json();
+  if (meal === null) return "no meal question";
+  return [
+    `${meal.attending} attending`,
+    ...meal.confirmed.map((dish) => `${dish.label} ${dish.count}`),
+    `needs review: ${meal.needsReview.map((g) => `${g.firstName} (${g.label})`).join(", ") || "none"}`,
+    `no choice: ${meal.noChoice.map((g) => g.firstName).join(", ") || "none"}`,
+  ].join(" | ");
+}
+
+const HOUSEHOLD_HEADING = "For your household";
+const mealOptions = questions.meal.options.join(" | ");
+
+async function rejectStorage(page: Page): Promise<void> {
+  const prompt = page.getByRole("dialog", { name: "Privacy choices" });
+  await expect(prompt).toBeVisible({ timeout: 60_000 });
+  await prompt.getByRole("button", { name: "Reject all" }).click();
+  await expect(prompt).toBeHidden();
+}
+
+function storedAnswers(): string {
+  const row = queryOne<{ held: string | null }>(
+    DB_FILES.cire,
+    `SELECT group_concat(line, ' | ') AS held FROM (
+       SELECT g.first_name || ': ' || o.label AS line
+         FROM rsvp_answers a
+         JOIN guests g ON g.id = a.guest_id
+         JOIN families f ON f.id = g.family_id
+         JOIN rsvp_question_options o ON o.id = a.option_id
+        WHERE f.public_id = ?1 AND a.event_id = ?2
+       UNION ALL
+       SELECT 'household: ' || CASE h.bool_value WHEN 1 THEN 'yes' ELSE 'no' END
+         FROM rsvp_household_answers h
+         JOIN families f ON f.id = h.family_id
+        WHERE f.public_id = ?1 AND h.event_id = ?2
+        ORDER BY line)`,
+    questions.householdCode,
+    eventId,
+  );
+  return row?.held ?? "none";
+}
+
+function consentOnFile(): string {
+  const row = queryOne<{ held: string | null }>(
+    DB_FILES.cire,
+    `SELECT group_concat(line, ' | ') AS held FROM (
+       SELECT g.first_name || ': ' || coalesce(r.dietary_consent_version, 'none') AS line
+         FROM rsvps r
+         JOIN guests g ON g.id = r.guest_id
+         JOIN families f ON f.id = g.family_id
+        WHERE f.public_id = ? AND r.event_id = ?
+        ORDER BY g.first_name)`,
+    questions.householdCode,
+    eventId,
+  );
+  return row?.held ?? "none";
+}
+
+async function answerSteps(flow: Flow, page: Page, context: BrowserContext) {
+  const asked = await flow.step(
+    "ask a meal and a household question, then reword both",
+    async () => {
+      const ask = (body: object) =>
+        callApi<{ question: AskedQuestion }>(page, "POST", `${WEDDING_API}/rsvp-questions`, {
+          eventId,
+          ...body,
+        });
+      const [lastDish, ...dishes] = questions.meal.options.toReversed();
+      const meal = await ask({
+        kind: "meal",
+        scope: "person",
+        prompt: "Dinner?",
+        options: dishes.toReversed(),
+      });
+      const bus = await ask({ kind: "yes_no", scope: "household", prompt: "Bus?" });
+      const change = (method: string, path: string, body: object) =>
+        callApi<{ question: AskedQuestion }>(
+          page,
+          method,
+          `${WEDDING_API}/rsvp-questions/${path}`,
+          body,
+        );
+      const mealId = meal.json().question.id;
+      const dish = await change("POST", `${mealId}/options`, { label: lastDish });
+      const mealNow = await change("PATCH", mealId, { prompt: questions.meal.prompt });
+      const busNow = await change("PATCH", bus.json().question.id, questions.bus);
+      const allowed = await callApi(page, "PUT", `${WEDDING_API}/guests/${ada.guestId}/plus-one`, {
+        allowed: true,
+      });
+      expect([meal, bus, dish, mealNow, busNow, allowed].map((call) => call.status)).toEqual(
+        Array.from({ length: 6 }, () => 200),
+      );
+      return { meal: mealNow.json().question, bus: busNow.json().question };
+    },
+  );
+  const [lamb, barramundi] = asked.meal.options;
+  const [lambWords, barramundiWords] = questions.meal.options;
+
+  const guestContext = await context.browser()!.newContext();
+  await claimFromOrganiserAddress(guestContext);
+  const guestPage = await flow.newPage(guestContext);
+  const guestForm = {
+    for: (heading: string) => answersFor(guestPage.getByRole("dialog"), heading),
+    meal: (name: string) => choicesFor(guestForm.for(name), questions.meal.prompt),
+    bus: () => choicesFor(guestForm.for(HOUSEHOLD_HEADING), questions.bus.prompt),
+    tick: () => consentBox(guestPage.getByRole("dialog")),
+    held: async () =>
+      [
+        `${ada.name}: ${await chosenIn(guestForm.meal(ada.name))}`,
+        `${bo.name}: ${await chosenIn(guestForm.meal(bo.name))}`,
+        `${plusOneName}: ${await chosenIn(guestForm.meal(plusOneName))}`,
+        `bus: ${await chosenIn(guestForm.bus())}`,
+        (await guestForm.tick().isChecked()) ? "ticked" : "unticked",
+      ].join(" | "),
+  };
+
+  const claimed = await flow.step(
+    "open the invitation as the Alpha household, and answer as Ada",
+    async () => {
+      const claim = guestPage.waitForResponse(
+        (r) => r.url() === `${ORIGINS.cireApi}/api/claim` && r.request().method() === "POST",
+      );
+      await guestPage.goto(
+        `${ORIGINS.cireInvites}/cire/invite?slug=${slug}&code=${questions.householdCode}`,
+      );
+      const body = (await (await claim).json()) as {
+        events: { id: string; questions?: { prompt: string }[] }[];
+      };
+      await rejectStorage(guestPage);
+      await guestPage
+        .getByRole("group", { name: "Who are you?" })
+        .getByRole("button", { name: "Ada", exact: true })
+        .click();
+      await expect(guestPage.getByText("Answering as Ada")).toBeVisible();
+      const shown = body.events.find((e) => e.id === eventId)?.questions ?? [];
+      return shown.map((q) => q.prompt).join(" | ");
+    },
+  );
+  flow.check(
+    "the household's claim carries the couple's questions, in order",
+    `${questions.meal.prompt} | ${questions.bus.prompt}`,
+    claimed,
+  );
+
+  await flow.step("name Ada's plus-one on the page", async () => {
+    await guestPage.getByLabel("First name").fill(questions.plusOne.firstName);
+    await guestPage.getByLabel("Last name").fill(questions.plusOne.lastName);
+    await guestPage.getByRole("button", { name: "Add guest" }).click();
+    await expect(guestPage.getByText(plusOneName, { exact: true })).toBeVisible();
+  });
+
+  const asking = await flow.step("open the Reception's form, and say Pat is coming", async () => {
+    const sheet = await openRsvpForm(guestPage, "Reception");
+    await guestForm
+      .for(plusOneName)
+      .getByRole("button", { name: "Attending", exact: true })
+      .click();
+    const meal = guestForm.meal(plusOneName);
+    await expect(meal).toBeVisible();
+    await expect(guestForm.bus()).toBeVisible();
+    const offered = await meal
+      .getByRole("radio")
+      .evaluateAll((radios) =>
+        radios.map((radio) => radio.closest("label")?.textContent?.trim() ?? "").join(" | "),
+      );
+    await shootRsvpForm(guestPage, "questions-unanswered", guestForm.meal(ada.name));
+    return { offered, boxes: await consentBox(sheet).count() };
+  });
+  flow.check("each dish is offered, in the couple's order", mealOptions, asking.offered);
+  flow.check("a form holding nothing asks for no consent", 0, asking.boxes);
+
+  const answered = await flow.step(
+    "two lambs, Pat's barramundi and shellfish, yes to the bus, and one tick",
+    async () => {
+      const sheet = guestPage.getByRole("dialog");
+      await guestForm.meal(ada.name).getByRole("radio", { name: lambWords }).check();
+      await guestForm.meal(bo.name).getByRole("radio", { name: lambWords }).check();
+      await guestForm.meal(plusOneName).getByRole("radio", { name: barramundiWords }).check();
+      await guestForm
+        .for(plusOneName)
+        .locator("label")
+        .filter({ has: guestPage.getByRole("checkbox", { name: "Shellfish", exact: true }) })
+        .click();
+      await guestForm.bus().getByRole("radio", { name: "Yes", exact: true }).check();
+      const words = await wordsBeside(guestForm.tick());
+      const boxes = await guestForm.tick().count();
+      const opened = await guestForm.tick().isChecked();
+      await guestForm.tick().check();
+      await shootRsvpForm(guestPage, "questions-answered", guestForm.tick());
+      return { words, boxes, opened, status: await saveRsvpForm(guestPage, sheet) };
+    },
+  );
+  flow.check(
+    "one box names everyone the answers are about",
+    `1 ${questions.consentWords}`,
+    `${answered.boxes} ${answered.words}`,
+  );
+  flow.check("the box opens unticked over a first answer", false, answered.opened);
+  flow.check("the household's answers are saved", 200, answered.status);
+  flow.check(
+    "each answer is stored for the person it is about",
+    `Ada: ${lambWords} | Bo: ${lambWords} | Pat: ${barramundiWords} | household: yes`,
+    storedAnswers(),
+  );
+  flow.check(
+    "each reply records the words its person agreed to",
+    `Ada: ${questions.guestConsent} | Bo: ${questions.guestConsent} | Pat: ${questions.plusOneConsent}`,
+    consentOnFile(),
+  );
+
+  const reloaded = await flow.step("reload the invitation and open the form again", async () => {
+    await guestPage.reload();
+    await openRsvpForm(guestPage, "Reception");
+    await expect(guestForm.bus()).toBeVisible();
+    return guestForm.held();
+  });
+  flow.check(
+    "the answers come back chosen, and the box ticked",
+    `${ada.name}: ${lambWords} | ${bo.name}: ${lambWords} | ${plusOneName}: ${barramundiWords} | bus: Yes | ticked`,
+    reloaded,
+  );
+
+  const before = await flow.step("read the meals as the organiser", () => readMeals(page));
+  flow.check(
+    "each guest's meal counts, the plus-one's too, and Cy has not chosen",
+    "4 attending | Slow-roast lamb 2 | Barramundi 1 | Pumpkin pie 0 | needs review: none | no choice: Cy",
+    before,
+  );
+
+  const withoutBus = await flow.step("clear the bus answer and save", async () => {
+    const sheet = guestPage.getByRole("dialog");
+    await guestForm
+      .for(HOUSEHOLD_HEADING)
+      .getByRole("button", { name: /^Clear/ })
+      .click();
+    return saveRsvpForm(guestPage, sheet);
+  });
+  flow.check("the cleared answer is saved", 200, withoutBus);
+  flow.check(
+    "only the cleared answer is gone",
+    `Ada: ${lambWords} | Bo: ${lambWords} | Pat: ${barramundiWords}`,
+    storedAnswers(),
+  );
+
+  const renaming = await flow.step("ask to change Pat's name, and think again", async () => {
+    await guestPage.getByRole("button", { name: "Change name" }).click();
+    const warning = guestPage.getByText("Changing the name clears");
+    await expect(warning).toBeVisible();
+    const words = (await warning.textContent())?.trim() ?? "";
+    await guestPage.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(warning).toBeHidden();
+    return words;
+  });
+  flow.check(
+    "a new name says what it clears",
+    `Changing the name clears the dietary requirements, meal choice and answers you gave for ${questions.plusOne.firstName}.`,
+    renaming,
+  );
+
+  const busYesAndBoNo = async () => {
+    await guestForm.bus().getByRole("radio", { name: "Yes", exact: true }).check();
+    await guestForm
+      .for(bo.name)
+      .getByRole("button", { name: "Not attending", exact: true })
+      .click();
+  };
+
+  const declined = await flow.step("answer the bus again, and decline for Bo", async () => {
+    const sheet = await openRsvpForm(guestPage, "Reception");
+    const opened = await guestForm.tick().isChecked();
+    await busYesAndBoNo();
+    const asksAgain = !(await guestForm.tick().isChecked());
+    await guestForm.tick().check();
+    const warning = guestForm.for(bo.name).getByText("Saving this reply removes");
+    await expect(warning).toBeVisible();
+    await expect(guestForm.meal(bo.name)).toBeHidden();
+    await shootRsvpForm(guestPage, "answers-removed-by-a-no", warning);
+    const words = (await warning.textContent())?.trim() ?? "";
+    return { words, opened, asksAgain, status: await saveRsvpForm(guestPage, sheet) };
+  });
+  flow.check("the box opens ticked over answers already agreed to", true, declined.opened);
+  flow.check("a new answer unticks it", true, declined.asksAgain);
+  flow.check(
+    "a no says what it removes",
+    "Saving this reply removes Bo's meal choice and answers.",
+    declined.words,
+  );
+  flow.check("Bo's no is saved", 200, declined.status);
+  flow.check(
+    "Bo's answer goes with the no, and nobody else's",
+    `Ada: ${lambWords} | Pat: ${barramundiWords} | household: yes`,
+    storedAnswers(),
+  );
+
+  const twoPhones = await flow.step(
+    "another phone says Bo is coming, and this page, still showing his no, clears the bus answer",
+    async () => {
+      const other = await callApi(guestPage, "POST", `${ORIGINS.cireApi}/api/rsvp`, {
+        memberGuestId: ada.guestId,
+        consentVersion: questions.guestConsent,
+        rsvps: [{ guestId: bo.guestId, eventId, status: "attending", dietaryConsent: true }],
+        answers: [
+          {
+            questionId: asked.meal.id,
+            guestId: bo.guestId,
+            rev: asked.meal.rev,
+            optionId: lamb?.id,
+          },
+        ],
+      });
+      const sheet = await openRsvpForm(guestPage, "Reception");
+      const boSays = (words: string) =>
+        guestForm.for(bo.name).getByRole("button", { name: words, exact: true, pressed: true });
+      await expect(boSays("Not attending")).toBeVisible();
+      await guestForm
+        .for(HOUSEHOLD_HEADING)
+        .getByRole("button", { name: /^Clear/ })
+        .click();
+      await sheet.getByRole("button", { name: "Save", exact: true }).click();
+      const told = sheet.getByRole("alert");
+      await expect(told).toBeVisible();
+      await expect(boSays("Attending")).toBeVisible();
+      await shootRsvpForm(guestPage, "changed-on-another-phone", told);
+      const chosen = await chosenIn(guestForm.meal(bo.name));
+      return { other: other.status, told: (await told.textContent()) ?? "", chosen };
+    },
+  );
+  flow.check("the other phone's save lands", 200, twoPhones.other);
+  flow.check(
+    "the page says what changed, and stays open",
+    "Error: Bo's reply was changed to Attending while this page was open. Please check it.",
+    twoPhones.told,
+  );
+  flow.check("it shows the meal Bo chose", lambWords, twoPhones.chosen);
+  flow.check(
+    "Bo's reply and meal stay as the other phone left them",
+    `Ada: ${lambWords} | Bo: ${lambWords} | Pat: ${barramundiWords}`,
+    storedAnswers(),
+  );
+
+  const declinedAgain = await flow.step("decline for Bo again, seeing his yes", async () => {
+    await busYesAndBoNo();
+    await guestForm.tick().check();
+    return saveRsvpForm(guestPage, guestPage.getByRole("dialog"));
+  });
+  flow.check("the second no is saved", 200, declinedAgain);
+  flow.check(
+    "the answers are back to where they were",
+    `Ada: ${lambWords} | Pat: ${barramundiWords} | household: yes`,
+    storedAnswers(),
+  );
+
+  const changed = await flow.step(
+    "take the barramundi off the menu, and give the preview household a meal",
+    async () => {
+      const retired = await callApi(
+        page,
+        "PUT",
+        `${WEDDING_API}/rsvp-questions/${asked.meal.id}/options/${barramundi?.id}/retired`,
+        { retired: true },
+      );
+      const minted = await callApi<{ publicId: string }>(
+        page,
+        "POST",
+        `${WEDDING_API}/preview-code`,
+      );
+      const preview = queryOne<{ id: string }>(
+        DB_FILES.cire,
+        "SELECT g.id AS id FROM guests g JOIN families f ON f.id = g.family_id WHERE f.wedding_id = ? AND f.kind = 'host'",
+        weddingId,
+      );
+      writeRow(
+        DB_FILES.cire,
+        "INSERT INTO rsvps (id, guest_id, event_id, status, dietary, dietary_consent_at, dietary_consent_version, created_at) VALUES ('rsvp_e2e_preview', ?, ?, 'attending', 'Preview note', 0, ?, 0)",
+        preview?.id ?? "missing",
+        eventId,
+        questions.guestConsent,
+      );
+      writeRow(
+        DB_FILES.cire,
+        "INSERT INTO rsvp_answers (question_id, event_id, guest_id, option_id, answered_by, updated_at) VALUES (?, ?, ?, ?, 'guest', 0)",
+        asked.meal.id,
+        eventId,
+        preview?.id ?? "missing",
+        lamb?.id ?? "missing",
+      );
+      return { statuses: `${retired.status} ${minted.status}`, code: minted.json().publicId };
+    },
+  );
+  flow.check("retired and previewed", "200 200", changed.statuses);
+
+  const after = await flow.step("read the meals again", () => readMeals(page));
+  flow.check(
+    "Bo's meal leaves the count, the plus-one's needs another choice, the preview household adds nothing",
+    "3 attending | Slow-roast lamb 1 | Pumpkin pie 0 | needs review: Pat (Barramundi) | no choice: Cy",
+    after,
+  );
+
+  const offMenu = await flow.step("reload: the form says Pat's dish is gone", async () => {
+    await guestPage.reload();
+    await openRsvpForm(guestPage, "Reception");
+    const notice = guestForm.for(plusOneName).getByText("no longer on offer");
+    await expect(notice).toBeVisible();
+    await shootRsvpForm(guestPage, "choice-no-longer-offered", notice);
+    return `${(await notice.textContent())?.trim()} Chosen: ${await chosenIn(guestForm.meal(plusOneName))}`;
+  });
+  flow.check(
+    "a dish taken off the menu asks for another, with none chosen",
+    `${barramundiWords} is no longer on offer. Please choose again. Chosen: none`,
+    offMenu,
+  );
+
+  const previewed = await flow.step("open the couple's preview, and its form", async () => {
+    const previewContext = await context.browser()!.newContext();
+    await claimFromOrganiserAddress(previewContext);
+    const previewPage = await flow.newPage(previewContext);
+    await previewPage.goto(
+      `${ORIGINS.cireInvites}/cire/invite?slug=${slug}&code=${encodeURIComponent(changed.code)}`,
+    );
+    await expect(previewPage.getByText("Preview mode. Every event is shown")).toBeVisible();
+    await rejectStorage(previewPage);
+    const sheet = await openRsvpForm(previewPage, "Reception");
+    const prompts = sheet.getByRole("radiogroup");
+    await expect(prompts).toHaveCount(2);
+    await shootRsvpForm(previewPage, "host-preview", prompts.first());
+    const names = await prompts.evaluateAll((groups) =>
+      groups
+        .map((group) => {
+          const id = group.getAttribute("aria-labelledby") ?? "";
+          return document.getElementById(id)?.textContent?.trim() ?? "missing";
+        })
+        .join(" | "),
+    );
+    await previewContext.close();
+    return names;
+  });
+  flow.check(
+    "the couple's preview asks what a guest is asked",
+    `${questions.meal.prompt} | ${questions.bus.prompt}`,
+    previewed,
+  );
+
+  const putBack = async () => {
+    writeRow(DB_FILES.cire, "DELETE FROM rsvps WHERE id = ?", "rsvp_e2e_preview");
+    writeRow(
+      DB_FILES.cire,
+      "DELETE FROM rsvp_answers WHERE guest_id = (SELECT g.id FROM guests g JOIN families f ON f.id = g.family_id WHERE f.wedding_id = ? AND f.kind = 'host')",
+      weddingId,
+    );
+    const retire = ({ id }: AskedQuestion) =>
+      callApi(page, "PUT", `${WEDDING_API}/rsvp-questions/${id}/retired`, { retired: true });
+    const calls = [
+      await retire(asked.meal),
+      await retire(asked.bus),
+      await callApi(guestPage, "DELETE", `${ORIGINS.cireApi}/api/plus-one/${ada.guestId}`),
+      await callApi(guestPage, "POST", `${ORIGINS.cireApi}/api/rsvp`, {
+        memberGuestId: ada.guestId,
+        rsvps: [{ guestId: bo.guestId, eventId, status: "attending" }],
+      }),
+      await callApi(page, "PUT", `${WEDDING_API}/guests/${ada.guestId}/plus-one`, {
+        allowed: false,
+      }),
+    ];
+    await guestContext.close();
+    return calls.map((call) => call.status).join(" ");
+  };
+  return { before, after, putBack };
+}
+
+test("cire-seating", async ({ page, flow, context }) => {
   await signInToCireHost(flow, page);
 
   await guestEmailSteps(flow, page);
+
+  const meals = await answerSteps(flow, page, context);
 
   const rsvps = await flow.step("download the RSVP sheet from the RSVPs page", async () => {
     await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/guests/rsvps`);
@@ -504,7 +1127,8 @@ test("cire-seating", async ({ page, flow }) => {
     [
       `Family Code,Family Name,Guest First Name,Guest Last Name,Reception,Reception Dietary,${party.name},${party.name} Dietary,Recorded By,Plus-one Of`,
       "TESTSEAT-ALP-0001,Alpha,Ada,Alpha,Attending,,No response,,Guest,",
-      "TESTSEAT-ALP-0001,Alpha,Bo,Alpha,Attending,,,,Guest,",
+      `TESTSEAT-ALP-0001,Alpha,${questions.plusOne.firstName},${questions.plusOne.lastName},Attending,Shellfish,No response,,Household,${ada.name}`,
+      "TESTSEAT-ALP-0001,Alpha,Bo,Alpha,Not attending,,,,Guest,",
       "TESTSEAT-CHA-0002,Charlie,Cy,Charlie,Attending,,,,Guest,",
     ].join("\n"),
     rsvps.body.split("\r\n").join("\n"),
@@ -534,6 +1158,9 @@ test("cire-seating", async ({ page, flow }) => {
       "households.csv",
       "events.csv",
       "rsvps.csv",
+      "rsvp-question-answers.csv",
+      "catering.csv",
+      "catering-totals.csv",
       "seating.csv",
       "seating-plans.csv",
       "registry.csv",
@@ -560,12 +1187,55 @@ test("cire-seating", async ({ page, flow }) => {
   flow.check(
     "the archive's venue file seats the reception",
     [
-      "Event,Table,Capacity,Guest,Household,RSVP",
-      `Reception,${tables.one},4,${ada.name},Alpha,Attending`,
-      `Reception,${tables.one},4,${bo.name},Alpha,Attending`,
-      `Reception,${tables.two},4,${cy.name},Charlie,Attending`,
+      "Event,Table,Seat,Capacity,Guest,Household,RSVP,Meal,Dietary,Dietary Notes",
+      `Reception,${tables.one},1,4,${ada.name},Alpha,Attending,Slow-roast lamb,,`,
+      `Reception,${tables.one},2,4,${bo.name},Alpha,Declined,,,`,
+      `Reception,${tables.two},1,4,${cy.name},Charlie,Attending,No choice,,`,
     ].join("\n"),
     text("seating.csv").split("\r\n").join("\n"),
+  );
+  const csv = (path: string) => text(path).split("\r\n").join("\n");
+  await flow.step("keep the answers and catering files beside the results", async () => {
+    const artifacts = resolve(ARTIFACT_DIR, "cire-rsvp-questions");
+    mkdirSync(artifacts, { recursive: true });
+    for (const name of ["rsvp-question-answers.csv", "catering.csv", "catering-totals.csv"]) {
+      writeFileSync(resolve(artifacts, name), text(name));
+    }
+    const summary = JSON.stringify({ before: meals.before, after: meals.after }, null, 2);
+    writeFileSync(resolve(artifacts, "meals.json"), `${summary}\n`);
+  });
+  flow.check(
+    "the answers file holds the plus-one's, Ada's and the household's, and not Bo's",
+    [
+      "Event,Question,Question Retired,Household,Guest,Answer,Answered By",
+      `Reception,${questions.meal.prompt},No,Alpha,${ada.name},Slow-roast lamb,Guest`,
+      `Reception,${questions.meal.prompt},No,Alpha,${plusOneName},Barramundi (removed),Household`,
+      `Reception,${questions.bus.prompt},No,Alpha,,Yes,Household`,
+    ].join("\n"),
+    csv("rsvp-question-answers.csv"),
+  );
+  flow.check(
+    "the catering file lists who is coming, with each meal and the dietary need on file",
+    [
+      "Event,Table,Household,Guest,Meal,Dietary,Dietary Notes",
+      `Reception,${tables.one},Alpha,${ada.name},Slow-roast lamb,,`,
+      `Reception,,Alpha,${plusOneName},Barramundi (removed),Shellfish,`,
+      `Reception,${tables.two},Charlie,${cy.name},No choice,,`,
+    ].join("\n"),
+    csv("catering.csv"),
+  );
+  flow.check(
+    "the catering totals add up to the guests attending",
+    [
+      "Event,Status,Meal,Guests",
+      "Reception,Attending,,3",
+      "Reception,Confirmed,Slow-roast lamb,1",
+      "Reception,Confirmed,Pumpkin pie,0",
+      "Reception,Needs review,Barramundi (removed),1",
+      "Reception,No choice,,1",
+      `${party.name},Attending,,0`,
+    ].join("\n"),
+    csv("catering-totals.csv"),
   );
   flow.check(
     "the archive's invite picture is the wedding's hero",
@@ -589,10 +1259,16 @@ test("cire-seating", async ({ page, flow }) => {
   );
   flow.check(
     "the manifest calls every file whole and every picture included",
-    "16 whole, 1 included",
+    "19 whole, 1 included",
     `${(manifest.data ?? []).filter((d) => d.complete).length} whole, ${
       (manifest.files ?? []).filter((f) => f.status === "included").length
     } included`,
+  );
+
+  flow.check(
+    "both questions retired, the plus-one gone and Bo coming again",
+    "200 200 200 200 200",
+    await flow.step("retire the questions and put the household back", meals.putBack),
   );
 
   page.on("dialog", (dialog) => void dialog.accept());
@@ -654,16 +1330,25 @@ test("cire-seating", async ({ page, flow }) => {
     `${ada.guestId}@${party.table}`,
     partyPlans()[0]?.seats ?? "missing",
   );
+  flow.check(
+    `${ada.name}'s row names the chair she took`,
+    "Seat 1",
+    (await page
+      .getByRole("region", { name: party.table })
+      .locator("li", { hasText: ada.name })
+      .locator("[data-chair]")
+      .textContent()) ?? "none",
+  );
 
   const before = await flow.step("download the venue file", () => venueFile(page));
   flow.check(
     "the venue file prints each event's plan in use",
     [
-      "Event,Table,Capacity,Guest,Household,RSVP",
-      `Reception,${tables.one},4,${ada.name},Alpha,Attending`,
-      `Reception,${tables.one},4,${bo.name},Alpha,Attending`,
-      `Reception,${tables.two},4,${cy.name},Charlie,Attending`,
-      `${party.name},${party.table},4,${ada.name},Alpha,No reply`,
+      "Event,Table,Seat,Capacity,Guest,Household,RSVP,Meal,Dietary,Dietary Notes",
+      `Reception,${tables.one},1,4,${ada.name},Alpha,Attending,,,`,
+      `Reception,${tables.one},2,4,${bo.name},Alpha,Attending,,,`,
+      `Reception,${tables.two},1,4,${cy.name},Charlie,Attending,,,`,
+      `${party.name},${party.table},1,4,${ada.name},Alpha,No reply,,,`,
     ].join("\n"),
     before,
   );
@@ -833,6 +1518,162 @@ test("cire-seating", async ({ page, flow }) => {
   );
   flow.check("no seat moved in the copy", CHANGED, plansInDb()[COPY]?.seats ?? "missing");
 
+  const floorPlan = (name: string) => page.getByRole("group", { name: `Floor plan, ${name}` });
+  const onFloor = (plan: Locator, name: string) =>
+    plan.getByRole("button", { name: new RegExp(`^${name},`) });
+  const floor = await flow.step(`see ${planName} on the floor`, async () => {
+    await page.getByRole("tab", { name: "Floor" }).click();
+    await expect(page).toHaveURL(new RegExp(`#/w/${weddingId}/seating/floor$`));
+    const plan = floorPlan(planName);
+    await expect(plan).toBeVisible();
+    const one = onFloor(plan, tables.one);
+    const drawn = await plan
+      .getByRole("button")
+      .evaluateAll((buttons) => buttons.map((b) => b.getAttribute("aria-label") ?? ""));
+    const placed = (await page.locator("[data-unplaced-line]").textContent()) ?? "";
+    const problems = await page.locator("[data-spacing-problems]").count();
+    await one.focus();
+    await page.keyboard.press("Enter");
+    const panel = page.locator("[data-floor-panel]");
+    await expect(panel.getByRole("heading", { name: tables.one })).toBeVisible();
+    const rows = (await panel.locator("li").allTextContents())
+      .slice(0, 2)
+      .map((row) => row.replace(/\s+/g, " ").trim());
+    const names = await plan.locator("[data-names] [data-name-label]").allTextContents();
+    const pressed = (await one.getAttribute("aria-pressed")) ?? "missing";
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.screenshot({
+      path: resolve(SCREENSHOT_DIR, "cire-seating--floor.png"),
+      animations: "disabled",
+      fullPage: true,
+    });
+    await page.reload();
+    await expect(floorPlan(planName)).toBeVisible();
+    const kept =
+      (await page.getByRole("tab", { name: "Floor" }).getAttribute("aria-selected")) ?? "missing";
+    return { drawn, placed, problems, rows, names, pressed, kept };
+  });
+  flow.check(
+    "the floor draws both tables, each named by its fill",
+    [`${tables.one}, round, 2 of 4 seated, 1 declined`, `${tables.two}, round, 1 of 4 seated`].join(
+      " | ",
+    ),
+    floor.drawn.join(" | "),
+  );
+  flow.check(
+    "neither table has a place yet, so both are drawn where they fit",
+    "2 tables are not placed yet: shown where they fit. List shows every table and who sits at it.",
+    floor.placed,
+  );
+  flow.check("tables drawn where they fit raise no spacing problem", 0, floor.problems);
+  flow.check(`Enter selects ${tables.one}`, "true", floor.pressed);
+  flow.check(
+    `${tables.one}'s chairs, in words`,
+    [`Seat 1 ${ada.name}`, `Seat 2 ${bo.name} Declined`].join(" | "),
+    floor.rows.join(" | "),
+  );
+  flow.check(`${tables.one}'s first names beside its chairs`, "Ada | Bo", floor.names.join(" | "));
+  flow.check("a reload keeps the floor", "true", floor.kept);
+
+  const real = await flow.step(`see ${hall.plan}, a real room, on the floor`, async () => {
+    await openPlan(page, hall.plan);
+    const plan = floorPlan(hall.plan);
+    await expect(plan).toBeVisible();
+    const at = async (name: string) => {
+      const box = (await onFloor(plan, name)
+        .locator(":scope > rect, :scope > circle")
+        .nth(1)
+        .boundingBox())!;
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    };
+    const [long, round, top] = [await at(hall.long), await at(hall.round), await at(hall.top)];
+    const drawnAs = async (name: string) =>
+      (await plan.getByRole("img", { name, exact: true }).locator(":scope > rect").boundingBox())!;
+    const dance = await drawnAs(hall.dance);
+    const doors = await drawnAs(hall.doors);
+    const doorsWord = (await plan
+      .getByRole("img", { name: hall.doors, exact: true })
+      .locator("text")
+      .boundingBox())!;
+    const danceRatio = dance.width / dance.height;
+    const walls = (await plan.locator("[data-room]").boundingBox())!;
+    const problems = page.locator("[data-spacing-problems]");
+    const heading = (await problems.getByRole("heading").textContent()) ?? "";
+    const lines = await problems.locator("li").allTextContents();
+    const room = (await page.locator("[data-room-line]").textContent()) ?? "";
+    const picked =
+      (await page.getByLabel("Plan", { exact: true }).locator("option:checked").textContent()) ??
+      "none";
+    await page.screenshot({
+      path: resolve(SCREENSHOT_DIR, "cire-seating--floor-real.png"),
+      animations: "disabled",
+      fullPage: true,
+    });
+    return {
+      picked,
+      order: [
+        Math.abs(long.x - round.x) < 1 ? "the round table sits under the long one" : "apart",
+        round.y > long.y ? "below it" : "above it",
+        top.x > long.x && top.y < long.y ? "the top table above and to the right" : "elsewhere",
+      ],
+      features: [
+        dance.x > round.x && Math.abs(dance.y + dance.height / 2 - round.y) < 1
+          ? "the dance floor right of the round table, level with it"
+          : "the dance floor elsewhere",
+        Math.abs(danceRatio / (4 / 3) - 1) < 0.02 ? "4 wide to 3 long" : `${danceRatio} wide to 1`,
+        Math.abs(doors.y + doors.height - (walls.y + walls.height)) < 1 &&
+        Math.abs((doors.x + doors.width / 2 - walls.x) / walls.width - 0.5) < 0.01
+          ? "the doors on the far wall, halfway along"
+          : "the doors elsewhere",
+        doorsWord.y >= doors.y + doors.height ? "named below the door" : "named over the door",
+      ],
+      heading,
+      lines,
+      room,
+    };
+  });
+  flow.check(
+    "each table is drawn at its stored place",
+    [
+      "the round table sits under the long one",
+      "below it",
+      "the top table above and to the right",
+    ].join(" | "),
+    real.order.join(" | "),
+  );
+  flow.check(
+    "each feature is drawn at its stored place and size",
+    [
+      "the dance floor right of the round table, level with it",
+      "4 wide to 3 long",
+      "the doors on the far wall, halfway along",
+      "named below the door",
+    ].join(" | "),
+    real.features.join(" | "),
+  );
+  flow.check(`the plan picker names ${hall.plan}`, hall.plan, real.picked);
+  flow.check("a real room is named by its size", hall.room, real.room);
+  flow.check(
+    "one spacing problem, in words",
+    `1 spacing problem | ${hall.problem}`,
+    [real.heading, ...real.lines].join(" | "),
+  );
+
+  const back = await flow.step(`delete ${hall.plan} and go back to the list`, async () => {
+    const response = page.waitForResponse(
+      (r) =>
+        r.request().method() === "DELETE" && r.url().startsWith(`${WEDDING_API}/seating/plans/`),
+    );
+    await page.getByRole("button", { name: "Delete plan" }).click();
+    const status = (await response).status();
+    await expect(page.getByText(`${hall.plan} deleted.`)).toBeVisible();
+    await page.getByRole("tab", { name: "List" }).click();
+    await expect(page).toHaveURL(new RegExp(`#/w/${weddingId}/seating$`));
+    await expect(page.getByRole("region", { name: tables.two })).toBeVisible();
+    return status;
+  });
+  flow.check(`${hall.plan} deleted`, 200, back);
+
   const used = await flow.step(`put ${COPY} in use`, async () => {
     await openPlan(page, COPY);
     const response = page.waitForResponse(
@@ -856,11 +1697,11 @@ test("cire-seating", async ({ page, flow }) => {
   flow.check(
     "the venue file prints each event's plan in use, the copy at the reception",
     [
-      "Event,Table,Capacity,Guest,Household,RSVP",
-      `Reception,${tables.one},4,${ada.name},Alpha,Attending`,
-      `Reception,${tables.one},4,${bo.name},Alpha,Declined`,
-      `Reception,${tables.one},4,${cy.name},Charlie,Attending`,
-      `${party.name},${party.table},4,${ada.name},Alpha,No reply`,
+      "Event,Table,Seat,Capacity,Guest,Household,RSVP,Meal,Dietary,Dietary Notes",
+      `Reception,${tables.one},1,4,${ada.name},Alpha,Attending,,,`,
+      `Reception,${tables.one},2,4,${bo.name},Alpha,Declined,,,`,
+      `Reception,${tables.one},3,4,${cy.name},Charlie,Attending,,,`,
+      `${party.name},${party.table},1,4,${ada.name},Alpha,No reply,,,`,
     ].join("\n"),
     after,
   );
@@ -884,6 +1725,48 @@ test("cire-seating", async ({ page, flow }) => {
   flow.check("only the plan in use remains", COPY, Object.keys(plansInDb()).join(","));
   flow.check(`${COPY} still in use`, 1, plansInDb()[COPY]?.selected ?? -1);
   flow.check(`${COPY}'s seats as they were`, CHANGED, plansInDb()[COPY]?.seats ?? "missing");
+
+  const lowered = await flow.step(`lower ${tables.one} to 2 seats in ${COPY}`, async () => {
+    const asked: string[] = [];
+    const onDialog = (dialog: { message(): string }) => asked.push(dialog.message());
+    page.on("dialog", onDialog);
+    await page.getByRole("button", { name: `Edit ${tables.one}` }).click();
+    await page.getByLabel(`Seats at ${tables.one}`).fill("2");
+    const statuses: number[] = [];
+    const onResponse = (r: {
+      request(): { method(): string };
+      url(): string;
+      status(): number;
+    }) => {
+      if (r.request().method() === "PATCH" && r.url().includes("/seating/tables/")) {
+        statuses.push(r.status());
+      }
+    };
+    page.on("response", onResponse);
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(
+      page.getByText(`${tables.one} saved. ${cy.name} went back to Not seated.`),
+    ).toBeVisible();
+    page.off("dialog", onDialog);
+    page.off("response", onResponse);
+    return {
+      asked: asked.join(" | "),
+      statuses: statuses.join(","),
+      unseated: await notSeated(page),
+    };
+  });
+  flow.check(
+    "a lower capacity asks first, naming who goes",
+    `Lower ${tables.one} to 2? ${cy.name} goes back to Not seated.`,
+    lowered.asked,
+  );
+  flow.check("refused once, then saved with the guest named", "409,200", lowered.statuses);
+  flow.check(`${cy.name} is listed as not seated`, true, lowered.unseated.includes(cy.name));
+  flow.check(
+    `${COPY} keeps the first two chairs and drops ${cy.name}'s seat`,
+    LOWERED,
+    plansInDb()[COPY]?.seats ?? "missing",
+  );
 
   const BLANK = "Plan 2";
   const blank = await flow.step("start a blank plan", async () => {
@@ -929,6 +1812,18 @@ test("cire-seating", async ({ page, flow }) => {
     "the blank plan drawn without a read lists the guests the API serves",
     reread,
     blank.drawn,
+  );
+  const emptyFloor = await flow.step(`see ${BLANK} on the floor, with no tables`, async () => {
+    await page.getByRole("tab", { name: "Floor" }).click();
+    await expect(page).toHaveURL(new RegExp(`#/w/${weddingId}/seating/floor$`));
+    const main = page.locator("[data-seating-part='main']");
+    await expect(main.getByText("No tables yet")).toBeVisible();
+    return (await main.locator("p").allTextContents()).join(" | ");
+  });
+  flow.check(
+    "an empty floor sends the organiser to List to add tables",
+    "No tables yet | Add tables in List, and they show here in the room.",
+    emptyFloor,
   );
 
   const locked = CIRE_ORGANISER.seatingLocked;

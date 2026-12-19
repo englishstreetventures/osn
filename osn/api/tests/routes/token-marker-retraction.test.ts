@@ -1,6 +1,7 @@
 import { Effect, Layer, ManagedRuntime } from "effect";
 import { describe, expect, it } from "vitest";
 
+import { now } from "../../src/lib/clock";
 import type { CookieSessionConfig } from "../../src/lib/cookie-session";
 import { ROTATION_RACE_MESSAGE } from "../../src/lib/grant-failure";
 import type { AuthRouteContext } from "../../src/routes/auth/context";
@@ -104,7 +105,7 @@ describe("POST /token marker retraction", () => {
     sqlite.run(
       `INSERT INTO rotated_sessions (token_hash, family_id, account_id, rotated_at, expires_at)
        SELECT ?, 'sfam_other', account_id, 0, ? FROM sessions LIMIT 1`,
-      [hashSessionToken(sessionToken!), Date.now() + 60_000],
+      [hashSessionToken(sessionToken!), now().epochMilliseconds + 60_000],
     );
 
     const res = await app.handle(

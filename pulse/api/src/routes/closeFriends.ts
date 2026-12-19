@@ -45,6 +45,22 @@ export const createCloseFriendsRoutes = (
   return new Elysia({ prefix: "/close-friends" })
     .get(
       "/",
+      {
+        response: {
+          200: t.Object({
+            closeFriends: t.Array(
+              t.Object({
+                profileId: t.String(),
+                handle: t.Nullable(t.String()),
+                displayName: t.Nullable(t.String()),
+                avatarUrl: t.Nullable(t.String()),
+              }),
+            ),
+          }),
+          401: t.Object({ message: t.String() }),
+        },
+        detail: { operationId: "listCloseFriends", security: [{ bearerAuth: [] }] },
+      },
       async ({ headers, set }) => {
         const claims = await resolveCaller(headers);
         if (!claims) {
@@ -71,25 +87,26 @@ export const createCloseFriendsRoutes = (
           }),
         };
       },
+    )
+    .get(
+      "/candidates",
       {
         response: {
           200: t.Object({
-            closeFriends: t.Array(
+            connections: t.Array(
               t.Object({
                 profileId: t.String(),
-                handle: t.Nullable(t.String()),
+                handle: t.String(),
                 displayName: t.Nullable(t.String()),
                 avatarUrl: t.Nullable(t.String()),
               }),
             ),
           }),
           401: t.Object({ message: t.String() }),
+          502: t.Object({ error: t.String() }),
         },
-        detail: { operationId: "listCloseFriends", security: [{ bearerAuth: [] }] },
+        detail: { operationId: "listCloseFriendCandidates", security: [{ bearerAuth: [] }] },
       },
-    )
-    .get(
-      "/candidates",
       async ({ headers, set }) => {
         const claims = await resolveCaller(headers);
         if (!claims) {
@@ -121,26 +138,20 @@ export const createCloseFriendsRoutes = (
             ),
         };
       },
-      {
-        response: {
-          200: t.Object({
-            connections: t.Array(
-              t.Object({
-                profileId: t.String(),
-                handle: t.String(),
-                displayName: t.Nullable(t.String()),
-                avatarUrl: t.Nullable(t.String()),
-              }),
-            ),
-          }),
-          401: t.Object({ message: t.String() }),
-          502: t.Object({ error: t.String() }),
-        },
-        detail: { operationId: "listCloseFriendCandidates", security: [{ bearerAuth: [] }] },
-      },
     )
     .post(
       "/:friendId",
+      {
+        params: t.Object({ friendId: t.String({ minLength: 1 }) }),
+        response: {
+          201: t.Object({ ok: t.Literal(true) }),
+          401: t.Object({ message: t.String() }),
+          422: t.Object({ error: t.String() }),
+          429: t.Object({ error: t.String() }),
+          500: t.Object({ error: t.String() }),
+        },
+        detail: { operationId: "addCloseFriend", security: [{ bearerAuth: [] }] },
+      },
       async ({ params, headers, set }) => {
         const claims = await resolveCaller(headers);
         if (!claims) {
@@ -178,20 +189,20 @@ export const createCloseFriendsRoutes = (
         set.status = 201;
         return result;
       },
-      {
-        params: t.Object({ friendId: t.String({ minLength: 1 }) }),
-        response: {
-          201: t.Object({ ok: t.Literal(true) }),
-          401: t.Object({ message: t.String() }),
-          422: t.Object({ error: t.String() }),
-          429: t.Object({ error: t.String() }),
-          500: t.Object({ error: t.String() }),
-        },
-        detail: { operationId: "addCloseFriend", security: [{ bearerAuth: [] }] },
-      },
     )
     .delete(
       "/:friendId",
+      {
+        params: t.Object({ friendId: t.String({ minLength: 1 }) }),
+        response: {
+          200: t.Object({ ok: t.Literal(true) }),
+          401: t.Object({ message: t.String() }),
+          404: t.Object({ message: t.String() }),
+          429: t.Object({ error: t.String() }),
+          500: t.Object({ error: t.String() }),
+        },
+        detail: { operationId: "removeCloseFriend", security: [{ bearerAuth: [] }] },
+      },
       async ({ params, headers, set }) => {
         const claims = await resolveCaller(headers);
         if (!claims) {
@@ -225,20 +236,17 @@ export const createCloseFriendsRoutes = (
         }
         return result;
       },
-      {
-        params: t.Object({ friendId: t.String({ minLength: 1 }) }),
-        response: {
-          200: t.Object({ ok: t.Literal(true) }),
-          401: t.Object({ message: t.String() }),
-          404: t.Object({ message: t.String() }),
-          429: t.Object({ error: t.String() }),
-          500: t.Object({ error: t.String() }),
-        },
-        detail: { operationId: "removeCloseFriend", security: [{ bearerAuth: [] }] },
-      },
     )
     .get(
       "/:friendId/check",
+      {
+        params: t.Object({ friendId: t.String({ minLength: 1 }) }),
+        response: {
+          200: t.Object({ isCloseFriend: t.Boolean() }),
+          401: t.Object({ message: t.String() }),
+        },
+        detail: { operationId: "checkIsCloseFriend", security: [{ bearerAuth: [] }] },
+      },
       async ({ params, headers, set }) => {
         const claims = await resolveCaller(headers);
         if (!claims) {
@@ -249,14 +257,6 @@ export const createCloseFriendsRoutes = (
           isCloseFriendOf(claims.profileId, params.friendId),
         );
         return { isCloseFriend };
-      },
-      {
-        params: t.Object({ friendId: t.String({ minLength: 1 }) }),
-        response: {
-          200: t.Object({ isCloseFriend: t.Boolean() }),
-          401: t.Object({ message: t.String() }),
-        },
-        detail: { operationId: "checkIsCloseFriend", security: [{ bearerAuth: [] }] },
       },
     );
 };

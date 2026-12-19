@@ -1,6 +1,6 @@
 ---
 name: prep-pr
-description: Use when preparing the current branch for a pull request — resolving the base branch, checking changesets, running builds and reviews, fixing what they find on this branch or in a follow-up pull request rather than filing it, committing the session-metrics card through retro before the push, and opening the PR with the mandatory six-section body, impact first, that the write-pr skill writes.
+description: Use when preparing the current branch for a pull request — resolving the base branch, checking changesets, running builds and reviews, fixing what they find on this branch or in a follow-up pull request rather than filing it, committing the session-metrics card through retro before the push, and opening the PR with the mandatory six-section body, impact first, that the write-pr skill writes, then publishing its evidence to the pull request's Artifacts tab.
 ---
 
 Prepare the current branch for a pull request.
@@ -240,10 +240,10 @@ The same ordering catches Step 5's `comment-delta.ts`, which reads the commit
 range too and reports a stale figure until the work is committed.
 
 `validate-changesets.sh` is the authority and needs no network and no install —
-shell and `jq`. It fails on exactly the two mistakes CI catches: a package name
-that is in no workspace, and one changeset mixing an ignored (version-less)
-package with a versioned one. Your own reading of the frontmatter is the
-cross-check, not the verdict.
+shell and `jq`. It fails on a package name that is in no workspace, and on a
+changeset mixing a version-less package with a versioned one; every package
+carries a version, so the first is the one to expect. Your own reading of the
+frontmatter is the cross-check, not the verdict.
 
 **A name that does not match a `package.json` `name` field fails CI** at
 `changeset version` with "package not in workspace" — `osn-api` where the
@@ -304,7 +304,7 @@ On `trivial`, run the gates inline instead: Step 2's changeset check, and the wi
 
 The verdict still caps either tier: `trivial` runs no agent, and `trivial-tests` only the `review-tests` agent; no lens the verdict does not call for is added. On either tier, the end-to-end suite runs locally only when the branch adds or changes a flow, and then only each changed flow, once (`bun run --cwd tools/e2e e2e <flow>`); `review-tests` says what to read in its `results.json`. Not `bun run test:e2e:repro`, which runs the whole suite twice; the daily `E2E determinism` job runs that. CI's `E2E` job runs the suite on every pull request, so a local run for any other change repeats it; the same holds for a whole package suite the diff does not touch. The suite's ports are fixed for the whole machine, so while another worktree's run holds them, wait; never stop it (`wiki/conventions/testing-patterns.md` §What one run does).
 
-Otherwise, dispatch a **`reviewer`** agent (`.claude/agents/reviewer.md`) to run the `review-tests` skill (`.claude/skills/review-tests/SKILL.md`) — on the light tier, the other skills the table names as well, in the same dispatch — passing the list of affected workspace paths as arguments and stating that it is alone in the worktree, so it may build and run tests: the branch's worktree on the light tier and on `trivial-tests`, and one of its own on the full tier, as below. Pass no `model` or `effort`; the definition sets both. If the Agent tool rejects `reviewer` — a session started before the definition existed — dispatch `general-purpose` with the body of `reviewer.md` pasted into the brief; it carries the rules but not the tool limit. Open the dispatch prompt with `TASK-BRANCH: <branch>` on its own line — the collector reads it back out (`tools/pr-metrics/index.ts`, `resolveDispatchBranch`) to attribute this review's spend to the branch's card; without it the spend banks against whatever branch the dispatching session happened to be on.
+Otherwise, dispatch a **`reviewer`** agent (`.claude/agents/reviewer.md`) to run the `review-tests` skill (`.claude/skills/review-tests/SKILL.md`) — on the light tier, the other skills the table names as well, in the same dispatch — passing the list of affected workspace paths as arguments and stating that it is alone in the worktree, so it may build and run tests: the branch's worktree on the light tier and on `trivial-tests`, and one of its own on the full tier, as below. Pass no `model` or `effort`; the definition sets both. If the Agent tool rejects `reviewer`, the session predates the definition: start a new session (`pick-agent` §A session older than the definition). Open the dispatch prompt with `TASK-BRANCH: <branch>` on its own line — the collector reads it back out (`tools/pr-metrics/index.ts`, `resolveDispatchBranch`) to attribute this review's spend to the branch's card; without it the spend banks against whatever branch the dispatching session happened to be on.
 
 **On the full tier, the test review runs in a worktree of its own, beside Step 6.** Unless the verdict is `trivial-tests`, which calls for no lens, dispatch it with `isolation: "worktree"` in the same message as Step 6's lenses, not first and alone. The branch's worktree then holds no build, so the Step 6 reviewers read a tree nothing is writing, and nobody waits on the tests. Settle Step 5's question about unrelated changes before dispatching: a split decided after the lenses start wastes them.
 
@@ -340,7 +340,7 @@ for f in $(git diff --name-only "$FORK" -- 'package.json' '*/package.json'); do
 done
 ```
 
-**Write the missing tests the review reports**, on this branch, for the files the branch changes, once no reviewer is reading the worktree: as soon as it returns on the light tier or `trivial-tests`, and with Step 6's fixes on the full tier, where the lenses read the tree meanwhile — a coverage gap is the cheapest finding there is, and none is filed (`wiki/conventions/review-findings.md`). Dispatch them to a `mechanic` when the review spells out the cases, to an `implementer` when it does not, one code-writing agent at a time. A `T-S` suggestion you decline is a line in the report with the reason. Then re-run the gates the new tests touch.
+**Write the missing tests the review reports**, on this branch, for the files the branch changes, once no reviewer is reading the worktree: as soon as it returns on the light tier or `trivial-tests`, and with Step 6's fixes on the full tier, where the lenses read the tree meanwhile — a coverage gap is the cheapest finding there is, and none is filed (`wiki/conventions/review-findings.md`). A session that owns this branch and is not an orchestrator writes them itself when they are a handful of edits. An orchestrator, which writes no code, dispatches them — to a `mechanic` when the review spells out the cases, to an `implementer` when it does not — and so does any session facing many separable gaps; one code-writing agent at a time. A `T-S` suggestion you decline is a line in the report with the reason. Then re-run the gates the new tests touch.
 
 ---
 
@@ -365,12 +365,9 @@ look at, not a gate** — there is no threshold to pass, and no cleanup is
 required to come out negative. Moving misattached doc blocks can touch
 hundreds of comment lines and net near zero, and that is correct.
 
-It exists because a comment-cleanup branch that *grows* comment volume is worth
-a second look before a human opens the diff, and nobody had been measuring it.
-The failure it catches is real and was measured: a batch instructed to "rewrite
-each reference to the constraint it stood for" turned single-line
-parentheticals into paragraphs and added 66 comment lines net while reporting
-itself as a cleanup.
+A comment-cleanup branch that *grows* comment volume is worth a second look
+before a human opens the diff: a rewrite can turn one-line notes into
+paragraphs and still report itself as a cleanup.
 
 Three traps in reading the number:
 
@@ -475,11 +472,12 @@ Re-rating it afterwards to make it deferrable is the failure mode this rule
 exists to prevent — the same contamination as re-rating an issue's complexity
 once its token cost is on screen.
 
-Dispatch the fixes as Step 4 does — `mechanic` when the finding spells out the
-fix, `implementer` when it needs a design, one code-writing agent in the
-worktree at a time; a fix that adds an export or a route writes its tests in
-the same dispatch. Then commit (Step 3), re-run the gates the fixes touched —
-Step 4's build and tests, not its review agent — and go to Step 7. **The
+Make the fixes as Step 4 writes the tests: yourself when this session owns the
+branch, is not an orchestrator, and a fix is a handful of edits; otherwise
+dispatched, `mechanic` when the finding spells out the fix and `implementer`
+when it needs a design, one code-writing agent in the worktree at a time. A fix
+that adds an export or a route writes its tests in the same change. Then commit
+(Step 3), re-run the gates the fixes touched — Step 4's build and tests, not its review agent — and go to Step 7. **The
 reviews run once per branch**: Steps 4 and 6 do not dispatch again after a fix
 round, a rebase or a merge of `main`. Only a later commit that changes code
 gets a delta review, of that commit alone. Tell the user what you are fixing and where; ask only about a finding
@@ -764,7 +762,15 @@ with the lease pinned to it,
 `--force-with-lease=<branch>:<recorded head> --force-if-includes`. Then run
 `bun install --frozen-lockfile`, re-run the build and tests the resolution
 touched, and add a `## Test plan` row naming the new commit and saying its tree
-postdates the reviews. Check again before reporting.
+postdates the reviews; then run again the command behind each artifact and publish it (§Publish the evidence). Check again before reporting.
+
+### Publish the evidence
+
+Once the pull request is open, publish what this run produced that the body cannot hold whole, as `write-pr` §Artifacts says: `e2e-results` when Step 4 ran an E2E flow, `measurements` when a number in `## Impact` or a decision came from a command this run ran, `screens` when the run took more screenshots than the body shows. Each is built from this run's own output on the pushed head, in `/tmp/artifacts-<branch slug>/`, passes that section's grep, and goes up with its `gh api -X PUT`. Publish none when the branch fixes or leaves open a tracker finding, or stacks on or under one that does; and never a review report or a number from one. When Step 7 files a tracker finding after the artifacts are up, delete them, as that section says, before anything else. A run that produced none of the three, or has no network, publishes nothing and says so in the report. A failed publish is reported with GitHub's error, and the test-plan row that would have named it names no artifact.
+
+After any later push this run makes — a review fix, a red check fixed, the one rebase — run again the command behind each artifact and publish the new output; GitHub's tab shows by default only the versions tied to the pull request's head.
+
+### Move the claimed issues
 
 Once the pull request is open, move each issue this branch's task claimed to In Review, as `next-batch` §Claim step 4 says: the `Claimed:` lines of this checkout's `NEW-FEAT.md`, and no one else's. When `orchestrate` dispatched the task (the brief carries `CLAIMED:`), it moves the card and this step leaves it. The report lists the issues as **Issues taken**, each with its Status now and whether the merge closes it: a `Closes` line does, a `Part of` line does not, and after the merge `next-batch` §Claim step 5 reads that one's Done when against `main` and closes it or puts it back.
 
@@ -794,7 +800,7 @@ dispatched it.
 
 Report the PR number, its base branch, whether it can merge (each view's
 answer), whether it opened as a draft and what it waits on, whether the stack
-is registered, the issues it closes, and any close it could not make — a
+is registered, the artifacts it published with the commit each describes (or that it published none, and why), the issues it closes, and any close it could not make — a
 tracker line the classifier refused, or a stacked PR's closes — so the owner
 can make it by hand.
 

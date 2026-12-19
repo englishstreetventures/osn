@@ -311,7 +311,7 @@ role is. Two sets of names carry it:
 | `control` | `rounded-ui-control`              | 999px, a pill      | every action `Button` (§7); a file input's button (`@cire/ui`'s `FileInput`); the invite preview's mock Respond and Event details                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `field`   | `rounded-ui-field`                | 14px               | `Input`, `Select` and `Textarea`; `Button`'s `tile` and `field` variants and its `swatch` size; a trigger shaped like a field (the date and colour pickers); a read-only value box and the copyable invite message; a framed picture or crop box; a block pressed to choose (the code-style and remint radio cards, an enquiry inbox row)                                                                                                                                                                                                                         |
 | `lg`      | `rounded-ui-lg`                   | 16px               | `Card` and `cardClass`; the centred `Modal`; any bordered, padded block set on the page rather than inside another box — a form, a filter bar, a summary band, a panel, a list card with `py-3` or more, the guest editor's household card, the import's diff preview, the danger zone, the getting-started guide, a disclosure on the page (`Disclosure`'s card tone — change history, the import guide, "Arrange tables"), a message bubble, the login card, the command palette; and the invite preview's hero title panel, gala code card and mock event card |
-| `md`      | `rounded-md`                      | 10px               | popovers, menus, tooltips and toasts: every Kobalte popover and dropdown menu, the rail tooltip and `ActionTip`'s panel, the module card, the co-host suggestion list, the two droplet popovers; `--toast-radius`                                                                                                                                                                                                                                                                                                         |
+| `md`      | `rounded-md`                      | 10px               | popovers, menus, tooltips and toasts: every UI SDK popover and dropdown menu, the rail tooltip and `ActionTip`'s panel, the module card, the co-host suggestion list, the two droplet popovers; `--toast-radius`. `@shared/ui`'s `Popover` and `DropdownMenu` write it `rounded-ui-md`, the same 10px                                                                                                                                                                                                                                                                                               |
 | `sm`      | `rounded-sm`                      | 6px                | the small steps, below                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `hair`    | `rounded-hair`                    | 2px                | colour swatch dots, an inline code mark, the run sheet's event diamond, the import guide's sample table                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | (none)    | `rounded-[4px]`, outline only     | 4px                | a hollow row's bars and glyphs, in `SkeletonOutline` (§Hollow rows, below): a step of its own, for a bar of letters, never a role                                                                                                                                                                                                                                                                                                                                                                                                                                 |
@@ -446,9 +446,14 @@ heights, chosen by what the field does (the owner's choice):
   editor's household name and cells, the registry's inline editor, the
   budget's payment fields and price per head, the colour's hex value, a
   co-host's role and run-sheet scope selects, a vendor's status select and the
-  registry picture's shop link. `UsernameInput` hands its `size` to its inner
-  `Input`. The date picker's read-only box and the invite link's are a
-  `readOnly` `Input` at `form`, in full ink; the date picker's trigger takes
+  registry picture's shop link. `UsernameInput` hands its `size` to its box,
+  which holds the "@" and the input, so a co-host's handle field takes a form
+  field's height, corner, edge and focus ring. The "@" sits inside the box,
+  right against the handle, in the placeholder's ink while the field is empty
+  and the text's once it holds a character, a colour fade on `--dur-fast` with
+  `--ease-out`; under reduced motion it turns at once. The date picker's
+  read-only box and the invite link's are a `readOnly` `Input` at `form`, in
+  full ink; the date picker's trigger takes
   `controlClass("form", …)` and `CONTROL_HEIGHT.form`, so its edge, fill and
   focus are a form field's, and so is the colour picker's. The colour
   picker's trigger also draws the house outline (2px, 2px off) under forced
@@ -591,7 +596,10 @@ one row:
   "Exporting <what>…" and it is `aria-disabled`, so a second press spends
   nothing from the owner's export limit and the focus a keyboard press left
   on it stays; a toast says how it went, where the seating chart says only a
-  failure, in its own live region. Settings' per-module downloads
+  failure, in its own live region. On the seating chart one line in muted ink
+  at the `sm` step sits 8px under the bar and describes the button: "The file
+  includes meals and dietary needs." It ends under the button on a wide panel
+  and starts under Print on a phone. Settings' per-module downloads
   (`LockedExport`) and the import panel's template and round-trip downloads
   keep their own look (§The whole wedding as one download).
   Two places are the builder's choice, which the owner has not ruled on
@@ -644,8 +652,10 @@ rather than a rectangle. `--elev-1` and `--elev-2` are the two drop shadows.
 shadow (`var(--inner-lip), 0 12px 32px -8px …`), so **every floating panel is
 one depth**: the raised surface, lit by the lip, on the floating shadow, at the
 10px corner (the owner's choice). That is every
-popover the portal draws itself (on Kobalte, the date picker, the module card,
-the droplet popovers and the reply key's panel; on UI SDK, the colour picker), every portal menu (the shared menu's accent
+popover the portal draws itself (all `@shared/ui`'s `Popover`, on UI SDK: the
+module card, the reply key's panel, the date and colour pickers, the droplet
+popovers, the guest editor's cut-short event name and an RSVP's dietary
+picker), every portal menu (the shared menu's accent
 look reads `--elev-2`), the co-host suggestion list and a row lifted by a
 drag;
 the command palette takes the same raised surface and depth at its 16px modal
@@ -712,6 +722,14 @@ module menu's, a shared `Dialog` sheet, `--ui-ease-sheet`, and the droplet's
 thumb and a `Meter`'s fill move between two places, which would take
 `--ease-in-out`, but they name no easing, so they run `--ease-out`; naming one
 is a change to `@shared/ui`.
+
+The event drawer moves as every `Modal` does, centred card or not: it fades in
+and rises 24px from 0.98 as it opens, and on Done, ✕ or Escape it fades and
+sinks 8px to 0.98 on `ease-in`. Both scale from its centre, so while it moves
+its right edge stands about 1% clear of the window's. The owner kept this on
+englishstreetventures/osn#2804 (2026-12-15) over a drawer that slides from the
+edge it sits on, which would be motion of its own for `Modal`'s `drawer`
+presentation.
 
 `--ease-spring` is a damped spring (damping ratio 0.62) sampled into `linear()`:
 it overshoots by 8% at about 40% of the run and settles. The browser floor
@@ -849,10 +867,13 @@ reference behaviour can be slowed to 0.1× and judged frame by frame. Nothing in
 `prefers-reduced-motion: reduce` is a global kill switch in `@layer base`, not a
 per-component branch. It sets `transition-duration` and `animation-duration` with
 `!important`, which beats an inline style — so a hook that writes a duration
-inline still stops, and no hook needs a `matchMedia` check of its own. A view
+inline still stops, and no hook needs a `matchMedia` check of its own. A `Modal`
+panel is left out (`*:not(.ui-modal)`): under reduced motion `Modal` keeps its
+own fade, on its usual times, with no rise or sink, the owner's choice on #2804
+(2026-12-15). A view
 transition is the exception: the switch reaches none of its pseudo-elements, so
-the script that starts one checks `matchMedia` itself (the theme cross-fade,
-below, and the Gilded wave above).
+the script that starts one checks `matchMedia` itself (the theme cross-fade and
+the seating switch, below, and the Gilded wave above).
 
 Two hooks carry the design law of §1, both from `@cire/ui` and shared with the
 vendor portal:
@@ -905,7 +926,9 @@ is a new child of the box, so each arrives at once: the builder's own steps and
 Content's sections, which show their cards by `hidden`; the re-mint panel the
 owner sees on Codes, which mounts inside the builder's column; a `Suspense`
 nested inside a view (the two editors in `EditWorkspace`, the builder in its
-column); and the controls a view lends the view bar. Under
+column); and the controls a view lends the view bar. Seating's List and Floor
+are one view that stays mounted, so the fade never runs between them; they
+swap through the view transition below (§4, Two views of one module). Under
 `prefers-reduced-motion: reduce` the view arrives at once: the transition is
 declared only under `no-preference`, because the kill switch's
 0.01ms still paints a starting style's opacity 0 for a frame or more. An engine
@@ -928,8 +951,12 @@ the popover's 10px, both on `--ease-out` over `--dur-slow` (200ms at a desk,
 320ms on touch), with no overshoot. It is opaque by 30% of the run, and the
 contents fade in from 20% of it, while the panel is still growing, so the
 growth, the corners and the contents arrive as one movement.
-`transform-origin` is Kobalte's `--kb-popover-content-transform-origin`, the
-panel's corner at the trigger whichever side it opened on. The exit shrinks
+`transform-origin` is the panel's corner at the trigger whichever side it
+opened on, from the `data-side` and `data-align` UI SDK sets as it places the
+panel. It hangs from the trigger's end, or from its start where the end would
+push it past the window's start edge further than the start would push it past
+the other (the leftmost column's time editor at a desk), and grows from that
+corner (`@shared/ui`'s `Popover` flips it). The exit shrinks
 to 60% and fades, its corners going on to 10px, on `--dur-fast` and
 `--ease-out`. Opened from the keyboard (Enter or Space on the trigger, which
 sets `data-instant`), the popover neither grows nor fades: it is there at
@@ -949,59 +976,74 @@ the panel grows about 58px in its first frame at a desk and less each frame
 after, so more of its growth out of the trigger shows, and corners at `50%`
 change visibly on every frame.
 
-The panel moves on transitions from `@starting-style`, never keyframes, so it
-can be caught: closed while it is still growing it goes on from the size it
-reached, and opened again while it is closing it grows from there, where
-keyframes would jump to their own first frame. Kobalte removes a closing
-popover at once; `@shared/ui`'s `createExitHold` keeps it drawn while those
-transitions run, so opened from the keyboard or under reduced motion, with no
-transition, it goes in the frame it closes. The transitions are declared only
-under `prefers-reduced-motion: no-preference`: the global switch shortens a
-transition rather than removing it, and a starting style would still paint
-the drop for a frame. The starting style sits on `[data-expanded]`, so its
-round corners outrank the call site's `rounded-md`. The contents' fade is
-timed by keyframe percentage, never
-by `animation-delay`: the switch zeroes durations and leaves delays alone, so
-a delay would hold the list back from a reader who asked for no motion. A true
-"goo" — an SVG filter melting the panel out of the trigger — is not done: the
-panel portals to `<body>`, away from the trigger, and the filter would blur its
-border and shadow. `tests/components/ChecklistView.popovers.browser.test.tsx`
-catches the panel mid-growth and mid-close at a twentieth of the speed, reads
-the growth at full speed frame by frame (larger every frame, never past full
-size, at most 62px a frame, the corners as far along as the growth), and
-checks a keyboard opening is whole on its first frame.
+The panel moves on transitions, never keyframes, so it can be caught: closed
+while it is still growing it goes on from the size it reached, and opened again
+while it is closing it grows from there, where keyframes would jump to their
+own first frame. It starts from `[data-starting-style]`, which UI SDK holds on
+the panel for its first frame: UI SDK finishes at once any transition a panel
+starts as it mounts, so a growth from `@starting-style` would never show. UI
+SDK sets that attribute again when the popover opens while it is still closing,
+so a panel caught that way carries `data-caught` and takes no starting style.
+The exit runs on `[data-ending-style]`, and UI SDK keeps a closing popover
+drawn while those transitions run, so opened from the keyboard or under reduced
+motion, with no transition, it goes in the frame it closes. The transitions are
+declared only under `prefers-reduced-motion: no-preference`: the global switch
+shortens a transition rather than removing it, and a starting style would still
+paint the drop for a frame. The starting style's selector outranks the
+panel's `rounded-ui-md`, so its round corners show. The contents' fade is timed
+by keyframe percentage, never by `animation-delay`: the switch zeroes durations
+and leaves delays alone, so a delay would hold the list back from a reader who
+asked for no motion. A true "goo" — an SVG filter melting the panel out of the
+trigger — is not done: the panel draws in the top layer, apart from the
+trigger, and the filter would blur its border and shadow.
+`tests/components/ChecklistView.popovers.browser.test.tsx` catches the panel
+mid-growth and mid-close at a twentieth of the speed, reads the growth at full
+speed frame by frame (larger every frame, never past full size, at most 62px a
+frame, the corners as far along as the growth), follows a close from full size
+down towards 60% while the panel is still drawn, checks the hang from the
+trigger's start and its corner, and checks a keyboard opening is whole on its
+first frame.
 
 **A row's popover opens with the focus on its panel.** The `role="dialog"`
-element takes the focus (`lib/popover-open.ts`, Kobalte's `onOpenAutoFocus`),
-with no ring of its own, so no field wears the focus ring and nobody in a list
-is highlighted until the pointer or a key moves there. Left to its default,
-Kobalte would focus the first field or the list, and Chromium draws the ring
-on that even after a mouse click. A screen reader hears the popover's name;
-Tab moves into the form or the list.
+element takes the focus (UI SDK's `initialFocus="content"`), with no ring of
+its own, so no field wears the focus ring and nobody in a list is highlighted
+until the pointer or a key moves there. In a contrast theme
+(`forced-colors`), where its border no longer stands out, a panel the
+keyboard opened draws a 2px outline, as the colour picker's trigger does. Left to its default, UI SDK would
+focus the first field or the list, and Chromium draws the ring on that even
+after a mouse click. A screen reader hears the popover's name;
+Tab moves into the form or the list. The RSVP table's reply key opens its
+panel the same way, contrast-theme outline included.
 
 **Every other menu and picker pops.** Every portal menu — the account menu,
 the wedding switcher, the seat menu, the household menu, the invite builder's
-phone menu — is the shared `DropdownMenu` on its accent look, whose panel pops
-at this file's `--dur-fast` and `--ease-out`; the date and colour pickers,
-the module card and the reply key's panel carry `menu-pop`, the same short scale-and-fade from the side
-of the trigger they opened on (`--kb-popper-content-transform-origin`, which
-Kobalte sets for popovers and menus alike, or `--transform-origin`, which UI
-SDK sets on the colour picker's panel), with no overshoot. Neither has an
-exit: both close at once. UI SDK keeps a closing panel mounted while any
-animation inside it runs, so `menu-pop` runs on `[data-open]`, which closing
-removes, and stops every transition inside the panel on `[data-ending-style]`.
-A new menu is the shared `DropdownMenu` on its accent look; a new Kobalte or
-UI SDK popover takes `menu-pop` unless it belongs to a checklist row.
+phone menu, an enquiry message's info — is the shared `DropdownMenu` on its
+accent look, whose panel pops at this file's `--dur-fast` and `--ease-out`;
+the date and colour pickers, the module card and the reply key's panel carry
+`menu-pop`. Both are the same short scale-and-fade from the corner at the
+trigger they opened on, with no overshoot: the panel's edge that faces the
+trigger, at the end it lines up with, or that edge's middle when it is
+centred (from the `data-side` and `data-align` UI SDK sets as it places the
+panel; its own `--transform-origin` is a point on the trigger, the gap away).
+Neither has an exit: both close at once. UI SDK keeps a closing panel mounted
+while any animation inside it runs, so both pops run on `[data-open]`, which
+closing removes, and stop every transition inside the panel on
+`[data-ending-style]`. A new menu is the shared `DropdownMenu` on its accent
+look; a new popover is `@shared/ui`'s `Popover` on its accent look,
+`variant="accent"`, with `motion="menu-pop"`, or `motion="droplet-popover"` on
+a checklist row.
 
 **An icon's tooltip scales in after its wait, and only then.** When a mouse
 has rested on a control for the 300ms delay, `ActionTip`'s panel fades in and
 scales up from 0.96 (`tip-pop`, on the menus' `menu-pop-in` keyframes) from the
-side of the control it opened on (`--kb-popper-content-transform-origin`), as
-`@shared/ui`'s `Tooltip` beside it does. Keyboard focus, and the next tip in a
+middle of its edge nearest the control it opened on (from the `data-side` UI
+SDK sets as it places the panel), as `@shared/ui`'s `Tooltip` beside it does
+from its badge. Keyboard focus, and the next tip in a
 run (one already showing, or one closed less than 300ms before), show the panel
 at once: a tooltip the keyboard opens is never animated, and icons read one
-after another show each name in place. No exit: the layer unmounts the panel as
-it closes. It runs on `--dur-base` with `--ease-out`, 150ms at a desk; a touch
+after another show each name in place. No exit: the panel leaves as it closes.
+UI SDK keeps a closing panel mounted while any animation inside it runs, so
+`tip-pop` stops every transition inside on `[data-ending-style]`. It runs on `--dur-base` with `--ease-out`, 150ms at a desk; a touch
 never opens one. That is one rung above the menus' `--dur-fast`. The owner
 asked that "several of these should run a little slower than the compare
 page's defaults so people can feel them" and that the rung be chosen "per
@@ -1010,9 +1052,10 @@ child, by eye" (2026-11-10, englishstreetventures/osn#2164); it was picked on
 30ms in, so no fade is seen. So it arrives a little slower than the shared
 `Tooltip` (120ms) and the collapsed rail's tooltip (`rail-tip`, `--dur-fast`).
 Under reduced motion the global switch cuts it to nothing. `ActionTip.browser.test.tsx`
-holds it: a delayed open runs `menu-pop-in` from the panel's bottom edge, a
-keyboard open and the next tip in a run run nothing, and under reduced motion
-no frame is partway.
+holds it: a delayed open runs `menu-pop-in` from the panel's bottom edge (its
+top edge when it flips below the control), a keyboard open and the next tip in a run run nothing, under reduced motion
+no frame is partway, and a panel closed with a transition running inside it
+leaves in one frame.
 
 **The command palette fades up.** ⌘K's centred dialog (UI SDK's `Dialog`) rises through the page:
 from transparent, 10px below its place and at 98.5% of its size, scaled from
@@ -1238,6 +1281,45 @@ theme row starts no fade. `cire/vendor`'s `tests/styles/tokens.test.ts` fails
 if the two portals' rules differ, or if the guest or marketing site carries
 them.
 
+**Two views of one module swap through a view transition when they share
+parts** (the owner's rule, 2026-12-18, on the seating floor view,
+englishstreetventures/osn#2906: "If there's any same components then we
+should do view transitions"). Seating's List and Floor are the first pair: the
+switch runs inside `document.startViewTransition` (`lib/seating-swap.ts`), and
+each part both views show — the event picker, the plan picker, the summary,
+the status line, Needs review, the Not seated column and the column beside it —
+carries a `view-transition-name` of its own (`cire-seating-*`), so it holds its
+place, or slides to its new one when the add-table form above it comes or goes.
+The column beside Not seated holds what differs, the table cards or the room:
+it moves with Not seated as one row, and the cards and the room cross-fade
+inside it (the owner's choice, 2026-12-18: "Move together"). A part
+moves on `--dur-base` with `--ease-in-out`, something moving between two
+places; the two pictures fade on `--dur-base` with `--ease-out`, the curve a
+view arrives on (above), so the whole switch takes 150ms at a desk and 200ms on
+touch and ends with its fade. The view bar and the phone's tab bar are named
+too: their old picture is dropped and the live one shows at once, lifted above
+every moving part, so the tab glass glides as it always does and no part
+slides over a bar.
+
+The names and the timing rules sit under `:root.cire-seating-swap`, which the
+script sets only while its own switch runs, in a stylesheet the seating chunk
+loads (`components/seating/seating-swap.css`), so the theme cross-fade and the
+Gilded wave never meet them, and their rules never meet the switch's. The
+floor's chunk is loaded before the switch starts, so the new picture is the
+room, never the loading row; a switch asked for while one runs skips it, and
+the view asked for last is the one that lands. A press made during the switch
+lands on `<html>` and does nothing; the host presses again once it ends.
+Under reduced motion, and where the browser has no `startViewTransition`, the
+switch lands at once: the timing sits inside `no-preference`, and the script
+checks `matchMedia` and starts no transition.
+`tests/components/seating/SeatingPage.browser.test.tsx` reads each name while
+the switch runs and `none` outside it, the timing of every group and picture,
+the Not seated column sliding while the event picker holds, the column beside
+it moving the same distance, the bars' live
+picture on top, the room in the new picture, two quick switches, reduced motion
+and a browser with no `startViewTransition`; `tests/lib/seating-swap.dom.test.ts`
+holds the class to the switch's life.
+
 **Focus.** One ring for the whole dashboard: 2px solid `--focus`, 2px offset,
 never animated, never removed — the shell is keyboard-driven. It deliberately
 sets no `border-radius`: the outline already follows whatever radius the element
@@ -1245,7 +1327,12 @@ has, and setting one would square off pill-shaped controls for as long as they
 hold focus. A region that takes focus from a script and spans the window —
 the invite builder's narrow preview, once it has taken over — draws the same
 ring inside its edge (`focus-visible:-outline-offset-2`), as the holders list
-does, since the window would clip it outside. A colour hover on anything that takes focus takes
+does, since the window would clip it outside. A badge inside `@shared/ui`'s
+`Tooltip` draws the ring inside its own edge too, on the badge itself, since
+the RSVP meta line that holds most of them clips what passes its box: on a
+14px icon or a word with no padding the ring covers the badge's outer 2px,
+which the owner kept (2026-12-15, englishstreetventures/osn#2803). A
+`TipNote` draws its ring the same way. A colour hover on anything that takes focus takes
 `transition-ui-colors`, which names `color`, `background-color`, `border-color`
 and `text-decoration-color` and is defined in each cire app's stylesheet, never
 `transition-colors`: that one also fades `outline-color`, so the ring would
@@ -1303,7 +1390,10 @@ does not support, and the screen rule names `body > [data-print-sheet]`, never
 the bare attribute, which `<html>` also carries. Paper is black ink on white in
 the working face whatever the screen theme is — the one place the portal writes
 literal colours rather than tokens, since a ramp means nothing on paper. Each
-table is kept whole on a page where it fits. `SeatingView.browser.test.tsx`
+guest is listed under their table in chair order as "Seat 2 · Name", the
+chair from 1, a guest with no chair last and unnumbered; the list itself
+draws no numbers. Each table is kept
+whole on a page where it fits. `SeatingView.browser.test.tsx`
 checks it under print media.
 
 ### The rail, collapsed
@@ -1349,19 +1439,23 @@ Each choice, and what it was weighed against:
   reader announces a changed state on a focused button where it often skips a
   changed name. The cost: a screen reader hears both ("Expand sidebar,
   collapsed").
-- **Labels move into a tooltip.** On the collapsed rail a row shows a Kobalte
+- **Labels move into a tooltip.** On the collapsed rail a row shows a UI SDK
   tooltip 8px to the right of the rail: the label, then the module's hint in
   `--text-muted`, or for a locked row "Included with <Tier>" in `--gold-ink`.
   It is `--surface-raised` with a `--border` hairline, radius `md`,
-  `shadow-md`, and `z-50`: Kobalte copies the content's `z-index` onto the
-  element it positions, and without one the tooltip paints under the top bar.
-  It opens after 300ms of hover, so a pointer crossing the rail opens nothing,
-  and at once on keyboard focus; never on touch. It is for the eye only:
+  `shadow-md`, and `z-50`, which keeps it over the top bar in a browser with no
+  top layer. It opens after 300ms of hover, so a pointer crossing the rail
+  opens nothing, and at once on keyboard focus, Escape's return to a locked
+  row included; never on touch. It is for the eye only:
   `aria-hidden`, and nothing points at it. A collapsed row's name is still its
   label and its description still its hint — a hidden copy it points at, where
   the expanded row uses `title` — so a screen reader hears the same in both
-  states. `@shared/ui`'s `Tooltip` does not fit: its trigger is a span that
-  takes no focus.
+  states. `@shared/ui`'s `Tooltip` does not fit: it draws its own button
+  around the label and describes it with one string, where a rail row is
+  already a button with its name and hint (inside it, the row would be a
+  second tab stop and be heard twice), and its panel goes above the label with
+  one line of text, not right of the rail with a label and a hint, on its own
+  300ms timing and `rail-tip` motion.
 - **On the collapsed rail a locked card opens on a press and closes on the
   next** — the owner's choice. On the expanded rail, a pointer resting three
   seconds on a locked row also opens its card. Collapsed, the tooltip names the
@@ -1531,7 +1625,7 @@ specificity, so a caller's plain utility — `w-full`, `self-start`, a `rounded-
 
 | Part                                                            | What it is                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Button`, `buttonClass`, `proseLinkClass`                       | Nineteen variants in four groups. **Boxed actions**, ten: `primary` (filled — the commit, gold: `--ui-accent` with `--on-gold`), `cta` (outlined, filled on hover — the guest site's call to action), `outline` (a gold word in a 40% gold edge; under the pointer the edge turns full gold and nothing fills, so the word keeps its 4.5:1 on the page and every card — `@cire/ui` `tests/outline.browser.test.tsx`), `quiet` (a hairline and the secondary ink; it holds its hover look while what it opens is open, `aria-expanded`; at `icon`, a row's icon action), `bar` (the portals' bar icon button and the top bar's ⌘K: `quiet`'s rest; under the pointer the ground lifts to the surface at 60%, the body ink and a gold edge; open, `aria-expanded`, the raised surface in the body ink and its hairline, which the pointer does not move; hover and open on `--dur-fast` with `ease-out`, the outline never transitioned; §4 One pill language), `quietDanger` (red only on hover), `choice` (one of several, marked by `aria-pressed` or `aria-checked` with an accent edge, accent ink and a 2px 60% accent ring, so the mark is more than colour; under the pointer an unchosen one goes halfway, its edge and ink a mix of rest and chosen and a 1px 30% ring, so chosen and hovered differ by the ring's width and not by gold alone; its hover moves on `--dur-fast` and its choosing on `--dur-base`, §4 One motion rule; locked with `aria-disabled` it keeps its look and stops answering the pointer, while `disabled` still fades it; the guest site's one of several, and a swatch's in the portals — a section's tone, a registry picture — whose own fill is what is chosen), `glass` (the portals' one of several: the glass track's look at rest, a strip choice's halfway hover, chosen the strip's glass in readable gold at medium weight, the rest at normal weight with each word's width held at medium (`GLASS_WORD`, the strip's own) — the cue that is not colour, as a strip's; on `choice`'s two clocks; `lib/glass.ts`'s `GLASS_CHOICE`), `dashed` (an empty slot), `danger` (the confirm that destroys). **The ground:** every boxed pill but `primary` sits on `--pill-ground`, the glass track's ground (§4, One pill language). **Blocks**, two: `tile` (the whole block is the control) and `field` (a trigger shaped like the field it stands in for). **Sheet chrome**, two: `chip`, and `round`, a glyph on the opaque surface disc with no edge, muted ink brightening on hover, at 28px (`sm`), 32px (`md`, `icon`) or 44px (`lg`, its × on the `lg` text step). **Borderless**, five: `link`, `subtle`, `touchLink`, `bare`, `bareDanger`. Six sizes: `sm` (28px here, `--pill-sm-height`), `md` (38px), `lg`, `form` (34px, beside a form field, md's type), `swatch` (a frame round a picture) and `icon` (a 28px circle on a boxed variant, at least 24px square on a borderless one). **Corners:** the actions take `rounded-ui-control`, a pill; `tile`, `field` and the `swatch` size take `rounded-ui-field`, 14px; `chip` and `round` take the `pill` step, so they stay round side by side whatever `control` is. The borderless five take `control` as well, which only their focus ring shows. **Press:** every variant scales to 0.97 while a pointer, Space or Enter holds it, and none while `disabled`, `aria-disabled`, `aria-busy` or under reduced motion (§4, A press). **Labels** show as written — sentence case, normal tracking, `font-medium` on a boxed size (below). `type="button"` is set **before** the spread, so a toolbar control inside a settings form does not submit it, and a caller who means `submit` can still say so; `aria-disabled` swallows the click as well as announcing it. `buttonClass` gives an `<a>` or a Kobalte trigger the same classes. A `tile` that holds a sentence or a name rather than a label — a getting-started step, a wedding in the wedding list — adds `whitespace-normal`, and `justify-start` where it is a row, since the base holds a label to one centred line. **A link inside a sentence** is not a `Button`: `proseLinkClass({ tone })` gives its `<a>` an underline at rest at 2px, no type size or weight of its own (the sentence's), wrapping with the words round it, `Button`'s focus ring, and one of three inks — `accent`, readable gold, the default and the tone inside a tinted `Notice` too; `muted`, the secondary ink, brightening to the body ink on hover; `danger`, the error ink, for the one action that ends a line of error words (the guest editor's "Fix N errors", a `<button type="button">`; "The stuck stack" below). A link that stands alone is a pill, not this (`wiki/shared/component-library.md` §cire's `Button`): in the portal it is `LinkPill` (`src/components/LinkPill.tsx`), `outline` at `sm`, 28px, the pill height of the actions and filters beside it. A link that takes the place of a button in a row of `md` actions — "Open your Stripe Dashboard" beside "Check again" in the registry settings — is an `<a>` with `buttonClass({ variant: "outline" })` at the row's size instead, new tab and hidden "(opens in a new tab)" as a `LinkPill`'s, so it matches the buttons it stands among. A destination a host knows by its mark — a vendor's Website and Instagram, an event's Maps and Pinterest — leads with that mark at 14px; in a row narrower than 14rem (`LINK_PILL_ROW`, a container query) its word becomes hidden text and the pill a 28px circle, so the name stays whole, and the word is the pill's `title`, so the circle names itself under the pointer too. "Link" and "Preview live" keep their words at every width. Every portal pill leads away from the portal — a vendor's site, a map, a shop, the live invite — so it opens a new tab and says so in hidden text, "(opens in a new tab)"; an address that is not `http:` or `https:` draws no pill at all. Hidden words after a visible word name what it leads to ("Link to the shop page for Napkins", "Maps for Reception"), so the name starts with the word on the pill and a page with several of one word tells them apart. The portal draws no `round`: its bar's icon buttons are `bar` at `icon` (§4, One pill language), the reply key among them (§A badge that explains itself). |
+| `Button`, `buttonClass`, `proseLinkClass`                       | Nineteen variants in four groups. **Boxed actions**, ten: `primary` (filled — the commit, gold: `--ui-accent` with `--on-gold`), `cta` (outlined, filled on hover — the guest site's call to action), `outline` (a gold word in a 40% gold edge; under the pointer the edge turns full gold and nothing fills, so the word keeps its 4.5:1 on the page and every card — `@cire/ui` `tests/outline.browser.test.tsx`), `quiet` (a hairline and the secondary ink; it holds its hover look while what it opens is open, `aria-expanded`; at `icon`, a row's icon action), `bar` (the portals' bar icon button and the top bar's ⌘K: `quiet`'s rest; under the pointer the ground lifts to the surface at 60%, the body ink and a gold edge; open, `aria-expanded`, the raised surface in the body ink and its hairline, which the pointer does not move; hover and open on `--dur-fast` with `ease-out`, the outline never transitioned; §4 One pill language), `quietDanger` (red only on hover), `choice` (one of several, marked by `aria-pressed` or `aria-checked` with an accent edge, accent ink and a 2px 60% accent ring, so the mark is more than colour; under the pointer an unchosen one goes halfway, its edge and ink a mix of rest and chosen and a 1px 30% ring, so chosen and hovered differ by the ring's width and not by gold alone; its hover moves on `--dur-fast` and its choosing on `--dur-base`, §4 One motion rule; locked with `aria-disabled` it keeps its look and stops answering the pointer, while `disabled` still fades it; the guest site's one of several, and a swatch's in the portals — a section's tone, a registry picture — whose own fill is what is chosen), `glass` (the portals' one of several: the glass track's look at rest, a strip choice's halfway hover, chosen the strip's glass in readable gold at medium weight, the rest at normal weight with each word's width held at medium (`GLASS_WORD`, the strip's own) — the cue that is not colour, as a strip's; on `choice`'s two clocks; `lib/glass.ts`'s `GLASS_CHOICE`), `dashed` (an empty slot), `danger` (the confirm that destroys). **The ground:** every boxed pill but `primary` sits on `--pill-ground`, the glass track's ground (§4, One pill language). **Blocks**, two: `tile` (the whole block is the control) and `field` (a trigger shaped like the field it stands in for). **Sheet chrome**, two: `chip`, and `round`, a glyph on the opaque surface disc with no edge, muted ink brightening on hover, at 28px (`sm`), 32px (`md`, `icon`) or 44px (`lg`, its × on the `lg` text step). **Borderless**, five: `link`, `subtle`, `touchLink`, `bare`, `bareDanger`. Six sizes: `sm` (28px here, `--pill-sm-height`), `md` (38px), `lg`, `form` (34px, beside a form field, md's type), `swatch` (a frame round a picture) and `icon` (a 28px circle on a boxed variant, at least 24px square on a borderless one). **Corners:** the actions take `rounded-ui-control`, a pill; `tile`, `field` and the `swatch` size take `rounded-ui-field`, 14px; `chip` and `round` take the `pill` step, so they stay round side by side whatever `control` is. The borderless five take `control` as well, which only their focus ring shows. **Press:** every variant scales to 0.97 while a pointer, Space or Enter holds it, and none while `disabled`, `aria-disabled`, `aria-busy` or under reduced motion (§4, A press). **Labels** show as written — sentence case, normal tracking, `font-medium` on a boxed size (below). `type="button"` is set **before** the spread, so a toolbar control inside a settings form does not submit it, and a caller who means `submit` can still say so; `aria-disabled` swallows the click as well as announcing it. `buttonClass` gives an `<a>`, or the `<button>` a menu's trigger draws, the same classes. A `tile` that holds a sentence or a name rather than a label — a getting-started step, a wedding in the wedding list — adds `whitespace-normal`, and `justify-start` where it is a row, since the base holds a label to one centred line. **A link inside a sentence** is not a `Button`: `proseLinkClass({ tone })` gives its `<a>` an underline at rest at 2px, no type size or weight of its own (the sentence's), wrapping with the words round it, `Button`'s focus ring, and one of three inks — `accent`, readable gold, the default and the tone inside a tinted `Notice` too; `muted`, the secondary ink, brightening to the body ink on hover; `danger`, the error ink, for the one action that ends a line of error words (the guest editor's "Fix N errors", a `<button type="button">`; "The stuck stack" below). A link that stands alone is a pill, not this (`wiki/shared/component-library.md` §cire's `Button`): in the portal it is `LinkPill` (`src/components/LinkPill.tsx`), `outline` at `sm`, 28px, the pill height of the actions and filters beside it. A link that takes the place of a button in a row of `md` actions — "Open your Stripe Dashboard" beside "Check again" in the registry settings — is an `<a>` with `buttonClass({ variant: "outline" })` at the row's size instead, new tab and hidden "(opens in a new tab)" as a `LinkPill`'s, so it matches the buttons it stands among. A destination a host knows by its mark — a vendor's Website and Instagram, an event's Maps and Pinterest — leads with that mark at 14px; in a row narrower than 14rem (`LINK_PILL_ROW`, a container query) its word becomes hidden text and the pill a 28px circle, so the name stays whole, and the word is the pill's `title`, so the circle names itself under the pointer too. "Link" and "Preview live" keep their words at every width. Every portal pill leads away from the portal — a vendor's site, a map, a shop, the live invite — so it opens a new tab and says so in hidden text, "(opens in a new tab)"; an address that is not `http:` or `https:` draws no pill at all. Hidden words after a visible word name what it leads to ("Link to the shop page for Napkins", "Maps for Reception"), so the name starts with the word on the pill and a page with several of one word tells them apart. The portal draws no `round`: its bar's icon buttons are `bar` at `icon` (§4, One pill language), the reply key among them (§A badge that explains itself). |
 | `Card`, `cardClass`, `cardBoxClass`, `CardCta`, `CardCtaButton` | The raised surface at the 16px card corner, plus its furnishings: the "go to the module" line at the foot, and that line as a button for a card that is not itself the control. A card's label is `Eyebrow`. `cardClass` is exported so a surface that has to be an `<a>` or a `<button>` gets the same look without wrapping. `cardBoxClass` is the box alone — corner, border and fill, no padding or layout — for a part that pads its own pieces, as `Disclosure` does; its `nested` option takes the 6px step. Three options, each defaulting to the card every module drew before the others existed (`md`, `wash`, `default`): **`padding`** `sm` 16px (a filter bar, a small card in a list), `md` 20px, `lg` 24px (a panel that holds a whole form), `xl` 32px (the sign-in card); **`fill`** `wash` (the surface at 30%, so a grid of cards reads as one layer), `well` (the sunk surface, for a box holding something already on the page — on the guest and marketing sites the sunk surface is the page ground, so there a well shows its border alone), `opaque` (the surface, for a card nothing behind may show through) and `none` (for a card set on something that already has a ground); **`tone`**, the border alone: `default` the hairline, `accent` the gold rule, `danger` the red one, for the card that holds an action nobody can undo. The steps are `@shared/ui` `Card`'s plus `xl`, and its `muted` is the `well` here. The `interactive` option adds the hover treatment — which is a promise that the whole rectangle is clickable, so a card that is not a control must not wear it. It is `cardClass`'s alone, since `Card` is a `<div>`, and it goes only with the wash fill and a tone other than `danger`: the hover lifts the wash and turns the border gold, which no other fill has a step for, and a danger card holds a control rather than being one. The type refuses the rest, whether `interactive` is written `true` or passed as a `boolean`. **Every bordered, padded block on the page draws its box from these**, at a step: the full-width panels (settings, the gift-list settings, the code style, a new wedding, the invite builder) `lg`; the filter bars and add forms (`FIELD_BAR_CLASS` in `src/lib/form-field.ts`), the small cards in a list and the event rows `sm`; the import's diff preview `sm` on the `well`; a row with no ground of its own (a deleted wedding, a design or an envelope to choose) `sm` on `none`; the getting-started guide `lg` with the `accent` tone; the danger zone the `danger` tone on `none`; the sign-in card `xl` on `opaque`. A state that recolours a card keeps its own plain class beside the card's — a design that is chosen, a co-host who owns the wedding, an event row in error or being dragged, a table a guest is dragged over — and wins over the card's `base:` default. One card is drawn by hand: the guest editor's household card, whose stuck head sits flush with its top edge, which no padding step leaves.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `Disclosure`                                                    | A native `<details>`: a summary row, a marker that turns as it opens, and the opening, a growth and a fade (§4). Two tones. **`card`**, the default: `cardBoxClass({ fill: "well" })` — Card's border, the 16px corner and the sunk fill — with the padding on the summary row (`px-4 py-3`, so the whole row is the click target) and the body (`px-4 pb-4`), not on the box; `nested` gives the 6px step for one set inside another box. Its summary is the body face at the `base` step, and its marker a leading `›` that turns 90°. **`rule`**: a hairline under the row, no fill and no corner, the summary in the display face at the `lg` step with `leading-ui-tight`, and a trailing `+` that turns 45° into ×; the body is `pb-5`. The owner chose the fill, both markers and their ink (englishstreetventures/osn#1834): the marker is `--ui-accent-ink` in both, `aria-hidden`, at the summary's own size, and turns on `--dur-fast` with the house easing, keyed to its own `<details>` (`details[open] > summary > marker`) so a closed disclosure inside an open one stays closed. The summary has no hover colour and no corner of its own; its focus ring is the square one. The body is a column with Card's 12px gap. `open` sets whether it starts open; `onToggle` reports every new state, a script's change and the mount included, so a count of whether the reader touched it listens to `onSummaryClick`. A caller's `class` places it and does not restyle it; a treatment one app owns, such as `attention-glow`, goes on a wrapper. An Astro page renders it to static HTML.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `Eyebrow`, `eyebrowClass`                                       | The small-caps label that leads a section, a card or a group of fields: one size (`xs`), one letter-spacing (`widest`, 0.16em) and two tones — `accent` in readable gold (`--ui-accent-ink`), the default, and `muted` in the secondary ink. The owner chose the spacing and both inks (englishstreetventures/osn#1833). It sets no weight, so on a guest's invite it follows the couple's body weight. `as` renders it as `p` (the default), `span`, `h2`, `h3`, `legend` or `dt`; `eyebrowClass` gives the same classes to anything else. A table head is not an eyebrow — it is `Th` — and the invite preview, which re-declares the couple's palette on a wrapper below the root, draws its own. Every label that leads a section, a card, a fieldset or a group of fields in the portal is `Eyebrow`, and an `.astro` page's (the sign-in page) is `eyebrowClass`. A quiet label — a budget figure's, a checklist bucket's, a command palette group's — takes `muted`, and so does a group's head inside a module: the run sheet's day (`as="h3"`) and each seating group, "Not seated" and every table (the owner's choice; a table's name a host typed shows in its small caps). A heading over a section is the display face light, `SectionIntro`'s, Security's included, and no eyebrow repeats it (§3, "An eyebrow over a heading says what the screen does not").                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
@@ -1552,7 +1646,8 @@ specificity, so a caller's plain utility — `w-full`, `self-start`, a `rounded-
 | `Meter`, `meterPct`                                             | A thin bar. Scaled by transform rather than resized — see the file. `meterPct` clamps at both ends and reads a zero or missing maximum as empty, not as a division by zero.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `Stat`                                                          | A figure, then what it is, then an optional hint. Its figure is the working face, light, tabular (a figure is never Cormorant, §3), at `md` (`text-ui-xl`) or `lg` (`text-ui-2xl`). The overview's briefing draws its two figures with it at `lg`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `Table`, `Th`, `Td`                                             | Every table in the portal as one set of parts, in a hairline frame at the 6px step. By default the wrapper scrolls so the page never does, and it is a named, focusable `<section>` so the columns past the right edge are reachable without a mouse; `label` is required. `scroll="page"` clips instead and lets the page scroll, for a table whose head row sticks under the stuck stack (§A table that scrolls with the page). `frame="none"` drops the border for a table inside something that draws its edge. `Th` and `Td` take `pin` for a head row or first column held in view; `Th srOnly` keeps a head for assistive technology under a visible copy.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `DropdownMenu` (`variant="accent"`)                             | Every portal menu: the account menu, the wedding switcher, a guest's seat menu, the narrow household list's one menu (`DropdownMenuHandle`) and the invite builder's phone menu. The panel on `--surface-raised` at the 10px corner, `p-1.5`, `--elev-2`, popping open from the trigger's side at `--dur-fast` with no exit; rows `px-3 py-2 text-ui-sm` at the 6px corner in full ink, the highlighted one a 10% gold wash with readable gold; a 2px inset keyboard ring (inset because a scrolling panel clips one drawn outside); a group's label an eyebrow in the secondary ink (gold marks state only); a chosen radio or a checked row a trailing check in readable gold; the haptics row the shared `Switch`'s track and thumb (`indicator="switch"`); a link row a real `<a>` (`as="a"`) that adds `noopener noreferrer` to a new tab; the account menu ends on the build's version ("Version 0123456", or "Version local"), a line, not a row, in the secondary ink at the `xs` step, under a rule. A trigger with a look of its own — the avatar, the wedding's name, a seat's "Seat" or "Move", the phone's place pill — is a plain button the trigger renders as (`as`), since the trigger takes layout classes only. The guest site's `LinkMenu` draws no Kobalte menu and takes its panel and 44px rows from `MENU_TOUCH`. |
+| `DropdownMenu` (`variant="accent"`)                             | Every portal menu: the account menu, the wedding switcher, a guest's seat menu, the narrow household list's one menu (`DropdownMenuHandle`), the invite builder's phone menu and an enquiry message's info (`@cire/ui`'s `MessageThread`). The panel on `--surface-raised` at the 10px corner, `p-1.5`, `--elev-2`, popping open from the corner facing its trigger at `--dur-fast` with no exit; rows `px-3 py-2 text-ui-sm` at the 6px corner in full ink, the highlighted one a 10% gold wash with readable gold; a 2px inset keyboard ring (inset because a scrolling panel clips one drawn outside); a group's label an eyebrow in the secondary ink (gold marks state only); a chosen radio or a checked row a trailing check in readable gold; the haptics row the shared `Switch`'s track and thumb (`indicator="switch"`); a link row a real `<a>` (`as="a"`) that adds `noopener noreferrer` to a new tab; the account menu ends on the build's version ("Version 0123456", or "Version local"), a line, not a row, in the secondary ink at the `xs` step, under a rule. A trigger with a look of its own — the avatar, the wedding's name, a seat's "Seat" or "Move", the phone's place pill — is a plain button the trigger draws through `render`, since the trigger takes layout classes only. The guest site's `LinkMenu` draws no house menu and takes its panel and 44px rows from `MENU_TOUCH`. |
+| `Popover` (`variant="accent"`)                                  | Every portal popover: the date and colour pickers, a checklist row's time and assign popovers, the rail's locked-module card, the RSVP table's reply key, the guest editor's cut-short event name and an RSVP's dietary picker. The panel on `--surface-raised` at the 10px corner inside a hairline, on `--elev-2`, in the text of where it is written (the two panels that read at the `sm` step, the event name and the dietary picker, set `text-ui-sm wrap-break-word` themselves); `p-3` (`padding="loose"`), or flush (`padding="none"`) for the checklist popovers, which pad their own sections. Each brings its own motion: `motion="menu-pop"`, or `motion="droplet-popover"` on a checklist row. A trigger or a title with a look of its own is a small local component the part draws through `render`, since the part takes layout classes only. |
 
 **Labels.** A button's or a link's label is written in sentence case in the
 source — "Preview invite", "Save reply", "Open the guest list" — and shows as
@@ -1576,9 +1671,12 @@ input. The code-style and remint radio cards stay bare native inputs, a block
 pressed to choose, drawn by the same base rule.
 
 **The colour picker and the command palette** are this package's own parts on
-UI SDK (`@ui-sdk/solid`), a pilot recorded in `wiki/decisions/ui-sdk-pilot.md`;
-every other overlay is still on Kobalte, and moves to UI SDK in later phases
-(englishstreetventures/osn#2800). They keep the look they had. The colour picker's panel holds a saturation and
+UI SDK (`@ui-sdk/solid`), a pilot recorded in `wiki/decisions/ui-sdk-pilot.md`.
+The date picker, a checklist row's two droplet popovers, the rail's module
+card and the RSVP table's reply key are `@shared/ui`'s `Popover`, and the
+RSVP badges, the run sheet's "Event removed" flag and the top bar's role chip
+`@shared/ui`'s `Tooltip`, both of which run on UI SDK's popover; `ActionTip`'s panel and the rail's tooltips are on UI SDK's
+popover and tooltip directly. The menus and the phone's module menu (`Dialog`) are `@shared/ui`'s on UI SDK too. The colour picker's panel holds a saturation and
 brightness square and a hue track, each with a round white thumb that takes
 the house focus ring. The square paints UI SDK's own gradient for the hue. The
 hue track is `hue-track` in `global.css`: every hue at full saturation, from
@@ -1618,8 +1716,12 @@ choice):
   text", led by the copy glyph (`@shared/ui`'s `CopyGlyph`, 14px, 8px before
   its words in one `span`, in the row's ink). When the clipboard refuses, the words are selected instead. Words that
   were already selected keep the browser's own menu, and a finger never opens
-  it, so a long press keeps the phone's text callout. The menu's code loads the
-  first time a pointer or focus enters the thread.
+  it, so a long press keeps the phone's text callout. It opens at the pressed
+  point, and its code ships with the thread's, so the first right-click opens
+  it. It shows the message as it reads now and closes when the message is
+  deleted. Focus goes back to the message, or, once that has gone, to the
+  thread's newest message, else the reply box, else the line standing in for
+  the messages: "No messages yet", the failed read or the loading line.
 - **The keyboard.** The messages are one tab stop, the newest by default; the
   arrow keys, Home and End move between them, Enter or Space shows the time,
   Escape hides it, Shift+F10 or the menu key opens the info at the message.
@@ -1627,7 +1729,13 @@ choice):
 - **No messages.** "No messages yet" at the `sm` step and the side's next step
   under it at `xs` ("Your reply will start the thread."), centred in the
   secondary ink, the voice of the time lines. Loading is `Loading`; a failed
-  read is a `Notice` alert.
+  read is a `Notice` alert. Each of the three lines takes focus only when the
+  info closes on the last message and there is no reply box, and then wears a
+  message's focus ring at the corner of what it draws: "No messages yet" and
+  the loading line, which draw no box of their own, at a message's 16px
+  corner; the failed read at its notice's corner. When the line holding focus
+  gives way, focus moves on in the same order, without scrolling the page, so
+  the message that arrives takes it.
 - **The reply box.** One 34px line with the 14px field corner, the shared
   control's look at the `form` size, growing with the words to five lines and
   then scrolling. There is no send button while the box is empty; the round
@@ -1727,11 +1835,9 @@ included, goes into the search. Typing aims the highlight at the first match,
 so Enter takes it; a search emptied or left blank aims at nobody.
 Shift+Tab on the panel, and Tab or Shift+Tab inside it, close the popover.
 
-A popover focuses as it opens without scrolling, and
-a list in it follows its highlight by setting its own `scrollTop`, never with
-`scrollIntoView`, which scrolls the page as well: Kobalte opens the panel at the
-page's top left and moves it beside its trigger a frame later, and anything that
-scrolls toward the panel before then jumps the page up to that corner.
+A popover focuses as it opens without scrolling (UI SDK's focus passes
+`preventScroll`), and a list in it follows its highlight by setting its own
+`scrollTop`, never with `scrollIntoView`, which scrolls the page as well.
 
 ### A list inside a form: the event drawer's run of show
 
@@ -1885,9 +1991,11 @@ holders' stack:
   row one line taller.
 - **The popover is a form**, so unlike the assign popover it is `modal`: Tab
   moves between its fields and stays inside, Escape closes it, and the focus
-  goes back to the trigger. It does not lock the page's scroll. It grows as
-  the droplet (§4), `w-80`, on `--surface-raised`, and opens with the focus on
-  its panel, so no field wears the ring until Tab reaches it.
+  goes back to the trigger (UI SDK's `modal="trap-focus"`). It does not lock
+  the page's scroll, and a press outside it closes it and still reaches what
+  it lands on, as on the assign popover. It grows as the droplet (§4),
+  `w-80`, on `--surface-raised`, and opens with the focus on its panel, so no
+  field wears the ring until Tab reaches it.
 - **Its heading is "Set task time"**, the eyebrow step, and nothing sits
   between it and the first field: the task's title is the dialog's
   description for a screen reader (`sr-only`), never painted, since the row it
@@ -2282,30 +2390,40 @@ turns every move of the design into a test edit.
 
 ### A badge that explains itself
 
-A badge whose meaning is not obvious sits inside `@shared/ui`'s `Tooltip`. A
-screen reader hears the explanation once, as hidden text; a mouse user sees it
-on hover, in a panel on `--surface-raised` at `text-ui-xs`. The badge stays out
-of the tab order. An explanation a host needs in order to act goes in visible
-text instead. Never a `title`: Chrome would hand a screen reader the words a
+A badge whose meaning is not obvious sits inside `@shared/ui`'s `Tooltip`. The
+badge becomes a button, a tab stop, and a screen reader hears the explanation
+once, as its description; a mouse user sees it on hover and a keyboard user on
+focus, in a panel on `--surface-raised` at `text-ui-xs`, the focused badge
+ringed inside its own edge (§4, Focus). Pressing it does nothing but close the
+panel. The owner chose the tab stop for every `Tooltip` badge (2026-12-14,
+englishstreetventures/osn#2803). An explanation a host needs in order to act
+goes in visible text instead. Never a `title`: Chrome would hand a screen reader the words a
 second time. `wiki/shared/component-library.md` §`Tooltip` has the rest.
 
 Where a badge repeats once per household or row inside the module shell — a
-household's Opened, Sent or Deactivated — it is a `TipNote` (`ActionTip.tsx`)
-instead: the same hidden text, and the shell's one panel on hover, so a list of
-300 builds no tooltip of its own per row.
+household's Opened, Sent or Deactivated, a co-host's role — it is a `TipNote`
+(`ActionTip.tsx`) instead, which shows the shell's one panel rather than a
+panel of its own. It takes `Tooltip`'s label classes (`tooltipLabelClass`, from
+`@shared/ui/ui/tooltip-classes`) and
+behaves as `Tooltip` does: a button and a tab stop,
+described once by its explanation, the panel at once on keyboard focus, the
+ring inside the badge's own edge, a press that only closes the panel, and an
+Escape that closes the panel alone when the keyboard opened it or a dialog or
+popover holds it (the owner, 2026-12-15, englishstreetventures/osn#2803).
 
-A badge stays out of the tab order, so a host on a phone or at the keyboard
-cannot hover it. Where the badges are icons with nothing written beside them —
+A host on a phone cannot hover a badge, and a host at the keyboard has to
+reach each one. Where the badges are icons with nothing written beside them —
 the RSVP meta line's provenance — one button in the view bar opens a key that
 names every one, with what it says: "What the reply icons mean", a 28px
 `info` glyph on the bar's icon button (`bar` at `icon`), the last control in
 the bar's second row (on a phone, in the search row, the owner's download
 after it), on the raised surface while the key is open, its panel the marks' own words on the floating depth (§4,
-Depth). One stop for the page, not one per row.
+Depth). One stop for the page that names them all.
 
 On a guest's meta line (§Names and meta lines) a provenance badge is an icon
 with nothing written beside it, at `--text-muted`, 14px, stroke 1.75: its name
-is hidden text inside it, its explanation the tooltip. Host-entered is
+is hidden text inside it, its explanation the tooltip, which a Tab onto it
+shows. Host-entered is
 `user-round-pen`, Host-updated `pencil-line`, Household-entered `users-round`,
 a linked musubi `link-2`. "New" stays a word — gold-ink, tiny caps, no box —
 because it says what to look at, and a dot would leave colour alone to say it.
@@ -2349,10 +2467,121 @@ border: at 1px a red edge on either ground was the poorest contrast on the page.
 The circle alone (`StatusDot`, 14px) stands for its word on a chip that names
 it.
 
+The seating floor plan draws chair marks of its own, not `StatusMark`: a chair
+is drawn in the room's centimetres, attending is the plain brand chair, and
+only the other replies are marked (§7, The floor plan). Its
+glyphs come from the same path data as `StatusMark`'s (`lib/reply-glyph-paths.ts`),
+so the two cannot drift.
+
+### The floor plan
+
+Seating's Floor view draws the plan in use as a room, read-only, beside the
+same Not seated column as List (`components/seating/`). It replaces List's
+add-table form, Arrange tables and table cards; the event picker, plan picker,
+summary, status line and Needs review stay above it, and Print still prints the
+list sheet.
+
+- **Room.** A `--surface-sunk` fill with a 2px `--border-strong` edge, drawn at
+  screen width whatever the scale. The floor fits the panel's width and is
+  capped at `min(70svh, 720px)` tall. A ratio room fits on any floor at least
+  480px wide, a laptop's or a tablet's, however small that makes it (the
+  owner's choice, 2026-12-18: "Fit ratio rooms to width"). A real-size room,
+  and any room on a narrower floor (a phone's), never drops below 30px a
+  metre, and past that scrolls both ways in its own box, never the page
+  sideways. The window's height is read again when it grows, since a floor
+  shorter than its cap does not change size then.
+- **Room line.** Muted, above the room: "3 : 2 room · not to scale", or
+  "12 m × 8 m room" when the plan has real sizes.
+- **Tables.** A `--surface-raised` top with a 1px `--border-strong` edge; the
+  selected table's edge is 2px `--gold-ink`, a shape cue as well as a colour.
+  The name is semibold, on a halo of the top's own `--surface-raised` (as the
+  first names have theirs), and it stays inside the top. On a round table it
+  is upright. On a long or top table it runs along the long side, turned with
+  the table but never upside down: at the table's turn mod 180, between −90°
+  and 90° (the owner's choice, 2026-12-18: "Run along the long side"). It is
+  measured in its face and cut, a whole character at a time, to the width the
+  top holds along that line, with an ellipsis. Where not even one character
+  fits, the table shows no name; its button's label and the panel still name
+  it.
+- **Focus ring.** The table's outline, chairs included, grown 3px, drawn as a
+  2px `--focus` stroke that does not scale, shown on `focus-visible` only: the
+  SVG form of §4's ring, since an outline on an SVG group draws nothing
+  reliable.
+- **Chairs.** Each state is a shape as well as a colour: no two states share
+  their fill (solid or hollow), their ring (solid or dashed) and their glyph,
+  so a chair never reads by colour alone. Every chair has a ring, and its
+  ring or its fill reads 3:1 on the floor.
+  - Empty: a hollow 1.5px dashed `--brand-ink` ring (dashes 3, gaps 2.5).
+  - Attending: solid `--brand` with a 1px solid `--brand-ink` ring, no glyph
+    (the owner's choice, 2026-12-18: "Add a solid brand-ink ring"). The fill
+    alone reads 2.03:1 on the dark floor; the ring carries the chair's edge,
+    and being solid it cannot be taken for the dashed empty chair.
+  - No reply: a hollow circle with a 1.5px solid `--text` ring, no glyph: the
+    shape of `StatusMark`'s no-reply mark (the owner's choice, 2026-12-18:
+    "Hollow ring"). Hollow, it cannot be taken for the filled attending chair;
+    solid, not for the dashed empty one.
+  - Maybe: `--status-maybe` with a 1px `--status-maybe-ink` ring and a `?`.
+  - Declined: `--status-no` with a 1px `--status-no-ink` ring and an `x`.
+    Invite withdrawn: the same, with the ban glyph. The fill reads 2.04:1 on
+    the dark floor, so the ring carries the edge there; in light the ring
+    reads 1.41:1 and the 4.77:1 fill carries it.
+  - Glyphs stay upright on a turned table, and the question mark is centred
+    by its ink, as `StatusMark`'s is.
+- **First names.** On hover or selection, each chair's first name, cut at 16
+  characters, 8cm out from the chair, with a `--surface-sunk` halo, in a layer
+  drawn after every table, so a neighbour never covers them. A name beside a
+  round table's chair starts a full 8cm clear of the chair's side, so its box
+  never crosses its chair; one above or below it is centred on it. The
+  drawing's margin grows by the first names of tables near a wall, measured
+  at the scale it is drawn at, so no name is cut at the drawing's edge; it
+  counts every seated guest, not only the table shown, so nothing moves on
+  hover or selection (the owner's choice, 2026-12-18: "Widen the margin"). A
+  character is what reads as one: every cut on the floor (table, first and
+  feature names) keeps an emoji or a letter with its accents whole.
+- **Features.** Dance floor, stage, bar and doors are muted labels in
+  uppercase at `tracking-ui-wider`; the dance floor has a 60cm parquet and
+  doors a swing arc.
+- **Chair key.** Under the room, naming only the chair states present.
+- **Spacing problems.** A warn `Notice` at `sm`, headed by the count, listing
+  them in words, at most 20 lines, then "and N more". No outlines on the floor
+  until Arrange mode (the owner's choice).
+- **FloorPanel.** Under the floor, the selected table's card, headed as List's
+  table card is: its name as a muted `Eyebrow` heading, then "n of m seated" in
+  `--text-muted`. Then a row per chair, on List's guest row
+  (`seating/row-class.ts`): "Seat n", then the guest's full name and, unless
+  they are attending, their reply as an outline chip, or "Empty chair" in
+  `--text-muted`. Guests at the table with no chair follow under "At the
+  table, no chair yet". The panel is where the floor's names, seats and
+  replies are words.
+- **Motion.** Nothing on the floor moves: selection, the names and the panel
+  arrive at once. The List ↔ Floor switch follows §4's view transition rule.
+
+Contrast, measured with `contrastRatio` (`@shared/color`) from the values in
+`src/styles/global.css`; `tests/components/seating/FloorView.browser.test.tsx`
+holds each chair's edge, its ring or its fill, at 3:1 on the floor, every
+glyph at 4.5:1 on its chair, and no two chair states to one shape, in both
+themes, and each table's name inside its top on its halo:
+
+| Pair                                                               | Dark  | Light |
+| ------------------------------------------------------------------ | ----- | ----- |
+| Empty chair ring, `--brand-ink` on `--surface-sunk`                | 10.95 | 6.86  |
+| Attending ring, `--brand-ink` on `--surface-sunk`                  | 10.95 | 6.86  |
+| No-reply ring, `--text` on `--surface-sunk`                        | 16.88 | 9.86  |
+| Declined and withdrawn ring, `--status-no-ink` on `--surface-sunk` | 16.99 | 1.41  |
+| Declined and withdrawn fill, `--status-no` on `--surface-sunk`     | 2.04  | 4.77  |
+| Maybe glyph, `--status-maybe-ink` on `--status-maybe`              | 6.66  | 5.86  |
+| Declined glyph, `--status-no-ink` on `--status-no`                 | 8.33  | 6.71  |
+| Table name, `--text` on its `--surface-raised` halo                | 13.76 | 13.20 |
+| Selection, `--gold-ink` on `--surface-sunk`                        | 12.07 | 4.70  |
+| Focus, `--focus` on `--surface-sunk`                               | 8.83  | 6.32  |
+
 ### Names and meta lines
 
 A guest's name is one line: it ends in an ellipsis, never breaks mid-word, and
-never shares its line with a badge. Under it, a muted meta line at
+never shares its line with a badge. The seating chart's guest row is the one
+exception: a dense row, it keeps the name, the "Seat 3" chair label in muted
+`text-ui-xs`, the reply chip and Move on one line, and wraps them under a name
+that would fall below 8rem (`min-w-32`), so nothing scrolls sideways at 390px. Under it, a muted meta line at
 `text-ui-xs` holds what else there is — whose plus-one they are, what changed,
 who answered, how — each piece whole, the line itself cut short at its end
 (Luma's name and meta line; Airbnb's dot-separated meta).
@@ -2546,7 +2775,7 @@ sticks, because Safari has no scroll anchoring to hide the jump. A shadow on
 drawn.
 
 **The view bar.** One compact bar per module that has sub-tabs (Events,
-Vendors, Registry, Guests, Invite, Settings), between the title and the panel,
+Vendors, Registry, Guests, Seating, Invite, Settings), between the title and the panel,
 outside the panel's animated frame. A `role="region"` named "<Module>
 controls" — one landmark, outside the module's tab panel, whose sub-tabs still
 control it. First row: the sub-tabs, icon and label, then whatever the open
@@ -2634,8 +2863,9 @@ and on keyboard focus (`ActionTip.tsx`). The tooltip is for the eye only, and
 there is one for the whole page: each control carries its words as `data-tip`,
 and the shell's `TipLayer` draws a single panel beside whichever one the
 pointer rests on (after 300ms, at once within 300ms of the last) or the
-keyboard reaches (at once). A touch, a press, Escape, activating the control
-or its leaving the page closes it. A list of 300 households, four icons each,
+keyboard reaches (at once). It stays open while the pointer moves onto the
+panel and rests there. A touch, a press, Escape, activating the control or
+its leaving the page closes it. A list of 300 households, four icons each,
 mounts no tooltip machinery until someone hovers.
 
 ### A table that scrolls with the page

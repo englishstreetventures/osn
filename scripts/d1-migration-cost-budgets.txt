@@ -20,26 +20,27 @@
 # bundle guard does not — squashing the chain into a fresh baseline puts the
 # cost back down instead of moving the line up. Reach for that first.
 
-# The line is 200 schema writes, 5400 rows priced at 27. The squashed
-# baseline (2026-11-19) is 150 schema writes, one CREATE per table, index and
-# trigger, 4050 rows; the line sits 50 writes above it. The mistake this guard
-# exists to catch is not one bad migration — nothing in a chain that goes over
-# the ceiling is wrong on its own — it is the chain regrowing until a day's
-# rebuilds no longer fit.
+# The line is 250 schema writes, 6750 rows priced at 27. The squashed
+# baseline (2026-12-18) is 182 schema writes, one CREATE per table, index and
+# trigger (54 tables, 105 indexes, 23 triggers), 4914 rows; the line sits 50
+# writes above it. The mistake this guard exists to catch is not one bad
+# migration — nothing in a chain that goes over the ceiling is wrong on its
+# own — it is the chain regrowing until a day's rebuilds no longer fit.
 #
-# The line is not twice the baseline: the schema itself is 150 objects, so
-# twice the baseline would raise the line, and a guard that only ever gets
-# raised is not a guard. The owner chose to keep 200 (2026-11-19,
-# englishstreetventures/osn#2096). A squash needs no production step
-# (cire/db/README.md), so tripping sooner costs one more squash, not a raise.
+# A squash cannot go below the schema's own object count: that is the floor.
+# The line stood at 200 over a 150-object schema (englishstreetventures/osn#2096);
+# by December the schema itself had grown to 182 objects, so a squash alone left
+# 18 writes of headroom. The owner chose to squash and raise the line to 250,
+# 50 above the new baseline as before (2026-12-18,
+# englishstreetventures/osn#2915). The rule stays: squash first, and raise the
+# line only when the floor itself has come near it.
 #
-# In rows: 4050 for the baseline, 5400 at the line, so a replay goes from 4%
-# to 5.4% of the day's 100,000 rows written and from roughly 24 replays a day
-# to 18. Those row figures move with the constant; the 150-against-200 does not.
+# In rows: 4914 for the baseline, 6750 at the line, so a replay goes from 4.9%
+# to 6.75% of the day's 100,000 rows written and from roughly 20 replays a day
+# to 14. Those row figures move with the constant; the 182-against-250 does not.
 #
-# The headroom is 50 schema writes: four to eight ordinary migrations
-# (`gifts_keep_their_account` is 6, `platform_refunds` 2, and the heaviest of
-# 0058-0081, 0058_gift_summary_and_stripe_state, 12). When the chain reaches
-# the line, squash it into a fresh baseline again (cire/db/README.md has the
-# method) rather than raise the line.
-cire/db/migrations 5400
+# The headroom is 50 schema writes: two to eight ordinary migrations
+# (`gifts_keep_their_account` is 6, `platform_refunds` 2, `guest_comms` 14, and
+# the seating floor view 22). When the chain reaches the line, squash it into a
+# fresh baseline again (cire/db/README.md has the method) before raising the line.
+cire/db/migrations 6750

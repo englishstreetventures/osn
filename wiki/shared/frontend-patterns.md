@@ -20,13 +20,14 @@ related:
   - "[[cire-development]]"
   - "[[cire-invite-designs]]"
   - "[[house-lint-rules]]"
+  - "[[dates-and-times]]"
 packages:
   - "@cire/host"
   - "@pulse/web"
   - "@shared/ui"
   - "@musubi/social"
   - "@osn/auth-ui"
-last-reviewed: 2026-12-14
+last-reviewed: 2026-12-18
 ---
 
 # Frontend Patterns
@@ -35,7 +36,7 @@ last-reviewed: 2026-12-14
 
 ## Component Library
 
-UI primitives (Button, Input, Card, Dialog, etc.) live in `@shared/ui` as Zaidan-style components — copy-pasted source backed by Kobalte headless primitives and styled with Tailwind + CVA. See [[component-library]] for the full guide on adding, using, and testing components.
+UI primitives (Button, Input, Card, Dialog, etc.) live in `@shared/ui` as Zaidan-style components — copy-pasted source backed by UI SDK headless primitives and styled with Tailwind + CVA. See [[component-library]] for the full guide on adding, using, and testing components.
 
 ## Shared UI Tokens
 
@@ -106,7 +107,7 @@ On a cold desktop load of `/discover` with the rail's chunk held back 400ms, the
 
 ## Solid 2
 
-Every Solid package runs on `solid-js` 2 and `@solidjs/web` 2, with `@solidjs/router` 2 and `@kobalte/core` 2.1. `documentation/solid-2.0/MIGRATION.md` in `solidjs/solid` maps each removed API to its replacement (`createResource` to an async memo, `<Suspense>` to `<Loading>`, `<ErrorBoundary>` to `<Errored>`, `onMount` to `onSettled`, `classList` to a `class` object, `splitProps` to `omit`, `batch` gone, `solid-js/web` to `@solidjs/web`). What follows is what that guide leaves out.
+Every Solid package runs on `solid-js` 2 and `@solidjs/web` 2, with `@solidjs/router` 2, UI SDK (`@ui-sdk/solid`) for `@shared/ui`'s overlays, menus and tabs. `documentation/solid-2.0/MIGRATION.md` in `solidjs/solid` maps each removed API to its replacement (`createResource` to an async memo, `<Suspense>` to `<Loading>`, `<ErrorBoundary>` to `<Errored>`, `onMount` to `onSettled`, `classList` to a `class` object, `splitProps` to `omit`, `batch` gone, `solid-js/web` to `@solidjs/web`). What follows is what that guide leaves out.
 
 ### A write shows after the flush
 
@@ -143,12 +144,16 @@ The `reset` an `<Errored>` fallback receives reruns the computation that threw, 
 - **A write inside a computation, a component body or a cleanup throws** in the dev build (`REACTIVE_WRITE_IN_OWNED_SCOPE`); a signal written there on purpose takes `ownedWrite: true`, and module state written from anywhere uses `createSharedSignal`. `onCleanup` inside `onSettled` throws (`CLEANUP_IN_FORBIDDEN_SCOPE`): `onSettled` returns its cleanup instead.
 - **An effect is two functions**, `createEffect(compute, apply)`: the compute tracks, the apply acts and returns a cleanup or nothing. An arrow apply that returns the value of a call it makes (`(h) => props.onHoldChange?.(h)`) fails in the dev build with "effect callback returned an invalid cleanup value"; give it a block body.
 
-### Kobalte 2.1
+### UI SDK's menu
 
-- **No exit animations of its own.** Kobalte unmounts an overlay's parts the moment it closes, so a `data-closed` animation never plays. `@shared/ui`'s `Dialog`, `Popover` and `DropdownMenu` keep their parts drawn through `createExitHold` until the parts' own animations and transitions end ([[component-library#Kobalte components (Dialog, Popover, Tooltip, Tabs)]]).
-- **Focus comes back two frames after a close.** A focused element taken out of the page first drops focus to `<body>`, so the exit hold keeps a closed part that still holds focus drawn for up to three frames, until focus has left it.
-- **It moves focus into a popover, and back to its trigger, only when the popover is modal.** A non-modal popover that should take focus as it opens and give it back as it closes uses `cire/host`'s `createPanelFocus` (`src/lib/popover-open.ts`).
-- **`onCloseAutoFocus` fires as the close starts**, not after the exit, and `onOpenAutoFocus` fires after paint, by when a fast typist may already be in the panel's field. A dialog that opens a second one once the first has left waits for it to leave the page (`musubi/social`'s `AuthDialogs`, with a `MutationObserver`); a panel that needs its opener reads it as the panel mounts (`ResponsiveDialogContent`).
+`@shared/ui`'s `DropdownMenu` wraps it ([[component-library#`DropdownMenu` — two looks, and rows that are checked, chosen or followed]]).
+
+- **An open from the `open` prop moves no focus.** The panel opens with focus left where it was, so the arrow keys never reach a row. A menu that opens with no press on its trigger and should take focus opens through `DropdownMenuHandle`'s `open(true)`: `@cire/ui`'s message info, and `cire/vendor`'s account menu when a press on its stand-in opens it.
+- **Enter and Space open the trigger only through its button's click.** A dispatched `keydown` Enter opens nothing; the arrows open from their `keydown`. Code that hands a key to the real trigger sends Enter and Space as `trigger.click()`, as `cire/host`'s `SeatingView` does.
+- **A mouse press opens on pointer-down and claims the click that ends it.** If that click never comes — Chromium sends none after a press that began on an element since removed — the next click on the trigger, Enter's included, is swallowed. `SeatingView`'s hand-over ends the press with `trigger.click()` and swallows the browser's own click in the same task; whether Safari or Firefox send that click is unverified.
+- **After a press outside it moves no focus.** Under `modal="pointer"` it dismisses a mouse press at pointer-down and swallows it, and a touch only at its click, after the touch has focused what it hit. The house menu gives focus back once the close has finished, unless the press focused something itself.
+- **A close an open cuts short reports nothing.** `onOpenChangeComplete(false)` never runs for it, so work keyed to the close is reset when the menu opens.
+- **It adds its window `pointerdown` listener when its first popup opens.** A capture listener that must hear a press before any popup does is added before then, as `@cire/ui`'s theme cross-fade adds its hold ([[#A view transition takes every press until it ends]]).
 
 ### The toolchain
 
@@ -179,11 +184,18 @@ What holds each kind of app to the floor:
 | Plain Vite: `musubi/social`, `pulse/web`, `tools/lab`, `tools/metrics` | Lowered to the floor by Vite's build target | Not checked: these apps type-check at `lib` ES2023 |
 | Astro: `cire/host`, `cire/invites`, `cire/landing`, `cire/vendor`, `musubi/landing`, `pulse/landing` | Not lowered: Astro builds the client bundle at `esnext` | `cire/invites` and every workspace package it imports type-check at `lib` ES2022; the rest at their own `lib` |
 
-Nothing polyfills. Babel core finds the file when it resolves `targets` for the
-Solid transform, but no plugin in the build acts on them, so the file changes no
-build output. It is in `turbo.json`'s `globalDependencies` and in the deploy
-workflow's list of root build files, so an edit to it rebuilds and redeploys
-everything.
+Nothing polyfills from this file. Babel core finds it when it resolves `targets`
+for the Solid transform, but no plugin in the build acts on them, so the file
+changes no build output. It is in `turbo.json`'s `globalDependencies` and in the
+deploy workflow's list of root build files, so an edit to it rebuilds and
+redeploys everything.
+
+Temporal is polyfilled by import, not by target: code that imports
+`@shared/temporal`'s main entry ships temporal-polyfill to every browser, and
+uses the browser's own `Temporal` where it has one ([[dates-and-times]]). Code
+that only reads the current time imports `epochMilliseconds` from
+`@shared/temporal/now`, which ships no polyfill
+([[dates-and-times#Reading the clock in browser code]]).
 
 ## Type-checking .astro files
 
@@ -401,12 +413,12 @@ beside the one on screen — measures where the content starts (`offsetTop`,
 which the scroll does not move), not the scrollport's padding. Cire's
 `AnimatedModal` draws its `toolbar` bar this way, and `EventSheet` draws its
 swiped-in panel from it ([[cire-invite-designs#The event sheet]]).
-`@shared/ui`'s `DialogHeader` is the same bar in every `Dialog`: it writes its
-height on the panel as `--ui-dialog-header-height`, and the panel's
+`@shared/ui`'s `DialogHeader` is the same bar in every `Dialog`, and
+`ModalHeader` in a `Modal`: each writes its height on the panel as `--ui-dialog-header-height`, and the panel's
 `scroll-padding-top` adds the 16px fade under the header and 1.5rem for a
 field's label and focus mark, so the label arrives clear too; a header taller
-than a third of the panel stops sticking ([[component-library]] §Kobalte
-components).
+than a third of the panel stops sticking ([[component-library]] §Overlay
+components, §`ModalHeader`, `ModalTitle`, `ModalClose`, `ModalFooter`).
 
 **The scrollport is the nearest box that scrolls on either axis.** A box with
 `overflow-x: auto` computes its `overflow-y` to `auto` as well (CSS Overflow 3
@@ -518,16 +530,20 @@ Three facts decide how a short badge explains itself:
   repeats text inside the element hands a screen reader the same words twice,
   once as text and once as the description. So put the explanation in `sr-only`
   text beside the badge's word and drop the `title`.
-- `aria-describedby` does the same. Kobalte's tooltip trigger points it at the
-  open panel, and Chrome exposes a node referenced that way as a description
-  even when the node is `aria-hidden`. So a panel that repeats the hidden text
-  must be `aria-hidden` *and* unreferenced. `@shared/ui`'s `Tooltip` is both,
-  and builds the hidden text and the panel from one string
-  ([[component-library]] §`Tooltip`). It shows the panel on mouse hover only:
-  sighted keyboard and touch users still see only the badge's word, so an
+- `aria-describedby` does the same, and Chrome exposes a node referenced that
+  way as a description even when the node is `hidden` or `aria-hidden`. So the
+  explanation is read once when exactly one copy reaches the tree: either
+  `sr-only` text beside the word, or a `hidden` copy the badge's
+  `aria-describedby` names, with any visible panel that repeats it
+  `aria-hidden` and unreferenced. `@shared/ui`'s `Tooltip` takes the second
+  way: its badge is a button, so it has a name to describe and is a tab stop,
+  and it builds the hidden copy and the panel from one string
+  ([[component-library]] §`Tooltip`). It shows the panel on hover and on
+  keyboard focus; touch users still see only the badge's word, so an
   explanation they need has to be visible text.
 - Chrome carries `text-transform` into the text it exposes, so `sr-only` text
-  inside an `uppercase` badge reaches a screen reader in capitals. Some screen
+  inside an `uppercase` badge, and a name a button takes from such text, reach a
+  screen reader in capitals. A `hidden` copy has no layout and stays as written. Some screen
   readers can be set to announce capitals, or read a word in capitals letter by
   letter, and a sentence is meant to be read as written. A one-word label can
   stay `uppercase`, as the badges' own words do; give a hidden sentence
@@ -540,11 +556,12 @@ Three facts decide how a short badge explains itself:
   *Unverified — no screen reader was run; what was measured is the text in
   Chrome's accessibility tree.*
 
-The hidden text is not focusable, so the focus scroll in the section above
-cannot fire, and the badge needs no `relative`.
+`sr-only` text is not focusable, so the focus scroll in the section above
+cannot fire, and the badge needs no `relative`. `Tooltip`'s badge is focusable,
+but its hidden copy is `display: none` and its button is the badge's own box.
 
 The fast tier sees the `title` half: a unit test can assert no `[title]` and
-find the explanation in the cell's accessible name
+find the badge by its name and description
 (`cire/host/tests/components/RsvpView.dom.test.tsx`). Only the browser tier sees the
 description Chrome builds and the case it exposes.
 
@@ -568,46 +585,76 @@ computes to `hidden` (CSS Overflow 3 §3.1), so `overflow-x-clip` next to
 to `hidden` / `auto`. If a box must scroll on one axis, it is a scroll container,
 and the fix belongs at the cause rather than here.
 
-### An exit animation on a keyboard-driven menu loses the focus hand-back
+### A panel that holds its own exit loses the focus hand-back
 
-A popover or menu held on the page for its exit keeps focus inside the closing
-panel for that time, and when it unmounts the hand-back to the trigger can
-fall to `<body>`: Escape from a menu leaves the organiser nowhere, and a
-dialog opened from the panel may not close. Kobalte 2.1 unmounts a closed
-panel at once and gives focus back two frames after the close, so an exit is
-held only by `@shared/ui`'s exit hold (`shared/ui/src/ui/exit-hold.ts`),
-which waits on the panel's own running animations and transitions and then,
-while the panel still holds focus, up to three frames more for Kobalte's
-hand-back ([[#Solid 2]]). jsdom and happy-dom run no animation, so only the browser
-tier sees a failure (`cire/host`'s `SeatingView` and `ModuleSidebar.keyboard`
-tests catch it). Animate a menu's opening only (`menu-pop`), unless its exit
-goes through the hold: `@shared/ui`'s `Popover`, default `DropdownMenu` and
-`Dialog` keep their exits, and `overlay-motion.browser.test.tsx` holds focus
+A popover or menu that keeps itself on the page for its exit, outside UI SDK,
+keeps focus inside the closing panel for that time, and when it unmounts the
+hand-back to the trigger can fall to `<body>`: Escape from a menu leaves the
+organiser nowhere, and a dialog opened from the panel may not close. No panel
+here does it: the guest site's `LinkMenu`, the one menu drawn by hand, has no
+exit. UI SDK holds a closing panel while the exit it starts runs, and gives
+focus back by its own rule; the house menu gives back focus the panel left
+behind once the close has finished
+([[component-library#`DropdownMenu` — two looks, and rows that are checked, chosen or followed]]).
+jsdom and happy-dom run no animation, so only the browser
+tier sees a failure. Animate a hand-built panel's opening only, unless its exit
+goes through UI SDK's: `@shared/ui`'s `Popover`, default
+`DropdownMenu` and `Dialog` keep their exits, and `overlay-motion.browser.test.tsx` holds focus
 on the trigger after Escape closes each one opened from the keyboard, so the
 rule is to run a panel's keyboard test in the browser tier before giving it
 an exit, not to forbid one.
 
-### A Kobalte popover focuses its first field as it opens, and Chromium rings it
+### A dialog focuses its first field as it opens, and Chromium rings it
 
-Kobalte's focus trap, on for a dialog and a modal popover, focuses the first
+A dialog's focus trap focuses the first
 tabbable element in the panel shortly after it opens. Chromium matches `:focus-visible` on that focus even
 when a mouse click opened the panel, so a select or a list wears the focus ring
 the reader never aimed at, and a listbox that also starts with its first option
 active reads that option as chosen. Where nothing should look picked on
-opening, cancel `onOpenAutoFocus` and focus the panel itself — Kobalte gives
-`Popover.Content` and `Dialog.Content` `tabindex="-1"` — without scrolling
-(`focusPanelOnOpen` in `cire/host`'s `lib/popover-open.ts`, `musubi/social`'s
-`AuthDialogs`). Kobalte moves no focus into a non-modal popover and fires no
-`onOpenAutoFocus` for one; `createPanelFocus` in the same file focuses its
-panel a frame after it opens. Then
+opening, focus the panel itself: `DialogContent` takes `initialFocus="content"`
+(`musubi/social`'s `AuthDialogs`). UI SDK's popover, and
+`@shared/ui`'s `Popover` over it, focuses the panel with
+`initialFocus="content"` on `PopoverContent` (`cire/host`'s droplet popovers,
+`GuestsEditor`'s cut-short heads). Then
 route Tab and the list's keys from the panel into the list, or a non-modal
 panel that closes on Tab has no way in. The unit tier parses no stylesheet,
 so only the browser tier sees the ring
 (`cire/host`'s `ChecklistView.popovers.browser.test.tsx`).
 
-### A controlled Kobalte `Dialog` calls no `onOpenChange` when its `open` prop flips
+### UI SDK's focus hand-back on close, and the tooltip it does not open
 
-When the host flips a controlled `Dialog`'s `open` prop itself, Kobalte calls no `onOpenChange`, so any state that callback would reset stays set. `musubi/social`'s `AuthDialogs` resets its open flag on every session that arrives, whatever its source; without that, the sign-in dialog opens again after a sign-out. Kobalte runs `onCloseAutoFocus` as the close starts, before the exit motion, so a dialog that links to a second one opens it from there only once the first has left the page: `AuthDialogs`' `openAfterClose` watches for that with a `MutationObserver`, or both sheets would show at once. The same dialogs put focus on the dialog, not its first control: the sign-in view's first control is a text field, which would raise a phone's keyboard over the sheet as it opens.
+Four things in `@ui-sdk/core` beta.25 that `cire/host`'s `ModuleSidebar` works
+around:
+
+- **A close gives the focus back from `<body>` too.** A popover counts focus
+  on `<body>` as focus it held (`hadFocus` in `foundation/popups/popup.js`),
+  so a panel that took no focus (`initialFocus="none"`) still puts the focus
+  on its trigger as it closes. The rail's pointer preview passes
+  `finalFocus="none"` for the close its pointer's leaving makes.
+- **No tooltip opens on focus a closing popup gives back.** UI SDK's tooltip
+  opens on keyboard focus only, and skips focus a popup restores
+  (`restoreFocus` in `foundation/kernel/modality.js`). The collapsed rail's
+  locked row shows its label again after Escape by listening on the row for
+  `:focus-visible` focus itself (`RailTip`'s `trigger`); UI SDK's own
+  `focusout` on the trigger still closes it.
+- **A tooltip's content stays in the page while closed.** A query by text
+  finds a closed tooltip's words beside the card's; `RailTip` renders its
+  words only while it shows.
+- **A popup inside a dialog renders where the dialog does unless told
+  otherwise.** With no `container` of its own it takes the dialog's,
+  `<body>`, so the card would sit after the whole sheet in reading order. The
+  sheet's locked tile passes its own `<li>` as `container`, which keeps the
+  card's controls right after their row, as the rail's do, and Tab from the
+  card's last control goes on to the next tile.
+
+`ModuleSidebar.keyboard.browser.test.tsx` holds the first and the fourth,
+`ModuleSidebar.collapse.browser.test.tsx` the second, and
+`ModuleSidebar.dom.test.tsx` the third: it finds each card's "Included with"
+line by text.
+
+### A controlled `Dialog` calls no `onOpenChange` when its `open` prop flips
+
+When the host flips a controlled `Dialog`'s `open` prop itself, UI SDK calls no `onOpenChange`, so any state that callback would reset stays set. `musubi/social`'s `AuthDialogs` resets its open flag on every session that arrives, whatever its source; without that, the sign-in dialog opens again after a sign-out. A dialog that links to a second one opens it only once the first has left the page, from the root's `onOpenChangeComplete(false)` (`AuthDialogs`' `openAfterClose`), or both sheets would show at once. The same dialogs put focus on the dialog, not its first control (`initialFocus="content"`): the sign-in view's first control is a text field, which would raise a phone's keyboard over the sheet as it opens.
 
 ### A listbox option that cannot take focus loses its click to the field's blur
 
@@ -969,7 +1016,7 @@ exactly, and end the curve where a fast release would pass its target.
 `settleCurve` in [`spring.ts`](../../shared/ui/src/lib/spring.ts) does this, with `rubberBand`
 and `bandSlope` beside it; the cire guest site's event sheet settles its swipe
 on it ([[cire-invite-designs#The event sheet]]), and `@shared/ui`'s `Dialog`
-sheet its drag down ([[component-library#Kobalte components (Dialog, Popover, Tooltip, Tabs)]]).
+sheet its drag down ([[component-library#Overlay components (Dialog, Popover, Tooltip, Tabs)]]).
 Because it is a transition, the
 stylesheet's reduced-motion clamp reaches it with no `matchMedia` check, and a
 catch reads the moving thing's place off its computed `transform`. `linear()`
@@ -1045,11 +1092,14 @@ So keep the transition short, end every animation in it on the same token —
 time `::view-transition-group(root)` with the snapshots, or it runs the
 browser's 0.25s and holds the pointer that long — and drop a press on `<html>`
 while it runs: a capturing `pointerdown` listener on `window` that calls
-`preventDefault()` and `stopImmediatePropagation()`, removed when `finished`
+`preventDefault()` and `stopImmediatePropagation()` until `finished`
 settles. The press is not replayed; the person makes it again after the fade.
-No `pointerdown` listener after that one sees it, so a dismiss handler that
-listens for `pointerdown`, as Kobalte's does, does not fire, and focus stays
-where it was. The `click` that follows still reaches `<html>`, so a popover
+No `pointerdown` listener added after that one sees it, so a dismiss handler
+that listens for `pointerdown`, as UI SDK's does for a mouse press, does not
+fire, and focus stays where it was. UI SDK adds its listener when its first
+popup opens, so the hold has to be in place first: `@cire/ui`'s
+`createPreferences` adds it once, for the page's life, before a portal can
+open a popup, and it acts only while a fade runs (`cire/ui/src/lib/theme.ts`). The `click` that follows still reaches `<html>`, so a popover
 that closes on a `click` outside it still closes.
 
 A second `startViewTransition`, or a change of viewport size, skips a running
@@ -1065,6 +1115,29 @@ lands on `<html>` with `pointer-events: none` on `::view-transition`, that the
 open menu survives a press mid-fade and the `click` still reaches `<html>`, that
 the listener goes when the fade ends, and that two quick choices or a resize
 mid-fade raise no rejection.
+
+### A named part paints over the page's bars while a view transition runs
+
+Each element with a `view-transition-name` becomes a group of its own, painted
+above the root picture, and no ancestor's clip or sibling's `z-index` reaches
+it. A part that sits under a sticky or fixed bar — a long column scrolled under
+the view bar, a list running under a phone's tab bar — paints over the bar
+until the transition ends. Name the bars too, and lift their groups above the
+others (`::view-transition-group(<bar>) { z-index: 1 }`). To keep a bar live,
+so a glide under way in it carries on, drop its old picture
+(`::view-transition-old(<bar>) { display: none }`) and leave the new one
+unanimated: the old picture is a still, and cross-fading it against the live
+one shows two copies of whatever moves. Give a name only while the transition
+runs, under a class on `<html>`, so another transition on the page never
+captures the part on its own. `cire/host`'s seating switch does all three
+(`cire/host/src/components/seating/seating-swap.css`, `cire/host/DESIGN.md`
+§4).
+
+A part a lazy chunk draws must be loaded before `startViewTransition` is
+called: the new picture is taken as soon as the update returns, so a chunk
+still in flight leaves its loading row in the picture. Load it first, then
+start the transition, and apply whichever state is asked for when the update
+runs rather than the one asked for when it was scheduled.
 
 ### A box grown to `auto` holds its clip only while it grows
 

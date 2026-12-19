@@ -17,7 +17,7 @@ related:
   - "[[cire-entitlements]]"
   - "[[cire-upgrades]]"
   - "[[cire-organiser]]"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-17
 ---
 
 # Cire Landing
@@ -246,10 +246,11 @@ so the page cannot quote two prices for one plan.
 - **Guest caps and the tier list are tested.** `tests/lib/plans.test.ts` reads
   `TIERS` and `TIER_GUEST_CAP` out of `cire/api/src/services/tiers.ts` and fails
   when a cap, a tier or their order differs, or when it cannot find them.
-- **Prices are not.** What a host is charged is the Stripe Price the deployment
-  configures, read back from Stripe; the amounts here are the published offer,
-  checked by hand against those Prices before a release. Change a Price, change
-  `plans.ts`.
+- **Prices are not.** What a host is charged is the billing Worker's product
+  price in [`cire/billing/src/products.ts`](../../cire/billing/src/products.ts)
+  ([[cire-billing#Products]]); the amounts here are the published offer,
+  checked by hand against those products before a release. Change a product,
+  change `plans.ts`.
 - **Legal pages lag.** `/terms` and `/refunds` do not describe these tiers yet;
   englishstreetventures/osn#1317 holds that decision.
 
@@ -333,6 +334,8 @@ each page is its own URL and prints on its own, with the row left out.
   `h3`, drawn as the guest site draws its `h3`, in the readable gold
   (`@cire/ui`'s `legal-layout.astro`, which both sites' legal pages render
   through their own `layouts/LegalPage.astro`).
+- Two paragraphs in a row, or a paragraph after a `div`, stand 0.75rem apart, set in
+  the same layout, since both sites' resets take a paragraph's own margins.
 - One dark palette, like the rest of the site: a light-scheme visit renders the
   same page.
 

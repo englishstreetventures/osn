@@ -1,10 +1,12 @@
 import { it } from "@effect/vitest";
 import { accounts, deletionJobs, users } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect, Logger } from "effect";
 import { afterAll, afterEach, describe, expect, vi } from "vitest";
 
+import { now as clockNow, toDbDate } from "../../src/lib/clock";
 import { _resetOutboundKeyForTests } from "../../src/lib/outbound-arc";
 import * as metrics from "../../src/metrics";
 import {
@@ -53,7 +55,7 @@ const dueAccount = (
     const { db } = yield* Db;
     const accountId = `acc_${name}`;
     const profileId = `usr_${name}`;
-    const now = new Date();
+    const now = toDbDate(clockNow());
     yield* Effect.promise(() =>
       db.insert(accounts).values({
         id: accountId,
@@ -120,7 +122,10 @@ describe("the deletion fan-out", () => {
           }),
         });
 
-        yield* runFanOutRetrySweep({ config: apps.config(), nowMs });
+        yield* runFanOutRetrySweep({
+          config: apps.config(),
+          now: Temporal.Instant.fromEpochMilliseconds(nowMs),
+        });
 
         const calls = erasures(accountId);
         expect(calls.map((call) => call.app).toSorted()).toEqual(["cire", "pulse", "zap"]);
@@ -165,7 +170,7 @@ describe("the deletion fan-out", () => {
   it.effect("names the account's own profiles to every app, and no other account's", () =>
     Effect.gen(function* () {
       const { db } = yield* Db;
-      const now = new Date();
+      const now = toDbDate(clockNow());
       yield* Effect.promise(() =>
         db.insert(accounts).values({
           id: "acc_bystander",
@@ -188,7 +193,10 @@ describe("the deletion fan-out", () => {
       );
       const { accountId, profileId } = yield* dueAccount("own");
 
-      yield* runFanOutRetrySweep({ config: apps.config(), nowMs });
+      yield* runFanOutRetrySweep({
+        config: apps.config(),
+        now: Temporal.Instant.fromEpochMilliseconds(nowMs),
+      });
 
       const calls = erasures(accountId);
       expect(calls.map((call) => call.app).toSorted()).toEqual(["cire", "pulse", "zap"]);
@@ -200,7 +208,10 @@ describe("the deletion fan-out", () => {
     Effect.gen(function* () {
       answer = () => undefined;
       const { accountId } = yield* dueAccount("everything", { deleteEverything: true });
-      yield* runFanOutRetrySweep({ config: apps.config(), nowMs });
+      yield* runFanOutRetrySweep({
+        config: apps.config(),
+        now: Temporal.Instant.fromEpochMilliseconds(nowMs),
+      });
       expect(erasures(accountId).map((call) => call.body.deleteEverything)).toEqual([
         true,
         true,
@@ -215,7 +226,10 @@ describe("the deletion fan-out", () => {
       Effect.gen(function* () {
         answer = () => undefined;
         const { accountId } = yield* dueAccount("old", { pulseDoneAt: -1, zapDoneAt: -1 });
-        yield* runFanOutRetrySweep({ config: apps.config(), nowMs });
+        yield* runFanOutRetrySweep({
+          config: apps.config(),
+          now: Temporal.Instant.fromEpochMilliseconds(nowMs),
+        });
         expect(erasures(accountId)).toHaveLength(3);
         const job = yield* jobOf(accountId);
         expect(job.pulseDoneAt).toBeGreaterThan(0);
@@ -231,7 +245,10 @@ describe("the deletion fan-out", () => {
         pulseDoneAt: 1_700_000_000,
         appOutcomes: JSON.stringify({ pulse: { status: "done", kept: [] } }),
       });
-      yield* runFanOutRetrySweep({ config: apps.config(), nowMs });
+      yield* runFanOutRetrySweep({
+        config: apps.config(),
+        now: Temporal.Instant.fromEpochMilliseconds(nowMs),
+      });
       expect(
         erasures(accountId)
           .map((call) => call.app)
@@ -263,7 +280,7 @@ describe("the deletion fan-out", () => {
           urls: { zap: config.urls.zap! },
           absent: new Set(["pulse"]),
         },
-        nowMs,
+        now: Temporal.Instant.fromEpochMilliseconds(nowMs),
       });
       expect(erasures(accountId).map((call) => call.app)).toEqual(["zap"]);
       const job = yield* jobOf(accountId);
@@ -286,7 +303,7 @@ describe("the deletion fan-out", () => {
         const { accountId } = yield* dueAccount("unset");
         yield* runFanOutRetrySweep({
           config: { ...config, local: false, urls: { zap: config.urls.zap! } },
-          nowMs,
+          now: Temporal.Instant.fromEpochMilliseconds(nowMs),
         });
         const job = yield* jobOf(accountId);
         expect(job.pulseDoneAt).toBeNull();
@@ -327,7 +344,10 @@ describe("the deletion fan-out", () => {
         for (const [name, given] of cases) {
           answer = (call) => (call.app === "zap" ? given : undefined);
           const { accountId } = yield* dueAccount(`bad${name}`);
-          yield* runFanOutRetrySweep({ config: apps.config(), nowMs });
+          yield* runFanOutRetrySweep({
+            config: apps.config(),
+            now: Temporal.Instant.fromEpochMilliseconds(nowMs),
+          });
           const job = yield* jobOf(accountId);
           expect({ name, zap: job.zapDoneAt, failedAt: job.fanoutFailedAt }).toEqual({
             name,
@@ -356,7 +376,13 @@ describe("the deletion fan-out", () => {
         fanoutFailedAt: NOW - 3_600,
       });
       const fresh = yield* dueAccount("fresh", { hardDeleteAt: NOW - 86_400 });
-      expect(yield* runFanOutRetrySweep({ config: apps.config(), nowMs, maxJobs: 1 })).toEqual({
+      expect(
+        yield* runFanOutRetrySweep({
+          config: apps.config(),
+          now: Temporal.Instant.fromEpochMilliseconds(nowMs),
+          maxJobs: 1,
+        }),
+      ).toEqual({
         retried: 1,
       });
       expect(erasures(fresh.accountId)).toHaveLength(3);
@@ -368,7 +394,12 @@ describe("the deletion fan-out", () => {
     Effect.gen(function* () {
       answer = () => undefined;
       const { accountId } = yield* dueAccount("inside", { hardDeleteAt: NOW + 60 });
-      expect(yield* runFanOutRetrySweep({ config: apps.config(), nowMs })).toEqual({ retried: 0 });
+      expect(
+        yield* runFanOutRetrySweep({
+          config: apps.config(),
+          now: Temporal.Instant.fromEpochMilliseconds(nowMs),
+        }),
+      ).toEqual({ retried: 0 });
       expect(erasures(accountId)).toHaveLength(0);
     }).pipe(Effect.provide(createTestLayer())),
   );
@@ -386,7 +417,10 @@ describe("the deletion fan-out", () => {
         yield* dueAccount("stuck", { hardDeleteAt: NOW - 3 * 86_400 });
         yield* dueAccount("window", { hardDeleteAt: NOW + 86_400 });
 
-        yield* runFanOutRetrySweep({ config: apps.config(), nowMs });
+        yield* runFanOutRetrySweep({
+          config: apps.config(),
+          now: Temporal.Instant.fromEpochMilliseconds(nowMs),
+        });
 
         expect(age.mock.calls.toSorted()).toEqual([
           ["cire", 3 * 86_400],
@@ -399,8 +433,14 @@ describe("the deletion fan-out", () => {
 
         age.mockClear();
         answer = () => undefined;
-        yield* runFanOutRetrySweep({ config: apps.config(), nowMs });
-        yield* runFanOutRetrySweep({ config: apps.config(), nowMs });
+        yield* runFanOutRetrySweep({
+          config: apps.config(),
+          now: Temporal.Instant.fromEpochMilliseconds(nowMs),
+        });
+        yield* runFanOutRetrySweep({
+          config: apps.config(),
+          now: Temporal.Instant.fromEpochMilliseconds(nowMs),
+        });
         expect(age.mock.calls.slice(-3).toSorted()).toEqual([
           ["cire", 0],
           ["pulse", 0],
@@ -409,6 +449,42 @@ describe("the deletion fan-out", () => {
       }).pipe(Effect.provide(createTestLayer()), Effect.provide(log));
     },
   );
+  for (const [age, overdue] of [
+    [86_400, false],
+    [86_401, true],
+  ] as const) {
+    it.effect(
+      `${overdue ? "logs" : "logs no"} fan-out overdue for a job ${age} s past its window`,
+      () => {
+        const lines: { level: string; message: unknown }[] = [];
+        const log = Logger.layer([
+          Logger.map(Logger.formatStructured, (line) => void lines.push(line)),
+        ]);
+        return Effect.gen(function* () {
+          answer = () => ({ status: 500, body: {} });
+          yield* dueAccount(`overdue${age}`, { hardDeleteAt: NOW - age });
+
+          yield* runFanOutRetrySweep({
+            config: apps.config(),
+            now: Temporal.Instant.fromEpochMilliseconds(nowMs),
+          });
+
+          expect(
+            lines.filter((line) => JSON.stringify(line.message).includes("overdue")),
+          ).toHaveLength(overdue ? 3 : 0);
+        }).pipe(
+          Effect.provide(createTestLayer()),
+          Effect.provide(log),
+          Effect.ensuring(
+            Effect.sync(() => {
+              answer = () => undefined;
+            }),
+          ),
+        );
+      },
+    );
+  }
+
   it("never writes over a mark another pass wrote while the app answered, and counts no erasure for it", async () => {
     const { layer, sqlite } = createTestLayerWithSqlite();
     const counted = vi.spyOn(metrics, "metricAccountDeletionFanout");
@@ -431,7 +507,10 @@ describe("the deletion fan-out", () => {
       return undefined;
     };
     await Effect.runPromise(
-      runFanOutRetrySweep({ config: apps.config(), nowMs }).pipe(Effect.provide(layer)),
+      runFanOutRetrySweep({
+        config: apps.config(),
+        now: Temporal.Instant.fromEpochMilliseconds(nowMs),
+      }).pipe(Effect.provide(layer)),
     );
     const job = await Effect.runPromise(jobOf(accountId).pipe(Effect.provide(layer)));
     expect(job.zapDoneAt).toBe(1_700_000_000);
@@ -455,7 +534,7 @@ describe("the deletion fan-out", () => {
         const config = apps.config({ fanoutTimeoutMs: 50 });
         yield* runFanOutRetrySweep({
           config: { ...config, urls: { zap: config.urls.zap! } },
-          nowMs,
+          now: Temporal.Instant.fromEpochMilliseconds(nowMs),
         });
         const job = yield* jobOf(accountId);
         expect(job.zapDoneAt).toBeNull();
@@ -477,11 +556,19 @@ describe("the deletion fan-out", () => {
         });
         const sound = yield* dueAccount("sound", { hardDeleteAt: NOW - 86_400 });
 
-        yield* runFanOutRetrySweep({ config: apps.config(), nowMs, maxJobs: 1 });
+        yield* runFanOutRetrySweep({
+          config: apps.config(),
+          now: Temporal.Instant.fromEpochMilliseconds(nowMs),
+          maxJobs: 1,
+        });
         expect(erasures(broken.accountId)).toHaveLength(0);
         expect((yield* jobOf(broken.accountId)).fanoutFailedAt).toBe(NOW);
 
-        yield* runFanOutRetrySweep({ config: apps.config(), nowMs, maxJobs: 1 });
+        yield* runFanOutRetrySweep({
+          config: apps.config(),
+          now: Temporal.Instant.fromEpochMilliseconds(nowMs),
+          maxJobs: 1,
+        });
         expect(erasures(sound.accountId)).toHaveLength(3);
       }).pipe(Effect.provide(createTestLayer())),
   );
@@ -492,12 +579,17 @@ describe("the deletion fan-out", () => {
       Effect.gen(function* () {
         answer = (call) => (call.app === "zap" ? { status: 500, body: {} } : undefined);
         const { accountId } = yield* dueAccount("claimed");
-        yield* runFanOutRetrySweep({ config: apps.config(), nowMs });
+        yield* runFanOutRetrySweep({
+          config: apps.config(),
+          now: Temporal.Instant.fromEpochMilliseconds(nowMs),
+        });
         const claimed = yield* jobOf(accountId);
         expect(claimed.purgeStartedAt).toBe(NOW);
         expect(claimed.zapDoneAt).toBeNull();
 
-        expect(yield* runHardDeleteSweep({ nowMs })).toEqual({ purged: 0 });
+        expect(
+          yield* runHardDeleteSweep({ now: Temporal.Instant.fromEpochMilliseconds(nowMs) }),
+        ).toEqual({ purged: 0 });
         const job = yield* jobOf(accountId);
         expect(job.hardDeleteFailedAt).toBeNull();
         const { db } = yield* Db;
@@ -527,7 +619,12 @@ describe("the deletion fan-out", () => {
     Effect.gen(function* () {
       answer = () => undefined;
       for (const n of [1, 2, 3, 4, 5]) yield* dueAccount(`cap${n}`);
-      expect(yield* runFanOutRetrySweep({ config: apps.config(), nowMs })).toEqual({ retried: 4 });
+      expect(
+        yield* runFanOutRetrySweep({
+          config: apps.config(),
+          now: Temporal.Instant.fromEpochMilliseconds(nowMs),
+        }),
+      ).toEqual({ retried: 4 });
     }).pipe(Effect.provide(createTestLayer())),
   );
 
@@ -547,7 +644,7 @@ describe("the deletion fan-out", () => {
             urls: { zap: config.urls.zap!, cire: config.urls.cire! },
             absent: new Set(["pulse"]),
           },
-          nowMs,
+          now: Temporal.Instant.fromEpochMilliseconds(nowMs),
         });
       }).pipe(Effect.provide(layer)),
     );

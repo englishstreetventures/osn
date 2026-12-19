@@ -8,6 +8,7 @@ import {
   deletionJobs,
   emailChanges,
   handleHolds,
+  oauthAuthorizationCodes,
   organisationInvites,
   organisationMembers,
   organisations,
@@ -19,10 +20,12 @@ import { Db } from "@osn/db/service";
 import { createSchemaSql } from "@osn/db/testing";
 import { createD1Db } from "@shared/db-utils";
 import { type EmailService, makeLogEmailLive } from "@shared/email";
+import { Temporal } from "@shared/temporal";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { Miniflare } from "miniflare";
 
+import { now, toEpochSeconds } from "../../src/lib/clock";
 import { makeHeldHandleDigest } from "../../src/lib/handle-hold";
 import {
   cancelErasure,
@@ -31,6 +34,7 @@ import {
 } from "../../src/services/account-erasure";
 import { joinApp, leaveApp } from "../../src/services/app-enrollments";
 import { createAuthService } from "../../src/services/auth";
+import { createDefaultCeremonyStores } from "../../src/services/auth/stores";
 import { createGraphService } from "../../src/services/graph";
 import { createOrganisationService } from "../../src/services/organisation";
 import { makeTestAuthConfig } from "../helpers/auth-config";
@@ -52,6 +56,7 @@ let hold: ReturnType<typeof holdQueries>["hold"];
 let layer: Layer.Layer<Db | EmailService>;
 let mail: ReturnType<typeof makeLogEmailLive>;
 let auth: ReturnType<typeof createAuthService>;
+const ceremonyStores = createDefaultCeremonyStores();
 const graph = createGraphService();
 const org = createOrganisationService({ heldHandleDigest: makeHeldHandleDigest(undefined) });
 
@@ -79,7 +84,7 @@ beforeAll(async () => {
   hold = held.hold;
   mail = makeLogEmailLive();
   layer = Layer.merge(Layer.succeed(Db, { db: held.db }), mail.layer);
-  auth = createAuthService(await makeTestAuthConfig());
+  auth = createAuthService({ ...(await makeTestAuthConfig()), ceremonyStores });
 });
 
 afterAll(async () => {
@@ -89,7 +94,7 @@ afterAll(async () => {
 describe("email change on D1", () => {
   it("commits one of two changes that each counted one on record, and refuses the other", async () => {
     const profile = await run(auth.registerProfile("ec-d1@example.com", "ecd1"));
-    const nowSec = Math.floor(Date.now() / 1000);
+    const nowSec = toEpochSeconds(now());
     await db.insert(emailChanges).values({
       id: "ech_d1_seed",
       accountId: profile.accountId,
@@ -99,6 +104,30 @@ describe("email change on D1", () => {
     });
     const tokenA = await run(mintStepUpToken(auth, profile.accountId, "otp", "email_change"));
     const tokenB = await run(mintStepUpToken(auth, profile.accountId, "otp", "email_change"));
+
+    const codes = async () =>
+      (await db.select({ id: oauthAuthorizationCodes.id }).from(oauthAuthorizationCodes)).map(
+        (row) => row.id,
+      );
+    const mintCode = (id: string) =>
+      db.insert(oauthAuthorizationCodes).values({
+        id,
+        clientId: "cid_d1",
+        accountId: profile.accountId,
+        profileId: profile.id,
+        redirectUri: "https://app.test/callback",
+        scope: "openid",
+        codeChallenge: "challenge",
+        nonce: null,
+        authTime: nowSec,
+        expiresAt: nowSec + 60,
+        createdAt: nowSec,
+      });
+    const told: string[] = [];
+    const tell = (change: string) => (accountId: string) =>
+      Effect.sync(() => {
+        told.push(`${change} ${accountId}`);
+      });
 
     const requestA = await confirmed(profile.accountId, "ec-d1-a@example.com");
     const commitA = hold(/^update "accounts" set "email"/);
@@ -110,10 +139,13 @@ describe("email change on D1", () => {
         requestA.claimSecret,
         tokenA,
         NO_LIVE_SESSION,
+        undefined,
+        tell("a"),
       ),
     );
     await commitA.reached;
 
+    await mintCode("code_before_b");
     const requestB = await confirmed(profile.accountId, "ec-d1-b@example.com");
     const b = await run(
       auth.completeEmailChange(
@@ -123,13 +155,19 @@ describe("email change on D1", () => {
         requestB.claimSecret,
         tokenB,
         NO_LIVE_SESSION,
+        undefined,
+        tell("b"),
       ),
     );
     expect(b.email).toBe("ec-d1-b@example.com");
+    expect(await codes()).toEqual([]);
+    await mintCode("code_after_b");
 
     commitA.release();
     const outcome = await a;
     expect(outcome._tag).toBe("Failure");
+    expect(await codes()).toEqual(["code_after_b"]);
+    expect(told).toEqual([`b ${profile.accountId}`]);
     if (outcome._tag === "Failure")
       expect(String(outcome.failure.message)).toMatch(/limit reached/i);
 
@@ -219,6 +257,41 @@ describe("email change on D1", () => {
     expect(notices.map((e) => e.to)).toEqual(["ec-d1-stale@example.com"]);
   });
 
+  it("a batch that meets its own change already on record is answered as that change", async () => {
+    const [OLD, NEW] = ["ec-d1-late@example.com", "ec-d1-late-new@example.com"] as const;
+    const profile = await run(auth.registerProfile(OLD, "ecd1late"));
+    const token = await run(mintStepUpToken(auth, profile.accountId, "otp", "email_change"));
+    const request = await confirmed(profile.accountId, NEW);
+    const commit = hold(/^update "accounts" set "email"/);
+    const completing = outcomeOf(
+      settle(
+        auth.completeEmailChange(
+          profile.accountId,
+          profile.id,
+          request.requestId,
+          request.claimSecret,
+          token,
+          NO_LIVE_SESSION,
+        ),
+      ),
+    );
+    await commit.reached;
+    const entry = await ceremonyStores.emailLinks.get(request.requestId);
+    await db.insert(emailChanges).values({
+      id: entry!.claim!.eventId!,
+      accountId: profile.accountId,
+      previousEmail: OLD,
+      newEmail: NEW,
+      completedAt: toEpochSeconds(now()),
+    });
+    await db.update(accounts).set({ email: NEW }).where(eq(accounts.id, profile.accountId));
+    commit.release();
+
+    expect(await completing).toMatchObject({ _tag: "Success", success: { email: NEW } });
+    const notices = mail.recorded().filter((e) => e.template === "email-changed" && e.to === OLD);
+    expect(notices).toHaveLength(1);
+  });
+
   it("rolls the change back with its security event, and mails no notice", async () => {
     const profile = await run(auth.registerProfile("ec-d1-roll@example.com", "ecd1roll"));
     const token = await run(mintStepUpToken(auth, profile.accountId, "otp", "email_change"));
@@ -284,7 +357,7 @@ describe("security-event acknowledgements on D1", () => {
       id: "sev_d1d1d1d1d1d1",
       accountId: profile.accountId,
       kind: "email_changed",
-      createdAt: Math.floor(Date.now() / 1000) - 60,
+      createdAt: toEpochSeconds(now()) - 60,
       acknowledgedAt: null,
     });
     const rest = await run(mintStepUpToken(auth, profile.accountId, "otp", "security_event_ack"));
@@ -327,8 +400,8 @@ describe("sign-up finish on D1", () => {
     await db.insert(handleHolds).values({
       handle: auth.heldHandleDigest("signupheldd1"),
       accountId: null,
-      releaseAt: Math.floor(Date.now() / 1000) + 86_400,
-      createdAt: Math.floor(Date.now() / 1000),
+      releaseAt: toEpochSeconds(now()) + 86_400,
+      createdAt: toEpochSeconds(now()),
     });
 
     const done = await run(settle(auth.registrationStatus(begun.requestId, begun.claimSecret)));
@@ -353,7 +426,7 @@ describe("graph and organisation writes on D1", () => {
       .from(connections)
       .where(and(eq(connections.requesterId, alice!.id), eq(connections.addresseeId, bob!.id)));
     expect(sent?.status).toBe("pending");
-    expect(sent!.createdAt.getTime()).toBeGreaterThan(Date.now() - 60_000);
+    expect(sent!.createdAt.getTime()).toBeGreaterThan(now().epochMilliseconds - 60_000);
     await run(graph.acceptConnection(bob!.id, alice!.id));
     expect(await run(graph.getConnectionStatus(alice!.id, bob!.id))).toBe("connected");
     await run(graph.removeConnection(alice!.id, bob!.id));
@@ -384,7 +457,7 @@ describe("graph and organisation writes on D1", () => {
         ),
       );
     expect(membership?.role).toBe("member");
-    expect(membership!.createdAt.getTime()).toBeGreaterThan(Date.now() - 60_000);
+    expect(membership!.createdAt.getTime()).toBeGreaterThan(now().epochMilliseconds - 60_000);
     await run(org.updateMemberRole(organisation.id, alice!.id, bob!.id, "admin"));
     expect(await run(org.getMemberRole(organisation.id, bob!.id))).toBe("admin");
     await run(org.updateOrganisation(organisation.id, bob!.id, { name: "Renamed" }));
@@ -486,7 +559,7 @@ describe("organisation invites on D1", () => {
     await run(org.inviteMember(declined.id, alice!.id, bob!.id, "member"));
     await db
       .update(organisations)
-      .set({ ownerInheritedAt: Math.floor(Date.now() / 1000) })
+      .set({ ownerInheritedAt: toEpochSeconds(now()) })
       .where(eq(organisations.id, declined.id));
     expect((await run(org.declineOwnership("d1ddecl", alice!.id))).outcome).toBe("deleted");
     expect(await run(org.getOrganisationByHandle("d1ddecl"))).toBeNull();
@@ -583,7 +656,9 @@ describe("erasure cancel and purge on D1", () => {
     const batch = hold(/^delete from "deletion_jobs"/);
     const cancel = outcomeOf(cancelErasure(accountId));
     await batch.reached;
-    await run(runFanOutRetrySweep({ nowMs: pastWindowMs, config }));
+    await run(
+      runFanOutRetrySweep({ now: Temporal.Instant.fromEpochMilliseconds(pastWindowMs), config }),
+    );
     expect(purgesOf(accountId)).toBe(3);
     batch.release();
 
@@ -597,7 +672,9 @@ describe("erasure cancel and purge on D1", () => {
     const { accountId, pastWindowMs } = await scheduled("ced1first");
 
     const claim = hold(/^update "deletion_jobs" set "purge_started_at"/);
-    const sweep = run(runFanOutRetrySweep({ nowMs: pastWindowMs, config }));
+    const sweep = run(
+      runFanOutRetrySweep({ now: Temporal.Instant.fromEpochMilliseconds(pastWindowMs), config }),
+    );
     await claim.reached;
     expect(await run(cancelErasure(accountId))).toEqual({ cancelled: true });
     claim.release();
@@ -612,7 +689,9 @@ describe("erasure cancel and purge on D1", () => {
     const { accountId, pastWindowMs } = await scheduled("ced1heldfirst");
 
     const claim = hold(/^update "deletion_jobs" set "purge_started_at"/);
-    const sweep = run(runFanOutRetrySweep({ nowMs: pastWindowMs, config }));
+    const sweep = run(
+      runFanOutRetrySweep({ now: Temporal.Instant.fromEpochMilliseconds(pastWindowMs), config }),
+    );
     await claim.reached;
     await db
       .update(deletionJobs)

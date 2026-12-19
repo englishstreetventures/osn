@@ -15,7 +15,11 @@ compatibility_date = "2025-03-01"
 # module evaluation — so a config parsed at module top level still sees nothing.
 # See src/observability.ts (lazy `Layer.suspend`) and the `OSN_ENV` binding read
 # in src/index.ts.
-compatibility_flags = ["nodejs_compat", "nodejs_compat_populate_process_env"]
+# `temporal` gives the Worker the `Temporal` global, which workerd turns on by
+# default only from compatibility_date 2026-12-01. Code reaches it through
+# `@shared/temporal` (wiki/shared/dates-and-times.md); drop the flag when the
+# date reaches 2026-12-01.
+compatibility_flags = ["nodejs_compat", "nodejs_compat_populate_process_env", "temporal"]
 
 # Refuse to publish the top-level (env-less) config to a *.workers.dev URL. This
 # block carries the PRODUCTION D1 binding but a local security posture
@@ -86,9 +90,10 @@ CIRE_OIDC_CLIENT_ID = "cid_cire"
 ZAP_API_URL = "http://localhost:3002"
 # Internal back-channel organiser-session revoke endpoint
 # (POST /internal/revoke-organiser-sessions). osn-api presents this shared
-# secret as `Authorization: Bearer` when an account signs out everywhere else or
-# revokes cire's connection, so the cire organiser session ends then instead of
-# waiting out its 7-day TTL. NEVER a committed var — locally put
+# secret as `Authorization: Bearer` when an account signs out everywhere else,
+# revokes cire's connection, changes its email, disowns a recovery, deletes a
+# profile or asks for its deletion, so the cire organiser session ends then instead of waiting out
+# its 7-day TTL. NEVER a committed var — locally put
 # CIRE_INTERNAL_REVOKE_SECRET in `.dev.vars` (gitignored); in a deployed tier use
 # `wrangler secret put CIRE_INTERNAL_REVOKE_SECRET`. Absent, or shorter than 32
 # characters ⇒ the endpoint is disabled (503). The SAME value must be
@@ -102,6 +107,15 @@ ZAP_API_URL = "http://localhost:3002"
 # fixed local key when unset. Required on every deployed tier
 # (shared/infra/src/secrets/inventory.ts). Absent or shorter ⇒ the
 # payout-holder email goes to every owner and no mark is read or written.
+#
+# CIRE_GUEST_LINK_SECRET — seals the unsubscribe and confirm links in emails
+# to a wedding's guests, and tags a mailbox in the day's count of confirmation
+# emails (src/lib/guest-comms-links.ts). A SECRET of at least 32
+# characters, held by cire-api alone: on production
+# `wrangler secret put CIRE_GUEST_LINK_SECRET`, on dev the `dev` Environment
+# secret the cire stack uploads; locally the Bun dev server uses a fixed local
+# key when unset. Optional on every deployed tier. Absent or shorter ⇒
+# the /api/guest-comms/* links answer 503 and no guest email is sent.
 #
 # OSN_ARC_KID_SECRET — the secret osn-api keys the MAC on its ARC key ids with
 # for that alone. A SECRET, the SAME value osn-api holds: locally in
@@ -142,55 +156,39 @@ ZAP_API_URL = "http://localhost:3002"
 # tier here sets it. See wiki/shared/email.md.
 #
 # BILLING_HTTP_URL and CIRE_LOCAL_VENDOR_CHAT — NEVER set on a tier. Both are
-# read only by src/local.ts, the Bun dev server, for the E2E suite's stand-ins:
-# the first answers the BILLING binding over HTTP from a loopback origin
+# read only by src/local.ts, the Bun dev server, for the E2E suite and the
+# devloop: the first answers the BILLING binding over HTTP from a local billing
+# Worker on a loopback or *.localhost origin
 # (src/lib/local-billing.ts); the second, `true`, builds vendor chat against
 # ZAP_API_URL. A deployed tier binds BILLING as a service binding (cire/infra)
 # and builds vendor chat in src/index.ts. The secret inventory forbids both.
 
 # ── Stripe (KEY-OPTIONAL throughout) ─────────────────────────────────────────
-# TWO relationships with Stripe, and they are opposites. Keeping them apart is
-# the point of everything below.
+# Cire-api's Stripe values serve GIFTS alone, which are Connect. The couple are
+# the merchant of record: a contribution is a DIRECT charge on their own
+# connected account, so the money goes from the guest's card to their bank and
+# cire never holds it. Holding gift funds, even in transit, is money
+# transmission — this is the line that keeps the platform on the right side of
+# it.
 #
-# GIFTS are Connect. The couple are the merchant of record: a contribution is a
-# DIRECT charge on their own connected account, so the money goes from the
-# guest's card to their bank and cire never holds it. Holding gift funds, even
-# in transit, is money transmission — this is the line that keeps the platform
-# on the right side of it.
+# WEDDING UPGRADES are sold by the billing Worker, through the BILLING binding,
+# and need no Stripe value here.
 #
-# UPGRADES are a platform checkout. When a host buys a locked module, cire IS
-# the merchant and the charge is the platform's own. That is a different
-# relationship with different obligations, and it is why the two have separate
-# endpoints rather than one route with a branch: a Stripe endpoint is scoped
-# either to the platform or to connected accounts, they carry different signing
-# secrets, and a verifier holds exactly one.
-#
-# STRIPE_SECRET_KEY UNSET ⇒ neither the organiser Connect routes nor the upgrade
-# routes are mounted, so a deployment with no Stripe account has no payment
-# surface at all rather than one that 500s. The portal does not probe for this:
-# it shows the Money-gifts section on every deployment, and on one with no key
-# its Connect button gets a 404, which it reports as the toast "Money gifts
-# aren't available on this site yet."
+# STRIPE_SECRET_KEY UNSET ⇒ the organiser Connect routes are not mounted, so a
+# deployment with no Stripe account has no gift payment surface at all rather
+# than one that 500s. The portal does not probe for this: it shows the
+# Money-gifts section on every deployment, and on one with no key its Connect
+# button gets a 404, which it reports as the toast "Money gifts aren't
+# available on this site yet."
 # STRIPE_WEBHOOK_SECRET UNSET ⇒ /api/stripe/webhook does not exist (gifts).
-# STRIPE_PLATFORM_WEBHOOK_SECRET UNSET ⇒ /api/stripe/platform-webhook does not
-# exist (upgrades), and nor do the upgrade routes: nothing else moves a purchase
-# off `pending`, so no tier is sold where none could be granted. With the key and
-# a STRIPE_UPGRADE_PRICE_* set, the Worker logs "upgrades disabled:
-# STRIPE_SECRET_KEY is set without STRIPE_PLATFORM_WEBHOOK_SECRET" when it builds
-# the app.
-# Nothing else authenticates either endpoint — the signature IS the
-# authentication — so without a signing secret neither may be reachable.
+# Nothing else authenticates that endpoint — the signature IS the
+# authentication — so without its signing secret it may not be reachable.
 #
 #   bunx wrangler secret put STRIPE_SECRET_KEY --env production
 #   bunx wrangler secret put STRIPE_WEBHOOK_SECRET --env production
-#   bunx wrangler secret put STRIPE_PLATFORM_WEBHOOK_SECRET --env production
 #
-# All three are SECRETS, never [vars]: the API key can move money, and a signing
-# secret is what stops anyone else's body being believed. The two webhook
-# secrets come from DIFFERENT endpoints in the Stripe dashboard; reusing one for
-# both means every delivery to the other is refused. A deployed tier holding one
-# value in both mounts no upgrade route and logs "upgrades disabled:
-# STRIPE_PLATFORM_WEBHOOK_SECRET is the same value as STRIPE_WEBHOOK_SECRET".
+# Both are SECRETS, never [vars]: the API key can move money, and a signing
+# secret is what stops anyone else's body being believed.
 #
 # STRIPE_CONNECT_CLIENT_ID — the platform's Stripe Connect OAuth client id
 # (`ca_…`), from Settings → Connect → Onboarding options → OAuth. With it, the
@@ -211,14 +209,11 @@ ZAP_API_URL = "http://localhost:3002"
 # than something a couple can change later.
 # STRIPE_ACCOUNT_COUNTRY = "AU"
 #
-# STRIPE_UPGRADE_PRICE_* are ordinary vars too — Price ids, not secrets. A plan
-# tier with no Price id here is NOT FOR SALE in that deployment: absent from the
-# catalogue, 404 from the checkout route. CRIMSON_FROM_GOLD is a second Price on
-# the Crimson product, charged to a wedding already on Gold; unset, a Gold
-# wedding is not offered Crimson at all. Absent configuration never means free. The AMOUNT
-# lives at Stripe and is read back from it, so changing what an upgrade costs is
-# a dashboard change plus a var rather than a deploy, and no price is duplicated
-# here to drift from what customers are charged.
+# WEDDING_UPGRADES_ENABLED = "true" lets owners buy a tier: the catalogue lists
+# the billing Worker's products and the start opens its page. Any other value,
+# or none, sells nothing, while a payment already made still settles. Products
+# and prices live in the billing Worker (cire/billing/src/products.ts), not
+# here. Only the dev tier sets it; production has no BILLING binding.
 # Named envs inherit NO vars, so each tier below declares its own.
 
 # ── GrowthBook feature flags (KEY-OPTIONAL) ──────────────────────────────────
@@ -443,12 +438,21 @@ ZAP_API_URL = "https://zap.cireweddings.com"
 #   bunx wrangler secret put CIRE_OPERATOR_ERASURE_SECRET --env production
 #   bunx wrangler secret delete CIRE_OPERATOR_ERASURE_SECRET --env production
 # Absent or shorter than 32 characters ⇒ the route answers 503.
+# The operator's replay of the deletion records after a restore of cire-db
+# (POST /internal/deletion-records/replay) takes a bearer the operator puts for
+# one run and deletes after (wiki/compliance/backup-dr.md):
+#   bunx wrangler secret put CIRE_DELETION_REPLAY_SECRET --env production
+#   bunx wrangler secret delete CIRE_DELETION_REPLAY_SECRET --env production
+# Absent or shorter than 32 characters ⇒ the route answers 501.
 # The ARC key-id secret (see the top-level [vars] note), the value osn-api and
 # zap-api hold, required before any release deploys cire-api:
 #   bunx wrangler secret put OSN_ARC_KID_SECRET --env production
 # The owner-notice mark key (see the top-level [vars] note), required before
 # any release deploys cire-api:
 #   bunx wrangler secret put CIRE_OWNER_NOTICE_MARK_SECRET --env production
+# The guest email link key (see the top-level [vars] note). Optional; absent ⇒
+# no guest email is sent:
+#   bunx wrangler secret put CIRE_GUEST_LINK_SECRET --env production
 # Operator address for the daily vendor-claim reminder (secret, see the
 # top-level [vars] note). Absent ⇒ no reminder, only the cron's log line:
 #   bunx wrangler secret put CIRE_OPS_EMAIL --env production
@@ -467,14 +471,6 @@ CIRE_R2_RECONCILE_DISABLED = "false"
 # first-class organiser who creates their own weddings via
 # POST /api/organiser/weddings, with per-wedding access scoped by
 # weddingOwner()/weddingMember() — there is no global boot gate or seeded owner.
-# Self-serve upgrade prices — LIVE-mode Price ids here, test-mode ones in the
-# dev tier. A test id in production fails at checkout. Unset ⇒ nothing is for
-# sale: the catalogue is empty and every checkout 404s, so the locked modules
-# keep offering an upgrade nobody can complete. Setting these is part of
-# turning the feature on.
-# STRIPE_UPGRADE_PRICE_GOLD = "price_..."
-# STRIPE_UPGRADE_PRICE_CRIMSON = "price_..."
-# STRIPE_UPGRADE_PRICE_CRIMSON_FROM_GOLD = "price_..."
 
 # Mirror of the top-level [triggers] block — named environments do NOT inherit
 # it, so without this the daily expired-session sweep would be registered only on

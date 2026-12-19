@@ -1,10 +1,12 @@
 import { accounts, deletionJobs, handleHolds, users } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/sqlite-core";
 import { Effect, Layer } from "effect";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
+import { fromEpochSeconds, toDbDate } from "../../src/lib/clock";
 import { handleArms, makeHeldHandleDigest } from "../../src/lib/handle-hold";
 import { _resetOutboundKeyForTests } from "../../src/lib/outbound-arc";
 import {
@@ -98,7 +100,7 @@ async function world(): Promise<World> {
     w,
     Effect.gen(function* () {
       const { db } = yield* Db;
-      const now = new Date(START * 1_000);
+      const now = toDbDate(fromEpochSeconds(START));
       for (const [id, email] of [
         [accountId, "erased@example.com"],
         [claimantId, "claimant@example.com"],
@@ -252,13 +254,16 @@ async function applyToCode(w: World, e: Event): Promise<string | null> {
             ),
             absent: new Set(absent),
           },
-          nowMs: e.now * 1_000,
+          now: Temporal.Instant.fromEpochMilliseconds(e.now * 1_000),
         }),
       );
       return null;
     }
     case "sweep":
-      await run(w, runHardDeleteSweep({ nowMs: e.now * 1_000 }));
+      await run(
+        w,
+        runHardDeleteSweep({ now: Temporal.Instant.fromEpochMilliseconds(e.now * 1_000) }),
+      );
       return null;
     case "claim":
       return run(
@@ -266,7 +271,7 @@ async function applyToCode(w: World, e: Event): Promise<string | null> {
         Effect.gen(function* () {
           const { db } = yield* Db;
           const taken = yield* Effect.promise(() =>
-            unionAll(...handleArms(db, digest, HANDLE, e.now)),
+            unionAll(...handleArms(db, digest, HANDLE, fromEpochSeconds(e.now))),
           );
           if (taken.length > 0) return null;
           yield* Effect.promise(() =>
@@ -275,8 +280,8 @@ async function applyToCode(w: World, e: Event): Promise<string | null> {
               accountId: w.claimantId,
               handle: HANDLE,
               isDefault: true,
-              createdAt: new Date(e.now * 1_000),
-              updatedAt: new Date(e.now * 1_000),
+              createdAt: toDbDate(fromEpochSeconds(e.now)),
+              updatedAt: toDbDate(fromEpochSeconds(e.now)),
             }),
           );
           return null;
@@ -307,7 +312,7 @@ const toModel = (w: World, e: Event): AcctEv | HoldEv => {
 };
 
 async function expectModelAgrees(trace: ReadonlyArray<Event>): Promise<void> {
-  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
   try {
     const w = await world();
     for (const [i, e] of trace.entries()) {

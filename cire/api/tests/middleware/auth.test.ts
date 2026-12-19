@@ -12,7 +12,7 @@ import { sessionService } from "../../src/services/session";
 function buildApp(secureCookies = false) {
   const db = createDb(":memory:");
   seedDb(db);
-  const app = new Elysia({ aot: false })
+  const app = new Elysia()
     .use(sessionAuth(db, secureCookies))
     .get("/private", ({ familyId }) => ({ familyId }));
   return { app, db };

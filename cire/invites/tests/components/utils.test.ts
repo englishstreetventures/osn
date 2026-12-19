@@ -6,7 +6,7 @@ import {
   isValidRsvpSaveResponse,
   readAccountLink,
   readMember,
-  readMemberEmail,
+  readMemberMail,
 } from "../../src/components/utils";
 
 describe("isValidClaimResponse", () => {
@@ -45,7 +45,7 @@ describe("isValidClaimResponse", () => {
         status: "attending",
         dietary: "",
         dietaryPresets: ["vegetarian"],
-        dietaryConsentCurrent: true,
+        consentCurrent: true,
       },
     ],
   };
@@ -338,33 +338,33 @@ describe("isValidClaimResponse", () => {
 
     it("accepts a row carrying only one of them", () => {
       expect(isValidClaimResponse(wrap({ ...base, dietaryPresets: ["vegan"] }))).toBe(true);
-      expect(isValidClaimResponse(wrap({ ...base, dietaryConsentCurrent: true }))).toBe(true);
+      expect(isValidClaimResponse(wrap({ ...base, consentCurrent: true }))).toBe(true);
     });
 
     it("rejects dietaryPresets that is present but not an array of strings", () => {
       for (const dietaryPresets of ["vegetarian", [42], ["vegan", 42], null, {}]) {
-        expect(
-          isValidClaimResponse(wrap({ ...base, dietaryPresets, dietaryConsentCurrent: true })),
-        ).toBe(false);
+        expect(isValidClaimResponse(wrap({ ...base, dietaryPresets, consentCurrent: true }))).toBe(
+          false,
+        );
       }
     });
 
     it("accepts a preset key this build does not know", () => {
       expect(
         isValidClaimResponse(
-          wrap({ ...base, dietaryPresets: ["a_future_key"], dietaryConsentCurrent: true }),
+          wrap({ ...base, dietaryPresets: ["a_future_key"], consentCurrent: true }),
         ),
       ).toBe(true);
     });
 
-    it("rejects dietaryConsentCurrent that is present but not a boolean", () => {
-      for (const dietaryConsentCurrent of ["yes", 1, null]) {
-        expect(
-          isValidClaimResponse(wrap({ ...base, dietaryPresets: [], dietaryConsentCurrent })),
-        ).toBe(false);
+    it("rejects consentCurrent that is present but not a boolean", () => {
+      for (const consentCurrent of ["yes", 1, null]) {
+        expect(isValidClaimResponse(wrap({ ...base, dietaryPresets: [], consentCurrent }))).toBe(
+          false,
+        );
       }
       expect(
-        isValidClaimResponse(wrap({ ...base, dietaryPresets: [], dietaryConsentCurrent: false })),
+        isValidClaimResponse(wrap({ ...base, dietaryPresets: [], consentCurrent: false })),
       ).toBe(true);
     });
   });
@@ -473,7 +473,7 @@ describe("isValidRsvpSaveResponse", () => {
     status: "attending",
     dietary: "",
     dietaryPresets: ["vegan"],
-    dietaryConsentCurrent: true,
+    consentCurrent: true,
   };
 
   it("accepts rows the claim guard would accept", () => {
@@ -482,7 +482,7 @@ describe("isValidRsvpSaveResponse", () => {
   });
 
   it("accepts rows lacking the two dietary fields, as the claim guard does", () => {
-    const { dietaryPresets: _p, dietaryConsentCurrent: _c, ...bare } = row;
+    const { dietaryPresets: _p, consentCurrent: _c, ...bare } = row;
     expect(isValidRsvpSaveResponse({ rsvps: [bare] })).toBe(true);
   });
 
@@ -492,9 +492,7 @@ describe("isValidRsvpSaveResponse", () => {
     }
     expect(isValidRsvpSaveResponse({ rsvps: [{ ...row, dietaryPresets: "nuts" }] })).toBe(false);
     expect(isValidRsvpSaveResponse({ rsvps: [{ ...row, status: "yolo" }] })).toBe(false);
-    expect(isValidRsvpSaveResponse({ rsvps: [{ ...row, dietaryConsentCurrent: "yes" }] })).toBe(
-      false,
-    );
+    expect(isValidRsvpSaveResponse({ rsvps: [{ ...row, consentCurrent: "yes" }] })).toBe(false);
   });
 });
 
@@ -525,7 +523,7 @@ describe("readMember", () => {
   });
 });
 
-describe("readMemberEmail", () => {
+describe("readMemberMail", () => {
   const base = { publicId: "X", familyName: "Y", members: [], events: [], rsvps: [] };
   const email = { address: "cleo@example.test", source: "guest" };
 
@@ -538,21 +536,38 @@ describe("readMemberEmail", () => {
       { address: "cleo@example.test", source: "someone" },
     ]) {
       const result = { ...base, member: { guestId: "g-1", email: bad } };
-      expect(readMemberEmail(result)).toBeNull();
+      expect(readMemberMail(result)).toEqual({ email: null, delivery: null });
       expect(readMember(result)).toEqual({ guestId: "g-1" });
       expect(isValidClaimResponse(result)).toBe(true);
     }
   });
 
   it("reads the chosen member's address and who gave it", () => {
-    expect(readMemberEmail({ ...base, member: { guestId: "g-1", email } })).toEqual(email);
+    expect(readMemberMail({ ...base, member: { guestId: "g-1", email } }).email).toEqual(email);
     expect(
-      readMemberEmail({
+      readMemberMail({
         ...base,
         member: { guestId: "g-1", email: { ...email, source: "organiser_attested" } },
-      }),
+      }).email,
     ).toEqual({ ...email, source: "organiser_attested" });
-    expect(readMemberEmail({ ...base, member: null })).toBeNull();
+    for (const none of [null, { ...base }, { ...base, member: null }]) {
+      expect(readMemberMail(none)).toEqual({ email: null, delivery: null });
+    }
+  });
+
+  it("reads where their emails go, and nothing from a value this build does not know", () => {
+    const delivery = (value: unknown) =>
+      readMemberMail({ ...base, member: { guestId: "g-1", email, delivery: value } });
+    for (const known of ["account", "stopped", "unsubscribed"] as const) {
+      expect(delivery(known)).toEqual({ email, delivery: known });
+    }
+    for (const unknown of [undefined, null, 7, "post"]) {
+      expect(delivery(unknown)).toEqual({ email, delivery: null });
+    }
+    expect(readMemberMail({ ...base, member: { guestId: "g-1", delivery: "account" } })).toEqual({
+      email: null,
+      delivery: "account",
+    });
   });
 });
 

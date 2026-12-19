@@ -1,4 +1,5 @@
 import { it, expect, describe } from "@effect/vitest";
+import { Temporal } from "@shared/temporal";
 import { Effect, Logger } from "effect";
 import { beforeAll } from "vitest";
 
@@ -77,7 +78,10 @@ describe("runRotatedSessionSweep with a tier's cap", () => {
         [ROTATED_SESSION_SWEEP_CHUNK + 10, profile.accountId, nowMs - 1],
       );
 
-      const first = yield* runRotatedSessionSweep({ nowMs, maxChunks: 1 });
+      const first = yield* runRotatedSessionSweep({
+        now: Temporal.Instant.fromEpochMilliseconds(nowMs),
+        maxChunks: 1,
+      });
       expect(first.deleted).toBe(ROTATED_SESSION_SWEEP_CHUNK);
       expect(log.warnings()).toHaveLength(1);
       expect(log.warnings()[0]!.annotations).toEqual({
@@ -85,7 +89,10 @@ describe("runRotatedSessionSweep with a tier's cap", () => {
         deleted: ROTATED_SESSION_SWEEP_CHUNK,
       });
 
-      const second = yield* runRotatedSessionSweep({ nowMs, maxChunks: 1 });
+      const second = yield* runRotatedSessionSweep({
+        now: Temporal.Instant.fromEpochMilliseconds(nowMs),
+        maxChunks: 1,
+      });
       expect(second.deleted).toBe(10);
       expect(log.warnings()).toHaveLength(1);
     }).pipe(Effect.provide(db.layer), Effect.provide(log.layer));

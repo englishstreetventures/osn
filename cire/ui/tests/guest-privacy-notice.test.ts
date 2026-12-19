@@ -37,6 +37,7 @@ describe("guest privacy notice", () => {
     const why = body.slice(start, end).replace(/\s+/g, " ");
     expect(start).toBeGreaterThan(-1);
     for (const record of [
+      "Meal choices and answers to your hosts’ questions",
       "When your household’s replies changed",
       "Which of you sent each reply",
       "Where you sit",
@@ -44,6 +45,85 @@ describe("guest privacy notice", () => {
     ]) {
       expect(why).toContain(`<strong>${record}</strong>`);
     }
+  });
+
+  it("says how wedding emails are sent, stopped, started again and logged, and where a linked account's go", () => {
+    const flat = body.replace(/\s+/g, " ");
+    for (const text of [
+      "<strong>Resend</strong>, in the United States",
+      "We do not ask you to confirm an address before we send this wedding’s emails to it",
+      "Every email has a link to stop",
+      "we delete the address from every guest at the wedding who has it, in any spelling that we know reaches the same mailbox, unless the email went to a Musubi account. We keep a fingerprint of it, not the address itself",
+      "You can add the address again under “Wedding emails” on your invitation",
+      "Whoever adds it, the only email we then send there asks you to confirm that you want these emails, and we send no other unless you do",
+      "a record of each email",
+      "The wedding’s emails go to its email address instead",
+      "remove the link and link again, and we ask your account’s address to confirm",
+      "remove the link and save the address on your invitation again, and we ask that address",
+    ]) {
+      expect(flat).toMatch(phrase(text));
+    }
+  });
+
+  it("says how often an address is asked to confirm, and what starts that again", () => {
+    const flat = body.replace(/\s+/g, " ");
+    expect(flat).toMatch(phrase("three times at most, at least a week apart"));
+    expect(flat).toMatch(
+      phrase(
+        "That count starts again only when someone saves the address on an invitation, or links the Musubi account it belongs to",
+      ),
+    );
+  });
+
+  it("says who sees a linked account's address, on what basis it is mailed, and that a stop outlasts the link", () => {
+    const flat = body.replace(/\s+/g, " ");
+    for (const text of [
+      "Your hosts never see your Musubi account’s email address",
+      "The basis for using it is your hosts’ legitimate interest",
+      "still holds after you remove the link",
+      "Your hosts cannot remove the link",
+      "when you stop these emails, when you sign out everywhere or withdraw Cire’s access in Musubi",
+      "how often we asked a stopped address to confirm",
+      "We copy the address from your Musubi sign-in when you link, and when you sign in to Cire with the same Musubi profile, unless you have stopped these emails",
+      "If you stop the emails to your account, we tell your hosts that you stopped these emails, but not your account’s address. The stop link stops emails to the address that email was sent to, wherever it is on the guest list. It stops every email about this wedding to your account",
+      "If your invitation has a different address for you, it stays there, and we send nothing to it either. Another guest who has that address still gets their emails",
+      "If we hold no address for your account, we use the one on your invitation",
+      "they see only that your invitation is linked to an account. Your invitation does not show the address either",
+    ]) {
+      expect(flat).toMatch(phrase(text));
+    }
+  });
+
+  it("keeps what a guest comes to find about the emails in a section of its own", () => {
+    const start = body.indexOf("<Sub>Emails about the wedding</Sub>");
+    const end = body.indexOf("<Section>If a guest is bringing you</Section>");
+    expect(start).toBeGreaterThan(body.indexOf("Why it is used, and on what basis"));
+    expect(end).toBeGreaterThan(start);
+    const section = body.slice(start, end);
+    for (const lead of [
+      "The first email.",
+      "Stopping.",
+      "Starting again.",
+      "If you link a Musubi account.",
+    ]) {
+      expect(section).toContain(`<strong>${lead}</strong>`);
+    }
+    for (const paragraph of section.match(/<(p|li)>[\s\S]*?<\/\1>/g) ?? []) {
+      expect(paragraph.split(/\s+/).length).toBeLessThan(70);
+    }
+  });
+
+  it("says who on an invitation, and of the hosts, can see that emails to an address are stopped", () => {
+    expect(body).toMatch(
+      phrase(
+        "It also shows them if someone on your invitation stopped emails to that address, or if a stop link deleted it",
+      ),
+    );
+    expect(body).toMatch(
+      phrase(
+        "Your hosts see when a stop link was used for an address on their guest list, and are told so if they add it again, unless the link was in an email to a Musubi account.",
+      ),
+    );
   });
 
   it("claims no personal/household exemption from the Privacy Act", () => {
@@ -125,10 +205,12 @@ describe("guest privacy notice", () => {
 
   it("tells a person a guest brings that a host may record their reply, and on whose confirmation", () => {
     expect(body).toMatch(
-      phrase("One of your hosts may also record your RSVP and dietary requirements on your behalf"),
+      phrase(
+        "One of your hosts may also record your RSVP, dietary requirements, meal choice and answers on your behalf",
+      ),
     );
     expect(body).toMatch(
-      phrase("when they record your dietary requirements, what is stored is their confirmation"),
+      phrase("when they record any of the last three, what is stored is their confirmation"),
     );
   });
 
@@ -151,7 +233,7 @@ describe("guest privacy notice", () => {
     );
     expect(body).toMatch(
       phrase(
-        "When you remove your email address, or replace one your hosts added, it comes off your guest record at once",
+        "When you remove your email address, replace one your hosts added, or use the stop link in an email sent to it, the address comes off the guest list at once",
       ),
     );
     expect(body).toMatch(
@@ -159,11 +241,35 @@ describe("guest privacy notice", () => {
     );
     expect(body).toMatch(
       phrase(
-        "For an address you added yourself, the fingerprint applies to you alone: your hosts are told if they add it back for you",
+        "For an address you added and removed yourself, the fingerprint applies to you alone: your hosts are told if they add it back for you",
       ),
     );
-    expect(body).toMatch(phrase("names, RSVPs, dietary needs, email addresses — is deleted"));
+    expect(body).toMatch(
+      phrase(
+        "names, RSVPs, dietary needs, meal choices, answers to your hosts’ questions, email addresses — is deleted",
+      ),
+    );
     expect(body).toMatch(phrase("or to your email address being used"));
+  });
+
+  it("says a no removes a meal choice and answers, a maybe hides them from the hosts, and how to withdraw", () => {
+    expect(body).toMatch(
+      phrase("we delete your meal choice and your own answers for that event, whoever records it"),
+    );
+    expect(body).toMatch(
+      phrase(
+        "go once everyone in it who is invited to that event has said no, and no guest you bring is coming",
+      ),
+    );
+    expect(body).toMatch(
+      phrase("stop showing to your hosts, and your invitation still shows them to your household"),
+    );
+    expect(body).toMatch(
+      phrase(
+        "clearing the answer on your invitation, or by replying that you are not coming, while RSVPs are open, or by asking your hosts or us at any time",
+      ),
+    );
+    expect(body).not.toMatch(phrase("We keep them with your reply"));
   });
 
   it("says which site it means by the site", () => {
