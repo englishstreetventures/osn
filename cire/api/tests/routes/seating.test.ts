@@ -3275,6 +3275,163 @@ describe("seating — tables with a shape and a place", () => {
   });
 });
 
+describe("seating — arranging is counted, and a malformed arrangement refused", () => {
+  const featureBody = (kind: string) => ({
+    kind,
+    name: kind,
+    xCm: 300,
+    yCm: 300,
+    rotation: 0,
+    widthCm: 350,
+    lengthCm: 100,
+  });
+
+  it("counts a move as a move, a room change as a room change, and each feature write", async () => {
+    const { app, db } = setup();
+    const layout = (action: string) => counterValue(CIRE_METRICS.seatingLayoutWrite, { action });
+    const feature = (action: string) => counterValue(CIRE_METRICS.seatingFeatureWrite, { action });
+    const table = await createTable(app, REC, "Table 1");
+    const before = { move: await layout("move"), room: await layout("room") };
+    const moved = await req(app, "PATCH", layoutPath(PLAN[REC]!), EDITOR, {
+      tables: [{ id: table.id, xCm: 400, yCm: 300, rotation: 0, was: unplaced }],
+      features: [],
+    });
+    expect(moved.status).toBe(200);
+    expect({ move: await layout("move"), room: await layout("room") }).toEqual({
+      move: before.move + 1,
+      room: before.room,
+    });
+    const roomed = await req(app, "PATCH", layoutPath(PLAN[REC]!), EDITOR, {
+      room: { ratio: "3:2", widthCm: 1200, lengthCm: 800, was: ROOM_WAS },
+      tables: [],
+      features: [],
+    });
+    expect(roomed.status).toBe(200);
+    expect({ move: await layout("move"), room: await layout("room") }).toEqual({
+      move: before.move + 1,
+      room: before.room + 1,
+    });
+    const counts = async () => ({
+      create: await feature("create"),
+      rename: await feature("rename"),
+      remove: await feature("remove"),
+    });
+    const start = await counts();
+    const made = await req(app, "POST", featuresPath(PLAN[REC]!), EDITOR, featureBody("bar"));
+    const { feature: bar } = (await made.json()) as { feature: FeatureDto };
+    await req(app, "PATCH", featurePath(bar.id), EDITOR, { name: "Main bar" });
+    await req(app, "DELETE", featurePath(bar.id), EDITOR);
+    expect(await counts()).toEqual({
+      create: start.create + 1,
+      rename: start.rename + 1,
+      remove: start.remove + 1,
+    });
+    expect(rowsIn(db, seatingFeatures)).toBe(0);
+  });
+
+  it("counts a refusal for a full plan of features and for a table someone sits at", async () => {
+    const { app, db } = setup();
+    const refused = (reason: string) => counterValue(CIRE_METRICS.seatingWriteRefused, { reason });
+    for (let i = 0; i < MAX_FEATURES_PER_PLAN; i++) insertFeature(db, `sft_${i}`);
+    const full = await refused("feature_limit");
+    expect(
+      (await req(app, "POST", featuresPath(PLAN[REC]!), EDITOR, featureBody("bar"))).status,
+    ).toBe(409);
+    expect(await refused("feature_limit")).toBe(full + 1);
+    const table = await createTable(app, REC, "Table 1");
+    await req(app, "PUT", seatPath(REC, "g_ada"), EDITOR, { tableId: table.id });
+    const busy = await refused("table_not_empty");
+    expect((await req(app, "DELETE", `${tablePath(table.id)}?ifEmpty=1`, EDITOR)).status).toBe(409);
+    expect(await refused("table_not_empty")).toBe(busy + 1);
+  });
+
+  it("takes every feature kind and a round table by name", async () => {
+    const { app, db } = setup();
+    for (const kind of ["dance", "stage", "bar", "doors"]) {
+      const res = await req(app, "POST", featuresPath(PLAN[REC]!), EDITOR, featureBody(kind));
+      expect({ kind, status: res.status }).toEqual({ kind, status: 200 });
+    }
+    expect(
+      db
+        .select({ kind: seatingFeatures.kind })
+        .from(seatingFeatures)
+        .all()
+        .map((f) => f.kind)
+        .toSorted(),
+    ).toEqual(["bar", "dance", "doors", "stage"]);
+    const round = await req(app, "POST", tablesPath(REC), EDITOR, {
+      name: "Round",
+      capacity: 8,
+      kind: "round",
+    });
+    expect(round.status).toBe(200);
+    expect(((await round.json()) as { table: TableDto }).table.kind).toBe("round");
+  });
+
+  it("refuses a room with one side, and an arrangement that moves nothing", async () => {
+    const { app, db } = setup();
+    const before = layoutState(db);
+    for (const body of [
+      {
+        room: { ratio: "3:2", widthCm: 900, lengthCm: null, was: ROOM_WAS },
+        tables: [],
+        features: [],
+      },
+      {
+        room: { ratio: "3:2", widthCm: null, lengthCm: 900, was: ROOM_WAS },
+        tables: [],
+        features: [],
+      },
+      {
+        room: {
+          ratio: "3:2",
+          widthCm: 900,
+          lengthCm: 900,
+          was: { ratio: "3:2", widthCm: 900, lengthCm: null },
+        },
+        tables: [],
+        features: [],
+      },
+      { tables: [], features: [] },
+    ]) {
+      const res = await req(app, "PATCH", layoutPath(PLAN[REC]!), EDITOR, body);
+      expect({ body, status: res.status }).toEqual({ body, status: 400 });
+    }
+    expect(layoutState(db)).toEqual(before);
+  });
+
+  it("refuses a feature moved since as stale, counted, and a rename with no name", async () => {
+    const { app, db } = setup();
+    insertFeature(db, "sft_bar", { xCm: 500 });
+    const stale = () =>
+      counterValue(CIRE_METRICS.seatingWriteRefused, { reason: "seating_changed" });
+    const was = await stale();
+    const res = await req(app, "PATCH", layoutPath(PLAN[REC]!), EDITOR, {
+      tables: [],
+      features: [
+        {
+          id: "sft_bar",
+          xCm: 600,
+          yCm: 300,
+          rotation: 0,
+          widthCm: 350,
+          lengthCm: 100,
+          was: { xCm: 300, yCm: 300, rotation: 0, widthCm: 350, lengthCm: 100 },
+        },
+      ],
+    });
+    expect(res.status).toBe(409);
+    expect(await errorOf(res)).toBe("seating_changed");
+    expect(await stale()).toBe(was + 1);
+    expect(featureRow(db, "sft_bar")?.xCm).toBe(500);
+    const unnamed = await req(app, "PATCH", featurePath("sft_bar"), EDITOR, { name: " " });
+    expect(unnamed.status).toBe(400);
+    expect(featureRow(db, "sft_bar")?.name).toBe("Bar");
+    const gone = await req(app, "DELETE", featurePath("sft_bar"), EDITOR);
+    expect(await jsonBody(gone)).toEqual({ ok: true });
+  });
+});
+
 describe("seating — who may arrange the room", () => {
   const move = {
     tables: [{ id: "stb_x", xCm: 1, yCm: 1, rotation: 0, was: unplaced }],
