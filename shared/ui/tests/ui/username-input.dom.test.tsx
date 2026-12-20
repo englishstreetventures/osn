@@ -2,6 +2,7 @@ import { render, cleanup, screen, fireEvent } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
 import { describe, it, expect, afterEach, vi } from "vitest";
 
+import { ProfileHandleInput } from "../../src/ui/profile-handle-input";
 import { UsernameInput, type UsernameInputStatus } from "../../src/ui/username-input";
 
 function renderUsername(initial = "", status?: UsernameInputStatus, invalidMessage?: string) {
@@ -100,6 +101,44 @@ describe("UsernameInput", () => {
       input.getAttribute("spellcheck"),
       input.getAttribute("enterkeyhint"),
     ]).toEqual(["own", true, "hint", "false", "go"]);
+  });
+
+  it("class, size, fill and face draw the box and input as ProfileHandleInput draws them", () => {
+    render(() => (
+      <>
+        <UsernameInput
+          aria-label="username"
+          class="w-40"
+          size="touch"
+          fill="ink"
+          face="claim"
+          value=""
+          onInput={() => {}}
+        />
+        <ProfileHandleInput aria-label="handle" class="w-40" size="touch" fill="ink" face="claim" />
+      </>
+    ));
+    const username = screen.getByRole("textbox", { name: "username" });
+    const handle = screen.getByRole("textbox", { name: "handle" });
+    expect([username.parentElement!.className, username.className]).toEqual([
+      handle.parentElement!.className,
+      handle.className,
+    ]);
+  });
+
+  it("is a text field the browser fills with a saved username, unless the caller turns that off", () => {
+    render(() => (
+      <>
+        <UsernameInput aria-label="default" value="" onInput={() => {}} />
+        <UsernameInput aria-label="off" autocomplete="off" value="" onInput={() => {}} />
+      </>
+    ));
+    const input = (name: string) => screen.getByRole("textbox", { name });
+    expect([
+      input("default").getAttribute("type"),
+      input("default").getAttribute("autocomplete"),
+      input("off").getAttribute("autocomplete"),
+    ]).toEqual(["text", "username", "off"]);
   });
 
   it("a placeholder of one space is supplied when the caller gives none, and the caller's wins", () => {

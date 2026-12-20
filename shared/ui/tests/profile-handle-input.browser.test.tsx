@@ -16,9 +16,7 @@ const DANGER = "rgb(179, 36, 31)";
 
 const FILLS: ControlFill[] = ["ground", "ink"];
 
-type Rest = Omit<ProfileHandleInputProps, "value" | "onInput">;
-
-function Handle(props: Rest & { initial?: string }) {
+function Handle(props: ProfileHandleInputProps & { initial?: string }) {
   const [value, setValue] = createSignal(props.initial ?? "");
   return (
     <ProfileHandleInput
@@ -322,7 +320,7 @@ describe("the box", () => {
   });
 
   it.each(FILLS)(
-    "with the claim face on %s, gives the box a plain Input's edge, fill and sides, and the input its tracking",
+    "with the claim face on %s, gives the box a plain Input's edge, fill and sides, and the input its tracking and typing hints",
     (fill) => {
       render(() => (
         <>
@@ -341,6 +339,11 @@ describe("the box", () => {
         b.paddingLeft,
         getComputedStyle(input).letterSpacing,
       ]).toEqual([p.borderTopColor, p.backgroundColor, p.paddingLeft, p.letterSpacing]);
+      expect([input.spellcheck, input.getAttribute("autocorrect"), input.autocapitalize]).toEqual([
+        plain.spellcheck,
+        plain.getAttribute("autocorrect"),
+        plain.autocapitalize,
+      ]);
     },
   );
 
@@ -375,6 +378,20 @@ describe("a press on the box", () => {
     const { at, input } = parts();
     await userEvent.click(at);
     expect([document.activeElement === input, focused]).toEqual([true, 1]);
+  });
+
+  it("on the @ of a field whose type has no caret, such as email, focuses the input and throws nothing", async () => {
+    const thrown: unknown[] = [];
+    const onError = (e: ErrorEvent) => {
+      thrown.push(e.error);
+      e.preventDefault();
+    };
+    window.addEventListener("error", onError);
+    render(() => <Handle type="email" initial="a@b.co" aria-label="Handle" />);
+    const { at, input } = parts();
+    await userEvent.click(at);
+    window.removeEventListener("error", onError);
+    expect([document.activeElement === input, thrown]).toEqual([true, []]);
   });
 
   it("does not focus a disabled input on a forced click", async () => {

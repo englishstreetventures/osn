@@ -39,7 +39,7 @@ describe("ProfileHandleInput", () => {
         OSN handle <ProfileHandleInput />
       </label>
     ));
-    expect(screen.getByRole("textbox", { name: "OSN handle" })).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "OSN handle" }).tagName).toBe("INPUT");
   });
 
   it("wires Field the same as a plain Input", () => {
@@ -150,7 +150,7 @@ describe("ProfileHandleInput", () => {
     const [openAt, shutAt] = screen.getAllByText("@");
     expect(fireEvent.mouseDown(openAt!)).toBe(false);
     expect(document.activeElement).toBe(open);
-    fireEvent.mouseDown(shutAt!);
+    expect(fireEvent.mouseDown(shutAt!)).toBe(true);
     expect(document.activeElement).not.toBe(shut);
     expect(focused).toEqual(["open"]);
   });
