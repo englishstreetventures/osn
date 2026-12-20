@@ -1673,9 +1673,10 @@ test("cire-seating", async ({ page, flow, context }) => {
         );
       await page.getByRole("radio", { name: "Arrange room" }).click();
       await expect(page.locator("[data-arrange-bar]")).toBeVisible();
+      const long = onFloor(plan, hall.long);
+      await long.scrollIntoViewIfNeeded();
       const walls = (await plan.locator("[data-room]").boundingBox())!;
       const pxPerCm = walls.width / 1200;
-      const long = onFloor(plan, hall.long);
       const box = (await long.locator(":scope > rect").nth(1).boundingBox())!;
       const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
       const moved = layoutSaved();
@@ -1691,7 +1692,7 @@ test("cire-seating", async ({ page, flow, context }) => {
       const turned = layoutSaved();
       await page.keyboard.press("r");
       const turn = (await turned).status();
-      await expect(status).toHaveText(`Turned ${hall.long} to 15°.`);
+      await expect(status).toHaveText(`Turned ${hall.long} to 15°. No spacing problems.`);
 
       const undone = layoutSaved();
       await page.getByRole("button", { name: "Undo" }).click();
@@ -1702,6 +1703,7 @@ test("cire-seating", async ({ page, flow, context }) => {
       const redo = (await redone).status();
       await expect(status).toHaveText(`Redone: Turned ${hall.long}`);
 
+      await long.focus();
       await page.keyboard.press("Escape");
       const inspector = page.locator("[data-floor-inspector]");
       const resized = layoutSaved();
@@ -1924,8 +1926,8 @@ test("cire-seating", async ({ page, flow, context }) => {
     return (await main.locator("p").allTextContents()).join(" | ");
   });
   flow.check(
-    "an empty floor sends the organiser to List to add tables",
-    "No tables yet | Add tables in List, and they show here in the room.",
+    "an empty plan's floor offers Arrange room to add tables",
+    "3 : 2 room · not to scale | No tables yet. Choose Arrange room to add some.",
     emptyFloor,
   );
 
