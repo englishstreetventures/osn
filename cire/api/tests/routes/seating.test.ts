@@ -3122,6 +3122,9 @@ describe("seating — arranging the room", () => {
     const { app, db } = setup();
     const one = await createTable(app, REC, "Table 1");
     const two = await createTable(app, REC, "Table 2");
+    insertFeature(db, "sft_bar");
+    const atRest = { xCm: 300, yCm: 300, rotation: 0, widthCm: 350, lengthCm: 100 };
+    const moves = await counterValue(CIRE_METRICS.seatingLayoutWrite, { action: "move" });
     db.update(seatingTables)
       .set({ xCm: 100, yCm: 100, updatedAt: new Date(0) })
       .where(eq(seatingTables.id, two.id))
@@ -3137,10 +3140,11 @@ describe("seating — arranging the room", () => {
           was: { xCm: 100, yCm: 100, rotation: 0 },
         },
       ],
-      features: [],
+      features: [{ id: "sft_bar", ...atRest, was: atRest }],
     });
     expect(res.status).toBe(200);
     expect(tableRow(db, two.id)?.updatedAt).toEqual(new Date(0));
+    expect(await counterValue(CIRE_METRICS.seatingLayoutWrite, { action: "move" })).toBe(moves + 1);
   });
 
   it("pins an unplaced table and unpins a placed one", async () => {
@@ -3640,6 +3644,7 @@ describe("seating — several tables at once", () => {
   it("makes tables in the order sent, after the plan's last, with their shape and place", async () => {
     const { app, db } = setup();
     await createTable(app, REC, "Table 1");
+    const made = await counterValue(CIRE_METRICS.seatingTableWrite, { action: "create" });
     const res = await req(app, "POST", bulkPath(PLAN[REC]!), EDITOR, {
       tables: [
         { name: "Round", capacity: 10 },
@@ -3691,7 +3696,8 @@ describe("seating — several tables at once", () => {
         weddingId: W,
       });
     }
-    expect(tableRow(db, tables[1]!.id)?.seatsA).toBe(5);
+    expect(tables.map((t) => tableRow(db, t.id)?.seatsA)).toEqual([null, 5, null]);
+    expect(await counterValue(CIRE_METRICS.seatingTableWrite, { action: "create" })).toBe(made + 3);
   });
 
   it("refuses a list that does not all fit in the plan, and makes none of it", async () => {
@@ -3755,6 +3761,14 @@ describe("seating — several tables at once", () => {
     expect(tableRow(db, other.id)).toBeDefined();
     expect(seatsOf(db, REC)).toEqual([{ tableId: seated.id, guestId: "g_ada" }]);
     expect(await busy()).toBe(was + 1);
+    const another = await createTable(app, REC, "Another");
+    const removedCount = await counterValue(CIRE_METRICS.seatingTableWrite, { action: "remove" });
+    const all = await req(app, "DELETE", bulkDeletePath(PLAN[REC]!, [another.id]), EDITOR);
+    expect(await jsonBody(all)).toEqual({ removed: [another.id], kept: [] });
+    expect(await busy()).toBe(was + 1);
+    expect(await counterValue(CIRE_METRICS.seatingTableWrite, { action: "remove" })).toBe(
+      removedCount + 1,
+    );
   });
 
   it("refuses a delete without ifEmpty=1 or with a bad list, and at another wedding's plan", async () => {
