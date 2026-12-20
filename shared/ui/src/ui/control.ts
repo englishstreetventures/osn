@@ -52,6 +52,7 @@ const SHUT =
 const GROUND_BODY =
   "base:border-ui-hairline-strong base:bg-ui-ground base:text-ui-ink base:ring-offset-ui-ground";
 
+// WARNING: profile-handle-input.tsx's MUTED.ground repeats this colour; change both together.
 const GROUND_PLACEHOLDER = "base:placeholder:text-ui-ink-secondary";
 
 const GROUND_HEAD = `${GROUND_BODY} ${GROUND_PLACEHOLDER}`;
@@ -74,6 +75,7 @@ const GROUND_BOX =
 
 const INK_BODY = "base:border-ui-ink/55 base:bg-ui-ink/4.5 base:text-ui-ink";
 
+// WARNING: profile-handle-input.tsx's MUTED.ink repeats this colour; change both together.
 const INK_PLACEHOLDER =
   "base:placeholder:text-[color:color-mix(in_oklab,var(--ui-ink-secondary),var(--ui-ink)_15%)]";
 

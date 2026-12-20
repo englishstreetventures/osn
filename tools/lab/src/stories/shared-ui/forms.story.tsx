@@ -91,7 +91,7 @@ const INK_GROUNDS = [
   { name: "garden · coloured", ground: "oklch(93.5% 0.021 25)", ink: "oklch(30% 0.052 350)" },
 ] as const;
 
-const USERNAME_FRAMES = [
+const HANDLE_FRAMES = [
   { name: "ground · rounded", fill: "ground", style: {} },
   { name: "ground · pill", fill: "ground", style: { "--ui-radius-field": "9999px" } },
   {
@@ -137,7 +137,7 @@ export const Username: Story<UsernameArgs> = {
   },
   render: (args) => (
     <div class="flex flex-wrap items-start gap-6">
-      {USERNAME_FRAMES.map((frame) => {
+      {HANDLE_FRAMES.map((frame) => {
         const [empty, setEmpty] = createSignal("");
         const [filled, setFilled] = createSignal("flora212");
         return (
@@ -178,7 +178,7 @@ export const Username: Story<UsernameArgs> = {
  */
 export const ProfileHandle = () => (
   <div class="flex flex-wrap items-start gap-6">
-    {USERNAME_FRAMES.map((frame, i) => {
+    {HANDLE_FRAMES.map((frame, i) => {
       const [value, setValue] = createSignal("flora212");
       const [query, setQuery] = createSignal("");
       return (

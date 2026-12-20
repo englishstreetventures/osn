@@ -28,9 +28,11 @@ interface UsernameInputProps extends Omit<InputProps, "value" | "onInput" | "cla
  * "@" and the checking/available/taken/invalid states look and behave the same
  * on every form that asks for one.
  *
- * The "@" is `aria-hidden` and never part of the value. Every prop but
- * `class`, `size`, `fill` and `face`, which reach the box, lands on the
- * `<input>`, the caller's `ref` included.
+ * The "@" is `aria-hidden` and never part of the value. `class`, `size`,
+ * `fill` and `face` reach the box; `value` sets the input's value, `onInput`
+ * receives its new value, and `status` and `invalidMessage` draw the lines
+ * under the box. Every other prop lands on the `<input>`, the caller's `ref`
+ * included.
  */
 const UsernameInput: Component<UsernameInputProps> = (props) => {
   const others = omit(

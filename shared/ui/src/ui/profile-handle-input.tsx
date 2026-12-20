@@ -9,7 +9,7 @@ const MUTED = {
   ink: "base:group-has-[input:placeholder-shown]/handle:text-[color:color-mix(in_oklab,var(--ui-ink-secondary),var(--ui-ink)_15%)]",
 } satisfies Readonly<Record<ControlFill, string>>;
 
-const AT =
+const AT_FADE =
   "base:shrink-0 base:transition-[color] " +
   "base:duration-[var(--dur-fast,var(--ui-dur-fast))] base:ease-(--ui-ease-out) " +
   "base:motion-reduce:transition-none";
@@ -25,10 +25,7 @@ function pressBox(event: MouseEvent & { currentTarget: HTMLDivElement }) {
   input.setSelectionRange(caret, caret);
 }
 
-/**
- * The props of {@link ProfileHandleInput}: those of `Input`. `class`, `size`,
- * `fill` and `face` reach the box; every other prop lands on the `<input>`.
- */
+/** The props of {@link ProfileHandleInput}: those of `Input`. */
 export type ProfileHandleInputProps = InputProps;
 
 /**
@@ -48,6 +45,9 @@ export type ProfileHandleInputProps = InputProps;
  * the `<input>` — the caller's `ref`, `role` and `aria-*` included, so the input
  * can be a combobox. The value never carries the "@": it is `aria-hidden`
  * decoration that cannot be deleted or pasted over.
+ *
+ * The `claim` and `amount` faces centre the text, so the "@" no longer sits
+ * against it; handle fields use `text` or `code`.
  */
 export function ProfileHandleInput(props: ProfileHandleInputProps) {
   const rest = omit(props, "class", "size", "face", "fill", "placeholder");
@@ -56,7 +56,7 @@ export function ProfileHandleInput(props: ProfileHandleInputProps) {
       class={`group/handle base:cursor-text ${controlBoxClass(props.size, clsx(props.class), props.face, props.fill)}`}
       onMouseDown={pressBox}
     >
-      <span class={`${AT} ${MUTED[props.fill ?? "ground"]}`} aria-hidden="true">
+      <span class={`${AT_FADE} ${MUTED[props.fill ?? "ground"]}`} aria-hidden="true">
         @
       </span>
       <input
