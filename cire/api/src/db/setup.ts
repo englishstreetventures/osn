@@ -816,6 +816,14 @@ CREATE TABLE IF NOT EXISTS seating_copy_budget (
   PRIMARY KEY (day, wedding_id)
 );
 CREATE INDEX IF NOT EXISTS seating_copy_budget_wedding_idx ON seating_copy_budget(wedding_id);
+CREATE TABLE IF NOT EXISTS seating_layout_budget (
+  wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,
+  day TEXT NOT NULL,
+  spent INTEGER NOT NULL DEFAULT 0,
+  write_token TEXT,
+  PRIMARY KEY (day, wedding_id)
+);
+CREATE INDEX IF NOT EXISTS seating_layout_budget_wedding_idx ON seating_layout_budget(wedding_id);
 CREATE TABLE IF NOT EXISTS seating_features (
   id TEXT PRIMARY KEY NOT NULL,
   wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,
