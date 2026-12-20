@@ -101,6 +101,8 @@ be used as a class somewhere too, which means the invite preview works by luck;
 | `--warn-mark`, `--warn-mark-ink`                | the warning toast's triangle and its "!": the fill **≥ 3:1** on `--surface-raised`, the "!" **≥ 4.5:1** on the fill. Dark takes `--warn`; light an amber, `oklch(63% 0.135 70)` (3.13:1), since `--warn` reads brown as a fill that small (the owner's call, englishstreetventures/osn#2644), with `--on-gold`'s ink for the "!" (4.60:1) |
 | `--focus`                                       | the focus ring                                                      |
 | `--inner-lip`, `--elev-1`, `--elev-2`           | depth                                                               |
+| `--lift-ink`                                    | `--elev-2`'s shadow colour alone, for the seating floor's SVG drop shadow while an item is dragged (§The floor plan) |
+| `--floor-flag`                                  | the seating floor's spacing outlines in Arrange room: `--warn-mark` in dark, `--warn` in light (10.44:1 and 4.98:1 on `--surface-sunk`; the owner's choice, 2026-12-20) |
 | `--glass-edge`, `--glass-ring`                  | the chosen glass's lit inner edge and its outer ring: the ring is the hairline at 0.5px in dark and `--gold-ink` at 80% and 1px in light (the owner's choice on #2371), **≥ 3:1** on the track there (§7, `SegmentedTabs`) |
 | `--pill-ground`                                 | the ground a non-primary pill sits on: the surface at 30%, the glass track's own (§4, One pill language) |
 | `--pill-sm-height`                              | a small pill's height, 28px (§4, One form-field height)             |
@@ -2475,8 +2477,9 @@ so the two cannot drift.
 
 ### The floor plan
 
-Seating's Floor view draws the plan in use as a room, read-only, beside the
-same Not seated column as List (`components/seating/`). It replaces List's
+Seating's Floor view draws the plan in use as a room beside the same Not
+seated column as List (`components/seating/`). It opens on Seat guests, where
+the room is read-only; an editor can switch it to Arrange room (below). It replaces List's
 add-table form, Arrange tables and table cards; the event picker, plan picker,
 summary, status line and Needs review stay above it, and Print still prints the
 list sheet.
@@ -2543,8 +2546,9 @@ list sheet.
   doors a swing arc.
 - **Chair key.** Under the room, naming only the chair states present.
 - **Spacing problems.** A warn `Notice` at `sm`, headed by the count, listing
-  them in words, at most 20 lines, then "and N more". No outlines on the floor
-  until Arrange mode (the owner's choice).
+  them in words, at most 20 lines, then "and N more". Outlines on the floor in
+  Arrange room only (the owner's choice); in Arrange the list follows a drag
+  as the outlines do.
 - **FloorPanel.** Under the floor, the selected table's card, headed as List's
   table card is: its name as a muted `Eyebrow` heading, then "n of m seated" in
   `--text-muted`. Then a row per chair, on List's guest row
@@ -2553,8 +2557,84 @@ list sheet.
   `--text-muted`. Guests at the table with no chair follow under "At the
   table, no chair yet". The panel is where the floor's names, seats and
   replies are words.
-- **Motion.** Nothing on the floor moves: selection, the names and the panel
-  arrive at once. The List ↔ Floor switch follows §4's view transition rule.
+- **Motion.** In Seat guests nothing on the floor moves: selection, the names
+  and the panel arrive at once. Arrange room moves four things, on §4's tokens
+  (the owner's choice, 2026-12-20: "Scale in", and the rest "as rendered"):
+  - a dragged item follows the pointer 1:1, lifted on `--elev-2`'s shadow (an
+    SVG drop shadow in `--lift-ink`, 10px down and 12px soft at any scale),
+    which comes and goes on `--dur-fast`;
+  - the 1 m grid fades in to half strength on `--dur-fast` while an item is
+    dragged, and out when it drops; it is not drawn at rest;
+  - a dropped item settles on the 25 cm grid, and one put back (Escape, a
+    cancelled pointer) slides home, on `--dur-base` with `--ease-out`;
+  - a new table or feature scales in from 0.96 with a fade, on `--dur-base`
+    with `--ease-out`.
+
+  A keyboard nudge or turn, undo and redo do not animate. Under reduced motion
+  the settle and the scale-in are off; the lift and the grid stay, as they
+  move nothing. The List ↔ Floor switch follows §4's view transition rule.
+
+#### Arrange room
+
+Editors only, on a plan, and only while the floor's frame is at least 480px
+wide (the owner's choice, 2026-12-19: "Seat / Arrange switch"); on a phone, or
+for a viewer, the floor is Seat guests alone and the switch is not drawn.
+
+- **Switch.** `SegmentedTabs` with radio semantics, "Seat guests" and
+  "Arrange room", above the floor's card, left-aligned. Seat guests after a
+  reload; the choice holds across a plan or event change. First names on
+  hover and selection, and FloorPanel, are Seat guests only.
+- **Arrange bar.** First row of the card: an outline `sm` "Add" button with a
+  chevron opening the accent `Popover` (`menu-pop`): Tables (round, long,
+  top), Room (dance floor, stage, bar, doors), each a row with a 20px line
+  glyph, then "Several at once": "[N] rounds of [C]" in two `form-compact`
+  number fields and an outline button, "Add N rounds of C", which reads "The
+  plan is full" at 100 tables. Arrow keys move between rows. Then a 1px rule
+  and Undo and Redo as `bar` icon buttons with tooltips, each disabled while
+  it has no step (the owner's choice, 2026-12-19: "Buttons + keys + status
+  line"). Every change is said in the status line, with the spacing problems
+  it leaves ("Moved Table 4. 2 spacing problems."); no toast.
+- **Items.** Every table and feature is a button in Arrange: the grab cursor,
+  `touch-action: none` (in Arrange only, so Seat guests still pans on touch),
+  the focus ring on `focus-visible`. A drag starts 6px from the press; a tap
+  selects. Arrow keys move the focused item 25 cm, Shift 1 m; R and Shift+R
+  turn it 15° either way, saved as one step once the keys rest. Delete or
+  Backspace asks before a table goes and removes a feature at once (undoable).
+  The centre stays inside the room (the owner's choice: "Prototype rules").
+- **Outlines.** Drawn under each flagged item's footprint (chairs included),
+  1.5px wide at any scale, in `--floor-flag`: `--warn-mark` on the dark floor,
+  `--warn` on the light one, where `--warn-mark` reads 2.34:1 (the owner's
+  choice, 2026-12-20: "--warn in light"). An overlap or a wall crossing is a
+  45° hatch, 9px apart, over a 12% wash, with a solid edge; a walkway under 1
+  m is a dashed edge, 6 on 4 (the owner's choice: "A Hatched"). The selected
+  item's footprint, when it has no problem, is a faint dashed `--text-faint`
+  edge, 4 on 3. A key under the room names both outlines, the walkway one
+  only in a real room.
+- **Scale.** The drawing's box in Arrange is the room, the margin and the
+  widest table's reach, so it changes only when the room or the tables'
+  number or size does; a drop never rescales the floor. A feature wider than
+  that reach may draw past the box at a wall.
+- **Inspector.** In FloorPanel's place, under the floor, a `sm` card (the
+  owner's choice: "Under the floor"):
+  - a table: a muted kind heading with Done, then Name, a Chairs stepper (a
+    pill, "−" and "+" 36 × 32px, the count between) with "n of m chairs
+    taken", the Turn stepper in degrees, then Duplicate (outline) and Delete
+    (quiet danger). Name and chairs save as List's do and are not undoable;
+    "−" is disabled while every chair is taken.
+  - a feature: its kind heading with Done, Name (saved on change, not
+    undoable), Width and Length in metres (at least 0.5 m; one undo step per
+    feature), Turn, Delete.
+  - nothing chosen: "Room", a Real size switch, then Width and Length in
+    metres (4–120 m), or, with Real size off, the ratio strip (a radio
+    `SegmentedTabs`) and "Not to scale". Each room change is one undo step,
+    and tables keep their place in proportion.
+- **Delete a table.** One `Modal` for List and Floor alike: "Delete
+  Table 4?", what happens to its guests ("Its 3 guests go back to Not
+  seated.", or "Nobody sits at it."), and "Undo does not bring a table back.";
+  Keep (quiet, focused first) and Delete (danger, "Deleting…" while it runs).
+- **Empty plan.** An editor on a plan with no tables still gets the floor, so
+  Arrange room can add them; the hint says "No tables yet. Choose Arrange
+  room to add some." With no plan at all the empty state stays.
 
 Contrast, measured with `contrastRatio` (`@shared/color`) from the values in
 `src/styles/global.css`; `tests/components/seating/FloorView.browser.test.tsx`
@@ -2574,6 +2654,7 @@ themes, and each table's name inside its top on its halo:
 | Table name, `--text` on its `--surface-raised` halo                | 13.76 | 13.20 |
 | Selection, `--gold-ink` on `--surface-sunk`                        | 12.07 | 4.70  |
 | Focus, `--focus` on `--surface-sunk`                               | 8.83  | 6.32  |
+| Arrange outline, `--floor-flag` on `--surface-sunk`                | 10.44 | 4.98  |
 
 ### Names and meta lines
 

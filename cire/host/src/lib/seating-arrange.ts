@@ -31,6 +31,11 @@ export const MAX_POSITION_CM = 12_000;
 export const MIN_FEATURE_CM = 50;
 /** The API's most tables in one plan. */
 export const MAX_TABLES_PER_PLAN = 100;
+/** The API's most chairs at one table. */
+export const MAX_TABLE_CAPACITY = 100;
+/** The API's shortest and longest room side. */
+export const MIN_ROOM_CM = 400;
+export const MAX_ROOM_CM = 12_000;
 /** The most tables one bulk add makes. */
 export const BULK_MOST = 30;
 

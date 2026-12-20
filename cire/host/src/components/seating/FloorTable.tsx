@@ -25,6 +25,7 @@ import {
   SEAT_R_CM,
   shorten,
   tableBody,
+  tableLocal,
 } from "../../lib/seating-floor";
 
 /** What a chair shows: nobody, or the reply of the guest in it. */
@@ -175,7 +176,14 @@ function grown(local: Local, by: number): Local {
 const radiusOf = (local: Local): number | null => ("r" in local ? local.r : null);
 const boxOf = (local: Local) => ("r" in local ? null : local);
 
-function Outline(props: { local: Local; corner: number; class: string; width: number }) {
+function Outline(props: {
+  local: Local;
+  corner: number;
+  class: string;
+  width: number;
+  dash?: string;
+  fill?: string;
+}) {
   return (
     <Show
       when={radiusOf(props.local)}
@@ -189,7 +197,9 @@ function Outline(props: { local: Local; corner: number; class: string; width: nu
               height={box().y1 - box().y0}
               rx={props.corner}
               class={props.class}
+              fill={props.fill}
               stroke-width={props.width}
+              stroke-dasharray={props.dash}
               vector-effect="non-scaling-stroke"
             />
           )}
@@ -200,7 +210,9 @@ function Outline(props: { local: Local; corner: number; class: string; width: nu
         <circle
           r={radius()}
           class={props.class}
+          fill={props.fill}
           stroke-width={props.width}
+          stroke-dasharray={props.dash}
           vector-effect="non-scaling-stroke"
         />
       )}
@@ -221,7 +233,62 @@ interface FloorTableProps {
   measure: (text: string, sizeCm: number) => number;
   onToggle: () => void;
   onHover: (on: boolean) => void;
+  /** Set in Arrange room: the table can be dragged and moved by key. */
+  arrange?: ArrangeLook;
 }
+
+/** How an item looks while the room is arranged. */
+export interface ArrangeLook {
+  /** Its worst spacing problem, drawn as its footprint's outline. */
+  flag: "clash" | "walkway" | null;
+  /** The id of the floor's hatch pattern, which fills a clash. */
+  hatch: string;
+  /** Its place as a CSS transform, which can transition. */
+  transform: string;
+  /** Sliding to where it was dropped or put back. */
+  settling: boolean;
+}
+
+/** An item's footprint outline in Arrange room, or nothing: a clash is
+ *  hatched inside a solid line, a walkway problem dashed 6/4, and a selected
+ *  item with neither a faint dashed 4/3 line. */
+export function FootprintOutline(props: {
+  local: Local;
+  corner: number;
+  look: ArrangeLook;
+  selected: boolean;
+}): JSX.Element {
+  const paint = () => {
+    if (props.look.flag === "clash") {
+      return { class: "stroke-(--floor-flag)", fill: `url(#${props.look.hatch})`, dash: undefined };
+    }
+    if (props.look.flag === "walkway") {
+      return { class: "stroke-(--floor-flag) fill-none", fill: undefined, dash: "6 4" };
+    }
+    if (props.selected)
+      return { class: "stroke-text-faint fill-none", fill: undefined, dash: "4 3" };
+    return null;
+  };
+  return (
+    <Show when={paint()}>
+      {(look) => (
+        <g class="pointer-events-none" data-footprint={props.look.flag ?? "selected"}>
+          <Outline
+            local={props.local}
+            corner={props.corner}
+            width={1.5}
+            class={look().class}
+            fill={look().fill}
+            dash={look().dash}
+          />
+        </g>
+      )}
+    </Show>
+  );
+}
+
+/** What a screen reader hears after an item's name in Arrange room. */
+export const ARRANGE_HINT = "Drag, or use arrow keys to move; R turns.";
 
 const TABLE_NAME_CM = 34;
 
@@ -263,15 +330,35 @@ export default function FloorTable(props: FloorTableProps): JSX.Element {
       role="button"
       tabindex="0"
       aria-pressed={props.selected ? "true" : "false"}
-      aria-label={tableLabel(props.table, props.guests)}
+      aria-label={
+        props.arrange
+          ? `${tableLabel(props.table, props.guests)}. ${ARRANGE_HINT}`
+          : tableLabel(props.table, props.guests)
+      }
       data-table={props.table.id}
-      class="group/table cursor-pointer outline-none"
+      data-item={props.table.id}
+      data-settling={props.arrange?.settling ? "" : undefined}
+      class={[
+        "group/table outline-none",
+        props.arrange ? "cursor-grab touch-none" : "cursor-pointer",
+      ].join(" ")}
       transform={`translate(${props.at.x} ${props.at.y}) rotate(${turn()})`}
+      style={props.arrange ? { transform: props.arrange.transform } : undefined}
       onClick={() => props.onToggle()}
       onKeyDown={onKeyDown}
       onPointerEnter={() => props.onHover(true)}
       onPointerLeave={() => props.onHover(false)}
     >
+      <Show when={props.arrange}>
+        {(look) => (
+          <FootprintOutline
+            local={tableLocal(props.table)}
+            corner={10}
+            look={look()}
+            selected={props.selected}
+          />
+        )}
+      </Show>
       <Outline
         local={ring()}
         corner={8 / props.scale}
