@@ -250,6 +250,27 @@ describe("seating statements reach their rows by an index", () => {
       seatingService.seat({ weddingId: W, planId: plan, guestId: bo!, tableId: placed.value.id }),
     );
     await run(db, seatingService.removeTable(W, placed.value.id, { ifEmpty: true }));
+    const bulk = await run(
+      db,
+      seatingService.createTables({
+        weddingId: W,
+        planId: plan,
+        tables: [
+          { name: "B1", capacity: 8 },
+          { name: "B2", capacity: 8, kind: "long", xCm: 400, yCm: 300 },
+        ],
+      }),
+    );
+    if (!Exit.isSuccess(bulk)) throw new Error("bulk tables not made");
+    await run(
+      db,
+      seatingService.removeTables({
+        weddingId: W,
+        planId: plan,
+        tableIds: [...bulk.value.map((t) => t.id), placed.value.id],
+      }),
+    );
+    expect(seen.some((s) => /seating_layout_budget/.test(s.sql))).toBe(true);
 
     expect(seen.filter((s) => /seating_/.test(s.sql)).length).toBeGreaterThan(15);
     expect(seatingScans(db, seen)).toEqual([]);

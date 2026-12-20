@@ -16,8 +16,11 @@ import {
   CreateFeatureBody,
   CreatePlanBody,
   CreateTableBody,
+  CreateTablesBody,
   LayoutBody,
+  RemoveTableIds,
   RemoveTableQuery,
+  RemoveTablesQuery,
   RenameFeatureBody,
   RenamePlanBody,
   ReorderTablesBody,
@@ -39,6 +42,8 @@ const refuse = (set: SetLike, status: number, error: string) =>
   });
 
 const invalidBody = (set: SetLike) => refuse(set, 400, "Missing or invalid fields");
+
+const budgetSpent = (set: SetLike) => refuse(set, 409, "layout_budget");
 
 const noWedding = (set: SetLike) => {
   set.status = 500;
@@ -370,6 +375,7 @@ const createSeatingLayoutRoutes = (
                   SchemaError: () => invalidBody(set),
                   SeatingEventNotFound: () => refuse(set, 404, "event_not_found"),
                   SeatingTableLimit: () => refuse(set, 409, "table_limit"),
+                  SeatingLayoutBudget: () => budgetSpent(set),
                 }),
                 Effect.catchDefect(() => defect(set, weddingId, "createTable")),
               ),
@@ -397,12 +403,63 @@ const createSeatingLayoutRoutes = (
                   SchemaError: () => invalidBody(set),
                   SeatingPlanNotFound: () => refuse(set, 404, "plan_not_found"),
                   SeatingTableLimit: () => refuse(set, 409, "table_limit"),
+                  SeatingLayoutBudget: () => budgetSpent(set),
                 }),
                 Effect.catchDefect(() => defect(set, weddingId, "createTable")),
               ),
             );
           },
         )
+        .post(
+          "/seating/plans/:planId/tables/bulk",
+          manualParse,
+          async ({ weddingId, params, request, set }) => {
+            if (!weddingId) return noWedding(set);
+            const raw: unknown = await request.json().catch(() => null);
+            return runCire(
+              Effect.gen(function* () {
+                const body = yield* Schema.decodeUnknownEffect(CreateTablesBody)(raw);
+                const tables = yield* seatingService.createTables({
+                  weddingId,
+                  planId: params.planId,
+                  tables: body.tables,
+                });
+                return { tables };
+              }).pipe(
+                Effect.provideService(DbService, db),
+                Effect.catchTags({
+                  SchemaError: () => invalidBody(set),
+                  SeatingPlanNotFound: () => refuse(set, 404, "plan_not_found"),
+                  SeatingTableLimit: () => refuse(set, 409, "table_limit"),
+                  SeatingLayoutBudget: () => budgetSpent(set),
+                }),
+                Effect.catchDefect(() => defect(set, weddingId, "createTables")),
+              ),
+            );
+          },
+        )
+        .delete("/seating/plans/:planId/tables", ({ weddingId, params, query, set }) => {
+          if (!weddingId) return noWedding(set);
+          return runCire(
+            Effect.gen(function* () {
+              const { ids } = yield* Schema.decodeUnknownEffect(RemoveTablesQuery)(query);
+              const tableIds = yield* Schema.decodeUnknownEffect(RemoveTableIds)(ids.split(","));
+              return yield* seatingService.removeTables({
+                weddingId,
+                planId: params.planId,
+                tableIds,
+              });
+            }).pipe(
+              Effect.provideService(DbService, db),
+              Effect.catchTags({
+                SchemaError: () => invalidBody(set),
+                SeatingPlanNotFound: () => refuse(set, 404, "plan_not_found"),
+                SeatingLayoutBudget: () => budgetSpent(set),
+              }),
+              Effect.catchDefect(() => defect(set, weddingId, "removeTables")),
+            ),
+          );
+        })
         .delete("/seating/tables/:tableId", ({ weddingId, params, query, set }) => {
           if (!weddingId) return noWedding(set);
           return runCire(
@@ -418,6 +475,7 @@ const createSeatingLayoutRoutes = (
                 SchemaError: () => invalidBody(set),
                 SeatingTableNotFound: () => refuse(set, 404, "table_not_found"),
                 SeatingTableNotEmpty: () => refuse(set, 409, "table_not_empty"),
+                SeatingLayoutBudget: () => budgetSpent(set),
               }),
               Effect.catchDefect(() => defect(set, weddingId, "removeTable")),
             ),
@@ -446,6 +504,7 @@ const createSeatingLayoutRoutes = (
                   SeatingTableNotFound: () => refuse(set, 404, "table_not_found"),
                   SeatingFeatureNotFound: () => refuse(set, 404, "feature_not_found"),
                   SeatingChanged: () => refuse(set, 409, "seating_changed"),
+                  SeatingLayoutBudget: () => budgetSpent(set),
                 }),
                 Effect.catchDefect(() => defect(set, weddingId, "saveLayout")),
               ),
@@ -473,6 +532,7 @@ const createSeatingLayoutRoutes = (
                   SchemaError: () => invalidBody(set),
                   SeatingPlanNotFound: () => refuse(set, 404, "plan_not_found"),
                   SeatingFeatureLimit: () => refuse(set, 409, "feature_limit"),
+                  SeatingLayoutBudget: () => budgetSpent(set),
                 }),
                 Effect.catchDefect(() => defect(set, weddingId, "createFeature")),
               ),
@@ -489,9 +549,9 @@ const createSeatingLayoutRoutes = (
               Effect.gen(function* () {
                 const body = yield* Schema.decodeUnknownEffect(RenameFeatureBody)(raw);
                 const feature = yield* seatingLayoutService.renameFeature({
+                  ...body,
                   weddingId,
                   featureId: params.featureId,
-                  name: body.name,
                 });
                 return { feature };
               }).pipe(
@@ -499,6 +559,7 @@ const createSeatingLayoutRoutes = (
                 Effect.catchTags({
                   SchemaError: () => invalidBody(set),
                   SeatingFeatureNotFound: () => refuse(set, 404, "feature_not_found"),
+                  SeatingLayoutBudget: () => budgetSpent(set),
                 }),
                 Effect.catchDefect(() => defect(set, weddingId, "renameFeature")),
               ),
@@ -511,9 +572,10 @@ const createSeatingLayoutRoutes = (
             seatingLayoutService.removeFeature(weddingId, params.featureId).pipe(
               Effect.map(() => ({ ok: true as const })),
               Effect.provideService(DbService, db),
-              Effect.catchTag("SeatingFeatureNotFound", () =>
-                refuse(set, 404, "feature_not_found"),
-              ),
+              Effect.catchTags({
+                SeatingFeatureNotFound: () => refuse(set, 404, "feature_not_found"),
+                SeatingLayoutBudget: () => budgetSpent(set),
+              }),
               Effect.catchDefect(() => defect(set, weddingId, "removeFeature")),
             ),
           );
@@ -525,8 +587,15 @@ const createSeatingLayoutRoutes = (
  * Four sibling instances so the read gate (`weddingMember`), the write gate
  * (`weddingEditor`), the plan limiter and the layout limiter never apply to
  * each other's routes. The layout group holds what arranging the room sends
- * many of: layout moves, room features, and table creates and deletes.
- * All sit behind the Gold tier gate, so a wedding below Gold gets 402
+ * many of: layout moves, room features, and table creates and deletes, each
+ * charged to the wedding's daily layout budget and refused past it, 409
+ * `layout_budget`, writing nothing. Two of its routes act on several tables:
+ * `POST …/seating/plans/:planId/tables/bulk` `{ tables: [{name, capacity,
+ * kind?, xCm?, yCm?, rotation?}] }` (1 to 30) makes them in order and answers
+ * `{ tables }`, or 409 `table_limit` when they do not all fit; and
+ * `DELETE …/seating/plans/:planId/tables?ids=<id,…>&ifEmpty=1` (1 to 30 ids)
+ * deletes the empty ones and answers `{ removed, kept }`, kept being those
+ * someone sits at. All sit behind the Gold tier gate, so a wedding below Gold gets 402
  * `payment_required`. The venue file, `seating.csv`, is an owner download and
  * lives with the other CSV exports (`createOrganiserExportRoutes`); it prints
  * each event's selected plan.

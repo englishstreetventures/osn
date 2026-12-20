@@ -666,7 +666,8 @@ type SeatingRefusedReason =
   | "seat_out_of_range"
   | "seating_changed"
   | "feature_limit"
-  | "table_not_empty";
+  | "table_not_empty"
+  | "layout_budget";
 type SeatingWriteRefusedAttrs = { reason: SeatingRefusedReason };
 /** What a layout write moved: tables and features only, or the room too. */
 type SeatingLayoutAction = "move" | "room";
@@ -1744,6 +1745,10 @@ export const metricSeatingPlanWrite = (action: SeatingPlanAction): void =>
 
 export const metricSeatingTableWrite = (action: SeatingTableAction): void =>
   seatingTableWrite.inc({ action });
+
+/** {@link metricSeatingTableWrite} for `count` tables written by one request. */
+export const metricSeatingTableWrites = (action: SeatingTableAction, count: number): void =>
+  seatingTableWrite.add(count, { action });
 
 export const metricSeatingSeatWrite = (action: SeatingSeatAction): void =>
   seatingSeatWrite.inc({ action });

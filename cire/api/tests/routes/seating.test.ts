@@ -10,6 +10,7 @@ import {
   seatingAssignments,
   seatingCopyBudget,
   seatingFeatures,
+  seatingLayoutBudget,
   seatingPlans,
   seatingTables,
   weddingHosts,
@@ -27,7 +28,9 @@ import { CIRE_METRICS } from "../../src/metrics";
 import {
   MAX_COPIED_ROWS_PER_DAY,
   MAX_FEATURES_PER_PLAN,
+  MAX_LAYOUT_ROWS_PER_DAY,
   MAX_PLANS_PER_EVENT,
+  MAX_TABLES_PER_BULK,
   MAX_TABLES_PER_PLAN,
 } from "../../src/schemas/seating";
 import { appRequest, jsonBody, refusal, setTier } from "../test-helpers";
@@ -2871,6 +2874,44 @@ function layoutState(db: TestDb) {
 const unplaced = { xCm: null, yCm: null, rotation: 0 };
 const ROOM_WAS = { ratio: "3:2", widthCm: null, lengthCm: null };
 
+const bulkPath = (planId: string) => `${planPath(planId)}/tables/bulk`;
+const bulkDeletePath = (planId: string, ids: readonly string[], flag = "&ifEmpty=1") =>
+  `${planPath(planId)}/tables?ids=${ids.join(",")}${flag}`;
+const today = () => new Date().toISOString().slice(0, 10);
+const spentToday = (db: TestDb, weddingId = W) =>
+  db
+    .select({ spent: seatingLayoutBudget.spent })
+    .from(seatingLayoutBudget)
+    .where(and(eq(seatingLayoutBudget.day, today()), eq(seatingLayoutBudget.weddingId, weddingId)))
+    .get()?.spent ?? 0;
+function setSpent(db: TestDb, spent: number, weddingId = W, day = today()) {
+  db.insert(seatingLayoutBudget)
+    .values({ weddingId, day, spent })
+    .onConflictDoUpdate({
+      target: [seatingLayoutBudget.day, seatingLayoutBudget.weddingId],
+      set: { spent },
+    })
+    .run();
+}
+function fillTables(db: TestDb, n: number, planId = PLAN[REC]!) {
+  const now = new Date();
+  db.insert(seatingTables)
+    .values(
+      Array.from({ length: n }, (_, i) => ({
+        id: `stb_fill_${i}`,
+        weddingId: W,
+        eventId: REC,
+        planId,
+        name: `T${i}`,
+        capacity: 8,
+        sortOrder: i,
+        createdAt: now,
+        updatedAt: now,
+      })),
+    )
+    .run();
+}
+
 describe("seating — arranging the room", () => {
   it("moves the room, two tables and a feature together in one write", async () => {
     const { app, db } = setup();
@@ -3006,8 +3047,75 @@ describe("seating — arranging the room", () => {
       .where(eq(seatingTables.id, one.id))
       .run();
     const before = layoutState(db);
+    const moves = await counterValue(CIRE_METRICS.seatingLayoutWrite, { action: "move" });
     expect((await req(app, "PATCH", layoutPath(PLAN[REC]!), EDITOR, body)).status).toBe(200);
     expect(layoutState(db)).toEqual(before);
+    expect(await counterValue(CIRE_METRICS.seatingLayoutWrite, { action: "move" })).toBe(moves);
+  });
+
+  it("answers a repeat of a room and feature write with 200, and neither writes nor counts it", async () => {
+    const { app, db } = setup();
+    insertFeature(db, "sft_bar");
+    const body = {
+      room: { ratio: "4:3", widthCm: 1200, lengthCm: 900, was: ROOM_WAS },
+      tables: [],
+      features: [
+        {
+          id: "sft_bar",
+          xCm: 600,
+          yCm: 700,
+          rotation: 15,
+          widthCm: 400,
+          lengthCm: 120,
+          was: { xCm: 300, yCm: 300, rotation: 0, widthCm: 350, lengthCm: 100 },
+        },
+      ],
+    };
+    expect((await req(app, "PATCH", layoutPath(PLAN[REC]!), EDITOR, body)).status).toBe(200);
+    db.update(seatingPlans)
+      .set({ updatedAt: new Date(0) })
+      .where(eq(seatingPlans.id, PLAN[REC]!))
+      .run();
+    db.update(seatingFeatures)
+      .set({ updatedAt: new Date(0) })
+      .where(eq(seatingFeatures.id, "sft_bar"))
+      .run();
+    const before = layoutState(db);
+    const counted = async () => ({
+      move: await counterValue(CIRE_METRICS.seatingLayoutWrite, { action: "move" }),
+      room: await counterValue(CIRE_METRICS.seatingLayoutWrite, { action: "room" }),
+    });
+    const was = await counted();
+    expect((await req(app, "PATCH", layoutPath(PLAN[REC]!), EDITOR, body)).status).toBe(200);
+    expect(layoutState(db)).toEqual(before);
+    expect(planRow(db, PLAN[REC]!)?.updatedAt).toEqual(new Date(0));
+    expect(featureRow(db, "sft_bar")?.updatedAt).toEqual(new Date(0));
+    expect(await counted()).toEqual(was);
+  });
+
+  it("refuses a room another tab has changed while its tables and features are current", async () => {
+    const { app, db } = setup();
+    const one = await createTable(app, REC, "Table 1");
+    db.update(seatingPlans).set({ roomRatio: "16:9" }).where(eq(seatingPlans.id, PLAN[REC]!)).run();
+    const before = layoutState(db);
+    const stale = await req(app, "PATCH", layoutPath(PLAN[REC]!), EDITOR, {
+      room: { ratio: "3:2", widthCm: 1200, lengthCm: 800, was: ROOM_WAS },
+      tables: [{ id: one.id, xCm: 400, yCm: 300, rotation: 0, was: unplaced }],
+      features: [],
+    });
+    expect(stale.status).toBe(409);
+    expect(await errorOf(stale)).toBe("seating_changed");
+    expect(layoutState(db)).toEqual(before);
+    db.update(seatingPlans)
+      .set({ roomRatio: "3:2", roomWidthCm: 1200, roomLengthCm: 800 })
+      .where(eq(seatingPlans.id, PLAN[REC]!))
+      .run();
+    const retry = await req(app, "PATCH", layoutPath(PLAN[REC]!), EDITOR, {
+      room: { ratio: "3:2", widthCm: 1200, lengthCm: 800, was: ROOM_WAS },
+      tables: [],
+      features: [],
+    });
+    expect(retry.status).toBe(200);
   });
 
   it("leaves a named row that does not move alone", async () => {
@@ -3091,7 +3199,28 @@ describe("seating — arranging the room", () => {
       room({ ratio: "5:4", widthCm: null, lengthCm: null }),
       room({ ratio: "3:2", widthCm: 399, lengthCm: 800 }),
       room({ ratio: "3:2", widthCm: 1200, lengthCm: null }),
+      room({ ratio: "3:2", widthCm: null, lengthCm: 900 }),
       room({ ratio: "3:2", widthCm: 12_001, lengthCm: 800 }),
+      {
+        room: {
+          ratio: "3:2",
+          widthCm: 900,
+          lengthCm: 900,
+          was: { ratio: "3:2", widthCm: 900, lengthCm: null },
+        },
+        tables: [],
+        features: [],
+      },
+      {
+        room: {
+          ratio: "3:2",
+          widthCm: 900,
+          lengthCm: 900,
+          was: { ratio: "3:2", widthCm: null, lengthCm: 900 },
+        },
+        tables: [],
+        features: [],
+      },
       { tables: [], features: [] },
       {},
       {
@@ -3273,6 +3402,26 @@ describe("seating — tables with a shape and a place", () => {
     expect((await req(app, "DELETE", tablePath(table.id), EDITOR)).status).toBe(200);
     expect(seatsOf(db, REC)).toEqual([]);
   });
+
+  it("answers 404 to an ifEmpty delete of another wedding's table, seated or not, and keeps it", async () => {
+    const { app, db } = setup();
+    const theirs = await seatTheirGuest(app);
+    const emptyRes = await req(
+      app,
+      "POST",
+      `${theirBase}/seating/plans/${PLAN[OTHER_EVENT]}/tables`,
+      STRANGER,
+      { name: "Their empty table", capacity: 8 },
+    );
+    const empty = ((await emptyRes.json()) as { table: TableDto }).table;
+    for (const id of [theirs.id, empty.id]) {
+      const res = await req(app, "DELETE", `${tablePath(id)}?ifEmpty=1`, EDITOR);
+      expect({ id, status: res.status }).toEqual({ id, status: 404 });
+      expect(await errorOf(res)).toBe("table_not_found");
+      expect(tableRow(db, id)).toBeDefined();
+    }
+    expect(seatsOf(db, OTHER_EVENT)).toEqual([{ tableId: theirs.id, guestId: "g_xeno" }]);
+  });
 });
 
 describe("seating — arranging is counted, and a malformed arrangement refused", () => {
@@ -3368,38 +3517,6 @@ describe("seating — arranging is counted, and a malformed arrangement refused"
     expect(((await round.json()) as { table: TableDto }).table.kind).toBe("round");
   });
 
-  it("refuses a room with one side, and an arrangement that moves nothing", async () => {
-    const { app, db } = setup();
-    const before = layoutState(db);
-    for (const body of [
-      {
-        room: { ratio: "3:2", widthCm: 900, lengthCm: null, was: ROOM_WAS },
-        tables: [],
-        features: [],
-      },
-      {
-        room: { ratio: "3:2", widthCm: null, lengthCm: 900, was: ROOM_WAS },
-        tables: [],
-        features: [],
-      },
-      {
-        room: {
-          ratio: "3:2",
-          widthCm: 900,
-          lengthCm: 900,
-          was: { ratio: "3:2", widthCm: 900, lengthCm: null },
-        },
-        tables: [],
-        features: [],
-      },
-      { tables: [], features: [] },
-    ]) {
-      const res = await req(app, "PATCH", layoutPath(PLAN[REC]!), EDITOR, body);
-      expect({ body, status: res.status }).toEqual({ body, status: 400 });
-    }
-    expect(layoutState(db)).toEqual(before);
-  });
-
   it("refuses a feature moved since as stale, counted, and a rename with no name", async () => {
     const { app, db } = setup();
     insertFeature(db, "sft_bar", { xCm: 500 });
@@ -3451,6 +3568,8 @@ describe("seating — who may arrange the room", () => {
     ["POST", featuresPath(PLAN[REC]!), feature],
     ["PATCH", featurePath("sft_bar"), { name: "Renamed" }],
     ["DELETE", featurePath("sft_bar"), undefined],
+    ["POST", bulkPath(PLAN[REC]!), { tables: [{ name: "T", capacity: 8 }] }],
+    ["DELETE", bulkDeletePath(PLAN[REC]!, ["stb_x"]), undefined],
   ] as const;
 
   it("answers 401 without a session, 403 to a viewer and 402 below Gold", async () => {
@@ -3514,5 +3633,352 @@ describe("seating — who may arrange the room", () => {
       statuses.push((await req(app, "DELETE", featurePath("sft_none"), probe)).status);
     }
     expect(statuses).toEqual([...Array.from({ length: 120 }, () => 403), 429]);
+  });
+});
+
+describe("seating — several tables at once", () => {
+  it("makes tables in the order sent, after the plan's last, with their shape and place", async () => {
+    const { app, db } = setup();
+    await createTable(app, REC, "Table 1");
+    const res = await req(app, "POST", bulkPath(PLAN[REC]!), EDITOR, {
+      tables: [
+        { name: "Round", capacity: 10 },
+        { name: "Long", capacity: 9, kind: "long", xCm: 400, yCm: 300, rotation: 90 },
+        { name: "Top", capacity: 8, kind: "top", xCm: 0, yCm: 12_000 },
+      ],
+    });
+    expect(res.status).toBe(200);
+    const { tables } = (await res.json()) as { tables: TableDto[] };
+    expect(tables.map((t) => ({ ...t, id: t.id.startsWith("stb_") }))).toEqual([
+      {
+        id: true,
+        name: "Round",
+        capacity: 10,
+        sortOrder: 1,
+        kind: "round",
+        xCm: null,
+        yCm: null,
+        rotation: 0,
+        seatsA: null,
+      },
+      {
+        id: true,
+        name: "Long",
+        capacity: 9,
+        sortOrder: 2,
+        kind: "long",
+        xCm: 400,
+        yCm: 300,
+        rotation: 90,
+        seatsA: 5,
+      },
+      {
+        id: true,
+        name: "Top",
+        capacity: 8,
+        sortOrder: 3,
+        kind: "top",
+        xCm: 0,
+        yCm: 12_000,
+        rotation: 0,
+        seatsA: null,
+      },
+    ]);
+    for (const table of tables) {
+      expect(tableRow(db, table.id)).toMatchObject({
+        planId: PLAN[REC],
+        eventId: REC,
+        weddingId: W,
+      });
+    }
+    expect(tableRow(db, tables[1]!.id)?.seatsA).toBe(5);
+  });
+
+  it("refuses a list that does not all fit in the plan, and makes none of it", async () => {
+    const { app, db } = setup();
+    fillTables(db, MAX_TABLES_PER_PLAN - 2);
+    const refused = () => counterValue(CIRE_METRICS.seatingWriteRefused, { reason: "table_limit" });
+    const was = await refused();
+    const res = await req(app, "POST", bulkPath(PLAN[REC]!), EDITOR, {
+      tables: [1, 2, 3].map((i) => ({ name: `New ${i}`, capacity: 8 })),
+    });
+    expect(res.status).toBe(409);
+    expect(await errorOf(res)).toBe("table_limit");
+    expect(rowsIn(db, seatingTables)).toBe(MAX_TABLES_PER_PLAN - 2);
+    expect(await refused()).toBe(was + 1);
+    const fits = await req(app, "POST", bulkPath(PLAN[REC]!), EDITOR, {
+      tables: [1, 2].map((i) => ({ name: `New ${i}`, capacity: 8 })),
+    });
+    expect(fits.status).toBe(200);
+    expect(rowsIn(db, seatingTables)).toBe(MAX_TABLES_PER_PLAN);
+  });
+
+  it("refuses an empty, overlong or malformed list, and another wedding's plan", async () => {
+    const { app, db } = setup();
+    const one = { name: "T", capacity: 8 };
+    for (const body of [
+      { tables: [] },
+      {},
+      { tables: Array.from({ length: MAX_TABLES_PER_BULK + 1 }, () => one) },
+      { tables: [one, { name: "T", capacity: 0 }] },
+      { tables: [one, { name: "T", capacity: 8, xCm: 400 }] },
+      { tables: [one, { name: "T", capacity: 8, kind: "oval" }] },
+    ]) {
+      const res = await req(app, "POST", bulkPath(PLAN[REC]!), EDITOR, body);
+      expect({ body, status: res.status }).toEqual({ body, status: 400 });
+    }
+    const theirs = await req(app, "POST", bulkPath(PLAN[OTHER_EVENT]!), EDITOR, { tables: [one] });
+    expect(theirs.status).toBe(404);
+    expect(await errorOf(theirs)).toBe("plan_not_found");
+    expect(rowsIn(db, seatingTables)).toBe(0);
+  });
+
+  it("deletes the empty tables named, keeps a seated one, and says which", async () => {
+    const { app, db } = setup();
+    const empty = await createTable(app, REC, "Empty");
+    const seated = await createTable(app, REC, "Seated");
+    const other = await createTable(app, CER, "Ceremony table");
+    await req(app, "PUT", seatPath(REC, "g_ada"), EDITOR, { tableId: seated.id });
+    const busy = () =>
+      counterValue(CIRE_METRICS.seatingWriteRefused, { reason: "table_not_empty" });
+    const was = await busy();
+    const res = await req(
+      app,
+      "DELETE",
+      bulkDeletePath(PLAN[REC]!, [seated.id, "stb_gone", empty.id, other.id]),
+      EDITOR,
+    );
+    expect(res.status).toBe(200);
+    expect(await jsonBody(res)).toEqual({ removed: [empty.id], kept: [seated.id] });
+    expect(tableRow(db, empty.id)).toBeUndefined();
+    expect(tableRow(db, seated.id)).toBeDefined();
+    expect(tableRow(db, other.id)).toBeDefined();
+    expect(seatsOf(db, REC)).toEqual([{ tableId: seated.id, guestId: "g_ada" }]);
+    expect(await busy()).toBe(was + 1);
+  });
+
+  it("refuses a delete without ifEmpty=1 or with a bad list, and at another wedding's plan", async () => {
+    const { app, db } = setup();
+    const table = await createTable(app, REC, "Table 1");
+    for (const path of [
+      bulkDeletePath(PLAN[REC]!, [table.id], ""),
+      bulkDeletePath(PLAN[REC]!, [table.id], "&ifEmpty=true"),
+      bulkDeletePath(PLAN[REC]!, [table.id], "&ifEmpty="),
+      bulkDeletePath(PLAN[REC]!, []),
+      bulkDeletePath(PLAN[REC]!, [table.id, table.id]),
+      bulkDeletePath(PLAN[REC]!, [table.id, ""]),
+      bulkDeletePath(PLAN[REC]!, ["stb_a;b"]),
+      bulkDeletePath(
+        PLAN[REC]!,
+        Array.from({ length: MAX_TABLES_PER_BULK + 1 }, (_, i) => `stb_${i}`),
+      ),
+    ]) {
+      const res = await req(app, "DELETE", path, EDITOR);
+      expect({ path, status: res.status }).toEqual({ path, status: 400 });
+    }
+    const theirs = await req(app, "DELETE", bulkDeletePath(PLAN[OTHER_EVENT]!, [table.id]), EDITOR);
+    expect(theirs.status).toBe(404);
+    expect(await errorOf(theirs)).toBe("plan_not_found");
+    expect(tableRow(db, table.id)).toBeDefined();
+  });
+});
+
+describe("seating — the daily layout budget", () => {
+  const featureBody = {
+    kind: "bar",
+    name: "Bar",
+    xCm: 300,
+    yCm: 300,
+    rotation: 0,
+    widthCm: 350,
+    lengthCm: 100,
+  };
+  const featureMove = {
+    id: "sft_bar",
+    xCm: 600,
+    yCm: 300,
+    rotation: 0,
+    widthCm: 350,
+    lengthCm: 100,
+    was: { xCm: 300, yCm: 300, rotation: 0, widthCm: 350, lengthCm: 100 },
+  };
+
+  it("refuses a layout save past the day's ceiling, writing and charging nothing, and takes one that fits exactly", async () => {
+    const { app, db } = setup();
+    const one = await createTable(app, REC, "Table 1");
+    insertFeature(db, "sft_bar");
+    const body = {
+      room: { ratio: "3:2", widthCm: 1200, lengthCm: 800, was: ROOM_WAS },
+      tables: [{ id: one.id, xCm: 400, yCm: 300, rotation: 0, was: unplaced }],
+      features: [featureMove],
+    };
+    setSpent(db, MAX_LAYOUT_ROWS_PER_DAY - 3);
+    const before = layoutState(db);
+    const refused = () =>
+      counterValue(CIRE_METRICS.seatingWriteRefused, { reason: "layout_budget" });
+    const was = await refused();
+    const res = await req(app, "PATCH", layoutPath(PLAN[REC]!), EDITOR, body);
+    expect(res.status).toBe(409);
+    expect(await errorOf(res)).toBe("layout_budget");
+    expect(layoutState(db)).toEqual(before);
+    expect(spentToday(db)).toBe(MAX_LAYOUT_ROWS_PER_DAY - 3);
+    expect(await refused()).toBe(was + 1);
+    setSpent(db, MAX_LAYOUT_ROWS_PER_DAY - 4);
+    expect((await req(app, "PATCH", layoutPath(PLAN[REC]!), EDITOR, body)).status).toBe(200);
+    expect(spentToday(db)).toBe(MAX_LAYOUT_ROWS_PER_DAY);
+    expect(tableRow(db, one.id)).toMatchObject({ xCm: 400, yCm: 300 });
+  });
+
+  it("charges each arranging write what D1 bills for it", async () => {
+    const { app, db } = setup();
+    const charged = async (run: () => Promise<Response>, status = 200) => {
+      const before = spentToday(db);
+      const res = await run();
+      expect(res.status).toBe(status);
+      return spentToday(db) - before;
+    };
+    const one = await createTable(app, REC, "Table 1");
+    expect(spentToday(db)).toBe(5);
+    expect(
+      await charged(() =>
+        req(app, "POST", `${base}/seating/events/${REC}/tables`, EDITOR, {
+          name: "E",
+          capacity: 8,
+        }),
+      ),
+    ).toBe(5);
+    const made = await req(app, "POST", featuresPath(PLAN[REC]!), EDITOR, featureBody);
+    const { feature } = (await made.json()) as { feature: FeatureDto };
+    expect(
+      await charged(() => req(app, "PATCH", featurePath(feature.id), EDITOR, { name: "Main bar" })),
+    ).toBe(2);
+    expect(await charged(() => req(app, "DELETE", featurePath(feature.id), EDITOR))).toBe(5);
+    insertFeature(db, "sft_bar");
+    expect(
+      await charged(() =>
+        req(app, "PATCH", layoutPath(PLAN[REC]!), EDITOR, {
+          room: { ratio: "3:2", widthCm: 1200, lengthCm: 800, was: ROOM_WAS },
+          tables: [{ id: one.id, xCm: 400, yCm: 300, rotation: 0, was: unplaced }],
+          features: [featureMove],
+        }),
+      ),
+    ).toBe(4);
+    expect(await charged(() => req(app, "DELETE", `${tablePath(one.id)}?ifEmpty=1`, EDITOR))).toBe(
+      5,
+    );
+    const seatedTable = await createTable(app, REC, "Seated");
+    await req(app, "PUT", seatPath(REC, "g_ada"), EDITOR, { tableId: seatedTable.id });
+    await req(app, "PUT", seatPath(REC, "g_bo"), EDITOR, { tableId: seatedTable.id });
+    expect(await charged(() => req(app, "DELETE", tablePath(seatedTable.id), EDITOR))).toBe(13);
+    const bulk = await req(app, "POST", bulkPath(PLAN[REC]!), EDITOR, {
+      tables: [1, 2, 3].map((i) => ({ name: `B${i}`, capacity: 8 })),
+    });
+    const { tables } = (await bulk.json()) as { tables: TableDto[] };
+    expect(spentToday(db)).toBeGreaterThan(0);
+    expect(
+      await charged(() =>
+        req(
+          app,
+          "DELETE",
+          bulkDeletePath(PLAN[REC]!, [...tables.map((t) => t.id), "stb_x"]),
+          EDITOR,
+        ),
+      ),
+    ).toBe(17);
+  });
+
+  it("charges a refused write its cost, and a budget refusal nothing", async () => {
+    const { app, db } = setup();
+    const one = await createTable(app, REC, "Table 1");
+    db.update(seatingTables).set({ xCm: 100, yCm: 100 }).where(eq(seatingTables.id, one.id)).run();
+    const start = spentToday(db);
+    const stale = await req(app, "PATCH", layoutPath(PLAN[REC]!), EDITOR, {
+      tables: [{ id: one.id, xCm: 400, yCm: 300, rotation: 0, was: unplaced }],
+      features: [],
+    });
+    expect(await errorOf(stale)).toBe("seating_changed");
+    expect(spentToday(db)).toBe(start + 2);
+    const missing = await req(app, "PATCH", featurePath("sft_none"), EDITOR, { name: "X" });
+    expect(missing.status).toBe(404);
+    expect(spentToday(db)).toBe(start + 4);
+    setSpent(db, MAX_LAYOUT_ROWS_PER_DAY);
+    const over = await req(app, "PATCH", featurePath("sft_none"), EDITOR, { name: "X" });
+    expect(await errorOf(over)).toBe("layout_budget");
+    expect(spentToday(db)).toBe(MAX_LAYOUT_ROWS_PER_DAY);
+  });
+
+  it("refuses every arranging route past the ceiling and writes nothing", async () => {
+    const { app, db } = setup();
+    const empty = await createTable(app, REC, "Empty");
+    insertFeature(db, "sft_bar");
+    setSpent(db, MAX_LAYOUT_ROWS_PER_DAY);
+    const before = layoutState(db);
+    for (const [method, path, body] of [
+      ["PATCH", layoutPath(PLAN[REC]!), { tables: [], features: [featureMove] }],
+      ["POST", featuresPath(PLAN[REC]!), featureBody],
+      ["PATCH", featurePath("sft_bar"), { name: "Renamed" }],
+      ["DELETE", featurePath("sft_bar"), undefined],
+      ["POST", tablesPath(REC), { name: "T", capacity: 8 }],
+      ["POST", `${base}/seating/events/${REC}/tables`, { name: "T", capacity: 8 }],
+      ["POST", `${base}/seating/events/${PARTY}/tables`, { name: "T", capacity: 8 }],
+      ["DELETE", tablePath(empty.id), undefined],
+      ["DELETE", `${tablePath(empty.id)}?ifEmpty=1`, undefined],
+      ["POST", bulkPath(PLAN[REC]!), { tables: [{ name: "T", capacity: 8 }] }],
+      ["DELETE", bulkDeletePath(PLAN[REC]!, [empty.id]), undefined],
+    ] as const) {
+      const res = await req(app, method, path, EDITOR, body);
+      expect({ path, status: res.status }).toEqual({ path, status: 409 });
+      expect(await errorOf(res)).toBe("layout_budget");
+    }
+    expect(layoutState(db)).toEqual(before);
+    expect(spentToday(db)).toBe(MAX_LAYOUT_ROWS_PER_DAY);
+  });
+
+  it("answers the budget before a stale row or an unknown table once the day is spent", async () => {
+    const { app, db } = setup();
+    const one = await createTable(app, REC, "Table 1");
+    db.update(seatingTables).set({ xCm: 100, yCm: 100 }).where(eq(seatingTables.id, one.id)).run();
+    setSpent(db, MAX_LAYOUT_ROWS_PER_DAY);
+    for (const id of [one.id, "stb_unknown"]) {
+      const res = await req(app, "PATCH", layoutPath(PLAN[REC]!), EDITOR, {
+        tables: [{ id, xCm: 400, yCm: 300, rotation: 0, was: unplaced }],
+        features: [],
+      });
+      expect({ id, error: await errorOf(res) }).toEqual({ id, error: "layout_budget" });
+    }
+  });
+
+  it("makes the first table at an event with no plan, and makes no plan when the budget refuses", async () => {
+    const { app, db } = setup();
+    setSpent(db, MAX_LAYOUT_ROWS_PER_DAY - 4);
+    const refused = await req(app, "POST", `${base}/seating/events/${PARTY}/tables`, EDITOR, {
+      name: "First",
+      capacity: 8,
+    });
+    expect(await errorOf(refused)).toBe("layout_budget");
+    expect(plansIn(db, PARTY)).toEqual([]);
+    setSpent(db, MAX_LAYOUT_ROWS_PER_DAY - 5);
+    const made = await req(app, "POST", `${base}/seating/events/${PARTY}/tables`, EDITOR, {
+      name: "First",
+      capacity: 8,
+    });
+    expect(made.status).toBe(200);
+    expect(plansIn(db, PARTY)).toHaveLength(1);
+    expect(spentToday(db)).toBe(MAX_LAYOUT_ROWS_PER_DAY);
+  });
+
+  it("drops an earlier day's count, and counts each wedding apart", async () => {
+    const { app, db } = setup();
+    setSpent(db, MAX_LAYOUT_ROWS_PER_DAY, W, "2000-01-01");
+    setSpent(db, MAX_LAYOUT_ROWS_PER_DAY, "wed_other");
+    await createTable(app, REC, "Table 1");
+    expect(spentToday(db)).toBe(5);
+    expect(
+      db
+        .select({ day: seatingLayoutBudget.day })
+        .from(seatingLayoutBudget)
+        .all()
+        .map((row) => row.day),
+    ).toEqual([today(), today()]);
   });
 });

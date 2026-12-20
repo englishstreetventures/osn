@@ -31,6 +31,7 @@ import {
   runOfShowItems,
   seatingAssignments,
   seatingCopyBudget,
+  seatingLayoutBudget,
   seatingFeatures,
   seatingPlans,
   seatingTables,
@@ -85,7 +86,7 @@ import type { ImportPlan } from "../../src/schemas/import";
 import { INVITE_IMAGE_SLOTS } from "../../src/schemas/invite";
 import { FAQ_LIMITS } from "../../src/schemas/invite-faq";
 import { PLUS_ONE_NAME_MAX, PLUS_ONE_REMOVALS_MAX } from "../../src/schemas/plus-one";
-import { MAX_PLANS_PER_EVENT } from "../../src/schemas/seating";
+import { MAX_LAYOUT_ROWS_PER_DAY, MAX_PLANS_PER_EVENT } from "../../src/schemas/seating";
 import { accountErasureService } from "../../src/services/account-erasure";
 import { AccountLinkConflict, accountLinkService } from "../../src/services/account-link";
 import { type AssetsBucket, assetReconcileService } from "../../src/services/asset-reconcile";
@@ -158,6 +159,7 @@ import {
   seatingLoss,
   seatingService,
 } from "../../src/services/seating";
+import { seatingLayoutService } from "../../src/services/seating-layout";
 import {
   SHEET_LIST_LIMITS,
   sheetReconcileService,
@@ -428,6 +430,7 @@ beforeEach(async () => {
     runOfShowItems,
     seatingPlans,
     seatingCopyBudget,
+    seatingLayoutBudget,
     guestEvents,
     guests,
     families,
@@ -7279,6 +7282,55 @@ describe("seating over real D1 (Miniflare)", () => {
     },
     MF_TIMEOUT_MS,
   );
+
+  it("charges a layout save to the day's budget once, and a save past it writes and charges nothing", async () => {
+    await table("stb_a1", EVENT_A, 8);
+    const day = new Date().toISOString().slice(0, 10);
+    const spent = async () =>
+      (
+        await db
+          .select({ spent: seatingLayoutBudget.spent })
+          .from(seatingLayoutBudget)
+          .where(eq(seatingLayoutBudget.day, day))
+      )[0]?.spent;
+    const move = (xCm: number, was: number | null) =>
+      Effect.runPromiseExit(
+        seatingLayoutService
+          .saveLayout({
+            weddingId: BOOTSTRAP_WEDDING_ID,
+            planId: PLAN_A,
+            tables: [
+              {
+                id: "stb_a1",
+                xCm,
+                yCm: 300,
+                rotation: 0,
+                was: { xCm: was, yCm: was === null ? null : 300, rotation: 0 },
+              },
+            ],
+            features: [],
+          })
+          .pipe(Effect.provideService(DbService, db)),
+      );
+    expect((await move(400, null))._tag).toBe("Success");
+    expect(await spent()).toBe(2);
+    await db
+      .update(seatingLayoutBudget)
+      .set({ spent: MAX_LAYOUT_ROWS_PER_DAY - 1 })
+      .where(eq(seatingLayoutBudget.day, day));
+    const refused = await move(500, 400);
+    expect(refused._tag).toBe("Failure");
+    expect(String(refused)).toContain("SeatingLayoutBudget");
+    expect(await spent()).toBe(MAX_LAYOUT_ROWS_PER_DAY - 1);
+    expect(
+      (
+        await db
+          .select({ x: seatingTables.xCm })
+          .from(seatingTables)
+          .where(eq(seatingTables.id, "stb_a1"))
+      )[0]?.x,
+    ).toBe(400);
+  });
 });
 
 describe("the RSVP view and events export over real D1 (Miniflare)", () => {

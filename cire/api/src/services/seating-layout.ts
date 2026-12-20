@@ -1,10 +1,10 @@
 import { seatingFeatures, seatingPlans, seatingTables } from "@cire/db";
 import { jsonEachIn } from "@shared/db-utils";
-import { and, count, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { and, count, eq, exists, inArray, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { Data, Effect } from "effect";
 
-import { bound, commitBatchResults, DbService, dbQuery, outerColumn } from "../db";
+import { bound, commitBatchResults, type Db, DbService, dbQuery, outerColumn } from "../db";
 import {
   metricSeatingFeatureWrite,
   metricSeatingLayoutWrite,
@@ -20,6 +20,17 @@ import {
   SeatingPlanNotFound,
   SeatingTableNotFound,
 } from "./seating";
+import {
+  BUDGET_ROW_COST,
+  chargeLanded,
+  chargeLayout,
+  chargeOutcome,
+  chargeResult,
+  clearEarlierDays,
+  INDEXED_ROW_COST,
+  layoutCharge,
+  type SeatingLayoutBudget,
+} from "./seating-budget";
 
 /** No such room feature at this wedding, or in this plan of it. 404-class. */
 export class SeatingFeatureNotFound extends Data.TaggedError("SeatingFeatureNotFound") {}
@@ -33,30 +44,70 @@ const roomIs = (room: Room) =>
 
 const memberOf = (column: SQL, field: string) => sql`${keyPath(column)} || ${`.${field}`}`;
 
-function layoutGuard(input: {
+const tableAt = (at: "" | "w") =>
+  sql.raw(
+    `seat_lay_tab.x_cm IS json_extract(lay_t.value, '$.${at}x') AND seat_lay_tab.y_cm IS json_extract(lay_t.value, '$.${at}y') AND seat_lay_tab.rotation = json_extract(lay_t.value, '$.${at}r')`,
+  );
+
+const featureAt = (at: "" | "w") =>
+  sql.raw(
+    ["x_cm", "y_cm", "rotation", "width_cm", "length_cm"]
+      .map(
+        (column, i) =>
+          `seat_lay_feat.${column} = json_extract(lay_f.value, '$.${at}${"xyrwl"[i]}')`,
+      )
+      .join(" AND "),
+  );
+
+interface LayoutScope {
   weddingId: string;
   planId: string;
-  room?: { target: Room; was: Room };
   tables: string;
   features: string;
-}): SQL {
-  const roomHolds = input.room
-    ? sql` AND ((${roomIs(input.room.was)}) OR (${roomIs(input.room.target)}))`
-    : sql``;
-  return sql`(EXISTS (SELECT 1 FROM ${seatingPlans} AS seat_lay_plan WHERE seat_lay_plan.id = ${input.planId} AND seat_lay_plan.wedding_id = ${input.weddingId}${roomHolds}) AND NOT EXISTS (SELECT 1 FROM json_each(${input.tables}) AS lay_t WHERE NOT EXISTS (SELECT 1 FROM ${seatingTables} AS seat_lay_tab WHERE seat_lay_tab.id = lay_t.key AND seat_lay_tab.plan_id = ${input.planId} AND seat_lay_tab.wedding_id = ${input.weddingId} AND ((seat_lay_tab.x_cm IS json_extract(lay_t.value, '$.wx') AND seat_lay_tab.y_cm IS json_extract(lay_t.value, '$.wy') AND seat_lay_tab.rotation = json_extract(lay_t.value, '$.wr')) OR (seat_lay_tab.x_cm IS json_extract(lay_t.value, '$.x') AND seat_lay_tab.y_cm IS json_extract(lay_t.value, '$.y') AND seat_lay_tab.rotation = json_extract(lay_t.value, '$.r'))))) AND NOT EXISTS (SELECT 1 FROM json_each(${input.features}) AS lay_f WHERE NOT EXISTS (SELECT 1 FROM ${seatingFeatures} AS seat_lay_feat WHERE seat_lay_feat.id = lay_f.key AND seat_lay_feat.plan_id = ${input.planId} AND seat_lay_feat.wedding_id = ${input.weddingId} AND ((seat_lay_feat.x_cm = json_extract(lay_f.value, '$.wx') AND seat_lay_feat.y_cm = json_extract(lay_f.value, '$.wy') AND seat_lay_feat.rotation = json_extract(lay_f.value, '$.wr') AND seat_lay_feat.width_cm = json_extract(lay_f.value, '$.ww') AND seat_lay_feat.length_cm = json_extract(lay_f.value, '$.wl')) OR (seat_lay_feat.x_cm = json_extract(lay_f.value, '$.x') AND seat_lay_feat.y_cm = json_extract(lay_f.value, '$.y') AND seat_lay_feat.rotation = json_extract(lay_f.value, '$.r') AND seat_lay_feat.width_cm = json_extract(lay_f.value, '$.w') AND seat_lay_feat.length_cm = json_extract(lay_f.value, '$.l'))))))`;
 }
+
+const planHere = (scope: LayoutScope, also: SQL = sql``) =>
+  sql`EXISTS (SELECT 1 FROM ${seatingPlans} AS seat_lay_plan WHERE seat_lay_plan.id = ${scope.planId} AND seat_lay_plan.wedding_id = ${scope.weddingId}${also})`;
+
+const tableMissing = (scope: LayoutScope, at: SQL = sql``) =>
+  sql`EXISTS (SELECT 1 FROM json_each(${scope.tables}) AS lay_t WHERE NOT EXISTS (SELECT 1 FROM ${seatingTables} AS seat_lay_tab WHERE seat_lay_tab.id = lay_t.key AND seat_lay_tab.plan_id = ${scope.planId} AND seat_lay_tab.wedding_id = ${scope.weddingId}${at}))`;
+
+const featureMissing = (scope: LayoutScope, at: SQL = sql``) =>
+  sql`EXISTS (SELECT 1 FROM json_each(${scope.features}) AS lay_f WHERE NOT EXISTS (SELECT 1 FROM ${seatingFeatures} AS seat_lay_feat WHERE seat_lay_feat.id = lay_f.key AND seat_lay_feat.plan_id = ${scope.planId} AND seat_lay_feat.wedding_id = ${scope.weddingId}${at}))`;
+
+function layoutGuard(scope: LayoutScope, room?: { target: Room; was: Room }): SQL {
+  const roomHolds = room ? sql` AND ((${roomIs(room.was)}) OR (${roomIs(room.target)}))` : sql``;
+  return sql`(${planHere(scope, roomHolds)} AND NOT ${tableMissing(scope, sql` AND ((${tableAt("w")}) OR (${tableAt("")}))`)} AND NOT ${featureMissing(scope, sql` AND ((${featureAt("w")}) OR (${featureAt("")}))`)})`;
+}
+
+const featureOfWedding = (db: Db, input: { weddingId: string; featureId: string }) => {
+  const feature = alias(seatingFeatures, "seat_feat_here");
+  return exists(
+    db
+      .select({ one: sql`1` })
+      .from(feature)
+      .where(and(eq(feature.id, input.featureId), eq(feature.weddingId, input.weddingId))),
+  );
+};
 
 export const seatingLayoutService = {
   /**
    * Move the room, tables and features of one plan in one batch, all or
-   * nothing. Rows already at their target are left alone, so a repeat of a
-   * write that landed answers as a success and writes nothing.
+   * nothing. The batch's charge against the wedding's daily layout budget
+   * checks that every row it names is at its `was` or already at its target,
+   * and each write runs only where that charge landed; rows already at their
+   * target are left alone, so a repeat of a write that landed answers as a
+   * success and writes nothing, though it is charged.
    */
   saveLayout(
     input: { weddingId: string; planId: string } & LayoutBody,
   ): Effect.Effect<
     void,
-    SeatingPlanNotFound | SeatingTableNotFound | SeatingFeatureNotFound | SeatingChanged,
+    | SeatingPlanNotFound
+    | SeatingTableNotFound
+    | SeatingFeatureNotFound
+    | SeatingChanged
+    | SeatingLayoutBudget,
     DbService
   > {
     return Effect.gen(function* () {
@@ -99,7 +150,10 @@ export const seatingLayoutService = {
             was: input.room.was,
           }
         : undefined;
-      const guard = layoutGuard({ weddingId, planId, room, tables, features });
+      const scope = { weddingId, planId, tables, features };
+      const charge = layoutCharge(weddingId);
+      const landed = chargeLanded(db, charge);
+      const cost = (room ? 1 : 0) + input.tables.length + input.features.length + BUDGET_ROW_COST;
       const now = new Date();
 
       const tablePath = (field: string) =>
@@ -115,7 +169,7 @@ export const seatingLayoutService = {
         SQL,
       ];
 
-      const statements = [
+      const writes = [
         ...(room
           ? [
               db
@@ -130,7 +184,7 @@ export const seatingLayoutService = {
                   and(
                     eq(seatingPlans.id, planId),
                     eq(seatingPlans.weddingId, weddingId),
-                    guard,
+                    landed,
                     sql`NOT (${outerColumn(seatingPlans.roomRatio)} = ${room.target.ratio} AND ${outerColumn(seatingPlans.roomWidthCm)} IS ${room.target.widthCm} AND ${outerColumn(seatingPlans.roomLengthCm)} IS ${room.target.lengthCm})`,
                   ),
                 )
@@ -147,7 +201,7 @@ export const seatingLayoutService = {
                     eq(seatingTables.planId, planId),
                     eq(seatingTables.weddingId, weddingId),
                     inArray(seatingTables.id, jsonEachIn(input.tables.map((t) => t.id))),
-                    guard,
+                    landed,
                     sql`NOT (${outerColumn(seatingTables.xCm)} IS ${tx} AND ${outerColumn(seatingTables.yCm)} IS ${ty} AND ${outerColumn(seatingTables.rotation)} = ${tr})`,
                   ),
                 )
@@ -171,62 +225,43 @@ export const seatingLayoutService = {
                     eq(seatingFeatures.planId, planId),
                     eq(seatingFeatures.weddingId, weddingId),
                     inArray(seatingFeatures.id, jsonEachIn(input.features.map((f) => f.id))),
-                    guard,
+                    landed,
                     sql`NOT (${outerColumn(seatingFeatures.xCm)} = ${fx} AND ${outerColumn(seatingFeatures.yCm)} = ${fy} AND ${outerColumn(seatingFeatures.rotation)} = ${fr} AND ${outerColumn(seatingFeatures.widthCm)} = ${fw} AND ${outerColumn(seatingFeatures.lengthCm)} = ${fl})`,
                   ),
                 )
                 .returning({ id: seatingFeatures.id }),
             ]
           : []),
-        db
-          .select({ ok: sql<number>`${guard}`.as("ok") })
-          .from(seatingPlans)
-          .where(and(eq(seatingPlans.id, planId), eq(seatingPlans.weddingId, weddingId))),
       ];
-      const results = (yield* dbQuery(() => commitBatchResults(db, [...statements]))) as Array<
-        Array<{ id?: string; ok?: number }>
-      >;
-      const [read] = results[results.length - 1] ?? [];
-      if (read?.ok) {
-        const written = results.slice(0, -1);
-        if (room && (written[0]?.length ?? 0) > 0) metricSeatingLayoutWrite("room");
-        else if (written.some((rows) => rows.length > 0)) metricSeatingLayoutWrite("move");
-        return;
-      }
-      if (!read) return yield* Effect.fail(new SeatingPlanNotFound());
-      const tableIds = input.tables.map((t) => t.id);
-      const featureIds = input.features.map((f) => f.id);
-      const [foundTables, foundFeatures] = (yield* dbQuery(() =>
+      const [, charged, ...written] = (yield* dbQuery(() =>
         commitBatchResults(db, [
-          db
-            .select({ id: seatingTables.id })
-            .from(seatingTables)
-            .where(
-              and(
-                inArray(seatingTables.id, jsonEachIn(tableIds)),
-                eq(seatingTables.planId, planId),
-                eq(seatingTables.weddingId, weddingId),
-              ),
+          clearEarlierDays(db, charge),
+          chargeLayout(db, charge, {
+            cost,
+            outcome: chargeOutcome(
+              charge,
+              layoutGuard(scope, room),
+              [
+                [sql`NOT ${planHere(scope)}`, "plan"],
+                [tableMissing(scope), "table"],
+                [featureMissing(scope), "feature"],
+              ],
+              "changed",
             ),
-          db
-            .select({ id: seatingFeatures.id })
-            .from(seatingFeatures)
-            .where(
-              and(
-                inArray(seatingFeatures.id, jsonEachIn(featureIds)),
-                eq(seatingFeatures.planId, planId),
-                eq(seatingFeatures.weddingId, weddingId),
-              ),
-            ),
+          }),
+          ...writes,
         ]),
-      )) as [Array<{ id: string }>, Array<{ id: string }>];
-      if (foundTables.length < tableIds.length)
-        return yield* Effect.fail(new SeatingTableNotFound());
-      if (foundFeatures.length < featureIds.length) {
-        return yield* Effect.fail(new SeatingFeatureNotFound());
+      )) as [unknown, Array<{ token: string | null }>, ...Array<Array<{ id: string }>>];
+      const outcome = yield* chargeResult(charge, charged);
+      if (outcome === "plan") return yield* Effect.fail(new SeatingPlanNotFound());
+      if (outcome === "table") return yield* Effect.fail(new SeatingTableNotFound());
+      if (outcome === "feature") return yield* Effect.fail(new SeatingFeatureNotFound());
+      if (outcome !== "ok") {
+        metricSeatingWriteRefused("seating_changed");
+        return yield* Effect.fail(new SeatingChanged());
       }
-      metricSeatingWriteRefused("seating_changed");
-      return yield* Effect.fail(new SeatingChanged());
+      if (room && (written[0]?.length ?? 0) > 0) metricSeatingLayoutWrite("room");
+      else if (written.some((rows) => rows.length > 0)) metricSeatingLayoutWrite("move");
     }).pipe(
       Effect.withSpan("cire.seating.saveLayout", {
         attributes: { tables: input.tables.length, features: input.features.length },
@@ -235,107 +270,155 @@ export const seatingLayoutService = {
   },
 
   /** Add a room feature to a plan, while it holds fewer than
-   *  {@link MAX_FEATURES_PER_PLAN}. */
+   *  {@link MAX_FEATURES_PER_PLAN} and the wedding's layout budget has room. */
   createFeature(
     input: { weddingId: string; planId: string } & CreateFeatureBody,
-  ): Effect.Effect<SeatingFeatureDto, SeatingPlanNotFound | SeatingFeatureLimit, DbService> {
+  ): Effect.Effect<
+    SeatingFeatureDto,
+    SeatingPlanNotFound | SeatingFeatureLimit | SeatingLayoutBudget,
+    DbService
+  > {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const now = new Date();
+      const charge = layoutCharge(input.weddingId);
       const peers = alias(seatingFeatures, "seat_feat_peers");
-      const [created] = (yield* dbQuery(() =>
+      const plan = exists(
         db
-          .insert(seatingFeatures)
-          .select(
-            db
-              .select({
-                id: bound(`sft_${crypto.randomUUID()}`, seatingFeatures.id),
-                weddingId: seatingPlans.weddingId,
-                planId: seatingPlans.id,
-                kind: bound(input.kind, seatingFeatures.kind),
-                name: bound(input.name, seatingFeatures.name),
-                xCm: bound(input.xCm, seatingFeatures.xCm),
-                yCm: bound(input.yCm, seatingFeatures.yCm),
-                rotation: bound(input.rotation, seatingFeatures.rotation),
-                widthCm: bound(input.widthCm, seatingFeatures.widthCm),
-                lengthCm: bound(input.lengthCm, seatingFeatures.lengthCm),
-                createdAt: bound(now, seatingFeatures.createdAt),
-                updatedAt: bound(now, seatingFeatures.updatedAt),
-              })
-              .from(seatingPlans)
-              .where(
-                and(
-                  eq(seatingPlans.id, input.planId),
-                  eq(seatingPlans.weddingId, input.weddingId),
-                  sql`${db
-                    .select({ n: count() })
-                    .from(peers)
-                    .where(eq(peers.planId, input.planId))} < ${MAX_FEATURES_PER_PLAN}`,
-                ),
-              ),
-          )
-          .returning(featureColumns)
-          .all(),
-      )) as SeatingFeatureDto[];
-      if (created) {
-        metricSeatingFeatureWrite("create");
-        return created;
-      }
-      const [plan] = yield* dbQuery(() =>
-        db
-          .select({ id: seatingPlans.id })
+          .select({ one: sql`1` })
           .from(seatingPlans)
           .where(
             and(eq(seatingPlans.id, input.planId), eq(seatingPlans.weddingId, input.weddingId)),
-          )
-          .all(),
+          ),
       );
-      if (!plan) return yield* Effect.fail(new SeatingPlanNotFound());
-      metricSeatingWriteRefused("feature_limit");
-      return yield* Effect.fail(new SeatingFeatureLimit());
+      const room = sql`(${db
+        .select({ n: count() })
+        .from(peers)
+        .where(eq(peers.planId, input.planId))}) < ${MAX_FEATURES_PER_PLAN}`;
+      const [, charged, created] = (yield* dbQuery(() =>
+        commitBatchResults(db, [
+          clearEarlierDays(db, charge),
+          chargeLayout(db, charge, {
+            cost: INDEXED_ROW_COST + BUDGET_ROW_COST,
+            outcome: chargeOutcome(charge, and(plan, room)!, [[sql`NOT ${plan}`, "plan"]], "limit"),
+          }),
+          db
+            .insert(seatingFeatures)
+            .select(
+              db
+                .select({
+                  id: bound(`sft_${crypto.randomUUID()}`, seatingFeatures.id),
+                  weddingId: seatingPlans.weddingId,
+                  planId: seatingPlans.id,
+                  kind: bound(input.kind, seatingFeatures.kind),
+                  name: bound(input.name, seatingFeatures.name),
+                  xCm: bound(input.xCm, seatingFeatures.xCm),
+                  yCm: bound(input.yCm, seatingFeatures.yCm),
+                  rotation: bound(input.rotation, seatingFeatures.rotation),
+                  widthCm: bound(input.widthCm, seatingFeatures.widthCm),
+                  lengthCm: bound(input.lengthCm, seatingFeatures.lengthCm),
+                  createdAt: bound(now, seatingFeatures.createdAt),
+                  updatedAt: bound(now, seatingFeatures.updatedAt),
+                })
+                .from(seatingPlans)
+                .where(
+                  and(
+                    eq(seatingPlans.id, input.planId),
+                    eq(seatingPlans.weddingId, input.weddingId),
+                    room,
+                    chargeLanded(db, charge),
+                  ),
+                ),
+            )
+            .returning(featureColumns),
+        ]),
+      )) as [unknown, Array<{ token: string | null }>, SeatingFeatureDto[]];
+      const outcome = yield* chargeResult(charge, charged);
+      if (outcome === "plan") return yield* Effect.fail(new SeatingPlanNotFound());
+      if (outcome === "limit") {
+        metricSeatingWriteRefused("feature_limit");
+        return yield* Effect.fail(new SeatingFeatureLimit());
+      }
+      const feature = created[0];
+      if (!feature) return yield* Effect.die(new Error("charged feature create wrote no row"));
+      metricSeatingFeatureWrite("create");
+      return feature;
     }).pipe(Effect.withSpan("cire.seating.createFeature"));
   },
 
+  /** Rename a room feature of this wedding; charged to its layout budget. */
   renameFeature(input: {
     weddingId: string;
     featureId: string;
     name: string;
-  }): Effect.Effect<SeatingFeatureDto, SeatingFeatureNotFound, DbService> {
+  }): Effect.Effect<SeatingFeatureDto, SeatingFeatureNotFound | SeatingLayoutBudget, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const [renamed] = (yield* dbQuery(() =>
-        db
-          .update(seatingFeatures)
-          .set({ name: input.name, updatedAt: new Date() })
-          .where(
-            and(
-              eq(seatingFeatures.id, input.featureId),
-              eq(seatingFeatures.weddingId, input.weddingId),
-            ),
-          )
-          .returning(featureColumns)
-          .all(),
-      )) as SeatingFeatureDto[];
-      if (!renamed) return yield* Effect.fail(new SeatingFeatureNotFound());
+      const charge = layoutCharge(input.weddingId);
+      const ofWedding = and(
+        eq(seatingFeatures.id, input.featureId),
+        eq(seatingFeatures.weddingId, input.weddingId),
+      );
+      const [, charged, renamed] = (yield* dbQuery(() =>
+        commitBatchResults(db, [
+          clearEarlierDays(db, charge),
+          chargeLayout(db, charge, {
+            cost: 1 + BUDGET_ROW_COST,
+            outcome: chargeOutcome(charge, featureOfWedding(db, input), [], "gone"),
+          }),
+          db
+            .update(seatingFeatures)
+            .set({ name: input.name, updatedAt: new Date() })
+            .where(and(ofWedding, chargeLanded(db, charge)))
+            .returning(featureColumns),
+        ]),
+      )) as [unknown, Array<{ token: string | null }>, SeatingFeatureDto[]];
+      const outcome = yield* chargeResult(charge, charged);
+      if (outcome !== "ok") return yield* Effect.fail(new SeatingFeatureNotFound());
+      const feature = renamed[0];
+      if (!feature) return yield* Effect.die(new Error("charged feature rename wrote no row"));
       metricSeatingFeatureWrite("rename");
-      return renamed;
+      return feature;
     }).pipe(Effect.withSpan("cire.seating.renameFeature"));
   },
 
+  /** Delete a room feature of this wedding; charged to its layout budget. */
   removeFeature(
     weddingId: string,
     featureId: string,
-  ): Effect.Effect<void, SeatingFeatureNotFound, DbService> {
+  ): Effect.Effect<void, SeatingFeatureNotFound | SeatingLayoutBudget, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const [removed] = yield* dbQuery(() =>
-        db
-          .delete(seatingFeatures)
-          .where(and(eq(seatingFeatures.id, featureId), eq(seatingFeatures.weddingId, weddingId)))
-          .returning({ id: seatingFeatures.id })
-          .all(),
-      );
-      if (!removed) return yield* Effect.fail(new SeatingFeatureNotFound());
+      const charge = layoutCharge(weddingId);
+      const [, charged, removed] = (yield* dbQuery(() =>
+        commitBatchResults(db, [
+          clearEarlierDays(db, charge),
+          chargeLayout(db, charge, {
+            cost: INDEXED_ROW_COST + BUDGET_ROW_COST,
+            outcome: chargeOutcome(
+              charge,
+              featureOfWedding(db, { weddingId, featureId }),
+              [],
+              "gone",
+            ),
+          }),
+          db
+            .delete(seatingFeatures)
+            .where(
+              and(
+                eq(seatingFeatures.id, featureId),
+                eq(seatingFeatures.weddingId, weddingId),
+                chargeLanded(db, charge),
+              ),
+            )
+            .returning({ id: seatingFeatures.id }),
+        ]),
+      )) as [unknown, Array<{ token: string | null }>, Array<{ id: string }>];
+      const outcome = yield* chargeResult(charge, charged);
+      if (outcome !== "ok") return yield* Effect.fail(new SeatingFeatureNotFound());
+      if (removed.length === 0) {
+        return yield* Effect.die(new Error("charged feature delete removed no row"));
+      }
       metricSeatingFeatureWrite("remove");
     }).pipe(Effect.withSpan("cire.seating.removeFeature"));
   },

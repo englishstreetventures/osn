@@ -13,6 +13,20 @@ export const MAX_TABLES_PER_PLAN = 100;
  *  Free. A full plan for a 1,000-guest event is about 1,100 rows, so a couple
  *  can copy one twice a day, and a smaller plan more often. */
 export const MAX_COPIED_ROWS_PER_DAY = 3000;
+/** Most D1 rows one wedding's room arranging may spend in one UTC day:
+ *  layout saves, room features, and table creates and deletes, landed or
+ *  refused. A request is charged what D1 bills for the most it can write —
+ *  one row a moved table, feature or room, or a rename; four for a table or
+ *  feature made or deleted (the row and its three index entries) and for each
+ *  seat a plain table delete cascades — plus one for this count's own row.
+ *  So one wedding's arranging writes at most about 20,000 billed rows a day,
+ *  a fifth of the account's 100,000 on Workers Free. A room change on a full
+ *  plan costs 122, so about 160 of them a day; a table add costs 5, so about
+ *  4,000. */
+export const MAX_LAYOUT_ROWS_PER_DAY = 20_000;
+/** Most tables one bulk create makes, or one bulk delete names: the portal's
+ *  "Add N rounds", and its undo. */
+export const MAX_TABLES_PER_BULK = 30;
 /** Most seating plans one event holds. Each copy writes up to 100 tables and
  *  a seat for every guest the event invites, so the cap bounds what one
  *  event's plans cost the database. */
@@ -69,6 +83,16 @@ export const CreateTableBody = Schema.Struct({
   rotation: Schema.optional(Rotation),
 }).check(Schema.makeFilter(placedOrNot, { title: "a place needs both x and y" }));
 export type CreateTableBody = Schema.Schema.Type<typeof CreateTableBody>;
+
+/** Several new tables at once, each as {@link CreateTableBody}, made in the
+ *  order given. */
+export const CreateTablesBody = Schema.Struct({
+  tables: Schema.Array(CreateTableBody).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(MAX_TABLES_PER_BULK),
+  ),
+});
+export type CreateTablesBody = Schema.Schema.Type<typeof CreateTablesBody>;
 
 /** A partial patch: an absent field is left as it is. `unseat` names the
  *  guests a lower capacity sends back to Not seated, as the refusal without
@@ -157,6 +181,23 @@ export type RenameFeatureBody = Schema.Schema.Type<typeof RenameFeatureBody>;
 /** A table delete's query: `ifEmpty=1` deletes only a table nobody sits at. */
 export const RemoveTableQuery = Schema.Struct({ ifEmpty: Schema.optional(Schema.Literal("1")) });
 export type RemoveTableQuery = Schema.Schema.Type<typeof RemoveTableQuery>;
+
+/** A bulk table delete's query: `ids`, comma-separated, and `ifEmpty=1`,
+ *  which it always takes — it deletes only tables nobody sits at. */
+export const RemoveTablesQuery = Schema.Struct({
+  ids: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_TABLES_PER_BULK * 65)),
+  ifEmpty: Schema.Literal("1"),
+});
+export type RemoveTablesQuery = Schema.Schema.Type<typeof RemoveTablesQuery>;
+
+/** The tables a bulk delete names, `RemoveTablesQuery.ids` split on commas. */
+export const RemoveTableIds = Schema.Array(Id).check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(MAX_TABLES_PER_BULK),
+  Schema.makeFilter((ids: ReadonlyArray<string>) => new Set(ids).size === ids.length, {
+    title: "each table once",
+  }),
+);
 
 /** The plan's tables in their new order. */
 export const ReorderTablesBody = Schema.Struct({
