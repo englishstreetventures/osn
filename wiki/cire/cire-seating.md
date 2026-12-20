@@ -9,7 +9,7 @@ related:
   - "[[cire-host-portal-layout]]"
   - "[[cire-guest-event-editor]]"
   - "[[production-deploy]]"
-last-reviewed: 2026-12-20
+last-reviewed: 2026-12-21
 ---
 # Seating chart
 
@@ -201,6 +201,21 @@ others reference is rebuilt.
 - Holds no name and no guest: one count per wedding per day. A copy deletes
   every earlier day's rows, any wedding's, in its own batch.
 
+### `seating_layout_budget`
+
+| Column | Type | Notes |
+|---|---|---|
+| `wedding_id` | `text` NOT NULL | references `weddings(id)`, ON DELETE CASCADE |
+| `day` | `text` NOT NULL | `YYYY-MM-DD`, UTC |
+| `spent` | `integer` NOT NULL | default 0; D1 rows the wedding's arranging was charged that day |
+| `write_token` | `text` | the last request's random token, with `!<reason>` when it was refused |
+
+- **PK `(day, wedding_id)`** and **`seating_layout_budget_wedding_idx
+  (wedding_id)`**, as `seating_copy_budget`.
+- Holds no name and no guest: one count and one random token per wedding per
+  day. Every request of the layout group deletes every earlier day's rows, any
+  wedding's, in its own batch.
+
 No index on any of the chart tables but `seating_features` leads with `wedding_id`, and none on
 the seats with `guest_id`. Every statement reaches a plan by its `id` or its event, a
 table by its `id`, its plan or its event, and a seat by its table, its plan or
@@ -274,6 +289,8 @@ write gate and each limiter never apply to each other's routes.
 | PATCH | `/seating/plans/:planId` `{name}` | `weddingEditor` + Gold |
 | DELETE | `/seating/plans/:planId` | `weddingEditor` + Gold + the plan limiter |
 | POST | `/seating/plans/:planId/tables` `{name, capacity, kind?, xCm?, yCm?, rotation?}` | `weddingEditor` + Gold + the layout limiter |
+| POST | `/seating/plans/:planId/tables/bulk` `{tables: [{name, capacity, kind?, xCm?, yCm?, rotation?}]}`, 1 to 30 | `weddingEditor` + Gold + the layout limiter |
+| DELETE | `/seating/plans/:planId/tables?ids=<id,…>&ifEmpty=1`, 1 to 30 ids | `weddingEditor` + Gold + the layout limiter |
 | PATCH | `/seating/plans/:planId/layout` `{room?, tables, features}`, each row with `was` | `weddingEditor` + Gold + the layout limiter |
 | POST | `/seating/plans/:planId/features` `{kind, name, xCm, yCm, rotation, widthCm, lengthCm}` | `weddingEditor` + Gold + the layout limiter |
 | PATCH | `/seating/features/:featureId` `{name}` | `weddingEditor` + Gold + the layout limiter |
@@ -286,7 +303,8 @@ write gate and each limiter never apply to each other's routes.
 
 Refusals: 404 `event_not_found`, `plan_not_found`, `table_not_found`,
 `feature_not_found`, `guest_not_found`; 409 `plan_limit`, `feature_limit`,
-`table_not_empty` (an `ifEmpty` delete of a table someone sits at), `copy_budget`, `plan_selected`,
+`table_not_empty` (an `ifEmpty` delete of a table someone sits at), `copy_budget`,
+`layout_budget` (the wedding's arranging has spent the day's rows), `plan_selected`,
 `table_full`, `table_limit`, `capacity_below_seated` (with `wouldUnseat`, the
 guest ids a lower capacity would send back to Not seated), `household_withdrawn`,
 `chair_taken`, `seat_out_of_range`, `seating_changed`;
@@ -306,12 +324,47 @@ read is `Cache-Control: no-store`.
   moves every placed one), so one person's worst minute is 120 × 121 = 14,520
   rows. The portal sends one save at a time per plan, merges saves that wait,
   and ignores held-key repeats of undo and redo, so a real session sends far
-  fewer. There is no daily budget for layout writes ([[free-tier-limits]]).
-- **The layout batch** lands whole or not at all. Every statement in it
-  carries one guard: each row it names is still at its `was` or already at
-  its target, so a stale tab cannot move what another moved since, and a
-  retry is harmless. A miss answers 404 for a plan, table or feature not in
-  the wedding's plan, else 409 `seating_changed`, and writes nothing.
+  fewer. The limiter is each isolate's own; the daily layout budget below
+  bounds the day ([[free-tier-limits]]).
+- **The daily layout budget** bounds every route of the layout group: a
+  wedding's arranging spends at most 20,000 D1 rows a UTC day
+  (`MAX_LAYOUT_ROWS_PER_DAY` in `cire/api/src/schemas/seating.ts`), counted in
+  `seating_layout_budget`. Each request is charged what D1 bills for the most
+  it can write: one row a moved table, feature or room, or a rename; four for
+  a table or feature made or deleted, and for each seat a plain table delete
+  cascades; and one for the count's own row. So a one-table move costs 2, a
+  table add 5, a bulk add of 30 tables 121, and a room change on a full plan
+  122. A request is charged whether it lands or is refused 404 or 409, since
+  either reads its rows; a request past the ceiling is refused 409
+  `layout_budget` before anything else is read, and writes and charges
+  nothing. The batch's first statement after the earlier-day delete is the
+  charge: an `INSERT … SELECT … ON CONFLICT DO UPDATE` that adds the cost
+  while it fits and stamps a fresh random token, bare when the request's
+  condition holds (rows at `was` or target, a plan with room, the table
+  there and empty), or with the reason it does not (`!plan`, `!table`,
+  `!feature`, `!changed`, `!limit`, `!gone`, `!busy`, `!event`). Every write
+  after it runs only where the bare token landed, and the charge's
+  `RETURNING` says which answer to give, with no second read. A wedding's
+  arranging so writes at most about 20,000 billed rows a day; the first charge
+  of a day also writes the count's index entries, an event's first table
+  writes "Plan 1" uncharged, and the earlier-day delete is charged to nobody.
+  It covers List's table adds and deletes too, which share these routes.
+  Reorder and seat writes have no daily bound.
+- **The layout batch** lands whole or not at all. Its charge carries one
+  guard: each row it names is still at its `was` or already at its target,
+  so a stale tab cannot move what another moved since, and a retry is
+  harmless. The writes after it run only where that charge landed. A miss
+  answers 404 for a plan, table or feature not in the wedding's plan, else
+  409 `seating_changed`, and writes nothing.
+- **Several tables at once.** `POST …/tables/bulk` makes up to 30 tables in
+  one INSERT over the list, in the order sent, after the plan's last, only
+  while the plan has room for all of them: a list that does not fit is
+  refused whole, 409 `table_limit`. It answers `{ tables }` in that order.
+  `DELETE …/tables?ids=…&ifEmpty=1` deletes the empty tables among up to 30
+  ids in one DELETE that checks nobody sits at each, and answers `{ removed,
+  kept }`: `kept` are those someone sits at, and an id in neither is not a
+  table of the plan. `ifEmpty=1` is required. These are the portal's "Add N
+  rounds" and its undo.
 - **The daily copy ceiling** bounds the day: a wedding copies at most 3,000
   tables and seats into new plans per UTC day (`MAX_COPIED_ROWS_PER_DAY` in
   `cire/api/src/schemas/seating.ts`), counted in `seating_copy_budget` and
@@ -594,12 +647,13 @@ takes focus.
   `.removePlan`, `.createTableAtEvent`, `.createTable`, `.updateTable`,
   `.removeTable`, `.reorderTables`, `.seat`, `.seatAtEvent`, `.loss`,
   `.exportCsv`, `.saveLayout` (with the counts of tables and features, never
-  a place), `.createFeature`, `.renameFeature`, `.removeFeature`.
+  a place), `.createFeature`, `.renameFeature`, `.removeFeature`,
+  `.createTables` and `.removeTables` (with the count of tables).
 - Counters (`cire/api/src/metrics.ts`, never an id): `cire.seating.plan.write`
   {`action`: create, duplicate, rename, select, remove — `create` also counts
   the plan a first table at an event makes};
   `cire.seating.table.write` {`action`: create, update, remove, reorder,
-  renumber};
+  renumber — a bulk create or delete counts each table};
   `cire.seating.layout.write` {`action`: move, room — `room` when the save
   changed the room, `move` otherwise};
   `cire.seating.feature.write` {`action`: create, rename, remove};
@@ -609,7 +663,7 @@ takes focus.
   `cire.seating.write.refused` {`reason`: table_full, table_limit,
   capacity_below_seated, household_withdrawn, plan_limit, plan_selected,
   copy_budget, chair_taken, seat_out_of_range, seating_changed, feature_limit,
-  table_not_empty}.
+  table_not_empty (once for a bulk delete that kept any), layout_budget}.
 - A request defect logs `seating request failed` with the wedding id and the
   operation, never a guest, plan or table name.
 
@@ -618,8 +672,8 @@ takes focus.
 | What | Where |
 |---|---|
 | The portal on this API: the plan in use read, an event's first table making its plan and a seat in it; copying, changing, renaming, choosing and deleting plans, a table added to a plan not in use, a decline listed for review in both plans, the floor (tables named by their fill, a table chosen from the keyboard, its chairs in words, Floor kept over a reload, a real-size plan's tables at their stored places with its one spacing problem, then arranging it: a drag that clears that problem, a turn, its undo and redo, a wider room, a bar and a long table added, and that table deleted through the dialog), the venue file following the plan in use and, in the wedding download, each guest's meal, and a wedding below Gold taking every plan back from Settings | `tools/e2e/tests/flows/cire-seating.flow.ts` |
-| Gates, refusals, the database's one-seat, one-selected and table-in-its-event's-plan rules, plans, the daily copy ceiling, the event's own addresses, the plan and layout limiters, the layout batch's all-or-nothing guard, features, shaped tables and the `ifEmpty` delete, who a chart holds, both CSVs, the metrics, and what a failure answers and logs | `cire/api/tests/routes/seating.test.ts` |
-| The same rules, the copy (with its day's count), select and event-address seat batches on real D1, a race for the last place and for an event's first plan, and the plans migration replayed with data from two weddings | `cire/api/tests/db/d1-integration.test.ts` (seating) |
+| Gates, refusals, the database's one-seat, one-selected and table-in-its-event's-plan rules, plans, the daily copy ceiling, the event's own addresses, the plan and layout limiters, the daily layout budget on every route of the layout group, the layout batch's all-or-nothing guard, features, shaped tables, bulk tables and the `ifEmpty` delete, who a chart holds, both CSVs, the metrics, and what a failure answers and logs | `cire/api/tests/routes/seating.test.ts` |
+| The same rules, the copy (with its day's count), a layout save's charge and its refusal past the day's budget, select and event-address seat batches on real D1, a race for the last place and for an event's first plan, and the plans migration replayed with data from two weddings | `cire/api/tests/db/d1-integration.test.ts` (seating) |
 | The plans migration: backfill across events and weddings, seats kept, the Worker before it replayed, the triggers | `cire/api/tests/db/migration-20261026040620.test.ts` |
 | The chairs migration: backfill in chart order, past capacity left with none, the Worker before it replayed, the value and chair triggers, features | `cire/api/tests/db/migration-20261218011039.test.ts` |
 | The dev seed's chairs over a chart testers changed, and its chair statement on real D1 | `cire/db/tests/seed/seed-applies.test.ts`, `cire/api/tests/db/d1-integration.test.ts` (seating) |
