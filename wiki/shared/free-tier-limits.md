@@ -13,7 +13,7 @@ related:
   - "[[cire-auth]]"
   - "[[dev-environment]]"
   - "[[realtime]]"
-last-reviewed: 2026-12-18
+last-reviewed: 2026-12-20
 ---
 
 # Free-Tier Limits & Unavailability Runbook
@@ -314,6 +314,19 @@ most 3,000 tables and seats a UTC day (`MAX_COPIED_ROWS_PER_DAY` in
 checked in the copy's own INSERT, so one wedding's copies write at most about
 12,000 rows a day, whichever isolate serves them; deleting a plan removes only
 rows that were written first ([[cire-seating]]).
+
+**Seating layout saves are bounded per minute, not per day.** Arranging a room
+saves the room, tables and features that moved in one batch: at most the room,
+100 tables and 20 features, 121 rows, and no index covers a position or size
+column, so each is one row written. A room change moves every placed table and
+feature, so it is the batch that reaches that bound. The layout limiter allows
+each person 120 such writes a minute (`defaultSeatingLayoutLimiter` in
+`cire/api/src/app.ts`, which also covers adding and deleting tables and
+features), so one person's worst minute is 120 × 121 = 14,520 rows. The portal
+sends one save at a time per plan, merges saves that wait, and ignores held-key
+repeats of undo and redo, so a real session writes far less. The limiter is
+each isolate's own and there is no daily budget for layout writes
+([[cire-seating]]).
 
 **Every osn-api token refresh writes about eight more rows.** A refresh inserts
 one `rotated_sessions` record in the batch that inserts the new session

@@ -1659,6 +1659,109 @@ test("cire-seating", async ({ page, flow, context }) => {
     [real.heading, ...real.lines].join(" | "),
   );
 
+  const arranged = await flow.step(
+    `arrange ${hall.plan}: move, turn, undo, resize, add, delete`,
+    async () => {
+      const plan = floorPlan(hall.plan);
+      const status = page.locator('[data-seating-part="status"]');
+      const layoutSaved = () =>
+        page.waitForResponse(
+          (r) =>
+            r.request().method() === "PATCH" &&
+            r.url().startsWith(`${WEDDING_API}/seating/plans/`) &&
+            r.url().endsWith("/layout"),
+        );
+      await page.getByRole("radio", { name: "Arrange room" }).click();
+      await expect(page.locator("[data-arrange-bar]")).toBeVisible();
+      const walls = (await plan.locator("[data-room]").boundingBox())!;
+      const pxPerCm = walls.width / 1200;
+      const long = onFloor(plan, hall.long);
+      const box = (await long.locator(":scope > rect").nth(1).boundingBox())!;
+      const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      const moved = layoutSaved();
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      for (let step = 1; step <= 10; step++) {
+        await page.mouse.move(from.x, from.y - (100 * pxPerCm * step) / 10);
+      }
+      await page.mouse.up();
+      const move = (await moved).status();
+      const movedWords = (await status.textContent()) ?? "";
+
+      const turned = layoutSaved();
+      await page.keyboard.press("r");
+      const turn = (await turned).status();
+      await expect(status).toHaveText(`Turned ${hall.long} to 15°.`);
+
+      const undone = layoutSaved();
+      await page.getByRole("button", { name: "Undo" }).click();
+      const undo = (await undone).status();
+      await expect(status).toHaveText(`Undone: Turned ${hall.long}`);
+      const redone = layoutSaved();
+      await page.getByRole("button", { name: "Redo" }).click();
+      const redo = (await redone).status();
+      await expect(status).toHaveText(`Redone: Turned ${hall.long}`);
+
+      await page.keyboard.press("Escape");
+      const inspector = page.locator("[data-floor-inspector]");
+      const resized = layoutSaved();
+      const width = inspector.getByLabel(/^Width/);
+      await width.fill("14");
+      await width.press("Enter");
+      const room = (await resized).status();
+      await expect(page.locator("[data-room-line]")).toHaveText("14 m × 8 m room");
+
+      const add = async (row: string, path: string) => {
+        const made = page.waitForResponse(
+          (r) => r.request().method() === "POST" && r.url().endsWith(path),
+        );
+        await page.getByRole("button", { name: "Add", exact: true }).click();
+        await page.getByRole("button", { name: row, exact: true }).click();
+        return (await made).status();
+      };
+      const bar = await add("Bar", "/features");
+      await expect(plan.getByRole("button", { name: /^Bar/ })).toBeVisible();
+      const table = await add("Long table", "/tables");
+      await expect(status).toHaveText(/^Added Table \d+\.$/);
+      const added = ((await status.textContent()) ?? "").replace(/^Added (.+)\.$/, "$1");
+
+      await onFloor(plan, added).click();
+      await page.keyboard.press("Delete");
+      const dialog = page.getByRole("dialog");
+      await expect(dialog).toBeVisible();
+      const deleted = page.waitForResponse(
+        (r) => r.request().method() === "DELETE" && r.url().includes("/seating/tables/"),
+      );
+      await dialog.getByRole("button", { name: "Delete", exact: true }).click();
+      const remove = (await deleted).status();
+      await expect(onFloor(plan, added)).toHaveCount(0);
+
+      await page.screenshot({
+        path: resolve(SCREENSHOT_DIR, "cire-seating--arrange.png"),
+        animations: "disabled",
+        fullPage: true,
+      });
+      await page.getByRole("radio", { name: "Seat guests" }).click();
+      return { saves: [move, turn, undo, redo, room], bar, table, remove, movedWords };
+    },
+  );
+  flow.check(
+    "a drag, a turn, its undo and redo, and a wider room each save the layout",
+    "200 | 200 | 200 | 200 | 200",
+    arranged.saves.join(" | "),
+  );
+  flow.check(
+    `moving ${hall.long} 1 m up clears the walkway problem`,
+    `Moved ${hall.long}. No spacing problems.`,
+    arranged.movedWords,
+  );
+  flow.check(
+    "Add puts a bar and a long table in the room",
+    "200 | 200",
+    `${arranged.bar} | ${arranged.table}`,
+  );
+  flow.check("a table goes only after the dialog confirms it", 200, arranged.remove);
+
   const back = await flow.step(`delete ${hall.plan} and go back to the list`, async () => {
     const response = page.waitForResponse(
       (r) =>

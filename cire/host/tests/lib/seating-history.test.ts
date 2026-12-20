@@ -239,3 +239,146 @@ describe("the write queue", () => {
     expect(sent).toEqual([{ type: "deleteFeature", ref: "x" }, layout(move("t", 0, 50))]);
   });
 });
+
+describe("M4 history edges", () => {
+  const featureMove = (id: string): LayoutChange => ({
+    tables: [],
+    features: [
+      {
+        id,
+        xCm: 200,
+        yCm: 100,
+        rotation: 0,
+        widthCm: 350,
+        lengthCm: 100,
+        was: { xCm: 100, yCm: 100, rotation: 0, widthCm: 350, lengthCm: 100 },
+      },
+    ],
+  });
+
+  it("starts empty, answers null from an empty stack, and merges at the window's edge only for layouts", () => {
+    const c = clock();
+    const h = createHistory({ now: c.now });
+    expect(h.canUndo()).toBe(false);
+    expect(h.canRedo()).toBe(false);
+    expect(h.undo()).toBeNull();
+    expect(h.redo()).toBeNull();
+    h.push(entry("nudge", move("a", 0, 25), "move:a"));
+    c.tick(COALESCE_MS);
+    h.push(entry("nudge", move("a", 25, 50), "move:a"));
+    expect(h.size()).toBe(1);
+    const k = createHistory({ now: c.now });
+    const del = { type: "deleteFeature", ref: "f" } as const;
+    k.push({ label: "x", key: "same", forward: del, inverse: del });
+    k.push({ label: "y", key: "same", forward: del, inverse: del });
+    expect(k.size()).toBe(2);
+    const real = createHistory();
+    real.push(entry("nudge", move("a", 0, 25), "move:a"));
+    real.push(entry("nudge", move("a", 25, 50), "move:a"));
+    expect(real.size()).toBe(1);
+  });
+
+  it("renames ids inside features and batches, and forgets entries naming a feature", () => {
+    const h = createHistory();
+    h.push({
+      label: "both",
+      forward: {
+        type: "batch",
+        ops: [layout(featureMove("sft_old")), { type: "deleteTable", ref: "stb_old" }],
+      },
+      inverse: { type: "batch", ops: [{ type: "deleteTable", ref: "stb_old" }] },
+    });
+    h.remapId("sft_old", "sft_new");
+    h.remapId("stb_old", "stb_new");
+    const top = h.undo()!;
+    expect(top.forward).toEqual({
+      type: "batch",
+      ops: [layout(featureMove("sft_new")), { type: "deleteTable", ref: "stb_new" }],
+    });
+    h.redo();
+    h.push(
+      entry("two", {
+        tables: [...move("a", 0, 1).tables, ...move("b", 0, 1).tables],
+        features: [],
+      }),
+    );
+    h.dropNaming("b");
+    expect(h.size()).toBe(1);
+    h.dropNaming("sft_new");
+    expect(h.canUndo()).toBe(false);
+  });
+
+  it("drops an entry from the redo stack, and forgets redo steps naming a gone row", () => {
+    const h = createHistory();
+    h.push(entry("a", move("t", 0, 1)));
+    h.push(entry("b", move("u", 0, 1)));
+    const b = h.undo()!;
+    const a = h.undo()!;
+    h.drop(b);
+    expect(h.redo()?.label).toBe("a");
+    expect(h.canRedo()).toBe(false);
+    h.undo();
+    h.dropNaming("t");
+    expect(h.canRedo()).toBe(false);
+    expect(a.label).toBe("a");
+    const g = createHistory();
+    g.push(entry("only inverse", { tables: [], features: [] }));
+    g.push({
+      label: "inv",
+      forward: layout(move("p", 0, 1)),
+      inverse: { type: "deleteTable", ref: "q" },
+    });
+    g.dropNaming("q");
+    expect(g.size()).toBe(1);
+  });
+});
+
+describe("M5 the queue's edges", () => {
+  it("rejects the write in flight with QueueReset on reset, and keeps serving after", async () => {
+    const first = deferred<string>();
+    let calls = 0;
+    const q = createArrangeQueue(() => (++calls === 1 ? first.promise : Promise.resolve("later")));
+    const one = q.run({ type: "deleteFeature", ref: "a" });
+    expect(q.idle()).toBe(false);
+    q.reset();
+    first.resolve("late");
+    await expect(one).rejects.toBeInstanceOf(QueueReset);
+    expect(await q.run({ type: "deleteFeature", ref: "b" })).toBe("later");
+    expect(q.idle()).toBe(true);
+  });
+
+  it("does not drop the next plan's writes when a reset write fails late", async () => {
+    const first = deferred<string>();
+    const second = deferred<string>();
+    let calls = 0;
+    const q = createArrangeQueue(() => (++calls === 1 ? first.promise : second.promise));
+    const one = q.run({ type: "deleteFeature", ref: "a" });
+    q.reset();
+    const two = q.run({ type: "deleteFeature", ref: "b" });
+    first.reject(new Error("boom"));
+    await expect(one).rejects.toBeInstanceOf(QueueReset);
+    second.resolve("kept");
+    expect(await two).toBe("kept");
+  });
+
+  it("merges only layout writes that wait together", async () => {
+    const first = deferred<string>();
+    const sent: ArrangeOp[] = [];
+    const q = createArrangeQueue((op) => {
+      sent.push(op);
+      return sent.length === 1 ? first.promise : Promise.resolve("ok");
+    });
+    const held = q.run({ type: "deleteFeature", ref: "z" });
+    const a = q.run(layout(move("a", 0, 1)));
+    const del = q.run({ type: "deleteFeature", ref: "y" });
+    const b = q.run(layout(move("a", 1, 2)));
+    first.resolve("ok");
+    await Promise.all([held, a, del, b]);
+    expect(sent.map((op) => op.type)).toEqual([
+      "deleteFeature",
+      "layout",
+      "deleteFeature",
+      "layout",
+    ]);
+  });
+});

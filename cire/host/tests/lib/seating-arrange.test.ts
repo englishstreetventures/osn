@@ -340,3 +340,186 @@ describe("K1 undo keys", () => {
     expect(undoKey(key({ target: area }))).toBeNull();
   });
 });
+
+describe("M1 every field of a table, feature and room counts as a change", () => {
+  const base = (): Snapshot => ({
+    room: { ratio: "3:2", widthCm: 1200, lengthCm: 800 },
+    tables: [table("a", { xCm: 300, yCm: 300 })],
+    features: [feature("f")],
+  });
+
+  it("sees a table's y or turn alone, each feature field alone, and the room's sides", () => {
+    const before = base();
+    const withTable = (over: Partial<SeatingTable>) => ({
+      ...before,
+      tables: [{ ...before.tables[0]!, ...over }],
+    });
+    const withFeature = (over: Partial<SeatingFeature>) => ({
+      ...before,
+      features: [{ ...before.features[0]!, ...over }],
+    });
+    expect(layoutDiff(before, withTable({ yCm: 325 }))?.tables).toHaveLength(1);
+    expect(layoutDiff(before, withTable({ rotation: 15 }))?.tables).toHaveLength(1);
+    for (const over of [
+      { xCm: 525 },
+      { yCm: 525 },
+      { rotation: 15 },
+      { widthCm: 450 },
+      { lengthCm: 450 },
+    ]) {
+      const diff = layoutDiff(before, withFeature(over));
+      expect({ over, diff: diff?.features }).toEqual({
+        over,
+        diff: [
+          {
+            id: "f",
+            ...featureOf({ ...before.features[0]!, ...over }),
+            was: featureOf(before.features[0]!),
+          },
+        ],
+      });
+      expect(diff?.tables).toEqual([]);
+    }
+    for (const room of [
+      { ratio: "3:2" as const, widthCm: 1300, lengthCm: 800 },
+      { ratio: "3:2" as const, widthCm: 1200, lengthCm: 900 },
+    ]) {
+      expect(layoutDiff(before, { ...before, room })).toEqual({
+        room: { ...room, was: before.room },
+        tables: [],
+        features: [],
+      });
+    }
+    expect(layoutDiff(before, base())).toBeNull();
+  });
+
+  it("inverts, merges and applies a room and a feature", () => {
+    const before = base();
+    const after: Snapshot = {
+      room: { ratio: "3:2", widthCm: 1400, lengthCm: 800 },
+      tables: before.tables,
+      features: [{ ...before.features[0]!, xCm: 600, widthCm: 450 }],
+    };
+    const change = layoutDiff(before, after)!;
+    expect(applyChange(before, change)).toEqual(after);
+    expect(applyChange(after, invert(change))).toEqual(before);
+    expect(invert(invert(change))).toEqual(change);
+
+    const further: Snapshot = {
+      ...after,
+      room: { ratio: "3:2", widthCm: 1500, lengthCm: 800 },
+      features: [{ ...after.features[0]!, xCm: 700 }],
+    };
+    const merged = mergeChanges(change, layoutDiff(after, further)!);
+    expect(merged.room).toEqual({ ...further.room, was: before.room });
+    expect(merged.features).toEqual([
+      { id: "f", ...featureOf(further.features[0]!), was: featureOf(before.features[0]!) },
+    ]);
+    const home = mergeChanges(change, invert(change));
+    expect(home).toEqual({ tables: [], features: [] });
+    expect(mergeChanges(change, { tables: [], features: [] }).room).toEqual(change.room);
+  });
+});
+
+const featureOf = (f: SeatingFeature) => ({
+  xCm: f.xCm,
+  yCm: f.yCm,
+  rotation: f.rotation,
+  widthCm: f.widthCm,
+  lengthCm: f.lengthCm,
+});
+
+describe("M2 moves, room scaling and new places in both directions", () => {
+  it("nudges down as well as across", () => {
+    expect(nudge({ x: 300, y: 300 }, 0, 25, REAL)).toEqual({ x: 300, y: 325 });
+    expect(nudge({ x: 300, y: 300 }, 0, -100, REAL)).toEqual({ x: 300, y: 200 });
+  });
+
+  it("scales the length on its own and moves features with the walls", () => {
+    const snapshot: Snapshot = {
+      room: { ratio: "3:2", widthCm: 1200, lengthCm: 800 },
+      tables: [table("a", { xCm: 600, yCm: 400 })],
+      features: [feature("f", { xCm: 300, yCm: 400 })],
+    };
+    const room = roomSize(snapshot.room);
+    const change = roomChange(snapshot, autoLayout(room, snapshot.tables, snapshot.features), {
+      ratio: "3:2",
+      widthCm: 1200,
+      lengthCm: 1600,
+    });
+    expect(change.tables).toEqual([
+      { id: "a", xCm: 600, yCm: 800, rotation: 0, was: { xCm: 600, yCm: 400, rotation: 0 } },
+    ]);
+    expect(change.features).toEqual([
+      {
+        id: "f",
+        ...featureOf(snapshot.features[0]!),
+        yCm: 800,
+        was: featureOf(snapshot.features[0]!),
+      },
+    ]);
+  });
+
+  it("keeps a new table off a feature, and says when no spot is left", () => {
+    const big = feature("stage", { xCm: 400, yCm: 400, widthCm: 600, lengthCm: 400 });
+    const layout = autoLayout(REAL, [], [big]);
+    const [spot] = placeMany(REAL, layout, [], [big], [{ kind: "round", capacity: 4 }]);
+    const outline = footprint(tableLocal({ kind: "round", capacity: 4, seatsA: null }), {
+      x: spot!.x,
+      y: spot!.y,
+      rotation: 0,
+    });
+    expect(
+      overlaps(
+        outline,
+        footprint(featureLocal(big), { x: 400, y: 400, rotation: 0 }, WALKWAY_HALF_CM),
+      ),
+    ).toBe(false);
+    const wall = feature("all", { xCm: 600, yCm: 400, widthCm: 1200, lengthCm: 800 });
+    expect(
+      placeMany(REAL, autoLayout(REAL, [], [wall]), [], [wall], [{ kind: "round", capacity: 4 }]),
+    ).toEqual([null]);
+  });
+});
+
+describe("M3 table names and keys", () => {
+  it("counts only names that are Table and a whole number", () => {
+    const named = (...names: string[]) => names.map((name, i) => table(`t${i}`, { name }));
+    expect(nextTableNames(named("Table 12"), 1)).toEqual(["Table 13"]);
+    expect(nextTableNames(named(" table  4 "), 1)).toEqual(["Table 5"]);
+    expect(nextTableNames(named("Table 30b", "My table 40", "Table"), 1)).toEqual(["Table 1"]);
+    expect(nextTableNames(named("Table 2", "Table 9", "Table 3"), 2)).toEqual([
+      "Table 10",
+      "Table 11",
+    ]);
+  });
+
+  it("names each feature kind", () => {
+    expect(Object.values(FEATURE_DEFAULTS).map((d) => d.name)).toEqual([
+      "Dance floor",
+      "Stage",
+      "Bar",
+      "Doors",
+    ]);
+  });
+
+  it("reads undo from a button, Ctrl+Y only without Cmd, and nothing for other letters", () => {
+    const key = (over: Partial<KeyboardEvent>) =>
+      ({
+        key: "z",
+        metaKey: false,
+        ctrlKey: true,
+        shiftKey: false,
+        repeat: false,
+        target: null,
+        ...over,
+      }) as KeyboardEvent;
+    expect(undoKey(key({ target: document.createElement("button") }))).toBe("undo");
+    expect(undoKey(key({ key: "y", ctrlKey: false, metaKey: true }))).toBeNull();
+    expect(undoKey(key({ key: "x" }))).toBeNull();
+    const editable = document.createElement("div");
+    editable.contentEditable = "true";
+    Object.defineProperty(editable, "isContentEditable", { value: true });
+    expect(undoKey(key({ target: editable }))).toBeNull();
+  });
+});
