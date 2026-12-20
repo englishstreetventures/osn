@@ -20,6 +20,8 @@ export interface OsnAuthOptions extends SharedOsnAuthOptions {
    * few narrow unit tests still build).
    */
   db?: Db;
+  /** True on HTTPS tiers (`__Host-cire_org_session`); false on local HTTP (`cire_org_session`). */
+  secureCookies?: boolean;
 }
 
 interface OsnCaller {
@@ -30,7 +32,10 @@ interface OsnCaller {
 async function resolveOsnCaller(request: Request, options: OsnAuthOptions): Promise<OsnCaller> {
   const { db } = options;
   if (db) {
-    const token = parseOrganiserSessionToken(request.headers.get("cookie"));
+    const token = parseOrganiserSessionToken(
+      request.headers.get("cookie"),
+      options.secureCookies ?? false,
+    );
     if (token) {
       const session = await runCire(
         organiserSessionService.validate(token).pipe(

@@ -31,7 +31,7 @@ credential itself is [[totp]].
 | Emailed link | `POST /login/recovery/email/begin`, then the tab's poll `…/:requestId/status` once the link is confirmed ([[email-links]]) | a **restricted** recovery session |
 | Authenticator app | `POST /login/recovery/totp/complete` | a **restricted** recovery session |
 
-The split matters. A recovery code is a 64-bit secret the user was handed once
+The split matters. A recovery code is a 128-bit secret the user was handed once
 and told to keep, so presenting one is strong evidence and it mints a full
 session. The other two rest on the mailbox or on a seed, so they mint a session
 whose access token carries `aud: "osn-recovery"` — refused by every verifier in
@@ -56,7 +56,7 @@ refused: changing the account email on a step-up whose factor was an emailed OTP
 completing a **second** email or TOTP recovery.
 
 **The recovery-code path stamps the window and is never refused by it.** A
-recovery code is a 64-bit secret handed to the user once and told to keep;
+recovery code is a 128-bit secret handed to the user once and told to keep;
 capping that path would shut the owner's only unauthenticated door for three
 days, and it is the one door a mailbox holder cannot open. The cap is on the two
 factor paths a mailbox or a stolen seed re-opens at will.
@@ -140,14 +140,14 @@ so two concurrent presentations cannot both pass the check and both revoke.
 
 ## Shape
 
-- Each code: 16 lowercase hex chars, displayed as `xxxx-xxxx-xxxx-xxxx`.
-- Entropy: 64 bits per code (uniformly random via `crypto.randomBytes`).
+- Each code: 32 lowercase hex chars, displayed as `xxxx-xxxx-xxxx-xxxx-xxxx-xxxx-xxxx-xxxx` (eight groups of four).
+- Entropy: 128 bits per code (uniformly random via `crypto.randomBytes(16)`).
 - Batch size: **10 codes** per generation (`RECOVERY_CODE_COUNT`).
-- Storage: only `SHA-256(normalised code)` lives in the DB. Raw codes are returned **once** at generation time, never retrievable again.
+- Storage: `HMAC-SHA-256(OSN_SESSION_IP_PEPPER, "osn-recovery-code\0" + normalised code)` hex lives in the DB on every tier with `OSN_SESSION_IP_PEPPER` configured (required `>= 32` bytes in non-local tiers; plain `SHA-256` only when unset in local dev). Raw codes are returned **once** at generation time, never retrievable again.
 
-Normalisation strips whitespace and ASCII separators before hashing, and lowercases — so `ABCD-1234-5678-EF00` and `abcd 1234 5678 ef00` both match the same stored hash.
+Normalisation strips whitespace and ASCII separators before hashing, and lowercases — so `ABCD-1234-…` and `abcd 1234 …` both match the same stored hash.
 
-The hash takes no salt and no slow KDF: each code is a uniformly random secret, and neither adds anything against one. Sixty-four bits behind one fast hash is a known residual risk; 128-bit codes would take longer to type, so the change waits. Cire's unlock codes use the same format and hash, through the Worker-safe `@shared/crypto/recovery` subpath ([recovery.ts](../../shared/crypto/src/recovery.ts)).
+On redemption, `consumeRecoveryCode` matches the current peppered HMAC, an optional retiring pepper (`OSN_SESSION_IP_PEPPER_PREVIOUS`), and legacy unpeppered `SHA-256` rows in the same conditional `UPDATE … RETURNING` and classification `SELECT … LIMIT 1`, so every refusal executes the exact same two `recovery_codes` statements. Rotating `OSN_SESSION_IP_PEPPER` without staging the retiring secret in `OSN_SESSION_IP_PEPPER_PREVIOUS` invalidates peppered recovery codes (`[[production-deploy#1.3 Generate the session IP pepper]]`). Cire's unlock codes use the same 128-bit format with unpeppered `SHA-256`, through the Worker-safe `@shared/crypto/recovery` subpath ([recovery.ts](../../shared/crypto/src/recovery.ts)).
 
 ## Schema
 
@@ -155,7 +155,7 @@ The hash takes no salt and no slow KDF: each code is a uniformly random secret, 
 recovery_codes
   id            text PK            "rec_" + 12 hex
   account_id    text FK → accounts.id
-  code_hash     text UNIQUE        hex of SHA-256(normalised code)
+  code_hash     text UNIQUE        hex of HMAC-SHA-256(pepper, "osn-recovery-code\0" + normalised) (or legacy SHA-256)
   used_at       integer NULL       unix seconds; non-null = consumed
   created_at    integer            unix seconds
 ```
@@ -168,7 +168,7 @@ Migration: `osn/db/drizzle/0004_add_recovery_codes.sql`.
 POST /recovery/generate
   Authorization: Bearer <access_token>
   Body: { step_up_token: "<jwt>" }   (or the x-step-up-token header)
-  → 200 { recoveryCodes: [ "xxxx-xxxx-xxxx-xxxx", ... × 10 ] }
+  → 200 { recoveryCodes: [ "xxxx-xxxx-xxxx-xxxx-xxxx-xxxx-xxxx-xxxx", ... × 10 ] }
   → 403 { error: "step_up_required" }  when the token is missing or stale
   Rate limited: 10/hour/IP (recoveryGenerate)
 ```
@@ -325,8 +325,8 @@ Redaction deny-list adds `recoveryCode`, `recovery_code`, `recoveryCodes`, `reco
 
 ## Threat model
 
-- **Target risk:** an adversary with a leaked DB tries to brute-force a user's code. Per-user search space is 10 codes × 2^64 / 2^64 ≈ 2^64 operations on average to hit any code — infeasible. SHA-256 is fine: the tokens are uniformly random high-entropy secrets, not password-derived.
-- **Online brute force** against one account is bounded by the IP rate limit (5/hr), the **per-account lockout (O2)**, and the 10-code × 2^64 search space. Effectively zero.
+- **Target risk:** an adversary with a leaked DB tries to brute-force a user's code. Each code carries 128 bits of CSPRNG entropy and is stored under a server-peppered HMAC-SHA-256 (`OSN_SESSION_IP_PEPPER`), making offline guessing infeasible.
+- **Online brute force** against one account is bounded by the IP rate limit (5/hr), the **per-account lockout (O2)**, and the 10-code × 2^128 search space. Effectively zero.
 - **Leaked code at rest** (screenshot, shared notes): single-use, and regenerating invalidates it. The remaining risk is "I saved them badly"; the UI requires an explicit "I've saved these" checkbox before it will dismiss the one-time view.
 - **No enumeration oracle** — every failure returns the same payload.
 

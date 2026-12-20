@@ -315,12 +315,12 @@ export function frontendOrigin(config: {
 }
 
 /**
- * Generates an opaque session token: 20 random bytes (160-bit entropy),
+ * Generates an opaque session token: 32 random bytes (256-bit entropy),
  * hex-encoded with a `ses_` prefix for developer ergonomics.
  * The raw token is held by the client; the server stores only its SHA-256 hash.
  */
 export function generateSessionToken(): string {
-  const bytes = new Uint8Array(20);
+  const bytes = new Uint8Array(32);
   crypto.getRandomValues(bytes);
   return "ses_" + Buffer.from(bytes).toString("hex");
 }
@@ -328,7 +328,7 @@ export function generateSessionToken(): string {
 /**
  * SHA-256 hash of the raw session token. This is what gets stored in the
  * sessions table as the primary key. A DB leak does not expose valid tokens
- * because the token has 160 bits of entropy — brute-forcing the preimage
+ * because the token has 256 bits of entropy — brute-forcing the preimage
  * of SHA-256 is infeasible.
  */
 export function hashSessionToken(token: string): string {
@@ -343,7 +343,7 @@ export function hashSessionToken(token: string): string {
  *
  * Two properties matter:
  *
- * 1. **One-way.** `sessionHash` is itself the SHA-256 of a 160-bit random
+ * 1. **One-way.** `sessionHash` is itself the SHA-256 of a 256-bit random
  *    token, so a leaked `osn_sid` yields nothing usable — it can't be turned
  *    back into a session id, let alone the token.
  * 2. **Per-profile.** The profile id is mixed in, so the same session seen

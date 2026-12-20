@@ -9,10 +9,12 @@ import { createDb, seedDb } from "../../src/db/setup";
 import { sessionAuth } from "../../src/middleware/auth";
 import { sessionService } from "../../src/services/session";
 
-function buildApp() {
+function buildApp(secureCookies = false) {
   const db = createDb(":memory:");
   seedDb(db);
-  const app = new Elysia().use(sessionAuth(db)).get("/private", ({ familyId }) => ({ familyId }));
+  const app = new Elysia()
+    .use(sessionAuth(db, secureCookies))
+    .get("/private", ({ familyId }) => ({ familyId }));
   return { app, db };
 }
 
@@ -56,5 +58,38 @@ describe("sessionAuth middleware", () => {
       }),
     );
     expect(res.status).toBe(401);
+  });
+});
+
+describe("sessionAuth with secureCookies: true", () => {
+  it("accepts a live __Host-cire_session cookie and rejects legacy unprefixed or unknown tokens", async () => {
+    const { app, db } = buildApp(true);
+    const [first] = db.select({ id: families.id }).from(families).all();
+    const familyId = first!.id;
+    const { token } = await Effect.runPromise(
+      sessionService.create(familyId, 3600).pipe(Effect.provideService(DbService, db)),
+    );
+
+    const ok = await app.fetch(
+      new Request("http://localhost/private", {
+        headers: { Cookie: `__Host-cire_session=${token}` },
+      }),
+    );
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toEqual({ familyId });
+
+    const refusedLegacy = await app.fetch(
+      new Request("http://localhost/private", {
+        headers: { Cookie: `cire_session=${token}` },
+      }),
+    );
+    expect(refusedLegacy.status).toBe(401);
+
+    const unknownHost = await app.fetch(
+      new Request("http://localhost/private", {
+        headers: { Cookie: "__Host-cire_session=not-a-real-token" },
+      }),
+    );
+    expect(unknownHost.status).toBe(401);
   });
 });

@@ -3,12 +3,13 @@ import { Db } from "@osn/db/service";
 import {
   generateRecoveryCodes as cryptoGenerateRecoveryCodes,
   hashRecoveryCode,
+  hashRecoveryCodeCandidates,
   RECOVERY_CODE_COUNT,
 } from "@shared/crypto";
 import { commitBatch } from "@shared/db-utils";
 import { EmailService } from "@shared/email";
 import type { SecurityEventKind } from "@shared/observability/metrics";
-import { and, count, eq, isNull, sql } from "drizzle-orm";
+import { and, count, eq, isNull, or, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { forkBackground } from "../../lib/background";
@@ -41,6 +42,8 @@ export function createRecoveryModule(
   const { config, recoveryLockoutStore, hashIp, serverMac } = ctx;
   const { resolveIdentifier } = profiles;
   const { issueTokens } = tokens;
+  const pepper = config.sessionIpPepper || undefined;
+  const previousPepper = config.sessionIpPepperPrevious || undefined;
 
   const generateRecoveryCodesForAccount = (
     accountId: string,
@@ -53,7 +56,7 @@ export function createRecoveryModule(
       const rows = codes.map((code) => ({
         id: genId("rec_"),
         accountId,
-        codeHash: hashRecoveryCode(code),
+        codeHash: hashRecoveryCode(code, pepper),
         usedAt: null,
         createdAt: nowSec,
       }));
@@ -183,7 +186,11 @@ export function createRecoveryModule(
       const probe = serverMac.probeKey(normalised);
       const nowSec = toEpochSeconds(now());
 
-      const codeHash = hashRecoveryCode(code);
+      const candidateHashes = hashRecoveryCodeCandidates(code, [pepper, previousPepper]);
+      const codeHashMatch =
+        candidateHashes.length === 1
+          ? eq(recoveryCodes.codeHash, candidateHashes[0]!)
+          : or(...candidateHashes.map((h) => eq(recoveryCodes.codeHash, h)))!;
 
       const tryConsume = (accountId: string) =>
         Effect.tryPromise({
@@ -194,7 +201,7 @@ export function createRecoveryModule(
               .where(
                 and(
                   eq(recoveryCodes.accountId, accountId),
-                  eq(recoveryCodes.codeHash, codeHash),
+                  codeHashMatch,
                   isNull(recoveryCodes.usedAt),
                 ),
               )
@@ -208,9 +215,7 @@ export function createRecoveryModule(
             db
               .select({ usedAt: recoveryCodes.usedAt })
               .from(recoveryCodes)
-              .where(
-                and(eq(recoveryCodes.accountId, accountId), eq(recoveryCodes.codeHash, codeHash)),
-              )
+              .where(and(eq(recoveryCodes.accountId, accountId), codeHashMatch))
               .limit(1),
           catch: (cause) => new DatabaseError({ cause }),
         });

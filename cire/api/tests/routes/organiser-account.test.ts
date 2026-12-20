@@ -184,7 +184,8 @@ async function setup(
     },
     ...appOverrides,
   });
-  return { db, app, sessions, log, mail, signalled };
+  const secure = (overrides.webOrigin ?? "").startsWith("https://");
+  return { db, app, sessions, log, mail, signalled, secure };
 }
 
 type Setup = Awaited<ReturnType<typeof setup>>;
@@ -195,8 +196,9 @@ const call = (
   path: string,
   opts: { session?: string | null; removal?: string | null; body?: unknown; origin?: string } = {},
 ) => {
+  const sessionName = h.secure ? "__Host-cire_org_session" : "cire_org_session";
   const cookies = [
-    opts.session === null ? null : `cire_org_session=${opts.session ?? h.sessions.person}`,
+    opts.session === null ? null : `${sessionName}=${opts.session ?? h.sessions.person}`,
     opts.removal ? opts.removal : null,
   ].filter((c): c is string => c !== null);
   const headers: Record<string, string> = {};
@@ -1067,9 +1069,16 @@ describe("a host's removal of their Cire data: the preview and the confirmation"
     ]) {
       expect(cleared).toMatch(attribute);
     }
-    const session = removed.headers.getSetCookie().find((c) => c.startsWith("cire_org_session=;"));
-    expect(session).toMatch(/; Secure/);
-    expect(session).toMatch(/Max-Age=0/);
+    const hostSession = removed.headers
+      .getSetCookie()
+      .find((c) => c.startsWith("__Host-cire_org_session=;"));
+    expect(hostSession).toMatch(/; Secure/);
+    expect(hostSession).toMatch(/Max-Age=0/);
+    const legacySession = removed.headers
+      .getSetCookie()
+      .find((c) => c.startsWith("cire_org_session=;"));
+    expect(legacySession).toMatch(/; Secure/);
+    expect(legacySession).toMatch(/Max-Age=0/);
   });
 
   it("C11: the confirmation keeps its secret in an HttpOnly cookie and sends osn-api only its hash, and the portal's own return address", async () => {

@@ -64,11 +64,13 @@ export const createPlusOneRoutes = (
     limiter: RateLimiterBackend;
     /** Decides, with the member-step exclusion, whom a change records. */
     accountLinking?: AccountLinking;
+    /** True on HTTPS tiers (`__Host-cire_session`); false on local HTTP. */
+    secureCookies?: boolean;
   },
 ) =>
   new Elysia({ prefix: "/api/plus-one" })
     .use(rateLimitMiddleware(deps.limiter))
-    .use(sessionAuth(db))
+    .use(sessionAuth(db, deps.secureCookies ?? false))
     .put(
       "/:guestId",
       { parse: () => ({}) },

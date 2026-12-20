@@ -105,15 +105,17 @@ export interface RsvpRouteOptions {
    * members must have chosen one, and each reply records who sent it.
    */
   accountLinking?: AccountLinking;
+  /** True on HTTPS tiers (`__Host-` cookies); false on local HTTP. */
+  secureCookies?: boolean;
 }
 
 export const createRsvpRoutes = (
   db: Db,
-  { turnstileVerifier = null, limiter, accountLinking }: RsvpRouteOptions,
+  { turnstileVerifier = null, limiter, accountLinking, secureCookies = false }: RsvpRouteOptions,
 ) =>
   new Elysia({ prefix: "/api/rsvp" })
     .use(rateLimitMiddleware(limiter))
-    .use(sessionAuth(db))
+    .use(sessionAuth(db, secureCookies))
     .post("/", { parse: () => ({}) }, async ({ request, familyId, memberGuestId, set }) => {
       if (!familyId) {
         set.status = 401;
@@ -159,7 +161,7 @@ export const createRsvpRoutes = (
               : accountLinkService
                   .memberMatch(
                     memberGuestId,
-                    parseOrganiserSessionToken(request.headers.get("cookie")),
+                    parseOrganiserSessionToken(request.headers.get("cookie"), secureCookies),
                     accountLinking?.resolveAccountIdFresh,
                   )
                   .pipe(Effect.map((m) => m.result === "match"));

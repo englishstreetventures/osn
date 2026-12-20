@@ -43,7 +43,7 @@ async function cookieFor(publicId: string): Promise<string> {
     body: JSON.stringify({ publicId }),
   });
   expect(res.status).toBe(200);
-  const token = parseSessionToken(res.headers.get("Set-Cookie"));
+  const token = parseSessionToken(res.headers.get("Set-Cookie"), false);
   if (!token) throw new Error("no session cookie");
   return `cire_session=${token}`;
 }

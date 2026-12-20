@@ -11,7 +11,7 @@ import {
   type AccountLinking,
   isAccountLinkingOn,
 } from "../lib/account-linking";
-import { buildSessionCookie, parseOrganiserSessionToken, parseSessionToken } from "../lib/cookie";
+import { buildSessionCookies, parseOrganiserSessionToken, parseSessionToken } from "../lib/cookie";
 import {
   measureAccountLinkResolve,
   metricAccountLinkRequest,
@@ -53,10 +53,11 @@ export const createAccountLinkRoutes = (
   db: Db,
   limiter: RateLimiterBackend,
   linking: AccountLinking,
+  secureCookies: boolean = false,
 ) =>
   new Elysia({ prefix: PREFIX })
     .use(rateLimitMiddleware(limiter))
-    .use(sessionAuth(db))
+    .use(sessionAuth(db, secureCookies))
     .delete("/:guestId", async ({ familyId, memberGuestId, params, request, set }) => {
       if (!familyId) {
         set.status = 401;
@@ -73,7 +74,7 @@ export const createAccountLinkRoutes = (
         Effect.gen(function* () {
           const { result, linkedAccountId } = yield* accountLinkService.memberMatch(
             guestId,
-            parseOrganiserSessionToken(request.headers.get("cookie")),
+            parseOrganiserSessionToken(request.headers.get("cookie"), secureCookies),
             linkingOn ? linking.resolveAccountIdFresh : undefined,
           );
           if (!linkingOn && result !== "match") {
@@ -162,10 +163,11 @@ export const createAccountLinkPostRoute = (
   flags: FeatureFlags,
   resolveOsnAccountId?: OsnAccountResolver,
   webOrigin = "http://localhost:4321",
-) =>
-  new Elysia({ prefix: PREFIX })
+) => {
+  const secureCookies = webOrigin.startsWith("https://");
+  return new Elysia({ prefix: PREFIX })
     .use(rateLimitMiddleware(limiter))
-    .use(sessionAuth(db))
+    .use(sessionAuth(db, secureCookies))
     .use(osnAuth(osnAuthOptions))
     .post(
       "/",
@@ -229,14 +231,14 @@ export const createAccountLinkPostRoute = (
               emailNoticeVersion: noticeShown ? ACCOUNT_EMAIL_NOTICE.version : null,
             });
 
-            const oldToken = parseSessionToken(request.headers.get("cookie"));
+            const oldToken = parseSessionToken(request.headers.get("cookie"), secureCookies);
             if (oldToken) {
               const rotated = yield* sessionService
                 .rotate(familyId, oldToken, SESSION_TTL_SECONDS)
                 .pipe(Effect.catchTag("SessionWriteError", () => Effect.succeed(undefined)));
               if (rotated) {
-                set.headers["set-cookie"] = buildSessionCookie(rotated.token, {
-                  secure: webOrigin.startsWith("https://"),
+                set.headers["set-cookie"] = buildSessionCookies(rotated.token, {
+                  secure: secureCookies,
                   maxAgeSeconds: SESSION_TTL_SECONDS,
                 });
               }
@@ -299,3 +301,4 @@ export const createAccountLinkPostRoute = (
         );
       },
     );
+};

@@ -149,6 +149,7 @@ export const createInvitePublicRoutes = (
   db: Db,
   assets: AssetsBucket | undefined,
   images?: ImagesBindingLike,
+  secureCookies: boolean = false,
 ) =>
   new Elysia({ prefix: "/api/invite" })
     .get("/:slug", ({ params, set }) => runCire(publicInvite(db, params.slug, set)))
@@ -170,7 +171,7 @@ export const createInvitePublicRoutes = (
           }
 
           if (slotRequiresSession(slot)) {
-            const token = parseSessionToken(request.headers.get("cookie"));
+            const token = parseSessionToken(request.headers.get("cookie"), secureCookies);
             const familyId = token
               ? yield* sessionService.validate(token).pipe(
                   Effect.map((session) => session.familyId),

@@ -133,7 +133,7 @@ the title weight 500):
 | Meta lines (dates, "(synced)")            | `text-ui-xs text-ui-ink-secondary`                                                              | the list rows, the banner                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | Field hints                               | `Field`'s hint, `text-ui-xs` in the secondary ink                                               | the handle in `Register` and `CreateProfileForm` (one `HANDLE_HINT`, `src/handle-copy.ts`), `Register`'s date of birth                                                                                                                                                                                                                                                                                                                           |
 | Names in a row                            | `text-ui-ink text-ui-base font-medium`; the banner's headlines `text-ui-sm`                     | `PasskeysView`, `TotpView`, `SessionsView`, `SecurityEventsBanner`                                                                                                                                                                                                                                                                                                                                                                               |
-| Codes                                     | `font-ui-mono text-ui-sm`                                                                       | `RecoveryCodesView`'s list, `TotpView`'s setup key (in groups of four, a space between, §4). Every six-digit code is typed into `OtpInput`'s boxes, at the contract's `text-ui-md`, which Musubi maps to its title step (14px from 768px; its mobile input rule keeps 16px below). `RecoveryLoginForm`'s recovery code, 16 characters in four groups, is an `Input` in a `Field` with `Input`'s `code` face (mono), checked character by character as `ConfirmLinkPage`'s typed number is |
+| Codes                                     | `font-ui-mono text-ui-sm`                                                                       | `RecoveryCodesView`'s list, `TotpView`'s setup key (in groups of four, a space between, §4). Every six-digit code is typed into `OtpInput`'s boxes, at the contract's `text-ui-md`, which Musubi maps to its title step (14px from 768px; its mobile input rule keeps 16px below). `RecoveryLoginForm`'s recovery code, 32 hex characters in eight groups of four (128 bits), is an `Input` in a `Field` with `Input`'s `code` face (mono), checked character by character as `ConfirmLinkPage`'s typed number is |
 
 The `@shared/ui` parts inside the views (Button, Field, Input, Label,
 OtpInput, Card and Dialog titles) take the contract steps.
@@ -328,10 +328,13 @@ As built:
   is unread or not yet in, and `default` only when the count says the
   account has no codes, the one state where generating is what the panel
   asks for. Its new codes sit in a well, `Card variant="muted" radius="md"
-  padding="sm"`, of `font-ui-mono`: one column below `md` and two from it,
-  each code on one line (`whitespace-nowrap`), the list `translate="no"`. A
-  code is 19 characters, about 148px at Musubi's 13px, which two columns at
-  390px cannot hold. Under the well, Copy, led by the copy glyph, and
+  padding="sm"`, of `font-ui-mono` with `leading-ui-tight` and `gap-3`: one
+  column at every width, the list `translate="no"`, each item `text-balance`. A
+  128-bit code is 39 characters in eight groups of four
+  (`xxxx-xxxx-xxxx-xxxx-xxxx-xxxx-xxxx-xxxx`), about 304px at Musubi's 13px, so
+  each code sits on one line at `md` and up and wraps cleanly into two balanced
+  four-group lines on narrower phones, with zero horizontal overflow and clear
+  row separation. Under the well, Copy, led by the copy glyph, and
   "Download .txt" (`outline`) sit in a wrapping row, and under the row the copy's live region holds a
   line of its own (`min-h-lh`), empty until "Copied" arrives in the
   secondary ink at the body size, so nothing under it moves as the word
@@ -1861,8 +1864,8 @@ As built:
   which reads its line, and the session ending under it leaves nothing;
   nothing asks once ticked or Done, and unticked it asks again; focus on the
   heading as the codes draw and after Done; Done narrower than its column;
-  at 320, 390 and 768px each code one line box, inside the list, touching no
-  other, one column below `md` and two from it; Copy's region in the page
+  at 320, 390 and 768px each code fits inside the list in one column, touching
+  no other (at most two lines below `md` and one line from it); Copy's region in the page
   and empty before the press, "Copied" in it after and "Copied" with a
   no-break space on a second press, the checkbox under it unmoved at 320px,
   and a refused write's line with no "Copied", gone after Done; the

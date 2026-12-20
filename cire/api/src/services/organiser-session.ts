@@ -24,7 +24,7 @@ export class OrganiserSessionInvalid extends Data.TaggedError("OrganiserSessionI
 
 class OrganiserSessionRevoked extends Data.TaggedError("OrganiserSessionRevoked")<{}> {}
 
-class OrganiserSessionWriteError extends Data.TaggedError("OrganiserSessionWriteError")<{
+export class OrganiserSessionWriteError extends Data.TaggedError("OrganiserSessionWriteError")<{
   op: "insert" | "delete" | "deleteAllForProfile" | "sweep" | "refreshProfile";
   reason: string;
 }> {}

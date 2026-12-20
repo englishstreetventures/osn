@@ -11,6 +11,7 @@ const FLOOR_MS = 5;
 const PACING_HEADROOM = 1.5;
 const PROBE_PATH = "/api/claim/session";
 const SESSION_COOKIE = "cire_session";
+const SECURE_SESSION_COOKIE = "__Host-cire_session";
 const LIMITER_BINDING = "CLAIM_SESSION_RATE_LIMITER";
 const IMDS_LOCATION_URL =
   "http://169.254.169.254/metadata/instance/compute/location?api-version=2021-02-01&format=text";
@@ -192,9 +193,10 @@ export function parseSampleCount(raw: string | undefined): number {
 export function probeRequests(origin: string, token: string): ProbePair {
   const url = `${origin}${PROBE_PATH}`;
   const agent = { "user-agent": CI_USER_AGENT };
+  const cookieName = origin.startsWith("https://") ? SECURE_SESSION_COOKIE : SESSION_COOKIE;
   return {
     control: { url, headers: agent },
-    query: { url, headers: { ...agent, cookie: `${SESSION_COOKIE}=${token}` } },
+    query: { url, headers: { ...agent, cookie: `${cookieName}=${token}` } },
   };
 }
 
