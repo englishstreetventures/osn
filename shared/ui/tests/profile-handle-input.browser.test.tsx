@@ -5,7 +5,7 @@ import { userEvent } from "vitest/browser";
 
 import type { ControlFill, ControlSize } from "../src/ui/control";
 import { Input } from "../src/ui/input";
-import { UsernameInput, type UsernameInputProps } from "../src/ui/username-input";
+import { ProfileHandleInput, type ProfileHandleInputProps } from "../src/ui/profile-handle-input";
 import { emulateMedia, frames, rootEasing, rootMs, watchTransitions } from "./test-support/motion";
 
 import "./test-support/tailwind.css";
@@ -16,11 +16,17 @@ const DANGER = "rgb(179, 36, 31)";
 
 const FILLS: ControlFill[] = ["ground", "ink"];
 
-type Rest = Omit<UsernameInputProps, "value" | "onInput">;
+type Rest = Omit<ProfileHandleInputProps, "value" | "onInput">;
 
 function Handle(props: Rest & { initial?: string }) {
   const [value, setValue] = createSignal(props.initial ?? "");
-  return <UsernameInput {...props} value={value()} onInput={setValue} />;
+  return (
+    <ProfileHandleInput
+      {...props}
+      value={value()}
+      onInput={(e) => setValue(e.currentTarget.value)}
+    />
+  );
 }
 
 function parts(name = "Handle") {
@@ -315,6 +321,29 @@ describe("the box", () => {
     expect(input.scrollWidth).toBeGreaterThan(input.clientWidth);
   });
 
+  it.each(FILLS)(
+    "with the claim face on %s, gives the box a plain Input's edge, fill and sides, and the input its tracking",
+    (fill) => {
+      render(() => (
+        <>
+          <Handle fill={fill} face="claim" aria-label="Handle" />
+          <Input fill={fill} face="claim" aria-label="Plain" />
+        </>
+      ));
+      settle();
+      const { box, input } = parts();
+      const plain = screen.getByRole("textbox", { name: "Plain" });
+      const b = getComputedStyle(box);
+      const p = getComputedStyle(plain);
+      expect([
+        b.borderTopColor,
+        b.backgroundColor,
+        b.paddingLeft,
+        getComputedStyle(input).letterSpacing,
+      ]).toEqual([p.borderTopColor, p.backgroundColor, p.paddingLeft, p.letterSpacing]);
+    },
+  );
+
   it("sets the claim face's sides on the box and its capitals on the input", () => {
     render(() => <Handle face="claim" aria-label="Handle" />);
     const { box, input } = parts();
@@ -338,6 +367,22 @@ describe("a press on the box", () => {
     await userEvent.click(box, { position: { x: r.width - 3, y: r.height / 2 } });
     expect(document.activeElement).toBe(input);
     expect([input.selectionStart, input.selectionEnd]).toEqual([5, 5]);
+  });
+
+  it("a real click on the @ fires the caller's onFocus once", async () => {
+    let focused = 0;
+    render(() => <Handle initial="alice" onFocus={() => focused++} aria-label="Handle" />);
+    const { at, input } = parts();
+    await userEvent.click(at);
+    expect([document.activeElement === input, focused]).toEqual([true, 1]);
+  });
+
+  it("does not focus a disabled input on a forced click", async () => {
+    let focused = 0;
+    render(() => <Handle disabled onFocus={() => focused++} aria-label="Handle" />);
+    const { at, input } = parts();
+    await userEvent.click(at, { force: true });
+    expect([document.activeElement === input, focused]).toEqual([false, 0]);
   });
 
   it("on the @ while the input has focus keeps that focus, so the field never blurs", async () => {
