@@ -252,7 +252,7 @@ export function controlClass(
 
 /**
  * The box for a wrapper that holds one bare `<input>` beside something drawn in
- * the field, as `UsernameInput` holds its "@": the height `Input` takes
+ * the field, as `ProfileHandleInput` holds its "@": the height `Input` takes
  * ({@link CONTROL_HEIGHT}) and the fill, edge, `field` corner, type and
  * letter-spacing `controlClass` gives at the same size, face and fill, as a
  * flex row centred on its cross axis. It takes the size's sides only, since its
