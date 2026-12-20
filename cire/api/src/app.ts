@@ -280,6 +280,7 @@ export interface AppOptions {
   runSheetReadLimiter?: RateLimiterBackend;
   /** Override the seating plan create + delete rate limiter (useful for testing). */
   seatingPlanLimiter?: RateLimiterBackend;
+  /** Override the seating layout, room-feature and table create + delete rate limiter (useful for testing). */
   seatingLayoutLimiter?: RateLimiterBackend;
   /** Override the RSVP question write rate limiter (useful for testing). */
   rsvpQuestionLimiter?: RateLimiterBackend;
