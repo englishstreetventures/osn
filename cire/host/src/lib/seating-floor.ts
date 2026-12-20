@@ -336,7 +336,60 @@ export interface Layout {
   tries: Map<string, number>;
 }
 
-function gridStep(room: Room): number {
+/** Something a new place must keep clear of: its footprint and that
+ *  footprint's box. */
+export interface Obstacle {
+  outline: Outline;
+  box: Box;
+}
+
+/** A centre in the room, in centimetres. */
+export interface Spot {
+  x: number;
+  y: number;
+}
+
+/** What {@link findSpot} found: a clear spot and its footprint, or none, and
+ *  how many grid places it tried. */
+export interface FoundSpot {
+  spot: (Spot & { obstacle: Obstacle }) | null;
+  tried: number;
+}
+
+/** `outline` as an {@link Obstacle}. */
+export const obstacleOf = (outline: Outline): Obstacle => ({ outline, box: bbox(outline) });
+
+/**
+ * The first spot on the room's grid, reading across then down, where `local`
+ * turned `rotation` fits inside the walls and, grown by `pad`, clear of every
+ * obstacle; and how many grid places it tried.
+ */
+export function findSpot(
+  room: Room,
+  local: Local,
+  rotation: number,
+  obstacles: readonly Obstacle[],
+  pad: number,
+  step = gridStep(room),
+): FoundSpot {
+  const size = bbox(footprint(local, { x: 0, y: 0, rotation }));
+  let tried = 0;
+  for (let y = step; y < room.h; y += step) {
+    if (y + size.y0 < -TOLERANCE_CM || y + size.y1 > room.h + TOLERANCE_CM) continue;
+    for (let x = step; x < room.w; x += step) {
+      tried += 1;
+      if (x + size.x0 < -TOLERANCE_CM || x + size.x1 > room.w + TOLERANCE_CM) continue;
+      const outline = footprint(local, { x, y, rotation }, pad);
+      const box = bbox(outline);
+      if (obstacles.some((o) => boxesMeet(box, o.box) && overlaps(outline, o.outline))) continue;
+      return { spot: { x, y, obstacle: { outline, box } }, tried };
+    }
+  }
+  return { spot: null, tried };
+}
+
+/** The grid auto-layout and a new table's place are searched on. */
+export function gridStep(room: Room): number {
   const count = (step: number) => (Math.ceil(room.w / step) - 1) * (Math.ceil(room.h / step) - 1);
   let step = Math.max(
     MIN_GRID_STEP_CM,
@@ -363,8 +416,8 @@ export function autoLayout(
   const at = new Map<string, { x: number; y: number }>();
   const auto = new Set<string>();
   const noSpot: string[] = [];
-  const obstacles: Array<{ outline: Outline; box: Box }> = [];
-  const block = (outline: Outline) => obstacles.push({ outline, box: bbox(outline) });
+  const obstacles: Obstacle[] = [];
+  const block = (outline: Outline) => obstacles.push(obstacleOf(outline));
 
   const ordered = bySortOrder(tables);
   for (const table of ordered) {
@@ -398,25 +451,17 @@ export function autoLayout(
     let spot: { x: number; y: number } | null = null;
     let tried = 0;
     if (!failed.some((f) => w >= f.w && h >= f.h)) {
-      search: for (let y = step; y < room.h; y += step) {
-        if (y + size.y0 < -TOLERANCE_CM || y + size.y1 > room.h + TOLERANCE_CM) continue;
-        for (let x = step; x < room.w; x += step) {
-          tried += 1;
-          if (x + size.x0 < -TOLERANCE_CM || x + size.x1 > room.w + TOLERANCE_CM) continue;
-          const outline = footprint(local, { x, y, rotation: table.rotation }, pad);
-          const box = bbox(outline);
-          if (obstacles.some((o) => boxesMeet(box, o.box) && overlaps(outline, o.outline)))
-            continue;
-          spot = { x, y };
-          block(outline);
-          break search;
-        }
+      const found = findSpot(room, local, table.rotation, obstacles, pad, step);
+      tried = found.tried;
+      if (found.spot) {
+        spot = found.spot;
+        obstacles.push(found.spot.obstacle);
       }
     }
     evaluated = Math.max(evaluated, tried);
     tries.set(table.id, tried);
     if (spot) {
-      at.set(table.id, spot);
+      at.set(table.id, { x: spot.x, y: spot.y });
     } else {
       failed.push({ w, h });
       noSpot.push(table.id);
@@ -520,6 +565,18 @@ export function spacingFlags(
     }
   });
   return flags;
+}
+
+/** Each flagged item's worst problem: an overlap or a wall before a walkway. */
+export function flaggedIds(flags: readonly SpacingFlag[]): Map<string, "clash" | "walkway"> {
+  const worst = new Map<string, "clash" | "walkway">();
+  for (const flag of flags) {
+    for (const id of flag.ids) {
+      if (flag.kind !== "walkway") worst.set(id, "clash");
+      else if (!worst.has(id)) worst.set(id, "walkway");
+    }
+  }
+  return worst;
 }
 
 /** The spacing problems a view lists in words, and how many more it counts. */

@@ -1,6 +1,7 @@
 import type { ChipTone } from "@shared/ui/ui/chip";
 
 import { apiUrl, redirectToLogin, weddingPath } from "./api";
+import type { LayoutChange } from "./seating-arrange";
 
 type AuthFetch = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -285,7 +286,14 @@ export const seatingApi = {
     authFetch: AuthFetch,
     weddingId: string,
     where: PlanScope,
-    body: { name: string; capacity: number },
+    body: {
+      name: string;
+      capacity: number;
+      kind?: SeatingTableKind;
+      xCm?: number;
+      yCm?: number;
+      rotation?: number;
+    },
   ): Promise<{ table: SeatingTable }> => {
     const { table } = await send<{ table: SeatingTableWire }>(
       authFetch,
@@ -321,8 +329,47 @@ export const seatingApi = {
     };
   },
 
-  deleteTable: (authFetch: AuthFetch, weddingId: string, tableId: string) =>
-    send<{ ok: true }>(authFetch, seatingPath(weddingId, `/tables/${enc(tableId)}`), {
+  /** Delete a table; with `ifEmpty`, only while nobody sits at it. */
+  deleteTable: (
+    authFetch: AuthFetch,
+    weddingId: string,
+    tableId: string,
+    options: { ifEmpty?: boolean } = {},
+  ) =>
+    send<{ ok: true }>(
+      authFetch,
+      seatingPath(weddingId, `/tables/${enc(tableId)}${options.ifEmpty ? "?ifEmpty=1" : ""}`),
+      { method: "DELETE" },
+    ),
+
+  /** Move the room, tables and features of a plan, all or nothing. */
+  saveLayout: (authFetch: AuthFetch, weddingId: string, planId: string, change: LayoutChange) =>
+    send<{ ok: true }>(authFetch, seatingPath(weddingId, `/plans/${enc(planId)}/layout`), {
+      method: "PATCH",
+      body: JSON.stringify(change),
+    }),
+
+  createFeature: async (
+    authFetch: AuthFetch,
+    weddingId: string,
+    planId: string,
+    spec: Omit<SeatingFeature, "id">,
+  ): Promise<{ feature: SeatingFeature }> =>
+    send<{ feature: SeatingFeature }>(
+      authFetch,
+      seatingPath(weddingId, `/plans/${enc(planId)}/features`),
+      { method: "POST", body: JSON.stringify(spec) },
+    ),
+
+  renameFeature: (authFetch: AuthFetch, weddingId: string, featureId: string, name: string) =>
+    send<{ feature: SeatingFeature }>(
+      authFetch,
+      seatingPath(weddingId, `/features/${enc(featureId)}`),
+      { method: "PATCH", body: JSON.stringify({ name }) },
+    ),
+
+  deleteFeature: (authFetch: AuthFetch, weddingId: string, featureId: string) =>
+    send<{ ok: true }>(authFetch, seatingPath(weddingId, `/features/${enc(featureId)}`), {
       method: "DELETE",
     }),
 
