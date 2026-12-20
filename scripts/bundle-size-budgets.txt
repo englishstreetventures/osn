@@ -176,7 +176,11 @@ cire/invites   worker  245700   # measured 245679
 # room drawn from the plan with its tables, chairs, reply marks and spacing checks, and the List-to-Floor view
 # transition. Merged with main at 4a7946eea, after #2913 merged, the branch measured 595018 B on this machine; all of
 # the growth over the line above is this branch's. The threshold is the measured total.
-cire/host      static  595018   # measured 595018
+# cire/host is then raised by 16448 B for arranging the seating room (englishstreetventures/osn#2906, 2026-12-20):
+# Arrange room's drag, keys and outlines, the Add popover, the inspector, the delete dialog, undo history and the
+# write queue, most of it in the floor's own lazy chunk. Measured on 06b66130b, stacked on the floor view branch;
+# all of the growth over the line above is this branch's. The threshold is the measured total.
+cire/host      static  611466   # measured 611466
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
