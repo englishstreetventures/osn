@@ -61,6 +61,7 @@ import {
   type SeatingChart,
   type SeatingFeature,
   type SeatingGuest,
+  type SeatingRoom,
   type PlanScope,
   type SeatingPlan,
   SeatingRequestError,
@@ -91,6 +92,8 @@ type SeatingViewName = "list" | "floor";
 const PLACE_CLASS = `${cardClass({ padding: "sm" })} transition-ui-colors duration-(--dur-fast) ease-(--ease-out)`;
 
 const NOT_SEATED = "not-seated";
+
+const DEFAULT_ROOM: SeatingRoom = { ratio: "3:2", widthCm: null, lengthCm: null };
 
 const CLEAR_OF_STACK =
   "[&_:is(button,input,select,textarea,a,[tabindex])]:scroll-mt-[calc(var(--chrome-h)+var(--bar-h,0px)+0.5rem)]";
@@ -664,6 +667,13 @@ export default function SeatingView(props: SeatingViewProps) {
       : undefined,
   );
 
+  const shownRoom = (): SeatingRoom => shownPlan()?.room ?? DEFAULT_ROOM;
+  const tablesShown = () => tables().length > 0 || (floor() && floorArrange() !== undefined);
+  const deletingSeated = () => {
+    const table = deleting();
+    return table ? seatedCount(table.id) : 0;
+  };
+
   const reorder = createSortableList({
     ids: () => tables().map((t) => t.id),
     labelFor: (id) => untrack(() => tableById().get(String(id))?.name) ?? "table",
@@ -1047,7 +1057,7 @@ export default function SeatingView(props: SeatingViewProps) {
                   />
                   <div data-seating-part="main" class="flex min-w-0 flex-col gap-4">
                     <Show
-                      when={tables().length > 0 || (floor() && floorArrange() !== undefined)}
+                      when={tablesShown()}
                       fallback={
                         <EmptyState
                           title="No tables yet"
@@ -1066,9 +1076,7 @@ export default function SeatingView(props: SeatingViewProps) {
                           <FloorView
                             planKey={`${current().event.id}:${current().planId ?? ""}`}
                             planName={shownPlan()?.name ?? current().event.name}
-                            room={
-                              shownPlan()?.room ?? { ratio: "3:2", widthCm: null, lengthCm: null }
-                            }
+                            room={shownRoom()}
                             tables={tables()}
                             guestsAt={guestsAt()}
                             features={current().features}
@@ -1105,7 +1113,7 @@ export default function SeatingView(props: SeatingViewProps) {
 
               <DeleteTableDialog
                 table={deleting()}
-                seated={deleting() ? seatedCount(deleting()!.id) : 0}
+                seated={deletingSeated()}
                 onDelete={deleteTable}
                 onClose={() => setDeleting(null)}
               />
