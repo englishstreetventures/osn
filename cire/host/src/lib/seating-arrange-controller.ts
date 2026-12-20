@@ -189,6 +189,7 @@ export function createArrangeController(deps: Deps) {
     for (const id of ids) {
       const name = deps.chart()?.tables.find((t) => t.id === id)?.name ?? "A table";
       try {
+        // eslint-disable-next-line no-await-in-loop
         await queue.run({ type: "deleteTable", ref: id });
         deps.setChart((chart) => ({ ...chart, tables: chart.tables.filter((t) => t.id !== id) }));
         removed += 1;
@@ -216,6 +217,7 @@ export function createArrangeController(deps: Deps) {
             else throw error;
           }
         }
+        // eslint-disable-next-line no-await-in-loop
         for (const inner of op.ops) if (inner.type !== "deleteTable") await run(inner);
         if (kept) throw kept;
         return;
@@ -311,6 +313,7 @@ export function createArrangeController(deps: Deps) {
           const spot = spots[i] ?? { x: Math.round(room.w / 2), y: Math.round(room.h / 2) };
           try {
             made.push(
+              // eslint-disable-next-line no-await-in-loop
               await createTable({
                 name: names[i]!,
                 capacity,

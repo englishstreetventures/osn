@@ -1679,14 +1679,14 @@ test("cire-seating", async ({ page, flow, context }) => {
       const pxPerCm = walls.width / 1200;
       const box = (await long.locator(":scope > rect").nth(1).boundingBox())!;
       const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-      const moved = layoutSaved();
+      const dragged = layoutSaved();
       await page.mouse.move(from.x, from.y);
       await page.mouse.down();
       for (let step = 1; step <= 10; step++) {
         await page.mouse.move(from.x, from.y - (100 * pxPerCm * step) / 10);
       }
       await page.mouse.up();
-      const move = (await moved).status();
+      const move = (await dragged).status();
       const movedWords = (await status.textContent()) ?? "";
 
       const turned = layoutSaved();
@@ -1714,20 +1714,20 @@ test("cire-seating", async ({ page, flow, context }) => {
       await expect(page.locator("[data-room-line]")).toHaveText("14 m × 8 m room");
 
       const add = async (row: string, path: string) => {
-        const made = page.waitForResponse(
+        const posted = page.waitForResponse(
           (r) => r.request().method() === "POST" && r.url().endsWith(path),
         );
         await page.getByRole("button", { name: "Add", exact: true }).click();
         await page.getByRole("button", { name: row, exact: true }).click();
-        return (await made).status();
+        return (await posted).status();
       };
       const bar = await add("Bar", "/features");
       await expect(plan.getByRole("button", { name: /^Bar/ })).toBeVisible();
       const table = await add("Long table", "/tables");
       await expect(status).toHaveText(/^Added Table \d+\.$/);
-      const added = ((await status.textContent()) ?? "").replace(/^Added (.+)\.$/, "$1");
+      const addedName = ((await status.textContent()) ?? "").replace(/^Added (.+)\.$/, "$1");
 
-      await onFloor(plan, added).click();
+      await onFloor(plan, addedName).click();
       await page.keyboard.press("Delete");
       const dialog = page.getByRole("dialog");
       await expect(dialog).toBeVisible();
@@ -1736,7 +1736,7 @@ test("cire-seating", async ({ page, flow, context }) => {
       );
       await dialog.getByRole("button", { name: "Delete", exact: true }).click();
       const remove = (await deleted).status();
-      await expect(onFloor(plan, added)).toHaveCount(0);
+      await expect(onFloor(plan, addedName)).toHaveCount(0);
 
       await page.screenshot({
         path: resolve(SCREENSHOT_DIR, "cire-seating--arrange.png"),
@@ -1922,7 +1922,7 @@ test("cire-seating", async ({ page, flow, context }) => {
     await page.getByRole("tab", { name: "Floor" }).click();
     await expect(page).toHaveURL(new RegExp(`#/w/${weddingId}/seating/floor$`));
     const main = page.locator("[data-seating-part='main']");
-    await expect(main.getByText("No tables yet")).toBeVisible();
+    await expect(main.getByText("No tables yet. Choose Arrange room to add some.")).toBeVisible();
     return (await main.locator("p").allTextContents()).join(" | ");
   });
   flow.check(
