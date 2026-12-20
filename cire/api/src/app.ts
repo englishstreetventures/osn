@@ -162,6 +162,7 @@ const defaultOrganiserRsvpLimiter = createRateLimiter({ maxRequests: 60, windowM
 const defaultTaskWriteLimiter = createRateLimiter({ maxRequests: 120, windowMs: 60_000 });
 const defaultRunSheetReadLimiter = createRateLimiter({ maxRequests: 120, windowMs: 60_000 });
 const defaultSeatingPlanLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
+const defaultSeatingLayoutLimiter = createRateLimiter({ maxRequests: 120, windowMs: 60_000 });
 const defaultRsvpQuestionLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 });
 const defaultRsvpQuestionReadLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 });
 const defaultWeddingLifecycleLimiter = createRateLimiter({ maxRequests: 5, windowMs: 60_000 });
@@ -279,6 +280,7 @@ export interface AppOptions {
   runSheetReadLimiter?: RateLimiterBackend;
   /** Override the seating plan create + delete rate limiter (useful for testing). */
   seatingPlanLimiter?: RateLimiterBackend;
+  seatingLayoutLimiter?: RateLimiterBackend;
   /** Override the RSVP question write rate limiter (useful for testing). */
   rsvpQuestionLimiter?: RateLimiterBackend;
   /** Override the RSVP questions and answers read rate limiter (useful for testing). */
@@ -704,6 +706,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     taskWriteLimiter = defaultTaskWriteLimiter,
     runSheetReadLimiter = defaultRunSheetReadLimiter,
     seatingPlanLimiter = defaultSeatingPlanLimiter,
+    seatingLayoutLimiter = defaultSeatingLayoutLimiter,
     rsvpQuestionLimiter = defaultRsvpQuestionLimiter,
     rsvpQuestionReadLimiter = defaultRsvpQuestionReadLimiter,
     handleSearchLimiter = defaultHandleSearchLimiter,
@@ -1190,7 +1193,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         limiter: enquiryLimiter,
       }),
     )
-    .use(createSeatingRoutes(db, osnAuthOptions, seatingPlanLimiter))
+    .use(createSeatingRoutes(db, osnAuthOptions, seatingPlanLimiter, seatingLayoutLimiter))
     .use(
       createRsvpQuestionRoutes(
         db,

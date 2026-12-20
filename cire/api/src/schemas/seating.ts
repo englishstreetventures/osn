@@ -17,6 +17,19 @@ export const MAX_COPIED_ROWS_PER_DAY = 3000;
  *  a seat for every guest the event invites, so the cap bounds what one
  *  event's plans cost the database. */
 export const MAX_PLANS_PER_EVENT = 5;
+/** Most room features — dance floor, stage, bar, doors — one plan holds, and
+ *  so the most one layout write moves. */
+export const MAX_FEATURES_PER_PLAN = 20;
+/** Furthest a table or feature centre sits from the room's top-left, on
+ *  either axis; the database's layout triggers and CHECKs hold the same. */
+export const MAX_POSITION_CM = 12_000;
+/** A real room's shortest and longest side. */
+export const MIN_ROOM_CM = 400;
+export const MAX_ROOM_CM = 12_000;
+/** A feature's shortest side; its longest is {@link MAX_POSITION_CM}. */
+export const MIN_FEATURE_CM = 50;
+/** The room shapes a plan may take, width to length. */
+export const ROOM_RATIOS = ["1:1", "4:3", "3:2", "16:9", "2:1"] as const;
 
 const Name = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_TABLE_NAME_CHARS));
 
@@ -31,7 +44,30 @@ const Id = Schema.String.check(
   Schema.isPattern(/^[\w-]+$/),
 );
 
-export const CreateTableBody = Schema.Struct({ name: Name, capacity: Capacity });
+const between = (minimum: number, maximum: number) =>
+  Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum, maximum }));
+
+const Position = between(0, MAX_POSITION_CM);
+const Rotation = between(0, 359);
+const RoomSide = between(MIN_ROOM_CM, MAX_ROOM_CM);
+const FeatureSide = between(MIN_FEATURE_CM, MAX_POSITION_CM);
+
+const placedOrNot = <A extends { readonly xCm?: number | null; readonly yCm?: number | null }>(
+  value: A,
+) =>
+  (value.xCm === undefined || value.xCm === null) ===
+  (value.yCm === undefined || value.yCm === null);
+
+/** A new table: its name and chairs, and optionally its shape, which is fixed
+ *  from then on, and its place in the room. */
+export const CreateTableBody = Schema.Struct({
+  name: Name,
+  capacity: Capacity,
+  kind: Schema.optional(Schema.Literals(["round", "long", "top"])),
+  xCm: Schema.optional(Position),
+  yCm: Schema.optional(Position),
+  rotation: Schema.optional(Rotation),
+}).check(Schema.makeFilter(placedOrNot, { title: "a place needs both x and y" }));
 export type CreateTableBody = Schema.Schema.Type<typeof CreateTableBody>;
 
 /** A partial patch: an absent field is left as it is. `unseat` names the
@@ -43,6 +79,84 @@ export const UpdateTableBody = Schema.Struct({
   unseat: Schema.optional(Schema.Array(Id).check(Schema.isMaxLength(MAX_TABLE_CAPACITY))),
 });
 export type UpdateTableBody = Schema.Schema.Type<typeof UpdateTableBody>;
+
+const TablePlace = Schema.Struct({
+  xCm: Schema.NullOr(Position),
+  yCm: Schema.NullOr(Position),
+  rotation: Rotation,
+}).check(Schema.makeFilter(placedOrNot, { title: "a place needs both x and y" }));
+
+const FeaturePlace = Schema.Struct({
+  xCm: Position,
+  yCm: Position,
+  rotation: Rotation,
+  widthCm: FeatureSide,
+  lengthCm: FeatureSide,
+});
+
+const Room = Schema.Struct({
+  ratio: Schema.Literals(ROOM_RATIOS),
+  widthCm: Schema.NullOr(RoomSide),
+  lengthCm: Schema.NullOr(RoomSide),
+}).check(
+  Schema.makeFilter((room) => (room.widthCm === null) === (room.lengthCm === null), {
+    title: "a real size needs both sides",
+  }),
+);
+
+const uniqueIds = (rows: ReadonlyArray<{ readonly id: string }>) =>
+  new Set(rows.map((row) => row.id)).size === rows.length;
+
+/**
+ * A layout write: the room and where tables and features stand, each with
+ * `was`, what the writer last read. The write lands whole only while every
+ * row it names is at `was` or already at its target, so a stale tab cannot
+ * move something another has moved since, and a retry is harmless.
+ */
+export const LayoutBody = Schema.Struct({
+  room: Schema.optional(
+    Schema.Struct({ ...Room.fields, was: Room }).check(
+      Schema.makeFilter((room) => (room.widthCm === null) === (room.lengthCm === null), {
+        title: "a real size needs both sides",
+      }),
+    ),
+  ),
+  tables: Schema.Array(
+    Schema.Struct({ id: Id, ...TablePlace.fields, was: TablePlace }).check(
+      Schema.makeFilter(placedOrNot, { title: "a place needs both x and y" }),
+    ),
+  ).check(
+    Schema.isMaxLength(MAX_TABLES_PER_PLAN),
+    Schema.makeFilter(uniqueIds, { title: "each table once" }),
+  ),
+  features: Schema.Array(
+    Schema.Struct({ id: Id, ...FeaturePlace.fields, was: FeaturePlace }),
+  ).check(
+    Schema.isMaxLength(MAX_FEATURES_PER_PLAN),
+    Schema.makeFilter(uniqueIds, { title: "each feature once" }),
+  ),
+}).check(
+  Schema.makeFilter(
+    (body) => body.room !== undefined || body.tables.length > 0 || body.features.length > 0,
+    { title: "something to move" },
+  ),
+);
+export type LayoutBody = Schema.Schema.Type<typeof LayoutBody>;
+
+/** A new room feature, placed. */
+export const CreateFeatureBody = Schema.Struct({
+  kind: Schema.Literals(["dance", "stage", "bar", "doors"]),
+  name: Name,
+  ...FeaturePlace.fields,
+});
+export type CreateFeatureBody = Schema.Schema.Type<typeof CreateFeatureBody>;
+
+export const RenameFeatureBody = Schema.Struct({ name: Name });
+export type RenameFeatureBody = Schema.Schema.Type<typeof RenameFeatureBody>;
+
+/** A table delete's query: `ifEmpty=1` deletes only a table nobody sits at. */
+export const RemoveTableQuery = Schema.Struct({ ifEmpty: Schema.optional(Schema.Literal("1")) });
+export type RemoveTableQuery = Schema.Schema.Type<typeof RemoveTableQuery>;
 
 /** The plan's tables in their new order. */
 export const ReorderTablesBody = Schema.Struct({

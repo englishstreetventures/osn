@@ -13,8 +13,12 @@ import { weddingTier } from "../middleware/wedding-tier";
 import { runCire } from "../observability";
 import {
   ChartQuery,
+  CreateFeatureBody,
   CreatePlanBody,
   CreateTableBody,
+  LayoutBody,
+  RemoveTableQuery,
+  RenameFeatureBody,
   RenamePlanBody,
   ReorderTablesBody,
   SeatGuestBody,
@@ -22,6 +26,7 @@ import {
   UpdateTableBody,
 } from "../schemas/seating";
 import { seatingService } from "../services/seating";
+import { seatingLayoutService } from "../services/seating-layout";
 
 const manualParse = { parse: () => ({}) };
 
@@ -137,34 +142,6 @@ const createSeatingWriteRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =>
       group
         .use(weddingEditor(db))
         .use(weddingTier(db, "gold"))
-        .post(
-          "/seating/events/:eventId/tables",
-          manualParse,
-          async ({ weddingId, params, request, set }) => {
-            if (!weddingId) return noWedding(set);
-            const raw: unknown = await request.json().catch(() => null);
-            return runCire(
-              Effect.gen(function* () {
-                const body = yield* Schema.decodeUnknownEffect(CreateTableBody)(raw);
-                const table = yield* seatingService.createTableAtEvent({
-                  weddingId,
-                  eventId: params.eventId,
-                  name: body.name,
-                  capacity: body.capacity,
-                });
-                return { table };
-              }).pipe(
-                Effect.provideService(DbService, db),
-                Effect.catchTags({
-                  SchemaError: () => invalidBody(set),
-                  SeatingEventNotFound: () => refuse(set, 404, "event_not_found"),
-                  SeatingTableLimit: () => refuse(set, 409, "table_limit"),
-                }),
-                Effect.catchDefect(() => defect(set, weddingId, "createTable")),
-              ),
-            );
-          },
-        )
         .patch(
           "/seating/events/:eventId/tables/reorder",
           manualParse,
@@ -273,34 +250,6 @@ const createSeatingWriteRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =>
             );
           },
         )
-        .post(
-          "/seating/plans/:planId/tables",
-          manualParse,
-          async ({ weddingId, params, request, set }) => {
-            if (!weddingId) return noWedding(set);
-            const raw: unknown = await request.json().catch(() => null);
-            return runCire(
-              Effect.gen(function* () {
-                const body = yield* Schema.decodeUnknownEffect(CreateTableBody)(raw);
-                const table = yield* seatingService.createTable({
-                  weddingId,
-                  planId: params.planId,
-                  name: body.name,
-                  capacity: body.capacity,
-                });
-                return { table };
-              }).pipe(
-                Effect.provideService(DbService, db),
-                Effect.catchTags({
-                  SchemaError: () => invalidBody(set),
-                  SeatingPlanNotFound: () => refuse(set, 404, "plan_not_found"),
-                  SeatingTableLimit: () => refuse(set, 409, "table_limit"),
-                }),
-                Effect.catchDefect(() => defect(set, weddingId, "createTable")),
-              ),
-            );
-          },
-        )
         .patch(
           "/seating/plans/:planId/tables/reorder",
           manualParse,
@@ -385,15 +334,187 @@ const createSeatingWriteRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =>
               ),
             );
           },
+        ),
+    );
+
+const createSeatingLayoutRoutes = (
+  db: Db,
+  osnAuthOptions: OsnAuthOptions,
+  limiter: RateLimiterBackend,
+) =>
+  new Elysia({ prefix: "/api/organiser" })
+    .use(osnAuth(osnAuthOptions))
+    .use(rateLimitMiddlewareByUser(limiter))
+    .group("/weddings/:weddingId", (group) =>
+      group
+        .use(weddingEditor(db))
+        .use(weddingTier(db, "gold"))
+        .post(
+          "/seating/events/:eventId/tables",
+          manualParse,
+          async ({ weddingId, params, request, set }) => {
+            if (!weddingId) return noWedding(set);
+            const raw: unknown = await request.json().catch(() => null);
+            return runCire(
+              Effect.gen(function* () {
+                const body = yield* Schema.decodeUnknownEffect(CreateTableBody)(raw);
+                const table = yield* seatingService.createTableAtEvent({
+                  ...body,
+                  weddingId,
+                  eventId: params.eventId,
+                });
+                return { table };
+              }).pipe(
+                Effect.provideService(DbService, db),
+                Effect.catchTags({
+                  SchemaError: () => invalidBody(set),
+                  SeatingEventNotFound: () => refuse(set, 404, "event_not_found"),
+                  SeatingTableLimit: () => refuse(set, 409, "table_limit"),
+                }),
+                Effect.catchDefect(() => defect(set, weddingId, "createTable")),
+              ),
+            );
+          },
         )
-        .delete("/seating/tables/:tableId", ({ weddingId, params, set }) => {
+        .post(
+          "/seating/plans/:planId/tables",
+          manualParse,
+          async ({ weddingId, params, request, set }) => {
+            if (!weddingId) return noWedding(set);
+            const raw: unknown = await request.json().catch(() => null);
+            return runCire(
+              Effect.gen(function* () {
+                const body = yield* Schema.decodeUnknownEffect(CreateTableBody)(raw);
+                const table = yield* seatingService.createTable({
+                  ...body,
+                  weddingId,
+                  planId: params.planId,
+                });
+                return { table };
+              }).pipe(
+                Effect.provideService(DbService, db),
+                Effect.catchTags({
+                  SchemaError: () => invalidBody(set),
+                  SeatingPlanNotFound: () => refuse(set, 404, "plan_not_found"),
+                  SeatingTableLimit: () => refuse(set, 409, "table_limit"),
+                }),
+                Effect.catchDefect(() => defect(set, weddingId, "createTable")),
+              ),
+            );
+          },
+        )
+        .delete("/seating/tables/:tableId", ({ weddingId, params, query, set }) => {
           if (!weddingId) return noWedding(set);
           return runCire(
-            seatingService.removeTable(weddingId, params.tableId).pipe(
+            Effect.gen(function* () {
+              const { ifEmpty } = yield* Schema.decodeUnknownEffect(RemoveTableQuery)(query);
+              yield* seatingService.removeTable(weddingId, params.tableId, {
+                ifEmpty: ifEmpty === "1",
+              });
+              return { ok: true as const };
+            }).pipe(
+              Effect.provideService(DbService, db),
+              Effect.catchTags({
+                SchemaError: () => invalidBody(set),
+                SeatingTableNotFound: () => refuse(set, 404, "table_not_found"),
+                SeatingTableNotEmpty: () => refuse(set, 409, "table_not_empty"),
+              }),
+              Effect.catchDefect(() => defect(set, weddingId, "removeTable")),
+            ),
+          );
+        })
+        .patch(
+          "/seating/plans/:planId/layout",
+          manualParse,
+          async ({ weddingId, params, request, set }) => {
+            if (!weddingId) return noWedding(set);
+            const raw: unknown = await request.json().catch(() => null);
+            return runCire(
+              Effect.gen(function* () {
+                const body = yield* Schema.decodeUnknownEffect(LayoutBody)(raw);
+                yield* seatingLayoutService.saveLayout({
+                  ...body,
+                  weddingId,
+                  planId: params.planId,
+                });
+                return { ok: true as const };
+              }).pipe(
+                Effect.provideService(DbService, db),
+                Effect.catchTags({
+                  SchemaError: () => invalidBody(set),
+                  SeatingPlanNotFound: () => refuse(set, 404, "plan_not_found"),
+                  SeatingTableNotFound: () => refuse(set, 404, "table_not_found"),
+                  SeatingFeatureNotFound: () => refuse(set, 404, "feature_not_found"),
+                  SeatingChanged: () => refuse(set, 409, "seating_changed"),
+                }),
+                Effect.catchDefect(() => defect(set, weddingId, "saveLayout")),
+              ),
+            );
+          },
+        )
+        .post(
+          "/seating/plans/:planId/features",
+          manualParse,
+          async ({ weddingId, params, request, set }) => {
+            if (!weddingId) return noWedding(set);
+            const raw: unknown = await request.json().catch(() => null);
+            return runCire(
+              Effect.gen(function* () {
+                const body = yield* Schema.decodeUnknownEffect(CreateFeatureBody)(raw);
+                const feature = yield* seatingLayoutService.createFeature({
+                  ...body,
+                  weddingId,
+                  planId: params.planId,
+                });
+                return { feature };
+              }).pipe(
+                Effect.provideService(DbService, db),
+                Effect.catchTags({
+                  SchemaError: () => invalidBody(set),
+                  SeatingPlanNotFound: () => refuse(set, 404, "plan_not_found"),
+                  SeatingFeatureLimit: () => refuse(set, 409, "feature_limit"),
+                }),
+                Effect.catchDefect(() => defect(set, weddingId, "createFeature")),
+              ),
+            );
+          },
+        )
+        .patch(
+          "/seating/features/:featureId",
+          manualParse,
+          async ({ weddingId, params, request, set }) => {
+            if (!weddingId) return noWedding(set);
+            const raw: unknown = await request.json().catch(() => null);
+            return runCire(
+              Effect.gen(function* () {
+                const body = yield* Schema.decodeUnknownEffect(RenameFeatureBody)(raw);
+                const feature = yield* seatingLayoutService.renameFeature({
+                  weddingId,
+                  featureId: params.featureId,
+                  name: body.name,
+                });
+                return { feature };
+              }).pipe(
+                Effect.provideService(DbService, db),
+                Effect.catchTags({
+                  SchemaError: () => invalidBody(set),
+                  SeatingFeatureNotFound: () => refuse(set, 404, "feature_not_found"),
+                }),
+                Effect.catchDefect(() => defect(set, weddingId, "renameFeature")),
+              ),
+            );
+          },
+        )
+        .delete("/seating/features/:featureId", ({ weddingId, params, set }) => {
+          if (!weddingId) return noWedding(set);
+          return runCire(
+            seatingLayoutService.removeFeature(weddingId, params.featureId).pipe(
               Effect.map(() => ({ ok: true as const })),
               Effect.provideService(DbService, db),
-              Effect.catchTag("SeatingTableNotFound", () => refuse(set, 404, "table_not_found")),
-              Effect.catchDefect(() => defect(set, weddingId, "removeTable")),
+              Effect.catchTag("SeatingFeatureNotFound", () =>
+                refuse(set, 404, "feature_not_found"),
+              ),
+              Effect.catchDefect(() => defect(set, weddingId, "removeFeature")),
             ),
           );
         }),
@@ -401,8 +522,10 @@ const createSeatingWriteRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =>
 
 /**
  * The seating chart's module router, `/api/organiser/weddings/:weddingId/seating`.
- * Three sibling instances so the read gate (`weddingMember`), the write gate
- * (`weddingEditor`) and the plan limiter never apply to each other's routes.
+ * Four sibling instances so the read gate (`weddingMember`), the write gate
+ * (`weddingEditor`), the plan limiter and the layout limiter never apply to
+ * each other's routes. The layout group holds what arranging the room sends
+ * many of: layout moves, room features, and table creates and deletes.
  * All sit behind the Gold tier gate, so a wedding below Gold gets 402
  * `payment_required`. The venue file, `seating.csv`, is an owner download and
  * lives with the other CSV exports (`createOrganiserExportRoutes`); it prints
@@ -412,8 +535,10 @@ export const createSeatingRoutes = (
   db: Db,
   osnAuthOptions: OsnAuthOptions,
   planLimiter: RateLimiterBackend,
+  layoutLimiter: RateLimiterBackend,
 ) =>
   new Elysia()
     .use(createSeatingReadRoutes(db, osnAuthOptions))
     .use(createSeatingPlanRoutes(db, osnAuthOptions, planLimiter))
-    .use(createSeatingWriteRoutes(db, osnAuthOptions));
+    .use(createSeatingWriteRoutes(db, osnAuthOptions))
+    .use(createSeatingLayoutRoutes(db, osnAuthOptions, layoutLimiter));
