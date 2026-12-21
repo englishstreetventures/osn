@@ -524,13 +524,17 @@ describe("SeatingView — seating by keyboard", () => {
     fakeApi({ refuse: { method: "PUT", status: 502, error: "", raw: "<html>Bad gateway</html>" } });
     await renderView();
     await choose("Seat Ada Alpha", /^Table 2/);
-    await screen.findByText("That change could not be saved; the floor is up to date again.");
+    await screen.findByText(
+      "That change could not be saved; the seating chart is up to date again.",
+    );
     await waitFor(() => expect(within(pool()).getByText("Ada Alpha")).toBeTruthy());
     cleanup();
     fakeApi({ refuse: { method: "PUT", status: 500, error: "Internal error" } });
     await renderView();
     await choose("Move Bo Alpha", "Not seated");
-    await screen.findByText("That change could not be saved; the floor is up to date again.");
+    await screen.findByText(
+      "That change could not be saved; the seating chart is up to date again.",
+    );
     await waitFor(() => expect(within(table("Table 1")).getByText("Bo Alpha")).toBeTruthy());
   });
 
@@ -992,7 +996,9 @@ describe("SeatingView — table controls", () => {
     fakeApi({ refuse: { method: "POST", status: 500, error: "Internal error" } });
     await renderView();
     fireEvent.click(screen.getByRole("button", { name: "Add table" }));
-    await screen.findByText("That change could not be saved; the floor is up to date again.");
+    await screen.findByText(
+      "That change could not be saved; the seating chart is up to date again.",
+    );
     expect(hapticSpy).toHaveBeenLastCalledWith("reject");
   });
 
@@ -1469,7 +1475,9 @@ describe("SeatingView — refusals and failures are said", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete Table 1" }));
     const dialog = await screen.findByRole("dialog", { name: "Delete Table 1?" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
-    await screen.findByText("That change could not be saved; the floor is up to date again.");
+    await screen.findByText(
+      "That change could not be saved; the seating chart is up to date again.",
+    );
     await waitFor(() => expect(within(table("Table 1")).getByText("Bo Alpha")).toBeTruthy());
     expect(hapticSpy).toHaveBeenLastCalledWith("reject");
   });
@@ -1521,7 +1529,9 @@ describe("SeatingView — refusals and failures are said", () => {
     });
     await renderView();
     fireEvent.click(screen.getByRole("button", { name: "Move Table 2 up" }));
-    await screen.findByText("That change could not be saved; the floor is up to date again.");
+    await screen.findByText(
+      "That change could not be saved; the seating chart is up to date again.",
+    );
     await waitFor(() => expect(api.calls.filter((c) => c.method === "GET")).toHaveLength(2));
     expect(screen.queryByText("Table 2 moved to position 1 of 2.")).toBeNull();
     expect(hapticSpy).toHaveBeenLastCalledWith("reject");
@@ -1648,7 +1658,9 @@ describe("SeatingView — plans", () => {
     fireEvent.click(screen.getByRole("button", { name: "Duplicate" }));
     await screen.findByText(/made from Plan 1/);
     fireEvent.click(screen.getByRole("button", { name: "Move Table 2 up" }));
-    await screen.findByText("That change could not be saved; the floor is up to date again.");
+    await screen.findByText(
+      "That change could not be saved; the seating chart is up to date again.",
+    );
     await waitFor(() =>
       expect(api.calls.findLast((c) => c.method === "GET")?.url).toBe(
         `${API}/seating/events/e_rec?plan=p_new_1`,
@@ -2573,7 +2585,9 @@ describe("SeatingView — arrange room", () => {
     const read = gets().length;
     fireEvent.keyDown(screen.getByRole("button", { name: /^Table 2, round/ }), { key: "r" });
     fireEvent.click(undo);
-    await screen.findByText("That change could not be saved; the floor is up to date again.");
+    await screen.findByText(
+      "That change could not be saved; the seating chart is up to date again.",
+    );
     await waitFor(() => expect(gets().length).toBe(read + 1));
     expect((undo as HTMLButtonElement).disabled).toBe(true);
   });

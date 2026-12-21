@@ -1,0 +1,295 @@
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  LAYOUT_BUDGET_WORDS,
+  SeatingRequestError,
+  type SeatingChart,
+  type SeatingGuest,
+  type SeatingTable,
+  TOO_MANY_WORDS,
+} from "../../src/lib/seating-api";
+import type { LayoutChange } from "../../src/lib/seating-arrange";
+import { type ArrangeApi, createArrangeController } from "../../src/lib/seating-arrange-controller";
+import type { TableSpec } from "../../src/lib/seating-history";
+import type { SeatMove } from "../../src/lib/seating-seats";
+
+const table = (id: string, over: Partial<SeatingTable> = {}): SeatingTable => ({
+  id,
+  name: id,
+  capacity: 6,
+  sortOrder: 0,
+  kind: "round",
+  xCm: null,
+  yCm: null,
+  rotation: 0,
+  seatsA: null,
+  ...over,
+});
+
+const guest = (id: string, over: Partial<SeatingGuest> = {}): SeatingGuest => ({
+  id,
+  firstName: id,
+  lastName: "Alpha",
+  rsvp: "attending",
+  withdrawn: false,
+  tableId: null,
+  seat: null,
+  householdId: null,
+  ...over,
+});
+
+const T4 = table("t4", { name: "Table 4", xCm: 400, yCm: 300, rotation: 15, sortOrder: 3 });
+const T5 = table("t5", { name: "Table 5", capacity: 8, sortOrder: 4, xCm: 1200, yCm: 300 });
+
+function chartOf(): SeatingChart {
+  return {
+    event: { id: "evt", name: "Reception" },
+    plans: [
+      {
+        id: "spl",
+        name: "Plan 1",
+        selected: true,
+        room: { ratio: "4:3", widthCm: 2000, lengthCm: 1500 },
+      },
+    ],
+    planId: "spl",
+    tables: [T4, T5],
+    guests: [
+      guest("cy", { householdId: "fam_c", tableId: "t4", seat: 1 }),
+      guest("di", { householdId: "fam_c", tableId: "t4", seat: null }),
+      guest("fa"),
+    ],
+    features: [],
+    households: [{ id: "fam_c", name: "Charlie" }],
+  };
+}
+
+const echo = async (_plan: string, moves: SeatMove[]) =>
+  moves.map((m) => ({
+    guestId: m.guestId,
+    tableId: m.tableId,
+    seat: m.tableId === null ? null : m.seat,
+  }));
+
+function harness(over: Partial<ArrangeApi> = {}) {
+  let chart = chartOf();
+  let n = 0;
+  const said: string[] = [];
+  const api: ArrangeApi = {
+    saveLayout: vi.fn(async () => {}),
+    createTable: vi.fn(async (_plan, spec: TableSpec) =>
+      table(`stb_new${++n}`, { ...spec, sortOrder: 99 }),
+    ),
+    deleteTable: vi.fn(async () => {}),
+    createFeature: vi.fn(async (_plan, spec) => ({ id: `sft_new${++n}`, ...spec })),
+    deleteFeature: vi.fn(async () => {}),
+    createTables: vi.fn(async (_plan, specs: TableSpec[]) =>
+      specs.map((spec) => table(`stb_new${++n}`, { ...spec, sortOrder: 99 })),
+    ),
+    deleteTables: vi.fn(async (_plan, ids: string[]) => ({ removed: ids, kept: [] })),
+    seat: vi.fn(async (_plan, _guest, tableId: string | null, seat?: number) => ({
+      seat: tableId === null ? null : (seat ?? 0),
+    })),
+    seats: vi.fn(echo),
+    reorder: vi.fn(async () => {}),
+    restoreTable: vi.fn(async (_plan, spec) => ({
+      table: table("stb_back", spec),
+      notReseated: [],
+    })),
+    ...over,
+  };
+  const reload = vi.fn(async () => {});
+  const controller = createArrangeController({
+    api,
+    chart: () => chart,
+    setChart: (next) => {
+      chart = next(chart);
+    },
+    say: (text) => said.push(text),
+    reload,
+  });
+  const place = (id: string) => {
+    const found = chart.guests.find((g) => g.id === id);
+    return found ? [found.tableId, found.seat] : "gone";
+  };
+  return { api, controller, said, reload, chart: () => chart, place };
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+const lastSeats = (api: ArrangeApi) => vi.mocked(api.seats).mock.calls.at(-1)![1];
+
+const move = (
+  guestId: string,
+  to: [string | null, number | null],
+  was: [string | null, number | null],
+): SeatMove => ({
+  guestId,
+  tableId: to[0],
+  seat: to[1],
+  was: { tableId: was[0], seat: was[1] },
+});
+
+const putBack = [
+  move("cy", ["stb_back", 1], [null, null]),
+  move("di", ["stb_back", null], [null, null]),
+];
+
+async function deletedAndBack() {
+  const h = harness();
+  await h.controller.deleteTable("t4");
+  await h.controller.undo();
+  return h;
+}
+
+describe("redo of a table delete that fails after its guests left their chairs", () => {
+  it("puts them back and keeps the step when the day's limit refuses the delete", async () => {
+    const h = await deletedAndBack();
+    vi.mocked(h.api.deleteTable).mockRejectedValueOnce(
+      new SeatingRequestError(409, "layout_budget"),
+    );
+    await h.controller.redo();
+    await settle();
+    expect(lastSeats(h.api)).toEqual(putBack);
+    expect([h.place("cy"), h.place("di")]).toEqual([
+      ["stb_back", 1],
+      ["stb_back", null],
+    ]);
+    expect(h.chart().tables.some((t) => t.id === "stb_back")).toBe(true);
+    expect(h.controller.canRedo()).toBe(true);
+    expect(h.said.at(-1)).toBe(LAYOUT_BUDGET_WORDS);
+    expect(h.reload).not.toHaveBeenCalled();
+  });
+
+  it("puts them back and keeps the step when too many writes refuse the delete", async () => {
+    const h = await deletedAndBack();
+    vi.mocked(h.api.deleteTable).mockRejectedValueOnce(new SeatingRequestError(429, null));
+    await h.controller.redo();
+    await settle();
+    expect(lastSeats(h.api)).toEqual(putBack);
+    expect(h.controller.canRedo()).toBe(true);
+    expect(h.said.at(-1)).toBe(TOO_MANY_WORDS);
+    expect(h.reload).not.toHaveBeenCalled();
+  });
+
+  it("puts them back before it reloads when the delete fails for any other reason", async () => {
+    for (const error of [new SeatingRequestError(500, null), new TypeError("Failed to fetch")]) {
+      const h = await deletedAndBack();
+      vi.mocked(h.api.deleteTable).mockRejectedValueOnce(error);
+      await h.controller.redo();
+      expect(lastSeats(h.api)).toEqual(putBack);
+      expect(h.reload).toHaveBeenCalledTimes(1);
+      expect(h.said.at(-1)).toBe(
+        "That change could not be saved; the seating chart is up to date again.",
+      );
+    }
+  });
+
+  it("says the redo was not finished, never that nothing was saved, when the put-back is refused too", async () => {
+    const h = await deletedAndBack();
+    vi.mocked(h.api.deleteTable).mockRejectedValueOnce(
+      new SeatingRequestError(409, "layout_budget"),
+    );
+    vi.mocked(h.api.seats)
+      .mockImplementationOnce(echo)
+      .mockRejectedValueOnce(new SeatingRequestError(409, "layout_budget"));
+    await h.controller.redo();
+    await settle();
+    expect(lastSeats(h.api)).toEqual(putBack);
+    expect(h.reload).toHaveBeenCalledTimes(1);
+    expect(h.said.at(-1)).toBe(
+      "Couldn't redo: Deleted Table 4; the seating chart is up to date again.",
+    );
+    expect(h.said.at(-1)).not.toContain("not saved");
+  });
+});
+
+describe("writes waiting while a table is put back name its new id", () => {
+  it("sends a queued move of the table to the id it came back under, and keeps the history", async () => {
+    let release: (answer: { table: SeatingTable; notReseated: string[] }) => void = () => {};
+    const h = harness({
+      restoreTable: vi.fn(
+        () =>
+          new Promise<{ table: SeatingTable; notReseated: string[] }>((resolve) => {
+            release = resolve;
+          }),
+      ),
+    });
+    const moved: LayoutChange = {
+      tables: [
+        { id: "t4", xCm: 500, yCm: 300, rotation: 15, was: { xCm: 400, yCm: 300, rotation: 15 } },
+      ],
+      features: [],
+    };
+    await h.controller.commit(moved, "Moved Table 4", "move:t4");
+    await h.controller.deleteTable("t4");
+    const first = h.controller.undo();
+    const second = h.controller.undo();
+    await Promise.resolve();
+    release({
+      table: table("stb_back", { ...T4, id: "stb_back", xCm: 500 }),
+      notReseated: [],
+    });
+    await first;
+    await second;
+    const sent = vi.mocked(h.api.saveLayout).mock.calls.at(-1)![1];
+    expect(sent.tables.map((t) => [t.id, t.xCm])).toEqual([["stb_back", 400]]);
+    expect(h.chart().tables.find((t) => t.id === "stb_back")?.xCm).toBe(400);
+    expect(h.reload).not.toHaveBeenCalled();
+    expect(h.controller.canUndo()).toBe(false);
+    expect(h.controller.canRedo()).toBe(true);
+    expect(h.controller.history.size()).toBe(2);
+  });
+
+  it("deletes a feature made again under a new id while its undo waited", async () => {
+    let release: () => void = () => {};
+    let n = 0;
+    const h = harness({
+      createFeature: vi.fn(async (_plan, spec) => {
+        n += 1;
+        if (n === 2) {
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
+        }
+        return { id: `sft_made${n}`, ...spec };
+      }),
+    });
+    await h.controller.addFeature("bar");
+    await h.controller.undo();
+    expect(h.api.deleteFeature).toHaveBeenLastCalledWith("sft_made1");
+    const redoing = h.controller.redo();
+    const undoing = h.controller.undo();
+    await Promise.resolve();
+    release();
+    await redoing;
+    await undoing;
+    expect(h.api.deleteFeature).toHaveBeenLastCalledWith("sft_made2");
+    expect(h.chart().features).toEqual([]);
+    expect(h.reload).not.toHaveBeenCalled();
+  });
+});
+
+describe("a single seat's undo goes where the guest was held", () => {
+  it("undoes to the place the database held, not a queued seat that was refused", async () => {
+    let refuse: (error: unknown) => void = () => {};
+    const h = harness({
+      seats: vi.fn(echo).mockImplementationOnce(
+        () =>
+          new Promise((_resolve, reject) => {
+            refuse = reject;
+          }),
+      ),
+    });
+    const first = h.controller.seat([move("fa", ["t4", 0], [null, null])]);
+    const second = h.controller.seatOne("fa", "t5");
+    await Promise.resolve();
+    refuse(new SeatingRequestError(429, null));
+    expect((await first).ok).toBe(false);
+    expect(await second).toEqual({ ok: true });
+    expect(h.place("fa")).toEqual(["t5", 0]);
+    await h.controller.undo();
+    expect(lastSeats(h.api)).toEqual([move("fa", [null, null], ["t5", 0])]);
+    expect(h.place("fa")).toEqual([null, null]);
+  });
+});

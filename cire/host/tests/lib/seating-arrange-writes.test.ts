@@ -365,7 +365,7 @@ describe("writes that wait in the queue", () => {
 
 describe("failures that are not refusals", () => {
   const broken = () => new SeatingRequestError(500, "Internal error");
-  const words = "That change could not be saved; the floor is up to date again.";
+  const words = "That change could not be saved; the seating chart is up to date again.";
 
   it("T-E1 a failed move reads the floor again and forgets every step", async () => {
     let fail = false;
