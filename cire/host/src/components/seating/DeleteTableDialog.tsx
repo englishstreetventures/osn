@@ -11,13 +11,13 @@ export function deleteTableWords(seated: number): string {
     seated === 0
       ? "Nobody sits at it."
       : `Its ${seated} ${seated === 1 ? "guest goes" : "guests go"} back to Not seated.`;
-  return `${guests} Undo does not bring a table back.`;
+  return `${guests} ${seated === 0 ? "Undo brings it back." : "Undo brings the table back, with them in their seats."}`;
 }
 
 /**
  * The one question before a table goes, from List or the floor alike: its
- * name, how many guests it sends back to Not seated, and that Undo does not
- * bring it back. Keep is first and takes focus; Delete is the danger button
+ * name, how many guests it sends back to Not seated, and that Undo brings
+ * it back with them in their seats. Keep is first and takes focus; Delete is the danger button
  * and reads "Deleting…" while the request runs, when neither button answers.
  */
 export default function DeleteTableDialog(props: {

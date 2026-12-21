@@ -216,7 +216,7 @@ describe("SeatingView in Chromium", () => {
         body: { tableId: "t2" },
       },
     ]);
-    await screen.findByText("Ada Alpha seated at Table 2.");
+    await screen.findByText("Seated Ada Alpha at Table 2.");
   });
 
   it("drags the same guest again after a move to an earlier table, and after the menu unseats one", async () => {

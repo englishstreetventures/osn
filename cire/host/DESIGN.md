@@ -2479,10 +2479,17 @@ so the two cannot drift.
 
 Seating's Floor view draws the plan in use as a room beside the same Not
 seated column as List (`components/seating/`). It opens on Seat guests, where
-the room is read-only; an editor can switch it to Arrange room (below). It replaces List's
+an editor seats guests on the chairs (below) and no table moves; an editor can
+switch it to Arrange room (below). It replaces List's
 add-table form, Arrange tables and table cards; the event picker, plan picker,
 summary, status line and Needs review stay above it, and Print still prints the
 list sheet.
+
+Seating opens on Floor from the module nav when the device can arrange (as
+Arrange room's gate reads it) and the window is at least 720px wide; anywhere
+else it opens on List (the owner's choice, 2026-12-21: "Mouse and ≥720 px").
+An address that names its view keeps it, and a bare `#/w/:id/seating` opens
+on List.
 
 - **Room.** A `--surface-sunk` fill with a 2px `--border-strong` edge, drawn at
   screen width whatever the scale. The floor fits the panel's width and is
@@ -2544,7 +2551,8 @@ list sheet.
 - **Features.** Dance floor, stage, bar and doors are muted labels in
   uppercase at `tracking-ui-wider`; the dance floor has a 60cm parquet and
   doors a swing arc.
-- **Chair key.** Under the room, naming only the chair states present.
+- **Chair key.** Under the room, naming only the chair states present, and
+  "Where they would sit" while a preview chair is drawn.
 - **Spacing problems.** A warn `Notice` at `sm`, headed by the count, listing
   them in words, at most 20 lines, then "and N more". Outlines on the floor in
   Arrange room only (the owner's choice); in Arrange the list follows a drag
@@ -2557,8 +2565,10 @@ list sheet.
   `--text-muted`. Guests at the table with no chair follow under "At the
   table, no chair yet". The panel is where the floor's names, seats and
   replies are words.
-- **Motion.** In Seat guests nothing on the floor moves: selection, the names
-  and the panel arrive at once. Arrange room moves four things, on §4's tokens
+- **Motion.** In Seat guests nothing on the floor moves: selection, the names,
+  the panel, the preview chairs, the lit table, a dimmed table and the "fits
+  N" tags arrive at once, with no fade (the owner's choice, 2026-12-21: "At
+  once"). Arrange room moves four things, on §4's tokens
   (the owner's choice, 2026-12-20: "Scale in", and the rest "as rendered"):
   - a dragged item follows the pointer 1:1, lifted on `--elev-2`'s shadow (an
     SVG drop shadow in `--lift-ink`, 10px down and 12px soft at any scale),
@@ -2575,6 +2585,92 @@ list sheet.
   A keyboard nudge or turn, undo and redo do not animate. Under reduced motion
   the settle and the scale-in are off; the lift and the grid stay, as they
   move nothing. The List ↔ Floor switch follows §4's view transition rule.
+
+#### Seat guests
+
+Editors seat guests on the floor in Seat guests, on any device. Every seat,
+table add, delete and reorder, from List or the floor, goes through one
+history (`lib/seating-arrange-controller.ts`), so one Undo takes back the last
+change of any kind; a rename or a chair count is not undoable, and after one
+only the steps naming that table drop out.
+
+- **History.** One Undo and Redo pair for the whole page, at the right of the
+  status row (the summary's line), for editors in List, Seat guests and
+  Arrange room alike (the owner's choice, 2026-12-21: "One pair, status
+  row"): `bar` icon buttons with tooltips naming Ctrl+Z / ⌘Z and
+  Ctrl+Shift+Z / ⌘⇧Z, each disabled while it has no step, in a "History"
+  group. Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z work anywhere on the page except in
+  a text field, inside a dialog, or in Arrange room, whose own keys hold
+  them; a held key does not repeat. Every change and every undo is said in
+  the status line in the past tense ("Seated Ada Alpha at Table 3, seat 2.",
+  "Took Bo Alpha off Table 1, seat 1.", "Undone: …").
+- **Chairs.** Drawn in a group of their own after each table, so a chair is
+  never inside the table's button. On the selected table only, each chair is
+  a button in the tab order by a roving tabindex: Enter or Space on the table
+  moves focus to seat 1, the arrow keys go round clockwise (Right and Down)
+  or back, Enter opens the chair's menu, and Escape returns to the table.
+  Its label says the seat, the guest and their reply unless they are
+  attending: "Seat 3, Ada Alpha, Declined", or "Seat 3, empty". Its focus
+  ring is the chair grown 3px, a 2px `--focus` stroke that does not scale,
+  on `focus-visible` only, as the table's ring is.
+- **Chair menu.** A taken chair: the guest's reply mark and full name,
+  "Reply · Household household", "Table, seat N", a rule, then Move (focused
+  first), Replace with…, Take off seat, a rule, Close (the owner's choice,
+  2026-12-21: "Add Replace with…"). An empty chair: its table and seat,
+  "Empty chair", a "Find a guest" field and the Not seated guests (not
+  withdrawn), each with their reply when it is not yes. Replace with… opens
+  the same picker; choosing someone asks "Replace Ada Alpha?", "Cy Charlie
+  takes Table 3, seat 2. Ada Alpha goes back to Not seated.", Replace and
+  Cancel. The rows are `@shared/ui`'s accent menu rows, arrow keys move
+  between them (the owner's choice, 2026-12-21: "Accent menu rows"). On a
+  device that can arrange it is the accent `Popover` (`menu-pop`) beside the
+  chair; on a touch phone a `Dialog` bottom sheet with 44px rows. While the
+  menu is open its chair has a 2px `--gold-ink` ring (the owner's choice,
+  2026-12-21: "Gold-ink ring").
+- **Not seated by household.** Not seated groups its guests by household,
+  each under a muted `text-ui-xs` "Charlie household" heading. On the floor a
+  household with two or more still to seat has a quiet `sm` toggle, "Seat 2
+  together" (its name says the household to a screen reader); pressed, it
+  has a `--brand-wash` ground and a `--brand-ink` edge, and the household's
+  rows are washed the same (the owner's choice, 2026-12-21: "Brand wash +
+  edge"). A guest's menu on the floor adds "Choose a chair on the floor".
+- **Picking.** A household pressed, a guest chosen, or Move picks them; a
+  banner floats over the top of the floor's card: `--surface-raised`, 10px
+  corners, `--elev-2`'s shadow (the owner's choice, 2026-12-21: "Floating").
+  It says "Seating the **Charlie** household: **2** together. Point at a seat
+  to see where they land." (or "Choose a seat for **Ada Alpha**."), has an
+  outline Cancel, and for a household up to three Suggested tables as
+  outline `sm` pills, "Table 4 fits 2", best first (the owner's choice,
+  2026-12-21: "Pick banner"). Pointing at or focusing a pill previews that
+  table; pressing it seats them there. Escape, or Cancel, ends the pick.
+- **Dragging.** A guest's row drags onto a chair or a table; chairs win over
+  the table they ring. Only tables on screen take a drop.
+- **Preview.** While a guest or household is picked or dragged, the chairs
+  they would take are preview chairs: a `--brand-wash` fill, a 2.5px
+  `--brand-ink` ring and a plus glyph, with the incoming first name beside
+  each in semibold `--brand-ink` (the owner's choice, 2026-12-21: "Wash, ring
+  and +"). The table pointed at is lit: a 2px `--brand-ink` edge on a
+  `--brand-wash` top (the owner's choice: "Brand edge + wash"). On a table
+  body a household takes the best run of neighbouring free chairs there.
+- **Fits.** While a household of two or more is picked or dragged, a table
+  with a run of free neighbouring chairs for all of them says "fits 2" in
+  `--brand-ink` under its name; one with enough free chairs but none
+  neighbouring says "2 free, apart" in `--text-muted` and is not dimmed (a
+  drop there seats them apart); one that cannot hold them dims to 0.5 and
+  its label adds "cannot seat 2 together" (the owner's choices, 2026-12-21:
+  "0.5", "'2 free, apart'"). One guest shows no tags and dims nothing (the
+  owner's choice: "No tags").
+- **Touch.** The first tap on a chair, a table or a Suggested pill previews;
+  the banner then offers "Seat 2 here" (primary), and a second tap or the
+  button saves (the owner's choice, 2026-12-19: "Tap twice").
+- **Aside offer.** After one guest of a household is seated and others are
+  still to seat, a quiet offer follows the status words on the same line:
+  "· Seat Di beside Cy" as a `touchLink` button, then a ✕ (the owner's
+  choice, 2026-12-21: "it should be an aside offer that someone can opt in
+  to"). Its question ("Seat Di beside Cy?") is in the status output as text
+  only a screen reader hears (the owner's choice: "Question spoken only").
+  Pointing at or focusing it previews the chairs. Any later change, an undo,
+  a reload, a plan or event switch, Escape or its ✕ takes it away.
 
 #### Arrange room
 
@@ -2600,15 +2696,15 @@ Seat guests alone and the switch is not drawn.
   `menuLabelClass` eyebrow, `menuSeparatorClass`): a row lights while the
   pointer is over it or it has focus, as the shared menus' do, and each
   caption is its group's `legend`, so a screen reader names the group. Arrow
-  keys move between rows. Then a 1px rule and Undo and Redo as `bar` icon
-  buttons with tooltips, each disabled while it has no step (the owner's
-  choice, 2026-12-19: "Buttons + keys + status line"). Every change, an undo
+  keys move between rows. Undo and Redo are the page's pair in the status
+  row (Seat guests, above). Every change, an undo
   and a redo included, is said in the status line with the spacing problems
   it leaves ("Moved Table 4. 2 spacing problems.", "Undone: Moved Table 4. No
   spacing problems."); no toast. A change the wedding's daily arranging limit
   refuses is taken back on the floor, keeps the undo steps, and says "This
-  wedding has made as many floor changes as it can today, so that one was not
-  saved. Try again tomorrow."; any other refusal reads the floor again and
+  wedding has made as many seating changes as it can today, so that one was
+  not saved. Try again tomorrow." (the owner's choice, 2026-12-21: "seating
+  changes"); any other refusal reads the floor again and
   clears undo. List's Add table and Delete say the same words for it.
 - **Items.** Every table and feature is a button in Arrange: the grab cursor,
   `touch-action: none` (in Arrange only, so Seat guests still pans on touch),
@@ -2652,11 +2748,12 @@ Seat guests alone and the switch is not drawn.
     and tables keep their place in proportion.
 - **Delete a table.** One `Modal` for List and Floor alike: "Delete
   Table 4?", what happens to its guests ("Its 3 guests go back to Not
-  seated.", or "Nobody sits at it."), and "Undo does not bring a table back.";
-  Keep (quiet, focused first) and Delete (danger, "Deleting…" while it runs).
-  When the page thinks nobody sits there, the delete goes only if that is
-  still so; if someone has sat down since, the table stays, the chart is read
-  again, and the status line says "Table 4 has guests now, so it stays."
+  seated.", or "Nobody sits at it."), and "Undo brings the table back, with them in their
+  seats." ("Undo brings it back." when nobody sits there; the owner's choice,
+  2026-12-21: "Keep the dialog"); Keep (quiet, focused first) and Delete
+  (danger, "Deleting…" while it runs). The delete names who sits where, so
+  if anyone has moved since, the table stays, the chart is read again, and
+  the status line says so.
 - **Empty plan.** An editor on a plan with no tables still gets the floor, so
   Arrange room can add them; the hint says "No tables yet. Choose Arrange
   room to add some." With no plan at all the empty state stays.
@@ -2666,7 +2763,9 @@ Contrast, measured with `contrastRatio` (`@shared/color`) from the values in
 holds each chair's edge, its ring or its fill, at 3:1 on the floor, every
 glyph at 4.5:1 on its chair, no two chair states to one shape, the Arrange
 outline's row below and 3:1 on its own hatch wash, in both themes, and each
-table's name inside its top on its halo:
+table's name inside its top on its halo. The same file measures the preview
+chair, its plus, the incoming name and the fits tags (`seat-party-contrast.json`
+in its attachments):
 
 | Pair                                                               | Dark  | Light |
 | ------------------------------------------------------------------ | ----- | ----- |
@@ -2681,6 +2780,15 @@ table's name inside its top on its halo:
 | Selection, `--gold-ink` on `--surface-sunk`                        | 12.07 | 4.70  |
 | Focus, `--focus` on `--surface-sunk`                               | 8.83  | 6.32  |
 | Arrange outline, `--floor-flag` on `--surface-sunk`                | 10.44 | 4.98  |
+| Preview ring, `--brand-ink` on `--surface-sunk`                    | 10.94 | 6.86  |
+| Preview plus, `--brand-ink` on `--brand-wash` over the floor       | 7.94  | 5.69  |
+| Incoming first name, `--brand-ink` on `--surface-sunk`             | 10.94 | 6.86  |
+| "fits N", `--brand-ink` on `--surface-raised`                      | 8.94  | 9.20  |
+| "N free, apart", `--text-muted` on `--surface-raised`              | 5.54  | 6.85  |
+
+A dimmed table is not a place the party can go, so it does not hold 3:1: at
+0.5 its edges and chairs fall below it in light (the render's measures: an
+empty ring 2.34:1, the name 3.20:1). Its label says why in words.
 
 ### Names and meta lines
 

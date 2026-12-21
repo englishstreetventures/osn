@@ -46,6 +46,7 @@ import { reportRealtimeFallback, weddingTopicUrl } from "../lib/realtime";
 import { takeRemovalCode } from "../lib/removal-code";
 import { markRunSheetStale } from "../lib/run-sheet-store";
 import { onScheduleChanged } from "../lib/schedule-changed";
+import { seatingOpensOnFloor } from "../lib/seating-device";
 import {
   clearStripeConnectParam,
   readStripeConnectReturn,
@@ -482,7 +483,12 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
   function selectModule(module: Module, sub?: string) {
     const r = route();
     if (r.view !== "weddings" || r.weddingId === null) return;
-    const target = sub !== undefined && isSubOf(module, sub) ? sub : defaultSub(module);
+    const target =
+      sub !== undefined && isSubOf(module, sub)
+        ? sub
+        : module === "seating" && seatingOpensOnFloor()
+          ? "floor"
+          : defaultSub(module);
     setRoute({ view: "weddings", weddingId: r.weddingId, module, sub: target }, "push");
   }
 

@@ -1,10 +1,9 @@
 import Button from "@cire/ui/button";
 import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
-import { menuLabelClass, menuRowClass, menuSeparatorClass } from "@shared/ui/ui/menu-classes";
 import { Popover, PopoverContent, PopoverTrigger } from "@shared/ui/ui/popover";
 import type { JSX } from "@solidjs/web";
-import { createSignal, For, onSettled } from "solid-js";
+import { createSignal, For } from "solid-js";
 
 import type { SeatingTableKind } from "../../lib/seating-api";
 import {
@@ -13,9 +12,14 @@ import {
   type FeatureKind,
   MAX_TABLE_CAPACITY,
 } from "../../lib/seating-arrange";
-import type { ArrangeController } from "../../lib/seating-arrange-controller";
-import { IconButton } from "../ActionTip";
-import { ChevronDown, Plus, Redo2, Undo2 } from "../icons";
+import { ChevronDown, Plus } from "../icons";
+import {
+  highlightRow as highlight,
+  MENU_GROUP as GROUP,
+  MENU_ROW as ROW,
+  MENU_RULE as RULE,
+  moveBetweenRows,
+} from "./menu-rows";
 
 /** Something the Add menu adds. */
 export type AddKind = SeatingTableKind | FeatureKind;
@@ -32,10 +36,6 @@ const ROOM_ROWS: ReadonlyArray<[FeatureKind, string]> = [
   ["bar", "Bar"],
   ["doors", "Doors"],
 ];
-
-const IS_MAC =
-  typeof navigator !== "undefined" &&
-  /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
 function Glyph(props: { kind: AddKind }): JSX.Element {
   const glyphs = {
@@ -91,21 +91,6 @@ function Glyph(props: { kind: AddKind }): JSX.Element {
   );
 }
 
-const ROW = `${menuRowClass("accent")} text-left`;
-const GROUP = menuLabelClass("accent", "eyebrow");
-const RULE = menuSeparatorClass("accent");
-
-const highlight = {
-  onPointerEnter: (event: PointerEvent) =>
-    (event.currentTarget as HTMLElement).setAttribute("data-highlighted", ""),
-  onPointerLeave: (event: PointerEvent) =>
-    (event.currentTarget as HTMLElement).removeAttribute("data-highlighted"),
-  onFocus: (event: FocusEvent) =>
-    (event.currentTarget as HTMLElement).setAttribute("data-highlighted", ""),
-  onBlur: (event: FocusEvent) =>
-    (event.currentTarget as HTMLElement).removeAttribute("data-highlighted"),
-};
-
 const clampInt = (raw: string, low: number, high: number, fallback: number) => {
   const n = Math.round(Number(raw));
   return Number.isFinite(n) && raw.trim() !== "" ? Math.min(high, Math.max(low, n)) : fallback;
@@ -114,33 +99,19 @@ const clampInt = (raw: string, low: number, high: number, fallback: number) => {
 /**
  * Arrange room's bar, at the top of the floor's card: Add, a popover of the
  * three table shapes, the four room features, and a row that adds several
- * round tables at once; then Undo and Redo, each enabled only while it has a
- * step to take.
+ * round tables at once. Undo and Redo sit in Seating's status row, for every
+ * mode.
  */
 export default function ArrangeBar(props: {
-  controller: ArrangeController;
   /** Tables in the plan now, which caps a bulk add. */
   tableCount: number;
   onAdd: (kind: AddKind) => void;
   onAddMany: (count: number, capacity: number) => void;
-  onUndo: () => void;
-  onRedo: () => void;
 }): JSX.Element {
   const [open, setOpen] = createSignal(false);
   const [asked, setAsked] = createSignal("6");
   const [chairs, setChairs] = createSignal("10");
-  const [steps, setSteps] = createSignal({ undo: false, redo: false });
   let panel: HTMLDivElement | undefined;
-
-  const read = () =>
-    setSteps({ undo: props.controller.canUndo(), redo: props.controller.canRedo() });
-  onSettled(() => {
-    read();
-    const stop = props.controller.subscribe(read);
-    return () => {
-      stop();
-    };
-  });
 
   const count = () => bulkCount(clampInt(asked(), 1, BULK_MOST, 1), props.tableCount);
   const capacity = () => clampInt(chairs(), 1, MAX_TABLE_CAPACITY, 10);
@@ -157,13 +128,12 @@ export default function ArrangeBar(props: {
   };
 
   const onRowKey: JSX.EventHandler<HTMLDivElement, KeyboardEvent> = (event) => {
-    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-    if (!step || !panel) return;
-    const rows = [...panel.querySelectorAll<HTMLButtonElement>("[data-add]")];
-    const at = rows.indexOf(document.activeElement as HTMLButtonElement);
-    if (at < 0) return;
-    event.preventDefault();
-    rows[(at + step + rows.length) % rows.length]?.focus();
+    if (
+      !panel?.contains(document.activeElement) ||
+      !document.activeElement?.hasAttribute("data-add")
+    )
+      return;
+    moveBetweenRows(panel, event);
   };
 
   return (
@@ -196,6 +166,7 @@ export default function ArrangeBar(props: {
                   type="button"
                   class={ROW}
                   data-add={kind}
+                  data-menu-row
                   {...highlight}
                   onClick={() => add(kind)}
                 >
@@ -214,6 +185,7 @@ export default function ArrangeBar(props: {
                   type="button"
                   class={ROW}
                   data-add={kind}
+                  data-menu-row
                   {...highlight}
                   onClick={() => add(kind)}
                 >
@@ -273,27 +245,6 @@ export default function ArrangeBar(props: {
           </fieldset>
         </PopoverContent>
       </Popover>
-      <span class="bg-border mx-0.5 h-4.5 w-px" aria-hidden="true" />
-      <IconButton
-        variant="bar"
-        size="icon"
-        label="Undo"
-        aria-keyshortcuts={IS_MAC ? "Meta+Z" : "Control+Z"}
-        disabled={!steps().undo}
-        onClick={() => props.onUndo()}
-      >
-        <Undo2 aria-hidden="true" strokeWidth={1.75} class="size-3.5" />
-      </IconButton>
-      <IconButton
-        variant="bar"
-        size="icon"
-        label="Redo"
-        aria-keyshortcuts={IS_MAC ? "Meta+Shift+Z" : "Control+Shift+Z"}
-        disabled={!steps().redo}
-        onClick={() => props.onRedo()}
-      >
-        <Redo2 aria-hidden="true" strokeWidth={1.75} class="size-3.5" />
-      </IconButton>
     </div>
   );
 }

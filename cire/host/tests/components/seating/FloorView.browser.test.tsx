@@ -160,6 +160,11 @@ const floorSvg = () => screen.getByRole("group", { name: "Floor plan, Plan 1" })
 const tableButton = (name: string) =>
   screen.getByRole("button", { name: new RegExp(`^${name},`) }) as unknown as SVGGElement;
 const frame = () => document.querySelector<HTMLElement>("[data-floor-frame]")!;
+const chairsOf = (table: SVGGElement, below = "") => [
+  ...document.querySelectorAll<SVGGElement>(
+    `[data-chairs="${table.dataset.table}"] > [data-seat] > [data-chair]${below}`,
+  ),
+];
 const centreOf = (el: Element) => {
   const r = el.getBoundingClientRect();
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
@@ -321,7 +326,7 @@ describe("the floor plan in Chromium", () => {
       const group = tableButton(t.name);
       const ctm = group.getScreenCTM()!;
       const expected = chairPositions(t);
-      const drawn = [...group.querySelectorAll(":scope > [data-chair] > circle")];
+      const drawn = [...chairsOf(group, " > circle")];
       expect(drawn).toHaveLength(t.capacity);
       drawn.forEach((circle, i) => {
         const want = new DOMPoint(expected[i]!.x, expected[i]!.y).matrixTransform(ctm);
@@ -444,7 +449,7 @@ describe("the floor plan in Chromium", () => {
       const top = topOf(group);
       const topBox = top.getBoundingClientRect();
       const centre = centreOf(top);
-      const seated = [...group.querySelectorAll<SVGGElement>(":scope > [data-chair]")]
+      const seated = [...chairsOf(group)]
         .filter((chair) => chair.dataset.chair !== "empty")
         .map((chair) => discOf(chair.querySelector("circle")!));
       expect(seated).toHaveLength(labels.length);
@@ -624,7 +629,7 @@ describe("the floor plan in Chromium", () => {
     const ring = group.querySelector(":scope > rect")!;
     expect(getComputedStyle(ring).visibility).toBe("visible");
     const outer = ring.getBoundingClientRect();
-    const chairs = [...group.querySelectorAll(":scope > [data-chair] > circle")];
+    const chairs = [...chairsOf(group, " > circle")];
     const cut = chairs
       .map((circle) => circle.getBoundingClientRect())
       .filter(
@@ -1084,5 +1089,80 @@ describe("Arrange room in Chromium", () => {
     await waitFor(() => expect(writes).toHaveLength(2));
     const undone = (writes[1]!.body as { tables: Array<{ xCm: number; yCm: number }> }).tables[0]!;
     expect([undone.xCm, undone.yCm]).toEqual([1400, 300]);
+  });
+});
+
+const PARTY: SeatingChart = {
+  ...ARRANGED,
+  tables: [
+    table("Table 1", { sortOrder: 0, capacity: 4, xCm: 600, yCm: 500 }),
+    table("Spare", { sortOrder: 1, xCm: 1400, yCm: 500 }),
+    table("Apart", { sortOrder: 2, capacity: 6, xCm: 2200, yCm: 500 }),
+  ],
+  guests: [
+    ...["Ada", "Bo", "Cy", "Dot"].map((name, seat) =>
+      guest(`g_one_${seat}`, name, { tableId: "Table 1", seat }),
+    ),
+    ...["Eve", "Fay", "Gil"].map((name, i) =>
+      guest(`g_apart_${i}`, name, { tableId: "Apart", seat: i * 2 + 1 }),
+    ),
+    ...["Ines", "Jules", "Kit"].map((name, i) =>
+      guest(`g_charlie_${i}`, name, { lastName: "Charlie", householdId: "h_charlie" }),
+    ),
+  ],
+  features: [],
+  households: [{ id: "h_charlie", name: "Charlie" }],
+};
+
+describe("seating guests on the floor in Chromium", () => {
+  it("draws the preview chair, its plus and the fits tag at their contrast, and dims a table too small, both themes", async () => {
+    await page.viewport(1280, 1200);
+    const measured: Record<string, Record<string, number>> = {};
+    for (const name of THEMES) {
+      await theme(name);
+      renderArrange(PARTY);
+      await userEvent.click(await screen.findByRole("button", { name: /^Seat 3 together/ }));
+      const banner = await waitFor(() => document.querySelector("[data-pick-banner]")!);
+      expect(banner.textContent).toContain("Charlie");
+      expect(tableButton("Table 1").hasAttribute("data-dimmed")).toBe(true);
+      expect(tableButton("Table 1").getAttribute("opacity")).toBe("0.5");
+      expect(tableButton("Spare").getAttribute("data-fits")).toBe("3");
+      expect(tableButton("Apart").hasAttribute("data-dimmed")).toBe(false);
+      const tag = (t: string) => tableButton(t).querySelector("[data-fits-tag]")!;
+      expect(tag("Spare").textContent).toBe("fits 3");
+      expect(tag("Apart").textContent).toBe("3 free, apart");
+
+      const top = (t: string) => cssColour(topOf(tableButton(t)), "fill");
+      const ink = (t: string) => over(getComputedStyle(tag(t)).fill, top(t));
+      const fits = contrastRatio(ink("Spare"), top("Spare"))!;
+      const apart = contrastRatio(ink("Apart"), top("Apart"))!;
+
+      await userEvent.hover(chairsOf(tableButton("Spare"))[0]!);
+      await waitFor(() =>
+        expect(document.querySelectorAll('[data-chairs="Spare"] > [data-preview]')).toHaveLength(3),
+      );
+      const floor = cssColour(floorSvg().querySelector("[data-room]")!, "fill");
+      const preview = floorSvg().querySelector('[data-chair="preview"]')!;
+      const circle = preview.querySelector("circle")!;
+      expect(preview.querySelector("[data-glyph]")?.getAttribute("data-glyph")).toBe("plus");
+      const ring = contrastRatio(cssColour(circle, "stroke"), floor)!;
+      const wash = over(getComputedStyle(circle).fill, floor);
+      const plus = contrastRatio(cssColour(preview.querySelector("[data-glyph]")!, "color"), wash)!;
+      const incoming = floorSvg().querySelector('[data-name-label="incoming"]')!;
+      expect(incoming.textContent).toBe("Ines");
+      const nameOnFloor = contrastRatio(cssColour(incoming, "fill"), floor)!;
+      measured[name] = { ring, plus, fits, apart, nameOnFloor };
+      expect(ring).toBeGreaterThanOrEqual(WCAG_UI_MIN);
+      expect(plus).toBeGreaterThanOrEqual(WCAG_UI_MIN);
+      expect(fits).toBeGreaterThanOrEqual(WCAG_TEXT_MIN);
+      expect(apart).toBeGreaterThanOrEqual(WCAG_TEXT_MIN);
+      expect(nameOnFloor).toBeGreaterThanOrEqual(WCAG_TEXT_MIN);
+      await page.screenshot({ path: `${ARTIFACTS}/seat-party-preview-${name}.png` });
+      cleanup();
+    }
+    await commands.writeFile(
+      ".vitest/attachments/seating/seat-party-contrast.json",
+      JSON.stringify(measured, null, 2),
+    );
   });
 });

@@ -62,6 +62,7 @@ import {
   type SeatingChart,
   type SeatingFeature,
   type SeatingGuest,
+  type SeatingHousehold,
   type SeatingRoom,
   type PlanScope,
   type SeatingPlan,
@@ -72,17 +73,22 @@ import {
   unseatedMessage,
   seatingApi,
 } from "../lib/seating-api";
+import { undoKey } from "../lib/seating-arrange";
 import type { ArrangeController } from "../lib/seating-arrange-controller";
+import { chairsFirst, partyOf } from "../lib/seating-seats";
 import { swapSeatingView } from "../lib/seating-swap";
 import { sameButOrder } from "../lib/sortable-rows";
 import { haptic } from "../lib/touch-feedback";
+import { IconButton } from "./ActionTip";
 import { DownloadButton } from "./CsvExportButton";
 import { FilterSelect } from "./FilterField";
+import { Redo2, Undo2, X } from "./icons";
 import PanelLoading from "./PanelLoading";
 import ReorderControls from "./ReorderControls";
 import DeleteTableDialog from "./seating/DeleteTableDialog";
-import type { FloorArrange, FloorMode } from "./seating/FloorView";
+import type { FloorArrange, FloorMode, FloorSeating } from "./seating/FloorView";
 import { GUEST_NAME_CLASS, GUEST_ROW_CLASS } from "./seating/row-class";
+import { createSeatFloor } from "./seating/seat-floor";
 
 import "./seating/seating-swap.css";
 
@@ -95,6 +101,15 @@ const PLACE_CLASS = `${cardClass({ padding: "sm" })} transition-ui-colors durati
 const NOT_SEATED = "not-seated";
 
 const DEFAULT_ROOM: SeatingRoom = { ratio: "3:2", widthCm: null, lengthCm: null };
+
+const IS_MAC =
+  typeof navigator !== "undefined" &&
+  /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+
+const TOGGLE_CLASS = `${buttonClass({ variant: "quiet", size: "sm" })} aria-pressed:border-brand-ink aria-pressed:text-text aria-pressed:bg-[linear-gradient(var(--brand-wash),var(--brand-wash))]`;
+
+const PICKED_ROW_CLASS =
+  "bg-[linear-gradient(var(--brand-wash),var(--brand-wash))] shadow-[inset_0_0_0_1px_var(--brand-ink)]";
 
 const CLEAR_OF_STACK =
   "[&_:is(button,input,select,textarea,a,[tabindex])]:scroll-mt-[calc(var(--chrome-h)+var(--bar-h,0px)+0.5rem)]";
@@ -174,7 +189,7 @@ export default function SeatingView(props: SeatingViewProps) {
   );
 
   const [arrangeController, setArrangeController] = createSignal<ArrangeController | null>(null);
-  const startArranging = async () => {
+  const startArranging = async (): Promise<ArrangeController> => {
     const { createArrangeController } = await import("../lib/seating-arrange-controller");
     const controller = createArrangeController({
       api: {
@@ -236,6 +251,45 @@ export default function SeatingView(props: SeatingViewProps) {
       },
     });
     setArrangeController(() => controller);
+    flush();
+    return controller;
+  };
+  let controllerLoad: Promise<ArrangeController | null> | null = null;
+  const controllerNow = (): Promise<ArrangeController | null> => {
+    if (!untrack(() => props.canEdit)) return Promise.resolve(null);
+    controllerLoad ??= startArranging().catch(() => {
+      controllerLoad = null;
+      return null;
+    });
+    return controllerLoad;
+  };
+  createEffect(
+    () => props.canEdit,
+    (canEdit) => {
+      if (canEdit) void controllerNow();
+    },
+  );
+  const [historyVersion, setHistoryVersion] = createSignal(0);
+  const [steps, setSteps] = createSignal({ undo: false, redo: false });
+  createEffect(arrangeController, (controller) => {
+    if (!controller) return;
+    const read = () => {
+      setHistoryVersion(controller.version());
+      setSteps({ undo: controller.canUndo(), redo: controller.canRedo() });
+    };
+    read();
+    const stop = controller.subscribe(read);
+    return () => {
+      stop();
+    };
+  });
+  let beforeStep: (() => void) | null = null;
+  const step = (which: "undo" | "redo") => {
+    const controller = arrangeController();
+    if (!controller) return;
+    beforeStep?.();
+    floorSeat.dismissOffer();
+    void (which === "undo" ? controller.undo() : controller.redo());
   };
   const [floorMode, setFloorMode] = createSignal<FloorMode>("seat");
 
@@ -292,15 +346,6 @@ export default function SeatingView(props: SeatingViewProps) {
   const asked = (): SeatingViewName => props.view ?? "list";
   const [shown, setShown] = createSignal<SeatingViewName>(untrack(asked));
   const floor = () => shown() === "floor";
-  let arrangeAsked = false;
-  createEffect(
-    () => props.canEdit && floor(),
-    (wanted) => {
-      if (!wanted || arrangeAsked) return;
-      arrangeAsked = true;
-      void startArranging();
-    },
-  );
   async function showView(next: SeatingViewName) {
     await (next === "floor" ? FloorView.preload().catch(() => undefined) : undefined);
     if (asked() !== next || shown() === next) return;
@@ -317,6 +362,21 @@ export default function SeatingView(props: SeatingViewProps) {
     const declined = guests.filter((g) => g.rsvp === "declined").length;
     const noReply = guests.filter((g) => g.rsvp === null && !g.withdrawn).length;
     return `${seated} of ${guests.length} seated · ${declined} declined · ${noReply} no reply`;
+  });
+
+  const floorSeat = createSeatFloor({
+    chart,
+    controller: controllerNow,
+    loaded: () => untrack(arrangeController),
+    version: historyVersion,
+    versionNow: () => untrack(arrangeController)?.version() ?? 0,
+    status: () => untrack(status),
+    say,
+    felt: (ok) => haptic(ok ? "commit" : "reject"),
+  });
+
+  createEffect(floor, (on) => {
+    if (!on) floorSeat.clear();
   });
 
   const patchGuest = (guestId: string, tableId: string | null, chair: number | null) =>
@@ -340,7 +400,7 @@ export default function SeatingView(props: SeatingViewProps) {
     return null;
   };
 
-  async function seat(guest: SeatingGuest, tableId: string | null, giveChair = false) {
+  async function seatAtEvent(guest: SeatingGuest, tableId: string | null, giveChair = false) {
     const id = eventId();
     const sameTable = guest.tableId === tableId;
     if (!id || (sameTable && !giveChair)) return;
@@ -384,6 +444,22 @@ export default function SeatingView(props: SeatingViewProps) {
     }
   }
 
+  async function seat(guest: SeatingGuest, tableId: string | null, giveChair = false) {
+    if (guest.tableId === tableId && !giveChair) return;
+    if (!chart()?.planId) return seatAtEvent(guest, tableId, giveChair);
+    const controller = untrack(arrangeController) ?? (await controllerNow());
+    if (!controller) return;
+    floorSeat.dismissOffer();
+    const out = await controller.seatOne(guest.id, tableId);
+    haptic(out.ok ? "commit" : "reject");
+    const now = untrack(chart);
+    const landed = now?.guests.find((g) => g.id === guest.id);
+    const table = now?.tables.find((t) => t.id === tableId);
+    if (out.ok && giveChair && table && landed?.tableId === table.id && landed.seat === null) {
+      say(`${guestName(guest)} stays at ${table.name} with no seat.`);
+    }
+  }
+
   const [newName, setNewName] = createSignal("");
   const [newCapacity, setNewCapacity] = createSignal("10");
 
@@ -395,6 +471,16 @@ export default function SeatingView(props: SeatingViewProps) {
     const capacity = Number(newCapacity());
     if (!id || !Number.isInteger(capacity) || capacity < 1) return;
     const name = newName().trim() || `Table ${tables().length + 1}`;
+    if (chart()?.planId) {
+      const controller = untrack(arrangeController) ?? (await controllerNow());
+      if (!controller) return;
+      const typed = newName();
+      setNewName("");
+      const out = await controller.addTable(name, capacity);
+      if (!out.ok && newName() === "") setNewName(typed);
+      haptic(out.ok ? "commit" : "reject");
+      return;
+    }
     try {
       const where = scope(id);
       const { table } = await seatingApi.createTable(authFetch, props.weddingId, where, {
@@ -623,6 +709,7 @@ export default function SeatingView(props: SeatingViewProps) {
         update = await write(wouldUnseat);
       }
       applyTableUpdate(update);
+      arrangeController()?.dropNaming(table.id);
       haptic("commit");
       say(
         update.unseated.length > 0
@@ -656,34 +743,11 @@ export default function SeatingView(props: SeatingViewProps) {
   const [deleting, setDeleting] = createSignal<SeatingTable | null>(null);
 
   async function deleteTable(table: SeatingTable) {
-    const empty = seatedCount(table.id) === 0;
-    try {
-      await seatingApi.deleteTable(authFetch, props.weddingId, table.id, { ifEmpty: empty });
-      setChart((now) =>
-        now
-          ? {
-              ...now,
-              tables: now.tables.filter((t) => t.id !== table.id),
-              guests: now.guests.map((g) =>
-                g.tableId === table.id ? { ...g, tableId: null, seat: null } : g,
-              ),
-            }
-          : now,
-      );
-      arrangeController()?.dropNaming(table.id);
-      haptic("commit");
-      say(`${table.name} deleted.`);
-    } catch (err) {
-      haptic("reject");
-      const code = err instanceof SeatingRequestError ? err.code : null;
-      if (code === "table_not_empty") {
-        const id = eventId();
-        if (id) await load(id, chart()?.planId ?? null);
-        say(`${table.name} has guests now, so it stays.`);
-        return;
-      }
-      say(code === "layout_budget" ? LAYOUT_BUDGET_WORDS : `Could not delete ${table.name}.`);
-    }
+    const controller = untrack(arrangeController) ?? (await controllerNow());
+    if (!controller) return;
+    floorSeat.dismissOffer();
+    const out = await controller.deleteTable(table.id);
+    haptic(out.ok ? "commit" : "reject");
   }
 
   async function renameFeature(feature: SeatingFeature, name: string) {
@@ -716,8 +780,33 @@ export default function SeatingView(props: SeatingViewProps) {
           saveTable,
           renameFeature: (feature, name) => void renameFeature(feature, name),
           say,
+          holdSteps: (finish) => {
+            beforeStep = finish;
+          },
         }
       : undefined;
+  });
+
+  const floorSeating = createMemo((): FloorSeating | undefined => {
+    const now = chart();
+    return props.canEdit && now?.planId ? { floor: floorSeat, chart: now } : undefined;
+  });
+
+  const offerHolds = () => props.canEdit && floorSeat.offer() !== null;
+  let offerPress: string | null = null;
+
+  onSettled(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!props.canEdit || (floor() && floorMode() === "arrange")) return;
+      const target = event.target as Element | null;
+      if (target?.closest?.("dialog, [role='dialog']")) return;
+      const which = undoKey(event);
+      if (!which || !arrangeController()) return;
+      event.preventDefault();
+      step(which);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
   });
 
   const shownRoom = (): SeatingRoom => shownPlan()?.room ?? DEFAULT_ROOM;
@@ -733,30 +822,18 @@ export default function SeatingView(props: SeatingViewProps) {
     noun: "table",
     onPhase: haptic,
     onMove: (from, to) => {
-      const id = eventId();
-      if (!id) return;
-      const where = scope(id);
       const order = tables().map((t) => t.id);
       const [moved] = order.splice(from, 1);
       order.splice(to, 0, moved!);
-      const rank = new Map(order.map((tableId, i) => [tableId, i]));
-      setChart((now) =>
-        now
-          ? {
-              ...now,
-              tables: now.tables.map((t) => {
-                const sortOrder = rank.get(t.id) ?? t.sortOrder;
-                return sortOrder === t.sortOrder ? t : { ...t, sortOrder };
-              }),
-            }
-          : now,
-      );
-      seatingApi.reorderTables(authFetch, props.weddingId, where, order).catch(() => {
-        reorder.clearAnnouncement();
-        haptic("reject");
-        say("Could not save the order of the tables.");
-        void load(id, where.planId);
-      });
+      void (async () => {
+        const controller = untrack(arrangeController) ?? (await controllerNow());
+        if (!controller) return;
+        const out = await controller.order(order);
+        if (!out.ok) {
+          reorder.clearAnnouncement();
+          haptic("reject");
+        }
+      })();
     },
   });
 
@@ -980,28 +1057,103 @@ export default function SeatingView(props: SeatingViewProps) {
           )}
         </Show>
 
-        <div class="flex flex-col gap-1">
-          <Show
-            when={chart()}
-            fallback={
-              <p class="font-body text-text-muted text-ui-sm">
-                {loadFailed()
-                  ? "Couldn't load the seating chart. Refresh to try again."
-                  : "Loading…"}
+        <div class="flex items-start gap-3" data-seating-part="status-row">
+          <div class="flex min-w-0 flex-1 flex-col gap-1">
+            <Show
+              when={chart()}
+              fallback={
+                <p class="font-body text-text-muted text-ui-sm">
+                  {loadFailed()
+                    ? "Couldn't load the seating chart. Refresh to try again."
+                    : "Loading…"}
+                </p>
+              }
+            >
+              <p data-seating-part="summary" class="font-body text-text text-ui-sm" data-numeric>
+                {summary()}
               </p>
-            }
-          >
-            <p data-seating-part="summary" class="font-body text-text text-ui-sm" data-numeric>
-              {summary()}
-            </p>
+            </Show>
+            <div
+              class="flex min-h-5 flex-wrap items-center gap-x-1.5"
+              onKeyDown={(event) => {
+                if (event.key !== "Escape" || !offerHolds()) return;
+                event.preventDefault();
+                floorSeat.dismissOffer();
+              }}
+            >
+              <output
+                aria-live="polite"
+                data-seating-part="status"
+                class="font-body text-gold-ink text-ui-sm block min-h-5"
+              >
+                {status()}
+                <Show when={offerHolds() ? floorSeat.offer() : null}>
+                  {(offer) => <span class="sr-only">{` ${offer().question}`}</span>}
+                </Show>
+              </output>
+              <Show when={offerHolds() ? floorSeat.offer() : null}>
+                {(offer) => (
+                  <span class="inline-flex items-center gap-0.5" data-aside-offer>
+                    <span class="text-text-muted text-ui-sm" aria-hidden="true">
+                      ·
+                    </span>
+                    <Button
+                      variant="touchLink"
+                      size="sm"
+                      aria-pressed={floorSeat.offerArmed() ? "true" : undefined}
+                      onPointerDown={(event) => {
+                        offerPress = event.pointerType;
+                      }}
+                      onPointerEnter={() => floorSeat.hotOffer(true)}
+                      onPointerLeave={() => floorSeat.hotOffer(false)}
+                      onFocus={() => floorSeat.hotOffer(true)}
+                      onBlur={() => floorSeat.hotOffer(false)}
+                      onClick={() => {
+                        const how = offerPress === "touch" ? "touch" : "pointer";
+                        offerPress = null;
+                        void floorSeat.takeOffer(how);
+                      }}
+                    >
+                      {offer().words}
+                    </Button>
+                    <IconButton
+                      variant="bare"
+                      size="icon"
+                      label={`Dismiss: ${offer().words.charAt(0).toLowerCase()}${offer().words.slice(1)}`}
+                      tipDisabled
+                      onClick={() => floorSeat.dismissOffer()}
+                    >
+                      <X aria-hidden="true" strokeWidth={2} class="size-3" />
+                    </IconButton>
+                  </span>
+                )}
+              </Show>
+            </div>
+          </div>
+          <Show when={props.canEdit && chart()?.planId}>
+            <div class="flex shrink-0 gap-1.5" role="group" aria-label="History">
+              <IconButton
+                variant="bar"
+                size="icon"
+                label="Undo"
+                aria-keyshortcuts={IS_MAC ? "Meta+Z" : "Control+Z"}
+                disabled={!steps().undo}
+                onClick={() => step("undo")}
+              >
+                <Undo2 aria-hidden="true" strokeWidth={1.75} class="size-3.5" />
+              </IconButton>
+              <IconButton
+                variant="bar"
+                size="icon"
+                label="Redo"
+                aria-keyshortcuts={IS_MAC ? "Meta+Shift+Z" : "Control+Shift+Z"}
+                disabled={!steps().redo}
+                onClick={() => step("redo")}
+              >
+                <Redo2 aria-hidden="true" strokeWidth={1.75} class="size-3.5" />
+              </IconButton>
+            </div>
           </Show>
-          <output
-            aria-live="polite"
-            data-seating-part="status"
-            class="font-body text-gold-ink text-ui-sm block min-h-5"
-          >
-            {status()}
-          </output>
         </div>
 
         <Show when={chart() && reviewCount() > 0}>
@@ -1087,11 +1239,29 @@ export default function SeatingView(props: SeatingViewProps) {
               </Show>
 
               <DragDropProvider
-                onDragStart={() => haptic("pickup")}
+                freeCollisionDetector={chairsFirst}
+                onDragStart={({ draggable }) => {
+                  haptic("pickup");
+                  floorSeat.startDrag(String(draggable.id));
+                  const done = () => {
+                    document.removeEventListener("pointerup", done);
+                    document.removeEventListener("pointercancel", done);
+                    queueMicrotask(() => floorSeat.cancelDrag());
+                  };
+                  document.addEventListener("pointerup", done);
+                  document.addEventListener("pointercancel", done);
+                }}
+                onDragOver={({ droppable }) =>
+                  floorSeat.dragOver(droppable ? String(droppable.id) : null)
+                }
                 onDragEnd={({ draggable, droppable }) => {
-                  if (!droppable) return;
+                  if (current().planId) {
+                    void floorSeat.drop(droppable ? String(droppable.id) : null, NOT_SEATED);
+                    return;
+                  }
+                  floorSeat.cancelDrag();
                   const guest = current().guests.find((g) => g.id === draggable.id);
-                  if (!guest) return;
+                  if (!droppable || !guest) return;
                   void seat(guest, droppable.id === NOT_SEATED ? null : String(droppable.id));
                 }}
               >
@@ -1107,6 +1277,17 @@ export default function SeatingView(props: SeatingViewProps) {
                     seatedCount={seatedCount}
                     canEdit={props.canEdit}
                     onSeat={seat}
+                    households={current().households}
+                    party={
+                      floor() && floorSeating()
+                        ? {
+                            size: (householdId) => partyOf(current(), householdId).length,
+                            picked: floorSeat.pickedParty,
+                            toggle: floorSeat.toggleParty,
+                            pickGuest: (guestId) => floorSeat.pick({ guestId }),
+                          }
+                        : undefined
+                    }
                   />
                   <div data-seating-part="main" class="flex min-w-0 flex-col gap-4">
                     <Show
@@ -1134,6 +1315,7 @@ export default function SeatingView(props: SeatingViewProps) {
                             guestsAt={guestsAt()}
                             features={current().features}
                             arrange={floorArrange()}
+                            seating={floorSeating()}
                           />
                         </Loading>
                       </Show>
@@ -1235,8 +1417,11 @@ function Place(props: {
   onDelete?: () => void;
   part?: "unseated";
   class?: string;
+  households?: SeatingHousehold[];
+  party?: PartyControls;
 }) {
   const zone = createDroppable(props.id);
+  const groups = createMemo(() => householdGroups(props.guests, props.households ?? []));
   const headingId = createUniqueId();
   const [editing, setEditing] = createSignal(false);
   const [name, setName] = createSignal("");
@@ -1340,20 +1525,124 @@ function Place(props: {
           </p>
         }
       >
-        <ul class="flex flex-col gap-1">
-          <For each={props.guests}>
-            {(guest) => (
-              <GuestRow
-                guest={guest}
-                tables={props.tables}
-                seatedCount={props.seatedCount}
-                canEdit={props.canEdit}
-                onSeat={props.onSeat}
-              />
-            )}
-          </For>
-        </ul>
+        <Show
+          when={groups()}
+          fallback={
+            <ul class="flex flex-col gap-1">
+              <For each={props.guests}>
+                {(guest) => (
+                  <GuestRow
+                    guest={guest}
+                    tables={props.tables}
+                    seatedCount={props.seatedCount}
+                    canEdit={props.canEdit}
+                    onSeat={props.onSeat}
+                    onPick={props.party ? () => props.party?.pickGuest(guest.id) : undefined}
+                  />
+                )}
+              </For>
+            </ul>
+          }
+        >
+          {(grouped) => (
+            <div class="flex flex-col gap-3">
+              <For each={grouped()}>
+                {(group) => (
+                  <HouseholdGroup
+                    group={group}
+                    tables={props.tables}
+                    seatedCount={props.seatedCount}
+                    canEdit={props.canEdit}
+                    onSeat={props.onSeat}
+                    party={props.party}
+                  />
+                )}
+              </For>
+            </div>
+          )}
+        </Show>
       </Show>
+    </section>
+  );
+}
+
+interface PartyControls {
+  size: (householdId: string) => number;
+  picked: () => string | null;
+  toggle: (householdId: string) => void;
+  pickGuest: (guestId: string) => void;
+}
+
+interface HouseholdGroupRows {
+  id: string;
+  name: string;
+  guests: SeatingGuest[];
+}
+
+function householdGroups(
+  guests: readonly SeatingGuest[],
+  households: readonly SeatingHousehold[],
+): HouseholdGroupRows[] | null {
+  if (households.length === 0) return null;
+  const names = new Map(households.map((h) => [h.id, h.name]));
+  const out = new Map<string, HouseholdGroupRows>();
+  for (const guest of guests) {
+    const id = guest.householdId ?? `guest:${guest.id}`;
+    const group = out.get(id);
+    if (group) group.guests.push(guest);
+    else out.set(id, { id, name: names.get(id) ?? guest.lastName, guests: [guest] });
+  }
+  return [...out.values()];
+}
+
+function HouseholdGroup(props: {
+  group: HouseholdGroupRows;
+  tables: SeatingTable[];
+  seatedCount: (tableId: string) => number;
+  canEdit: boolean;
+  onSeat: (guest: SeatingGuest, tableId: string | null, giveChair?: boolean) => Promise<void>;
+  party?: PartyControls;
+}) {
+  const headingId = createUniqueId();
+  const size = () => props.party?.size(props.group.id) ?? 0;
+  const pressed = () => props.party?.picked() === props.group.id;
+  return (
+    <section
+      aria-labelledby={headingId}
+      class="flex flex-col gap-2"
+      data-household={props.group.id}
+    >
+      <div class="flex min-h-7 items-center justify-between gap-2">
+        <h4 id={headingId} class="font-body text-text-muted text-ui-xs font-medium">
+          {`${props.group.name} household`}
+        </h4>
+        <Show when={props.party && size() > 1}>
+          <button
+            type="button"
+            class={TOGGLE_CLASS}
+            aria-pressed={pressed() ? "true" : "false"}
+            onClick={() => props.party?.toggle(props.group.id)}
+          >
+            {`Seat ${size()} together`}
+            <span class="sr-only">{`: ${props.group.name} household`}</span>
+          </button>
+        </Show>
+      </div>
+      <ul class="flex flex-col gap-1">
+        <For each={props.group.guests}>
+          {(guest) => (
+            <GuestRow
+              guest={guest}
+              tables={props.tables}
+              seatedCount={props.seatedCount}
+              canEdit={props.canEdit}
+              onSeat={props.onSeat}
+              picked={pressed() && !guest.withdrawn && guest.rsvp !== "declined"}
+              onPick={props.party ? () => props.party?.pickGuest(guest.id) : undefined}
+            />
+          )}
+        </For>
+      </ul>
     </section>
   );
 }
@@ -1402,6 +1691,8 @@ function GuestRow(props: {
   seatedCount: (tableId: string) => number;
   canEdit: boolean;
   onSeat: (guest: SeatingGuest, tableId: string | null, giveChair?: boolean) => Promise<void>;
+  picked?: boolean;
+  onPick?: () => void;
 }) {
   const item = createDraggable(props.guest.id);
   const name = () => guestName(props.guest);
@@ -1410,7 +1701,14 @@ function GuestRow(props: {
     <li
       ref={item.ref}
       style={maybeTransformStyle(item.transform())}
-      class={[GUEST_ROW_CLASS, { "relative z-30 shadow-(--elev-2)": item.isActiveDraggable() }]}
+      class={[
+        GUEST_ROW_CLASS,
+        {
+          "relative z-30 shadow-(--elev-2)": item.isActiveDraggable(),
+          [PICKED_ROW_CLASS]: props.picked === true && !item.isActiveDraggable(),
+        },
+      ]}
+      data-picked={props.picked ? "" : undefined}
     >
       <Show when={props.canEdit && !props.guest.withdrawn}>
         <button
@@ -1445,6 +1743,7 @@ function GuestRow(props: {
           tables={props.tables}
           seatedCount={props.seatedCount}
           onSeat={props.onSeat}
+          onPick={props.onPick}
         />
       </Show>
     </li>
@@ -1456,6 +1755,7 @@ function GuestMenu(props: {
   tables: SeatingTable[];
   seatedCount: (tableId: string) => number;
   onSeat: (guest: SeatingGuest, tableId: string | null, giveChair?: boolean) => Promise<void>;
+  onPick?: () => void;
 }) {
   const action = () => (props.guest.tableId === null ? "Seat" : "Move");
   const label = () => `${action()} ${guestName(props.guest)}`;
@@ -1510,6 +1810,12 @@ function GuestMenu(props: {
               {action()}
             </DropdownMenuTrigger>
             <DropdownMenuContent variant="accent" class="max-h-80 min-w-56 overflow-y-auto">
+              <Show when={props.onPick && !props.guest.withdrawn}>
+                <DropdownMenuItem onSelect={() => props.onPick?.()}>
+                  Choose a chair on the floor
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+              </Show>
               <DropdownMenuRadioGroup
                 value={props.guest.tableId ?? NOT_SEATED}
                 onChange={(value) =>

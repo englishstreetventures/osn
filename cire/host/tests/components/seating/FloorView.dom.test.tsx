@@ -105,7 +105,9 @@ function renderFloor(
 const floor = () => screen.getByRole("group", { name: "Floor plan, Plan 1" });
 const tableNamed = (name: string) => screen.getByRole("button", { name: new RegExp(`^${name},`) });
 const chairs = (name: string) => [
-  ...tableNamed(name).querySelectorAll<SVGGElement>(":scope > [data-chair]"),
+  ...document.querySelectorAll<SVGGElement>(
+    `[data-chairs="${tableNamed(name).dataset.table}"] > [data-seat] > [data-chair]`,
+  ),
 ];
 const HINT = "Choose a table to see who sits where.";
 
