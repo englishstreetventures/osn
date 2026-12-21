@@ -67,7 +67,7 @@ afterEach(() => {
 });
 
 describe("<GlobalSearch />", () => {
-  it("draws the field as a handle field: the @ inside the box, before the input", async () => {
+  it("draws the rail's combobox as a handle field: the @ inside the box, before the input", () => {
     renderSearch();
     const input = screen.getByRole("combobox", { name: "Search people and organisations" });
     expect(input.getAttribute("placeholder")).toBe("name or handle");
@@ -77,10 +77,16 @@ describe("<GlobalSearch />", () => {
     expect(at?.textContent).toBe("@");
     expect(at?.getAttribute("aria-hidden")).toBe("true");
     expect(at?.parentElement).toBe(input.parentElement);
-
-    await type("ali");
-    expect((input as HTMLInputElement).value).toBe("ali");
   });
+
+  it.each(["@alice", "@@alice"])(
+    "drops the leading @ from %s as it lands, so the rail's field shows one",
+    async (typed) => {
+      renderSearch();
+      const input = (await type(typed)) as HTMLInputElement;
+      expect(input.value).toBe("alice");
+    },
+  );
 
   it("debounces so a burst of keystrokes issues a single request", async () => {
     renderSearch();

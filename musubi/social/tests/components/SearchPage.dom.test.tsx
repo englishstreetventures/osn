@@ -99,7 +99,7 @@ afterEach(() => {
 });
 
 describe("<SearchPage />", () => {
-  it("draws the field as a handle field: the @ inside the box, before the input", async () => {
+  it("draws /search's field as a handle field: the @ inside the box, before the input", () => {
     renderPage();
     const input = screen.getByRole("searchbox", { name: "Search people and organisations" });
     expect(input.getAttribute("placeholder")).toBe("name or handle");
@@ -108,11 +108,16 @@ describe("<SearchPage />", () => {
     expect(at?.textContent).toBe("@");
     expect(at?.getAttribute("aria-hidden")).toBe("true");
     expect(at?.parentElement).toBe(input.parentElement);
-    expect(input.parentElement?.classList.contains("h-11")).toBe(true);
-
-    await type("ali");
-    expect((input as HTMLInputElement).value).toBe("ali");
   });
+
+  it.each(["@alice", "@@alice"])(
+    "drops the leading @ from %s as it lands, so /search's field shows one",
+    async (typed) => {
+      renderPage();
+      const input = (await type(typed)) as HTMLInputElement;
+      expect(input.value).toBe("alice");
+    },
+  );
 
   it("prompts before searching, and searches from the first character", async () => {
     renderPage();

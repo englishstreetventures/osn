@@ -3,7 +3,7 @@ import { ProfileHandleInput } from "@shared/ui/ui/profile-handle-input";
 import { useNavigate } from "@solidjs/router";
 import { createSignal, For, Show } from "solid-js";
 
-import { createSearchController, type SearchRow } from "../lib/search";
+import { createSearchController, stripLeadingAt, type SearchRow } from "../lib/search";
 import { OrganisationRow, PersonRow, SearchFailure, useSearchActions } from "./SearchResultRows";
 
 const LISTBOX_ID = "global-search-results";
@@ -120,7 +120,7 @@ export function GlobalSearch() {
         aria-activedescendant={activeIndex() >= 0 ? optionId(activeIndex()) : undefined}
         value={controller.query()}
         onInput={(event) => {
-          controller.setQuery(event.currentTarget.value);
+          controller.setQuery(stripLeadingAt(event.currentTarget));
           setActiveIndex(-1);
           setOpen(true);
         }}

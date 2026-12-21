@@ -10,7 +10,7 @@ import {
 } from "../components/SearchResultRows";
 import { SignedOutNote } from "../components/SignedOutNote";
 import { usePageTitle } from "../lib/page-title";
-import { createSearchController } from "../lib/search";
+import { createSearchController, stripLeadingAt } from "../lib/search";
 
 /**
  * The full-page search surface, and the mobile shell's Search tab. Desktop
@@ -59,7 +59,7 @@ export function SearchPage() {
             placeholder="name or handle"
             class="h-11"
             value={controller.query()}
-            onInput={(event) => controller.setQuery(event.currentTarget.value)}
+            onInput={(event) => controller.setQuery(stripLeadingAt(event.currentTarget))}
           />
         </div>
 
