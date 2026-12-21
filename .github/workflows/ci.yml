@@ -1097,7 +1097,7 @@ jobs:
         timeout-minutes: 21
         run: |
           # shellcheck disable=SC2086 # FILTERS holds several flags.
-          bash scripts/test-with-retry.sh 2 600 "Browser tests ($LEG)" bunx --no-install turbo run test:browser $FILTERS --continue --concurrency=1 --cache-dir=.turbo/browser --summarize
+          bash scripts/test-with-retry.sh 2 600 "Browser tests ($LEG)" bunx --no-install turbo run test:browser $FILTERS --continue --concurrency=1 --cache-dir=.turbo/browser --summarize --log-order=stream -- --reporter=verbose
 
       - name: Prune stale turbo cache entries
         if: github.event_name != 'merge_group'
