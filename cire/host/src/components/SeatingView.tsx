@@ -106,8 +106,13 @@ const IS_MAC =
   typeof navigator !== "undefined" &&
   /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
+const UNDO_TIP = IS_MAC ? "Undo (⌘Z)" : "Undo (Ctrl+Z)";
+const REDO_TIP = IS_MAC ? "Redo (⌘⇧Z)" : "Redo (Ctrl+Shift+Z)";
+
 const PICKED_ROW_CLASS =
-  "bg-[linear-gradient(var(--brand-wash),var(--brand-wash))] shadow-[inset_0_0_0_1px_var(--brand-ink)]";
+  "shadow-[inset_0_0_0_999px_var(--brand-wash)] inset-ring inset-ring-brand-ink";
+
+const ROW_WASH_MOTION = "transition-[box-shadow] duration-(--dur-fast) ease-(--ease-out)";
 
 const CLEAR_OF_STACK =
   "[&_:is(button,input,select,textarea,a,[tabindex])]:scroll-mt-[calc(var(--chrome-h)+var(--bar-h,0px)+0.5rem)]";
@@ -1082,7 +1087,7 @@ export default function SeatingView(props: SeatingViewProps) {
               <output
                 aria-live="polite"
                 data-seating-part="status"
-                class="font-body text-gold-ink text-ui-sm block min-h-5"
+                class="font-body text-gold-ink text-ui-sm min-h-5"
               >
                 {status()}
                 <Show when={offerHolds() ? floorSeat.offer() : null}>
@@ -1091,14 +1096,18 @@ export default function SeatingView(props: SeatingViewProps) {
               </output>
               <Show when={offerHolds() ? floorSeat.offer() : null}>
                 {(offer) => (
-                  <span class="inline-flex items-center gap-0.5" data-aside-offer>
+                  <span
+                    class="inline-flex max-w-full min-w-0 items-center gap-0.5"
+                    data-aside-offer
+                  >
                     <span class="text-text-muted text-ui-sm" aria-hidden="true">
                       ·
                     </span>
                     <Button
                       variant="touchLink"
                       size="md"
-                      aria-pressed={floorSeat.offerArmed() ? "true" : undefined}
+                      class="max-w-full min-w-0"
+                      data-armed={floorSeat.offerArmed() ? "" : undefined}
                       onPointerDown={(event) => {
                         offerPress = event.pointerType;
                       }}
@@ -1112,7 +1121,7 @@ export default function SeatingView(props: SeatingViewProps) {
                         void floorSeat.takeOffer(how);
                       }}
                     >
-                      {offer().words}
+                      <span class="min-w-0 truncate">{offer().words}</span>
                     </Button>
                     <IconButton
                       variant="bare"
@@ -1130,26 +1139,28 @@ export default function SeatingView(props: SeatingViewProps) {
           </div>
           <Show when={props.canEdit && chart()?.planId}>
             <fieldset class="m-0 flex min-w-0 shrink-0 gap-1.5 border-0 p-0" aria-label="History">
-              <IconButton
+              <Button
                 variant="bar"
                 size="icon"
-                label="Undo"
+                aria-label="Undo"
+                data-tip={UNDO_TIP}
                 aria-keyshortcuts={IS_MAC ? "Meta+Z" : "Control+Z"}
                 disabled={!steps().undo}
                 onClick={() => step("undo")}
               >
                 <Undo2 aria-hidden="true" strokeWidth={1.75} class="size-3.5" />
-              </IconButton>
-              <IconButton
+              </Button>
+              <Button
                 variant="bar"
                 size="icon"
-                label="Redo"
+                aria-label="Redo"
+                data-tip={REDO_TIP}
                 aria-keyshortcuts={IS_MAC ? "Meta+Shift+Z" : "Control+Shift+Z"}
                 disabled={!steps().redo}
                 onClick={() => step("redo")}
               >
                 <Redo2 aria-hidden="true" strokeWidth={1.75} class="size-3.5" />
-              </IconButton>
+              </Button>
             </fieldset>
           </Show>
         </div>
@@ -1588,7 +1599,7 @@ function householdGroups(
     const id = guest.householdId ?? `guest:${guest.id}`;
     const group = out.get(id);
     if (group) group.guests.push(guest);
-    else out.set(id, { id, name: names.get(id) ?? guest.lastName, guests: [guest] });
+    else out.set(id, { id, name: names.get(id)?.trim() || guestName(guest), guests: [guest] });
   }
   return [...out.values()];
 }
@@ -1610,16 +1621,19 @@ function HouseholdGroup(props: {
       class="flex flex-col gap-2"
       data-household={props.group.id}
     >
-      <div class="flex min-h-7 items-center justify-between gap-2">
-        <h4 id={headingId} class="font-body text-text-muted text-ui-xs font-medium">
-          {`${props.group.name} household`}
+      <div class="flex min-h-7 flex-wrap items-center justify-between gap-2">
+        <h4
+          id={headingId}
+          class="font-body text-text-muted text-ui-xs min-w-0 font-medium wrap-break-word"
+        >
+          {props.group.name}
         </h4>
         <Show when={props.party && size() > 1}>
           <Button
             variant="toggle"
             size="sm"
             aria-pressed={pressed() ? "true" : "false"}
-            aria-label={`Seat ${size()} together: ${props.group.name} household`}
+            aria-label={`Seat ${size()} together: ${props.group.name}`}
             onClick={() => props.party?.toggle(props.group.id)}
           >
             {`Seat ${size()} together`}
@@ -1703,6 +1717,7 @@ function GuestRow(props: {
         GUEST_ROW_CLASS,
         {
           "relative z-30 shadow-(--elev-2)": item.isActiveDraggable(),
+          [ROW_WASH_MOTION]: !item.isActiveDraggable(),
           [PICKED_ROW_CLASS]: props.picked === true && !item.isActiveDraggable(),
         },
       ]}

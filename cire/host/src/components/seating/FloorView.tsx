@@ -66,6 +66,7 @@ import {
   shorten,
   spacingFlags,
 } from "../../lib/seating-floor";
+import { fitsWords, householdName } from "../../lib/seating-seats";
 import ArrangeBar, { type AddKind } from "./ArrangeBar";
 import ChairMenu, { type ChairMenuAt } from "./ChairMenu";
 import FloorFeature from "./FloorFeature";
@@ -1083,7 +1084,7 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
           />
         )}
       </Show>
-      <div class={cardClass({ padding: "sm" })}>
+      <div class={`${cardClass({ padding: "sm" })} relative`}>
         <Show when={arranging() && props.arrange}>
           <ArrangeBar tableCount={props.tables.length} onAdd={add} onAddMany={addMany} />
         </Show>
@@ -1409,7 +1410,7 @@ function PickBanner(props: { floor: SeatFloor; chart: SeatingChart }): JSX.Eleme
   const party = () => props.floor.party();
   const household = () => {
     const id = props.floor.pickedParty();
-    return id ? (props.chart.households.find((h) => h.id === id)?.name ?? "this") : null;
+    return id ? householdName(props.chart, id) : null;
   };
   const tableName = (id: string) => props.chart.tables.find((t) => t.id === id)?.name ?? "Table";
   const armedWords = () => {
@@ -1439,10 +1440,10 @@ function PickBanner(props: { floor: SeatFloor; chart: SeatingChart }): JSX.Eleme
   };
   return (
     <div
-      class="bg-surface-raised font-body text-text text-ui-sm flex flex-wrap items-center gap-x-2.5 gap-y-2 rounded-md py-1.5 pr-1.5 pl-3 shadow-(--elev-2)"
+      class="bg-surface-raised font-body text-text text-ui-sm absolute inset-x-4 top-4 z-10 flex flex-wrap items-center gap-x-2.5 gap-y-2 rounded-md py-1.5 pr-1.5 pl-3 shadow-(--elev-2)"
       data-pick-banner
     >
-      <output class="block min-w-0 flex-1">
+      <output class="min-w-0 flex-1 wrap-break-word">
         <Show
           when={armedWords()}
           fallback={
@@ -1457,9 +1458,9 @@ function PickBanner(props: { floor: SeatFloor; chart: SeatingChart }): JSX.Eleme
             >
               {(name) => (
                 <>
-                  {"Seating the "}
+                  {"Seating "}
                   <b class="text-brand-ink font-semibold">{name()}</b>
-                  {" household: "}
+                  {": "}
                   <b class="text-brand-ink font-semibold" data-numeric>
                     {party()?.size ?? 0}
                   </b>
@@ -1489,7 +1490,10 @@ function PickBanner(props: { floor: SeatFloor; chart: SeatingChart }): JSX.Eleme
         Cancel
       </Button>
       <Show when={props.floor.suggestions().length > 0}>
-        <div class="flex basis-full flex-wrap items-center gap-1.5 py-0.5" data-suggested-tables>
+        <div
+          class="flex min-w-0 basis-full flex-wrap items-center gap-1.5 py-0.5"
+          data-suggested-tables
+        >
           <span class="text-text-muted text-ui-xs" id={suggestedId}>
             Suggested:
           </span>
@@ -1498,6 +1502,7 @@ function PickBanner(props: { floor: SeatFloor; chart: SeatingChart }): JSX.Eleme
               <Button
                 variant="outline"
                 size="sm"
+                class="max-w-full min-w-0"
                 aria-describedby={suggestedId}
                 onClick={() =>
                   void props.floor.place({ tableId: choice.table.id, seat: null }, "keyboard")
@@ -1507,11 +1512,12 @@ function PickBanner(props: { floor: SeatFloor; chart: SeatingChart }): JSX.Eleme
                 onFocus={() => props.floor.aim({ tableId: choice.table.id, seat: null })}
                 onBlur={() => props.floor.aim(null)}
               >
-                {choice.table.name}
-                <span class="text-brand-ink font-medium" data-numeric>
-                  {choice.together
-                    ? `fits ${choice.seats.length}`
-                    : `${choice.seats.length} free, apart`}
+                <span class="min-w-0 truncate">{choice.table.name}</span>
+                <span
+                  class={`shrink-0 ${choice.together ? "text-brand-ink" : "text-text-muted"}`}
+                  data-numeric
+                >
+                  {fitsWords(choice)}
                 </span>
               </Button>
             )}

@@ -33,9 +33,9 @@ import { GLASS_CHOICE, GLASS_WORD } from "./lib/glass";
  * rather than a size step, so each app sets how round its buttons are once, in
  * its stylesheet: see {@link cornerFor}.
  *
- * ## The portals' two tokens
+ * ## The portals' four tokens
  *
- * Two app tokens the host and vendor portals set and the guest site and the
+ * Four app tokens the host and vendor portals set and the guest site and the
  * marketing site leave unset, so one `Button` draws both products:
  *
  * - `--pill-ground`, the ground a non-primary pill sits on: in the portals the
@@ -44,6 +44,10 @@ import { GLASS_CHOICE, GLASS_WORD } from "./lib/glass";
  * - `--pill-sm-height`, the `sm` pill's height: 28px in the portals, the
  *   height of the tracks and filters beside it; unset, the padding's own
  *   height (31px), which the guest site's small buttons keep.
+ * - `--brand-ink` and `--brand-wash`, a pressed `toggle`'s edge and ground:
+ *   in the portals the brand green's readable ink and its wash; unset, the
+ *   accent ink's edge (`--ui-accent-ink`) on no wash, so a pressed toggle
+ *   still reads as pressed by its edge and ink.
  *
  * ## No haptic here
  *
@@ -110,6 +114,10 @@ const CHOICE_MOTION =
   "base:aria-checked:[transition-duration:var(--dur-base,150ms),var(--dur-base,150ms),var(--dur-base,150ms),var(--dur-base,150ms),var(--dur-fast,100ms)] " +
   "base:aria-checked:[transition-timing-function:var(--ease-in-out),var(--ease-in-out),var(--ease-in-out),var(--ease-in-out),var(--ease-out)]";
 
+const TOGGLE_MOTION =
+  "base:transition-[color,background-color,border-color,box-shadow,scale] " +
+  "base:duration-(--dur-fast,100ms) base:ease-out";
+
 const LOCKED = "base:aria-disabled:opacity-40";
 
 const VARIANT = {
@@ -141,8 +149,8 @@ const VARIANT = {
   toggle:
     "base:border-ui-hairline base:bg-[color:var(--pill-ground,transparent)] base:text-ui-ink-secondary " +
     "not-aria-pressed:hover:base:border-ui-accent not-aria-pressed:hover:base:text-ui-accent-ink " +
-    "base:aria-pressed:border-[color:var(--brand-ink)] base:aria-pressed:text-ui-ink " +
-    "base:aria-pressed:bg-[linear-gradient(var(--brand-wash),var(--brand-wash))]",
+    "base:aria-pressed:border-[color:var(--brand-ink,var(--ui-accent-ink))] base:aria-pressed:text-ui-ink " +
+    "base:aria-pressed:shadow-[inset_0_0_0_999px_var(--brand-wash,transparent)]",
   glass: GLASS_CHOICE,
   tile: "base:border-ui-hairline base:bg-ui-surface/30 base:text-ui-ink base:hover:border-ui-accent base:hover:bg-ui-surface/60",
   dashed:
@@ -263,7 +271,9 @@ export function buttonClass(options: { variant?: ButtonVariant; size?: ButtonSiz
       ? CHOICE_MOTION
       : variant === "glass"
         ? `${CHOICE_MOTION} ${LOCKED}`
-        : `${MOTION} ${LOCKED}`;
+        : variant === "toggle"
+          ? `${TOGGLE_MOTION} ${LOCKED}`
+          : `${MOTION} ${LOCKED}`;
   return `${BASE} ${motion} ${cornerFor(variant, size)} ${VARIANT[variant]} ${sizingFor(variant, size)}`;
 }
 

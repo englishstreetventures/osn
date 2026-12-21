@@ -163,6 +163,15 @@ export function dropMoves(
     : { kind: "swap", moves: [into, { guestId: holder.id, ...was, was: there }] };
 }
 
+/** A household's name as typed, or, where it has none, its first guest's
+ *  full name: the words a heading, a menu line and the pick banner show. */
+export function householdName(chart: SeatingChart, householdId: string): string {
+  const typed = chart.households.find((h) => h.id === householdId)?.name.trim();
+  if (typed) return typed;
+  const first = chart.guests.find((g) => g.householdId === householdId);
+  return first ? guestName(first) : "";
+}
+
 /** The household's guests who still need a seat in this plan, in chart
  *  order: no table here, not withdrawn, not declined. */
 export const partyOf = (chart: SeatingChart, householdId: string): SeatingGuest[] =>

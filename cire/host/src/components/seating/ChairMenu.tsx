@@ -3,12 +3,20 @@ import { Dialog, DialogContent, DialogTitle } from "@shared/ui/ui/dialog";
 import { Input } from "@shared/ui/ui/input";
 import { Popover, PopoverContent } from "@shared/ui/ui/popover";
 import type { JSX } from "@solidjs/web";
-import { createEffect, createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 
 import { guestName, rsvpBadge, type SeatingChart, type SeatingGuest } from "../../lib/seating-api";
+import { householdName } from "../../lib/seating-seats";
 import { Ban } from "../icons";
 import { type MarkTone, StatusDot } from "../StatusMark";
-import { highlightRow, MENU_GROUP, MENU_ROW, MENU_RULE, moveBetweenRows } from "./menu-rows";
+import {
+  highlightRow,
+  MENU_GROUP,
+  MENU_ROW,
+  MENU_RULE,
+  MENU_TOUCH_ROW,
+  moveBetweenRows,
+} from "./menu-rows";
 
 /** The chair a menu is open on, and the element it points at. */
 export interface ChairMenuAt {
@@ -31,8 +39,6 @@ const toneOf = (guest: SeatingGuest): MarkTone => {
 
 const replyOf = (guest: SeatingGuest) => rsvpBadge(guest) ?? "Attending";
 
-const SHEET_ROW = "min-h-11 text-ui-base";
-
 /**
  * A chair's menu on the floor (DESIGN.md §Seat guests, Chair menu): for a
  * taken chair, who sits there (their reply, household, table and seat), then
@@ -42,12 +48,13 @@ const SHEET_ROW = "min-h-11 text-ui-base";
  *
  * `@shared/ui`'s accent `Popover` beside the chair on a device that can
  * arrange; the bottom sheet (`Dialog presentation="bottom"`) on a touch
- * phone, with 44px rows.
+ * phone and wherever the floor's frame is narrower than 480px, with
+ * `@shared/ui`'s 44px touch rows.
  */
 export default function ChairMenu(props: {
   at: ChairMenuAt | null;
   chart: SeatingChart;
-  /** A touch phone: the menu is a bottom sheet. */
+  /** A touch phone, or a floor frame under 480px: the menu is a bottom sheet. */
   sheet: boolean;
   /** A guest asked to take this chair from its holder, awaiting the answer. */
   asking: string | null;
@@ -60,7 +67,6 @@ export default function ChairMenu(props: {
 }): JSX.Element {
   const [view, setView] = createSignal<"actions" | "pick">("actions");
   const [find, setFind] = createSignal("");
-  const titleId = createUniqueId();
   let panel: HTMLDivElement | undefined;
 
   createEffect(
@@ -79,7 +85,7 @@ export default function ChairMenu(props: {
   });
   const where = () => `${table()?.name ?? "Table"}, seat ${(props.at?.seat ?? 0) + 1}`;
   const household = (guest: SeatingGuest) =>
-    props.chart.households.find((h) => h.id === guest.householdId)?.name ?? null;
+    guest.householdId ? householdName(props.chart, guest.householdId) || null : null;
   const asked = () =>
     props.asking ? (props.chart.guests.find((g) => g.id === props.asking) ?? null) : null;
 
@@ -99,36 +105,29 @@ export default function ChairMenu(props: {
     return guest ? `${where()}, ${guestName(guest)}` : `${where()}, empty`;
   };
 
-  const row = () => (props.sheet ? `${MENU_ROW} ${SHEET_ROW}` : MENU_ROW);
+  const row = () => (props.sheet ? MENU_TOUCH_ROW : MENU_ROW);
+  const title = () => (props.sheet ? "text-ui-md" : "text-ui-base");
 
   const Who = (who: { guest: SeatingGuest }) => (
     <div class="flex flex-col gap-0.5 px-3 pt-2 pb-1">
-      <p
-        id={titleId}
-        class={`font-body text-text flex items-center gap-2 font-semibold ${props.sheet ? "text-ui-md" : "text-ui-base"}`}
-      >
+      <p class={`font-body text-text flex items-center gap-2 font-semibold ${title()}`}>
         <StatusDot tone={toneOf(who.guest)} glyph={who.guest.withdrawn ? Ban : undefined} />
         <span class="min-w-0 truncate">{guestName(who.guest)}</span>
       </p>
-      <p class="font-body text-text-muted text-ui-xs">
-        {[replyOf(who.guest), household(who.guest) && `${household(who.guest)} household`]
-          .filter(Boolean)
-          .join(" · ")}
+      <p class="font-body text-text-muted text-ui-xs wrap-break-word">
+        {[replyOf(who.guest), household(who.guest)].filter(Boolean).join(" · ")}
       </p>
-      <p class="font-body text-text-muted text-ui-xs">{where()}</p>
+      <p class="font-body text-text-muted text-ui-xs wrap-break-word">{where()}</p>
     </div>
   );
 
   const Picker = (picker: { replacing: SeatingGuest | null }) => (
     <>
       <div class="flex flex-col gap-0.5 px-3 pt-2 pb-1">
-        <p
-          id={titleId}
-          class={`font-body text-text font-semibold ${props.sheet ? "text-ui-md" : "text-ui-base"}`}
-        >
+        <p class={`font-body text-text font-semibold wrap-break-word ${title()}`}>
           {picker.replacing ? `Replace ${guestName(picker.replacing)}` : where()}
         </p>
-        <p class="font-body text-text-muted text-ui-xs">
+        <p class="font-body text-text-muted text-ui-xs wrap-break-word">
           {picker.replacing ? where() : "Empty chair"}
         </p>
       </div>
@@ -143,46 +142,49 @@ export default function ChairMenu(props: {
           autofocus
         />
       </div>
-      <p class={MENU_GROUP}>Not seated</p>
-      <fieldset
-        class="m-0 flex max-h-64 min-w-0 flex-col overflow-y-auto border-0 p-0"
-        aria-label="Not seated"
-      >
-        <For
-          each={unseated()}
-          fallback={
-            <p class="font-body text-text-muted text-ui-sm px-3 py-2">
-              {find().trim() ? "Nobody by that name is waiting." : "Everyone is seated."}
-            </p>
-          }
-        >
-          {(guest) => (
-            <button
-              type="button"
-              class={row()}
-              data-menu-row
-              {...highlightRow}
-              onClick={() =>
-                picker.replacing ? props.onReplace(guest.id) : props.onSeat(guest.id)
-              }
-            >
-              <span class="min-w-0 flex-1 truncate">{guestName(guest)}</span>
-              <Show when={rsvpBadge(guest)}>
-                {(word) => <span class="text-text-muted text-ui-xs">{word()}</span>}
-              </Show>
-            </button>
-          )}
-        </For>
+      <fieldset class="m-0 flex min-w-0 flex-col border-0 p-0">
+        <legend class={MENU_GROUP}>Not seated</legend>
+        <div class="flex max-h-64 flex-col overflow-y-auto">
+          <For
+            each={unseated()}
+            fallback={
+              <p class="font-body text-text-muted text-ui-sm px-3 py-2">
+                {find().trim() ? "Nobody by that name is waiting." : "Everyone is seated."}
+              </p>
+            }
+          >
+            {(guest) => (
+              <button
+                type="button"
+                class={row()}
+                data-menu-row
+                {...highlightRow}
+                onClick={() =>
+                  picker.replacing ? props.onReplace(guest.id) : props.onSeat(guest.id)
+                }
+              >
+                <span class="min-w-0 flex-1 truncate">{guestName(guest)}</span>
+                <Show when={rsvpBadge(guest)}>
+                  {(word) => (
+                    <span class={props.sheet ? "text-ui-xs" : "text-text-muted text-ui-xs"}>
+                      {word()}
+                    </span>
+                  )}
+                </Show>
+              </button>
+            )}
+          </For>
+        </div>
       </fieldset>
     </>
   );
 
   const Confirm = (confirm: { guest: SeatingGuest; holder: SeatingGuest }) => (
     <div class="flex flex-col gap-2 px-3 pt-2 pb-1.5" data-replace-confirm>
-      <p id={titleId} class="font-body text-text text-ui-base font-semibold">
+      <p class={`font-body text-text font-semibold wrap-break-word ${title()}`}>
         {`Replace ${guestName(confirm.holder)}?`}
       </p>
-      <p class="font-body text-text-muted text-ui-sm leading-ui-normal">
+      <p class="font-body text-text-muted text-ui-sm leading-ui-normal wrap-break-word">
         {`${guestName(confirm.guest)} takes ${where()}. ${confirm.holder.firstName} goes back to Not seated.`}
       </p>
       <div class="flex flex-wrap gap-2 pt-1">

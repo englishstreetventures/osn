@@ -1,8 +1,13 @@
 import { menuLabelClass, menuRowClass, menuSeparatorClass } from "@shared/ui/ui/menu-classes";
+import { MENU_TOUCH } from "@shared/ui/ui/menu-touch-classes";
 
 /** A row of the floor's accent menus (Add, a chair's menu): `@shared/ui`'s
  *  accent menu row, its words at the start. */
 export const MENU_ROW = `${menuRowClass("accent")} text-left`;
+
+/** A row of a chair's menu in the phone's bottom sheet: `@shared/ui`'s 44px
+ *  touch row, its words at the start. */
+export const MENU_TOUCH_ROW = `${MENU_TOUCH.row} text-left`;
 
 /** A group's caption in those menus: the accent eyebrow. */
 export const MENU_GROUP = menuLabelClass("accent", "eyebrow");
