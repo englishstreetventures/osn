@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import type { BrowserContext, Locator, Page } from "@playwright/test";
+import type { BrowserContext, Locator, Page, Response } from "@playwright/test";
 import { unzipSync } from "fflate";
 
 import { ARTIFACT_DIR, CIRE_ORGANISER, DB_FILES, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
@@ -27,8 +27,21 @@ import {
   writeRow,
 } from "../support/fixtures";
 
-const { weddingId, slug, eventId, planId, planName, tables, party, hall, ada, bo, cy, questions } =
-  CIRE_ORGANISER.seating;
+const {
+  weddingId,
+  slug,
+  eventId,
+  planId,
+  planName,
+  tables,
+  party,
+  hall,
+  ada,
+  bo,
+  cy,
+  di,
+  questions,
+} = CIRE_ORGANISER.seating;
 const WEDDING_API = `${ORIGINS.cireApi}/api/organiser/weddings/${weddingId}`;
 
 const {
@@ -584,6 +597,535 @@ const CHANGED = seats(
   [cy.guestId, tables.one, 2],
 );
 const LOWERED = seats([ada.guestId, tables.one, 0], [bo.guestId, tables.one, 1]);
+
+const statusLine = (page: Page) => page.locator('[data-seating-part="status"]');
+
+const FIRST_NAMES: Record<string, string> = {
+  [ada.guestId]: "Ada",
+  [bo.guestId]: "Bo",
+  [cy.guestId]: "Cy",
+  [di.guestId]: "Di",
+};
+
+function hallSeats(): string {
+  const row = queryOne<{ seats: string | null }>(
+    DB_FILES.cire,
+    `SELECT group_concat(seat, ',') AS seats FROM (
+       SELECT g.first_name || '@' || t.name || '#' || coalesce(a.seat, '-') AS seat
+         FROM seating_assignments a
+         JOIN seating_tables t ON t.id = a.table_id
+         JOIN seating_plans p ON p.id = a.plan_id
+         JOIN guests g ON g.id = a.guest_id
+        WHERE p.wedding_id = ? AND p.name = ? ORDER BY seat)`,
+    weddingId,
+    hall.plan,
+  );
+  return row?.seats ?? "";
+}
+
+function hallTableRow(name: string) {
+  return queryOne<{
+    id: string;
+    kind: string;
+    capacity: number;
+    x: number | null;
+    y: number | null;
+    rotation: number;
+  }>(
+    DB_FILES.cire,
+    `SELECT t.id, t.kind, t.capacity, t.x_cm AS x, t.y_cm AS y, t.rotation
+       FROM seating_tables t JOIN seating_plans p ON p.id = t.plan_id
+      WHERE p.wedding_id = ? AND p.name = ? AND t.name = ?`,
+    weddingId,
+    hall.plan,
+    name,
+  );
+}
+
+const tableNameOf = (id: string | null | undefined) =>
+  id
+    ? (queryOne<{ name: string }>(DB_FILES.cire, "SELECT name FROM seating_tables WHERE id = ?", id)
+        ?.name ?? "gone")
+    : "none";
+
+interface SeatEntry {
+  guestId: string;
+  tableId?: string | null;
+  seat: number | null;
+}
+
+function describeWrite(response: Response): string {
+  const request = response.request();
+  const path = new URL(response.url()).pathname.replace(
+    `/api/organiser/weddings/${weddingId}/seating`,
+    "",
+  );
+  const body = request.postDataJSON() as {
+    seats?: SeatEntry[];
+    expect?: SeatEntry[];
+    tableId?: string | null;
+    seat?: number | null;
+  } | null;
+  const entry = (e: SeatEntry) =>
+    `${FIRST_NAMES[e.guestId] ?? "?"}${e.tableId === undefined ? "" : `@${tableNameOf(e.tableId)}`}#${e.seat ?? "-"}`;
+  const moves = body?.seats ?? body?.expect;
+  const what = moves
+    ? ` ${body?.expect ? "expect " : ""}${moves.map(entry).join(",")}`
+    : body && "seat" in body
+      ? ` ${tableNameOf(body.tableId)}#${body.seat ?? "-"}`
+      : "";
+  return `${request.method()} ${path} ${response.status()}${what}`;
+}
+
+async function seatingWrites(page: Page, act: () => Promise<void>): Promise<string> {
+  const seen: Response[] = [];
+  const onResponse = (r: Response) => {
+    if (r.request().method() !== "GET" && r.url().startsWith(`${WEDDING_API}/seating/`)) {
+      seen.push(r);
+    }
+  };
+  page.on("response", onResponse);
+  try {
+    await act();
+  } finally {
+    page.off("response", onResponse);
+  }
+  return seen.map(describeWrite).join(" | ");
+}
+
+async function seatHallSteps(flow: Flow, page: Page): Promise<void> {
+  const plan = page.getByRole("group", { name: `Floor plan, ${hall.plan}` });
+  const table = (name: string) => plan.getByRole("button", { name: new RegExp(`^${name},`) });
+  const chair = (tableId: string, seat: number) =>
+    page.locator(`[data-chairs="${tableId}"] > [data-seat="${seat}"]`);
+  const notSeatedRow = (name: string) =>
+    page.getByRole("region", { name: "Not seated" }).locator("li", { hasText: name });
+  const history = page.getByRole("group", { name: "History" });
+  const status = statusLine(page);
+  const settled = async (words: string | RegExp) => {
+    await expect(status).toHaveText(words);
+    return ((await status.textContent()) ?? "").trim();
+  };
+  const dragTo = async (from: Locator, to: Locator) => {
+    const a = (await from.boundingBox())!;
+    const b = (await to.boundingBox())!;
+    const start = { x: a.x + a.width / 2, y: a.y + a.height / 2 };
+    const end = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    for (let step = 1; step <= 10; step++) {
+      await page.mouse.move(
+        start.x + ((end.x - start.x) * step) / 10,
+        start.y + ((end.y - start.y) * step) / 10,
+      );
+    }
+    await page.mouse.up();
+  };
+
+  const viewport = page.viewportSize();
+  const ids = await flow.step(
+    `write ${di.name} and a one-chair ${hall.nook} into ${hall.plan}`,
+    async () => {
+      const now = Date.now();
+      writeRow(
+        DB_FILES.cire,
+        `INSERT INTO guests (id, family_id, first_name, last_name, sort_order, created_at, updated_at)
+         VALUES (?, ?, 'Di', 'Charlie', 3, ?, ?)`,
+        di.guestId,
+        di.household,
+        now,
+        now,
+      );
+      writeRow(
+        DB_FILES.cire,
+        "INSERT INTO guest_events (guest_id, event_id) VALUES (?, ?)",
+        di.guestId,
+        eventId,
+      );
+      writeRow(
+        DB_FILES.cire,
+        `INSERT INTO seating_tables
+           (id, wedding_id, event_id, plan_id, name, kind, capacity, sort_order, x_cm, y_cm,
+            created_at, updated_at)
+         SELECT 'stb_e2e_seating_hall_nook', p.wedding_id, p.event_id, p.id, ?, 'round', 1, 9,
+                150, 680, ?, ?
+           FROM seating_plans p WHERE p.wedding_id = ? AND p.name = ?`,
+        hall.nook,
+        now,
+        now,
+        weddingId,
+        hall.plan,
+      );
+      await page.setViewportSize({ width: 1280, height: 1000 });
+      await page.reload();
+      await expect(page.getByLabel("Plan", { exact: true })).toBeVisible();
+      await openPlan(page, hall.plan);
+      await expect(table(hall.nook)).toBeVisible();
+      await expect(page.getByRole("radio", { name: "Seat guests" })).toBeChecked();
+      return {
+        long: (await table(hall.long).getAttribute("data-table"))!,
+        round: (await table(hall.round).getAttribute("data-table"))!,
+      };
+    },
+  );
+
+  const adaSeated = await flow.step(
+    `drag ${ada.name} onto ${hall.long}'s third chair`,
+    async () => {
+      const writes = await seatingWrites(page, async () => {
+        const saved = page.waitForResponse(
+          (r) => r.request().method() === "PUT" && r.url().endsWith(`/guests/${ada.guestId}`),
+        );
+        await dragTo(notSeatedRow(ada.name).locator("[data-drag-handle]"), chair(ids.long, 2));
+        await saved;
+        await settled(`Seated ${ada.name} at ${hall.long}, seat 3.`);
+      });
+      return { writes, offers: await page.locator("[data-aside-offer]").count() };
+    },
+  );
+  flow.check(
+    `one write seats ${ada.name} in the chair she was dropped on`,
+    `PUT /plans/spl_e2e_seating_hall/guests/${ada.guestId} 200 ${hall.long}#2`,
+    adaSeated.writes,
+  );
+  flow.check(`${ada.name}'s row names that chair`, `Ada@${hall.long}#2`, hallSeats());
+  flow.check(`no offer: ${bo.name}, ${ada.name}'s household, declined`, 0, adaSeated.offers);
+
+  const offered = await flow.step(
+    `drag ${cy.name} onto ${hall.round}'s second chair, and take the offer beside him`,
+    async () => {
+      const dropped = await seatingWrites(page, async () => {
+        const saved = page.waitForResponse(
+          (r) => r.request().method() === "PUT" && r.url().endsWith(`/guests/${cy.guestId}`),
+        );
+        await dragTo(notSeatedRow(cy.name).locator("[data-drag-handle]"), chair(ids.round, 1));
+        await saved;
+        await settled(new RegExp(`^Seated ${cy.name} at ${hall.round}, seat 2\\.`));
+      });
+      const offer = page.locator("[data-aside-offer]").getByRole("button", {
+        name: "Seat Di beside Cy",
+        exact: true,
+      });
+      await expect(offer).toBeVisible();
+      const spoken = await settled(/\?$/);
+      const taken = await seatingWrites(page, async () => {
+        const saved = page.waitForResponse(
+          (r) => r.request().method() === "PUT" && r.url().endsWith("/seats"),
+        );
+        await offer.click();
+        await saved;
+        await settled(`Seated ${di.name} at ${hall.round}, seat 3.`);
+      });
+      return { dropped, spoken, taken, left: await page.locator("[data-aside-offer]").count() };
+    },
+  );
+  flow.check(
+    `one write seats ${cy.name} in his chair`,
+    `PUT /plans/spl_e2e_seating_hall/guests/${cy.guestId} 200 ${hall.round}#1`,
+    offered.dropped,
+  );
+  flow.check(
+    "the status line asks the offer's question, for a screen reader",
+    `Seated ${cy.name} at ${hall.round}, seat 2. Seat Di beside Cy?`,
+    offered.spoken,
+  );
+  flow.check(
+    `taking the offer seats ${di.name} beside him in one batch`,
+    `PUT /plans/spl_e2e_seating_hall/seats 200 Di@${hall.round}#2`,
+    offered.taken,
+  );
+  flow.check("the offer goes once taken", 0, offered.left);
+  flow.check(
+    `${cy.name} and ${di.name} sit side by side`,
+    `Ada@${hall.long}#2,Cy@${hall.round}#1,Di@${hall.round}#2`,
+    hallSeats(),
+  );
+
+  const undone = await flow.step("undo both seats", async () => {
+    const words: string[] = [];
+    const writes = await seatingWrites(page, async () => {
+      for (const who of [di.name, cy.name]) {
+        const saved = page.waitForResponse(
+          (r) => r.request().method() === "PUT" && r.url().endsWith("/seats"),
+        );
+        await history.getByRole("button", { name: "Undo" }).click();
+        await saved;
+        words.push(await settled(new RegExp(`^Undone: Seated ${who}`)));
+      }
+    });
+    return { writes, words: words.join(" | ") };
+  });
+  flow.check(
+    "each undo is one guarded batch",
+    [
+      `PUT /plans/spl_e2e_seating_hall/seats 200 Di@none#-`,
+      `PUT /plans/spl_e2e_seating_hall/seats 200 Cy@none#-`,
+    ].join(" | "),
+    undone.writes,
+  );
+  flow.check(
+    "each undo says what it took back",
+    [
+      `Undone: Seated ${di.name} at ${hall.round}, seat 3.`,
+      `Undone: Seated ${cy.name} at ${hall.round}, seat 2.`,
+    ].join(" | "),
+    undone.words,
+  );
+  flow.check("only Ada is seated again", `Ada@${hall.long}#2`, hallSeats());
+
+  const together = await flow.step(
+    `pick the Charlie household and seat both together from ${hall.round}'s first chair`,
+    async () => {
+      await page.getByRole("button", { name: /^Seat 2 together ?: Charlie household$/ }).click();
+      const banner = page.locator("[data-pick-banner]");
+      await expect(banner).toBeVisible();
+      const round = table(hall.round);
+      await expect(round).toHaveAttribute("data-fits", "2");
+      const nook = table(hall.nook);
+      await expect(nook).toHaveAttribute("data-dimmed", "");
+      const suggested = (
+        await banner.locator("[data-suggested-tables] button").evaluateAll((buttons) =>
+          buttons.map((b) =>
+            [...b.childNodes]
+              .map((n) => n.textContent?.trim() ?? "")
+              .filter(Boolean)
+              .join(" "),
+          ),
+        )
+      ).join(" | ");
+      const nookLabel = (await nook.getAttribute("aria-label")) ?? "";
+      await banner.evaluate((el) => el.scrollIntoView({ block: "start" }));
+      await chair(ids.round, 0).hover();
+      const previewed = page.locator(`[data-chairs="${ids.round}"] > [data-preview]`);
+      await expect(previewed).toHaveCount(2);
+      const preview = (
+        await previewed.evaluateAll((els) => els.map((el) => el.getAttribute("data-seat")))
+      ).join(",");
+      await page.screenshot({
+        path: resolve(SCREENSHOT_DIR, "cire-seating--together-preview.png"),
+        animations: "disabled",
+      });
+      const writes = await seatingWrites(page, async () => {
+        const saved = page.waitForResponse(
+          (r) => r.request().method() === "PUT" && r.url().endsWith("/seats"),
+        );
+        await chair(ids.round, 0).click();
+        await saved;
+        await settled(`Seated ${cy.name} and ${di.name} at ${hall.round}.`);
+      });
+      await expect(banner).toBeHidden();
+      return { suggested, nookLabel, preview, writes };
+    },
+  );
+  flow.check(
+    "the pick banner suggests the tables that fit the two, tightest first",
+    `${hall.top} fits 2 | ${hall.round} fits 2 | ${hall.long} fits 2`,
+    together.suggested,
+  );
+  flow.check(
+    `${hall.nook}, one chair, cannot seat the two together`,
+    `${hall.nook}, round, 0 of 1 seated, cannot seat 2 together`,
+    together.nookLabel,
+  );
+  flow.check("the floor previews the two chairs they would take", "0,1", together.preview);
+  flow.check(
+    "one batch seats the household from the chosen chair",
+    `PUT /plans/spl_e2e_seating_hall/seats 200 Cy@${hall.round}#0,Di@${hall.round}#1`,
+    together.writes,
+  );
+  flow.check(
+    "the household sits in the chairs the preview showed",
+    `Ada@${hall.long}#2,Cy@${hall.round}#0,Di@${hall.round}#1`,
+    hallSeats(),
+  );
+
+  const replayed = await flow.step("undo the household's seating, and redo it", async () => {
+    const rows: string[] = [];
+    const words: string[] = [];
+    const writes = await seatingWrites(page, async () => {
+      for (const [button, said] of [
+        ["Undo", "Undone"],
+        ["Redo", "Redone"],
+      ] as const) {
+        const saved = page.waitForResponse(
+          (r) => r.request().method() === "PUT" && r.url().endsWith("/seats"),
+        );
+        await history.getByRole("button", { name: button }).click();
+        await saved;
+        words.push(await settled(`${said}: Seated ${cy.name} and ${di.name} at ${hall.round}.`));
+        rows.push(hallSeats());
+      }
+    });
+    return { writes, words: words.join(" | "), rows: rows.join(" | ") };
+  });
+  flow.check(
+    "undo and redo each send one batch for the household",
+    [
+      `PUT /plans/spl_e2e_seating_hall/seats 200 Cy@none#-,Di@none#-`,
+      `PUT /plans/spl_e2e_seating_hall/seats 200 Cy@${hall.round}#0,Di@${hall.round}#1`,
+    ].join(" | "),
+    replayed.writes,
+  );
+  flow.check(
+    "undo takes both off, redo seats both again",
+    `Ada@${hall.long}#2 | Ada@${hall.long}#2,Cy@${hall.round}#0,Di@${hall.round}#1`,
+    replayed.rows,
+  );
+
+  const swapped = await flow.step(
+    `swap ${ada.name} and ${cy.name} from the keyboard, then undo it with the keys`,
+    async () => {
+      await table(hall.long).focus();
+      await page.keyboard.press("Enter");
+      await expect(chair(ids.long, 0)).toBeFocused();
+      await page.keyboard.press("ArrowRight");
+      await page.keyboard.press("ArrowRight");
+      const adaChair = chair(ids.long, 2);
+      await expect(adaChair).toBeFocused();
+      const label = (await adaChair.getAttribute("aria-label")) ?? "";
+      await page.keyboard.press("Enter");
+      const move = page.getByRole("button", { name: "Move", exact: true });
+      await expect(move).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(page.locator("[data-pick-banner]")).toBeVisible();
+      await table(hall.round).focus();
+      await page.keyboard.press("Enter");
+      await expect(chair(ids.round, 0)).toBeFocused();
+      const swap = await seatingWrites(page, async () => {
+        const saved = page.waitForResponse(
+          (r) => r.request().method() === "PUT" && r.url().endsWith("/seats"),
+        );
+        await page.keyboard.press("Enter");
+        await saved;
+        await settled(`Swapped ${ada.name} and ${cy.name}.`);
+      });
+      const after = hallSeats();
+      const back = await seatingWrites(page, async () => {
+        const saved = page.waitForResponse(
+          (r) => r.request().method() === "PUT" && r.url().endsWith("/seats"),
+        );
+        await page.keyboard.press("Control+z");
+        await saved;
+        await settled(`Undone: Swapped ${ada.name} and ${cy.name}.`);
+      });
+      return { label, swap, after, back };
+    },
+  );
+  flow.check(`${ada.name}'s chair, in words`, `Seat 3, ${ada.name}`, swapped.label);
+  flow.check(
+    "the swap is one batch",
+    `PUT /plans/spl_e2e_seating_hall/seats 200 Ada@${hall.round}#0,Cy@${hall.long}#2`,
+    swapped.swap,
+  );
+  flow.check(
+    "the two traded chairs",
+    `Ada@${hall.round}#0,Cy@${hall.long}#2,Di@${hall.round}#1`,
+    swapped.after,
+  );
+  flow.check(
+    "Ctrl+Z takes the swap back in one batch",
+    `PUT /plans/spl_e2e_seating_hall/seats 200 Ada@${hall.long}#2,Cy@${hall.round}#0`,
+    swapped.back,
+  );
+  flow.check(
+    "each is back in the chair before",
+    `Ada@${hall.long}#2,Cy@${hall.round}#0,Di@${hall.round}#1`,
+    hallSeats(),
+  );
+
+  const before = hallTableRow(hall.round)!;
+  const restored = await flow.step(
+    `delete ${hall.round} with the household at it, and undo`,
+    async () => {
+      await page.getByRole("radio", { name: "Arrange room" }).click();
+      await expect(page.locator("[data-arrange-bar]")).toBeVisible();
+      await table(hall.round).click();
+      await page.keyboard.press("Delete");
+      const dialog = page.getByRole("dialog");
+      await expect(dialog).toBeVisible();
+      const asked = ((await dialog.getByText(/back to Not seated/).textContent()) ?? "").trim();
+      const deleted = await seatingWrites(page, async () => {
+        const gone = page.waitForResponse(
+          (r) => r.request().method() === "DELETE" && r.url().includes("/seating/tables/"),
+        );
+        await dialog.getByRole("button", { name: "Delete", exact: true }).click();
+        await gone;
+        await settled(new RegExp(`^Deleted ${hall.round}\\.`));
+      });
+      const seatsGone = hallSeats();
+      const back = await seatingWrites(page, async () => {
+        const posted = page.waitForResponse(
+          (r) => r.request().method() === "POST" && r.url().endsWith("/tables"),
+        );
+        await history.getByRole("button", { name: "Undo" }).click();
+        await posted;
+        await settled(new RegExp(`^Undone: Deleted ${hall.round}\\.`));
+      });
+      await page.getByRole("radio", { name: "Seat guests" }).click();
+      return { asked, deleted, seatsGone, back };
+    },
+  );
+  const after = hallTableRow(hall.round)!;
+  flow.check(
+    "the dialog says Undo brings them back",
+    "Its 2 guests go back to Not seated. Undo brings the table back, with them in their seats.",
+    restored.asked,
+  );
+  flow.check(
+    "the delete names the guests it expects at the table",
+    `DELETE /tables/${before.id} 200 expect Cy#0,Di#1`,
+    restored.deleted,
+  );
+  flow.check("the table goes, and its guests with it", `Ada@${hall.long}#2`, restored.seatsGone);
+  flow.check(
+    "undo puts the table back with its guests, in one request",
+    "POST /plans/spl_e2e_seating_hall/tables 200 Cy#0,Di#1",
+    restored.back,
+  );
+  flow.check(
+    `${hall.round} is back where it stood, as it was, under a new id`,
+    `${before.kind} ${before.capacity} at ${before.x},${before.y} ${before.rotation}° new id`,
+    `${after.kind} ${after.capacity} at ${after.x},${after.y} ${after.rotation}° ${after.id === before.id ? "same id" : "new id"}`,
+  );
+  flow.check(
+    "the household is back in its chairs",
+    `Ada@${hall.long}#2,Cy@${hall.round}#0,Di@${hall.round}#1`,
+    hallSeats(),
+  );
+
+  const held = await flow.step("reload: the chairs hold", async () => {
+    await page.reload();
+    await expect(page.getByLabel("Plan", { exact: true })).toBeVisible();
+    await openPlan(page, hall.plan);
+    const round = table(hall.round);
+    await round.click();
+    await expect(round).toHaveAttribute("aria-pressed", "true");
+    const restoredId = (await round.getAttribute("data-table"))!;
+    const labels = await page
+      .locator(`[data-chairs="${restoredId}"] > [data-seat]`)
+      .evaluateAll((els) => els.slice(0, 3).map((el) => el.getAttribute("aria-label") ?? ""));
+    const names = await plan.locator("[data-names] [data-name-label]").allTextContents();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.screenshot({
+      path: resolve(SCREENSHOT_DIR, "cire-seating--seated.png"),
+      animations: "disabled",
+      fullPage: true,
+    });
+    return { labels: labels.join(" | "), names: names.join(" | ") };
+  });
+  if (viewport) await page.setViewportSize(viewport);
+  flow.check(
+    `${hall.round}'s chairs, in words, after a reload`,
+    `Seat 1, ${cy.name} | Seat 2, ${di.name}, No reply | Seat 3, empty`,
+    held.labels,
+  );
+  flow.check(
+    "the rows still hold every chair",
+    `Ada@${hall.long}#2,Cy@${hall.round}#0,Di@${hall.round}#1`,
+    hallSeats(),
+  );
+  flow.check("first names beside the chairs", "Cy | Di", held.names);
+}
 
 const holdsFocus = (target: Locator) => target.evaluate((el) => el === document.activeElement);
 
@@ -1309,6 +1851,26 @@ test("cire-seating", async ({ page, flow, context }) => {
   );
   flow.check("the after party has no plan yet", 0, partyPlans().length);
 
+  const opened = await flow.step("open Seating from the sidebar, on a laptop", async () => {
+    const modules = page.getByRole("navigation", { name: "Wedding modules" });
+    await modules.getByRole("button", { name: "Guests", exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`#/w/${weddingId}/guests`));
+    await modules.getByRole("button", { name: "Seating", exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`#/w/${weddingId}/seating/floor$`));
+    await expect(page.getByRole("group", { name: `Floor plan, ${planName}` })).toBeVisible();
+    const selected =
+      (await page.getByRole("tab", { name: "Floor" }).getAttribute("aria-selected")) ?? "missing";
+    await page.getByRole("tab", { name: "List" }).click();
+    await expect(page).toHaveURL(new RegExp(`#/w/${weddingId}/seating$`));
+    await expect(page.getByRole("region", { name: tables.two })).toBeVisible();
+    return selected;
+  });
+  flow.check(
+    "a laptop window opens Seating from the sidebar on Floor, and List is one tab away",
+    "true",
+    opened,
+  );
+
   const added = await flow.step(`add ${party.table} at the ${party.name}`, async () => {
     const chart = page.waitForResponse(
       (r) =>
@@ -1346,7 +1908,7 @@ test("cire-seating", async ({ page, flow, context }) => {
     await page.getByRole("button", { name: `Seat ${ada.name}` }).click();
     await page.getByRole("menuitemradio", { name: new RegExp(`^${party.table}`) }).click();
     const status = (await response).status();
-    await expect(page.getByText(`${ada.name} seated at ${party.table}.`)).toBeVisible();
+    await expect(statusLine(page)).toHaveText(`Seated ${ada.name} at ${party.table}, seat 1.`);
     return status;
   });
   flow.check("guest seated", 200, seated);
@@ -1434,7 +1996,7 @@ test("cire-seating", async ({ page, flow, context }) => {
     await page.getByRole("button", { name: `Move ${cy.name}` }).click();
     await page.getByRole("menuitemradio", { name: new RegExp(`^${tables.one}`) }).click();
     const status = (await response).status();
-    await expect(page.getByText(`${cy.name} moved to ${tables.one}.`)).toBeVisible();
+    await expect(statusLine(page)).toHaveText(`Moved ${cy.name} to ${tables.one}, seat 3.`);
     return status;
   });
   flow.check("seat moved in the copy", 200, moved);
@@ -1460,7 +2022,7 @@ test("cire-seating", async ({ page, flow, context }) => {
     );
     await page.getByRole("button", { name: "Add table" }).click();
     const status = (await response).status();
-    await expect(page.getByText(`${tables.three} added.`)).toBeVisible();
+    await expect(statusLine(page)).toHaveText(new RegExp(`^Added ${tables.three}\\.`));
     return status;
   });
   flow.check("table added in the copy", 200, extra);
@@ -1688,7 +2250,7 @@ test("cire-seating", async ({ page, flow, context }) => {
     `arrange ${hall.plan}: move, turn, undo, resize, add, edit a feature, add several, delete`,
     async () => {
       const plan = floorPlan(hall.plan);
-      const status = page.locator('[data-seating-part="status"]');
+      const status = statusLine(page);
       const layoutSaved = () =>
         page.waitForResponse(
           (r) =>
@@ -1913,6 +2475,8 @@ test("cire-seating", async ({ page, flow, context }) => {
     arranged.several.join(" | "),
   );
 
+  await seatHallSteps(flow, page);
+
   const back = await flow.step(`delete ${hall.plan} and go back to the list`, async () => {
     const response = page.waitForResponse(
       (r) =>
@@ -1927,6 +2491,23 @@ test("cire-seating", async ({ page, flow, context }) => {
     return status;
   });
   flow.check(`${hall.plan} deleted`, 200, back);
+  flow.check(
+    `${hall.nook} went with ${hall.plan}`,
+    0,
+    queryOne<{ n: number }>(
+      DB_FILES.cire,
+      "SELECT count(*) AS n FROM seating_tables WHERE id = 'stb_e2e_seating_hall_nook'",
+    )?.n ?? -1,
+  );
+  await flow.step(`delete ${di.name}, written in for ${hall.plan}`, async () => {
+    writeRow(
+      DB_FILES.cire,
+      "DELETE FROM guest_events WHERE guest_id = ? AND event_id = ?",
+      di.guestId,
+      eventId,
+    );
+    writeRow(DB_FILES.cire, "DELETE FROM guests WHERE id = ?", di.guestId);
+  });
 
   const used = await flow.step(`put ${COPY} in use`, async () => {
     await openPlan(page, COPY);
