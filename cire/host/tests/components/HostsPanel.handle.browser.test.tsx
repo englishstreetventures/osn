@@ -1,3 +1,4 @@
+import { eyebrowClass } from "@cire/ui/eyebrow";
 import { Input } from "@shared/ui/ui/input";
 import { cleanup, render, screen } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -40,17 +41,22 @@ const json = (body: unknown, status = 200) =>
     headers: { "Content-Type": "application/json" },
   });
 
-function routeApi() {
+const CONNECTIONS = [
+  { profileId: "usr_bea", handle: "bea", displayName: "Bea Lindqvist", connected: true },
+  { profileId: "usr_cal", handle: "cal", displayName: null, connected: true },
+];
+
+function routeApi(profiles: unknown[] = []) {
   authFetch.mockImplementation(async (url: string, init?: RequestInit) => {
     if (init?.method === "POST") return json({ error: "No OSN account with that handle" }, 404);
-    if (url.includes("/handle-search")) return json({ profiles: [] });
+    if (url.includes("/handle-search")) return json({ profiles });
     return json({ hosts: HOSTS, total: HOSTS.length, peopleLimit: null });
   });
 }
 
-async function renderPanel(ramp: Ramp) {
+async function renderPanel(ramp: Ramp, profiles: unknown[] = []) {
   document.documentElement.dataset.theme = ramp;
-  routeApi();
+  routeApi(profiles);
   render(() => (
     <div class="bg-bg text-text @container/panel" style={{ padding: "16px" }}>
       <Input size="form" aria-label="Before" />
@@ -79,6 +85,46 @@ function resolved(inside: Element, property: "color" | "borderTopColor", value: 
   const out = getComputedStyle(probe)[property];
   probe.remove();
   return out;
+}
+
+function classed(inside: Element, className: string) {
+  const probe = document.createElement("span");
+  probe.className = className;
+  inside.append(probe);
+  const style = getComputedStyle(probe);
+  const out = {
+    backgroundColor: style.backgroundColor,
+    borderTopLeftRadius: style.borderTopLeftRadius,
+    color: style.color,
+    letterSpacing: style.letterSpacing,
+  };
+  probe.remove();
+  return out;
+}
+
+function rgb(colors: string[]): [number, number, number] {
+  const canvas = document.createElement("canvas");
+  canvas.width = 1;
+  canvas.height = 1;
+  const context = canvas.getContext("2d", { willReadFrequently: true })!;
+  for (const fill of colors) {
+    context.fillStyle = fill;
+    context.fillRect(0, 0, 1, 1);
+  }
+  const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
+  return [r!, g!, b!];
+}
+
+function contrast(a: [number, number, number], b: [number, number, number]) {
+  const luminance = ([r, g, b]: [number, number, number]) => {
+    const [lr, lg, lb] = [r, g, b].map((c) => {
+      const v = c / 255;
+      return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * lr! + 0.7152 * lg! + 0.0722 * lb!;
+  };
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi! + 0.05) / (lo! + 0.05);
 }
 
 function probed(property: "transitionDuration" | "transitionTimingFunction", value: string) {
@@ -193,5 +239,72 @@ describe("the add-host handle field's box", () => {
     const beforeRing = getComputedStyle(before).boxShadow;
     expect(beforeRing).not.toBe("none");
     expect([ring, outline]).toEqual([beforeRing, "none"]);
+  });
+});
+
+describe("the add-host suggestion list", () => {
+  it.each(RAMPS)(
+    "floats on the raised surface under an eyebrow, and rings the keyboard's row at 3:1 or more, %s",
+    async (ramp) => {
+      const { input } = await renderPanel(ramp, CONNECTIONS);
+      await userEvent.click(screen.getByRole("textbox", { name: "Before" }));
+      await userEvent.tab();
+      const list = await screen.findByRole("listbox", { name: "Your OSN connections" });
+      const panel = list.parentElement!;
+      const label = screen.getByText("From your OSN connections");
+
+      await userEvent.keyboard("{ArrowDown}");
+      const [first, second] = screen.getAllByRole("option");
+      expect(input.getAttribute("aria-activedescendant")).toBe(first!.id);
+      settle();
+
+      const eyebrow = classed(panel, eyebrowClass({ tone: "muted" }));
+      const wash = classed(panel, "bg-gold/10 rounded-sm");
+      const panelStyle = getComputedStyle(panel);
+      const row = getComputedStyle(first!);
+      expect([
+        panelStyle.backgroundColor,
+        getComputedStyle(label).letterSpacing,
+        getComputedStyle(label).color,
+        row.backgroundColor,
+        row.borderTopLeftRadius,
+        getComputedStyle(second!).backgroundColor,
+        getComputedStyle(list).paddingTop,
+      ]).toEqual([
+        classed(panel, "bg-surface-raised").backgroundColor,
+        eyebrow.letterSpacing,
+        eyebrow.color,
+        wash.backgroundColor,
+        wash.borderTopLeftRadius,
+        "rgba(0, 0, 0, 0)",
+        "6px",
+      ]);
+
+      expect([row.outlineStyle, row.outlineWidth, row.outlineOffset, row.outlineColor]).toEqual([
+        "solid",
+        "2px",
+        "-2px",
+        resolved(panel, "color", "var(--ui-focus)"),
+      ]);
+      const ground = rgb([panelStyle.backgroundColor]);
+      const washed = rgb([panelStyle.backgroundColor, row.backgroundColor]);
+      const ring = rgb([row.outlineColor]);
+      expect(Math.min(contrast(ring, ground), contrast(ring, washed))).toBeGreaterThanOrEqual(3);
+    },
+  );
+
+  it("washes the row under the pointer without the keyboard's ring", async () => {
+    await renderPanel("dark", CONNECTIONS);
+    await userEvent.click(screen.getByRole("textbox", { name: "Before" }));
+    await userEvent.tab();
+    await screen.findByRole("listbox", { name: "Your OSN connections" });
+    const [, second] = screen.getAllByRole("option");
+    await userEvent.hover(second!);
+    settle();
+    expect(second!.getAttribute("aria-selected")).toBe("true");
+    expect(getComputedStyle(second!).outlineStyle).toBe("none");
+    expect(getComputedStyle(second!).backgroundColor).toBe(
+      classed(second!.parentElement!, "bg-gold/10").backgroundColor,
+    );
   });
 });
