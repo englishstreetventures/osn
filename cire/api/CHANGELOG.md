@@ -1,5 +1,11 @@
 # @cire/api
 
+## 0.79.4
+
+### Patch Changes
+
+- 7b60479: An owner who starts an upgrade from the run sheet or the seating plan comes back from Stripe to that module, not to Overview.
+
 ## 0.79.3
 
 ### Patch Changes

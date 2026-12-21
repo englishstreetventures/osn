@@ -1,5 +1,14 @@
 # @cire/ui
 
+## 0.7.15
+
+### Patch Changes
+
+- 7b60479: `proseLinkClass` documents a second `<button>` it dresses: a short action that ends a line of words, as the host rail footer's Upgrade does.
+- Updated dependencies [7b60479]
+  - @shared/design-tokens@0.13.0
+  - @shared/ui@0.30.0
+
 ## 0.7.14
 
 ### Patch Changes

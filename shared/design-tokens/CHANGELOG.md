@@ -1,5 +1,11 @@
 # @shared/design-tokens
 
+## 0.13.0
+
+### Minor Changes
+
+- 7b60479: `scroll-edge-fade-end`: the scroll edge at a box's foot, a 16px band that fades upwards over content scrolling on below a part stuck to the bottom, whole while there is more below and gone at the end.
+
 ## 0.12.7
 
 ### Patch Changes
