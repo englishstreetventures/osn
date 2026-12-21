@@ -39,11 +39,11 @@ describe("module icons", () => {
     expect(tokenPx()).toBe(18);
   });
 
-  it("draws every rail icon at the token's size, not lucide's 24px default", () => {
+  it("draws every rail icon, the plan's included, at the token's size, not lucide's 24px default", () => {
     const { container } = mountAt(1200);
     const rail = container.querySelector("nav[aria-label='Wedding modules']")!;
     const icons = [...rail.querySelectorAll("svg")];
-    expect(icons).toHaveLength(MODULE_NAV.length);
+    expect(icons).toHaveLength(MODULE_NAV.length + 1);
     for (const icon of icons) {
       const box = icon.getBoundingClientRect();
       expect(box.width).toBe(18);

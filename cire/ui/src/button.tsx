@@ -287,8 +287,10 @@ const PROSE_LINK_TONE = {
  * address, whose click handler may take over the plain click to do the
  * navigating (leaving a modifier or middle click to the browser). An action
  * that goes nowhere is not a link: it stays a `<button>`, outside the
- * sentence. The one `<button>` this dresses is the `danger` tone's: a short
- * action ending a line of error words, which never needs to wrap.
+ * sentence. The `<button>`s this dresses are short actions ending a line of
+ * words, which never need to wrap: the `danger` tone's after a line of error
+ * words, and the `accent` "Upgrade" after the plan's name in the host rail's
+ * footer.
  *
  * Its own focus ring, with `Button`'s values, since `@cire/landing` declares
  * no blanket `:focus-visible` rule. The corner is the `control` role, as on the

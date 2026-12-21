@@ -1,7 +1,7 @@
 /** The module a wedding dashboard can be showing. Order = sidebar order:
  *  land on Overview, then the day (Events), the planning modules and the day's
- *  run sheet → the people (Guests) and where they sit (Seating) → the invite →
- *  housekeeping (Settings). */
+ *  run sheet → the people (Guests), where they sit (Seating), the invite and the
+ *  gifts (Registry) → housekeeping (Settings). */
 export const MODULES = [
   "overview",
   "events",
@@ -9,10 +9,10 @@ export const MODULES = [
   "run-sheet",
   "budget",
   "vendors",
-  "registry",
   "guests",
   "seating",
   "invite",
+  "registry",
   "settings",
 ] as const;
 

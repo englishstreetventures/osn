@@ -101,10 +101,10 @@ const RAIL_ROWS = [
   "Run sheet",
   "Budget",
   "Vendors — locked. Included with Crimson.",
-  "Registry",
   "Guests",
   "Seating",
   "Invite",
+  "Registry",
   "Settings",
 ] as const;
 

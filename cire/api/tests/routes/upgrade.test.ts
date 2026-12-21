@@ -310,6 +310,17 @@ describe("where Stripe sends the organiser back", () => {
     });
   });
 
+  it("brings an owner back to the run sheet or the seating plan", async () => {
+    for (const module of ["run-sheet", "seating"]) {
+      const fake = billing();
+      const { app } = buildApp({ binding: fake.binding });
+      await startSession(app, OWNER, { tier: "gold", module });
+      const [sent] = purchaseInputs(fake.calls);
+      expect(new URL(sent!.successUrl).searchParams.get("m"), module).toBe(module);
+      expect(new URL(sent!.cancelUrl).searchParams.get("m"), module).toBe(module);
+    }
+  });
+
   it("lands on Overview when no module, or one it does not know, is named", async () => {
     for (const body of [{ tier: "gold" }, { tier: "gold", module: "https://evil.example/" }]) {
       const fake = billing();
