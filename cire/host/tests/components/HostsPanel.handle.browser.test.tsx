@@ -422,5 +422,11 @@ describe("the add-host suggestion list", () => {
     await userEvent.keyboard("{ArrowDown}");
     expect(rows[0]!.getAttribute("aria-selected")).toBe("true");
     expect(list.scrollTop).toBe(0);
+
+    await userEvent.keyboard("{ArrowUp}");
+    expect(last.getAttribute("aria-selected")).toBe("true");
+    expect(last.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      list.getBoundingClientRect().bottom + 0.5,
+    );
   });
 });
