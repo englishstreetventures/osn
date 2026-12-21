@@ -4,7 +4,7 @@
 
 **Goal:** Musubi's rail search and `/search` page use `ProfileHandleInput`, with the "@" inside the box and the placeholder "name or handle", and every search field built on `@shared/ui`'s control draws its clear "×" in the design's own colours instead of the browser's.
 
-**Architecture:** Two pull requests stacked on phase 2's (#2935). Task A styles the Blink/WebKit search cancel pseudo-element in `@shared/ui`'s control classes, so `Input`, `ProfileHandleInput` and anything built on `controlClass` (cire's `FilterSearch`) get it with no change to their markup. Task B swaps Musubi's hand-built "@" span plus `Input` for `ProfileHandleInput` in `GlobalSearch` and `SearchPage`.
+**Architecture:** Two pull requests stacked on phase 2's (#2935). Task A styles the Blink/WebKit search cancel pseudo-element in an opt-in `@shared/ui` helper, `controlSearchClearClass(fill)`, which `Input` and `ProfileHandleInput` add when their `type` is `search` and cire's `FilterSearch` adds at its call site when its `type` is `search`. Task B swaps Musubi's hand-built "@" span plus `Input` for `ProfileHandleInput` in `GlobalSearch` and `SearchPage`.
 
 **Tech Stack:** SolidJS 2, Tailwind v4 (`base:` variant layer in `@shared/ui`), Vitest browser mode (Chromium), Playwright E2E, Bun.
 
@@ -45,44 +45,44 @@ Each sets `git config branch.<name>.gh-merge-base <parent>`. Stack: `gh stack li
 1. Chromium shows the cancel button only on an enabled, writable field under hover or focus (its UA sheet: `opacity: 0; pointer-events: none` otherwise); WebKit shows it whenever the field holds a value. Task A keeps both rules: it never sets `opacity`, `visibility` or `pointer-events` on the pseudo-element, so a disabled, read-only or idle field shows no "×".
 2. Clicking the "×" in `GlobalSearch` clears the query and fires `input`; the query is then too short (`musubi/social/src/lib/search.ts` `normaliseQuery`), so `showPanel()` is false and the panel closes — as on b3b6ea131.
 3. Escape in `GlobalSearch` with text: `close()` runs with no `preventDefault` (`GlobalSearch.tsx:63-66`) and Chromium's default action clears the value and fires `input`. Only a trusted key in Chromium shows this.
-4. Forced colours: the "×" stays visible (system colour), as `control.ts:73-75` requires of the control.
+4. Forced colours: the "×" stays visible (system colour), as `control.ts:71-73` requires of the control.
 5. Firefox (floor 114) draws no cancel button; nothing in Task A adds one there. No test browser runs Firefox or WebKit; the report says so rather than claiming it was checked.
 
 ---
 
 ### Task 0: Commit this plan
 
-- [ ] On A's branch, `git add docs/superpowers/plans/2026-12-21-profile-handle-input-musubi.md docs/superpowers/plans/2026-12-21-profile-handle-input-musubi-review.md` and commit `docs: phase 3 plan for profile-handle-input`.
+- [x] On A's branch, `git add docs/superpowers/plans/2026-12-21-profile-handle-input-musubi.md docs/superpowers/plans/2026-12-21-profile-handle-input-musubi-review.md` and commit `docs: phase 3 plan for profile-handle-input`.
 
 ### Task A: `@shared/ui` — a search clear button in the design's colours
 
 **Files:**
-- Modify: `shared/ui/src/ui/control.ts` — add the classes to what `controlClass` and `controlInnerClass` return; not to `composeControl`, which `Textarea`, `Select` and `cire/ui/src/message-composer.tsx:26` also read.
-- Update (pinned strings): `shared/ui/tests/ui/control.dom.test.tsx` (~157-175 exact strings, ~245-259 snapshot) and `shared/ui/tests/ui/__snapshots__/control.dom.test.tsx.snap` — update the expected strings for `controlClass`/`Input`; a change to any other component's string is a bug.
+- Modify: `shared/ui/src/ui/control.ts` — export the classes as `controlSearchClearClass(fill)`; `controlClass`, `controlInnerClass` and `composeControl` (which `Textarea`, `Select` and `cire/ui/src/message-composer.tsx:25` also read) return what they did on 51770de8b. `input.tsx` and `profile-handle-input.tsx` add the helper when `type` is `search`.
+- Unchanged (pinned strings): `shared/ui/tests/ui/control.dom.test.tsx` and its snapshot keep their 51770de8b values; any change to them is a bug.
 - Test: `shared/ui/tests/control.browser.test.tsx` and `shared/ui/tests/profile-handle-input.browser.test.tsx`
-- Maybe: `cire/host/src/components/FilterField.tsx` (if its magnifier layout needs it)
+- Modify: `cire/host/src/components/FilterField.tsx` — `FilterSearch` adds the helper when its `type` is `search` (the vendor directory's Keyword and Location pass no `type`). Test: `cire/host/tests/components/chosen-blocks.browser.test.tsx`, with `cancelButton` registered in `cire/host/vitest.config.ts`.
 - Modify: `wiki/shared/component-library.md` (the `Input` and `ProfileHandleInput` entries, ~1759 pin note; `write-wiki` skill first)
 
 **Interfaces:**
-- Produces: no new export. Every `<input type="search">` drawn with `controlClass(...)` or `controlInnerClass(...)` gets the styled cancel button. Task B relies on `ProfileHandleInput`'s inner input getting it.
+- Produces: `controlSearchClearClass(fill?: ControlFill): string` from `@shared/ui/ui/control`. `Input type="search"`, `ProfileHandleInput type="search"` and `FilterSearch type="search"` get the styled cancel button. Task B relies on `ProfileHandleInput`'s inner input getting it.
 
 **Design (the designer's call, inside these limits):**
-- `base:` first, then the pseudo-element variant (`base:[&::-webkit-search-cancel-button]:…`, as `base:placeholder:` in `control.ts:66,84` does); reversed, it matches nothing.
-- `appearance: none`, with the "×" drawn by a mask (two `linear-gradient`s, or a data-URI SVG with `%20`/`%23` escapes) filled by `background-color`. At rest the fill matches the field's placeholder colour: `--ui-ink-secondary` on `ground`, the `color-mix` on `ink` (`control.ts:83-86`). On hover of the button itself (`::-webkit-search-cancel-button:hover`), `--ui-ink`. The "×" is a graphic: 3:1 against the field in both fills and both ramps, measured.
+- `base:` first, then the pseudo-element variant (`base:[&::-webkit-search-cancel-button]:…`, as `base:placeholder:` in `control.ts:56,80` does); reversed, it matches nothing.
+- `appearance: none`, with the "×" drawn by a mask (two `linear-gradient`s, or a data-URI SVG with `%20`/`%23` escapes) filled by `background-color`. At rest the fill matches the field's placeholder colour: `--ui-ink-secondary` on `ground`, the `color-mix` on `ink` (`control.ts:80`). On hover of the button itself (`::-webkit-search-cancel-button:hover`), `--ui-ink`. The "×" is a graphic: 3:1 against the field in both fills and both ramps, measured.
 - Forced colours: under `forced-colors: active` the fill is a system colour (`ButtonText` or `CanvasText`) and `forced-color-adjust: none` on the pseudo-element, or whatever keeps it visible — checked with `page.emulateMedia({ forcedColors: "active" })` or the CDP equivalent.
 - Never set `opacity`, `visibility` or `pointer-events` on it (Review Focus 1).
-- Size: the glyph matches the control's text size; the hit box is no smaller than Chromium's native one. Measure both with the DevTools protocol, as `paintedBox` in `shared/ui/tests/test-support/browser-commands.ts:115-121` does: `DOM.getDocument({ pierce: true })`, then `CSS.getComputedStyleForNode` and `DOM.getBoxModel` on the button node. `getComputedStyle(el, "::-webkit-search-cancel-button")` does not return the button's style; do not use it.
+- Size: the glyph matches the control's text size; the hit box is no smaller than Chromium's native one. Measure both with the DevTools protocol, through a CDP session as `paintedBox` opens one (`shared/ui/tests/test-support/browser-commands.ts:115-121`; it shoots with `Emulation.setDeviceMetricsOverride` and `Page.captureScreenshot`): `DOM.getDocument({ pierce: true })`, then `CSS.getComputedStyleForNode` and `DOM.getBoxModel` on the button node. `getComputedStyle(el, "::-webkit-search-cancel-button")` does not return the button's style; do not use it.
 - Fade, if any: `var(--dur-fast,var(--ui-dur-fast))` on `--ui-ease-out`, none under reduced motion — or no transition; say which in the PR.
 - No markup change to `Input` or `ProfileHandleInput`; no JavaScript. Keyboard clearing stays Escape.
-- Cire's `FilterSearch` (`cire/host/src/components/FilterField.tsx:22-36`) uses `controlClass`, so its fields in `GuestTable.tsx:1083-1090` and `RsvpView.tsx:1002-1011` change too, and so does the lab story at `tools/lab/src/stories/shared-ui/forms.story.tsx:213-226`.
+- Cire's `FilterSearch` (`cire/host/src/components/FilterField.tsx:22-36`) adds the helper on a search box, so its fields in `GuestTable.tsx:1083-1090` and `RsvpView.tsx:1002-1011` change too, and so does the lab story at `tools/lab/src/stories/shared-ui/forms.story.tsx:213-226`.
 
-- [ ] **Step 1: Write the failing browser test** in `control.browser.test.tsx`, through a new CDP command in `tests/test-support/browser-commands.ts` that returns the cancel button's computed `appearance`, `background-color` and box: an `Input type="search"` with a value, focused, in each fill and in light and dark (an inline dark palette, as `choice-geometry.browser.test.tsx:22` does; `tests/test-support/tailwind.css` is light only), has `appearance: none`, the at-rest fill above, a 3:1 contrast and a box no smaller than the native one (measure the native size first, on the unstyled input, and pin that number). Plus: disabled and read-only fields show no button (Chromium's own `opacity: 0` still applies); forced colours keep it visible.
-- [ ] **Step 2: Run** `bun run --cwd shared/ui test:browser -- control` — expect FAIL on `appearance`.
-- [ ] **Step 3: Implement** in `control.ts`; update the pinned strings and snapshot (`bun run --cwd shared/ui test:run -- control -u` for the snapshot, the exact-string test by hand).
-- [ ] **Step 4: Run** `bun run --cwd shared/ui test:browser -- control` and `-- profile-handle-input` (one case there: the inner input of a `ProfileHandleInput type="search"` gets the same `appearance` and fill), and `bun run --cwd shared/ui test:run` — expect PASS.
-- [ ] **Step 5: Render and look**: the lab's `shared-ui/forms` search story and cire's guest list filter, light and dark, focused with text, Chromium; screenshots under `$TMPDIR`.
-- [ ] **Step 6: Gates** — `bun run --cwd cire/host test:browser -- soft-shapes chosen-blocks GuestTable RsvpView GuestsStack.households-search`, `bun run --cwd tools/lab test:run` if a story changed, `bun run typecheck`, `bun run lint`, `bun run fmt:check`.
-- [ ] **Step 7: Commit** on A's branch with the changeset(s).
+- [x] **Step 1: Write the failing browser test** in `control.browser.test.tsx`, through a new CDP command in `tests/test-support/browser-commands.ts` that returns the cancel button's computed `appearance`, `background-color` and box: an `Input type="search"` with a value, focused, in each fill and in light and dark (an inline dark palette, as `choice-geometry.browser.test.tsx:22` does; `tests/test-support/tailwind.css` is light only), has `appearance: none`, the at-rest fill above, a 3:1 contrast and a box no smaller than the native one (measure the native size first, on the unstyled input, and pin that number). Plus: disabled and read-only fields show no button (Chromium's own `opacity: 0` still applies); forced colours keep it visible.
+- [x] **Step 2: Run** `bun run --cwd shared/ui test:browser -- control` — expect FAIL on `appearance`.
+- [x] **Step 3: Implement** the helper in `control.ts` and its three call sites (`input.tsx`, `profile-handle-input.tsx`, `FilterField.tsx`); the pinned strings and snapshot in `control.dom.test.tsx` stay as they are.
+- [x] **Step 4: Run** `bun run --cwd shared/ui test:browser -- control` and `-- profile-handle-input` (one case there: the inner input of a `ProfileHandleInput type="search"` gets the same `appearance` and fill), and `bun run --cwd shared/ui test:run` — expect PASS.
+- [x] **Step 5: Render and look**: the lab's `shared-ui/forms` search story and cire's guest list filter, light and dark, focused with text, Chromium; screenshots under `$TMPDIR`.
+- [x] **Step 6: Gates** — `bun run --cwd cire/host test:browser -- soft-shapes chosen-blocks GuestTable RsvpView GuestsStack.households-search`, `bun run --cwd tools/lab test:run` if a story changed, `bun run typecheck`, `bun run lint`, `bun run fmt:check`.
+- [x] **Step 7: Commit** on A's branch with the changeset(s).
 
 ### Task B: Musubi search fields on `ProfileHandleInput`
 
@@ -91,7 +91,7 @@ Each sets `git config branch.<name>.gh-merge-base <parent>`. Stack: `gh stack li
 - Modify: `musubi/social/src/pages/SearchPage.tsx` (same pattern, ~50-66)
 - Modify: `musubi/social/src/App.css` (~435-441, the mobile input exception) — the "@" of a `ProfileHandleInput` steps to 16px below 768px with its input, so the "@" and the typed text stay one size on phones
 - Test: `musubi/social/tests/components/GlobalSearch.dom.test.tsx`, `SearchPage.dom.test.tsx`; `tools/e2e/tests/support/musubi-surfaces.ts` (~1303-1327)
-- Modify: `musubi/social/DESIGN.md` — §Text fields (~1300), the fade paragraph (~526, names `UsernameInput`), ~1715-1720 (`UsernameInput` draws every handle field) and ~1821-1822 (every text field is `Input` or `UsernameInput`): name `ProfileHandleInput` and say both search fields use it.
+- Modify: `musubi/social/DESIGN.md` — §Text fields (~1300), the fade paragraph (~526, names `UsernameInput`), ~1715-1720 (`UsernameInput` draws every handle field) and ~1821-1822 (every text field is `Input` or `UsernameInput`): name `ProfileHandleInput` and say both search fields use it; §Form fields also names the clear "×" `@shared/ui` draws in a search field (`controlSearchClearClass`): the placeholder ink at rest, the text ink under the pointer, at the field's type size (the owner's choice, #2930).
 
 **Interfaces:**
 - Consumes: `ProfileHandleInput` from `@shared/ui/ui/profile-handle-input` (phase 1) with Task A's clear button.

@@ -485,7 +485,12 @@ heights, chosen by what the field does (the owner's choice):
   takes the glass track's look beside it, the hairline on the pill ground, so
   it is not the heaviest thing in its bar; what says "a field" at 3:1 (WCAG 1.4.11) is its glyph in the secondary
   ink — a 14px magnifier leading a search box (Location's too), a select's own
-  chevron at its end. Under the pointer and with focus its edge turns to
+  chevron at its end, and, while a search box (`type="search"`, so the
+  guest-list and RSVP ones, not the directory's) holds text under focus or
+  the pointer, the browser's clear "×" at its end, `@shared/ui`'s
+  (`controlSearchClearClass`), at the box's type size in the same secondary
+  ink, turning to the body ink under the pointer on `--dur-fast` (the owner's
+  choice, englishstreetventures/osn#2930). Under the pointer and with focus its edge turns to
   `--border-strong`, on `--dur-fast`, and the focus ring is the field's own
   (the owner's choice). The strips and the reply
   key beside them are 28px too. A bar's action is the same
