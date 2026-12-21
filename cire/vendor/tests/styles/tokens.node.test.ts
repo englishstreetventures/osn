@@ -279,16 +279,18 @@ describe("one shape and one pace across cire", () => {
   });
 
   it("@cire/ui's test stylesheet and the lab's Button story carry the host's brand ink and wash, both ramps", () => {
-    const brand = (css: string, scope: string) =>
-      declarations(css)
+    const brand = (css: string, scope: string) => {
+      const found = declarations(css)
         .filter(
           (d) =>
             d.path.length === 1 &&
             d.path[0] === scope &&
             (d.name === "--brand-ink" || d.name === "--brand-wash"),
         )
-        .map((d) => `${d.name}: ${d.value.replace(/\s+/g, " ")}`)
-        .toSorted();
+        .map((d) => `${d.name}: ${d.value.replace(/\s+/g, " ")}`);
+      found.sort();
+      return found;
+    };
     const host = {
       dark: brand(SURFACES.host, ":root"),
       light: brand(SURFACES.host, ':root[data-theme="light"]'),
@@ -306,9 +308,11 @@ describe("one shape and one pace across cire", () => {
     );
     const storyRamp = (name: "dark" | "light") => {
       const body = new RegExp(`${name}: \\{([^}]*)\\}`).exec(story)?.[1] ?? "";
-      return [...body.matchAll(/"(--brand-[\w-]+)": "([^"]+)"/g)]
-        .map((m) => `${m[1]}: ${m[2]}`)
-        .toSorted();
+      const found = [...body.matchAll(/"(--brand-[\w-]+)": "([^"]+)"/g)].map(
+        (m) => `${m[1]}: ${m[2]}`,
+      );
+      found.sort();
+      return found;
     };
     expect({ dark: storyRamp("dark"), light: storyRamp("light") }).toEqual(host);
   });
