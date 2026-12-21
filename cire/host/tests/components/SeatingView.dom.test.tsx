@@ -911,7 +911,7 @@ describe("SeatingView — tables", () => {
     expect(api.writes()).toEqual([
       {
         method: "DELETE",
-        url: `${API}/seating/tables/t1`,
+        url: `${API}/seating/tables/t1?expect=1`,
         body: {
           expect: [
             { guestId: "g_bo", seat: 0 },
@@ -1490,7 +1490,7 @@ describe("SeatingView — refusals and failures are said", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     await screen.findByText(/^Deleted Table 2\./);
     expect(api.writes()).toEqual([
-      { method: "DELETE", url: `${API}/seating/tables/t2`, body: { expect: [] } },
+      { method: "DELETE", url: `${API}/seating/tables/t2?expect=1`, body: { expect: [] } },
     ]);
   });
 
@@ -2676,7 +2676,7 @@ describe("SeatingView — arrange room", () => {
     expect(api.writes().filter((c) => c.method === "DELETE")).toEqual([
       {
         method: "DELETE",
-        url: `${API}/seating/tables/t1`,
+        url: `${API}/seating/tables/t1?expect=1`,
         body: {
           expect: [
             { guestId: "g_bo", seat: 0 },

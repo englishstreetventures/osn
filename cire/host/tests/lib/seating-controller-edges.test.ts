@@ -300,8 +300,9 @@ describe("a feature move waiting while the feature is made again", () => {
     });
     await h.controller.addFeature("bar");
     const made = h.chart().features[0]!;
-    const to = { xCm: made.xCm + 100, yCm: made.yCm, rotation: made.rotation };
-    const from = { xCm: made.xCm, yCm: made.yCm, rotation: made.rotation };
+    const size = { widthCm: made.widthCm, lengthCm: made.lengthCm };
+    const to = { xCm: made.xCm + 100, yCm: made.yCm, rotation: made.rotation, ...size };
+    const from = { xCm: made.xCm, yCm: made.yCm, rotation: made.rotation, ...size };
     await h.controller.commit(
       { tables: [], features: [{ id: made.id, ...to, was: from }] },
       "Moved Bar",
