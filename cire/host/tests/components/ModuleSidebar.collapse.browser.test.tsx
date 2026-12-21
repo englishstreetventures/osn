@@ -1,6 +1,6 @@
 import { contrastRatio, WCAG_TEXT_MIN, WCAG_UI_MIN } from "@cire/theme";
 import { cleanup, render, screen, within } from "@tools/solid-testing";
-import { flush } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { cdp, commands, page, userEvent } from "vitest/browser";
 
@@ -26,6 +26,8 @@ vi.mock("../../src/lib/rsvp-changes", async (importOriginal) => ({
 }));
 
 import ModuleShell from "../../src/components/ModuleShell";
+import ModuleSidebar from "../../src/components/ModuleSidebar";
+import type { Module } from "../../src/lib/dashboard-route";
 import { RAIL_PREFERENCE_KEY } from "../../src/lib/rail-preference";
 import type { Tier } from "../../src/lib/tiers";
 import { rangeTotal } from "../test-support/reveal";
@@ -309,6 +311,42 @@ describe("the collapsed rail at desktop width", () => {
     });
   }
 
+  for (const theme of ["light", "dark"] as const) {
+    it(`heads the sections in small caps and thins them to a rule when collapsed, ${theme}`, async () => {
+      document.documentElement.dataset.theme = theme;
+      await page.viewport(1280, 800);
+      await ready(renderPage());
+      const plan = within(nav()).getByRole("heading", { level: 2, name: "Plan" });
+      const dividers = () => [...nav().querySelectorAll<HTMLElement>("[data-rail-divider]")];
+      expect(getComputedStyle(plan).textTransform).toBe("uppercase");
+      expect(getComputedStyle(labelOf(row("Guests"))).textTransform).toBe("none");
+      expect(getComputedStyle(labelOf(row("Guests"))).letterSpacing).toBe("normal");
+      expect(dividers().every((rule) => !rule.checkVisibility())).toBe(true);
+      const footer = nav().querySelector<HTMLElement>("[data-rail-plan]")!;
+      expect(footer.textContent).toBe("Gold plan·Upgrade");
+      expect(box(row("Settings")).top).toBeGreaterThan(box(footer).bottom);
+      const rule = getComputedStyle(footer.parentElement!);
+      expect(rule.borderTopWidth).toBe("1px");
+      await page.screenshot({ path: shot(`${theme}-1280-sections`) });
+
+      await slide(COLLAPSED);
+      expect(box(plan).width).toBeLessThanOrEqual(1);
+      expect(dividers()).toHaveLength(2);
+      for (const each of dividers()) {
+        expect(each.checkVisibility()).toBe(true);
+        expect(box(each).height).toBe(1);
+        expect(box(each).left).toBe(box(glyph(row("Overview"))).left);
+        expect(box(each).right).toBe(box(glyph(row("Overview"))).right);
+      }
+      expect(screen.queryByRole("button", { name: /^Upgrade to the/ })).toBeNull();
+      expect(box(glyph(footer)).left).toBe(box(glyph(row("Settings"))).left);
+      await userEvent.hover(footer);
+      await vi.waitFor(() => expect(tip()?.textContent).toBe("Gold plan"));
+      expectOnTop(tip()!, "the plan's label");
+      await page.screenshot({ path: shot(`${theme}-1280-sections-collapsed`) });
+    });
+  }
+
   it("names a collapsed row by its label and describes it by its hint, once", async () => {
     await page.viewport(1280, 800);
     await ready(renderPage());
@@ -549,6 +587,72 @@ describe("on a phone", () => {
       await pause(400);
       expect(tip()).toBeNull();
       await page.screenshot({ path: shot(`${theme}-390-sheet`) });
+    });
+  }
+});
+
+describe("the pill across the groups", () => {
+  it("lands on the open row in each group and in the footer", async () => {
+    await page.viewport(1280, 800);
+    const [active, setActive] = createSignal<Module>("overview");
+    render(() => (
+      <div class="@container/shell" style={{ width: "1200px" }}>
+        <ModuleSidebar
+          weddingId="wed_1"
+          weddingSlug="rosa-and-viktor"
+          canManage={false}
+          active={active()}
+          tier="crimson"
+          onSelect={setActive}
+        />
+      </div>
+    ));
+    const pill = () => nav().querySelector<HTMLElement>(":scope > span[aria-hidden='true']")!;
+    for (const name of ["Budget", "Registry", "Settings", "Events"]) {
+      await userEvent.click(row(name));
+      await vi.waitFor(() => {
+        expect(row(name).getAttribute("aria-current")).toBe("page");
+        const at = box(pill());
+        const want = box(row(name));
+        expect(Math.round(at.top)).toBe(Math.round(want.top));
+        expect(Math.round(at.height)).toBe(Math.round(want.height));
+      });
+    }
+  });
+});
+
+describe("the menu on a narrow phone", () => {
+  for (const [w, h] of [
+    [320, 568],
+    [375, 667],
+  ] as const) {
+    it(`fits every group on one screen at ${w}×${h}, each tile's word whole`, async () => {
+      await page.viewport(w, h);
+      await ready(renderPage());
+      await userEvent.click(screen.getByRole("button", { name: /open wedding navigation$/ }));
+      const sheet = await vi.waitFor(() => screen.getByRole("dialog", { name: "Wedding modules" }));
+      await expect.poll(() => sheet.hasAttribute("data-starting-style")).toBe(false);
+      await Promise.all(sheet.getAnimations().map((animation) => animation.finished));
+      for (const list of within(sheet).getAllByRole("list")) {
+        const tops = new Set(
+          [...list.querySelectorAll("li")].map((li) => Math.round(li.getBoundingClientRect().top)),
+        );
+        expect(tops.size, "one row per group").toBe(1);
+      }
+      for (const tile of within(sheet)
+        .getAllByRole("button")
+        .filter((b) => b.closest("li"))) {
+        const word = labelOf(tile);
+        expect(word.scrollWidth, `${word.textContent} spills`).toBeLessThanOrEqual(
+          word.clientWidth,
+        );
+      }
+      const tiles = within(sheet)
+        .getAllByRole("button")
+        .filter((b) => b.closest("li"));
+      expect(box(tiles.at(-1)!).bottom).toBeLessThanOrEqual(window.innerHeight);
+      expect(box(sheet).top).toBeGreaterThanOrEqual(0);
+      await page.screenshot({ path: shot(`light-${w}-sheet`) });
     });
   }
 });

@@ -176,7 +176,11 @@ cire/invites   worker  245700   # measured 245679
 # room drawn from the plan with its tables, chairs, reply marks and spacing checks, and the List-to-Floor view
 # transition. Merged with main at 4a7946eea, after #2913 merged, the branch measured 595018 B on this machine; all of
 # the growth over the line above is this branch's. The threshold is the measured total.
-cire/host      static  595018   # measured 595018
+# cire/host is then raised by 918 B for the module rail's groups and footer (englishstreetventures/osn#2940,
+# englishstreetventures/osn#2943, 2026-12-21): the group heads and their collapsed rule, the plan line with an
+# owner's upgrade to the next plan, the phone menu's headed groups, and the gem icon. Its base, origin/main at
+# b3b6ea131, measured 595030 B on this machine and the branch 595948 B. The threshold is the measured total.
+cire/host      static  595948   # measured 595948
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own

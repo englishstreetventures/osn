@@ -44,11 +44,32 @@ export interface ModuleDef {
   icon: LucideIcon;
   hint: string;
   lock?: ModuleLock;
+  /** The rail's group the module sits in; see {@link MODULE_SECTIONS}. */
+  section: ModuleSectionId;
 }
 
-/** The module nav, in workflow order: land on Overview, then build the day
- *  (Events) → invite the people (Guests) and seat them (Seating) → dress it up
- *  (Invite) → housekeeping (Settings). Every row is visible to every organiser: a module the wedding's
+/** The rail's groups, top to bottom. */
+export type ModuleSectionId = "start" | "plan" | "people" | "foot";
+
+/** A group of the rail and of the phone's menu. `heading` is the small-caps
+ *  label drawn above it; the first group and the footer have none. */
+export interface ModuleSection {
+  id: ModuleSectionId;
+  heading?: string;
+}
+
+/** The groups in order: where a host lands, then planning the day, then the
+ *  people, then the footer that holds Settings beside the wedding's plan. */
+export const MODULE_SECTIONS: readonly ModuleSection[] = [
+  { id: "start" },
+  { id: "plan", heading: "Plan" },
+  { id: "people", heading: "People" },
+  { id: "foot" },
+];
+
+/** The module nav, in workflow order and grouped by section: land on Overview
+ *  and Events → plan the day (Checklist, Run sheet, Budget, Vendors) → the
+ *  people (Guests, Seating, Invite, Registry) → housekeeping (Settings). Every row is visible to every organiser: a module the wedding's
  *  tier does not include stays in the nav, faded and inert, rather than
  *  disappearing.
  *  Read-only gating works the same way — write surfaces are gated inside each
@@ -59,15 +80,23 @@ export interface ModuleDef {
  *  cards — and a module that exists in one but not the others is a bug nobody
  *  notices. */
 export const MODULE_NAV: ModuleDef[] = [
-  { id: "overview", label: "Overview", icon: NestedDiamondIcon, hint: "Your wedding at a glance" },
+  {
+    id: "overview",
+    label: "Overview",
+    icon: NestedDiamondIcon,
+    hint: "Your wedding at a glance",
+    section: "start",
+  },
   {
     id: "events",
+    section: "start",
     label: "Events",
     icon: CalendarDays,
     hint: "Your ceremony, reception, and more",
   },
   {
     id: "checklist",
+    section: "plan",
     label: "Checklist",
     icon: ListChecks,
     hint: "Your planning tasks by lead time",
@@ -79,6 +108,7 @@ export const MODULE_NAV: ModuleDef[] = [
   },
   {
     id: "run-sheet",
+    section: "plan",
     label: "Run sheet",
     icon: CalendarClock,
     hint: "The day, hour by hour, and who does what",
@@ -90,6 +120,7 @@ export const MODULE_NAV: ModuleDef[] = [
   },
   {
     id: "budget",
+    section: "plan",
     label: "Budget",
     icon: PiggyBank,
     hint: "Estimates, quotes, and payments",
@@ -101,6 +132,7 @@ export const MODULE_NAV: ModuleDef[] = [
   },
   {
     id: "vendors",
+    section: "plan",
     label: "Vendors",
     icon: Store,
     hint: "Track and book your suppliers",
@@ -111,19 +143,15 @@ export const MODULE_NAV: ModuleDef[] = [
     },
   },
   {
-    id: "registry",
-    label: "Registry",
-    icon: Gift,
-    hint: "Your gift list and what has arrived",
-    lock: {
-      tier: "gold",
-      title: "Gift registry",
-      blurb: "List the gifts you'd like, and see what guests have claimed and sent.",
-    },
+    id: "guests",
+    label: "Guests",
+    icon: Users,
+    hint: "Households, invites, and RSVPs",
+    section: "people",
   },
-  { id: "guests", label: "Guests", icon: Users, hint: "Households, invites, and RSVPs" },
   {
     id: "seating",
+    section: "people",
     label: "Seating",
     icon: Armchair,
     hint: "Tables and who sits where",
@@ -134,9 +162,28 @@ export const MODULE_NAV: ModuleDef[] = [
         "Set out the tables for each event, seat your guests, and print the chart for the venue.",
     },
   },
-  { id: "invite", label: "Invite", icon: MailOpen, hint: "Photos, story, colours, and codes" },
+  {
+    id: "invite",
+    label: "Invite",
+    icon: MailOpen,
+    hint: "Photos, story, colours, and codes",
+    section: "people",
+  },
+  {
+    id: "registry",
+    section: "people",
+    label: "Registry",
+    icon: Gift,
+    hint: "Your gift list and what has arrived",
+    lock: {
+      tier: "gold",
+      title: "Gift registry",
+      blurb: "List the gifts you'd like, and see what guests have claimed and sent.",
+    },
+  },
   {
     id: "settings",
+    section: "foot",
     label: "Settings",
     icon: Settings,
     hint: "Profile, budget, co-hosts, and export",

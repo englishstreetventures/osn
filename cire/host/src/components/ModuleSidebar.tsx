@@ -27,12 +27,19 @@ import {
 
 import type { Module } from "../lib/dashboard-route";
 import { type LockedExport as LockedExportSpec, lockedExportFor } from "../lib/locked-exports";
-import { isModuleLocked, MODULE_NAV, type ModuleDef, moduleDef } from "../lib/module-nav";
+import {
+  isModuleLocked,
+  MODULE_NAV,
+  MODULE_SECTIONS,
+  type ModuleDef,
+  moduleDef,
+  type ModuleSection,
+} from "../lib/module-nav";
 import { createPointerDwell } from "../lib/pointer-dwell";
 import { readRailCollapsed, writeRailCollapsed } from "../lib/rail-preference";
-import { type Tier, TIER_LABEL } from "../lib/tiers";
+import { isPaidTier, type PaidTier, type Tier, TIER_LABEL, TIERS } from "../lib/tiers";
 import { haptic } from "../lib/touch-feedback";
-import { LayoutGrid, Lock, PanelLeftClose, PanelLeftOpen } from "./icons";
+import { Gem, LayoutGrid, Lock, PanelLeftClose, PanelLeftOpen } from "./icons";
 import LockedExport from "./LockedExport";
 import ModuleIcon from "./ModuleIcon";
 import UpgradeDialog from "./UpgradeDialog";
@@ -40,7 +47,7 @@ import UpgradeDialog from "./UpgradeDialog";
 const MenuSheet = lazy(() => import("./MenuSheet"));
 
 const rowBase =
-  "font-body flex w-full items-center rounded-sm text-left tracking-ui-wider uppercase " +
+  "font-body flex w-full items-center rounded-sm text-left tracking-ui-normal " +
   "transition-ui-colors duration-(--dur-fast) ease-(--ease-out)";
 
 const rowIdle = "text-text-muted hover:text-text hover:bg-surface/50";
@@ -71,6 +78,54 @@ const menuTileIdle = "border-border bg-surface-raised text-text hover:border-bor
 const menuTileActive = "border-gold-dim bg-gold/10 text-gold-ink font-semibold";
 
 const menuTileLocked = "border-border bg-transparent text-text-faint cursor-default";
+
+interface NavGroup {
+  section: ModuleSection;
+  modules: ModuleDef[];
+}
+
+const GROUPS: readonly NavGroup[] = MODULE_SECTIONS.map((section) => ({
+  section,
+  modules: MODULE_NAV.filter((mod) => mod.section === section.id),
+}));
+
+const RAIL_GROUPS = GROUPS.filter((group) => group.section.id !== "foot");
+
+const FOOT_MODULES = GROUPS.find((group) => group.section.id === "foot")?.modules ?? [];
+
+const SHEET_GROUPS: readonly NavGroup[] = RAIL_GROUPS.map((group, index) =>
+  index === 0 ? { ...group, modules: [...group.modules, ...FOOT_MODULES] } : group,
+);
+
+interface UpgradeOffer {
+  tier: PaidTier;
+  module: Module;
+  title: string;
+  blurb: string;
+}
+
+const lockOffer = (mod: ModuleDef): UpgradeOffer => ({
+  tier: mod.lock!.tier,
+  module: mod.id,
+  title: TIER_LABEL[mod.lock!.tier],
+  blurb: mod.lock!.blurb,
+});
+
+const opens = new Intl.ListFormat("en", { style: "long", type: "conjunction" });
+
+const planOffer = (tier: PaidTier, from: Module): UpgradeOffer => ({
+  tier,
+  module: from,
+  title: TIER_LABEL[tier],
+  blurb: `Opens ${opens.format(
+    MODULE_NAV.filter((mod) => mod.lock?.tier === tier).map((mod) => mod.label),
+  )}.`,
+});
+
+const nextTier = (tier: Tier): PaidTier | undefined => {
+  const next = TIERS[TIERS.indexOf(tier) + 1];
+  return isPaidTier(next) ? next : undefined;
+};
 
 const DWELL_MS = 3000;
 
@@ -125,6 +180,25 @@ function RailTip(props: {
         </Show>
       </TooltipContent>
     </Tooltip>
+  );
+}
+
+function RailHeading(props: { label: string; collapsed: boolean; fade: boolean }) {
+  return (
+    <div class="relative flex h-8 items-end px-3 pb-1.5">
+      <div
+        class={props.collapsed ? "sr-only" : `min-w-0 truncate ${props.fade ? "rail-label" : ""}`}
+      >
+        <Eyebrow as="h2" tone="muted">
+          {props.label}
+        </Eyebrow>
+      </div>
+      <span
+        aria-hidden="true"
+        data-rail-divider=""
+        class={`bg-border absolute inset-x-3 top-1/2 h-px ${props.collapsed ? "" : "hidden"}`}
+      />
+    </div>
   );
 }
 
@@ -267,11 +341,13 @@ function LockedRow(props: {
  * responds to the width it actually gets:
  *
  * - Wide container — a persistent vertical rail with a gold marker on the
- *   active module.
+ *   active module, its rows grouped under small-caps heads
+ *   ({@link MODULE_SECTIONS}), ending on a footer with the wedding's plan, an
+ *   owner's way to the next plan up, and Settings.
  * - Narrow container — a bar fixed to the foot of the screen, in reach of a
  *   thumb: Overview, Guests, Events and Invite, then More. More opens every
  *   module as a grid of tiles in a sheet that rises from the bar, all of them
- *   on one screen with no scrolling. The sheet is `@shared/ui`'s `Dialog`
+ *   on one screen with no scrolling, in the rail's groups. The sheet is `@shared/ui`'s `Dialog`
  *   (`MenuSheet`), so focus trapping, escape-to-close, background scroll lock
  *   and `aria-modal` come from the library; focus goes back to More on close
  *   (`returnFocus`), or to the rail's open module when More has gone with the
@@ -312,7 +388,7 @@ export default function ModuleSidebar(props: {
   onCleanup(() => {
     if (typeof document !== "undefined") document.documentElement.removeAttribute("data-tab-bar");
   });
-  const [upgrading, setUpgrading] = createSignal<ModuleDef | null>(null);
+  const [upgrading, setUpgrading] = createSignal<UpgradeOffer | null>(null);
   let upgradeOpener: HTMLElement | undefined;
   let sheetTrigger: HTMLButtonElement | undefined;
 
@@ -333,10 +409,12 @@ export default function ModuleSidebar(props: {
 
   const slideEnded = () => setSliding(false);
 
-  const offerUpgrade = (mod: ModuleDef, opener: HTMLElement | undefined) => {
+  const offerUpgrade = (offer: UpgradeOffer, opener: HTMLElement | undefined) => {
     upgradeOpener = opener;
-    setUpgrading(mod);
+    setUpgrading(offer);
   };
+
+  const planUpgrade = () => (props.canManage ? nextTier(props.tier) : undefined);
 
   const endUpgrade = () => {
     setUpgrading(null);
@@ -364,6 +442,132 @@ export default function ModuleSidebar(props: {
     props.onSelect(module);
     setSheetOpen(false);
   };
+
+  const railRow = (mod: ModuleDef) => {
+    const isActive = () => props.active === mod.id;
+    const locked = () => isModuleLocked(mod.id, props.tier);
+    const hintId = createUniqueId();
+    const Body = () => (
+      <>
+        <ModuleIcon
+          icon={mod.icon}
+          class={collapsed() ? "" : isActive() ? "text-gold opacity-80" : "opacity-80"}
+        />
+        <span
+          class={
+            collapsed()
+              ? "w-0 overflow-hidden whitespace-nowrap"
+              : `min-w-0 truncate ${moved() ? "rail-label" : ""} ${locked() ? "text-text-muted" : ""}`
+          }
+        >
+          {mod.label}
+        </span>
+      </>
+    );
+    const rowClass = () => `${rowBase} ${collapsed() ? "" : "gap-3"} relative px-3 py-2 text-ui-sm`;
+    return (
+      <Show
+        when={locked()}
+        fallback={
+          <RailTip
+            enabled={railTips()}
+            label={mod.label}
+            detail={
+              <span class="font-body text-text-muted text-ui-xs leading-ui-snug">{mod.hint}</span>
+            }
+          >
+            <TooltipTrigger
+              ref={pill.item(mod.id)}
+              aria-current={isActive() ? "page" : undefined}
+              title={collapsed() ? undefined : mod.hint}
+              onClick={() => props.onSelect(mod.id)}
+              class={`${rowClass()} ${isActive() ? railActive : rowIdle}`}
+              render={(attrs) => (
+                <button
+                  {...unreferenced(attrs)}
+                  aria-describedby={collapsed() ? hintId : undefined}
+                />
+              )}
+            >
+              <Body />
+              <Show when={collapsed()}>
+                <span id={hintId} hidden>
+                  {mod.hint}
+                </span>
+              </Show>
+            </TooltipTrigger>
+          </RailTip>
+        }
+      >
+        <LockedRow
+          mod={mod}
+          placement="right-start"
+          rowClass={`${rowClass()} ${rowLocked}`}
+          dwell={!collapsed()}
+          tip={railTips()}
+          onCardChange={setCardOpen}
+          onUpgrade={(row) => offerUpgrade(lockOffer(mod), row)}
+          weddingId={props.weddingId}
+          weddingSlug={props.weddingSlug}
+          lockedExport={lockedExport(mod.id)}
+        >
+          <Body />
+        </LockedRow>
+      </Show>
+    );
+  };
+
+  const sheetTile = (mod: ModuleDef) => {
+    const isActive = () => props.active === mod.id;
+    const locked = () => isModuleLocked(mod.id, props.tier);
+    const Body = () => (
+      <>
+        <Show when={locked()}>
+          <Lock aria-hidden="true" strokeWidth={1.75} class="absolute top-2 right-2 size-3" />
+        </Show>
+        <ModuleIcon
+          icon={mod.icon}
+          class={isActive() ? "text-gold" : locked() ? "" : "text-gold-dim"}
+        />
+        <span class={locked() ? "text-text-muted" : ""}>{mod.label}</span>
+      </>
+    );
+    return (
+      <li class="flex">
+        <Show
+          when={locked()}
+          fallback={
+            <button
+              type="button"
+              aria-current={isActive() ? "page" : undefined}
+              onClick={() => select(mod.id)}
+              class={`${menuTile} ${isActive() ? menuTileActive : menuTileIdle}`}
+            >
+              <Body />
+            </button>
+          }
+        >
+          <LockedRow
+            mod={mod}
+            placement="top"
+            rowClass={`${menuTile} ${menuTileLocked}`}
+            dwell={false}
+            weddingId={props.weddingId}
+            weddingSlug={props.weddingSlug}
+            lockedExport={lockedExport(mod.id)}
+            onUpgrade={() => {
+              setSheetOpen(false);
+              offerUpgrade(lockOffer(mod), sheetTrigger);
+            }}
+          >
+            <Body />
+          </LockedRow>
+        </Show>
+      </li>
+    );
+  };
+
+  const planName = () => `${TIER_LABEL[props.tier]} plan`;
 
   let narrowProbe: HTMLElement | undefined;
   onSettled(() => {
@@ -420,84 +624,60 @@ export default function ModuleSidebar(props: {
           >
             <span class="bg-gold absolute inset-y-1 left-0 w-0.5 rounded-full" />
           </span>
-          <For each={MODULE_NAV}>
-            {(mod) => {
-              const isActive = () => props.active === mod.id;
-              const locked = () => isModuleLocked(mod.id, props.tier);
-              const hintId = createUniqueId();
-              const Body = () => (
-                <>
-                  <ModuleIcon
-                    icon={mod.icon}
-                    class={collapsed() ? "" : isActive() ? "text-gold opacity-80" : "opacity-80"}
-                  />
-                  <span
-                    class={
-                      collapsed()
-                        ? "w-0 overflow-hidden whitespace-nowrap"
-                        : `min-w-0 truncate ${moved() ? "rail-label" : ""} ${locked() ? "text-text-muted" : ""}`
-                    }
-                  >
-                    {mod.label}
-                  </span>
-                </>
-              );
-              const railRow = () =>
-                `${rowBase} ${collapsed() ? "" : "gap-3"} relative px-3 py-2 text-ui-sm`;
-              return (
-                <Show
-                  when={locked()}
-                  fallback={
-                    <RailTip
-                      enabled={railTips()}
-                      label={mod.label}
-                      detail={
-                        <span class="font-body text-text-muted text-ui-xs leading-ui-snug">
-                          {mod.hint}
-                        </span>
-                      }
-                    >
-                      <TooltipTrigger
-                        ref={pill.item(mod.id)}
-                        aria-current={isActive() ? "page" : undefined}
-                        title={collapsed() ? undefined : mod.hint}
-                        onClick={() => props.onSelect(mod.id)}
-                        class={`${railRow()} ${isActive() ? railActive : rowIdle}`}
-                        render={(attrs) => (
-                          <button
-                            {...unreferenced(attrs)}
-                            aria-describedby={collapsed() ? hintId : undefined}
-                          />
-                        )}
-                      >
-                        <Body />
-                        <Show when={collapsed()}>
-                          <span id={hintId} hidden>
-                            {mod.hint}
-                          </span>
-                        </Show>
-                      </TooltipTrigger>
-                    </RailTip>
+          <For each={RAIL_GROUPS}>
+            {(group) => (
+              <>
+                <Show when={group.section.heading}>
+                  {(heading) => (
+                    <RailHeading label={heading()} collapsed={collapsed()} fade={moved()} />
+                  )}
+                </Show>
+                <For each={group.modules}>{(mod) => railRow(mod)}</For>
+              </>
+            )}
+          </For>
+          <div class="border-border mt-2 flex flex-col gap-0.5 border-t pt-2">
+            <RailTip enabled={railTips()} label={planName()}>
+              <TooltipTrigger
+                data-rail-plan=""
+                class={`${rowBase} ${collapsed() ? "" : "gap-3"} text-text-muted text-ui-sm cursor-default px-3 py-2`}
+                render={(attrs) => <div {...unreferenced(attrs)} />}
+              >
+                <ModuleIcon icon={Gem} class={collapsed() ? "" : "opacity-80"} />
+                <span
+                  class={
+                    collapsed()
+                      ? "w-0 overflow-hidden whitespace-nowrap"
+                      : `flex min-w-0 items-center gap-1.5 whitespace-nowrap ${moved() ? "rail-label" : ""}`
                   }
                 >
-                  <LockedRow
-                    mod={mod}
-                    placement="right-start"
-                    rowClass={`${railRow()} ${rowLocked}`}
-                    dwell={!collapsed()}
-                    tip={railTips()}
-                    onCardChange={setCardOpen}
-                    onUpgrade={(row) => offerUpgrade(mod, row)}
-                    weddingId={props.weddingId}
-                    weddingSlug={props.weddingSlug}
-                    lockedExport={lockedExport(mod.id)}
-                  >
-                    <Body />
-                  </LockedRow>
-                </Show>
-              );
-            }}
-          </For>
+                  {planName()}
+                  <Show when={!collapsed() && planUpgrade()}>
+                    {(tier) => (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <Button
+                          variant="link"
+                          type="button"
+                          aria-label={`Upgrade to the ${TIER_LABEL[tier()]} plan`}
+                          onClick={(event: MouseEvent) =>
+                            offerUpgrade(
+                              planOffer(tier(), props.active),
+                              event.currentTarget as HTMLElement,
+                            )
+                          }
+                          class="-my-px"
+                        >
+                          Upgrade
+                        </Button>
+                      </>
+                    )}
+                  </Show>
+                </span>
+              </TooltipTrigger>
+            </RailTip>
+            <For each={FOOT_MODULES}>{(mod) => railRow(mod)}</For>
+          </div>
         </nav>
       </div>
 
@@ -562,66 +742,32 @@ export default function ModuleSidebar(props: {
                       }}
                       returnFocus={returnFocus}
                     >
-                      <nav aria-label="All wedding modules" class="px-4 pt-3 pb-5">
-                        <ul class="grid grid-cols-3 gap-2 @md/menu:grid-cols-4">
-                          <For each={MODULE_NAV}>
-                            {(mod) => {
-                              const isActive = () => props.active === mod.id;
-                              const locked = () => isModuleLocked(mod.id, props.tier);
-                              const Body = () => (
-                                <>
-                                  <Show when={locked()}>
-                                    <Lock
-                                      aria-hidden="true"
-                                      strokeWidth={1.75}
-                                      class="absolute top-2 right-2 size-3"
-                                    />
-                                  </Show>
-                                  <ModuleIcon
-                                    icon={mod.icon}
-                                    class={
-                                      isActive() ? "text-gold" : locked() ? "" : "text-gold-dim"
-                                    }
-                                  />
-                                  <span class={locked() ? "text-text-muted" : ""}>{mod.label}</span>
-                                </>
-                              );
-                              return (
-                                <li class="flex">
-                                  <Show
-                                    when={locked()}
-                                    fallback={
-                                      <button
-                                        type="button"
-                                        aria-current={isActive() ? "page" : undefined}
-                                        onClick={() => select(mod.id)}
-                                        class={`${menuTile} ${isActive() ? menuTileActive : menuTileIdle}`}
-                                      >
-                                        <Body />
-                                      </button>
-                                    }
-                                  >
-                                    <LockedRow
-                                      mod={mod}
-                                      placement="top"
-                                      rowClass={`${menuTile} ${menuTileLocked}`}
-                                      dwell={false}
-                                      weddingId={props.weddingId}
-                                      weddingSlug={props.weddingSlug}
-                                      lockedExport={lockedExport(mod.id)}
-                                      onUpgrade={() => {
-                                        setSheetOpen(false);
-                                        offerUpgrade(mod, sheetTrigger);
-                                      }}
-                                    >
-                                      <Body />
-                                    </LockedRow>
-                                  </Show>
-                                </li>
-                              );
-                            }}
-                          </For>
-                        </ul>
+                      <nav
+                        aria-label="All wedding modules"
+                        class="flex flex-col gap-4 px-4 pt-3 pb-5"
+                      >
+                        <For each={SHEET_GROUPS}>
+                          {(group) => {
+                            const headId = createUniqueId();
+                            return (
+                              <div class="flex flex-col gap-2">
+                                <Show when={group.section.heading}>
+                                  {(heading) => (
+                                    <Eyebrow as="h3" tone="muted" id={headId} class="mx-1">
+                                      {heading()}
+                                    </Eyebrow>
+                                  )}
+                                </Show>
+                                <ul
+                                  aria-labelledby={group.section.heading ? headId : undefined}
+                                  class="grid grid-cols-4 gap-2"
+                                >
+                                  <For each={group.modules}>{(mod) => sheetTile(mod)}</For>
+                                </ul>
+                              </div>
+                            );
+                          }}
+                        </For>
                       </nav>
                     </MenuSheet>
                   </Loading>
@@ -633,15 +779,15 @@ export default function ModuleSidebar(props: {
       </Show>
 
       <Show when={upgrading()}>
-        {(mod) => (
+        {(offer) => (
           <Portal>
             <UpgradeDialog
               open
               weddingId={props.weddingId}
-              tier={mod().lock!.tier}
-              module={mod().id}
-              title={TIER_LABEL[mod().lock!.tier]}
-              blurb={mod().lock!.blurb}
+              tier={offer().tier}
+              module={offer().module}
+              title={offer().title}
+              blurb={offer().blurb}
               onClose={endUpgrade}
             />
           </Portal>

@@ -1396,6 +1396,58 @@ draws no numbers. Each table is kept
 whole on a page where it fits. `SeatingView.browser.test.tsx`
 checks it under print media.
 
+### The rail's sections and footer
+
+The rail groups its modules, and ends on a footer. Each choice, and what it
+was weighed against:
+
+- **Three groups and a footer.** Overview and Events open the rail with no
+  heading, where a host lands. **Plan** holds Checklist, Run sheet, Budget and
+  Vendors; **People** holds Guests, Seating, Invite and Registry. Settings sits
+  in the footer. No group runs past four rows, so the eye jumps to a group and
+  reads at most four labels, where one run of eleven made it read them all
+  (englishstreetventures/osn#2940). `MODULE_NAV` carries each module's
+  `section` and `MODULE_SECTIONS` the groups in order, so the command palette
+  and the Overview read the rail's order.
+- **A group's head is an `Eyebrow`**: `muted`, as a group's head inside a
+  module is (§7), so gold stays the mark of the open module. It is an `h2`, so
+  a reader moving by headings reaches each group. Its slot is 2rem tall, the
+  word on its foot (`pb-1.5`), so the space above it parts the groups.
+- **Collapsed, a head is a hairline.** The word goes to `sr-only`, still read,
+  and a 1px `--border` rule the width of the icon column (`inset-x-3`, 18px)
+  takes the middle of the same 2rem slot, so no icon below it moves (§1). A
+  rule as wide as the rail would read as the toggle's and the footer's
+  separators, which are.
+- **The footer: the plan, then Settings, under a hairline.** The plan line is
+  a row's shape — the `gem` icon, then "Ivory plan", "Gold plan" or "Crimson
+  plan" in `--text-muted` — so its icon keeps the rows' column. An owner
+  (`canManage`) on Ivory or Gold also sees "· Upgrade", `Button`'s `link`
+  variant in `--gold-ink`, named "Upgrade to the Gold plan" (or Crimson); it
+  opens the same `UpgradeDialog` a locked row's card opens, for the next plan
+  up, and Stripe brings the host back to the module that was open. A co-host
+  sees the plan's name alone. The line is not a control: the plan is a fact,
+  and the one action on it is its own button. The footer holds no avatar,
+  name or role: the top bar shows the role and the account menu
+  (englishstreetventures/osn#2943).
+- **The footer follows the list.** The rail is as tall as what it holds and
+  sticks under the top bar; a footer pinned to the window's foot would need a
+  rail as tall as the window, which would have to scroll on a short screen.
+- **Collapsed, the footer is two icons.** The plan's `gem` names the plan in
+  its tooltip ("Gold plan") on a 300ms hover, its words still in the row at no
+  width for a screen reader; the "Upgrade" button goes, since a word cannot
+  fit. Settings keeps its pill, its bar and `aria-current` in the footer as it
+  did in the list: the pill measures any row under the `<nav>`.
+- **Sentence case.** A row's label shows as written, at normal tracking: with
+  small-caps heads over the groups, rows in small caps too left neither
+  standing out (the owner's choice, englishstreetventures/osn#2944). Small
+  caps stay on the heads and the tooltips' titles.
+
+`ModuleSidebar.dom.test.tsx` checks the order of heads and rows, the footer,
+who sees "Upgrade" and what it opens, and the sheet's groups;
+`ModuleSidebar.collapse.browser.test.tsx` checks the type of heads and rows,
+the hairlines and where they sit, the footer collapsed and its tooltip, and
+shoots each state in both themes.
+
 ### The rail, collapsed
 
 The module rail collapses to its icons from a toggle at its top, and back.
@@ -1419,7 +1471,8 @@ Each choice, and what it was weighed against:
 - **Every row keeps its place.** A collapsed label stays in the row's flow at
   no width, with the gap before it gone. `sr-only` would take the label's line
   box, which is taller than the icon, out of the row, and every row below would
-  rise — Settings, the last, by about 17px.
+  rise — Settings, the last, by about 17px. A group's head keeps its 2rem slot
+  in both states for the same reason.
 - **The toggle sits at the rail's top** — the owner's choice — above the first
   module and a hairline, in the icons' column and outside the `<nav>`, which
   holds the modules alone. It stays in that one place in both states, so after
@@ -1467,8 +1520,8 @@ Each choice, and what it was weighed against:
   `--ease-in-out`, something moving between two places. Only on a press: the
   expanded width also steps at `@5xl/shell` (a resize, zoom, a scrollbar
   arriving in a browser without `scrollbar-gutter`), and that lands at once, as everything else in the shell does, so
-  the transition is on the rail only while a press's slide runs. The labels
-  fade back in as it widens (`rail-label`, held for the first 40% by keyframe
+  the transition is on the rail only while a press's slide runs. The labels,
+  the groups' heads and the plan's words fade back in as it widens (`rail-label`, held for the first 40% by keyframe
   percentage), and a tooltip arrives with a `--dur-fast` fade and a 4px slide
   out of the rail (`rail-tip`) and leaves at once. The reduced-motion switch
   stops all three. The panel reflows on every frame of the slide. Holding the
@@ -1521,9 +1574,15 @@ weighed against:
   semibold as well as `--gold-ink`, so the mark is not colour alone (WCAG
   1.4.1); the open tile's is too.
 - **The menu is a grid that fits one screen.** Every module, the bar's four
-  included, as a tile: icon over name, three to a row (four once the menu's own
-  container is `@md`), at the field corner, with the menus' 10% gold wash
-behind the open one. The
+  included, as a tile: icon over name, four to a row, at the field corner,
+  with the menus' 10% gold wash behind the open one. The tiles fall into the
+  rail's groups, each one row under its head (`Eyebrow`, `muted`, an `h3`
+  under the menu's title): Overview, Events and Settings, then Plan, then
+  People. Settings joins the first row rather than taking a row of its own
+  under a rule, as it does on the rail: a fourth row ran the menu past a
+  320×568 screen. At 320px "Run sheet" breaks onto two lines and its row
+  grows; `ModuleSidebar.collapse.browser.test.tsx` holds one row to a group
+  and every tile on screen at 320×568 and 375×667. The
   hint each rail row carries is left out: with it, eleven rows ran past a
   phone's height and the list scrolled. A locked tile is dimmer, carries a lock
   in its corner, and opens its card above it, as a locked rail row does.
@@ -1566,8 +1625,9 @@ behind the open one. The
   editors' save bars, the invite builder's narrow preview and the toasts sit at
   `bottom: var(--foot-h)`; the shell pads its own foot by the same amount, so a
   view's last row scrolls clear of it.
-- **Sentence case.** The rail's words are tracked uppercase; at `text-ui-xs` in
-  a 78px cell a tracked uppercase word does not fit, so the bar's are not.
+- **Sentence case.** The bar's words show as written, as the rail's rows and
+  the menu's tiles do; at `text-ui-xs` in a 78px cell a tracked uppercase word
+  would not fit.
 
 `ModuleSidebar.dom.test.tsx` checks the bar's four and More, and More naming an
 open module the bar lacks; `ModuleSidebar.collapse.browser.test.tsx` and
@@ -1654,8 +1714,10 @@ source — "Preview invite", "Save reply", "Open the guest list" — and shows a
 written: no `uppercase`, normal tracking, `font-medium` on a boxed `Button` and
 regular weight on a borderless one. A label that is a name keeps its capitals.
 Small caps, `uppercase` with wide tracking, stay on what is not a button or link
-label: eyebrows (`Eyebrow`), field labels and legends, table heads, badges,
-status words, key hints, and the module rail's rows. A segmented control's
+label: eyebrows (`Eyebrow`, the module rail's group heads among them), field
+labels and legends, table heads, badges, status words, key hints, and the rail
+tooltip's title. The module rail's rows are nav labels, so they show as
+written, in sentence case (englishstreetventures/osn#2944). A segmented control's
 choices are labels on a control, so they show as written (`SegmentedTabs`,
 sentence case). The eyebrows share a
 part, and so do the badges, which are `Chip` in small caps (the `Chip` row above). The others keep their own small caps, because each is another
