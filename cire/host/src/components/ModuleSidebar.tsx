@@ -441,6 +441,7 @@ export default function ModuleSidebar(props: {
     props.canManage ? lockedExportFor(module) : undefined;
 
   const pill = createSlidingPill(() => props.active);
+  const footerPill = createSlidingPill(() => props.active);
 
   const select = (module: Module) => {
     props.onSelect(module);
@@ -490,7 +491,7 @@ export default function ModuleSidebar(props: {
             }
           >
             <TooltipTrigger
-              ref={pill.item(mod.id)}
+              ref={(mod.section === "footer" ? footerPill : pill).item(mod.id)}
               aria-current={isActive() ? "page" : undefined}
               title={collapsed() ? undefined : mod.hint}
               onClick={() => props.onSelect(mod.id)}
@@ -605,11 +606,11 @@ export default function ModuleSidebar(props: {
       <div
         data-rail=""
         onTransitionEnd={slideEnded}
-        class={`hidden shrink-0 flex-col @2xl/shell:sticky @2xl/shell:top-[calc(var(--chrome-h)+1.5rem)] @2xl/shell:flex @2xl/shell:self-start ${
+        class={`hidden shrink-0 flex-col @2xl/shell:sticky @2xl/shell:top-[calc(var(--chrome-h)+1.5rem)] @2xl/shell:flex @2xl/shell:max-h-[calc(100dvh-var(--chrome-h)-3rem)] @2xl/shell:self-start ${
           sliding() ? "transition-[width] duration-(--dur-base) ease-(--ease-in-out)" : ""
         } ${collapsed() ? "w-10.5" : "w-52 @5xl/shell:w-56"}`}
       >
-        <div class="border-border mb-2 border-b pb-2">
+        <div class="border-border mb-2 shrink-0 border-b pb-2">
           <RailTip
             enabled={!cardOpen()}
             label={collapsed() ? "Expand sidebar" : "Collapse sidebar"}
@@ -626,68 +627,83 @@ export default function ModuleSidebar(props: {
             </TooltipTrigger>
           </RailTip>
         </div>
-        <nav
-          id={navId}
-          ref={pill.track}
-          aria-label="Wedding modules"
-          class="relative flex flex-col gap-0.5"
-        >
-          <span
-            aria-hidden="true"
-            class="bg-gold/10 pointer-events-none absolute top-0 left-0 rounded-sm"
-            style={pill.style()}
+        <nav id={navId} aria-label="Wedding modules" class="flex min-h-0 flex-col">
+          <div
+            ref={pill.track}
+            data-rail-scroll=""
+            class="scroll-edge-timeline relative -m-1 flex min-h-0 flex-col gap-0.5 overflow-y-auto overscroll-contain p-1"
           >
-            <span class="bg-gold absolute inset-y-1 left-0 w-0.5 rounded-full" />
-          </span>
-          <For each={RAIL_GROUPS}>
-            {(group) => (
-              <>
-                <Show when={group.section.heading}>
-                  {(heading) => (
-                    <RailHeading label={heading()} collapsed={collapsed()} fade={moved()} />
-                  )}
-                </Show>
-                <For each={group.modules}>{(mod) => railRow(mod)}</For>
-              </>
-            )}
-          </For>
-          <div class="border-border mt-2 flex flex-col gap-0.5 border-t pt-2">
-            <RailTip enabled={railTips()} label={planName()}>
-              <TooltipTrigger
-                data-rail-plan=""
-                class={`font-body tracking-ui-normal flex w-full items-center ${collapsed() ? "" : "gap-3"} text-text-muted text-ui-sm cursor-default px-3 py-2`}
-                render={(attrs) => <div {...unreferenced(attrs)} />}
-              >
-                <ModuleIcon icon={Gem} class={collapsed() ? "" : "opacity-80"} />
-                <span
-                  class={
-                    collapsed()
-                      ? "w-0 overflow-hidden whitespace-nowrap"
-                      : `flex min-w-0 items-center gap-1.5 whitespace-nowrap ${moved() ? "rail-label" : ""}`
-                  }
-                >
-                  {planName()}
-                  <Show when={!collapsed() && offeredTier()}>
-                    {(tier) => (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <button
-                          type="button"
-                          aria-label={`Upgrade to the ${TIER_LABEL[tier()]} plan`}
-                          onClick={(event) =>
-                            offerUpgrade(planOffer(tier(), props.active), event.currentTarget)
-                          }
-                          class={proseLinkClass()}
-                        >
-                          Upgrade
-                        </button>
-                      </>
+            <span
+              aria-hidden="true"
+              class="bg-gold/10 pointer-events-none absolute top-0 left-0 rounded-sm"
+              style={pill.style()}
+            >
+              <span class="bg-gold absolute inset-y-1 left-0 w-0.5 rounded-full" />
+            </span>
+            <For each={RAIL_GROUPS}>
+              {(group) => (
+                <>
+                  <Show when={group.section.heading}>
+                    {(heading) => (
+                      <RailHeading label={heading()} collapsed={collapsed()} fade={moved()} />
                     )}
                   </Show>
-                </span>
-              </TooltipTrigger>
-            </RailTip>
-            <For each={FOOTER_MODULES}>{(mod) => railRow(mod, planName)}</For>
+                  <For each={group.modules}>{(mod) => railRow(mod)}</For>
+                </>
+              )}
+            </For>
+            <div
+              aria-hidden="true"
+              data-rail-fade=""
+              class="bg-bg supports-[animation-timeline:scroll()]:after:scroll-edge-fade-end pointer-events-none sticky bottom-0 -mt-0.5 h-0 shrink-0"
+            />
+          </div>
+          <div class="border-border mt-2 shrink-0 border-t pt-2">
+            <div ref={footerPill.track} class="relative flex flex-col gap-0.5">
+              <span
+                aria-hidden="true"
+                class="bg-gold/10 pointer-events-none absolute top-0 left-0 rounded-sm"
+                style={footerPill.style()}
+              >
+                <span class="bg-gold absolute inset-y-1 left-0 w-0.5 rounded-full" />
+              </span>
+              <RailTip enabled={railTips()} label={planName()}>
+                <TooltipTrigger
+                  data-rail-plan=""
+                  class={`font-body tracking-ui-normal flex w-full items-center ${collapsed() ? "" : "gap-3"} text-text-muted text-ui-sm cursor-default px-3 py-2`}
+                  render={(attrs) => <div {...unreferenced(attrs)} />}
+                >
+                  <ModuleIcon icon={Gem} class={collapsed() ? "" : "opacity-80"} />
+                  <span
+                    class={
+                      collapsed()
+                        ? "w-0 overflow-hidden whitespace-nowrap"
+                        : `flex min-w-0 items-center gap-1.5 whitespace-nowrap ${moved() ? "rail-label" : ""}`
+                    }
+                  >
+                    {planName()}
+                    <Show when={!collapsed() && offeredTier()}>
+                      {(tier) => (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <button
+                            type="button"
+                            aria-label={`Upgrade to the ${TIER_LABEL[tier()]} plan`}
+                            onClick={(event) =>
+                              offerUpgrade(planOffer(tier(), props.active), event.currentTarget)
+                            }
+                            class={proseLinkClass()}
+                          >
+                            Upgrade
+                          </button>
+                        </>
+                      )}
+                    </Show>
+                  </span>
+                </TooltipTrigger>
+              </RailTip>
+              <For each={FOOTER_MODULES}>{(mod) => railRow(mod, planName)}</For>
+            </div>
           </div>
         </nav>
       </div>

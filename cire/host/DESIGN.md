@@ -1443,17 +1443,33 @@ was weighed against:
   and the one action on it is its own button. The footer holds no avatar,
   name or role: the top bar shows the role and the account menu
   (englishstreetventures/osn#2943).
-- **The footer follows the list.** The rail is as tall as what it holds and
-  sticks under the top bar; a footer pinned to the window's foot would need a
-  rail as tall as the window, which would have to scroll on a short screen.
+- **The rail is never taller than the window, and its footer stays in
+  view.** The rail is as tall as what it holds and sticks under the top bar,
+  up to the window less the bar and 1.5rem above and below
+  (`max-h-[calc(100dvh-var(--chrome-h)-3rem)]`). Where the groups do not fit,
+  as on a 1366×657 or 1280×600 laptop window, they scroll inside the rail
+  (`overscroll-contain`, so the page does not take over at either end) and the
+  footer stays at the rail's foot, under a 16px band of the page's ground
+  fading upwards over the rows that pass behind it: the modals' stuck header
+  edge, mirrored (`scroll-edge-fade-end`, `wiki/shared/design-tokens.md`; the
+  owner's choice, englishstreetventures/osn#2943). The band is whole while
+  there is more than 16px of rows below, fades out over the last 16px, and is
+  gone at the end. Where the groups fit, as at 1280×800, nothing scrolls and
+  there is neither band nor scrollbar. A browser that cannot read a scroll
+  timeline keeps the footer's hairline alone. The scrolling box reaches 4px
+  past the rows on every side (`-m-1 p-1`), so a row's focus ring is never
+  clipped. A locked row's card stays in the rail right after its row and
+  opens in the top layer, so opening it scrolls nothing: the rail holds still
+  and the card lines up with its row.
 - **Collapsed, the footer is two icons.** The plan's `gem` names the plan in
   its tooltip ("Gold plan") on a 300ms hover, its words still in the row at no
   width for a screen reader; the "Upgrade" button goes, since a word cannot
   fit. The plan line is not a control, so it takes no tab stop; the Settings
   row's tooltip, which opens on keyboard focus, names the plan on a line under
   its hint, so a keyboard reaches the plan's name too. Settings keeps its
-  pill, its bar and `aria-current` in the footer as it did in the list: the
-  pill measures any row under the `<nav>`.
+  pill, its bar and `aria-current` in the footer. The footer has a pill of
+  its own, since it does not scroll with the rows: the mark slides between
+  rows of the list, and lands on Settings, or leaves it, without sliding.
 - **Sentence case.** A row's label shows as written, at normal tracking: with
   small-caps heads over the groups, rows in small caps too left neither
   standing out (the owner's choice, englishstreetventures/osn#2944). Small
@@ -1462,8 +1478,11 @@ was weighed against:
 `ModuleSidebar.dom.test.tsx` checks the order of heads and rows, the footer,
 who sees "Upgrade" and what it opens, and the sheet's groups;
 `ModuleSidebar.collapse.browser.test.tsx` checks the type of heads and rows,
-the hairlines and where they sit, the footer collapsed and its tooltip, and
-shoots each state in both themes.
+the hairlines and where they sit, the footer collapsed and its tooltip, the
+footer in the window at 1366×657 and 1280×600 with the band over the rows
+and gone at the end, no band and no scrollbar at 1280×800, and shoots each
+state; `ModuleSidebar.keyboard.browser.test.tsx` checks that a locked card
+opened from the scrolled rail scrolls nothing and lines up with its row.
 
 ### The rail, collapsed
 

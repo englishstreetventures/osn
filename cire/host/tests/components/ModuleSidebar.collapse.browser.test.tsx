@@ -32,6 +32,7 @@ import { RAIL_PREFERENCE_KEY } from "../../src/lib/rail-preference";
 import type { Tier } from "../../src/lib/tiers";
 import { rangeTotal } from "../test-support/reveal";
 import { eventPayload, guestList } from "../test-support/rsvp-guests";
+import { resetViewCaches } from "../test-support/view-caches";
 
 const EXPANDED = 224;
 const COLLAPSED = 42;
@@ -336,7 +337,7 @@ describe("the collapsed rail at desktop width", () => {
       expect(upgradeLink.matches(":hover")).toBe(false);
       expect(getComputedStyle(upgradeLink).textDecorationLine).toBe("underline");
       expect(box(row("Settings")).top).toBeGreaterThan(box(footer).bottom);
-      const rule = getComputedStyle(footer.parentElement!);
+      const rule = getComputedStyle(footer.parentElement!.parentElement!);
       expect(rule.borderTopWidth).toBe("1px");
       await page.screenshot({ path: shot(`${theme}-1280-sections`) });
 
@@ -612,6 +613,51 @@ describe("on a phone", () => {
   }
 });
 
+describe("the rail on a short window", () => {
+  afterEach(() => resetViewCaches());
+  const scroller = () => rail().querySelector<HTMLElement>("[data-rail-scroll]")!;
+  const fade = () =>
+    Number(getComputedStyle(rail().querySelector("[data-rail-fade]")!, "::after").opacity);
+
+  for (const [w, h] of [
+    [1366, 657],
+    [1280, 600],
+  ] as const) {
+    it(`keeps the footer in the window at ${w}×${h}, the rows scrolling above it under a fade`, async () => {
+      document.documentElement.dataset.theme = "light";
+      await page.viewport(w, h);
+      resetViewCaches();
+      await ready(renderPage(300));
+      const footer = nav().querySelector<HTMLElement>("[data-rail-plan]")!;
+      expect(scroller().scrollHeight).toBeGreaterThan(scroller().clientHeight);
+      for (const at of [0, 0.5]) {
+        window.scrollTo(0, (document.documentElement.scrollHeight - innerHeight) * at);
+        await nextFrame();
+        expect(box(footer).top, `plan line at ${at}`).toBeGreaterThanOrEqual(0);
+        expect(box(row("Settings")).bottom, `Settings at ${at}`).toBeLessThanOrEqual(innerHeight);
+      }
+      await expect.poll(fade).toBe(1);
+      await page.screenshot({ path: shot(`light-${w}x${h}-rail-fade`), element: rail() });
+
+      scroller().scrollTop = scroller().scrollHeight;
+      await expect.poll(fade).toBe(0);
+      expect(box(row("Registry")).bottom).toBeLessThanOrEqual(box(footer).top);
+      await page.screenshot({ path: shot(`light-${w}x${h}-rail-end`), element: rail() });
+    });
+  }
+
+  it("draws no fade and no scrollbar where the rail fits, at 1280×800", async () => {
+    document.documentElement.dataset.theme = "light";
+    await page.viewport(1280, 800);
+    resetViewCaches();
+    await ready(renderPage(300));
+    expect(scroller().scrollHeight).toBeLessThanOrEqual(scroller().clientHeight);
+    expect(scroller().offsetWidth - scroller().clientWidth).toBe(0);
+    expect(fade()).toBe(0);
+    await page.screenshot({ path: shot("light-1280x800-rail"), element: rail() });
+  });
+});
+
 describe("the pill across the groups", () => {
   it("lands on the open row in each group and in the footer", async () => {
     await page.viewport(1280, 800);
@@ -628,7 +674,10 @@ describe("the pill across the groups", () => {
         />
       </div>
     ));
-    const pill = () => nav().querySelector<HTMLElement>(":scope > span[aria-hidden='true']")!;
+    const pill = () =>
+      [...nav().querySelectorAll<HTMLElement>("span[aria-hidden='true'][style]")].find(
+        (each) => each.style.opacity === "1",
+      )!;
     for (const name of ["Budget", "Registry", "Settings", "Events"]) {
       await userEvent.click(row(name));
       await vi.waitFor(() => {

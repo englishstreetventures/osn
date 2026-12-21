@@ -73,6 +73,10 @@ function liftPastPlanningHeading(container: HTMLElement): void {
   shell.style.marginTop = `${events.bottom - checklist.top + 2}px`;
 }
 
+function uncapRail(container: HTMLElement): void {
+  container.querySelector<HTMLElement>("[data-rail]")!.style.maxHeight = "none";
+}
+
 async function tabTo(target: Element, limit = 12): Promise<void> {
   for (let i = 0; i < limit && document.activeElement !== target; i++) await userEvent.tab();
   expect(document.activeElement).toBe(target);
@@ -170,6 +174,35 @@ describe("on the rail", () => {
     await userEvent.keyboard("{Escape}");
     await expect.poll(() => card.isConnected).toBe(false);
     await expect.poll(focused).toBe(row);
+  });
+
+  it("opens a locked card from the scrolled rail without scrolling it, lined up with its row", async () => {
+    await page.viewport(1280, 640);
+    const { container } = mountAt(1200);
+    const scroller = container.querySelector<HTMLElement>("[data-rail-scroll]")!;
+    expect(scroller.scrollHeight).toBeGreaterThan(scroller.clientHeight);
+    const row = lockedRow(container, "Registry");
+    await tabTo(row, 16);
+    const at = scroller.scrollTop;
+    expect(at).toBeGreaterThan(0);
+    const before = row.getBoundingClientRect();
+
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(focused).toBe(upgradeButton());
+    const card = cardOf(upgradeButton()!);
+    await Promise.all(card.getAnimations().map((a) => a.finished));
+
+    expect(scroller.scrollTop).toBe(at);
+    expect(row.getBoundingClientRect().top).toBe(before.top);
+    const placed = card.getBoundingClientRect();
+    const level = Math.min(
+      Math.abs(placed.top - before.top),
+      Math.abs(placed.bottom - before.bottom),
+    );
+    expect(level, "the card's top or foot level with the row's").toBeLessThan(1);
+    expect(placed.bottom, "the card reaches below the rail's scroll box").toBeGreaterThan(
+      scroller.getBoundingClientRect().bottom,
+    );
   });
 
   it("closes the card on Escape and gives focus back to the row", async () => {
@@ -306,6 +339,7 @@ describe("on the rail", () => {
   it("lines the card up with the row's foot when the window ends below the row", async () => {
     await page.viewport(1280, 900);
     const { container } = mountAt(1200);
+    uncapRail(container);
     const foot = lockedRow(container, "Vendors").getBoundingClientRect().bottom;
     await page.viewport(1280, Math.ceil(foot) + 48);
     const row = lockedRow(container, "Vendors");
@@ -342,6 +376,7 @@ describe("on the rail", () => {
   it("lines the card up with the row's foot once its own foot would come within 8px of the window's", async () => {
     await page.viewport(1280, 900);
     const { container } = mountAt(1200);
+    uncapRail(container);
     const at = await measure(container, "Vendors");
     const height = Math.ceil(at.top + at.height + 4);
     expect(height).toBeLessThan(at.top + at.bottom);
@@ -353,6 +388,7 @@ describe("on the rail", () => {
   it("keeps the card level with a row in the window's top half, even when its foot passes the window's", async () => {
     await page.viewport(1280, 900);
     const { container } = mountAt(1200);
+    uncapRail(container);
     liftPastPlanningHeading(container);
     const at = await measure(container, "Checklist");
     const height = Math.ceil(at.top + at.bottom);
@@ -365,6 +401,7 @@ describe("on the rail", () => {
   it("keeps the card level with a row in the window's bottom half when the card fits below it", async () => {
     await page.viewport(1280, 900);
     const { container } = mountAt(1200);
+    uncapRail(container);
     const at = await measure(container, "Vendors");
     const height = Math.round((at.top + at.height + 8 + at.top + at.bottom) / 2);
     expect(at.top + at.height + 8).toBeLessThan(height);
@@ -387,6 +424,7 @@ describe("on the rail", () => {
       });
     };
     const { container } = mountAt(1200, { canManage: true });
+    uncapRail(container);
     liftPastPlanningHeading(container);
     const opened = await openAt(container, "Budget", 900);
     await screen.findByRole("button", { name: "Download as CSV" });

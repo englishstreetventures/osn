@@ -9,7 +9,7 @@ related:
   - "[[cire-entitlements]]"
   - "[[cire-rsvp-table]]"
   - "[[browser-tests]]"
-last-reviewed: 2026-12-17
+last-reviewed: 2026-12-21
 ---
 # Host Portal Layout System
 
@@ -162,8 +162,10 @@ component was previously reading a container it did not live in.
   height is `--chrome-h`, plus 1.5rem of air.
   A smaller offset slides the rail's top rows under the bar once the page
   scrolls. Without `self-start` the flex row stretches it to the panel's height
-  and there is nothing left to slide against. Widening to `w-56` at
-  `@5xl/shell`.
+  and there is nothing left to slide against. It is never taller than the
+  window (`max-h-[calc(100dvh-var(--chrome-h)-3rem)]`): on a short window its
+  groups scroll inside it and its footer stays at its foot. Widening to `w-56`
+  at `@5xl/shell`.
   A toggle at the rail's top, above Overview and a hairline, collapses it to
   its icons (2.625rem, the row's own padding around the icon, so no icon moves)
   and back. It stays in one place in both states, and it is first in the tab
