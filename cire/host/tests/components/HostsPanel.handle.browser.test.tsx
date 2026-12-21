@@ -287,6 +287,7 @@ describe("the add-host suggestion list", () => {
         "-2px",
         resolved(panel, "color", "var(--ui-focus)"),
       ]);
+      expect(getComputedStyle(second!).outlineStyle).toBe("none");
       const ground = rgb([panelStyle.backgroundColor]);
       const washed = rgb([panelStyle.backgroundColor, row.backgroundColor]);
       const ring = rgb([row.outlineColor]);
@@ -298,18 +299,29 @@ describe("the add-host suggestion list", () => {
     },
   );
 
-  it("washes the row under the pointer without the keyboard's ring", async () => {
+  it("washes the row under the pointer without the keyboard's ring, until an arrow key moves it", async () => {
     await renderPanel("dark", CONNECTIONS);
     await userEvent.click(screen.getByRole("textbox", { name: "Before" }));
     await userEvent.tab();
     await screen.findByRole("listbox", { name: "Your OSN connections" });
-    const [, second] = screen.getAllByRole("option");
+    const [first, second] = screen.getAllByRole("option");
+    const ringed = () =>
+      [first!, second!].map((row) => getComputedStyle(row).outlineStyle !== "none");
     await userEvent.hover(second!);
     settle();
     expect(second!.getAttribute("aria-selected")).toBe("true");
-    expect(getComputedStyle(second!).outlineStyle).toBe("none");
     expect(getComputedStyle(second!).backgroundColor).toBe(
       classed(second!.parentElement!, "bg-gold/10").backgroundColor,
     );
+    await userEvent.keyboard("{Shift}");
+    expect(ringed()).toEqual([false, false]);
+
+    await userEvent.keyboard("{ArrowUp}");
+    expect(ringed()).toEqual([true, false]);
+
+    await userEvent.hover(first!);
+    expect(ringed()).toEqual([false, false]);
+    await userEvent.keyboard("{ArrowDown}");
+    expect(ringed()).toEqual([false, true]);
   });
 });
