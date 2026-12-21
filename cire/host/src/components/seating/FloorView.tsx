@@ -1,10 +1,12 @@
 import { cardClass } from "@cire/ui/card";
+import { createSelected } from "@cire/ui/lib/selected";
 import SegmentedTabs from "@cire/ui/segmented-tabs";
 import { Notice } from "@shared/ui/ui/notice";
 import type { JSX } from "@solidjs/web";
 import {
   createEffect,
   createMemo,
+  createProjection,
   createSignal,
   createUniqueId,
   flush,
@@ -29,7 +31,6 @@ import {
   NUDGE_CM,
   NUDGE_IDLE_MS,
   nudge,
-  roomChange,
   type Snapshot,
   TABLE_DEFAULT_CAPACITY,
   TURN_DEG,
@@ -60,7 +61,6 @@ import {
   nameReach,
   roomSize,
   shorten,
-  type SpacingFlag,
   spacingFlags,
 } from "../../lib/seating-floor";
 import ArrangeBar, { type AddKind } from "./ArrangeBar";
@@ -73,6 +73,7 @@ import FloorTable, {
   type ChairState,
   chairState,
   FloorNames,
+  HATCH_FILL,
 } from "./FloorTable";
 
 import "./floor-arrange.css";
@@ -159,8 +160,6 @@ const ARROWS = {
   ArrowDown: [0, 1],
 } satisfies Record<string, readonly [number, number]>;
 
-const SETTLE_MS = 400;
-
 const metres = (cm: number) => `${Number((cm / 100).toFixed(2))} m`;
 
 const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
@@ -176,11 +175,6 @@ const reach = (local: Local) =>
         Math.max(Math.abs(local.y0), Math.abs(local.y1)),
       );
 
-const problemWords = (flags: readonly SpacingFlag[]) =>
-  flags.length === 0
-    ? " No spacing problems."
-    : ` ${flags.length} spacing ${plural(flags.length, "problem", "problems")}.`;
-
 const liftLast = (ids: string[], up: string | null) =>
   up && ids.includes(up) ? [...ids.filter((id) => id !== up), up] : ids;
 
@@ -192,6 +186,25 @@ function textWidth(text: string, sizeCm: number, family: string): number {
   ruler.font = `600 ${sizeCm}px ${family}`;
   return ruler.measureText(text).width;
 }
+
+function transitionMs(el: Element | null | undefined): number {
+  if (!el) return 0;
+  return Math.max(
+    0,
+    ...getComputedStyle(el)
+      .transitionDuration.split(",")
+      .map((d) => (d.trim().endsWith("ms") ? Number.parseFloat(d) : Number.parseFloat(d) * 1000))
+      .filter(Number.isFinite),
+  );
+}
+
+function arrangeableDevice(): boolean {
+  if (typeof matchMedia !== "function") return true;
+  if (matchMedia(FINE_POINTER).matches) return true;
+  return Math.min(screen.width, screen.height) >= NARROW_PANEL_PX;
+}
+
+const FINE_POINTER = "(any-pointer: fine)";
 
 function heightCap(box: HTMLElement): number {
   const max = Number.parseFloat(getComputedStyle(box).maxHeight);
@@ -206,8 +219,8 @@ function heightCap(box: HTMLElement): number {
  * selects the table, shows its guests' first names beside their chairs, and
  * lists them in full under the floor.
  *
- * An editor on a floor at least {@link NARROW_PANEL_PX} wide also gets
- * Arrange room: tables and features are dragged, nudged and turned, added and
+ * An editor on a device that can arrange (a fine pointer, or a screen wider
+ * than a phone's, whatever the zoom) also gets Arrange room: tables and features are dragged, nudged and turned, added and
  * removed, spacing problems are outlined on the floor, and a card under it
  * changes the chosen item or, with none chosen, the room. Every change goes
  * through the arrange controller, which draws it at once, saves it and keeps
@@ -226,9 +239,10 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
   const [moving, setMoving] = createSignal<Moving | null>(null);
   const [lifted, setLifted] = createSignal<string | null>(null);
   const [settling, setSettling] = createSignal<string | null>(null);
+  const isMoving = createSelected(() => moving()?.id ?? null);
+  const isSettling = createSelected(settling);
   const [arriving, setArriving] = createSignal<ReadonlySet<string>>(new Set());
   const [dragging, setDragging] = createSignal(false);
-  const hatch = createUniqueId();
   let shownKey: string | undefined;
   createEffect(
     () => props.planKey,
@@ -316,12 +330,20 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
     };
   });
 
-  const canArrange = () => props.arrange !== undefined && width() >= NARROW_PANEL_PX;
+  const [device, setDevice] = createSignal(arrangeableDevice());
+  onSettled(() => {
+    if (typeof matchMedia !== "function") return;
+    const fine = matchMedia(FINE_POINTER);
+    const read = () => setDevice(arrangeableDevice());
+    fine.addEventListener("change", read);
+    return () => fine.removeEventListener("change", read);
+  });
+  const canArrange = () => props.arrange !== undefined && device();
   const arranging = () => canArrange() && props.arrange?.mode === "arrange";
   createEffect(
-    () => props.arrange?.mode === "arrange" && width() > 0 && width() < NARROW_PANEL_PX,
-    (narrow) => {
-      if (narrow) props.arrange?.setMode("seat");
+    () => props.arrange?.mode === "arrange" && !device(),
+    (phone) => {
+      if (phone) props.arrange?.setMode("seat");
     },
   );
 
@@ -362,19 +384,18 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
   const guestsOf = (id: string) => props.guestsAt.get(id) ?? NOBODY;
   const storedPlace = (id: string) =>
     drawing().layout.at.get(id) ?? { x: drawing().room.w / 2, y: drawing().room.h / 2 };
+  const movingNow = (id: string) => (isMoving(id) ? moving() : null);
   const placeOf = (id: string) => {
-    const now = moving();
-    return now && now.id === id ? { x: now.x, y: now.y } : storedPlace(id);
+    const now = movingNow(id);
+    return now ? { x: now.x, y: now.y } : storedPlace(id);
   };
   const shownTable = (table: SeatingTable): SeatingTable => {
-    const now = moving();
-    return now && now.id === table.id ? { ...table, rotation: now.rotation } : table;
+    const now = movingNow(table.id);
+    return now ? { ...table, rotation: now.rotation } : table;
   };
   const shownFeature = (feature: SeatingFeature): SeatingFeature => {
-    const now = moving();
-    return now && now.id === feature.id
-      ? { ...feature, xCm: now.x, yCm: now.y, rotation: now.rotation }
-      : feature;
+    const now = movingNow(feature.id);
+    return now ? { ...feature, xCm: now.x, yCm: now.y, rotation: now.rotation } : feature;
   };
 
   const floor = createMemo(() => {
@@ -432,6 +453,7 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
 
   const box = () => (arranging() ? arrangeBox() : floor());
   const scale = createMemo(() => floorScale(width(), cap(), box(), drawing().room));
+  const hatchStep = () => 9 / (scale() ?? 1);
   const named = createMemo(() =>
     arranging()
       ? []
@@ -452,24 +474,33 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
 
   const arrangeFlags = createMemo(() => {
     if (!arranging()) return [];
+    const rest = drawing().flags;
     const now = moving();
+    if (!now) return rest;
     const room = drawing().room;
-    const at = now ? dragTo({ x: now.x, y: now.y }, room) : null;
+    const at = dragTo({ x: now.x, y: now.y }, room);
     const tables = props.tables.map((t) =>
-      now && at && now.id === t.id ? { ...t, xCm: at.x, yCm: at.y, rotation: now.rotation } : t,
+      now.id === t.id ? { ...t, xCm: at.x, yCm: at.y, rotation: now.rotation } : t,
     );
     const features = props.features.map((f) =>
-      now && at && now.id === f.id ? { ...f, xCm: at.x, yCm: at.y, rotation: now.rotation } : f,
+      now.id === f.id ? { ...f, xCm: at.x, yCm: at.y, rotation: now.rotation } : f,
     );
-    return spacingFlags(room, tables, features);
+    return [
+      ...rest.filter((flag) => !flag.ids.includes(now.id)),
+      ...spacingFlags(room, tables, features, now.id),
+    ];
   });
-  const flagOf = createMemo(() => flaggedIds(arrangeFlags()));
+  const flagOf = createProjection<Record<string, "clash" | "walkway">>((draft) => {
+    const next = flaggedIds(arrangeFlags());
+    for (const id of Object.keys(draft)) if (!next.has(id)) delete draft[id];
+    for (const [id, kind] of next) if (draft[id] !== kind) draft[id] = kind;
+  }, {});
   const shownFlags = createMemo(() => (arranging() ? arrangeFlags() : drawing().flags));
   const flagList = createMemo(() => flagLines(shownFlags()));
 
   const currentPlace = (id: string): Moving => {
-    const now = moving();
-    if (now && now.id === id) return now;
+    const now = movingNow(id);
+    if (now) return now;
     const table = tableById().get(id);
     if (table) return { id, ...storedPlace(id), rotation: table.rotation };
     const feature = featureById().get(id);
@@ -485,10 +516,11 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
     if (!arranging()) return undefined;
     const place = currentPlace(id);
     return {
-      flag: flagOf().get(id) ?? null,
-      hatch,
+      flag: flagOf[id] ?? null,
+      hatchStep: hatchStep(),
+      rotation: place.rotation,
       transform: `translate(${place.x}px, ${place.y}px) rotate(${place.rotation}deg)`,
-      settling: settling() === id,
+      settling: isSettling(id),
     };
   };
 
@@ -526,20 +558,6 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
     features: [...props.features],
   });
 
-  const pinnedSnapshot = (): Snapshot => {
-    const { layout } = drawing();
-    const noSpotIds = new Set(layout.noSpot);
-    return {
-      ...snapshot(),
-      tables: props.tables.map((t) => {
-        const at = layout.at.get(t.id);
-        return layout.auto.has(t.id) && !noSpotIds.has(t.id) && at
-          ? { ...t, xCm: at.x, yCm: at.y }
-          : t;
-      }),
-    };
-  };
-
   const withItem = (base: Snapshot, id: string, change: ItemChange): Snapshot => ({
     ...base,
     tables: base.tables.map((t) =>
@@ -571,11 +589,7 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
     if (!arrange) return;
     const diff = layoutDiff(snapshot(), withItem(snapshot(), id, change));
     if (!diff) return;
-    void arrange.controller.commit(diff, label, key);
-    const after = withItem(pinnedSnapshot(), id, change);
-    arrange.say(
-      `${words}${problemWords(spacingFlags(drawing().room, after.tables, after.features))}`,
-    );
+    void arrange.controller.commit(diff, label, key, words);
   }
 
   let keys: { id: string; timer: ReturnType<typeof setTimeout> } | null = null;
@@ -607,6 +621,7 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
   }
 
   function keyMove(next: Moving) {
+    unsettle();
     if (keys && keys.id !== next.id) flushKeys();
     if (keys) clearTimeout(keys.timer);
     setMoving(next);
@@ -630,10 +645,17 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
   };
 
   let settleTimer: ReturnType<typeof setTimeout> | undefined;
+  const settled = (id: string) => setSettling((now) => (now === id ? null : now));
   function settle(id: string) {
     clearTimeout(settleTimer);
     setSettling(id);
-    settleTimer = setTimeout(() => setSettling((now) => (now === id ? null : now)), SETTLE_MS);
+    flush();
+    const el = svg?.querySelector(`[data-item="${CSS.escape(id)}"]`);
+    settleTimer = setTimeout(() => settled(id), transitionMs(el));
+  }
+  function unsettle() {
+    clearTimeout(settleTimer);
+    setSettling(null);
   }
 
   function endDrag(cancel: boolean) {
@@ -663,6 +685,7 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
     if (!arranging() || event.button !== 0 || drag) return;
     const el = (event.target as Element).closest<SVGGElement>("[data-item]");
     flushKeys();
+    unsettle();
     if (!el) {
       setSelected(null);
       return;
@@ -773,6 +796,7 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
       if (!which || !arrange) return;
       event.preventDefault();
       flushKeys();
+      unsettle();
       void (which === "undo" ? arrange.controller.undo() : arrange.controller.redo());
     };
     document.addEventListener("keydown", onKey, true);
@@ -871,13 +895,11 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
     const arrange = props.arrange;
     if (!arrange) return;
     flushKeys();
-    const change = roomChange(snapshot(), drawing().layout, to);
     const next = roomSize(to);
     const words = next.real
       ? `The room is ${metres(next.w)} × ${metres(next.h)}.`
       : `The room is ${to.ratio}, not to scale.`;
-    void arrange.controller.commit(change, words.slice(0, -1), "room");
-    arrange.say(words);
+    void arrange.controller.changeRoom(to, words.slice(0, -1), words);
   };
 
   const onKeyDown: JSX.EventHandler<HTMLDivElement, KeyboardEvent> = (event) => {
@@ -923,10 +945,12 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
               onAddMany={addMany}
               onUndo={() => {
                 flushKeys();
+                unsettle();
                 void arrange().controller.undo();
               }}
               onRedo={() => {
                 flushKeys();
+                unsettle();
                 void arrange().controller.redo();
               }}
             />
@@ -945,7 +969,6 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
             {(pxPerCm) => {
               const view = () => box();
               const font = (cm: number) => Math.max(cm, LABEL_MIN_PX / pxPerCm());
-              const hatchStep = () => 9 / pxPerCm();
               const gridLines = createMemo(() => {
                 const room = drawing().room;
                 const xs: number[] = [];
@@ -990,27 +1013,6 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
                   }}
                   onKeyDown={onSvgKeyDown}
                 >
-                  <Show when={arranging()}>
-                    <defs>
-                      <pattern
-                        id={hatch}
-                        width={hatchStep()}
-                        height={hatchStep()}
-                        patternUnits="userSpaceOnUse"
-                        patternTransform="rotate(45)"
-                      >
-                        <rect width={hatchStep()} height={hatchStep()} class={HATCH_FILL} />
-                        <line
-                          x1="0"
-                          y1="0"
-                          x2="0"
-                          y2={hatchStep()}
-                          class="stroke-(--floor-flag)"
-                          stroke-width={2.4 / pxPerCm()}
-                        />
-                      </pattern>
-                    </defs>
-                  </Show>
                   <rect
                     x="0"
                     y="0"
@@ -1060,6 +1062,9 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
                             data-lifted={lifted() === id ? "" : undefined}
                             data-arriving={arriving().has(id) ? "" : undefined}
                             onAnimationEnd={() => arrived(id)}
+                            onTransitionEnd={(event) => {
+                              if (event.propertyName === "transform") settled(id);
+                            }}
                           >
                             <FloorFeature
                               feature={shownFeature(feature())}
@@ -1083,6 +1088,9 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
                             data-lifted={lifted() === id ? "" : undefined}
                             data-arriving={arriving().has(id) ? "" : undefined}
                             onAnimationEnd={() => arrived(id)}
+                            onTransitionEnd={(event) => {
+                              if (event.propertyName === "transform") settled(id);
+                            }}
                           >
                             <FloorTable
                               table={shownTable(table())}
@@ -1219,8 +1227,6 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
     </div>
   );
 }
-
-const HATCH_FILL = "fill-[color-mix(in_oklab,var(--floor-flag)_12%,transparent)]";
 
 function SpacingKey(props: { real: boolean }): JSX.Element {
   const keyHatch = createUniqueId();

@@ -2,7 +2,7 @@ import Button from "@cire/ui/button";
 import { cardClass } from "@cire/ui/card";
 import Eyebrow from "@cire/ui/eyebrow";
 import SegmentedTabs from "@cire/ui/segmented-tabs";
-import { Field } from "@shared/ui/ui/field";
+import { Field, Fieldset } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Switch } from "@shared/ui/ui/switch";
 import type { JSX } from "@solidjs/web";
@@ -20,6 +20,7 @@ import {
   MAX_TABLE_CAPACITY,
   MIN_FEATURE_CM,
   MIN_ROOM_CM,
+  ROOM_RATIOS,
   TURN_DEG,
 } from "../../lib/seating-arrange";
 import { roomSize } from "../../lib/seating-floor";
@@ -36,8 +37,6 @@ const KIND_LABEL = {
   top: "Top table",
 } as const satisfies Record<SeatingTableKind, string>;
 
-const RATIOS = ["1:1", "4:3", "3:2", "16:9", "2:1"] as const;
-
 const metres = (cm: number) => String(Number((cm / 100).toFixed(2)));
 
 function centimetres(raw: string, low: number, high: number): number | null {
@@ -46,7 +45,7 @@ function centimetres(raw: string, low: number, high: number): number | null {
   return Math.min(high, Math.max(low, Math.round(m * 100)));
 }
 
-const NOTE = "font-body text-text-muted text-ui-xs leading-ui-normal";
+const HINT = "font-body text-text-muted text-ui-xs leading-ui-normal";
 
 function Stepper(props: {
   label: string;
@@ -54,20 +53,11 @@ function Stepper(props: {
   less: { label: string; icon: JSX.Element; disabled?: boolean; onClick: () => void };
   more: { label: string; icon: JSX.Element; disabled?: boolean; onClick: () => void };
 }): JSX.Element {
-  const id = createUniqueId();
   const button =
-    "text-text-muted hover:text-gold-ink grid h-8 w-9 place-items-center rounded-ui-pill outline-none transition-[color,scale] duration-(--dur-fast) ease-(--ease-out) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus enabled:active:scale-94 disabled:cursor-default disabled:opacity-35 motion-reduce:transition-none";
+    "text-text-muted hover:text-gold-ink grid h-8 w-9 place-items-center rounded-ui-pill outline-none transition-[color,scale] duration-(--dur-fast) ease-(--ease-out) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus motion-safe:enabled:active:scale-97 disabled:cursor-default disabled:opacity-40";
   return (
-    <div class="flex flex-col gap-1.5">
-      <span id={id} class="font-body text-text-muted text-ui-xs tracking-ui-wider uppercase">
-        {props.label}
-      </span>
-      <div
-        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a fieldset's legend cannot sit above a pill row in flex; the group is named by the label above it
-        role="group"
-        aria-labelledby={id}
-        class="border-border-strong rounded-ui-pill flex h-8.5 w-max items-center border bg-(--pill-ground)"
-      >
+    <Fieldset legend={props.label}>
+      <div class="border-border rounded-ui-pill flex h-8.5 w-max items-center border bg-(--pill-ground)">
         <button
           type="button"
           class={button}
@@ -90,7 +80,7 @@ function Stepper(props: {
           {props.more.icon}
         </button>
       </div>
-    </div>
+    </Fieldset>
   );
 }
 
@@ -148,12 +138,12 @@ function TurnRow(props: { rotation: number; onTurn: (by: number) => void }): JSX
       value={`${props.rotation}°`}
       less={{
         label: `Turn left ${TURN_DEG}°`,
-        icon: <RotateCcw aria-hidden="true" strokeWidth={2} class="size-3.75" />,
+        icon: <RotateCcw aria-hidden="true" strokeWidth={1.75} class="size-3.75" />,
         onClick: () => props.onTurn(-TURN_DEG),
       }}
       more={{
         label: `Turn right ${TURN_DEG}°`,
-        icon: <RotateCw aria-hidden="true" strokeWidth={2} class="size-3.75" />,
+        icon: <RotateCw aria-hidden="true" strokeWidth={1.75} class="size-3.75" />,
         onClick: () => props.onTurn(TURN_DEG),
       }}
     />
@@ -264,18 +254,18 @@ export default function FloorInspector(props: {
                     value={String(table().capacity)}
                     less={{
                       label: "One chair fewer",
-                      icon: <Minus aria-hidden="true" strokeWidth={2.2} class="size-3.75" />,
+                      icon: <Minus aria-hidden="true" strokeWidth={1.75} class="size-3.75" />,
                       disabled: full() || table().capacity <= 1,
                       onClick: () => void saveTable(table(), { capacity: table().capacity - 1 }),
                     }}
                     more={{
                       label: "One chair more",
-                      icon: <Plus aria-hidden="true" strokeWidth={2.2} class="size-3.75" />,
+                      icon: <Plus aria-hidden="true" strokeWidth={1.75} class="size-3.75" />,
                       disabled: table().capacity >= MAX_TABLE_CAPACITY,
                       onClick: () => void saveTable(table(), { capacity: table().capacity + 1 }),
                     }}
                   />
-                  <p class={NOTE} data-numeric>
+                  <p class={HINT} data-numeric>
                     {`${chosen().seated} of ${table().capacity} chairs taken.${full() ? " Move someone before removing one." : ""}`}
                   </p>
                 </div>
@@ -345,15 +335,12 @@ export default function FloorInspector(props: {
             when={real()}
             fallback={
               <>
-                <div class="flex flex-col gap-1.5">
-                  <span class="font-body text-text-muted text-ui-xs tracking-ui-wider uppercase">
-                    Shape
-                  </span>
+                <Fieldset legend="Shape">
                   <SegmentedTabs
                     semantics="radio"
                     label="Room shape"
                     value={props.room.ratio}
-                    items={RATIOS.map((ratio) => ({ value: ratio, label: ratio }))}
+                    items={ROOM_RATIOS.map((ratio) => ({ value: ratio, label: ratio }))}
                     onChange={(ratio) => {
                       if (ratio !== props.room.ratio) {
                         props.onRoom({ ratio, widthCm: null, lengthCm: null });
@@ -362,8 +349,8 @@ export default function FloorInspector(props: {
                     class="max-w-full"
                     scroll
                   />
-                </div>
-                <p class={NOTE}>
+                </Fieldset>
+                <p class={HINT}>
                   Not to scale. Turn on Real size to check that tables fit and leave room to walk.
                 </p>
               </>
@@ -387,12 +374,12 @@ export default function FloorInspector(props: {
                 onSave={(lengthCm) => props.onRoom({ ...props.room, lengthCm })}
               />
             </div>
-            <p class={NOTE}>
+            <p class={HINT}>
               Drawn to scale. Chairs take 45 cm from a table's edge, and the plan asks for 1 m to
               walk between chair backs.
             </p>
           </Show>
-          <p class={NOTE}>Choose a table or anything in the room to change it.</p>
+          <p class={HINT}>Choose a table or anything in the room to change it.</p>
         </Match>
       </Choose>
     </section>

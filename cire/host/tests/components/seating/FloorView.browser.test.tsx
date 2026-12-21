@@ -28,17 +28,14 @@ import {
 import { SNAP_CM } from "../../../src/lib/seating-arrange";
 import {
   chairPositions,
-  flaggedIds,
   HEIGHT_CAP_PX,
   HEIGHT_CAP_SHARE,
   LABEL_MIN_PX,
   MIN_PX_PER_M,
-  roomSize,
   SEAT_R_CM,
-  spacingFlags,
   tableBody,
 } from "../../../src/lib/seating-floor";
-import { over } from "../../test-support/painted";
+import { backdrop, over } from "../../test-support/painted";
 
 const ARTIFACTS = "../../../.vitest/attachments/seating";
 const THEMES = ["light", "dark"] as const;
@@ -960,12 +957,8 @@ describe("Arrange room in Chromium", () => {
 
   it("outlines a clash hatched and solid and a walkway problem dashed, in --warn light and --warn-mark dark", async () => {
     await page.viewport(1280, 1500);
-    const room = roomSize(REAL);
-    const flags = flaggedIds(spacingFlags(room, ARRANGED.tables, ARRANGED.features));
-    const clash = [...flags].filter(([, f]) => f === "clash").map(([id]) => id);
-    const walkway = [...flags].filter(([, f]) => f === "walkway").map(([id]) => id);
-    expect(clash.length).toBeGreaterThan(0);
-    expect(walkway.length).toBeGreaterThan(0);
+    const clash = ["Long", "f_dance"];
+    const walkway = ["Table 1", "Table 2"];
 
     renderArrange(ARRANGED);
     await userEvent.click(await screen.findByRole("radio", { name: "Arrange room" }));
@@ -982,7 +975,7 @@ describe("Arrange room in Chromium", () => {
         ),
       );
       for (const id of clash) {
-        const shape = outline(id)!.firstElementChild as SVGElement;
+        const shape = outline(id)!.lastElementChild as SVGElement;
         expect(outline(id)!.dataset.footprint).toBe("clash");
         const style = getComputedStyle(shape);
         expect(style.fill).toMatch(/^url\(/);
@@ -991,16 +984,102 @@ describe("Arrange room in Chromium", () => {
         expect(rgbOf(style.stroke)).toEqual(ink);
       }
       for (const id of walkway) {
-        const shape = outline(id)!.firstElementChild as SVGElement;
+        const shape = outline(id)!.lastElementChild as SVGElement;
         expect(outline(id)!.dataset.footprint).toBe("walkway");
         const style = getComputedStyle(shape);
         expect(style.fill).toBe("none");
         expect(style.strokeDasharray.replace(/px/g, "")).toMatch(/^6,? 4$/);
         expect(rgbOf(style.stroke)).toEqual(ink);
       }
-      const pattern = svg.querySelector("pattern")!;
+      const pattern = svg.querySelector("[data-footprint] pattern")!;
       expect(rgbOf(getComputedStyle(pattern.querySelector("line")!).stroke)).toEqual(ink);
+      const dance = [...svg.querySelector('[data-item="f_dance"]')!.children];
+      const face = dance.findIndex((c) => c.tagName === "rect" && c.getAttribute("rx") === "4");
+      expect(face).toBeGreaterThan(-1);
+      expect(dance.findIndex((c) => c.hasAttribute("data-footprint"))).toBeGreaterThan(face);
       await page.screenshot({ path: `${ARTIFACTS}/arrange-outlines-${name}.png` });
     }
+  });
+
+  it("holds DESIGN.md's --floor-flag contrast on the floor, and 3:1 on a clash's wash, in both themes", async () => {
+    await page.viewport(1280, 1500);
+    renderArrange(ARRANGED);
+    await userEvent.click(await screen.findByRole("radio", { name: "Arrange room" }));
+    await screen.findByRole("button", { name: "Undo" });
+    const svg = floorSvg() as unknown as SVGSVGElement;
+    const want = { light: 4.98, dark: 10.44 };
+    for (const name of THEMES) {
+      await theme(name);
+      const ground = svg.querySelector(".fill-surface-sunk")!;
+      const floor = over(getComputedStyle(ground).fill, backdrop(frame()));
+      const outline = svg.querySelector('[data-item="Long"] > [data-footprint="clash"]')!;
+      const flag = over(getComputedStyle(outline.lastElementChild!).stroke, floor);
+      const wash = over(getComputedStyle(outline.querySelector("pattern rect")!).fill, floor);
+      expect(Math.abs(contrastRatio(flag, floor)! - want[name])).toBeLessThan(0.1);
+      expect(contrastRatio(flag, wash)!).toBeGreaterThanOrEqual(WCAG_UI_MIN);
+    }
+  });
+
+  it("names each Add group by its caption, and keeps a focused row's 2px outline under forced colours", async () => {
+    await page.viewport(1280, 1500);
+    renderArrange(ARRANGED);
+    await userEvent.click(await screen.findByRole("radio", { name: "Arrange room" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Add" }));
+    for (const name of ["Tables", "Room", "Several at once"]) {
+      expect(screen.getByRole("group", { name })).toBeTruthy();
+    }
+    await cdp().send("Emulation.setEmulatedMedia", {
+      features: [{ name: "forced-colors", value: "active" }],
+    });
+    onTestFinished(async () => {
+      await cdp().send("Emulation.setEmulatedMedia", { features: [] });
+    });
+    const row = screen.getByRole("button", { name: /Long table/ });
+    row.focus();
+    await userEvent.keyboard("{ArrowDown}{ArrowUp}");
+    const focused = document.activeElement as HTMLElement;
+    expect(focused.matches("[data-add]:focus-visible")).toBe(true);
+    const style = getComputedStyle(focused);
+    expect([style.outlineStyle, style.outlineWidth]).toEqual(["solid", "2px"]);
+    expect(focused.hasAttribute("data-highlighted")).toBe(true);
+    await page.screenshot({ path: `${ARTIFACTS}/arrange-add-forced-colors.png` });
+  });
+
+  it("puts a dragged table back on Escape without a save, and undoes a drop with Ctrl+Z", async () => {
+    await page.viewport(1280, 1500);
+    const writes = renderArrange(ARRANGED);
+    await userEvent.click(await screen.findByRole("radio", { name: "Arrange room" }));
+    await screen.findByRole("button", { name: "Undo" });
+    const svg = floorSvg() as unknown as SVGSVGElement;
+    const from = centreOf(tableButton("Top table"));
+    const start = { x: Math.round(from.x), y: Math.round(from.y) };
+
+    await mouse("mouseMoved", start);
+    await mouse("mousePressed", start);
+    await mouse("mouseMoved", { x: start.x + 8, y: start.y + 4 });
+    await mouse("mouseMoved", { x: start.x + 120, y: start.y + 60 });
+    await aFrame();
+    expect(svg.hasAttribute("data-dragging")).toBe(true);
+    await userEvent.keyboard("{Escape}");
+    await mouse("mouseReleased", { x: start.x + 120, y: start.y + 60 });
+    await screen.findByText("Put Top table back.");
+    await waitFor(() => expect(svg.querySelector("[data-settling]")).toBeNull());
+    const back = centreOf(tableButton("Top table"));
+    expect(Math.abs(back.x - from.x)).toBeLessThan(1.5);
+    expect(Math.abs(back.y - from.y)).toBeLessThan(1.5);
+    expect(writes).toEqual([]);
+
+    await mouse("mouseMoved", start);
+    await mouse("mousePressed", start);
+    await mouse("mouseMoved", { x: start.x + 8, y: start.y + 4 });
+    await mouse("mouseMoved", { x: start.x + 100, y: start.y });
+    await mouse("mouseReleased", { x: start.x + 100, y: start.y });
+    await screen.findByText(/^Moved Top table\./);
+    await userEvent.keyboard("{Control>}z{/Control}");
+    await screen.findByText(/^Undone: Moved Top table\./);
+    expect(svg.querySelector("[data-settling]")).toBeNull();
+    await waitFor(() => expect(writes).toHaveLength(2));
+    const undone = (writes[1]!.body as { tables: Array<{ xCm: number; yCm: number }> }).tables[0]!;
+    expect([undone.xCm, undone.yCm]).toEqual([1400, 300]);
   });
 });

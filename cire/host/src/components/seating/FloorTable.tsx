@@ -1,6 +1,6 @@
 import { dynamic, type JSX } from "@solidjs/web";
 import type { IconNode } from "lucide";
-import { createMemo, For, Show } from "solid-js";
+import { createMemo, createUniqueId, For, Show } from "solid-js";
 
 import { REPLY_GLYPHS, type ReplyGlyph } from "../../lib/reply-glyph-paths";
 import {
@@ -241,26 +241,34 @@ interface FloorTableProps {
 export interface ArrangeLook {
   /** Its worst spacing problem, drawn as its footprint's outline. */
   flag: "clash" | "walkway" | null;
-  /** The id of the floor's hatch pattern, which fills a clash. */
-  hatch: string;
+  /** The hatch's spacing in centimetres: 9px at the floor's scale. */
+  hatchStep: number;
+  /** Its turn, which the hatch takes back so it lies at 45° on the floor. */
+  rotation: number;
   /** Its place as a CSS transform, which can transition. */
   transform: string;
   /** Sliding to where it was dropped or put back. */
   settling: boolean;
 }
 
+/** The 12% wash under a clash's hatch. */
+export const HATCH_FILL = "fill-[color-mix(in_oklab,var(--floor-flag)_12%,transparent)]";
+
 /** An item's footprint outline in Arrange room, or nothing: a clash is
  *  hatched inside a solid line, a walkway problem dashed 6/4, and a selected
- *  item with neither a faint dashed 4/3 line. */
+ *  item with neither a faint dashed 4/3 line. The hatch is the item's own,
+ *  turned against the item so every clash on the floor hatches at 45°. */
 export function FootprintOutline(props: {
   local: Local;
   corner: number;
   look: ArrangeLook;
   selected: boolean;
 }): JSX.Element {
+  const hatch = createUniqueId();
+  const step = () => props.look.hatchStep;
   const paint = () => {
     if (props.look.flag === "clash") {
-      return { class: "stroke-(--floor-flag)", fill: `url(#${props.look.hatch})`, dash: undefined };
+      return { class: "stroke-(--floor-flag)", fill: `url(#${hatch})`, dash: undefined };
     }
     if (props.look.flag === "walkway") {
       return { class: "stroke-(--floor-flag) fill-none", fill: undefined, dash: "6 4" };
@@ -273,6 +281,27 @@ export function FootprintOutline(props: {
     <Show when={paint()}>
       {(look) => (
         <g class="pointer-events-none" data-footprint={props.look.flag ?? "selected"}>
+          <Show when={props.look.flag === "clash"}>
+            <defs>
+              <pattern
+                id={hatch}
+                width={step()}
+                height={step()}
+                patternUnits="userSpaceOnUse"
+                patternTransform={`rotate(${45 - props.look.rotation})`}
+              >
+                <rect width={step()} height={step()} class={HATCH_FILL} />
+                <line
+                  x1="0"
+                  y1="0"
+                  x2="0"
+                  y2={step()}
+                  class="stroke-(--floor-flag)"
+                  stroke-width={step() * (2.4 / 9)}
+                />
+              </pattern>
+            </defs>
+          </Show>
           <Outline
             local={props.local}
             corner={props.corner}

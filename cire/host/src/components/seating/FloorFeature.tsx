@@ -14,7 +14,8 @@ const metres = (cm: number) => String(Number((cm / 100).toFixed(2)));
  * Something in the room that is not a table — a dance floor, a stage, a bar,
  * doors — drawn to its stored size and named. While guests are seated it is a
  * picture. In Arrange room it is a button like a table: it selects it, takes
- * focus with the floor's ring, and can be dragged and moved by key.
+ * focus with the floor's ring, and can be dragged and moved by key. Its
+ * spacing outline lies over its face, so a clash's hatch shows on it.
  */
 export default function FloorFeature(props: {
   feature: SeatingFeature;
@@ -65,26 +66,16 @@ export default function FloorFeature(props: {
       onKeyDown={onKeyDown}
     >
       <Show when={props.arrange}>
-        {(look) => (
-          <>
-            <FootprintOutline
-              local={featureLocal(props.feature)}
-              corner={4}
-              look={look()}
-              selected={selected()}
-            />
-            <rect
-              x={-w() / 2 - gap()}
-              y={-h() / 2 - gap()}
-              width={w() + 2 * gap()}
-              height={h() + 2 * gap()}
-              rx={8 / (props.scale ?? 1)}
-              class="stroke-focus invisible fill-none group-focus-visible/feature:visible"
-              stroke-width="2"
-              vector-effect="non-scaling-stroke"
-            />
-          </>
-        )}
+        <rect
+          x={-w() / 2 - gap()}
+          y={-h() / 2 - gap()}
+          width={w() + 2 * gap()}
+          height={h() + 2 * gap()}
+          rx={8 / (props.scale ?? 1)}
+          class="stroke-focus invisible fill-none group-focus-visible/feature:visible"
+          stroke-width="2"
+          vector-effect="non-scaling-stroke"
+        />
       </Show>
       <Show when={props.feature.kind === "dance"}>
         <defs>
@@ -126,6 +117,16 @@ export default function FloorFeature(props: {
           stroke-width="1"
           vector-effect="non-scaling-stroke"
         />
+      </Show>
+      <Show when={props.arrange}>
+        {(look) => (
+          <FootprintOutline
+            local={featureLocal(props.feature)}
+            corner={4}
+            look={look()}
+            selected={selected()}
+          />
+        )}
       </Show>
       <g
         transform={`${doors() ? `translate(0 ${h() / 2 + LABEL_GAP_CM}) ` : ""}rotate(${-props.feature.rotation})`}

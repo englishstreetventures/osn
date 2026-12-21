@@ -31,11 +31,11 @@ import {
   List as ListNode,
   ListChecks as ListChecksNode,
   Lock as LockNode,
-  Minus as MinusNode,
   LogOut as LogOutNode,
   MailCheck as MailCheckNode,
   MailOpen as MailOpenNode,
   MapPin as MapPinNode,
+  Minus as MinusNode,
   Moon as MoonNode,
   PackageCheck as PackageCheckNode,
   Palette as PaletteNode,
@@ -114,8 +114,8 @@ export const Lock = /* @__PURE__ */ lucideIcon("lock", LockNode);
 export const LogOut = /* @__PURE__ */ lucideIcon("log-out", LogOutNode);
 export const MailCheck = /* @__PURE__ */ lucideIcon("mail-check", MailCheckNode);
 export const MailOpen = /* @__PURE__ */ lucideIcon("mail-open", MailOpenNode);
-export const Minus = /* @__PURE__ */ lucideIcon("minus", MinusNode);
 export const MapPin = /* @__PURE__ */ lucideIcon("map-pin", MapPinNode);
+export const Minus = /* @__PURE__ */ lucideIcon("minus", MinusNode);
 export const Moon = /* @__PURE__ */ lucideIcon("moon", MoonNode);
 export const PackageCheck = /* @__PURE__ */ lucideIcon("package-check", PackageCheckNode);
 export const Palette = /* @__PURE__ */ lucideIcon("palette", PaletteNode);
@@ -129,8 +129,8 @@ export const PencilLine = /* @__PURE__ */ lucideIcon("pencil-line", PencilLineNo
 export const PiggyBank = /* @__PURE__ */ lucideIcon("piggy-bank", PiggyBankNode);
 export const Pin = /* @__PURE__ */ lucideIcon("pin", PinNode);
 export const Plus = /* @__PURE__ */ lucideIcon("plus", PlusNode);
-export const RotateCcw = /* @__PURE__ */ lucideIcon("rotate-ccw", RotateCcwNode);
 export const Redo2 = /* @__PURE__ */ lucideIcon("redo-2", Redo2Node);
+export const RotateCcw = /* @__PURE__ */ lucideIcon("rotate-ccw", RotateCcwNode);
 export const RotateCw = /* @__PURE__ */ lucideIcon("rotate-cw", RotateCwNode);
 export const Rows3 = /* @__PURE__ */ lucideIcon("rows-3", Rows3Node, ["panels-top-bottom"]);
 export const Search = /* @__PURE__ */ lucideIcon("search", SearchNode);

@@ -1,8 +1,10 @@
 import Button from "@cire/ui/button";
+import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
+import { menuLabelClass, menuRowClass, menuSeparatorClass } from "@shared/ui/ui/menu-classes";
 import { Popover, PopoverContent, PopoverTrigger } from "@shared/ui/ui/popover";
 import type { JSX } from "@solidjs/web";
-import { createSignal, createUniqueId, For, onSettled } from "solid-js";
+import { createSignal, For, onSettled } from "solid-js";
 
 import type { SeatingTableKind } from "../../lib/seating-api";
 import {
@@ -89,10 +91,20 @@ function Glyph(props: { kind: AddKind }): JSX.Element {
   );
 }
 
-const ROW =
-  "font-body text-text text-ui-sm flex w-full items-center gap-2.5 rounded-sm px-3 py-2 text-left outline-none transition-ui-colors duration-(--dur-fast) ease-(--ease-out) hover:bg-gold/10 hover:text-gold-ink focus-visible:bg-gold/10 focus-visible:text-gold-ink focus-visible:shadow-[inset_0_0_0_2px_var(--focus)]";
+const ROW = `${menuRowClass("accent")} text-left`;
+const GROUP = menuLabelClass("accent", "eyebrow");
+const RULE = menuSeparatorClass("accent");
 
-const GROUP = "font-body text-text-muted text-ui-xs tracking-ui-wider px-2.5 pt-2 pb-1 uppercase";
+const highlight = {
+  onPointerEnter: (event: PointerEvent) =>
+    (event.currentTarget as HTMLElement).setAttribute("data-highlighted", ""),
+  onPointerLeave: (event: PointerEvent) =>
+    (event.currentTarget as HTMLElement).removeAttribute("data-highlighted"),
+  onFocus: (event: FocusEvent) =>
+    (event.currentTarget as HTMLElement).setAttribute("data-highlighted", ""),
+  onBlur: (event: FocusEvent) =>
+    (event.currentTarget as HTMLElement).removeAttribute("data-highlighted"),
+};
 
 const clampInt = (raw: string, low: number, high: number, fallback: number) => {
   const n = Math.round(Number(raw));
@@ -118,8 +130,6 @@ export default function ArrangeBar(props: {
   const [asked, setAsked] = createSignal("6");
   const [chairs, setChairs] = createSignal("10");
   const [steps, setSteps] = createSignal({ undo: false, redo: false });
-  const countId = createUniqueId();
-  const chairsId = createUniqueId();
   let panel: HTMLDivElement | undefined;
 
   const read = () =>
@@ -160,9 +170,9 @@ export default function ArrangeBar(props: {
     <div class="flex flex-wrap items-center gap-2" data-arrange-bar>
       <Popover open={open()} onOpenChange={(next) => setOpen(next)}>
         <PopoverTrigger render={(attrs) => <Button variant="outline" size="sm" {...attrs} />}>
-          <Plus aria-hidden="true" strokeWidth={2} class="size-3.5" />
+          <Plus aria-hidden="true" strokeWidth={1.75} class="size-3.5" />
           Add
-          <ChevronDown aria-hidden="true" strokeWidth={2} class="size-3" />
+          <ChevronDown aria-hidden="true" strokeWidth={1.75} class="size-3" />
         </PopoverTrigger>
         <PopoverContent
           ref={panel}
@@ -178,69 +188,89 @@ export default function ArrangeBar(props: {
           class="flex w-75 flex-col"
           onKeyDown={onRowKey}
         >
-          <p class={GROUP}>Tables</p>
-          <For each={TABLE_ROWS}>
-            {([kind, label]) => (
-              <button type="button" class={ROW} data-add={kind} onClick={() => add(kind)}>
-                <Glyph kind={kind} />
-                {label}
-              </button>
-            )}
-          </For>
-          <div class="bg-border mx-1 my-1.5 h-px" />
-          <p class={GROUP}>Room</p>
-          <For each={ROOM_ROWS}>
-            {([kind, label]) => (
-              <button type="button" class={ROW} data-add={kind} onClick={() => add(kind)}>
-                <Glyph kind={kind} />
-                {label}
-              </button>
-            )}
-          </For>
-          <div class="bg-border mx-1 my-1.5 h-px" />
-          <p class={GROUP}>Several at once</p>
-          <div class="font-body text-text-muted text-ui-sm flex flex-wrap items-center gap-1.5 px-2.5 pt-1 pb-2">
-            <label for={countId} class="sr-only">
-              How many round tables
-            </label>
-            <Input
-              id={countId}
-              size="form-compact"
-              type="number"
-              min="1"
-              max={String(BULK_MOST)}
-              inputmode="numeric"
-              value={asked()}
-              onInput={(e) => setAsked(e.currentTarget.value)}
-              class="w-14"
-            />
-            <span>rounds of</span>
-            <label for={chairsId} class="sr-only">
-              Chairs at each
-            </label>
-            <Input
-              id={chairsId}
-              size="form-compact"
-              type="number"
-              min="1"
-              max={String(MAX_TABLE_CAPACITY)}
-              inputmode="numeric"
-              value={chairs()}
-              onInput={(e) => setChairs(e.currentTarget.value)}
-              class="w-14"
-            />
-            <Button
-              variant="outline"
-              size="sm"
-              class="ml-auto"
-              aria-disabled={count() === 0 ? "true" : undefined}
-              onClick={addMany}
-            >
-              {count() === 0
-                ? "The plan is full"
-                : `Add ${count()} ${count() === 1 ? "round" : "rounds"} of ${capacity()}`}
-            </Button>
-          </div>
+          <fieldset class="m-0 flex min-w-0 flex-col border-0 p-0">
+            <legend class={GROUP}>Tables</legend>
+            <For each={TABLE_ROWS}>
+              {([kind, label]) => (
+                <button
+                  type="button"
+                  class={ROW}
+                  data-add={kind}
+                  {...highlight}
+                  onClick={() => add(kind)}
+                >
+                  <Glyph kind={kind} />
+                  {label}
+                </button>
+              )}
+            </For>
+          </fieldset>
+          <div class={RULE} />
+          <fieldset class="m-0 flex min-w-0 flex-col border-0 p-0">
+            <legend class={GROUP}>Room</legend>
+            <For each={ROOM_ROWS}>
+              {([kind, label]) => (
+                <button
+                  type="button"
+                  class={ROW}
+                  data-add={kind}
+                  {...highlight}
+                  onClick={() => add(kind)}
+                >
+                  <Glyph kind={kind} />
+                  {label}
+                </button>
+              )}
+            </For>
+          </fieldset>
+          <div class={RULE} />
+          <fieldset class="m-0 flex min-w-0 flex-col border-0 p-0">
+            <legend class={GROUP}>Several at once</legend>
+            <div class="font-body text-text-muted text-ui-sm flex flex-wrap items-center gap-1.5 px-3 pt-1 pb-2">
+              <Field label="How many round tables" labelHidden class="contents">
+                {(field) => (
+                  <Input
+                    {...field}
+                    size="form-compact"
+                    type="number"
+                    min="1"
+                    max={String(BULK_MOST)}
+                    inputmode="numeric"
+                    value={asked()}
+                    onInput={(e) => setAsked(e.currentTarget.value)}
+                    class="w-14"
+                  />
+                )}
+              </Field>
+              <span>rounds of</span>
+              <Field label="Chairs at each" labelHidden class="contents">
+                {(field) => (
+                  <Input
+                    {...field}
+                    size="form-compact"
+                    type="number"
+                    min="1"
+                    max={String(MAX_TABLE_CAPACITY)}
+                    inputmode="numeric"
+                    value={chairs()}
+                    onInput={(e) => setChairs(e.currentTarget.value)}
+                    class="w-14"
+                  />
+                )}
+              </Field>
+              <Button
+                variant="outline"
+                size="sm"
+                class="ml-auto"
+                aria-disabled={count() === 0 ? "true" : undefined}
+                onClick={addMany}
+              >
+                {count() === 0
+                  ? "The plan is full"
+                  : `Add ${count()} ${count() === 1 ? "round" : "rounds"} of ${capacity()}`}
+              </Button>
+            </div>
+          </fieldset>
         </PopoverContent>
       </Popover>
       <span class="bg-border mx-0.5 h-4.5 w-px" aria-hidden="true" />
@@ -252,7 +282,7 @@ export default function ArrangeBar(props: {
         disabled={!steps().undo}
         onClick={() => props.onUndo()}
       >
-        <Undo2 aria-hidden="true" strokeWidth={2} class="size-3.5" />
+        <Undo2 aria-hidden="true" strokeWidth={1.75} class="size-3.5" />
       </IconButton>
       <IconButton
         variant="bar"
@@ -262,7 +292,7 @@ export default function ArrangeBar(props: {
         disabled={!steps().redo}
         onClick={() => props.onRedo()}
       >
-        <Redo2 aria-hidden="true" strokeWidth={2} class="size-3.5" />
+        <Redo2 aria-hidden="true" strokeWidth={1.75} class="size-3.5" />
       </IconButton>
     </div>
   );

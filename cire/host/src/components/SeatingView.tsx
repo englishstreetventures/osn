@@ -48,6 +48,7 @@ import { ensureEventsLoaded, type EventRow, eventsAccessor } from "../lib/events
 import { FIELD_BAR_CLASS } from "../lib/form-field";
 import { downloadLockedExport, SEATING_VENUE_FILE } from "../lib/locked-exports";
 import {
+  LAYOUT_BUDGET_WORDS,
   byChair,
   chairLabel,
   copyName,
@@ -71,7 +72,7 @@ import {
   unseatedMessage,
   seatingApi,
 } from "../lib/seating-api";
-import { createArrangeController } from "../lib/seating-arrange-controller";
+import type { ArrangeController } from "../lib/seating-arrange-controller";
 import { swapSeatingView } from "../lib/seating-swap";
 import { sameButOrder } from "../lib/sortable-rows";
 import { haptic } from "../lib/touch-feedback";
@@ -172,38 +173,50 @@ export default function SeatingView(props: SeatingViewProps) {
     },
   );
 
-  const arrange = createArrangeController({
-    api: {
-      saveLayout: async (planId, change) => {
-        await seatingApi.saveLayout(authFetch, props.weddingId, planId, change);
+  const [arrangeController, setArrangeController] = createSignal<ArrangeController | null>(null);
+  const startArranging = async () => {
+    const { createArrangeController } = await import("../lib/seating-arrange-controller");
+    const controller = createArrangeController({
+      api: {
+        saveLayout: async (planId, change) => {
+          await seatingApi.saveLayout(authFetch, props.weddingId, planId, change);
+        },
+        createTable: async (planId, spec) => {
+          const id = eventId() ?? "";
+          const { table } = await seatingApi.createTable(
+            authFetch,
+            props.weddingId,
+            { eventId: id, planId },
+            spec,
+          );
+          return table;
+        },
+        createTables: (planId, specs) =>
+          seatingApi.createTables(authFetch, props.weddingId, planId, specs),
+        deleteTable: async (tableId, options) => {
+          await seatingApi.deleteTable(authFetch, props.weddingId, tableId, options);
+        },
+        deleteTables: (planId, ids) =>
+          seatingApi.deleteTables(authFetch, props.weddingId, planId, ids),
+        createFeature: async (planId, spec) =>
+          (await seatingApi.createFeature(authFetch, props.weddingId, planId, spec)).feature,
+        deleteFeature: async (featureId) => {
+          await seatingApi.deleteFeature(authFetch, props.weddingId, featureId);
+        },
       },
-      createTable: async (planId, spec) => {
-        const id = eventId() ?? "";
-        const { table } = await seatingApi.createTable(
-          authFetch,
-          props.weddingId,
-          { eventId: id, planId },
-          spec,
-        );
-        return table;
+      chart,
+      setChart: (next) => {
+        setChart((now) => (now ? next(now) : now));
+        flush();
       },
-      deleteTable: async (tableId, options) => {
-        await seatingApi.deleteTable(authFetch, props.weddingId, tableId, options);
+      say: (text) => say(text),
+      reload: async () => {
+        const id = eventId();
+        if (id) await load(id, chart()?.planId ?? null);
       },
-      createFeature: async (planId, spec) =>
-        (await seatingApi.createFeature(authFetch, props.weddingId, planId, spec)).feature,
-      deleteFeature: async (featureId) => {
-        await seatingApi.deleteFeature(authFetch, props.weddingId, featureId);
-      },
-    },
-    chart,
-    setChart: (next) => setChart((now) => (now ? next(now) : now)),
-    say: (text) => say(text),
-    reload: async () => {
-      const id = eventId();
-      if (id) await load(id, chart()?.planId ?? null);
-    },
-  });
+    });
+    setArrangeController(() => controller);
+  };
   const [floorMode, setFloorMode] = createSignal<FloorMode>("seat");
 
   let loadGeneration = 0;
@@ -214,7 +227,7 @@ export default function SeatingView(props: SeatingViewProps) {
     try {
       const next = await seatingApi.chart(authFetch, props.weddingId, id, planId);
       if (generation === loadGeneration) {
-        arrange.reset();
+        arrangeController()?.reset();
         setChart(next);
       }
       return true;
@@ -224,7 +237,7 @@ export default function SeatingView(props: SeatingViewProps) {
     }
   };
   createEffect(eventId, (id) => {
-    arrange.reset();
+    untrack(arrangeController)?.reset();
     setChart(null);
     if (id) void load(id);
   });
@@ -259,6 +272,15 @@ export default function SeatingView(props: SeatingViewProps) {
   const asked = (): SeatingViewName => props.view ?? "list";
   const [shown, setShown] = createSignal<SeatingViewName>(untrack(asked));
   const floor = () => shown() === "floor";
+  let arrangeAsked = false;
+  createEffect(
+    () => props.canEdit && floor(),
+    (wanted) => {
+      if (!wanted || arrangeAsked) return;
+      arrangeAsked = true;
+      void startArranging();
+    },
+  );
   async function showView(next: SeatingViewName) {
     await (next === "floor" ? FloorView.preload().catch(() => undefined) : undefined);
     if (asked() !== next || shown() === next) return;
@@ -369,7 +391,9 @@ export default function SeatingView(props: SeatingViewProps) {
       say(
         err instanceof SeatingRequestError && err.code === "table_limit"
           ? "This plan already has as many tables as it can hold."
-          : "Could not add that table.",
+          : err instanceof SeatingRequestError && err.code === "layout_budget"
+            ? LAYOUT_BUDGET_WORDS
+            : "Could not add that table.",
       );
     }
   }
@@ -423,7 +447,7 @@ export default function SeatingView(props: SeatingViewProps) {
       });
       if (eventId() !== id) return;
       ++loadGeneration;
-      arrange.reset();
+      arrangeController()?.reset();
       setChart({
         ...now,
         plans: [...now.plans, plan],
@@ -612,8 +636,9 @@ export default function SeatingView(props: SeatingViewProps) {
   const [deleting, setDeleting] = createSignal<SeatingTable | null>(null);
 
   async function deleteTable(table: SeatingTable) {
+    const empty = seatedCount(table.id) === 0;
     try {
-      await seatingApi.deleteTable(authFetch, props.weddingId, table.id);
+      await seatingApi.deleteTable(authFetch, props.weddingId, table.id, { ifEmpty: empty });
       setChart((now) =>
         now
           ? {
@@ -625,12 +650,19 @@ export default function SeatingView(props: SeatingViewProps) {
             }
           : now,
       );
-      arrange.tableDeleted(table.id);
+      arrangeController()?.tableDeleted(table.id);
       haptic("commit");
       say(`${table.name} deleted.`);
-    } catch {
+    } catch (err) {
       haptic("reject");
-      say(`Could not delete ${table.name}.`);
+      const code = err instanceof SeatingRequestError ? err.code : null;
+      if (code === "table_not_empty") {
+        const id = eventId();
+        if (id) await load(id, chart()?.planId ?? null);
+        say(`${table.name} has guests now, so it stays.`);
+        return;
+      }
+      say(code === "layout_budget" ? LAYOUT_BUDGET_WORDS : `Could not delete ${table.name}.`);
     }
   }
 
@@ -653,19 +685,20 @@ export default function SeatingView(props: SeatingViewProps) {
     }
   }
 
-  const floorArrange = createMemo((): FloorArrange | undefined =>
-    props.canEdit && chart()?.planId
+  const floorArrange = createMemo((): FloorArrange | undefined => {
+    const controller = arrangeController();
+    return props.canEdit && chart()?.planId && controller
       ? {
           mode: floorMode(),
           setMode: setFloorMode,
-          controller: arrange,
+          controller,
           deleteTable: (table) => setDeleting(table),
           saveTable,
           renameFeature: (feature, name) => void renameFeature(feature, name),
           say,
         }
-      : undefined,
-  );
+      : undefined;
+  });
 
   const shownRoom = (): SeatingRoom => shownPlan()?.room ?? DEFAULT_ROOM;
   const tablesShown = () => tables().length > 0 || (floor() && floorArrange() !== undefined);

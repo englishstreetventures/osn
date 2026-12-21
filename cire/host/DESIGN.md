@@ -2566,7 +2566,9 @@ list sheet.
   - the 1 m grid fades in to half strength on `--dur-fast` while an item is
     dragged, and out when it drops; it is not drawn at rest;
   - a dropped item settles on the 25 cm grid, and one put back (Escape, a
-    cancelled pointer) slides home, on `--dur-base` with `--ease-out`;
+    cancelled pointer) slides home, on `--dur-base` with `--ease-out`; the
+    settle ends when its transition does, and a nudge, a turn, an undo, a redo
+    or a new drag stops it at once, so a change made just after a drop jumps;
   - a new table or feature scales in from 0.96 with a fade, on `--dur-base`
     with `--ease-out`.
 
@@ -2576,9 +2578,13 @@ list sheet.
 
 #### Arrange room
 
-Editors only, on a plan, and only while the floor's frame is at least 480px
-wide (the owner's choice, 2026-12-19: "Seat / Arrange switch"); on a phone, or
-for a viewer, the floor is Seat guests alone and the switch is not drawn.
+Editors only, on a plan, and only on a device that can arrange: one with a
+fine pointer (`(any-pointer: fine)`), or a screen whose short side is at least
+480px (the owner's choices, 2026-12-19: "Seat / Arrange switch", and
+2026-12-21: "Gate on device"). Browser zoom changes neither, so a zoomed
+desktop keeps Arrange room and its floor scrolls both ways in its frame at
+30px a metre or more. On a touch-first phone, or for a viewer, the floor is
+Seat guests alone and the switch is not drawn.
 
 - **Switch.** `SegmentedTabs` with radio semantics, "Seat guests" and
   "Arrange room", above the floor's card, left-aligned. Seat guests after a
@@ -2588,12 +2594,22 @@ for a viewer, the floor is Seat guests alone and the switch is not drawn.
   chevron opening the accent `Popover` (`menu-pop`): Tables (round, long,
   top), Room (dance floor, stage, bar, doors), each a row with a 20px line
   glyph, then "Several at once": "[N] rounds of [C]" in two `form-compact`
-  number fields and an outline button, "Add N rounds of C", which reads "The
-  plan is full" at 100 tables. Arrow keys move between rows. Then a 1px rule
-  and Undo and Redo as `bar` icon buttons with tooltips, each disabled while
-  it has no step (the owner's choice, 2026-12-19: "Buttons + keys + status
-  line"). Every change is said in the status line, with the spacing problems
-  it leaves ("Moved Table 4. 2 spacing problems."); no toast.
+  number fields (each named by a hidden label) and an outline button, "Add N
+  rounds of C", which reads "The plan is full" at 100 tables. The rows,
+  captions and rules are `@shared/ui`'s accent menu classes (`menuRowClass`,
+  `menuLabelClass` eyebrow, `menuSeparatorClass`): a row lights while the
+  pointer is over it or it has focus, as the shared menus' do, and each
+  caption is its group's `legend`, so a screen reader names the group. Arrow
+  keys move between rows. Then a 1px rule and Undo and Redo as `bar` icon
+  buttons with tooltips, each disabled while it has no step (the owner's
+  choice, 2026-12-19: "Buttons + keys + status line"). Every change, an undo
+  and a redo included, is said in the status line with the spacing problems
+  it leaves ("Moved Table 4. 2 spacing problems.", "Undone: Moved Table 4. No
+  spacing problems."); no toast. A change the wedding's daily arranging limit
+  refuses is taken back on the floor, keeps the undo steps, and says "This
+  wedding has made as many floor changes as it can today, so that one was not
+  saved. Try again tomorrow."; any other refusal reads the floor again and
+  clears undo. List's Add table and Delete say the same words for it.
 - **Items.** Every table and feature is a button in Arrange: the grab cursor,
   `touch-action: none` (in Arrange only, so Seat guests still pans on touch),
   the focus ring on `focus-visible`. A drag starts 6px from the press; a tap
@@ -2601,11 +2617,14 @@ for a viewer, the floor is Seat guests alone and the switch is not drawn.
   turn it 15° either way, saved as one step once the keys rest. Delete or
   Backspace asks before a table goes and removes a feature at once (undoable).
   The centre stays inside the room (the owner's choice: "Prototype rules").
-- **Outlines.** Drawn under each flagged item's footprint (chairs included),
-  1.5px wide at any scale, in `--floor-flag`: `--warn-mark` on the dark floor,
+- **Outlines.** Drawn round each flagged item's footprint (chairs included):
+  under a table, whose top and chairs sit on it, and over a feature's face,
+  so a clash's hatch shows across a dance floor or bar (the owner's choice,
+  2026-12-21: "Outline above face"). 1.5px wide at any scale, in `--floor-flag`: `--warn-mark` on the dark floor,
   `--warn` on the light one, where `--warn-mark` reads 2.34:1 (the owner's
   choice, 2026-12-20: "--warn in light"). An overlap or a wall crossing is a
-  45° hatch, 9px apart, over a 12% wash, with a solid edge; a walkway under 1
+  45° hatch, 9px apart, over a 12% wash, with a solid edge (each item's hatch
+  is turned against the item, so every hatch on the floor runs at 45°); a walkway under 1
   m is a dashed edge, 6 on 4 (the owner's choice: "A Hatched"). The selected
   item's footprint, when it has no problem, is a faint dashed `--text-faint`
   edge, 4 on 3. A key under the room names both outlines, the walkway one
@@ -2617,7 +2636,10 @@ for a viewer, the floor is Seat guests alone and the switch is not drawn.
 - **Inspector.** In FloorPanel's place, under the floor, a `sm` card (the
   owner's choice: "Under the floor"):
   - a table: a muted kind heading with Done, then Name, a Chairs stepper (a
-    pill, "−" and "+" 36 × 32px, the count between) with "n of m chairs
+    pill on the hairline edge, "−" and "+" 36 × 32px, the count between; each
+    button presses to 0.97 under §4's rule and fades to 40% while disabled;
+    the caption is the stepper's `Fieldset` legend, as Turn's and the room's
+    Shape are) with "n of m chairs
     taken", the Turn stepper in degrees, then Duplicate (outline) and Delete
     (quiet danger). Name and chairs save as List's do and are not undoable;
     "−" is disabled while every chair is taken.
@@ -2632,6 +2654,9 @@ for a viewer, the floor is Seat guests alone and the switch is not drawn.
   Table 4?", what happens to its guests ("Its 3 guests go back to Not
   seated.", or "Nobody sits at it."), and "Undo does not bring a table back.";
   Keep (quiet, focused first) and Delete (danger, "Deleting…" while it runs).
+  When the page thinks nobody sits there, the delete goes only if that is
+  still so; if someone has sat down since, the table stays, the chart is read
+  again, and the status line says "Table 4 has guests now, so it stays."
 - **Empty plan.** An editor on a plan with no tables still gets the floor, so
   Arrange room can add them; the hint says "No tables yet. Choose Arrange
   room to add some." With no plan at all the empty state stays.
@@ -2639,8 +2664,9 @@ for a viewer, the floor is Seat guests alone and the switch is not drawn.
 Contrast, measured with `contrastRatio` (`@shared/color`) from the values in
 `src/styles/global.css`; `tests/components/seating/FloorView.browser.test.tsx`
 holds each chair's edge, its ring or its fill, at 3:1 on the floor, every
-glyph at 4.5:1 on its chair, and no two chair states to one shape, in both
-themes, and each table's name inside its top on its halo:
+glyph at 4.5:1 on its chair, no two chair states to one shape, the Arrange
+outline's row below and 3:1 on its own hatch wash, in both themes, and each
+table's name inside its top on its halo:
 
 | Pair                                                               | Dark  | Light |
 | ------------------------------------------------------------------ | ----- | ----- |

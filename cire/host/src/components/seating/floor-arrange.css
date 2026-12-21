@@ -4,7 +4,9 @@
  * The 1 m grid fades in while an item is dragged and out once it drops. The
  * item under the pointer lifts on `--elev-2`'s shadow, as an SVG drop shadow
  * whose offset and blur the floor sets in centimetres (`--lift-y`,
- * `--lift-b`), so it reads the same at every scale. A dropped item settles on
+ * `--lift-b`), so it reads the same at every scale; only that item carries a
+ * filter, which grows from `none`, so a floor at rest paints none. A dropped
+ * item settles on
  * the 25 cm grid, and one put back slides home, on `--dur-base` with
  * `--ease-out`. A new item scales in from 0.96 with a fade. A keyboard move
  * does not animate. The settle and the arrival sit inside `no-preference`;
@@ -21,7 +23,6 @@
 }
 
 [data-floor-lift] {
-  filter: drop-shadow(0 0 0 transparent);
   transition: filter var(--dur-fast) var(--ease-out);
 }
 
