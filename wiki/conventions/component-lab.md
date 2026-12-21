@@ -157,7 +157,9 @@ Every new or changed component in `@osn/auth-ui` or `@cire/ui` gets stories
 under `tools/lab/src/stories/osn-auth-ui/` or `tools/lab/src/stories/cire-ui/`:
 one per state. They live in the lab, not beside the component, for two reasons.
 Their fixtures stay out of app source, and cire's mutation run, which mutates
-every file under a cire package's `src/`, never sees them.
+every file under a cire package's `src/`, never sees them. `stories/cire-ui/`
+also holds a `@shared/ui` component a cire surface draws, in cire's mapping:
+`handle-field.story.tsx` is the add-host field's `ProfileHandleInput`.
 
 - **Packages.** `tools/lab` depends on the workspace packages its stories
   import: `@shared/ui`, `@cire/ui`, `@osn/auth-ui`, `@osn/client`,

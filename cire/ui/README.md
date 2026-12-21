@@ -33,8 +33,8 @@ guest and marketing sites import none of them. `setThemePreference(next,
 portal's stylesheet times (`cire/host/DESIGN.md` §4); without `fade` the theme
 changes at once.
 
-Three names here are also `@shared/ui` parts. `Button` and `Card` are the house
-style above.
+Three names here are also `@shared/ui` parts: `Button`, `Card` and `Skeleton`.
+`Button` and `Card` are the house style above.
 
 `Skeleton` differs in its look: cire's paints `--ui-surface`, at full strength
 for a card or a row and at 60% for a field or a pill, with the corners of

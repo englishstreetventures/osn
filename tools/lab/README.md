@@ -146,7 +146,9 @@ Two homes, both auto-discovered:
 
 - `tools/lab/src/stories/**` — spikes, throwaways, anything with no home yet,
   and every UI-package component: `@shared/ui` in `stories/shared-ui/`,
-  `@osn/auth-ui` in `stories/osn-auth-ui/`, `@cire/ui` in `stories/cire-ui/`.
+  `@osn/auth-ui` in `stories/osn-auth-ui/`, `@cire/ui` in `stories/cire-ui/`,
+  which also shows a `@shared/ui` component as a cire surface draws it
+  (`handle-field.story.tsx`).
   Their fixtures stay out of app source there, and out of cire's mutation run.
   `wiki/conventions/component-lab.md` §Stories for auth and cire components has
   the fixture and colour rules.
