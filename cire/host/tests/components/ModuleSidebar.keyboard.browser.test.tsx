@@ -255,6 +255,28 @@ describe("on the rail", () => {
     });
   });
 
+  it("outlines a co-host's focused card, which holds no control, in a contrast theme", async () => {
+    await commands.emulateMedia({ forcedColors: "active" });
+    try {
+      await page.viewport(1280, 900);
+      const { container } = mountAt(1200, { canManage: false });
+      const row = lockedRow(container, "Checklist");
+      await tabTo(row);
+      await userEvent.keyboard("{Enter}");
+      const card = await vi.waitFor(() => {
+        const open = document.querySelector<HTMLElement>('[role="dialog"][data-open]');
+        expect(open).not.toBeNull();
+        return open!;
+      });
+      await expect.poll(focused).toBe(card);
+      expect(card.matches(":focus-visible")).toBe(true);
+      expect(getComputedStyle(card).outlineStyle).not.toBe("none");
+      expect(Number.parseFloat(getComputedStyle(card).outlineWidth)).toBeGreaterThan(0);
+    } finally {
+      await commands.emulateMedia({ forcedColors: "none" });
+    }
+  });
+
   it("closes the card on Escape and gives focus back to the row", async () => {
     await page.viewport(1280, 900);
     const { container } = mountAt(1200);
