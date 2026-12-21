@@ -9,6 +9,7 @@ import {
 } from "../../src/lib/seating-api";
 import type { LayoutChange } from "../../src/lib/seating-arrange";
 import { type ArrangeApi, createArrangeController } from "../../src/lib/seating-arrange-controller";
+import type { SeatMove } from "../../src/lib/seating-seats";
 
 const table = (id: string, over: Partial<SeatingTable> = {}): SeatingTable => ({
   id,
@@ -50,6 +51,7 @@ function chartOf(tables: SeatingTable[], features: SeatingFeature[] = []): Seati
     tables,
     guests: [],
     features,
+    households: [],
   };
 }
 
@@ -86,6 +88,15 @@ function harness(start: SeatingChart, over: Partial<ArrangeApi> = {}) {
     deleteTables: vi.fn(async (_plan: string, ids: string[]) => ({
       removed: ids,
       kept: [] as string[],
+    })),
+    seat: vi.fn(async (_plan: string, _guest: string, _table: string | null, seat?: number) => ({
+      seat: seat ?? null,
+    })),
+    seats: vi.fn(async (_plan: string, moves: SeatMove[]) => moves),
+    reorder: vi.fn(async (_plan: string, _ids: string[]) => {}),
+    restoreTable: vi.fn(async (_plan: string, spec: Partial<SeatingTable>) => ({
+      table: table(`stb_back${++n}`, spec),
+      notReseated: [] as string[],
     })),
   };
   const api = { ...base, ...over } as typeof base;

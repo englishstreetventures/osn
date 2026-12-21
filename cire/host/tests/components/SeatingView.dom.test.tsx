@@ -59,6 +59,7 @@ const guest = (
   withdrawn: false,
   tableId: null,
   seat: null,
+  householdId: null,
   ...over,
 });
 
@@ -107,6 +108,7 @@ function charts(): Record<string, SeatingChart> {
         guest("g_gwen", "Gwen", "Gone", { withdrawn: true, tableId: "t1", rsvp: null, seat: 1 }),
       ],
       features: [],
+      households: [],
     },
     e_cer: {
       event: { id: "e_cer", name: "Ceremony" },
@@ -134,6 +136,7 @@ function charts(): Record<string, SeatingChart> {
       ],
       guests: [guest("g_ada", "Ada", "Alpha", { tableId: "t9", seat: 0 })],
       features: [],
+      households: [],
     },
   };
 }

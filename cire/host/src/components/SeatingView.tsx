@@ -203,6 +203,26 @@ export default function SeatingView(props: SeatingViewProps) {
         deleteFeature: async (featureId) => {
           await seatingApi.deleteFeature(authFetch, props.weddingId, featureId);
         },
+        seat: async (planId, guestId, tableId, chair) =>
+          seatingApi.seat(
+            authFetch,
+            props.weddingId,
+            { eventId: eventId() ?? "", planId },
+            guestId,
+            tableId,
+            chair,
+          ),
+        seats: (planId, moves) => seatingApi.seatMany(authFetch, props.weddingId, planId, moves),
+        reorder: async (planId, ids) => {
+          await seatingApi.reorderTables(
+            authFetch,
+            props.weddingId,
+            { eventId: eventId() ?? "", planId },
+            ids,
+          );
+        },
+        restoreTable: (planId, spec, seats) =>
+          seatingApi.restoreTable(authFetch, props.weddingId, planId, spec, seats),
       },
       chart,
       setChart: (next) => {
@@ -650,7 +670,7 @@ export default function SeatingView(props: SeatingViewProps) {
             }
           : now,
       );
-      arrangeController()?.tableDeleted(table.id);
+      arrangeController()?.dropNaming(table.id);
       haptic("commit");
       say(`${table.name} deleted.`);
     } catch (err) {

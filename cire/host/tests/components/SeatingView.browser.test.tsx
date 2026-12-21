@@ -33,6 +33,7 @@ function chart(): SeatingChart {
     withdrawn: false,
     tableId: null,
     seat: null,
+    householdId: null,
     ...over,
   });
   return {
@@ -84,6 +85,7 @@ function chart(): SeatingChart {
       guest("g_eve", "Eve", "Echo", { tableId: "t2", seat: 0 }),
     ],
     features: [],
+    households: [],
   };
 }
 

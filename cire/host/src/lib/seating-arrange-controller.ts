@@ -1,11 +1,16 @@
 import {
+  guestName,
   LAYOUT_BUDGET_WORDS,
+  nameList as listNames,
+  refusalMessage,
+  type RestoreSpec,
   SeatingRequestError,
   type SeatingChart,
   type SeatingFeature,
   type SeatingRoom,
   type SeatingTable,
   type SeatingTableKind,
+  TOO_MANY_WORDS,
 } from "./seating-api";
 import {
   applyChange,
@@ -38,17 +43,52 @@ import {
   QueueReset,
   type TableSpec,
 } from "./seating-history";
+import {
+  applyMoves,
+  type GuestChair,
+  hasRoom,
+  invertMoves,
+  movesLabel,
+  nextFreeChair,
+  type Place,
+  placeOf,
+  type SeatMove,
+} from "./seating-seats";
 
-/** The writes Arrange sends, bound to the wedding. */
+/** The writes Seating sends, bound to the wedding. */
 export interface ArrangeApi {
   saveLayout(planId: string, change: LayoutChange): Promise<void>;
   createTable(planId: string, spec: TableSpec): Promise<SeatingTable>;
-  deleteTable(tableId: string, options: { ifEmpty: boolean }): Promise<void>;
+  deleteTable(tableId: string, options: { ifEmpty: boolean; expect?: GuestChair[] }): Promise<void>;
   createFeature(planId: string, spec: FeatureSpec): Promise<SeatingFeature>;
   deleteFeature(featureId: string): Promise<void>;
   createTables(planId: string, specs: TableSpec[]): Promise<SeatingTable[]>;
   deleteTables(planId: string, ids: string[]): Promise<BulkRemoved>;
+  seat(
+    planId: string,
+    guestId: string,
+    tableId: string | null,
+    seat?: number,
+  ): Promise<{ seat: number | null }>;
+  seats(planId: string, moves: SeatMove[]): Promise<Placed[]>;
+  reorder(planId: string, ids: string[]): Promise<void>;
+  restoreTable(planId: string, spec: RestoreSpec, seats: GuestChair[]): Promise<Restored>;
 }
+
+/** Where a guest sits after a seat write. */
+export interface Placed extends Place {
+  guestId: string;
+}
+
+/** What putting a table back answers: the table under its new id, and the
+ *  guests it could not seat again, `null` from an API that seated none. */
+export interface Restored {
+  table: SeatingTable;
+  notReseated: string[] | null;
+}
+
+/** What a seat, table or order write from the page came to. */
+export type WriteOutcome = { ok: true } | { ok: false; code: string | null };
 
 /** What a bulk delete answers: the tables it removed, and those it kept
  *  because someone sits there. */
@@ -57,7 +97,20 @@ export interface BulkRemoved {
   kept: string[];
 }
 
-type Answer = void | SeatingTable | SeatingFeature | SeatingTable[] | BulkRemoved;
+class Refused {
+  constructor(public error: SeatingRequestError) {}
+}
+
+type Answer =
+  | void
+  | SeatingTable
+  | SeatingFeature
+  | SeatingTable[]
+  | BulkRemoved
+  | { seat: number | null }
+  | Placed[]
+  | Restored
+  | Refused;
 
 interface Deps {
   api: ArrangeApi;
@@ -69,6 +122,7 @@ interface Deps {
 
 interface Journal {
   drawn: LayoutChange[];
+  undo: Array<() => void>;
   landed: number;
 }
 
@@ -77,7 +131,7 @@ interface Widened {
   extra: LayoutChange | null;
 }
 
-const journal = (): Journal => ({ drawn: [], landed: 0 });
+const journal = (): Journal => ({ drawn: [], undo: [], landed: 0 });
 
 const NO_LAYOUT: Layout = {
   at: new Map(),
@@ -88,6 +142,9 @@ const NO_LAYOUT: Layout = {
 };
 
 const UP_TO_DATE = "The floor is up to date again.";
+const NEEDS_LATEST = "This needs the latest version of Cire: reload the page.";
+const CHANGED = "Something changed elsewhere; the chart is up to date again.";
+const TABLE_LIMIT = "This plan already has as many tables as it can hold.";
 
 const roomOf = (chart: SeatingChart) =>
   chart.plans.find((plan) => plan.id === chart.planId)?.room ?? {
@@ -122,6 +179,35 @@ const keptWords = (names: readonly string[]) =>
 const refusedWith = (error: unknown, code: string) =>
   error instanceof SeatingRequestError && error.status === 409 && error.code === code;
 
+const codeOf = (error: unknown) => (error instanceof SeatingRequestError ? error.code : null);
+
+const REFUSED_STATUS = new Set([404, 409, 429]);
+
+const refusable = (op: ArrangeOp) =>
+  op.type === "seats" ||
+  op.type === "seatOne" ||
+  op.type === "addTable" ||
+  op.type === "order" ||
+  op.type === "restoreTable" ||
+  (op.type === "deleteTable" && op.expect !== undefined);
+
+const restoreSpecOf = (table: SeatingTable): RestoreSpec => ({
+  name: table.name,
+  capacity: table.capacity,
+  kind: table.kind,
+  xCm: table.xCm,
+  yCm: table.yCm,
+  rotation: table.rotation,
+  seatsA: table.seatsA,
+  sortOrder: table.sortOrder,
+});
+
+class SeatRefused extends Error {
+  constructor(public error: SeatingRequestError) {
+    super("refused");
+  }
+}
+
 class StepKept extends Error {
   constructor(
     public kept: string[],
@@ -132,14 +218,30 @@ class StepKept extends Error {
 }
 
 /**
- * Arrange mode's writes: each change drawn at once, sent through one queue,
- * and kept for undo. Before any change, tables auto-layout placed are saved
- * where they are drawn, in the same undo step, so nothing jumps after. A
- * write the API refuses as stale, or one that fails, reloads the floor and
- * forgets every step, since each was built on what the page believed; so
- * does any refusal that dropped writes waiting behind it. A write refused
- * for the wedding's daily arranging limit changed nothing, so its drawing
- * and its step are taken back and the rest of the history stays.
+ * Seating's writes, from the floor and the list alike: each change drawn at
+ * once, sent through one queue, and kept in one history for undo. Before any
+ * floor change, tables auto-layout placed are saved where they are drawn, in
+ * the same undo step, so nothing jumps after. A write the API refuses as
+ * stale, or one that fails, reloads the chart and forgets every step, since
+ * each was built on what the page believed; so does any refusal that dropped
+ * writes waiting behind it. A write refused for the wedding's daily limit
+ * changed nothing, so its drawing and its step are taken back and the rest
+ * of the history stays.
+ *
+ * `seatOne` seats a guest at `seat` or the chair the API picks (their own
+ * at that table, else its lowest free one), or nowhere with `null`; `seat`
+ * moves several guests in one guarded write (a swap, a replace, a party);
+ * `deleteTable` names who sits there, so a change elsewhere stops it, and
+ * its undo puts the table back with them; `addTable` adds a table from the
+ * list, with no place yet; `order` sets the tables' order; `dropNaming`
+ * forgets the steps naming a table renamed or resized outside the history.
+ *
+ * Those writes come back refused as a value rather than failing the queue,
+ * so writes waiting behind one still go: a seat refused for a full table, a
+ * taken chair or too many writes at once puts the guests back and says why,
+ * keeping history. Table ids are read through every remap when a write is
+ * sent, so a write queued before a table was put back under a new id still
+ * names it.
  */
 export function createArrangeController(deps: Deps) {
   const history = createHistory();
@@ -157,6 +259,63 @@ export function createArrangeController(deps: Deps) {
   };
 
   const planId = () => deps.chart()?.planId ?? null;
+
+  const idMap = new Map<string, string>();
+  const resolve = (id: string): string => {
+    let at = id;
+    for (let hops = 0; hops < 1000 && idMap.has(at); hops += 1) at = idMap.get(at)!;
+    return at;
+  };
+  const resolveOrNull = (id: string | null) => (id === null ? null : resolve(id));
+  const resolveMoves = (moves: readonly SeatMove[]): SeatMove[] =>
+    moves.map((m) => ({
+      guestId: m.guestId,
+      tableId: resolveOrNull(m.tableId),
+      seat: m.seat,
+      was: { tableId: resolveOrNull(m.was.tableId), seat: m.was.seat },
+    }));
+  function remapId(from: string, to: string) {
+    if (from === to) return;
+    idMap.set(from, to);
+    history.remapId(from, to);
+  }
+
+  function patchGuests(moves: readonly Placed[]) {
+    if (moves.length === 0) return;
+    deps.setChart((chart) => ({ ...chart, guests: applyMoves(chart.guests, moves) }));
+  }
+
+  function placesOf(guestIds: readonly string[]): Placed[] {
+    const wanted = new Set(guestIds);
+    return (deps.chart()?.guests ?? [])
+      .filter((g) => wanted.has(g.id))
+      .map((g) => Object.assign({ guestId: g.id }, placeOf(g)));
+  }
+
+  function setOrder(order: ReadonlyMap<string, number>) {
+    deps.setChart((chart) => ({
+      ...chart,
+      tables: chart.tables.map((t) =>
+        order.has(t.id) ? Object.assign({}, t, { sortOrder: order.get(t.id)! }) : t,
+      ),
+    }));
+  }
+
+  function orderNow(): Map<string, number> {
+    return new Map((deps.chart()?.tables ?? []).map((t) => [t.id, t.sortOrder]));
+  }
+
+  function dropTable(tableId: string) {
+    deps.setChart((chart) => ({
+      ...chart,
+      tables: chart.tables.filter((t) => t.id !== tableId),
+      guests: chart.guests
+        .filter((g) => g.tableId !== tableId || !g.withdrawn)
+        .map((g) =>
+          g.tableId === tableId ? Object.assign({}, g, { tableId: null, seat: null }) : g,
+        ),
+    }));
+  }
 
   function apply(change: LayoutChange) {
     deps.setChart((chart) => withSnapshot(chart, applyChange(snapshotOf(chart), change)));
@@ -217,7 +376,34 @@ export function createArrangeController(deps: Deps) {
   async function send(op: ArrangeOp): Promise<Answer> {
     const plan = planId();
     if (!plan) throw new QueueReset();
+    try {
+      return await sendTo(plan, op);
+    } catch (error) {
+      if (
+        refusable(op) &&
+        error instanceof SeatingRequestError &&
+        REFUSED_STATUS.has(error.status)
+      ) {
+        return new Refused(error);
+      }
+      throw error;
+    }
+  }
+
+  async function sendTo(plan: string, op: ArrangeOp): Promise<Answer> {
     switch (op.type) {
+      case "seats":
+        return deps.api.seats(plan, resolveMoves(op.moves));
+      case "seatOne":
+        return deps.api.seat(plan, op.guestId, resolveOrNull(op.tableId), op.seat);
+      case "addTable":
+        return deps.api.createTable(plan, op.spec);
+      case "order":
+        return deps.api.reorder(plan, op.ids.map(resolve));
+      case "restoreTable":
+        return deps.api.restoreTable(plan, op.spec, op.seats);
+      case "removeTable":
+        throw new Error("a table removal is run a step at a time");
       case "layout": {
         const { change, extra } = widen(op.change);
         if (isEmptyChange(change)) return;
@@ -237,7 +423,10 @@ export function createArrangeController(deps: Deps) {
       case "deleteFeature":
         return deps.api.deleteFeature(op.ref);
       case "deleteTable":
-        return deps.api.deleteTable(op.ref, { ifEmpty: true });
+        return deps.api.deleteTable(
+          resolve(op.ref),
+          op.expect ? { ifEmpty: false, expect: op.expect } : { ifEmpty: true },
+        );
       case "deleteTables":
         return deps.api.deleteTables!(plan, op.refs);
       case "batch":
@@ -256,6 +445,7 @@ export function createArrangeController(deps: Deps) {
 
   function resync(words: string) {
     dropped = false;
+    idMap.clear();
     history.clear();
     changed();
     deps.say(words);
@@ -267,26 +457,81 @@ export function createArrangeController(deps: Deps) {
     else deps.say(words);
   }
 
-  let undoing: { error: unknown; restores: Array<() => void> } | null = null;
+  let undoing: { error: unknown; words: string; restores: Array<() => void> } | null = null;
 
-  function takeBack(error: unknown, restore: () => void) {
+  function takeBack(error: unknown, restore: () => void, words = LAYOUT_BUDGET_WORDS) {
     if (undoing && undoing.error === error) {
       undoing.restores.push(restore);
       return;
     }
-    undoing = { error, restores: [restore] };
+    undoing = { error, words, restores: [restore] };
     setTimeout(() => {
       const pending = undoing;
       undoing = null;
       if (!pending) return;
       if (dropped) {
-        resync(`${LAYOUT_BUDGET_WORDS} ${UP_TO_DATE}`);
+        resync(`${pending.words} ${UP_TO_DATE}`);
         return;
       }
       for (const back of pending.restores.toReversed()) back();
       changed();
-      deps.say(LAYOUT_BUDGET_WORDS);
+      deps.say(pending.words);
     }, 0);
+  }
+
+  function refusedForward(
+    error: SeatingRequestError,
+    words: string,
+    stale: readonly string[] = [],
+  ): WriteOutcome {
+    const code = error.code;
+    if (error.status === 404 && code === null) resync(NEEDS_LATEST);
+    else if (
+      code === "seating_changed" ||
+      code === "plan_not_found" ||
+      stale.includes(code ?? "")
+    ) {
+      resync(CHANGED);
+    } else {
+      changed();
+      deps.say(
+        error.status === 429
+          ? TOO_MANY_WORDS
+          : code === "layout_budget"
+            ? LAYOUT_BUDGET_WORDS
+            : words,
+      );
+    }
+    return { ok: false, code };
+  }
+
+  function stepRefused(
+    entry: HistoryEntry,
+    error: SeatingRequestError,
+    log: Journal,
+    saved: HistoryState,
+    verb: string,
+  ) {
+    const code = error.code;
+    if (code === "layout_budget" || error.status === 429) {
+      const words = error.status === 429 ? TOO_MANY_WORDS : LAYOUT_BUDGET_WORDS;
+      const restore = undraw(log, saved);
+      if (restore) takeBack(error, restore, words);
+      else resync(`${words} ${UP_TO_DATE}`);
+      return;
+    }
+    if (code === "table_limit") {
+      undraw(log)?.();
+      history.drop(entry);
+      changed();
+      deps.say(`Couldn't ${verb}: a plan holds ${MAX_TABLES_PER_PLAN} tables at most.`);
+      return;
+    }
+    if (error.status === 404 && code === null) {
+      resync(NEEDS_LATEST);
+      return;
+    }
+    resync(`Couldn't ${verb}: ${entry.label}. ${CHANGED}`);
   }
 
   function failed(error: unknown, restore?: () => void) {
@@ -318,6 +563,7 @@ export function createArrangeController(deps: Deps) {
     log.landed > 0
       ? undefined
       : () => {
+          for (const back of log.undo.toReversed()) back();
           for (const change of log.drawn.toReversed()) apply(invert(change));
           if (saved) history.restore(saved);
         };
@@ -392,13 +638,77 @@ export function createArrangeController(deps: Deps) {
     }
   }
 
-  async function run(op: ArrangeOp, log: Journal): Promise<void> {
+  async function runSeats(moves: SeatMove[], log: Journal) {
+    const before = placesOf(moves.map((m) => m.guestId));
+    patchGuests(moves);
+    log.undo.push(() => patchGuests(before));
+    const answer = await queue.run({ type: "seats", moves });
+    if (answer instanceof Refused) throw new SeatRefused(answer.error);
+    log.landed += 1;
+    patchGuests(answer as Placed[]);
+  }
+
+  async function restoreTable(
+    op: Extract<ArrangeOp, { type: "restoreTable" }>,
+    log: Journal,
+  ): Promise<string | undefined> {
+    const answer = await queue.run(op);
+    if (answer instanceof Refused) throw new SeatRefused(answer.error);
+    log.landed += 1;
+    const { table, notReseated } = answer as Restored;
+    deps.setChart((chart) => ({ ...chart, tables: [...chart.tables, table] }));
+    remapId(op.ref, table.id);
+    const out = new Set(notReseated ?? op.seats.map((s) => s.guestId));
+    const landed = op.seats.filter((s) => !out.has(s.guestId));
+    patchGuests(landed.map((s) => ({ guestId: s.guestId, tableId: table.id, seat: s.seat })));
+    history.rewrite((e) =>
+      e.forward.type === "removeTable" && e.forward.ref === table.id
+        ? { ...e, forward: { ...e.forward, expect: landed } }
+        : e,
+    );
+    if (op.seats.length === 0) return undefined;
+    if (notReseated === null) {
+      return `${table.name} is back; its guests stay in Not seated (reload to update Cire)`;
+    }
+    if (notReseated.length === 0) return undefined;
+    const names = (deps.chart()?.guests ?? []).filter((g) => out.has(g.id)).map(guestName);
+    return `${table.name} is back; ${listNames(names)} ${names.length === 1 ? "stays" : "stay"} in Not seated`;
+  }
+
+  async function removeWithGuests(
+    op: Extract<ArrangeOp, { type: "removeTable" }>,
+    log: Journal,
+  ): Promise<void> {
+    const ref = resolve(op.ref);
+    if (op.expect.length === 0) return removeTables([ref], log);
+    const name = nameOf(ref);
+    const unseat: SeatMove[] = op.expect.map((g) => ({
+      guestId: g.guestId,
+      tableId: null,
+      seat: null,
+      was: { tableId: ref, seat: g.seat },
+    }));
+    await runSeats(unseat, log);
+    try {
+      await queue.run({ type: "deleteTable", ref });
+    } catch (error) {
+      if (!refusedWith(error, "table_not_empty")) throw error;
+      const back = invertMoves(unseat);
+      patchGuests(back);
+      const answer = await queue.run({ type: "seats", moves: back });
+      if (answer instanceof Refused) throw new SeatRefused(answer.error);
+      throw new StepKept([name], 0);
+    }
+    dropTable(ref);
+  }
+
+  async function run(op: ArrangeOp, log: Journal): Promise<string | void> {
     switch (op.type) {
       case "layout":
         return runLayout(op.change, log);
       case "batch": {
         let kept: StepKept | null = null;
-        const keep = async (work: Promise<void>) => {
+        const keep = async (work: Promise<unknown>) => {
           try {
             await work;
           } catch (error) {
@@ -420,24 +730,54 @@ export function createArrangeController(deps: Deps) {
       }
       case "createTable": {
         const made = await createTable(op.spec, log, op.ref);
-        if (made.id !== op.ref) history.remapId(op.ref, made.id);
+        remapId(op.ref, made.id);
         return;
       }
       case "createTables": {
         const made = await createTables(op.specs, log, op.refs);
         op.refs.forEach((ref, i) => {
           const id = made[i]?.id;
-          if (id !== undefined && id !== ref) history.remapId(ref, id);
+          if (id !== undefined) remapId(ref, id);
         });
         return;
       }
       case "createFeature": {
         const made = await createFeature(op.spec, log, op.ref);
-        if (made.id !== op.ref) history.remapId(op.ref, made.id);
+        remapId(op.ref, made.id);
         return;
       }
       case "deleteTable":
-        return removeTables([op.ref], log);
+        return removeTables([resolve(op.ref)], log);
+      case "seats": {
+        const moves = resolveMoves(op.moves);
+        await runSeats(moves, log);
+        return;
+      }
+      case "seatOne":
+        throw new Error("a single seat is never kept for undo");
+      case "addTable": {
+        const answer = await queue.run(op);
+        if (answer instanceof Refused) throw new SeatRefused(answer.error);
+        log.landed += 1;
+        const made = answer as SeatingTable;
+        deps.setChart((chart) => ({ ...chart, tables: [...chart.tables, made] }));
+        remapId(op.ref, made.id);
+        return;
+      }
+      case "order": {
+        const order = op.ids.map(resolve);
+        const before = orderNow();
+        setOrder(new Map(order.map((id, i) => [id, i])));
+        log.undo.push(() => setOrder(before));
+        const answer = await queue.run({ type: "order", ids: order, was: op.was.map(resolve) });
+        if (answer instanceof Refused) throw new SeatRefused(answer.error);
+        log.landed += 1;
+        return;
+      }
+      case "restoreTable":
+        return restoreTable(op, log);
+      case "removeTable":
+        return removeWithGuests(op, log);
       case "deleteTables":
         return removeTablesAtOnce(op.refs, log);
       case "deleteFeature":
@@ -451,20 +791,31 @@ export function createArrangeController(deps: Deps) {
     }
   }
 
-  async function step(entry: HistoryEntry, op: ArrangeOp, words: string, saved: HistoryState) {
+  async function step(
+    entry: HistoryEntry,
+    op: ArrangeOp,
+    words: string,
+    saved: HistoryState,
+    verb: "undo" | "redo",
+  ) {
     const log = journal();
     try {
-      await run(op, log);
-      deps.say(`${words}.${spacing()}`);
+      const own = await run(op, log);
+      const quiet = op.type === "seats" || op.type === "order" || typeof own === "string";
+      deps.say(`${typeof own === "string" ? own : words}.${quiet ? "" : spacing()}`);
     } catch (error) {
       if (error instanceof StepKept) {
         history.drop(entry);
         changed();
         refused(
           error.removed === 0
-            ? `Couldn't undo: ${keptWords(error.kept)}${spacing()}`
+            ? `Couldn't ${verb}: ${keptWords(error.kept)}${spacing()}`
             : `Removed ${error.removed} ${error.removed === 1 ? "table" : "tables"}. ${keptWords(error.kept)}${spacing()}`,
         );
+        return;
+      }
+      if (error instanceof SeatRefused) {
+        stepRefused(entry, error.error, log, saved, verb);
         return;
       }
       failed(error, undraw(log, saved));
@@ -672,7 +1023,7 @@ export function createArrangeController(deps: Deps) {
       const entry = history.undo();
       if (!entry) return;
       changed();
-      await step(entry, entry.inverse, `Undone: ${entry.label}`, saved);
+      await step(entry, entry.inverse, `Undone: ${entry.label}`, saved, "undo");
     },
 
     async redo() {
@@ -680,17 +1031,190 @@ export function createArrangeController(deps: Deps) {
       const entry = history.redo();
       if (!entry) return;
       changed();
-      await step(entry, entry.forward, `Redone: ${entry.label}`, saved);
+      await step(entry, entry.forward, `Redone: ${entry.label}`, saved, "redo");
     },
 
-    tableDeleted(tableId: string) {
+    dropNaming(tableId: string) {
       history.dropNaming(tableId);
       changed();
+    },
+
+    async seatOne(guestId: string, tableId: string | null, seat?: number): Promise<WriteOutcome> {
+      const chart = deps.chart();
+      const guest = chart?.guests.find((g) => g.id === guestId);
+      if (!chart?.planId || !guest) return { ok: false, code: null };
+      const table = tableId === null ? null : chart.tables.find((t) => t.id === tableId);
+      if (table === undefined) return { ok: false, code: null };
+      const was = placeOf(guest);
+      const name = guestName(guest);
+      const same =
+        was.tableId === tableId &&
+        (tableId === null || (seat === undefined ? was.seat !== null : was.seat === seat));
+      if (same) return { ok: true };
+      if (table && was.tableId !== table.id && !hasRoom(table, chart)) {
+        deps.say(refusalMessage("table_full", name, table.name));
+        return { ok: false, code: "table_full" };
+      }
+      const drawn = table ? (seat ?? nextFreeChair(table, chart, guestId)) : null;
+      patchGuests([{ guestId, tableId, seat: drawn }]);
+      const putBack = () => patchGuests([{ guestId, ...was }]);
+      let answer: Answer;
+      try {
+        answer = await queue.run({ type: "seatOne", guestId, tableId, seat });
+      } catch (error) {
+        failed(error, putBack);
+        return { ok: false, code: codeOf(error) };
+      }
+      if (answer instanceof Refused) {
+        putBack();
+        return refusedForward(
+          answer.error,
+          refusalMessage(answer.error.code, name, table?.name ?? null),
+        );
+      }
+      const at = (answer as { seat: number | null }).seat;
+      const landed: SeatMove = { guestId, tableId: resolveOrNull(tableId), seat: at, was };
+      patchGuests([landed]);
+      const label = movesLabel(deps.chart() ?? chart, [landed]);
+      history.push({
+        label,
+        forward: { type: "seats", moves: [landed] },
+        inverse: { type: "seats", moves: invertMoves([landed]) },
+      });
+      changed();
+      deps.say(`${label}.`);
+      return { ok: true };
+    },
+
+    async seat(moves: SeatMove[], label?: string): Promise<WriteOutcome> {
+      const chart = deps.chart();
+      const first = moves[0];
+      if (!chart?.planId || !first) return { ok: false, code: null };
+      const name = label ?? movesLabel(chart, moves);
+      const before = placesOf(moves.map((m) => m.guestId));
+      const putBack = () => patchGuests(before);
+      patchGuests(moves);
+      let answer: Answer;
+      try {
+        answer = await queue.run({ type: "seats", moves });
+      } catch (error) {
+        failed(error, putBack);
+        return { ok: false, code: codeOf(error) };
+      }
+      if (answer instanceof Refused) {
+        putBack();
+        const who = chart.guests.find((g) => g.id === first.guestId);
+        const where = chart.tables.find((t) => t.id === first.tableId)?.name ?? null;
+        return refusedForward(
+          answer.error,
+          refusalMessage(answer.error.code, who ? guestName(who) : "That guest", where),
+        );
+      }
+      patchGuests(answer as Placed[]);
+      const landed = resolveMoves(moves);
+      history.push({
+        label: name,
+        forward: { type: "seats", moves: landed },
+        inverse: { type: "seats", moves: invertMoves(landed) },
+      });
+      changed();
+      deps.say(`${name}.`);
+      return { ok: true };
+    },
+
+    async deleteTable(tableId: string): Promise<WriteOutcome> {
+      const chart = deps.chart();
+      const table = chart?.tables.find((t) => t.id === tableId);
+      if (!chart?.planId || !table) return { ok: false, code: null };
+      const at = chart.guests.filter((g) => g.tableId === tableId);
+      const expect: GuestChair[] = at.map((g) => ({ guestId: g.id, seat: g.seat }));
+      let answer: Answer;
+      try {
+        answer = await queue.run({ type: "deleteTable", ref: tableId, expect });
+      } catch (error) {
+        failed(error);
+        return { ok: false, code: codeOf(error) };
+      }
+      if (answer instanceof Refused) {
+        return refusedForward(answer.error, `Could not delete ${table.name}.`, ["table_not_found"]);
+      }
+      const kept = at
+        .filter((g) => !g.withdrawn)
+        .map((g): GuestChair => ({ guestId: g.id, seat: g.seat }));
+      dropTable(tableId);
+      history.push({
+        label: `Deleted ${table.name}`,
+        forward: { type: "removeTable", ref: tableId, expect: kept },
+        inverse: { type: "restoreTable", ref: tableId, spec: restoreSpecOf(table), seats: kept },
+      });
+      changed();
+      deps.say(`Deleted ${table.name}.${spacing()}`);
+      return { ok: true };
+    },
+
+    async addTable(name: string, capacity: number): Promise<WriteOutcome> {
+      if (!deps.chart()?.planId) return { ok: false, code: null };
+      const spec: TableSpec = { name, capacity, kind: "round", xCm: null, yCm: null, rotation: 0 };
+      let answer: Answer;
+      try {
+        answer = await queue.run({ type: "addTable", ref: "", spec });
+      } catch (error) {
+        failed(error);
+        return { ok: false, code: codeOf(error) };
+      }
+      if (answer instanceof Refused) {
+        return refusedForward(
+          answer.error,
+          answer.error.code === "table_limit" ? TABLE_LIMIT : `Could not add ${name}.`,
+        );
+      }
+      const made = answer as SeatingTable;
+      deps.setChart((chart) => ({ ...chart, tables: [...chart.tables, made] }));
+      history.push({
+        label: `Added ${made.name}`,
+        forward: { type: "addTable", ref: made.id, spec: { ...spec, name: made.name } },
+        inverse: { type: "deleteTable", ref: made.id },
+      });
+      changed();
+      deps.say(`Added ${made.name}.${spacing()}`);
+      return { ok: true };
+    },
+
+    async order(order: string[]): Promise<WriteOutcome> {
+      const chart = deps.chart();
+      if (!chart?.planId) return { ok: false, code: null };
+      const was = chart.tables.toSorted((a, b) => a.sortOrder - b.sortOrder).map((t) => t.id);
+      if (was.length === order.length && was.every((id, i) => id === order[i])) {
+        return { ok: true };
+      }
+      const before = orderNow();
+      const putBack = () => setOrder(before);
+      setOrder(new Map(order.map((id, i) => [id, i])));
+      let answer: Answer;
+      try {
+        answer = await queue.run({ type: "order", ids: order, was });
+      } catch (error) {
+        failed(error, putBack);
+        return { ok: false, code: codeOf(error) };
+      }
+      if (answer instanceof Refused) {
+        putBack();
+        return refusedForward(answer.error, "Could not save the new order.");
+      }
+      history.push({
+        label: "Reordered tables",
+        forward: { type: "order", ids: order, was },
+        inverse: { type: "order", ids: was, was: order },
+      });
+      changed();
+      deps.say("Reordered tables.");
+      return { ok: true };
     },
 
     reset() {
       queue.reset();
       history.clear();
+      idMap.clear();
       dropped = false;
       changed();
     },

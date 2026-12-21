@@ -79,6 +79,7 @@ const guest = (
   withdrawn: false,
   tableId: null,
   seat: null,
+  householdId: null,
   ...fields,
 });
 
@@ -300,6 +301,7 @@ function renderSeatingFloor() {
     tables: TABLES,
     guests: GUESTS,
     features: [DANCE],
+    households: [],
   };
   authFetch.mockImplementation(async () => new Response(JSON.stringify(chart), { status: 200 }));
   render(() => (
@@ -897,6 +899,7 @@ const ARRANGED: SeatingChart = {
   ],
   guests: [],
   features: [{ ...DANCE, xCm: 2100, yCm: 1300 }],
+  households: [],
 };
 
 describe("Arrange room in Chromium", () => {

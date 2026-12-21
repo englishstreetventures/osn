@@ -38,6 +38,7 @@ import {
   undoKey,
 } from "../../lib/seating-arrange";
 import type { ArrangeController } from "../../lib/seating-arrange-controller";
+import { arrangeableDevice, FINE_POINTER } from "../../lib/seating-device";
 import {
   autoLayout,
   chairsOf,
@@ -57,7 +58,6 @@ import {
   type Local,
   MARGIN_CM,
   NAME_LABEL_CM,
-  NARROW_PANEL_PX,
   nameReach,
   roomSize,
   shorten,
@@ -197,14 +197,6 @@ function transitionMs(el: Element | null | undefined): number {
       .filter(Number.isFinite),
   );
 }
-
-function arrangeableDevice(): boolean {
-  if (typeof matchMedia !== "function") return true;
-  if (matchMedia(FINE_POINTER).matches) return true;
-  return Math.min(screen.width, screen.height) >= NARROW_PANEL_PX;
-}
-
-const FINE_POINTER = "(any-pointer: fine)";
 
 function heightCap(box: HTMLElement): number {
   const max = Number.parseFloat(getComputedStyle(box).maxHeight);

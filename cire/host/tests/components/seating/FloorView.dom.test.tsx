@@ -36,6 +36,7 @@ const guest = (id: string, firstName: string, over: Partial<SeatingGuest> = {}):
   withdrawn: false,
   tableId: "Table 1",
   seat: null,
+  householdId: null,
   ...over,
 });
 

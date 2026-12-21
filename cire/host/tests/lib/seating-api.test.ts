@@ -23,6 +23,7 @@ const guest = (id: string, over: Partial<SeatingGuest> = {}): SeatingGuest => ({
   withdrawn: false,
   tableId: "t1",
   seat: null,
+  householdId: null,
   ...over,
 });
 
@@ -68,8 +69,9 @@ describe("readChart", () => {
           seatsA: null,
         },
       ],
-      guests: [{ ...OLD_CHART.guests[0], seat: null }],
+      guests: [{ ...OLD_CHART.guests[0], seat: null, householdId: null }],
       features: [],
+      households: [],
     });
   });
 

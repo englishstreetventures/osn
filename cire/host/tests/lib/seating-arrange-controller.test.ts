@@ -10,6 +10,7 @@ import { type LayoutChange, problemWords } from "../../src/lib/seating-arrange";
 import { type ArrangeApi, createArrangeController } from "../../src/lib/seating-arrange-controller";
 import { roomSize, spacingFlags } from "../../src/lib/seating-floor";
 import type { TableSpec } from "../../src/lib/seating-history";
+import type { SeatMove } from "../../src/lib/seating-seats";
 
 const table = (id: string, over: Partial<SeatingTable> = {}): SeatingTable => ({
   id,
@@ -39,6 +40,7 @@ function chartOf(tables: SeatingTable[], features: SeatingFeature[] = []): Seati
     tables,
     guests: [],
     features,
+    households: [],
   };
 }
 
@@ -56,6 +58,17 @@ function harness(start: SeatingChart, over: Partial<ArrangeApi> = {}) {
       specs.map((spec: TableSpec) => table(`stb_new${++n}`, { ...spec, sortOrder: 99 })),
     ),
     deleteTables: vi.fn(async (_plan, ids) => ({ removed: ids, kept: [] })),
+    seat: vi.fn(async (_plan, _guest, tableId, seat) => ({
+      seat: tableId === null ? null : (seat ?? 0),
+    })),
+    seats: vi.fn(async (_plan, moves: SeatMove[]) =>
+      moves.map((m) => ({ guestId: m.guestId, tableId: m.tableId, seat: m.seat })),
+    ),
+    reorder: vi.fn(async () => {}),
+    restoreTable: vi.fn(async (_plan, spec) => ({
+      table: table(`stb_back${++n}`, spec),
+      notReseated: [],
+    })),
     ...over,
   };
   const reload = vi.fn(async () => {});
@@ -261,13 +274,11 @@ describe("refusals", () => {
     expect(h.controller.canUndo()).toBe(true);
   });
 
-  it("H9 W3 forgets steps naming a deleted table, and everything on a plan switch", async () => {
+  it("H9 W3 forgets everything on a plan switch", async () => {
     const h = harness(
       chartOf([table("a", { xCm: 400, yCm: 300 }), table("c", { xCm: 900, yCm: 900 })]),
     );
     await h.controller.commit(moveA, "Moved a", "move:a");
-    h.controller.tableDeleted("a");
-    expect(h.controller.canUndo()).toBe(false);
     await h.controller.commit(
       {
         tables: [

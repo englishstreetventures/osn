@@ -1,4 +1,7 @@
 import type { SeatingFeature, SeatingGuest, SeatingRoom, SeatingTable } from "./seating-api";
+import { NARROW_PANEL_PX } from "./seating-device";
+
+export { NARROW_PANEL_PX };
 
 /** A ratio room is drawn this wide; its length follows from the ratio. */
 export const NOMINAL_ROOM_CM = 2800;
@@ -47,9 +50,6 @@ export const MIN_GRID_STEP_CM = 50;
 export const HEIGHT_CAP_PX = 720;
 /** The floor's box is never taller than this share of the window's height. */
 export const HEIGHT_CAP_SHARE = 0.7;
-/** A floor frame narrower than this is a phone's: there a ratio room keeps
- *  {@link MIN_PX_PER_M} and scrolls; on a wider one it fits the width. */
-export const NARROW_PANEL_PX = 480;
 
 const TOLERANCE_CM = 0.5;
 const ROUND_MIN_DIAMETER_CM = 80;

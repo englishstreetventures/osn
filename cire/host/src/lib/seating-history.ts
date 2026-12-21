@@ -1,13 +1,14 @@
-import type { SeatingTableKind } from "./seating-api";
+import type { RestoreSpec, SeatingTableKind } from "./seating-api";
 import { type FeatureKind, type LayoutChange, mergeChanges } from "./seating-arrange";
+import type { GuestChair, SeatMove } from "./seating-seats";
 
-/** A new table, as the API creates it. */
+/** A new table, as the API creates it; one added from the list has no place. */
 export interface TableSpec {
   name: string;
   capacity: number;
   kind: SeatingTableKind;
-  xCm: number;
-  yCm: number;
+  xCm: number | null;
+  yCm: number | null;
   rotation: number;
 }
 
@@ -23,19 +24,31 @@ export interface FeatureSpec {
 }
 
 /**
- * One write Arrange sends. `ref` names the row a create made, or the row a
+ * One write Seating sends. `ref` names the row a create made, or the row a
  * delete removes; when a redo makes it again under a new id, every entry is
- * told through {@link History.remapId}.
+ * told through {@link History.remapId}. `seats` moves guests, guarded by
+ * where each was; `seatOne` seats one guest at a table's chair the API
+ * picks, and is never kept for undo; `removeTable` deletes a table and the
+ * guests it expects there, `restoreTable` puts it back with them; `addTable`
+ * is a table added from the list; `order` is the tables' order, from `was`.
+ * A `deleteTable` with `expect` deletes only while exactly those guests sit
+ * there.
  */
 export type ArrangeOp =
   | { type: "layout"; change: LayoutChange }
   | { type: "createTable"; ref: string; spec: TableSpec }
-  | { type: "deleteTable"; ref: string }
+  | { type: "deleteTable"; ref: string; expect?: GuestChair[] }
   | { type: "createTables"; refs: string[]; specs: TableSpec[] }
   | { type: "deleteTables"; refs: string[] }
   | { type: "createFeature"; ref: string; spec: FeatureSpec }
   | { type: "deleteFeature"; ref: string; spec?: FeatureSpec }
-  | { type: "batch"; ops: ArrangeOp[] };
+  | { type: "batch"; ops: ArrangeOp[] }
+  | { type: "seats"; moves: SeatMove[] }
+  | { type: "seatOne"; guestId: string; tableId: string | null; seat?: number }
+  | { type: "addTable"; ref: string; spec: TableSpec }
+  | { type: "removeTable"; ref: string; expect: GuestChair[] }
+  | { type: "restoreTable"; ref: string; spec: RestoreSpec; seats: GuestChair[] }
+  | { type: "order"; ids: string[]; was: string[] };
 
 /** One undoable change: what it did, and what undoes it. */
 export interface HistoryEntry {
@@ -51,8 +64,28 @@ export const MAX_HISTORY = 100;
 /** Repeats of one change this close together undo as one. */
 export const COALESCE_MS = 1200;
 
+const swapId = (id: string | null, from: string, to: string) => (id === from ? to : id);
+
+/** `moves` with every table id `from` read as `to`. */
+export const remapMoves = (moves: readonly SeatMove[], from: string, to: string): SeatMove[] =>
+  moves.map((m) => ({
+    ...m,
+    tableId: swapId(m.tableId, from, to),
+    was: { ...m.was, tableId: swapId(m.was.tableId, from, to) },
+  }));
+
 function remap(op: ArrangeOp, from: string, to: string): ArrangeOp {
   switch (op.type) {
+    case "seats":
+      return { type: "seats", moves: remapMoves(op.moves, from, to) };
+    case "seatOne":
+      return { ...op, tableId: swapId(op.tableId, from, to) };
+    case "order":
+      return {
+        type: "order",
+        ids: op.ids.map((id) => (id === from ? to : id)),
+        was: op.was.map((id) => (id === from ? to : id)),
+      };
     case "layout":
       return {
         type: "layout",
@@ -76,6 +109,12 @@ function remap(op: ArrangeOp, from: string, to: string): ArrangeOp {
 
 function names(op: ArrangeOp, id: string): boolean {
   switch (op.type) {
+    case "seats":
+      return op.moves.some((m) => m.tableId === id || m.was.tableId === id);
+    case "seatOne":
+      return op.tableId === id;
+    case "order":
+      return op.ids.indexOf(id) !== op.was.indexOf(id);
     case "layout":
       return (
         op.change.tables.some((t) => t.id === id) || op.change.features.some((f) => f.id === id)
@@ -90,8 +129,8 @@ function names(op: ArrangeOp, id: string): boolean {
   }
 }
 
-/** Undo and redo for Arrange, held in the page: it is forgotten on reload,
- *  and on any change of plan or event. */
+/** Undo and redo for Seating's floor and seat changes, held in the page: it
+ *  is forgotten on reload, and on any change of plan or event. */
 export function createHistory(
   options: { max?: number; coalesceMs?: number; now?: () => number } = {},
 ) {
