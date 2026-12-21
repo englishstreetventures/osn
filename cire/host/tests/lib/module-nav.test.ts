@@ -14,7 +14,7 @@ describe("MODULE_NAV", () => {
   it("runs in section order, every section holding one to four modules", () => {
     const at = MODULE_NAV.map((mod) => MODULE_SECTIONS.findIndex((s) => s.id === mod.section));
     expect(at.every((index) => index >= 0)).toBe(true);
-    expect(at).toEqual([...at].sort((a, b) => a - b));
+    expect(at).toEqual([...at].toSorted((a, b) => a - b));
     for (const section of MODULE_SECTIONS) {
       const held = MODULE_NAV.filter((mod) => mod.section === section.id).length;
       expect(held, `${section.id} rows`).toBeGreaterThanOrEqual(1);
