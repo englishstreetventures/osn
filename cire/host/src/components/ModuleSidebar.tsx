@@ -631,7 +631,7 @@ export default function ModuleSidebar(props: {
           <div
             ref={pill.track}
             data-rail-scroll=""
-            class="scroll-edge-timeline relative -m-1 flex min-h-0 flex-col gap-0.5 overflow-y-auto overscroll-contain p-1"
+            class="scroll-edge-timeline relative -m-1 flex min-h-0 scroll-pt-1 scroll-pb-[calc(var(--ui-scroll-edge-size,1rem)+0.25rem)] flex-col gap-0.5 overflow-y-auto overscroll-contain p-1"
           >
             <span
               aria-hidden="true"

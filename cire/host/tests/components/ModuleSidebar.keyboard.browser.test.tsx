@@ -176,6 +176,53 @@ describe("on the rail", () => {
     await expect.poll(focused).toBe(row);
   });
 
+  it("keeps every row Tab reaches on the scrolled rail clear of the box's edges and the fade", async () => {
+    await page.viewport(1280, 600);
+    const { container } = mountAt(1200);
+    const scroller = container.querySelector<HTMLElement>("[data-rail-scroll]")!;
+    const fade = container.querySelector<HTMLElement>("[data-rail-fade]")!;
+    expect(scroller.scrollHeight).toBeGreaterThan(scroller.clientHeight);
+    const band = () => {
+      const after = getComputedStyle(fade, "::after");
+      return { opacity: Number(after.opacity), height: Number.parseFloat(after.height) };
+    };
+    const RING = 4;
+    // WARNING: scroll offsets snap to whole pixels, so an edge can land up to 1px past a fractional row.
+    const check = async (direction: string) => {
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+      const row = document.activeElement as HTMLElement;
+      const at = row.getBoundingClientRect();
+      const edge = scroller.getBoundingClientRect();
+      const { opacity, height } = band();
+      const floor = edge.bottom - (opacity > 0.1 ? height : 0);
+      const name = `${row.textContent} (${direction}, band ${opacity.toFixed(2)})`;
+      expect(at.top - RING, `${name}: ring below the box's top`).toBeGreaterThanOrEqual(
+        edge.top - 1,
+      );
+      expect(at.bottom + RING, `${name}: ring above the fade`).toBeLessThanOrEqual(floor + 1);
+    };
+
+    const visited: string[] = [];
+    (document.activeElement as HTMLElement | null)?.blur();
+    for (let i = 0; i < 16; i++) {
+      await userEvent.tab();
+      if (!scroller.contains(document.activeElement)) {
+        if (visited.length > 0) break;
+        continue;
+      }
+      visited.push(document.activeElement!.textContent ?? "");
+      await check("down");
+    }
+    expect(visited).toHaveLength(11 - 1);
+    for (let i = 0; i < 16; i++) {
+      await userEvent.tab({ shift: true });
+      if (!scroller.contains(document.activeElement)) continue;
+      await check("up");
+      if (document.activeElement!.textContent === "Overview") break;
+    }
+  });
+
   it("opens a locked card from the scrolled rail without scrolling it, lined up with its row", async () => {
     await page.viewport(1280, 640);
     const { container } = mountAt(1200);

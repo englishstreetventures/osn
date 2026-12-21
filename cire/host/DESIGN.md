@@ -1457,8 +1457,11 @@ was weighed against:
   gone at the end. Where the groups fit, as at 1280×800, nothing scrolls and
   there is neither band nor scrollbar. A browser that cannot read a scroll
   timeline keeps the footer's hairline alone. The scrolling box reaches 4px
-  past the rows on every side (`-m-1 p-1`), so a row's focus ring is never
-  clipped. A locked row's card stays in the rail right after its row and
+  past the rows on every side (`-m-1 p-1`), and a row that Tab scrolls into
+  view stops 4px inside the top and 4px above the band
+  (`scroll-pt-1 scroll-pb-[calc(var(--ui-scroll-edge-size,1rem)+0.25rem)]`),
+  as a modal's body stops clear of its stuck header, so a focused row's ring
+  is never clipped and never under the band. A locked row's card stays in the rail right after its row and
   opens in the top layer, so opening it scrolls nothing: the rail holds still
   and the card lines up with its row.
 - **Collapsed, the footer is two icons.** The plan's `gem` names the plan in
