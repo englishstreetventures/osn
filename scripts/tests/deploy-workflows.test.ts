@@ -863,7 +863,7 @@ describe("PR3: ci.yml runs the scripts and browser tiers once, and the whole tie
     throughTheWrapper(
       "browser",
       /\bturbo run test:browser\b(?!.*--dry)/,
-      'bash scripts/test-with-retry.sh 2 600 "Browser tests ($LEG)" bunx --no-install turbo run test:browser $FILTERS --continue --concurrency=1 --cache-dir=.turbo/browser --summarize --log-order=stream -- --reporter=verbose --maxWorkers=3',
+      'bash scripts/test-with-retry.sh 2 600 "Browser tests ($LEG)" bunx --no-install turbo run test:browser $FILTERS --continue --concurrency=1 --cache-dir=.turbo/browser --summarize --log-order=stream -- --reporter=verbose',
     );
   });
 
