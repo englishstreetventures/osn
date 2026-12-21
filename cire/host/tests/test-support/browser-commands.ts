@@ -174,14 +174,6 @@ function pngChunk(type: string, data: Buffer): Buffer {
 }
 
 /**
- * The clear button Chromium draws inside a search field, read through the
- * DevTools protocol: `@shared/ui`'s command, registered here so a cire test can
- * hold the button under cire's own stylesheet. Its browser half is
- * `shared/ui/tests/test-support/cancel-button.ts`.
- */
-export { cancelButton } from "../../../../shared/ui/tests/test-support/browser-commands";
-
-/**
  * Teach `commands` about the commands above.
  *
  * Vitest builds `commands` from the `BrowserCommands` interface, which only

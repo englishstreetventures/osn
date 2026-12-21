@@ -3,8 +3,8 @@ import tailwindcss from "@tailwindcss/vite";
 import { playwright } from "@vitest/browser-playwright";
 import { defineConfig } from "vitest/config";
 
+import { cancelButton } from "../../shared/ui/tests/test-support/browser-commands.ts";
 import {
-  cancelButton,
   dropRealtime,
   emulateMedia,
   pushRealtime,

@@ -1,6 +1,6 @@
 import type { JSX } from "@solidjs/web";
 import { render, screen } from "@tools/solid-testing";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import type { ControlFill, ControlSize } from "../src/ui/control";
@@ -465,6 +465,10 @@ describe("the select's chevron", () => {
 });
 
 describe("a search field's clear button", () => {
+  beforeEach(async () => {
+    await movePointer({ selector: page.elementLocator(document.body).selector, x: 0, y: 0 });
+  });
+
   const NATIVE = { width: 10, height: 10 };
 
   const RAMPS: { name: string; style: JSX.CSSProperties; ground: string }[] = [

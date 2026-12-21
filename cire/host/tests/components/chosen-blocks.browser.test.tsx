@@ -237,9 +237,11 @@ describe("a filter search's clear button", () => {
   }
 
   it.each(RAMPS)(
-    'draws the "×" in the secondary ink at 3:1 on the pill, the body ink under the pointer, fading on --dur-fast, %s',
+    'draws the "×" in the secondary ink at 3:1 on the pill, the body ink under the pointer, on --dur-fast, %s',
     async (ramp) => {
       document.documentElement.dataset.theme = ramp;
+      const clock = quickStep();
+      await commands.emulateMedia({ reducedMotion: "reduce" });
       render(() => (
         <div class="bg-bg w-80 p-4" data-testid="bar">
           <FilterSearch type="search" aria-label="Search guests" value="flora" />
@@ -247,7 +249,9 @@ describe("a filter search's clear button", () => {
       ));
       const field = screen.getByRole("searchbox", { name: "Search guests" });
       field.focus();
+      await userEvent.hover(screen.getByTestId("bar"), { position: { x: 2, y: 2 } });
       const rest = await cancelButton(field);
+      const hovered = await cancelButton(field, { hover: true });
       const ground = getComputedStyle(screen.getByTestId("bar")).backgroundColor;
       const pill = getComputedStyle(field).backgroundColor;
       const ink = rest.style["background-color"]!;
@@ -256,9 +260,7 @@ describe("a filter search's clear button", () => {
         rgb([ground, paint("backgroundColor", "var(--text-muted)")]),
       );
       expect(contrast(rgb([ground, pill, ink]), rgb([ground, pill]))).toBeGreaterThanOrEqual(3);
-      expect(rest.style["transition-duration"]).toBe(quickStep());
-      await commands.emulateMedia({ reducedMotion: "reduce" });
-      const hovered = await cancelButton(field, { hover: true });
+      expect(rest.style["transition-duration"]).toBe(clock);
       expect(rgb([ground, hovered.style["background-color"]!])).toEqual(
         rgb([ground, paint("backgroundColor", "var(--text)")]),
       );
