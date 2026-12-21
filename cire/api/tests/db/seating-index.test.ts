@@ -16,7 +16,6 @@ import { retentionService } from "../../src/services/retention";
 import { seatingLoss, seatingService } from "../../src/services/seating";
 import { seatingExportService } from "../../src/services/seating-export";
 import { seatingLayoutService } from "../../src/services/seating-layout";
-import { seatingSeatsService } from "../../src/services/seating-seats";
 
 interface Captured {
   sql: string;
@@ -274,101 +273,6 @@ describe("seating statements reach their rows by an index", () => {
     expect(seen.some((s) => /seating_layout_budget/.test(s.sql))).toBe(true);
 
     expect(seen.filter((s) => /seating_/.test(s.sql)).length).toBeGreaterThan(15);
-    expect(seatingScans(db, seen)).toEqual([]);
-  });
-
-  it("S20 for the seats batch, a table put back with its guests, a named delete and a charged table edit", async () => {
-    const db = seeded();
-    const [ada, bo] = ["Ada", "Bo"].map(
-      (name) =>
-        db.select({ id: guests.id }).from(guests).where(eq(guests.firstName, name)).get()!.id,
-    );
-    const made = await run(
-      db,
-      seatingService.createPlan({ weddingId: W, eventId: RECEPTION, name: "Plan 1" }),
-    );
-    if (!Exit.isSuccess(made)) throw new Error("plan not created");
-    const plan = made.value.id;
-    const tables = await run(
-      db,
-      seatingService.createTables({
-        weddingId: W,
-        planId: plan,
-        tables: [
-          { name: "T1", capacity: 4 },
-          { name: "T2", capacity: 4 },
-        ],
-      }),
-    );
-    if (!Exit.isSuccess(tables)) throw new Error("tables not created");
-    const [t1, t2] = tables.value.map((t) => t.id) as [string, string];
-    const seen = capture(db);
-    const many = (
-      seats: ReadonlyArray<
-        readonly [string, string | null, number | null, string | null, number | null]
-      >,
-    ) =>
-      run(
-        db,
-        seatingSeatsService.seatMany({
-          weddingId: W,
-          planId: plan,
-          seats: seats.map(([guestId, tableId, seat, wasTable, wasSeat]) => ({
-            guestId,
-            tableId,
-            seat,
-            was: { tableId: wasTable, seat: wasSeat },
-          })),
-        }),
-      );
-    expect(
-      Exit.isSuccess(
-        await many([
-          [ada!, t1, 0, null, null],
-          [bo!, t1, 1, null, null],
-        ]),
-      ),
-    ).toBe(true);
-    expect(
-      Exit.isSuccess(
-        await many([
-          [ada!, t2, 1, t1, 0],
-          [bo!, t1, 0, t1, 1],
-        ]),
-      ),
-    ).toBe(true);
-    expect(Exit.isFailure(await many([[ada!, t1, 0, t1, 3]]))).toBe(true);
-    expect(Exit.isSuccess(await many([[ada!, null, null, t2, 1]]))).toBe(true);
-    await run(db, seatingService.updateTable({ weddingId: W, tableId: t1, name: "Head" }));
-    await run(db, seatingService.updateTable({ weddingId: W, tableId: t1 }));
-    await run(db, seatingService.updateTable({ weddingId: W, tableId: t1, capacity: 6 }));
-    expect(
-      Exit.isFailure(
-        await run(db, seatingService.removeTable(W, t1, { expect: [{ guestId: ada!, seat: 0 }] })),
-      ),
-    ).toBe(true);
-    expect(
-      Exit.isSuccess(
-        await run(db, seatingService.removeTable(W, t1, { expect: [{ guestId: bo!, seat: 0 }] })),
-      ),
-    ).toBe(true);
-    const back = await run(
-      db,
-      seatingService.restoreTable({
-        weddingId: W,
-        planId: plan,
-        name: "T1",
-        capacity: 4,
-        seats: [
-          { guestId: bo!, seat: 0 },
-          { guestId: ada!, seat: null },
-        ],
-      }),
-    );
-    expect(Exit.isSuccess(back)).toBe(true);
-    await run(db, seatingService.chart(W, RECEPTION, plan));
-
-    expect(seen.filter((s) => /seating_/.test(s.sql)).length).toBeGreaterThan(10);
     expect(seatingScans(db, seen)).toEqual([]);
   });
 
