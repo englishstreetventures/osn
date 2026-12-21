@@ -4,6 +4,7 @@ import { playwright } from "@vitest/browser-playwright";
 import { defineConfig } from "vitest/config";
 
 import {
+  cancelButton,
   dropRealtime,
   emulateMedia,
   pushRealtime,
@@ -39,6 +40,7 @@ function browserProject(name: string, include: string[], exclude: string[] = [])
         headless: true,
         instances: [{ browser: "chromium" as const }],
         commands: {
+          cancelButton,
           emulateMedia,
           servePhotos,
           startRealtimeServer,
