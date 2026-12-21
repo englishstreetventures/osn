@@ -343,11 +343,17 @@ describe("a table deleted, and put back", () => {
     ]);
 
     await h.controller.redo();
-    expect(lastSeats(h.api)).toEqual([
-      move("cy", [null, null], [back.id, 1]),
-      move("di", [null, null], [back.id, null]),
+    expect(h.api.seats).not.toHaveBeenCalled();
+    expect(vi.mocked(h.api.deleteTable).mock.calls.at(-1)).toEqual([
+      back.id,
+      {
+        ifEmpty: false,
+        expect: [
+          { guestId: "cy", seat: 1 },
+          { guestId: "di", seat: null },
+        ],
+      },
     ]);
-    expect(vi.mocked(h.api.deleteTable).mock.calls.at(-1)).toEqual([back.id, { ifEmpty: true }]);
     expect(h.chart().tables.map((t) => t.id)).toEqual(["t5"]);
   });
 
@@ -366,7 +372,10 @@ describe("a table deleted, and put back", () => {
     ]);
     expect(h.said.at(-1)).toBe("Table 4 is back; di Alpha stays in Not seated.");
     await h.controller.redo();
-    expect(lastSeats(h.api)).toEqual([move("cy", [null, null], ["stb_back", 1])]);
+    expect(vi.mocked(h.api.deleteTable).mock.calls.at(-1)).toEqual([
+      "stb_back",
+      { ifEmpty: false, expect: [{ guestId: "cy", seat: 1 }] },
+    ]);
   });
 
   it("P40 G10 redo of a delete never cascades over guests seated since, on any Worker", async () => {
@@ -398,9 +407,16 @@ describe("a table deleted, and put back", () => {
       new SeatingRequestError(409, "table_not_empty"),
     );
     await kept.controller.redo();
-    expect(lastSeats(kept.api)).toEqual([
-      move("cy", ["stb_back", 1], [null, null]),
-      move("di", ["stb_back", null], [null, null]),
+    expect(kept.api.seats).not.toHaveBeenCalled();
+    expect(vi.mocked(kept.api.deleteTable).mock.calls.at(-1)).toEqual([
+      "stb_back",
+      {
+        ifEmpty: false,
+        expect: [
+          { guestId: "cy", seat: 1 },
+          { guestId: "di", seat: null },
+        ],
+      },
     ]);
     expect([kept.place("cy"), kept.place("di")]).toEqual([
       ["stb_back", 1],

@@ -105,7 +105,7 @@ describe("the seat writes on the wire", () => {
     await seatingApi.deleteTable(authFetch, "w1", "t1", { expect: [{ guestId: "g1", seat: 2 }] });
     await seatingApi.deleteTable(authFetch, "w1", "t1", { ifEmpty: true });
     expect(sent(authFetch, 0)).toEqual({
-      path: "/api/organiser/weddings/w1/seating/tables/t1",
+      path: "/api/organiser/weddings/w1/seating/tables/t1?expect=1",
       method: "DELETE",
       body: { expect: [{ guestId: "g1", seat: 2 }] },
     });
