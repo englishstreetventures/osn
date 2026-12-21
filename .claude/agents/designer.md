@@ -27,6 +27,9 @@ to show the result rendered. If the skill is not available in this session, read
 - *End of the frontend part.* Run the motion pipeline: `find-animation-opportunities`,
   then `animation-vocabulary` to name each effect you keep, then `animate`
   (with `choreograph`, `gestures`, `animation-performance` as it calls for them).
+  Before `animate` builds an effect `transitions-dev` lists, read its reference
+  file for the timings and sequence, then build it in the surface's own tokens
+  and components, never its pasted snippet or `_root.css` (`design-system`).
 
 Read a skill's `SKILL.md` under `.claude/skills/` when the session does not list
 it. Where a skill's value differs from the surface's `DESIGN.md` — an easing, a
