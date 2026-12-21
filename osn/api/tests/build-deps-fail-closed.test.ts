@@ -2,12 +2,14 @@ import { generateArcKeyPair } from "@shared/crypto";
 import { exportJWK } from "jose";
 import { describe, it, expect, beforeAll } from "vitest";
 
+import { createApp } from "../src/app";
 import {
   buildAppDeps,
   loadJwtKeyPair,
   parseAccessTokenTtl,
   parseRefreshTokenTtl,
   parseTrustedProxyCount,
+  parseWebAuthnSupportedAlgorithmIds,
 } from "../src/build-deps";
 import { handler, type Env } from "../src/index";
 import { createInMemoryCoordination } from "../src/lib/coordination/memory";
@@ -86,6 +88,58 @@ describe("loadJwtKeyPair sign-usage guard", () => {
     });
     expect(pair.ephemeral).toBeUndefined();
     expect(pair.privateKey.usages).toContain("sign");
+  });
+
+  it("accepts an ML-DSA-65 AKP key pair, serves it on well-known routes, and rejects EC/ML-DSA mismatches", async () => {
+    const pq = await generateArcKeyPair("ML-DSA-65");
+    const pqPrivB64 = b64(await exportJWK(pq.privateKey));
+    const pqPubB64 = b64(await exportJWK(pq.publicKey));
+
+    await expect(
+      loadJwtKeyPair({ OSN_JWT_PRIVATE_KEY: privB64, OSN_JWT_PUBLIC_KEY: pqPubB64 }),
+    ).rejects.toThrow(/are not one key pair/);
+
+    const built = await buildAppDeps(
+      {
+        OSN_ISSUER_URL: "https://id.osn.test",
+        OSN_JWT_PRIVATE_KEY: pqPrivB64,
+        OSN_JWT_PUBLIC_KEY: pqPubB64,
+        OSN_WEBAUTHN_SUPPORTED_ALGORITHM_IDS: "-8, -7, -257, -49",
+      },
+      nonLocalParts(),
+    );
+    expect(built.deps.authConfig.supportedAlgorithmIDs).toEqual([-8, -7, -257, -49]);
+
+    const app = createApp(built.deps);
+    const jwksRes = await app.handle(new Request("http://localhost/.well-known/jwks.json"));
+    expect(jwksRes.status).toBe(200);
+    const jwks = (await jwksRes.json()) as { keys: Record<string, unknown>[] };
+    expect(jwks.keys[0]).toMatchObject({
+      kty: "AKP",
+      alg: "ML-DSA-65",
+      use: "sig",
+      key_ops: ["verify"],
+    });
+    expect(typeof jwks.keys[0]!["pub"]).toBe("string");
+    expect(jwks.keys[0]!["priv"]).toBeUndefined();
+
+    const oidcRes = await app.handle(
+      new Request("http://localhost/.well-known/openid-configuration"),
+    );
+    expect(oidcRes.status).toBe(200);
+    const oidc = (await oidcRes.json()) as { id_token_signing_alg_values_supported: string[] };
+    expect(oidc.id_token_signing_alg_values_supported).toEqual(["ML-DSA-65"]);
+  });
+
+  it("parses and validates OSN_WEBAUTHN_SUPPORTED_ALGORITHM_IDS", () => {
+    expect(parseWebAuthnSupportedAlgorithmIds(undefined)).toBeUndefined();
+    expect(parseWebAuthnSupportedAlgorithmIds("   ")).toBeUndefined();
+    expect(parseWebAuthnSupportedAlgorithmIds("-8, -7, -257, -49, -7")).toEqual([
+      -8, -7, -257, -49,
+    ]);
+    expect(() => parseWebAuthnSupportedAlgorithmIds("7")).toThrow(/negative integer/);
+    expect(() => parseWebAuthnSupportedAlgorithmIds("-7,")).toThrow(/comma-separated/);
+    expect(() => parseWebAuthnSupportedAlgorithmIds("abc")).toThrow(/negative integer/);
   });
 });
 

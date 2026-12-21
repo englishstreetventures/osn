@@ -3,6 +3,7 @@ import {
   generateArcKeyPair,
   importKeyFromJwk,
   importPublicKeyFromJwk,
+  subtleSignAlgorithmOf,
   thumbprintKid,
 } from "@shared/crypto";
 import {
@@ -14,6 +15,7 @@ import type { EmailService } from "@shared/email";
 import { parseDeploymentEnvironment } from "@shared/observability/config";
 import type { Temporal } from "@shared/temporal";
 import { createTurnstileVerifier } from "@shared/turnstile";
+import type { COSEAlgorithmIdentifier } from "@simplewebauthn/server";
 import { Effect, Layer, ManagedRuntime } from "effect";
 
 import type { AppDeps } from "./app";
@@ -110,6 +112,7 @@ export type EnvVars = {
   readonly CIRE_API_URL?: string;
   readonly CIRE_ORGANISER_ORIGIN?: string;
   readonly OSN_DELETION_ABSENT_APPS?: string;
+  readonly OSN_WEBAUTHN_SUPPORTED_ALGORITHM_IDS?: string;
 };
 
 const isNonLocal = (env: EnvVars): boolean => !!env.OSN_ENV && env.OSN_ENV !== "local";
@@ -193,9 +196,13 @@ export async function loadJwtKeyPair(env: EnvVars) {
     }
     const publicKey = await importPublicKeyFromJwk(atob(rawPub));
     const probe = new TextEncoder().encode("osn-jwt-key-pair");
-    const algorithm = { name: "ECDSA", hash: "SHA-256" };
-    const signature = await crypto.subtle.sign(algorithm, privateKey, probe);
-    if (!(await crypto.subtle.verify(algorithm, publicKey, signature, probe))) {
+    const signAlgorithm = subtleSignAlgorithmOf(privateKey);
+    const verifyAlgorithm = subtleSignAlgorithmOf(publicKey);
+    if (signAlgorithm.name !== verifyAlgorithm.name) {
+      throw new Error("OSN_JWT_PRIVATE_KEY and OSN_JWT_PUBLIC_KEY are not one key pair");
+    }
+    const signature = await crypto.subtle.sign(signAlgorithm, privateKey, probe);
+    if (!(await crypto.subtle.verify(verifyAlgorithm, publicKey, signature, probe))) {
       throw new Error("OSN_JWT_PRIVATE_KEY and OSN_JWT_PUBLIC_KEY are not one key pair");
     }
     const kid = await thumbprintKid(publicKey);
@@ -257,6 +264,36 @@ export function parseTrustedProxyCount(raw: string | undefined): number {
     );
   }
   return n;
+}
+
+/**
+ * Parses `OSN_WEBAUTHN_SUPPORTED_ALGORITHM_IDS`, a comma-separated list of
+ * negative COSE algorithm identifiers (e.g. `"-8,-7,-257,-49"`). Returns
+ * `undefined` when unset or blank so `@simplewebauthn/server` uses its default.
+ * Throws at boot on any malformed or non-negative entry.
+ */
+export function parseWebAuthnSupportedAlgorithmIds(
+  raw: string | undefined,
+): readonly COSEAlgorithmIdentifier[] | undefined {
+  if (raw === undefined || raw.trim() === "") return undefined;
+  const parts = raw.split(",");
+  const ids: COSEAlgorithmIdentifier[] = [];
+  for (const part of parts) {
+    const trimmed = part.trim();
+    if (trimmed === "") {
+      throw new Error(
+        `OSN_WEBAUTHN_SUPPORTED_ALGORITHM_IDS must be a comma-separated list of negative COSE algorithm IDs (got ${JSON.stringify(raw)})`,
+      );
+    }
+    const n = Number(trimmed);
+    if (!Number.isSafeInteger(n) || n >= 0) {
+      throw new Error(
+        `OSN_WEBAUTHN_SUPPORTED_ALGORITHM_IDS must contain negative integer COSE algorithm IDs (got ${JSON.stringify(raw)})`,
+      );
+    }
+    if (!ids.includes(n)) ids.push(n);
+  }
+  return ids;
 }
 
 /**
@@ -445,6 +482,9 @@ export async function buildAppDeps(env: EnvVars, parts: BuildParts): Promise<Bui
     emailVerification: emailVerificationConfig(env),
     appStepUpReturn,
     clientAppOrigins: clientAppOrigins(env.CIRE_OIDC_CLIENT_ID, appStepUpReturn),
+    supportedAlgorithmIDs: parseWebAuthnSupportedAlgorithmIds(
+      env.OSN_WEBAUTHN_SUPPORTED_ALGORITHM_IDS,
+    ),
   };
 
   const reportCoordinationError: CoordinationErrorReporter = (store, op, detail) => {

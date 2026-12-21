@@ -1,6 +1,6 @@
 import { SignJWT } from "jose";
 
-import { generateArcKeyPair } from "./jwk";
+import { generateArcKeyPair, signingAlgorithmOf, type SigningAlgorithm } from "./jwk";
 
 /**
  * The `iss` these tokens carry unless a caller says otherwise.
@@ -55,8 +55,11 @@ export interface AccessTokenSigner {
  * Call once per suite in `beforeAll` — keygen is cheap (~0.06ms) but there is
  * no reason to re-key per test, and a stable key keeps JWKS caches warm.
  */
-export async function makeAccessTokenSigner(): Promise<AccessTokenSigner> {
-  const { privateKey, publicKey } = await generateArcKeyPair();
+export async function makeAccessTokenSigner(
+  alg: SigningAlgorithm = "ES256",
+): Promise<AccessTokenSigner> {
+  const { privateKey, publicKey } = await generateArcKeyPair(alg);
+  const signingAlg = signingAlgorithmOf(privateKey);
 
   return {
     privateKey,
@@ -69,7 +72,7 @@ export async function makeAccessTokenSigner(): Promise<AccessTokenSigner> {
       if (claims.displayName !== undefined) payload.displayName = claims.displayName;
 
       let jwt = new SignJWT(payload)
-        .setProtectedHeader({ alg: "ES256", kid: claims.kid ?? "test-kid" })
+        .setProtectedHeader({ alg: signingAlg, kid: claims.kid ?? "test-kid" })
         .setAudience(claims.audience ?? "osn-access")
         .setIssuedAt()
         .setExpirationTime(claims.expiresIn ?? "5m");

@@ -1,3 +1,4 @@
+import type { SigningAlgorithm } from "@shared/crypto/jwk";
 import { timingSafeEqualString } from "@shared/crypto/timing-safe";
 import { generateToken, sha256Base64Url } from "@shared/crypto/tokens";
 import { Temporal } from "@shared/temporal";
@@ -52,6 +53,8 @@ export interface OidcConfig {
    * which live ten minutes.
    */
   txHmacInfo: string;
+  /** Allowed JWS algorithms for ID-token verification. Defaults to `["ES256"]`. */
+  algorithms?: readonly SigningAlgorithm[];
   /** Test seam: skip the JWKS fetch and verify with this key. */
   _testKey?: CryptoKey;
   /** Test seam: injectable `fetch` for the back-channel token exchange. */
@@ -331,6 +334,7 @@ export async function completeLogin(
     issuer: config.issuer,
     audience: config.clientId,
     nonce: tx.n,
+    algorithms: config.algorithms,
     testKey: config._testKey,
   });
   if (!claims) return { ok: false, reason: "token_invalid", returnTo };

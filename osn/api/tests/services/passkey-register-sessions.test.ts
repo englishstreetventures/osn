@@ -180,4 +180,33 @@ describe("completePasskeyRegistration session invalidation", () => {
       expect(sent).toHaveLength(1);
     }).pipe(Effect.provide(layer));
   });
+
+  it.effect(
+    "forwards configured supportedAlgorithmIDs to passkey registration options and verification",
+    () =>
+      Effect.gen(function* () {
+        const { verifyRegistrationResponse } = yield* Effect.promise(
+          () => import("@simplewebauthn/server"),
+        );
+        const verifyMock = vi.mocked(verifyRegistrationResponse);
+        verifyMock.mockClear();
+
+        const pqAuth = createAuthService({
+          ...config,
+          supportedAlgorithmIDs: [-8, -7, -257, -49],
+        });
+        const eve = yield* pqAuth.registerProfile("pkreg-pq@example.com", "pkregpq");
+        const { options } = yield* pqAuth.beginPasskeyRegistration(
+          eve.accountId,
+          undefined,
+          yield* signUpCaller(eve.accountId),
+        );
+        expect(options.pubKeyCredParams.map((p) => p.alg)).toEqual([-8, -7, -257, -49]);
+
+        yield* pqAuth.completePasskeyRegistration(eve.accountId, fakeAttestation(), null);
+        expect(verifyMock).toHaveBeenCalledWith(
+          expect.objectContaining({ supportedAlgorithmIDs: [-8, -7, -257, -49] }),
+        );
+      }).pipe(Effect.provide(createTestLayer())),
+  );
 });
