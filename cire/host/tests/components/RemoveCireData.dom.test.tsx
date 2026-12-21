@@ -484,6 +484,8 @@ describe("RemoveCireData's guest part", () => {
     "Confirmed on Musubi, so both lists cover every profile of your account. Remove your data as a guest, as a host, or both, within 5 minutes of confirming.";
   const HOST_FIRST =
     "Leave Cire as a host and keep your Musubi account. Check what happens to each wedding, answer for any that only you own, then confirm on Musubi.";
+  const HOST_CONFIRMED =
+    "Leave Cire as a host and keep your Musubi account. Check the list once more, now that it covers every profile of your account, then remove your data.";
   const HINT_FIRST =
     "The invitations linked to the profile you're signed in with. Once you confirm on Musubi, this lists every profile of your account.";
   const HINT_CONFIRMED = "Every invitation linked to a profile of your Musubi account.";
@@ -611,7 +613,7 @@ describe("RemoveCireData's guest part", () => {
     ]);
   });
 
-  it("F28, F30: back from Musubi, the guest Remove sends the guest removal alone, then forgets the code and stays", async () => {
+  it("F28, F30: back from Musubi, the guest Remove sends the guest removal alone, keeps the code armed, and lets host removal follow without re-confirming", async () => {
     const onDone = vi.fn();
     keepAnswers({ answered: ["cire:wedding:wed_rosa"], deleteEverything: false });
     keepCode("code_ok");
@@ -619,6 +621,7 @@ describe("RemoveCireData's guest part", () => {
       host: plan([ROSA], true),
       guest: [LAKE],
       removal: [json({ removedLinks: 1, clearedReplies: 1 })],
+      hostRemoval: Promise.resolve(json({ status: "done" })),
     });
     show({ code: "code_ok", onDone });
     expect(await screen.findByText(LAKE.name)).toBeTruthy();
@@ -639,20 +642,39 @@ describe("RemoveCireData's guest part", () => {
     ]);
     expect(sent(calls, "DELETE", "/api/organiser/account")).toEqual([]);
     expect(onDone).not.toHaveBeenCalled();
-    expect(keptCode()).toBeNull();
+    expect(keptCode()).toBe("code_ok");
     expect(keptAnswers()?.answered).toEqual(["cire:wedding:wed_rosa"]);
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Confirm on Musubi" })).toBeTruthy(),
+      expect(screen.getByRole("button", { name: "Remove my Cire data" })).toBeTruthy(),
     );
     expect(screen.queryByText(LAKE.name)).toBeNull();
     expect(
       screen.getByText("Your Musubi account stays, and so does any vendor listing you claimed."),
     ).toBeTruthy();
     expect(screen.queryByText(/guest invitations linked to it/)).toBeNull();
-    expect(screen.getByText(HOST_FIRST)).toBeTruthy();
+    expect(screen.getByText(HOST_CONFIRMED)).toBeTruthy();
     expect(screen.queryByText(HINT_CONFIRMED)).toBeNull();
     expect(sent(calls, "POST", "/api/organiser/account/removal/preview")).toHaveLength(2);
     expect(sent(calls, "POST", "/api/organiser/account/guest-removal/preview")).toHaveLength(1);
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Remove my Cire data" }).getAttribute("aria-disabled"),
+      ).toBeNull(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Remove my Cire data" }));
+    await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+    expect(sent(calls, "DELETE", "/api/organiser/account")).toEqual([
+      {
+        method: "DELETE",
+        path: "/api/organiser/account",
+        body: {
+          code: "code_ok",
+          choices: { "cire:wedding:wed_rosa": "delete" },
+          deleteEverything: false,
+        },
+      },
+    ]);
   });
 
   it("F31: a failed guest removal shows its words and keeps the list", async () => {

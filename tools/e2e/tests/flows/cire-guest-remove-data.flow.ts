@@ -273,8 +273,8 @@ test("cire-guest-remove-data", async ({ page, context, flow }) => {
     )?.n ?? 0,
   );
   flow.check(
-    "the host part asks for a fresh confirmation",
+    "the host part stays armed within the 5-minute confirmation window",
     1,
-    await page.getByRole("button", { name: "Confirm on Musubi", exact: true }).count(),
+    await page.getByRole("button", { name: "Remove my Cire data", exact: true }).count(),
   );
 });

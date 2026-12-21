@@ -12,7 +12,7 @@ packages:
   - "@osn/db"
   - "@osn/api"
   - "@osn/client"
-last-reviewed: 2026-12-10
+last-reviewed: 2026-12-21
 ---
 # Identity Model
 
@@ -249,13 +249,14 @@ Two profile management endpoints:
 | Where | Shape | Holds |
 |-------|-------|-------|
 | The service's memory | `AccountSession` | Active profile ID, per-profile access tokens, scopes, ID token |
-| `localStorage` key `@osn/client:account_session` | `StoredAccount` JSON | `hasSession`, the active profile ID and the sign-in's id — nothing else |
+| `localStorage` key `@osn/client:account_session` | `StoredAccount` JSON | `hasSession`, the active profile ID, the sign-in's id and the session epoch — nothing else |
 
 ```typescript
 interface StoredAccount {
   hasSession: boolean;      // this device holds a session cookie, as far as the client knows
   activeProfileId: string;  // the profile the page was on; a reload's grant names it
-  signInId: string;         // random, one per sign-in on this device; never sent anywhere
+  signInId: string;         // random, stable across same-profile re-auth; never sent anywhere
+  sessionEpoch?: string;    // random, bumped on every setSession so in-flight grants detect rotation; never sent anywhere
 }
 ```
 
@@ -263,7 +264,7 @@ interface StoredAccount {
 - No credential is written to storage. Page script reads `localStorage` as easily as the page does, so a token there is a token any injected script can take elsewhere. A reload gets its token from the HttpOnly session cookie instead ([[#Session load on mount — durable refresh across reloads]]). `@osn/auth-ui`'s sign-up keeps two values in `localStorage`. `osn.signup.live`: a live sign-up request's id, its retire secret and its expiry, and nothing about the address. The retire secret is not a credential: it can only end that request, for a begin for the same address, and no route turns it into a session, a token, a link or the pairing number ([[email-links#Sign-up]]). `osn.signup.enrolling`: a new account still to get its first passkey — its profile id, its handle and when its restricted session ends — and no token. The claim secret, which does yield the session, stays in the tab that began, in its `sessionStorage`, beside the details typed (`osn.signup.draft`), which hold no secret.
 - Every write goes through `saveAccountSession`, which keeps the full session in memory and writes only the `StoredAccount` cut.
 - Every read is validated against Effect Schema (`decodeStoredAccount`), which takes those fields and nothing else; malformed data is removed rather than consumed. A stored value with more fields — an older client's tokens — is rewritten without them on the first read (an older value with no `signInId` gets one), and no token is ever read from storage.
-- Tabs share the stored account but nothing in memory: each holds its own tokens and renews for itself, and acts as the profile its own screen shows. A sign-in (`setSession`) or a cold-start bootstrap begins a new `signInId`; a reload, a renewal and a profile switch keep it. A tab ends its session, with no request and leaving storage alone, when the stored account is gone or carries another `signInId` — another tab signed out, and perhaps someone signed in since. The runtime checks on every `storage` event for the key (`checkStoredAccount`) and `authFetch` before every request ([[sessions#Renewal in the browser]]).
+- Tabs share the stored account but nothing in memory: each holds its own tokens and renews for itself, and acts as the profile its own screen shows. A sign-in (`setSession`) for a new account or a cold-start bootstrap begins a new `signInId`; a reload, a renewal, a profile switch and a same-profile re-authentication (such as OIDC `prompt=login` or `max_age`) keep `signInId`, while `setSession` always bumps `sessionEpoch` so an in-flight pre-reauth grant never wipes storage on refusal. A tab ends its session, with no request and leaving storage alone, when the stored account is gone or carries another `signInId` — another tab signed out, or signed in as another account. The runtime checks on every `storage` event for the key (`checkStoredAccount`) and `authFetch` before every request ([[sessions#Renewal in the browser]]).
 - Expired tokens of profiles other than the active one are pruned from memory on every save.
 - iOS passes `createEphemeralStorage()`, so not even the stored account reaches disk there.
 

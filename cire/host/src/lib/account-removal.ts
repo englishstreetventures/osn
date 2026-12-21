@@ -174,9 +174,10 @@ export async function loadGuestPlan(authFetch: AuthFetch, code?: string): Promis
 }
 
 /**
- * A guest's removal of their links, with the confirmation's code. Answered,
- * the confirmation is spent: cire/api clears its cookie. The screen shows no
- * counts, so the answer's body is not read.
+ * A guest's removal of their links, with the confirmation's code. Leaves the
+ * confirmation cookie intact so the host removal underneath can run within the
+ * same 5-minute window. The screen shows no counts, so the answer's body is not
+ * read.
  */
 export async function removeGuestLinks(authFetch: AuthFetch, code: string): Promise<void> {
   const res = await send(authFetch, "DELETE", "/api/organiser/account/guest-links", { code });

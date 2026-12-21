@@ -504,15 +504,12 @@ export const createOrganiserAccountRoutes = (
           return guestCounted("confirmation_required", { error: "confirmation_required" });
         }
         const { accountId, profileIds } = found;
-        const spent = <A>(result: "done" | "none", answer: A): A => {
-          set.headers["set-cookie"] = clearRemovalCookie({ secure: secureCookies });
-          return guestCounted(result, answer);
-        };
+        const finished = <A>(result: "done" | "none", answer: A): A => guestCounted(result, answer);
 
         return runCire(
           Effect.gen(function* () {
             const linked = yield* accountLinkService.countForAccount({ accountId, profileIds });
-            if (linked === 0) return spent("none", { removedLinks: 0, clearedReplies: 0 });
+            if (linked === 0) return finished("none", { removedLinks: 0, clearedReplies: 0 });
             const recorded = yield* records
               .write({ v: 1, kind: "guest_links_removed", at: Date.now(), accountId, profileIds })
               .pipe(Effect.catchTag("DeletionRecordWriteError", () => Effect.succeed(null)));
@@ -523,9 +520,9 @@ export const createOrganiserAccountRoutes = (
             const removed = yield* accountLinkService.removeForAccount({ accountId, profileIds });
             if (removed.removedLinks === 0) {
               yield* settleDeletionRecord(records, recorded, null);
-              return spent("none", removed);
+              return finished("none", removed);
             }
-            return spent("done", removed);
+            return finished("done", removed);
           }).pipe(
             Effect.provideService(DbService, db),
             Effect.withSpan("cire.guest_removal.remove"),

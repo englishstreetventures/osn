@@ -1509,7 +1509,7 @@ describe("a guest's removal of their Cire data: what it removes", () => {
       status: 200,
       body: { removedLinks: 4, clearedReplies: 4 },
     });
-    expect(res.headers.get("set-cookie")).toMatch(/^cire_removal=;.*Max-Age=0/);
+    expect(res.headers.get("set-cookie")).toBeNull();
     expect(await counterValue(CIRE_METRICS.guestRemovalRequests, { result: "done" })).toBe(
       before + 1,
     );
@@ -1577,7 +1577,7 @@ describe("a guest's removal of their Cire data: what it removes", () => {
       status: 200,
       body: { removedLinks: 0, clearedReplies: 0 },
     });
-    expect(res.headers.get("set-cookie")).toMatch(/^cire_removal=;.*Max-Age=0/);
+    expect(res.headers.get("set-cookie")).toBeNull();
     expect(await counterValue(CIRE_METRICS.guestRemovalRequests, { result: "none" })).toBe(
       none + 1,
     );
@@ -1809,7 +1809,7 @@ describe("a guest's removal of their Cire data: the routes' shared refusals", ()
     );
   });
 
-  it("F38: on an https tier the guest removal clears __Host-cire_removal", async () => {
+  it("F38: on an https tier guest removal keeps __Host-cire_removal armed so host removal can follow in the same 5-minute window", async () => {
     const origin = "https://cireweddings.test";
     const h = await guestSetup({ webOrigin: origin });
     const begun = await call(h, "POST", "/account/removal/confirmation", { origin });
@@ -1822,6 +1822,16 @@ describe("a guest's removal of their Cire data: the routes' shared refusals", ()
       origin,
     });
     expect(res.status).toBe(200);
-    expect(res.headers.get("set-cookie")).toMatch(/^__Host-cire_removal=;.*Max-Age=0/);
+    expect(res.headers.get("set-cookie")).toBeNull();
+
+    const hostRes = await call(h, "DELETE", "/account", {
+      removal: cookie,
+      body: { code: CODE, deleteEverything: true },
+      origin,
+    });
+    expect(hostRes.status).toBe(200);
+    expect(hostRes.headers.getSetCookie()).toContainEqual(
+      expect.stringMatching(/^__Host-cire_removal=;.*Max-Age=0/),
+    );
   });
 });

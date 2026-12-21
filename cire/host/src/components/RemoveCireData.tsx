@@ -153,8 +153,9 @@ export interface RemoveCireDataProps {
  * "Remove my Cire data": a host leaves Cire and keeps their Musubi account.
  * A person whose account is linked to guest seats sees a guest part first,
  * with its own button, which removes those links and the "signed in" note on
- * the replies the seats sent, and nothing of the host's: the confirmation is
- * shared, the removals are not, and the first to run spends it.
+ * the replies the seats sent, and nothing of the host's: one 5-minute
+ * confirmation covers removing guest links and then host data in the same
+ * session, while completing host removal clears the confirmation cookie.
  *
  * The screen lists every wedding the person holds a seat on and what removal
  * does to each, takes an answer for each wedding they alone own, sends them to
@@ -422,7 +423,6 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
     if (disposed) return;
     haptic("commit");
     setGuestPhase("done");
-    dropCode();
     queueMicrotask(() => guestHeading?.focus());
     void load(keptAnswers(), false);
   }

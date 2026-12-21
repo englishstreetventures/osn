@@ -11,7 +11,7 @@ related:
   - "[[account-recovery-factors]]"
   - "[[step-up]]"
   - "[[email-verification-api]]"
-last-reviewed: 2026-12-16
+last-reviewed: 2026-12-21
 ---
 
 # Emailed links
@@ -91,7 +91,9 @@ link uses the same helper. Deployed, that is Musubi (`OSN_AUTHORIZE_UI_URL`).
 
 Musubi's `/verify/:requestId` is a bare route. `index.tsx` takes the secret off
 the address bar with `history.replaceState` before anything renders, and keeps
-it in memory only, so a reload loses it (the email's link still works). For a
+it in memory and tab-scoped `sessionStorage` (`osn.verify.link`) so a
+pull-to-refresh survives, clearing it once a terminal answer (`confirmed`,
+`declined`, `expired`) lands. For a
 `pick` flow the page reads the candidates with it, then shows
 `ConfirmLinkPage` with them; a read that answers `confirmed` or `expired`
 opens the page on that answer (`initialOutcome`) with nothing to pick. For a
@@ -464,8 +466,12 @@ before it mails, reads, replaces or spends anything
   or pressed "Use another method", or the sheet has gone, in which case a
   token that arrives is dropped. "Use another method" ends the wait on this
   side as closing does: the poll stops and the claim secret and number go, so
-  choosing the link again sends a new one. The claim secret and number live in
-  memory only, and without a `purpose` the sheet does not offer the factor.
+  choosing the link again sends a new one. The request and claim secret (never
+  the pairing number) wait in tab-scoped `sessionStorage` (`osn.step_up.pending`)
+  so mobile background-tab eviction resumes the wait, and clear on Cancel, "Use
+  another method", expiry, completion, sign-out or sign-in; without a `purpose`
+  the sheet does not offer the factor. `ChangeEmailForm` keeps its pending
+  request and phase in `osn.email_change.pending` the same way.
 
 ## Email change
 
