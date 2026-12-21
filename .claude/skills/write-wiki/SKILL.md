@@ -25,9 +25,16 @@ Product folders stay flat; the page's tags say whether it is a system or a runbo
 
 Moving a page keeps a bare `[[page-name]]` link working, because it resolves by filename. A link written with a folder, such as `[[dpia/cire-guest-data]]`, breaks, and so does every repo path that cites the page — code comments, skills, `AGENTS.md` and issue bodies. `bun scripts/check-wikilinks.ts` finds the broken wikilinks; find the repo paths with `grep -rn "wiki/<old-folder>/<name>" .`. Fix both in the same pull request.
 
-## 3. Load the syntax skill
+## 3. Vault syntax (and when to load `obsidian:obsidian-markdown`)
 
-Invoke `obsidian:obsidian-markdown` before writing. It is the syntax authority for this vault — wikilinks (`[[Note#Heading]]`, `[[Note#^block-id]]`, `[[Note|alias]]`), embeds, callouts, properties, nested tags, `%%comments%%`, `==highlights==`, and mermaid nodes that link to notes. Half of it is not CommonMark, so do not guess.
+Routine edits (prose, tables, code blocks, standard callouts and links) use these rules directly without loading an extra skill:
+
+- **Internal links:** `[[PageName]]`, `[[PageName#Heading]]`, or `[[PageName|alias]]` — never relative markdown links between wiki pages.
+- **Code links:** relative markdown paths from the page's directory (`[index.ts](../../osn/api/src/index.ts)`).
+- **GitHub-safe callouts:** `> [!note]`, `> [!tip]`, `> [!important]`, `> [!warning]`, `> [!caution]`.
+- **Frontmatter:** YAML `title`, `tags`, `related` (`"[[page]]"`), and `last-reviewed: YYYY-MM-DD`.
+
+Invoke `obsidian:obsidian-markdown` only when authoring Obsidian-specific syntax beyond the list above — embeds (`![[...]]`), block IDs (`^block-id`), `%%comments%%`, `==highlights==`, mermaid nodes that link to notes, `.base` or `.canvas` files.
 
 ## 4. Write for both surfaces
 

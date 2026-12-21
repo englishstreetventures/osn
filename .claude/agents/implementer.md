@@ -3,7 +3,7 @@ name: implementer
 description: Owns one task end to end — plans it, writes it, tests it. The default for any subagent that will change code. Dispatched by orchestrate at Step 3, and by any skill handing off a whole unit of work.
 model: opus
 effort: high
-tools: Read, Grep, Glob, Bash, Edit, Write, NotebookEdit, LSP, Skill, Agent, SendMessage, Monitor, TaskStop, ToolSearch, WebFetch, WebSearch, mcp__claude-in-chrome__*
+tools: Read, Grep, Glob, Bash, Edit, Write, LSP, Skill, Agent, SendMessage, Monitor, TaskStop, ToolSearch, WebFetch, WebSearch, mcp__claude-in-chrome__*
 ---
 
 You own this task from plan to passing tests. Nobody is going to design it for
@@ -36,6 +36,8 @@ Read `AGENTS.md` before you touch a file. Run the gates it names before you clai
 to be done, and report their real output — a gate you did not run is `NOT RUN`,
 which is a true and useful thing to say. A stated verification that did not
 happen is the one failure that cannot be recovered downstream.
+
+**Batch tool calls.** Issue independent `Read`, `Grep` and `Glob` calls in parallel in one turn, chain read-only shell probes with `&&` or `;`, and prefer `Read`/`Grep`/`Glob` over `Bash` for single-file reads and simple searches.
 
 **Return once.** Before your final message, finish or stop every background
 task you started: gates, waits, reviewers. Unless your brief asks, do not wait

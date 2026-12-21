@@ -196,14 +196,7 @@ Parse the input into discrete tasks and plan **structure only**:
 - **A task with no clear acceptance criteria is not dispatched.** Ask the user to clarify before a subagent guesses at scope; if it needs product direction, that is Step 00.
 - **A list from `next-batch` arrives triaged**, ordered, and grouped by the files each task touches. Keep its order and its limit on agents running at once.
 
-**A frontend stack.** A component in `@shared/ui`, `@cire/ui` or `@osn/auth-ui` that only the feature uses is part of the feature task. A change to one another feature or app already uses, or a new one two or more features will use, is a task of its own: one per such component, then the feature task last, stacked in that order. `wiki/conventions/stacked-prs.md` §Frontend: when a component gets its own pull request is the rule; what changes in this loop when a stack results:
-
-- **Step 00 always runs**, since choosing the components is design. Its one plan, written in full, names each component, new or changed, and which get their own pull request; at most three do, or the issue splits.
-- **Step 1**: a component task's contract is its plan task. Only the feature task quotes the issue's Done when.
-- **Step 2**: claim the issue once, at the first cut. Name branches `<prefix>/<slug>-<component>` and the feature `<prefix>/<slug>`. Cut each from the branch below once that has commits, set `gh-merge-base`, and write `base: <git merge-base parent child>` into the task's block. Rewrite that line after every rebase.
-- **Step 4**: every pull request in the stack opens as a draft. A component's `**Do not merge until**` line names the feature pull request being marked ready by the owner. Link the stack with `gh stack link` as each one opens. Move the card to In Review when the feature pull request opens, not before.
-- **Step 5**: when parking the stack, record every pull request's head commit in its block. The owner approves the whole stack by marking the feature pull request ready, and that approval covers those heads only. Before releasing anything, check every head against its record. If any moved, run `gh pr ready --undo <feature>`, record the new heads and park again. Then run `bash scripts/queue-sim.sh --stack <n>`, edit each component's line out, mark each component ready, and merge the stack whole with `gh stack merge <stack> --squash --yes` (`stacked-prs.md` §A whole stack). Never `gh pr merge --auto` on one of its pull requests: GitHub refuses it for any pull request in a registered stack. When a round stops on a conflict, dispatch an `implementer` to merge `main` into that child once, as that section says: if it resolved a conflict by hand, run `gh pr ready --undo <feature>` and park again. A review fix after the feature was marked ready also gets `gh pr ready --undo <feature>`.
-- **A review fix** to a component goes to that component's worktree. An `implementer` carries it up one branch at a time (`stacked-prs.md` §Carrying a change up), only at hand-off, and never into a branch whose subagent is still working. Nothing else in a stack is rebased: a `DIRTY` or `BEHIND` draft is left as it is, and a restack waits for the owner's green light (`stacked-prs.md` §Rebasing a stack).
+**A frontend stack.** A component in `@shared/ui`, `@cire/ui` or `@osn/auth-ui` that only the feature uses ships in the feature task. A change to one another feature or app already uses, or a new one two or more features will use, gets its own PR stacked below the feature (`wiki/conventions/stacked-prs.md` §Frontend: when a component gets its own pull request). Read `references/frontend-stack.md` before cutting any branch for the Step 00–5 rules (draft opening, head-SHA locking, `gh stack merge`, and carry-up rules).
 
 State the ordered list and which tasks get their own branch in one short message, then start. Do not describe how any task will be built.
 
@@ -366,18 +359,7 @@ its brief, and the `agent:` line changes to say so.
 
 For a **large phase** — a plan with many independent tasks — tell the subagent to run `superpowers:subagent-driven-development` against the plan file instead of `new-feat`: a fresh implementer per task, a review per task, a review of the whole branch, all inside the one branch. Still one PR; `prep-pr` runs once at the end. That plugin's templates dispatch `general-purpose` with a `model`; tell the subagent to route them as `pick-agent` §Never `general-purpose` says — cheapest-tier implementer prompts to `mechanic`, the rest to `implementer`, the final whole-branch review to `reviewer`, per-task reviews left as the plugin dispatches them.
 
-**A builder that a Workflow script starts has no `Agent` tool.** It cannot dispatch `stress-plan`'s `attacker` or `prep-pr`'s `reviewer` agents, so its plan attack and its reviews would be its own. When a script runs the task, the script runs those passes as stages of their own, each an agent with its definition set, and splits the builder around them. Each builder stage picks up from the worktree's `NEW-FEAT.md`. The stages keep `prep-pr`'s order:
-
-1. The builder runs `new-feat` up to its Step 3 and returns once `NEW-FEAT.md` holds the plan.
-2. An `attacker` stage attacks `NEW-FEAT.md` with `stress-plan` Step 2's prompt.
-3. The builder writes that report to `PLAN-REVIEW.md`, closes each finding as `stress-plan` Step 3 says, builds, and runs `prep-pr` Steps 0 to 5 without dispatching Step 4's review. It returns the verdict `scripts/review-scope.ts` printed and, for stage 4's brief, the head commit and the diff base as commits (`git rev-parse HEAD`, `git rev-parse "$DIFF_BASE"`). On `trivial` it runs the gates inline, as `prep-pr` Step 4 says, and the task goes to stage 6.
-4. A `reviewer` stage runs `review-tests` as `prep-pr` Step 4 dispatches it: on the full tier, unless the verdict is `trivial-tests`, in a worktree of its own (`opts.isolation: 'worktree'`) with the brief that step gives it; otherwise alone in the task's worktree.
-5. `reviewer` stages run the Step 6 reviews the verdict calls for, at the same time as stage 4 and not alone in the task's worktree, each with the effort `prep-pr` Step 6 gives it. `trivial-tests` calls for none.
-6. When stage 4 ran in a worktree of its own, the builder first copies its report and removes that worktree and its branch, with the checks `prep-pr` Step 4 gives, from the path and branch that stage's result names, which the script passes on. It then writes the tests the test review reports missing, runs the design review's `unmeasured` checks and fixes every finding, as `prep-pr` Steps 4 and 6 say, and runs `prep-pr` from Step 7, pushing and opening the pull request itself.
-
-On the light tier there is no stage 2, stage 4 is the one combined review, and stage 5 does not run.
-
-Each builder brief names the passes that run outside it, so it neither skips them nor runs them on itself; `prep-pr` takes the task's word that its reviews have run. The split stands in for this step's no-push rule and for Step 4's `prep-pr` run, for that task only.
+**A builder that a Workflow script starts has no `Agent` tool.** Split the task into Workflow stages (builder → `attacker` → builder → `reviewer` stages → final builder) as detailed in `references/workflow-stages.md`.
 
 ### Step 4 — `prep-pr`, with findings fixed
 
@@ -415,7 +397,7 @@ Three rules for anything you dispatch into a worktree:
 
 **A task split into Workflow stages (Step 3) has been through `prep-pr` already,** and its last builder stage opened the pull request. Run the checks above on it, then move its card as the end of this step says; the rest of this step is for every other task.
 
-Run the `prep-pr` skill on the branch. Its own steps validate the changeset, build and test, and review: on the full tier, `review-tests` in a worktree of its own and the performance and security reviews, all started together, with the state review beside them when the diff writes state and the design review when it changes how a screen looks; on the light tier, one combined pass. `prep-pr` Steps 4 and 6 write the missing tests and fix every finding in the task's scope themselves; read the finding tally in its report rather than dispatching fixes again. A small fix outside the task's scope becomes a new task in this run's list: cut its worktree with Step 2 and dispatch it with Step 3 — one per task, batching every such fix the task found, one commit each — and it merges with the rest. **Critical and High are not deferrable at all**: fix them here, or open the follow-up pull request immediately and link it before either merges — see `wiki/conventions/review-findings.md`. An issue is left open only for work out of the feature's scope, something unrelated found mid-task, or a larger piece of work. When a task leaves more than two open that no pull request will close, check each against those three yourself from the tally, and send the subagent back once, naming the issue that fits none; one that fits stays open. Review depth follows the issue's complexity, as `prep-pr` Step 4's tiers set it. A restack or a merge of `main` changes nothing a review read, so no review runs again after one; a later commit that changes code gets a delta review of that commit alone, through the lens its area calls for. Then the PR body with the `write-pr` skill, the session-metrics card, the push, and the PR. `prep-pr` Step 9 runs `retro` before its push, so the card goes out with the work and CI runs once. Under this skill the metrics card matters more than anywhere else: an orchestrated task's spend sits in subagent transcripts, and the card is the only place it is ever added up. Skip it and the task's own cost is unrecoverable once Step 5 tears the worktree down. Once it is open, move the issue's card to In Review (`next-batch` §Claim, step 4); in a frontend stack, only once the feature pull request is open.
+Run the `prep-pr` skill on the branch. Its own steps validate the changeset, build and test, and review: on the full tier, `review-tests` in a worktree of its own and the performance and security reviews, all started together, with the state review beside them when the diff writes state and the design review when it changes how a screen looks; on the light tier, one combined pass. `prep-pr` Steps 4 and 6 write the missing tests and fix every finding in the task's scope themselves; read the finding tally in its report rather than dispatching fixes again. A small fix outside the task's scope becomes a new task in this run's list: cut its worktree with Step 2 and dispatch it with Step 3 — one per task, batching every such fix the task found, one commit each — and it merges with the rest. **Critical and High are not deferrable at all**: fix them here, or open the follow-up pull request immediately and link it before either merges — see `wiki/conventions/review-findings.md`. An issue is left open only for work out of the feature's scope, something unrelated found mid-task, or a larger piece of work. When a task leaves more than two open that no pull request will close, check each against those three yourself from the tally, and send the subagent back once, naming the issue that fits none; one that fits stays open. Review depth follows the issue's complexity, as `prep-pr` Step 4's tiers set it. A restack or a merge of `main` changes nothing a review read, so no review runs again after one; a later commit that changes code gets at most **one** delta review of that commit alone. **Churn circuit-breaker:** track `compactions:` in `ORCHESTRATE.md` (incrementing after each compaction resume); if a task hits `3` compactions or new defects still emerge after its one delta review, stop grinding, write `HANDOFF-<feature>.md` and hand off to a fresh session via `scripts/next-session.sh` (from `main/` only; never open a public draft on an unfixed `critical`/`high` finding). Then the PR body with the `write-pr` skill, the session-metrics card, the push, and the PR. `prep-pr` Step 9 runs `retro` before its push, so the card goes out with the work and CI runs once. Under this skill the metrics card matters more than anywhere else: an orchestrated task's spend sits in subagent transcripts, and the card is the only place it is ever added up. Skip it and the task's own cost is unrecoverable once Step 5 tears the worktree down. Once it is open, move the issue's card to In Review (`next-batch` §Claim, step 4); in a frontend stack, only once the feature pull request is open.
 
 ### Step 5 — Watch, merge, tear down
 
@@ -530,31 +512,7 @@ agent watching its own CI:
 
 ## Adopting an open pull request
 
-"Review and fix PR #N" hands you a branch, a pull request and usually a
-worktree that already exist, often made by another tool. The `review-pr` skill
-holds the procedure; this run changes around it as follows.
-
-- **Step 1** as usual, and the premises include the PR's head branch and
-  repository, the issue it closes, and its worktree:
-  `git worktree list | grep -F "[<branch>]"`.
-- **The claim.** The open pull request already holds its issue in `next-batch`
-  §Claim's terms; the owner's request is what lets you take it. Write
-  `claimed: <repo>#<n> item <item> from <Status name> <option id> held "<Held by value>" (adopting PR #N at the owner's request)` and leave the
-  card in, or move it to, In Review. If the issue is In Progress and you did
-  not move it there, another session may be working on it: ask the owner.
-- **Step 2 is skipped.** The branch's own worktree replaces it; `review-pr`
-  makes one only when none exists, and then this run owns it.
-- **Step 3** dispatches an `implementer` whose brief says to invoke `review-pr`
-  on PR #N in that worktree, not `new-feat`. The pull request already exists,
-  so the hand-off pushes and rewrites the body itself: the usual "do not push"
-  instruction does not apply. It stops after the push and reports; the CI wait
-  is Step 5's.
-- **Step 4.** `review-pr` has already run `prep-pr`'s gates and reviews and
-  rewritten the body. Do the mechanical checks and read the diff and its
-  report as usual; do not run `prep-pr` again — its Step 9 would open a second
-  pull request.
-- **Step 5** as usual, except the teardown: remove the worktree only if this
-  run created it, and name any other in the closing summary.
+"Review and fix PR #N" hands you an existing branch, PR, and usually a worktree. Skip Step 2, dispatch `implementer` (or `designer` for visual changes) with `review-pr` instead of `new-feat`, skip Step 4's `prep-pr`, and remove the worktree in Step 5 only if this run created it. Full Step 1–5 overrides and claim line: `references/adopting-pr.md`.
 
 ## When a subagent dies mid-task
 
