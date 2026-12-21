@@ -190,20 +190,23 @@ export function planChecks(
     : { lint: [], missingInstall: true };
 }
 
-/** The lock commit and paths from NEW-FEAT.md's `Locked tests: <sha>` line, or null. */
-export function lockedTests(plan: string): { sha: string; paths: string[] } | null {
+/** Each lock in NEW-FEAT.md: the commit of every `Locked tests: <sha>` line and the paths listed under it. */
+export function lockedTests(plan: string): { sha: string; paths: string[] }[] {
   const lines = plan.split("\n");
-  const at = lines.findIndex((line) => /^Locked tests: [0-9a-f]{7,40}\s*$/.test(line));
-  if (at < 0) return null;
-  const sha = (lines[at] ?? "").slice("Locked tests: ".length).trim();
-  const paths: string[] = [];
-  for (const line of lines.slice(at + 1)) {
-    if (line.trim() === "") continue;
-    const match = /^- `([^`]+)`\s*$/.exec(line);
-    if (match === null) break;
-    paths.push(match[1] ?? "");
-  }
-  return { sha, paths };
+  const locks: { sha: string; paths: string[] }[] = [];
+  lines.forEach((line, at) => {
+    if (!/^Locked tests: [0-9a-f]{7,40}\s*$/.test(line)) return;
+    const sha = line.slice("Locked tests: ".length).trim();
+    const paths: string[] = [];
+    for (const next of lines.slice(at + 1)) {
+      if (next.trim() === "") continue;
+      const match = /^- `([^`]+)`\s*$/.exec(next);
+      if (match === null) break;
+      paths.push(match[1] ?? "");
+    }
+    locks.push({ sha, paths });
+  });
+  return locks;
 }
 
 /** The assertion lines a unified diff removes or changes: `expect`, `assert`, `test`, `it`, `describe`. */
@@ -255,8 +258,10 @@ function checkLockedTests(root: string): string[] {
   } catch {
     return [];
   }
-  const lock = lockedTests(plan);
-  if (lock === null) return [];
+  return lockedTests(plan).flatMap((lock) => checkLock(root, lock));
+}
+
+function checkLock(root: string, lock: { sha: string; paths: string[] }): string[] {
   if (lock.paths.length === 0) {
     return [
       `locked tests: the \`Locked tests: ${lock.sha}\` line in NEW-FEAT.md lists no paths, so it locks nothing`,

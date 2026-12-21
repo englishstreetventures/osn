@@ -427,10 +427,30 @@ describe("locked tests", () => {
       "## Next",
       "- `not/a/lock.ts`",
     ].join("\n");
-    expect(lockedTests(text)).toEqual({
-      sha: "1d56ef631",
-      paths: ["tools/e2e/tests/a.test.ts", "osn/api/tests/b.test.ts"],
-    });
+    expect(lockedTests(text)).toEqual([
+      { sha: "1d56ef631", paths: ["tools/e2e/tests/a.test.ts", "osn/api/tests/b.test.ts"] },
+    ]);
+  });
+
+  test("every lock line is read, each with the paths under it", () => {
+    const text = [
+      "## Locked tests",
+      "",
+      "Locked tests: 28422abbd",
+      "- `cire/host/tests/a.test.ts`",
+      "",
+      "A note between the locks.",
+      "",
+      "Locked tests: f5d5f1644",
+      "- `cire/api/tests/b.test.ts`",
+      "- `cire/api/tests/c.test.ts`",
+      "",
+      "## Next",
+    ].join("\n");
+    expect(lockedTests(text)).toEqual([
+      { sha: "28422abbd", paths: ["cire/host/tests/a.test.ts"] },
+      { sha: "f5d5f1644", paths: ["cire/api/tests/b.test.ts", "cire/api/tests/c.test.ts"] },
+    ]);
   });
 
   test("blank lines between the lock line and its list are skipped", () => {
@@ -443,12 +463,12 @@ describe("locked tests", () => {
       "",
       "Next",
     ].join("\n");
-    expect(lockedTests(text)).toEqual({ sha: "1d56ef631", paths: ["a.test.ts", "b.test.ts"] });
+    expect(lockedTests(text)).toEqual([{ sha: "1d56ef631", paths: ["a.test.ts", "b.test.ts"] }]);
   });
 
   test("no lock line means nothing is locked", () => {
-    expect(lockedTests("## Locked tests\n\n- `a.ts`\n")).toBeNull();
-    expect(lockedTests("")).toBeNull();
+    expect(lockedTests("## Locked tests\n\n- `a.ts`\n")).toEqual([]);
+    expect(lockedTests("")).toEqual([]);
   });
 
   test("a removed, changed or reflowed assertion counts; added lines, imports and reflowed code do not", () => {

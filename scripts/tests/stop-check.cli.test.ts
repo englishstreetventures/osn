@@ -291,6 +291,23 @@ describe("locked tests", () => {
     expect(reason((await run("Stop", { cwd: dir })).stdout)).toContain("pkg/tests/typo.test.ts");
   });
 
+  test("a second lock line holds its own paths: a changed assertion under it blocks", async () => {
+    const dir = await worktree("two-locks");
+    const first = git(dir, "rev-parse", "HEAD");
+    await writeFile(join(dir, "pkg/tests/b.test.ts"), "expect(3).toBe(3);\n");
+    git(dir, "add", "pkg/tests/b.test.ts");
+    git(dir, "commit", "-q", "-m", "second lock");
+    const second = git(dir, "rev-parse", "HEAD");
+    await writeFile(
+      join(dir, "NEW-FEAT.md"),
+      `## Locked tests\n\nLocked tests: ${first}\n- \`pkg/tests/a.test.ts\`\n\nLocked tests: ${second}\n- \`pkg/tests/b.test.ts\`\n`,
+    );
+    await writeFile(join(dir, "pkg/tests/b.test.ts"), "expect(3).toBe(4);\n");
+    const text = reason((await run("Stop", { cwd: dir })).stdout);
+    expect(text).toContain(`since ${second}`);
+    expect(text).not.toContain(`since ${first}`);
+  });
+
   test("with no origin/main the locked tests are still checked, with a note", async () => {
     const dir = await worktree("no-origin");
     await breakLock(dir);
