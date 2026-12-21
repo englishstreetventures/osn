@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import { isMldsaAlgorithm, type MldsaAlgorithm } from "@shared/crypto/jwk";
 import { Temporal } from "@shared/temporal";
 import { Effect, Schema } from "effect";
 import { SignJWT, jwtVerify } from "jose";
@@ -202,12 +203,14 @@ type VerifiedJwtClaims = {
   readonly osn_fam?: unknown;
 };
 
-type JwtAlgorithm = "ES256" | "EdDSA";
+export type JwtAlgorithm = "ES256" | "EdDSA" | MldsaAlgorithm;
 
-function jwtAlgorithmOf(key: CryptoKey): JwtAlgorithm {
+/** Derives the JWS `alg` identifier for a signing or verifying `CryptoKey`. */
+export function jwtAlgorithmOf(key: CryptoKey): JwtAlgorithm {
   const algorithm = key.algorithm as { readonly name: string; readonly namedCurve?: string };
   if (algorithm.name === "ECDSA" && algorithm.namedCurve === "P-256") return "ES256";
   if (algorithm.name === "Ed25519") return "EdDSA";
+  if (isMldsaAlgorithm(algorithm.name)) return algorithm.name;
   throw new TypeError(`No JWT algorithm for a ${algorithm.name} key`);
 }
 

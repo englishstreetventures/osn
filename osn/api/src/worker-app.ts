@@ -78,6 +78,7 @@ export interface Env {
   TURNSTILE_SECRET_KEY?: string;
   DEV_LOGIN_SECRET?: string;
   DEV_LOGIN_RETURN_ORIGINS?: string;
+  OSN_WEBAUTHN_SUPPORTED_ALGORITHM_IDS?: string;
 }
 
 /** Whether `env` names a deployed tier rather than local development. */

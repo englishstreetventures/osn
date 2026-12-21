@@ -207,6 +207,37 @@ describe("verifyOsnArcToken", () => {
     expect(fetches).toBe(0);
   });
 
+  it("refuses an ML-DSA-65 ARC token by default with zero fetch, and admits it when allowlisted", async () => {
+    const pair = await generateKeyPair("ML-DSA-65");
+    const kid = await mintArcKid(
+      HOLDS["the kid secret"],
+      Math.floor(Temporal.Now.instant().epochMilliseconds / 1000) + 3600,
+    );
+    published.push({ ...(await exportJWK(pair.publicKey)), kid, alg: "ML-DSA-65", use: "sig" });
+    const header = await token({ privateKey: pair.privateKey, kid });
+
+    expect(await verify(header)).toEqual({ ok: false, reason: "malformed" });
+    expect(fetches).toBe(0);
+
+    expect(
+      await verifyOsnArcToken(
+        header,
+        { osnIssuer: ISSUER, ...HOLDS["the kid secret"], algorithms: [] },
+        { audience: AUDIENCE, scope: SCOPE, allowedScopes: ALLOWED },
+      ),
+    ).toEqual({ ok: false, reason: "malformed" });
+    expect(fetches).toBe(0);
+
+    expect(
+      await verifyOsnArcToken(
+        header,
+        { osnIssuer: ISSUER, ...HOLDS["the kid secret"], algorithms: ["ES256", "ML-DSA-65"] },
+        { audience: AUDIENCE, scope: SCOPE, allowedScopes: ALLOWED },
+      ),
+    ).toEqual({ ok: true });
+    expect(fetches).toBe(1);
+  });
+
   describe("the kid MAC", () => {
     it("refuses kids with no MAC, a wrong MAC or a passed expiry before any fetch", async () => {
       const key = await osnKey();

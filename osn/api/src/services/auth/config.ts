@@ -1,3 +1,4 @@
+import type { COSEAlgorithmIdentifier } from "@simplewebauthn/server";
 import type { JWK } from "jose";
 
 import type { RecoveryLockoutStore } from "../../lib/recovery-lockout-store";
@@ -30,9 +31,9 @@ export interface AuthConfig {
   origin: string | string[];
   /** Issuer URL (JWT issuer) */
   issuerUrl: string;
-  /** ES256 private key for signing access and refresh tokens */
+  /** Signing private key (`ES256` or `ML-DSA-*`) for access, ID, and step-up tokens */
   jwtPrivateKey: CryptoKey;
-  /** ES256 public key for verifying the above */
+  /** Public key for verifying the above */
   jwtPublicKey: CryptoKey;
   /** Key ID (RFC 7638 thumbprint) — included in JWT headers and JWKS */
   jwtKid: string;
@@ -305,4 +306,10 @@ export interface AuthConfig {
    * origin.
    */
   clientAppOrigins?: ReadonlyMap<string, string>;
+  /**
+   * Allowed WebAuthn COSE algorithm identifiers passed to passkey registration
+   * (`generateRegistrationOptions` and `verifyRegistrationResponse`). When
+   * omitted, `@simplewebauthn/server` uses its default set (`[-8, -7, -257]`).
+   */
+  supportedAlgorithmIDs?: readonly COSEAlgorithmIdentifier[];
 }

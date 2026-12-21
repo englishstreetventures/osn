@@ -1,3 +1,8 @@
+import {
+  DEFAULT_ALLOWED_ALGORITHMS,
+  normaliseAllowedAlgorithms,
+  type SigningAlgorithm,
+} from "@shared/crypto/jwk";
 import { decodeProtectedHeader, errors, jwtVerify } from "jose";
 
 import { refreshPublicKeyForKid, resolvePublicKeyForKid } from "./jwks-cache";
@@ -64,6 +69,8 @@ export type VerifyIdTokenOptions = {
   nonce?: string;
   /** Injected verifying key for tests (skips JWKS fetch). */
   testKey?: CryptoKey;
+  /** Allowed JWS algorithms. Defaults to `["ES256"]`. */
+  algorithms?: readonly SigningAlgorithm[];
 };
 
 const CLOCK_TOLERANCE_SECONDS = 30;
@@ -79,10 +86,11 @@ async function verifyWithKey(
   token: string,
   key: CryptoKey,
   options: VerifyIdTokenOptions,
+  algorithms: readonly SigningAlgorithm[],
 ): Promise<VerifyOutcome> {
   try {
     const { payload } = await jwtVerify(token, key, {
-      algorithms: ["ES256"],
+      algorithms: [...algorithms],
       audience: options.audience,
       issuer: options.issuer,
       requiredClaims: ["exp"],
@@ -122,29 +130,38 @@ export async function verifyIdToken(
   jwksUrl: string,
   options: VerifyIdTokenOptions,
 ): Promise<IdTokenClaims | null> {
+  const allowed = normaliseAllowedAlgorithms(options.algorithms ?? DEFAULT_ALLOWED_ALGORITHMS);
+  if (!allowed) return null;
+
   let header: { kid?: string; alg?: string };
   try {
     header = decodeProtectedHeader(token);
   } catch {
     return null;
   }
-  if (header.alg !== "ES256" || typeof header.kid !== "string") return null;
+  if (
+    typeof header.alg !== "string" ||
+    !(allowed as readonly string[]).includes(header.alg) ||
+    typeof header.kid !== "string"
+  ) {
+    return null;
+  }
   const kid = header.kid;
 
   if (options.testKey) {
-    const outcome = await verifyWithKey(token, options.testKey, options);
+    const outcome = await verifyWithKey(token, options.testKey, options, allowed);
     return outcome.kind === "ok" ? outcome.claims : null;
   }
 
   const key = await resolvePublicKeyForKid(kid, jwksUrl);
   if (!key) return null;
 
-  const outcome = await verifyWithKey(token, key, options);
+  const outcome = await verifyWithKey(token, key, options, allowed);
   if (outcome.kind === "ok") return outcome.claims;
   if (outcome.kind !== "signature-mismatch") return null;
 
   const freshKey = await refreshPublicKeyForKid(kid, jwksUrl);
   if (!freshKey) return null;
-  const retried = await verifyWithKey(token, freshKey, options);
+  const retried = await verifyWithKey(token, freshKey, options, allowed);
   return retried.kind === "ok" ? retried.claims : null;
 }

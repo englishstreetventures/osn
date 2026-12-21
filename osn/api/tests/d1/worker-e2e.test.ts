@@ -303,13 +303,19 @@ describe("osn-api on workerd, with the coordination store on its Durable Object"
     expect(res.json).toEqual({ ok: true });
   });
 
-  it("publishes the isolate's outbound ARC key after its first request, and serves it", async () => {
+  it("publishes the isolate's outbound ARC key after its first request, serves it by kid, and refuses bare full-list fetches", async () => {
     const kids = await outboundKeyIds(1);
     outboundKeys["in D1, after the first request"] = kids.length;
     expect(kids).toHaveLength(1);
 
-    const res = await call("published outbound keys", "GET", "/.well-known/arc-jwks.json", {
+    const bare = await call("bare arc-jwks", "GET", "/.well-known/arc-jwks.json", {
       ip: MAIN_IP,
+    });
+    expect(bare.status).toBe(422);
+
+    const res = await call("published outbound key", "GET", "/.well-known/arc-jwks.json", {
+      ip: MAIN_IP,
+      query: `?kid=${encodeURIComponent(kids[0]!)}`,
     });
     expect(res.status).toBe(200);
     const served = (res.json["keys"] as { kid: string }[]).map((key) => key.kid);
