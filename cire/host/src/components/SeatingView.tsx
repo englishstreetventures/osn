@@ -106,8 +106,6 @@ const IS_MAC =
   typeof navigator !== "undefined" &&
   /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
-const TOGGLE_CLASS = `${buttonClass({ variant: "quiet", size: "sm" })} aria-pressed:border-brand-ink aria-pressed:text-text aria-pressed:bg-[linear-gradient(var(--brand-wash),var(--brand-wash))]`;
-
 const PICKED_ROW_CLASS =
   "bg-[linear-gradient(var(--brand-wash),var(--brand-wash))] shadow-[inset_0_0_0_1px_var(--brand-ink)]";
 
@@ -1617,15 +1615,15 @@ function HouseholdGroup(props: {
           {`${props.group.name} household`}
         </h4>
         <Show when={props.party && size() > 1}>
-          <button
-            type="button"
-            class={TOGGLE_CLASS}
+          <Button
+            variant="toggle"
+            size="sm"
             aria-pressed={pressed() ? "true" : "false"}
             onClick={() => props.party?.toggle(props.group.id)}
           >
             {`Seat ${size()} together`}
             <span class="sr-only">{`: ${props.group.name} household`}</span>
-          </button>
+          </Button>
         </Show>
       </div>
       <ul class="flex flex-col gap-1">

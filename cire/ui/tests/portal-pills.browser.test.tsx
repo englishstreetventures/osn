@@ -206,6 +206,7 @@ describe("the ground", () => {
     "dashed",
     "danger",
     "choice",
+    "toggle",
     "glass",
   ];
 

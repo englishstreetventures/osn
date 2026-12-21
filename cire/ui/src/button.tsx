@@ -7,16 +7,16 @@ import { GLASS_CHOICE, GLASS_WORD } from "./lib/glass";
 /**
  * cire's button.
  *
- * Nineteen variants, each named for the job a control does, so a call site
- * names the job rather than writing out its classes. Fourteen draw a box:
+ * Twenty variants, each named for the job a control does, so a call site
+ * names the job rather than writing out its classes. Fifteen draw a box:
  * `primary`, `cta`, `outline`, `quiet`, `bar`, `quietDanger`, `choice`,
- * `glass`, `tile`, `dashed`, `field`, `danger`, `chip` and `round`. Five draw
+ * `toggle`, `glass`, `tile`, `dashed`, `field`, `danger`, `chip` and `round`. Five draw
  * none: `link`, `subtle`, `touchLink`, `bare` and `bareDanger` (see
  * {@link BORDERLESS}).
  *
  * ## Why this is not `@shared/ui`'s Button
  *
- * The vocabulary is the house's, not a general one: nineteen variants named for
+ * The vocabulary is the house's, not a general one: twenty variants named for
  * the jobs cire's screens do — a guest site's outlined call to action, a tile,
  * a field-shaped trigger, a sheet's chrome — and a *gold* primary rather than a
  * neutral one. `@shared/ui`'s Button is the shadcn set, six variants, and an
@@ -71,6 +71,7 @@ export type ButtonVariant =
   | "bar"
   | "quietDanger"
   | "choice"
+  | "toggle"
   | "glass"
   | "tile"
   | "dashed"
@@ -137,6 +138,11 @@ const VARIANT = {
     "base:aria-pressed:ring-2 base:aria-pressed:ring-ui-accent/60 " +
     "base:aria-checked:border-ui-accent base:aria-checked:text-ui-accent-ink " +
     "base:aria-checked:ring-2 base:aria-checked:ring-ui-accent/60",
+  toggle:
+    "base:border-ui-hairline base:bg-[color:var(--pill-ground,transparent)] base:text-ui-ink-secondary " +
+    "not-aria-pressed:hover:base:border-ui-accent not-aria-pressed:hover:base:text-ui-accent-ink " +
+    "base:aria-pressed:border-[color:var(--brand-ink)] base:aria-pressed:text-ui-ink " +
+    "base:aria-pressed:bg-[linear-gradient(var(--brand-wash),var(--brand-wash))]",
   glass: GLASS_CHOICE,
   tile: "base:border-ui-hairline base:bg-ui-surface/30 base:text-ui-ink base:hover:border-ui-accent base:hover:bg-ui-surface/60",
   dashed:

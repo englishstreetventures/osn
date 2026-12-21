@@ -135,6 +135,7 @@ describe("Button — corners and case", () => {
       { variant: "quietDanger", corner: "base:rounded-ui-control" },
       { variant: "danger", corner: "base:rounded-ui-control" },
       { variant: "choice", corner: "base:rounded-ui-control" },
+      { variant: "toggle", corner: "base:rounded-ui-control" },
       { variant: "dashed", corner: "base:rounded-ui-control" },
       { variant: "chip", corner: "base:rounded-ui-pill" },
     ];
@@ -301,6 +302,7 @@ const EVERY_VARIANT = Object.keys({
   bar: true,
   quietDanger: true,
   choice: true,
+  toggle: true,
   glass: true,
   tile: true,
   dashed: true,

@@ -42,6 +42,8 @@
   --ui-danger: oklch(68% 0.14 21);
   --ui-on-danger: oklch(16.8% 0.026 148);
   --ui-focus: oklch(75% 0.085 82);
+  --brand-ink: oklch(80% 0.098 143);
+  --brand-wash: oklch(38% 0.072 141 / 0.55);
 
   --ui-radius-sm: 6px;
   --ui-radius-lg: 16px;
@@ -90,4 +92,6 @@
   --ui-danger: oklch(46% 0.15 25);
   --ui-on-danger: oklch(88.6% 0.011 92);
   --ui-focus: oklch(38% 0.072 141);
+  --brand-ink: oklch(36% 0.07 141);
+  --brand-wash: oklch(38% 0.072 141 / 0.12);
 }
