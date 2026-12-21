@@ -17,8 +17,9 @@ export function deleteTableWords(seated: number): string {
 /**
  * The one question before a table goes, from List or the floor alike: its
  * name, how many guests it sends back to Not seated, and that Undo brings
- * it back with them in their seats. Keep is first and takes focus; Delete is the danger button
- * and reads "Deleting…" while the request runs, when neither button answers.
+ * it back with them in their seats. Keep is first and takes focus; Delete
+ * is the danger button and reads "Deleting…" while the request runs, when
+ * neither button answers.
  */
 export default function DeleteTableDialog(props: {
   /** The table asked about, or `null` while the dialog is closed. */

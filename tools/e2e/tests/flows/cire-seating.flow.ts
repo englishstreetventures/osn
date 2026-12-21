@@ -876,9 +876,7 @@ async function seatHallSteps(flow: Flow, page: Page): Promise<void> {
   const together = await flow.step(
     `pick the Charlie household and seat both together from ${hall.round}'s first chair`,
     async () => {
-      await page
-        .getByRole("button", { name: "Seat 2 together: Charlie household", exact: true })
-        .click();
+      await page.getByRole("button", { name: "Seat 2 together: Charlie", exact: true }).click();
       const banner = page.locator("[data-pick-banner]");
       await expect(banner).toBeVisible();
       const round = table(hall.round);
