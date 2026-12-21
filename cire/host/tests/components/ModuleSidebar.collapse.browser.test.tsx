@@ -619,12 +619,14 @@ describe("the rail on a short window", () => {
   const fade = () =>
     Number(getComputedStyle(rail().querySelector("[data-rail-fade]")!, "::after").opacity);
 
-  for (const [w, h] of [
-    [1366, 657],
-    [1280, 600],
+  for (const [theme, w, h] of [
+    ["light", 1366, 657],
+    ["light", 1280, 600],
+    ["dark", 1366, 657],
+    ["dark", 1280, 600],
   ] as const) {
-    it(`keeps the footer in the window at ${w}×${h}, the rows scrolling above it under a fade`, async () => {
-      document.documentElement.dataset.theme = "light";
+    it(`keeps the footer in the window at ${w}×${h}, the rows scrolling above it under a fade, ${theme}`, async () => {
+      document.documentElement.dataset.theme = theme;
       await page.viewport(w, h);
       resetViewCaches();
       await ready(renderPage(300));
@@ -637,12 +639,16 @@ describe("the rail on a short window", () => {
         expect(box(row("Settings")).bottom, `Settings at ${at}`).toBeLessThanOrEqual(innerHeight);
       }
       await expect.poll(fade).toBe(1);
-      await page.screenshot({ path: shot(`light-${w}x${h}-rail-fade`), element: rail() });
+      const band = getComputedStyle(rail().querySelector("[data-rail-fade]")!, "::after");
+      expect(band.backgroundColor, "the band is the page's ground").toBe(
+        getComputedStyle(document.body).backgroundColor,
+      );
+      await page.screenshot({ path: shot(`${theme}-${w}x${h}-rail-fade`), element: rail() });
 
       scroller().scrollTop = scroller().scrollHeight;
       await expect.poll(fade).toBe(0);
       expect(box(row("Registry")).bottom).toBeLessThanOrEqual(box(footer).top);
-      await page.screenshot({ path: shot(`light-${w}x${h}-rail-end`), element: rail() });
+      await page.screenshot({ path: shot(`${theme}-${w}x${h}-rail-end`), element: rail() });
     });
   }
 
