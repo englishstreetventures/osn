@@ -32,7 +32,7 @@ import {
   orgListSurfaces,
   orgRosterSurfaces,
   phoneTall,
-  searchPageSurfaces,
+  searchPagePhoneSurfaces,
   searchSurfaces,
 } from "../support/musubi-surfaces";
 import { holdOverlay } from "../support/overlay-frames";
@@ -466,12 +466,12 @@ test("musubi-org-detail", async ({ page, flow }) => {
         .locator('nav[aria-label="Primary"]')
         .getByRole("link", { name: "Search", exact: true })
         .click();
-      await page
-        .getByRole("searchbox", { name: "Search people and organisations" })
-        .fill(member.handle);
+      const field = page.getByRole("searchbox", { name: "Search people and organisations" });
+      await expect(field).toBeFocused();
+      await field.fill(member.handle);
       await expect(searchRow.getByRole("button", { name: "Connect" })).toBeVisible();
     });
-    await searchPageSurfaces(
+    await searchPagePhoneSurfaces(
       flow,
       page.getByRole("searchbox", { name: "Search people and organisations" }),
     );
@@ -1054,10 +1054,27 @@ test("musubi-org-detail", async ({ page, flow }) => {
 
   await flow.step("open an organisation the owner is not in, from search", async () => {
     const search = page.getByRole("combobox", { name: "Search people and organisations" });
-    await search.fill("e2e_other");
     const option = page.getByRole("option", {
       name: `${otherOrg.name}, @${otherOrg.handle}, open organisation`,
     });
+    await search.fill("e2e_other");
+    await expect(option).toBeVisible();
+    await search.press("Escape");
+    flow.check("search: Escape empties the rail's field", "", await search.inputValue());
+    await expect(page.getByRole("listbox")).toHaveCount(0);
+    await search.fill("e2e_other");
+    await expect(option).toBeVisible();
+    const field = await search.boundingBox();
+    if (!field) throw new Error("the rail's search field has no box");
+    await search.click({ position: { x: field.width - 7, y: field.height / 2 } });
+    flow.check("search: the clear × empties the rail's field", "", await search.inputValue());
+    await expect(page.getByRole("listbox")).toHaveCount(0);
+    await search.fill("@e2e_other");
+    flow.check(
+      "search: a pasted leading @ drops from the rail's field",
+      "e2e_other",
+      await search.inputValue(),
+    );
     await expect(option).toBeVisible();
     await searchSurfaces(flow, page, option, otherOrg.name);
     await search.press("ArrowDown");

@@ -1333,15 +1333,19 @@ export async function searchSurfaces(
 }
 
 /**
- * `/search`'s field on a phone: its box 44px tall (`h-11`, DESIGN.md §Layout),
- * and the "@" `ProfileHandleInput` draws inside it at the input's 16px, the
- * size the mobile input rule gives a field below 768px. Read at the width the
- * page is at; `onPhone` sets it.
+ * `/search`'s field on a phone: its box 44px tall (`h-11`, DESIGN.md
+ * §Responsive layout, Text fields), and the "@" `ProfileHandleInput` draws
+ * inside it at the input's 16px, the size the mobile input rule gives a field
+ * below 768px. Read at the width the page is at; `onPhone` sets it.
  */
-export async function searchPageSurfaces(flow: Flow, field: Locator): Promise<void> {
+export async function searchPagePhoneSurfaces(flow: Flow, field: Locator): Promise<void> {
   await expect(field).toBeVisible();
   const box = field.locator("..");
-  flow.check("search page: the field box is 44px", "44px", await computed(box, "height"));
+  flow.check(
+    "search page on a phone: the field box is 44px",
+    "44px",
+    await computed(box, "height"),
+  );
   flow.check(
     "search page on a phone: the field's text is 16px",
     "16px",
