@@ -205,6 +205,25 @@ describe("redo of a table delete is one DELETE naming its guests", () => {
     }
   });
 
+  it("lets a seat queued behind it undo to no chair", async () => {
+    let release: () => void = () => {};
+    const h = await deletedAndBack();
+    vi.mocked(h.api.deleteTable).mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const redoing = h.controller.redo();
+    const seating = h.controller.seatOne("cy", "t5");
+    await Promise.resolve();
+    release();
+    await redoing;
+    expect(await seating).toEqual({ ok: true });
+    await h.controller.undo();
+    expect(lastSeats(h.api)).toEqual([move("cy", [null, null], ["t5", 0])]);
+  });
+
   it("unseats the guests it named once the delete lands", async () => {
     const h = await deletedAndBack();
     await h.controller.redo();
