@@ -209,12 +209,6 @@ class SeatRefused extends Error {
   }
 }
 
-class HalfDone extends Error {
-  constructor(public error: unknown) {
-    super("half done");
-  }
-}
-
 class StepKept extends Error {
   constructor(
     public kept: string[],
@@ -757,22 +751,6 @@ export function createArrangeController(deps: Deps) {
     return `${table.name} is back; ${listNames(names)} ${names.length === 1 ? "stays" : "stay"} in Not seated`;
   }
 
-  async function seatBack(back: SeatMove[], log: Journal) {
-    let answer: Answer;
-    try {
-      answer = await guestWrite(
-        back.map((m) => m.guestId),
-        { type: "seats", moves: back },
-        seatsLanded,
-      );
-    } catch (error) {
-      throw new HalfDone(error);
-    }
-    if (answer instanceof Refused) throw new HalfDone(answer.error);
-    patchGuests(answer as Placed[]);
-    log.landed -= 1;
-  }
-
   async function removeWithGuests(
     op: Extract<ArrangeOp, { type: "removeTable" }>,
     log: Journal,
@@ -780,27 +758,15 @@ export function createArrangeController(deps: Deps) {
     const ref = resolve(op.ref);
     if (op.expect.length === 0) return removeTables([ref], log);
     const name = nameOf(ref);
-    const unseat: SeatMove[] = op.expect.map((g) => ({
-      guestId: g.guestId,
-      tableId: null,
-      seat: null,
-      was: { tableId: ref, seat: g.seat },
-    }));
-    await runSeats(unseat, log);
-    try {
-      await queue.run({ type: "deleteTable", ref });
-    } catch (error) {
-      if (error instanceof QueueReset) throw error;
-      await seatBack(invertMoves(unseat), log);
-      if (refusedWith(error, "table_not_empty")) throw new StepKept([name], 0);
-      if (
-        error instanceof SeatingRequestError &&
-        (error.status === 429 || refusedWith(error, "layout_budget"))
-      ) {
-        throw new SeatRefused(error);
-      }
-      throw error;
+    const ids = op.expect.map((g) => g.guestId);
+    const answer = await guestWrite(ids, { type: "deleteTable", ref, expect: op.expect }, () =>
+      ids.map((guestId) => ({ guestId, tableId: null, seat: null })),
+    );
+    if (answer instanceof Refused) {
+      if (answer.error.code === "table_not_empty") throw new StepKept([name], 0);
+      throw new SeatRefused(answer.error);
     }
+    log.landed += 1;
     dropTable(ref);
   }
 
@@ -911,12 +877,6 @@ export function createArrangeController(deps: Deps) {
       }
       if (error instanceof SeatRefused) {
         stepRefused(entry, error.error, log, saved, verb);
-        return;
-      }
-      if (error instanceof HalfDone) {
-        if (!(error.error instanceof QueueReset)) {
-          resync(`Couldn't ${verb}: ${entry.label}; the seating chart is up to date again.`);
-        }
         return;
       }
       failed(error, undraw(log, saved));

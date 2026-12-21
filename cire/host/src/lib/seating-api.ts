@@ -406,7 +406,7 @@ export const seatingApi = {
 
   /** Delete a table: with `ifEmpty`, only while nobody sits at it; with
    *  `expect`, only while exactly those guests sit there, each at that
-   *  chair. */
+   *  chair, flagged `?expect=1` so a body lost on the way is refused. */
   deleteTable: (
     authFetch: AuthFetch,
     weddingId: string,
@@ -417,7 +417,7 @@ export const seatingApi = {
       authFetch,
       seatingPath(
         weddingId,
-        `/tables/${enc(tableId)}${options.ifEmpty && !options.expect ? "?ifEmpty=1" : ""}`,
+        `/tables/${enc(tableId)}${options.expect ? "?expect=1" : options.ifEmpty ? "?ifEmpty=1" : ""}`,
       ),
       options.expect
         ? { method: "DELETE", body: JSON.stringify({ expect: options.expect }) }
