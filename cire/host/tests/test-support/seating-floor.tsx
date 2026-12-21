@@ -1,6 +1,6 @@
 import { render, screen } from "@tools/solid-testing";
 import type { Mock } from "vitest";
-import { commands } from "vitest/browser";
+import { cdp, commands } from "vitest/browser";
 
 import SeatingView from "../../src/components/SeatingView";
 import { setCachedEvents } from "../../src/lib/events-store";
@@ -159,3 +159,38 @@ export const seatWrites = (writes: readonly Write[]) =>
       const sent = w.body as { tableId: string | null; seat?: number };
       return `${id}@${sent.tableId}#${sent.seat ?? "-"}`;
     });
+
+/** The middle of an element on screen. */
+export const centre = (el: Element) => {
+  const r = el.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+};
+
+/** A real mouse event through the DevTools protocol, left button. */
+export async function mouse(
+  type: "mouseMoved" | "mousePressed" | "mouseReleased",
+  at: { x: number; y: number },
+) {
+  await cdp().send("Input.dispatchMouseEvent", {
+    type,
+    x: at.x,
+    y: at.y,
+    button: "left",
+    buttons: type === "mouseReleased" ? 0 : 1,
+    clickCount: type === "mouseMoved" ? 0 : 1,
+  });
+}
+
+/** Presses `from` and moves past the drag threshold, leaving the button down. */
+export async function lift(from: Element) {
+  const at = centre(from);
+  await mouse("mouseMoved", at);
+  await mouse("mousePressed", at);
+  await mouse("mouseMoved", { x: at.x + 10, y: at.y + 10 });
+}
+
+/** A guest's row in Not seated, by their full name. */
+export const notSeatedRow = (name: string) =>
+  [...document.querySelectorAll<HTMLElement>('[data-seating-part="unseated"] li')].find((li) =>
+    li.textContent?.includes(name),
+  )!;
