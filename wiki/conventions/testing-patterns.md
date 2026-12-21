@@ -14,7 +14,7 @@ related:
   - "[[tracing]]"
   - "[[billing-worker]]"
   - "[[sessions]]"
-last-reviewed: 2026-12-18
+last-reviewed: 2026-12-21
 ---
 
 # Testing Patterns
@@ -43,7 +43,9 @@ Locked tests: <commit sha>
 - `cire/api/tests/routes/rsvp.test.ts`
 ```
 
-From then on, [[agent-tooling#The Stop check]] fails while `git diff <sha>` removes or changes an assertion line (`expect`, `assert`, `test`, `it`, `describe`) in a listed file. Added cases, an import that grows and a reflowed line holding no assertion pass, so a mutation run or a review can still add cases; the lock survives a rebase, since it diffs against the commit's content. A reflowed assertion counts as changed: when the formatter splits a locked `expect(…)` over several lines, the check fails and the owner moves the lock. It also fails when the lock names no commit in this repository, lists no path, or lists a path the commit does not hold. Blank lines between the lock line and its list are fine. Only the owner unlocks: a test that turns out wrong, or one `review-tests` says to delete, goes to them, and they move the lock to a new commit or remove the line. The lock lives in an ignored, agent-written file, so it catches slips, not a session set on getting past it.
+From then on, [[agent-tooling#The Stop check]] fails while `git diff <sha>` removes or changes an assertion line (`expect`, `assert`, `test`, `it`, `describe`) in a listed file. Added cases, an import that grows and a reflowed line holding no assertion pass, so a mutation run or a review can still add cases; the lock survives a rebase, since it diffs against the commit's content. A reflowed assertion counts as changed: when the formatter splits a locked `expect(…)` over several lines, the check fails and the owner moves the lock. It also fails when the lock names no commit in this repository, lists no path, or lists a path the commit does not hold. Blank lines between the lock line and its list are fine. A plan may hold several `Locked tests:` lines, each with its own list — an earlier phase's lock and this one's, say — and the check holds every one.
+
+Put new locked tests in files of their own, never as new cases in a test file the suite already has: a lock on a shared file also locks its old cases, so any later change to them, planned or not, fails the check. When the plan says an existing test changes with the code (a status it expects, a field it compares), make that edit before the lock commit, so the lock never needs the owner to move it. Only the owner unlocks: a test that turns out wrong, or one `review-tests` says to delete, goes to them, and they move the lock to a new commit or remove the line. The lock lives in an ignored, agent-written file, so it catches slips, not a session set on getting past it.
 
 ### Cutting tests
 
