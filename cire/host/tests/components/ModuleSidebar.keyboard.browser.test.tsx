@@ -203,6 +203,9 @@ describe("on the rail", () => {
     expect(placed.bottom, "the card reaches below the rail's scroll box").toBeGreaterThan(
       scroller.getBoundingClientRect().bottom,
     );
+    await page.screenshot({
+      path: "__screenshots__/ModuleSidebar.keyboard.browser.test.tsx/rail-scrolled-locked-card.png",
+    });
   });
 
   it("closes the card on Escape and gives focus back to the row", async () => {
