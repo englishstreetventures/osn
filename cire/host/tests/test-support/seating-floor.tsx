@@ -65,11 +65,15 @@ export const chartWith = (
 });
 
 /**
- * Seating on Floor for an editor, its reads answered with `chart` and its
+ * Seating on Floor (or `view`) for an editor, its reads answered with `chart` and its
  * writes answered as the API answers them (a seat lands where it was sent, a
  * seats batch lands every move), each write kept in the list returned.
  */
-export function renderSeating(authFetch: Mock, chart: SeatingChart): Write[] {
+export function renderSeating(
+  authFetch: Mock,
+  chart: SeatingChart,
+  view: "floor" | "list" = "floor",
+): Write[] {
   const writes: Write[] = [];
   setCachedEvents("wed_1", [
     {
@@ -116,7 +120,7 @@ export function renderSeating(authFetch: Mock, chart: SeatingChart): Write[] {
   });
   render(() => (
     <div class="bg-bg text-text @container/panel min-h-screen p-4">
-      <SeatingView weddingId="wed_1" weddingSlug="w" canEdit={true} canManage={true} view="floor" />
+      <SeatingView weddingId="wed_1" weddingSlug="w" canEdit={true} canManage={true} view={view} />
     </div>
   ));
   return writes;
