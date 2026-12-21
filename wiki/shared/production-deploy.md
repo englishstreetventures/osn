@@ -18,7 +18,7 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[zap]]"
   - "[[arc-token-debugging]]"
-last-reviewed: 2026-12-19
+last-reviewed: 2026-12-22
 ---
 
 # Production Deploy Runbook — osn + cire
@@ -2686,7 +2686,7 @@ No new secret is required for the vendor portal itself:
 
 ### 8.3 ARC re-registration (org:read scope)
 
-The vendor portal uses `vendorOrgMember()` middleware, which needs the `org:read` scope on cire-api's ARC key registration. ⚠️ Until this step runs, `/api/vendor/*` writes return 503. The organiser CRM and claim-link generation keep working. After deploying, renew cire-api's scopes as §6.2 says, which registers every scope cire-api signs with; a list naming only some of them withdraws the rest.
+The vendor portal resolves OSN org membership over ARC, which needs the `org:read` scope on cire-api's ARC key registration. ⚠️ Until this step runs, `/api/vendor/*` org-scoped routes fail closed with 403. The organiser CRM and claim-link generation keep working. After deploying, renew cire-api's scopes as §6.2 says, which registers every scope cire-api signs with; a list naming only some of them withdraws the rest.
 
 ### 8.4 Rollback
 

@@ -54,6 +54,11 @@ function forbiddenNotMember(set: { status?: number | string }) {
   return { error: "not_org_member" };
 }
 
+function forbiddenAdminRequired(set: { status?: number | string }) {
+  set.status = 403;
+  return { error: "forbidden" };
+}
+
 export interface VendorPortalDeps {
   directoryService: ReturnType<typeof createDirectoryService>;
   orgMembership: OsnOrgMembershipResolver;
@@ -69,10 +74,10 @@ export interface VendorPortalDeps {
  * Vendor-facing portal routes (Vendors Slice 1, platform Phase 2):
  *
  *   GET  /api/vendor/claims/:token              — preview (no auth required)
- *   POST /api/vendor/claims/:token/consume      — consume claim; held for an operator (osnAuth + org member gate)
+ *   POST /api/vendor/claims/:token/consume      — consume claim; held for an operator (osnAuth + org admin gate)
  *   GET  /api/vendor/orgs                       — the caller's OSN orgs (osnAuth)
  *   GET  /api/vendor/orgs/:orgId/listing        — read listing (osnAuth + org member gate)
- *   PUT  /api/vendor/orgs/:orgId/listing        — upsert listing; 409 while a claim is held (osnAuth + org member gate)
+ *   PUT  /api/vendor/orgs/:orgId/listing        — upsert listing; 409 while a claim is held (osnAuth + org admin gate)
  *
  * Mounted at /api/vendor (NOT under the wedding group — these are org-scoped,
  * not wedding-scoped). The claim preview is deliberately unauthenticated so the
@@ -126,6 +131,7 @@ export function createVendorPortalRoutes(
 
             const role = yield* Effect.promise(() => orgMembership(orgId, profileId));
             if (!role) return forbiddenNotMember(set);
+            if (role !== "admin") return forbiddenAdminRequired(set);
 
             const listing = yield* directoryService.consumeClaim(params.token, orgId, profileId);
             return { listing };
@@ -167,6 +173,7 @@ export function createVendorPortalRoutes(
 
         const role = await orgMembership(params.orgId, profileId);
         if (!role) return forbiddenNotMember(set);
+        if (role !== "admin") return forbiddenAdminRequired(set);
 
         const raw: unknown = await request.json().catch(() => null);
 

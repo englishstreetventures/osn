@@ -316,6 +316,42 @@ type = "ratelimit"
 namespace_id = "1005"
 simple = { limit = 20, period = 60 }
 
+[[unsafe.bindings]]
+name = "OIDC_START_RATE_LIMITER"
+type = "ratelimit"
+namespace_id = "1007"
+simple = { limit = 15, period = 60 }
+
+[[unsafe.bindings]]
+name = "OIDC_SESSION_RATE_LIMITER"
+type = "ratelimit"
+namespace_id = "1008"
+simple = { limit = 60, period = 60 }
+
+[[unsafe.bindings]]
+name = "INTERNAL_REVOKE_RATE_LIMITER"
+type = "ratelimit"
+namespace_id = "1009"
+simple = { limit = 30, period = 60 }
+
+[[unsafe.bindings]]
+name = "VENDOR_PORTAL_RATE_LIMITER"
+type = "ratelimit"
+namespace_id = "1010"
+simple = { limit = 20, period = 60 }
+
+[[unsafe.bindings]]
+name = "ACCOUNT_REMOVAL_RATE_LIMITER"
+type = "ratelimit"
+namespace_id = "1011"
+simple = { limit = 10, period = 60 }
+
+[[unsafe.bindings]]
+name = "UNLOCK_CODE_RATE_LIMITER"
+type = "ratelimit"
+namespace_id = "1012"
+simple = { limit = 5, period = 60 }
+
 # Realtime push hub: `@shared/realtime`'s `TopicHub`, exported from
 # src/entry.ts, one Durable Object per wedding topic. Named environments do NOT
 # inherit this binding — it is redeclared under [env.production]; the dev
@@ -526,6 +562,42 @@ name = "REGISTRY_GUEST_RATE_LIMITER"
 type = "ratelimit"
 namespace_id = "1005"
 simple = { limit = 20, period = 60 }
+
+[[env.production.unsafe.bindings]]
+name = "OIDC_START_RATE_LIMITER"
+type = "ratelimit"
+namespace_id = "1007"
+simple = { limit = 15, period = 60 }
+
+[[env.production.unsafe.bindings]]
+name = "OIDC_SESSION_RATE_LIMITER"
+type = "ratelimit"
+namespace_id = "1008"
+simple = { limit = 60, period = 60 }
+
+[[env.production.unsafe.bindings]]
+name = "INTERNAL_REVOKE_RATE_LIMITER"
+type = "ratelimit"
+namespace_id = "1009"
+simple = { limit = 30, period = 60 }
+
+[[env.production.unsafe.bindings]]
+name = "VENDOR_PORTAL_RATE_LIMITER"
+type = "ratelimit"
+namespace_id = "1010"
+simple = { limit = 20, period = 60 }
+
+[[env.production.unsafe.bindings]]
+name = "ACCOUNT_REMOVAL_RATE_LIMITER"
+type = "ratelimit"
+namespace_id = "1011"
+simple = { limit = 10, period = 60 }
+
+[[env.production.unsafe.bindings]]
+name = "UNLOCK_CODE_RATE_LIMITER"
+type = "ratelimit"
+namespace_id = "1012"
+simple = { limit = 5, period = 60 }
 
 [[env.production.durable_objects.bindings]]
 name = "REALTIME_HUB"

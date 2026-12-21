@@ -20,6 +20,7 @@ import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 
 const MEMBER = "usr_me";
+const PLAIN_MEMBER = "usr_plain_member";
 const STRANGER = "usr_stranger";
 
 const ORG_OK = "org_ok";
@@ -27,6 +28,7 @@ const ORG_X = "org_x";
 
 const stubOrgMembership: OsnOrgMembershipResolver = async (orgId, profileId) => {
   if (orgId === ORG_OK && profileId === MEMBER) return "admin";
+  if (orgId === ORG_OK && profileId === PLAIN_MEMBER) return "member";
   return null;
 };
 
@@ -168,7 +170,27 @@ describe("vendor portal routes", () => {
       expect(body.error).toBe("not_org_member");
     });
 
-    it("200 and returns the listing for a member of org_ok", async () => {
+    it("403 forbidden when caller is a plain member (non-admin) of org_ok", async () => {
+      const { app, db } = buildAppWithDb();
+      const res = await req(
+        app,
+        "PUT",
+        `/api/vendor/orgs/${ORG_OK}/listing`,
+        PLAIN_MEMBER,
+        LISTING_BODY,
+      );
+      expect(res.status).toBe(403);
+      const body = (await res.json()) as { error: string };
+      expect(body.error).toBe("forbidden");
+      const rows = db
+        .select()
+        .from(directoryVendors)
+        .where(eq(directoryVendors.ownerOrgId, ORG_OK))
+        .all();
+      expect(rows).toHaveLength(0);
+    });
+
+    it("200 and returns the listing for an admin of org_ok", async () => {
       const res = await req(
         buildApp(),
         "PUT",
@@ -204,7 +226,7 @@ describe("vendor portal routes", () => {
       expect(body.listing).toBeNull();
     });
 
-    it("200 with listing after an upsert", async () => {
+    it("200 with listing after an upsert, readable by both admin and plain member", async () => {
       const app = buildApp();
       await req(app, "PUT", `/api/vendor/orgs/${ORG_OK}/listing`, MEMBER, LISTING_BODY);
       const res = await req(app, "GET", `/api/vendor/orgs/${ORG_OK}/listing`, MEMBER);
@@ -212,6 +234,11 @@ describe("vendor portal routes", () => {
       const body = (await res.json()) as { listing: ListingDto };
       expect(body.listing).toBeDefined();
       expect(body.listing.name).toBe("Hillside Blooms");
+
+      const plainRes = await req(app, "GET", `/api/vendor/orgs/${ORG_OK}/listing`, PLAIN_MEMBER);
+      expect(plainRes.status).toBe(200);
+      const plainBody = (await plainRes.json()) as { listing: ListingDto };
+      expect(plainBody.listing.name).toBe("Hillside Blooms");
     });
   });
 
@@ -364,7 +391,24 @@ describe("vendor portal routes", () => {
       expect(body.error).toBe("not_org_member");
     });
 
-    it("410 claim_invalid for a member consuming an unknown/invalid token", async () => {
+    it("403 forbidden when caller is a plain member (non-admin) consuming a claim, leaving it unconsumed", async () => {
+      const { app, db } = buildAppWithDb();
+      const { id, token } = await seedClaimable(db);
+      const res = await req(app, "POST", `/api/vendor/claims/${token}/consume`, PLAIN_MEMBER, {
+        orgId: ORG_OK,
+      });
+      expect(res.status).toBe(403);
+      const body = (await res.json()) as { error: string };
+      expect(body.error).toBe("forbidden");
+      const row = db
+        .select({ reviewOrgId: directoryVendors.reviewOrgId })
+        .from(directoryVendors)
+        .where(eq(directoryVendors.id, id))
+        .get();
+      expect(row?.reviewOrgId).toBeNull();
+    });
+
+    it("410 claim_invalid for an admin consuming an unknown/invalid token", async () => {
       const res = await req(
         buildApp(),
         "POST",

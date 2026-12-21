@@ -11,7 +11,6 @@ import { createDb, seedBootstrapWedding } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { osnAuth, resolveOsnProfileId } from "../../src/middleware/osn-auth";
 import { rateLimitMiddleware } from "../../src/middleware/rate-limit";
-import { vendorOrgMember } from "../../src/middleware/vendor-org-member";
 import { weddingEditor } from "../../src/middleware/wedding-editor";
 import { weddingMember } from "../../src/middleware/wedding-member";
 import { weddingOwner, weddingOwnerIncludingDeleted } from "../../src/middleware/wedding-owner";
@@ -192,12 +191,6 @@ describe("role gates behind osnAuth and a limiter mounted first", () => {
       plugins: (db) => [weddingMember(db), weddingTier(db, "gold")],
       allowedStatus: 402,
       reads: true,
-    },
-    {
-      name: "vendorOrgMember",
-      plugins: (_db, membership) => [vendorOrgMember(ORG, membership)],
-      allowedStatus: 200,
-      reads: false,
     },
   ];
 

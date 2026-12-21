@@ -49,6 +49,12 @@ const BASE_ENV = {
   OSN_ISSUER_URL: "https://id.example.com",
   OSN_AUDIENCE: "osn-access",
   CLAIM_RATE_LIMITER: fakeRateLimiter,
+  OIDC_START_RATE_LIMITER: fakeRateLimiter,
+  OIDC_SESSION_RATE_LIMITER: fakeRateLimiter,
+  INTERNAL_REVOKE_RATE_LIMITER: fakeRateLimiter,
+  VENDOR_PORTAL_RATE_LIMITER: fakeRateLimiter,
+  ACCOUNT_REMOVAL_RATE_LIMITER: fakeRateLimiter,
+  UNLOCK_CODE_RATE_LIMITER: fakeRateLimiter,
 };
 
 class StubSpan {
@@ -209,13 +215,18 @@ describe("CLAIM_RATE_LIMITER fail-closed guard", () => {
   };
 
   it("fail-closes 503 in a deployed tier when the binding is absent", async () => {
-    const res = await runFetch(withoutBindingAt("production"));
-    expect(res.status).toBe(503);
-    expect(await jsonBody(res)).toEqual({
+    let res: Response | undefined;
+    const logs = await captureLogs(async () => {
+      res = await runFetch(withoutBindingAt("production"));
+    });
+    expect(res!.status).toBe(503);
+    expect(await jsonBody(res!)).toEqual({
       error: "Worker misconfigured: missing CLAIM_RATE_LIMITER binding",
     });
-    expect(res.headers.get("content-type")).toBe("application/json");
-    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(res!.headers.get("content-type")).toBe("application/json");
+    expect(res!.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(logs).toContain("CLAIM_RATE_LIMITER binding missing in a deployed tier");
+    expect(logs).toContain('"missing":"CLAIM_RATE_LIMITER"');
   });
 
   it("also fail-closes 503 in the `dev` deployed tier when the binding is absent", async () => {
@@ -253,6 +264,34 @@ describe("CLAIM_RATE_LIMITER fail-closed guard", () => {
   it("boots (native binding) in a deployed tier when the binding is present", async () => {
     const res = await runFetch(BASE_ENV);
     expect(res.status).not.toBe(503);
+    expect(res.status).toBe(401);
+  });
+
+  it.each([
+    "OIDC_START_RATE_LIMITER",
+    "OIDC_SESSION_RATE_LIMITER",
+    "INTERNAL_REVOKE_RATE_LIMITER",
+    "VENDOR_PORTAL_RATE_LIMITER",
+    "ACCOUNT_REMOVAL_RATE_LIMITER",
+    "UNLOCK_CODE_RATE_LIMITER",
+  ] as const)("fail-closes 503 in a deployed tier when %s is absent", async (binding) => {
+    const env: Record<string, unknown> = { ...BASE_ENV };
+    delete env[binding];
+    const res = await runFetch(env);
+    expect(res.status).toBe(503);
+    expect(await jsonBody(res)).toEqual({
+      error: `Worker misconfigured: missing ${binding} binding`,
+    });
+  });
+
+  it("boots in the local tier when all distributed rate-limit bindings are absent", async () => {
+    const res = await runFetch({
+      OSN_ENV: "local",
+      WEB_ORIGIN: BASE_ENV.WEB_ORIGIN,
+      OSN_JWKS_URL: BASE_ENV.OSN_JWKS_URL,
+      OSN_ISSUER_URL: BASE_ENV.OSN_ISSUER_URL,
+      OSN_AUDIENCE: BASE_ENV.OSN_AUDIENCE,
+    });
     expect(res.status).toBe(401);
   });
 });
@@ -880,6 +919,18 @@ describe("D1 session routing at the entry points", () => {
         binding: "CLAIM_RATE_LIMITER",
         cookie: ORGANISER_COOKIE,
       },
+      {
+        name: "GET /api/auth/session",
+        method: "GET",
+        path: "/api/auth/session",
+        binding: "OIDC_SESSION_RATE_LIMITER",
+      },
+      {
+        name: "GET /api/vendor/claims/:token",
+        method: "GET",
+        path: "/api/vendor/claims/probe-token",
+        binding: "VENDOR_PORTAL_RATE_LIMITER",
+      },
     ];
 
     const send = async (
@@ -946,6 +997,113 @@ describe("D1 session routing at the entry points", () => {
       expect(res.status).toBe(401);
       expect(statements).toHaveLength(1);
       expect(statements[0]).toMatch(/^select .* from "organiser_sessions" .*"token" = \?/i);
+    });
+
+    it("wires OIDC_START, INTERNAL_REVOKE, ACCOUNT_REMOVAL, and UNLOCK_CODE native bindings to their routes", async () => {
+      const wrapDb = (d1: D1Database): D1Database =>
+        ({
+          prepare: (q: string) => d1.prepare(q),
+          batch: (s: D1PreparedStatement[]) => d1.batch(s),
+          exec: (q: string) => d1.exec(q),
+          withSession: (c?: string) => d1.withSession(c),
+        }) as unknown as D1Database;
+
+      const oidcBase = {
+        ...BASE_ENV,
+        CIRE_API_ORIGIN: "https://api.example.com",
+        CIRE_OIDC_CLIENT_ID: "cid_cire",
+        CIRE_OIDC_CLIENT_SECRET: "s".repeat(32),
+        CIRE_INTERNAL_REVOKE_SECRET: "r".repeat(32),
+      };
+
+      const oidcStartRes = await handler.fetch!(
+        new Request(
+          "https://api.example.com/api/auth/oidc/start?return_to=https://app.example.com",
+          { headers: { "cf-connecting-ip": "203.0.113.7" } },
+        ) as unknown as Parameters<NonNullable<typeof handler.fetch>>[0],
+        {
+          ...oidcBase,
+          DB: probeD1().binding,
+          OIDC_START_RATE_LIMITER: refusingLimiter,
+        } as unknown as Parameters<NonNullable<typeof handler.fetch>>[1],
+        ctx,
+      );
+      expect(oidcStartRes.status).toBe(429);
+
+      const revokeRes = await handler.fetch!(
+        new Request("https://api.example.com/internal/revoke-organiser-sessions", {
+          method: "POST",
+          headers: { "cf-connecting-ip": "203.0.113.7", "content-type": "application/json" },
+          body: "{}",
+        }) as unknown as Parameters<NonNullable<typeof handler.fetch>>[0],
+        {
+          ...oidcBase,
+          DB: probeD1().binding,
+          INTERNAL_REVOKE_RATE_LIMITER: refusingLimiter,
+        } as unknown as Parameters<NonNullable<typeof handler.fetch>>[1],
+        ctx,
+      );
+      expect(revokeRes.status).toBe(429);
+
+      const profileId = "usr_worker_rl_owner";
+      const weddingId = "wed_worker_rl_owner";
+      const now = new Date();
+      const sessionToken = await seedOrganiserSession(createD1Db(DB_REALTIME), profileId);
+      const realtimeDrizzle = drizzle(DB_REALTIME);
+      await realtimeDrizzle
+        .insert(weddings)
+        .values({
+          id: weddingId,
+          slug: "rl-owner-wed",
+          displayName: "RL Owner Wedding",
+          createdAt: now,
+          updatedAt: now,
+        })
+        .onConflictDoNothing();
+      await realtimeDrizzle
+        .insert(weddingHosts)
+        .values(ownerSeat(weddingId, profileId, now))
+        .onConflictDoNothing();
+
+      const removalRes = await handler.fetch!(
+        new Request("https://api.example.com/api/organiser/account/removal/preview", {
+          method: "POST",
+          headers: {
+            "cf-connecting-ip": "203.0.113.7",
+            origin: BASE_ENV.WEB_ORIGIN,
+            cookie: `__Host-cire_org_session=${sessionToken}`,
+            "content-type": "application/json",
+          },
+          body: "{}",
+        }) as unknown as Parameters<NonNullable<typeof handler.fetch>>[0],
+        {
+          ...oidcBase,
+          DB: wrapDb(DB_REALTIME),
+          ACCOUNT_REMOVAL_RATE_LIMITER: refusingLimiter,
+        } as unknown as Parameters<NonNullable<typeof handler.fetch>>[1],
+        ctx,
+      );
+      expect(removalRes.status).toBe(429);
+
+      const unlockRes = await handler.fetch!(
+        new Request(`https://api.example.com/api/organiser/weddings/${weddingId}/unlock-code`, {
+          method: "POST",
+          headers: {
+            "cf-connecting-ip": "203.0.113.7",
+            origin: BASE_ENV.WEB_ORIGIN,
+            cookie: `__Host-cire_org_session=${sessionToken}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ unlockCode: "TEST-CODE" }),
+        }) as unknown as Parameters<NonNullable<typeof handler.fetch>>[0],
+        {
+          ...oidcBase,
+          DB: wrapDb(DB_REALTIME),
+          UNLOCK_CODE_RATE_LIMITER: refusingLimiter,
+        } as unknown as Parameters<NonNullable<typeof handler.fetch>>[1],
+        ctx,
+      );
+      expect(unlockRes.status).toBe(429);
     });
   });
 

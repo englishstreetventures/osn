@@ -76,6 +76,12 @@ export interface Env {
   REGISTRY_IMAGE_RATE_LIMITER?: WorkersRateLimitBinding;
   REGISTRY_THUMB_RATE_LIMITER?: WorkersRateLimitBinding;
   REGISTRY_GUEST_RATE_LIMITER?: WorkersRateLimitBinding;
+  OIDC_START_RATE_LIMITER?: WorkersRateLimitBinding;
+  OIDC_SESSION_RATE_LIMITER?: WorkersRateLimitBinding;
+  INTERNAL_REVOKE_RATE_LIMITER?: WorkersRateLimitBinding;
+  VENDOR_PORTAL_RATE_LIMITER?: WorkersRateLimitBinding;
+  ACCOUNT_REMOVAL_RATE_LIMITER?: WorkersRateLimitBinding;
+  UNLOCK_CODE_RATE_LIMITER?: WorkersRateLimitBinding;
   REALTIME_HUB?: DurableObjectNamespace<TopicHub>;
   TURNSTILE_SECRET_KEY?: string;
   STRIPE_SECRET_KEY?: string;
@@ -200,6 +206,24 @@ export async function buildWorker(env: Env, d1: D1Database): Promise<BuiltWorker
   const registryGuestEdgeLimiter = env.REGISTRY_GUEST_RATE_LIMITER
     ? createWorkersRateLimiter(env.REGISTRY_GUEST_RATE_LIMITER)
     : undefined;
+  const oidcStartEdgeLimiter = env.OIDC_START_RATE_LIMITER
+    ? createWorkersRateLimiter(env.OIDC_START_RATE_LIMITER)
+    : undefined;
+  const oidcSessionEdgeLimiter = env.OIDC_SESSION_RATE_LIMITER
+    ? createWorkersRateLimiter(env.OIDC_SESSION_RATE_LIMITER)
+    : undefined;
+  const internalRevokeEdgeLimiter = env.INTERNAL_REVOKE_RATE_LIMITER
+    ? createWorkersRateLimiter(env.INTERNAL_REVOKE_RATE_LIMITER)
+    : undefined;
+  const vendorPortalEdgeLimiter = env.VENDOR_PORTAL_RATE_LIMITER
+    ? createWorkersRateLimiter(env.VENDOR_PORTAL_RATE_LIMITER)
+    : undefined;
+  const accountRemovalEdgeLimiter = env.ACCOUNT_REMOVAL_RATE_LIMITER
+    ? createWorkersRateLimiter(env.ACCOUNT_REMOVAL_RATE_LIMITER)
+    : undefined;
+  const unlockCodeEdgeLimiter = env.UNLOCK_CODE_RATE_LIMITER
+    ? createWorkersRateLimiter(env.UNLOCK_CODE_RATE_LIMITER)
+    : undefined;
   const turnstileVerifier = createTurnstileVerifier(env.TURNSTILE_SECRET_KEY);
   const stripe = createStripeClientFromEnv(env);
   const oauth = stripeConnectOAuthFromEnv(env);
@@ -302,6 +326,12 @@ export async function buildWorker(env: Env, d1: D1Database): Promise<BuiltWorker
     vendorBillingCheckoutEnabled: billingFlags.checkoutEnabled,
     vendorBillingEnforced: billingFlags.enforced,
     vendorBillingInrEnabled: billingFlags.inrEnabled,
+    oidcStartLimiter: oidcStartEdgeLimiter,
+    oidcSessionLimiter: oidcSessionEdgeLimiter,
+    internalRevokeLimiter: internalRevokeEdgeLimiter,
+    vendorPortalLimiter: vendorPortalEdgeLimiter,
+    accountRemovalLimiter: accountRemovalEdgeLimiter,
+    unlockCodeLimiter: unlockCodeEdgeLimiter,
   };
   Object.assign(appOptions, siteOriginOptions(origins));
   if (sessionEdgeLimiter) appOptions.claimSessionLimiter = sessionEdgeLimiter;

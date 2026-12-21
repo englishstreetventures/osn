@@ -241,6 +241,12 @@ const RATE_LIMITS: readonly {
   { name: "REGISTRY_IMAGE_RATE_LIMITER", namespaceId: 1104, limit: 10 },
   { name: "REGISTRY_THUMB_RATE_LIMITER", namespaceId: 1106, limit: 60 },
   { name: "REGISTRY_GUEST_RATE_LIMITER", namespaceId: 1105, limit: 20 },
+  { name: "OIDC_START_RATE_LIMITER", namespaceId: 1107, limit: 15 },
+  { name: "OIDC_SESSION_RATE_LIMITER", namespaceId: 1108, limit: 60 },
+  { name: "INTERNAL_REVOKE_RATE_LIMITER", namespaceId: 1109, limit: 30 },
+  { name: "VENDOR_PORTAL_RATE_LIMITER", namespaceId: 1110, limit: 20 },
+  { name: "ACCOUNT_REMOVAL_RATE_LIMITER", namespaceId: 1111, limit: 10 },
+  { name: "UNLOCK_CODE_RATE_LIMITER", namespaceId: 1112, limit: 5 },
 ];
 
 const DEV_OBSERVABILITY: ApiWorkerObservability = {

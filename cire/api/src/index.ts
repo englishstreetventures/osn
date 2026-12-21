@@ -106,6 +106,16 @@ function workerFor(env: Env, d1: D1Database): Promise<BuiltWorker> {
   return entry.building;
 }
 
+const REQUIRED_DEPLOYED_RATE_LIMITERS = [
+  "CLAIM_RATE_LIMITER",
+  "OIDC_START_RATE_LIMITER",
+  "OIDC_SESSION_RATE_LIMITER",
+  "INTERNAL_REVOKE_RATE_LIMITER",
+  "VENDOR_PORTAL_RATE_LIMITER",
+  "ACCOUNT_REMOVAL_RATE_LIMITER",
+  "UNLOCK_CODE_RATE_LIMITER",
+] as const;
+
 const misconfigured = (detail: string) =>
   new Response(JSON.stringify({ error: `Worker misconfigured: ${detail}` }), {
     status: 503,
@@ -159,14 +169,16 @@ const handler: ExportedHandler<Env> = {
       return misconfigured(originProblem);
     }
 
-    if (!env.CLAIM_RATE_LIMITER && isDeployedTier(env)) {
-      await runCire(
-        Effect.logError("CLAIM_RATE_LIMITER binding missing in a deployed tier", {
-          detail:
-            "refusing to serve with the per-isolate in-memory claim limiter as the only brute-force defence",
-        }),
-      );
-      return misconfigured("missing CLAIM_RATE_LIMITER binding");
+    if (isDeployedTier(env)) {
+      const missingLimiter = REQUIRED_DEPLOYED_RATE_LIMITERS.find((name) => !env[name]);
+      if (missingLimiter) {
+        await runCire(
+          Effect.logError(`${missingLimiter} binding missing in a deployed tier`, {
+            missing: missingLimiter,
+          }),
+        );
+        return misconfigured(`missing ${missingLimiter} binding`);
+      }
     }
 
     const { app, realtime } = await workerFor(env, env.DB);

@@ -8,7 +8,7 @@ related:
   - "[[access-control]]"
   - "[[cire-billing]]"
   - "[[cire-vendor-billing]]"
-last-reviewed: 2026-12-16
+last-reviewed: 2026-12-22
 ---
 # Vendors — directory, CRM, and email-verification claim
 
@@ -95,12 +95,12 @@ Guests and the guest cookie path are unchanged (see [[cire-auth]] §Guest path).
 
 ## Vendor principal — OSN org membership via ARC
 
-`vendorOrgMember()` (middleware in `cire/api/src/middleware/vendor-org-member.ts`) gates `/api/vendor/*`. It:
+Each `/api/vendor/*` route checks org membership inline after `osnAuth()` (`cire/api/src/routes/vendor-portal.ts`, `vendor-billing.ts`, `vendor-enquiries.ts`). It:
 
-1. Calls `osnAuth()` to verify the caller has a valid `aud:"osn-access"` JWT → `c.var.osnProfileId = sub`.
-2. Makes an ARC-gated S2S call to `@osn/api` `GET /organisations/internal/:orgId/membership` (scope `org:read`) to confirm the caller's OSN profile is a member of the org identified by the request context.
-3. Sets `c.var.vendorOrgId` and `c.var.directoryVendorId` for downstream handlers.
-4. Returns **403** if the profile is not a member; **503** (fail-soft) if the ARC call is unavailable.
+1. Runs `osnAuth()` to verify the caller's organiser session cookie or `aud: "osn-access"` bearer token → `osnProfileId`.
+2. Makes an ARC-gated S2S call to `@osn/api` `GET /organisations/internal/membership?orgId=&profileId=` (scope `org:read`) to confirm the caller's OSN profile is a member of the target org and read its role.
+3. Admits any org member on listing reads (`GET /api/vendor/orgs/:orgId/listing`); requires `role === "admin"` on claim consumption (`POST /api/vendor/claims/:token/consume`), listing writes (`PUT /api/vendor/orgs/:orgId/listing`), and vendor billing routes (returning **403** `forbidden` to plain members).
+4. Fails closed with **403** `not_org_member` (or **404** on cross-tenant enquiry routes) if the caller is not a member or the ARC check is unavailable.
 
 **Scope:** `org:read` — resolves org membership without exposing the org's full member list. cire-api's ARC registration at osn-api must hold this scope with every other one cire-api signs with; on production the production operator workflow sets them ([[production-deploy#6.2 Register cire's ARC public key with osn-api]]).
 
