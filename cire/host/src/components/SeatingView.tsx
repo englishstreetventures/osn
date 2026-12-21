@@ -1619,10 +1619,10 @@ function HouseholdGroup(props: {
             variant="toggle"
             size="sm"
             aria-pressed={pressed() ? "true" : "false"}
+            aria-label={`Seat ${size()} together: ${props.group.name} household`}
             onClick={() => props.party?.toggle(props.group.id)}
           >
             {`Seat ${size()} together`}
-            <span class="sr-only">{`: ${props.group.name} household`}</span>
           </Button>
         </Show>
       </div>
