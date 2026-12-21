@@ -1416,10 +1416,12 @@ was weighed against:
   a reader moving by headings reaches each group. Its slot is 2rem tall, the
   word on its foot (`pb-1.5`), so the space above it parts the groups.
 - **Collapsed, a head is a hairline.** The word goes to `sr-only`, still read,
-  and a 1px `--border` rule the width of the icon column (`inset-x-3`, 18px)
-  takes the middle of the same 2rem slot, so no icon below it moves (§1). A
-  rule as wide as the rail would read as the toggle's and the footer's
-  separators, which are.
+  and a 1px `--border` rule the width of the icon column (`left-3 w-4.5`,
+  18px) takes the middle of the same 2rem slot, so no icon below it moves
+  (§1). A rule as wide as the rail would read as the toggle's and the footer's
+  separators, which are. Its width is its own, not the rail's less its
+  padding, so it is 18px from the first frame of the collapse slide, while the
+  rail is still wide.
 - **The footer: the plan, then Settings, under a hairline.** The plan line is
   a row's shape — the `gem` icon, then "Ivory plan", "Gold plan" or "Crimson
   plan" in `--text-muted` — so its icon keeps the rows' column. An owner

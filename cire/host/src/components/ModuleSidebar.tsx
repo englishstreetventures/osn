@@ -196,7 +196,7 @@ function RailHeading(props: { label: string; collapsed: boolean; fade: boolean }
       <span
         aria-hidden="true"
         data-rail-divider=""
-        class={`bg-border absolute inset-x-3 top-1/2 h-px ${props.collapsed ? "" : "hidden"}`}
+        class={`bg-border absolute top-1/2 left-3 h-px w-4.5 ${props.collapsed ? "" : "hidden"}`}
       />
     </div>
   );

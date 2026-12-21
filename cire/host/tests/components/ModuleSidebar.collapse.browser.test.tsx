@@ -335,7 +335,13 @@ describe("the collapsed rail at desktop width", () => {
       expect(rule.borderTopWidth).toBe("1px");
       await page.screenshot({ path: shot(`${theme}-1280-sections`) });
 
-      await slide(COLLAPSED);
+      await userEvent.click(toggle());
+      await nextFrame();
+      await nextFrame();
+      expect(width(rail()), "the rail is mid-slide").toBeGreaterThan(COLLAPSED);
+      expect(width(rail())).toBeLessThan(EXPANDED);
+      for (const each of dividers()) expect(width(each), "a rule mid-slide").toBe(18);
+      await expect.poll(() => width(rail())).toBe(COLLAPSED);
       expect(box(plan).width).toBeLessThanOrEqual(1);
       expect(dividers()).toHaveLength(2);
       for (const each of dividers()) {
