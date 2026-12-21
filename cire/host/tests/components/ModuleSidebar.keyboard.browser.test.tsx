@@ -476,6 +476,22 @@ describe("on the rail", () => {
     expect(tip.contains(focused())).toBe(false);
   });
 
+  it("names the wedding's plan in the collapsed Settings row's tooltip on focus", async () => {
+    localStorage.setItem(RAIL_PREFERENCE_KEY, "collapsed");
+    await page.viewport(1280, 900);
+    const { container } = mountAt(1200);
+    const settings = within(rail(container)).getByRole("button", { name: "Settings" });
+
+    await tabTo(settings, 16);
+
+    await vi.waitFor(() =>
+      expect(document.querySelector("[data-rail-tip]")?.textContent).toBe(
+        "SettingsProfile, budget, co-hosts, and exportIvory plan",
+      ),
+    );
+    expect(focused()).toBe(settings);
+  });
+
   it("keeps a card the pointer opened once the keyboard has gone into it", async () => {
     await page.viewport(1280, 900);
     const { container } = mountAt(1200);

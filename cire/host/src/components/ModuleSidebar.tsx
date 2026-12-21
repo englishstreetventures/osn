@@ -443,7 +443,7 @@ export default function ModuleSidebar(props: {
     setSheetOpen(false);
   };
 
-  const railRow = (mod: ModuleDef) => {
+  const railRow = (mod: ModuleDef, note?: () => string) => {
     const isActive = () => props.active === mod.id;
     const locked = () => isModuleLocked(mod.id, props.tier);
     const hintId = createUniqueId();
@@ -473,7 +473,16 @@ export default function ModuleSidebar(props: {
             enabled={railTips()}
             label={mod.label}
             detail={
-              <span class="font-body text-text-muted text-ui-xs leading-ui-snug">{mod.hint}</span>
+              <>
+                <span class="font-body text-text-muted text-ui-xs leading-ui-snug">{mod.hint}</span>
+                <Show when={note}>
+                  {(text) => (
+                    <span class="font-body text-text-muted text-ui-xs leading-ui-snug">
+                      {text()()}
+                    </span>
+                  )}
+                </Show>
+              </>
             }
           >
             <TooltipTrigger
@@ -672,7 +681,7 @@ export default function ModuleSidebar(props: {
                 </span>
               </TooltipTrigger>
             </RailTip>
-            <For each={FOOT_MODULES}>{(mod) => railRow(mod)}</For>
+            <For each={FOOT_MODULES}>{(mod) => railRow(mod, planName)}</For>
           </div>
         </nav>
       </div>

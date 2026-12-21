@@ -1439,7 +1439,9 @@ was weighed against:
 - **Collapsed, the footer is two icons.** The plan's `gem` names the plan in
   its tooltip ("Gold plan") on a 300ms hover, its words still in the row at no
   width for a screen reader; the "Upgrade" button goes, since a word cannot
-  fit. Settings keeps its pill, its bar and `aria-current` in the footer as it
+  fit. The plan line is not a control, so it takes no tab stop; the Settings
+  row's tooltip, which opens on keyboard focus, names the plan on a line under
+  its hint, so a keyboard reaches the plan's name too. Settings keeps its pill, its bar and `aria-current` in the footer as it
   did in the list: the pill measures any row under the `<nav>`.
 - **Sentence case.** A row's label shows as written, at normal tracking: with
   small-caps heads over the groups, rows in small caps too left neither
