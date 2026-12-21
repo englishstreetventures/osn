@@ -324,6 +324,12 @@ describe("the collapsed rail at desktop width", () => {
       expect(dividers().every((rule) => !rule.checkVisibility())).toBe(true);
       const footer = nav().querySelector<HTMLElement>("[data-rail-plan]")!;
       expect(footer.textContent).toBe("Gold plan·Upgrade");
+      await userEvent.hover(heading());
+      const upgradeLink = within(footer).getByRole("button", {
+        name: "Upgrade to the Crimson plan",
+      });
+      expect(upgradeLink.matches(":hover")).toBe(false);
+      expect(getComputedStyle(upgradeLink).textDecorationLine).toBe("underline");
       expect(box(row("Settings")).top).toBeGreaterThan(box(footer).bottom);
       const rule = getComputedStyle(footer.parentElement!);
       expect(rule.borderTopWidth).toBe("1px");

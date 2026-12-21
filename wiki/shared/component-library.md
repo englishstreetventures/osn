@@ -24,7 +24,7 @@ packages:
   - "@shared/ui"
   - "@osn/auth-ui"
   - "@cire/ui"
-last-reviewed: 2026-12-18
+last-reviewed: 2026-12-21
 ---
 
 # Component Library (Zaidan)
@@ -772,8 +772,9 @@ the one every size draws ([[#Focus]]).
 width a label too long for what is left of the line drops whole to the next.
 So keep an inline `Button`'s label to a word or two, and give a way to another
 screen an `<a href>` wearing `buttonVariants`. `@shared/ui` takes the
-`<button>` where `@cire/ui` does not (its `proseLinkClass` is for an `<a href>`
-only, and an action that goes nowhere stays a button outside the sentence),
+`<button>` where `@cire/ui` does not (its `proseLinkClass` is for an `<a href>`,
+or a short action ending a line of words, and an action that goes nowhere
+otherwise stays a button outside the sentence),
 because Musubi writes such actions into a sentence: "No account yet? Create
 one" on `/authorize` switches the panel to sign-up, has no address of its own,
 and is one of the links inside a sentence `musubi/social/DESIGN.md` names.
@@ -2864,8 +2865,10 @@ no type size and no weight, so it takes the sentence's. Three tones: `accent`
 brightening to the body ink on hover as `touchLink` does; `danger`, the error
 ink (`--ui-danger`), for the one action that ends a line of error words, such as
 the guest editor's "Fix 2 errors" in "Fix 2 errors before saving."
-(`cire/host/DESIGN.md`, "The stuck stack"). The `danger` tone is the one a `<button
-type="button">` wears. A link inside a
+(`cire/host/DESIGN.md`, "The stuck stack"). A `<button type="button">` wears it only as a
+short action ending a line of words, which never has to wrap: the `danger`
+tone's "Fix 2 errors", and the `accent` "Upgrade" that ends the plan's line in
+cire's rail footer (`cire/host/DESIGN.md`, "The rail's sections and footer"). A link inside a
 tinted `Notice` takes `accent` too, not the notice's ink (owner,
 englishstreetventures/osn#1838). It draws `Button`'s focus ring itself, since
 `@cire/landing` has no blanket `:focus-visible` rule, and its transition names

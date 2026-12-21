@@ -1,4 +1,4 @@
-import Button from "@cire/ui/button";
+import Button, { proseLinkClass } from "@cire/ui/button";
 import Eyebrow from "@cire/ui/eyebrow";
 import { createSlidingPill } from "@cire/ui/sliding-pill";
 import {
@@ -656,20 +656,16 @@ export default function ModuleSidebar(props: {
                     {(tier) => (
                       <>
                         <span aria-hidden="true">·</span>
-                        <Button
-                          variant="link"
+                        <button
                           type="button"
                           aria-label={`Upgrade to the ${TIER_LABEL[tier()]} plan`}
-                          onClick={(event: MouseEvent) =>
-                            offerUpgrade(
-                              planOffer(tier(), props.active),
-                              event.currentTarget as HTMLElement,
-                            )
+                          onClick={(event) =>
+                            offerUpgrade(planOffer(tier(), props.active), event.currentTarget)
                           }
-                          class="-my-px"
+                          class={proseLinkClass()}
                         >
                           Upgrade
-                        </Button>
+                        </button>
                       </>
                     )}
                   </Show>
