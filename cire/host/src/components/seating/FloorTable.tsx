@@ -191,9 +191,9 @@ export function tableLabel(table: SeatingTable, guests: readonly SeatingGuest[])
   return parts.join(", ");
 }
 
-/** A chair's name for a screen reader: "Seat 3, Ada Alpha, Declined", or
- *  "Seat 3, empty". Attending says no reply word. */
-export function chairLabel(seat: number, guest: SeatingGuest | null): string {
+/** A chair button's name for a screen reader: "Seat 3, Ada Alpha, Declined",
+ *  or "Seat 3, empty". Attending says no reply word. */
+export function chairButtonLabel(seat: number, guest: SeatingGuest | null): string {
   if (!guest) return `Seat ${seat + 1}, empty`;
   const badge = rsvpBadge(guest);
   return [`Seat ${seat + 1}`, guestName(guest), ...(badge ? [badge] : [])].join(", ");
@@ -282,24 +282,24 @@ export interface TableFit {
 /** What a press came from. A touch previews first (DESIGN.md §Seat guests). */
 export type PressKind = "pointer" | "touch" | "keyboard";
 
-/** Seating guests at one table on the floor. */
+/** Seating guests at one table on the floor. Built once per table, each
+ *  part read through its accessor, so a change re-runs only the tables whose
+ *  answer it changes. */
 export interface TableSeat {
   /** The chairs someone would take, each with the first name shown. */
-  preview: ReadonlyMap<number, string> | null;
+  preview: () => ReadonlyMap<number, string> | null;
   /** Under a dragged or aimed guest or party. */
-  lit: boolean;
+  lit: () => boolean;
   /** `undefined` while no party is picked; `null` when it does not fit. */
-  fit: TableFit | null | undefined;
+  fit: () => TableFit | null | undefined;
   /** How many the picked party seats, for the label of a table too small. */
-  partySize: number;
+  partySize: () => number;
   /** The chairs are buttons in the tab order: the table is selected. */
-  focusable: boolean;
+  focusable: () => boolean;
   /** The chair that holds the table's one tab stop among its chairs. */
-  active: number;
+  active: () => number;
   /** The chair whose menu is open, ringed in gold. */
-  open: number | null;
-  /** Whether the chairs' drop zones are measured: the table is on screen. */
-  onScreen: () => boolean;
+  open: () => number | null;
   onChair: (seat: number, how: PressKind, el: Element) => void;
   /** The pointer is over a chair (a number), the table's top (`null`), or
    *  has left the table (`undefined`). */
@@ -424,9 +424,9 @@ export default function FloorTable(props: FloorTableProps): JSX.Element {
     const room = nameRoom(body(), turn() - nameTurn(), size * NAME_BAND_EM) - size * NAME_HALO_EM;
     return fitName(props.table.name, room, (text) => props.measure(text, size));
   });
-  const fit = () => props.seat?.fit;
+  const fit = createMemo(() => props.seat?.fit());
   const dimmed = () => fit() === null;
-  const lit = () => props.seat?.lit === true;
+  const lit = () => props.seat?.lit() === true;
   const tag = createMemo(() => {
     const words = fit()?.words;
     if (!words) return null;
@@ -437,9 +437,9 @@ export default function FloorTable(props: FloorTableProps): JSX.Element {
   });
   const label = () => {
     const base = tableLabel(props.table, props.guests);
-    const party = props.seat?.fit;
+    const party = fit();
     if (props.arrange) return `${base}. ${ARRANGE_HINT}`;
-    if (party === null) return `${base}, cannot seat ${props.seat?.partySize ?? 0} together`;
+    if (party === null) return `${base}, cannot seat ${props.seat?.partySize() ?? 0} together`;
     return party ? `${base}, ${party.words}` : base;
   };
   const place = () => `translate(${props.at.x} ${props.at.y}) rotate(${turn()})`;
@@ -456,6 +456,22 @@ export default function FloorTable(props: FloorTableProps): JSX.Element {
     ? createDroppable(props.table.id, { enabled: () => props.seat !== undefined })
     : null;
   let chairGroup: SVGGElement | undefined;
+  let top: SVGGElement | undefined;
+  let seen: boolean | null = null;
+  const onScreen = () => {
+    if (seen !== null) return seen;
+    const rect = top?.getBoundingClientRect();
+    seen =
+      rect !== undefined &&
+      rect.bottom >= 0 &&
+      rect.right >= 0 &&
+      rect.top <= innerHeight &&
+      rect.left <= innerWidth;
+    queueMicrotask(() => {
+      seen = null;
+    });
+    return seen;
+  };
 
   const focusChair = (seat: number) =>
     chairGroup?.querySelector<SVGGElement>(`[data-seat="${seat}"]`)?.focus({ preventScroll: true });
@@ -497,7 +513,10 @@ export default function FloorTable(props: FloorTableProps): JSX.Element {
         data-lit={lit() ? "" : undefined}
         data-fits={fit()?.together ? String(fit()!.size) : undefined}
         data-dimmed={dimmed() ? "" : undefined}
-        ref={(el) => topZone?.ref(el)}
+        ref={(el) => {
+          top = el;
+          topZone?.ref(el);
+        }}
         opacity={dimmed() ? 0.5 : undefined}
         class={[
           "group/table outline-none",
@@ -618,6 +637,7 @@ export default function FloorTable(props: FloorTableProps): JSX.Element {
               scale={props.scale}
               zones={zones}
               look={props.seat}
+              onScreen={onScreen}
               onKey={onChairKey}
             />
           )}
@@ -643,27 +663,29 @@ function ChairSpot(props: {
   scale: number;
   zones: boolean;
   look: TableSeat | undefined;
+  onScreen: () => boolean;
   onKey: (seat: number, el: Element, event: KeyboardEvent) => void;
 }): JSX.Element {
   const zone = props.zones
     ? createDroppable(chairZoneId(props.table.id, props.seat), {
-        enabled: () => props.look?.onScreen() ?? false,
+        enabled: () => props.look !== undefined && props.onScreen(),
       })
     : null;
-  const previewName = () => props.look?.preview?.get(props.seat);
+  const previewName = () => props.look?.preview()?.get(props.seat);
   const state = (): ChairState =>
     previewName() !== undefined ? "preview" : chairState(props.guest);
-  const button = () => props.look?.focusable === true;
+  const button = () => props.look?.focusable() === true;
+  const open = () => props.look?.open() === props.seat;
   const ringR = () => SEAT_R_CM + 3 / props.scale;
   return (
     <g
       ref={(el) => zone?.ref(el)}
       // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- SVG has no `<button>`; a chair is a `<g>` in the drawing
       role={button() ? "button" : undefined}
-      tabindex={button() ? (props.look?.active === props.seat ? "0" : "-1") : undefined}
-      aria-label={button() ? chairLabel(props.seat, props.guest) : undefined}
+      tabindex={button() ? (props.look?.active() === props.seat ? "0" : "-1") : undefined}
+      aria-label={button() ? chairButtonLabel(props.seat, props.guest) : undefined}
       aria-haspopup={button() ? "dialog" : undefined}
-      aria-expanded={button() ? (props.look?.open === props.seat ? "true" : "false") : undefined}
+      aria-expanded={button() ? (open() ? "true" : "false") : undefined}
       data-seat={props.seat}
       data-preview={state() === "preview" ? "" : undefined}
       class="group/chair outline-none"
@@ -679,7 +701,7 @@ function ChairSpot(props: {
       onPointerEnter={() => props.look?.onAim(props.seat)}
     >
       <ChairMark state={state()} turn={props.turn} />
-      <Show when={props.look?.open === props.seat}>
+      <Show when={open()}>
         <circle
           r={ringR()}
           class="stroke-gold-ink fill-none"

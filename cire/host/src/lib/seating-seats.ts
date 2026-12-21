@@ -95,8 +95,22 @@ export const placeOf = (guest: SeatingGuest): Place => ({
   seat: guest.tableId === null ? null : guest.seat,
 });
 
-const guestsAt = (chart: SeatingChart, tableId: string) =>
-  chart.guests.filter((g) => g.tableId === tableId);
+const tableIndex = new WeakMap<readonly SeatingGuest[], Map<string, SeatingGuest[]>>();
+
+function guestsAt(chart: SeatingChart, tableId: string): readonly SeatingGuest[] {
+  let index = tableIndex.get(chart.guests);
+  if (!index) {
+    index = new Map();
+    for (const g of chart.guests) {
+      if (g.tableId === null) continue;
+      const at = index.get(g.tableId);
+      if (at) at.push(g);
+      else index.set(g.tableId, [g]);
+    }
+    tableIndex.set(chart.guests, index);
+  }
+  return index.get(tableId) ?? [];
+}
 
 function heldChairs(table: SeatingTable, chart: SeatingChart): Set<number> {
   const held = new Set<number>();
@@ -172,13 +186,26 @@ export function householdName(chart: SeatingChart, householdId: string): string 
   return first ? guestName(first) : "";
 }
 
+const partyIndex = new WeakMap<readonly SeatingGuest[], Map<string, SeatingGuest[]>>();
+
 /** The household's guests who still need a seat in this plan, in chart
  *  order: no table here, not withdrawn, not declined. */
-export const partyOf = (chart: SeatingChart, householdId: string): SeatingGuest[] =>
-  chart.guests.filter(
-    (g) =>
-      g.householdId === householdId && g.tableId === null && !g.withdrawn && g.rsvp !== "declined",
-  );
+export function partyOf(chart: SeatingChart, householdId: string): SeatingGuest[] {
+  let index = partyIndex.get(chart.guests);
+  if (!index) {
+    index = new Map();
+    for (const g of chart.guests) {
+      if (g.householdId === null || g.tableId !== null || g.withdrawn || g.rsvp === "declined") {
+        continue;
+      }
+      const party = index.get(g.householdId);
+      if (party) party.push(g);
+      else index.set(g.householdId, [g]);
+    }
+    partyIndex.set(chart.guests, index);
+  }
+  return [...(index.get(householdId) ?? [])];
+}
 
 /** Up to `size` free chairs of a table, clockwise from `start` and
  *  wrapping, no more than the table has room for. */

@@ -467,7 +467,7 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
   const scale = createMemo(() => floorScale(width(), cap(), box(), drawing().room));
   const hatchStep = () => 9 / (scale() ?? 1);
   const seatOn = () => (props.seating && !arranging() ? props.seating : null);
-  const previewNow = () => seatOn()?.floor.preview() ?? null;
+  const previewNow = createMemo(() => seatOn()?.floor.preview() ?? null);
   const named = createMemo(() => {
     if (arranging()) return [];
     const incoming = previewNow()?.tableId;
@@ -540,15 +540,20 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
     };
   };
 
-  const shown = createMemo(() => {
+  const seatedStates = createMemo(() => {
     const states = new Set<ChairState>();
     for (const table of props.tables) {
       for (const guest of chairsOf(table.capacity, guestsOf(table.id))) {
         states.add(chairState(guest));
       }
     }
-    if (previewNow()) states.add("preview");
-    return LEGEND.filter(([state]) => states.has(state));
+    return states;
+  });
+  const previewing = createMemo(() => previewNow() !== null);
+  const shown = createMemo(() => {
+    const states = seatedStates();
+    const preview = previewing();
+    return LEGEND.filter(([state]) => states.has(state) || (preview && state === "preview"));
   });
 
   const roomLine = () => {
@@ -600,15 +605,6 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
     },
   );
 
-  const onScreen = (tableId: string) => {
-    const el = svg?.querySelector(`[data-table="${CSS.escape(tableId)}"]`);
-    if (!el) return false;
-    const rect = el.getBoundingClientRect();
-    return (
-      rect.bottom >= 0 && rect.right >= 0 && rect.top <= innerHeight && rect.left <= innerWidth
-    );
-  };
-
   function chairPressed(tableId: string, seat: number, how: PressKind, el: Element) {
     const seating = seatOn();
     if (!seating) return;
@@ -639,26 +635,31 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
     else seating.floor.aim({ tableId, seat });
   };
 
-  const seatLook = (id: string): TableSeat | undefined => {
-    const seating = seatOn();
-    if (!seating) return undefined;
-    const incoming = seating.floor.preview();
-    const open = menu();
-    return {
-      preview: incoming?.tableId === id ? incoming.seats : null,
-      lit: seating.floor.lit() === id,
-      fit: seating.floor.fitOf(id),
-      partySize: seating.floor.party()?.size ?? 0,
-      focusable: selected() === id,
-      active: activeChair(),
-      open: open?.tableId === id ? open.seat : null,
-      onScreen: () => onScreen(id),
+  const isLit = createSelected(() => seatOn()?.floor.lit() ?? null);
+  const isPreviewed = createSelected(() => previewNow()?.tableId ?? null);
+  const isOpen = createSelected(() => menu()?.tableId ?? null);
+  const isFocusable = createSelected(selected);
+  const looks = new Map<string, TableSeat>();
+  const lookOf = (id: string): TableSeat => {
+    const known = looks.get(id);
+    if (known) return known;
+    const made: TableSeat = {
+      preview: () => (isPreviewed(id) ? (previewNow()?.seats ?? null) : null),
+      lit: () => isLit(id),
+      fit: () => seatOn()?.floor.fitOf(id),
+      partySize: () => seatOn()?.floor.party()?.size ?? 0,
+      focusable: () => isFocusable(id),
+      active: () => (isFocusable(id) ? activeChair() : 0),
+      open: () => (isOpen(id) ? (menu()?.seat ?? null) : null),
       onChair: (seat, how, el) => chairPressed(id, seat, how, el),
       onAim: (seat) => aimAt(id, seat),
       onChairFocus: (seat) => setActiveChair(seat),
       onLeaveChairs: () => focusItem(id),
     };
+    looks.set(id, made);
+    return made;
   };
+  const seatLook = (id: string): TableSeat | undefined => (seatOn() ? lookOf(id) : undefined);
 
   const closeMenu = () => {
     const open = menu();

@@ -1555,10 +1555,10 @@ function Place(props: {
         >
           {(grouped) => (
             <div class="flex flex-col gap-3">
-              <For each={grouped()}>
+              <For each={grouped()} keyed={(group) => group.id}>
                 {(group) => (
                   <HouseholdGroup
-                    group={group}
+                    group={group()}
                     tables={props.tables}
                     seatedCount={props.seatedCount}
                     canEdit={props.canEdit}
