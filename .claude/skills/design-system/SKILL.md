@@ -177,7 +177,24 @@ Nine things these skills do that an agent here must not follow:
   Reuse the shared component that already draws the element (a dropdown, a
   dialog, a toast) and change its motion there; write the snippet's decision in
   the surface's classes and tokens, keep its `prefers-reduced-motion` block,
-  and port its orchestration script into the component's own code. Its
+  and port its orchestration script into the component's own code.
+
+  **The owner prefers `transitions-dev`'s durations and bounce** (the 400 ms
+  and 500 ms opens, `--ease-bounce` on a badge pop, `--ease-bounce-strong` on a
+  hover-out) over `emil-design-eng`'s 300 ms ceiling and its advice to avoid
+  bounce ("I like the new durations and bounce", 2026-12-21). Where the two
+  skills disagree on an effect `transitions-dev` lists, build its value and do
+  not raise it as a departure. A value the surface has no token for becomes a
+  new token in the surface's stylesheet and `DESIGN.md` motion section, in the
+  same pull request, named for the job in the surface's namespace
+  (`--ui-ease-bounce`, `--ui-dur-panel-open` in `@shared/design-tokens`;
+  `--ease-bounce`, `--dur-panel-open` in cire, whose durations multiply by
+  `var(--motion-scale)` as its others do). Never a bare `--ease-out` or
+  `--ease-in-out` from the skill, and never a keyword easing: write the curve
+  as `cubic-bezier`: `ease-out` is `cubic-bezier(0, 0, 0.58, 1)`,
+  `ease-in-out` is `cubic-bezier(0.42, 0, 0.58, 1)`, `ease` is
+  `cubic-bezier(0.25, 0.1, 0.25, 1)`. A token the surface already has keeps
+  its value until the owner changes it (Step 2). Its
   `transitions apply`, `review` and `refine` verbs stop to ask "confirm?": a
   dispatched agent answers from the brief, as the first bullet says.
 

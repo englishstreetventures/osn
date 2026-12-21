@@ -342,6 +342,14 @@ its own tiers, where this report writes `U-` findings. For a gesture, also read
   drop it: write a finding for the owner's call, as the paragraph below on a look
   the documents do not settle says, with both values, the document's file and
   line, and the skill's. Say in `## Coverage` which value you held the animation to.
+- **`transitions-dev`'s durations and bounce are the owner's choice** over
+  `STANDARDS.md`'s duration ceiling and bounce advice (`design-system`, the
+  `transitions-dev` bullet). An animation of an effect `transitions-dev` lists
+  that uses its duration or bounce curve is no finding on those grounds. In
+  such an animation, a keyword easing (`ease-out`, `ease-in-out`, `ease`), or a skill token copied
+  under its bare name (`--ease-out`, `--duration-fast`), is Medium: the value
+  goes in a token named for the job in the surface's namespace, written as
+  `cubic-bezier`.
 - **A miss no document rules on is Medium**, or Low where it is polish no one
   sees at a glance. A motion on a keyboard action or a high-frequency control is
   Medium; so is an animation of `width`, `height`, `top` or `left` where
