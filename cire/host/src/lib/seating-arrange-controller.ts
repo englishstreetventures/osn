@@ -143,6 +143,7 @@ const NO_LAYOUT: Layout = {
 
 const UP_TO_DATE = "The floor is up to date again.";
 const NEEDS_LATEST = "This needs the latest version of Cire: reload the page.";
+const NOT_SAVED = "That change could not be saved; the seating chart is up to date again.";
 const CHANGED = "Something changed elsewhere; the chart is up to date again.";
 const TABLE_LIMIT = "This plan already has as many tables as it can hold.";
 
@@ -205,6 +206,12 @@ const restoreSpecOf = (table: SeatingTable): RestoreSpec => ({
 class SeatRefused extends Error {
   constructor(public error: SeatingRequestError) {
     super("refused");
+  }
+}
+
+class HalfDone extends Error {
+  constructor(public error: unknown) {
+    super("half done");
   }
 }
 
@@ -274,11 +281,63 @@ export function createArrangeController(deps: Deps) {
       seat: m.seat,
       was: { tableId: resolveOrNull(m.was.tableId), seat: m.was.seat },
     }));
+  function resolveChange(change: LayoutChange): LayoutChange {
+    const moved = (id: string) => resolve(id) !== id;
+    if (!change.tables.some((t) => moved(t.id)) && !change.features.some((f) => moved(f.id))) {
+      return change;
+    }
+    return {
+      ...change,
+      tables: change.tables.map((t) => Object.assign({}, t, { id: resolve(t.id) })),
+      features: change.features.map((f) => Object.assign({}, f, { id: resolve(f.id) })),
+    };
+  }
   function remapId(from: string, to: string) {
     if (from === to) return;
     idMap.set(from, to);
     history.remapId(from, to);
   }
+
+  const held = new Map<string, { at: Place; writes: number }>();
+  function hold(guestIds: readonly string[]) {
+    for (const id of guestIds) {
+      const known = held.get(id);
+      if (known) {
+        known.writes += 1;
+        continue;
+      }
+      const guest = deps.chart()?.guests.find((g) => g.id === id);
+      held.set(id, { at: guest ? placeOf(guest) : { tableId: null, seat: null }, writes: 1 });
+    }
+  }
+  function release(guestIds: readonly string[], landed: readonly Placed[] = []) {
+    for (const place of landed) {
+      const known = held.get(place.guestId);
+      if (known) known.at = { tableId: place.tableId, seat: place.seat };
+    }
+    for (const id of guestIds) {
+      const known = held.get(id);
+      if (!known) continue;
+      known.writes -= 1;
+      if (known.writes <= 0) held.delete(id);
+    }
+  }
+  async function guestWrite(
+    guestIds: readonly string[],
+    op: ArrangeOp,
+    landed: (answer: Answer) => readonly Placed[],
+  ): Promise<Answer> {
+    hold(guestIds);
+    let places: readonly Placed[] = [];
+    try {
+      const answer = await queue.run(op);
+      if (!(answer instanceof Refused)) places = landed(answer);
+      return answer;
+    } finally {
+      release(guestIds, places);
+    }
+  }
+  const seatsLanded = (answer: Answer) => answer as Placed[];
 
   function patchGuests(moves: readonly Placed[]) {
     if (moves.length === 0) return;
@@ -405,7 +464,7 @@ export function createArrangeController(deps: Deps) {
       case "removeTable":
         throw new Error("a table removal is run a step at a time");
       case "layout": {
-        const { change, extra } = widen(op.change);
+        const { change, extra } = widen(resolveChange(op.change));
         if (isEmptyChange(change)) return;
         try {
           return await deps.api.saveLayout(plan, change);
@@ -421,7 +480,7 @@ export function createArrangeController(deps: Deps) {
       case "createFeature":
         return deps.api.createFeature(plan, op.spec);
       case "deleteFeature":
-        return deps.api.deleteFeature(op.ref);
+        return deps.api.deleteFeature(resolve(op.ref));
       case "deleteTable":
         return deps.api.deleteTable(
           resolve(op.ref),
@@ -548,14 +607,14 @@ export function createArrangeController(deps: Deps) {
       error.status === 404 &&
       error.code === null
     ) {
-      resync("This needs the latest version of Cire: reload the page.");
+      resync(NEEDS_LATEST);
     } else if (
       error instanceof SeatingRequestError &&
       (error.status === 409 || error.status === 404)
     ) {
       resync("Something on this floor changed elsewhere; it is up to date again.");
     } else {
-      resync("That change could not be saved; the floor is up to date again.");
+      resync(NOT_SAVED);
     }
   }
 
@@ -573,11 +632,14 @@ export function createArrangeController(deps: Deps) {
     log.drawn.push(change);
     await queue.run({ type: "layout", change });
     log.landed += 1;
+    const resolved = resolveChange(change);
+    if (resolved !== change) apply(resolved);
   }
 
   async function createTable(spec: TableSpec, log: Journal, ref = ""): Promise<SeatingTable> {
     const made = (await queue.run({ type: "createTable", ref, spec })) as SeatingTable;
     log.landed += 1;
+    if (ref) remapId(ref, made.id);
     deps.setChart((chart) => ({ ...chart, tables: [...chart.tables, made] }));
     return made;
   }
@@ -589,6 +651,10 @@ export function createArrangeController(deps: Deps) {
   ): Promise<SeatingTable[]> {
     const made = (await queue.run({ type: "createTables", refs, specs })) as SeatingTable[];
     log.landed += 1;
+    refs.forEach((ref, i) => {
+      const id = made[i]?.id;
+      if (id !== undefined) remapId(ref, id);
+    });
     deps.setChart((chart) => ({ ...chart, tables: [...chart.tables, ...made] }));
     return made;
   }
@@ -596,6 +662,7 @@ export function createArrangeController(deps: Deps) {
   async function createFeature(spec: FeatureSpec, log: Journal, ref = ""): Promise<SeatingFeature> {
     const made = (await queue.run({ type: "createFeature", ref, spec })) as SeatingFeature;
     log.landed += 1;
+    if (ref) remapId(ref, made.id);
     deps.setChart((chart) => ({ ...chart, features: [...chart.features, made] }));
     return made;
   }
@@ -639,10 +706,12 @@ export function createArrangeController(deps: Deps) {
   }
 
   async function runSeats(moves: SeatMove[], log: Journal) {
-    const before = placesOf(moves.map((m) => m.guestId));
+    const ids = moves.map((m) => m.guestId);
+    const before = placesOf(ids);
+    const writing = guestWrite(ids, { type: "seats", moves }, seatsLanded);
     patchGuests(moves);
     log.undo.push(() => patchGuests(before));
-    const answer = await queue.run({ type: "seats", moves });
+    const answer = await writing;
     if (answer instanceof Refused) throw new SeatRefused(answer.error);
     log.landed += 1;
     patchGuests(answer as Placed[]);
@@ -652,15 +721,28 @@ export function createArrangeController(deps: Deps) {
     op: Extract<ArrangeOp, { type: "restoreTable" }>,
     log: Journal,
   ): Promise<string | undefined> {
-    const answer = await queue.run(op);
-    if (answer instanceof Refused) throw new SeatRefused(answer.error);
+    const ids = op.seats.map((s) => s.guestId);
+    hold(ids);
+    let answer: Answer;
+    try {
+      answer = await queue.run(op);
+    } catch (error) {
+      release(ids);
+      throw error;
+    }
+    if (answer instanceof Refused) {
+      release(ids);
+      throw new SeatRefused(answer.error);
+    }
     log.landed += 1;
     const { table, notReseated } = answer as Restored;
     deps.setChart((chart) => ({ ...chart, tables: [...chart.tables, table] }));
     remapId(op.ref, table.id);
-    const out = new Set(notReseated ?? op.seats.map((s) => s.guestId));
+    const out = new Set(notReseated ?? ids);
     const landed = op.seats.filter((s) => !out.has(s.guestId));
-    patchGuests(landed.map((s) => ({ guestId: s.guestId, tableId: table.id, seat: s.seat })));
+    const seated = landed.map((s) => ({ guestId: s.guestId, tableId: table.id, seat: s.seat }));
+    release(ids, seated);
+    patchGuests(seated);
     history.rewrite((e) =>
       e.forward.type === "removeTable" && e.forward.ref === table.id
         ? { ...e, forward: { ...e.forward, expect: landed } }
@@ -673,6 +755,22 @@ export function createArrangeController(deps: Deps) {
     if (notReseated.length === 0) return undefined;
     const names = (deps.chart()?.guests ?? []).filter((g) => out.has(g.id)).map(guestName);
     return `${table.name} is back; ${listNames(names)} ${names.length === 1 ? "stays" : "stay"} in Not seated`;
+  }
+
+  async function seatBack(back: SeatMove[], log: Journal) {
+    let answer: Answer;
+    try {
+      answer = await guestWrite(
+        back.map((m) => m.guestId),
+        { type: "seats", moves: back },
+        seatsLanded,
+      );
+    } catch (error) {
+      throw new HalfDone(error);
+    }
+    if (answer instanceof Refused) throw new HalfDone(answer.error);
+    patchGuests(answer as Placed[]);
+    log.landed -= 1;
   }
 
   async function removeWithGuests(
@@ -692,12 +790,16 @@ export function createArrangeController(deps: Deps) {
     try {
       await queue.run({ type: "deleteTable", ref });
     } catch (error) {
-      if (!refusedWith(error, "table_not_empty")) throw error;
-      const back = invertMoves(unseat);
-      patchGuests(back);
-      const answer = await queue.run({ type: "seats", moves: back });
-      if (answer instanceof Refused) throw new SeatRefused(answer.error);
-      throw new StepKept([name], 0);
+      if (error instanceof QueueReset) throw error;
+      await seatBack(invertMoves(unseat), log);
+      if (refusedWith(error, "table_not_empty")) throw new StepKept([name], 0);
+      if (
+        error instanceof SeatingRequestError &&
+        (error.status === 429 || refusedWith(error, "layout_budget"))
+      ) {
+        throw new SeatRefused(error);
+      }
+      throw error;
     }
     dropTable(ref);
   }
@@ -728,24 +830,15 @@ export function createArrangeController(deps: Deps) {
         if (kept) throw kept;
         return;
       }
-      case "createTable": {
-        const made = await createTable(op.spec, log, op.ref);
-        remapId(op.ref, made.id);
+      case "createTable":
+        await createTable(op.spec, log, op.ref);
         return;
-      }
-      case "createTables": {
-        const made = await createTables(op.specs, log, op.refs);
-        op.refs.forEach((ref, i) => {
-          const id = made[i]?.id;
-          if (id !== undefined) remapId(ref, id);
-        });
+      case "createTables":
+        await createTables(op.specs, log, op.refs);
         return;
-      }
-      case "createFeature": {
-        const made = await createFeature(op.spec, log, op.ref);
-        remapId(op.ref, made.id);
+      case "createFeature":
+        await createFeature(op.spec, log, op.ref);
         return;
-      }
       case "deleteTable":
         return removeTables([resolve(op.ref)], log);
       case "seats": {
@@ -780,14 +873,16 @@ export function createArrangeController(deps: Deps) {
         return removeWithGuests(op, log);
       case "deleteTables":
         return removeTablesAtOnce(op.refs, log);
-      case "deleteFeature":
+      case "deleteFeature": {
         await queue.run(op);
         log.landed += 1;
+        const gone = resolve(op.ref);
         deps.setChart((chart) => ({
           ...chart,
-          features: chart.features.filter((f) => f.id !== op.ref),
+          features: chart.features.filter((f) => f.id !== gone),
         }));
         return;
+      }
     }
   }
 
@@ -816,6 +911,12 @@ export function createArrangeController(deps: Deps) {
       }
       if (error instanceof SeatRefused) {
         stepRefused(entry, error.error, log, saved, verb);
+        return;
+      }
+      if (error instanceof HalfDone) {
+        if (!(error.error instanceof QueueReset)) {
+          resync(`Couldn't ${verb}: ${entry.label}; the seating chart is up to date again.`);
+        }
         return;
       }
       failed(error, undraw(log, saved));
@@ -1056,11 +1157,21 @@ export function createArrangeController(deps: Deps) {
         return { ok: false, code: "table_full" };
       }
       const drawn = table ? (seat ?? nextFreeChair(table, chart, guestId)) : null;
+      let heldAt: Place = was;
+      const writing = guestWrite(
+        [guestId],
+        { type: "seatOne", guestId, tableId, seat },
+        (seated) => {
+          heldAt = held.get(guestId)?.at ?? was;
+          const at = (seated as { seat: number | null }).seat;
+          return [{ guestId, tableId: resolveOrNull(tableId), seat: at }];
+        },
+      );
       patchGuests([{ guestId, tableId, seat: drawn }]);
       const putBack = () => patchGuests([{ guestId, ...was }]);
       let answer: Answer;
       try {
-        answer = await queue.run({ type: "seatOne", guestId, tableId, seat });
+        answer = await writing;
       } catch (error) {
         failed(error, putBack);
         return { ok: false, code: codeOf(error) };
@@ -1073,7 +1184,12 @@ export function createArrangeController(deps: Deps) {
         );
       }
       const at = (answer as { seat: number | null }).seat;
-      const landed: SeatMove = { guestId, tableId: resolveOrNull(tableId), seat: at, was };
+      const landed: SeatMove = {
+        guestId,
+        tableId: resolveOrNull(tableId),
+        seat: at,
+        was: { tableId: resolveOrNull(heldAt.tableId), seat: heldAt.seat },
+      };
       patchGuests([landed]);
       const label = movesLabel(deps.chart() ?? chart, [landed]);
       history.push({
@@ -1091,12 +1207,14 @@ export function createArrangeController(deps: Deps) {
       const first = moves[0];
       if (!chart?.planId || !first) return { ok: false, code: null };
       const name = label ?? movesLabel(chart, moves);
-      const before = placesOf(moves.map((m) => m.guestId));
+      const ids = moves.map((m) => m.guestId);
+      const before = placesOf(ids);
       const putBack = () => patchGuests(before);
+      const writing = guestWrite(ids, { type: "seats", moves }, seatsLanded);
       patchGuests(moves);
       let answer: Answer;
       try {
-        answer = await queue.run({ type: "seats", moves });
+        answer = await writing;
       } catch (error) {
         failed(error, putBack);
         return { ok: false, code: codeOf(error) };
@@ -1130,7 +1248,11 @@ export function createArrangeController(deps: Deps) {
       const expect: GuestChair[] = at.map((g) => ({ guestId: g.id, seat: g.seat }));
       let answer: Answer;
       try {
-        answer = await queue.run({ type: "deleteTable", ref: tableId, expect });
+        answer = await guestWrite(
+          at.map((g) => g.id),
+          { type: "deleteTable", ref: tableId, expect },
+          () => at.map((g) => ({ guestId: g.id, tableId: null, seat: null })),
+        );
       } catch (error) {
         failed(error);
         return { ok: false, code: codeOf(error) };

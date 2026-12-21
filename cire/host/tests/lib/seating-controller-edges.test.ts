@@ -238,7 +238,7 @@ describe("writes waiting while a table is put back name its new id", () => {
     expect(h.reload).not.toHaveBeenCalled();
     expect(h.controller.canUndo()).toBe(false);
     expect(h.controller.canRedo()).toBe(true);
-    expect(h.controller.history.size()).toBe(2);
+    expect(h.controller.history.save().future).toHaveLength(2);
   });
 
   it("deletes a feature made again under a new id while its undo waited", async () => {
