@@ -419,7 +419,7 @@ read is `Cache-Control: no-store`.
   table as an add does, with its long side's chairs (`seatsA`) and its place
   in the order (`sortOrder`, 0 to 1,000,000) when given, and seats its guests
   at the chairs named, in the same batch. A guest who cannot sit there now —
-  withdrawn, no longer invited to the event, of another wedding, or seated
+  withdrawn, not invited to the event now, of another wedding, or seated
   elsewhere in the plan since — is left out, not refused, and the answer
   `{ table, notReseated }` names them. It is charged the table and five a
   guest; `table_limit` and `layout_budget` refuse it whole. This is the
