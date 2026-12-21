@@ -3,8 +3,8 @@
 cire's own component layer: the chrome `@shared/ui` should not carry, because it is
 this product's house style rather than anything a second product would want.
 
-Eighteen components: `Button`, `Card`, `Disclosure`, `Eyebrow`, `FileInput`, `Loading`, `MessageThread`, `Note`, `PersonAvatar`,
-`SegmentedTabs`, `SignInPanel`, `Skeleton`, `SkeletonOutline`, `Wordmark`, `DietaryPresets`, `DietaryPresetsPopover`, `Reveal`, and a combobox-shaped `UsernameInput`. Everything a cire surface needs that is not house style —
+Seventeen components: `Button`, `Card`, `Disclosure`, `Eyebrow`, `FileInput`, `Loading`, `MessageThread`, `Note`, `PersonAvatar`,
+`SegmentedTabs`, `SignInPanel`, `Skeleton`, `SkeletonOutline`, `Wordmark`, `DietaryPresets`, `DietaryPresetsPopover` and `Reveal`. Everything a cire surface needs that is not house style —
 `Field`, `Notice`, `EmptyState`, `Chip`, `Stat`, `Meter`, `Table`, `Modal`,
 `SafeProps` — is in `@shared/ui`, because none of it is cire-specific; it was
 only cire-_located_.
@@ -33,17 +33,8 @@ guest and marketing sites import none of them. `setThemePreference(next,
 portal's stylesheet times (`cire/host/DESIGN.md` §4); without `fade` the theme
 changes at once.
 
-Four names here are also `@shared/ui` parts. `Button` and `Card` are the house
+Three names here are also `@shared/ui` parts. `Button` and `Card` are the house
 style above.
-
-`UsernameInput` differs in its API rather than its styling: both draw the "@"
-inside the field's box, muted until the person types. `@shared/ui`'s is
-controlled and renders its own debounced availability status, this one spreads
-raw input props because its single call site (`cire/host`'s add-host combobox)
-drives `aria-expanded`, `aria-activedescendant` and a suggestion list onto the
-input. `class`, `size`, `fill` and `face` reach the box; every other prop, the
-caller's `ref` included, lands on the `<input>`. The full argument is in
-`src/username-input.tsx`.
 
 `Skeleton` differs in its look: cire's paints `--ui-surface`, at full strength
 for a card or a row and at 60% for a field or a pill, with the corners of
