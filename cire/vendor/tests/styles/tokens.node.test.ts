@@ -134,7 +134,13 @@ describe("ramp shape", () => {
       );
     const dark = shadows(CSS, ":root {\n  color-scheme: dark;");
     const light = shadows(CSS, ':root[data-theme="light"]');
-    expect(Object.keys(dark)).toEqual(["--inner-lip", "--elev-1", "--glass-ring", "--elev-2"]);
+    expect(Object.keys(dark)).toEqual([
+      "--inner-lip",
+      "--elev-1",
+      "--glass-ring",
+      "--elev-2",
+      "--floor-flag",
+    ]);
     expect(shadows(HOST, ":root {\n  color-scheme: dark;")).toEqual(dark);
     expect(shadows(HOST, ':root[data-theme="light"]')).toEqual(light);
     expect(shadows(CSS, ":root:not([data-theme])")).toEqual(light);
