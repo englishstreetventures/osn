@@ -431,11 +431,14 @@ textarea {
 
 /* Mobile Safari zooms the page when a focused control renders under 16px.
  * The four-size type scale stays; form controls alone step up to 16px on
- * small viewports (documented exception in DESIGN.md). */
+ * small viewports (documented exception in DESIGN.md). The box
+ * `ProfileHandleInput` draws steps up with its input, so the "@" inside it
+ * stays the typed text's size. */
 @media (max-width: 767px) {
   input,
   select,
-  textarea {
+  textarea,
+  .group\/handle {
     font-size: 16px !important;
   }
 }

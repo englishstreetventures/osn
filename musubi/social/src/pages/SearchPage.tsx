@@ -1,5 +1,5 @@
 import { useAuth } from "@osn/client/solid";
-import { Input } from "@shared/ui/ui/input";
+import { ProfileHandleInput } from "@shared/ui/ui/profile-handle-input";
 import { For, onSettled, Show } from "solid-js";
 
 import {
@@ -47,20 +47,17 @@ export function SearchPage() {
         when={session()}
         fallback={<SignedOutNote>Sign in to search people and organisations.</SignedOutNote>}
       >
-        <div class="mb-6 flex items-center gap-2">
+        <div class="mb-6">
           <label class="sr-only" for="search-page-input">
             Search people and organisations
           </label>
-          <span class="text-muted-foreground text-title pointer-events-none" aria-hidden="true">
-            @
-          </span>
-          <Input
+          <ProfileHandleInput
             ref={inputRef}
             id="search-page-input"
             type="search"
             autocomplete="off"
-            placeholder="Search by name or @handle"
-            class="h-11 flex-1"
+            placeholder="name or handle"
+            class="h-11"
             value={controller.query()}
             onInput={(event) => controller.setQuery(event.currentTarget.value)}
           />

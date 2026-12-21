@@ -1300,7 +1300,11 @@ export async function orgRosterSurfaces(flow: Flow, page: Page, memberName: stri
   );
 }
 
-/** A search result's name at title size and 500, and the rail's field at `Input`'s own 36px. */
+/**
+ * A search result's name at title size and 500, and the rail's field box at
+ * `Input`'s own 36px: the box `ProfileHandleInput` draws around its "@" and the
+ * combobox, which fills the box inside its edge.
+ */
 export async function searchSurfaces(
   flow: Flow,
   page: Page,
@@ -1319,12 +1323,34 @@ export async function searchSurfaces(
     await type(name),
   );
   flow.check(
-    "search: the rail's field is Input's 36px",
+    "search: the rail's field box is Input's 36px",
     "36px",
     await computed(
-      page.getByRole("combobox", { name: "Search people and organisations" }),
+      page.getByRole("combobox", { name: "Search people and organisations" }).locator(".."),
       "height",
     ),
+  );
+}
+
+/**
+ * `/search`'s field on a phone: its box 44px tall (`h-11`, DESIGN.md §Layout),
+ * and the "@" `ProfileHandleInput` draws inside it at the input's 16px, the
+ * size the mobile input rule gives a field below 768px. Read at the width the
+ * page is at; `onPhone` sets it.
+ */
+export async function searchPageSurfaces(flow: Flow, field: Locator): Promise<void> {
+  await expect(field).toBeVisible();
+  const box = field.locator("..");
+  flow.check("search page: the field box is 44px", "44px", await computed(box, "height"));
+  flow.check(
+    "search page on a phone: the field's text is 16px",
+    "16px",
+    await computed(field, "font-size"),
+  );
+  flow.check(
+    "search page on a phone: the @ is 16px, as the text is",
+    "16px",
+    await computed(box.locator('[aria-hidden="true"]', { hasText: "@" }), "font-size"),
   );
 }
 

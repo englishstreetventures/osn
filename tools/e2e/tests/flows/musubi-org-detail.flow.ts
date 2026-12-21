@@ -32,6 +32,7 @@ import {
   orgListSurfaces,
   orgRosterSurfaces,
   phoneTall,
+  searchPageSurfaces,
   searchSurfaces,
 } from "../support/musubi-surfaces";
 import { holdOverlay } from "../support/overlay-frames";
@@ -470,6 +471,10 @@ test("musubi-org-detail", async ({ page, flow }) => {
         .fill(member.handle);
       await expect(searchRow.getByRole("button", { name: "Connect" })).toBeVisible();
     });
+    await searchPageSurfaces(
+      flow,
+      page.getByRole("searchbox", { name: "Search people and organisations" }),
+    );
     await phoneTall(flow, searchRow.getByRole("button", { name: "Connect" }), "search connect");
     await page.route(connectUrl, searchHeld.handler);
     try {

@@ -67,6 +67,21 @@ afterEach(() => {
 });
 
 describe("<GlobalSearch />", () => {
+  it("draws the field as a handle field: the @ inside the box, before the input", async () => {
+    renderSearch();
+    const input = screen.getByRole("combobox", { name: "Search people and organisations" });
+    expect(input.getAttribute("placeholder")).toBe("name or handle");
+    expect(input.getAttribute("type")).toBe("search");
+    expect(input.getAttribute("autocomplete")).toBe("off");
+    const at = input.previousElementSibling;
+    expect(at?.textContent).toBe("@");
+    expect(at?.getAttribute("aria-hidden")).toBe("true");
+    expect(at?.parentElement).toBe(input.parentElement);
+
+    await type("ali");
+    expect((input as HTMLInputElement).value).toBe("ali");
+  });
+
   it("debounces so a burst of keystrokes issues a single request", async () => {
     renderSearch();
     const input = screen.getByRole("combobox");

@@ -1,5 +1,5 @@
 import { clsx } from "@shared/ui/lib/utils";
-import { Input } from "@shared/ui/ui/input";
+import { ProfileHandleInput } from "@shared/ui/ui/profile-handle-input";
 import { useNavigate } from "@solidjs/router";
 import { createSignal, For, Show } from "solid-js";
 
@@ -108,30 +108,24 @@ export function GlobalSearch() {
       <label class="sr-only" for="global-search-input">
         Search people and organisations
       </label>
-      <div class="flex items-center gap-2">
-        <span class="text-muted-foreground text-title pointer-events-none" aria-hidden="true">
-          @
-        </span>
-        <Input
-          id="global-search-input"
-          type="search"
-          autocomplete="off"
-          placeholder="Search"
-          class="flex-1"
-          role="combobox"
-          aria-expanded={showPanel() ? "true" : "false"}
-          aria-controls={LISTBOX_ID}
-          aria-autocomplete="list"
-          aria-activedescendant={activeIndex() >= 0 ? optionId(activeIndex()) : undefined}
-          value={controller.query()}
-          onInput={(event) => {
-            controller.setQuery(event.currentTarget.value);
-            setActiveIndex(-1);
-            setOpen(true);
-          }}
-          onKeyDown={onKeyDown}
-        />
-      </div>
+      <ProfileHandleInput
+        id="global-search-input"
+        type="search"
+        autocomplete="off"
+        placeholder="name or handle"
+        role="combobox"
+        aria-expanded={showPanel() ? "true" : "false"}
+        aria-controls={LISTBOX_ID}
+        aria-autocomplete="list"
+        aria-activedescendant={activeIndex() >= 0 ? optionId(activeIndex()) : undefined}
+        value={controller.query()}
+        onInput={(event) => {
+          controller.setQuery(event.currentTarget.value);
+          setActiveIndex(-1);
+          setOpen(true);
+        }}
+        onKeyDown={onKeyDown}
+      />
 
       <Show when={showPanel()}>
         <div

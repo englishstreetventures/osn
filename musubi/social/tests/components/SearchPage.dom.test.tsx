@@ -99,6 +99,21 @@ afterEach(() => {
 });
 
 describe("<SearchPage />", () => {
+  it("draws the field as a handle field: the @ inside the box, before the input", async () => {
+    renderPage();
+    const input = screen.getByRole("searchbox", { name: "Search people and organisations" });
+    expect(input.getAttribute("placeholder")).toBe("name or handle");
+    expect(input.getAttribute("autocomplete")).toBe("off");
+    const at = input.previousElementSibling;
+    expect(at?.textContent).toBe("@");
+    expect(at?.getAttribute("aria-hidden")).toBe("true");
+    expect(at?.parentElement).toBe(input.parentElement);
+    expect(input.parentElement?.classList.contains("h-11")).toBe(true);
+
+    await type("ali");
+    expect((input as HTMLInputElement).value).toBe("ali");
+  });
+
   it("prompts before searching, and searches from the first character", async () => {
     renderPage();
     expect(screen.getByText(/Start typing to find people/)).toBeDefined();
