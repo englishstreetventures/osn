@@ -4,8 +4,8 @@ export type Id = string | number;
 
 export interface DragTarget {
   id: Id;
-  /** The registered node, so a collision detector can measure it. */
-  node: HTMLElement;
+  /** The registered node, so a collision detector can measure it. An SVG drop zone is an `Element`. */
+  node: Element;
 }
 
 /**
@@ -73,8 +73,24 @@ export interface Sortable {
 }
 
 export interface Droppable {
-  /** Registers the zone's node, to be measured when a free item is picked up. */
-  ref: (el: HTMLElement) => void;
+  /** Registers the zone's node, HTML or SVG, to be measured when a free item is picked up. */
+  ref: (el: Element) => void;
   /** True while a free item is dragged over this zone. */
   isOver: Accessor<boolean>;
 }
+
+export interface DroppableOptions {
+  /**
+   * Read when a free item is picked up: a zone that answers `false` is not
+   * measured and cannot be the drop target for that drag. A thousand chairs
+   * can stay registered while only those of tables on screen are measured.
+   */
+  enabled?: () => boolean;
+}
+
+/** Picks the drop target from the targets measured at drag start and the pointer, or `null`. */
+export type CollisionDetector = (
+  draggable: DragTarget,
+  droppables: MeasuredTarget[],
+  pointer: { x: number; y: number },
+) => DragTarget | null;

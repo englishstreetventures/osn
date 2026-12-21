@@ -13,7 +13,15 @@ import {
 
 import { closestCenter, pointerWithin } from "./collision";
 import { createSelected } from "./selected";
-import type { DragEvent, DragTarget, Id, MeasuredTarget, Transform } from "./types";
+import type {
+  CollisionDetector,
+  DragEvent,
+  DragTarget,
+  DroppableOptions,
+  Id,
+  MeasuredTarget,
+  Transform,
+} from "./types";
 
 /**
  * How far the pointer must travel before a press becomes a drag.
@@ -38,12 +46,6 @@ const translate = (t: Transform) => `translate3d(${t.x}px, ${t.y}px, 0)`;
 const reducedMotion = () =>
   globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
-type Detector = (
-  draggable: DragTarget,
-  droppables: MeasuredTarget[],
-  pointer: { x: number; y: number },
-) => DragTarget | null;
-
 interface DragState {
   active: Accessor<{ draggable: DragTarget | null; droppable: DragTarget | null }>;
   dragging: Accessor<boolean>;
@@ -59,8 +61,8 @@ interface Registry {
   unregister: (id: Id, node: HTMLElement | undefined) => void;
   registerGroup: (group: symbol, ids: Accessor<Id[]>) => void;
   unregisterGroup: (group: symbol) => void;
-  registerZone: (id: Id, node: HTMLElement) => void;
-  unregisterZone: (id: Id, node: HTMLElement | undefined) => void;
+  registerZone: (id: Id, node: Element, options?: DroppableOptions) => void;
+  unregisterZone: (id: Id, node: Element | undefined) => void;
   startDrag: (id: Id, event: PointerEvent) => void;
 }
 
@@ -75,7 +77,13 @@ export interface DragDropProviderProps {
   onDragStart?: (event: DragEvent) => void;
   onDragOver?: (event: DragEvent) => void;
   onDragEnd?: (event: DragEvent) => void;
-  collisionDetector?: Detector;
+  /** Picks the target for a sortable row's drag. Default `closestCenter`. */
+  collisionDetector?: CollisionDetector;
+  /**
+   * Picks the zone for a free item's drag (`createDraggable`), from the zones
+   * measured at its start. Default `pointerWithin`. Sortable drags never use it.
+   */
+  freeCollisionDetector?: CollisionDetector;
 }
 
 /**
@@ -102,7 +110,7 @@ export interface DragDropProviderProps {
 export function DragDropProvider(props: ParentProps<DragDropProviderProps>) {
   const items = new Map<Id, { node: HTMLElement; group: symbol }>();
   const groups = new Map<symbol, Accessor<Id[]>>();
-  const zones = new Map<Id, HTMLElement>();
+  const zones = new Map<Id, { node: Element; enabled?: () => boolean }>();
 
   const [active, setActive] = createSignal<{
     draggable: DragTarget | null;
@@ -122,9 +130,10 @@ export function DragDropProvider(props: ParentProps<DragDropProviderProps>) {
   };
   const registerGroup = (group: symbol, ids: Accessor<Id[]>) => groups.set(group, ids);
   const unregisterGroup = (group: symbol) => groups.delete(group);
-  const registerZone = (id: Id, node: HTMLElement) => zones.set(id, node);
-  const unregisterZone = (id: Id, node: HTMLElement | undefined) => {
-    if (zones.get(id) === node) zones.delete(id);
+  const registerZone = (id: Id, node: Element, options?: DroppableOptions) =>
+    zones.set(id, { node, enabled: options?.enabled });
+  const unregisterZone = (id: Id, node: Element | undefined) => {
+    if (zones.get(id)?.node === node) zones.delete(id);
   };
 
   function measure(group: symbol): MeasuredTarget[] {
@@ -139,7 +148,10 @@ export function DragDropProvider(props: ParentProps<DragDropProviderProps>) {
 
   function measureZones(): MeasuredTarget[] {
     const out: MeasuredTarget[] = [];
-    for (const [id, node] of zones) out.push({ id, node, rect: node.getBoundingClientRect() });
+    for (const [id, { node, enabled }] of zones) {
+      if (enabled?.() === false) continue;
+      out.push({ id, node, rect: node.getBoundingClientRect() });
+    }
     return out;
   }
 
@@ -231,7 +243,9 @@ export function DragDropProvider(props: ParentProps<DragDropProviderProps>) {
 
     const draggable: DragTarget = { id, node: entry.node };
     const free = entry.group === FREE_GROUP;
-    const detect = free ? pointerWithin : (props.collisionDetector ?? closestCenter);
+    const detect = free
+      ? (props.freeCollisionDetector ?? pointerWithin)
+      : (props.collisionDetector ?? closestCenter);
     const origin = { x: event.clientX, y: event.clientY };
     const pointerId = event.pointerId;
     let activated = false;
