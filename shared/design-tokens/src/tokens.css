@@ -402,14 +402,16 @@
 @keyframes ui-enter {
   from {
     opacity: var(--ui-enter-opacity, 1);
-    transform: scale(var(--ui-enter-scale, 1)) translate3d(var(--ui-enter-x, 0), var(--ui-enter-y, 0), 0);
+    transform: scale(var(--ui-enter-scale, 1))
+      translate3d(var(--ui-enter-x, 0), var(--ui-enter-y, 0), 0);
   }
 }
 
 @keyframes ui-exit {
   to {
     opacity: var(--ui-exit-opacity, 1);
-    transform: scale(var(--ui-exit-scale, 1)) translate3d(var(--ui-exit-x, 0), var(--ui-exit-y, 0), 0);
+    transform: scale(var(--ui-exit-scale, 1))
+      translate3d(var(--ui-exit-x, 0), var(--ui-exit-y, 0), 0);
   }
 }
 
@@ -524,6 +526,46 @@
   animation-fill-mode: both;
   animation-timeline: --ui-scroll-edge;
   animation-range: 0px var(--ui-scroll-edge-size, 1rem);
+}
+
+/*
+ * The same edge at a box's foot: a 16px band of the fill of what it hangs
+ * from, fading to clear upwards, over the content that scrolls on below a part
+ * stuck to the bottom of the box. `scroll-edge-fade-end` goes on that part's
+ * `::after` (or a zero-height part stuck to the foot), inside the box that
+ * carries `scroll-edge-timeline`. It is whole while there is more than 16px
+ * of scroll left below, and fades out over the last 16px, so it is gone at
+ * the end; a box whose content fits has an inactive timeline and the band's
+ * own `opacity: 0`. Same `@supports` rule, same timing, and the same pass
+ * through reduced motion as `scroll-edge-fade`. The cire host's module rail
+ * draws it above its footer (the owner's choice on #2943).
+ */
+@keyframes ui-scroll-edge-end {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@utility scroll-edge-fade-end {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 100%;
+  height: var(--ui-scroll-edge-size, 1rem);
+  background-color: inherit;
+  mask-image: linear-gradient(transparent, black);
+  pointer-events: none;
+  opacity: 0;
+  animation-name: ui-scroll-edge-end;
+  /* motion-literal: on a scroll timeline a time only scales to the scroll range; Firefox runs none at 0s or auto */
+  animation-duration: 1ms;
+  /* motion-literal: the band's opacity tracks the distance scrolled, one to one */
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+  animation-timeline: --ui-scroll-edge;
+  animation-range: calc(100% - var(--ui-scroll-edge-size, 1rem)) 100%;
 }
 
 /*
