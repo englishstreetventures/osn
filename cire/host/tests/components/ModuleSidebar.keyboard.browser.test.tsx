@@ -207,6 +207,24 @@ describe("on the rail", () => {
     await expect.poll(focused).toBe(row);
   });
 
+  it("gives focus back to the footer's Upgrade when its dialog closes", async () => {
+    await page.viewport(1280, 900);
+    const { container } = mountAt(1200);
+    const upgrade = within(rail(container)).getByRole("button", {
+      name: "Upgrade to the Gold plan",
+    });
+    await tabTo(upgrade, 16);
+    await userEvent.keyboard("{Enter}");
+
+    const dialog = await screen.findByRole("dialog", { name: /upgrade: gold/i });
+    await expect.poll(focused).toBe(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    await userEvent.keyboard("{Escape}");
+
+    await expect.poll(() => screen.queryByRole("dialog", { name: /upgrade: gold/i })).toBeNull();
+    await expect.poll(focused).toBe(upgrade);
+  });
+
   it("gives focus back to the row when the dialog's Cancel is pressed", async () => {
     await page.viewport(1280, 900);
     const { container } = mountAt(1200);

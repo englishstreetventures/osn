@@ -351,6 +351,9 @@ describe("the collapsed rail at desktop width", () => {
         expect(box(each).right).toBe(box(glyph(row("Overview"))).right);
       }
       expect(screen.queryByRole("button", { name: /^Upgrade to the/ })).toBeNull();
+      expect(box(labelOf(footer)).width).toBe(0);
+      expect(footer.scrollWidth).toBeLessThanOrEqual(footer.clientWidth);
+      expect(footer.textContent).toBe("Gold plan");
       expect(box(glyph(footer)).left).toBe(box(glyph(row("Settings"))).left);
       await userEvent.hover(footer);
       await vi.waitFor(() => expect(tip()?.textContent).toBe("Gold plan"));

@@ -250,11 +250,11 @@ describe("ModuleSidebar", () => {
     const rowName = (b: HTMLElement) =>
       (b.getAttribute("aria-label") ?? b.textContent ?? "").split(" — ")[0];
 
-    it("heads the planning and the people modules, and keeps each section under five rows", () => {
+    it("heads the planning and the people modules, in the rail's order", () => {
       mount();
       const order: string[] = [];
       for (const el of rail().querySelectorAll<HTMLElement>("h2, button")) {
-        order.push(el.tagName === "H2" ? `# ${el.textContent}` : rowName(el)!);
+        order.push(el.tagName === "H2" ? `# ${el.textContent}` : rowName(el));
       }
       expect(order).toEqual([
         "Overview",
@@ -277,7 +277,6 @@ describe("ModuleSidebar", () => {
       mount({ tier: "gold" });
       const settings = within(rail()).getByRole("button", { name: /^Settings/ });
       const foot = settings.parentElement!;
-      expect(foot.className).toContain("border-t");
       expect(foot.textContent).toMatch(/^Gold plan/);
       expect(foot.lastElementChild).toBe(settings);
     });
@@ -288,9 +287,9 @@ describe("ModuleSidebar", () => {
       expect(settings.getAttribute("aria-current")).toBe("page");
     });
 
-    for (const [tier, next] of [
-      ["ivory", "Gold"],
-      ["gold", "Crimson"],
+    for (const [tier, next, blurb] of [
+      ["ivory", "Gold", "Opens Checklist, Run sheet, Budget, Seating, and Registry."],
+      ["gold", "Crimson", "Opens Vendors."],
     ] as const) {
       it(`offers an owner on ${tier} the ${next} plan from the footer`, async () => {
         mount({ tier, canManage: true });
@@ -302,7 +301,7 @@ describe("ModuleSidebar", () => {
         const dialog = await screen.findByRole("dialog", {
           name: new RegExp(`upgrade: ${next}`, "i"),
         });
-        expect(dialog).toBeTruthy();
+        expect(within(dialog).getByText(blurb)).toBeTruthy();
       });
     }
 

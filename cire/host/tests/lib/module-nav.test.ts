@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { MODULES, type Module } from "../../src/lib/dashboard-route";
-import { isModuleLocked, MODULE_NAV, moduleDef } from "../../src/lib/module-nav";
+import { isModuleLocked, MODULE_NAV, MODULE_SECTIONS, moduleDef } from "../../src/lib/module-nav";
 import { TIERS } from "../../src/lib/tiers";
 
 const PAID_TIERS = TIERS.filter((tier) => tier !== "ivory");
@@ -9,6 +9,17 @@ const PAID_TIERS = TIERS.filter((tier) => tier !== "ivory");
 describe("MODULE_NAV", () => {
   it("has an entry for every module in the route grammar", () => {
     expect(MODULE_NAV.map((mod) => mod.id)).toEqual([...MODULES]);
+  });
+
+  it("runs in section order, every section holding one to four modules", () => {
+    const at = MODULE_NAV.map((mod) => MODULE_SECTIONS.findIndex((s) => s.id === mod.section));
+    expect(at.every((index) => index >= 0)).toBe(true);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+    for (const section of MODULE_SECTIONS) {
+      const held = MODULE_NAV.filter((mod) => mod.section === section.id).length;
+      expect(held, `${section.id} rows`).toBeGreaterThanOrEqual(1);
+      expect(held, `${section.id} rows`).toBeLessThanOrEqual(4);
+    }
   });
 
   it("gives every module its own icon", () => {
