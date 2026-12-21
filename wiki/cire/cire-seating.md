@@ -609,13 +609,18 @@ takes focus.
   `cire/host/DESIGN.md` §The floor plan.
 - **Arrange room.** Above the floor an editor's switch reads **Seat guests**
   (the floor as above) or **Arrange room**. It is not offered to a viewer, nor
-  on a floor under 480 px wide, and it opens on Seat guests after a reload. In
+  on a touch-first phone: the gate is the device (a fine pointer, or a screen
+  whose short side is 480 px or more), never the floor's width, so a zoomed
+  desktop keeps Arrange and its floor scrolls. It opens on Seat guests after a
+  reload, and its code loads only when the floor first draws for an editor,
+  so List never fetches it. In
   Arrange an editor drags a table or feature (it settles on a 25 cm grid, its
   centre held inside the room), moves the focused one with the arrows (25 cm,
   1 m with Shift) and turns it with R or Shift+R (15°). **Add** puts a round,
   long or top table, a dance floor, stage, bar or doors at the first clear
   spot, or several round tables at once (at most 30, and never past the plan's
-  100). An inspector under the drawing edits the selected table (name, chairs,
+  100) in one `…/tables/bulk` request, whose undo is one `ifEmpty` bulk delete
+  and whose redo one bulk create. An inspector under the drawing edits the selected table (name, chairs,
   turn, Duplicate, Delete) or feature (name, size, turn, Delete), or, with
   nothing selected, the room (Real size, then width and length, or the ratio).
   Spacing problems are drawn as outlines on the items themselves: a hatched
@@ -626,8 +631,18 @@ takes focus.
   asks first in a dialog. The first change in Arrange also saves every table
   drawn by `autoLayout` where it is drawn, in the same undo step, so nothing
   jumps after it. Every Arrange write goes through one queue per plan
-  (`cire/host/src/lib/seating-history.ts`); a stale or failed one reloads the
-  chart, forgets undo, and says so in the status line. The rules are
+  (`cire/host/src/lib/seating-history.ts`), which merges waiting layout saves
+  and sends none that merged to nothing; a room change is built when it
+  reaches the head of the queue, so a table added just before it is scaled
+  too. Every change says the spacing problems it leaves in the status line. A
+  `layout_budget` refusal changed nothing, so the floor takes the change back,
+  keeps undo and says the daily limit is reached; any other refused or failed
+  write, or one whose failure dropped saves waiting behind it, reloads the
+  chart, forgets undo, and says so in the status line. List's Add table and
+  Delete say the same words for `layout_budget`. A table delete, from List or
+  the floor, sends `ifEmpty=1` when the page thinks nobody sits there; a
+  `table_not_empty` answer keeps the table, reloads the chart and says the
+  table has guests now. The rules are
   `cire/host/src/lib/seating-arrange.ts` and
   `seating-arrange-controller.ts`; the look is `cire/host/DESIGN.md` §The
   floor plan.
@@ -671,7 +686,7 @@ takes focus.
 
 | What | Where |
 |---|---|
-| The portal on this API: the plan in use read, an event's first table making its plan and a seat in it; copying, changing, renaming, choosing and deleting plans, a table added to a plan not in use, a decline listed for review in both plans, the floor (tables named by their fill, a table chosen from the keyboard, its chairs in words, Floor kept over a reload, a real-size plan's tables at their stored places with its one spacing problem, then arranging it: a drag that clears that problem, a turn, its undo and redo, a wider room, a bar and a long table added, and that table deleted through the dialog), the venue file following the plan in use and, in the wedding download, each guest's meal, and a wedding below Gold taking every plan back from Settings | `tools/e2e/tests/flows/cire-seating.flow.ts` |
+| The portal on this API: the plan in use read, an event's first table making its plan and a seat in it; copying, changing, renaming, choosing and deleting plans, a table added to a plan not in use, a decline listed for review in both plans, the floor (tables named by their fill, a table chosen from the keyboard, its chairs in words, Floor kept over a reload, a real-size plan's tables at their stored places with its one spacing problem, then arranging it, each step read back from D1: a drag that clears that problem, a turn, its undo (Ctrl+Z) and redo, a wider room that scales the tables, a bar added, renamed, resized, deleted and brought back by Undo, a long table added, two round tables added in one bulk request and taken away by its undo, and that table deleted through the dialog), the venue file following the plan in use and, in the wedding download, each guest's meal, and a wedding below Gold taking every plan back from Settings | `tools/e2e/tests/flows/cire-seating.flow.ts` |
 | Gates, refusals, the database's one-seat, one-selected and table-in-its-event's-plan rules, plans, the daily copy ceiling, the event's own addresses, the plan and layout limiters, the daily layout budget on every route of the layout group, the layout batch's all-or-nothing guard, features, shaped tables, bulk tables and the `ifEmpty` delete, who a chart holds, both CSVs, the metrics, and what a failure answers and logs | `cire/api/tests/routes/seating.test.ts` |
 | The same rules, the copy (with its day's count), a layout save's charge and its refusal past the day's budget, select and event-address seat batches on real D1, a race for the last place and for an event's first plan, and the plans migration replayed with data from two weddings | `cire/api/tests/db/d1-integration.test.ts` (seating) |
 | The plans migration: backfill across events and weddings, seats kept, the Worker before it replayed, the triggers | `cire/api/tests/db/migration-20261026040620.test.ts` |
@@ -688,7 +703,10 @@ takes focus.
 | Arrange's rules, one case per way they can fail: snapping, nudges, turns, room scaling, pins, diffs, merges, undo of each change, new tables' places and names, bulk counts, undo keys | `cire/host/tests/lib/seating-arrange.test.ts` |
 | Undo history (coalescing, drops, id remaps) and the one write queue per plan (order, merges, a failure dropping what waits, reset) | `cire/host/tests/lib/seating-history.test.ts` |
 | The Arrange controller against a fake API: pins on the first change, bulk add stopping at the limit, an undo that keeps a table someone sits at, redo under new ids, and each refusal's reload and words | `cire/host/tests/lib/seating-arrange-controller.test.ts` |
-| The floor as painted: chairs where the geometry puts them, a phone, the height cap, the focus ring and selection, contrast in both themes, glyphs upright and centred, a real drag in Arrange settling on the grid with one save, the hatched and dashed outlines in both themes, screenshots | `cire/host/tests/components/seating/FloorView.browser.test.tsx` |
+| The controller's writes: bulk add as one request each way, `layout_budget` taken back without a reload, an empty merge not sent, dropped saves reloading, a room change built at the queue's head, 5xx and unknown refusals, a feature delete and its undo | `cire/host/tests/lib/seating-arrange-writes.test.ts` |
+| History and placement edges: drops that keep an older step or an unrelated redo, a table placed beside one with no spot | `cire/host/tests/lib/seating-arrange-edges.test.ts` |
+| The host's copies of the API's seating limits (table and bulk counts, capacity, room sizes and ratios, feature kinds) match the API's schema | `cire/host/tests/lib/seating-limits.contract.node.test.ts` |
+| The floor as painted: chairs where the geometry puts them, a phone, the height cap, the focus ring and selection, contrast in both themes, glyphs upright and centred, a real drag in Arrange settling on the grid with one save, Escape putting a dragged table back unsaved and Ctrl+Z undoing a drop, the hatched and dashed outlines (a feature's over its face) in both themes, `--floor-flag`'s contrast row and 3:1 on its wash, the Add groups named and a focused row's outline under forced colours, screenshots | `cire/host/tests/components/seating/FloorView.browser.test.tsx` |
 | The module in the real shell: the List ↔ Floor view transition (names, timing, the bars on top, two quick switches, reduced motion, no API), and focus clearing the stuck bar in both views | `cire/host/tests/components/seating/SeatingPage.browser.test.tsx` |
 | The switch's class on `<html>`: on before the transition starts, off when the last one ends | `cire/host/tests/lib/seating-swap.dom.test.ts` |
 
