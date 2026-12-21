@@ -1461,7 +1461,12 @@ was weighed against:
   view stops 4px inside the top and 4px above the band
   (`scroll-pt-1 scroll-pb-[calc(var(--ui-scroll-edge-size,1rem)+0.25rem)]`),
   as a modal's body stops clear of its stuck header, so a focused row's ring
-  is never clipped and never under the band. A locked row's card stays in the rail right after its row and
+  is never clipped and never under the band. The box shows no scrollbar
+  (`[scrollbar-width:none]`, and `::-webkit-scrollbar` hidden for Safari
+  before 18.2), so the list's rows keep the footer's width, and a collapsed
+  row its icon, wherever scrollbars take room; the band says there is more
+  below, and the wheel, a touch and the keyboard still scroll it (the owner's
+  choice, englishstreetventures/osn#2943). A locked row's card stays in the rail right after its row and
   opens in the top layer, so opening it scrolls nothing: the rail holds still
   and the card lines up with its row.
 - **Collapsed, the footer is two icons.** The plan's `gem` names the plan in

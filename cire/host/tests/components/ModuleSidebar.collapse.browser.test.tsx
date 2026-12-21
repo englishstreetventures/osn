@@ -646,6 +646,26 @@ describe("the rail on a short window", () => {
     });
   }
 
+  it("shows no scrollbar on the scrolled rail, even where scrollbars take room", async ({
+    annotate,
+  }) => {
+    await page.viewport(1280, 600);
+    resetViewCaches();
+    await ready(renderPage(300));
+    const control = document.createElement("div");
+    control.style.cssText =
+      "position: fixed; top: 0; left: 0; width: 100px; height: 50px; overflow-y: scroll";
+    control.innerHTML = "<div style='height: 200px'></div>";
+    document.body.append(control);
+    const gutter = control.offsetWidth - control.clientWidth;
+    control.remove();
+    await annotate(`this engine's scrollbar takes ${gutter}px`);
+    expect(scroller().scrollHeight).toBeGreaterThan(scroller().clientHeight);
+    expect(getComputedStyle(scroller()).scrollbarWidth).toBe("none");
+    expect(scroller().offsetWidth - scroller().clientWidth).toBe(0);
+    expect(box(row("Guests")).width).toBe(box(row("Settings")).width);
+  });
+
   it("draws no fade and no scrollbar where the rail fits, at 1280×800", async () => {
     document.documentElement.dataset.theme = "light";
     await page.viewport(1280, 800);
