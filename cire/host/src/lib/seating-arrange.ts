@@ -9,6 +9,7 @@ import {
   obstacleOf,
   type Room,
   roomSize,
+  type SpacingFlag,
   type Spot,
   tableLocal,
   WALKWAY_HALF_CM,
@@ -36,8 +37,10 @@ export const MAX_TABLE_CAPACITY = 100;
 /** The API's shortest and longest room side. */
 export const MIN_ROOM_CM = 400;
 export const MAX_ROOM_CM = 12_000;
-/** The most tables one bulk add makes. */
+/** The most tables one bulk add makes: the API's most in one request. */
 export const BULK_MOST = 30;
+/** The room shapes the API draws a room without a real size by. */
+export const ROOM_RATIOS = ["1:1", "4:3", "3:2", "16:9", "2:1"] as const;
 
 export type FeatureKind = SeatingFeature["kind"];
 
@@ -155,11 +158,18 @@ export function layoutDiff(before: Snapshot, after: Snapshot): LayoutChange | nu
       change.features.push({ id: f.id, ...featurePlace(f), was: featurePlace(was) });
     }
   }
-  return isEmpty(change) ? null : change;
+  return isEmptyChange(change) ? null : change;
 }
 
-const isEmpty = (change: LayoutChange) =>
+/** Whether `change` moves nothing, so there is nothing to send. */
+export const isEmptyChange = (change: LayoutChange) =>
   change.room === undefined && change.tables.length === 0 && change.features.length === 0;
+
+/** The spacing count a change leaves, as the status line ends with it. */
+export const problemWords = (flags: readonly SpacingFlag[]) =>
+  flags.length === 0
+    ? " No spacing problems."
+    : ` ${flags.length} spacing ${flags.length === 1 ? "problem" : "problems"}.`;
 
 /** The write that undoes `change`. */
 export function invert(change: LayoutChange): LayoutChange {

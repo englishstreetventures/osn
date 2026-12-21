@@ -495,12 +495,14 @@ interface Item {
  * somewhere never raises one. Any room: two footprints that overlap, and a
  * table or feature that runs past the wall (doors may: they are in it). A
  * real room also flags under a metre between chair backs where one of the
- * two is a table. Doors never flag against another feature.
+ * two is a table. Doors never flag against another feature. With `only`,
+ * just the problems that item is part of, as a drag needs on every frame.
  */
 export function spacingFlags(
   room: Room,
   tables: readonly SeatingTable[],
   features: readonly SeatingFeature[],
+  only?: string,
 ): SpacingFlag[] {
   const items: Item[] = [
     ...bySortOrder(tables)
@@ -531,6 +533,7 @@ export function spacingFlags(
   items.forEach((a, i) => {
     const box = bbox(outlines[i]!);
     if (
+      (only === undefined || a.id === only) &&
       !a.doors &&
       (box.x0 < -TOLERANCE_CM ||
         box.y0 < -TOLERANCE_CM ||
@@ -541,6 +544,7 @@ export function spacingFlags(
     }
     for (let j = i + 1; j < items.length; j += 1) {
       const b = items[j]!;
+      if (only !== undefined && a.id !== only && b.id !== only) continue;
       if (!a.table && !b.table && (a.doors || b.doors)) continue;
       if (!boxesMeet(reach[i]!, reach[j]!)) continue;
       if (overlaps(outlines[i]!, outlines[j]!)) {

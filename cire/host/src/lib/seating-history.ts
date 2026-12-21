@@ -31,6 +31,8 @@ export type ArrangeOp =
   | { type: "layout"; change: LayoutChange }
   | { type: "createTable"; ref: string; spec: TableSpec }
   | { type: "deleteTable"; ref: string }
+  | { type: "createTables"; refs: string[]; specs: TableSpec[] }
+  | { type: "deleteTables"; refs: string[] }
   | { type: "createFeature"; ref: string; spec: FeatureSpec }
   | { type: "deleteFeature"; ref: string; spec?: FeatureSpec }
   | { type: "batch"; ops: ArrangeOp[] };
@@ -62,6 +64,11 @@ function remap(op: ArrangeOp, from: string, to: string): ArrangeOp {
       };
     case "batch":
       return { type: "batch", ops: op.ops.map((inner) => remap(inner, from, to)) };
+    case "createTables":
+    case "deleteTables":
+      return op.refs.includes(from)
+        ? { ...op, refs: op.refs.map((ref) => (ref === from ? to : ref)) }
+        : op;
     default:
       return op.ref === from ? { ...op, ref: to } : op;
   }
@@ -75,6 +82,9 @@ function names(op: ArrangeOp, id: string): boolean {
       );
     case "batch":
       return op.ops.some((inner) => names(inner, id));
+    case "createTables":
+    case "deleteTables":
+      return op.refs.includes(id);
     default:
       return op.ref === id;
   }
@@ -162,6 +172,17 @@ export function createHistory(
       past = [];
       future = [];
     },
+    save(): HistoryState {
+      return { past: [...past], future: [...future] };
+    },
+    restore(state: HistoryState) {
+      past = [...state.past];
+      future = [...state.future];
+    },
+    rewrite(fn: (entry: HistoryEntry) => HistoryEntry) {
+      past = past.map((e) => ({ ...fn(e), at: e.at }));
+      future = future.map(fn);
+    },
     canUndo: () => past.length > 0,
     canRedo: () => future.length > 0,
     size: () => past.length,
@@ -169,6 +190,12 @@ export function createHistory(
 }
 
 export type History = ReturnType<typeof createHistory>;
+
+/** What {@link History.save} hands back. */
+export interface HistoryState {
+  past: ReadonlyArray<HistoryEntry & { at: number }>;
+  future: readonly HistoryEntry[];
+}
 
 /** A write the queue dropped because one before it failed. */
 export class QueueDropped extends Error {
@@ -192,10 +219,16 @@ interface Waiting<R> {
 /**
  * Arrange's writes, one at a time, in order. Layout writes that wait
  * together go as one. A failure drops everything waiting behind it, since
- * each was built on the one that failed; {@link reset} drops everything for a
- * plan no longer on screen, the write in flight included.
+ * each was built on the one that failed, and calls `onDrop` when it dropped
+ * anything, so the page can read the floor again; {@link reset} drops
+ * everything for a plan no longer on screen, the write in flight included.
+ * The next write goes once the last one's caller has drawn its answer, so a
+ * write built when it is sent sees it.
  */
-export function createArrangeQueue<R>(send: (op: ArrangeOp) => Promise<R>) {
+export function createArrangeQueue<R>(
+  send: (op: ArrangeOp) => Promise<R>,
+  options: { onDrop?: () => void } = {},
+) {
   let waiting: Array<Waiting<R>> = [];
   let busy = false;
   let generation = 0;
@@ -218,10 +251,13 @@ export function createArrangeQueue<R>(send: (op: ArrangeOp) => Promise<R>) {
       for (const s of next.settle) s.resolve(result);
     } catch (error) {
       for (const s of next.settle) s.reject(mine !== generation ? new QueueReset() : error);
-      if (mine === generation) dropAll(() => new QueueDropped());
+      if (mine === generation && waiting.length > 0) {
+        dropAll(() => new QueueDropped());
+        options.onDrop?.();
+      }
     } finally {
       busy = false;
-      void pump();
+      queueMicrotask(() => void pump());
     }
   };
 
