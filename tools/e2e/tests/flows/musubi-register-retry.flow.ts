@@ -55,7 +55,7 @@ test("musubi-register-retry", async ({ page, browser, flow }) => {
   await flow.step("register: resend once the wait has run", async () => {
     await page.clock.runFor(30_000);
     await page.getByRole("button", { name: "Resend link" }).click();
-    await expect(page.getByText(/We sent a new link/)).toBeVisible();
+    await expect(page.getByText(/a new link is on its way/)).toBeVisible();
   });
 
   const pairingCode = await waitingScreenNumber(page);

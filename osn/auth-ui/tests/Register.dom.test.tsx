@@ -614,7 +614,7 @@ describe("Register component", () => {
       await submitDetailsAs();
       await vi.advanceTimersByTimeAsync(30_000);
       fireEvent.click(await screen.findByRole("button", { name: /^Resend link$/ }));
-      await waitFor(() => expect(screen.getByText(/We sent a new link/)).toBeTruthy());
+      await waitFor(() => expect(screen.getByText(/a new link is on its way/)).toBeTruthy());
       expect(stub.resendRegistrationLink).toHaveBeenCalledWith({
         requestId: begun().requestId,
         claimSecret: begun().claimSecret,
@@ -624,7 +624,7 @@ describe("Register component", () => {
       await vi.advanceTimersByTimeAsync(30_000);
       fireEvent.click(await screen.findByRole("button", { name: /^Resend link$/ }));
       await waitFor(() => expect(screen.getByText(/all the links we can/i)).toBeTruthy());
-      expect(screen.queryByText(/We sent a new link/)).toBeNull();
+      expect(screen.queryByText(/a new link is on its way/)).toBeNull();
       const calls = stub.registrationStatus.mock.calls.length;
       await vi.advanceTimersByTimeAsync(10_000);
       expect(stub.registrationStatus.mock.calls.length).toBeGreaterThan(calls);
@@ -645,7 +645,7 @@ describe("Register component", () => {
         fireEvent.click(await screen.findByRole("button", { name: /^Resend link$/ }));
         await waitFor(() => expect(screen.getByRole("alert").textContent).toContain(sentence));
         expect(alertsText()).not.toContain("PLANTED");
-        expect(screen.queryByText(/We sent a new link/)).toBeNull();
+        expect(screen.queryByText(/a new link is on its way/)).toBeNull();
         expect(screen.queryByText(/Your link has expired/)).toBeNull();
         const calls = stub.registrationStatus.mock.calls.length;
         await vi.advanceTimersByTimeAsync(10_000);
@@ -978,7 +978,7 @@ describe("Register component", () => {
       localStorage.removeItem(LIVE);
       await vi.advanceTimersByTimeAsync(30_000);
       fireEvent.click(await screen.findByRole("button", { name: /^Resend link$/ }));
-      await waitFor(() => expect(screen.getByText(/We sent a new link/)).toBeTruthy());
+      await waitFor(() => expect(screen.getByText(/a new link is on its way/)).toBeTruthy());
       check();
     });
 
@@ -1069,7 +1069,7 @@ describe("Register component", () => {
       seedLive(3);
       await vi.advanceTimersByTimeAsync(30_000);
       fireEvent.click(await screen.findByRole("button", { name: /^Resend link$/ }));
-      await waitFor(() => expect(screen.getByText(/We sent a new link/)).toBeTruthy());
+      await waitFor(() => expect(screen.getByText(/a new link is on its way/)).toBeTruthy());
       expect(live()?.requestId).toBe(begun(3).requestId);
     });
 

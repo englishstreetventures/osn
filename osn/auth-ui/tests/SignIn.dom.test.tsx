@@ -29,14 +29,7 @@ import { toast } from "@shared/toast";
 import { Dialog, DialogContent } from "@shared/ui/ui/dialog";
 
 import { SignIn } from "../src/SignIn";
-import {
-  CHECK_FAILED,
-  WAIT,
-  PASSKEY_NOT_USED,
-  alertsText,
-  apiError,
-  ceremonyError,
-} from "./helpers/errors";
+import { CHECK_FAILED, WAIT, alertsText, apiError, ceremonyError } from "./helpers/errors";
 
 interface LoginStub {
   passkeyBegin: ReturnType<typeof vi.fn>;
@@ -348,13 +341,40 @@ describe("SignIn component", () => {
       fireEvent.click(screen.getByRole("button", { name: /^Continue$/ }));
 
       const alert = await screen.findByRole("alert");
-      expect(alert.textContent).toContain(PASSKEY_NOT_USED);
+      expect(alert.textContent).toContain("Check your email or handle and try again.");
       expect(alert.textContent).not.toContain("PLANTED");
       const way = within(alert.parentElement!).getByRole("button", { name: "Lost your passkey?" });
       expect(alert.contains(way)).toBe(false);
       expect(way.getAttribute("type")).toBe("button");
       fireEvent.click(way);
       await waitFor(() => screen.getByRole("button", { name: /Use a recovery code/i }));
+    });
+
+    it("distinguishes an intentional AbortError cancel from a failed passkey and hints to check the identifier", async () => {
+      login.passkeyBegin.mockResolvedValue({ options: {} });
+      hoisted.startAuthentication.mockRejectedValue(
+        ceremonyError("AbortError", "PLANTED user aborted"),
+      );
+      mount();
+      fillIdentifier("alice");
+      fireEvent.click(screen.getByRole("button", { name: /^Continue$/ }));
+
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toContain(
+        "Sign-in was cancelled. Check your email or handle and try again.",
+      );
+      expect(alert.textContent).not.toContain("PLANTED");
+      expect(
+        within(alert.parentElement!).queryByRole("button", { name: "Lost your passkey?" }),
+      ).toBeNull();
+      expect(screen.getByLabelText(/Email or @handle/).getAttribute("aria-invalid")).toBeNull();
+    });
+
+    it("tells pending-deletion accounts to sign in with their email address", () => {
+      mount();
+      expect(
+        screen.getByText("Scheduled for deletion? Sign in with your email address."),
+      ).toBeTruthy();
     });
 
     it("drops the sign-in error on the way to recovery, so it is gone on the way back", async () => {
@@ -438,6 +458,57 @@ describe("SignIn component", () => {
       for (let i = 0; i < 20; i += 1) await Promise.resolve();
       expect(login.passkeyBegin).not.toHaveBeenCalled();
       expect(login.passkeyComplete).not.toHaveBeenCalled();
+    });
+
+    it("surfaces errors when conditional-UI passkey completion fails instead of swallowing them", async () => {
+      (window as unknown as { PublicKeyCredential?: unknown }).PublicKeyCredential = {
+        isConditionalMediationAvailable: async () => true,
+      };
+      login.passkeyBegin.mockResolvedValue({
+        options: { challenge: "ch-disc" },
+        challengeId: "cid-1",
+      });
+      hoisted.startAuthentication.mockResolvedValue({ id: "cred-disc", rawId: "raw-disc" });
+      login.passkeyComplete.mockRejectedValue(apiError("PLANTED-autofill-complete"));
+
+      render(() => (
+        <SignIn
+          host="page"
+          client={asLogin(login)}
+          recoveryClient={asRecovery(recovery)}
+          productName="Musubi"
+        />
+      ));
+
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toContain("We couldn't verify that passkey. Try again.");
+      expect(alert.textContent).not.toContain("PLANTED");
+      expect(screen.getByLabelText(/Email or @handle/).getAttribute("aria-invalid")).toBeNull();
+    });
+
+    it("stays silent when background conditional mediation is aborted", async () => {
+      (window as unknown as { PublicKeyCredential?: unknown }).PublicKeyCredential = {
+        isConditionalMediationAvailable: async () => true,
+      };
+      login.passkeyBegin.mockResolvedValue({
+        options: { challenge: "ch-disc" },
+        challengeId: "cid-1",
+      });
+      hoisted.startAuthentication.mockRejectedValue(
+        Object.assign(new Error("aborted"), { code: "ERROR_CEREMONY_ABORTED" }),
+      );
+
+      render(() => (
+        <SignIn
+          host="page"
+          client={asLogin(login)}
+          recoveryClient={asRecovery(recovery)}
+          productName="Musubi"
+        />
+      ));
+
+      for (let i = 0; i < 20; i += 1) await Promise.resolve();
+      expect(screen.queryByRole("alert")).toBeNull();
     });
   });
 

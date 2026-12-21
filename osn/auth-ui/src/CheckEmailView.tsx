@@ -53,9 +53,10 @@ import { isPairingCode } from "./pairing-code";
  * - **Focus.** The heading takes focus when the view appears, because the form
  *   that sent the link has just gone, and again when a send ends with Resend
  *   holding focus and the wait disabling it, so focus never falls to the page.
- * - **Recovery promises nothing.** Recovery answers every address the same way,
- *   so its sentences say a link is on its way only if the address has an
- *   account.
+ * - **Sign-up and recovery promise nothing.** Both answer every address the
+ *   same way, so recovery says a link is on its way only if the address has an
+ *   account, and sign-up says so only if the address isn't already registered,
+ *   with a quiet hint to try signing in if the person already has an account.
  * - **Where a missing email may be.** For sign-up and recovery, once the first
  *   wait ends, a line above Resend says to look in the junk or spam folder for
  *   an email about the product, so a person checks there before spending a
@@ -300,6 +301,12 @@ export function CheckEmailView(props: CheckEmailViewProps) {
             <Switch>
               <Match when={pending()}>Sending a new link…</Match>
               <Match when={expired()}>Ask for a new link to {address()}.</Match>
+              <Match when={props.purpose === "sign-up"}>
+                <Show when={props.email} fallback="If that address isn't already registered, ">
+                  If {address()} isn&apos;t already registered,{" "}
+                </Show>
+                {linkWord()} is on its way.{checkNumber()}
+              </Match>
               <Match when={props.purpose === "recovery"}>
                 <Show when={props.email} fallback="If that address has an account, ">
                   If {address()} has an account,{" "}
@@ -344,6 +351,12 @@ export function CheckEmailView(props: CheckEmailViewProps) {
             We can send up to {limit()} {limit() === 1 ? "link" : "links"} for this request.
           </p>
         )}
+      </Show>
+
+      <Show when={props.purpose === "sign-up" && !expired()}>
+        <p class="text-ui-sm text-ui-ink-secondary leading-ui-snug">
+          Try signing in if you already have an account.
+        </p>
       </Show>
 
       <Show when={SAYS_JUNK[props.purpose] && waited() && !expired()}>

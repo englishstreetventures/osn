@@ -7,6 +7,8 @@ export { DialogActions, type DialogActionsProps } from "./DialogActions";
 export { DismissButton } from "./DismissButton";
 export { PasskeysView } from "./PasskeysView";
 export { describePasskeyError, type PasskeyCeremony } from "./passkey-errors";
+export { clearPendingEmailChange } from "./pending-email-change";
+export { clearPendingStepUp, hasPendingStepUp } from "./pending-step-up";
 export { ProfileOnboarding } from "./ProfileOnboarding";
 export { RecoveryCodesView, type UnsavedCodes } from "./RecoveryCodesView";
 export { hasPendingRecovery, RecoveryLoginForm, type RecoveryHold } from "./RecoveryLoginForm";

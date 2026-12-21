@@ -1,4 +1,9 @@
-import type { LoginClient, RecoveryClient, RegistrationClient } from "@osn/client";
+import {
+  isAuthExpiredError,
+  type LoginClient,
+  type RecoveryClient,
+  type RegistrationClient,
+} from "@osn/client";
 import { useAuth } from "@osn/client/solid";
 import { toast } from "@shared/toast";
 import { Button } from "@shared/ui/ui/button";
@@ -12,20 +17,34 @@ import {
   createSignal,
   createUniqueId,
   flush,
+  onCleanup,
   Show,
   onSettled,
 } from "solid-js";
 
 import { AuthHeader } from "./AuthHeader";
-import { describedBy, fieldError, plainError, type FieldError } from "./error-lines";
+import { describedBy, fieldError, plainError, statusOf, type FieldError } from "./error-lines";
 import { describePasskeyError } from "./passkey-errors";
+import { clearPendingEmailChange } from "./pending-email-change";
 import { forgetDraft, forgetEnrolling } from "./pending-sign-up";
+import { clearPendingStepUp } from "./pending-step-up";
 import { hasPendingRecovery, RecoveryLoginForm, type RecoveryHold } from "./RecoveryLoginForm";
 import type { RunPasskeyRegistration } from "./StepUpDialog";
 import { TurnstileWidget, turnstileEnabled } from "./TurnstileWidget";
 import { NoPasskeyHelp, StepLink, stepAction, SwitchLine, ViewStep } from "./ViewParts";
 
 type View = "passkey" | "recovery";
+
+type BrowserCeremonyKind = "abort" | "not_allowed" | "other";
+
+function browserCeremonyKind(err: unknown): BrowserCeremonyKind | null {
+  if (isAuthExpiredError(err) || statusOf(err) !== undefined) return null;
+  if (typeof err !== "object" || err === null) return "other";
+  const { name, code } = err as { name?: unknown; code?: unknown };
+  if (name === "AbortError" || code === "ERROR_CEREMONY_ABORTED") return "abort";
+  if (name === "NotAllowedError") return "not_allowed";
+  return "other";
+}
 
 export { hasPendingRecovery };
 export type { RecoveryHold };
@@ -100,6 +119,10 @@ export function SignIn(props: SignInProps) {
   const client = props.client;
 
   const [webauthnSupported, setWebauthnSupported] = createSignal(false);
+  let disposed = false;
+  onCleanup(() => {
+    disposed = true;
+  });
   onSettled(() => {
     const supported = browserSupportsWebAuthn();
     setWebauthnSupported(supported);
@@ -180,6 +203,8 @@ export function SignIn(props: SignInProps) {
   function forgetSignUp() {
     forgetDraft();
     forgetEnrolling();
+    clearPendingStepUp();
+    clearPendingEmailChange();
   }
 
   async function finishWithSession(session: Parameters<typeof adoptSession>[0]) {
@@ -217,10 +242,25 @@ export function SignIn(props: SignInProps) {
       const { session } = await client.passkeyComplete({ identifier: trimmed, assertion });
       await finishWithSession(session);
     } catch (err) {
-      setError({
-        ...fieldError(describePasskeyError(err, "authentication"), err),
-        passkey: true,
-      });
+      const kind = browserCeremonyKind(err);
+      if (kind === "abort") {
+        setError({
+          ...plainError("Sign-in was cancelled. Check your email or handle and try again."),
+          passkey: false,
+        });
+      } else if (kind === "not_allowed") {
+        setError({
+          ...plainError(
+            "That passkey didn't work, or the prompt was cancelled. Check your email or handle and try again.",
+          ),
+          passkey: true,
+        });
+      } else {
+        setError({
+          ...fieldError(describePasskeyError(err, "authentication"), err),
+          passkey: true,
+        });
+      }
     } finally {
       setBusy(false);
     }
@@ -232,24 +272,55 @@ export function SignIn(props: SignInProps) {
       isConditionalMediationAvailable?: () => Promise<boolean>;
     } = window.PublicKeyCredential ?? {};
     if (typeof PKC.isConditionalMediationAvailable !== "function") return;
+    let beginResult: {
+      options: Parameters<typeof startAuthentication>[0]["optionsJSON"];
+      challengeId?: string;
+    };
     try {
       const available = await PKC.isConditionalMediationAvailable();
-      if (!available) return;
-      const beginResult = (await client.passkeyBegin()) as {
-        options: Parameters<typeof startAuthentication>[0]["optionsJSON"];
-        challengeId?: string;
-      };
-      if (!beginResult.challengeId) return;
-      const assertion = await startAuthentication({
+      if (!available || disposed || view() !== "passkey" || signedIn()) return;
+      beginResult = (await client.passkeyBegin()) as typeof beginResult;
+    } catch {
+      return;
+    }
+    if (!beginResult.challengeId || disposed || view() !== "passkey" || signedIn()) return;
+
+    let assertion: Awaited<ReturnType<typeof startAuthentication>>;
+    try {
+      assertion = await startAuthentication({
         optionsJSON: beginResult.options,
         useBrowserAutofill: true,
       });
+    } catch (err) {
+      if (disposed || view() !== "passkey" || signedIn()) return;
+      const kind = browserCeremonyKind(err);
+      if (kind === "abort" || kind === "not_allowed") return;
+      setError({
+        ...plainError(describePasskeyError(err, "authentication")),
+        passkey: true,
+      });
+      return;
+    }
+    if (disposed || view() !== "passkey" || signedIn()) return;
+
+    setBusy(true);
+    setError(null);
+    try {
       const { session } = await client.passkeyComplete({
         challengeId: beginResult.challengeId,
         assertion,
       });
+      if (disposed || view() !== "passkey" || signedIn()) return;
       await finishWithSession(session);
-    } catch {}
+    } catch (err) {
+      if (disposed || view() !== "passkey" || signedIn()) return;
+      setError({
+        ...plainError(describePasskeyError(err, "authentication")),
+        passkey: true,
+      });
+    } finally {
+      if (!disposed) setBusy(false);
+    }
   }
 
   const title = () =>
@@ -315,7 +386,11 @@ export function SignIn(props: SignInProps) {
               </>
             }
           >
-            <Field labelTreatment="plain" label="Email or @handle">
+            <Field
+              labelTreatment="plain"
+              label="Email or @handle"
+              hint="Scheduled for deletion? Sign in with your email address."
+            >
               {(field) => (
                 <>
                   <Input

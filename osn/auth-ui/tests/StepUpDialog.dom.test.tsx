@@ -61,9 +61,13 @@ const assertion: AuthenticationResponseJSON = {
 let stub: ClientStub;
 
 beforeEach(() => {
+  sessionStorage.clear();
   stub = makeStub();
 });
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  sessionStorage.clear();
+});
 
 function held<T>() {
   let settle!: (value: T) => void;
@@ -1297,6 +1301,55 @@ describe("StepUpDialog — the sheet", () => {
       await vi.advanceTimersByTimeAsync(1_000);
       expect(onToken).not.toHaveBeenCalled();
     });
+  });
+
+  it("resumes an active email wait across remount via sessionStorage without storing the pairing code", async () => {
+    stub.emailBegin.mockResolvedValue({
+      ...LINK_REQUEST,
+      expiresAt: Math.floor(Date.now() / 1000) + 600,
+    });
+    stub.emailStatus.mockResolvedValue({ status: "pending", pairingCode: "83" });
+    const first = renderSheet({ purpose: "account_export" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Email me a link" }));
+    await screen.findByRole("heading", { name: "Check your email" });
+
+    const stored = sessionStorage.getItem("osn.step_up.pending");
+    expect(stored).not.toBeNull();
+    expect(stored).not.toContain("47");
+
+    first.unmount();
+
+    renderSheet({ purpose: "account_export" });
+    expect(screen.getByRole("heading", { name: "Check your email" })).toBeTruthy();
+    await waitFor(() =>
+      expect(stub.emailStatus).toHaveBeenCalledWith({
+        requestId: LINK_REQUEST.requestId,
+        claimSecret: LINK_REQUEST.claimSecret,
+      }),
+    );
+    await waitFor(() => expect(document.body.textContent).toContain("83"));
+  });
+
+  it("does not resume a stored step-up wait for a different purpose and clears on Cancel", async () => {
+    stub.emailBegin.mockResolvedValue({
+      ...LINK_REQUEST,
+      expiresAt: Math.floor(Date.now() / 1000) + 600,
+    });
+    stub.emailStatus.mockResolvedValue({ status: "pending" });
+    const first = renderSheet({ purpose: "account_export" });
+    fireEvent.click(screen.getByRole("button", { name: "Email me a link" }));
+    await screen.findByRole("heading", { name: "Check your email" });
+    first.unmount();
+
+    const other = renderSheet({ purpose: "totp_enroll" });
+    expect(screen.queryByRole("heading", { name: "Check your email" })).toBeNull();
+    other.unmount();
+
+    renderSheet({ purpose: "account_export" });
+    expect(screen.getByRole("heading", { name: "Check your email" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(sessionStorage.getItem("osn.step_up.pending")).toBeNull();
   });
 
   it("hands nothing to a host that removed it while open", async () => {

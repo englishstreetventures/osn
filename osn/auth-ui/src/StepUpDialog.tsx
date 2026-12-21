@@ -36,6 +36,7 @@ import {
 } from "./error-lines";
 import { createLinkPoll, type LinkPollStep } from "./link-poll";
 import { describePasskeyError } from "./passkey-errors";
+import { storedPendingStepUp, writePendingStepUp } from "./pending-step-up";
 import { StepLink, stepAction, ViewStep } from "./ViewParts";
 
 /**
@@ -109,8 +110,10 @@ const RESEND_FAILED_LINE = "We couldn't send a new link just now. Try again in a
  * The emailed link swaps the factors for `CheckEmailView` inside the sheet:
  * the number to type on the link's page, Resend, "Use another method" and
  * Cancel. The sheet polls until the link is confirmed, on this device or
- * another. The claim secret and the number live in memory only, and go when
- * the person goes back or closes the sheet.
+ * another. The request and claim secret wait in tab-scoped `sessionStorage`
+ * (never the pairing number) so a mobile background-tab eviction resumes the
+ * wait, and go when the person goes back, closes the sheet, signs out, or the
+ * link expires.
  *
  * Focus goes back, as it closes, to the element that had it when it opened.
  * One its host disabled meanwhile gets it once the outcome is handed over and
@@ -215,9 +218,16 @@ export function StepUpDialog(props: StepUpDialogProps) {
       ? document.activeElement
       : null;
 
+  const factors = () =>
+    props.purpose === undefined ? { email: false, totp: true } : PURPOSE_FACTORS[props.purpose];
+  const emailOffered = () => factors().email && !props.passkeyOnly;
+
+  const resumed =
+    props.purpose !== undefined && emailOffered() ? storedPendingStepUp(props.purpose) : null;
+
   const autoStart = () => props.passkeyOnly && !props.warning;
   const start = (): Mode => (autoStart() ? "passkey" : "choose");
-  const [mode, setMode] = createSignal<Mode>(start());
+  const [mode, setMode] = createSignal<Mode>(resumed ? "email" : start());
   const [code, setCode] = createSignal("");
   const [waiting, setWaiting] = createSignal<"passkey" | "emailBegin" | "totp" | null>(null);
   const busy = () => waiting() !== null;
@@ -226,7 +236,9 @@ export function StepUpDialog(props: StepUpDialogProps) {
   const codeLabelId = createUniqueId();
   const onCodeStep = () => mode() === "totp";
 
-  const [link, setLink] = createSignal<StepUpEmailRequest | null>(null);
+  const [link, setLink] = createSignal<StepUpEmailRequest | null>(
+    resumed ? { ...resumed, pairingCode: "" } : null,
+  );
   const [pairingCode, setPairingCode] = createSignal<string | undefined>(undefined);
   const [linkStatus, setLinkStatus] = createSignal<CheckEmailStatus>("waiting");
   const [linkError, setLinkError] = createSignal<string | undefined>(undefined);
@@ -246,9 +258,6 @@ export function StepUpDialog(props: StepUpDialogProps) {
   let emailFactor: HTMLButtonElement | undefined;
   let totpFactor: HTMLButtonElement | undefined;
 
-  const factors = () =>
-    props.purpose === undefined ? { email: false, totp: true } : PURPOSE_FACTORS[props.purpose];
-
   const totp = createMemo<Awaited<ReturnType<TotpClient["status"]>> | null | undefined>(
     () => {
       const client = props.totpClient;
@@ -258,15 +267,18 @@ export function StepUpDialog(props: StepUpDialogProps) {
     { loadingValue: undefined },
   );
   const totpOffered = () => factors().totp && totp()?.enrolled === true;
-  const emailOffered = () => factors().email && !props.passkeyOnly;
 
   onSettled(() => {
-    if (autoStart()) void startPasskey();
+    if (resumed) linkPoll.now();
+    else if (autoStart()) void startPasskey();
   });
 
   function endEmailWait() {
     emailRun += 1;
     linkPoll.stop();
+    if (props.purpose !== undefined && storedPendingStepUp(props.purpose) !== null) {
+      writePendingStepUp(null);
+    }
     setLink(null);
     setPairingCode(undefined);
     setLinkError(undefined);
@@ -343,6 +355,12 @@ export function StepUpDialog(props: StepUpDialogProps) {
     setPairingCode(begun.pairingCode);
     setLinkError(undefined);
     setLinkStatus("waiting");
+    writePendingStepUp({
+      requestId: begun.requestId,
+      claimSecret: begun.claimSecret,
+      purpose,
+      expiresAt: begun.expiresAt,
+    });
     linkPoll.start();
     return true;
   }
@@ -378,6 +396,7 @@ export function StepUpDialog(props: StepUpDialogProps) {
       if (answer.pairingCode !== undefined) setPairingCode(answer.pairingCode);
       return "wait";
     }
+    writePendingStepUp(null);
     setLinkStatus("expired");
     return "stop";
   }
@@ -423,6 +442,7 @@ export function StepUpDialog(props: StepUpDialogProps) {
       throw new Error(LIMIT_LINE);
     }
     linkPoll.stop();
+    writePendingStepUp(null);
     setLinkStatus("expired");
     throw new Error("The link expired");
   }

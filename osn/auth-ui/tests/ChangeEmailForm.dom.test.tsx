@@ -38,6 +38,7 @@ describe("ChangeEmailForm", () => {
   let stepUp: StepUpStub;
 
   beforeEach(() => {
+    sessionStorage.clear();
     account = {
       changeEmailBegin: vi.fn(),
       changeEmailStatus: vi.fn(),
@@ -53,7 +54,10 @@ describe("ChangeEmailForm", () => {
     };
   });
 
-  afterEach(() => cleanup());
+  afterEach(() => {
+    cleanup();
+    sessionStorage.clear();
+  });
 
   function mount(onChanged?: (email: string) => void) {
     render(() => (
@@ -259,5 +263,39 @@ describe("ChangeEmailForm", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("resumes an active email-change wait across remount without storing the pairing code", async () => {
+    account.changeEmailBegin.mockResolvedValue({
+      ...CHANGE_REQUEST,
+      expiresAt: Math.floor(Date.now() / 1000) + 600,
+    });
+    account.changeEmailStatus.mockResolvedValue({ status: "pending", pairingCode: "92" });
+
+    mount();
+    fireEvent.input(screen.getByLabelText("New email"), {
+      target: { value: "next@example.com" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Send a link/ }));
+    await screen.findByRole("heading", { name: "Check your email" });
+
+    const stored = sessionStorage.getItem("osn.email_change.pending");
+    expect(stored).not.toBeNull();
+    expect(stored).not.toContain(CHANGE_REQUEST.pairingCode);
+
+    cleanup();
+    mount();
+
+    expect(screen.getByRole("heading", { name: "Check your email" })).toBeTruthy();
+    await waitFor(() =>
+      expect(account.changeEmailStatus).toHaveBeenCalledWith({
+        requestId: CHANGE_REQUEST.requestId,
+        claimSecret: CHANGE_REQUEST.claimSecret,
+      }),
+    );
+    await waitFor(() => expect(document.body.textContent).toContain("92"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Start again" }));
+    expect(sessionStorage.getItem("osn.email_change.pending")).toBeNull();
   });
 });

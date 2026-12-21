@@ -13,7 +13,7 @@ import { createSignal, Match, Show, Switch } from "solid-js";
 import { ResponsiveSkeleton } from "../components/ResponsiveSkeleton";
 import { PRODUCT_NAME } from "../lib/auth";
 import { emailLinkClient } from "../lib/authClients";
-import { emailLinkSecret } from "../lib/email-link";
+import { clearEmailLinkSecret, emailLinkSecret } from "../lib/email-link";
 import { createRead } from "../lib/read";
 
 const CHECKING_LINE = "Checking this link…";
@@ -59,7 +59,9 @@ export function VerifyEmailLinkPage() {
     async (id) => {
       const secret = emailLinkSecret(id);
       if (!secret) return { status: "expired" as const };
-      return emailLinkClient.candidates(id, secret);
+      const answer = await emailLinkClient.candidates(id, secret);
+      if (answer.status !== "ready") clearEmailLinkSecret(id);
+      return answer;
     },
   );
 
@@ -74,9 +76,12 @@ export function VerifyEmailLinkPage() {
   };
 
   const confirm = async (pick: string | null): Promise<ConfirmOutcome> => {
-    const secret = emailLinkSecret(requestId());
+    const id = requestId();
+    const secret = emailLinkSecret(id);
     if (!secret) return "expired";
-    return emailLinkClient.confirm(requestId(), { linkSecret: secret, pick });
+    const outcome = await emailLinkClient.confirm(id, { linkSecret: secret, pick });
+    clearEmailLinkSecret(id);
+    return outcome;
   };
 
   function retry() {
