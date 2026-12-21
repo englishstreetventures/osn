@@ -450,7 +450,7 @@ describe("a press on the box", () => {
   });
 });
 
-describe("a search's clear button", () => {
+describe("a search field's clear button", () => {
   it.each(FILLS)("draws as a plain search Input's, on %s", async (fill) => {
     render(() => (
       <>

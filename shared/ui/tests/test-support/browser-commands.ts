@@ -178,6 +178,8 @@ export interface CancelButton {
   /** The border box, in whole CSS pixels, as the protocol rounds it. */
   readonly width: number;
   readonly height: number;
+  /** With `picture`, a PNG, as base64, of what the page paints over the border box, one device pixel per CSS pixel. */
+  readonly png?: string;
 }
 
 /**
@@ -188,21 +190,23 @@ export interface CancelButton {
  * input's own style, not the button's, and a page cannot reach a user-agent
  * shadow root, so neither the style nor the box is readable from the test.
  *
- * With `hover`, the real pointer moves to the centre of the button first, and
- * the style is read `settle` milliseconds later.
+ * With `hover`, the real pointer moves to the centre of the button before the
+ * style is read; a test that reads the colour it ends on emulates reduced
+ * motion first, so no fade is under way. With `picture`, the page is shot over
+ * the button's box, which the button's position inside the field places.
  */
 export const cancelButton = defineBrowserCommand<
-  [{ selector: string; properties: readonly string[]; hover?: boolean; settle?: number }]
->(async (ctx, { selector, properties, hover = false, settle = 0 }): Promise<CancelButton> => {
+  [{ selector: string; properties: readonly string[]; hover?: boolean; picture?: boolean }]
+>(async (ctx, { selector, properties, hover = false, picture = false }): Promise<CancelButton> => {
   const input = ctx.iframe.locator(selector).first();
-  const token = `cancel-${Math.random().toString(36).slice(2)}`;
-  await input.evaluate((el, t) => el.setAttribute("data-cancel-probe", t), token);
+  const probe = `cancel-${Math.random().toString(36).slice(2)}`;
+  await input.evaluate((el, p) => el.setAttribute("data-cancel-probe", p), probe);
   const session = await ctx.page.context().newCDPSession(ctx.page);
   try {
     await session.send("DOM.enable");
     await session.send("CSS.enable");
     const { root } = await session.send("DOM.getDocument", { depth: -1, pierce: true });
-    const field = [...nodesOf(root as CdpNode)].find((n) => n.attributes?.includes(token));
+    const field = [...nodesOf(root as CdpNode)].find((n) => n.attributes?.includes(probe));
     if (!field) throw new Error(`no field: ${selector}`);
     const button = [...nodesOf(field)].find((n) => {
       const a = n.attributes ?? [];
@@ -211,14 +215,15 @@ export const cancelButton = defineBrowserCommand<
     });
     if (!button) throw new Error(`no clear button: ${selector}`);
     const { model } = await session.send("DOM.getBoxModel", { nodeId: button.nodeId });
+    const own = await session.send("DOM.getBoxModel", { nodeId: field.nodeId });
+    const frame = await input.boundingBox();
+    if (!frame) throw new Error(`nothing to point at: ${selector}`);
+    const [bx, by, , , cx, cy] = model.border;
+    const [fx, fy] = own.model.border;
+    const left = frame.x + bx! - fx!;
+    const top = frame.y + by! - fy!;
     if (hover) {
-      const frame = await input.boundingBox();
-      const own = await session.send("DOM.getBoxModel", { nodeId: field.nodeId });
-      if (!frame) throw new Error(`nothing to point at: ${selector}`);
-      const [bx, by, , , cx, cy] = model.border;
-      const [fx, fy] = own.model.border;
-      await ctx.page.mouse.move(frame.x + (bx! + cx!) / 2 - fx!, frame.y + (by! + cy!) / 2 - fy!);
-      await new Promise((resolve) => setTimeout(resolve, settle));
+      await ctx.page.mouse.move(left + (cx! - bx!) / 2, top + (cy! - by!) / 2);
     }
     const { computedStyle } = await session.send("CSS.getComputedStyleForNode", {
       nodeId: button.nodeId,
@@ -226,7 +231,13 @@ export const cancelButton = defineBrowserCommand<
     const style = Object.fromEntries(
       computedStyle.filter((p) => properties.includes(p.name)).map((p) => [p.name, p.value]),
     );
-    return { style, width: model.width, height: model.height };
+    const shot = picture
+      ? await session.send("Page.captureScreenshot", {
+          format: "png",
+          clip: { x: left, y: top, width: model.width, height: model.height, scale: 1 },
+        })
+      : undefined;
+    return { style, width: model.width, height: model.height, png: shot?.data };
   } finally {
     await session.detach();
     await input.evaluate((el) => el.removeAttribute("data-cancel-probe"));
