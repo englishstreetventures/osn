@@ -103,6 +103,7 @@ function classed(inside: Element, className: string) {
 }
 
 function rgb(colors: string[]): [number, number, number] {
+  expect(colors[0]).not.toMatch(/\/|rgba|transparent/);
   const canvas = document.createElement("canvas");
   canvas.width = 1;
   canvas.height = 1;
@@ -246,56 +247,61 @@ describe("the add-host suggestion list", () => {
   it.each(RAMPS)(
     "floats on the raised surface under an eyebrow, and rings the keyboard's row at 3:1 or more, %s",
     async (ramp) => {
+      const [width, height] = [window.innerWidth, window.innerHeight];
       await page.viewport(1280, 900);
-      const { input } = await renderPanel(ramp, CONNECTIONS);
-      await userEvent.click(screen.getByRole("textbox", { name: "Before" }));
-      await userEvent.tab();
-      const list = await screen.findByRole("listbox", { name: "Your OSN connections" });
-      const panel = list.parentElement!;
-      const label = screen.getByText("From your OSN connections");
+      try {
+        const { input } = await renderPanel(ramp, CONNECTIONS);
+        await userEvent.click(screen.getByRole("textbox", { name: "Before" }));
+        await userEvent.tab();
+        const list = await screen.findByRole("listbox", { name: "Your OSN connections" });
+        const panel = list.parentElement!;
+        const label = screen.getByText("From your OSN connections");
 
-      await userEvent.keyboard("{ArrowDown}");
-      const [first, second] = screen.getAllByRole("option");
-      expect(input.getAttribute("aria-activedescendant")).toBe(first!.id);
-      settle();
+        await userEvent.keyboard("{ArrowDown}");
+        const [first, second] = screen.getAllByRole("option");
+        expect(input.getAttribute("aria-activedescendant")).toBe(first!.id);
+        settle();
 
-      const eyebrow = classed(panel, eyebrowClass({ tone: "muted" }));
-      const wash = classed(panel, "bg-gold/10 rounded-sm");
-      const panelStyle = getComputedStyle(panel);
-      const row = getComputedStyle(first!);
-      expect([
-        panelStyle.backgroundColor,
-        getComputedStyle(label).letterSpacing,
-        getComputedStyle(label).color,
-        row.backgroundColor,
-        row.borderTopLeftRadius,
-        getComputedStyle(second!).backgroundColor,
-        getComputedStyle(list).paddingTop,
-      ]).toEqual([
-        classed(panel, "bg-surface-raised").backgroundColor,
-        eyebrow.letterSpacing,
-        eyebrow.color,
-        wash.backgroundColor,
-        wash.borderTopLeftRadius,
-        "rgba(0, 0, 0, 0)",
-        "6px",
-      ]);
+        const eyebrow = classed(panel, eyebrowClass({ tone: "muted" }));
+        const wash = classed(panel, "bg-gold/10");
+        const panelStyle = getComputedStyle(panel);
+        const row = getComputedStyle(first!);
+        expect([
+          panelStyle.backgroundColor,
+          getComputedStyle(label).letterSpacing,
+          getComputedStyle(label).color,
+          row.backgroundColor,
+          row.borderTopLeftRadius,
+          getComputedStyle(second!).backgroundColor,
+          getComputedStyle(list).paddingTop,
+        ]).toEqual([
+          classed(panel, "bg-surface-raised").backgroundColor,
+          eyebrow.letterSpacing,
+          eyebrow.color,
+          wash.backgroundColor,
+          "6px",
+          "rgba(0, 0, 0, 0)",
+          "6px",
+        ]);
 
-      expect([row.outlineStyle, row.outlineWidth, row.outlineOffset, row.outlineColor]).toEqual([
-        "solid",
-        "2px",
-        "-2px",
-        resolved(panel, "color", "var(--ui-focus)"),
-      ]);
-      expect(getComputedStyle(second!).outlineStyle).toBe("none");
-      const ground = rgb([panelStyle.backgroundColor]);
-      const washed = rgb([panelStyle.backgroundColor, row.backgroundColor]);
-      const ring = rgb([row.outlineColor]);
-      expect(Math.min(contrast(ring, ground), contrast(ring, washed))).toBeGreaterThanOrEqual(3);
-      input.scrollIntoView({ block: "start" });
-      await page.screenshot({
-        path: `__screenshots__/HostsPanel.handle.browser.test.tsx/suggestions-keyboard-${ramp}.png`,
-      });
+        expect([row.outlineStyle, row.outlineWidth, row.outlineOffset, row.outlineColor]).toEqual([
+          "solid",
+          "2px",
+          "-2px",
+          resolved(panel, "color", "var(--ui-focus)"),
+        ]);
+        expect(getComputedStyle(second!).outlineStyle).toBe("none");
+        const ground = rgb([panelStyle.backgroundColor]);
+        const washed = rgb([panelStyle.backgroundColor, row.backgroundColor]);
+        const ring = rgb([row.outlineColor]);
+        expect(Math.min(contrast(ring, ground), contrast(ring, washed))).toBeGreaterThanOrEqual(3);
+        input.scrollIntoView({ block: "start" });
+        await page.screenshot({
+          path: `__screenshots__/HostsPanel.handle.browser.test.tsx/suggestions-keyboard-${ramp}.png`,
+        });
+      } finally {
+        await page.viewport(width, height);
+      }
     },
   );
 
@@ -323,5 +329,40 @@ describe("the add-host suggestion list", () => {
     expect(ringed()).toEqual([false, false]);
     await userEvent.keyboard("{ArrowDown}");
     expect(ringed()).toEqual([false, true]);
+
+    await userEvent.hover(second!);
+    await userEvent.hover(screen.getByRole("textbox", { name: "Before" }));
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    await userEvent.keyboard("{ArrowDown}");
+    await screen.findByRole("listbox", { name: "Your OSN connections" });
+    const [reopened, other] = screen.getAllByRole("option");
+    expect([reopened!, other!].map((row) => getComputedStyle(row).outlineStyle !== "none")).toEqual(
+      [true, false],
+    );
+  });
+
+  it("fades a row's wash on cire's fast duration and ease-out, and lands the ring at once", async () => {
+    await renderPanel("dark", CONNECTIONS);
+    await userEvent.click(screen.getByRole("textbox", { name: "Before" }));
+    await userEvent.tab();
+    await screen.findByRole("listbox", { name: "Your OSN connections" });
+    const [first, second] = screen.getAllByRole("option");
+    settle();
+
+    const watch = watchTransitions();
+    await userEvent.hover(second!);
+    await userEvent.keyboard("{ArrowUp}");
+    await frames(2);
+    watch.stop();
+    const rows = watch.ran.filter((r) => r.target === first || r.target === second);
+    const fade = [
+      ms(probed("transitionDuration", "var(--dur-fast)")),
+      probed("transitionTimingFunction", "var(--ease-out)"),
+    ];
+    expect(rows.filter((r) => r.property.startsWith("outline"))).toEqual([]);
+    expect(
+      rows.filter((r) => r.property === "background-color").map((r) => [r.duration, r.easing]),
+    ).toEqual([fade, fade, fade]);
   });
 });
