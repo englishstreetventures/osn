@@ -273,7 +273,7 @@ describe("the add-host suggestion list", () => {
           row.backgroundColor,
           row.borderTopLeftRadius,
           getComputedStyle(second!).backgroundColor,
-          getComputedStyle(list).paddingTop,
+          panelStyle.paddingTop,
         ]).toEqual([
           classed(panel, "bg-surface-raised").backgroundColor,
           eyebrow.letterSpacing,
@@ -295,6 +295,12 @@ describe("the add-host suggestion list", () => {
         const washed = rgb([panelStyle.backgroundColor, row.backgroundColor]);
         const ring = rgb([row.outlineColor]);
         expect(Math.min(contrast(ring, ground), contrast(ring, washed))).toBeGreaterThanOrEqual(3);
+        const handle = screen.getByText("@bea");
+        const name = screen.getByText("Bea Lindqvist");
+        for (const text of [handle, name]) {
+          const ink = rgb([panelStyle.backgroundColor, row.backgroundColor, color(text)]);
+          expect(contrast(ink, washed)).toBeGreaterThanOrEqual(4.5);
+        }
         input.scrollIntoView({ block: "start" });
         await page.screenshot({
           path: `__screenshots__/HostsPanel.handle.browser.test.tsx/suggestions-keyboard-${ramp}.png`,
@@ -342,7 +348,7 @@ describe("the add-host suggestion list", () => {
     );
   });
 
-  it("fades a row's wash on cire's fast duration and ease-out, and lands the ring at once", async () => {
+  it("fades a row's wash under the pointer on cire's fast duration and ease-out, and moves the keyboard's row at once", async () => {
     await renderPanel("dark", CONNECTIONS);
     await userEvent.click(screen.getByRole("textbox", { name: "Before" }));
     await userEvent.tab();
@@ -350,19 +356,62 @@ describe("the add-host suggestion list", () => {
     const [first, second] = screen.getAllByRole("option");
     settle();
 
-    const watch = watchTransitions();
+    const onRows = (watch: ReturnType<typeof watchTransitions>) =>
+      watch.ran.filter((r) => r.target === first || r.target === second);
+    const hovering = watchTransitions();
     await userEvent.hover(second!);
-    await userEvent.keyboard("{ArrowUp}");
     await frames(2);
-    watch.stop();
-    const rows = watch.ran.filter((r) => r.target === first || r.target === second);
+    hovering.stop();
     const fade = [
+      "background-color",
       ms(probed("transitionDuration", "var(--dur-fast)")),
       probed("transitionTimingFunction", "var(--ease-out)"),
     ];
-    expect(rows.filter((r) => r.property.startsWith("outline"))).toEqual([]);
-    expect(
-      rows.filter((r) => r.property === "background-color").map((r) => [r.duration, r.easing]),
-    ).toEqual([fade, fade, fade]);
+    expect(onRows(hovering).map((r) => [r.property, r.duration, r.easing])).toEqual([fade]);
+
+    settle();
+    const keying = watchTransitions();
+    await userEvent.keyboard("{ArrowUp}");
+    await frames(2);
+    keying.stop();
+    expect(getComputedStyle(first!).outlineStyle).toBe("solid");
+    expect(onRows(keying)).toEqual([]);
+  });
+
+  it("rings the row the pointer left, so Enter never picks a row shown by the wash alone", async () => {
+    await renderPanel("light", CONNECTIONS);
+    await userEvent.click(screen.getByRole("textbox", { name: "Before" }));
+    await userEvent.tab();
+    await screen.findByRole("listbox", { name: "Your OSN connections" });
+    const [, second] = screen.getAllByRole("option");
+    await userEvent.hover(second!);
+    expect(getComputedStyle(second!).outlineStyle).toBe("none");
+    await userEvent.hover(screen.getByRole("textbox", { name: "Before" }));
+    expect(second!.getAttribute("aria-selected")).toBe("true");
+    expect(getComputedStyle(second!).outlineStyle).toBe("solid");
+  });
+
+  it("scrolls the keyboard's row into view, with the pointer resting on the list", async () => {
+    const many = Array.from({ length: 8 }, (_, n) => ({
+      profileId: `usr_${n}`,
+      handle: `guest${n}`,
+      displayName: `Guest ${n}`,
+      connected: true,
+    }));
+    await renderPanel("dark", many);
+    await userEvent.click(screen.getByRole("textbox", { name: "Before" }));
+    await userEvent.tab();
+    const list = await screen.findByRole("listbox", { name: "Your OSN connections" });
+    const rows = screen.getAllByRole("option");
+    await userEvent.hover(rows[0]!);
+    for (let n = 0; n < 7; n++) await userEvent.keyboard("{ArrowDown}");
+    await frames(2);
+    const last = rows[7]!;
+    expect(last.getAttribute("aria-selected")).toBe("true");
+    expect(getComputedStyle(last).outlineStyle).toBe("solid");
+    expect(list.scrollHeight).toBeGreaterThan(list.clientHeight);
+    const [view, row] = [list.getBoundingClientRect(), last.getBoundingClientRect()];
+    expect(row.top).toBeGreaterThanOrEqual(view.top);
+    expect(row.bottom).toBeLessThanOrEqual(view.bottom + 0.5);
   });
 });

@@ -337,9 +337,10 @@ radio is the browser's own box at its 2px corner, §Checkboxes and radios.)
 - a menu row's or a nav row's highlight — the command palette, every portal
   menu's rows (the shared menu's accent look, `@shared/ui` `menu-classes.ts`,
   through `rounded-ui-menu-row`, which cire leaves to `sm`), the co-host
-  suggestion list's rows (the palette's 10% gold wash, with the menus' 2px
-  inset ring in the focus colour while the arrow keys move it, since focus
-  stays in the handle field),
+  suggestion list's rows (the palette's 10% gold wash, fading only under the
+  pointer, with the menus' 2px inset ring in the focus colour while the arrow
+  keys move it, since focus stays in the handle field; its panel and label are
+  the accent menu's, `menuPanelClass` and `menuLabelClass`),
   the holders list, the module rail's rows, its sliding pill and its collapse
   toggle, the top bar's wordmark wash (`Wordmark`, whose box pulls 4px left
   and none right, so its focus ring clears the divider beside it by 4px), a

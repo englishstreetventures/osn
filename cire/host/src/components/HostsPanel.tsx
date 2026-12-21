@@ -1,12 +1,12 @@
 import Button from "@cire/ui/button";
 import { cardClass } from "@cire/ui/card";
-import { eyebrowClass } from "@cire/ui/eyebrow";
 import Skeleton from "@cire/ui/skeleton";
 import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
 import { Chip } from "@shared/ui/ui/chip";
 import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Field, Fieldset } from "@shared/ui/ui/field";
+import { menuLabelClass, menuPanelClass } from "@shared/ui/ui/menu-classes";
 import { heldWhileClosing, Modal } from "@shared/ui/ui/modal";
 import { Notice } from "@shared/ui/ui/notice";
 import { ProfileHandleInput } from "@shared/ui/ui/profile-handle-input";
@@ -351,6 +351,11 @@ export default function HostsPanel(props: HostsPanelProps) {
     setSuggestions([]);
     closeSuggestions();
   }
+
+  createEffect(activeIdx, (i) => {
+    if (i < 0 || untrack(pointerActive)) return;
+    document.getElementById(optionId(i))?.scrollIntoView({ block: "nearest" });
+  });
 
   function onHandleKeyDown(e: KeyboardEvent) {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") setPointerActive(false);
@@ -854,13 +859,12 @@ export default function HostsPanel(props: HostsPanelProps) {
                     disabled={adding()}
                   />
                   <Show when={open() && suggestions().length > 0}>
-                    <div class="border-border bg-surface-raised absolute top-full right-0 left-0 z-10 mt-1 overflow-hidden rounded-md border shadow-(--elev-2)">
+                    <div
+                      class={`${menuPanelClass("accent")} absolute top-full right-0 left-0 z-10 mt-1`}
+                      onMouseLeave={() => setPointerActive(false)}
+                    >
                       <Show when={browsingConnections()}>
-                        <p
-                          class={`${eyebrowClass({ tone: "muted" })} border-border border-b px-3 py-2`}
-                        >
-                          From your OSN connections
-                        </p>
+                        <p class={menuLabelClass("accent", "eyebrow")}>From your OSN connections</p>
                       </Show>
                       <ul
                         id={LISTBOX_ID}
@@ -869,7 +873,7 @@ export default function HostsPanel(props: HostsPanelProps) {
                         aria-label={
                           browsingConnections() ? "Your OSN connections" : "Matching OSN profiles"
                         }
-                        class="max-h-60 overflow-auto p-1.5"
+                        class="max-h-60 overflow-auto"
                       >
                         <For each={suggestions()}>
                           {(s, i) => (
@@ -882,13 +886,16 @@ export default function HostsPanel(props: HostsPanelProps) {
                                 e.preventDefault();
                                 pick(s);
                               }}
-                              onMouseEnter={() => {
+                              onPointerMove={() => {
+                                if (pointerActive() && activeIdx() === i()) return;
                                 setPointerActive(true);
                                 setActiveIdx(i());
                               }}
                               class={[
-                                "transition-ui-colors flex cursor-pointer flex-col gap-0.5 rounded-sm px-3 py-2 text-left duration-(--dur-fast) ease-(--ease-out)",
+                                "flex cursor-pointer flex-col gap-0.5 rounded-sm px-3 py-2 text-left",
                                 {
+                                  "transition-ui-colors duration-(--dur-fast) ease-(--ease-out)":
+                                    pointerActive(),
                                   "bg-gold/10": activeIdx() === i(),
                                   "outline-ui-focus outline-2 -outline-offset-2 outline-solid":
                                     activeIdx() === i() && !pointerActive(),
