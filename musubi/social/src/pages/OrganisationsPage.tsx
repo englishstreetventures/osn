@@ -11,6 +11,7 @@ import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
 import { Skeleton } from "@shared/ui/ui/skeleton";
 import { Textarea } from "@shared/ui/ui/textarea";
+import { UsernameInput } from "@shared/ui/ui/username-input";
 import { createSignal, For, Show } from "solid-js";
 
 import { OrgAvatar } from "../components/Avatars";
@@ -278,14 +279,13 @@ export function OrganisationsPage() {
                 hint="Lowercase letters, numbers, and underscores only."
               >
                 {(field) => (
-                  <Input
+                  <UsernameInput
                     {...field}
                     placeholder="my_org"
+                    autocomplete="off"
                     spellcheck="false"
                     value={handle()}
-                    onInput={(e) =>
-                      setHandle(e.currentTarget.value.toLowerCase().replace(/[^a-z0-9_]/g, ""))
-                    }
+                    onInput={(value) => setHandle(value.toLowerCase().replace(/[^a-z0-9_]/g, ""))}
                     required
                   />
                 )}

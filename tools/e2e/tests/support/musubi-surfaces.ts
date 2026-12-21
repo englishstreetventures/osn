@@ -1095,7 +1095,7 @@ async function plainLabel(
 }
 
 async function formDialog(flow: Flow, label: string, field: Locator, action: Locator) {
-  const body = field.locator("xpath=../..");
+  const body = field.locator("xpath=ancestor::form[1]/div[1]");
   const footer = action.locator("xpath=..");
   flow.check(
     `${label}: the footer reads Cancel, then the commit`,
@@ -1150,7 +1150,7 @@ export async function orgCreateDialogSurfaces(
     flow,
     "create dialog: Handle",
     dialog.getByText("Handle", { exact: true }),
-    field,
+    field.locator(".."),
   );
   flow.check(
     "create dialog: the handle is described by its hint",
