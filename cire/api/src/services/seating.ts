@@ -1225,7 +1225,7 @@ export const seatingService = {
         notReseated: guestIds.filter((guestId) => !back.has(guestId)),
       };
     }).pipe(
-      Effect.withSpan("cire.seating.createTable", {
+      Effect.withSpan("cire.seating.restoreTable", {
         attributes: { seats: input.seats.length },
       }),
     );
@@ -1503,7 +1503,6 @@ export const seatingService = {
       const atTable = eq(seatingAssignments.tableId, input.tableId);
       const movingIds = moving.map((row) => row.guestId);
       const statements = [
-        clearEarlierDays(db, renumberCharge),
         chargeLayout(db, renumberCharge, {
           cost: SEAT_ENTRY_COST * seatRows.length,
           outcome: sql`${renumberCharge.token}`,
@@ -1568,9 +1567,9 @@ export const seatingService = {
                 ),
             ]),
       ];
-      const [, renumberCharged, updated] = (yield* dbQuery(() =>
+      const [renumberCharged, updated] = (yield* dbQuery(() =>
         commitBatchResults(db, [...statements]),
-      )) as [unknown, Array<{ token: string | null }>, TableRow[], ...unknown[]];
+      )) as [Array<{ token: string | null }>, TableRow[], ...unknown[]];
       yield* chargeResult(renumberCharge, renumberCharged);
       const table = updated[0];
       if (!table) {

@@ -86,16 +86,16 @@ function refusals(scope: Scope): ReadonlyArray<readonly [SQL, string]> {
       "range",
     ],
     [
+      sql`EXISTS (SELECT 1 FROM json_each(${moves}) AS bat_j WHERE NOT (${standsAt(scope, entry("bat_j", "wt"), entry("bat_j", "ws"))} OR ${standsAt(scope, t, s)}))`,
+      "changed",
+    ],
+    [
       sql`EXISTS (SELECT 1 FROM ${seatingTables} AS seat_bat_full JOIN (SELECT ${entry("bat_a", "t")} AS id, count(*) AS n FROM json_each(${moves}) AS bat_a WHERE ${entry("bat_a", "t")} IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ${seatingAssignments} AS seat_bat_here WHERE seat_bat_here.plan_id = ${planId} AND seat_bat_here.guest_id = bat_a.key AND seat_bat_here.table_id = ${entry("bat_a", "t")}) GROUP BY 1) AS bat_arriving ON bat_arriving.id = seat_bat_full.id WHERE (SELECT count(*) FROM ${seatingAssignments} AS seat_bat_rows WHERE seat_bat_rows.table_id = seat_bat_full.id) - (SELECT count(*) FROM json_each(${moves}) AS bat_l JOIN ${seatingAssignments} AS seat_bat_leaving ON seat_bat_leaving.plan_id = ${planId} AND seat_bat_leaving.guest_id = bat_l.key WHERE seat_bat_leaving.table_id = seat_bat_full.id AND ${entry("bat_l", "t")} IS NOT seat_bat_full.id) + bat_arriving.n > seat_bat_full.capacity)`,
       "full",
     ],
     [
       sql`EXISTS (SELECT 1 FROM json_each(${moves}) AS bat_j JOIN ${seatingAssignments} AS seat_bat_holder ON seat_bat_holder.table_id = ${t} AND seat_bat_holder.seat = ${s} WHERE seat_bat_holder.guest_id NOT IN (SELECT bat_k.key FROM json_each(${moves}) AS bat_k))`,
       "taken",
-    ],
-    [
-      sql`EXISTS (SELECT 1 FROM json_each(${moves}) AS bat_j WHERE NOT (${standsAt(scope, entry("bat_j", "wt"), entry("bat_j", "ws"))} OR ${standsAt(scope, t, s)}))`,
-      "changed",
     ],
   ];
 }
@@ -145,10 +145,12 @@ export const seatingSeatsService = {
    * guest and one for the count, also judges every rule in order: the plan
    * is this wedding's, each table is a table of it, each guest is invited to
    * its event, no withdrawn guest takes a seat, each chair is below its
-   * table's capacity, no table ends with more guests than chairs (guests
-   * with no chair counted), no chair is held by a guest outside the batch,
-   * and every guest stands at `was` or already at the target. The first
-   * that fails names the refusal; the charge stands either way. The writes
+   * table's capacity, every guest stands at `was` or already at the target,
+   * no table ends with more guests than chairs (guests with no chair
+   * counted), and no chair is held by a guest outside the batch. The first
+   * that fails names the refusal, so a batch read from a stale chart says
+   * so rather than naming a full table or a taken chair that follows from
+   * it; the charge stands either way. The writes
    * run only where the charge landed: unseat, clear every chair that
    * changes, set each target, seat the guests new to the plan, and read
    * back. A guest already at the target is left alone, so a retry of a
@@ -260,8 +262,8 @@ export const seatingSeatsService = {
         Array<{ guestId: string; tableId: string; seat: number | null }>,
       ];
       const result = yield* chargeResult(charge, charged);
-      const refuse = refusal(result);
-      if (refuse) return yield* Effect.fail(refuse);
+      const refused = refusal(result);
+      if (refused) return yield* Effect.fail(refused);
 
       const sits = new Map(after.map((row) => [row.guestId, row]));
       const landedAll = seats.every((m) => {

@@ -26,7 +26,9 @@ export const TABLE_CREATE_COST = INDEXED_ROW_COST + BUDGET_ROW_COST;
 export const SEAT_ENTRY_COST = 5;
 /** One seat write: the guest's row and its index entries, and the charge. */
 export const SEAT_COST = INDEXED_ROW_COST + BUDGET_ROW_COST;
-/** A table's rename or a read of it: the row, and the charge. */
+/** A table's rename, and the first batch of a chair-count change: the row,
+ *  and the charge. A table `PATCH` with nothing to change costs
+ *  {@link BUDGET_ROW_COST}. */
 export const TABLE_RENAME_COST = 1 + BUDGET_ROW_COST;
 
 /** One request's charge against its wedding's daily layout budget: the UTC

@@ -37,8 +37,9 @@ import { seatingSeatsService } from "../services/seating-seats";
 
 const manualParse = { parse: () => ({}) };
 
-async function namedGuests(request: Request): Promise<RemoveTableBody | "none" | "invalid"> {
-  const text = await request.text().catch(() => "");
+const removeTableBody = async (request: Request): Promise<RemoveTableBody | "none" | "invalid"> => {
+  const text = await request.text().catch(() => null);
+  if (text === null) return "invalid";
   if (text.trim() === "") return "none";
   let parsed: unknown;
   try {
@@ -48,7 +49,7 @@ async function namedGuests(request: Request): Promise<RemoveTableBody | "none" |
   }
   const decoded = Schema.decodeUnknownOption(RemoveTableBody)(parsed);
   return decoded._tag === "Some" ? decoded.value : "invalid";
-}
+};
 
 type SetLike = { status?: number | string };
 
@@ -533,16 +534,20 @@ const createSeatingLayoutRoutes = (
           manualParse,
           async ({ weddingId, params, query, request, set }) => {
             if (!weddingId) return noWedding(set);
-            const named = await namedGuests(request);
+            const body = await removeTableBody(request);
             return runCire(
               Effect.gen(function* () {
-                const { ifEmpty } = yield* Schema.decodeUnknownEffect(RemoveTableQuery)(query);
-                if (named === "invalid" || (named !== "none" && ifEmpty === "1")) {
+                const flags = yield* Schema.decodeUnknownEffect(RemoveTableQuery)(query);
+                if (
+                  body === "invalid" ||
+                  (body === "none" && flags.expect === "1") ||
+                  (body !== "none" && flags.ifEmpty === "1")
+                ) {
                   return yield* invalidBody(set);
                 }
                 yield* seatingService.removeTable(weddingId, params.tableId, {
-                  ifEmpty: ifEmpty === "1",
-                  expect: named === "none" ? undefined : named.expect,
+                  ifEmpty: flags.ifEmpty === "1",
+                  expect: body === "none" ? undefined : body.expect,
                 });
                 return { ok: true as const };
               }).pipe(

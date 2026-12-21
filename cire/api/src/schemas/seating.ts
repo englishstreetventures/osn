@@ -186,8 +186,13 @@ export type CreateFeatureBody = Schema.Schema.Type<typeof CreateFeatureBody>;
 export const RenameFeatureBody = Schema.Struct({ name: Name });
 export type RenameFeatureBody = Schema.Schema.Type<typeof RenameFeatureBody>;
 
-/** A table delete's query: `ifEmpty=1` deletes only a table nobody sits at. */
-export const RemoveTableQuery = Schema.Struct({ ifEmpty: Schema.optional(Schema.Literal("1")) });
+/** A table delete's query: `ifEmpty=1` deletes only a table nobody sits at;
+ *  `expect=1` says the request carries a {@link RemoveTableBody}, so a body
+ *  lost on the way is refused rather than read as none. */
+export const RemoveTableQuery = Schema.Struct({
+  ifEmpty: Schema.optional(Schema.Literal("1")),
+  expect: Schema.optional(Schema.Literal("1")),
+});
 export type RemoveTableQuery = Schema.Schema.Type<typeof RemoveTableQuery>;
 
 /** A bulk table delete's query: `ids`, comma-separated, and `ifEmpty=1`,
@@ -252,6 +257,7 @@ export const RestoreTableBody = Schema.Struct({
   seatsA: Schema.optional(between(0, MAX_TABLE_CAPACITY)),
   sortOrder: Schema.optional(between(0, MAX_TABLE_SORT_ORDER)),
   seats: Schema.Array(GuestChair).check(
+    Schema.isMaxLength(MAX_TABLE_CAPACITY),
     uniqueBy((row: { guestId: string }) => row.guestId),
     uniqueBy((row: { seat: number | null }) => (row.seat === null ? null : String(row.seat))),
   ),
