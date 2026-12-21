@@ -1092,6 +1092,10 @@ jobs:
       # passes with a warning and a summary naming what failed. The slowest leg
       # takes about 2.5 minutes (165 s at most in 18 runs, 2026-11-13); each
       # run is cut at ten.
+      - name: CPUs
+        run: |
+          echo "cpus: nproc=$(nproc) node=$(node -p "require('os').availableParallelism()")"
+
       - name: Browser tests
         shell: bash
         timeout-minutes: 21
