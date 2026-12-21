@@ -270,6 +270,44 @@ describe("writes waiting while a table is put back name its new id", () => {
   });
 });
 
+describe("a feature move waiting while the feature is made again", () => {
+  it("is sent to the feature's new id and drawn there", async () => {
+    let release: () => void = () => {};
+    let n = 0;
+    const h = harness({
+      createFeature: vi.fn(async (_plan, spec) => {
+        n += 1;
+        if (n === 2) {
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
+        }
+        return { id: `sft_made${n}`, ...spec };
+      }),
+    });
+    await h.controller.addFeature("bar");
+    const made = h.chart().features[0]!;
+    const to = { xCm: made.xCm + 100, yCm: made.yCm, rotation: made.rotation };
+    const from = { xCm: made.xCm, yCm: made.yCm, rotation: made.rotation };
+    await h.controller.commit(
+      { tables: [], features: [{ id: made.id, ...to, was: from }] },
+      "Moved Bar",
+    );
+    await h.controller.undo();
+    await h.controller.undo();
+    const making = h.controller.redo();
+    const moving = h.controller.redo();
+    await Promise.resolve();
+    release();
+    await making;
+    await moving;
+    const sent = vi.mocked(h.api.saveLayout).mock.calls.at(-1)![1];
+    expect(sent.features.map((f) => [f.id, f.xCm])).toEqual([["sft_made2", to.xCm]]);
+    expect(h.chart().features.map((f) => [f.id, f.xCm])).toEqual([["sft_made2", to.xCm]]);
+    expect(h.reload).not.toHaveBeenCalled();
+  });
+});
+
 describe("a single seat's undo goes where the guest was held", () => {
   it("undoes to the place the database held, not a queued seat that was refused", async () => {
     let refuse: (error: unknown) => void = () => {};
@@ -291,5 +329,60 @@ describe("a single seat's undo goes where the guest was held", () => {
     await h.controller.undo();
     expect(lastSeats(h.api)).toEqual([move("fa", [null, null], ["t5", 0])]);
     expect(h.place("fa")).toEqual([null, null]);
+  });
+});
+
+describe("a single seat's undo, behind other writes for the same guest", () => {
+  const held = <T>() => {
+    let answer: (value: T) => void = () => {};
+    const promise = new Promise<T>((resolve) => {
+      answer = resolve;
+    });
+    return { promise, settle: (value: T) => answer(value) };
+  };
+
+  it("undoes to the chair a seat queued ahead of it landed on", async () => {
+    const ahead = held<Awaited<ReturnType<typeof echo>>>();
+    const h = harness({ seats: vi.fn(echo).mockImplementationOnce(() => ahead.promise) });
+    const first = h.controller.seat([move("fa", ["t4", 0], [null, null])]);
+    const second = h.controller.seatOne("fa", "t5");
+    await Promise.resolve();
+    ahead.settle([{ guestId: "fa", tableId: "t4", seat: 0 }]);
+    expect(await first).toEqual({ ok: true });
+    expect(await second).toEqual({ ok: true });
+    await h.controller.undo();
+    expect(lastSeats(h.api)).toEqual([move("fa", ["t4", 0], ["t5", 0])]);
+    expect(h.place("fa")).toEqual(["t4", 0]);
+  });
+
+  it("undoes to no chair when the table it sat at was deleted ahead of it", async () => {
+    const ahead = held<void>();
+    const h = harness({ deleteTable: vi.fn(() => ahead.promise) });
+    const deleting = h.controller.deleteTable("t4");
+    const seating = h.controller.seatOne("cy", "t5");
+    await Promise.resolve();
+    ahead.settle();
+    expect(await deleting).toEqual({ ok: true });
+    expect(await seating).toEqual({ ok: true });
+    await h.controller.undo();
+    expect(lastSeats(h.api)).toEqual([move("cy", [null, null], ["t5", 0])]);
+  });
+
+  it("counts every write in flight: a landed one, a refused one, then the seat", async () => {
+    const ahead = held<Awaited<ReturnType<typeof echo>>>();
+    const h = harness({
+      seats: vi
+        .fn(echo)
+        .mockImplementationOnce(() => ahead.promise)
+        .mockRejectedValueOnce(new SeatingRequestError(409, "chair_taken")),
+    });
+    const first = h.controller.seat([move("fa", ["t4", 0], [null, null])]);
+    const second = h.controller.seat([move("fa", ["t5", 1], ["t4", 0])]);
+    const third = h.controller.seatOne("fa", "t5", 2);
+    await Promise.resolve();
+    ahead.settle([{ guestId: "fa", tableId: "t4", seat: 0 }]);
+    await Promise.all([first, second, third]);
+    await h.controller.undo();
+    expect(lastSeats(h.api)).toEqual([move("fa", ["t4", 0], ["t5", 2])]);
   });
 });
