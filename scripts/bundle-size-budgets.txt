@@ -176,14 +176,15 @@ cire/invites   worker  245700   # measured 245679
 # room drawn from the plan with its tables, chairs, reply marks and spacing checks, and the List-to-Floor view
 # transition. Merged with main at 4a7946eea, after #2913 merged, the branch measured 595018 B on this machine; all of
 # the growth over the line above is this branch's. The threshold is the measured total.
-# cire/host is then raised by 967 B for the module rail's groups and footer (englishstreetventures/osn#2940,
-# englishstreetventures/osn#2943, 2026-12-21). 12 B of it is main's own growth after the line above was measured:
-# its base, origin/main at b3b6ea131, measured 595030 B on this machine, and in that range englishstreetventures/osn#2929 changed
-# UnlockCodeDialog.tsx. The other 955 B is the branch's: the group heads and their collapsed rule, the plan line
+# cire/host is then raised by 1452 B for the module rail's groups and footer (englishstreetventures/osn#2940,
+# englishstreetventures/osn#2943, 2026-12-21). 12 B of it is main's own growth after the line above was
+# measured: its base, origin/main at b3b6ea131, measured 595030 B on this machine, and in that range
+# englishstreetventures/osn#2929 changed UnlockCodeDialog.tsx. The other 1440 B is the branch's: the group heads and their collapsed rule, the plan line
 # with an owner's upgrade to the next plan, the plan's name in the collapsed Settings tooltip, the owner gate on a
-# locked card's upgrade, the phone menu's headed groups, and the gem icon. The branch measured 595985 B. The
+# locked card's upgrade, the phone menu's headed groups, the gem icon, and the rail capped at the window with its
+# footer's own pill and the scroll-edge-fade-end band (485 B of the 1440). The branch measured 596470 B. The
 # threshold is the measured total.
-cire/host      static  595985   # measured 595985
+cire/host      static  596470   # measured 596470
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
