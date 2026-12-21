@@ -36,6 +36,9 @@ it. Where a skill's value differs from the surface's `DESIGN.md` — an easing, 
 duration, a motion rule — the owner chooses, not the document by default: build
 with the `DESIGN.md` value, render both side by side, return them as
 `NEEDS INPUT`, and neither apply the skill's value nor write it into the `DESIGN.md` until the owner has chosen it (`design-system` Step 2).
+The one answer given in advance: for an effect `transitions-dev` lists, build
+its durations and bounce without asking (`design-system`, the
+`transitions-dev` bullet).
 Skills are written for a person to talk to: where one stops to ask, answer from
 the brief and record the choice. Never add an animation library because a
 skill's example uses one. Your report names each skill you invoked and each

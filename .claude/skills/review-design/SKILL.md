@@ -338,7 +338,9 @@ its own tiers, where this report writes `U-` findings. For a gesture, also read
   `DESIGN.md` or its stylesheet: a miss against the document is High, as any
   broken document rule is, unless the branch changes that value in the
   `DESIGN.md` and its pull request body quotes the owner's answer and where it
-  was given; a `DESIGN.md` change with no such record is High. Where `STANDARDS.md` asks for something different, do not
+  was given; a `DESIGN.md` change with no such record is High. A token added
+  under the owner's standing `transitions-dev` choice counts as quoted when
+  the body quotes that `design-system` bullet. Where `STANDARDS.md` asks for something different, do not
   drop it: write a finding for the owner's call, as the paragraph below on a look
   the documents do not settle says, with both values, the document's file and
   line, and the skill's. Say in `## Coverage` which value you held the animation to.
@@ -346,10 +348,14 @@ its own tiers, where this report writes `U-` findings. For a gesture, also read
   `STANDARDS.md`'s duration ceiling and bounce advice (`design-system`, the
   `transitions-dev` bullet). An animation of an effect `transitions-dev` lists
   that uses its duration or bounce curve is no finding on those grounds. In
-  such an animation, a keyword easing (`ease-out`, `ease-in-out`, `ease`), or a skill token copied
-  under its bare name (`--ease-out`, `--duration-fast`), is Medium: the value
-  goes in a token named for the job in the surface's namespace, written as
-  `cubic-bezier`.
+  such an animation, a keyword easing (`ease-out`, `ease-in-out`, `ease`) is
+  Medium, and so is a declaration of a name only `transitions-dev` uses
+  (`--duration-fast`, `--ease-smooth-out`, `--ease-bounce`): the value goes
+  in a token named for the job in the surface's namespace, written as
+  `cubic-bezier`. A declaration of `--ease-out` or `--ease-in-out` is High,
+  as the bullet above makes any change to a document's value. A reference
+  to the surface's own token, such as cire's `var(--ease-out)`, is no
+  finding.
 - **A miss no document rules on is Medium**, or Low where it is polish no one
   sees at a glance. A motion on a keyboard action or a high-frequency control is
   Medium; so is an animation of `width`, `height`, `top` or `left` where
