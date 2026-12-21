@@ -139,13 +139,19 @@ describe("GET /api/auth/oidc/start", () => {
     expect(res.headers.get("cache-control")).toBe("no-store");
   });
 
-  it("forwards prompt=create and drops every other prompt value", async () => {
+  it("forwards prompt=create and prompt=select_account and drops every other prompt value", async () => {
     const { app } = harness();
     const created = await startLogin(
       app,
       `?return_to=${encodeURIComponent(RETURN_TO)}&prompt=create`,
     );
     expect(created.authorizeUrl.searchParams.get("prompt")).toBe("create");
+
+    const pick = await startLogin(
+      app,
+      `?return_to=${encodeURIComponent(RETURN_TO)}&prompt=select_account`,
+    );
+    expect(pick.authorizeUrl.searchParams.get("prompt")).toBe("select_account");
 
     const silent = await startLogin(app, `?return_to=${encodeURIComponent(RETURN_TO)}&prompt=none`);
     expect(silent.authorizeUrl.searchParams.get("prompt")).toBeNull();

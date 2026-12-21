@@ -164,6 +164,7 @@ describe("the stored account", () => {
         hasSession: true,
         activeProfileId: expect.any(String),
         signInId: expect.any(String),
+        sessionEpoch: expect.any(String),
       });
     }
   });
@@ -188,6 +189,7 @@ describe("the stored account", () => {
       hasSession: true,
       activeProfileId: DEFAULT,
       signInId: expect.any(String),
+      sessionEpoch: expect.any(String),
     });
     expect(fetches.to("/token")).toHaveLength(1);
     expect(bearer(fetches.api()[0])).not.toBe(`Bearer ${stale}`);

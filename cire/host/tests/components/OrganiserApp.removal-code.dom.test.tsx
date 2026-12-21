@@ -8,7 +8,9 @@ vi.mock("@shared/rp-auth/solid", async () => {
   const signedOut = {
     authFetch: () => new Promise<Response>(() => {}),
     logout: async () => {},
+    refresh: async () => null,
     session: () => null,
+    sessionError: () => null,
   };
   const AuthContext = createContext<typeof signedOut | null>(null);
   return {

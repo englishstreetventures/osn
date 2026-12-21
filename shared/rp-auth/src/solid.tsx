@@ -3,6 +3,8 @@ import {
   createContext,
   createMemo,
   createOptimistic,
+  createSignal,
+  onCleanup,
   refresh as reask,
   useContext,
   type Accessor,
@@ -11,12 +13,16 @@ import {
 
 import {
   createAuthFetch,
-  fetchSession,
+  onAuthExpired,
+  probeSession,
   signOut,
   startSignIn,
+  wantsAccountSelection,
   type AuthFetch,
   type RpAuthConfig,
   type RpSession,
+  type SessionFailureReason,
+  type SignInOptions,
   type SignOutOptions,
 } from "./index";
 
@@ -33,19 +39,25 @@ import {
 
 export interface RpAuthContextValue {
   /**
-   * `undefined` while the first probe runs, `null` when signed out. Never
-   * suspends: a reader outside any `<Loading>` draws its signed-out state
-   * until the probe lands.
+   * `undefined` while the first probe runs or when the first probe could not
+   * reach the API (`sessionError()` is non-null then), `null` when genuinely
+   * signed out. Never suspends: a reader outside any `<Loading>` draws its
+   * signed-out state until the probe lands.
    */
   session: Accessor<RpSession | null | undefined>;
+  /**
+   * Non-null when the latest session probe failed due to a transient network,
+   * rate-limit, or server error rather than a genuine signed-out response.
+   */
+  sessionError: Accessor<SessionFailureReason | null>;
   /** The `usr_*` profile id, or `null`. Convenience over `session()`. */
   activeProfileId: Accessor<string | null>;
-  /** `fetch` with the session cookie; throws `AuthExpiredError` on 401. */
+  /** `fetch` with the session cookie; throws `AuthExpiredError` on 401 and drops `session()`. */
   authFetch: AuthFetch;
   /** Leave for the issuer. Full-page navigation — nothing after it runs. */
-  signIn: (returnTo?: string) => void;
+  signIn: (returnTo?: string, options?: SignInOptions) => void;
   logout: (options?: SignOutOptions) => Promise<void>;
-  /** Re-read the session, e.g. after an action that may have ended it. */
+  /** Re-read the session, e.g. after an action that may have ended it or after an outage. */
   refresh: () => Promise<RpSession | null | undefined>;
 }
 
@@ -56,30 +68,71 @@ interface AuthProviderProps extends ParentProps {
   config: RpAuthConfig;
 }
 
-export function AuthProvider(props: AuthProviderProps) {
-  const authFetch = createAuthFetch(props.config);
+interface ProbeState {
+  readonly session: RpSession | null | undefined;
+  readonly error: SessionFailureReason | null;
+}
 
+export function AuthProvider(props: AuthProviderProps) {
   const config = props.config;
-  const [session, guessSession] = createOptimistic<RpSession | null | undefined>(
-    () => fetchSession(config),
-    { loadingValue: undefined },
+  const authFetch = createAuthFetch(config);
+
+  let lastKnown: RpSession | null | undefined = undefined;
+  const [expired, setExpired] = createSignal(false);
+
+  const unsubscribe = onAuthExpired(config, () => {
+    lastKnown = null;
+    setExpired(true);
+  });
+  onCleanup(unsubscribe);
+
+  const [probeState, guessProbe] = createOptimistic<ProbeState>(
+    async () => {
+      const result = await probeSession(config);
+      if (result.status === "signed_in") {
+        lastKnown = result.session;
+        return { session: result.session, error: null };
+      }
+      if (result.status === "signed_out") {
+        lastKnown = null;
+        return { session: null, error: null };
+      }
+      return { session: lastKnown, error: result.reason };
+    },
+    { loadingValue: { session: undefined, error: null } },
   );
 
+  const session = createMemo(() => (expired() ? null : probeState().session));
+  const sessionError = createMemo(() => (expired() ? null : probeState().error));
   const activeProfileId = createMemo(() => session()?.osnProfileId ?? null);
 
-  const signIn = (returnTo?: string) => startSignIn(props.config, returnTo);
+  const signIn = (returnTo?: string, options?: SignInOptions) => {
+    const resolved =
+      options?.prompt || !wantsAccountSelection()
+        ? options
+        : { ...options, prompt: "select_account" as const };
+    startSignIn(config, returnTo, resolved);
+  };
 
   const logout = action(async function* (options?: SignOutOptions) {
     await signOut(config, options);
     yield;
-    guessSession(null);
-    yield reask(session);
+    lastKnown = null;
+    setExpired(false);
+    guessProbe({ session: null, error: null });
+    yield reask(probeState);
   });
 
-  const refresh = () => reask(session);
+  const refresh = async (): Promise<RpSession | null | undefined> => {
+    setExpired(false);
+    const next = await reask(probeState);
+    return next?.session;
+  };
 
   return (
-    <AuthContext value={{ session, activeProfileId, authFetch, signIn, logout, refresh }}>
+    <AuthContext
+      value={{ session, sessionError, activeProfileId, authFetch, signIn, logout, refresh }}
+    >
       {props.children}
     </AuthContext>
   );

@@ -1,9 +1,10 @@
-import { proseLinkClass } from "@cire/ui/button";
+import Button, { proseLinkClass } from "@cire/ui/button";
 import Loading from "@cire/ui/loading";
 import { LEGAL_ENTITY } from "@shared/legal";
 import type { SignalKind } from "@shared/realtime";
 import type { SignalEvent } from "@shared/realtime/client";
 import { useTopic } from "@shared/realtime/solid";
+import type { SessionFailureReason } from "@shared/rp-auth";
 import { AuthContext, AuthProvider, useAuth } from "@shared/rp-auth/solid";
 import { toast, Toaster } from "@shared/toast";
 import { Notice } from "@shared/ui/ui/notice";
@@ -13,11 +14,13 @@ import {
   createSignal,
   lazy,
   Loading as LoadingBoundary,
+  Match,
   onCleanup,
   onSettled,
   type ParentProps,
   type Setter,
   Show,
+  Switch,
   untrack,
 } from "solid-js";
 
@@ -102,24 +105,66 @@ const withKnownRole = (wedding: WeddingSummary): WeddingSummary => ({
   role: normaliseWeddingRole(wedding.role),
 });
 
-function RequireAuth(props: ParentProps) {
-  const { session } = useAuth();
+const SESSION_OUTAGE_COPY = {
+  network: "Couldn't reach Cire. Check your connection and try again.",
+  rate_limited: "Too many requests right now. Wait a moment and try again.",
+  server: "Cire is temporarily unavailable. Please try again in a moment.",
+} as const satisfies Record<SessionFailureReason, string>;
 
-  createEffect(session, (now) => {
-    if (now === null) redirectToLogin();
+type AuthGateState = "loading" | "unavailable" | "signed_out" | "signed_in";
+
+function RequireAuth(props: ParentProps) {
+  const auth = useAuth();
+  const [retrying, setRetrying] = createSignal(false);
+
+  const errorReason = (): SessionFailureReason | null => auth.sessionError?.() ?? null;
+
+  const gateState = createMemo<AuthGateState>(() => {
+    const current = auth.session();
+    if (current) return "signed_in";
+    if (current === null) return "signed_out";
+    return errorReason() !== null ? "unavailable" : "loading";
   });
 
+  createEffect(gateState, (state) => {
+    if (state === "signed_out") redirectToLogin();
+  });
+
+  async function retry() {
+    if (retrying()) return;
+    setRetrying(true);
+    try {
+      await auth.refresh?.();
+    } finally {
+      setRetrying(false);
+    }
+  }
+
   return (
-    <Show
-      when={session()}
-      fallback={
+    <Switch>
+      <Match when={gateState() === "signed_in"}>{props.children}</Match>
+      <Match when={gateState() === "unavailable"}>
+        <div class="page-frame flex flex-col items-start gap-4 py-10">
+          <Notice tone="danger" alert class="max-w-prose">
+            {SESSION_OUTAGE_COPY[errorReason() ?? "server"]}
+          </Notice>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={retrying()}
+            aria-busy={retrying() ? "true" : undefined}
+            onClick={() => void retry()}
+          >
+            {retrying() ? "Checking…" : "Try again"}
+          </Button>
+        </div>
+      </Match>
+      <Match when={true}>
         <div class="page-frame py-10">
           <Loading label="Checking session…" />
         </div>
-      }
-    >
-      {props.children}
-    </Show>
+      </Match>
+    </Switch>
   );
 }
 

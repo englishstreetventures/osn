@@ -3,16 +3,20 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   AuthExpiredError,
+  clearAccountSelection,
   clearAuthError,
   createAuthFetch,
   fetchSession,
   isAuthExpired,
+  onAuthExpired,
+  probeSession,
   readAuthError,
   resumeSession,
   signInUrl,
   signOut,
   startCreateAccount,
   startSignIn,
+  wantsAccountSelection,
   type RpAuthConfig,
 } from "../src/index";
 
@@ -396,5 +400,78 @@ describe("readAuthError / clearAuthError", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe("probeSession", () => {
+  it("distinguishes signed_in, signed_out, and transient outage reasons", async () => {
+    expect(await probeSession(config({ fetch: stubFetch(json(SIGNED_IN)).fetch }))).toEqual({
+      status: "signed_in",
+      session: {
+        osnProfileId: "usr_organiser",
+        email: "organiser@example.test",
+        handle: "organiser",
+        displayName: "Test Organiser",
+        avatarUrl: "https://cdn.test.invalid/a.png",
+        expiresAt: "2026-08-03T00:00:00.000Z",
+      },
+    });
+    expect(
+      await probeSession(config({ fetch: stubFetch(json({ signedIn: false })).fetch })),
+    ).toEqual({ status: "signed_out" });
+    expect(
+      await probeSession(config({ fetch: stubFetch(json({ error: "unauth" }, 401)).fetch })),
+    ).toEqual({ status: "signed_out" });
+    expect(
+      await probeSession(config({ fetch: stubFetch(json({ error: "slow" }, 429)).fetch })),
+    ).toEqual({ status: "unavailable", reason: "rate_limited" });
+    expect(
+      await probeSession(config({ fetch: stubFetch(json({ error: "boom" }, 503)).fetch })),
+    ).toEqual({ status: "unavailable", reason: "server" });
+    const offline = (() => Promise.reject(new TypeError("offline"))) as unknown as typeof fetch;
+    expect(await probeSession(config({ fetch: offline }))).toEqual({
+      status: "unavailable",
+      reason: "network",
+    });
+  });
+});
+
+describe("account selection after signOut & onAuthExpired", () => {
+  it("marks account selection on signOut and clears it once a live session is probed", async () => {
+    const map = new Map<string, string>();
+    vi.stubGlobal("window", {
+      sessionStorage: {
+        getItem: (k: string) => map.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          map.set(k, v);
+        },
+        removeItem: (k: string) => {
+          map.delete(k);
+        },
+      },
+    });
+    try {
+      clearAccountSelection();
+      expect(wantsAccountSelection()).toBe(false);
+      await signOut(config({ fetch: stubFetch(json({ ok: true })).fetch }));
+      expect(wantsAccountSelection()).toBe(true);
+      await probeSession(config({ fetch: stubFetch(json(SIGNED_IN)).fetch }));
+      expect(wantsAccountSelection()).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("notifies onAuthExpired listeners subscribed to the same config on 401", async () => {
+    const stub = stubFetch(json({ error: "unauthorized" }, 401));
+    const cfg = config({ fetch: stub.fetch });
+    const fired = vi.fn();
+    const unsub = onAuthExpired(cfg, fired);
+    const authFetch = createAuthFetch(cfg);
+    await expect(authFetch(`${API_BASE}/api/events`)).rejects.toThrow(AuthExpiredError);
+    expect(fired).toHaveBeenCalledTimes(1);
+    unsub();
+    await expect(authFetch(`${API_BASE}/api/events`)).rejects.toThrow(AuthExpiredError);
+    expect(fired).toHaveBeenCalledTimes(1);
   });
 });

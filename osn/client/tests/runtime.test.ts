@@ -47,12 +47,14 @@ interface StoredAccount {
   readonly hasSession: boolean;
   readonly activeProfileId: string;
   readonly signInId?: string;
+  readonly sessionEpoch?: string;
 }
 
 const storedFor = (active: string) => ({
   hasSession: true,
   activeProfileId: active,
   signInId: expect.any(String),
+  sessionEpoch: expect.any(String),
 });
 
 function json(status: number, body: unknown = {}): Response {

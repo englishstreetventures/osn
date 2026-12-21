@@ -6,15 +6,19 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 let mockSession: () => { profile: { id: string } } | null | undefined = () => ({
   profile: { id: "p1" },
 });
+let mockSessionError: () => "network" | "server" | "rate_limited" | null = () => null;
+const mockRefresh = vi.fn().mockResolvedValue(undefined);
 
 vi.mock("@shared/rp-auth/solid", () => {
   return {
     AuthProvider: (props: any) => props.children,
     useAuth: () => ({
       session: () => mockSession(),
+      sessionError: () => mockSessionError(),
       activeProfileId: () => "p-vendor",
       authFetch: vi.fn(),
       logout: vi.fn(),
+      refresh: mockRefresh,
     }),
   };
 });
@@ -648,6 +652,27 @@ describe("VendorApp", () => {
         undefined,
         "2.e2",
       ]);
+    });
+  });
+
+  describe("session outage handling", () => {
+    afterEach(() => {
+      mockSession = () => ({ profile: { id: "p1" } });
+      mockSessionError = () => null;
+      mockRefresh.mockReset().mockResolvedValue(undefined);
+    });
+
+    it("shows a retryable outage message instead of redirecting to login on transient 5xx/network failure", async () => {
+      mockSession = () => undefined;
+      mockSessionError = () => "server";
+
+      render(() => <VendorApp />);
+
+      expect(screen.getByRole("alert").textContent).toMatch(/temporarily unavailable/i);
+      expect(redirectToLogin).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      await waitFor(() => expect(mockRefresh).toHaveBeenCalledTimes(1));
     });
   });
 });

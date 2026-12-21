@@ -54,6 +54,7 @@ function advance(ms: number) {
 }
 
 beforeEach(() => {
+  sessionStorage.clear();
   marker = null;
   at("");
   auth.startSignIn.mockClear();
@@ -63,6 +64,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  sessionStorage.clear();
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -95,6 +97,15 @@ describe("SignInPanel", () => {
     expect(auth.startSignIn).toHaveBeenCalledTimes(1);
     expect(returnedTo()).toBe("/");
     expect(auth.startSignIn.mock.calls[0]).toHaveLength(2);
+  });
+
+  it("passes prompt=select_account after explicit sign-out so the user can switch accounts", () => {
+    render(() => (
+      <SignInPanel apiBase={API} auth={{ ...auth, wantsAccountSelection: () => true }} />
+    ));
+    fireEvent.click(screen.getByRole("button", { name: /musubi/i }));
+    expect(auth.startSignIn).toHaveBeenCalledTimes(1);
+    expect(auth.startSignIn.mock.calls[0]?.[2]).toEqual({ prompt: "select_account" });
   });
 
   it("leaves account creation to the issuer instead of offering a second door", () => {

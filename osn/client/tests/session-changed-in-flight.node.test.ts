@@ -824,3 +824,46 @@ it.effect("T23: the retry's answer does not reach the caller once B was set whil
     expect(outcome(yield* Fiber.join(sending))).toBe("AuthExpiredError");
   }).pipe(Effect.provide(layer())),
 );
+
+it.effect("T24: another tab re-authenticating as the same profile keeps this tab signed in", () => {
+  const shared = createEphemeralStorage();
+  return Effect.gen(function* () {
+    const auth = yield* OsnAuth;
+    const tab2 = yield* otherTab(shared);
+    yield* auth.setSession(liveA());
+    const before = (yield* stored())?.signInId;
+
+    yield* tab2.setSession(liveA());
+    yield* auth.checkStoredAccount();
+
+    expect((yield* stored())?.signInId).toBe(before);
+    expect(yield* auth.getActiveProfile()).toBe(A);
+    expect(changes).toEqual([]);
+  }).pipe(Effect.provide(layer(shared)));
+});
+
+it.effect(
+  "T25: an in-flight invalid_grant after another tab re-authenticated as the same profile does not wipe storage or sign either tab out",
+  () => {
+    const shared = createEphemeralStorage();
+    return Effect.gen(function* () {
+      const g = gate();
+      serve({ "/token": [after(g, refused)] });
+      const auth = yield* OsnAuth;
+      const tab2 = yield* otherTab(shared);
+      yield* auth.setSession(expiredA());
+      const before = (yield* stored())?.signInId;
+
+      const renewing = yield* Effect.forkChild(Effect.result(auth.refreshSession()));
+      yield* g.reached;
+      yield* tab2.setSession(liveA());
+      g.open();
+
+      expect(outcome(yield* Fiber.join(renewing))).toBe("TokenRefreshError");
+      expect(yield* stored()).toMatchObject({ activeProfileId: A, signInId: before });
+      expect(yield* auth.getActiveProfile()).toBe(A);
+      expect(yield* tab2.getActiveProfile()).toBe(A);
+      expect(changes).toEqual([]);
+    }).pipe(Effect.provide(layer(shared)));
+  },
+);

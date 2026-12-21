@@ -7,20 +7,26 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const authFetchMock = vi.fn();
 const logoutMock = vi.fn().mockResolvedValue(undefined);
+const refreshMock = vi.fn().mockResolvedValue(undefined);
+let sessionOverride: (() => unknown) | null = null;
+let sessionErrorOverride: (() => "network" | "server" | "rate_limited" | null) | null = null;
 
 vi.mock("@shared/rp-auth/solid", async () => {
   const { createContext, useContext } = await import("solid-js");
+  const defaultSession = {
+    osnProfileId: "usr_owner",
+    displayName: "Alex Host",
+    handle: "alex",
+    email: null,
+    avatarUrl: null,
+    expiresAt: "2099-01-01T00:00:00Z",
+  };
   const base = {
     authFetch: (...args: unknown[]) => authFetchMock(...args),
     logout: (...args: unknown[]) => logoutMock(...args),
-    session: () => ({
-      osnProfileId: "usr_owner",
-      displayName: "Alex Host",
-      handle: "alex",
-      email: null,
-      avatarUrl: null,
-      expiresAt: "2099-01-01T00:00:00Z",
-    }),
+    refresh: (...args: unknown[]) => refreshMock(...args),
+    session: () => (sessionOverride ? sessionOverride() : defaultSession),
+    sessionError: () => (sessionErrorOverride ? sessionErrorOverride() : null),
   };
   const AuthContext = createContext<typeof base | null>(null);
   return {
@@ -2373,6 +2379,28 @@ describe("OrganiserApp Dashboard", () => {
       newer.answer(listResponse(wedding("gold")));
       await landed();
       expect(listCalls()).toBe(3);
+    });
+  });
+
+  describe("session outage handling", () => {
+    afterEach(() => {
+      sessionOverride = null;
+      sessionErrorOverride = null;
+      refreshMock.mockReset().mockResolvedValue(undefined);
+    });
+
+    it("shows a retryable outage notice instead of redirecting to login on transient session probe failure", async () => {
+      redirectSpy.mockClear();
+      sessionOverride = () => undefined;
+      sessionErrorOverride = () => "network";
+
+      render(() => <OrganiserApp />);
+
+      expect(screen.getByRole("alert").textContent).toMatch(/couldn't reach cire/i);
+      expect(redirectSpy).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      await waitFor(() => expect(refreshMock).toHaveBeenCalledTimes(1));
     });
   });
 });
