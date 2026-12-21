@@ -15,6 +15,23 @@ import { Textarea } from "../../src/ui/textarea";
 const BASE =
   "base:border-ui-hairline-strong base:bg-ui-ground base:text-ui-ink base:ring-offset-ui-ground base:placeholder:text-ui-ink-secondary base:w-full base:rounded-ui-field base:border base:focus-visible:ring-ui-focus base:focus-visible:outline-none base:focus-visible:ring-2 base:focus-visible:ring-offset-2 base:aria-[invalid=true]:border-ui-danger base:disabled:cursor-not-allowed base:disabled:opacity-50";
 
+const CLEAR =
+  "base:[&::-webkit-search-cancel-button]:appearance-none " +
+  "base:[&::-webkit-search-cancel-button]:size-[1em] " +
+  "base:[&::-webkit-search-cancel-button]:[mask:url(data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%2016%2016%27%3E%3Cpath%20d=%27M4%204l8%208M12%204l-8%208%27%20stroke=%27%23000%27%20stroke-width=%271.5%27%20stroke-linecap=%27round%27/%3E%3C/svg%3E)_center/contain_no-repeat] " +
+  "base:[&::-webkit-search-cancel-button:hover]:bg-ui-ink " +
+  "base:[&::-webkit-search-cancel-button]:transition-[background-color] " +
+  "base:[&::-webkit-search-cancel-button]:duration-[var(--dur-fast,var(--ui-dur-fast))] " +
+  "base:[&::-webkit-search-cancel-button]:ease-(--ui-ease-out) " +
+  "base:motion-reduce:[&::-webkit-search-cancel-button]:transition-none " +
+  "base:forced-colors:[&::-webkit-search-cancel-button]:forced-color-adjust-none " +
+  "base:forced-colors:[&::-webkit-search-cancel-button]:bg-[CanvasText] " +
+  "base:forced-colors:[&::-webkit-search-cancel-button:hover]:bg-[CanvasText] " +
+  "base:[&::-webkit-search-cancel-button]:bg-ui-ink-secondary";
+
+const withClear = (expected: string, extra: string | null) =>
+  extra ? expected.replace(new RegExp(` ${extra}$`), ` ${CLEAR} ${extra}`) : `${expected} ${CLEAR}`;
+
 const BEFORE: [ControlSize | null, ControlFace | null, string | null, string][] = [
   [null, null, null, BASE + " base:px-3 base:py-2 base:text-ui-base "],
   [null, null, "w-40", BASE + " base:px-3 base:py-2 base:text-ui-base  w-40"],
@@ -154,13 +171,15 @@ const RENDERED: ["Input" | "Textarea", ControlSize | null, string | null, string
 ];
 
 describe("with no fill", () => {
-  it("returns every string the apps had", () => {
+  it("returns every string the apps had, with the search clear button's classes", () => {
     for (const [size, face, extra, expected] of BEFORE) {
-      expect(controlClass(size ?? undefined, extra ?? undefined, face ?? undefined)).toBe(expected);
+      expect(controlClass(size ?? undefined, extra ?? undefined, face ?? undefined)).toBe(
+        withClear(expected, extra),
+      );
     }
   });
 
-  it("renders Input and Textarea with the classes they had", () => {
+  it("renders Input with the classes it had and the clear button's, and Textarea with the classes it had", () => {
     for (const [kind, size, option, expected] of RENDERED) {
       const { container, unmount } = render(() =>
         kind === "Input" ? (
@@ -169,7 +188,9 @@ describe("with no fill", () => {
           <Textarea size={size ?? undefined} resize={option === "none" ? "none" : undefined} />
         ),
       );
-      expect(container.firstElementChild!.className).toBe(expected);
+      expect(container.firstElementChild!.className).toBe(
+        kind === "Input" ? withClear(expected, null) : expected,
+      );
       unmount();
     }
   });

@@ -6,6 +6,7 @@ import { page, userEvent } from "vitest/browser";
 import type { ControlFill, ControlSize } from "../src/ui/control";
 import { Input } from "../src/ui/input";
 import { ProfileHandleInput, type ProfileHandleInputProps } from "../src/ui/profile-handle-input";
+import { cancelButton } from "./test-support/cancel-button";
 import { emulateMedia, frames, rootEasing, rootMs, watchTransitions } from "./test-support/motion";
 
 import "./test-support/tailwind.css";
@@ -446,5 +447,24 @@ describe("a press on the box", () => {
     input.addEventListener("blur", () => blurs++);
     await userEvent.click(at);
     expect([document.activeElement === input, blurs]).toEqual([true, 0]);
+  });
+});
+
+describe("a search's clear button", () => {
+  it.each(FILLS)("draws as a plain search Input's, on %s", async (fill) => {
+    render(() => (
+      <>
+        <Handle fill={fill} type="search" initial="flora" aria-label="Handle" />
+        <Input fill={fill} type="search" value="flora" aria-label="Plain" />
+      </>
+    ));
+    const input = screen.getByRole("searchbox", { name: "Handle" });
+    const plain = screen.getByRole("searchbox", { name: "Plain" });
+    input.focus();
+    const handle = await cancelButton(input);
+    plain.focus();
+    const own = await cancelButton(plain);
+    expect(handle.style.appearance).toBe("none");
+    expect([handle.style, handle.width, handle.height]).toEqual([own.style, own.width, own.height]);
   });
 });

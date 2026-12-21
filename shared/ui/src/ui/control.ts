@@ -52,7 +52,7 @@ const SHUT =
 const GROUND_BODY =
   "base:border-ui-hairline-strong base:bg-ui-ground base:text-ui-ink base:ring-offset-ui-ground";
 
-// WARNING: profile-handle-input.tsx's MUTED.ground repeats this colour; change both together.
+// WARNING: profile-handle-input.tsx's MUTED.ground and CLEAR_REST.ground repeat this colour; change all three together.
 const GROUND_PLACEHOLDER = "base:placeholder:text-ui-ink-secondary";
 
 const GROUND_HEAD = `${GROUND_BODY} ${GROUND_PLACEHOLDER}`;
@@ -75,7 +75,7 @@ const GROUND_BOX =
 
 const INK_BODY = "base:border-ui-ink/55 base:bg-ui-ink/4.5 base:text-ui-ink";
 
-// WARNING: profile-handle-input.tsx's MUTED.ink repeats this colour; change both together.
+// WARNING: profile-handle-input.tsx's MUTED.ink and CLEAR_REST.ink repeat this colour; change all three together.
 const INK_PLACEHOLDER =
   "base:placeholder:text-[color:color-mix(in_oklab,var(--ui-ink-secondary),var(--ui-ink)_15%)]";
 
@@ -95,6 +95,24 @@ const INK_BOX =
   "base:has-[input:focus-visible]:outline-2 base:has-[input:focus-visible]:outline-offset-2 " +
   "base:has-[input:focus-visible]:outline-ui-focus " +
   `${INK_FADE} ${SHUT}`;
+
+const CLEAR =
+  "base:[&::-webkit-search-cancel-button]:appearance-none base:[&::-webkit-search-cancel-button]:size-[1em] " +
+  "base:[&::-webkit-search-cancel-button]:[mask:url(data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%2016%2016%27%3E%3Cpath%20d=%27M4%204l8%208M12%204l-8%208%27%20stroke=%27%23000%27%20stroke-width=%271.5%27%20stroke-linecap=%27round%27/%3E%3C/svg%3E)_center/contain_no-repeat] " +
+  "base:[&::-webkit-search-cancel-button:hover]:bg-ui-ink " +
+  "base:[&::-webkit-search-cancel-button]:transition-[background-color] " +
+  "base:[&::-webkit-search-cancel-button]:duration-[var(--dur-fast,var(--ui-dur-fast))] " +
+  "base:[&::-webkit-search-cancel-button]:ease-(--ui-ease-out) " +
+  "base:motion-reduce:[&::-webkit-search-cancel-button]:transition-none " +
+  "base:forced-colors:[&::-webkit-search-cancel-button]:forced-color-adjust-none " +
+  "base:forced-colors:[&::-webkit-search-cancel-button]:bg-[CanvasText] " +
+  "base:forced-colors:[&::-webkit-search-cancel-button:hover]:bg-[CanvasText]";
+
+// WARNING: GROUND_PLACEHOLDER and INK_PLACEHOLDER hold these colours; change them together.
+const CLEAR_REST = {
+  ground: "base:[&::-webkit-search-cancel-button]:bg-ui-ink-secondary",
+  ink: "base:[&::-webkit-search-cancel-button]:bg-[color:color-mix(in_oklab,var(--ui-ink-secondary),var(--ui-ink)_15%)]",
+} satisfies Readonly<Record<ControlFill, string>>;
 
 interface FillParts {
   readonly head: string;
@@ -242,6 +260,11 @@ export function composeControl(
  * The caller's string goes last so a call site can still override — every class
  * above is `base:`-prefixed and therefore zero-specificity, so ordering in the
  * generated stylesheet is what decides, and later wins.
+ *
+ * A search input drawn with it gets the browser's clear button redrawn: an "×"
+ * at the field's type size, in the placeholder's colour at rest and the text's
+ * under the pointer, and the system text colour in a forced-colours theme. The
+ * browser still decides when the button shows.
  */
 export function controlClass(
   size: ControlSize | undefined,
@@ -249,7 +272,7 @@ export function controlClass(
   face?: ControlFace,
   fill?: ControlFill,
 ): string {
-  return `${composeControl(size, face, fill)}${extra ? ` ${extra}` : ""}`;
+  return joined(composeControl(size, face, fill), CLEAR, CLEAR_REST[fill ?? "ground"], extra);
 }
 
 /**
@@ -293,7 +316,8 @@ export function controlBoxClass(
  * padding or outline of its own, the box's full height and whatever width the
  * row leaves, its font, letter-spacing and colour taken from the box. It keeps
  * the fill's placeholder colour and the face's classes, which act on the value
- * and the placeholder inside it. A browser that cannot read `:has()`, and so
+ * and the placeholder inside it, and the search clear button
+ * {@link controlClass} draws. A browser that cannot read `:has()`, and so
  * draws no focus on the box, draws the house outline on the input instead.
  */
 export function controlInnerClass(fill?: ControlFill, face?: ControlFace): string {
@@ -305,6 +329,8 @@ export function controlInnerClass(fill?: ControlFill, face?: ControlFace): strin
     "base:[font:inherit] base:[letter-spacing:inherit] base:text-inherit",
     "base:disabled:cursor-not-allowed",
     CONTROL_FILL[fill ?? "ground"].placeholder,
+    CLEAR,
+    CLEAR_REST[fill ?? "ground"],
     CONTROL_FACE[face ?? "text"].face,
   );
 }
