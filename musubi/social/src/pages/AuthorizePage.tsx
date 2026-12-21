@@ -831,7 +831,7 @@ function SignInLoading(props: { mode: "register" | "signIn" }) {
           { label: 3.5, hint: "You must be 13 or older to create an account." },
           { label: 3.5, hint: undefined },
         ]
-      : [{ label: 3.5, hint: undefined }];
+      : [{ label: 3.5, hint: "Scheduled for deletion? Sign in with your email address." }];
   return (
     <div aria-busy="true">
       <div class="flex items-center justify-between gap-3">
