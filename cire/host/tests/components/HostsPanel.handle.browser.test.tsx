@@ -116,16 +116,17 @@ function rgb(colors: string[]): [number, number, number] {
   return [r!, g!, b!];
 }
 
+function luminance(channels: [number, number, number]) {
+  const [lr, lg, lb] = channels.map((c) => {
+    const v = c / 255;
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * lr! + 0.7152 * lg! + 0.0722 * lb!;
+}
+
 function contrast(a: [number, number, number], b: [number, number, number]) {
-  const luminance = ([r, g, b]: [number, number, number]) => {
-    const [lr, lg, lb] = [r, g, b].map((c) => {
-      const v = c / 255;
-      return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-    });
-    return 0.2126 * lr! + 0.7152 * lg! + 0.0722 * lb!;
-  };
-  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-  return (hi! + 0.05) / (lo! + 0.05);
+  const [la, lb] = [luminance(a), luminance(b)];
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
 }
 
 function probed(property: "transitionDuration" | "transitionTimingFunction", value: string) {
