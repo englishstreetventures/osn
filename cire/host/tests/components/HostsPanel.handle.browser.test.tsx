@@ -2,7 +2,7 @@ import { eyebrowClass } from "@cire/ui/eyebrow";
 import { Input } from "@shared/ui/ui/input";
 import { cleanup, render, screen } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { commands, userEvent } from "vitest/browser";
+import { commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
@@ -246,6 +246,7 @@ describe("the add-host suggestion list", () => {
   it.each(RAMPS)(
     "floats on the raised surface under an eyebrow, and rings the keyboard's row at 3:1 or more, %s",
     async (ramp) => {
+      await page.viewport(1280, 900);
       const { input } = await renderPanel(ramp, CONNECTIONS);
       await userEvent.click(screen.getByRole("textbox", { name: "Before" }));
       await userEvent.tab();
@@ -290,6 +291,10 @@ describe("the add-host suggestion list", () => {
       const washed = rgb([panelStyle.backgroundColor, row.backgroundColor]);
       const ring = rgb([row.outlineColor]);
       expect(Math.min(contrast(ring, ground), contrast(ring, washed))).toBeGreaterThanOrEqual(3);
+      input.scrollIntoView({ block: "start" });
+      await page.screenshot({
+        path: `__screenshots__/HostsPanel.handle.browser.test.tsx/suggestions-keyboard-${ramp}.png`,
+      });
     },
   );
 

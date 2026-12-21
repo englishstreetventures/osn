@@ -1,5 +1,6 @@
 import Button from "@cire/ui/button";
 import { cardClass } from "@cire/ui/card";
+import { eyebrowClass } from "@cire/ui/eyebrow";
 import Skeleton from "@cire/ui/skeleton";
 import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
@@ -264,6 +265,7 @@ export default function HostsPanel(props: HostsPanelProps) {
 
   const [suggestions, setSuggestions] = createSignal<HandleSuggestion[]>([]);
   const [open, setOpen] = createSignal(false);
+  const [pointerActive, setPointerActive] = createSignal(false);
   const [activeIdx, setActiveIdx] = createSignal(-1);
   const [browsingConnections, setBrowsingConnections] = createSignal(false);
   let debounceTimer: ReturnType<typeof setTimeout> | undefined;
@@ -351,6 +353,7 @@ export default function HostsPanel(props: HostsPanelProps) {
   }
 
   function onHandleKeyDown(e: KeyboardEvent) {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") setPointerActive(false);
     if (!open() || suggestions().length === 0) {
       if (e.key === "ArrowDown" && suggestions().length > 0) {
         e.preventDefault();
@@ -851,9 +854,11 @@ export default function HostsPanel(props: HostsPanelProps) {
                     disabled={adding()}
                   />
                   <Show when={open() && suggestions().length > 0}>
-                    <div class="border-border bg-bg absolute top-full right-0 left-0 z-10 mt-1 overflow-hidden rounded-md border shadow-(--elev-2)">
+                    <div class="border-border bg-surface-raised absolute top-full right-0 left-0 z-10 mt-1 overflow-hidden rounded-md border shadow-(--elev-2)">
                       <Show when={browsingConnections()}>
-                        <p class="border-border text-text-muted font-body text-ui-xs tracking-ui-wider border-b px-3 py-2 uppercase">
+                        <p
+                          class={`${eyebrowClass({ tone: "muted" })} border-border border-b px-3 py-2`}
+                        >
                           From your OSN connections
                         </p>
                       </Show>
@@ -864,7 +869,7 @@ export default function HostsPanel(props: HostsPanelProps) {
                         aria-label={
                           browsingConnections() ? "Your OSN connections" : "Matching OSN profiles"
                         }
-                        class="max-h-60 overflow-auto"
+                        class="max-h-60 overflow-auto p-1.5"
                       >
                         <For each={suggestions()}>
                           {(s, i) => (
@@ -877,11 +882,16 @@ export default function HostsPanel(props: HostsPanelProps) {
                                 e.preventDefault();
                                 pick(s);
                               }}
-                              onMouseEnter={() => setActiveIdx(i())}
+                              onMouseEnter={() => {
+                                setPointerActive(true);
+                                setActiveIdx(i());
+                              }}
                               class={[
-                                "flex cursor-pointer flex-col gap-0.5 px-3 py-2 text-left",
+                                "transition-ui-colors flex cursor-pointer flex-col gap-0.5 rounded-sm px-3 py-2 text-left duration-(--dur-fast) ease-(--ease-out)",
                                 {
-                                  "bg-surface": activeIdx() === i(),
+                                  "bg-gold/10": activeIdx() === i(),
+                                  "outline-ui-focus outline-2 -outline-offset-2 outline-solid":
+                                    activeIdx() === i() && !pointerActive(),
                                 },
                               ]}
                             >
