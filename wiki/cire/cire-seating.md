@@ -429,11 +429,11 @@ read is `Cache-Control: no-store`.
   exactly those guests sit there, each at that chair (`null` matching no
   chair or one past the capacity), else 409 `seating_changed`, charged,
   writing nothing. The portal's delete dialog sends the guests it showed. A
-  body with `ifEmpty` is a 400, and so is a body that cannot be read. A
-  request may add `?expect=1` to say it carries such a body: with that flag
-  and no body, it is a 400, so a body lost on the way never turns a guarded
-  delete into a cascade. A delete with neither body nor flag cascades, as an
-  older portal's does.
+  body with `ifEmpty` is a 400, and so is a body that cannot be read. The
+  portal adds `?expect=1` to say it sent such a body: with that flag and no
+  body, it is a 400, so a body lost on the way never turns a guarded delete
+  into a cascade. A delete with neither body nor flag cascades, as an older
+  portal's does.
 - **The daily copy ceiling** bounds the day: a wedding copies at most 3,000
   tables and seats into new plans per UTC day (`MAX_COPIED_ROWS_PER_DAY` in
   `cire/api/src/schemas/seating.ts`), counted in `seating_copy_budget` and
@@ -777,17 +777,16 @@ takes focus.
   back, with its name, kind, chair count and side split, place, turn and
   place in the order, and seats
   its guests again (withdrawn guests stay out); the status line names any
-  guest who could not sit there again. Its redo unseats those guests in one
-  seats batch guarded by their chairs, then deletes with `ifEmpty=1`. If
-  that delete fails for any reason, a second seats batch, guarded by the
-  chairs the first cleared, puts the guests back. Then: if someone sat there
-  since, the table stays, the step drops out of the history, and the status
-  line says "Couldn't redo: Table 4 has guests now, so it stays."; on the
-  day's limit or too many writes at once, the step stays in the history and
-  the status line gives that refusal's words; on any other failure the chart
-  reloads. If the put-back is refused too, the chart reloads and the status
-  line says "Couldn't redo: Deleted Table 4; the seating chart is up to date
-  again.", never that nothing was saved. The rules are
+  guest who could not sit there again. Its redo is one delete that names
+  the guests the undo seated, at their chairs (`?expect=1` and the body), so
+  it lands only while exactly they sit there; a table put back with nobody,
+  or by an older API that answers no `notReseated`, is redone with
+  `ifEmpty=1`. A refused redo writes nothing: if someone else sits there
+  now, the table stays, the step drops out of the history, and the status
+  line says "Couldn't redo: Table 4 has guests now, so it stays." or, when
+  the guests there changed, reloads the chart; on the day's limit or too
+  many writes at once, the step stays in the history and the status line
+  gives that refusal's words. The rules are
   `cire/host/src/lib/seating-arrange.ts` and
   `seating-arrange-controller.ts`; the look is `cire/host/DESIGN.md` §The
   floor plan.
