@@ -242,10 +242,10 @@ rest at 3:1 and unwaived (§Choices).
 - **Mobile input exception** — form controls (`input`, `select`, `textarea`)
   render at **16px** below 768px (app-scoped rule in `App.css`), and so does
   the box `@shared/ui`'s `ProfileHandleInput` draws, so its "@" stays the
-  typed text's size on a phone. Mobile Safari
-  zooms the page when a focused control is under 16px; this is the one
-  sanctioned deviation from the four-size scale. Never fix the zoom with
-  `maximum-scale` — that breaks accessibility zoom.
+  typed text's size on a phone. Mobile Safari zooms the page when a focused
+  control is under 16px; this is the one sanctioned deviation from the
+  four-size scale. Never fix the zoom with `maximum-scale` — that breaks
+  accessibility zoom.
 - **Shared parts** — the contract has seven steps where the app has four.
   Musubi maps the four where they belong, puts `--ui-text-md` on the title
   step beside `--ui-text-base` (the size shared titles ask for), and fills the
@@ -528,16 +528,17 @@ same utility each cire app defines. Never `transition-colors` or
 focus mark arrives late. `@shared/ui`'s `ProfileHandleInput` — every handle
 field (§Form fields) and both search fields — fades its "@" from the
 placeholder ink to the text ink as the first character lands, and back when
-the field empties, over `--ui-dur-fast` on `--ui-ease-out`; under reduced
-motion it turns at once. The clear "×" in a search field takes the text ink
-under the pointer on the same fade, and at once under reduced motion. A loading placeholder is `@shared/ui`'s `Skeleton`
-(§Empty states and failed loads), which pulses in opacity and stands still
-under reduced motion. What replaces it arrives at once, with no fade, and so
-do an error line and a step that replaces another (a sign-in step, the
-authenticator's setup, a step-up's code, a step of the account's deletion): a
-fade would only hold back what the
-reader is waiting for, and the jump in height it leaves could be bridged only
-by spatial motion.
+the field empties, over `--ui-dur-fast` (120ms) on `--ui-ease-out`; under
+reduced motion it turns at once. The clear "×" in a search field takes the
+text ink under the pointer on the same 120ms fade on `--ui-ease-out`, and at
+once under reduced motion: the owner's choice, so the "×" moves as the "@"
+does (#2930, comment 7904280877). A loading placeholder is `@shared/ui`'s
+`Skeleton` (§Empty states and failed loads), which pulses in opacity and
+stands still under reduced motion. What replaces it arrives at once, with no
+fade, and so do an error line and a step that replaces another (a sign-in
+step, the authenticator's setup, a step-up's code, a step of the account's
+deletion): a fade would only hold back what the reader is waiting for, and the
+jump in height it leaves could be bridged only by spatial motion.
 
 On the emailed-link page (`/verify/:requestId`) the loaded shape is the whole
 card, so the placeholder is one `Skeleton` standing for a card
@@ -1721,15 +1722,23 @@ A field that asks for a handle is `@shared/ui`'s `UsernameInput` in the
 `Field`, which draws `ProfileHandleInput`: an `aria-hidden` "@" inside the
 field's box at its left padding, right against the typed text, in the
 placeholder's secondary ink while the field is empty and the text ink once it
-holds a character (a colour fade, §Motion). One part draws every handle field,
-so the "@" cannot drift between them.
+holds a character (a colour fade, §Motion). One part draws every handle field
+— the create-organisation dialog's Handle, the deletion flow's "Your handle",
+and the auth views' Handle — so the "@" cannot drift between them. The value
+never carries the "@". The create-organisation Handle keeps its placeholder
+"my_org" (shown beside the muted "@"), lowercases what is typed and drops
+every character a handle cannot hold, and passes no `status`, since the
+dialog checks nothing before Create; it sets `autocomplete="off"`, because the
+handle names an organisation, not the reader's own account.
 
 The two search fields take a name or a handle, so they draw the same "@":
 the rail's combobox (`GlobalSearch`) and `/search`'s field (`SearchPage`) are
 `ProfileHandleInput` with `type="search"`, the placeholder "name or handle",
-and the visually hidden label "Search people and organisations". A typed or
-pasted leading "@" is dropped before the search runs (`normaliseQuery` in
-`lib/search.ts`), so "@alice" finds the same people as "alice".
+and the visually hidden label "Search people and organisations". Each drops a
+typed or pasted leading "@" (or several) from its value as it lands
+(`stripLeadingAt` in `lib/search.ts`), keeping the caret on the same
+character, so "@alice" shows as "alice" beside the one drawn "@" and searches
+as "alice".
 
 A search field's clear "×" is the one `@shared/ui` draws for
 `type="search"` (`controlSearchClearClass`), not the browser's: at the field's
@@ -1740,8 +1749,8 @@ that holds text; in Safari, whenever it holds text; Firefox draws none. A
 press clears the field, which closes the rail's panel; Escape still clears
 from the keyboard.
 
-Uses in the app: the create-organisation dialog (Handle, with its hint; Name;
-Description) and the edit dialog (Name, Description); the deletion flow's
+Uses in the app: the create-organisation dialog (Handle, `UsernameInput`
+with its hint; Name; Description) and the edit dialog (Name, Description); the deletion flow's
 "Your handle" (`UsernameInput`, with its hint "Type alice to confirm.") and
 "New owner" (a `Select`); in the auth views, every form field but those
 above.
