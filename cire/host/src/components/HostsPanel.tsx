@@ -352,10 +352,10 @@ export default function HostsPanel(props: HostsPanelProps) {
     closeSuggestions();
   }
 
-  createEffect(activeIdx, (i) => {
-    if (i < 0 || untrack(pointerActive)) return;
+  function moveTo(i: number) {
+    setActiveIdx(i);
     document.getElementById(optionId(i))?.scrollIntoView({ block: "nearest" });
-  });
+  }
 
   function onHandleKeyDown(e: KeyboardEvent) {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") setPointerActive(false);
@@ -371,11 +371,11 @@ export default function HostsPanel(props: HostsPanelProps) {
     switch (e.key) {
       case "ArrowDown":
         e.preventDefault();
-        setActiveIdx((i) => (i >= last ? 0 : i + 1));
+        moveTo(activeIdx() >= last ? 0 : activeIdx() + 1);
         break;
       case "ArrowUp":
         e.preventDefault();
-        setActiveIdx((i) => (i <= 0 ? last : i - 1));
+        moveTo(activeIdx() <= 0 ? last : activeIdx() - 1);
         break;
       case "Enter": {
         const i = activeIdx();
@@ -887,7 +887,6 @@ export default function HostsPanel(props: HostsPanelProps) {
                                 pick(s);
                               }}
                               onPointerMove={() => {
-                                if (pointerActive() && activeIdx() === i()) return;
                                 setPointerActive(true);
                                 setActiveIdx(i());
                               }}

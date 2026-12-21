@@ -384,8 +384,10 @@ describe("the add-host suggestion list", () => {
     await userEvent.click(screen.getByRole("textbox", { name: "Before" }));
     await userEvent.tab();
     await screen.findByRole("listbox", { name: "Your OSN connections" });
-    const [, second] = screen.getAllByRole("option");
+    const [first, second] = screen.getAllByRole("option");
+    await userEvent.hover(first!);
     await userEvent.hover(second!);
+    expect(second!.getAttribute("aria-selected")).toBe("true");
     expect(getComputedStyle(second!).outlineStyle).toBe("none");
     await userEvent.hover(screen.getByRole("textbox", { name: "Before" }));
     expect(second!.getAttribute("aria-selected")).toBe("true");
@@ -405,7 +407,9 @@ describe("the add-host suggestion list", () => {
     const list = await screen.findByRole("listbox", { name: "Your OSN connections" });
     const rows = screen.getAllByRole("option");
     await userEvent.hover(rows[0]!);
-    for (let n = 0; n < 7; n++) await userEvent.keyboard("{ArrowDown}");
+    await userEvent.keyboard("{ArrowDown}");
+    expect(list.scrollTop).toBe(0);
+    for (let n = 1; n < 7; n++) await userEvent.keyboard("{ArrowDown}");
     await frames(2);
     const last = rows[7]!;
     expect(last.getAttribute("aria-selected")).toBe("true");
@@ -414,5 +418,9 @@ describe("the add-host suggestion list", () => {
     const [view, row] = [list.getBoundingClientRect(), last.getBoundingClientRect()];
     expect(row.top).toBeGreaterThanOrEqual(view.top);
     expect(row.bottom).toBeLessThanOrEqual(view.bottom + 0.5);
+
+    await userEvent.keyboard("{ArrowDown}");
+    expect(rows[0]!.getAttribute("aria-selected")).toBe("true");
+    expect(list.scrollTop).toBe(0);
   });
 });
