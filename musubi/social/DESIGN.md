@@ -240,7 +240,9 @@ rest at 3:1 and unwaived (§Choices).
   `OtpInput`'s digits read `--ui-text-md`, which is also `--text-title`, so
   they are 14px from 768px and 16px below, as `Input` is.
 - **Mobile input exception** — form controls (`input`, `select`, `textarea`)
-  render at **16px** below 768px (app-scoped rule in `App.css`). Mobile Safari
+  render at **16px** below 768px (app-scoped rule in `App.css`), and so does
+  the box `@shared/ui`'s `ProfileHandleInput` draws, so its "@" stays the
+  typed text's size on a phone. Mobile Safari
   zooms the page when a focused control is under 16px; this is the one
   sanctioned deviation from the four-size scale. Never fix the zoom with
   `maximum-scale` — that breaks accessibility zoom.
@@ -523,10 +525,12 @@ behind an emailed link's Resend as it waits (below). The app draws no
 (`App.css`): Tailwind's `transition-colors` with `outline-color` left out, the
 same utility each cire app defines. Never `transition-colors` or
 `transition-all` on anything that takes focus: both fade the outline, so the
-focus mark arrives late. `@shared/ui`'s `UsernameInput` fades its "@" from
-the placeholder ink to the text ink as the first character lands, and back
-when the field empties, over `--ui-dur-fast` on `--ui-ease-out`; under reduced
-motion it turns at once. A loading placeholder is `@shared/ui`'s `Skeleton`
+focus mark arrives late. `@shared/ui`'s `ProfileHandleInput` — every handle
+field (§Form fields) and both search fields — fades its "@" from the
+placeholder ink to the text ink as the first character lands, and back when
+the field empties, over `--ui-dur-fast` on `--ui-ease-out`; under reduced
+motion it turns at once. The clear "×" in a search field takes the text ink
+under the pointer on the same fade, and at once under reduced motion. A loading placeholder is `@shared/ui`'s `Skeleton`
 (§Empty states and failed loads), which pulses in opacity and stands still
 under reduced motion. What replaces it arrives at once, with no fade, and so
 do an error line and a step that replaces another (a sign-in step, the
@@ -1298,8 +1302,9 @@ in a `.ts`, `.tsx` or `.css` file, and an `@media`, `@custom-variant` or
   `a[href]`, `button` and `summary` not set inline, Chromium at 390×844
   (`tools/e2e` `musubi-passkey`, `phoneTargets`).*
 - **Text fields** take `Input`'s own sizes, with no height class: the rail's
-  search is `md`, 36px. One exception: `/search`'s field keeps `h-11`, 44px
-  at every width. `Input`'s `touch` size, the only one that tall, steps from
+  search is `md`, a 36px box (`ProfileHandleInput`, whose input fills the box
+  inside its edge). One exception: `/search`'s box keeps `h-11`, 44px at every
+  width. `Input`'s `touch` size, the only one that tall, steps from
   46px to 44px at 640px, a width this file's one breakpoint does not use.
   Where the emailed-link confirm page asks for the number to be typed, its
   field is `Input` at `size="touch"`: 46px with 16px type below 640px, 44px
@@ -1713,11 +1718,27 @@ default look (the control step, 14px, at 500, full ink, the words as written)
   (`osn/auth-ui/DESIGN.md` §4).
 
 A field that asks for a handle is `@shared/ui`'s `UsernameInput` in the
-`Field`: an `aria-hidden` "@" inside the field's box at its left padding,
-right against the typed text, in the placeholder's secondary ink while the
-field is empty and the text ink once it holds a character (a colour fade,
-§Motion). One part draws every handle field, so the "@" cannot drift between
-them.
+`Field`, which draws `ProfileHandleInput`: an `aria-hidden` "@" inside the
+field's box at its left padding, right against the typed text, in the
+placeholder's secondary ink while the field is empty and the text ink once it
+holds a character (a colour fade, §Motion). One part draws every handle field,
+so the "@" cannot drift between them.
+
+The two search fields take a name or a handle, so they draw the same "@":
+the rail's combobox (`GlobalSearch`) and `/search`'s field (`SearchPage`) are
+`ProfileHandleInput` with `type="search"`, the placeholder "name or handle",
+and the visually hidden label "Search people and organisations". A typed or
+pasted leading "@" is dropped before the search runs (`normaliseQuery` in
+`lib/search.ts`), so "@alice" finds the same people as "alice".
+
+A search field's clear "×" is the one `@shared/ui` draws for
+`type="search"` (`controlSearchClearClass`), not the browser's: at the field's
+type size, in the placeholder's secondary ink at rest and the text ink with
+the pointer on it (§Motion), `CanvasText` in a forced-colours theme. The
+browser decides when it shows — in Chromium, on a focused or hovered field
+that holds text; in Safari, whenever it holds text; Firefox draws none. A
+press clears the field, which closes the rail's panel; Escape still clears
+from the keyboard.
 
 Uses in the app: the create-organisation dialog (Handle, with its hint; Name;
 Description) and the edit dialog (Name, Description); the deletion flow's
@@ -1818,8 +1839,9 @@ the sign-in and create-account dialogs are named "Sign in to Musubi" and
 (§Responsive layout, Dialogs).
 
 Every control the views draw by hand takes Button's focus ring, not the base
-outline (§Focus). Every text field in the views is `@shared/ui`'s `Input` (or
-`UsernameInput`), so each draws `Input`'s `--input` edge.
+outline (§Focus). Every text field in the views is `@shared/ui`'s `Input` or
+`UsernameInput` (which draws `ProfileHandleInput`), so each draws `Input`'s
+`--input` edge.
 
 **Where each view mounts:**
 
