@@ -130,11 +130,6 @@ const move = (
   was: { tableId: was[0], seat: was[1] },
 });
 
-const putBack = [
-  move("cy", ["stb_back", 1], [null, null]),
-  move("di", ["stb_back", null], [null, null]),
-];
-
 async function deletedAndBack() {
   const h = harness();
   await h.controller.deleteTable("t4");
@@ -142,15 +137,27 @@ async function deletedAndBack() {
   return h;
 }
 
-describe("redo of a table delete that fails after its guests left their chairs", () => {
-  it("puts them back and keeps the step when the day's limit refuses the delete", async () => {
+const named = [
+  "stb_back",
+  {
+    ifEmpty: false,
+    expect: [
+      { guestId: "cy", seat: 1 },
+      { guestId: "di", seat: null },
+    ],
+  },
+];
+
+describe("redo of a table delete is one DELETE naming its guests", () => {
+  it("keeps the step and the guests when the day's limit refuses it", async () => {
     const h = await deletedAndBack();
     vi.mocked(h.api.deleteTable).mockRejectedValueOnce(
       new SeatingRequestError(409, "layout_budget"),
     );
     await h.controller.redo();
     await settle();
-    expect(lastSeats(h.api)).toEqual(putBack);
+    expect(vi.mocked(h.api.deleteTable).mock.calls.at(-1)).toEqual(named);
+    expect(h.api.seats).not.toHaveBeenCalled();
     expect([h.place("cy"), h.place("di")]).toEqual([
       ["stb_back", 1],
       ["stb_back", null],
@@ -161,23 +168,36 @@ describe("redo of a table delete that fails after its guests left their chairs",
     expect(h.reload).not.toHaveBeenCalled();
   });
 
-  it("puts them back and keeps the step when too many writes refuse the delete", async () => {
+  it("keeps the step when too many writes refuse it", async () => {
     const h = await deletedAndBack();
     vi.mocked(h.api.deleteTable).mockRejectedValueOnce(new SeatingRequestError(429, null));
     await h.controller.redo();
     await settle();
-    expect(lastSeats(h.api)).toEqual(putBack);
+    expect(h.api.seats).not.toHaveBeenCalled();
     expect(h.controller.canRedo()).toBe(true);
     expect(h.said.at(-1)).toBe(TOO_MANY_WORDS);
     expect(h.reload).not.toHaveBeenCalled();
   });
 
-  it("puts them back before it reloads when the delete fails for any other reason", async () => {
+  it("reloads and names the step when the guests there changed", async () => {
+    const h = await deletedAndBack();
+    vi.mocked(h.api.deleteTable).mockRejectedValueOnce(
+      new SeatingRequestError(409, "seating_changed"),
+    );
+    await h.controller.redo();
+    expect(h.api.seats).not.toHaveBeenCalled();
+    expect(h.reload).toHaveBeenCalledTimes(1);
+    expect(h.said.at(-1)).toBe(
+      "Couldn't redo: Deleted Table 4. Something changed elsewhere; the chart is up to date again.",
+    );
+  });
+
+  it("reloads when it fails for any other reason, sending nothing else", async () => {
     for (const error of [new SeatingRequestError(500, null), new TypeError("Failed to fetch")]) {
       const h = await deletedAndBack();
       vi.mocked(h.api.deleteTable).mockRejectedValueOnce(error);
       await h.controller.redo();
-      expect(lastSeats(h.api)).toEqual(putBack);
+      expect(h.api.seats).not.toHaveBeenCalled();
       expect(h.reload).toHaveBeenCalledTimes(1);
       expect(h.said.at(-1)).toBe(
         "That change could not be saved; the seating chart is up to date again.",
@@ -185,22 +205,15 @@ describe("redo of a table delete that fails after its guests left their chairs",
     }
   });
 
-  it("says the redo was not finished, never that nothing was saved, when the put-back is refused too", async () => {
+  it("unseats the guests it named once the delete lands", async () => {
     const h = await deletedAndBack();
-    vi.mocked(h.api.deleteTable).mockRejectedValueOnce(
-      new SeatingRequestError(409, "layout_budget"),
-    );
-    vi.mocked(h.api.seats)
-      .mockImplementationOnce(echo)
-      .mockRejectedValueOnce(new SeatingRequestError(409, "layout_budget"));
     await h.controller.redo();
-    await settle();
-    expect(lastSeats(h.api)).toEqual(putBack);
-    expect(h.reload).toHaveBeenCalledTimes(1);
-    expect(h.said.at(-1)).toBe(
-      "Couldn't redo: Deleted Table 4; the seating chart is up to date again.",
-    );
-    expect(h.said.at(-1)).not.toContain("not saved");
+    expect(h.chart().tables.some((t) => t.id === "stb_back")).toBe(false);
+    expect([h.place("cy"), h.place("di")]).toEqual([
+      [null, null],
+      [null, null],
+    ]);
+    expect(h.said.at(-1)).toMatch(/^Redone: Deleted Table 4\./);
   });
 });
 
