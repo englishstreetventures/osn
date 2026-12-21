@@ -4837,3 +4837,109 @@ describe("seating — households on the chart", () => {
     ]);
   });
 });
+
+describe("seating — seat batch edges", () => {
+  it("lets several guests leave their chairs at one table, or leave the plan, in one write", async () => {
+    const { app, db } = setup();
+    const t = await createTable(app, REC, "Table 1", 4);
+    sit(db, "g_ada", t.id, 0);
+    sit(db, "g_bo", t.id, 1);
+    const chairless = await putSeats(app, [
+      shift("g_ada", [t.id, null], [t.id, 0]),
+      shift("g_bo", [t.id, null], [t.id, 1]),
+    ]);
+    expect(chairless.status).toBe(200);
+    expect([chairOf(db, "g_ada"), chairOf(db, "g_bo")]).toEqual([
+      [t.id, null],
+      [t.id, null],
+    ]);
+    const gone = await putSeats(app, [
+      shift("g_ada", [null, null], [t.id, null]),
+      shift("g_bo", [null, null], [t.id, null]),
+    ]);
+    expect(gone.status).toBe(200);
+    expect(seatRows(db)).toEqual([]);
+  });
+
+  it("refuses a write where any one target has a chair but no table", async () => {
+    const { app, db } = setup();
+    const t = await createTable(app, REC, "Table 1", 4);
+    const res = await putSeats(app, [
+      shift("g_ada", [t.id, 0], [null, null]),
+      shift("g_bo", [null, 1], [null, null]),
+    ]);
+    expect(res.status).toBe(400);
+    expect(seatRows(db)).toEqual([]);
+  });
+
+  it("counts a turn round a table as chair writes and a change of table as moves", async () => {
+    const { app, db } = setup();
+    const one = await createTable(app, REC, "Table 1", 4);
+    const two = await createTable(app, REC, "Table 2", 4);
+    sit(db, "g_ada", one.id, 0);
+    sit(db, "g_bo", one.id, 1);
+    const count = (action: string) => counterValue(CIRE_METRICS.seatingSeatWrite, { action });
+    const before = { chair: await count("chair"), move: await count("move") };
+    const res = await putSeats(app, [
+      shift("g_ada", [one.id, 1], [one.id, 0]),
+      shift("g_bo", [two.id, 0], [one.id, 1]),
+    ]);
+    expect(res.status).toBe(200);
+    expect({ chair: await count("chair"), move: await count("move") }).toEqual({
+      chair: before.chair + 1,
+      move: before.move + 1,
+    });
+  });
+
+  it("names a withdrawn household and a chair out of range in its refusal counts", async () => {
+    const { app } = setup();
+    const t = await createTable(app, REC, "Table 1", 4);
+    const refused = (reason: string) => counterValue(CIRE_METRICS.seatingWriteRefused, { reason });
+    const before = [await refused("household_withdrawn"), await refused("seat_out_of_range")];
+    await putSeats(app, [shift("g_gone", [t.id, 0], [null, null])]);
+    await putSeats(app, [shift("g_ada", [t.id, 4], [null, null])]);
+    expect([await refused("household_withdrawn"), await refused("seat_out_of_range")]).toEqual([
+      before[0]! + 1,
+      before[1]! + 1,
+    ]);
+  });
+
+  it("puts a table back with several guests at no chair, and a long side as long as the table", async () => {
+    const { app, db } = setup();
+    const res = await req(app, "POST", tablesPath(REC), EDITOR, {
+      name: "Long 2",
+      capacity: 2,
+      kind: "long",
+      seatsA: 2,
+      seats: [
+        { guestId: "g_ada", seat: null },
+        { guestId: "g_bo", seat: null },
+      ],
+    });
+    expect(res.status).toBe(200);
+    const { table, notReseated } = (await res.json()) as {
+      table: TableDto;
+      notReseated: string[];
+    };
+    expect({ seatsA: table.seatsA, notReseated }).toEqual({ seatsA: 2, notReseated: [] });
+    expect([chairOf(db, "g_ada"), chairOf(db, "g_bo")]).toEqual([
+      [table.id, null],
+      [table.id, null],
+    ]);
+  });
+
+  it("refuses a table body that is JSON but not an object with 400", async () => {
+    const { app } = setup();
+    for (const body of ["5", '"seats"', "null"]) {
+      const res = await req(app, "POST", tablesPath(REC), EDITOR, body);
+      expect({ body, status: res.status }).toEqual({ body, status: 400 });
+    }
+  });
+
+  it("reads a delete body of only spaces as no body", async () => {
+    const { app } = setup();
+    const t = await createTable(app, REC, "Table 1", 4);
+    const res = await req(app, "DELETE", tablePath(t.id), EDITOR, "   ");
+    expect(res.status).toBe(200);
+  });
+});
