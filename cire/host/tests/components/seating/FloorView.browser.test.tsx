@@ -160,9 +160,9 @@ const floorSvg = () => screen.getByRole("group", { name: "Floor plan, Plan 1" })
 const tableButton = (name: string) =>
   screen.getByRole("button", { name: new RegExp(`^${name},`) }) as unknown as SVGGElement;
 const frame = () => document.querySelector<HTMLElement>("[data-floor-frame]")!;
-const chairsOf = (table: SVGGElement, below = "") => [
+const chairsOf = (top: SVGGElement, below = "") => [
   ...document.querySelectorAll<SVGGElement>(
-    `[data-chairs="${table.dataset.table}"] > [data-seat] > [data-chair]${below}`,
+    `[data-chairs="${top.dataset.table}"] > [data-seat] > [data-chair]${below}`,
   ),
 ];
 const centreOf = (el: Element) => {

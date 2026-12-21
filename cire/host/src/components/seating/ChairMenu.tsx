@@ -144,7 +144,10 @@ export default function ChairMenu(props: {
         />
       </div>
       <p class={MENU_GROUP}>Not seated</p>
-      <div class="flex max-h-64 flex-col overflow-y-auto" role="group" aria-label="Not seated">
+      <fieldset
+        class="m-0 flex max-h-64 min-w-0 flex-col overflow-y-auto border-0 p-0"
+        aria-label="Not seated"
+      >
         <For
           each={unseated()}
           fallback={
@@ -170,7 +173,7 @@ export default function ChairMenu(props: {
             </button>
           )}
         </For>
-      </div>
+      </fieldset>
     </>
   );
 

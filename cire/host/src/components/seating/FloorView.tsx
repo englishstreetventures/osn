@@ -602,8 +602,10 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
   const onScreen = (tableId: string) => {
     const el = svg?.querySelector(`[data-table="${CSS.escape(tableId)}"]`);
     if (!el) return false;
-    const box = el.getBoundingClientRect();
-    return box.bottom >= 0 && box.right >= 0 && box.top <= innerHeight && box.left <= innerWidth;
+    const rect = el.getBoundingClientRect();
+    return (
+      rect.bottom >= 0 && rect.right >= 0 && rect.top <= innerHeight && rect.left <= innerWidth
+    );
   };
 
   function chairPressed(tableId: string, seat: number, how: PressKind, el: Element) {
@@ -1032,15 +1034,15 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
 
   const onKeyDown: JSX.EventHandler<HTMLDivElement, KeyboardEvent> = (event) => {
     if (event.key !== "Escape" || event.defaultPrevented) return;
-    const floor = seatOn()?.floor;
-    if (floor?.picked()) {
+    const seat = seatOn()?.floor;
+    if (seat?.picked()) {
       event.preventDefault();
-      floor.cancelPick();
+      seat.cancelPick();
       return;
     }
-    if (floor?.offer()) {
+    if (seat?.offer()) {
       event.preventDefault();
-      floor.dismissOffer();
+      seat.dismissOffer();
       return;
     }
     if (selected() !== null) {
@@ -1440,7 +1442,7 @@ function PickBanner(props: { floor: SeatFloor; chart: SeatingChart }): JSX.Eleme
       class="bg-surface-raised font-body text-text text-ui-sm flex flex-wrap items-center gap-x-2.5 gap-y-2 rounded-md py-1.5 pr-1.5 pl-3 shadow-(--elev-2)"
       data-pick-banner
     >
-      <p class="min-w-0 flex-1" role="status">
+      <output class="block min-w-0 flex-1">
         <Show
           when={armedWords()}
           fallback={
@@ -1475,7 +1477,7 @@ function PickBanner(props: { floor: SeatFloor; chart: SeatingChart }): JSX.Eleme
             </>
           )}
         </Show>
-      </p>
+      </output>
       <Show when={armedWords()}>
         {(words) => (
           <Button variant="primary" size="sm" onClick={() => void props.floor.placeArmed()}>

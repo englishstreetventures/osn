@@ -1129,7 +1129,7 @@ export default function SeatingView(props: SeatingViewProps) {
             </div>
           </div>
           <Show when={props.canEdit && chart()?.planId}>
-            <div class="flex shrink-0 gap-1.5" role="group" aria-label="History">
+            <fieldset class="m-0 flex min-w-0 shrink-0 gap-1.5 border-0 p-0" aria-label="History">
               <IconButton
                 variant="bar"
                 size="icon"
@@ -1150,7 +1150,7 @@ export default function SeatingView(props: SeatingViewProps) {
               >
                 <Redo2 aria-hidden="true" strokeWidth={1.75} class="size-3.5" />
               </IconButton>
-            </div>
+            </fieldset>
           </Show>
         </div>
 

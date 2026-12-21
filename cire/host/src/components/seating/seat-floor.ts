@@ -100,16 +100,16 @@ export function createSeatFloor(deps: Deps) {
 
   const party = createMemo((): ActiveParty | null => {
     const chart = deps.chart();
-    const pick = active();
-    if (!chart || !pick) return null;
-    if (isParty(pick)) {
-      const guests = partyOf(chart, pick.householdId);
+    const current = active();
+    if (!chart || !current) return null;
+    if (isParty(current)) {
+      const guests = partyOf(chart, current.householdId);
       return guests.length === 0
         ? null
-        : { pick, firstNames: guests.map((g) => g.firstName), size: guests.length };
+        : { pick: current, firstNames: guests.map((g) => g.firstName), size: guests.length };
     }
-    const guest = chart.guests.find((g) => g.id === pick.guestId);
-    return guest ? { pick, firstNames: [guest.firstName], size: 1 } : null;
+    const guest = chart.guests.find((g) => g.id === current.guestId);
+    return guest ? { pick: current, firstNames: [guest.firstName], size: 1 } : null;
   });
 
   const runs = createMemo((): ReadonlyMap<string, ChairRun | null> | null => {
@@ -175,9 +175,9 @@ export function createSeatFloor(deps: Deps) {
 
   const suggestions = createMemo((): TableSuggestion[] => {
     const chart = deps.chart();
-    const pick = picked();
-    if (!chart || !isParty(pick)) return [];
-    return rankTables(chart, pick.householdId).slice(0, 3);
+    const current = picked();
+    if (!chart || !isParty(current)) return [];
+    return rankTables(chart, current.householdId).slice(0, 3);
   });
 
   function clearAim() {
