@@ -2624,7 +2624,8 @@ only the steps naming that table drop out.
   Cancel. The rows are `@shared/ui`'s accent menu rows, arrow keys move
   between them (the owner's choice, 2026-12-21: "Accent menu rows"). On a
   device that can arrange it is the accent `Popover` (`menu-pop`) beside the
-  chair; on a touch phone a `Dialog` bottom sheet with 44px rows. While the
+  chair; on a touch phone, and wherever the floor's frame is narrower than
+  480px, a `Dialog` bottom sheet with 44px rows. While the
   menu is open its chair has a 2px `--gold-ink` ring (the owner's choice,
   2026-12-21: "Gold-ink ring").
 - **Not seated by household.** Not seated groups its guests by household,
@@ -2633,7 +2634,9 @@ only the steps naming that table drop out.
   together" (its name says the household to a screen reader); pressed, it
   has a `--brand-wash` ground and a `--brand-ink` edge, and the household's
   rows are washed the same (the owner's choice, 2026-12-21: "Brand wash +
-  edge"). A guest's menu on the floor adds "Choose a chair on the floor".
+  edge"). A guest's row keeps "No reply" and "Seat" on the name's
+  line in the narrow column: the name gives way down to 5rem first, and only a
+  wider chip, "Invite withdrawn", wraps the row. A guest's menu on the floor adds "Choose a chair on the floor".
 - **Picking.** A household pressed, a guest chosen, or Move picks them; a
   banner floats over the top of the floor's card: `--surface-raised`, 10px
   corners, `--elev-2`'s shadow (the owner's choice, 2026-12-21: "Floating").
@@ -2658,7 +2661,10 @@ only the steps naming that table drop out.
   neighbouring says "2 free, apart" in `--text-muted` and is not dimmed (a
   drop there seats them apart); one that cannot hold them dims to 0.5 and
   its label adds "cannot seat 2 together" (the owner's choices, 2026-12-21:
-  "0.5", "'2 free, apart'"). One guest shows no tags and dims nothing (the
+  "0.5", "'2 free, apart'"). A tag is cut like the table's name, a whole
+  character at a time with an ellipsis, to the width the top holds at its
+  height; where not even one character fits it shows none (the button's label
+  says it). One guest shows no tags and dims nothing (the
   owner's choice: "No tags").
 - **Touch.** The first tap on a chair, a table or a Suggested pill previews;
   the banner then offers "Seat 2 here" (primary), and a second tap or the

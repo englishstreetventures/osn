@@ -427,7 +427,14 @@ export default function FloorTable(props: FloorTableProps): JSX.Element {
   const fit = () => props.seat?.fit;
   const dimmed = () => fit() === null;
   const lit = () => props.seat?.lit === true;
-  const tag = () => fit()?.words ?? null;
+  const tag = createMemo(() => {
+    const words = fit()?.words;
+    if (!words) return null;
+    const size = props.font(NAME_LABEL_CM);
+    const reach = nameSize() * 0.62 + size * (NAME_BAND_EM / 2);
+    const room = nameRoom(body(), turn() - nameTurn(), 2 * reach) - size * NAME_HALO_EM;
+    return fitName(words, room, (text) => props.measure(text, size)) || null;
+  });
   const label = () => {
     const base = tableLabel(props.table, props.guests);
     const party = props.seat?.fit;

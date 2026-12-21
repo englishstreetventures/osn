@@ -1097,13 +1097,13 @@ const PARTY: SeatingChart = {
   tables: [
     table("Table 1", { sortOrder: 0, capacity: 4, xCm: 600, yCm: 500 }),
     table("Spare", { sortOrder: 1, xCm: 1400, yCm: 500 }),
-    table("Apart", { sortOrder: 2, capacity: 6, xCm: 2200, yCm: 500 }),
+    table("Apart", { sortOrder: 2, capacity: 16, xCm: 2200, yCm: 500 }),
   ],
   guests: [
     ...["Ada", "Bo", "Cy", "Dot"].map((name, seat) =>
       guest(`g_one_${seat}`, name, { tableId: "Table 1", seat }),
     ),
-    ...["Eve", "Fay", "Gil"].map((name, i) =>
+    ...["Eve", "Fay", "Gil", "Hal", "Ian", "Jo", "Kay", "Lou"].map((name, i) =>
       guest(`g_apart_${i}`, name, { tableId: "Apart", seat: i * 2 + 1 }),
     ),
     ...["Ines", "Jules", "Kit"].map((name, i) =>
@@ -1164,5 +1164,139 @@ describe("seating guests on the floor in Chromium", () => {
       ".vitest/attachments/seating/seat-party-contrast.json",
       JSON.stringify(measured, null, 2),
     );
+  });
+
+  it("tags a small table with only the words its top holds, whole characters and an ellipsis, inside the top, both themes", async () => {
+    await page.viewport(400, 900);
+    const chart: SeatingChart = {
+      ...PARTY,
+      tables: [
+        table("Table 1", { sortOrder: 0, capacity: 4, xCm: 600, yCm: 500 }),
+        table("Spare", { sortOrder: 1, xCm: 1400, yCm: 500 }),
+        table("Apart", { sortOrder: 2, capacity: 6, xCm: 2200, yCm: 500 }),
+      ],
+    };
+    for (const name of THEMES) {
+      await theme(name);
+      renderArrange(chart);
+      await userEvent.click(await screen.findByRole("button", { name: /^Seat 3 together/ }));
+      await waitFor(() => expect(document.querySelector("[data-pick-banner]")).toBeTruthy());
+      await document.fonts.ready;
+      frame().scrollIntoView({ block: "center" });
+      tableButton("Spare").scrollIntoView({ block: "center", inline: "center" });
+      const outside: object[] = [];
+      const shown: string[] = [];
+      for (const t of ["Spare", "Apart"]) {
+        const group = tableButton(t);
+        const tag = group.querySelector<SVGTextElement>("[data-fits-tag]");
+        if (!tag) continue;
+        shown.push(`${t}: ${tag.textContent}`);
+        const box = tag.getBoundingClientRect();
+        const top = topOf(group).getBoundingClientRect();
+        if (
+          box.left < top.left - 0.5 ||
+          box.right > top.right + 0.5 ||
+          box.top < top.top - 0.5 ||
+          box.bottom > top.bottom + 0.5
+        ) {
+          outside.push({ name, table: t, words: tag.textContent });
+        }
+      }
+      expect(outside).toEqual([]);
+      expect(shown.length).toBeGreaterThan(0);
+      await page.screenshot({ path: `${ARTIFACTS}/fits-tag-narrow-${name}-fix.png` });
+      cleanup();
+    }
+  });
+
+  it("opens a chair's menu as the bottom sheet, wholly on screen, in a 400px window with a fine pointer, both themes", async () => {
+    await page.viewport(400, 900);
+    const chart: SeatingChart = {
+      ...PARTY,
+      tables: [table("Table 1", { sortOrder: 0, capacity: 4, xCm: 600, yCm: 500 })],
+      guests: [guest("g_ada", "Ada", { tableId: "Table 1", seat: 1 })],
+      households: [],
+    };
+    for (const name of THEMES) {
+      await theme(name);
+      renderArrange(chart);
+      await pick("Table 1");
+      const chair = document.querySelector<SVGGElement>(
+        '[data-chairs="Table 1"] > [data-seat="1"]',
+      )!;
+      chair.focus();
+      await userEvent.keyboard("{Enter}");
+      const sheet = await screen.findByRole("dialog");
+      await waitFor(() => {
+        const box = sheet.getBoundingClientRect();
+        expect(box.left).toBeGreaterThanOrEqual(0);
+        expect(box.right).toBeLessThanOrEqual(innerWidth);
+        expect(box.top).toBeGreaterThanOrEqual(0);
+        expect(box.bottom).toBeLessThanOrEqual(innerHeight + 0.5);
+        expect(box.height).toBeGreaterThan(0);
+      });
+      expect(sheet.getBoundingClientRect().bottom).toBeGreaterThan(innerHeight - 2);
+      await page.screenshot({ path: `${ARTIFACTS}/chair-sheet-narrow-${name}-fix.png` });
+      cleanup();
+    }
+  });
+
+  it("keeps a Not seated row on one line with its reply badge, and sets the aside offer at the status words' size with a focus ring, both themes", async () => {
+    await page.viewport(1280, 1000);
+    const chart: SeatingChart = {
+      ...PARTY,
+      tables: [table("Table 1", { sortOrder: 0, capacity: 6, xCm: 600, yCm: 500 })],
+      guests: [
+        guest("g_cy", "Cy", { lastName: "Charlie", householdId: "h_charlie" }),
+        guest("g_di", "Di", { lastName: "Charlie", householdId: "h_charlie", rsvp: null }),
+      ],
+      households: [{ id: "h_charlie", name: "Charlie" }],
+    };
+    for (const name of THEMES) {
+      await theme(name);
+      renderArrange(chart);
+      const read = authFetch.getMockImplementation()!;
+      authFetch.mockImplementation(async (url: string, init: RequestInit = {}) => {
+        if (init.method === "PUT" && /\/guests\/[^/]+$/.test(url)) {
+          const sent = JSON.parse(String(init.body)) as { tableId: string; seat?: number };
+          return new Response(
+            JSON.stringify({ guestId: "g_cy", tableId: sent.tableId, seat: sent.seat ?? 0 }),
+            {
+              status: 200,
+            },
+          );
+        }
+        return read(url, init);
+      });
+      const di = await screen.findByText("Di Charlie");
+      const row = di.closest("li")!;
+      const rowBox = row.getBoundingClientRect();
+      const badge = row.querySelector("[data-rsvp-badge]")!.getBoundingClientRect();
+      const seat = screen.getByRole("button", { name: "Seat Di Charlie" }).getBoundingClientRect();
+      expect(badge.bottom).toBeLessThanOrEqual(rowBox.bottom);
+      expect(seat.bottom).toBeLessThanOrEqual(rowBox.bottom);
+      expect(Math.abs(seat.top + seat.height / 2 - (badge.top + badge.height / 2))).toBeLessThan(6);
+      expect(rowBox.height).toBeLessThan(48);
+
+      await pick("Table 1");
+      const chair = document.querySelector<SVGGElement>(
+        '[data-chairs="Table 1"] > [data-seat="0"]',
+      )!;
+      chair.focus();
+      await userEvent.keyboard("{Enter}");
+      await userEvent.click(await screen.findByRole("button", { name: /^Cy Charlie/ }));
+      await waitFor(() => expect(document.querySelector("[data-aside-offer]")).toBeTruthy());
+      const offer = document.querySelector<HTMLElement>("[data-aside-offer] button")!;
+      const words = document.querySelector<HTMLElement>('[data-seating-part="status"]')!;
+      expect(getComputedStyle(offer).fontSize).toBe(getComputedStyle(words).fontSize);
+      offer.focus();
+      await userEvent.keyboard("{Tab}{Shift>}{Tab}{/Shift}");
+      expect(document.activeElement).toBe(offer);
+      expect(getComputedStyle(offer).outlineStyle).toBe("solid");
+      expect(parseFloat(getComputedStyle(offer).outlineWidth)).toBeGreaterThanOrEqual(2);
+      document.querySelector("[data-aside-offer]")!.scrollIntoView({ block: "center" });
+      await page.screenshot({ path: `${ARTIFACTS}/aside-offer-${name}-fix.png` });
+      cleanup();
+    }
   });
 });

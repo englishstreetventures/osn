@@ -41,7 +41,7 @@ import {
   undoKey,
 } from "../../lib/seating-arrange";
 import type { ArrangeController } from "../../lib/seating-arrange-controller";
-import { arrangeableDevice, FINE_POINTER } from "../../lib/seating-device";
+import { arrangeableDevice, FINE_POINTER, NARROW_PANEL_PX } from "../../lib/seating-device";
 import {
   autoLayout,
   chairsOf,
@@ -1365,7 +1365,7 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
           <ChairMenu
             at={menu()}
             chart={seating().chart}
-            sheet={!device()}
+            sheet={!device() || (width() > 0 && width() < NARROW_PANEL_PX)}
             asking={(() => {
               const asked = seating().floor.ask();
               const open = menu();

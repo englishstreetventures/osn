@@ -1099,7 +1099,7 @@ export default function SeatingView(props: SeatingViewProps) {
                     </span>
                     <Button
                       variant="touchLink"
-                      size="sm"
+                      size="md"
                       aria-pressed={floorSeat.offerArmed() ? "true" : undefined}
                       onPointerDown={(event) => {
                         offerPress = event.pointerType;
