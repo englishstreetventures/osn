@@ -1013,6 +1013,7 @@ describe("POST /api/auth/signout", () => {
     });
     expect(out.status).toBe(200);
     expect(setCookie(out, ORGANISER_COOKIE_NAME)).toContain("Max-Age=0");
+    expect(setCookie(out, "cire_removal")).toContain("Max-Age=0");
 
     const after = await appRequest(app, "/api/auth/session", {
       headers: { cookie: `${ORGANISER_COOKIE_NAME}=${token}` },
@@ -1105,10 +1106,13 @@ describe("POST /api/auth/signout", () => {
     expect(out.status).toBe(200);
     const hostCleared = setCookie(out, `__Host-${ORGANISER_COOKIE_NAME}`);
     const legacyCleared = setCookie(out, ORGANISER_COOKIE_NAME);
+    const removalCleared = setCookie(out, "__Host-cire_removal");
     expect(hostCleared).toContain("Max-Age=0");
     expect(hostCleared).toContain("Secure");
     expect(legacyCleared).toContain("Max-Age=0");
     expect(legacyCleared).toContain("Secure");
+    expect(removalCleared).toContain("Max-Age=0");
+    expect(removalCleared).toContain("Secure");
 
     const after = await appRequest(app, "/api/auth/session", {
       headers: { cookie: `__Host-${ORGANISER_COOKIE_NAME}=${token}` },

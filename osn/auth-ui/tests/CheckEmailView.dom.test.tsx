@@ -1160,3 +1160,26 @@ describe("CheckEmailView — the link limit", () => {
     expect(limitLine()).toBeNull();
   });
 });
+
+describe("CheckEmailView — sign-up existing-account hint and fallback copy", () => {
+  it("uses hedged fallback copy when sign-up has no email and places the sign-in hint outside the live region", () => {
+    render(() => <CheckEmailView purpose="sign-up" status="waiting" onResend={() => {}} />);
+
+    expect(region().textContent).toContain(
+      "If that address isn't already registered, a link is on its way.",
+    );
+    const hint = screen.getByText("Try signing in if you already have an account.");
+    expect(region().contains(hint)).toBe(false);
+    expect(hint.closest("[role=alert],[aria-live]")).toBeNull();
+  });
+
+  it.each(["recovery", "step-up", "email-change"] as const)(
+    "does not show the sign-in hint for %s",
+    (purpose) => {
+      render(() => (
+        <CheckEmailView email={EMAIL} purpose={purpose} status="waiting" onResend={() => {}} />
+      ));
+      expect(screen.queryByText("Try signing in if you already have an account.")).toBeNull();
+    },
+  );
+});

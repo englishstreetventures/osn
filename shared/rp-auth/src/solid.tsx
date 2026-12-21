@@ -78,9 +78,13 @@ export function AuthProvider(props: AuthProviderProps) {
   const authFetch = createAuthFetch(config);
 
   let lastKnown: RpSession | null | undefined = undefined;
+  let probeEpoch = 0;
+  let expirySeq = 0;
   const [expired, setExpired] = createSignal(false);
 
   const unsubscribe = onAuthExpired(config, () => {
+    probeEpoch += 1;
+    expirySeq += 1;
     lastKnown = null;
     setExpired(true);
   });
@@ -88,7 +92,9 @@ export function AuthProvider(props: AuthProviderProps) {
 
   const [probeState, guessProbe] = createOptimistic<ProbeState>(
     async () => {
+      const epoch = ++probeEpoch;
       const result = await probeSession(config);
+      if (epoch !== probeEpoch) return { session: lastKnown, error: null };
       if (result.status === "signed_in") {
         lastKnown = result.session;
         return { session: result.session, error: null };
@@ -117,6 +123,7 @@ export function AuthProvider(props: AuthProviderProps) {
   const logout = action(async function* (options?: SignOutOptions) {
     await signOut(config, options);
     yield;
+    probeEpoch += 1;
     lastKnown = null;
     setExpired(false);
     guessProbe({ session: null, error: null });
@@ -124,8 +131,9 @@ export function AuthProvider(props: AuthProviderProps) {
   });
 
   const refresh = async (): Promise<RpSession | null | undefined> => {
-    setExpired(false);
+    const seen = expirySeq;
     const next = await reask(probeState);
+    if (expirySeq === seen) setExpired(false);
     return next?.session;
   };
 

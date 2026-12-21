@@ -131,7 +131,7 @@ the title weight 500):
 | Heading of a step inside a view           | `text-ui-ink text-ui-base font-medium` (with `focus:outline-none` where focus is put on it, §9) | `RecoveryLoginForm`'s `enrol`, `enrolled` and `expired` steps and its question before leaving a held session; `Register`'s ran-out and added ends; `TotpView`'s "Scan this with your authenticator app"; `CheckEmailView`, `ConfirmLinkPage`                                                                                                                                                                                                     |
 | Body copy                                 | `text-ui-sm leading-ui-snug text-ui-ink-secondary`                                              | the views' own paragraphs and lines, `Register`'s agreement line and its two ends' lines among them, and `SwitchLine`'s sentence; a done line ("Your email is now …") in `text-ui-ink`                                                                                                                                                                                                                                                           |
 | Meta lines (dates, "(synced)")            | `text-ui-xs text-ui-ink-secondary`                                                              | the list rows, the banner                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| Field hints                               | `Field`'s hint, `text-ui-xs` in the secondary ink                                               | the handle in `Register` and `CreateProfileForm` (one `HANDLE_HINT`, `src/handle-copy.ts`), `Register`'s date of birth                                                                                                                                                                                                                                                                                                                           |
+| Field hints                               | `Field`'s hint, `text-ui-xs` in the secondary ink                                               | the handle in `Register` and `CreateProfileForm` (one `HANDLE_HINT`, `src/handle-copy.ts`), `Register`'s date of birth, `SignIn`'s identifier ("Scheduled for deletion? Sign in with your email address.") |
 | Names in a row                            | `text-ui-ink text-ui-base font-medium`; the banner's headlines `text-ui-sm`                     | `PasskeysView`, `TotpView`, `SessionsView`, `SecurityEventsBanner`                                                                                                                                                                                                                                                                                                                                                                               |
 | Codes                                     | `font-ui-mono text-ui-sm`                                                                       | `RecoveryCodesView`'s list, `TotpView`'s setup key (in groups of four, a space between, §4). Every six-digit code is typed into `OtpInput`'s boxes, at the contract's `text-ui-md`, which Musubi maps to its title step (14px from 768px; its mobile input rule keeps 16px below). `RecoveryLoginForm`'s recovery code, 32 hex characters in eight groups of four (128 bits), is an `Input` in a `Field` with `Input`'s `code` face (mono), checked character by character as `ConfirmLinkPage`'s typed number is |
 
@@ -650,14 +650,15 @@ passkey call runs).
 
 | State        | What shows                                                                                                                                                                                                                                                                                                   |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Passkey form | "Email or @handle", the Turnstile challenge when a site key is set, "Lost your passkey?", "No account yet? Create one" when the host passes `onCreateAccount`, Continue ("Verifying…" while busy) — in a dialog the links sit in the body and Continue in the footer; on a page the links sit under Continue |
+| Passkey form | "Email or @handle" (with the hint "Scheduled for deletion? Sign in with your email address."), the Turnstile challenge when a site key is set, "Lost your passkey?", "No account yet? Create one" when the host passes `onCreateAccount`, Continue ("Verifying…" while busy) — in a dialog the links sit in the body and Continue in the footer; on a page the links sit under Continue |
 | No WebAuthn  | `NoPasskeyHelp` (§5) with the lead "You sign in to {productName} with a passkey, and this browser can't use one."; "Use a recovery code instead" (the footer's commit in a dialog, `secondary` on a page)                                                                                                    |
 | Recovery     | `RecoveryLoginForm`                                                                                                                                                                                                                                                                                          |
 | Signed in    | "You're all set."                                                                                                                                                                                                                                                                                            |
 
 While the passkey form shows, a discoverable-credential sign-in runs in the
-background where the browser offers passkey autofill; it shows nothing of its
-own.
+background where the browser offers passkey autofill. Passive dismissal
+(`AbortError`, `NotAllowedError`) stays silent; any failure after the person
+chooses a credential surfaces as the sign-in error alert.
 
 **`Register`** — heading "Create your {productName} account".
 
@@ -896,8 +897,9 @@ opens a new sheet, so the next complete carries a new step-up token, never
 the one the failed complete spent.
 
 **`CheckEmailView`** — the wait after a flow emails a link. Where the host
-gives no `email`, "your email address" stands for the address, and recovery
-says "If that address has an account, …".
+gives no `email`, "your email address" stands for the address; sign-up says
+"If that address isn't already registered, …" and recovery says "If that
+address has an account, …".
 
 | State                               | What shows                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -979,13 +981,19 @@ text (which in Chrome carries a URL).
   alike, so no line says whether an account exists or which of two inputs was
   wrong: `Register`'s send never says an email or handle is taken, and
   `RecoveryLoginForm` names the handle or email and the code together.
-- `describePasskeyError(err, ceremony)` (this package) — one sentence for each
-  way a WebAuthn ceremony fails, read from the error's `name` and the
-  ceremony, `authentication` or `registration`; a server error in the same
-  flow goes on to `describeAuthError` as `passkey` or `new-passkey`. A closed
-  or timed-out prompt reads "That passkey didn't work. Try again." signing in
-  and "The passkey wasn't added. Try again." adding one. `SignIn` and
-  `StepUpDialog` pass `authentication`; `PasskeysView`, `Register` and
+- `describePasskeyError(err, ceremony)` and `describeSignInPasskeyError(err)`
+  (this package) — one sentence for each way a WebAuthn ceremony fails, read
+  from the error's `name` (or `code: "ERROR_CEREMONY_ABORTED"`) and the
+  ceremony, `authentication` or `registration`; a server error in the same flow
+  goes on to `describeAuthError` as `passkey` or `new-passkey`. A closed or
+  timed-out prompt reads "That passkey didn't work. Try again." in
+  `StepUpDialog` (`authentication`), "The passkey wasn't added. Try again."
+  adding one (`registration`), and in `SignIn` (`describeSignInPasskeyError`,
+  where a mistyped identifier receives a synthetic challenge with no matching
+  credential on the device): "Sign-in was cancelled. Check your email or handle
+  and try again." for `AbortError` / `ERROR_CEREMONY_ABORTED`, and "That
+  passkey didn't work, or the prompt was cancelled. Check your email or handle
+  and try again." for `NotAllowedError`. `PasskeysView`, `Register` and
   `RecoveryLoginForm` (whose last step adds a passkey) pass `registration`.
 
 The views add only sentences about their own checks: "Please complete the
@@ -1082,10 +1090,11 @@ and draws its label and any hint; the view passes it no `errors`. The control's
 `Field`'s own errors would mark every message invalid, a rate limit and an
 outage included, and draw it as plain red text without the `Notice` mark.
 
-`SignIn`'s passkey error ends with a "Lost your passkey?" button: the
-signing-in sentence names no cause, and recovery is the way in without one.
-The standalone link below Continue stays. Switching to the recovery form
-leaves the sign-in error behind, and so does coming back.
+`SignIn`'s passkey error (other than an explicit `AbortError` /
+`ERROR_CEREMONY_ABORTED` cancel) ends with a "Lost your passkey?" button: the
+signing-in sentence names no cause, and recovery is the way in without one. The
+standalone link below Continue stays. Switching to the recovery form leaves
+the sign-in error behind, and so does coming back.
 
 The handle field's own lines in `Register` and `CreateProfileForm` ("@x is
 taken", the format rule, "Couldn't check availability") come from
@@ -1243,11 +1252,15 @@ host a short-lived token through `onToken`.
   once. That is the price of the host's
   `<Show>` not cutting the exit short and of focus going back only once the
   sheet has gone.
-- **The claim secret and the number** live in memory only, and every answer
-  about the emailed link is checked against the wait it was for, so nothing
-  reaches `onToken` after the person closed the sheet or went back. A status
-  poll still out when the person goes back neither stops nor delays the poll
-  of the wait that follows (`link-poll.ts`).
+- **The claim secret and the number** are kept in `sessionStorage` for the
+  active wait (`osn.step_up.pending`, `osn.email_change.pending`, bound to the
+  request's expiry and signed-in profile and cleared on cancel, method switch,
+  completion, expiry, sign-out or session end) so a mobile browser reloading
+  the tab after the person opens their mail app resumes the same wait. Every
+  answer about the emailed link is checked against the wait it was for, so
+  nothing reaches `onToken` after the person closed the sheet or went back. A
+  status poll still out when the person goes back neither stops nor delays the
+  poll of the wait that follows (`link-poll.ts`).
 - **Who opens it.** `PasskeysView` (`passkey_register` to add,
   `passkey_delete` to rename or delete), `TotpView` (`totp_enroll`,
   `totp_disable`), `RecoveryCodesView` (`recovery_generate`), `SecurityEventsBanner` (`security_event_ack`) and

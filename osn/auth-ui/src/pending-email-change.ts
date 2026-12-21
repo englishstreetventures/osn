@@ -10,6 +10,7 @@ export type PendingEmailChangePhase = "check_email" | "confirmed" | "step_up";
 export interface PendingEmailChange extends Omit<EmailChangeRequest, "pairingCode"> {
   readonly email: string;
   readonly phase: PendingEmailChangePhase;
+  readonly profileId?: string;
 }
 
 /** Per tab, never sent anywhere, never shared with another site. */
@@ -31,14 +32,21 @@ export function clearPendingEmailChange(): void {
   writePendingEmailChange(null);
 }
 
-/** The stored email-change wait, when it is whole and unexpired; clears one that is not. */
-export function storedPendingEmailChange(): PendingEmailChange | null {
+/** The stored email-change wait, when whole, unexpired, and matching `profileId`; clears invalid or mismatched entries. */
+export function storedPendingEmailChange(profileId?: string): PendingEmailChange | null {
+  let raw: string | null = null;
+  try {
+    raw = sessionStorage.getItem(EMAIL_CHANGE_PENDING_KEY);
+  } catch {
+    return null;
+  }
+  if (raw === null) return null;
   let stored: Partial<PendingEmailChange> | null = null;
   try {
-    const raw = sessionStorage.getItem(EMAIL_CHANGE_PENDING_KEY);
-    stored = raw === null ? null : (JSON.parse(raw) as Partial<PendingEmailChange>);
+    stored = JSON.parse(raw) as Partial<PendingEmailChange>;
   } catch {
-    stored = null;
+    writePendingEmailChange(null);
+    return null;
   }
   if (
     !stored ||
@@ -47,16 +55,22 @@ export function storedPendingEmailChange(): PendingEmailChange | null {
     typeof stored.email !== "string" ||
     typeof stored.expiresAt !== "number" ||
     !isPhase(stored.phase) ||
+    (stored.profileId !== undefined && typeof stored.profileId !== "string") ||
     stored.expiresAt * 1000 <= Date.now()
   ) {
-    if (stored) writePendingEmailChange(null);
+    writePendingEmailChange(null);
     return null;
   }
-  return {
+  if (profileId !== undefined && stored.profileId !== undefined && stored.profileId !== profileId) {
+    writePendingEmailChange(null);
+    return null;
+  }
+  const base: PendingEmailChange = {
     requestId: stored.requestId,
     claimSecret: stored.claimSecret,
     email: stored.email,
     expiresAt: stored.expiresAt,
     phase: stored.phase,
   };
+  return stored.profileId === undefined ? base : { ...base, profileId: stored.profileId };
 }

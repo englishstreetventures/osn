@@ -298,4 +298,79 @@ describe("ChangeEmailForm", () => {
     fireEvent.click(screen.getByRole("button", { name: "Start again" }));
     expect(sessionStorage.getItem("osn.email_change.pending")).toBeNull();
   });
+
+  it("resumes step_up and confirmed phases across remount, isolates by profileId, and drops corrupt or expired entries", async () => {
+    const expiresAt = Math.floor(Date.now() / 1000) + 600;
+    const saved = {
+      email: "next@example.com",
+      requestId: CHANGE_REQUEST.requestId,
+      claimSecret: CHANGE_REQUEST.claimSecret,
+      expiresAt,
+      phase: "step_up" as const,
+      profileId: "usr_alice",
+    };
+
+    const renderWithProfile = (profileId: string) =>
+      render(() => (
+        <ChangeEmailForm
+          accountClient={account as unknown as AccountClient}
+          stepUpClient={stepUp as unknown as StepUpClient}
+          profileId={profileId}
+        />
+      ));
+
+    sessionStorage.setItem("osn.email_change.pending", JSON.stringify(saved));
+    renderWithProfile("usr_bob");
+    expect(screen.getByLabelText("New email")).toBeTruthy();
+    expect(sessionStorage.getItem("osn.email_change.pending")).toBeNull();
+    cleanup();
+
+    sessionStorage.setItem("osn.email_change.pending", JSON.stringify(saved));
+    renderWithProfile("usr_alice");
+    expect(await screen.findByRole("button", { name: "Confirm it's you" })).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    cleanup();
+
+    sessionStorage.setItem("osn.email_change.pending", JSON.stringify(saved));
+    sessionStorage.setItem(
+      "osn.step_up.pending",
+      JSON.stringify({
+        purpose: "email_change",
+        profileId: "usr_alice",
+        requestId: "stepup_0123456789ab",
+        claimSecret: "s".repeat(64),
+        expiresAt,
+      }),
+    );
+    stepUp.emailStatus.mockResolvedValue({ status: "pending", pairingCode: "77" });
+    renderWithProfile("usr_alice");
+    expect(await dialogDescription("Confirm it's you")).toBe(
+      "To change your email, confirm it's you.",
+    );
+    expect(screen.getByRole("heading", { name: "Check your email" })).toBeTruthy();
+    cleanup();
+    sessionStorage.clear();
+
+    sessionStorage.setItem(
+      "osn.email_change.pending",
+      JSON.stringify({ ...saved, phase: "confirmed" }),
+    );
+    renderWithProfile("usr_alice");
+    expect(await screen.findByRole("button", { name: "Confirm it's you" })).toBeTruthy();
+    cleanup();
+
+    sessionStorage.setItem("osn.email_change.pending", "{bad json");
+    mount();
+    expect(screen.getByLabelText("New email")).toBeTruthy();
+    expect(sessionStorage.getItem("osn.email_change.pending")).toBeNull();
+    cleanup();
+
+    sessionStorage.setItem(
+      "osn.email_change.pending",
+      JSON.stringify({ ...saved, expiresAt: Math.floor(Date.now() / 1000) - 5 }),
+    );
+    mount();
+    expect(screen.getByLabelText("New email")).toBeTruthy();
+    expect(sessionStorage.getItem("osn.email_change.pending")).toBeNull();
+  });
 });

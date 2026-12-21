@@ -122,6 +122,7 @@ export default function SecuritySection(props: SecuritySectionProps) {
         <ChangeEmailForm
           accountClient={accountClient}
           stepUpClient={stepUpClient}
+          profileId={props.profileId}
           runPasskeyCeremony={runPasskeyCeremony}
           onChanged={(email) => {
             invalidatePages(PAGE_DATA.sessions, PAGE_DATA.passkeys);

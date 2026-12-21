@@ -22,6 +22,10 @@ const BY_CEREMONY = {
   },
 } as const satisfies Record<PasskeyCeremony, Record<string, string>>;
 
+const SIGN_IN_ABORT = "Sign-in was cancelled. Check your email or handle and try again.";
+const SIGN_IN_NOT_ALLOWED =
+  "That passkey didn't work, or the prompt was cancelled. Check your email or handle and try again.";
+
 const SERVER_CONTEXT = {
   authentication: "passkey",
   registration: "new-passkey",
@@ -29,6 +33,43 @@ const SERVER_CONTEXT = {
 
 function lookup(table: Readonly<Record<string, string>>, name: string): string | undefined {
   return Object.hasOwn(table, name) ? table[name] : undefined;
+}
+
+function browserErrorName(err: unknown): string | null {
+  if (isAuthExpiredError(err)) return null;
+  if ((typeof err !== "object" && typeof err !== "function") || err === null) return null;
+  const { status, name, code } = err as { status?: unknown; name?: unknown; code?: unknown };
+  if (typeof status === "number" && Number.isFinite(status)) return null;
+  if (code === "ERROR_CEREMONY_ABORTED" || name === "AbortError") return "AbortError";
+  return typeof name === "string" ? name : null;
+}
+
+/**
+ * Classification of a browser-side WebAuthn sign-in failure: `"abort"` for an
+ * explicit abort (`AbortError` or `ERROR_CEREMONY_ABORTED`), `"not_allowed"`
+ * for `NotAllowedError`, or `"other"` for any other server or browser error.
+ */
+export type SignInPasskeyErrorKind = "abort" | "not_allowed" | "other";
+
+/** Structured result of classifying and describing a sign-in passkey error. */
+export interface SignInPasskeyError {
+  readonly kind: SignInPasskeyErrorKind;
+  readonly text: string;
+}
+
+/**
+ * Classifies and describes an identifier-bound passkey sign-in error using
+ * one central copy map so sign-in views never hard-code WebAuthn sentences.
+ */
+export function describeSignInPasskeyError(err: unknown): SignInPasskeyError {
+  try {
+    const name = browserErrorName(err);
+    if (name === "AbortError") return { kind: "abort", text: SIGN_IN_ABORT };
+    if (name === "NotAllowedError") return { kind: "not_allowed", text: SIGN_IN_NOT_ALLOWED };
+    return { kind: "other", text: describePasskeyError(err, "authentication") };
+  } catch {
+    return { kind: "other", text: GENERAL };
+  }
 }
 
 /**
@@ -48,10 +89,11 @@ export function describePasskeyError(err: unknown, ceremony: PasskeyCeremony): s
     if (!Object.hasOwn(BY_CEREMONY, ceremony)) return GENERAL;
     if (isAuthExpiredError(err)) return describeAuthError(err, SERVER_CONTEXT[ceremony]);
     if ((typeof err !== "object" && typeof err !== "function") || err === null) return GENERAL;
-    const { status, name } = err as { status?: unknown; name?: unknown };
+    const { status, name, code } = err as { status?: unknown; name?: unknown; code?: unknown };
     if (typeof status === "number" && Number.isFinite(status)) {
       return describeAuthError(err, SERVER_CONTEXT[ceremony]);
     }
+    if (code === "ERROR_CEREMONY_ABORTED") return BY_NAME.AbortError;
     if (typeof name !== "string") return GENERAL;
     return lookup(BY_CEREMONY[ceremony], name) ?? lookup(BY_NAME, name) ?? GENERAL;
   } catch {

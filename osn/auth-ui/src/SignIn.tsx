@@ -1,9 +1,4 @@
-import {
-  isAuthExpiredError,
-  type LoginClient,
-  type RecoveryClient,
-  type RegistrationClient,
-} from "@osn/client";
+import type { LoginClient, RecoveryClient, RegistrationClient } from "@osn/client";
 import { useAuth } from "@osn/client/solid";
 import { toast } from "@shared/toast";
 import { Button } from "@shared/ui/ui/button";
@@ -23,8 +18,8 @@ import {
 } from "solid-js";
 
 import { AuthHeader } from "./AuthHeader";
-import { describedBy, fieldError, plainError, statusOf, type FieldError } from "./error-lines";
-import { describePasskeyError } from "./passkey-errors";
+import { describedBy, fieldError, plainError, type FieldError } from "./error-lines";
+import { describePasskeyError, describeSignInPasskeyError } from "./passkey-errors";
 import { clearPendingEmailChange } from "./pending-email-change";
 import { forgetDraft, forgetEnrolling } from "./pending-sign-up";
 import { clearPendingStepUp } from "./pending-step-up";
@@ -34,17 +29,6 @@ import { TurnstileWidget, turnstileEnabled } from "./TurnstileWidget";
 import { NoPasskeyHelp, StepLink, stepAction, SwitchLine, ViewStep } from "./ViewParts";
 
 type View = "passkey" | "recovery";
-
-type BrowserCeremonyKind = "abort" | "not_allowed" | "other";
-
-function browserCeremonyKind(err: unknown): BrowserCeremonyKind | null {
-  if (isAuthExpiredError(err) || statusOf(err) !== undefined) return null;
-  if (typeof err !== "object" || err === null) return "other";
-  const { name, code } = err as { name?: unknown; code?: unknown };
-  if (name === "AbortError" || code === "ERROR_CEREMONY_ABORTED") return "abort";
-  if (name === "NotAllowedError") return "not_allowed";
-  return "other";
-}
 
 export { hasPendingRecovery };
 export type { RecoveryHold };
@@ -242,22 +226,20 @@ export function SignIn(props: SignInProps) {
       const { session } = await client.passkeyComplete({ identifier: trimmed, assertion });
       await finishWithSession(session);
     } catch (err) {
-      const kind = browserCeremonyKind(err);
-      if (kind === "abort") {
+      const described = describeSignInPasskeyError(err);
+      if (described.kind === "abort") {
         setError({
-          ...plainError("Sign-in was cancelled. Check your email or handle and try again."),
+          ...plainError(described.text),
           passkey: false,
         });
-      } else if (kind === "not_allowed") {
+      } else if (described.kind === "not_allowed") {
         setError({
-          ...plainError(
-            "That passkey didn't work, or the prompt was cancelled. Check your email or handle and try again.",
-          ),
+          ...plainError(described.text),
           passkey: true,
         });
       } else {
         setError({
-          ...fieldError(describePasskeyError(err, "authentication"), err),
+          ...fieldError(described.text, err),
           passkey: true,
         });
       }
@@ -293,8 +275,8 @@ export function SignIn(props: SignInProps) {
       });
     } catch (err) {
       if (disposed || view() !== "passkey" || signedIn()) return;
-      const kind = browserCeremonyKind(err);
-      if (kind === "abort" || kind === "not_allowed") return;
+      const described = describeSignInPasskeyError(err);
+      if (described.kind === "abort" || described.kind === "not_allowed") return;
       setError({
         ...plainError(describePasskeyError(err, "authentication")),
         passkey: true,

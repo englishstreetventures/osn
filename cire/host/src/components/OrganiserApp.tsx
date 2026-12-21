@@ -108,7 +108,7 @@ const withKnownRole = (wedding: WeddingSummary): WeddingSummary => ({
 const SESSION_OUTAGE_COPY = {
   network: "Couldn't reach Cire. Check your connection and try again.",
   rate_limited: "Too many requests right now. Wait a moment and try again.",
-  server: "Cire is temporarily unavailable. Please try again in a moment.",
+  server: "Cire is temporarily unavailable. Try again in a moment.",
 } as const satisfies Record<SessionFailureReason, string>;
 
 type AuthGateState = "loading" | "unavailable" | "signed_out" | "signed_in";
@@ -144,25 +144,26 @@ function RequireAuth(props: ParentProps) {
     <Switch>
       <Match when={gateState() === "signed_in"}>{props.children}</Match>
       <Match when={gateState() === "unavailable"}>
-        <div class="page-frame flex flex-col items-start gap-4 py-10">
-          <Notice tone="danger" alert class="max-w-prose">
-            {SESSION_OUTAGE_COPY[errorReason() ?? "server"]}
-          </Notice>
+        <main class="page-frame flex flex-col items-start gap-4 py-10">
+          <Show when={!retrying()}>
+            <Notice tone="danger" alert class="max-w-prose">
+              {SESSION_OUTAGE_COPY[errorReason() ?? "server"]}
+            </Notice>
+          </Show>
           <Button
             variant="outline"
-            size="sm"
-            disabled={retrying()}
+            aria-disabled={retrying() ? "true" : undefined}
             aria-busy={retrying() ? "true" : undefined}
             onClick={() => void retry()}
           >
             {retrying() ? "Checking…" : "Try again"}
           </Button>
-        </div>
+        </main>
       </Match>
       <Match when={true}>
-        <div class="page-frame py-10">
+        <main class="page-frame py-10">
           <Loading label="Checking session…" />
-        </div>
+        </main>
       </Match>
     </Switch>
   );

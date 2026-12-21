@@ -1,5 +1,8 @@
 import { createOsnAuthRuntime } from "@osn/client";
 
+import { clearEmailLinkSecret } from "./email-link";
+import { clearPendingAuthWaits } from "./pending-waits";
+
 export const OSN_ISSUER_URL = import.meta.env.VITE_OSN_ISSUER_URL ?? "http://localhost:4000";
 
 /**
@@ -9,6 +12,13 @@ export const OSN_ISSUER_URL = import.meta.env.VITE_OSN_ISSUER_URL ?? "http://loc
  * builds nothing until its first call: importing it costs no request.
  */
 export const osnAuth = createOsnAuthRuntime({ issuerUrl: OSN_ISSUER_URL });
+
+osnAuth.onSessionChange((change) => {
+  if (change.kind === "ended") {
+    clearPendingAuthWaits();
+    clearEmailLinkSecret();
+  }
+});
 
 /** The product name this app shows — in its own copy and in `@osn/auth-ui`'s. */
 export const PRODUCT_NAME = "Musubi";

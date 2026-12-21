@@ -151,13 +151,17 @@ const LINK_REQUEST = {
 
 describe("PasskeysView", () => {
   beforeEach(() => {
+    sessionStorage.clear();
     pk = makePasskeys();
     su = makeStepUp();
     vi.mocked(toast.success).mockClear();
     vi.mocked(toast.error).mockClear();
   });
 
-  afterEach(() => cleanup());
+  afterEach(() => {
+    cleanup();
+    sessionStorage.clear();
+  });
 
   it("holds its place under a host's Loading while the list loads", async () => {
     pk.list.mockReturnValue(new Promise(() => {}));

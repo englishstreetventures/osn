@@ -175,6 +175,8 @@ export interface StepUpDialogOptions {
    * purpose when it is sent, so without a purpose it is not offered.
    */
   purpose?: StepUpPurpose;
+  /** Owning profile id, used to scope persisted email-link waits to the signed-in account. */
+  profileId?: string;
 }
 
 /**
@@ -223,7 +225,9 @@ export function StepUpDialog(props: StepUpDialogProps) {
   const emailOffered = () => factors().email && !props.passkeyOnly;
 
   const resumed =
-    props.purpose !== undefined && emailOffered() ? storedPendingStepUp(props.purpose) : null;
+    props.purpose !== undefined && emailOffered()
+      ? storedPendingStepUp(props.purpose, props.profileId)
+      : null;
 
   const autoStart = () => props.passkeyOnly && !props.warning;
   const start = (): Mode => (autoStart() ? "passkey" : "choose");
@@ -276,7 +280,10 @@ export function StepUpDialog(props: StepUpDialogProps) {
   function endEmailWait() {
     emailRun += 1;
     linkPoll.stop();
-    if (props.purpose !== undefined && storedPendingStepUp(props.purpose) !== null) {
+    if (
+      props.purpose !== undefined &&
+      storedPendingStepUp(props.purpose, props.profileId) !== null
+    ) {
       writePendingStepUp(null);
     }
     setLink(null);
@@ -355,12 +362,15 @@ export function StepUpDialog(props: StepUpDialogProps) {
     setPairingCode(begun.pairingCode);
     setLinkError(undefined);
     setLinkStatus("waiting");
-    writePendingStepUp({
+    const base = {
       requestId: begun.requestId,
       claimSecret: begun.claimSecret,
       purpose,
       expiresAt: begun.expiresAt,
-    });
+    };
+    writePendingStepUp(
+      props.profileId === undefined ? base : { ...base, profileId: props.profileId },
+    );
     linkPoll.start();
     return true;
   }
@@ -551,7 +561,7 @@ export function StepUpDialog(props: StepUpDialogProps) {
       <DialogContent
         presentation="sheet"
         class="md:max-w-sm"
-        initialFocus={firstFocus}
+        initialFocus={resumed ? "none" : firstFocus}
         finalFocus="none"
       >
         <AuthHeader host="dialog" title={props.title ?? "Confirm it's you"} />

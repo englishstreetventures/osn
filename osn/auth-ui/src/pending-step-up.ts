@@ -7,6 +7,7 @@ import type { StepUpEmailRequest, StepUpPurpose } from "@osn/client";
  */
 export interface PendingStepUp extends Omit<StepUpEmailRequest, "pairingCode"> {
   readonly purpose: StepUpPurpose;
+  readonly profileId?: string;
 }
 
 /** Per tab, never sent anywhere, never shared with another site. */
@@ -24,14 +25,24 @@ export function clearPendingStepUp(): void {
   writePendingStepUp(null);
 }
 
-/** The stored wait for `purpose`, when it is whole and unexpired; clears an expired or corrupt entry. */
-export function storedPendingStepUp(purpose: StepUpPurpose): PendingStepUp | null {
+/** The stored wait for `purpose`, when it is whole, unexpired, and matches `profileId`; clears invalid or mismatched entries. */
+export function storedPendingStepUp(
+  purpose: StepUpPurpose,
+  profileId?: string,
+): PendingStepUp | null {
+  let raw: string | null = null;
+  try {
+    raw = sessionStorage.getItem(STEP_UP_PENDING_KEY);
+  } catch {
+    return null;
+  }
+  if (raw === null) return null;
   let stored: Partial<PendingStepUp> | null = null;
   try {
-    const raw = sessionStorage.getItem(STEP_UP_PENDING_KEY);
-    stored = raw === null ? null : (JSON.parse(raw) as Partial<PendingStepUp>);
+    stored = JSON.parse(raw) as Partial<PendingStepUp>;
   } catch {
-    stored = null;
+    writePendingStepUp(null);
+    return null;
   }
   if (
     !stored ||
@@ -39,22 +50,28 @@ export function storedPendingStepUp(purpose: StepUpPurpose): PendingStepUp | nul
     typeof stored.claimSecret !== "string" ||
     typeof stored.purpose !== "string" ||
     typeof stored.expiresAt !== "number" ||
+    (stored.profileId !== undefined && typeof stored.profileId !== "string") ||
     stored.expiresAt * 1000 <= Date.now()
   ) {
-    if (stored) writePendingStepUp(null);
+    writePendingStepUp(null);
+    return null;
+  }
+  if (profileId !== undefined && stored.profileId !== undefined && stored.profileId !== profileId) {
+    writePendingStepUp(null);
     return null;
   }
   if (stored.purpose !== purpose) return null;
-  return {
+  const base: PendingStepUp = {
     requestId: stored.requestId,
     claimSecret: stored.claimSecret,
     purpose: stored.purpose as StepUpPurpose,
     expiresAt: stored.expiresAt,
   };
+  return stored.profileId === undefined ? base : { ...base, profileId: stored.profileId };
 }
 
 /** Whether this tab has an unexpired emailed step-up wait for `purpose`. */
-export function hasPendingStepUp(purpose: StepUpPurpose): boolean {
+export function hasPendingStepUp(purpose: StepUpPurpose, profileId?: string): boolean {
   if (typeof sessionStorage === "undefined") return false;
-  return storedPendingStepUp(purpose) !== null;
+  return storedPendingStepUp(purpose, profileId) !== null;
 }

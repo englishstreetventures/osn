@@ -45,6 +45,8 @@ export interface ChangeEmailFormProps {
   onChanged?: (newEmail: string) => void;
   /** Forwarded to the step-up dialog so passkeys work when available. */
   runPasskeyCeremony?: RunPasskeyCeremony;
+  /** Owning profile id, used to scope persisted email-change waits to the signed-in account. */
+  profileId?: string;
 }
 
 type Phase = "enter_email" | "check_email" | "confirmed" | "step_up" | "finishing" | "done";
@@ -56,11 +58,11 @@ const LIMIT_LINE =
 const RESEND_FAILED_LINE = "We couldn't send a new link just now. Try again in a moment.";
 
 export function ChangeEmailForm(props: ChangeEmailFormProps) {
-  const resumed = storedPendingEmailChange();
+  const resumed = storedPendingEmailChange(props.profileId);
   const initialPhase = (): Phase => {
     if (!resumed) return "enter_email";
     if (resumed.phase === "step_up") {
-      return hasPendingStepUp("email_change") ? "step_up" : "confirmed";
+      return hasPendingStepUp("email_change", props.profileId) ? "step_up" : "confirmed";
     }
     return resumed.phase;
   };
@@ -79,13 +81,16 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
   let refocusEmail = false;
 
   function persist(req: EmailChangeRequest, nextPhase: PendingEmailChangePhase) {
-    writePendingEmailChange({
+    const base = {
       requestId: req.requestId,
       claimSecret: req.claimSecret,
       email: newEmail(),
       expiresAt: req.expiresAt,
       phase: nextPhase,
-    });
+    };
+    writePendingEmailChange(
+      props.profileId === undefined ? base : { ...base, profileId: props.profileId },
+    );
   }
 
   onSettled(() => {
@@ -321,6 +326,7 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
           client={props.stepUpClient}
           runPasskeyCeremony={props.runPasskeyCeremony}
           purpose="email_change"
+          profileId={props.profileId}
           reason="To change your email, confirm it's you."
           onToken={(tok) => void complete(tok)}
           onCancel={cancelStepUp}

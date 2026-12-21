@@ -654,7 +654,7 @@ describe("RemoveCireData's guest part", () => {
     expect(screen.queryByText(/guest invitations linked to it/)).toBeNull();
     expect(screen.getByText(HOST_CONFIRMED)).toBeTruthy();
     expect(screen.queryByText(HINT_CONFIRMED)).toBeNull();
-    expect(sent(calls, "POST", "/api/organiser/account/removal/preview")).toHaveLength(2);
+    expect(sent(calls, "POST", "/api/organiser/account/removal/preview")).toHaveLength(1);
     expect(sent(calls, "POST", "/api/organiser/account/guest-removal/preview")).toHaveLength(1);
 
     await waitFor(() =>
@@ -664,6 +664,7 @@ describe("RemoveCireData's guest part", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Remove my Cire data" }));
     await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+    expect(keptCode()).toBeNull();
     expect(sent(calls, "DELETE", "/api/organiser/account")).toEqual([
       {
         method: "DELETE",

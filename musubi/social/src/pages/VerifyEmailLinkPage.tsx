@@ -8,7 +8,7 @@ import { Button } from "@shared/ui/ui/button";
 import { Card } from "@shared/ui/ui/card";
 import { Notice } from "@shared/ui/ui/notice";
 import { useParams } from "@solidjs/router";
-import { createSignal, Match, Show, Switch } from "solid-js";
+import { createSignal, Match, onCleanup, Show, Switch } from "solid-js";
 
 import { ResponsiveSkeleton } from "../components/ResponsiveSkeleton";
 import { PRODUCT_NAME } from "../lib/auth";
@@ -51,6 +51,7 @@ const FAILED_HEADING = "We couldn't open this link just now";
 export function VerifyEmailLinkPage() {
   const params = useParams<{ requestId: string }>();
   const requestId = () => params.requestId ?? "";
+  onCleanup(() => clearEmailLinkSecret(requestId()));
   const purpose = () => emailLinkPurpose(requestId());
   const typed = () => purpose() === "recovery" || purpose() === "step-up";
 

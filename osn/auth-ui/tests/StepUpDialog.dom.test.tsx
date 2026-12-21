@@ -1352,6 +1352,94 @@ describe("StepUpDialog — the sheet", () => {
     expect(sessionStorage.getItem("osn.step_up.pending")).toBeNull();
   });
 
+  it("isolates pending waits by profileId, ignores passkeyOnly, cleans up corrupt or expired entries, and clears on method switch or completion", async () => {
+    const expiresAt = Math.floor(Date.now() / 1000) + 600;
+    stub.emailBegin.mockResolvedValue({ ...LINK_REQUEST, expiresAt });
+    stub.emailStatus.mockResolvedValue({ status: "pending", pairingCode: "83" });
+
+    const first = renderSheet({ purpose: "account_export", profileId: "usr_alice" });
+    fireEvent.click(screen.getByRole("button", { name: "Email me a link" }));
+    await screen.findByRole("heading", { name: "Check your email" });
+    first.unmount();
+
+    const otherPurpose = renderSheet({ purpose: "totp_enroll", profileId: "usr_alice" });
+    expect(screen.queryByRole("heading", { name: "Check your email" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(sessionStorage.getItem("osn.step_up.pending")).not.toBeNull();
+    otherPurpose.unmount();
+
+    const passkeyOnly = renderSheet({
+      purpose: "account_export",
+      profileId: "usr_alice",
+      passkeyOnly: true,
+    });
+    expect(screen.queryByRole("heading", { name: "Check your email" })).toBeNull();
+    passkeyOnly.unmount();
+
+    const wrongProfile = renderSheet({ purpose: "account_export", profileId: "usr_bob" });
+    expect(screen.queryByRole("heading", { name: "Check your email" })).toBeNull();
+    expect(sessionStorage.getItem("osn.step_up.pending")).toBeNull();
+    wrongProfile.unmount();
+
+    sessionStorage.setItem("osn.step_up.pending", "{corrupt");
+    const afterCorrupt = renderSheet({ purpose: "account_export", profileId: "usr_alice" });
+    expect(screen.queryByRole("heading", { name: "Check your email" })).toBeNull();
+    expect(sessionStorage.getItem("osn.step_up.pending")).toBeNull();
+    afterCorrupt.unmount();
+
+    sessionStorage.setItem(
+      "osn.step_up.pending",
+      JSON.stringify({
+        purpose: "account_export",
+        profileId: "usr_alice",
+        requestId: LINK_REQUEST.requestId,
+        claimSecret: LINK_REQUEST.claimSecret,
+        expiresAt: Math.floor(Date.now() / 1000) - 10,
+      }),
+    );
+    const afterExpired = renderSheet({ purpose: "account_export", profileId: "usr_alice" });
+    expect(screen.queryByRole("heading", { name: "Check your email" })).toBeNull();
+    expect(sessionStorage.getItem("osn.step_up.pending")).toBeNull();
+    afterExpired.unmount();
+
+    sessionStorage.setItem(
+      "osn.step_up.pending",
+      JSON.stringify({
+        purpose: "account_export",
+        profileId: "usr_alice",
+        requestId: LINK_REQUEST.requestId,
+        claimSecret: LINK_REQUEST.claimSecret,
+        expiresAt,
+      }),
+    );
+    const resumed = renderSheet({ purpose: "account_export", profileId: "usr_alice" });
+    const heading = screen.getByRole("heading", { name: "Check your email" });
+    await flush();
+    expect(document.activeElement).not.toBe(screen.getByRole("button", { name: "Cancel" }));
+    expect(heading).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Use another method" }));
+    expect(sessionStorage.getItem("osn.step_up.pending")).toBeNull();
+    resumed.unmount();
+
+    sessionStorage.setItem(
+      "osn.step_up.pending",
+      JSON.stringify({
+        purpose: "account_export",
+        profileId: "usr_alice",
+        requestId: LINK_REQUEST.requestId,
+        claimSecret: LINK_REQUEST.claimSecret,
+        expiresAt,
+      }),
+    );
+    stub.emailStatus.mockResolvedValue({
+      status: "complete",
+      token: { token: "stpup_done", expiresIn: 300 },
+    });
+    renderSheet({ purpose: "account_export", profileId: "usr_alice" });
+    await waitFor(() => expect(sessionStorage.getItem("osn.step_up.pending")).toBeNull());
+  });
+
   it("hands nothing to a host that removed it while open", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {

@@ -193,6 +193,25 @@ describe("SignIn component", () => {
         ENROLLING,
         JSON.stringify({ profileId: "usr_ada", handle: "ada", expiresAt: Date.now() + 600_000 }),
       );
+      sessionStorage.setItem(
+        "osn.step_up.pending",
+        JSON.stringify({
+          purpose: "passkey_register",
+          requestId: "stepup_0123456789ab",
+          claimSecret: "a".repeat(64),
+          expiresAt: Math.floor(Date.now() / 1000) + 300,
+        }),
+      );
+      sessionStorage.setItem(
+        "osn.email_change.pending",
+        JSON.stringify({
+          email: "next@example.com",
+          requestId: "email_0123456789ab",
+          claimSecret: "b".repeat(64),
+          expiresAt: Math.floor(Date.now() / 1000) + 300,
+          phase: "wait",
+        }),
+      );
     });
 
     afterEach(() => {
@@ -227,6 +246,8 @@ describe("SignIn component", () => {
       await waitFor(() => expect(sessionStorage.getItem(DRAFT)).toBeNull());
       expect(published).toBe(true);
       expect(localStorage.getItem(ENROLLING)).toBeNull();
+      expect(sessionStorage.getItem("osn.step_up.pending")).toBeNull();
+      expect(sessionStorage.getItem("osn.email_change.pending")).toBeNull();
     });
 
     it("removes both once a recovery code's session is published", async () => {
@@ -341,7 +362,9 @@ describe("SignIn component", () => {
       fireEvent.click(screen.getByRole("button", { name: /^Continue$/ }));
 
       const alert = await screen.findByRole("alert");
-      expect(alert.textContent).toContain("Check your email or handle and try again.");
+      expect(alert.textContent).toContain(
+        "That passkey didn't work, or the prompt was cancelled. Check your email or handle and try again.",
+      );
       expect(alert.textContent).not.toContain("PLANTED");
       const way = within(alert.parentElement!).getByRole("button", { name: "Lost your passkey?" });
       expect(alert.contains(way)).toBe(false);
@@ -507,7 +530,71 @@ describe("SignIn component", () => {
         />
       ));
 
+      await waitFor(() => expect(hoisted.startAuthentication).toHaveBeenCalledTimes(1));
       for (let i = 0; i < 20; i += 1) await Promise.resolve();
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it("stays silent on conditional-UI NotAllowedError, surfaces SecurityError, and ignores late errors after switching to recovery", async () => {
+      (window as unknown as { PublicKeyCredential?: unknown }).PublicKeyCredential = {
+        isConditionalMediationAvailable: async () => true,
+      };
+      login.passkeyBegin.mockResolvedValue({
+        options: { challenge: "ch-disc" },
+        challengeId: "cid-1",
+      });
+      hoisted.startAuthentication.mockRejectedValueOnce(
+        ceremonyError("NotAllowedError", "PLANTED passive dismiss"),
+      );
+
+      render(() => (
+        <SignIn
+          host="page"
+          client={asLogin(login)}
+          recoveryClient={asRecovery(recovery)}
+          productName="Musubi"
+        />
+      ));
+      await waitFor(() => expect(hoisted.startAuthentication).toHaveBeenCalledTimes(1));
+      for (let i = 0; i < 10; i += 1) await Promise.resolve();
+      expect(screen.queryByRole("alert")).toBeNull();
+
+      cleanup();
+      hoisted.startAuthentication.mockRejectedValueOnce(
+        ceremonyError("SecurityError", "PLANTED origin mismatch"),
+      );
+      render(() => (
+        <SignIn
+          host="page"
+          client={asLogin(login)}
+          recoveryClient={asRecovery(recovery)}
+          productName="Musubi"
+        />
+      ));
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toContain("Your browser didn't allow a passkey here.");
+      expect(alert.textContent).not.toContain("PLANTED");
+
+      cleanup();
+      let rejectAuth!: (err: Error) => void;
+      hoisted.startAuthentication.mockReturnValueOnce(
+        new Promise((_, reject) => {
+          rejectAuth = reject;
+        }),
+      );
+      render(() => (
+        <SignIn
+          host="page"
+          client={asLogin(login)}
+          recoveryClient={asRecovery(recovery)}
+          productName="Musubi"
+        />
+      ));
+      await waitFor(() => expect(hoisted.startAuthentication).toHaveBeenCalledTimes(3));
+      fireEvent.click(screen.getByRole("button", { name: "Lost your passkey?" }));
+      await screen.findByRole("button", { name: /Use a recovery code/i });
+      rejectAuth(ceremonyError("SecurityError", "PLANTED-late-autofill"));
+      for (let i = 0; i < 10; i += 1) await Promise.resolve();
       expect(screen.queryByRole("alert")).toBeNull();
     });
   });

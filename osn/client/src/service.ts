@@ -430,10 +430,15 @@ export function createOsnAuthLive(
           } satisfies Mark;
         });
 
-      const checkSuperseded = (mark: Mark) =>
+      type SupersededState =
+        | { readonly kind: "none" }
+        | { readonly kind: "ended" }
+        | { readonly kind: "reauthed"; readonly sessionEpoch: string };
+
+      const checkSuperseded = (mark: Mark): Effect.Effect<SupersededState, StorageError> =>
         Effect.gen(function* () {
           const raw = yield* storage.get(ACCOUNT_SESSION_KEY);
-          if (sessionGeneration !== mark.generation) return "ended" as const;
+          if (sessionGeneration !== mark.generation) return { kind: "ended" };
           let signInId: string | null | undefined = null;
           let sessionEpoch: string | null | undefined = null;
           if (raw !== null) {
@@ -446,10 +451,10 @@ export function createOsnAuthLive(
               sessionEpoch = undefined;
             }
           }
-          if (signInId === undefined) return "none" as const;
+          if (signInId === undefined) return { kind: "none" };
           if (signInId !== mark.signInId) {
             yield* endSession(signInId !== null);
-            return "ended" as const;
+            return { kind: "ended" };
           }
           if (
             mark.sessionEpoch !== null &&
@@ -460,13 +465,13 @@ export function createOsnAuthLive(
             if (cache && cache.signInId === signInId) {
               cache.sessionEpoch = sessionEpoch;
             }
-            return "reauthed" as const;
+            return { kind: "reauthed", sessionEpoch };
           }
-          return "none" as const;
+          return { kind: "none" };
         });
 
       const superseded = (mark: Mark) =>
-        Effect.map(checkSuperseded(mark), (state) => state === "ended");
+        Effect.map(checkSuperseded(mark), (state) => state.kind === "ended");
 
       const getSession = () =>
         Effect.gen(function* () {
@@ -681,6 +686,11 @@ export function createOsnAuthLive(
         const failure = result._tag === "Failure" ? result.failure : null;
         if (failure instanceof TokenRefreshError) {
           if (failure.refused) return;
+          if (failure.retryAfterMs === 0) {
+            renewBackoffMs = 0;
+            renewBlockedUntil = 0;
+            return;
+          }
           renewBackoffMs =
             renewBackoffMs === 0
               ? RENEW_BACKOFF_FIRST_MS
@@ -712,12 +722,13 @@ export function createOsnAuthLive(
           const answer = yield* Effect.result(sharedTokenGrant(wanted, generation));
 
           const state = yield* checkSuperseded(mark);
-          if (state === "ended") return yield* Effect.fail(supersededError());
+          if (state.kind === "ended") return yield* Effect.fail(supersededError());
           if (answer._tag === "Failure") {
-            if (state === "reauthed") {
+            if (state.kind === "reauthed") {
               return yield* Effect.fail(
                 new TokenRefreshError({
                   cause: "session re-authenticated in another tab while grant was in flight",
+                  retryAfterMs: 0,
                 }),
               );
             }
@@ -831,10 +842,10 @@ export function createOsnAuthLive(
           const answer = yield* Effect.result(sharedTokenGrant(wanted, mark.generation));
 
           const state = yield* checkSuperseded(mark);
-          if (state === "ended") return cache ? toSession(cache) : null;
+          if (state.kind === "ended") return cache ? toSession(cache) : null;
 
           if (answer._tag === "Failure") {
-            if (answer.failure.refused && state !== "reauthed") {
+            if (answer.failure.refused && state.kind !== "reauthed") {
               cache = null;
               yield* storage.remove(ACCOUNT_SESSION_KEY).pipe(Effect.catch(() => Effect.void));
             }
@@ -844,7 +855,9 @@ export function createOsnAuthLive(
 
           if (isRestrictedToken(next.accessToken)) {
             cache = null;
-            yield* storage.remove(ACCOUNT_SESSION_KEY).pipe(Effect.catch(() => Effect.void));
+            if (state.kind !== "reauthed") {
+              yield* storage.remove(ACCOUNT_SESSION_KEY).pipe(Effect.catch(() => Effect.void));
+            }
             return null;
           }
 
@@ -854,7 +867,8 @@ export function createOsnAuthLive(
             hasSession: true,
             activeProfileId: profileId,
             signInId: nextSignInId,
-            sessionEpoch: sessionEpoch ?? nextSignInId,
+            sessionEpoch:
+              state.kind === "reauthed" ? state.sessionEpoch : (sessionEpoch ?? nextSignInId),
             profileTokens: {
               [profileId]: {
                 accessToken: next.accessToken,
@@ -937,15 +951,15 @@ export function createOsnAuthLive(
 
       const setSession = (session: Session) =>
         Effect.gen(function* () {
-          const nextProfileId = extractJwtSub(session.accessToken) ?? "default";
+          const sub = extractJwtSub(session.accessToken);
           const raw = yield* storage
             .get(ACCOUNT_SESSION_KEY)
             .pipe(Effect.catch(() => Effect.succeed(null)));
           let keptSignInId: string | undefined;
-          if (raw !== null) {
+          if (sub !== null && raw !== null) {
             try {
               const stored = decodeStoredAccount(JSON.parse(raw));
-              if (stored.activeProfileId === nextProfileId && stored.signInId) {
+              if (stored.activeProfileId === sub && stored.signInId) {
                 keptSignInId = stored.signInId;
               }
             } catch {}
@@ -1036,8 +1050,8 @@ export function createOsnAuthLive(
           if (second.status === 401 && isPendingDeletionToken(renewed.accessToken)) return second;
           if (second.status === 401) {
             const state = yield* checkSuperseded(mark);
-            if (state === "ended") return yield* Effect.fail(supersededError());
-            if (state === "reauthed") {
+            if (state.kind === "ended") return yield* Effect.fail(supersededError());
+            if (state.kind === "reauthed") {
               return yield* Effect.fail(
                 new TokenRefreshError({
                   cause: "session re-authenticated in another tab while request was in flight",

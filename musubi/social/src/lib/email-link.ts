@@ -2,9 +2,14 @@ const PREFIX = "/verify/";
 
 const STORAGE_KEY = "osn.verify.link";
 
+const HEX_64 = /^[a-f0-9]{64}$/;
+
+const MAX_AGE_MS = 15 * 60 * 1000;
+
 interface StoredLink {
   readonly requestId: string;
   readonly secret: string;
+  readonly capturedAt: number;
 }
 
 let captured: StoredLink | null = null;
@@ -13,18 +18,30 @@ function readStoredLink(): StoredLink | null {
   try {
     const raw = window.sessionStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<StoredLink> | null;
+    let parsed: Partial<StoredLink> | null = null;
+    try {
+      parsed = JSON.parse(raw) as Partial<StoredLink> | null;
+    } catch {
+      window.sessionStorage.removeItem(STORAGE_KEY);
+      return null;
+    }
     if (
       !parsed ||
       typeof parsed.requestId !== "string" ||
       typeof parsed.secret !== "string" ||
+      typeof parsed.capturedAt !== "number" ||
       !parsed.requestId ||
-      !parsed.secret
+      !HEX_64.test(parsed.secret) ||
+      Date.now() - parsed.capturedAt > MAX_AGE_MS
     ) {
       window.sessionStorage.removeItem(STORAGE_KEY);
       return null;
     }
-    return { requestId: parsed.requestId, secret: parsed.secret };
+    return {
+      requestId: parsed.requestId,
+      secret: parsed.secret,
+      capturedAt: parsed.capturedAt,
+    };
   } catch {
     return null;
   }
@@ -47,11 +64,15 @@ export function emailLinkRequestId(pathname: string): string | null {
 /**
  * Reads `/verify/<id>#<secret>` once, keeps the secret in memory and tab-scoped
  * `sessionStorage` so a pull-to-refresh on mobile survives, and clears the fragment.
+ * Navigating off `/verify/<id>` or to a different request drops any earlier secret.
  */
 export function captureEmailLinkSecret(): void {
   if (typeof window === "undefined") return;
   const requestId = emailLinkRequestId(window.location.pathname);
-  if (!requestId) return;
+  if (!requestId) {
+    clearEmailLinkSecret();
+    return;
+  }
   const secret = window.location.hash.slice(1);
   if (secret) {
     window.history.replaceState(
@@ -59,17 +80,29 @@ export function captureEmailLinkSecret(): void {
       "",
       window.location.pathname + window.location.search,
     );
-    captured = { requestId, secret };
+    if (!HEX_64.test(secret)) {
+      clearEmailLinkSecret();
+      return;
+    }
+    captured = { requestId, secret, capturedAt: Date.now() };
     writeStoredLink(captured);
     return;
   }
   const stored = readStoredLink();
-  if (stored?.requestId === requestId) captured = stored;
+  if (stored?.requestId === requestId) {
+    captured = stored;
+  } else if (stored) {
+    clearEmailLinkSecret();
+  }
 }
 
 /** The secret captured for `requestId`, or null when this tab holds none for it. */
 export function emailLinkSecret(requestId: string): string | null {
-  if (captured?.requestId === requestId) return captured.secret;
+  if (captured?.requestId === requestId) {
+    if (Date.now() - captured.capturedAt <= MAX_AGE_MS) return captured.secret;
+    clearEmailLinkSecret(requestId);
+    return null;
+  }
   if (typeof window === "undefined") return null;
   const stored = readStoredLink();
   if (stored?.requestId !== requestId) return null;

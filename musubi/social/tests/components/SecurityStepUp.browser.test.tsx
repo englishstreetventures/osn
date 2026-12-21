@@ -5,7 +5,7 @@ import { Button } from "@shared/ui/ui/button";
 import { Card } from "@shared/ui/ui/card";
 import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
 import { renderAt } from "@tools/solid-testing/router";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { cdp, page, userEvent } from "vitest/browser";
 
 import "../../src/App.css";
@@ -153,8 +153,13 @@ beforeAll(async () => {
   await import("../../src/components/SecuritySection");
 });
 
+beforeEach(() => {
+  sessionStorage.clear();
+});
+
 afterEach(() => {
   cleanup();
+  sessionStorage.clear();
   document.documentElement.classList.remove("dark");
   fixture.label = "Work laptop";
   fixture.lastUsedAt = 1_700_005_000;

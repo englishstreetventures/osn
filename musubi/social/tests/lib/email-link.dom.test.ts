@@ -82,4 +82,52 @@ describe("email-link secret capture and reload survival", () => {
     expect(window.location.hash).toBe("");
     expect(emailLinkSecret(id)).toBe(secret);
   });
+
+  it("ignores non-hex fragments and drops stored secrets once the path leaves /verify/<id>", () => {
+    const id = "signup_0123456789ab";
+    window.history.replaceState(null, "", `/verify/${id}#not-a-valid-secret`);
+    captureEmailLinkSecret();
+    expect(emailLinkSecret(id)).toBeNull();
+    expect(sessionStorage.getItem("osn.verify.link")).toBeNull();
+
+    window.history.replaceState(null, "", `/verify/${id}#${"e".repeat(64)}`);
+    captureEmailLinkSecret();
+    expect(emailLinkSecret(id)).toBe("e".repeat(64));
+
+    window.history.replaceState(null, "", "/settings");
+    captureEmailLinkSecret();
+    expect(emailLinkSecret(id)).toBeNull();
+    expect(sessionStorage.getItem("osn.verify.link")).toBeNull();
+  });
+
+  it("drops stored secrets once past the 15-minute TTL or when JSON is corrupt", () => {
+    const id = "signup_0123456789ab";
+    sessionStorage.setItem(
+      "osn.verify.link",
+      JSON.stringify({
+        requestId: id,
+        secret: "f".repeat(64),
+        capturedAt: Date.now() - 16 * 60_000,
+      }),
+    );
+    window.history.replaceState(null, "", `/verify/${id}`);
+    captureEmailLinkSecret();
+    expect(emailLinkSecret(id)).toBeNull();
+    expect(sessionStorage.getItem("osn.verify.link")).toBeNull();
+
+    sessionStorage.setItem("osn.verify.link", "{not json");
+    captureEmailLinkSecret();
+    expect(emailLinkSecret(id)).toBeNull();
+    expect(sessionStorage.getItem("osn.verify.link")).toBeNull();
+  });
+
+  it("does not clear a different request id's secret", () => {
+    const idA = "signup_0123456789ab";
+    const idB = "signup_fedcba987654";
+    window.history.replaceState(null, "", `/verify/${idA}#${"1".repeat(64)}`);
+    captureEmailLinkSecret();
+
+    clearEmailLinkSecret(idB);
+    expect(emailLinkSecret(idA)).toBe("1".repeat(64));
+  });
 });

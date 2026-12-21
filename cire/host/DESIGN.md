@@ -2306,8 +2306,9 @@ two steps and a trip to Musubi between them; the decisions:
   Musubi" (named "…to remove your guest links", since the host's has the same
   words), which asks no host answer, and step 2's `danger` "Remove my guest
   links". Done, a `success` `Notice` takes the list's place, read out as an
-  alert, and focus goes to the part's heading; the person stays on the screen, signed in, back at step
-  1 for the host part, since the removal spent the confirmation. A hairline
+  alert, and focus goes to the part's heading; the person stays on the screen, signed in, and the
+  5-minute Musubi confirmation stays valid so they can remove their host data
+  in the same ceremony without confirming a second time. A hairline
   under the part divides it from the host's, whose card then reads "What
   happens as a host" and whose last promise points at the guest part. With a
   guest part, the muted line under the heading speaks for both parts. The
@@ -2390,7 +2391,7 @@ column, a 90-letter wedding name with no space included.
 `tests/components/RemoveCireData.dom.test.tsx` holds the removal's rounds (a 429
 between them waited out, a failure after one), the dropped answer, the
 payout account refusals and the guest part (shown only with links, its own
-confirmation and removal, the spent code);
+confirmation and removal, and the confirmation kept for the host part);
 `tests/components/OrganiserApp.removal-code.dom.test.tsx` holds the code out of a
 sign-in bounce.
 

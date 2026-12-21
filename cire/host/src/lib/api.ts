@@ -1,4 +1,5 @@
 import { CIRE_API_URL } from "./osn";
+import { forgetRemoval } from "./removal-storage";
 
 export const apiUrl = (path: string) => `${CIRE_API_URL}${path}`;
 
@@ -71,6 +72,7 @@ let signingOut = false;
  */
 export async function signOutToLogin(logout: () => Promise<void>): Promise<void> {
   signingOut = true;
+  forgetRemoval();
   try {
     await logout();
   } finally {

@@ -1,8 +1,9 @@
-import { clearPendingEmailChange, clearPendingStepUp } from "@osn/auth-ui";
 import { describeAuthError } from "@osn/client";
 import { toast } from "@shared/toast";
 
 import { PRODUCT_NAME } from "./auth";
+import { clearEmailLinkSecret } from "./email-link";
+import { clearPendingAuthWaits } from "./pending-waits";
 import { clearShellError, showShellError } from "./shell-error";
 
 /**
@@ -16,8 +17,8 @@ import { clearShellError, showShellError } from "./shell-error";
  */
 export async function signOut(logout: () => Promise<boolean>): Promise<void> {
   clearShellError();
-  clearPendingStepUp();
-  clearPendingEmailChange();
+  clearPendingAuthWaits();
+  clearEmailLinkSecret();
   let cleared: boolean;
   try {
     cleared = await logout();

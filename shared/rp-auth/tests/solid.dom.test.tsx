@@ -1,4 +1,4 @@
-import { render, waitFor } from "@tools/solid-testing";
+import { cleanup, render, waitFor } from "@tools/solid-testing";
 import { Errored, Show } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -68,6 +68,7 @@ describe("AuthProvider", () => {
   });
 
   afterEach(() => {
+    cleanup();
     sessionStorage.clear();
     clearAccountSelection();
     vi.restoreAllMocks();
@@ -239,6 +240,107 @@ describe("AuthProvider", () => {
     getByRole("button", { name: "sign in" }).click();
     const target = new URL(assign.mock.calls[0]![0] as string);
     expect(target.searchParams.get("prompt")).toBe("select_account");
+  });
+
+  it("preserves an explicit prompt=create option even after logout", async () => {
+    const assign = vi.fn();
+    vi.spyOn(window.location, "assign").mockImplementation(assign);
+    const stub = routedFetch({
+      "/api/auth/session": () => json({ signedIn: false }),
+      "/api/auth/signout": () => json({ ok: true }),
+    });
+
+    function Caller() {
+      const auth = useAuth();
+      return (
+        <div>
+          <button type="button" onClick={() => void auth.logout()}>
+            log out
+          </button>
+          <button
+            type="button"
+            onClick={() => auth.signIn("https://pulse.test.invalid/", { prompt: "create" })}
+          >
+            create
+          </button>
+        </div>
+      );
+    }
+
+    const { getByRole } = render(() => (
+      <AuthProvider config={{ apiBase: API_BASE, fetch: stub.fetch }}>
+        <Caller />
+      </AuthProvider>
+    ));
+
+    getByRole("button", { name: "log out" }).click();
+    await waitFor(() => expect(stub.seen).toContain(`POST ${API_BASE}/api/auth/signout`));
+
+    getByRole("button", { name: "create" }).click();
+    const target = new URL(assign.mock.calls[0]![0] as string);
+    expect(target.searchParams.get("prompt")).toBe("create");
+  });
+
+  it("drops reactive session() via useAuth().authFetch 401, avoids flashing stale session during refresh, and ignores stale in-flight probes", async () => {
+    let resolveProbe!: (res: Response) => void;
+    let probeCalls = 0;
+    const stub = routedFetch({
+      "/api/auth/session": () => {
+        probeCalls += 1;
+        if (probeCalls === 1) return json(SIGNED_IN);
+        return new Promise<Response>((resolve) => {
+          resolveProbe = resolve;
+        });
+      },
+      "/api/events": () => json({ error: "unauthorized" }, 401),
+    });
+
+    let authRef!: ReturnType<typeof useAuth>;
+    function Gate() {
+      const auth = useAuth();
+      authRef = auth;
+      return (
+        <div>
+          <span data-testid="state">
+            {auth.session() === undefined ? "loading" : auth.session() ? "in" : "out"}
+          </span>
+          <span data-testid="err">{auth.sessionError() ?? "none"}</span>
+        </div>
+      );
+    }
+
+    const { getByTestId } = render(() => (
+      <AuthProvider config={{ apiBase: API_BASE, fetch: stub.fetch }}>
+        <Gate />
+      </AuthProvider>
+    ));
+
+    await waitFor(() => expect(getByTestId("state").textContent).toBe("in"));
+
+    const inflightRefresh = authRef.refresh();
+    await waitFor(() => expect(probeCalls).toBe(2));
+    await expect(authRef.authFetch(`${API_BASE}/api/events`)).rejects.toThrow(AuthExpiredError);
+    await waitFor(() => expect(getByTestId("state").textContent).toBe("out"));
+
+    resolveProbe(json(SIGNED_IN));
+    await inflightRefresh;
+    expect(getByTestId("state").textContent).toBe("out");
+
+    const post401Refresh = authRef.refresh();
+    await waitFor(() => expect(probeCalls).toBe(3));
+    expect(getByTestId("state").textContent).toBe("out");
+
+    resolveProbe(json({ error: "down" }, 503));
+    await post401Refresh;
+    await waitFor(() => expect(getByTestId("err").textContent).toBe("server"));
+    expect(getByTestId("state").textContent).toBe("out");
+
+    const recovery = authRef.refresh();
+    await waitFor(() => expect(probeCalls).toBe(4));
+    resolveProbe(json(SIGNED_IN));
+    await recovery;
+    await waitFor(() => expect(getByTestId("state").textContent).toBe("in"));
+    expect(getByTestId("err").textContent).toBe("none");
   });
 
   it("drops reactive session() immediately when either useAuth().authFetch or a shared createAuthFetch hits 401", async () => {

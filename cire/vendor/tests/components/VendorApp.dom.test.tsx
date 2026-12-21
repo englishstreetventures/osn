@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
-import { flush } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 let mockSession: () => { profile: { id: string } } | null | undefined = () => ({
@@ -662,17 +662,52 @@ describe("VendorApp", () => {
       mockRefresh.mockReset().mockResolvedValue(undefined);
     });
 
-    it("shows a retryable outage message instead of redirecting to login on transient 5xx/network failure", async () => {
-      mockSession = () => undefined;
-      mockSessionError = () => "server";
+    it("shows a retryable outage notice inside <main>, deduplicates clicks, re-announces repeated failures, and recovers", async () => {
+      const [sessionSig, setSessionSig] = createSignal<
+        { profile: { id: string } } | null | undefined
+      >(undefined);
+      const [errSig, setErrSig] = createSignal<"network" | "rate_limited" | "server" | null>(
+        "server",
+      );
+      mockSession = () => sessionSig();
+      mockSessionError = () => errSig();
+
+      let finishRefresh!: () => void;
+      mockRefresh.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            finishRefresh = resolve;
+          }),
+      );
 
       render(() => <VendorApp />);
 
-      expect(screen.getByRole("alert").textContent).toMatch(/temporarily unavailable/i);
+      expect(screen.getByRole("main")).toBeTruthy();
+      const firstAlert = screen.getByRole("alert");
+      expect(firstAlert.textContent).toMatch(/temporarily unavailable/i);
+      expect(firstAlert.textContent).not.toMatch(/please/i);
       expect(redirectToLogin).not.toHaveBeenCalled();
 
+      const btn = screen.getByRole("button", { name: "Try again" });
+      fireEvent.click(btn);
+      expect(btn.getAttribute("aria-busy")).toBe("true");
+      expect(btn.getAttribute("aria-disabled")).toBe("true");
+      fireEvent.click(btn);
+      expect(mockRefresh).toHaveBeenCalledTimes(1);
+
+      setErrSig("rate_limited");
+      finishRefresh();
+      await waitFor(() => expect(btn.getAttribute("aria-busy")).toBeNull());
+      const secondAlert = screen.getByRole("alert");
+      expect(secondAlert).not.toBe(firstAlert);
+      expect(secondAlert.textContent).toMatch(/too many requests/i);
+
+      mockRefresh.mockImplementationOnce(async () => {
+        setErrSig(null);
+        setSessionSig({ profile: { id: "p1" } });
+      });
       fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-      await waitFor(() => expect(mockRefresh).toHaveBeenCalledTimes(1));
+      expect(await screen.findByText("Acme")).toBeInTheDocument();
     });
   });
 });

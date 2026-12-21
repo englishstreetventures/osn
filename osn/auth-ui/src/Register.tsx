@@ -33,6 +33,7 @@ import { CheckEmailView, type CheckEmailStatus } from "./CheckEmailView";
 import { describedBy } from "./error-lines";
 import { HANDLE_HINT, HANDLE_TOO_LONG } from "./handle-copy";
 import { describePasskeyError } from "./passkey-errors";
+import { clearPendingEmailChange } from "./pending-email-change";
 import {
   clearLive,
   forgetDraft,
@@ -52,6 +53,7 @@ import {
   writeStored,
   type Waiting,
 } from "./pending-sign-up";
+import { clearPendingStepUp } from "./pending-step-up";
 import { TurnstileWidget, turnstileEnabled } from "./TurnstileWidget";
 import {
   NoPasskeyHelp,
@@ -752,6 +754,8 @@ export function Register(props: RegisterProps) {
   async function publish(session: HeldSession["session"], name: string) {
     setAccessToken(null);
     await adoptSession(session);
+    clearPendingStepUp();
+    clearPendingEmailChange();
     toast.success(`Welcome, @${name}`);
     setStep("done");
     props.onSuccess?.();

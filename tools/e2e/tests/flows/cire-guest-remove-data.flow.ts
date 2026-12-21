@@ -225,6 +225,9 @@ test("cire-guest-remove-data", async ({ page, context, flow }) => {
   await flow.step("remove their guest links", async () => {
     await page.getByRole("button", { name: "Remove my guest links" }).click();
     await expect(page.getByText("Your guest links are removed.")).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Remove my Cire data", exact: true }),
+    ).toBeVisible();
     await shot(page, "after.png");
   });
 

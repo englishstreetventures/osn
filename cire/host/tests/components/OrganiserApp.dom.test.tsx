@@ -3,6 +3,7 @@ import { LEGAL_ENTITY } from "@shared/legal";
 import type { SignalKind } from "@shared/realtime";
 import type { SignalEvent, SubscriptionOptions } from "@shared/realtime/client";
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
+import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const authFetchMock = vi.fn();
@@ -2389,18 +2390,51 @@ describe("OrganiserApp Dashboard", () => {
       refreshMock.mockReset().mockResolvedValue(undefined);
     });
 
-    it("shows a retryable outage notice instead of redirecting to login on transient session probe failure", async () => {
+    it("shows a retryable outage notice inside <main>, deduplicates clicks while checking, re-announces repeated failures, and recovers", async () => {
       redirectSpy.mockClear();
-      sessionOverride = () => undefined;
-      sessionErrorOverride = () => "network";
+      const [sessionSig, setSessionSig] = createSignal<unknown>(undefined);
+      const [errSig, setErrSig] = createSignal<"network" | "rate_limited" | "server" | null>(
+        "network",
+      );
+      sessionOverride = () => sessionSig();
+      sessionErrorOverride = () => errSig();
+
+      let finishRefresh!: () => void;
+      refreshMock.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            finishRefresh = resolve;
+          }),
+      );
 
       render(() => <OrganiserApp />);
 
-      expect(screen.getByRole("alert").textContent).toMatch(/couldn't reach cire/i);
+      expect(screen.getByRole("main")).toBeTruthy();
+      const firstAlert = screen.getByRole("alert");
+      expect(firstAlert.textContent).toMatch(/couldn't reach cire/i);
       expect(redirectSpy).not.toHaveBeenCalled();
 
+      const btn = screen.getByRole("button", { name: "Try again" });
+      fireEvent.click(btn);
+      expect(btn.getAttribute("aria-busy")).toBe("true");
+      expect(btn.getAttribute("aria-disabled")).toBe("true");
+      fireEvent.click(btn);
+      expect(refreshMock).toHaveBeenCalledTimes(1);
+
+      setErrSig("rate_limited");
+      finishRefresh();
+      await waitFor(() => expect(btn.getAttribute("aria-busy")).toBeNull());
+      const secondAlert = screen.getByRole("alert");
+      expect(secondAlert).not.toBe(firstAlert);
+      expect(secondAlert.textContent).toMatch(/too many requests/i);
+
+      authFetchMock.mockResolvedValue(listResponse([]));
+      refreshMock.mockImplementationOnce(async () => {
+        setErrSig(null);
+        setSessionSig({ osnProfileId: "usr_org" });
+      });
       fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-      await waitFor(() => expect(refreshMock).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(screen.getByTestId("wedding-list")).toBeTruthy());
     });
   });
 });

@@ -329,16 +329,16 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
     flush();
   }
 
-  async function load(restore: KeptAnswers | null, withGuest = true) {
+  async function load(restore: KeptAnswers | null) {
     setPhase({ kind: "loading" });
     const asked = code();
     try {
       const [next, nextGuest] = await Promise.all([
         loadRemovalPlan(authFetch, asked ?? undefined),
-        withGuest ? loadGuestPlan(authFetch, asked ?? undefined) : null,
+        loadGuestPlan(authFetch, asked ?? undefined),
       ]);
       if (disposed) return;
-      if (nextGuest !== null) setGuest(nextGuest);
+      setGuest(nextGuest);
       if (asked !== null && !next.confirmed) {
         dropCode();
         if (line() === null) {
@@ -424,7 +424,6 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
     haptic("commit");
     setGuestPhase("done");
     queueMicrotask(() => guestHeading?.focus());
-    void load(keptAnswers(), false);
   }
 
   function wait(ms: number): Promise<boolean> {

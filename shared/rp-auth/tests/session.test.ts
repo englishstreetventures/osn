@@ -433,11 +433,20 @@ describe("probeSession", () => {
       status: "unavailable",
       reason: "network",
     });
+    const invalidJson = (() =>
+      Promise.resolve(new Response("{not json", { status: 200 }))) as unknown as typeof fetch;
+    expect(await probeSession(config({ fetch: invalidJson }))).toEqual({
+      status: "unavailable",
+      reason: "server",
+    });
+    expect(
+      await probeSession(config({ fetch: stubFetch(json({ signedIn: true })).fetch })),
+    ).toEqual({ status: "unavailable", reason: "server" });
   });
 });
 
 describe("account selection after signOut & onAuthExpired", () => {
-  it("marks account selection on signOut and clears it once a live session is probed", async () => {
+  it("marks account selection on signOut, keeps it across signed_out and outages, and clears it once a live session is probed", async () => {
     const map = new Map<string, string>();
     vi.stubGlobal("window", {
       sessionStorage: {
@@ -454,6 +463,10 @@ describe("account selection after signOut & onAuthExpired", () => {
       clearAccountSelection();
       expect(wantsAccountSelection()).toBe(false);
       await signOut(config({ fetch: stubFetch(json({ ok: true })).fetch }));
+      expect(wantsAccountSelection()).toBe(true);
+      await probeSession(config({ fetch: stubFetch(json({ signedIn: false })).fetch }));
+      expect(wantsAccountSelection()).toBe(true);
+      await probeSession(config({ fetch: stubFetch(json({ error: "down" }, 503)).fetch }));
       expect(wantsAccountSelection()).toBe(true);
       await probeSession(config({ fetch: stubFetch(json(SIGNED_IN)).fetch }));
       expect(wantsAccountSelection()).toBe(false);
