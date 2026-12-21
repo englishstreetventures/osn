@@ -52,9 +52,9 @@
 ## Global Constraints
 
 - Phase 1's: the value never contains the "@"; the "@" is `aria-hidden`; `size`, `fill`, `face`, `class` reach the box and every other prop (`ref`, `role`, `aria-*`) the `<input>`.
-- The add-host field looks and behaves as it does on b3b6ea131: 34px `form` height, 14px corner, the combobox ARIA on the input, the suggestion list and its keyboard handling unchanged.
+- The add-host field looks and behaves as it does on b3b6ea131: 34px `form` height, 14px corner, the combobox ARIA on the input, the suggestion list's keyboard handling unchanged. The suggestion list's look changes to `cire/host/DESIGN.md`'s (owner, `## Decided`): the panel on `bg-surface-raised`, its group label `eyebrowClass({ tone: "muted" })`, the active row the command palette's `bg-gold/10` at `rounded-sm` inside a `p-1.5` list, with the portal menus' 2px inset focus ring while the arrow keys move it.
 - `git grep -n 'function pressBox' -- ':!docs/'` prints one line (`shared/ui/src/ui/profile-handle-input.tsx`). The plan and spec under `docs/` quote the name, so the check excludes them.
-- No props at the `HostsPanel` call site change; no `@shared/ui` source changes in this phase (its browser test file gains three cases).
+- No props at the `HostsPanel` call site change; no `@shared/ui` source changes in this phase (its browser test file gains three cases and folds two repeated ones into their siblings).
 - Tests in each package's `tests/`; `landmines-style/no-comments` (the existing `oxlint-disable-next-line` directive stays).
 - Changesets, written by hand (`bun run changeset` is interactive): `@cire/ui` minor (export removed) and `@cire/host` patch in one file; `@tools/lab` patch in a file of its own.
 - `bun run --cwd cire/host test:mutation --changed` runs and passes (AGENTS.md §Standing rules); `cire/ui` loses code only.
@@ -64,6 +64,7 @@
 
 - The add-host combobox: `role`, `aria-expanded`, `aria-activedescendant`, `onKeyDown`, `onBlur`, `onFocus` still reach the input; the existing `HostsPanel` tests pass unchanged.
 - Every dropped cire test case names the shared case that covers it (PR body table).
+- The suggestion list: `HostsPanel.handle.browser.test.tsx` measures the raised surface, the eyebrow, the active row's wash and corner, and the keyboard ring at 3:1 or more against the panel and the wash on both ramps; a pointer-active row carries no ring.
 
 ---
 
@@ -139,3 +140,4 @@ See `docs/superpowers/plans/2026-12-21-profile-handle-input.md` §Phase 3 (outli
 ## Decided
 
 - 2026-12-21, owner, on stress-plan run 2 finding 8 ("Keep it, retargeted, or delete it as approved?"): **"Keep, retarget (Recommended)"** — the cire-styled lab story stays, pointed at `ProfileHandleInput`.
+- 2026-12-21, owner, on the design review's findings on the suggestion list under the field (lines this branch did not otherwise touch): **"Fix on this branch"** — https://github.com/englishstreetventures/osn/issues/2930#issuecomment-7899660276. The Global Constraint above says what changes.
