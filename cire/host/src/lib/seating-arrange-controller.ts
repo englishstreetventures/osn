@@ -9,6 +9,7 @@ import {
 } from "./seating-api";
 import {
   applyChange,
+  BULK_MOST,
   bulkCount,
   invert,
   isEmptyChange,
@@ -45,8 +46,8 @@ export interface ArrangeApi {
   deleteTable(tableId: string, options: { ifEmpty: boolean }): Promise<void>;
   createFeature(planId: string, spec: FeatureSpec): Promise<SeatingFeature>;
   deleteFeature(featureId: string): Promise<void>;
-  createTables?(planId: string, specs: TableSpec[]): Promise<SeatingTable[]>;
-  deleteTables?(planId: string, ids: string[]): Promise<BulkRemoved>;
+  createTables(planId: string, specs: TableSpec[]): Promise<SeatingTable[]>;
+  deleteTables(planId: string, ids: string[]): Promise<BulkRemoved>;
 }
 
 /** What a bulk delete answers: the tables it removed, and those it kept
@@ -461,8 +462,8 @@ export function createArrangeController(deps: Deps) {
         changed();
         refused(
           error.removed === 0
-            ? `Couldn't undo: ${keptWords(error.kept)}`
-            : `Removed ${error.removed} ${error.removed === 1 ? "table" : "tables"}. ${keptWords(error.kept)}`,
+            ? `Couldn't undo: ${keptWords(error.kept)}${spacing()}`
+            : `Removed ${error.removed} ${error.removed === 1 ? "table" : "tables"}. ${keptWords(error.kept)}${spacing()}`,
         );
         return;
       }
@@ -515,7 +516,8 @@ export function createArrangeController(deps: Deps) {
       const chart = deps.chart();
       if (!chart?.planId) return;
       const snapshot = snapshotOf(chart);
-      const want = bulkCount(Math.floor(count), snapshot.tables.length);
+      const asked = Math.min(Math.floor(count), BULK_MOST);
+      const want = bulkCount(asked, snapshot.tables.length);
       if (want === 0) {
         deps.say(`No table added: a plan holds ${MAX_TABLES_PER_PLAN} at most.`);
         return;
@@ -533,39 +535,19 @@ export function createArrangeController(deps: Deps) {
         const spot = spots[i] ?? { x: Math.round(room.w / 2), y: Math.round(room.h / 2) };
         return { name, capacity, kind, xCm: spot.x, yCm: spot.y, rotation: 0 };
       });
-      const atOnce = want > 1 && deps.api.createTables !== undefined;
       const full = `a plan holds ${MAX_TABLES_PER_PLAN} at most`;
       const pinned = pins();
       const log = journal();
       let made: SeatingTable[] = [];
-      let stopped = false;
       try {
         if (pinned) await runLayout(pinned, log);
-        if (atOnce) {
-          try {
-            made = await createTables(specs, log);
-          } catch (error) {
-            if (!refusedWith(error, "table_limit")) throw error;
-            stopped = true;
-          }
-        } else {
-          for (const spec of specs) {
-            try {
-              // oxlint-disable-next-line no-await-in-loop -- the queue sends one write at a time, in order
-              made.push(await createTable(spec, log));
-            } catch (error) {
-              if (!refusedWith(error, "table_limit")) throw error;
-              stopped = true;
-              break;
-            }
-          }
-        }
+        made = want === 1 ? [await createTable(specs[0]!, log)] : await createTables(specs, log);
       } catch (error) {
+        if (refusedWith(error, "table_limit")) {
+          refused(`No table added: ${full}.`);
+          return;
+        }
         failed(error, undraw(log) ?? (() => {}));
-        return;
-      }
-      if (made.length === 0) {
-        if (stopped) refused(`No table added: ${full}.`);
         return;
       }
       const now = new Map(deps.chart()?.tables.map((t) => [t.id, t]));
@@ -582,13 +564,13 @@ export function createArrangeController(deps: Deps) {
       };
       const ids = made.map((t) => t.id);
       const creates: ArrangeOp[] =
-        atOnce && made.length > 1
+        made.length > 1
           ? [{ type: "createTables", refs: ids, specs: made.map(specOf) }]
-          : made.map((t) => ({ type: "createTable", ref: t.id, spec: specOf(t) }));
+          : [{ type: "createTable", ref: ids[0]!, spec: specOf(made[0]!) }];
       const deletes: ArrangeOp[] =
-        made.length > 1 && deps.api.deleteTables !== undefined
+        made.length > 1
           ? [{ type: "deleteTables", refs: ids }]
-          : ids.toReversed().map((ref) => ({ type: "deleteTable", ref }));
+          : [{ type: "deleteTable", ref: ids[0]! }];
       const label = made.length === 1 ? `Added ${made[0]!.name}` : `Added ${made.length} tables`;
       history.push({
         label,
@@ -605,7 +587,8 @@ export function createArrangeController(deps: Deps) {
         },
       });
       changed();
-      if (stopped) refused(`Added ${made.length} of ${want} tables: ${full}.`);
+      if (made.length < asked)
+        refused(`Added ${made.length} of ${asked} tables: ${full}.${spacing()}`);
       else deps.say(`${label}.${spacing()}`);
     },
 

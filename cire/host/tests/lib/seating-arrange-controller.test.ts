@@ -6,8 +6,10 @@ import {
   type SeatingFeature,
   type SeatingTable,
 } from "../../src/lib/seating-api";
-import type { LayoutChange } from "../../src/lib/seating-arrange";
+import { type LayoutChange, problemWords } from "../../src/lib/seating-arrange";
 import { type ArrangeApi, createArrangeController } from "../../src/lib/seating-arrange-controller";
+import { roomSize, spacingFlags } from "../../src/lib/seating-floor";
+import type { TableSpec } from "../../src/lib/seating-history";
 
 const table = (id: string, over: Partial<SeatingTable> = {}): SeatingTable => ({
   id,
@@ -50,6 +52,10 @@ function harness(start: SeatingChart, over: Partial<ArrangeApi> = {}) {
     deleteTable: vi.fn(async () => {}),
     createFeature: vi.fn(async (_plan, spec) => ({ id: `sft_new${++n}`, ...spec })),
     deleteFeature: vi.fn(async () => {}),
+    createTables: vi.fn(async (_plan, specs) =>
+      specs.map((spec: TableSpec) => table(`stb_new${++n}`, { ...spec, sortOrder: 99 })),
+    ),
+    deleteTables: vi.fn(async (_plan, ids) => ({ removed: ids, kept: [] })),
     ...over,
   };
   const reload = vi.fn(async () => {});
@@ -64,6 +70,9 @@ function harness(start: SeatingChart, over: Partial<ArrangeApi> = {}) {
   });
   return { api, controller, said, reload, chart: () => chart };
 }
+
+const spacingOf = (chart: SeatingChart) =>
+  problemWords(spacingFlags(roomSize(chart.plans[0]!.room), chart.tables, chart.features));
 
 const moveA: LayoutChange = {
   tables: [{ id: "a", xCm: 500, yCm: 300, rotation: 0, was: { xCm: 400, yCm: 300, rotation: 0 } }],
@@ -105,46 +114,58 @@ describe("P1 the first change pins tables auto-layout placed", () => {
 });
 
 describe("bulk add", () => {
-  it("B3 B1 stops at the plan's limit and keeps only the tables it made", async () => {
-    let made = 0;
-    const h = harness(chartOf([]), {
-      createTable: vi.fn(async (_plan, spec) => {
-        made += 1;
-        if (made > 3) throw new SeatingRequestError(409, "table_limit");
-        return table(`stb_${made}`, spec);
-      }),
-    });
+  it("B3 B1 stops at the plan's limit, makes the rest in one request, and undoes them in one", async () => {
+    const full = Array.from({ length: 97 }, (_, i) =>
+      table(`old${i}`, { name: `Table ${i + 1}`, sortOrder: i }),
+    );
+    const h = harness(chartOf(full));
     await h.controller.addTables("round", 6, 10);
-    expect(h.api.createTable).toHaveBeenCalledTimes(4);
-    expect(h.chart().tables.map((t) => t.id)).toEqual(["stb_1", "stb_2", "stb_3"]);
-    expect(h.said.at(-1)).toBe("Added 3 of 6 tables: a plan holds 100 at most.");
+    expect(h.api.createTables).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(h.api.createTables).mock.calls[0]![1]).toHaveLength(3);
+    expect(h.api.createTable).not.toHaveBeenCalled();
+    expect(
+      h
+        .chart()
+        .tables.slice(97)
+        .map((t) => t.id),
+    ).toEqual(["stb_new1", "stb_new2", "stb_new3"]);
+    expect(h.said.at(-1)).toBe(
+      `Added 3 of 6 tables: a plan holds 100 at most.${spacingOf(h.chart())}`,
+    );
     expect(h.reload).not.toHaveBeenCalled();
     await h.controller.undo();
-    expect(vi.mocked(h.api.deleteTable).mock.calls.map((c) => c[0])).toEqual([
-      "stb_3",
-      "stb_2",
-      "stb_1",
+    expect(h.api.deleteTables).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(h.api.deleteTables).mock.calls[0]![1]).toEqual([
+      "stb_new1",
+      "stb_new2",
+      "stb_new3",
     ]);
+    expect(h.api.deleteTable).not.toHaveBeenCalled();
   });
 
   it("B6 gives each new table its own name and place", async () => {
     const h = harness(chartOf([table("x", { name: "Table 4", xCm: 300, yCm: 300 })]));
     await h.controller.addTables("round", 3, 10);
-    const specs = vi.mocked(h.api.createTable).mock.calls.map((c) => c[1]);
+    expect(h.api.createTables).toHaveBeenCalledTimes(1);
+    const specs = vi.mocked(h.api.createTables).mock.calls[0]![1];
     expect(specs.map((s) => s.name)).toEqual(["Table 5", "Table 6", "Table 7"]);
     expect(new Set(specs.map((s) => `${s.xCm},${s.yCm}`)).size).toBe(3);
   });
 
   it("B4 undo keeps a table someone now sits at, removes the rest, and drops the step", async () => {
     const h = harness(chartOf([]), {
-      deleteTable: vi.fn(async (id) => {
-        if (id === "stb_new2") throw new SeatingRequestError(409, "table_not_empty");
-      }),
+      deleteTables: vi.fn(async (_plan, ids) => ({
+        removed: ids.filter((id: string) => id !== "stb_new2"),
+        kept: ["stb_new2"],
+      })),
     });
     await h.controller.addTables("round", 3, 10);
     await h.controller.undo();
+    expect(h.api.deleteTables).toHaveBeenCalledTimes(1);
     expect(h.chart().tables.map((t) => t.id)).toEqual(["stb_new2"]);
-    expect(h.said.at(-1)).toBe("Removed 2 tables. Table 2 has guests now, so it stays.");
+    expect(h.said.at(-1)).toBe(
+      `Removed 2 tables. Table 2 has guests now, so it stays.${spacingOf(h.chart())}`,
+    );
     expect(h.controller.canUndo()).toBe(false);
     expect(h.controller.canRedo()).toBe(false);
     expect(h.reload).not.toHaveBeenCalled();
@@ -176,6 +197,7 @@ describe("bulk add", () => {
     await h.controller.redo();
     await h.controller.redo();
     const ids = h.chart().tables.map((t) => t.id);
+    expect(h.api.createTables).toHaveBeenCalledTimes(2);
     expect(ids).toEqual(["stb_new3", "stb_new4"]);
     const lastSave = vi.mocked(h.api.saveLayout).mock.calls.at(-1)![1];
     expect(lastSave.tables[0]!.id).toBe("stb_new3");
@@ -232,7 +254,9 @@ describe("refusals", () => {
     await h.controller.addTables("round", 1, 8);
     await h.controller.undo();
     expect(calls).toBe(1);
-    expect(h.said.at(-1)).toBe("Couldn't undo: Table 1 has guests now, so it stays.");
+    expect(h.said.at(-1)).toBe(
+      `Couldn't undo: Table 1 has guests now, so it stays.${spacingOf(h.chart())}`,
+    );
     expect(h.controller.canRedo()).toBe(false);
     expect(h.controller.canUndo()).toBe(true);
   });

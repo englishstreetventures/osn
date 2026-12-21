@@ -144,7 +144,9 @@ describe("bulk add sends one request each way", () => {
     await h.controller.addTables("round", 3, 10);
     await h.controller.undo();
     expect(h.chart().tables.map((t) => t.id)).toEqual(["stb_2"]);
-    expect(h.said.at(-1)).toBe("Removed 2 tables. Table 2 has guests now, so it stays.");
+    expect(h.said.at(-1)).toMatch(
+      /^Removed 2 tables\. Table 2 has guests now, so it stays\. (No spacing problems|\d+ spacing problems?)\.$/,
+    );
     expect(h.controller.canUndo()).toBe(false);
     expect(h.controller.canRedo()).toBe(false);
     expect(h.reload).not.toHaveBeenCalled();
@@ -288,8 +290,8 @@ describe("writes that wait in the queue", () => {
     expect(h.api.saveLayout).not.toHaveBeenCalled();
     expect(h.reload).toHaveBeenCalledTimes(1);
     expect(h.controller.canUndo()).toBe(false);
-    expect(h.said.at(-1)).toBe(
-      "Couldn't undo: Table 1 has guests now, so it stays. The floor is up to date again.",
+    expect(h.said.at(-1)).toMatch(
+      /^Couldn't undo: Table 1 has guests now, so it stays\. (No spacing problems|\d+ spacing problems?)\. The floor is up to date again\.$/,
     );
   });
 
