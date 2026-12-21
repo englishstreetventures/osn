@@ -320,7 +320,7 @@ describe("the box", () => {
   });
 
   it.each(FILLS)(
-    "with the claim face on %s, gives the box a plain Input's edge, fill and sides, and the input its tracking and typing hints",
+    "with the claim face on %s, gives the box a plain Input's edge, fill, sides and type size, and the input its tracking and typing hints",
     (fill) => {
       render(() => (
         <>
@@ -337,8 +337,9 @@ describe("the box", () => {
         b.borderTopColor,
         b.backgroundColor,
         b.paddingLeft,
+        b.fontSize,
         getComputedStyle(input).letterSpacing,
-      ]).toEqual([p.borderTopColor, p.backgroundColor, p.paddingLeft, p.letterSpacing]);
+      ]).toEqual([p.borderTopColor, p.backgroundColor, p.paddingLeft, p.fontSize, p.letterSpacing]);
       expect([input.spellcheck, input.getAttribute("autocorrect"), input.autocapitalize]).toEqual([
         plain.spellcheck,
         plain.getAttribute("autocorrect"),
@@ -366,21 +367,15 @@ describe("the box", () => {
       };
       const plain = screen.getByRole("textbox", { name: "Plain" });
       expect(read(parts().box)).toEqual(read(plain));
-      expect(read(parts().box)).not.toEqual(read(parts("Ground").box));
+      const ground = read(parts("Ground").box);
+      expect(read(parts().box).map((value, i) => value === ground[i])).toEqual([
+        false,
+        false,
+        false,
+      ]);
     } finally {
       await page.viewport(width, height);
     }
-  });
-
-  it("with the claim face, takes a plain claim Input's type size on the box", () => {
-    render(() => (
-      <>
-        <Handle face="claim" aria-label="Handle" />
-        <Input face="claim" aria-label="Plain" />
-      </>
-    ));
-    const plain = screen.getByRole("textbox", { name: "Plain" });
-    expect(getComputedStyle(parts().box).fontSize).toBe(getComputedStyle(plain).fontSize);
   });
 
   it("sets the claim face's sides on the box and its capitals on the input", () => {
@@ -406,14 +401,6 @@ describe("a press on the box", () => {
     await userEvent.click(box, { position: { x: r.width - 3, y: r.height / 2 } });
     expect(document.activeElement).toBe(input);
     expect([input.selectionStart, input.selectionEnd]).toEqual([5, 5]);
-  });
-
-  it("a real click on the @ fires the caller's onFocus once", async () => {
-    let focused = 0;
-    render(() => <Handle initial="alice" onFocus={() => focused++} aria-label="Handle" />);
-    const { at, input } = parts();
-    await userEvent.click(at);
-    expect([document.activeElement === input, focused]).toEqual([true, 1]);
   });
 
   it("from blurred, fires the caller's onFocus once for a press on the @ and once for one on the far side", async () => {
