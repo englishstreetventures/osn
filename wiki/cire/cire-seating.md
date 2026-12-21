@@ -9,7 +9,7 @@ related:
   - "[[cire-host-portal-layout]]"
   - "[[cire-guest-event-editor]]"
   - "[[production-deploy]]"
-last-reviewed: 2026-12-21
+last-reviewed: 2026-12-22
 ---
 # Seating chart
 
@@ -404,10 +404,13 @@ read is `Cache-Control: no-store`.
   `table_not_found`), each guest is invited to its event and not the host
   household (404 `guest_not_found`), no withdrawn guest takes a seat (409
   `household_withdrawn`; one may be unseated), each chair is below its
-  table's capacity (409 `seat_out_of_range`), no table ends with more guests
-  than chairs, chairless guests counted (409 `table_full`), no guest outside
-  the batch holds a chair it names (409 `chair_taken`), and each guest stands
-  at `was` or already at the target (409 `seating_changed`). Where it lands,
+  table's capacity (409 `seat_out_of_range`), each guest stands at `was` or
+  already at the target (409 `seating_changed`), no table ends with more
+  guests than chairs, chairless guests counted (409 `table_full`), and no
+  guest outside the batch holds a chair it names (409 `chair_taken`). A batch
+  built from a stale chart so answers `seating_changed`, which reloads the
+  portal's chart, not the full table or taken chair that follows from it.
+  Where it lands,
   the batch unseats, clears every chair that changes, sets each target, seats
   the guests new to the plan, and reads them back. A guest already at the
   target is left alone, so a retry of a batch that landed writes nothing and
@@ -426,7 +429,11 @@ read is `Cache-Control: no-store`.
   exactly those guests sit there, each at that chair (`null` matching no
   chair or one past the capacity), else 409 `seating_changed`, charged,
   writing nothing. The portal's delete dialog sends the guests it showed. A
-  body with `ifEmpty` is a 400.
+  body with `ifEmpty` is a 400, and so is a body that cannot be read. A
+  request may add `?expect=1` to say it carries such a body: with that flag
+  and no body, it is a 400, so a body lost on the way never turns a guarded
+  delete into a cascade. A delete with neither body nor flag cascades, as an
+  older portal's does.
 - **The daily copy ceiling** bounds the day: a wedding copies at most 3,000
   tables and seats into new plans per UTC day (`MAX_COPIED_ROWS_PER_DAY` in
   `cire/api/src/schemas/seating.ts`), counted in `seating_copy_budget` and
@@ -771,10 +778,16 @@ takes focus.
   place in the order, and seats
   its guests again (withdrawn guests stay out); the status line names any
   guest who could not sit there again. Its redo unseats those guests in one
-  seats batch guarded by their chairs, then deletes with `ifEmpty=1`; if
-  someone sat there since, the guests go back, the table stays, the step
-  drops out of the history, and the status line says "Couldn't redo: Table 4
-  has guests now, so it stays." The rules are
+  seats batch guarded by their chairs, then deletes with `ifEmpty=1`. If
+  that delete fails for any reason, a second seats batch, guarded by the
+  chairs the first cleared, puts the guests back. Then: if someone sat there
+  since, the table stays, the step drops out of the history, and the status
+  line says "Couldn't redo: Table 4 has guests now, so it stays."; on the
+  day's limit or too many writes at once, the step stays in the history and
+  the status line gives that refusal's words; on any other failure the chart
+  reloads. If the put-back is refused too, the chart reloads and the status
+  line says "Couldn't redo: Deleted Table 4; the seating chart is up to date
+  again.", never that nothing was saved. The rules are
   `cire/host/src/lib/seating-arrange.ts` and
   `seating-arrange-controller.ts`; the look is `cire/host/DESIGN.md` §The
   floor plan.
@@ -791,8 +804,9 @@ takes focus.
 ## Observability
 
 - Spans: `cire.seating.chart`, `.createPlan`, `.renamePlan`, `.selectPlan`,
-  `.removePlan`, `.createTableAtEvent`, `.createTable` (for a table put back,
-  with the count of its guests), `.updateTable`, `.removeTable`,
+  `.removePlan`, `.createTableAtEvent`, `.createTable`, `.restoreTable` (a
+  table put back, with the count of its guests), `.updateTable`,
+  `.removeTable`,
   `.reorderTables` (with the count of tables), `.seat`, `.seatAtEvent`,
   `.seatMany` (with the count of guests), `.loss`,
   `.exportCsv`, `.saveLayout` (with the counts of tables and features, never
