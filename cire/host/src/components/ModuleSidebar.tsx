@@ -218,6 +218,7 @@ function LockedRow(props: {
   tip?: boolean;
   onCardChange?: (open: boolean) => void;
   onUpgrade: (row: HTMLElement) => void;
+  canUpgrade: boolean;
   weddingId: string;
   weddingSlug: string;
   lockedExport?: LockedExportSpec;
@@ -307,18 +308,20 @@ function LockedRow(props: {
         <PopoverDescription render={(attrs) => <LockBlurb {...attrs} />}>
           {lock().blurb}
         </PopoverDescription>
-        <Button
-          variant="quiet"
-          size="sm"
-          type="button"
-          onClick={() => {
-            setOpen(false);
-            if (row) props.onUpgrade(row);
-          }}
-          class="mt-1"
-        >
-          Upgrade to {TIER_LABEL[lock().tier]}
-        </Button>
+        <Show when={props.canUpgrade}>
+          <Button
+            variant="quiet"
+            size="sm"
+            type="button"
+            onClick={() => {
+              setOpen(false);
+              if (row) props.onUpgrade(row);
+            }}
+            class="mt-1"
+          >
+            Upgrade to {TIER_LABEL[lock().tier]}
+          </Button>
+        </Show>
         <Show when={props.lockedExport}>
           {(spec) => (
             <LockedExport
@@ -516,6 +519,7 @@ export default function ModuleSidebar(props: {
           tip={railTips()}
           onCardChange={setCardOpen}
           onUpgrade={(row) => offerUpgrade(lockOffer(mod), row)}
+          canUpgrade={props.canManage}
           weddingId={props.weddingId}
           weddingSlug={props.weddingSlug}
           lockedExport={lockedExport(mod.id)}
@@ -568,6 +572,7 @@ export default function ModuleSidebar(props: {
               setSheetOpen(false);
               offerUpgrade(lockOffer(mod), sheetTrigger);
             }}
+            canUpgrade={props.canManage}
           >
             <Body />
           </LockedRow>

@@ -429,7 +429,7 @@ describe("ModuleSidebar", () => {
         <ModuleSidebar
           weddingId="wed_test"
           weddingSlug="test-wedding"
-          canManage={false}
+          canManage
           active="overview"
           tier="gold"
           onSelect={vi.fn()}
@@ -470,7 +470,7 @@ describe("ModuleSidebar", () => {
         <ModuleSidebar
           weddingId="wed_test"
           weddingSlug="test-wedding"
-          canManage={false}
+          canManage
           active="overview"
           tier="ivory"
           onSelect={vi.fn()}
@@ -484,6 +484,31 @@ describe("ModuleSidebar", () => {
       fireEvent.click(upgrade);
       const dialog = await screen.findByRole("dialog", { name: /upgrade: gold/i });
       expect(dialog).toBeTruthy();
+    });
+
+    it("gives a co-host the card's explanation and no upgrade, on the rail and in the sheet", async () => {
+      render(() => (
+        <ModuleSidebar
+          weddingId="wed_test"
+          weddingSlug="test-wedding"
+          canManage={false}
+          active="overview"
+          tier="ivory"
+          onSelect={vi.fn()}
+        />
+      ));
+      fireEvent.click(lockedRow());
+      expect(await screen.findByText("Gift registry")).toBeTruthy();
+      expect(screen.getByText(/List the gifts you'd like/)).toBeTruthy();
+      expect(screen.getByText("Included with Gold")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /^upgrade to gold$/i })).toBeNull();
+      fireEvent.click(lockedRow());
+
+      fireEvent.click(screen.getByRole("button", { name: /^More, open wedding navigation$/ }));
+      const sheet = await screen.findByRole("dialog", { name: /Wedding modules/i });
+      fireEvent.click(within(sheet).getByRole("button", { name: /^Registry — locked/ }));
+      expect(await screen.findByText("Gift registry")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /^upgrade to gold$/i })).toBeNull();
     });
 
     it("opens nothing on keyboard focus alone", async () => {

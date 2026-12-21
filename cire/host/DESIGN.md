@@ -1431,7 +1431,11 @@ was weighed against:
   (WCAG 1.4.1). It is named "Upgrade to the Gold plan" (or Crimson); it
   opens the same `UpgradeDialog` a locked row's card opens, for the next plan
   up, and Stripe brings the host back to the module that was open. A co-host
-  sees the plan's name alone. The line is not a control: the plan is a fact,
+  sees the plan's name alone, and a locked row's card gives a co-host its
+  explanation with no "Upgrade to <Tier>" button, on the rail and in the
+  sheet: only an owner can buy a plan. With no control in it, the card takes
+  the focus itself, as a row's popover does, and Escape gives it back to the
+  row. The line is not a control: the plan is a fact,
   and the one action on it is its own button. The footer holds no avatar,
   name or role: the top bar shows the role and the account menu
   (englishstreetventures/osn#2943).

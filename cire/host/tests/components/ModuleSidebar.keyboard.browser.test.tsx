@@ -56,7 +56,7 @@ function mountAt(width: number, opts: { canManage?: boolean } = {}) {
       <ModuleSidebar
         weddingId="wed_test"
         weddingSlug="our-day"
-        canManage={opts.canManage ?? false}
+        canManage={opts.canManage ?? true}
         active="overview"
         tier="ivory"
         onSelect={() => {}}
@@ -150,6 +150,26 @@ describe("on the rail", () => {
 
     await userEvent.tab();
     expect(focused()).toBe(lockedRow(container, "Vendors"));
+  });
+
+  it("moves a co-host's focus onto a card with no upgrade, and Escape gives it back to the row", async () => {
+    await page.viewport(1280, 900);
+    const { container } = mountAt(1200, { canManage: false });
+    const row = lockedRow(container, "Checklist");
+    await tabTo(row);
+    await userEvent.keyboard("{Enter}");
+
+    const card = await vi.waitFor(() => {
+      const open = document.querySelector<HTMLElement>('[role="dialog"][data-open]');
+      expect(open?.textContent).toContain("Planning checklist");
+      return open!;
+    });
+    await expect.poll(focused).toBe(card);
+    expect(upgradeButton()).toBeNull();
+
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(() => card.isConnected).toBe(false);
+    await expect.poll(focused).toBe(row);
   });
 
   it("closes the card on Escape and gives focus back to the row", async () => {
