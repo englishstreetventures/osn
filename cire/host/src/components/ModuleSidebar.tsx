@@ -46,9 +46,11 @@ import UpgradeDialog from "./UpgradeDialog";
 
 const MenuSheet = lazy(() => import("./MenuSheet"));
 
-const rowBase =
-  "font-body flex w-full items-center rounded-sm text-left tracking-ui-normal " +
-  "transition-ui-colors duration-(--dur-fast) ease-(--ease-out)";
+const rowLayout = "font-body flex w-full items-center tracking-ui-normal";
+
+const rowBase = `${rowLayout} rounded-sm text-left transition-ui-colors duration-(--dur-fast) ease-(--ease-out)`;
+
+const tipDetail = "font-body text-text-muted text-ui-xs leading-ui-snug";
 
 const rowIdle = "text-text-muted hover:text-text hover:bg-surface/50";
 
@@ -202,6 +204,18 @@ function RailHeading(props: { label: string; collapsed: boolean; fade: boolean }
   );
 }
 
+function RailPill(props: { style: JSX.CSSProperties }) {
+  return (
+    <span
+      aria-hidden="true"
+      class="bg-gold/10 pointer-events-none absolute top-0 left-0 rounded-sm"
+      style={props.style}
+    >
+      <span class="bg-gold absolute inset-y-1 left-0 w-0.5 rounded-full" />
+    </span>
+  );
+}
+
 function LockTitle(props: SafeProps<"p">) {
   return <p {...props} class="font-display text-text text-ui-md leading-ui-tight font-light" />;
 }
@@ -351,8 +365,9 @@ function LockedRow(props: {
  *   thumb: Overview, Guests, Events and Invite, then More. More opens every
  *   module as a grid of tiles in a sheet that rises from the bar, all of them
  *   on one screen with no scrolling, in the rail's groups. The sheet is
- *   `@shared/ui`'s `Dialog` (`MenuSheet`), so focus trapping, escape-to-close, background scroll lock
- *   and `aria-modal` come from the library; focus goes back to More on close
+ *   `@shared/ui`'s `Dialog` (`MenuSheet`), so focus trapping,
+ *   escape-to-close, background scroll lock and `aria-modal` come from the
+ *   library; focus goes back to More on close
  *   (`returnFocus`), or to the rail's open module when More has gone with the
  *   bar. When the open module is not one of the bar's four, More wears its
  *   icon and name.
@@ -479,14 +494,8 @@ export default function ModuleSidebar(props: {
             label={mod.label}
             detail={
               <>
-                <span class="font-body text-text-muted text-ui-xs leading-ui-snug">{mod.hint}</span>
-                <Show when={note}>
-                  {(text) => (
-                    <span class="font-body text-text-muted text-ui-xs leading-ui-snug">
-                      {text()()}
-                    </span>
-                  )}
-                </Show>
+                <span class={tipDetail}>{mod.hint}</span>
+                <Show when={note}>{(text) => <span class={tipDetail}>{text()()}</span>}</Show>
               </>
             }
           >
@@ -606,7 +615,7 @@ export default function ModuleSidebar(props: {
       <div
         data-rail=""
         onTransitionEnd={slideEnded}
-        class={`hidden shrink-0 flex-col @2xl/shell:sticky @2xl/shell:top-[calc(var(--chrome-h)+1.5rem)] @2xl/shell:flex @2xl/shell:max-h-[calc(100dvh-var(--chrome-h)-3rem)] @2xl/shell:self-start ${
+        class={`hidden shrink-0 flex-col [--rail-air:1.5rem] @2xl/shell:sticky @2xl/shell:top-[calc(var(--chrome-h)+var(--rail-air))] @2xl/shell:flex @2xl/shell:max-h-[calc(100svh-var(--chrome-h)-2*var(--rail-air))] @2xl/shell:self-start ${
           sliding() ? "transition-[width] duration-(--dur-base) ease-(--ease-in-out)" : ""
         } ${collapsed() ? "w-10.5" : "w-52 @5xl/shell:w-56"}`}
       >
@@ -633,13 +642,7 @@ export default function ModuleSidebar(props: {
             data-rail-scroll=""
             class="scroll-edge-timeline relative -m-1 flex min-h-0 scroll-pt-1 scroll-pb-[calc(var(--ui-scroll-edge-size,1rem)+0.25rem)] [scrollbar-width:none] flex-col gap-0.5 overflow-y-auto overscroll-contain p-1 [&::-webkit-scrollbar]:hidden"
           >
-            <span
-              aria-hidden="true"
-              class="bg-gold/10 pointer-events-none absolute top-0 left-0 rounded-sm"
-              style={pill.style()}
-            >
-              <span class="bg-gold absolute inset-y-1 left-0 w-0.5 rounded-full" />
-            </span>
+            <RailPill style={pill.style()} />
             <For each={RAIL_GROUPS}>
               {(group) => (
                 <>
@@ -660,17 +663,11 @@ export default function ModuleSidebar(props: {
           </div>
           <div class="border-border mt-2 shrink-0 border-t pt-2">
             <div ref={footerPill.track} class="relative flex flex-col gap-0.5">
-              <span
-                aria-hidden="true"
-                class="bg-gold/10 pointer-events-none absolute top-0 left-0 rounded-sm"
-                style={footerPill.style()}
-              >
-                <span class="bg-gold absolute inset-y-1 left-0 w-0.5 rounded-full" />
-              </span>
+              <RailPill style={footerPill.style()} />
               <RailTip enabled={railTips()} label={planName()}>
                 <TooltipTrigger
                   data-rail-plan=""
-                  class={`font-body tracking-ui-normal flex w-full items-center ${collapsed() ? "" : "gap-3"} text-text-muted text-ui-sm cursor-default px-3 py-2`}
+                  class={`${rowLayout} ${collapsed() ? "" : "gap-3"} text-text-muted text-ui-sm cursor-default px-3 py-2`}
                   render={(attrs) => <div {...unreferenced(attrs)} />}
                 >
                   <ModuleIcon icon={Gem} class={collapsed() ? "" : "opacity-80"} />

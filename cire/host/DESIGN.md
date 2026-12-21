@@ -1417,8 +1417,9 @@ was weighed against:
   heading and the module's title beside it is an `h2`, so the rail's groups
   and the module are peers in the outline; an `h3` would follow no `h2` and
   skip a level. In the phone's sheet the same heads are `h3`s, under the
-  dialog's title, and each names its list of tiles (`aria-labelledby`). Its slot is 2rem tall, the
-  word on its foot (`pb-1.5`), so the space above it parts the groups.
+  dialog's title, and each names its list of tiles (`aria-labelledby`). Its
+  slot is 2rem tall, the word on its foot (`pb-1.5`), so the space above it
+  parts the groups.
 - **Collapsed, a head is a hairline.** The word goes to `sr-only`, still read,
   and a 1px `--border` rule the width of the icon column (`left-3 w-4.5`,
   18px) takes the middle of the same 2rem slot, so no icon below it moves
@@ -1432,44 +1433,46 @@ was weighed against:
   (`canManage`) on Ivory or Gold also sees "· Upgrade", a `<button>` in
   `proseLinkClass`'s `accent` tone: `--gold-ink`, underlined at rest, so the
   underline and not only its colour tells it from the plan's words beside it
-  (WCAG 1.4.1). It is named "Upgrade to the Gold plan" (or Crimson); it
-  opens the same `UpgradeDialog` a locked row's card opens, for the next plan
-  up, and Stripe brings the host back to the module that was open. A co-host
-  sees the plan's name alone, and a locked row's card gives a co-host its
+  (WCAG 1.4.1). It is named "Upgrade to the Gold plan" (or Crimson); it opens
+  the same `UpgradeDialog` a locked row's card opens, for the next plan up,
+  and Stripe brings the host back to the module that was open. A co-host sees
+  the plan's name alone, and a locked row's card gives a co-host its
   explanation with no "Upgrade to <Tier>" button, on the rail and in the
   sheet: only an owner can buy a plan. With no control in it, the card takes
   the focus itself, as a row's popover does, and keeps the popover's focus
-  ring, so a contrast theme outlines it as it does every focused panel;
-  Escape gives the focus back to the row. The line is not a control: the plan is a fact,
-  and the one action on it is its own button. The footer holds no avatar,
-  name or role: the top bar shows the role and the account menu
+  ring, so a contrast theme outlines it as it does every focused panel; Escape
+  gives the focus back to the row. The line is not a control: the plan is a
+  fact, and the one action on it is its own button. The footer holds no
+  avatar, name or role: the top bar shows the role and the account menu
   (englishstreetventures/osn#2943).
-- **The rail is never taller than the window, and its footer stays in
-  view.** The rail is as tall as what it holds and sticks under the top bar,
-  up to the window less the bar and 1.5rem above and below
-  (`max-h-[calc(100dvh-var(--chrome-h)-3rem)]`). Where the groups do not fit,
-  as on a 1366×657 or 1280×600 laptop window, they scroll inside the rail
-  (`overscroll-contain`, so the page does not take over at either end) and the
-  footer stays at the rail's foot, under a 16px band of the page's ground
-  fading upwards over the rows that pass behind it: the modals' stuck header
-  edge, mirrored (`scroll-edge-fade-end`, `wiki/shared/design-tokens.md`; the
-  owner's choice, englishstreetventures/osn#2943). The band is whole while
-  there is more than 16px of rows below, fades out over the last 16px, and is
-  gone at the end. Where the groups fit, as at 1280×800, nothing scrolls and
-  there is neither band nor scrollbar. A browser that cannot read a scroll
-  timeline keeps the footer's hairline alone. The scrolling box reaches 4px
-  past the rows on every side (`-m-1 p-1`), and a row that Tab scrolls into
-  view stops 4px inside the top and 4px above the band
-  (`scroll-pt-1 scroll-pb-[calc(var(--ui-scroll-edge-size,1rem)+0.25rem)]`),
-  as a modal's body stops clear of its stuck header, so a focused row's ring
-  is never clipped and never under the band. The box shows no scrollbar
+- **The rail is never taller than the window, and its footer stays in view.**
+  The rail is as tall as what it holds and sticks under the top bar, up to the
+  window less the bar and 1.5rem above and below
+  (`max-h-[calc(100svh-var(--chrome-h)-2*var(--rail-air))]`, on the small
+  viewport height as the invite builder's sticky preview is). Where the groups
+  do not fit, as on a 1366×657 or 1280×600 laptop window, they scroll inside
+  the rail (`overscroll-contain`, so the page does not take over at either
+  end) and the footer stays at the rail's foot, under a 16px band of the
+  page's ground fading upwards over the rows that pass behind it: the modals'
+  stuck header edge, mirrored (`scroll-edge-fade-end`,
+  `wiki/shared/design-tokens.md`; the owner's choice,
+  englishstreetventures/osn#2943). The band is whole while there is more than
+  16px of rows below, fades out over the last 16px, and is gone at the end.
+  Where the groups fit, as at 1280×800, nothing scrolls and there is neither
+  band nor scrollbar. A browser that cannot read a scroll timeline keeps the
+  footer's hairline alone. The scrolling box reaches 4px past the rows on
+  every side (`-m-1 p-1`), and a row that Tab scrolls into view stops 4px
+  inside the top and 4px above the band (`scroll-pt-1
+  scroll-pb-[calc(var(--ui-scroll-edge-size,1rem)+0.25rem)]`), as a modal's
+  body stops clear of its stuck header, so a focused row's ring is never
+  clipped and never under the band. The box shows no scrollbar
   (`[scrollbar-width:none]`, and `::-webkit-scrollbar` hidden for Safari
   before 18.2), so the list's rows keep the footer's width, and a collapsed
   row its icon, wherever scrollbars take room; the band says there is more
   below, and the wheel, a touch and the keyboard still scroll it (the owner's
-  choice, englishstreetventures/osn#2943). A locked row's card stays in the rail right after its row and
-  opens in the top layer, so opening it scrolls nothing: the rail holds still
-  and the card lines up with its row.
+  choice, englishstreetventures/osn#2943). A locked row's card stays in the
+  rail right after its row and opens in the top layer, so opening it scrolls
+  nothing: the rail holds still and the card lines up with its row.
 - **Collapsed, the footer is two icons.** The plan's `gem` names the plan in
   its tooltip ("Gold plan") on a 300ms hover, its words still in the row at no
   width for a screen reader; the "Upgrade" button goes, since a word cannot
@@ -1561,18 +1564,19 @@ Each choice, and what it was weighed against:
   it again, so there is no dwell: a click, Enter or Space opens the card, a
   second click on the same row closes it, and Escape closes it and puts focus
   back on the row. No tooltip shows while any card is open.
-- **Motion.** On a press, the rail's `width` transitions over `--dur-base` with
-  `--ease-in-out`, something moving between two places. Only on a press: the
-  expanded width also steps at `@5xl/shell` (a resize, zoom, a scrollbar
+- **Motion.** On a press, the rail's `width` transitions over `--dur-base`
+  with `--ease-in-out`, something moving between two places. Only on a press:
+  the expanded width also steps at `@5xl/shell` (a resize, zoom, a scrollbar
   arriving in a browser without `scrollbar-gutter`), and that lands at once,
   as everything else in the shell does, so the transition is on the rail only
   while a press's slide runs. The labels, the groups' heads and the plan's
   words fade back in as it widens (`rail-label`, held for the first 40% by
-  keyframe percentage), and a tooltip arrives with a `--dur-fast` fade and a 4px slide
-  out of the rail (`rail-tip`) and leaves at once. The reduced-motion switch
-  stops all three. The panel reflows on every frame of the slide. Holding the
-  panel's width through the slide was rejected: expanding would push the held
-  content under the frame's edge and then snap, which §1 forbids.
+  keyframe percentage), and a tooltip arrives with a `--dur-fast` fade and a
+  4px slide out of the rail (`rail-tip`) and leaves at once. The
+  reduced-motion switch stops all three. The panel reflows on every frame of
+  the slide. Holding the panel's width through the slide was rejected:
+  expanding would push the held content under the frame's edge and then snap,
+  which §1 forbids.
 
   Over a 300-guest RSVP table, the slide each way takes 24–25 frames, the
   longest 9.4–21.9ms and the median 8.3ms.
@@ -1590,9 +1594,11 @@ Each choice, and what it was weighed against:
 - **No keyboard shortcut and no palette entry.** A single key or a chord risks
   clashing with the browser and with screen readers, and the palette does not
   know whether the rail or the bottom bar is showing.
-- **The rail sticks under the top bar**, at `top-[calc(5.5rem+1px)]`: the bar's
-  4rem and hairline at every width that has a rail, plus 1.5rem. A smaller
-  offset slides the rail's first rows under the bar once the page scrolls.
+- **The rail sticks under the top bar**, at
+  `top-[calc(var(--chrome-h)+var(--rail-air))]`: the bar's height and hairline
+  (`--chrome-h`), plus 1.5rem of air (`--rail-air`, set on the rail, which
+  its height cap below the window reads too). A smaller offset slides the
+  rail's first rows under the bar once the page scrolls.
 
 `ModuleSidebar.collapse.browser.test.tsx` checks the places, the icon and
 tooltip ink, the tooltip, the names and the motion in Chromium; the
