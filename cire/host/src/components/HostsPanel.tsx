@@ -1,7 +1,6 @@
 import Button from "@cire/ui/button";
 import { cardClass } from "@cire/ui/card";
 import Skeleton from "@cire/ui/skeleton";
-import { UsernameInput } from "@cire/ui/username-input";
 import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
 import { Chip } from "@shared/ui/ui/chip";
@@ -9,6 +8,7 @@ import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Field, Fieldset } from "@shared/ui/ui/field";
 import { heldWhileClosing, Modal } from "@shared/ui/ui/modal";
 import { Notice } from "@shared/ui/ui/notice";
+import { ProfileHandleInput } from "@shared/ui/ui/profile-handle-input";
 import { Select } from "@shared/ui/ui/select";
 import {
   createEffect,
@@ -826,7 +826,7 @@ export default function HostsPanel(props: HostsPanelProps) {
             {(field) => (
               <div class="flex flex-wrap items-center gap-3">
                 <div class="relative min-w-48 flex-1">
-                  <UsernameInput
+                  <ProfileHandleInput
                     {...field}
                     size="form"
                     name="osnHandle"
