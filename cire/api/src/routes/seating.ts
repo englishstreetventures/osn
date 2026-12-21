@@ -664,10 +664,14 @@ const createSeatingLayoutRoutes = (
  * The seating chart's module router, `/api/organiser/weddings/:weddingId/seating`.
  * Four sibling instances so the read gate (`weddingMember`), the write gate
  * (`weddingEditor`), the plan limiter and the layout limiter never apply to
- * each other's routes. The layout group holds what arranging the room sends
- * many of: layout moves, room features, and table creates and deletes, each
- * charged to the wedding's daily layout budget and refused past it, 409
- * `layout_budget`, writing nothing. Two of its routes act on several tables:
+ * each other's routes. The layout group holds every seating write a host
+ * sends many of: layout moves, room features, table creates, edits and
+ * deletes, table reorders, single seats and the seats batch
+ * (`PUT …/seating/plans/:planId/seats`), each charged to the wedding's daily
+ * layout budget and refused past it, 409 `layout_budget`, writing nothing. A
+ * table create whose body carries `seats` puts a deleted table back with its
+ * guests, and a table delete may name the seats it expects (`{ expect }`).
+ * Two of its routes act on several tables:
  * `POST …/seating/plans/:planId/tables/bulk` `{ tables: [{name, capacity,
  * kind?, xCm?, yCm?, rotation?}] }` (1 to 30) makes them in order and answers
  * `{ tables }`, or 409 `table_limit` when they do not all fit; and
