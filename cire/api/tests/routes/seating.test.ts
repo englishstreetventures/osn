@@ -1068,6 +1068,7 @@ describe("seating — the chart", () => {
     ]);
     expect(Object.keys(read.guests[0]!).toSorted()).toEqual([
       "firstName",
+      "householdId",
       "id",
       "lastName",
       "rsvp",
@@ -3597,7 +3598,7 @@ describe("seating — who may arrange the room", () => {
     }
   });
 
-  it("limits each person's layout, feature and table writes, and leaves plan writes alone", async () => {
+  it("limits each person's layout, feature, table and seat writes, and leaves plan writes alone", async () => {
     const { app, db } = setup(
       "gold",
       createRateLimiter({ maxRequests: 10, windowMs: 60_000 }),
@@ -3617,16 +3618,15 @@ describe("seating — who may arrange the room", () => {
       ...routes,
       ["POST", tablesPath(REC), { name: "T", capacity: 8 }],
       ["DELETE", tablePath(one.id), undefined],
+      ["PUT", seatPath(REC, "g_ada"), { tableId: one.id }],
     ] as const) {
       const res = await req(app, method, path, EDITOR, body);
       expect({ path, status: res.status }).toEqual({ path, status: 429 });
     }
     expect(layoutState(db)).toEqual(before);
+    expect(seatsOf(db, REC)).toEqual([]);
     expect(
       (await req(app, "PATCH", planPath(PLAN[REC]!), EDITOR, { name: "Renamed" })).status,
-    ).toBe(200);
-    expect(
-      (await req(app, "PUT", seatPath(REC, "g_ada"), EDITOR, { tableId: one.id })).status,
     ).toBe(200);
   });
 

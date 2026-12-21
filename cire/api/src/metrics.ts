@@ -1753,6 +1753,11 @@ export const metricSeatingTableWrites = (action: SeatingTableAction, count: numb
 export const metricSeatingSeatWrite = (action: SeatingSeatAction): void =>
   seatingSeatWrite.inc({ action });
 
+/** {@link metricSeatingSeatWrite} for `count` guests one request moved. */
+export const metricSeatingSeatWrites = (action: SeatingSeatAction, count: number): void => {
+  if (count > 0) seatingSeatWrite.add(count, { action });
+};
+
 export const metricSeatingWriteRefused = (reason: SeatingRefusedReason): void =>
   seatingWriteRefused.inc({ reason });
 
