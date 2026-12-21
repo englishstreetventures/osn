@@ -365,12 +365,11 @@ describe("Button — motion", () => {
   it("fades only what a hover or a press changes, so the focus ring shows at once", () => {
     const wrong = EVERY_VARIANT.filter((variant) => !CHOOSERS.has(variant)).filter((variant) => {
       const cls = buttonClass({ variant }).split(/\s+/);
-      return (
-        cls.includes("base:transition-colors") ||
-        !cls.includes(
-          "base:transition-[color,background-color,border-color,text-decoration-color,scale]",
-        )
-      );
+      const fades =
+        variant === "toggle"
+          ? "base:transition-[color,background-color,border-color,box-shadow,scale]"
+          : "base:transition-[color,background-color,border-color,text-decoration-color,scale]";
+      return cls.includes("base:transition-colors") || !cls.includes(fades);
     });
     expect(wrong).toEqual([]);
   });
