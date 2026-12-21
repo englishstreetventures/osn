@@ -283,6 +283,56 @@ describe("prep-pr-preflight helpers", () => {
       expect(dirtyJson.reviewScope).toBe("full");
       expect(dirtyJson.commentDelta.addedComments).toBe(1);
       expect(dirtyJson.commentDelta.dirty).toBe(true);
+
+      git(["add", "osn/api/src/index.ts"]);
+      git(["commit", "-m", "feat: update api"]);
+      const textRes = Bun.spawnSync(["bun", scriptPath, "--no-fetch", "--cwd", dir], {
+        cwd: tmpdir(),
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      expect(textRes.exitCode).toBe(0);
+      const textOut = textRes.stdout.toString();
+      expect(textOut).toContain("branch: feat/demo (base: main, diff_base: main)");
+      expect(textOut).toContain("workspaces: @osn/api (osn/api)");
+      expect(textOut).toContain("changeset: required=required");
+      expect(textOut).not.toContain("[includes uncommitted]");
+
+      git(["mv", "osn/api/src/index.ts", "README.md"]);
+      const renameRes = Bun.spawnSync(["bun", scriptPath, "--no-fetch", "--json"], {
+        cwd: dir,
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      expect(renameRes.exitCode).toBe(0);
+      const renameJson = JSON.parse(renameRes.stdout.toString()) as {
+        affectedWorkspaces: { dir: string; name: string }[];
+        changesetRequired: string;
+      };
+      expect(renameJson.affectedWorkspaces).toEqual([{ dir: "osn/api", name: "@osn/api" }]);
+      expect(renameJson.changesetRequired).toBe("required");
+
+      expect(Bun.spawnSync(["bun", scriptPath, "--unknown-flag"], { cwd: dir }).exitCode).toBe(1);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("validateChangesetsInTree fails closed on negated workspaces globs and empty workspace sets", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "preflight-neg-"));
+    try {
+      await writeFile(
+        join(dir, "package.json"),
+        JSON.stringify({ name: "root", workspaces: ["osn/*", "!osn/private"] }),
+      );
+      const neg = validateChangesetsInTree(dir);
+      expect(neg.errors.some((e) => e.includes("!"))).toBe(true);
+
+      await writeFile(join(dir, "package.json"), JSON.stringify({ name: "root", workspaces: [] }));
+      await mkdir(join(dir, ".changeset"), { recursive: true });
+      await writeFile(join(dir, ".changeset/a.md"), '---\n"@osn/api": patch\n---\n\nx\n');
+      const emptyWs = validateChangesetsInTree(dir);
+      expect(emptyWs.errors.some((e) => e.includes("empty workspace"))).toBe(true);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

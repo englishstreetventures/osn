@@ -10,7 +10,7 @@ A pull request has three readers. The owner reads it today to decide whether to 
 This skill owns the **title and the body**. `prep-pr` owns the gates that feed them — base branch, changeset, builds, reviews, findings filed — and hands over at its Step 8. Two things this skill does not own:
 
 - **An issue**, including a finding filed during the work: `write-issue`.
-- **The session-metrics block.** `retro` renders its `<details>` block, and `prep-pr` Step 9 appends it to the body file before the pull request opens. Leave no placeholder for it, and put nothing after it.
+- **The session-metrics block.** `retro` / `retro-v2` renders its `<details>` block, and `prep-pr` Step 9 appends it to the body file before the pull request opens. Leave no placeholder for it, and put nothing after it.
 
 A worked body, before and after, is in `references/examples.md`.
 
@@ -241,10 +241,15 @@ Validate `PR-BODY.md` in one call (checks the 6 headings in order, non-empty `##
 
 ```bash
 if [ -f scripts/validate-pr-body.ts ] && command -v bun >/dev/null 2>&1; then
-  bun run scripts/validate-pr-body.ts PR-BODY.md --title "<title>" --base "$DIFF_BASE"   # add --draft if draft, --tracker if classifier refused tracker lines
+  bun run scripts/validate-pr-body.ts PR-BODY.md --title "<title>" --base "${DIFF_BASE:-refs/remotes/origin/main}"   # add --draft if draft, --tracker if classifier refused tracker lines
 else
   grep -c '^## \(Impact\|Summary\|Workspaces affected\|Issues\|Decisions\|Test plan\)$' PR-BODY.md
   grep -c '^## ' PR-BODY.md
+  { echo "<title>"; git branch --show-current; git log --format=%B "${DIFF_BASE:-refs/remotes/origin/main}"..HEAD; cat PR-BODY.md; } | grep -niE '(^|[^A-Za-z0-9])[SPC][-‐‑–][A-Z][0-9]+'
+  grep -niE 'do not merge until.*osn-tracker' PR-BODY.md
+  if grep -q 'osn-tracker#' PR-BODY.md; then
+    grep -niE 'down from|no longer|previously|used to|→|->|was exposed' PR-BODY.md
+  fi
 fi
 ```
 

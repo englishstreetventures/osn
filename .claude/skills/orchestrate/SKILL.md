@@ -89,6 +89,7 @@ branch:      feat/vendor-enquiry-name (base origin/main)
 pr:          not opened
 running:     a3f9 implementer (hand-off; ends when it reports) · b71c wait-pr.sh 845 (terminal state or 30 min)
 gates:       check ok · lint ok · test:run NOT RUN · fmt:check NOT RUN
+compactions: 0
 findings:    plan 1 · brief 0 · worker 2
 next:        stress-plan finding #2 still open — the DoD names a command that runs nothing
 ```

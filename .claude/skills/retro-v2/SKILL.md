@@ -54,7 +54,13 @@ Five invariants (never break these):
 
 1. **Never pass a tracker issue number or tracker labels to `--issue` or `--issue-labels`.** Cards are public; only this repository's issue number and labels may reach a card (`--resolve-issue` reads only tracker `complexity:` labels when no public issue is linked).
 2. **Never hand-roll `.closingIssuesReferences[0].number` in shell.** It drops the repository and collides across repos; always let `--resolve-issue` resolve it. Check `issue.number` and `complexity.issues` on the written card and re-run with `--issue <public-n>` if it named the wrong public issue.
-3. **Stage only the single card file, never `.claude/metrics/`.**
+3. **On an already-open PR, check state before committing** — if `merged: true` or `state: closed`, stop (never commit to, push, or edit a merged/closed PR; cut a new branch from `origin/main` for the card):
+
+```bash
+[ -n "$PR" ] && gh api "repos/englishstreetventures/osn/pulls/$PR" --jq '{state, merged}'
+```
+
+4. **Stage only the single card file, never `.claude/metrics/`.**
 
 ```bash
 CARD=".claude/metrics/$SLUG.json"
@@ -63,27 +69,23 @@ git add "$CARD"
 git commit -m "chore: session-metrics card for $BRANCH"
 ```
 
-4. **If `card` exits 1 on a reused-branch collision**, retry with `--pr <n>` or `--resolve-issue` only if the error asks for it; otherwise **stop with no commit and no block** and quote the error.
-5. **The `SessionEnd` hook is only a `--if-absent` fallback** and never overwrites a committed card.
+5. **If `card` exits 1 on a reused-branch collision**, retry with `--pr <n>` or `--resolve-issue` only if the error asks for it; otherwise **stop with no commit and no block** and quote the error.
+6. **The `SessionEnd` hook is only a `--if-absent` fallback** and never overwrites a committed card.
 
 ## Step 2 — Put the block on the PR body
 
 - **Before the PR opens** (or when `review-pr` Step 7 is about to push): stop after committing; the caller appends `$BLOCK` to `PR-BODY.md` and pushes once.
-- **On an already-open PR**, check state first — if `merged: true` or `state: closed`, stop (never push or edit a merged PR; cut a new branch from `origin/main` for the card):
-
-```bash
-gh api "repos/englishstreetventures/osn/pulls/$PR" --jq '{state, merged}'
-```
-
-If open, push and append `$BLOCK` only when `^<details><summary>Session metrics` is absent (never match bare `<details>`, and never rewrite the body from memory or add a 7th `##` heading):
+- **On an already-open PR** (verified open in Step 1): push and append `$BLOCK` only when `^<details><summary>Session metrics` is absent (never match bare `<details>`, and never rewrite the body from memory or add a 7th `##` heading):
 
 ```bash
 git push
 BODY=$(gh pr view "$PR" --json body --jq .body)
-if [ "$(printf '%s\n' "$BODY" | grep -c '^<details><summary>Session metrics')" -eq 0 ]; then
-  printf '%s\n' "$BODY" > /tmp/body.md
-  cat "$BLOCK" >> /tmp/body.md
-  gh pr edit "$PR" --body-file /tmp/body.md
+COUNT=$(printf '%s\n' "$BODY" | grep -c '^<details><summary>Session metrics' || true)
+if [ "$COUNT" -eq 0 ]; then
+  BODY_FILE="${TMPDIR:-/tmp}/body-$SLUG.md"
+  printf '%s\n' "$BODY" > "$BODY_FILE"
+  cat "$BLOCK" >> "$BODY_FILE"
+  gh pr edit "$PR" --body-file "$BODY_FILE"
 fi
 ```
 

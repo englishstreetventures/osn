@@ -214,10 +214,12 @@ None
       "  A --> B",
       "  B -> C",
       "```",
-      "<!-- down from 30 days -->",
+      "<!-- harmless note -->",
       "Sessions last 14 days.",
     ].join("\n");
     expect(findTrackerWordingHits(mermaidWiki)).toEqual([]);
+    expect(findTrackerWordingHits("<!-- down from 30 days -->")).toEqual(["down from"]);
+    expect(findTrackerWordingHits("```mermaid\nflowchart LR\n  A --> B\n```\r\n")).toEqual([]);
 
     const leakedWiki = "Sessions were previously 30 days.\n";
     expect(findTrackerWordingHits(leakedWiki)).toHaveLength(1);
@@ -368,6 +370,133 @@ None
       );
       expect(bad.exitCode).toBe(1);
       expect(bad.stderr.toString()).toContain("down from");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("rejects multiline hold-only Impact, prose after hold line, fenced hold example masking, and data-width on img", () => {
+    const multilineHoldOnly = VALID_BODY.replace(
+      "Organisers see accurate preflight verdicts in one command, down from six shell calls.",
+      "**Do not merge until** the owner approves\nthe production release.",
+    );
+    expect(
+      validatePrBody({ body: multilineHoldOnly, draft: true }).some((e) => e.includes("Impact")),
+    ).toBe(true);
+
+    const proseAfterHold = VALID_BODY.replace(
+      "Organisers see accurate preflight verdicts in one command, down from six shell calls.",
+      "Organisers see verdicts.\n\n**Do not merge until** approved.\n\nMore impact text after hold.",
+    );
+    expect(
+      validatePrBody({ body: proseAfterHold, draft: true }).some((e) =>
+        e.includes("end of ## Impact"),
+      ),
+    ).toBe(true);
+
+    const fencedHoldMask = VALID_BODY.replace(
+      "Organisers see accurate preflight verdicts in one command, down from six shell calls.",
+      "Organisers see verdicts.\n\n```markdown\n**Do not merge until** example\n```",
+    );
+    expect(
+      validatePrBody({ body: fencedHoldMask, draft: true }).some((e) =>
+        e.includes("Do not merge until"),
+      ),
+    ).toBe(true);
+
+    expect(findScreenshotIssues('<img src="a.png" data-width="360">')).toHaveLength(1);
+    expect(findScreenshotIssues("Inline `<img>` mention in docs.")).toEqual([]);
+  });
+
+  test("enforces tracker redaction on title, commitMessages, changeset/wiki diffs, and --tracker flag", () => {
+    expect(
+      validatePrBody({
+        body: VALID_BODY.replace(
+          "Organisers see accurate preflight verdicts in one command, down from six shell calls.",
+          "Sessions last 14 days.",
+        ),
+        title: "Cire API: sessions no longer last 30 days",
+        tracker: true,
+      }).some((e) => e.includes("PR title")),
+    ).toBe(true);
+
+    expect(
+      validatePrBody({
+        body: VALID_TRACKER_BODY,
+        commitMessages: "fix: sessions previously lasted 30 days",
+      }).some((e) => e.includes("commit messages")),
+    ).toBe(true);
+
+    expect(
+      validatePrBody({
+        body: VALID_BODY,
+        changesetAndWikiFiles: ["Fixes S-H1 in auth handler"],
+      }).some((e) => e.includes("S-H1")),
+    ).toBe(true);
+
+    const bareHex = VALID_BODY.replace(
+      "Closes #2963",
+      "Closes #2963\n\nColour #000000 and #000000",
+    );
+    expect(findDuplicateIssues(bareHex)).toEqual([]);
+  });
+
+  test("CLI fails closed on empty/bad --base, unknown flags, missing files, untracked changesets, and supports --no-git and --tracker", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "validate-pr-cli-edge-"));
+    try {
+      const git = (args: string[]) => {
+        const res = Bun.spawnSync(["git", ...args], { cwd: dir, stdout: "pipe", stderr: "pipe" });
+        if (!res.success) throw new Error(res.stderr.toString());
+        return res.stdout.toString();
+      };
+      git(["init", "-b", "main"]);
+      git(["config", "user.name", "Test"]);
+      git(["config", "user.email", "test@example.com"]);
+      git(["config", "commit.gpgsign", "false"]);
+      await writeFile(join(dir, "README.md"), "# repo\n");
+      git(["add", "."]);
+      git(["commit", "-m", "init"]);
+      git(["checkout", "-b", "fix/tracker-edge"]);
+
+      const bodyPath = join(dir, "PR-BODY.md");
+      await writeFile(
+        bodyPath,
+        VALID_BODY.replace(
+          "Organisers see accurate preflight verdicts in one command, down from six shell calls.",
+          "Sessions last 14 days.",
+        ),
+      );
+      const scriptPath = join(import.meta.dir, "..", "validate-pr-body.ts");
+
+      expect(
+        Bun.spawnSync(["bun", scriptPath, bodyPath, "--base", ""], { cwd: dir }).exitCode,
+      ).toBe(1);
+      expect(
+        Bun.spawnSync(["bun", scriptPath, bodyPath, "--base", "no-such-ref"], { cwd: dir })
+          .exitCode,
+      ).toBe(1);
+      expect(
+        Bun.spawnSync(["bun", scriptPath, bodyPath, "--unknown-flag"], { cwd: dir }).exitCode,
+      ).toBe(1);
+      expect(
+        Bun.spawnSync(["bun", scriptPath, join(dir, "missing.md"), "--no-git"], { cwd: dir })
+          .exitCode,
+      ).toBe(1);
+      expect(Bun.spawnSync(["bun", scriptPath, bodyPath, "--no-git"], { cwd: dir }).exitCode).toBe(
+        0,
+      );
+
+      await mkdir(join(dir, ".changeset"), { recursive: true });
+      await writeFile(
+        join(dir, ".changeset/untracked.md"),
+        '---\n"@osn/api": patch\n---\n\nSessions used to last 30 days.\n',
+      );
+      const untrackedFail = Bun.spawnSync(
+        ["bun", scriptPath, bodyPath, "--base", "main", "--tracker"],
+        { cwd: dir, stdout: "pipe", stderr: "pipe" },
+      );
+      expect(untrackedFail.exitCode).toBe(1);
+      expect(untrackedFail.stderr.toString()).toContain("used to");
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

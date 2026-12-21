@@ -120,7 +120,7 @@ else
 fi
 ```
 
-Write the probe answers into the report under `## Gates`. They decide in advance which steps run for real and which run their static equivalent, and **a step whose gate you already know is unavailable is run statically and immediately, not attempted.** Never retry a command whose prerequisite the probe ruled out, and never describe as done anything it ruled out. When `scripts/prep-pr-preflight.ts` ran above, reuse its answers in Steps 0, 1, 2, 4 and 5 instead of re-running those shell commands individually.
+Write the probe answers into the report under `## Gates`. They decide in advance which steps run for real and which run their static equivalent, and **a step whose gate you already know is unavailable is run statically and immediately, not attempted.** Never retry a command whose prerequisite the probe ruled out, and never describe as done anything it ruled out. When `scripts/prep-pr-preflight.ts` ran above, reuse its answers in Steps 0, 1, 2, 4 and 5 while the tree is unchanged (pass `--json` or run `git diff --name-only` when Step 1 needs exact non-workspace CI/infra filenames, and re-run `bash scripts/validate-changesets.sh` or `prep-pr-preflight.ts --no-fetch` after creating or editing a changeset in Step 2).
 
 **No step is a stop, and no step is skipped.** A blocked gate still gets its
 static equivalent — read the code the gate would have exercised and state your
@@ -449,7 +449,7 @@ branch, is not an orchestrator, and a fix is a handful of edits; otherwise
 dispatched, `mechanic` when the finding spells out the fix and `implementer`
 when it needs a design, one code-writing agent in the worktree at a time. A fix
 that adds an export or a route writes its tests in the same change. Then commit
-(Step 3), re-run the gates the fixes touched — Step 4's build and tests, not its review agent — and go to Step 7. **The reviews run once per branch**: Steps 4 and 6 do not dispatch again after a fix round, a rebase or a merge of `main`. Only a later commit that changes code gets a delta review, of that commit alone, capped at **one** delta review. **Churn circuit-breaker:** if `Compactions:` in `NEW-FEAT.md` reaches `3`, or new defects still emerge after that one delta review, stop grinding — hand off to a fresh session (from local `main/` via `scripts/next-session.sh`, or return `NEEDS INPUT` to your orchestrator; on REMOTE post the handoff on the issue) rather than compounding compactions. Never open a public draft on a branch with an unfixed `critical` or `high` finding. Tell the user what you are fixing and where; ask only about a finding whose fix is the owner's choice. A run that cannot fix — no tooling, no network — says so plainly, names every unfixed `critical` and `high` as blocking, and does not report the branch ready.
+(Step 3), re-run the gates the fixes touched — Step 4's build and tests, not its review agent — and go to Step 7. **The reviews run once per branch**: Steps 4 and 6 do not dispatch again after a fix round, a rebase or a merge of `main`. Only a later commit that changes code gets a delta review, of that commit alone, capped at **one** delta review. **Churn circuit-breaker:** if `Compactions:` in `NEW-FEAT.md` reaches `3`, or new defects still emerge after that one delta review, stop grinding — hand off to a fresh session (from local `main/` via `scripts/next-session.sh`, or return `NEEDS INPUT` to your orchestrator; on REMOTE post the handoff on the issue, keeping `S-`/`P-`/`C-` finding IDs and defect details out of any public issue comment) rather than compounding compactions. Never open a public draft on a branch with an unfixed `critical` or `high` finding. Tell the user what you are fixing and where; ask only about a finding whose fix is the owner's choice. A run that cannot fix — no tooling, no network — says so plainly, names every unfixed `critical` and `high` as blocking, and does not report the branch ready.
 
 ---
 
@@ -558,13 +558,14 @@ Validate `PR-BODY.md` in one call — checks the six headings, non-empty `## Imp
 
 ```bash
 if [ -f scripts/validate-pr-body.ts ] && command -v bun >/dev/null 2>&1; then
-  bun run scripts/validate-pr-body.ts PR-BODY.md --title "<title>" --base "$DIFF_BASE"   # add --draft if draft, --tracker if classifier refused tracker lines
+  bun run scripts/validate-pr-body.ts PR-BODY.md --title "<title>" --base "${DIFF_BASE:-refs/remotes/origin/main}"   # add --draft if draft, --tracker if classifier refused tracker lines
 else
   grep -c '^## \(Impact\|Summary\|Workspaces affected\|Issues\|Decisions\|Test plan\)$' PR-BODY.md
   grep -c '^## ' PR-BODY.md
+  { echo "<title>"; git branch --show-current; git log --format=%B "${DIFF_BASE:-refs/remotes/origin/main}"..HEAD; cat PR-BODY.md; } | grep -niE '(^|[^A-Za-z0-9])[SPC][-‐‑–][A-Z][0-9]+'
+  grep -niE 'do not merge until.*osn-tracker' PR-BODY.md
   if grep -q 'osn-tracker#' PR-BODY.md; then
-    { git diff -U0 "$(git merge-base "$DIFF_BASE" HEAD)" -- .changeset wiki | grep '^+' | grep -v '^+++'
-      git log --format=%B "$DIFF_BASE"..HEAD; } | grep -iE 'down from|no longer|previously|used to|→|->|was exposed'
+    { cat PR-BODY.md; git diff -U0 "$(git merge-base "${DIFF_BASE:-refs/remotes/origin/main}" HEAD)" -- .changeset wiki | grep '^+' | grep -v '^+++'; git log --format=%B "${DIFF_BASE:-refs/remotes/origin/main}"..HEAD; } | grep -iE 'down from|no longer|previously|used to|→|->|was exposed'
   fi
 fi
 ```

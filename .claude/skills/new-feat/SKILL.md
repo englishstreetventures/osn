@@ -24,6 +24,7 @@ Open it with the branch name and the issue, on lines of their own:
 # NEW-FEAT — fix/example-branch
 
 Issue: #412
+Compactions: 0
 ```
 
 The session-metrics collector reads those two lines to name the card's issue when the pull request closes several: the branch line proves the file is this branch's, and the `Issue:` line names its issue. For a tracker finding write the repository-qualified form, `Issue: englishstreetventures/osn-tracker#601` — a bare `#601` names a public issue. For several issues, list the branch's own first: `Issues: #412, #415`.

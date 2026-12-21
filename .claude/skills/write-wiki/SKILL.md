@@ -1,6 +1,6 @@
 ---
 name: write-wiki
-description: Use before creating, editing or restructuring any page under wiki/ — the Obsidian vault for the whole monorepo. Covers where edits must be made, the syntax skill to load, what renders on GitHub as well as in Obsidian, required frontmatter, linking a new page into the map, and how to write a measured number.
+description: Use before creating, editing or restructuring any page under wiki/ — the Obsidian vault for the whole monorepo. Covers where edits must be made, core vault syntax and when to load the syntax skill, what renders on GitHub as well as in Obsidian, required frontmatter, linking a new page into the map, and how to write a measured number.
 ---
 
 Every page under `wiki/` is read in two places: Obsidian, and GitHub. Follow each step before you finish the edit.
