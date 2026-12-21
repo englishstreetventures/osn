@@ -258,6 +258,7 @@ interface TableDto {
 }
 interface GuestDto {
   id: string;
+  householdId: string;
   firstName: string;
   lastName: string;
   rsvp: string | null;
@@ -287,6 +288,7 @@ interface ChartDto {
   planId: string | null;
   tables: TableDto[];
   guests: GuestDto[];
+  households: Array<{ id: string; name: string }>;
   features: FeatureDto[];
 }
 
@@ -3994,5 +3996,844 @@ describe("seating — the daily layout budget", () => {
         .all()
         .map((row) => row.day),
     ).toEqual([today(), today()]);
+  });
+});
+
+const seatsPath = (planId: string) => `${planPath(planId)}/seats`;
+type At = readonly [string | null, number | null];
+const shift = (guestId: string, to: At, was: At) => ({
+  guestId,
+  tableId: to[0],
+  seat: to[1],
+  was: { tableId: was[0], seat: was[1] },
+});
+const putSeats = (app: App, seats: unknown, planId = PLAN[REC]!, as = EDITOR) =>
+  req(app, "PUT", seatsPath(planId), as, { seats });
+
+function inviteGuests(db: TestDb, ids: readonly string[], familyId = "fam_c", eventId = REC) {
+  const now = new Date();
+  ids.forEach((id, i) => {
+    db.insert(guests)
+      .values({
+        id,
+        familyId,
+        firstName: id.slice(2),
+        lastName: "",
+        sortOrder: 10 + i,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    db.insert(guestEvents).values({ guestId: id, eventId }).run();
+  });
+}
+
+function sit(db: TestDb, guestId: string, tableId: string, seat: number | null) {
+  db.insert(seatingAssignments)
+    .values({ tableId, planId: PLAN[REC]!, eventId: REC, guestId, seat, createdAt: new Date() })
+    .run();
+}
+
+const seatRows = (db: TestDb) =>
+  db
+    .select()
+    .from(seatingAssignments)
+    .all()
+    .toSorted((a, b) => a.guestId.localeCompare(b.guestId) || a.tableId.localeCompare(b.tableId));
+
+const chairOf = (db: TestDb, guestId: string, planId = PLAN[REC]!) => {
+  const row = db
+    .select({ tableId: seatingAssignments.tableId, seat: seatingAssignments.seat })
+    .from(seatingAssignments)
+    .where(and(eq(seatingAssignments.planId, planId), eq(seatingAssignments.guestId, guestId)))
+    .get();
+  return row ? [row.tableId, row.seat] : null;
+};
+
+describe("seating — several seats at once", () => {
+  it("S1 swaps two guests at one table in one write", async () => {
+    const { app, db } = setup();
+    const t = await createTable(app, REC, "Table 1", 4);
+    sit(db, "g_ada", t.id, 0);
+    sit(db, "g_bo", t.id, 1);
+    const chair = () => counterValue(CIRE_METRICS.seatingSeatWrite, { action: "chair" });
+    const was = await chair();
+    const res = await putSeats(app, [
+      shift("g_ada", [t.id, 1], [t.id, 0]),
+      shift("g_bo", [t.id, 0], [t.id, 1]),
+    ]);
+    expect(res.status).toBe(200);
+    expect(await jsonBody(res)).toEqual({
+      seats: [
+        { guestId: "g_ada", tableId: t.id, seat: 1 },
+        { guestId: "g_bo", tableId: t.id, seat: 0 },
+      ],
+    });
+    expect(chairOf(db, "g_ada")).toEqual([t.id, 1]);
+    expect(chairOf(db, "g_bo")).toEqual([t.id, 0]);
+    expect(await chair()).toBe(was + 2);
+  });
+
+  it("S2 swaps two guests across tables, the same chair number at each, keeping both chairs", async () => {
+    const { app, db } = setup();
+    const one = await createTable(app, REC, "Table 1", 4);
+    const two = await createTable(app, REC, "Table 2", 4);
+    sit(db, "g_ada", one.id, 2);
+    sit(db, "g_bo", two.id, 2);
+    const moved = () => counterValue(CIRE_METRICS.seatingSeatWrite, { action: "move" });
+    const was = await moved();
+    const res = await putSeats(app, [
+      shift("g_ada", [two.id, 2], [one.id, 2]),
+      shift("g_bo", [one.id, 2], [two.id, 2]),
+    ]);
+    expect(res.status).toBe(200);
+    expect(chairOf(db, "g_ada")).toEqual([two.id, 2]);
+    expect(chairOf(db, "g_bo")).toEqual([one.id, 2]);
+    expect(await moved()).toBe(was + 2);
+    const again = await putSeats(app, [
+      shift("g_ada", [one.id, 3], [two.id, 2]),
+      shift("g_bo", [two.id, 0], [one.id, 2]),
+    ]);
+    expect(again.status).toBe(200);
+    expect(chairOf(db, "g_ada")).toEqual([one.id, 3]);
+    expect(chairOf(db, "g_bo")).toEqual([two.id, 0]);
+  });
+
+  it("S3 turns three guests round one table in one write", async () => {
+    const { app, db } = setup();
+    inviteGuests(db, ["g_di"]);
+    const t = await createTable(app, REC, "Table 1", 3);
+    sit(db, "g_ada", t.id, 0);
+    sit(db, "g_bo", t.id, 1);
+    sit(db, "g_di", t.id, 2);
+    const res = await putSeats(app, [
+      shift("g_ada", [t.id, 1], [t.id, 0]),
+      shift("g_bo", [t.id, 2], [t.id, 1]),
+      shift("g_di", [t.id, 0], [t.id, 2]),
+    ]);
+    expect(res.status).toBe(200);
+    expect(["g_ada", "g_bo", "g_di"].map((g) => chairOf(db, g))).toEqual([
+      [t.id, 1],
+      [t.id, 2],
+      [t.id, 0],
+    ]);
+  });
+
+  it("S4 seats a party of three new to the plan in its plan and event, at their chairs", async () => {
+    const { app, db } = setup();
+    inviteGuests(db, ["g_di", "g_ed", "g_flo"]);
+    const t = await createTable(app, REC, "Table 1", 8);
+    const alt = await createPlan(app, REC, "Alt");
+    const seated = () => counterValue(CIRE_METRICS.seatingSeatWrite, { action: "seat" });
+    const was = await seated();
+    const res = await putSeats(app, [
+      shift("g_di", [t.id, 3], [null, null]),
+      shift("g_ed", [t.id, 4], [null, null]),
+      shift("g_flo", [t.id, 5], [null, null]),
+    ]);
+    expect(res.status).toBe(200);
+    expect(
+      seatRows(db).map((r) => [r.guestId, r.tableId === t.id, r.planId, r.eventId, r.seat]),
+    ).toEqual([
+      ["g_di", true, PLAN[REC], REC, 3],
+      ["g_ed", true, PLAN[REC], REC, 4],
+      ["g_flo", true, PLAN[REC], REC, 5],
+    ]);
+    expect(seatsByPlan(db, REC)[alt.id]).toEqual([]);
+    expect(await seated()).toBe(was + 3);
+  });
+
+  it("S5 unseats one guest and seats another in the chair they left, in one write", async () => {
+    const { app, db } = setup();
+    const t = await createTable(app, REC, "Table 1", 4);
+    sit(db, "g_ada", t.id, 0);
+    const unseated = () => counterValue(CIRE_METRICS.seatingSeatWrite, { action: "unseat" });
+    const was = await unseated();
+    const res = await putSeats(app, [
+      shift("g_ada", [null, null], [t.id, 0]),
+      shift("g_bo", [t.id, 0], [null, null]),
+    ]);
+    expect(res.status).toBe(200);
+    expect(await jsonBody(res)).toEqual({
+      seats: [
+        { guestId: "g_ada", tableId: null, seat: null },
+        { guestId: "g_bo", tableId: t.id, seat: 0 },
+      ],
+    });
+    expect(chairOf(db, "g_ada")).toBeNull();
+    expect(chairOf(db, "g_bo")).toEqual([t.id, 0]);
+    expect(await unseated()).toBe(was + 1);
+  });
+
+  it("S6 refuses a write whose guest moved since it was read, writes nothing, and charges it", async () => {
+    const { app, db } = setup();
+    const t = await createTable(app, REC, "Table 1", 4);
+    sit(db, "g_ada", t.id, 1);
+    sit(db, "g_bo", t.id, 3);
+    const before = seatRows(db);
+    const spent = spentToday(db);
+    const refused = () =>
+      counterValue(CIRE_METRICS.seatingWriteRefused, { reason: "seating_changed" });
+    const was = await refused();
+    const res = await putSeats(app, [
+      shift("g_ada", [t.id, 2], [t.id, 0]),
+      shift("g_bo", [t.id, 0], [t.id, 3]),
+    ]);
+    expect(res.status).toBe(409);
+    expect(await errorOf(res)).toBe("seating_changed");
+    expect(seatRows(db)).toEqual(before);
+    expect(spentToday(db)).toBe(spent + 11);
+    expect(await refused()).toBe(was + 1);
+    const unseated = await putSeats(app, [shift("g_ada", [t.id, 2], [null, null])]);
+    expect(await errorOf(unseated)).toBe("seating_changed");
+    const gone = await putSeats(app, [shift("g_di_none", [t.id, 2], [t.id, 0])]);
+    expect(gone.status).toBe(404);
+    expect(seatRows(db)).toEqual(before);
+  });
+
+  it("S7 answers a repeat of a write that landed with 200, and neither writes nor counts it", async () => {
+    const { app, db } = setup();
+    const t = await createTable(app, REC, "Table 1", 4);
+    sit(db, "g_ada", t.id, 0);
+    sit(db, "g_bo", t.id, 1);
+    const swap = [shift("g_ada", [t.id, 1], [t.id, 0]), shift("g_bo", [t.id, 0], [t.id, 1])];
+    expect((await putSeats(app, swap)).status).toBe(200);
+    const after = seatRows(db);
+    const chair = () => counterValue(CIRE_METRICS.seatingSeatWrite, { action: "chair" });
+    const was = await chair();
+    const again = await putSeats(app, swap);
+    expect(again.status).toBe(200);
+    expect(await jsonBody(again)).toEqual({
+      seats: [
+        { guestId: "g_ada", tableId: t.id, seat: 1 },
+        { guestId: "g_bo", tableId: t.id, seat: 0 },
+      ],
+    });
+    expect(seatRows(db)).toEqual(after);
+    expect(await chair()).toBe(was);
+  });
+
+  it("S7b answers a repeat of a write that filled a table exactly with 200", async () => {
+    const { app, db } = setup();
+    inviteGuests(db, ["g_di", "g_ed"]);
+    const t = await createTable(app, REC, "Pair", 2);
+    const party = [shift("g_di", [t.id, 0], [null, null]), shift("g_ed", [t.id, 1], [null, null])];
+    expect((await putSeats(app, party)).status).toBe(200);
+    const again = await putSeats(app, party);
+    expect(again.status).toBe(200);
+    expect([chairOf(db, "g_di"), chairOf(db, "g_ed")]).toEqual([
+      [t.id, 0],
+      [t.id, 1],
+    ]);
+  });
+
+  it("S8 refuses a chair a guest outside the write holds, and writes nothing", async () => {
+    const { app, db } = setup();
+    const t = await createTable(app, REC, "Table 1", 4);
+    sit(db, "g_bo", t.id, 1);
+    const before = seatRows(db);
+    const refused = () => counterValue(CIRE_METRICS.seatingWriteRefused, { reason: "chair_taken" });
+    const was = await refused();
+    const res = await putSeats(app, [shift("g_ada", [t.id, 1], [null, null])]);
+    expect(res.status).toBe(409);
+    expect(await errorOf(res)).toBe("chair_taken");
+    expect(seatRows(db)).toEqual(before);
+    expect(await refused()).toBe(was + 1);
+  });
+
+  it("S9 refuses a chair at or past the table's capacity", async () => {
+    const { app, db } = setup();
+    const t = await createTable(app, REC, "Table 1", 4);
+    const res = await putSeats(app, [shift("g_ada", [t.id, 4], [null, null])]);
+    expect(res.status).toBe(409);
+    expect(await errorOf(res)).toBe("seat_out_of_range");
+    expect(seatRows(db)).toEqual([]);
+    expect((await putSeats(app, [shift("g_ada", [t.id, 3], [null, null])])).status).toBe(200);
+  });
+
+  it("S10 answers 404 for a table of another plan, event or wedding, or none", async () => {
+    const { app, db } = setup();
+    const t = await createTable(app, REC, "Table 1", 4);
+    sit(db, "g_ada", t.id, 0);
+    const cer = await createTable(app, CER, "Ceremony row");
+    const alt = await createPlan(app, REC, "Alt");
+    const altTable = await createTable(app, REC, "Alt table", 8, alt.id);
+    const theirs = await seatTheirGuest(app);
+    const before = seatRows(db);
+    for (const tableId of [cer.id, altTable.id, theirs.id, "stb_nope"]) {
+      const res = await putSeats(app, [
+        shift("g_ada", [t.id, 1], [t.id, 0]),
+        shift("g_bo", [tableId, 0], [null, null]),
+      ]);
+      expect({ tableId, status: res.status }).toEqual({ tableId, status: 404 });
+      expect(await errorOf(res)).toBe("table_not_found");
+    }
+    expect(seatRows(db)).toEqual(before);
+  });
+
+  it("S11 answers 404 for another wedding's plan or an unknown one", async () => {
+    const { app, db } = setup();
+    const theirs = await seatTheirGuest(app);
+    const before = seatRows(db);
+    for (const planId of [PLAN[OTHER_EVENT]!, "spl_nope"]) {
+      const res = await putSeats(app, [shift("g_xeno", [null, null], [theirs.id, 0])], planId);
+      expect({ planId, status: res.status }).toEqual({ planId, status: 404 });
+      expect(await errorOf(res)).toBe("plan_not_found");
+    }
+    expect(seatRows(db)).toEqual(before);
+  });
+
+  it("S12 answers 404 for a guest of another wedding, one not invited to the event, or the host household", async () => {
+    const { app, db } = setup();
+    const t = await createTable(app, REC, "Table 1", 4);
+    for (const guestId of ["g_xeno", "g_cy", "g_host", "g_nope"]) {
+      const res = await putSeats(app, [
+        shift("g_ada", [t.id, 0], [null, null]),
+        shift(guestId, [t.id, 1], [null, null]),
+      ]);
+      expect({ guestId, status: res.status }).toEqual({ guestId, status: 404 });
+      expect(await errorOf(res)).toBe("guest_not_found");
+    }
+    expect(seatRows(db)).toEqual([]);
+  });
+
+  it("S13 refuses to seat a withdrawn household's guest, and lets one already seated be unseated", async () => {
+    const { app, db } = setup();
+    const t = await createTable(app, REC, "Table 1", 4);
+    const res = await putSeats(app, [shift("g_gone", [t.id, 0], [null, null])]);
+    expect(res.status).toBe(409);
+    expect(await errorOf(res)).toBe("household_withdrawn");
+    expect(seatRows(db)).toEqual([]);
+    sit(db, "g_gone", t.id, 1);
+    const moved = await putSeats(app, [shift("g_gone", [t.id, 2], [t.id, 1])]);
+    expect(await errorOf(moved)).toBe("household_withdrawn");
+    const unseat = await putSeats(app, [shift("g_gone", [null, null], [t.id, 1])]);
+    expect(unseat.status).toBe(200);
+    expect(seatRows(db)).toEqual([]);
+  });
+
+  it("S14 refuses a malformed write with 400, writes nothing and charges nothing", async () => {
+    const { app, db } = setup();
+    const t = await createTable(app, REC, "Table 1", 8);
+    sit(db, "g_ada", t.id, 0);
+    const before = seatRows(db);
+    const spent = spentToday(db);
+    const ok = shift("g_bo", [t.id, 1], [null, null]);
+    const many = Array.from({ length: 101 }, (_, i) =>
+      shift(`g_many_${i}`, [t.id, i % 8], [null, null]),
+    );
+    for (const body of [
+      { seats: [] },
+      {},
+      { seats: many },
+      { seats: [ok, shift("g_bo", [t.id, 2], [null, null])] },
+      { seats: [ok, shift("g_ada", [t.id, 1], [t.id, 0])] },
+      { seats: [shift("g_bo", [null, 0], [null, null])] },
+      { seats: [shift("g_bo", [t.id, -1], [null, null])] },
+      { seats: [shift("g_bo", [t.id, 1.5], [null, null])] },
+      { seats: [shift("g_bo", [t.id, 100], [null, null])] },
+      { seats: [shift("g_bo", [t.id, 1], [null, 0])] },
+      { seats: [shift("g_bo", [t.id, 1], ["stb_a;b", null])] },
+      { seats: [{ guestId: "g_bo", tableId: t.id, seat: 1 }] },
+      { seats: [shift("g bo", [t.id, 1], [null, null])] },
+      { seats: [{ ...ok, tableId: undefined }] },
+      "not json",
+    ]) {
+      const res = await req(app, "PUT", seatsPath(PLAN[REC]!), EDITOR, body);
+      expect({ body, status: res.status }).toEqual({ body, status: 400 });
+    }
+    expect(seatRows(db)).toEqual(before);
+    expect(spentToday(db)).toBe(spent);
+    const hundred = Array.from({ length: 100 }, (_, i) =>
+      shift(`g_many_${i}`, [null, null], [null, null]),
+    );
+    expect((await putSeats(app, hundred)).status).not.toBe(400);
+  });
+
+  it("S22 gives a guest with no chair at a table a chair there", async () => {
+    const { app, db } = setup();
+    const t = await createTable(app, REC, "Table 1", 4);
+    sit(db, "g_ada", t.id, null);
+    const res = await putSeats(app, [shift("g_ada", [t.id, 2], [t.id, null])]);
+    expect(res.status).toBe(200);
+    expect(chairOf(db, "g_ada")).toEqual([t.id, 2]);
+  });
+
+  it("S23 reads a chair past the capacity as no chair, and no chair as no wildcard", async () => {
+    const { app, db } = setup();
+    const t = await createTable(app, REC, "Table 1", 4);
+    sit(db, "g_ada", t.id, 7);
+    sit(db, "g_bo", t.id, 2);
+    const stale = await putSeats(app, [shift("g_bo", [t.id, 3], [t.id, null])]);
+    expect(stale.status).toBe(409);
+    expect(await errorOf(stale)).toBe("seating_changed");
+    expect(chairOf(db, "g_bo")).toEqual([t.id, 2]);
+    const res = await putSeats(app, [shift("g_ada", [t.id, 1], [t.id, null])]);
+    expect(res.status).toBe(200);
+    expect(chairOf(db, "g_ada")).toEqual([t.id, 1]);
+  });
+
+  it("S28 moves a guest with no chair to another table, and the reverse puts them back with none", async () => {
+    const { app, db } = setup();
+    const one = await createTable(app, REC, "Table 1", 4);
+    const two = await createTable(app, REC, "Table 2", 4);
+    sit(db, "g_ada", one.id, null);
+    const there = await putSeats(app, [shift("g_ada", [two.id, 0], [one.id, null])]);
+    expect(there.status).toBe(200);
+    expect(chairOf(db, "g_ada")).toEqual([two.id, 0]);
+    const back = await putSeats(app, [shift("g_ada", [one.id, null], [two.id, 0])]);
+    expect(back.status).toBe(200);
+    expect(await jsonBody(back)).toEqual({
+      seats: [{ guestId: "g_ada", tableId: one.id, seat: null }],
+    });
+    expect(chairOf(db, "g_ada")).toEqual([one.id, null]);
+  });
+
+  it("S29 refuses to fill a table past its capacity, counting guests with no chair, and charges it", async () => {
+    const { app, db } = setup();
+    inviteGuests(db, ["g_di", "g_ed", "g_flo"]);
+    const t = await createTable(app, REC, "Pair", 2);
+    sit(db, "g_di", t.id, 0);
+    sit(db, "g_ed", t.id, null);
+    const before = seatRows(db);
+    const spent = spentToday(db);
+    const refused = () => counterValue(CIRE_METRICS.seatingWriteRefused, { reason: "table_full" });
+    const was = await refused();
+    const res = await putSeats(app, [shift("g_flo", [t.id, 1], [null, null])]);
+    expect(res.status).toBe(409);
+    expect(await errorOf(res)).toBe("table_full");
+    expect(seatRows(db)).toEqual(before);
+    expect(spentToday(db)).toBe(spent + 6);
+    expect(await refused()).toBe(was + 1);
+    const chairless = await putSeats(app, [shift("g_flo", [t.id, null], [null, null])]);
+    expect(await errorOf(chairless)).toBe("table_full");
+    expect(seatRows(db)).toEqual(before);
+  });
+
+  it("S30 swaps two guests between two full tables", async () => {
+    const { app, db } = setup();
+    const one = await createTable(app, REC, "One", 1);
+    const two = await createTable(app, REC, "Two", 1);
+    sit(db, "g_ada", one.id, 0);
+    sit(db, "g_bo", two.id, 0);
+    const res = await putSeats(app, [
+      shift("g_ada", [two.id, 0], [one.id, 0]),
+      shift("g_bo", [one.id, 0], [two.id, 0]),
+    ]);
+    expect(res.status).toBe(200);
+    expect([chairOf(db, "g_ada"), chairOf(db, "g_bo")]).toEqual([
+      [two.id, 0],
+      [one.id, 0],
+    ]);
+  });
+});
+
+describe("seating — seat writes spend the layout budget and limiter", () => {
+  it("S15 refuses a write past the day's ceiling, writing and charging nothing, and takes one that fits exactly", async () => {
+    const { app, db } = setup();
+    const t = await createTable(app, REC, "Table 1", 4);
+    const two = [shift("g_ada", [t.id, 0], [null, null]), shift("g_bo", [t.id, 1], [null, null])];
+    setSpent(db, MAX_LAYOUT_ROWS_PER_DAY - 10);
+    const res = await putSeats(app, two);
+    expect(res.status).toBe(409);
+    expect(await errorOf(res)).toBe("layout_budget");
+    expect(seatRows(db)).toEqual([]);
+    expect(spentToday(db)).toBe(MAX_LAYOUT_ROWS_PER_DAY - 10);
+    setSpent(db, MAX_LAYOUT_ROWS_PER_DAY - 11);
+    expect((await putSeats(app, two)).status).toBe(200);
+    expect(spentToday(db)).toBe(MAX_LAYOUT_ROWS_PER_DAY);
+    expect(seatRows(db)).toHaveLength(2);
+  });
+
+  it("S16 charges five a guest and one for the count, landed or refused", async () => {
+    const { app, db } = setup();
+    inviteGuests(db, ["g_di"]);
+    const t = await createTable(app, REC, "Table 1", 4);
+    const start = spentToday(db);
+    const three = [
+      shift("g_ada", [t.id, 0], [null, null]),
+      shift("g_bo", [t.id, 1], [null, null]),
+      shift("g_di", [t.id, 2], [null, null]),
+    ];
+    expect((await putSeats(app, three)).status).toBe(200);
+    expect(spentToday(db)).toBe(start + 16);
+    expect((await putSeats(app, [shift("g_ada", [t.id, 1], [t.id, 0])])).status).toBe(409);
+    expect(spentToday(db)).toBe(start + 22);
+  });
+
+  it("S17 charges a single seat, unseat, event seat and either reorder what they can write", async () => {
+    const { app, db } = setup();
+    const one = await createTable(app, REC, "Table 1", 4);
+    const two = await createTable(app, REC, "Table 2", 4);
+    const three = await createTable(app, REC, "Table 3", 4);
+    const charged = async (run: () => Promise<Response>) => {
+      const before = spentToday(db);
+      const res = await run();
+      expect(res.status).toBe(200);
+      return spentToday(db) - before;
+    };
+    expect(
+      await charged(() => req(app, "PUT", seatPath(REC, "g_ada"), EDITOR, { tableId: one.id })),
+    ).toBe(5);
+    expect(
+      await charged(() => req(app, "PUT", seatPath(REC, "g_ada"), EDITOR, { tableId: null })),
+    ).toBe(5);
+    expect(
+      await charged(() =>
+        req(app, "PUT", `${base}/seating/events/${REC}/guests/g_bo`, EDITOR, { tableId: two.id }),
+      ),
+    ).toBe(5);
+    const order = { orderedIds: [three.id, one.id, two.id] };
+    expect(
+      await charged(() => req(app, "PATCH", `${tablesPath(REC)}/reorder`, EDITOR, order)),
+    ).toBe(4);
+    expect(
+      await charged(() =>
+        req(app, "PATCH", `${base}/seating/events/${REC}/tables/reorder`, EDITOR, {
+          orderedIds: [one.id, two.id],
+        }),
+      ),
+    ).toBe(3);
+  });
+
+  it("S18 answers the budget first once the day is spent, and writes nothing", async () => {
+    const { app, db } = setup();
+    const t = await createTable(app, REC, "Table 1", 4);
+    sit(db, "g_ada", t.id, 0);
+    setSpent(db, MAX_LAYOUT_ROWS_PER_DAY);
+    const before = { seats: seatRows(db), layout: layoutState(db) };
+    for (const [method, path, body] of [
+      ["PUT", seatPath(REC, "g_bo"), { tableId: t.id }],
+      ["PUT", seatPath(REC, "g_bo"), { tableId: "stb_nope" }],
+      ["PUT", seatPath(REC, "g_nope"), { tableId: t.id }],
+      ["PUT", seatPath(REC, "g_ada"), { tableId: null }],
+      ["PUT", `${base}/seating/events/${REC}/guests/g_bo`, { tableId: t.id }],
+      ["PUT", seatsPath(PLAN[REC]!), { seats: [shift("g_bo", [t.id, 1], [null, null])] }],
+      ["PUT", seatsPath(PLAN[REC]!), { seats: [shift("g_bo", ["stb_nope", 1], [null, null])] }],
+      ["PUT", seatsPath("spl_nope"), { seats: [shift("g_bo", [t.id, 1], [null, null])] }],
+      ["PATCH", `${tablesPath(REC)}/reorder`, { orderedIds: [t.id] }],
+      ["PATCH", `${base}/seating/events/${REC}/tables/reorder`, { orderedIds: [t.id] }],
+      ["PATCH", tablePath(t.id), { name: "Renamed" }],
+      ["PATCH", tablePath("stb_nope"), { name: "Renamed" }],
+      ["PATCH", tablePath(t.id), { capacity: 6 }],
+      ["PATCH", tablePath(t.id), {}],
+      ["DELETE", tablePath(t.id), { expect: [{ guestId: "g_ada", seat: 0 }] }],
+      [
+        "POST",
+        tablesPath(REC),
+        { name: "Back", capacity: 4, seats: [{ guestId: "g_bo", seat: 0 }] },
+      ],
+    ] as const) {
+      const res = await req(app, method, path, EDITOR, body);
+      expect({ path, body, status: res.status }).toEqual({ path, body, status: 409 });
+      expect(await errorOf(res)).toBe("layout_budget");
+    }
+    expect({ seats: seatRows(db), layout: layoutState(db) }).toEqual(before);
+    expect(spentToday(db)).toBe(MAX_LAYOUT_ROWS_PER_DAY);
+  });
+
+  it("S19 limits each person's seat, seats, reorder and table writes, and leaves plan writes alone", async () => {
+    const t = "stb_x";
+    const routes = [
+      ["PUT", seatPath(REC, "g_ada"), { tableId: t }],
+      ["PUT", `${base}/seating/events/${REC}/guests/g_ada`, { tableId: t }],
+      ["PUT", seatsPath(PLAN[REC]!), { seats: [shift("g_ada", [t, 0], [null, null])] }],
+      ["PATCH", `${tablesPath(REC)}/reorder`, { orderedIds: [t] }],
+      ["PATCH", `${base}/seating/events/${REC}/tables/reorder`, { orderedIds: [t] }],
+      ["PATCH", tablePath(t), { name: "Renamed" }],
+    ] as const;
+    for (const [method, path, body] of routes) {
+      const { app } = setup(
+        "gold",
+        createRateLimiter({ maxRequests: 10, windowMs: 60_000 }),
+        createRateLimiter({ maxRequests: 1, windowMs: 60_000 }),
+      );
+      const first = await req(app, method, path, VIEWER, body);
+      expect({ path, status: first.status }).toEqual({ path, status: 403 });
+      const second = await req(app, method, path, VIEWER, body);
+      expect({ path, status: second.status }).toEqual({ path, status: 429 });
+      const plan = await req(app, "PATCH", planPath(PLAN[REC]!), EDITOR, { name: "Renamed" });
+      expect({ path, status: plan.status }).toEqual({ path, status: 200 });
+      const again = await req(app, "PATCH", planPath(PLAN[REC]!), EDITOR, { name: "Again" });
+      expect({ path, status: again.status }).toEqual({ path, status: 200 });
+    }
+  });
+
+  it("S21 answers 401 without a session, 403 to a viewer and 402 below Gold on the seats write", async () => {
+    const { app, db } = setup();
+    const t = await createTable(app, REC, "Table 1", 4);
+    const body = { seats: [shift("g_ada", [t.id, 0], [null, null])] };
+    expect((await req(app, "PUT", seatsPath(PLAN[REC]!), undefined, body)).status).toBe(401);
+    for (const who of [VIEWER, HELPER, STRANGER]) {
+      const res = await req(app, "PUT", seatsPath(PLAN[REC]!), who, body);
+      expect({ who, status: res.status }).toEqual({ who, status: 403 });
+    }
+    expect(await errorOf(await req(app, "PUT", seatsPath(PLAN[REC]!), VIEWER, body))).toBe(
+      "read_only_role",
+    );
+    expect(seatRows(db)).toEqual([]);
+    const { app: ivory } = setup("ivory");
+    const res = await req(ivory, "PUT", seatsPath(PLAN[REC]!), OWNER, {
+      seats: [shift("g_ada", ["stb_x", 0], [null, null])],
+    });
+    expect(res.status).toBe(402);
+    expect(await jsonBody(res)).toEqual({ error: "payment_required", tier: "gold" });
+  });
+
+  it("S31a charges a rename two and an empty patch one", async () => {
+    const { app, db } = setup();
+    const t = await createTable(app, REC, "Table 1", 4);
+    let spent = spentToday(db);
+    expect((await req(app, "PATCH", tablePath(t.id), EDITOR, { name: "Head" })).status).toBe(200);
+    expect(spentToday(db)).toBe(spent + 2);
+    spent = spentToday(db);
+    expect((await req(app, "PATCH", tablePath(t.id), EDITOR, {})).status).toBe(200);
+    expect(spentToday(db)).toBe(spent + 1);
+    spent = spentToday(db);
+    expect((await req(app, "PATCH", tablePath("stb_nope"), EDITOR, { name: "X" })).status).toBe(
+      404,
+    );
+    expect(spentToday(db)).toBe(spent + 2);
+  });
+
+  it("S31b refuses a capacity change past the ceiling before it renumbers, and takes one that fits exactly", async () => {
+    const { app, db } = setup();
+    const t = await createTable(app, REC, "Table 1", 4);
+    sit(db, "g_ada", t.id, 0);
+    sit(db, "g_bo", t.id, 1);
+    const before = { seats: seatRows(db), table: tableRow(db, t.id) };
+    setSpent(db, MAX_LAYOUT_ROWS_PER_DAY - 11);
+    const res = await req(app, "PATCH", tablePath(t.id), EDITOR, { capacity: 6 });
+    expect(res.status).toBe(409);
+    expect(await errorOf(res)).toBe("layout_budget");
+    expect({ seats: seatRows(db), table: tableRow(db, t.id) }).toEqual(before);
+    expect(spentToday(db)).toBe(MAX_LAYOUT_ROWS_PER_DAY - 9);
+    setSpent(db, MAX_LAYOUT_ROWS_PER_DAY - 12);
+    const fits = await req(app, "PATCH", tablePath(t.id), EDITOR, { capacity: 6 });
+    expect(fits.status).toBe(200);
+    expect(tableRow(db, t.id)?.capacity).toBe(6);
+    expect(spentToday(db)).toBe(MAX_LAYOUT_ROWS_PER_DAY);
+  });
+});
+
+describe("seating — a table put back, and a delete that names who sits there", () => {
+  const restoreBody = {
+    name: "Round 4",
+    capacity: 4,
+    kind: "long",
+    xCm: 400,
+    yCm: 300,
+    rotation: 90,
+    seatsA: 1,
+    sortOrder: 7,
+  };
+
+  it("S25 makes a table with its side split and place in the order, and refuses a bad one", async () => {
+    const { app, db } = setup();
+    const res = await req(app, "POST", tablesPath(REC), EDITOR, { ...restoreBody, seats: [] });
+    expect(res.status).toBe(200);
+    const { table, notReseated } = (await res.json()) as {
+      table: TableDto;
+      notReseated: string[];
+    };
+    expect({ ...table, id: table.id.startsWith("stb_") }).toEqual({
+      id: true,
+      name: "Round 4",
+      capacity: 4,
+      sortOrder: 7,
+      kind: "long",
+      xCm: 400,
+      yCm: 300,
+      rotation: 90,
+      seatsA: 1,
+    });
+    expect(notReseated).toEqual([]);
+    expect(tableRow(db, table.id)).toMatchObject({ seatsA: 1, sortOrder: 7, planId: PLAN[REC] });
+    const spent = spentToday(db);
+    for (const body of [
+      { ...restoreBody, kind: "round", seats: [] },
+      { ...restoreBody, seatsA: 5, seats: [] },
+      { ...restoreBody, seatsA: -1, seats: [] },
+      { ...restoreBody, sortOrder: -1, seats: [] },
+      { ...restoreBody, sortOrder: 1_000_001, seats: [] },
+      { ...restoreBody, sortOrder: 1.5, seats: [] },
+      { ...restoreBody, seats: [{ guestId: "g_ada", seat: 4 }] },
+      {
+        ...restoreBody,
+        seats: [
+          { guestId: "g_ada", seat: 0 },
+          { guestId: "g_ada", seat: 1 },
+        ],
+      },
+      {
+        ...restoreBody,
+        seats: [
+          { guestId: "g_ada", seat: 0 },
+          { guestId: "g_bo", seat: 0 },
+        ],
+      },
+      {
+        ...restoreBody,
+        capacity: 1,
+        seatsA: 1,
+        seats: [
+          { guestId: "g_ada", seat: 0 },
+          { guestId: "g_bo", seat: null },
+        ],
+      },
+      { ...restoreBody, seats: [{ guestId: "g a", seat: 0 }] },
+      { ...restoreBody, seats: "none" },
+    ]) {
+      const bad = await req(app, "POST", tablesPath(REC), EDITOR, body);
+      expect({ body, status: bad.status }).toEqual({ body, status: 400 });
+    }
+    expect(spentToday(db)).toBe(spent);
+    const theirs = await req(app, "POST", `${planPath(PLAN[OTHER_EVENT]!)}/tables`, EDITOR, {
+      ...restoreBody,
+      seats: [],
+    });
+    expect(await errorOf(theirs)).toBe("plan_not_found");
+    fillTables(db, MAX_TABLES_PER_PLAN - 1);
+    const full = await req(app, "POST", tablesPath(REC), EDITOR, { ...restoreBody, seats: [] });
+    expect(await errorOf(full)).toBe("table_limit");
+  });
+
+  it("S33 puts a table back with its guests in one write, leaving out and naming one withdrawn or seated since", async () => {
+    const { app, db } = setup();
+    inviteGuests(db, ["g_di"]);
+    const elsewhere = await createTable(app, REC, "Elsewhere", 4);
+    sit(db, "g_di", elsewhere.id, 0);
+    const spent = spentToday(db);
+    const res = await req(app, "POST", tablesPath(REC), EDITOR, {
+      ...restoreBody,
+      seats: [
+        { guestId: "g_ada", seat: 0 },
+        { guestId: "g_gone", seat: 1 },
+        { guestId: "g_bo", seat: null },
+        { guestId: "g_di", seat: 2 },
+      ],
+    });
+    expect(res.status).toBe(200);
+    const { table, notReseated } = (await res.json()) as {
+      table: TableDto;
+      notReseated: string[];
+    };
+    expect(notReseated).toEqual(["g_gone", "g_di"]);
+    expect([chairOf(db, "g_ada"), chairOf(db, "g_bo"), chairOf(db, "g_di")]).toEqual([
+      [table.id, 0],
+      [table.id, null],
+      [elsewhere.id, 0],
+    ]);
+    expect(chairOf(db, "g_gone")).toBeNull();
+    expect(spentToday(db)).toBe(spent + 25);
+    const seated = () => counterValue(CIRE_METRICS.seatingSeatWrite, { action: "seat" });
+    const was = await seated();
+    setSpent(db, MAX_LAYOUT_ROWS_PER_DAY - 9);
+    const over = await req(app, "POST", tablesPath(REC), EDITOR, {
+      ...restoreBody,
+      seats: [{ guestId: "g_ada", seat: 0 }],
+    });
+    expect(await errorOf(over)).toBe("layout_budget");
+    expect(await seated()).toBe(was);
+  });
+
+  it("S33b leaves out and names a guest no longer invited to the event, or of another wedding", async () => {
+    const { app, db } = setup();
+    const res = await req(app, "POST", tablesPath(REC), EDITOR, {
+      ...restoreBody,
+      seats: [
+        { guestId: "g_cy", seat: 0 },
+        { guestId: "g_xeno", seat: 1 },
+        { guestId: "g_host", seat: 2 },
+        { guestId: "g_ada", seat: 3 },
+      ],
+    });
+    expect(res.status).toBe(200);
+    const { table, notReseated } = (await res.json()) as {
+      table: TableDto;
+      notReseated: string[];
+    };
+    expect(notReseated).toEqual(["g_cy", "g_xeno", "g_host"]);
+    expect(seatRows(db).map((r) => [r.guestId, r.tableId === table.id, r.seat])).toEqual([
+      ["g_ada", true, 3],
+    ]);
+  });
+
+  it("S32 deletes a table only while the guests named sit there exactly, and refuses a stale list", async () => {
+    const { app, db } = setup();
+    const t = await createTable(app, REC, "Table 1", 4);
+    sit(db, "g_ada", t.id, 0);
+    sit(db, "g_bo", t.id, 1);
+    const before = { seats: seatRows(db), table: tableRow(db, t.id) };
+    const spent = spentToday(db);
+    for (const expectList of [
+      [{ guestId: "g_ada", seat: 0 }],
+      [
+        { guestId: "g_ada", seat: 0 },
+        { guestId: "g_bo", seat: 2 },
+      ],
+      [
+        { guestId: "g_ada", seat: 0 },
+        { guestId: "g_bo", seat: null },
+      ],
+      [],
+    ]) {
+      const res = await req(app, "DELETE", tablePath(t.id), EDITOR, { expect: expectList });
+      expect({ expectList, status: res.status }).toEqual({ expectList, status: 409 });
+      expect(await errorOf(res)).toBe("seating_changed");
+    }
+    expect({ seats: seatRows(db), table: tableRow(db, t.id) }).toEqual(before);
+    expect(spentToday(db)).toBe(spent + 4 * 13);
+    for (const body of [
+      { expect: [{ guestId: "g_ada", seat: -1 }] },
+      {
+        expect: [
+          { guestId: "g_ada", seat: 0 },
+          { guestId: "g_ada", seat: 1 },
+        ],
+      },
+      { expect: "all" },
+      "not json",
+    ]) {
+      const res = await req(app, "DELETE", tablePath(t.id), EDITOR, body);
+      expect({ body, status: res.status }).toEqual({ body, status: 400 });
+    }
+    const both = await req(app, "DELETE", `${tablePath(t.id)}?ifEmpty=1`, EDITOR, {
+      expect: [],
+    });
+    expect(both.status).toBe(400);
+    expect(seatRows(db)).toEqual(before.seats);
+    const res = await req(app, "DELETE", tablePath(t.id), EDITOR, {
+      expect: [
+        { guestId: "g_bo", seat: 1 },
+        { guestId: "g_ada", seat: 0 },
+      ],
+    });
+    expect(res.status).toBe(200);
+    expect(tableRow(db, t.id)).toBeUndefined();
+    expect(seatRows(db)).toEqual([]);
+    const empty = await createTable(app, REC, "Empty", 4);
+    sit(db, "g_ada", empty.id, 9);
+    const past = await req(app, "DELETE", tablePath(empty.id), EDITOR, {
+      expect: [{ guestId: "g_ada", seat: null }],
+    });
+    expect(past.status).toBe(200);
+  });
+});
+
+describe("seating — households on the chart", () => {
+  it("S26 names each household once, in chart order, and each guest's household", async () => {
+    const { app, db } = setup();
+    inviteGuests(db, ["g_di"]);
+    const read = await chart(app, REC);
+    expect(read.households).toEqual([
+      { id: "fam_a", name: "Alpha" },
+      { id: "fam_c", name: "Charlie" },
+    ]);
+    expect(read.guests.map((g) => [g.id, g.householdId])).toEqual([
+      ["g_ada", "fam_a"],
+      ["g_bo", "fam_a"],
+      ["g_di", "fam_c"],
+    ]);
   });
 });
