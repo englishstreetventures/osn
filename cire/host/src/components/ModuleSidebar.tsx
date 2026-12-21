@@ -89,12 +89,14 @@ const GROUPS: readonly NavGroup[] = MODULE_SECTIONS.map((section) => ({
   modules: MODULE_NAV.filter((mod) => mod.section === section.id),
 }));
 
-const RAIL_GROUPS = GROUPS.filter((group) => group.section.id !== "foot");
+const RAIL_GROUPS = GROUPS.filter((group) => group.section.id !== "footer");
 
-const FOOT_MODULES = GROUPS.find((group) => group.section.id === "foot")?.modules ?? [];
+const FOOTER_MODULES = GROUPS.find((group) => group.section.id === "footer")?.modules ?? [];
 
-const SHEET_GROUPS: readonly NavGroup[] = RAIL_GROUPS.map((group, index) =>
-  index === 0 ? { ...group, modules: [...group.modules, ...FOOT_MODULES] } : group,
+const SHEET_GROUPS: readonly NavGroup[] = RAIL_GROUPS.map((group) =>
+  group.section.id === "start"
+    ? { ...group, modules: [...group.modules, ...FOOTER_MODULES] }
+    : group,
 );
 
 interface UpgradeOffer {
@@ -111,13 +113,13 @@ const lockOffer = (mod: ModuleDef): UpgradeOffer => ({
   blurb: mod.lock!.blurb,
 });
 
-const opens = new Intl.ListFormat("en", { style: "long", type: "conjunction" });
+const listFormat = new Intl.ListFormat("en", { style: "long", type: "conjunction" });
 
 const planOffer = (tier: PaidTier, from: Module): UpgradeOffer => ({
   tier,
   module: from,
   title: TIER_LABEL[tier],
-  blurb: `Opens ${opens.format(
+  blurb: `Opens ${listFormat.format(
     MODULE_NAV.filter((mod) => mod.lock?.tier === tier).map((mod) => mod.label),
   )}.`,
 });
@@ -186,9 +188,7 @@ function RailTip(props: {
 function RailHeading(props: { label: string; collapsed: boolean; fade: boolean }) {
   return (
     <div class="relative flex h-8 items-end px-3 pb-1.5">
-      <div
-        class={props.collapsed ? "sr-only" : `min-w-0 truncate ${props.fade ? "rail-label" : ""}`}
-      >
+      <div class={props.collapsed ? "sr-only" : props.fade ? "rail-label" : ""}>
         <Eyebrow as="h2" tone="muted">
           {props.label}
         </Eyebrow>
@@ -350,8 +350,8 @@ function LockedRow(props: {
  * - Narrow container — a bar fixed to the foot of the screen, in reach of a
  *   thumb: Overview, Guests, Events and Invite, then More. More opens every
  *   module as a grid of tiles in a sheet that rises from the bar, all of them
- *   on one screen with no scrolling, in the rail's groups. The sheet is `@shared/ui`'s `Dialog`
- *   (`MenuSheet`), so focus trapping, escape-to-close, background scroll lock
+ *   on one screen with no scrolling, in the rail's groups. The sheet is
+ *   `@shared/ui`'s `Dialog` (`MenuSheet`), so focus trapping, escape-to-close, background scroll lock
  *   and `aria-modal` come from the library; focus goes back to More on close
  *   (`returnFocus`), or to the rail's open module when More has gone with the
  *   bar. When the open module is not one of the bar's four, More wears its
@@ -376,8 +376,9 @@ export default function ModuleSidebar(props: {
   weddingSlug: string;
   /** The wedding's plan tier — what decides which rows are locked. */
   tier: Tier;
-  /** An owner of this wedding? Only an owner's locked cards offer a download:
-   *  every export is owner-only. */
+  /** An owner of this wedding? Only an owner is offered a purchase — the
+   *  footer's Upgrade and a locked card's "Upgrade to <Tier>" — and only an
+   *  owner's locked cards offer a download: every export is owner-only. */
   canManage: boolean;
   onSelect: (module: Module) => void;
 }) {
@@ -417,7 +418,7 @@ export default function ModuleSidebar(props: {
     setUpgrading(offer);
   };
 
-  const planUpgrade = () => (props.canManage ? nextTier(props.tier) : undefined);
+  const offeredTier = () => (props.canManage ? nextTier(props.tier) : undefined);
 
   const endUpgrade = () => {
     setUpgrading(null);
@@ -654,7 +655,7 @@ export default function ModuleSidebar(props: {
             <RailTip enabled={railTips()} label={planName()}>
               <TooltipTrigger
                 data-rail-plan=""
-                class={`${rowBase} ${collapsed() ? "" : "gap-3"} text-text-muted text-ui-sm cursor-default px-3 py-2`}
+                class={`font-body tracking-ui-normal flex w-full items-center ${collapsed() ? "" : "gap-3"} text-text-muted text-ui-sm cursor-default px-3 py-2`}
                 render={(attrs) => <div {...unreferenced(attrs)} />}
               >
                 <ModuleIcon icon={Gem} class={collapsed() ? "" : "opacity-80"} />
@@ -666,7 +667,7 @@ export default function ModuleSidebar(props: {
                   }
                 >
                   {planName()}
-                  <Show when={!collapsed() && planUpgrade()}>
+                  <Show when={!collapsed() && offeredTier()}>
                     {(tier) => (
                       <>
                         <span aria-hidden="true">·</span>
@@ -686,7 +687,7 @@ export default function ModuleSidebar(props: {
                 </span>
               </TooltipTrigger>
             </RailTip>
-            <For each={FOOT_MODULES}>{(mod) => railRow(mod, planName)}</For>
+            <For each={FOOTER_MODULES}>{(mod) => railRow(mod, planName)}</For>
           </div>
         </nav>
       </div>

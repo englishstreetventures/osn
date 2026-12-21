@@ -256,8 +256,8 @@ A module's panel header is its label and the gilt rule, with no hint under the
 label (the owner's choice, englishstreetventures/osn#2359): a line such as
 "Your wedding at a glance" tells a reader nothing the panel under it does not.
 The hint stays where it tells a reader what is behind a module before they open
-it — the rail's tooltip and collapsed label, the mobile sheet and the command
-palette — and the run sheet's helper seat draws the same header
+it — the rail's tooltip and collapsed label, and the command palette — and the
+run sheet's helper seat draws the same header
 (`tests/components/Overview.header.dom.test.tsx`).
 
 **A word a card's label already says is not repeated on its rows** (the
@@ -1404,16 +1404,20 @@ was weighed against:
 - **Three groups and a footer.** Overview and Events open the rail with no
   heading, where a host lands. **Planning** holds Checklist, Run sheet, Budget
   and Vendors; **People** holds Guests, Seating, Invite and Registry. Settings
-  sits in the footer. The head is "Planning", not "Plan", so it does not share
-  its word with the footer's "Gold plan" (the owner's choice,
-  englishstreetventures/osn#2940). No group runs past four rows, so the eye jumps to a group and
-  reads at most four labels, where one run of eleven made it read them all
-  (englishstreetventures/osn#2940). `MODULE_NAV` carries each module's
+  sits in the footer. No group runs past four rows, so the eye jumps to a
+  group and reads at most four labels, where one run of eleven made it read
+  them all (englishstreetventures/osn#2940). The head is "Planning", not
+  "Plan", so it does not share its word with the footer's "Gold plan" (the
+  owner's choice, on the same issue). `MODULE_NAV` carries each module's
   `section` and `MODULE_SECTIONS` the groups in order, so the command palette
   and the Overview read the rail's order.
 - **A group's head is an `Eyebrow`**: `muted`, as a group's head inside a
   module is (§7), so gold stays the mark of the open module. It is an `h2`, so
-  a reader moving by headings reaches each group. Its slot is 2rem tall, the
+  a reader moving by headings reaches each group. Nothing above the rail is a
+  heading and the module's title beside it is an `h2`, so the rail's groups
+  and the module are peers in the outline; an `h3` would follow no `h2` and
+  skip a level. In the phone's sheet the same heads are `h3`s, under the
+  dialog's title, and each names its list of tiles (`aria-labelledby`). Its slot is 2rem tall, the
   word on its foot (`pb-1.5`), so the space above it parts the groups.
 - **Collapsed, a head is a hairline.** The word goes to `sr-only`, still read,
   and a 1px `--border` rule the width of the icon column (`left-3 w-4.5`,
@@ -1447,8 +1451,9 @@ was weighed against:
   width for a screen reader; the "Upgrade" button goes, since a word cannot
   fit. The plan line is not a control, so it takes no tab stop; the Settings
   row's tooltip, which opens on keyboard focus, names the plan on a line under
-  its hint, so a keyboard reaches the plan's name too. Settings keeps its pill, its bar and `aria-current` in the footer as it
-  did in the list: the pill measures any row under the `<nav>`.
+  its hint, so a keyboard reaches the plan's name too. Settings keeps its
+  pill, its bar and `aria-current` in the footer as it did in the list: the
+  pill measures any row under the `<nav>`.
 - **Sentence case.** A row's label shows as written, at normal tracking: with
   small-caps heads over the groups, rows in small caps too left neither
   standing out (the owner's choice, englishstreetventures/osn#2944). Small
@@ -1531,10 +1536,11 @@ Each choice, and what it was weighed against:
 - **Motion.** On a press, the rail's `width` transitions over `--dur-base` with
   `--ease-in-out`, something moving between two places. Only on a press: the
   expanded width also steps at `@5xl/shell` (a resize, zoom, a scrollbar
-  arriving in a browser without `scrollbar-gutter`), and that lands at once, as everything else in the shell does, so
-  the transition is on the rail only while a press's slide runs. The labels,
-  the groups' heads and the plan's words fade back in as it widens (`rail-label`, held for the first 40% by keyframe
-  percentage), and a tooltip arrives with a `--dur-fast` fade and a 4px slide
+  arriving in a browser without `scrollbar-gutter`), and that lands at once,
+  as everything else in the shell does, so the transition is on the rail only
+  while a press's slide runs. The labels, the groups' heads and the plan's
+  words fade back in as it widens (`rail-label`, held for the first 40% by
+  keyframe percentage), and a tooltip arrives with a `--dur-fast` fade and a 4px slide
   out of the rail (`rail-tip`) and leaves at once. The reduced-motion switch
   stops all three. The panel reflows on every frame of the slide. Holding the
   panel's width through the slide was rejected: expanding would push the held

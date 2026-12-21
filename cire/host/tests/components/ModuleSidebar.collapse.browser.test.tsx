@@ -121,6 +121,11 @@ const marks = () =>
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
 
+async function restOffTiles(sheet: HTMLElement) {
+  await userEvent.hover(within(sheet).getByRole("heading", { level: 3, name: "Planning" }));
+  expect(sheet.querySelector("li button:hover")).toBeNull();
+}
+
 async function slide(to: number) {
   await userEvent.click(toggle());
   await expect.poll(() => width(rail())).toBe(to);
@@ -601,6 +606,7 @@ describe("on a phone", () => {
         .focus();
       await pause(400);
       expect(tip()).toBeNull();
+      await restOffTiles(sheet);
       await page.screenshot({ path: shot(`${theme}-390-sheet`) });
     });
   }
@@ -667,6 +673,7 @@ describe("the menu on a narrow phone", () => {
         .filter((b) => b.closest("li"));
       expect(box(tiles.at(-1)!).bottom).toBeLessThanOrEqual(window.innerHeight);
       expect(box(sheet).top).toBeGreaterThanOrEqual(0);
+      await restOffTiles(sheet);
       await page.screenshot({ path: shot(`light-${w}-sheet`) });
     });
   }

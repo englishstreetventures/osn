@@ -29,11 +29,10 @@ export interface ModuleLock {
 }
 
 /** A module's nav entry. `icon` is a small leading mark that makes the row
- *  scannable, drawn through `ModuleIcon` so every surface sizes it alike; `hint` is its one-line description — a native tooltip on the
- *  expanded rail, the second line of the row's label on the collapsed rail,
- *  visible text in the sheet and the command palette, and the panel
- *  header's subtitle (touch has no hover, so a hover-only hint would be
- *  unreachable on the surface that needs it most). A locked row is the one
+ *  scannable, drawn through `ModuleIcon` so every surface sizes it alike;
+ *  `hint` is its one-line description — a native tooltip on the expanded
+ *  rail, the second line of the row's tooltip on the collapsed rail, and
+ *  visible text in the command palette. A locked row is the one
  *  exception on the rail: it carries no `title`, because a native
  *  tooltip appears in well under the dwell its upgrade popover waits for and
  *  the two would race, and its collapsed label names the tier instead.
@@ -49,7 +48,7 @@ export interface ModuleDef {
 }
 
 /** The rail's groups, top to bottom. */
-export type ModuleSectionId = "start" | "planning" | "people" | "foot";
+export type ModuleSectionId = "start" | "planning" | "people" | "footer";
 
 /** A group of the rail and of the phone's menu. `heading` is the small-caps
  *  label drawn above it; the first group and the footer have none. */
@@ -64,28 +63,28 @@ export const MODULE_SECTIONS: readonly ModuleSection[] = [
   { id: "start" },
   { id: "planning", heading: "Planning" },
   { id: "people", heading: "People" },
-  { id: "foot" },
+  { id: "footer" },
 ];
 
 /** The module nav, in workflow order and grouped by section: land on Overview
  *  and Events → plan the day (Checklist, Run sheet, Budget, Vendors) → the
- *  people (Guests, Seating, Invite, Registry) → housekeeping (Settings). Every row is visible to every organiser: a module the wedding's
- *  tier does not include stays in the nav, faded and inert, rather than
- *  disappearing.
+ *  people (Guests, Seating, Invite, Registry) → housekeeping (Settings).
+ *  Every row is visible to every organiser: a module the wedding's tier does
+ *  not include stays in the nav, faded and inert, rather than disappearing.
  *  Read-only gating works the same way — write surfaces are gated inside each
  *  module, not hidden here.
  *
  *  This lives in `lib/` rather than in the sidebar because four surfaces now
- *  read it — the rail, the phone's bar and menu, the command palette and the Overview
- *  cards — and a module that exists in one but not the others is a bug nobody
- *  notices. */
+ *  read it — the rail, the phone's bar and menu, the command palette and the
+ *  Overview cards — and a module that exists in one but not the others is a
+ *  bug nobody notices. */
 export const MODULE_NAV: ModuleDef[] = [
   {
     id: "overview",
+    section: "start",
     label: "Overview",
     icon: NestedDiamondIcon,
     hint: "Your wedding at a glance",
-    section: "start",
   },
   {
     id: "events",
@@ -144,10 +143,10 @@ export const MODULE_NAV: ModuleDef[] = [
   },
   {
     id: "guests",
+    section: "people",
     label: "Guests",
     icon: Users,
     hint: "Households, invites, and RSVPs",
-    section: "people",
   },
   {
     id: "seating",
@@ -164,10 +163,10 @@ export const MODULE_NAV: ModuleDef[] = [
   },
   {
     id: "invite",
+    section: "people",
     label: "Invite",
     icon: MailOpen,
     hint: "Photos, story, colours, and codes",
-    section: "people",
   },
   {
     id: "registry",
@@ -183,7 +182,7 @@ export const MODULE_NAV: ModuleDef[] = [
   },
   {
     id: "settings",
-    section: "foot",
+    section: "footer",
     label: "Settings",
     icon: Settings,
     hint: "Profile, budget, co-hosts, and export",
