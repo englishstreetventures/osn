@@ -22,7 +22,7 @@
     },
     "cire/api": {
       "name": "@cire/api",
-      "version": "0.79.3",
+      "version": "0.79.4",
       "dependencies": {
         "@cire/db": "workspace:*",
         "@cire/dietary": "workspace:*",
@@ -132,7 +132,7 @@
     },
     "cire/host": {
       "name": "@cire/host",
-      "version": "0.68.1",
+      "version": "0.69.0",
       "dependencies": {
         "@astrojs/solid-js": "8.0.0",
         "@cire/dietary": "workspace:*",
@@ -206,7 +206,7 @@
     },
     "cire/invites": {
       "name": "@cire/invites",
-      "version": "0.39.5",
+      "version": "0.39.6",
       "dependencies": {
         "@astrojs/cloudflare": "14.4.9",
         "@astrojs/solid-js": "8.0.0",
@@ -247,7 +247,7 @@
     },
     "cire/landing": {
       "name": "@cire/landing",
-      "version": "0.3.16",
+      "version": "0.3.17",
       "dependencies": {
         "@astrojs/solid-js": "8.0.0",
         "@cire/dietary": "workspace:*",
@@ -284,7 +284,7 @@
     },
     "cire/ui": {
       "name": "@cire/ui",
-      "version": "0.7.14",
+      "version": "0.7.15",
       "dependencies": {
         "@cire/dietary": "workspace:*",
         "@shared/design-tokens": "workspace:*",
@@ -318,7 +318,7 @@
     },
     "cire/vendor": {
       "name": "@cire/vendor",
-      "version": "0.4.14",
+      "version": "0.4.15",
       "dependencies": {
         "@astrojs/solid-js": "8.0.0",
         "@cire/theme": "workspace:*",
@@ -415,7 +415,7 @@
     },
     "musubi/social": {
       "name": "@musubi/social",
-      "version": "0.37.12",
+      "version": "0.37.13",
       "dependencies": {
         "@osn/auth-ui": "workspace:*",
         "@osn/client": "workspace:*",
@@ -638,7 +638,7 @@
     },
     "pulse/web": {
       "name": "@pulse/web",
-      "version": "0.26.11",
+      "version": "0.26.12",
       "dependencies": {
         "@fontsource/geist-mono": "^5.3.1",
         "@fontsource/geist-sans": "^5.3.1",
@@ -764,7 +764,7 @@
     },
     "shared/design-tokens": {
       "name": "@shared/design-tokens",
-      "version": "0.12.7",
+      "version": "0.13.0",
       "dependencies": {
         "@shared/color": "workspace:*",
       },
@@ -1043,7 +1043,7 @@
     },
     "tools/e2e": {
       "name": "@tools/e2e",
-      "version": "0.3.8",
+      "version": "0.3.9",
       "dependencies": {
         "@osn/db": "workspace:*",
         "@pulse/db": "workspace:*",
@@ -1060,7 +1060,7 @@
     },
     "tools/lab": {
       "name": "@tools/lab",
-      "version": "0.4.20",
+      "version": "0.4.21",
       "dependencies": {
         "@cire/ui": "workspace:*",
         "@osn/auth-ui": "workspace:*",
