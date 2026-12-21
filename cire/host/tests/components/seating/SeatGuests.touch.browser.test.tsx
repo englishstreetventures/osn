@@ -48,11 +48,8 @@ const CHART = chartWith({
 
 async function tap(el: Element) {
   const at = centre(el);
-  await cdp().send("Input.synthesizeTapGesture", {
-    x: Math.round(at.x),
-    y: Math.round(at.y),
-    gestureSourceType: "touch",
-  });
+  await cdp().send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] });
+  await cdp().send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 }
 
 const banner = () => document.querySelector<HTMLElement>("[data-pick-banner]");

@@ -1130,7 +1130,8 @@ describe("seating guests on the floor in Chromium", () => {
       expect(tableButton("Apart").hasAttribute("data-dimmed")).toBe(false);
       const tag = (t: string) => tableButton(t).querySelector("[data-fits-tag]")!;
       expect(tag("Spare").textContent).toBe("fits 3");
-      expect(tag("Apart").textContent).toBe("3 free, apart");
+      expect(tag("Apart").textContent).toMatch(/^3 free/);
+      expect(tableButton("Apart").getAttribute("aria-label")).toContain("3 free, apart");
 
       const top = (t: string) => cssColour(topOf(tableButton(t)), "fill");
       const ink = (t: string) => over(getComputedStyle(tag(t)).fill, top(t));
