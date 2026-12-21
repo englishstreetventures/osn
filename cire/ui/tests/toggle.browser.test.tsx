@@ -60,12 +60,48 @@ describe('Button variant="toggle"', () => {
       const on = screen.getByRole("button", { name: "On" });
       const off = screen.getByRole("button", { name: "Off" });
       expect(painted(getComputedStyle(on).borderTopColor)).toBe(painted(token(on, "--brand-ink")));
-      expect(getComputedStyle(on).backgroundImage).toContain("linear-gradient");
-      expect(getComputedStyle(off).backgroundImage).toBe("none");
+      expect(getComputedStyle(on).boxShadow).toContain("inset");
+      expect(getComputedStyle(on).backgroundImage).toBe("none");
+      expect(getComputedStyle(off).boxShadow).toBe("none");
       expect(painted(getComputedStyle(off).borderTopColor)).not.toBe(
         painted(token(off, "--brand-ink")),
       );
       expect(painted(getComputedStyle(off).color)).toBe(painted(token(off, "--ui-ink-secondary")));
+    });
+
+    it(`draws a pressed one's edge in the accent ink and no wash where the app sets no brand tokens, ${ramp}`, () => {
+      render(() => (
+        <Ground ramp={ramp}>
+          <div style={{ "--brand-ink": "initial", "--brand-wash": "initial" }}>
+            <Button variant="toggle" size="sm" aria-pressed="true">
+              On
+            </Button>
+          </div>
+        </Ground>
+      ));
+      const on = screen.getByRole("button");
+      expect(painted(getComputedStyle(on).borderTopColor)).toBe(
+        painted(token(on, "--ui-accent-ink")),
+      );
+      expect(getComputedStyle(on).boxShadow).toContain("rgba(0, 0, 0, 0) 0px 0px 0px 999px inset");
+    });
+
+    it(`moves the wash on the same clock as the edge and the ink, ${ramp}`, async () => {
+      render(() => (
+        <Ground ramp={ramp}>
+          <Button variant="toggle" size="sm" aria-pressed="false">
+            On
+          </Button>
+        </Ground>
+      ));
+      const button = screen.getByRole("button");
+      const style = getComputedStyle(button);
+      const properties = style.transitionProperty.split(", ");
+      const durations = style.transitionDuration.split(", ");
+      const clock = (name: string) => durations[properties.indexOf(name) % durations.length];
+      expect(properties).toContain("box-shadow");
+      expect(clock("box-shadow")).toBe(clock("border-color"));
+      expect(clock("box-shadow")).toBe(clock("color"));
     });
 
     it(`does not move a pressed one under the pointer, ${ramp}`, async () => {
