@@ -8,6 +8,8 @@ import { makeDbD1Live } from "@zap/db/service";
 import { createApp, type App } from "./app";
 import { assertCorsOriginsConfigured, isNonLocalEnv, resolveCorsOrigins } from "./lib/cors-config";
 import { DEFAULT_ISSUER_URL, DEFAULT_JWKS_URL } from "./lib/jwks";
+import { selectZapRateLimiters, type ZapRateLimitBindings } from "./lib/native-rate-limiters";
+import { createDefaultZapRateLimiters } from "./routes/chats";
 
 /**
  * Worker bindings + vars. Mirrors `wrangler.toml` ([[d1_databases]], [vars]);
@@ -15,7 +17,7 @@ import { DEFAULT_ISSUER_URL, DEFAULT_JWKS_URL } from "./lib/jwks";
  * `DB` is optional so a misconfigured deployment fails at the edge with a 503
  * rather than a type lie.
  */
-export interface Env {
+export interface Env extends Partial<ZapRateLimitBindings> {
   DB?: D1Database;
   /**
    * The `zap-deletion-records` R2 bucket: each account erasure is recorded
@@ -79,6 +81,7 @@ export function buildApp(env: Env): App {
   return createApp({
     dbLayer: makeDbD1Live(env.DB as D1Database),
     verification: { jwksUrl: jwksUrl ?? DEFAULT_JWKS_URL, issuer },
+    rateLimiters: selectZapRateLimiters(env, createDefaultZapRateLimiters()),
     corsOrigins,
     deletionRecords: env.DELETION_RECORDS
       ? r2DeletionRecordStore(env.DELETION_RECORDS)

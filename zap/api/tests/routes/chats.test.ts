@@ -4,7 +4,11 @@ import { SignJWT } from "jose";
 import { describe, it, expect, beforeEach, beforeAll } from "vitest";
 
 import { MAX_CHAT_MEMBERS } from "../../src/lib/limits";
-import { createChatsRoutes } from "../../src/routes/chats";
+import {
+  createDefaultZapRateLimiters,
+  createChatsRoutes,
+  type ZapRateLimiters,
+} from "../../src/routes/chats";
 import { setConsentGate } from "../../src/services/consent";
 import { createTestLayer, seedC2bChat, seedChat, seedMember } from "../helpers/db";
 
@@ -730,5 +734,153 @@ describe("chats routes", () => {
   it("GET /chats/:id/messages returns 404 for nonexistent chat", async () => {
     const res = await req(app, "GET", "/chats/chat_nope/messages", { token: aliceToken });
     expect(res.status).toBe(404);
+  });
+
+  describe("per-IP and per-user rate limiting across all /chats* routes", () => {
+    const refusing = { check: () => false };
+    const throwing = {
+      check: () => {
+        throw new Error("limiter backend down");
+      },
+    };
+
+    const cases: {
+      name: string;
+      method: string;
+      path: string;
+      body?: unknown;
+      ipSlot: keyof ZapRateLimiters;
+      userSlot: keyof ZapRateLimiters;
+    }[] = [
+      {
+        name: "GET /chats",
+        method: "GET",
+        path: "/chats",
+        ipSlot: "listChats",
+        userSlot: "listChatsUser",
+      },
+      {
+        name: "GET /chats/:id",
+        method: "GET",
+        path: "/chats/chat_1",
+        ipSlot: "getChat",
+        userSlot: "getChatUser",
+      },
+      {
+        name: "POST /chats",
+        method: "POST",
+        path: "/chats",
+        body: { type: "group", title: "RL" },
+        ipSlot: "createChat",
+        userSlot: "createChatUser",
+      },
+      {
+        name: "PATCH /chats/:id",
+        method: "PATCH",
+        path: "/chats/chat_1",
+        body: { title: "Updated" },
+        ipSlot: "updateChat",
+        userSlot: "updateChatUser",
+      },
+      {
+        name: "GET /chats/:id/members",
+        method: "GET",
+        path: "/chats/chat_1/members",
+        ipSlot: "getChatMembers",
+        userSlot: "getChatMembersUser",
+      },
+      {
+        name: "POST /chats/:id/members",
+        method: "POST",
+        path: "/chats/chat_1/members",
+        body: { profileId: "usr_bob" },
+        ipSlot: "addMember",
+        userSlot: "addMemberUser",
+      },
+      {
+        name: "DELETE /chats/:id/members/:profileId",
+        method: "DELETE",
+        path: "/chats/chat_1/members/usr_bob",
+        ipSlot: "removeMember",
+        userSlot: "removeMemberUser",
+      },
+      {
+        name: "POST /chats/:id/messages",
+        method: "POST",
+        path: "/chats/chat_1/messages",
+        body: { ciphertext: "dGVzdA==", nonce: "bm9uY2U=" },
+        ipSlot: "sendMessage",
+        userSlot: "sendMessageUser",
+      },
+      {
+        name: "GET /chats/:id/messages",
+        method: "GET",
+        path: "/chats/chat_1/messages",
+        ipSlot: "listMessages",
+        userSlot: "listMessagesUser",
+      },
+    ];
+
+    it.each(cases)(
+      "$name refuses with 429 before auth when per-IP limiter denies or IP is unresolved",
+      async (tc) => {
+        const ipApp = createChatsRoutes(
+          layer,
+          { jwksUrl: "", issuer: TEST_ISSUER },
+          testPublicKey,
+          { ...createDefaultZapRateLimiters(), [tc.ipSlot]: refusing },
+        );
+        const denied = await req(ipApp, tc.method, tc.path, { body: tc.body });
+        expect(denied.status).toBe(429);
+
+        const unresolved = await app.handle(
+          new Request(`http://localhost${tc.path}`, {
+            method: tc.method,
+            headers: { "Content-Type": "application/json" },
+            ...(tc.body ? { body: json(tc.body) } : {}),
+          }),
+        );
+        expect(unresolved.status).toBe(429);
+      },
+    );
+
+    it.each(cases)(
+      "$name refuses with 429 after auth when per-user limiter denies or throws",
+      async (tc) => {
+        const userDeniedKeys: string[] = [];
+        const userApp = createChatsRoutes(
+          layer,
+          { jwksUrl: "", issuer: TEST_ISSUER },
+          testPublicKey,
+          {
+            ...createDefaultZapRateLimiters(),
+            [tc.userSlot]: {
+              check: (k: string) => {
+                userDeniedKeys.push(k);
+                return false;
+              },
+            },
+          },
+        );
+        const denied = await req(userApp, tc.method, tc.path, {
+          token: aliceToken,
+          body: tc.body,
+        });
+        expect(denied.status).toBe(429);
+        expect(userDeniedKeys).toEqual(["usr_alice"]);
+
+        const throwApp = createChatsRoutes(
+          layer,
+          { jwksUrl: "", issuer: TEST_ISSUER },
+          testPublicKey,
+          { ...createDefaultZapRateLimiters(), [tc.userSlot]: throwing },
+        );
+        const failed = await req(throwApp, tc.method, tc.path, {
+          token: aliceToken,
+          body: tc.body,
+        });
+        expect(failed.status).toBe(429);
+      },
+    );
   });
 });

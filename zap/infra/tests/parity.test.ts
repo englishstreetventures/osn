@@ -17,6 +17,11 @@ interface WranglerTier {
   readonly vars: Readonly<Record<string, string>>;
   readonly d1_databases: readonly { readonly binding: string }[];
   readonly r2_buckets: readonly { readonly binding: string; readonly bucket_name: string }[];
+  readonly ratelimits: readonly {
+    readonly name: string;
+    readonly namespace_id: string;
+    readonly simple: { readonly limit: number; readonly period: number };
+  }[];
   readonly triggers?: { readonly crons: readonly string[] };
 }
 
@@ -48,10 +53,12 @@ describe("zap-api on dev against Wrangler's production config", () => {
       ...Object.keys(production.vars),
       ...production.d1_databases.map((database) => database.binding),
       ...production.r2_buckets.map((bucket) => bucket.binding),
+      ...production.ratelimits.map((limit) => limit.name),
       ...secrets.secrets,
       ...secrets.optional,
     ].toSorted();
-    const devNames = Object.keys(resourcesOf(dev).ZapApi?.Props.env ?? {}).toSorted();
+    const devEnv = resourcesOf(dev).ZapApi?.Props.env ?? {};
+    const devNames = Object.keys(devEnv).toSorted();
 
     const productionOnly = new Set(["ZAP_DELETION_REPLAY_SECRET"]);
     expect(devNames).toEqual(productionNames.filter((name) => !productionOnly.has(name)));
@@ -65,9 +72,24 @@ describe("zap-api on dev against Wrangler's production config", () => {
         "OSN_ENV",
         "OSN_ISSUER_URL",
         "OSN_JWKS_URL",
+        "RL_ZAP_IP_20_60",
+        "RL_ZAP_IP_30_60",
+        "RL_ZAP_IP_60_60",
+        "RL_ZAP_USER_20_60",
+        "RL_ZAP_USER_30_60",
+        "RL_ZAP_USER_60_60",
         "ZAP_CORS_ORIGIN",
       ].toSorted(),
     );
+    for (const limiter of production.ratelimits) {
+      expect({ [limiter.name]: devEnv[limiter.name] }).toMatchObject({
+        [limiter.name]: {
+          kind: "Cloudflare.RateLimit",
+          namespaceId: String(Number(limiter.namespace_id) + 100),
+          simple: limiter.simple,
+        },
+      });
+    }
     expect(devNames).not.toContain(RETIRED);
     expect(productionNames).not.toContain(RETIRED);
     expect(tierSecrets("zap-api", "dev").forbidden).toContain(RETIRED);
@@ -104,11 +126,21 @@ describe("PA: zap-api on production against Wrangler's production config", () =>
     expect(buckets.map((bucket) => bucket.binding)).toEqual(["DELETION_RECORDS"]);
     expect(env.DELETION_RECORDS).toBe(resources.ZapDeletionRecords);
     expect(resources.ZapDeletionRecords?.Props.name).toBe(buckets[0]?.bucket_name);
+    for (const limiter of wrangler.env.production.ratelimits) {
+      expect({ [limiter.name]: env[limiter.name] }).toMatchObject({
+        [limiter.name]: {
+          kind: "Cloudflare.RateLimit",
+          namespaceId: limiter.namespace_id,
+          simple: limiter.simple,
+        },
+      });
+    }
     expect(Object.keys(env).toSorted()).toEqual(
       [
         ...Object.keys(wrangler.env.production.vars),
         productionDatabase.binding,
         ...buckets.map((bucket) => bucket.binding),
+        ...wrangler.env.production.ratelimits.map((limit) => limit.name),
       ].toSorted(),
     );
   });

@@ -21,7 +21,47 @@ import {
 } from "@shared/infra";
 
 /** A Worker binding described as data; the stack turns each into an Alchemy value. */
-export type BindingDescription = { readonly kind: "d1" } | { readonly kind: "r2" };
+export type BindingDescription =
+  | { readonly kind: "d1" }
+  | { readonly kind: "r2" }
+  | {
+      readonly kind: "ratelimit";
+      readonly namespaceId: number;
+      readonly limit: number;
+      readonly period: 10 | 60;
+    };
+
+const RATE_LIMITS: readonly {
+  readonly name: string;
+  readonly namespaceId: number;
+  readonly limit: number;
+}[] = [
+  { name: "RL_ZAP_IP_20_60", namespaceId: 3101, limit: 20 },
+  { name: "RL_ZAP_IP_30_60", namespaceId: 3102, limit: 30 },
+  { name: "RL_ZAP_IP_60_60", namespaceId: 3103, limit: 60 },
+  { name: "RL_ZAP_USER_20_60", namespaceId: 3104, limit: 20 },
+  { name: "RL_ZAP_USER_30_60", namespaceId: 3105, limit: 30 },
+  { name: "RL_ZAP_USER_60_60", namespaceId: 3106, limit: 60 },
+];
+
+const rateLimitBindings = (
+  entries: readonly {
+    readonly name: string;
+    readonly namespaceId: number;
+    readonly limit: number;
+  }[],
+): Readonly<Record<string, BindingDescription>> =>
+  Object.fromEntries(
+    entries.map(({ name, namespaceId, limit }) => [
+      name,
+      { kind: "ratelimit", namespaceId, limit, period: 60 } as const,
+    ]),
+  );
+
+const PRODUCTION_RATE_LIMITS = RATE_LIMITS.map((entry) => ({
+  ...entry,
+  namespaceId: entry.namespaceId - 100,
+}));
 
 /** zap-api's Worker input apart from the values only the stack holds: resources and secrets. */
 interface ZapApiDeclaration extends Omit<ApiWorkerInput, "bindings" | "secrets"> {
@@ -91,7 +131,11 @@ export function zapDeclaration(input: {
         OSN_ISSUER_URL: issuer,
         OSN_API_URL: issuer,
       },
-      bindings: { DB: { kind: "d1" }, DELETION_RECORDS: { kind: "r2" } },
+      bindings: {
+        DB: { kind: "d1" },
+        DELETION_RECORDS: { kind: "r2" },
+        ...rateLimitBindings(RATE_LIMITS),
+      },
       observability: {
         logs: true,
         headSamplingRate: 1,
@@ -179,7 +223,11 @@ export function zapProductionApis(input: {
         OSN_ISSUER_URL: issuer,
         OSN_API_URL: issuer,
       },
-      bindings: { DB: { kind: "d1" }, DELETION_RECORDS: { kind: "r2" } },
+      bindings: {
+        DB: { kind: "d1" },
+        DELETION_RECORDS: { kind: "r2" },
+        ...rateLimitBindings(PRODUCTION_RATE_LIMITS),
+      },
       observability: {
         logs: false,
         headSamplingRate: 1,

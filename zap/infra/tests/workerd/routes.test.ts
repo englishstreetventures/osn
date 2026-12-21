@@ -23,12 +23,21 @@ const BOB = "usr_bob";
 
 type Stage = "dev" | "production";
 
-interface WorkerVars {
+interface WorkerConfig {
   readonly vars: Readonly<Record<string, string>>;
   readonly issuer: string;
+  readonly ratelimits: Readonly<
+    Record<
+      string,
+      {
+        readonly namespace_id: string;
+        readonly simple: { readonly limit: number; readonly period: 10 | 60 };
+      }
+    >
+  >;
 }
 
-function varsOf(stage: Stage): WorkerVars {
+function varsOf(stage: Stage): WorkerConfig {
   const hosts: StageHosts =
     stage === "production" ? PRODUCTION_STAGE_HOSTS : stageHosts("example.test", "dev");
   const api =
@@ -37,7 +46,22 @@ function varsOf(stage: Stage): WorkerVars {
       : zapDeclaration({ stage, hosts, generatedDir: ".generated" }).zapApi;
   const issuer = api.vars.OSN_ISSUER_URL;
   if (issuer === undefined) throw new Error("zap-api declares no OSN_ISSUER_URL");
-  return { vars: api.vars, issuer };
+  const ratelimits = Object.fromEntries(
+    Object.entries(api.bindings).flatMap(([name, binding]) =>
+      binding.kind === "ratelimit"
+        ? [
+            [
+              name,
+              {
+                namespace_id: String(binding.namespaceId),
+                simple: { limit: binding.limit, period: binding.period },
+              },
+            ],
+          ]
+        : [],
+    ),
+  );
+  return { vars: api.vars, issuer, ratelimits };
 }
 
 interface Keys {
@@ -98,10 +122,15 @@ function bindingsOf(stage: Stage): Record<string, string> {
 const D1 = ["DB"];
 const R2 = ["DELETION_RECORDS"];
 
-const served = (stage: Stage): string[] => [...D1, ...R2, ...Object.keys(bindingsOf(stage))];
+const served = (stage: Stage): string[] => [
+  ...D1,
+  ...R2,
+  ...Object.keys(varsOf(stage).ratelimits),
+  ...Object.keys(bindingsOf(stage)),
+];
 
 async function boot(outdir: string, built: BuiltWorker, stage: Stage, keys: Keys) {
-  const { issuer } = varsOf(stage);
+  const { issuer, ratelimits } = varsOf(stage);
   const mf = new Miniflare({
     modules: modulesOf(outdir, built),
     modulesRoot: outdir,
@@ -109,6 +138,7 @@ async function boot(outdir: string, built: BuiltWorker, stage: Stage, keys: Keys
     compatibilityFlags: [...built.compatibility.flags],
     d1Databases: Object.fromEntries(D1.map((name) => [name, ":memory:"])),
     r2Buckets: R2,
+    ratelimits,
     bindings: bindingsOf(stage),
     outboundService: (request: Request) => {
       const url = new URL(request.url);

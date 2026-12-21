@@ -22,7 +22,7 @@ packages:
   - "@cire/api"
   - "@shared/rate-limit"
   - "@shared/coordination"
-last-reviewed: 2026-12-14
+last-reviewed: 2026-12-22
 ---
 # Rate Limiting
 
@@ -158,13 +158,17 @@ Graph write endpoints allow 60 requests per user per minute. Contact suggestions
 
 ### Zap (`@zap/api`)
 
-Zap applies the same per-IP fixed-window limiter to its write endpoints
-(`createDefaultZapRateLimiters` in `zap/api/src/routes/chats.ts`):
-`POST /chats` 20/min, `POST /chats/:id/messages` 60/min,
-`POST /chats/:id/members` 30/min. These sit in front of ES256/JWKS token
-verification and the social-graph consent gate — see [[zap]]. The limiter
-check runs first so an unauthenticated flood is shed before any crypto or S2S
-work.
+Zap enforces both **per-IP** (before ES256/JWKS token verification, keyed by `clientNetwork(ip)` with `{ trustCloudflare: true }` and fail-closed on unresolved IP) and **per-user** (after authentication, keyed by `claims.profileId`, before any D1 query) fixed-window rate limits across every `/chats*` route (`ZAP_RATE_LIMITS` in `zap/api/src/lib/native-rate-limiters.ts` and `createChatsRoutes` in `zap/api/src/routes/chats.ts`):
+
+| Endpoint | Per-IP | Per-user |
+|---|---|---|
+| `POST /chats` | 20 / min | 20 / min |
+| `PATCH /chats/:id`, `POST /chats/:id/members`, `DELETE /chats/:id/members/:profileId` | 30 / min | 30 / min |
+| `GET /chats`, `GET /chats/:id`, `GET /chats/:id/members`, `POST /chats/:id/messages`, `GET /chats/:id/messages` | 60 / min | 60 / min |
+| `POST /internal/register-service`, `DELETE /internal/service-keys/:keyId` | 20 / min | — |
+| Cold ARC key-cache misses on `/internal/chats*` | 60 / min | — |
+
+On deployed tiers (`dev`, `staging`, `production`), every limiter runs on Cloudflare Workers native `[[ratelimits]]` bindings (`RL_ZAP_IP_{20,30,60}_60` and `RL_ZAP_USER_{20,30,60}_60`, namespace IDs `3001–3006` production, `3101–3106` dev, `3201–3206` staging), keyed `"<endpoint>:" + subject` so routes sharing a tier never share counters. A deployed Worker missing any `RL_ZAP_*` binding fails closed with **503** (`zap/api/src/index.ts`); local runs fall back to in-memory counters. See [[zap]].
 
 ### Pulse Per-User Write Limits (W4)
 

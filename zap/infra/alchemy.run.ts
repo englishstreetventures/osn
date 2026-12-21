@@ -1,4 +1,4 @@
-import type * as Cloudflare from "@alchemy.run/cloudflare";
+import * as Cloudflare from "@alchemy.run/cloudflare";
 import {
   apiWorker,
   assertDeployTarget,
@@ -41,6 +41,15 @@ function toBindings(
 ): Cloudflare.WorkerBindingProps {
   return Object.fromEntries(
     Object.entries(described).map(([name, binding]) => {
+      if (binding.kind === "ratelimit") {
+        return [
+          name,
+          Cloudflare.RateLimit(name, {
+            namespaceId: binding.namespaceId,
+            simple: { limit: binding.limit, period: binding.period },
+          }),
+        ];
+      }
       const resource = binding.kind === "d1" ? storage.databases[name] : storage.buckets[name];
       if (resource === undefined) {
         throw new UnresolvedBindingError({

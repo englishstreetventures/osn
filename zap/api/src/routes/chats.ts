@@ -1,5 +1,6 @@
 import { extractClaims } from "@shared/osn-auth-client/verify";
 import {
+  clientNetwork,
   createRateLimiter,
   getClientIp,
   isUnresolvedIp,
@@ -12,7 +13,12 @@ import { Elysia, t } from "elysia";
 
 import { DEFAULT_VERIFICATION, type OsnTokenVerification } from "../lib/jwks";
 import { MAX_CHAT_MEMBERS, MAX_CIPHERTEXT_LENGTH, MAX_NONCE_LENGTH } from "../lib/limits";
-import { metricAccessDenied } from "../metrics";
+import { ZAP_RATE_LIMITS } from "../lib/native-rate-limiters";
+import {
+  metricAccessDenied,
+  metricChatRateLimited,
+  type ZapChatRateLimitedEndpoint,
+} from "../metrics";
 import {
   createChat,
   getChat,
@@ -44,14 +50,44 @@ async function resolveProfileId(
   return { profileId: claims.profileId };
 }
 
-/** Rate limiter configuration for Zap write and internal service-key endpoints. */
+/** Rate limiter configuration for Zap chat and internal service-key endpoints. */
 export interface ZapRateLimiters {
+  /** GET /chats — 60 req/IP/min */
+  readonly listChats: RateLimiterBackend;
+  /** GET /chats/:id — 60 req/IP/min */
+  readonly getChat: RateLimiterBackend;
   /** POST /chats — 20 req/IP/min */
   readonly createChat: RateLimiterBackend;
-  /** POST /chats/:id/messages — 60 req/IP/min */
-  readonly sendMessage: RateLimiterBackend;
+  /** PATCH /chats/:id — 30 req/IP/min */
+  readonly updateChat: RateLimiterBackend;
+  /** GET /chats/:id/members — 60 req/IP/min */
+  readonly getChatMembers: RateLimiterBackend;
   /** POST /chats/:id/members — 30 req/IP/min */
   readonly addMember: RateLimiterBackend;
+  /** DELETE /chats/:id/members/:profileId — 30 req/IP/min */
+  readonly removeMember: RateLimiterBackend;
+  /** POST /chats/:id/messages — 60 req/IP/min */
+  readonly sendMessage: RateLimiterBackend;
+  /** GET /chats/:id/messages — 60 req/IP/min */
+  readonly listMessages: RateLimiterBackend;
+  /** GET /chats — 60 req/user/min */
+  readonly listChatsUser: RateLimiterBackend;
+  /** GET /chats/:id — 60 req/user/min */
+  readonly getChatUser: RateLimiterBackend;
+  /** POST /chats — 20 req/user/min */
+  readonly createChatUser: RateLimiterBackend;
+  /** PATCH /chats/:id — 30 req/user/min */
+  readonly updateChatUser: RateLimiterBackend;
+  /** GET /chats/:id/members — 60 req/user/min */
+  readonly getChatMembersUser: RateLimiterBackend;
+  /** POST /chats/:id/members — 30 req/user/min */
+  readonly addMemberUser: RateLimiterBackend;
+  /** DELETE /chats/:id/members/:profileId — 30 req/user/min */
+  readonly removeMemberUser: RateLimiterBackend;
+  /** POST /chats/:id/messages — 60 req/user/min */
+  readonly sendMessageUser: RateLimiterBackend;
+  /** GET /chats/:id/messages — 60 req/user/min */
+  readonly listMessagesUser: RateLimiterBackend;
   /** POST /internal/register-service — 20 req/IP/min */
   readonly registerService: RateLimiterBackend;
   /** DELETE /internal/service-keys/:keyId — 20 req/IP/min */
@@ -62,12 +98,27 @@ export interface ZapRateLimiters {
 
 export function createDefaultZapRateLimiters(): ZapRateLimiters {
   return {
-    createChat: createRateLimiter({ maxRequests: 20, windowMs: 60_000 }),
-    sendMessage: createRateLimiter({ maxRequests: 60, windowMs: 60_000 }),
-    addMember: createRateLimiter({ maxRequests: 30, windowMs: 60_000 }),
-    registerService: createRateLimiter({ maxRequests: 20, windowMs: 60_000 }),
-    revokeServiceKey: createRateLimiter({ maxRequests: 20, windowMs: 60_000 }),
-    arcKeyMiss: createRateLimiter({ maxRequests: 60, windowMs: 60_000 }),
+    listChats: createRateLimiter(ZAP_RATE_LIMITS.listChats),
+    getChat: createRateLimiter(ZAP_RATE_LIMITS.getChat),
+    createChat: createRateLimiter(ZAP_RATE_LIMITS.createChat),
+    updateChat: createRateLimiter(ZAP_RATE_LIMITS.updateChat),
+    getChatMembers: createRateLimiter(ZAP_RATE_LIMITS.getChatMembers),
+    addMember: createRateLimiter(ZAP_RATE_LIMITS.addMember),
+    removeMember: createRateLimiter(ZAP_RATE_LIMITS.removeMember),
+    sendMessage: createRateLimiter(ZAP_RATE_LIMITS.sendMessage),
+    listMessages: createRateLimiter(ZAP_RATE_LIMITS.listMessages),
+    listChatsUser: createRateLimiter(ZAP_RATE_LIMITS.listChatsUser),
+    getChatUser: createRateLimiter(ZAP_RATE_LIMITS.getChatUser),
+    createChatUser: createRateLimiter(ZAP_RATE_LIMITS.createChatUser),
+    updateChatUser: createRateLimiter(ZAP_RATE_LIMITS.updateChatUser),
+    getChatMembersUser: createRateLimiter(ZAP_RATE_LIMITS.getChatMembersUser),
+    addMemberUser: createRateLimiter(ZAP_RATE_LIMITS.addMemberUser),
+    removeMemberUser: createRateLimiter(ZAP_RATE_LIMITS.removeMemberUser),
+    sendMessageUser: createRateLimiter(ZAP_RATE_LIMITS.sendMessageUser),
+    listMessagesUser: createRateLimiter(ZAP_RATE_LIMITS.listMessagesUser),
+    registerService: createRateLimiter(ZAP_RATE_LIMITS.registerService),
+    revokeServiceKey: createRateLimiter(ZAP_RATE_LIMITS.revokeServiceKey),
+    arcKeyMiss: createRateLimiter(ZAP_RATE_LIMITS.arcKeyMiss),
   };
 }
 
@@ -88,6 +139,50 @@ export const createChatsRoutes = (
       ...clientIpConfig,
       socketIp: server?.requestIP?.(request)?.address ?? null,
     });
+
+  const checkIpLimit = async (
+    headers: Record<string, string | undefined>,
+    server: { requestIP?: (req: Request) => { address?: string } | null } | null,
+    request: Request,
+    endpoint: ZapChatRateLimitedEndpoint,
+    limiter: RateLimiterBackend,
+  ): Promise<boolean> => {
+    const ip = resolveIp(headers, server, request);
+    if (isUnresolvedIp(ip)) {
+      metricChatRateLimited(endpoint, "ip");
+      return false;
+    }
+    let allowed: boolean;
+    try {
+      allowed = await limiter.check(clientNetwork(ip));
+    } catch {
+      allowed = false;
+    }
+    if (!allowed) {
+      metricChatRateLimited(endpoint, "ip");
+      return false;
+    }
+    return true;
+  };
+
+  const checkUserLimit = async (
+    profileId: string,
+    endpoint: ZapChatRateLimitedEndpoint,
+    limiter: RateLimiterBackend,
+  ): Promise<boolean> => {
+    let allowed: boolean;
+    try {
+      allowed = await limiter.check(profileId);
+    } catch {
+      allowed = false;
+    }
+    if (!allowed) {
+      metricChatRateLimited(endpoint, "user");
+      return false;
+    }
+    return true;
+  };
+
   return new Elysia({ prefix: "/chats" })
     .get(
       "/",
@@ -97,11 +192,19 @@ export const createChatsRoutes = (
           cursor: t.Optional(t.String()),
         }),
       },
-      async ({ query, headers, set }) => {
+      async ({ query, headers, set, server, request }) => {
+        if (!(await checkIpLimit(headers, server, request, "list_chats", rateLimiters.listChats))) {
+          set.status = 429;
+          return { message: "Too many requests" } as const;
+        }
         const claims = await resolveProfileId(headers["authorization"], verification, _testKey);
         if (!claims) {
           set.status = 401;
           return { message: "Unauthorized" } as const;
+        }
+        if (!(await checkUserLimit(claims.profileId, "list_chats", rateLimiters.listChatsUser))) {
+          set.status = 429;
+          return { message: "Too many requests" } as const;
         }
         const result = await runtime.runPromise(
           listChats(claims.profileId, {
@@ -120,37 +223,49 @@ export const createChatsRoutes = (
         return { chats: result.chats, nextCursor: result.nextCursor, hasMore: result.hasMore };
       },
     )
-    .get("/:id", { params: t.Object({ id: t.String() }) }, async ({ params, headers, set }) => {
-      const claims = await resolveProfileId(headers["authorization"], verification, _testKey);
-      if (!claims) {
-        set.status = 401;
-        return { message: "Unauthorized" } as const;
-      }
-      const result = await runtime.runPromise(
-        Effect.gen(function* () {
-          const chat = yield* getChat(params.id);
-          yield* assertC2cMember(params.id, claims.profileId);
-          return chat;
-        }).pipe(
-          Effect.catchTag("ChatNotFound", () => Effect.succeed(null)),
-          Effect.catchTag("NotChatMember", () => Effect.succeed(null)),
-          Effect.catchTag("NotC2cChat", () =>
-            Effect.sync(() => {
-              metricAccessDenied("chat", "wrong_class");
-              set.status = 409;
-              return { message: "Not a c2c chat" } as const;
-            }),
+    .get(
+      "/:id",
+      { params: t.Object({ id: t.String() }) },
+      async ({ params, headers, set, server, request }) => {
+        if (!(await checkIpLimit(headers, server, request, "get_chat", rateLimiters.getChat))) {
+          set.status = 429;
+          return { message: "Too many requests" } as const;
+        }
+        const claims = await resolveProfileId(headers["authorization"], verification, _testKey);
+        if (!claims) {
+          set.status = 401;
+          return { message: "Unauthorized" } as const;
+        }
+        if (!(await checkUserLimit(claims.profileId, "get_chat", rateLimiters.getChatUser))) {
+          set.status = 429;
+          return { message: "Too many requests" } as const;
+        }
+        const result = await runtime.runPromise(
+          Effect.gen(function* () {
+            const chat = yield* getChat(params.id);
+            yield* assertC2cMember(params.id, claims.profileId);
+            return chat;
+          }).pipe(
+            Effect.catchTag("ChatNotFound", () => Effect.succeed(null)),
+            Effect.catchTag("NotChatMember", () => Effect.succeed(null)),
+            Effect.catchTag("NotC2cChat", () =>
+              Effect.sync(() => {
+                metricAccessDenied("chat", "wrong_class");
+                set.status = 409;
+                return { message: "Not a c2c chat" } as const;
+              }),
+            ),
           ),
-        ),
-      );
-      if (result === null) {
-        metricAccessDenied("chat", "not_found");
-        set.status = 404;
-        return { message: "Chat not found" };
-      }
-      if ("message" in result) return result;
-      return { chat: result };
-    })
+        );
+        if (result === null) {
+          metricAccessDenied("chat", "not_found");
+          set.status = 404;
+          return { message: "Chat not found" };
+        }
+        if ("message" in result) return result;
+        return { chat: result };
+      },
+    )
     .post(
       "/",
       {
@@ -162,8 +277,9 @@ export const createChatsRoutes = (
         }),
       },
       async ({ body, headers, set, server, request }) => {
-        const ip = resolveIp(headers, server, request);
-        if (isUnresolvedIp(ip) || !(await rateLimiters.createChat.check(ip))) {
+        if (
+          !(await checkIpLimit(headers, server, request, "create_chat", rateLimiters.createChat))
+        ) {
           set.status = 429;
           return { message: "Too many requests" } as const;
         }
@@ -171,6 +287,10 @@ export const createChatsRoutes = (
         if (!claims) {
           set.status = 401;
           return { message: "Unauthorized" } as const;
+        }
+        if (!(await checkUserLimit(claims.profileId, "create_chat", rateLimiters.createChatUser))) {
+          set.status = 429;
+          return { message: "Too many requests" } as const;
         }
         const result = await runtime.runPromise(
           createChat(body, claims.profileId).pipe(
@@ -211,11 +331,21 @@ export const createChatsRoutes = (
         params: t.Object({ id: t.String() }),
         body: t.Object({ title: t.Optional(t.String()) }),
       },
-      async ({ params, body, headers, set }) => {
+      async ({ params, body, headers, set, server, request }) => {
+        if (
+          !(await checkIpLimit(headers, server, request, "update_chat", rateLimiters.updateChat))
+        ) {
+          set.status = 429;
+          return { message: "Too many requests" } as const;
+        }
         const claims = await resolveProfileId(headers["authorization"], verification, _testKey);
         if (!claims) {
           set.status = 401;
           return { message: "Unauthorized" } as const;
+        }
+        if (!(await checkUserLimit(claims.profileId, "update_chat", rateLimiters.updateChatUser))) {
+          set.status = 429;
+          return { message: "Too many requests" } as const;
         }
         const result = await runtime.runPromise(
           Effect.gen(function* () {
@@ -262,11 +392,29 @@ export const createChatsRoutes = (
           offset: t.Optional(t.String()),
         }),
       },
-      async ({ params, query, headers, set }) => {
+      async ({ params, query, headers, set, server, request }) => {
+        if (
+          !(await checkIpLimit(
+            headers,
+            server,
+            request,
+            "get_members",
+            rateLimiters.getChatMembers,
+          ))
+        ) {
+          set.status = 429;
+          return { message: "Too many requests" } as const;
+        }
         const claims = await resolveProfileId(headers["authorization"], verification, _testKey);
         if (!claims) {
           set.status = 401;
           return { message: "Unauthorized" } as const;
+        }
+        if (
+          !(await checkUserLimit(claims.profileId, "get_members", rateLimiters.getChatMembersUser))
+        ) {
+          set.status = 429;
+          return { message: "Too many requests" } as const;
         }
         const result = await runtime.runPromise(
           Effect.gen(function* () {
@@ -303,8 +451,7 @@ export const createChatsRoutes = (
         body: t.Object({ profileId: t.String() }),
       },
       async ({ params, body, headers, set, server, request }) => {
-        const ip = resolveIp(headers, server, request);
-        if (isUnresolvedIp(ip) || !(await rateLimiters.addMember.check(ip))) {
+        if (!(await checkIpLimit(headers, server, request, "add_member", rateLimiters.addMember))) {
           set.status = 429;
           return { message: "Too many requests" } as const;
         }
@@ -312,6 +459,10 @@ export const createChatsRoutes = (
         if (!claims) {
           set.status = 401;
           return { message: "Unauthorized" } as const;
+        }
+        if (!(await checkUserLimit(claims.profileId, "add_member", rateLimiters.addMemberUser))) {
+          set.status = 429;
+          return { message: "Too many requests" } as const;
         }
         const result = await runtime.runPromise(
           addMember(params.id, body.profileId, claims.profileId).pipe(
@@ -367,11 +518,29 @@ export const createChatsRoutes = (
     .delete(
       "/:id/members/:profileId",
       { params: t.Object({ id: t.String(), profileId: t.String() }) },
-      async ({ params, headers, set }) => {
+      async ({ params, headers, set, server, request }) => {
+        if (
+          !(await checkIpLimit(
+            headers,
+            server,
+            request,
+            "remove_member",
+            rateLimiters.removeMember,
+          ))
+        ) {
+          set.status = 429;
+          return { message: "Too many requests" } as const;
+        }
         const claims = await resolveProfileId(headers["authorization"], verification, _testKey);
         if (!claims) {
           set.status = 401;
           return { message: "Unauthorized" } as const;
+        }
+        if (
+          !(await checkUserLimit(claims.profileId, "remove_member", rateLimiters.removeMemberUser))
+        ) {
+          set.status = 429;
+          return { message: "Too many requests" } as const;
         }
         const result = await runtime.runPromise(
           removeMember(params.id, params.profileId, claims.profileId).pipe(
@@ -429,8 +598,9 @@ export const createChatsRoutes = (
         }),
       },
       async ({ params, body, headers, set, server, request }) => {
-        const ip = resolveIp(headers, server, request);
-        if (isUnresolvedIp(ip) || !(await rateLimiters.sendMessage.check(ip))) {
+        if (
+          !(await checkIpLimit(headers, server, request, "send_message", rateLimiters.sendMessage))
+        ) {
           set.status = 429;
           return { message: "Too many requests" } as const;
         }
@@ -438,6 +608,12 @@ export const createChatsRoutes = (
         if (!claims) {
           set.status = 401;
           return { message: "Unauthorized" } as const;
+        }
+        if (
+          !(await checkUserLimit(claims.profileId, "send_message", rateLimiters.sendMessageUser))
+        ) {
+          set.status = 429;
+          return { message: "Too many requests" } as const;
         }
         const result = await runtime.runPromise(
           sendMessage(params.id, claims.profileId, body).pipe(
@@ -482,11 +658,29 @@ export const createChatsRoutes = (
           cursor: t.Optional(t.String()),
         }),
       },
-      async ({ params, query, headers, set }) => {
+      async ({ params, query, headers, set, server, request }) => {
+        if (
+          !(await checkIpLimit(
+            headers,
+            server,
+            request,
+            "list_messages",
+            rateLimiters.listMessages,
+          ))
+        ) {
+          set.status = 429;
+          return { message: "Too many requests" } as const;
+        }
         const claims = await resolveProfileId(headers["authorization"], verification, _testKey);
         if (!claims) {
           set.status = 401;
           return { message: "Unauthorized" } as const;
+        }
+        if (
+          !(await checkUserLimit(claims.profileId, "list_messages", rateLimiters.listMessagesUser))
+        ) {
+          set.status = 429;
+          return { message: "Too many requests" } as const;
         }
         const result = await runtime.runPromise(
           listMessages(params.id, claims.profileId, {

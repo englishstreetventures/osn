@@ -7,6 +7,8 @@ import { Compiled } from "elysia";
 
 import "./aot-capture";
 import { SERVICE_NAME, type App } from "./app";
+import { isNonLocalEnv } from "./lib/cors-config";
+import { findMissingZapRateLimitBinding } from "./lib/native-rate-limiters";
 import { registerWithOsnApi } from "./services/zapGraphBridge";
 import { buildApp, type Env } from "./worker-app";
 
@@ -91,6 +93,11 @@ function ensureRegistered(loggerLayer: Layer.Layer<never>): Promise<void> {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     if (!env.DB) return misconfigured("missing DB");
+
+    if (isNonLocalEnv({ ZAP_ENV: env.ZAP_ENV, OSN_ENV: env.OSN_ENV })) {
+      const missingRateLimit = findMissingZapRateLimitBinding(env);
+      if (missingRateLimit) return misconfigured(`missing ${missingRateLimit} binding`);
+    }
 
     if (!cached) {
       cached = build(env, env.DB);

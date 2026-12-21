@@ -25,6 +25,7 @@ const ZAP_METRICS = {
   deletionRecordWrites: "zap.deletion.record.writes",
   deletionReplayRecords: "zap.deletion.replay.records",
   internalRateLimited: "zap.internal.rate_limited",
+  chatsRateLimited: "zap.chats.rate_limited",
 } as const;
 
 type ChatType = "dm" | "group" | "event";
@@ -209,3 +210,33 @@ const internalRateLimited = createCounter<{ endpoint: ZapInternalRateLimitedEndp
 /** Records a per-IP rate-limit refusal on an internal service-key route. */
 export const metricInternalRateLimited = (endpoint: ZapInternalRateLimitedEndpoint): void =>
   internalRateLimited.inc({ endpoint });
+
+/** Bounded endpoint names for chat route rate limiting. */
+export type ZapChatRateLimitedEndpoint =
+  | "list_chats"
+  | "get_chat"
+  | "create_chat"
+  | "update_chat"
+  | "get_members"
+  | "add_member"
+  | "remove_member"
+  | "send_message"
+  | "list_messages";
+
+/** Bounded scope for chat route rate limiting. */
+export type ZapRateLimitScope = "ip" | "user";
+
+const chatsRateLimited = createCounter<{
+  endpoint: ZapChatRateLimitedEndpoint;
+  scope: ZapRateLimitScope;
+}>({
+  name: ZAP_METRICS.chatsRateLimited,
+  description: "Chat requests rejected by per-IP or per-user rate limiting",
+  unit: "{rejection}",
+});
+
+/** Records a per-IP or per-user rate-limit refusal on a chat route. */
+export const metricChatRateLimited = (
+  endpoint: ZapChatRateLimitedEndpoint,
+  scope: ZapRateLimitScope,
+): void => chatsRateLimited.inc({ endpoint, scope });

@@ -52,6 +52,37 @@ migrations_dir = "../db/drizzle"
 binding = "DELETION_RECORDS"
 bucket_name = "zap-deletion-records-dev"
 
+# Native Workers Rate Limiting bindings (account-scoped namespace IDs 3101–3106).
+[[env.dev.ratelimits]]
+name = "RL_ZAP_IP_20_60"
+namespace_id = "3101"
+simple = { limit = 20, period = 60 }
+
+[[env.dev.ratelimits]]
+name = "RL_ZAP_IP_30_60"
+namespace_id = "3102"
+simple = { limit = 30, period = 60 }
+
+[[env.dev.ratelimits]]
+name = "RL_ZAP_IP_60_60"
+namespace_id = "3103"
+simple = { limit = 60, period = 60 }
+
+[[env.dev.ratelimits]]
+name = "RL_ZAP_USER_20_60"
+namespace_id = "3104"
+simple = { limit = 20, period = 60 }
+
+[[env.dev.ratelimits]]
+name = "RL_ZAP_USER_30_60"
+namespace_id = "3105"
+simple = { limit = 30, period = 60 }
+
+[[env.dev.ratelimits]]
+name = "RL_ZAP_USER_60_60"
+namespace_id = "3106"
+simple = { limit = 60, period = 60 }
+
 # ── staging ──────────────────────────────────────────────────────────────────
 # Mirrors osn-api's own staging value (`osn/api/wrangler.toml`), which is itself
 # a placeholder until the staging tier is real. Both move together — a
@@ -73,6 +104,37 @@ binding = "DB"
 database_name = "zap-db-staging"
 database_id = "placeholder-replace-after-d1-create"
 migrations_dir = "../db/drizzle"
+
+# Native Workers Rate Limiting bindings (account-scoped namespace IDs 3201–3206).
+[[env.staging.ratelimits]]
+name = "RL_ZAP_IP_20_60"
+namespace_id = "3201"
+simple = { limit = 20, period = 60 }
+
+[[env.staging.ratelimits]]
+name = "RL_ZAP_IP_30_60"
+namespace_id = "3202"
+simple = { limit = 30, period = 60 }
+
+[[env.staging.ratelimits]]
+name = "RL_ZAP_IP_60_60"
+namespace_id = "3203"
+simple = { limit = 60, period = 60 }
+
+[[env.staging.ratelimits]]
+name = "RL_ZAP_USER_20_60"
+namespace_id = "3204"
+simple = { limit = 20, period = 60 }
+
+[[env.staging.ratelimits]]
+name = "RL_ZAP_USER_30_60"
+namespace_id = "3205"
+simple = { limit = 30, period = 60 }
+
+[[env.staging.ratelimits]]
+name = "RL_ZAP_USER_60_60"
+namespace_id = "3206"
+simple = { limit = 60, period = 60 }
 
 # ── production ───────────────────────────────────────────────────────────────
 # Custom-domain route: serves zap-api on zap.cireweddings.com (mirrors cire-api's
@@ -104,6 +166,38 @@ database_id = "9b75f81a-7439-412a-9aad-cf47836bca07"
 [[env.production.r2_buckets]]
 binding = "DELETION_RECORDS"
 bucket_name = "zap-deletion-records"
+
+# Native Workers Rate Limiting bindings (account-scoped namespace IDs 3001–3006).
+# Mirrors zap/infra/src/declaration.ts (PRODUCTION_RATE_LIMITS); parity.test.ts holds them equal.
+[[env.production.ratelimits]]
+name = "RL_ZAP_IP_20_60"
+namespace_id = "3001"
+simple = { limit = 20, period = 60 }
+
+[[env.production.ratelimits]]
+name = "RL_ZAP_IP_30_60"
+namespace_id = "3002"
+simple = { limit = 30, period = 60 }
+
+[[env.production.ratelimits]]
+name = "RL_ZAP_IP_60_60"
+namespace_id = "3003"
+simple = { limit = 60, period = 60 }
+
+[[env.production.ratelimits]]
+name = "RL_ZAP_USER_20_60"
+namespace_id = "3004"
+simple = { limit = 20, period = 60 }
+
+[[env.production.ratelimits]]
+name = "RL_ZAP_USER_30_60"
+namespace_id = "3005"
+simple = { limit = 30, period = 60 }
+
+[[env.production.ratelimits]]
+name = "RL_ZAP_USER_60_60"
+namespace_id = "3006"
+simple = { limit = 60, period = 60 }
 
 # Production vars: OSN identity issuer for access-token verification.
 # Two vars, both read in src/index.ts (and defaulted in src/lib/jwks.ts):
