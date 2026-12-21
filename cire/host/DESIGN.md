@@ -1402,9 +1402,11 @@ The rail groups its modules, and ends on a footer. Each choice, and what it
 was weighed against:
 
 - **Three groups and a footer.** Overview and Events open the rail with no
-  heading, where a host lands. **Plan** holds Checklist, Run sheet, Budget and
-  Vendors; **People** holds Guests, Seating, Invite and Registry. Settings sits
-  in the footer. No group runs past four rows, so the eye jumps to a group and
+  heading, where a host lands. **Planning** holds Checklist, Run sheet, Budget
+  and Vendors; **People** holds Guests, Seating, Invite and Registry. Settings
+  sits in the footer. The head is "Planning", not "Plan", so it does not share
+  its word with the footer's "Gold plan" (the owner's choice,
+  englishstreetventures/osn#2940). No group runs past four rows, so the eye jumps to a group and
   reads at most four labels, where one run of eleven made it read them all
   (englishstreetventures/osn#2940). `MODULE_NAV` carries each module's
   `section` and `MODULE_SECTIONS` the groups in order, so the command palette

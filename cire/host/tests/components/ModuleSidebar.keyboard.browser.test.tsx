@@ -65,7 +65,7 @@ function mountAt(width: number, opts: { canManage?: boolean } = {}) {
   ));
 }
 
-function liftPastPlanHeading(container: HTMLElement): void {
+function liftPastPlanningHeading(container: HTMLElement): void {
   const rows = within(container.querySelector<HTMLElement>("nav[aria-label='Wedding modules']")!);
   const events = rows.getByRole("button", { name: "Events" }).getBoundingClientRect();
   const checklist = rows.getByRole("button", { name: /^Checklist/ }).getBoundingClientRect();
@@ -315,7 +315,7 @@ describe("on the rail", () => {
   it("keeps the card level with a row in the window's top half, even when its foot passes the window's", async () => {
     await page.viewport(1280, 900);
     const { container } = mountAt(1200);
-    liftPastPlanHeading(container);
+    liftPastPlanningHeading(container);
     const at = await measure(container, "Checklist");
     const height = Math.ceil(at.top + at.bottom);
     expect(at.top + at.height).toBeGreaterThan(height - 8);
@@ -349,7 +349,7 @@ describe("on the rail", () => {
       });
     };
     const { container } = mountAt(1200, { canManage: true });
-    liftPastPlanHeading(container);
+    liftPastPlanningHeading(container);
     const opened = await openAt(container, "Budget", 900);
     await screen.findByRole("button", { name: "Download as CSV" });
     const tall = cardOf(upgradeButton()!);

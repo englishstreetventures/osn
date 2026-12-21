@@ -259,7 +259,7 @@ describe("ModuleSidebar", () => {
       expect(order).toEqual([
         "Overview",
         "Events",
-        "# Plan",
+        "# Planning",
         "Checklist",
         "Run sheet",
         "Budget",
@@ -336,14 +336,14 @@ describe("ModuleSidebar", () => {
         );
       expect(groups).toEqual([
         ["Overview", "Events", "Settings"],
-        ["# Plan", "Checklist", "Run sheet", "Budget", "Vendors"],
+        ["# Planning", "Checklist", "Run sheet", "Budget", "Vendors"],
         ["# People", "Guests", "Seating", "Invite", "Registry"],
       ]);
       expect(
         within(sheet)
           .getAllByRole("heading", { level: 3 })
           .map((h) => h.textContent),
-      ).toEqual(["Plan", "People"]);
+      ).toEqual(["Planning", "People"]);
     });
   });
 

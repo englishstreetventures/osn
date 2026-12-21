@@ -316,7 +316,7 @@ describe("the collapsed rail at desktop width", () => {
       document.documentElement.dataset.theme = theme;
       await page.viewport(1280, 800);
       await ready(renderPage());
-      const plan = within(nav()).getByRole("heading", { level: 2, name: "Plan" });
+      const plan = within(nav()).getByRole("heading", { level: 2, name: "Planning" });
       const dividers = () => [...nav().querySelectorAll<HTMLElement>("[data-rail-divider]")];
       expect(getComputedStyle(plan).textTransform).toBe("uppercase");
       expect(getComputedStyle(labelOf(row("Guests"))).textTransform).toBe("none");

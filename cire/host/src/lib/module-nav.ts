@@ -49,7 +49,7 @@ export interface ModuleDef {
 }
 
 /** The rail's groups, top to bottom. */
-export type ModuleSectionId = "start" | "plan" | "people" | "foot";
+export type ModuleSectionId = "start" | "planning" | "people" | "foot";
 
 /** A group of the rail and of the phone's menu. `heading` is the small-caps
  *  label drawn above it; the first group and the footer have none. */
@@ -62,7 +62,7 @@ export interface ModuleSection {
  *  people, then the footer that holds Settings beside the wedding's plan. */
 export const MODULE_SECTIONS: readonly ModuleSection[] = [
   { id: "start" },
-  { id: "plan", heading: "Plan" },
+  { id: "planning", heading: "Planning" },
   { id: "people", heading: "People" },
   { id: "foot" },
 ];
@@ -96,7 +96,7 @@ export const MODULE_NAV: ModuleDef[] = [
   },
   {
     id: "checklist",
-    section: "plan",
+    section: "planning",
     label: "Checklist",
     icon: ListChecks,
     hint: "Your planning tasks by lead time",
@@ -108,7 +108,7 @@ export const MODULE_NAV: ModuleDef[] = [
   },
   {
     id: "run-sheet",
-    section: "plan",
+    section: "planning",
     label: "Run sheet",
     icon: CalendarClock,
     hint: "The day, hour by hour, and who does what",
@@ -120,7 +120,7 @@ export const MODULE_NAV: ModuleDef[] = [
   },
   {
     id: "budget",
-    section: "plan",
+    section: "planning",
     label: "Budget",
     icon: PiggyBank,
     hint: "Estimates, quotes, and payments",
@@ -132,7 +132,7 @@ export const MODULE_NAV: ModuleDef[] = [
   },
   {
     id: "vendors",
-    section: "plan",
+    section: "planning",
     label: "Vendors",
     icon: Store,
     hint: "Track and book your suppliers",
