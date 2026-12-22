@@ -1523,6 +1523,73 @@ and gone at the end, no band and no scrollbar at 1280×800, and shoots each
 state; `ModuleSidebar.keyboard.browser.test.tsx` checks that a locked card
 opened from the scrolled rail scrolls nothing and lines up with its row.
 
+### The rail's wedding card
+
+Off the Overview, a card stands above the rail's first row: the days to go,
+the wedding date, and how many invitations are answered, as a bar and its
+count (englishstreetventures/osn#2939). It names no wedding and shows no
+photo: the top bar's switcher already does. Each choice, and what it was
+weighed against:
+
+- **Hidden on the Overview**, whose briefing says all three.
+- **Its room is held from the first paint, at one height.** The room is 100px,
+  a 92px card and the 8px under it, on every module but the Overview, whatever
+  the wedding holds, so no row moves when the reads land. While they are out
+  the room is blank: no spinner, no outline. The card draws once, when the
+  settings and the replies have each answered or failed, and fades in where it
+  stands (`rail-card-arrive`, `--dur-base`, `--ease-out`); drawn a half at a
+  time, the first half would move as the second came. A half whose read failed
+  is left out, so "Set a date" shows only for a wedding known to have no date.
+  That holds for a read the rail started. Two pages read for themselves: when
+  the RSVP table's read fails, the card waits for a move to another page or for
+  the next refresh of the replies, and when Settings › Profile's fails, for the
+  next move. With both halves failed the room stays blank. With nobody invited
+  the bar and its count are left out and the rest sits in the middle of the
+  card.
+- **The rows glide, never jump, between the Overview and the rest.** The room
+  opens and closes on `--dur-base` with `--ease-out`, as the panel's height
+  moves beside it (§1), and a second move part way turns it round from where
+  it is. The card goes at once and the room closes behind it, as a view that
+  is replaced does. Holding the room on the Overview too would move nothing,
+  and leave a blank 100px at the top of the page a host lands on. Under
+  reduced motion the rows land at once.
+- **It scrolls with the rows**, inside the rail's scrolling box and above the
+  box the sliding pill is measured in. Fixed above the rows it would take
+  three of ten from a 657px window for good; in the box it goes with the first
+  scroll. Inside the pill's own box, on a window too short for the rows, it
+  would move them with no change of size to measure again, and leave the mark
+  off its row.
+- **The look.** `cardBoxClass()`: the 16px corner, the hairline, the surface at
+  30%. The day count is `text-ui-md` in the mono face, `--text`; its words
+  `text-ui-sm`, `--text-muted`; "Today" is a word, so it is the working face.
+  The date is written in full, as the Overview writes it. The bar is `Meter`,
+  gold as the Overview's is, and the one gold in the rail besides the open
+  row and a link. The count under it is the Guests row's own, in the same mono
+  `text-ui-xs`, from the same sum, and changes with the same cross-fade.
+  "1 day to go" and "1 day ago" are singular.
+- **"Set a date" is for whoever can set one.** An owner's undated wedding shows
+  the link, in `proseLinkClass`, to Settings › Profile. The date there is the
+  owner's alone, so anyone else reads "No date yet", the Overview's words, and
+  is offered nothing to press.
+- **Collapsed, it is a tile of the same height**, so no icon below it moves
+  (§The rail, collapsed). It shows the count over "days", "day" or "ago";
+  "Today" alone; or, with no date, a `calendar-plus` in `--gold-ink` that is the
+  same link, or a `calendar-off` in `--text-muted` for anyone else. Four digits
+  fit at `text-ui-sm`; five take `text-ui-xs`. The rest is in the rail's
+  tooltip, bar and count included. A tile that is no link, dated or "No date
+  yet", still takes a tab stop, so keyboard focus opens the tooltip as the
+  pointer does: it is an image named with the whole card, and pressing it does
+  nothing. A screen reader hears the whole card either way. With only the
+  replies known there is no tile: the Guests row already carries them.
+- **The phone has none.** Its bar holds five tabs and its menu one screen of
+  tiles; the Overview is one tap away.
+
+`ModuleSidebar.card.browser.test.tsx` checks the ink, the fit on the narrow
+rail, the tile, the held room, the glide, the mark on its row at 1280×800 and
+1280×600, the focus ring, the collapsed tile's tooltip from the keyboard, and
+its absence at 390px, and shoots each state in both themes; `ModuleSidebar.dom.test.tsx` the words and names;
+`ModuleShell.dom.test.tsx` the reads and what each failure shows.
+
 ### The rail's right edge: a plan, or a count
 
 A row's right edge says what the row holds before it is opened
@@ -1600,7 +1667,8 @@ Each choice, and what it was weighed against:
   in both states for the same reason.
 - **The toggle sits at the rail's top** — the owner's choice — above the first
   module and a hairline, in the icons' column and outside the `<nav>`, which
-  holds the modules alone. It stays in that one place in both states, so after
+  holds the modules and, off the Overview, the wedding card above them (§The
+  rail's wedding card). It stays in that one place in both states, so after
   a click it is still under the pointer and a second click undoes the first.
   It is icon-only in both states (`panel-left-close`, `panel-left-open`), so it
   never reads as one more module.
@@ -1610,7 +1678,9 @@ Each choice, and what it was weighed against:
   keyboard focus back up the rail. It is also the order a reader meets the
   controls in — the control that changes the list, then the list. The cost is
   one Tab stop before Overview on every keyboard pass through the rail; a
-  keyboard user who never collapses it pays that stop and nothing more.
+  keyboard user who never collapses it pays that stop and nothing more. The
+  wedding card adds a second before Overview where it has one: an owner's "Set
+  a date" link, or, collapsed, its tile.
 - **Its name changes with the state, and it keeps `aria-expanded`.** "Collapse
   sidebar" and "Expand sidebar" are also the words its tooltip shows, so voice
   control can say what it sees; `aria-expanded` is there because a screen

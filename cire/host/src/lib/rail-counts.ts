@@ -21,13 +21,29 @@ export const DUE_SOON_DAYS = 14;
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
+/** Replies and invitations, summed over every event. */
+export interface RepliesCount {
+  responded: number;
+  invited: number;
+}
+
 /** Replies over invitations, summed over every event as the Overview's RSVP
  *  meter sums them; none while nobody is invited or the replies are unread. */
-export function guestsCount(events: readonly RsvpEvent[] | null): RailCount | null {
+export function repliesCount(events: readonly RsvpEvent[] | null): RepliesCount | null {
   if (!events) return null;
   const { invited, responded } = rsvpTotals(events);
-  if (invited === 0) return null;
-  return { shown: `${responded}/${invited}`, spoken: `${responded} of ${invited} replied` };
+  return invited === 0 ? null : { responded, invited };
+}
+
+/** {@link repliesCount} in words: "84 of 120 replied", on the Guests row and
+ *  on the rail's wedding card. */
+export const repliesWords = ({ responded, invited }: RepliesCount): string =>
+  `${responded} of ${invited} replied`;
+
+/** The Guests row's count, from {@link repliesCount}. */
+export function guestsCount(events: readonly RsvpEvent[] | null): RailCount | null {
+  const count = repliesCount(events);
+  return count && { shown: `${count.responded}/${count.invited}`, spoken: repliesWords(count) };
 }
 
 /** Open tasks due on or before today plus {@link DUE_SOON_DAYS}, by local
