@@ -63,7 +63,7 @@ function fakeRuntime(): OsnAuthRuntime {
           },
         };
       }),
-    setSession: (next: Session) =>
+    adoptSession: (next: Session) =>
       Effect.sync(() => {
         const [account, profile] = next.accessToken.split(".");
         world.account = account!;

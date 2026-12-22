@@ -1,4 +1,5 @@
 import { AccountError } from "@osn/client";
+import { AuthContext } from "@osn/client/solid";
 import { toast } from "@shared/toast";
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -24,6 +25,16 @@ vi.mock("../../src/components/StepUpSheet", () => ({
 
 import { AccountDataActions } from "../../src/components/AccountDataActions";
 
+function renderActions() {
+  const value = { activeProfileId: () => "usr_alice" };
+  render(() => (
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
+    <AuthContext value={value as any}>
+      <AccountDataActions />
+    </AuthContext>
+  ));
+}
+
 const PLANTED = "PLANTED server text";
 
 beforeEach(() => {
@@ -43,7 +54,7 @@ describe("<AccountDataActions />", () => {
   it("steps up, downloads, and saves under Musubi's name when the server's cannot be read", async () => {
     const blob = new Blob(["{}\n"]);
     mocks.exportAccount.mockResolvedValue({ blob, fileName: null });
-    render(() => <AccountDataActions />);
+    renderActions();
     fireEvent.click(screen.getByRole("button", { name: "Download my data" }));
 
     await waitFor(() => expect(mocks.saveFile).toHaveBeenCalledOnce());
@@ -86,7 +97,7 @@ describe("<AccountDataActions />", () => {
     async (label, status, call, code, line) => {
       call().mockRejectedValue(new AccountError(PLANTED, status, code));
       const toastError = vi.spyOn(toast, "error");
-      render(() => <AccountDataActions />);
+      renderActions();
       const button = screen.getByRole("button", { name: label });
       fireEvent.click(button);
 
@@ -102,7 +113,7 @@ describe("<AccountDataActions />", () => {
   it("clears the line as either button is pressed again", async () => {
     mocks.sendDataLink.mockRejectedValueOnce(new AccountError(PLANTED, 500, "internal_error"));
     mocks.exportAccount.mockReturnValue(new Promise(() => {}));
-    render(() => <AccountDataActions />);
+    renderActions();
     fireEvent.click(screen.getByRole("button", { name: "Send me a link" }));
     await screen.findByRole("alert");
     fireEvent.click(screen.getByRole("button", { name: "Download my data" }));

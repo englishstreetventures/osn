@@ -21,7 +21,7 @@ import RemovalDone from "../../src/components/RemovalDone";
 import RemoveCireData from "../../src/components/RemoveCireData";
 import TopBar from "../../src/components/TopBar";
 import type { RemovalAction, RemovalPlan, RemovalWedding } from "../../src/lib/account-removal";
-import { forgetRemoval, keepAnswers } from "../../src/lib/account-removal";
+import { forgetRemoval, keepAnswers } from "../../src/lib/removal-storage";
 
 const SHOTS = "__screenshots__/RemoveCireData.browser.test.tsx";
 const VIEWPORTS = [
@@ -457,7 +457,7 @@ describe("Remove my Cire data, painted", () => {
         fireEvent.click(button("Remove my guest links"));
         const done = await screen.findByText(/Your guest links are removed\./);
         expect(done.closest('[role="alert"]')).not.toBeNull();
-        await waitFor(() => expect(button("Confirm on Musubi")).toBeTruthy());
+        await waitFor(() => expect(button("Remove my Cire data")).toBeTruthy());
         await shot("18-guest-done", viewport, theme);
       });
 

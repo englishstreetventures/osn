@@ -105,12 +105,90 @@ export function startCreateAccount(config: RpAuthConfig, returnTo?: string): voi
   startSignIn(config, returnTo, { prompt: "create" });
 }
 
+/** Why a session probe could not determine whether the visitor is signed in. */
+export type SessionFailureReason = "network" | "server" | "rate_limited";
+
+/** Result of probing `GET {basePath}/session`. */
+export type SessionProbe =
+  | { readonly status: "signed_in"; readonly session: RpSession }
+  | { readonly status: "signed_out" }
+  | { readonly status: "unavailable"; readonly reason: SessionFailureReason };
+
+const SELECT_ACCOUNT_KEY = "rp-auth.select-account";
+
+const expiredListeners = new WeakMap<RpAuthConfig, Set<() => void>>();
+
 /**
- * Who is signed in, or `null`. A signed-out visitor is not an error, so this
- * resolves `null` rather than throwing — including when the API is
- * unreachable, which the UI treats the same way: show the sign-in button.
+ * Subscribe to 401 expiry events raised by any `authFetch` created with the
+ * same `config` object. Returns an unsubscribe function.
  */
-export async function fetchSession(config: RpAuthConfig): Promise<RpSession | null> {
+export function onAuthExpired(config: RpAuthConfig, listener: () => void): () => void {
+  let set = expiredListeners.get(config);
+  if (!set) {
+    set = new Set();
+    expiredListeners.set(config, set);
+  }
+  set.add(listener);
+  return () => {
+    set.delete(listener);
+  };
+}
+
+function notifyAuthExpired(config: RpAuthConfig): void {
+  const set = expiredListeners.get(config);
+  if (!set) return;
+  for (const listener of set) {
+    try {
+      listener();
+    } catch {}
+  }
+}
+
+function browserStorage(): Storage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether this browser signed out of the app since it last had a live session.
+ * Kept in `localStorage`, so a tab opened after the sign-out asks which
+ * account to use too, not only the tab that signed out.
+ */
+export function wantsAccountSelection(): boolean {
+  try {
+    return browserStorage()?.getItem(SELECT_ACCOUNT_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** Clears the post-sign-out account-selection flag for this browser. */
+export function clearAccountSelection(): void {
+  try {
+    browserStorage()?.removeItem(SELECT_ACCOUNT_KEY);
+  } catch {}
+}
+
+function markSignedOut(): void {
+  try {
+    browserStorage()?.setItem(SELECT_ACCOUNT_KEY, "1");
+  } catch {}
+}
+
+/**
+ * Probes `GET {basePath}/session`, distinguishing a genuine signed-out answer
+ * (`401` or `{ signedIn: false }`) from a transient network, rate-limit, or
+ * server outage so protected routes can offer retry instead of bouncing to
+ * sign-in and dropping unsaved work.
+ *
+ * A live session clears the account-selection flag, when the flag was there as
+ * the probe was sent: one set while it was out belongs to a later sign-out.
+ */
+export async function probeSession(config: RpAuthConfig): Promise<SessionProbe> {
+  const asksForAccount = wantsAccountSelection();
   let res: Response;
   try {
     res = await doFetch(config)(`${authBase(config)}/session`, {
@@ -118,32 +196,51 @@ export async function fetchSession(config: RpAuthConfig): Promise<RpSession | nu
       headers: { accept: "application/json" },
     });
   } catch {
-    return null;
+    return { status: "unavailable", reason: "network" };
   }
-  if (!res.ok) return null;
+  if (res.status === 401) return { status: "signed_out" };
+  if (res.status === 429) return { status: "unavailable", reason: "rate_limited" };
+  if (!res.ok) return { status: "unavailable", reason: "server" };
 
   let body: unknown;
   try {
     body = await res.json();
   } catch {
-    return null;
+    return { status: "unavailable", reason: "server" };
   }
-  if (typeof body !== "object" || body === null) return null;
+  if (typeof body !== "object" || body === null) {
+    return { status: "unavailable", reason: "server" };
+  }
 
   const payload = body as Partial<RpSession> & { signedIn?: unknown };
-  if (payload.signedIn !== true) return null;
+  if (payload.signedIn === false) return { status: "signed_out" };
+  if (payload.signedIn !== true) return { status: "unavailable", reason: "server" };
   if (typeof payload.osnProfileId !== "string" || typeof payload.expiresAt !== "string") {
-    return null;
+    return { status: "unavailable", reason: "server" };
   }
 
+  if (asksForAccount) clearAccountSelection();
   return {
-    osnProfileId: payload.osnProfileId,
-    email: payload.email ?? null,
-    handle: payload.handle ?? null,
-    displayName: payload.displayName ?? null,
-    avatarUrl: payload.avatarUrl ?? null,
-    expiresAt: payload.expiresAt,
+    status: "signed_in",
+    session: {
+      osnProfileId: payload.osnProfileId,
+      email: payload.email ?? null,
+      handle: payload.handle ?? null,
+      displayName: payload.displayName ?? null,
+      avatarUrl: payload.avatarUrl ?? null,
+      expiresAt: payload.expiresAt,
+    },
   };
+}
+
+/**
+ * Who is signed in, or `null`. A signed-out visitor is not an error, so this
+ * resolves `null` rather than throwing — including when the API is
+ * unreachable, which public callers treat the same way: show the sign-in button.
+ */
+export async function fetchSession(config: RpAuthConfig): Promise<RpSession | null> {
+  const result = await probeSession(config);
+  return result.status === "signed_in" ? result.session : null;
 }
 
 export interface ResumeSessionOptions {
@@ -228,6 +325,7 @@ export async function signOut(
   config: RpAuthConfig,
   options: SignOutOptions = {},
 ): Promise<boolean> {
+  markSignedOut();
   const url = `${authBase(config)}/signout${options.allDevices ? "?all=1" : ""}`;
   try {
     const res = await doFetch(config)(url, { method: "POST", credentials: "include" });
@@ -254,7 +352,10 @@ export type AuthFetch = (input: RequestInfo | URL, init?: RequestInit) => Promis
 export function createAuthFetch(config: RpAuthConfig): AuthFetch {
   return async (input, init) => {
     const res = await doFetch(config)(input, { ...init, credentials: "include" });
-    if (res.status === 401) throw new AuthExpiredError();
+    if (res.status === 401) {
+      notifyAuthExpired(config);
+      throw new AuthExpiredError();
+    }
     return res;
   };
 }

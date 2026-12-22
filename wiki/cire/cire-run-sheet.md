@@ -8,7 +8,7 @@ related:
   - "[[cire-host-portal-layout]]"
   - "[[cire-entitlements]]"
   - "[[realtime]]"
-last-reviewed: 2026-11-17
+last-reviewed: 2026-12-22
 ---
 # Run sheet
 
@@ -364,7 +364,9 @@ titles and notes are sensitive).
   across midnight inside its band; an event moved in the Events editor and
   its task moving with it; an event removed keeping its task and one removed
   with it; and a helper seeing their own tasks, whose `GET …/run-sheet` holds
-  only their task, its event and that event's run of show. Screenshots in
+  only their task, its event and that event's run of show. It then ends on the
+  portal's session: an outage and its retry, a sign-out and the account
+  screen, and a request answered 401. Screenshots in
   `e2e-artifacts/screenshots/cire-helper-scope--*.png`.
 - `cire/host/tests/components/RunSheetView.browser.test.tsx` and
   `RunTimeEditor.browser.test.tsx` — painted in Chromium at 390 and 1280px in

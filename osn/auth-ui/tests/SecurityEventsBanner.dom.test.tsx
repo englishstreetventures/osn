@@ -77,11 +77,15 @@ let stepUp: StepUpStub;
 
 describe("SecurityEventsBanner", () => {
   beforeEach(() => {
+    sessionStorage.clear();
     stub = makeClientStub();
     stepUp = makeStepUpStub();
   });
 
-  afterEach(() => cleanup());
+  afterEach(() => {
+    cleanup();
+    sessionStorage.clear();
+  });
 
   it("renders nothing when the list is empty", async () => {
     const counts: number[] = [];

@@ -1,5 +1,7 @@
 import { Context, Effect, Layer, Option } from "effect";
 
+import { OsnApiError } from "./api-error";
+import { withDeadline } from "./auth-fetch";
 import {
   ActiveProfileResetError,
   AuthExpiredError,
@@ -60,12 +62,14 @@ function toSession(account: AccountSession): Session | null {
   };
 }
 
-function sessionToAccountSession(session: Session): AccountSession {
+function sessionToAccountSession(session: Session, signInId?: string): AccountSession {
   const profileId = extractJwtSub(session.accessToken) ?? "default";
+  const id = signInId ?? newSignInId();
   return {
     hasSession: true,
     activeProfileId: profileId,
-    signInId: newSignInId(),
+    signInId: id,
+    sessionEpoch: newSignInId(),
     profileTokens: {
       [profileId]: {
         accessToken: session.accessToken,
@@ -76,6 +80,8 @@ function sessionToAccountSession(session: Session): AccountSession {
     idToken: session.idToken,
   };
 }
+
+const ADOPT_LIST_DEADLINE_MS = 4_000;
 
 const ACCESS_TOKEN_RENEW_LEAD_MS = 30_000;
 
@@ -123,6 +129,7 @@ function storedValue(account: AccountSession): string {
     hasSession: account.hasSession,
     activeProfileId: account.activeProfileId,
     signInId: account.signInId,
+    sessionEpoch: account.sessionEpoch,
   };
   return JSON.stringify(stored);
 }
@@ -219,6 +226,21 @@ export interface OsnAuthService {
    */
   readonly setSession: (session: Session) => Effect.Effect<void, StorageError>;
 
+  /**
+   * Persists the session a sign-in on this page just gained, as `setSession`
+   * does, and keeps the other tabs signed in when it is the same account.
+   *
+   * A sign-in lands on the account's default profile, so when the stored
+   * account is on another one, the token's profile cannot say whether the two
+   * share an account. The issuer can: the new session lists its own profiles
+   * (`GET /profiles/list`, up to 4 s), and the stored sign-in's id is kept
+   * when the stored profile is among them. The list is read and dropped;
+   * storage gains nothing. Any other answer, or none, gives the session an id
+   * of its own, which ends the other tabs. A `logout`, `setSession` or
+   * `adoptSession` made meanwhile wins, and this session is not stored.
+   */
+  readonly adoptSession: (session: Session) => Effect.Effect<void, StorageError>;
+
   /** The account's profiles, and the most it may hold (`ProfileList`). */
   readonly listProfiles: () => Effect.Effect<
     ProfileList,
@@ -299,10 +321,13 @@ export class OsnAuth extends Context.Service<OsnAuth, OsnAuthService>()("@osn/cl
 export interface OsnAuthLiveOptions {
   /**
    * Called after the service ends the session or resets the active profile
-   * itself — never for `logout` or `setSession`, whose callers already know,
-   * nor for the profile a `switchProfile` makes active. `createOsnAuthRuntime` fans it out to its listeners.
+   * itself — never for `logout`, `setSession` or `adoptSession`, whose
+   * callers already know, nor for the profile a `switchProfile` makes active.
+   * `createOsnAuthRuntime` fans it out to its listeners.
    */
   readonly onSessionChange?: (change: SessionChange) => void;
+  /** Called as a `logout` begins, before its request goes out. */
+  readonly onLogout?: () => void;
 }
 
 export function createOsnAuthLive(
@@ -356,10 +381,12 @@ export function createOsnAuthLive(
             cache = null;
             return null;
           }
+          const signInId = stored.signInId ?? newSignInId();
           const account: AccountSession = {
             hasSession: stored.hasSession,
             activeProfileId: stored.activeProfileId,
-            signInId: stored.signInId ?? newSignInId(),
+            signInId,
+            sessionEpoch: stored.sessionEpoch ?? signInId,
             profileTokens: {},
             scopes: [],
             idToken: null,
@@ -402,37 +429,71 @@ export function createOsnAuthLive(
             yield* endSession(true);
             return null;
           }
+          if (stored?.sessionEpoch && stored.sessionEpoch !== account.sessionEpoch) {
+            account.sessionEpoch = stored.sessionEpoch;
+          }
           return account;
         });
 
       interface Mark {
         readonly generation: number;
         readonly signInId: string | null;
+        readonly sessionEpoch: string | null;
       }
 
       const markNow = () =>
         Effect.gen(function* () {
           const generation = sessionGeneration;
           const account = yield* getAccountSession();
-          return { generation, signInId: account?.signInId ?? null } satisfies Mark;
+          return {
+            generation,
+            signInId: account?.signInId ?? null,
+            sessionEpoch: account?.sessionEpoch ?? null,
+          } satisfies Mark;
+        });
+
+      type SupersededState =
+        | { readonly kind: "none" }
+        | { readonly kind: "ended" }
+        | { readonly kind: "reauthed"; readonly sessionEpoch: string };
+
+      const checkSuperseded = (mark: Mark): Effect.Effect<SupersededState, StorageError> =>
+        Effect.gen(function* () {
+          const raw = yield* storage.get(ACCOUNT_SESSION_KEY);
+          if (sessionGeneration !== mark.generation) return { kind: "ended" };
+          let signInId: string | null | undefined = null;
+          let sessionEpoch: string | null | undefined = null;
+          if (raw !== null) {
+            try {
+              const decoded = decodeStoredAccount(JSON.parse(raw));
+              signInId = decoded.signInId ?? "";
+              sessionEpoch = decoded.sessionEpoch ?? signInId;
+            } catch {
+              signInId = undefined;
+              sessionEpoch = undefined;
+            }
+          }
+          if (signInId === undefined) return { kind: "none" };
+          if (signInId !== mark.signInId) {
+            yield* endSession(signInId !== null);
+            return { kind: "ended" };
+          }
+          if (
+            mark.sessionEpoch !== null &&
+            sessionEpoch !== null &&
+            sessionEpoch !== undefined &&
+            sessionEpoch !== mark.sessionEpoch
+          ) {
+            if (cache && cache.signInId === signInId) {
+              cache.sessionEpoch = sessionEpoch;
+            }
+            return { kind: "reauthed", sessionEpoch };
+          }
+          return { kind: "none" };
         });
 
       const superseded = (mark: Mark) =>
-        Effect.gen(function* () {
-          const raw = yield* storage.get(ACCOUNT_SESSION_KEY);
-          if (sessionGeneration !== mark.generation) return true;
-          let signInId: string | null | undefined = null;
-          if (raw !== null) {
-            try {
-              signInId = decodeStoredAccount(JSON.parse(raw)).signInId ?? "";
-            } catch {
-              signInId = undefined;
-            }
-          }
-          if (signInId === undefined || signInId === mark.signInId) return false;
-          yield* endSession(signInId !== null);
-          return true;
-        });
+        Effect.map(checkSuperseded(mark), (state) => state.kind === "ended");
 
       const getSession = () =>
         Effect.gen(function* () {
@@ -647,6 +708,11 @@ export function createOsnAuthLive(
         const failure = result._tag === "Failure" ? result.failure : null;
         if (failure instanceof TokenRefreshError) {
           if (failure.refused) return;
+          if (failure.reauthenticated) {
+            renewBackoffMs = 0;
+            renewBlockedUntil = 0;
+            return;
+          }
           renewBackoffMs =
             renewBackoffMs === 0
               ? RENEW_BACKOFF_FIRST_MS
@@ -668,13 +734,26 @@ export function createOsnAuthLive(
               new TokenRefreshError({ cause: "No session available", refused: true }),
             );
           }
-          const mark: Mark = { generation, signInId: account.signInId };
+          const mark: Mark = {
+            generation,
+            signInId: account.signInId,
+            sessionEpoch: account.sessionEpoch,
+          };
 
           const wanted = account.activeProfileId;
           const answer = yield* Effect.result(sharedTokenGrant(wanted, generation));
 
-          if (yield* superseded(mark)) return yield* Effect.fail(supersededError());
+          const state = yield* checkSuperseded(mark);
+          if (state.kind === "ended") return yield* Effect.fail(supersededError());
           if (answer._tag === "Failure") {
+            if (answer.failure.refused && state.kind === "reauthed") {
+              return yield* Effect.fail(
+                new TokenRefreshError({
+                  cause: "session re-authenticated in another tab while grant was in flight",
+                  reauthenticated: true,
+                }),
+              );
+            }
             if (answer.failure.refused) yield* endSession();
             return yield* Effect.fail(answer.failure);
           }
@@ -770,16 +849,34 @@ export function createOsnAuthLive(
         | { readonly _tag: "Success"; readonly success: Session | null };
       let inFlightBootstrap: Promise<BootstrapResult> | null = null;
 
-      const doBootstrap = (wanted: string | undefined, signInId: string | undefined) =>
+      const doBootstrap = (
+        wanted: string | undefined,
+        signInId: string | undefined,
+        sessionEpoch: string | undefined,
+        retried = false,
+      ): Effect.Effect<Session | null, StorageError> =>
         Effect.gen(function* () {
-          const mark: Mark = { generation: sessionGeneration, signInId: signInId ?? null };
+          const mark: Mark = {
+            generation: sessionGeneration,
+            signInId: signInId ?? null,
+            sessionEpoch: sessionEpoch ?? null,
+          };
           if (yield* superseded(mark)) return cache ? toSession(cache) : null;
           const answer = yield* Effect.result(sharedTokenGrant(wanted, mark.generation));
 
-          if (yield* superseded(mark)) return cache ? toSession(cache) : null;
+          const state = yield* checkSuperseded(mark);
+          if (state.kind === "ended") return cache ? toSession(cache) : null;
+
+          const unusable =
+            answer._tag === "Failure"
+              ? answer.failure.refused === true
+              : isRestrictedToken(answer.success.accessToken);
+          if (unusable && state.kind === "reauthed" && !retried) {
+            return yield* doBootstrap(wanted, signInId, state.sessionEpoch, true);
+          }
 
           if (answer._tag === "Failure") {
-            if (answer.failure.refused) {
+            if (answer.failure.refused && state.kind !== "reauthed") {
               cache = null;
               yield* storage.remove(ACCOUNT_SESSION_KEY).pipe(Effect.catch(() => Effect.void));
             }
@@ -789,15 +886,20 @@ export function createOsnAuthLive(
 
           if (isRestrictedToken(next.accessToken)) {
             cache = null;
-            yield* storage.remove(ACCOUNT_SESSION_KEY).pipe(Effect.catch(() => Effect.void));
+            if (state.kind !== "reauthed") {
+              yield* storage.remove(ACCOUNT_SESSION_KEY).pipe(Effect.catch(() => Effect.void));
+            }
             return null;
           }
 
           const profileId = extractJwtSub(next.accessToken) ?? "default";
+          const nextSignInId = signInId ?? newSignInId();
           const account: AccountSession = {
             hasSession: true,
             activeProfileId: profileId,
-            signInId: signInId ?? newSignInId(),
+            signInId: nextSignInId,
+            sessionEpoch:
+              state.kind === "reauthed" ? state.sessionEpoch : (sessionEpoch ?? nextSignInId),
             profileTokens: {
               [profileId]: {
                 accessToken: next.accessToken,
@@ -811,9 +913,13 @@ export function createOsnAuthLive(
           return next;
         });
 
-      const startBootstrap = (wanted: string | undefined, signInId: string | undefined) => {
+      const startBootstrap = (
+        wanted: string | undefined,
+        signInId: string | undefined,
+        sessionEpoch: string | undefined,
+      ) => {
         const promise = Effect.runPromise(
-          Effect.result(doBootstrap(wanted, signInId)),
+          Effect.result(doBootstrap(wanted, signInId, sessionEpoch)),
         ) as Promise<BootstrapResult>;
         inFlightBootstrap = promise;
         void promise.finally(() => {
@@ -822,9 +928,9 @@ export function createOsnAuthLive(
         return promise;
       };
 
-      const bootstrapFromCookie = (wanted?: string, signInId?: string) =>
+      const bootstrapFromCookie = (wanted?: string, signInId?: string, sessionEpoch?: string) =>
         Effect.gen(function* () {
-          const flight = inFlightBootstrap ?? startBootstrap(wanted, signInId);
+          const flight = inFlightBootstrap ?? startBootstrap(wanted, signInId, sessionEpoch);
 
           const result = yield* Effect.tryPromise({
             try: () => flight,
@@ -844,13 +950,19 @@ export function createOsnAuthLive(
           if (live) return live;
 
           if (account.hasSession) {
-            return yield* bootstrapFromCookie(account.activeProfileId, account.signInId);
+            return yield* bootstrapFromCookie(
+              account.activeProfileId,
+              account.signInId,
+              account.sessionEpoch,
+            );
           }
           return null;
         });
 
       const logout = () =>
         Effect.gen(function* () {
+          sessionWrites += 1;
+          options?.onLogout?.();
           const cleared = yield* Effect.tryPromise({
             try: () =>
               sessionFetch(`${config.issuerUrl}/logout`, {
@@ -870,10 +982,67 @@ export function createOsnAuthLive(
           return cleared;
         });
 
-      const setSession = (session: Session) =>
-        Effect.suspend(() => {
+      let sessionWrites = 0;
+
+      const storedSignIn = () =>
+        storage.get(ACCOUNT_SESSION_KEY).pipe(
+          Effect.catch(() => Effect.succeed(null)),
+          Effect.map((raw) => {
+            if (raw === null) return null;
+            try {
+              const { activeProfileId, signInId } = decodeStoredAccount(JSON.parse(raw));
+              return signInId ? { activeProfileId, signInId } : null;
+            } catch {
+              return null;
+            }
+          }),
+        );
+
+      const persistSession = (session: Session, continued: string | null) =>
+        Effect.gen(function* () {
+          sessionWrites += 1;
+          const sub = extractJwtSub(session.accessToken);
+          const stored = yield* storedSignIn();
+          const kept =
+            sub !== null &&
+            stored !== null &&
+            (stored.activeProfileId === sub || stored.signInId === continued)
+              ? stored.signInId
+              : undefined;
           supersede();
-          return saveAccountSession(sessionToAccountSession(session));
+          yield* saveAccountSession(sessionToAccountSession(session, kept));
+        });
+
+      const setSession = (session: Session) => persistSession(session, null);
+
+      const accountHolds = (session: Session, profileId: string) =>
+        Effect.promise(() =>
+          withDeadline(OsnApiError, ADOPT_LIST_DEADLINE_MS, async (signal) => {
+            const res = await fetch(`${config.issuerUrl}/profiles/list`, {
+              headers: { Authorization: `Bearer ${session.accessToken}` },
+              credentials: "include",
+              signal,
+            });
+            if (!res.ok) return false;
+            const { profiles } = decodeListProfilesResponse(await res.json());
+            return profiles.some((profile) => profile.id === profileId);
+          }).catch(() => false),
+        );
+
+      const adoptSession = (session: Session) =>
+        Effect.gen(function* () {
+          sessionWrites += 1;
+          const write = sessionWrites;
+          const sub = extractJwtSub(session.accessToken);
+          const stored = sub === null ? null : yield* storedSignIn();
+          const continued =
+            stored !== null &&
+            stored.activeProfileId !== sub &&
+            (yield* accountHolds(session, stored.activeProfileId))
+              ? stored.signInId
+              : null;
+          if (sessionWrites !== write) return;
+          yield* persistSession(session, continued);
         });
 
       const renew = () =>
@@ -935,7 +1104,11 @@ export function createOsnAuthLive(
           if (!account) {
             return yield* Effect.fail(new AuthExpiredError({ cause: "no session" }));
           }
-          const mark: Mark = { generation, signInId: account.signInId };
+          const mark: Mark = {
+            generation,
+            signInId: account.signInId,
+            sessionEpoch: account.sessionEpoch,
+          };
           const madeFor = () =>
             sessionGeneration === generation ? Effect.void : Effect.fail(supersededError());
 
@@ -953,7 +1126,15 @@ export function createOsnAuthLive(
           yield* madeFor();
           if (second.status === 401 && isPendingDeletionToken(renewed.accessToken)) return second;
           if (second.status === 401) {
-            if (yield* superseded(mark)) return yield* Effect.fail(supersededError());
+            const state = yield* checkSuperseded(mark);
+            if (state.kind === "ended") return yield* Effect.fail(supersededError());
+            if (state.kind === "reauthed") {
+              return yield* Effect.fail(
+                new TokenRefreshError({
+                  cause: "session re-authenticated in another tab while request was in flight",
+                }),
+              );
+            }
             yield* endSession();
             return yield* Effect.fail(
               new AuthExpiredError({ cause: "refresh did not repair 401" }),
@@ -1125,6 +1306,7 @@ export function createOsnAuthLive(
         refreshHeldSession,
         logout,
         setSession,
+        adoptSession,
         listProfiles,
         switchProfile,
         createProfile,

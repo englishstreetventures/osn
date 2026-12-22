@@ -9,6 +9,7 @@ import {
   signOutToLogin,
   weddingPath,
 } from "../../src/lib/api";
+import { keepAnswers, keepCode, keptAnswers, keptCode } from "../../src/lib/removal-storage";
 
 describe("isAuthExpired", () => {
   it("accepts the real error", () => {
@@ -165,10 +166,14 @@ describe("signOutToLogin", () => {
     window.location.href = original;
   });
 
-  it("goes to the login page with nothing to resume, after the sign-out", async () => {
+  it("goes to the login page with nothing to resume and forgets any kept removal confirmation", async () => {
     window.location.href = `${ORIGIN}/#/w/w1/guests`;
+    keepCode("code_secret");
+    keepAnswers({ answered: ["a1"], deleteEverything: false });
     await signOutToLogin(() => Promise.resolve());
     expect(window.location.href).toBe(`${ORIGIN}/login/`);
+    expect(keptCode()).toBeNull();
+    expect(keptAnswers()).toBeNull();
   });
 
   it("keeps the expired-session redirect the sign-out sets off from carrying the page", async () => {

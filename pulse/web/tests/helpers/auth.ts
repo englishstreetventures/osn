@@ -26,6 +26,7 @@ export function rpAuthSolidMock() {
   return {
     useAuth: () => ({
       session: () => authState.session,
+      sessionError: () => null,
       activeProfileId: () => authState.session?.osnProfileId ?? null,
       authFetch: fetch,
       signIn: mockSignIn,

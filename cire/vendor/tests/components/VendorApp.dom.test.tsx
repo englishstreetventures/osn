@@ -1,20 +1,24 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
-import { flush } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 let mockSession: () => { profile: { id: string } } | null | undefined = () => ({
   profile: { id: "p1" },
 });
+let mockSessionError: () => "network" | "server" | "rate_limited" | null = () => null;
+const mockRefresh = vi.fn().mockResolvedValue(undefined);
 
 vi.mock("@shared/rp-auth/solid", () => {
   return {
     AuthProvider: (props: any) => props.children,
     useAuth: () => ({
       session: () => mockSession(),
+      sessionError: () => mockSessionError(),
       activeProfileId: () => "p-vendor",
       authFetch: vi.fn(),
       logout: vi.fn(),
+      refresh: mockRefresh,
     }),
   };
 });
@@ -173,6 +177,7 @@ beforeEach(() => {
 
 beforeAll(async () => {
   await import("../../src/components/ProfileMenu");
+  await import("../../src/components/VendorEnquiryThread");
 });
 
 afterEach(() => {
@@ -648,6 +653,65 @@ describe("VendorApp", () => {
         undefined,
         "2.e2",
       ]);
+    });
+  });
+
+  describe("session outage handling", () => {
+    afterEach(() => {
+      mockSession = () => ({ profile: { id: "p1" } });
+      mockSessionError = () => null;
+      mockRefresh.mockReset().mockResolvedValue(undefined);
+    });
+
+    it("shows a retryable outage notice inside <main>, keeps it in place through one check at a time, announces the next failure, and recovers", async () => {
+      const [sessionSig, setSessionSig] = createSignal<
+        { profile: { id: string } } | null | undefined
+      >(undefined);
+      const [errSig, setErrSig] = createSignal<"network" | "rate_limited" | "server" | null>(
+        "server",
+      );
+      mockSession = () => sessionSig();
+      mockSessionError = () => errSig();
+
+      let finishRefresh!: () => void;
+      mockRefresh.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            finishRefresh = resolve;
+          }),
+      );
+
+      render(() => <VendorApp />);
+
+      expect(screen.getByRole("main")).toBeTruthy();
+      const alert = screen.getByRole("alert");
+      const firstWords = alert.lastElementChild;
+      expect(alert.textContent).toMatch(/temporarily unavailable/i);
+      expect(alert.textContent).not.toMatch(/please/i);
+      expect(redirectToLogin).not.toHaveBeenCalled();
+
+      const btn = screen.getByRole("button", { name: "Try again" });
+      fireEvent.click(btn);
+      expect(screen.getByRole("button", { name: "Checking…" })).toBe(btn);
+      expect(screen.getByRole("alert")).toBe(alert);
+      fireEvent.click(btn);
+      await waitFor(() => expect(mockRefresh).toHaveBeenCalledTimes(1));
+
+      setErrSig("rate_limited");
+      finishRefresh();
+      await waitFor(() => expect(screen.getByRole("button", { name: "Try again" })).toBe(btn));
+      expect(screen.getByRole("alert")).toBe(alert);
+      expect(alert.textContent).toBe(
+        "Warning: Too many tries for now. Wait a minute, then try again.",
+      );
+      expect(alert.lastElementChild).not.toBe(firstWords);
+
+      mockRefresh.mockImplementationOnce(async () => {
+        setErrSig(null);
+        setSessionSig({ profile: { id: "p1" } });
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      expect(await screen.findByText("Acme")).toBeInTheDocument();
     });
   });
 });

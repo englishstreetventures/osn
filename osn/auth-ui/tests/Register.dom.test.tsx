@@ -461,13 +461,18 @@ describe("Register component", () => {
     await waitFor(() => expect(screen.getByText(/Check your email/)).toBeTruthy());
   }
 
-  function renderRegister(extra?: { onSuccess?: () => void; onCancel?: () => void }) {
+  function renderRegister(extra?: {
+    onSuccess?: () => void;
+    onCancel?: () => void;
+    onSignIn?: () => void;
+  }) {
     return render(() => (
       <Register
         host="page"
         client={asClient(stub)}
         onCancel={extra?.onCancel ?? (() => {})}
         onSuccess={extra?.onSuccess}
+        onSignIn={extra?.onSignIn}
         productName="Musubi"
         legal={LEGAL}
       />
@@ -475,6 +480,21 @@ describe("Register component", () => {
   }
 
   describe("waiting for the link", () => {
+    it("goes across to sign-in, leaving the request as Cancel does", async () => {
+      stub.beginRegistration.mockResolvedValue(begun());
+      stub.registrationStatus.mockResolvedValue({ status: "pending" });
+      const onSignIn = vi.fn();
+      renderRegister({ onSignIn });
+      await submitDetailsAs();
+      expect(sessionStorage.getItem("osn.signup.pending")).not.toBeNull();
+
+      fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+      expect(onSignIn).toHaveBeenCalledTimes(1);
+      expect(sessionStorage.getItem("osn.signup.pending")).toBeNull();
+      expect(sessionStorage.getItem("osn.signup.previous")).not.toBeNull();
+    });
+
     it("begins with the form values and waits on the link, polling with the request it got", async () => {
       stub.beginRegistration.mockResolvedValue(begun());
       stub.registrationStatus.mockResolvedValue({ status: "pending" });
@@ -614,7 +634,7 @@ describe("Register component", () => {
       await submitDetailsAs();
       await vi.advanceTimersByTimeAsync(30_000);
       fireEvent.click(await screen.findByRole("button", { name: /^Resend link$/ }));
-      await waitFor(() => expect(screen.getByText(/We sent a new link/)).toBeTruthy());
+      await waitFor(() => expect(screen.getByText(/a new link is on its way/)).toBeTruthy());
       expect(stub.resendRegistrationLink).toHaveBeenCalledWith({
         requestId: begun().requestId,
         claimSecret: begun().claimSecret,
@@ -624,7 +644,7 @@ describe("Register component", () => {
       await vi.advanceTimersByTimeAsync(30_000);
       fireEvent.click(await screen.findByRole("button", { name: /^Resend link$/ }));
       await waitFor(() => expect(screen.getByText(/all the links we can/i)).toBeTruthy());
-      expect(screen.queryByText(/We sent a new link/)).toBeNull();
+      expect(screen.queryByText(/a new link is on its way/)).toBeNull();
       const calls = stub.registrationStatus.mock.calls.length;
       await vi.advanceTimersByTimeAsync(10_000);
       expect(stub.registrationStatus.mock.calls.length).toBeGreaterThan(calls);
@@ -645,7 +665,7 @@ describe("Register component", () => {
         fireEvent.click(await screen.findByRole("button", { name: /^Resend link$/ }));
         await waitFor(() => expect(screen.getByRole("alert").textContent).toContain(sentence));
         expect(alertsText()).not.toContain("PLANTED");
-        expect(screen.queryByText(/We sent a new link/)).toBeNull();
+        expect(screen.queryByText(/a new link is on its way/)).toBeNull();
         expect(screen.queryByText(/Your link has expired/)).toBeNull();
         const calls = stub.registrationStatus.mock.calls.length;
         await vi.advanceTimersByTimeAsync(10_000);
@@ -978,7 +998,7 @@ describe("Register component", () => {
       localStorage.removeItem(LIVE);
       await vi.advanceTimersByTimeAsync(30_000);
       fireEvent.click(await screen.findByRole("button", { name: /^Resend link$/ }));
-      await waitFor(() => expect(screen.getByText(/We sent a new link/)).toBeTruthy());
+      await waitFor(() => expect(screen.getByText(/a new link is on its way/)).toBeTruthy());
       check();
     });
 
@@ -1069,7 +1089,7 @@ describe("Register component", () => {
       seedLive(3);
       await vi.advanceTimersByTimeAsync(30_000);
       fireEvent.click(await screen.findByRole("button", { name: /^Resend link$/ }));
-      await waitFor(() => expect(screen.getByText(/We sent a new link/)).toBeTruthy());
+      await waitFor(() => expect(screen.getByText(/a new link is on its way/)).toBeTruthy());
       expect(live()?.requestId).toBe(begun(3).requestId);
     });
 
@@ -1373,6 +1393,31 @@ describe("Register component", () => {
         expect(onSuccess).toHaveBeenCalledTimes(1);
       });
       expect(stub.passkeyRegisterComplete).toHaveBeenCalled();
+    });
+
+    it("begins the new account with nothing left of another's emailed-link waits", async () => {
+      const waits = ["osn.step_up.pending", "osn.email_change.pending"];
+      await reachPasskey();
+      for (const key of waits) {
+        sessionStorage.setItem(
+          key,
+          JSON.stringify({
+            purpose: "account_delete",
+            email: "next@example.com",
+            phase: "check_email",
+            requestId: "stepup_0123456789ab",
+            claimSecret: "a".repeat(64),
+            expiresAt: Math.floor(Date.now() / 1000) + 300,
+          }),
+        );
+      }
+      stub.passkeyRegisterBegin.mockResolvedValue({ challenge: "ch" });
+      hoisted.startRegistration.mockResolvedValue({ id: "cred", rawId: "raw" });
+      stub.passkeyRegisterComplete.mockResolvedValue({ passkeyId: "pk_1" });
+      fireEvent.click(screen.getByRole("button", { name: /^Add a passkey$/ }));
+
+      await screen.findByText(/You.re all set/);
+      expect(waits.filter((key) => sessionStorage.getItem(key) !== null)).toEqual([]);
     });
 
     it("does not fire onSuccess and surfaces an error when enrollment fails", async () => {

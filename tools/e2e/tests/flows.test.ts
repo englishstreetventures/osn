@@ -75,7 +75,7 @@ describe("flow sources", () => {
 
     const declines = count(/(?<!function )declineCireHostSignIn\(/g);
     expect(declines).toBeGreaterThan(0);
-    expect(4 * declines).toBeLessThanOrEqual(15);
+    expect(6 * declines).toBeLessThanOrEqual(15);
   });
 
   const flowSources = () =>
@@ -103,12 +103,20 @@ describe("flow sources", () => {
 
   test("the flows resend and confirm no more links than osn-api allows in a minute", () => {
     const resends = countIn(/name: "Resend link" \}\)\.click\(/g);
-    const confirms = countIn(
-      /confirmLinkOnPage\(|pickWrongNumberOnPage\(|declineLinkOnPage\(|typeNumberOnPage\(|registerThroughApi\(/g,
-    );
+    const CONFIRMS =
+      /confirmLinkOnPage\(|pickWrongNumberOnPage\(|declineLinkOnPage\(|typeNumberOnPage\(|registerThroughApi\(|\.post\(confirmUrl/g;
+    const PHONE_ADDRESS = /callOsnApiFrom\(phoneContext, ([A-Z_]+)\)/;
+    const spent = new Map<string, number>();
+    for (const source of flowSources().filter((s) => !toSecondApi(s))) {
+      const address = PHONE_ADDRESS.exec(source)?.[1] ?? "the suite's own";
+      const confirms = source.match(CONFIRMS)?.length ?? 0;
+      spent.set(address, (spent.get(address) ?? 0) + confirms);
+    }
     expect(resends).toBeLessThanOrEqual(5);
-    expect(confirms).toBeGreaterThan(0);
-    expect(confirms).toBeLessThanOrEqual(10);
+    expect(spent.get("the suite's own")).toBeGreaterThan(0);
+    for (const [address, confirms] of spent) {
+      expect(confirms, `confirms from ${address}`).toBeLessThanOrEqual(10);
+    }
   });
 
   test("the flows send no more recovery links than osn-api allows one account a day", () => {
@@ -143,7 +151,7 @@ describe("flow sources", () => {
       .reduce(
         (sum, source) =>
           sum +
-          count(source, /name: "Email me a link" \}\)\.click\(/g) +
+          count(source, /name: "Email (?:me a link|a link to my current address)" \}\)\.click\(/g) +
           count(source, /"\/step-up\/email\/begin"/g),
         0,
       );

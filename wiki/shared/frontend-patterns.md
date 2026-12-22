@@ -27,7 +27,7 @@ packages:
   - "@shared/ui"
   - "@musubi/social"
   - "@osn/auth-ui"
-last-reviewed: 2026-12-18
+last-reviewed: 2026-12-22
 ---
 
 # Frontend Patterns
@@ -121,7 +121,7 @@ A handler that sets a pending label and then starts something that takes the pag
 
 ### `refresh()` holds the writes made in its frame
 
-Writes made in the same frame as a `refresh` are held until the refresh lands, so a "Sending…" cleared beside it stays on screen until the read comes back. Start the read again in `onFlush`, in a flush of its own: `createRead`'s `reread` (`musubi/social/src/lib/read.ts`) and `cire/vendor`'s `VendorEnquiryThread` do.
+Writes made in the same frame as a `refresh` are held until the refresh lands, so a "Sending…" cleared beside it stays on screen until the read comes back. Start the read again in `onFlush`, in a flush of its own: `createRead`'s `reread` (`musubi/social/src/lib/read.ts`) and `cire/vendor`'s `VendorEnquiryThread` do, and `@cire/ui`'s `SessionOutage` starts its session check the same way.
 
 ### A read that must not suspend sets `loadingValue`
 

@@ -96,10 +96,11 @@ export const ACCOUNT_DELETION_ADDRESS = "192.0.2.11";
 export const CIRE_REMOVAL_ADDRESS = "192.0.2.12";
 
 /**
- * The client address `musubi-step-up-email`'s Musubi tab reaches osn-api from
- * once it loads the app (TEST-NET-1, never routed), for the same reason as
- * {@link ACCOUNT_DELETION_ADDRESS}: the app's profile list, token grant,
- * step-up and email change spend their own windows.
+ * The client address `musubi-step-up-email`'s phone, and its Musubi tab once
+ * it loads the app, reach osn-api from (TEST-NET-1, never routed), for the same
+ * reason as {@link ACCOUNT_DELETION_ADDRESS}: the phone's confirms and the
+ * app's profile lists, token grants, step-ups and email change spend their own
+ * windows.
  */
 export const EMAIL_CHANGE_ADDRESS = "192.0.2.13";
 
@@ -112,12 +113,12 @@ export const EMAIL_CHANGE_ADDRESS = "192.0.2.13";
 export const CIRE_GUEST_REMOVAL_ADDRESS = "192.0.2.14";
 
 /**
- * The client address `cire-helper-scope`'s declined sign-in, and the sign-in
- * after it, reach cire-api's OIDC legs and osn-api from (TEST-NET-1, never
+ * The client address `cire-helper-scope`'s declined sign-in, and the two
+ * sign-ins after it, reach cire-api's OIDC legs and osn-api from (TEST-NET-1, never
  * routed). The other six organiser sign-ins spend twelve of cire-api's
  * fifteen redirect legs a minute from the suite's own address, so the
- * decline's two legs, its `/authorize` and `/authorize/decline`, and the
- * sign-in after it spend their own windows.
+ * decline's two legs, its `/authorize` and `/authorize/decline`, and the two
+ * sign-ins after it spend their own windows.
  */
 export const CIRE_DECLINE_ADDRESS = "192.0.2.15";
 

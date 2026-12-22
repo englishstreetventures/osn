@@ -222,7 +222,7 @@ function listingRuntime(
             : null,
         );
       }),
-    setSession: () =>
+    adoptSession: () =>
       Effect.sync(() => {
         signedIn = true;
       }),

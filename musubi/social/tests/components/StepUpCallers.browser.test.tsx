@@ -214,7 +214,7 @@ const CALLERS: Caller[] = [
   {
     name: "security-alerts",
     open: async () => {
-      render(() => <SecurityEventsBannerMount />);
+      render(() => <SecurityEventsBannerMount profileId="prof_1" />);
       await press("Acknowledge");
     },
     title: "Confirm it's you",

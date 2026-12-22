@@ -15,11 +15,13 @@ import {
   expect,
   linkFor,
   mailFor,
+  offeredNumbers,
   queryOne,
   signInToMusubiAsDevWithoutApp,
   suiteNow,
   test,
   typeNumberOnPage,
+  waitingScreenNumber,
   writeRow,
 } from "../support/fixtures";
 import { changeEmailShots } from "../support/musubi-surfaces";
@@ -58,6 +60,7 @@ test("musubi-step-up-email", async ({ page, browser, flow }) => {
   };
 
   const phoneContext = await browser.newContext();
+  await callOsnApiFrom(phoneContext, EMAIL_CHANGE_ADDRESS);
   const phone = await flow.newPage(phoneContext);
 
   const stepUp = await flow.step("ask for a step-up link to export the account", async () => {
@@ -205,6 +208,14 @@ test("musubi-step-up-email", async ({ page, browser, flow }) => {
   flow.check("no profile list before Musubi loads", 0, flow.count("GET osn-api /profiles/list "));
   await callOsnApiFrom(page.context(), EMAIL_CHANGE_ADDRESS);
 
+  const reloadTab = async () => {
+    const granted = page.waitForResponse(
+      (r) => r.url() === `${ORIGINS.osnApi}/token` && r.request().method() === "POST",
+    );
+    await page.reload();
+    expect((await granted).ok(), "POST /token").toBe(true);
+  };
+
   const form = page.locator("section").filter({
     has: page.locator("h2", { hasText: /^Change email$/ }),
   });
@@ -252,6 +263,16 @@ test("musubi-step-up-email", async ({ page, browser, flow }) => {
   );
   await changeEmailShots(flow, page, "wait", waitHeading, form);
 
+  await flow.step("reload the tab while it waits on the new address", async () => {
+    await reloadTab();
+    await expect(waitHeading).toBeVisible();
+  });
+  flow.check(
+    "the wait is back, with the request's number",
+    change.pairingCode,
+    await waitingScreenNumber(page),
+  );
+
   const changeLink = await linkFor(NEW_EMAIL);
   flow.check(
     "the new address's link is this request's",
@@ -289,10 +310,11 @@ test("musubi-step-up-email", async ({ page, browser, flow }) => {
 
   await flow.step("phone: pick the number at the new address", async () => {
     await phone.goto(changeLink.url);
+    await expect(offeredNumbers(phone)).toBeVisible();
+    await phone.reload();
     await confirmLinkOnPage(phone, change.pairingCode);
     await expect(phone.getByRole("heading", { name: "Confirmed" })).toBeVisible();
   });
-  await phoneContext.close();
 
   const sheet = page.getByRole("dialog", { name: "Confirm it's you" });
   await flow.step("the tab opens the step-up once the new address is confirmed", async () => {
@@ -336,16 +358,49 @@ test("musubi-step-up-email", async ({ page, browser, flow }) => {
     form,
   );
 
-  const finishing = form.getByText("Changing your email…");
-  await flow.step(
-    "Try again opens the step-up, and a new passkey step-up sends the change",
-    async () => {
-      await form.getByRole("button", { name: "Try again" }).click();
-      await expect(sheet).toBeVisible();
-      await sheet.getByRole("button", { name: "Use passkey" }).click();
-      await expect(finishing).toBeFocused();
-    },
+  const sheetWait = sheet.getByRole("heading", { name: "Check your email" });
+  const mailBefore = (await mailFor(DEV.email)).length;
+  await flow.step("Try again opens the step-up, which emails a link this time", async () => {
+    await form.getByRole("button", { name: "Try again" }).click();
+    await expect(sheet).toBeVisible();
+    await sheet.getByRole("button", { name: "Email a link to my current address" }).click();
+    await expect(sheetWait).toBeVisible();
+  });
+  const sheetNumber = await waitingScreenNumber(page);
+  const sheetLink = await linkFor(DEV.email, mailBefore);
+
+  await flow.step("reload the tab while the step-up waits", async () => {
+    await reloadTab();
+    await expect(sheetWait).toBeVisible();
+  });
+  flow.check(
+    "the step-up's wait is back, with its number",
+    true,
+    (await waitingScreenNumber(page)) === sheetNumber,
   );
+
+  await flow.step("phone: type the step-up's number", async () => {
+    await phone.goto(sheetLink.url);
+    await typeNumberOnPage(phone, sheetNumber);
+    await expect(phone.getByRole("heading", { name: "Confirmed" })).toBeVisible();
+  });
+  await phoneContext.close();
+
+  const goOn = sheet.getByRole("button", { name: "Continue" });
+  await flow.step("the tab says the link is confirmed, and waits for Continue", async () => {
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(
+      sheet.getByText("You've confirmed it's you. Choose Continue to go on."),
+    ).toBeVisible();
+  });
+  await changeEmailShots(flow, page, "step-up-confirmed", goOn, form);
+  flow.check("nothing is sent before Continue", 1, sentTokens.length);
+
+  const finishing = form.getByText("Changing your email…");
+  await flow.step("Continue sends the change", async () => {
+    await goOn.click();
+    await expect(finishing).toBeFocused();
+  });
   await changeEmailShots(flow, page, "finishing", finishing, form);
 
   await flow.step("cire holds the old address: a session, and a linked guest seat", async () => {
@@ -424,11 +479,7 @@ test("musubi-step-up-email", async ({ page, browser, flow }) => {
   );
 
   await flow.step("a new load of Settings → Account shows the new address", async () => {
-    const granted = page.waitForResponse(
-      (r) => r.url() === `${ORIGINS.osnApi}/token` && r.request().method() === "POST",
-    );
-    await page.reload();
-    expect((await granted).ok(), "POST /token").toBe(true);
+    await reloadTab();
     await expect(page.getByText("Change it in Security.")).toBeVisible();
   });
   flow.check(

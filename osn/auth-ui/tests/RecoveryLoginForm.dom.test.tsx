@@ -183,6 +183,21 @@ describe("RecoveryLoginForm — typed identifiers", () => {
   });
 });
 
+describe("RecoveryLoginForm — an account scheduled for deletion", () => {
+  it.each([["Use a recovery code"], ["Use your authenticator app"]])(
+    "%s: the identifier field says to use the account's email address",
+    (factor) => {
+      mountFull();
+      fireEvent.click(screen.getByRole("button", { name: factor }));
+      const field = screen.getByLabelText(/Email or @handle/i);
+      const hint = screen.getByText(
+        "Account scheduled for deletion? Sign in with its email address.",
+      );
+      expect(field.getAttribute("aria-describedby")?.split(" ")).toContain(hint.id);
+    },
+  );
+});
+
 describe("RecoveryLoginForm — recovery code", () => {
   it("submit button is disabled until both fields are populated", () => {
     mountFull();

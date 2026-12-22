@@ -57,8 +57,9 @@ interface ConfirmLinkPageCommonProps {
    * number, or `null`, again.
    *
    * The secret goes in the request body, never in a path or query. The host
-   * holds it in memory only — never in `sessionStorage`, `localStorage` or a
-   * cookie — and keeps it out of anything it throws or logs.
+   * holds it in memory and tab-scoped `sessionStorage` (so a reload before
+   * confirming survives, clearing it once a terminal answer lands) — never in
+   * `localStorage` or a cookie — and keeps it out of anything it throws or logs.
    */
   onConfirm: (pick: string | null) => Promise<ConfirmOutcome>;
   /**

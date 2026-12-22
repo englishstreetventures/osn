@@ -11,7 +11,7 @@ related:
   - "[[coordination-store]]"
   - "[[social]]"
   - "[[testing-patterns]]"
-last-reviewed: 2026-12-19
+last-reviewed: 2026-12-22
 ---
 
 # Session introspection + revocation
@@ -355,13 +355,14 @@ What `authFetch` does with each request (`osn/client/src/service.ts`):
 2. **Checks the stored account.** If it is gone (another tab signed out, or saw the session end), or carries another sign-in's id (another tab signed out and someone signed in since), the session ends here too, with no request; a new sign-in's stored account is left alone. The runtime runs the same check on every `storage` event for the key, so another tab's sign-out ends this page's session at once. Nothing else is taken from storage: tokens live only in each page's memory, so each tab renews for itself, and each acts as the profile its own screen shows ([[identity-model#Client Storage Model]]).
 3. **Renews before sending.** A token within `min(30 s, half its lifetime)` of expiry (lifetime from its own `iat`/`exp`; 30 s when it has neither) is renewed first, so an expired token never leaves the page. The grant names the active profile (`profile_id` on `POST /token`), and the issuer mints for it while the cookie session's account owns it, bound to the rotated session — one request, no `/profiles/switch` — and refuses the grant otherwise (below). A renewal joins a grant already in flight and keeps its token when that grant minted for the same profile; otherwise it sends its own once that one settles, so two grants of one cookie never overlap. A profile switch that lands while a renewal is out stays: the renewal's token is stored for the profile it named, and the request that needed it goes out as that profile, the one it was made as.
 4. **Sets `Authorization` itself**, whatever the caller passed, and sends.
-5. **On a 401, renews once and retries.** A second 401 ends the session, unless the renewal minted a pending-deletion token: that 401 reaches the caller and the session stays ([[#The pending-deletion session]]).
+5. **On a 401, renews once and retries.** A second 401 ends the session, with two exceptions: when the renewal minted a pending-deletion token, that 401 reaches the caller and the session stays ([[#The pending-deletion session]]); when another tab signed the same account in again meanwhile, the call rejects with `TokenRefreshError` and the session stays.
 
 How a failed renewal ends:
 
 | What happened | Result |
 |---|---|
-| `/token` refused the grant (any 4xx but 429, except the case below) | session ended: cache and stored account cleared, `AuthProvider` set to signed out, the host told through `onSessionChange` (`ended`), the call rejects with `AuthExpiredError`. Musubi says so: "You've been signed out." with Sign in, once however many calls failed ([[social#Auth]]) |
+| `/token` refused the grant (any 4xx but 429, except the two cases below) | session ended: cache and stored account cleared, `AuthProvider` set to signed out, the host told through `onSessionChange` (`ended`), the call rejects with `AuthExpiredError`. Musubi says so: "You've been signed out." with Sign in, once however many calls failed ([[social#Auth]]) |
+| `/token` refused the grant, and another tab signed the same account in again while it was out (the stored `signInId` is unchanged and `sessionEpoch` is not) | session kept, since the refused cookie is not the one the browser holds now: the call rejects with `TokenRefreshError` (`reauthenticated`), with no pause, so the next request renews at once. A page still loading asks once more itself |
 | `/token` answered `400 invalid_grant` and the body's `message` names the rotation race or a `DatabaseError` (the two failures `osn/api/src/lib/grant-failure.ts` reads as "status unknown") | one retry after 250 ms; a second such answer counts as transient. The `osn_has_session` marker plays no part: other origins can write it |
 | `/token` answered 429 | no retry; transient, as below, with the pause set from `Retry-After` when it gives whole seconds (at most 60 s) |
 | `/token` 5xx after the backoff ladder (3 attempts), or unreachable (2 attempts) | session kept; transient, as below |
