@@ -1,5 +1,17 @@
 # @cire/host
 
+## 0.79.0
+
+### Minor Changes
+
+- 7722c87: Cire host and vendor portals: the new brand's colours. Dark mode takes the brand sheet's near-black green and its gold. Light mode takes its ivory, with near-black green ink, and gold replaces the greens that acted as accents: attending chairs, picked households, pressed buttons, holder ticks, the run sheet's own-row bar and the focus ring.
+
+### Patch Changes
+
+- Updated dependencies [7722c87]
+  - @cire/ui@0.11.3
+  - @shared/ui@0.31.2
+
 ## 0.78.0
 
 ### Minor Changes
