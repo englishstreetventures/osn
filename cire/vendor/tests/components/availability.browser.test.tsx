@@ -57,10 +57,9 @@ vi.mock("@shared/rp-auth/solid", async () => {
       if (change.status === null) days.delete(change.date);
       else days.set(change.date, change.status);
     }
-    const next = {
-      ...held,
-      days: [...days].map(([date, value]) => ({ date, status: value })).sort(byDate),
-    };
+    const sorted = [...days].map(([date, value]) => ({ date, status: value }));
+    sorted.sort(byDate);
+    const next = { ...held, days: sorted };
     api.calendars.set(orgId, next);
     return json({ availability: next });
   };

@@ -163,9 +163,11 @@ export default function AvailabilityCalendar<S extends AvailabilityStatus = Avai
     }
     return byDay;
   });
-  const chosen = createMemo(() =>
-    [...(props.paint ? props.days : eventsOn()).keys()].filter(inRange).sort(),
-  );
+  const chosen = createMemo(() => {
+    const dates = [...(props.paint ? props.days : eventsOn()).keys()].filter(inRange);
+    dates.sort();
+    return dates;
+  });
 
   const dayLabel = (date: string) => {
     const mark = props.days.get(date);
@@ -217,7 +219,7 @@ export default function AvailabilityCalendar<S extends AvailabilityStatus = Avai
       .focus();
   }
 
-  const heading = (
+  const weekdayButton = (
     paint: () => AvailabilityPaint<S>,
     index: number,
     weekday: { label: string; name: string },
@@ -260,6 +262,7 @@ export default function AvailabilityCalendar<S extends AvailabilityStatus = Avai
 
   return (
     <Calendar
+      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- `Calendar` draws its own root element; the role only names it as a set
       role="group"
       aria-label={props.label}
       class={`base:@container/calendar base:flex base:min-w-0 base:flex-col base:gap-3${
@@ -332,7 +335,7 @@ export default function AvailabilityCalendar<S extends AvailabilityStatus = Avai
                 <CalendarWeekday index={index} class={HEAD}>
                   {(weekday) => (
                     <Show when={props.paint} fallback={weekday.label}>
-                      {(paint) => heading(paint, index, weekday, () => grid.weeks)}
+                      {(paint) => weekdayButton(paint, index, weekday, () => grid.weeks)}
                     </Show>
                   )}
                 </CalendarWeekday>
