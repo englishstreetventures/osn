@@ -2,6 +2,7 @@ import Anthropic, {
   APIConnectionError,
   APIConnectionTimeoutError,
   APIError,
+  type ClientOptions,
 } from "@anthropic-ai/sdk";
 import { transformJSONSchema } from "@anthropic-ai/sdk/lib/transform-json-schema";
 import { Data, Effect, Option, Schema } from "effect";
@@ -64,11 +65,13 @@ class ProviderFailed extends Data.TaggedError("ProviderFailed")<{
 const lost = (type: string): ProviderFailed =>
   new ProviderFailed({ status: null, type, billed: "unknown" });
 
+// WARNING: use this only when `fetch` was never called; it is the one lost call that counts for nothing.
 const NOT_SENT = new ProviderFailed({ status: null, type: "not_sent", billed: "nothing" });
 
 const UNREADABLE = lost("unreadable");
 
-const failureOf = (error: unknown, otherwise: ProviderFailed): ProviderFailed => {
+const failureOf = (error: unknown, handedOff: boolean): ProviderFailed => {
+  if (!handedOff) return NOT_SENT;
   if (error instanceof APIConnectionTimeoutError) return lost("timeout");
   if (error instanceof APIConnectionError) return lost("connection_lost");
   if (error instanceof APIError && error.status !== undefined) {
@@ -78,7 +81,7 @@ const failureOf = (error: unknown, otherwise: ProviderFailed): ProviderFailed =>
       billed: "nothing",
     });
   }
-  return otherwise;
+  return UNREADABLE;
 };
 
 const schemaOf = (feature: AnyFeature) => {
@@ -106,8 +109,10 @@ export const requestOf = (feature: AnyFeature, input: unknown): ProviderRequest 
 export const bytesOf = (request: ProviderRequest): number =>
   new TextEncoder().encode(JSON.stringify(request)).byteLength;
 
+type Fetch = NonNullable<ClientOptions["fetch"]>;
+
 // WARNING: pass every option; the SDK reads the environment for a missing one, and a retry could be billed twice.
-const clientOf = (apiKey: string): Anthropic =>
+const clientOf = (apiKey: string, fetch: Fetch): Anthropic =>
   new Anthropic({
     apiKey,
     baseURL: BASE_URL,
@@ -116,23 +121,21 @@ const clientOf = (apiKey: string): Anthropic =>
     logLevel: "off",
     openTelemetry: false,
     webhookKey: null,
+    fetch,
   });
 
 const send = (apiKey: string, request: ProviderRequest): Effect.Effect<Message, ProviderFailed> =>
-  Effect.tryPromise({
-    try: async () => {
-      const answer = clientOf(apiKey).messages.create(request);
-      await answer.asResponse();
-      return { answer };
-    },
-    catch: (error) => failureOf(error, NOT_SENT),
+  Effect.suspend(() => {
+    let handedOff = false;
+    const handOff: Fetch = (...args) => {
+      handedOff = true;
+      return globalThis.fetch(...args);
+    };
+    return Effect.tryPromise({
+      try: async () => clientOf(apiKey, handOff).messages.create(request),
+      catch: (error) => failureOf(error, handedOff),
+    });
   }).pipe(
-    Effect.flatMap(({ answer }) =>
-      Effect.tryPromise({
-        try: async () => answer,
-        catch: (error) => failureOf(error, UNREADABLE),
-      }),
-    ),
     Effect.flatMap((sent) => {
       const message = Schema.decodeUnknownOption(Message)(sent);
       return Option.isSome(message) ? Effect.succeed(message.value) : Effect.fail(UNREADABLE);
@@ -148,14 +151,12 @@ const declined = ({ content, stop_details }: Message, usage: Usage): ProviderAns
 const outputOf = (
   feature: AnyFeature,
   { stop_reason, content }: Message,
-): Effect.Effect<Option.Option<unknown>> =>
-  Effect.sync(() =>
-    stop_reason === "end_turn"
-      ? Schema.decodeUnknownOption(Schema.fromJsonString(feature.output))(
-          content.map(({ type, text }) => (type === "text" ? text : "")).join(""),
-        )
-      : Option.none(),
-  ).pipe(Effect.catchDefect(() => Effect.succeed(Option.none())));
+): Option.Option<unknown> =>
+  stop_reason === "end_turn"
+    ? Schema.decodeUnknownOption(Schema.fromJsonString(feature.output))(
+        content.map(({ type, text }) => (type === "text" ? text : "")).join(""),
+      )
+    : Option.none();
 
 const read = (feature: AnyFeature, message: Message): Effect.Effect<ProviderAnswer> => {
   const usage: Usage = {
@@ -163,18 +164,25 @@ const read = (feature: AnyFeature, message: Message): Effect.Effect<ProviderAnsw
     outputTokens: message.usage.output_tokens,
   };
   if (message.stop_reason === "refusal") return Effect.succeed(declined(message, usage));
-  return outputOf(feature, message).pipe(
-    Effect.flatMap((output): Effect.Effect<ProviderAnswer> =>
-      Option.isSome(output)
-        ? Effect.succeed({ outcome: "ok", output: output.value, billed: usage })
-        : Effect.logError("musubi_ai: the provider's answer cannot be used").pipe(
-            Effect.annotateLogs({
-              feature: feature.name,
-              stopReason: wordOf(message.stop_reason),
-            }),
-            Effect.as({ outcome: "unavailable", billed: usage }),
-          ),
-    ),
+  const unusable = { outcome: "unavailable", billed: usage } as const;
+  return Effect.try({ try: () => outputOf(feature, message), catch: () => "threw" }).pipe(
+    Effect.matchEffect({
+      onFailure: () =>
+        Effect.logError("musubi_ai: the feature's output check threw").pipe(
+          Effect.annotateLogs({ feature: feature.name }),
+          Effect.as<ProviderAnswer>(unusable),
+        ),
+      onSuccess: (output) =>
+        Option.isSome(output)
+          ? Effect.succeed<ProviderAnswer>({ outcome: "ok", output: output.value, billed: usage })
+          : Effect.logError("musubi_ai: the provider's answer cannot be used").pipe(
+              Effect.annotateLogs({
+                feature: feature.name,
+                stopReason: wordOf(message.stop_reason),
+              }),
+              Effect.as<ProviderAnswer>(unusable),
+            ),
+    }),
   );
 };
 
