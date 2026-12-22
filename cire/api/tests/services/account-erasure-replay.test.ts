@@ -871,11 +871,11 @@ describe("replayRemoveGuestLinks", () => {
     expect(await removeLinks(db, false)).toEqual({ removedLinks: 0, clearedReplies: 0 });
   });
 
-  it("deletes a link a deleted profile handed to one the record does not name, and keeps one made since the restore", async () => {
+  it("deletes a link of the account made by a profile the record does not name, and keeps one made since the restore", async () => {
     const db = makeDb();
-    seedNamed(db, "w_moved", P, ACCOUNT);
+    seedNamed(db, "w_unnamed", P, ACCOUNT);
     seedNamed(db, "w_since", P, ACCOUNT, UNTIL);
-    await run(db, organiserSessionService.revokeAllForProfile(P, undefined, undefined, "usr_new"));
+    db.run(sql.raw("UPDATE guest_account_links SET osn_profile_id = 'usr_new'"));
     const links = () =>
       db
         .select({ id: guestAccountLinks.id, profile: guestAccountLinks.osnProfileId })
@@ -883,8 +883,8 @@ describe("replayRemoveGuestLinks", () => {
         .all()
         .toSorted((a, b) => a.id.localeCompare(b.id));
     expect(links()).toEqual([
-      { id: "gal_w_moved", profile: "usr_new" },
       { id: "gal_w_since", profile: "usr_new" },
+      { id: "gal_w_unnamed", profile: "usr_new" },
     ]);
 
     expect(await removeLinks(db, true)).toEqual({ removedLinks: 1, clearedReplies: 1 });

@@ -1,6 +1,6 @@
 import { afterEach, describe, it, expect, setSystemTime } from "bun:test";
 
-import { guestAccountLinks, guests } from "@cire/db";
+import { events, guestAccountLinks, guests, rsvps } from "@cire/db";
 import type { RateLimiterBackend } from "@shared/rate-limit";
 import { eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
@@ -161,30 +161,105 @@ describe("POST /internal/revoke-organiser-sessions", () => {
     expect(accountEmails(db)).toEqual({ [ada!]: null, [bo!]: "bystander@example.test" });
   });
 
-  it("moves the profile's guest links to the one the request names, with the address they hold", async () => {
-    const db = createDb(":memory:");
-    seedDb(db);
-    const ada = db
-      .select({ id: guests.id })
-      .from(guests)
-      .where(eq(guests.firstName, "Ada"))
-      .all()[0]!.id;
-    insertGuestAccountLink(db, {
-      guestId: ada,
-      osnAccountId: "acc_target",
-      osnProfileId: "usr_target",
-      accountEmail: "target@example.test",
-    });
-    const app = createApp(db, { internalRevokeSecret: SECRET });
+  describe("a request that says what becomes of the profile's guest links", () => {
+    const [PROFILE, OTHER, ACCOUNT] = ["usr_target", "usr_target_other", "acc_target"] as const;
+    const ADDRESS = "target@example.test";
 
-    const body = { osnProfileId: "usr_target", linksProfileId: "usr_heir" };
-    expect((await post(app, SECRET, body)).status).toBe(200);
-    expect(
-      db
-        .select({ profile: guestAccountLinks.osnProfileId, email: guestAccountLinks.accountEmail })
-        .from(guestAccountLinks)
-        .all(),
-    ).toEqual([{ profile: "usr_heir", email: "target@example.test" }]);
+    const setup = async () => {
+      const db = createDb(":memory:");
+      seedDb(db);
+      const guestNamed = (name: string) =>
+        db.select({ id: guests.id }).from(guests).where(eq(guests.firstName, name)).all()[0]!.id;
+      const event = db.select({ id: events.id }).from(events).all()[0]!.id;
+      for (const [name, osnProfileId] of [
+        ["Ada", PROFILE],
+        ["Bo", OTHER],
+      ] as const) {
+        const guestId = guestNamed(name);
+        insertGuestAccountLink(db, {
+          guestId,
+          osnAccountId: ACCOUNT,
+          osnProfileId,
+          accountEmail: ADDRESS,
+        });
+        db.run(
+          sql`INSERT INTO rsvps (id, guest_id, event_id, status, created_at, submitted_by_guest_id, submitted_via_link) VALUES (${`rsvp_${name}`}, ${guestId}, ${event}, 'attending', 0, ${guestId}, 1)`,
+        );
+      }
+      const session = await seedOrganiserSession(db, PROFILE);
+      const otherSession = await seedOrganiserSession(db, OTHER);
+      db.run(sql`UPDATE guest_account_links SET account_email = ${ADDRESS}`);
+      const app = createApp(db, { internalRevokeSecret: SECRET });
+      const state = async () => ({
+        links: Object.fromEntries(
+          db
+            .select({
+              profile: guestAccountLinks.osnProfileId,
+              email: guestAccountLinks.accountEmail,
+            })
+            .from(guestAccountLinks)
+            .all()
+            .map(({ profile, email }) => [profile, email]),
+        ),
+        signedInReplies: db
+          .select({ id: rsvps.id })
+          .from(rsvps)
+          .where(eq(rsvps.submittedViaLink, true))
+          .all()
+          .map((row) => row.id)
+          .toSorted(),
+        live: [await isLive(db, session), await isLive(db, otherSession)],
+      });
+      const ask = (body: Record<string, unknown>) =>
+        post(app, SECRET, {
+          osnProfileId: PROFILE,
+          requestId: "0f0e0d0c-0b0a-4908-8706-050403020100",
+          ...body,
+        });
+      return { ask, state };
+    };
+
+    it.each([
+      ["links: delete", { links: "delete" }],
+      ["another profile's id, as the release before asks", { linksProfileId: OTHER }],
+    ])(
+      "deletes the profile's links and the mark on their replies, and leaves the account's others, given %s",
+      async (_, body) => {
+        const { ask, state } = await setup();
+        expect(await state()).toEqual({
+          links: { [PROFILE]: ADDRESS, [OTHER]: ADDRESS },
+          signedInReplies: ["rsvp_Ada", "rsvp_Bo"],
+          live: [true, true],
+        });
+
+        for (let sent = 1; sent <= 2; sent += 1) {
+          // oxlint-disable-next-line no-await-in-loop -- one try after the other
+          expect((await ask(body)).status).toBe(200);
+          // oxlint-disable-next-line no-await-in-loop -- one try after the other
+          expect(await state()).toEqual({
+            links: { [OTHER]: ADDRESS },
+            signedInReplies: ["rsvp_Bo"],
+            live: [false, true],
+          });
+        }
+      },
+    );
+
+    it.each([
+      ["links: keep", { links: "keep" }],
+      ["the profile's own id, as the release before asks", { linksProfileId: PROFILE }],
+    ])(
+      "ends the profile's sessions alone, and leaves its links and their address, given %s",
+      async (_, body) => {
+        const { ask, state } = await setup();
+        expect((await ask(body)).status).toBe(200);
+        expect(await state()).toEqual({
+          links: { [PROFILE]: ADDRESS, [OTHER]: ADDRESS },
+          signedInReplies: ["rsvp_Ada", "rsvp_Bo"],
+          live: [false, true],
+        });
+      },
+    );
   });
 
   describe("a request with an id", () => {
@@ -323,6 +398,7 @@ describe("POST /internal/revoke-organiser-sessions", () => {
       "a links profile over 64 characters",
       { osnProfileId: "usr_abc", linksProfileId: `usr_${"a".repeat(61)}` },
     ],
+    ["an unknown word for the links", { osnProfileId: "usr_abc", links: "move" }],
     ["a request id that is no UUID", { osnProfileId: "usr_abc", requestId: "a" }],
     [
       "a character past the request id",

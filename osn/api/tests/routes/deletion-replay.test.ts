@@ -158,12 +158,11 @@ async function world() {
     },
     addProfile: (handle: string) =>
       runOn(layer, profiles.createProfile(eraser.profile.accountId, handle)),
-    signedInToCire: () => {
-      const { accountId, id } = eraser.profile;
+    signedInTo: (clientId: string, profileId: string) => {
       base.sqlite.run(
         `INSERT INTO oauth_consents (id, account_id, client_id, profile_id, scope, granted_at)
-         VALUES ('ocs_eraser', ?, ?, ?, 'openid', 1000)`,
-        [accountId, CIRE.clientId, id],
+         VALUES (?, ?, ?, ?, 'openid', 1000)`,
+        [`ocs_${clientId}`, eraser.profile.accountId, clientId, profileId],
       );
     },
     snapshot: () => ({ bytes: base.sqlite.serialize(), at: clockNow().epochMilliseconds }),
@@ -809,39 +808,163 @@ describe("a profile deletion", () => {
     expect(r.accountRows(w.bystander.profile.accountId)).toBe(bystanderBefore);
   });
 
-  it("asks cire to end that profile's sessions when it is deleted again, and not on a dry run or a second run", async () => {
-    const w = await world();
-    w.signedInToCire();
-    const second = await w.addProfile("erasertwo");
-    const snap = w.snapshot();
-    await w.deleteProfile(second.id);
-    const r = restore(w, snap);
+  const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+  function tellingCire(r: ReturnType<typeof restore>, since: number) {
     const asked: unknown[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (_, init) => {
       asked.push(JSON.parse(String(init?.body)));
       return Response.json({ ok: true });
     });
-    const handed: Promise<unknown>[] = [];
-    const run = async (extra?: Record<string, unknown>) => {
+    const replay = async (extra?: Record<string, unknown>) => {
+      const handed: Promise<unknown>[] = [];
       const result = await withBackgroundSink({ waitUntil: (p) => handed.push(p) }, () =>
-        r.replay(snap.at, extra),
+        r.replay(since, extra),
       );
       await Promise.all(handed);
       return result.counts.profile_deleted;
     };
+    return { asked, replay };
+  }
+  const ask = (osnProfileId: string, links: "delete" | "keep") => ({
+    osnProfileId,
+    links,
+    requestId: expect.stringMatching(UUID),
+  });
+  const expectAsked = (asked: readonly unknown[], expected: readonly unknown[]) => {
+    expect(asked).toHaveLength(expected.length);
+    expect(asked).toEqual(expect.arrayContaining([...expected]));
+  };
 
-    expect(await run({ dryRun: true })).toMatchObject({ applied: 1 });
+  it("tells cire to delete that profile's links when it is deleted again, on an account that has never used cire too, and nothing on a dry run or a second run", async () => {
+    const w = await world();
+    const second = await w.addProfile("erasertwo");
+    const snap = w.snapshot();
+    await w.deleteProfile(second.id);
+    const { asked, replay } = tellingCire(restore(w, snap), snap.at);
+
+    expect(await replay({ dryRun: true })).toMatchObject({ applied: 1 });
     expect(asked).toEqual([]);
-    expect(await run()).toMatchObject({ applied: 1 });
-    expect(asked).toEqual([
-      {
-        osnProfileId: second.id,
-        linksProfileId: w.eraser.profile.id,
-        requestId: expect.any(String),
-      },
-    ]);
-    expect(await run()).toMatchObject({ unchanged: 1 });
+    expect(await replay()).toMatchObject({ applied: 1 });
+    expect(asked).toEqual([ask(second.id, "delete")]);
+    expect(await replay()).toMatchObject({ unchanged: 1 });
     expect(asked).toHaveLength(1);
+  });
+
+  it("tells cire to keep the links of each other profile of the account when cire's consent named the deleted one", async () => {
+    const w = await world();
+    const second = await w.addProfile("erasertwo");
+    const third = await w.addProfile("erasertri");
+    w.signedInTo(CIRE.clientId, second.id);
+    const snap = w.snapshot();
+    await w.deleteProfile(second.id);
+    const r = restore(w, snap);
+    const { asked, replay } = tellingCire(r, snap.at);
+
+    expect(await replay()).toMatchObject({ applied: 1 });
+
+    expectAsked(asked, [
+      ask(second.id, "delete"),
+      ask(w.eraser.profile.id, "keep"),
+      ask(third.id, "keep"),
+    ]);
+    expect(r.rows("SELECT id FROM oauth_consents")).toEqual([]);
+  });
+
+  it("names no other profile to cire when cire's consent named another one, and the deleted one's was another app's", async () => {
+    const w = await world();
+    const second = await w.addProfile("erasertwo");
+    w.signedInTo(CIRE.clientId, w.eraser.profile.id);
+    w.signedInTo("cid_other_app", second.id);
+    const snap = w.snapshot();
+    await w.deleteProfile(second.id);
+    const r = restore(w, snap);
+    const { asked, replay } = tellingCire(r, snap.at);
+
+    expect(await replay()).toMatchObject({ applied: 1 });
+
+    expect(asked).toEqual([ask(second.id, "delete")]);
+    expect(r.rows("SELECT id FROM oauth_consents")).toEqual([{ id: `ocs_${CIRE.clientId}` }]);
+  });
+
+  it("tells cire nothing when the deletion is refused", async () => {
+    const w = await world();
+    w.signedInTo(CIRE.clientId, w.eraser.profile.id);
+    const snap = w.snapshot();
+    await w.record({
+      v: 1,
+      kind: "profile_deleted",
+      at: clockNow().epochMilliseconds,
+      accountId: w.eraser.profile.accountId,
+      profileId: w.eraser.profile.id,
+    });
+    const r = restore(w, snap);
+    const before = r.dump();
+    const { asked, replay } = tellingCire(r, snap.at);
+
+    expect(await replay()).toMatchObject({ applied: 0, refused: 1 });
+    expect(asked).toEqual([]);
+    expect(r.dump()).toBe(before);
+  });
+
+  it("tells cire to delete the links of each of two profiles, though the first took cire's consent with it", async () => {
+    const w = await world();
+    const second = await w.addProfile("erasertwo");
+    const third = await w.addProfile("erasertri");
+    w.signedInTo(CIRE.clientId, second.id);
+    const snap = w.snapshot();
+    const at = clockNow().epochMilliseconds;
+    for (const [i, profileId] of [second.id, third.id].entries()) {
+      // oxlint-disable-next-line no-await-in-loop -- in order
+      await w.record({
+        v: 1,
+        kind: "profile_deleted",
+        at: at + i,
+        accountId: w.eraser.profile.accountId,
+        profileId,
+      });
+    }
+    const { asked, replay } = tellingCire(restore(w, snap), snap.at);
+
+    expect(await replay()).toMatchObject({ applied: 2 });
+
+    expectAsked(asked, [
+      ask(second.id, "delete"),
+      ask(w.eraser.profile.id, "keep"),
+      ask(third.id, "keep"),
+      ask(third.id, "delete"),
+    ]);
+  });
+
+  it("of the main profile deletes it, and makes the oldest profile left the main one", async () => {
+    const w = await world();
+    const newer = await w.addProfile("erasernewer");
+    const older = await w.addProfile("eraserolder");
+    w.base.sqlite.run("UPDATE users SET created_at = created_at + 20 WHERE id = ?", [newer.id]);
+    w.base.sqlite.run("UPDATE users SET created_at = created_at + 10 WHERE id = ?", [older.id]);
+    const snap = w.snapshot();
+    await w.record({
+      v: 1,
+      kind: "profile_deleted",
+      at: clockNow().epochMilliseconds,
+      accountId: w.eraser.profile.accountId,
+      profileId: w.eraser.profile.id,
+    });
+    const r = restore(w, snap);
+    const { asked, replay } = tellingCire(r, snap.at);
+
+    expect(await replay()).toMatchObject({ applied: 1 });
+
+    expect(asked).toEqual([ask(w.eraser.profile.id, "delete")]);
+    expect(
+      r.rows(
+        "SELECT id, is_default FROM users WHERE account_id = ? ORDER BY created_at",
+        w.eraser.profile.accountId,
+      ),
+    ).toEqual([
+      { id: older.id, is_default: 1 },
+      { id: newer.id, is_default: 0 },
+    ]);
   });
 
   it("is refused for the account's last profile and an organisation's owner, and left to the operator on a pending account", async () => {
@@ -1027,7 +1150,7 @@ describe("a run", () => {
   it("stays inside its statement budget, each step costing no more than planned", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ ok: true }));
     const w = await world();
-    w.signedInToCire();
+    w.signedInTo(CIRE.clientId, w.eraser.profile.id);
     const extra = [];
     for (const handle of ["erasera", "eraserb", "eraserc", "eraserd"]) {
       // oxlint-disable-next-line no-await-in-loop -- in order
@@ -1569,7 +1692,7 @@ describe("found in review", () => {
     for (const [kind, act] of cases) {
       // oxlint-disable-next-line no-await-in-loop -- one world each
       const w = await world();
-      w.signedInToCire();
+      w.signedInTo(CIRE.clientId, w.eraser.profile.id);
       // oxlint-disable-next-line no-await-in-loop -- one world each
       const second = await w.addProfile("erasersnap");
       const snap = w.snapshot();
