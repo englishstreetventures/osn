@@ -488,6 +488,11 @@ arriving through the one axis it does not watch. `Textarea`'s `resize` prop
 `"y"`) is the fix: pass `resize="none"` to a textarea that sits inside an
 auto-sized frame.
 
+The observed width is the one in the observer's `borderBoxSize`, which is the
+layout size. `getBoundingClientRect()` gives the painted one, and a `Modal`
+panel scales as it opens: a frame inside it would hold a width a few pixels
+short, read the next change of content as a reflow, and jump to it.
+
 ### `sr-only` is `position: absolute`, so a pill in a scroller needs a positioned parent
 
 Tailwind's `sr-only` hides a control by taking it out of flow — 1x1px,
