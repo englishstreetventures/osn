@@ -102,6 +102,8 @@ An event's start and end, a task's time and an RSVP deadline are stored as text:
 
 **Store the offset as the typed clock less the moment, never the `ZonedDateTime`'s own offset.** For a skipped hour, `compatible` has moved the clock as well: 02:30 in New York on 14 March 2027 becomes 03:30 at `-04:00`, and `02:30-04:00` names a moment an hour before it.
 
+**Check a zone name with `canonicalTimeZone`** (in [rsvp-deadline.ts](../../cire/api/src/lib/rsvp-deadline.ts)), or `isKnownTimeZone` where one is checked per row, never with `Intl` alone. A name must resolve in both `Intl` and `Temporal`, and workerd's two lists differ. Bun's `Intl` refuses the names workerd's `Temporal` refuses, so only a test in `cire/api/tests/workerd/` sees the difference.
+
 The database columns, the routes and most services still hold a `Date`; `oxlintrc.json` lists those paths ([[#Lint]]).
 
 ## Formatting

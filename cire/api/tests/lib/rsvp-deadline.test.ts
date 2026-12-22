@@ -178,4 +178,17 @@ describe("isRsvpClosed", () => {
     expect(isRsvpClosed("2026-09-01", "UTC", at("2026-09-01T10:00:00Z"))).toBe(false);
     expect(isRsvpClosed("2026-09-01", "UTC", at("2026-09-05T10:00:00Z"))).toBe(true);
   });
+
+  it("closes at the end of the day in the wedding's zone, and in UTC without one", () => {
+    const afternoon = at("2026-09-01T14:00:00Z");
+    expect(isRsvpClosed("2026-09-01", "Australia/Sydney", afternoon)).toBe(true);
+    for (const zone of [null, "UTC", "Mars/Base", "America/New_York"]) {
+      expect(isRsvpClosed("2026-09-01", zone, afternoon), String(zone)).toBe(false);
+    }
+    const nextMorning = at("2026-09-02T02:00:00Z");
+    for (const zone of [null, "UTC", "Mars/Base"]) {
+      expect(isRsvpClosed("2026-09-01", zone, nextMorning), String(zone)).toBe(true);
+    }
+    expect(isRsvpClosed("2026-09-01", "America/New_York", nextMorning)).toBe(false);
+  });
 });

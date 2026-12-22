@@ -16,7 +16,9 @@ export const DEFAULT_RSVP_DEADLINE_TIMEZONE = "UTC";
  *  - and the same zone could be stored under many spellings, so equal deadlines
  *    wouldn't compare equal.
  * Resolving through `resolvedOptions()` collapses the aliases and casing;
- * rejecting a leading `+`/`-` drops the offset forms.
+ * rejecting a leading `+`/`-` drops the offset forms. The name must resolve in
+ * `Temporal` too, which does every sum on it: workerd's `Intl` knows a few,
+ * `Factory` among them, that its `Temporal` throws on.
  *
  * Deliberately NOT cached: it takes organiser-supplied strings at the settings
  * boundary, and caching by INPUT would let case variants of one real zone grow
@@ -27,7 +29,9 @@ export function canonicalTimeZone(timezone: string): string | null {
     const resolved = new Intl.DateTimeFormat("en-US", {
       timeZone: timezone,
     }).resolvedOptions().timeZone;
-    return /^[+-]/.test(resolved) ? null : resolved;
+    if (/^[+-]/.test(resolved)) return null;
+    Temporal.Instant.fromEpochMilliseconds(0).toZonedDateTimeISO(resolved);
+    return resolved;
   } catch {
     return null;
   }
@@ -49,15 +53,15 @@ function effectiveZone(timezone: string | null | undefined): string {
 }
 
 /**
- * The last millisecond of the calendar day `date` in `timezone`, or in UTC when
- * the runtime does not know the zone: the start of the next day less one. That
- * holds on the nights the clocks change at midnight too, when the day's last
- * hour comes twice or the next day starts at one.
+ * The last millisecond of the calendar day `date` in `timezone`, a zone the
+ * runtime knows: the start of the next day less one. That holds on the nights
+ * the clocks change at midnight too, when the day's last hour comes twice or
+ * the next day starts at one.
  */
 export function rsvpDeadlineEndsAt(date: string, timezone: string): Temporal.Instant {
   return Temporal.PlainDate.from(date)
     .add({ days: 1 })
-    .toZonedDateTime(effectiveZone(timezone))
+    .toZonedDateTime(timezone)
     .toInstant()
     .subtract({ milliseconds: 1 });
 }
@@ -120,5 +124,5 @@ export function isRsvpClosed(
   now: Temporal.Instant,
 ): boolean {
   if (!date || !isCalendarDay(date)) return false;
-  return isPast(rsvpDeadlineEndsAt(date, timezone ?? DEFAULT_RSVP_DEADLINE_TIMEZONE), now);
+  return isPast(rsvpDeadlineEndsAt(date, effectiveZone(timezone)), now);
 }

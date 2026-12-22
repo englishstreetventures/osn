@@ -56,7 +56,7 @@ The moment is the start of the next day in the zone, less a millisecond, worked 
 
 ### Zones are canonicalised on write
 
-`Intl` accepts more than "IANA identifier" — `"+05:30"`, `"utc"` and `"AUSTRALIA/sydney"` all construct. Storing those verbatim would mean a fixed-offset deadline that never applies DST (drifting an hour across a transition) and one zone spelled several ways in the column, so `canonicalTimeZone` resolves through `resolvedOptions().timeZone` and rejects anything whose resolved form is an offset. It is deliberately **not** cached — it takes organiser-supplied strings, and caching by input would let case variants of one real zone grow a map without bound. It runs on a rare owner-gated write, never on a hot path.
+`Intl` accepts more than "IANA identifier" — `"+05:30"`, `"utc"` and `"AUSTRALIA/sydney"` all construct. Storing those verbatim would mean a fixed-offset deadline that never applies DST (drifting an hour across a transition) and one zone spelled several ways in the column, so `canonicalTimeZone` resolves through `resolvedOptions().timeZone` and rejects anything whose resolved form is an offset. The resolved name must then construct in `Temporal`, which works out every deadline and event time: workerd's `Intl` knows names its `Temporal` does not. It is deliberately **not** cached — it takes organiser-supplied strings, and caching by input would let case variants of one real zone grow a map without bound. It runs on a rare owner-gated write, never on a hot path.
 
 ### Failing open
 
