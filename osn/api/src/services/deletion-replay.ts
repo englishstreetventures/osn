@@ -60,8 +60,6 @@ export const REPLAY_STEP_COST = {
   account_deletion_requested: 12,
 } as const;
 
-const DEAREST_STEP = Math.max(...Object.values(REPLAY_STEP_COST));
-
 /**
  * How long Workers Logs keep the `deletion record write failed` lines that
  * show a withdrawal whose record was lost (`wiki/compliance/backup-dr.md`).
@@ -524,8 +522,9 @@ const osnReplay = (
         for (const step of steps.slice(fromIndex)) count(step, decide(step, state, ctx.holdBefore));
         return { spent: 0, stoppedAt: null };
       }
-      if (REPLAY_STEP_COST.state + DEAREST_STEP > budgetLeft) {
-        return { spent: 0, stoppedAt: steps[fromIndex]!.key };
+      const first = steps[fromIndex]!;
+      if (REPLAY_STEP_COST.state + REPLAY_STEP_COST[first.record.kind] > budgetLeft) {
+        return { spent: 0, stoppedAt: first.key };
       }
       let spent = REPLAY_STEP_COST.state;
       let state = yield* readAccount(subject.id);

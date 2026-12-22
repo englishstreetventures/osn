@@ -1152,6 +1152,40 @@ describe("a run", () => {
     expect(dry.counts).toEqual(run.counts);
   });
 
+  it("applies in one call as many accounts' deletions as its statement budget holds", async () => {
+    const w = await world();
+    const people: string[] = [];
+    for (const handle of ["fits_one", "fits_two", "fits_three"]) {
+      // oxlint-disable-next-line no-await-in-loop -- seeding
+      const p = await runOn(w.layer, w.auth.registerProfile(`${handle}@test.com`, handle, handle));
+      people.push(p.accountId);
+    }
+    const snap = w.snapshot();
+    for (const [i, accountId] of people.entries()) {
+      // oxlint-disable-next-line no-await-in-loop -- in order
+      await w.record({
+        v: 1,
+        kind: "account_deletion_requested",
+        at: clockNow().epochMilliseconds,
+        accountId,
+        jobId: `djob_fits${i}`,
+        hardDeleteAt: toEpochSeconds(clockNow()) + 7 * 86_400,
+        deleteEverything: true,
+        choices: [],
+      });
+    }
+    const r = restore(w, snap);
+
+    const { answers } = await r.replay(snap.at);
+
+    const each = REPLAY_STEP_COST.state + REPLAY_STEP_COST.account_deletion_requested;
+    expect(3 * each).toBeLessThanOrEqual(REPLAY_STATEMENT_BUDGET);
+    expect(answers.map(({ body }) => body.counts)).toEqual([
+      counts({ account_deletion_requested: { applied: 3 } }),
+    ]);
+    expect(r.statements.length).toBeLessThanOrEqual(REPLAY_STATEMENT_BUDGET + HOLD_STATEMENTS);
+  });
+
   it("stays inside its statement budget, each step costing no more than planned", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ ok: true }));
     const w = await world();
