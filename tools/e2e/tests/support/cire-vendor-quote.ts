@@ -110,6 +110,7 @@ async function vendorEditSteps(flow: Flow, page: Page): Promise<void> {
   const gone = await flow.step("My vendors: delete it and let the toast run out", async () => {
     await remove.click();
     await expect(row(listing.name)).toHaveCount(0);
+    await couple.mouse.move(0, 0);
     const during = storedQuotes();
     const vendorId = queryOne<{ id: string }>(
       DB_FILES.cire,
