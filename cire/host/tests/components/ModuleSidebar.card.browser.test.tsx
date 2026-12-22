@@ -183,6 +183,31 @@ function ratio(el: Element): number {
   return contrastRatio(composite([ground, getComputedStyle(el).color]), ground)!;
 }
 
+function ringInside(el: HTMLElement) {
+  const at = box(el);
+  const style = getComputedStyle(el);
+  const reach = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+  expect(style.outlineStyle).not.toBe("none");
+  for (let node = el.parentElement; node && rail().contains(node); node = node.parentElement) {
+    const clip = getComputedStyle(node);
+    if (clip.overflowX === "visible" && clip.overflowY === "visible") continue;
+    const edge = box(node);
+    const name = `<${node.localName} class="${node.className}">`;
+    expect(at.left - reach, `left, ${name}`).toBeGreaterThanOrEqual(
+      edge.left + parseFloat(clip.borderLeftWidth),
+    );
+    expect(at.top - reach, `top, ${name}`).toBeGreaterThanOrEqual(
+      edge.top + parseFloat(clip.borderTopWidth),
+    );
+    expect(at.right + reach, `right, ${name}`).toBeLessThanOrEqual(
+      edge.right - parseFloat(clip.borderRightWidth),
+    );
+    expect(at.bottom + reach, `bottom, ${name}`).toBeLessThanOrEqual(
+      edge.bottom - parseFloat(clip.borderBottomWidth),
+    );
+  }
+}
+
 const words = (root: Element) =>
   [...root.querySelectorAll("*")].filter(
     (el) =>
@@ -399,26 +424,17 @@ describe("the rail's wedding card", () => {
     mount({ date: null });
     await drawn();
     const link = () => within(card()!).getByRole("link", { name: "Set a date" });
-    const ringInside = () => {
-      const at = box(link());
-      const style = getComputedStyle(link());
-      const reach = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
-      expect(style.outlineStyle).toBe("solid");
-      const clip = box(scroller());
-      expect(at.left - reach).toBeGreaterThanOrEqual(clip.left);
-      expect(at.top - reach).toBeGreaterThanOrEqual(clip.top);
-    };
     toggle().focus();
     await userEvent.tab();
     expect(document.activeElement).toBe(link());
-    ringInside();
+    ringInside(link());
     await userEvent.tab();
     expect(document.activeElement).toBe(row("Overview"));
     await collapse();
     toggle().focus();
     await userEvent.tab();
     expect(document.activeElement).toBe(link());
-    ringInside();
+    ringInside(link());
     await vi.waitFor(() => expect(tip()?.textContent).toMatch(/^Set a date/));
     await page.screenshot({ path: shot("light-undated-collapsed-focus") });
   });

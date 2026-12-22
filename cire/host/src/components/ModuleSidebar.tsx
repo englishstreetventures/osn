@@ -365,7 +365,9 @@ function RailWeddingCard(props: {
               class={`flex h-full flex-col justify-center px-3 ${props.fade ? "rail-label" : ""}`}
             >
               <Show when={props.card.date !== null}>
-                <p class="font-body text-text text-ui-sm leading-ui-snug truncate">
+                <p
+                  class={`font-body text-text text-ui-sm leading-ui-snug truncate ${link() ? "-m-1 p-1" : ""}`}
+                >
                   <Show
                     when={dated()}
                     fallback={
