@@ -1,5 +1,5 @@
 import { contrastRatio, WCAG_TEXT_MIN, WCAG_UI_MIN } from "@cire/theme";
-import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, page } from "vitest/browser";
 
@@ -208,6 +208,7 @@ const VIEWPORTS = [
 ] as const;
 const THEMES = ["light", "dark"] as const;
 
+const ARTIFACTS = "../../.vitest/attachments/run-sheet-screen";
 const shot = (name: string) => `__screenshots__/RunSheetView.browser.test.tsx/${name}.png`;
 
 const json = (body: unknown, status = 200) =>
@@ -290,9 +291,15 @@ async function photosSettled() {
   );
 }
 
-async function show(sheet: RunSheet, props: { canEdit: boolean; helper: boolean }) {
-  authFetch.mockImplementation(async (url: string) => {
-    if (url.endsWith("/run-sheet")) return json(sheet);
+interface Reader {
+  canEdit: boolean;
+  helper: boolean;
+}
+
+async function show(sheet: RunSheet, props: Reader) {
+  authFetch.mockImplementation((url: string) => {
+    if (url.endsWith("/run-sheet")) return Promise.resolve(json(sheet));
+    if (url.endsWith("/run-sheet.csv")) return new Promise(() => {});
     throw new Error(`unexpected ${url}`);
   });
   render(() => (
@@ -370,6 +377,28 @@ function expectLaidOut(width: number) {
       expect(placed, `${what}'s holders ${wide ? "beside" : "under"} its words`).toBe(true);
     }
   }
+}
+
+const READERS = [
+  { reader: "owner", sheet: OWNER, canEdit: true, helper: false, lead: /^Change times/ },
+  { reader: "helper", sheet: HELPER, canEdit: false, helper: true, lead: /^Your tasks/ },
+  { reader: "viewer", sheet: OWNER, canEdit: false, helper: false, lead: null },
+] as const;
+
+function takeAway(lead: RegExp | null) {
+  const print = screen.getByRole("button", { name: "Print" }).getBoundingClientRect();
+  const file = screen.getByRole("button", { name: /run sheet/ }).getBoundingClientRect();
+  const view = document.querySelector<HTMLElement>("[data-run-sheet]")!.getBoundingClientRect();
+  const first = lead && screen.getByText(lead).getBoundingClientRect();
+  expect(print.left).toBeGreaterThanOrEqual(view.left - 0.5);
+  expect(file.right).toBeLessThanOrEqual(view.right + 0.5);
+  expect(file.top).toBeCloseTo(print.top, 0);
+  expect(file.left - print.right).toBeCloseTo(8, 0);
+  return {
+    atStart: Math.abs(print.left - view.left) < 1,
+    atEnd: Math.abs(file.right - view.right) < 1,
+    under: first !== null && print.top >= first.bottom,
+  };
 }
 
 function expectReadable() {
@@ -515,4 +544,33 @@ describe("the run sheet, painted", () => {
       });
     }
   }
+
+  it.each(READERS)(
+    "ends the row above an $reader's day with Print and the download, on a line of their own on a phone",
+    async ({ reader, sheet, lead, ...props }) => {
+      const picture = (width: number) =>
+        page
+          .elementLocator(document.querySelector("[data-run-sheet] > div")!)
+          .screenshot({ path: `${ARTIFACTS}/row-${reader}-${width}.png` });
+      await page.viewport(390, 900);
+      await show(sheet, props);
+      expect(takeAway(lead)).toEqual({ atStart: true, atEnd: false, under: lead !== null });
+      await picture(390);
+
+      await page.viewport(1280, 900);
+      expect(takeAway(lead)).toEqual({ atStart: false, atEnd: true, under: false });
+      await picture(1280);
+
+      fireEvent.click(screen.getByRole("button", { name: "Download run sheet CSV" }));
+      await screen.findByRole("button", { name: "Exporting run sheet…" });
+      for (const view of [358, 480, 511, 512, 560, 1248]) {
+        await page.viewport(view + 32, 900);
+        const { atStart, atEnd } = takeAway(lead);
+        expect({ view, placed: view < 512 ? atStart || atEnd : atEnd }).toEqual({
+          view,
+          placed: true,
+        });
+      }
+    },
+  );
 });
