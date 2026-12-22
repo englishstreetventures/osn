@@ -28,12 +28,21 @@ import { run } from "./run";
 import { runAi } from "./runtime";
 import type { StorageFailed } from "./storage";
 
-type Method = Exclude<keyof CireAiCalls | keyof AiAccountCalls, "run">;
+type Method = keyof CireAiCalls | keyof AiAccountCalls;
+
+// WARNING: run this on Effect's default runtime, never runAi; it reports that runAi's own failed.
+const runtimeFailed = (method: Method): Promise<Refused> =>
+  Effect.runPromise(
+    Effect.logError("musubi_ai: the runtime failed").pipe(
+      Effect.annotateLogs({ method }),
+      Effect.as(UNAVAILABLE),
+    ),
+  );
 
 const answer = <A extends { readonly ok: true } | Refused>(
   env: Env,
   ctx: ExecutionContext,
-  method: Method,
+  method: Exclude<Method, "run">,
   body: (db: Db) => Effect.Effect<A, StorageFailed>,
 ): Promise<A | Refused> => {
   installWorkersTracing(ctx.tracing);
@@ -41,7 +50,7 @@ const answer = <A extends { readonly ok: true } | Refused>(
     answering(method, withDatabase(env, body)).pipe(
       Effect.withSpan(`musubi_ai.${method}`, { attributes: { product: CIRE } }),
     ),
-  ).catch(() => UNAVAILABLE);
+  ).catch(() => runtimeFailed(method));
 };
 
 /** What cire-api may call. */
@@ -49,7 +58,7 @@ export class CireAi extends WorkerEntrypoint<Env> implements CireAiCalls {
   // WARNING: keep waitUntil over the whole call; without it a caller that leaves stops the call before its cost is charged.
   run(input: RunInput) {
     installWorkersTracing(this.ctx.tracing);
-    const answered = runAi(run(this.env, input)).catch(() => UNAVAILABLE);
+    const answered = runAi(run(this.env, input)).catch(() => runtimeFailed("run"));
     this.ctx.waitUntil(answered);
     return answered;
   }
