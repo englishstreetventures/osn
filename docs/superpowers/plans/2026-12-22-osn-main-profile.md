@@ -2,7 +2,7 @@
 
 **Goal** — Each account's oldest profile is its main profile for good, no live route deletes a profile or changes which is main, and a deleted profile takes its consents, authorization codes and Cire guest links with it.
 
-**Follow-up** — once the production release that carries this has shipped both osn-api and cire-api, a second, small pull request removes the `linksProfileId` guard from cire-api (Task 3) and closes #2865.
+**Follow-up** — once the production release that carries this has shipped both osn-api and cire-api, a second, small pull request removes the `linksProfileId` guard from cire-api (Task 3) and closes #2865. It also repeats this migration's two UPDATEs in a migration of its own, tested as `osn/db/tests/main-profile-migration.test.ts` tests this one: by then no Worker serves the route that moved the mark, and the statements write nothing on an account that is right.
 
 **Spec** — `docs/superpowers/specs/2026-12-22-apps-per-profile-design.md`
 
@@ -28,7 +28,8 @@
 | `osn/db/drizzle/<stamp>_users_main_is_oldest.sql` (new) | making each account's oldest profile the main one |
 | `osn/db/tests/main-profile-migration.test.ts` (new) | proving it |
 | `osn/db/src/seed.ts` | the seeded main profile is its account's oldest |
-| `osn/api/src/services/profile.ts` | `deleteProfile` deletes consents and codes, reports what went, loses `beforeWrite`; `setDefaultProfile` goes |
+| `osn/api/src/services/profile.ts` | `deleteProfile` deletes consents and codes, reports what went, loses `beforeWrite`; `setDefaultProfile` goes; `createProfile` dates a new profile after the account's others |
+| `osn/api/src/services/auth/oidc.ts` | a consent row that goes under a sign-in is written again; `/authorize` answers when a linked profile goes before its code is written |
 | `osn/api/src/routes/profile.ts` | the refusal; the default route goes; the `deletionRecords` and `cireOrganiserRevoke` parameters go |
 | `osn/api/src/app.ts` | the call at line 374 without those two arguments |
 | `osn/api/src/routes/auth/limiters.ts`, `osn/api/src/lib/native-rate-limiters.ts`, `osn/api/src/lib/coordination/durable.ts` | `profileSetDefault` goes |
@@ -72,10 +73,15 @@
 | the write lands and Cire's consent named the profile | Cire is also sent the account-wide request, `{ osnProfileId, osnAccountId, requestId }`, for each other profile of the account | the same |
 | Cire gets the two requests of one deletion in either order | the deleted profile's links are gone, the account's others stand with no address, neither profile is signed in, another account's link and session stand | `cire/api/tests/routes/internal-revoke.test.ts` |
 | the write lands and Cire's consent named another profile, or there was none | no other profile is named to Cire | the same |
+| the profile signs in to Cire, or another profile takes the consent over, between the reads and the write | Cire is told by the consents the write deleted | `services/profile.test.ts`, and on D1 `d1/profile-delete.test.ts` |
 | the write throws and the row stands, or cannot be read | Cire is told `links: "keep"` | `services/profile.test.ts` for the outcome, `services/cire-organiser-revoke.test.ts` for the body |
 | Cire told `links: "delete"` | that profile's sessions and links go, its replies lose their signed-in mark, the account's other links keep their address | `cire/api/tests/routes/internal-revoke.test.ts`, and on D1 `cire/api/tests/db/d1-integration.test.ts` |
 | Cire told `links: "keep"` | that profile's sessions go, its links and their address stand | `cire/api/tests/routes/internal-revoke.test.ts` |
 | the osn-api of the release before asks with `linksProfileId` | another profile there means `"delete"`, the profile itself means `"keep"` | the same |
+| Cire is sent `osnAccountId` with `links` or `linksProfileId` | 400 `invalid_request`, nothing changes | `cire/api/tests/routes/internal-revoke.test.ts` |
+| a new profile, whatever the clocks say | strictly younger than every profile the account holds | `services/profile.test.ts` |
+| a consent row goes while a sign-in merges into it | it is written again, and the sign-in counts as a new link | `services/auth/oidc-consent.test.ts` |
+| a linked profile goes before `/authorize` writes its code | the account's consent is read once more: a code for the profile it names now or, with none, what an app with no consent gets | `services/auth/oidc-linked-profile-gone.test.ts`, and on D1 `d1/authorize-linked-profile-gone.test.ts` |
 | an account-wide revoke older than the delete commits after it | the account's other links still lose their address | `cire/api/tests/services/organiser-session.test.ts` |
 
 ## Not covered by the spec
@@ -101,7 +107,7 @@
 | `services/profile.test.ts` `setDefaultProfile`, all four, and the two `it.live` cases that call it (lines 424 and 451) | gone with the function; "two deletes of an account's last two profiles" stays |
 | `d1/profile-delete.test.ts` "a delete of the default landing after another profile is made the default keeps that one" | gone with the function |
 | `routes/deletion-records.test.ts` `POST /profiles/delete records the deletion it accepts`, five cases | the route accepts none. #2989 writes its own record. The replay of `profile_deleted` records stays tested |
-| `routes/cire-organiser-revoke.test.ts` `POST /profiles/delete ends that profile's cire organiser sessions`, seven cases | the replay tests (the bodies, and nothing sent on a refusal), `onWritten` outcomes in `services/profile.test.ts`, the outcome-to-body tests in `tests/services/cire-organiser-revoke.test.ts`. "Sends nothing for an account that has never signed in to cire" is no longer true: Cire hears of every deleted profile, as it does of every deleted account. The log and redaction half of the last case is held by "still signs out, and logs an error without the secret or any id, when cire refuses" and "does not ask again when cire answers 401" |
+| `routes/cire-organiser-revoke.test.ts` `POST /profiles/delete ends that profile's cire organiser sessions`, seven cases | the replay tests (the bodies, and nothing sent on a refusal), `onWritten` outcomes in `services/profile.test.ts`, the outcome-to-body tests in `tests/services/cire-organiser-revoke.test.ts`. "Sends nothing for an account that has never signed in to cire" is no longer true: Cire hears of every deleted profile, as it does of every deleted account. The log and redaction half of the last case is held by "logs each request cire refuses, without the secret or any id" in `tests/services/cire-organiser-revoke.test.ts` |
 | `App.profiles.browser.test.tsx` "asks before deleting…", "will not close the confirmation…", "keeps the profile it names…", "deletes nothing when…", "keeps the row and the sheet…", "holds Delete while a profile switch runs", and "offers no Delete" in its two cases | gone with the button; a new case finds no Delete on any row. "Lists every profile, marks the one in use…" and "falls back to the token's profile…" stay and lose their Delete lines; "shoots the shell, Settings' profiles and both sheets" loses the delete sheet |
 | `internal-revoke.test.ts` "moves the profile's guest links…" | the delete, keep and `linksProfileId` cases. Its three `linksProfileId` body refusals stay until the follow-up; one refusal of an unknown `links` value joins them |
 | `cire/api/tests/services/organiser-session.test.ts` "a revoke that names the profile its guest links go to", nine blocks | its first case becomes "deletes that profile's links, ends its sessions alone, touches no other link, and refuses a sign-in that began before it". "Still clears the account's addresses for an older request…" becomes the older account-wide revoke against another profile's link. "Ends the sessions alone when the links stay…" and "clears the addresses for an older request after one that left the links alone" stay, with `links: "keep"`. The five about the profile that takes the links go: nothing takes them |
@@ -132,7 +138,7 @@ Tests that change with a removed limiter, metric or parameter, and are not delet
 **Files** — `osn/api/src/services/profile.ts`, `osn/api/src/routes/profile.ts`, `osn/api/src/app.ts`, the three limiter files, `attrs.ts`, and the tests in the table above.
 
 **Consumes** — Task 1's rule.
-**Produces** — `deleteProfile(accountId, profileId, onWritten?)`, with `onWritten: (written: { outcome: "deleted" | "unknown"; consentsOf: readonly string[]; otherProfileIds: readonly string[] }) => Effect<void, never, Db>`. `consentsOf` holds the client ids of the consents that named the profile, `otherProfileIds` the account's other profiles, both read before the write. `createProfileRoutes(authConfig, dbLayer, loggerLayer, rateLimiters, clientIpConfig, runtime)`.
+**Produces** — `deleteProfile(accountId, profileId, onWritten?)`, with `onWritten: (written: { outcome: "deleted" | "unknown"; consentsOf: readonly string[]; otherProfileIds: readonly string[] }) => Effect<void, never, Db>`. `consentsOf` holds the client ids of the consents that named the profile, as the write's `RETURNING` answers them or, when the write fails, as read before it; `otherProfileIds` the account's other profiles, read before the write. `createProfileRoutes(authConfig, dbLayer, loggerLayer, rateLimiters, clientIpConfig, runtime)`.
 
 - [ ] Write the D1 test in `d1/profile-delete.test.ts`: an account with two profiles, each named by a consent for its own client and by an authorization code. Delete the second. It succeeds; its `users` row, its consent and its code are gone; the first profile's consent and code stand.
 - [ ] Write the service tests: the organisation-owner refusal leaves the consent and code; `onWritten` gets `"deleted"` when the batch throws after the row is gone, and `"unknown"` when the row stands or cannot be read, and each time the client ids whose consent named the profile and the account's other profile ids. The three faults are in the deleted `cire-organiser-revoke.test.ts` cases: move their triggers and the held query.
@@ -158,7 +164,7 @@ The replay route compiles against the new `onWritten` in this task and passes `o
 - [ ] Write the osn-api tests. In `deletion-replay.test.ts`: a replayed deletion sends `{ osnProfileId, links: "delete", requestId }`, for an account with no Cire consent too; one whose profile the Cire consent named also sends `{ osnProfileId, osnAccountId, requestId }` for each other profile, and none when the consent named another app's client; a refused one sends nothing; a record that names the main profile deletes it and leaves the oldest other profile main; two deletions of one account, the first taking the Cire consent, each send their `"delete"`. In `tests/services/cire-organiser-revoke.test.ts` (new): `"deleted"` sends `"delete"`, `"unknown"` sends `"keep"`, and the other profiles are named in both when Cire's client is in `consentsOf`; with the back-channel unconfigured it warns and sends nothing.
 - [ ] Run them: they fail. Commit the tests.
 - [ ] In Cire, move `viaLinkRepliesWhere` and `clearViaLinkFor` from `account-link.ts` to `linked-account-email.ts` and fix the imports in `account-link.ts` and `account-erasure.ts`. `revokeAllForProfile(osnProfileId, osnAccountId?, requestId?, links?)` with `links: "delete" | "keep"`: either one leaves every address alone; `"delete"` clears the marks and then deletes the links by `osn_profile_id` in the same batch, whatever the mark row says, since a deleted id never comes back. Delete `moveLinksStatement`, `ID_TOKEN_SECONDS` and the `when` parameter of `clearLinkedAccountEmailsStatement`. The route turns a `linksProfileId` into `links`, under `// DEFER: bounded until englishstreetventures/osn#2865 lands.`
-- [ ] In osn-api, `revokeCireSessionsOfProfile(config, accountId, profileId, written, trigger)` sends one request for the profile, and one for each of `otherProfileIds` when `consentsOf` holds Cire's client id, with the account id and no `links`, as `revokeCireOrganiserSessions` sends it. It reads no database. Set `REPLAY_STEP_COST.profile_deleted` to 14 and correct the comment above it; the early stop in `apply` compares against the dearest step, now this one.
+- [ ] In osn-api, `revokeCireSessionsOfProfile(config, accountId, profileId, written, trigger)` sends one request for the profile, and one for each of `otherProfileIds` when `consentsOf` holds Cire's client id, with the account id and no `links`, as `revokeCireOrganiserSessions` sends it. It reads no database. Set `REPLAY_STEP_COST.profile_deleted` to 14 and correct the comment above it; the early stop in `apply` compares against the account's read and the cost of the step it starts with.
 - [ ] Run them: they pass. Commit.
 
 **Check** — `bun run --cwd cire/api test`, `bun run --cwd cire/api test:d1`, `bun run --cwd cire/api test:mutation --changed`, `bun run --cwd osn/api test:run` and `bun run typecheck` pass; `git grep -nw linksProfileId -- '*.ts'` finds only the guard and its tests.
@@ -211,7 +217,9 @@ The replay route compiles against the new `onWritten` in this task and passes `o
 - `wiki/cire/cire-auth.md` lines 139 and 153.
 - `wiki/compliance/backup-dr.md` lines 117 and 134; `wiki/compliance/data-map.md` line 86: what is sent for a deleted profile, that it is sent whether or not the account has used Cire, and the ids of the other profiles when Cire's consent goes.
 - `wiki/compliance/retention.md` line 82 and `wiki/cire/cire-guest-comms.md` line 156: a deleted profile's links are deleted, not moved.
-- `wiki/osn/account-deletion.md` lines 296 to 299; `wiki/osn/osn-core.md` line 82; `wiki/musubi/social.md` line 236.
+- `wiki/compliance/access-control.md` line 46 and `wiki/shared/infrastructure-as-code.md` line 434: what the revoke secret can do.
+- `wiki/osn/oidc-provider.md`: the consent written again, and the linked profile that goes before its code.
+- `wiki/osn/account-deletion.md` lines 296 to 299; `wiki/osn/osn-core.md` line 82; `wiki/musubi/social.md` lines 51, 236 and 420.
 
 ## Observability
 
