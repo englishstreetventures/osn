@@ -436,6 +436,15 @@ back), asserts against that, and also asserts the computed `scrollbar-gutter`,
 the only evidence left where the gutter takes no width. `rootGutter` in
 `AnimatedModal.browser.test.tsx` is the worked example.
 
+**A test at an exact container width sizes the element, not the window.** With
+the gutter, a window 544px wide leaves a run sheet inset by 32px at 512px on a
+Mac and 497px in CI, so a check at a 512px container breakpoint passes on one
+and fails on the other. Set the width on the element that carries `@container`,
+as `RunSheetView.browser.test.tsx` does, and run a new geometry test once under
+the wrapper below before pushing it.
+
+*Measured 2026-12-22 — `RunSheetView.browser.test.tsx` with the window sized instead: 15 of 15 cases pass on a Mac's overlay scrollbars, 1 of 15 fails under the wrapper below, with the error CI gave; with the element sized, 15 of 15 pass under both*
+
 **Nothing paints in the root's gutter.** A `position: fixed` box, a
 `showModal()` dialog and its `::backdrop`, and the root's own background all
 stop at it: Chromium draws the reserved gutter as an empty scrollbar track.

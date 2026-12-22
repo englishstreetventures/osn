@@ -563,8 +563,9 @@ describe("the run sheet, painted", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "Download run sheet CSV" }));
       await screen.findByRole("button", { name: "Exporting run sheet…" });
+      const sheetBox = document.querySelector<HTMLElement>("[data-run-sheet]")!;
       for (const view of [358, 480, 511, 512, 560, 1248]) {
-        await page.viewport(view + 32, 900);
+        sheetBox.style.width = `${view}px`;
         const { atStart, atEnd } = takeAway(lead);
         const alone = lead === null;
         expect({
