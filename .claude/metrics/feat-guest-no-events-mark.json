@@ -1,11 +1,11 @@
 {
   "schema_version": 4,
   "pr": {
-    "number": null,
+    "number": 3037,
     "branch": "feat/guest-no-events-mark",
     "base_sha": "aa4d00ad39fb86b12ca8b2555ef03ef3a2736ab2",
-    "head_sha": "cf1ff45b46c828d5b8ae910c9d18b67ad1b76192",
-    "generated_at": "2026-12-22T14:54:40.368Z",
+    "head_sha": "59214afb6635308ad0b95c96477ec986aa059582",
+    "generated_at": "2026-12-22T15:14:16.497Z",
     "merged_at": null,
     "phase": "at-open"
   },
@@ -25,22 +25,34 @@
   "window": {
     "sessions": 1,
     "first_ts": "2026-12-22T13:32:27.534Z",
-    "last_ts": "2026-12-22T14:54:34.667Z",
-    "span_seconds": 4927,
-    "active_seconds": 4927,
+    "last_ts": "2026-12-22T15:14:08.670Z",
+    "span_seconds": 6101,
+    "active_seconds": 5758,
     "compactions": 1
   },
   "spend": {
-    "usd_equivalent": 17.3096919,
+    "usd_equivalent": 19.841834650000003,
     "tokens": {
-      "input": 350,
-      "output": 212512,
-      "thinking": 75868,
-      "cache_write_5m": 1645990,
+      "input": 402,
+      "output": 239035,
+      "thinking": 81315,
+      "cache_write_5m": 1953864,
       "cache_write_1h": 0,
-      "cache_read": 39344358
+      "cache_read": 43482717
     },
     "by_model": {
+      "claude-haiku-5-5": {
+        "tokens": {
+          "input": 14,
+          "output": 6006,
+          "thinking": 1952,
+          "cache_write_5m": 43608,
+          "cache_write_1h": 0,
+          "cache_read": 188455
+        },
+        "usd_equivalent": 0.01033995,
+        "messages": 7
+      },
       "claude-sonnet-5-6": {
         "tokens": {
           "input": 124,
@@ -55,15 +67,15 @@
       },
       "claude-opus-5-6": {
         "tokens": {
-          "input": 226,
-          "output": 136643,
-          "thinking": 36817,
-          "cache_write_5m": 1332425,
+          "input": 264,
+          "output": 157160,
+          "thinking": 40312,
+          "cache_write_5m": 1596691,
           "cache_write_1h": 0,
-          "cache_read": 24365166
+          "cache_read": 28315070
         },
-        "usd_equivalent": 14.268922199999997,
-        "messages": 105
+        "usd_equivalent": 16.790724999999995,
+        "messages": 123
       }
     },
     "by_actor": {
@@ -81,19 +93,20 @@
       },
       "subagent": {
         "tokens": {
-          "input": 350,
-          "output": 212512,
-          "thinking": 75868,
-          "cache_write_5m": 1645990,
+          "input": 402,
+          "output": 239035,
+          "thinking": 81315,
+          "cache_write_5m": 1953864,
           "cache_write_1h": 0,
-          "cache_read": 39344358
+          "cache_read": 43482717
         },
-        "usd_equivalent": 17.3096919,
-        "messages": 166
+        "usd_equivalent": 19.841834650000003,
+        "messages": 191
       }
     },
     "effort": {
-      "high": 166
+      "low": 7,
+      "high": 184
     },
     "unpriced_models": []
   },
@@ -102,7 +115,7 @@
       "generated": 1,
       "test": 6,
       "docs": 3,
-      "config": 0,
+      "config": 1,
       "source": 5
     },
     "loc": {
@@ -119,7 +132,7 @@
         "deleted": 9
       },
       "config": {
-        "added": 0,
+        "added": 189,
         "deleted": 0
       },
       "source": {
@@ -133,7 +146,7 @@
       "tools/e2e"
     ],
     "touches_migration": false,
-    "commits": 8
+    "commits": 9
   },
   "interaction": {
     "user_turns": 0,
@@ -141,12 +154,12 @@
     "tokens_before_first_edit": null,
     "sessions_with_observed_edit": 0,
     "tool_calls": {
-      "Bash": 227,
+      "Bash": 254,
       "Read": 61,
       "Skill": 7,
+      "SubagentHandback": 4,
       "TaskStop": 2,
       "SendMessage": 2,
-      "SubagentHandback": 2,
       "ToolSearch": 1,
       "Agent": 1
     },
@@ -168,11 +181,11 @@
     },
     "requests": {
       "main": 0,
-      "subagent": 166,
-      "with_tools": 166,
-      "with_one_tool": 97,
-      "context_median": 262905,
-      "context_p90": 332250
+      "subagent": 191,
+      "with_tools": 191,
+      "with_one_tool": 118,
+      "context_median": 245333,
+      "context_p90": 328759
     }
   },
   "review": {
