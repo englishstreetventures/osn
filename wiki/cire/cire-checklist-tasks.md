@@ -629,7 +629,7 @@ answer's list goes into the cache through `setFreshTasks`, so a list read
 already in flight is discarded. Every close — Escape and the backdrop included,
 even mid-apply — clears the dialog's open state; an apply that fails after the
 dialog closed says so in a toast. `SettingsPanel` marks the tasks cache stale
-after a save that moved the wedding month, and `scheduleChanged`
+after a save that sent the wedding month, whether or not it moved, and `scheduleChanged`
 (`schedule-changed.ts`) does after a schedule change; either makes the preview
 read again too.
 

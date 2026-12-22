@@ -98,7 +98,6 @@ export default function SettingsPanel(props: SettingsPanelProps) {
   const [rsvpDeadline, setRsvpDeadline] = createSignal("");
   const [rsvpDeadlineTimezone, setRsvpDeadlineTimezone] = createSignal<string | null>(null);
   const [seededRsvpDeadline, setSeededRsvpDeadline] = createSignal("");
-  let seededMonth: string | null = null;
   // DEFER: answeredDate is kept for legacyDate until englishstreetventures/osn#2979 lands.
   let answeredDate: string | null = null;
 
@@ -111,8 +110,7 @@ export default function SettingsPanel(props: SettingsPanelProps) {
   function seed(profile: WeddingProfile) {
     setDisplayName(profile.displayName);
     setSlug(profile.slug);
-    seededMonth = monthOf(profile);
-    setWeddingMonth(seededMonth);
+    setWeddingMonth(monthOf(profile));
     answeredDate = profile.weddingDate;
     setGuestCount(profile.guestCountEstimate === null ? "" : String(profile.guestCountEstimate));
     setCurrency(profile.currency);
@@ -254,7 +252,7 @@ export default function SettingsPanel(props: SettingsPanelProps) {
       }
       const body = (await res.json()) as { wedding: WeddingProfile };
       setFreshSettings(props.weddingId, body.wedding);
-      if (monthOf(body.wedding) !== seededMonth) invalidateTasks(props.weddingId);
+      if ("weddingMonth" in built.body) invalidateTasks(props.weddingId);
       const registry = peekCachedRegistry(props.weddingId);
       if (registry && registry.currency !== body.wedding.currency) {
         invalidateRegistry(props.weddingId);
@@ -281,7 +279,7 @@ export default function SettingsPanel(props: SettingsPanelProps) {
     <div class={PANEL_CLASS}>
       <SectionIntro
         title="Wedding profile"
-        description="The facts that drive your planning tools — the month and roughly how many guests, in the currency you think in. Where each event happens is set per event on the Events tab, so celebrations across cities or countries just work. Guests only ever see the name, the invite link, the RSVP-by date and, in the registry, the currency; the rest is yours alone."
+        description="The facts that drive your planning tools — the month and roughly how many guests, in the currency you think in. Where each event happens is set per event on the Events tab, so celebrations across cities or countries just work. Guests only ever see the name, the invite link, the RSVP-by date and, in the registry, the currency; the rest is for you and your co-hosts."
       />
 
       <Show when={loadError()}>

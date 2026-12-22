@@ -36,12 +36,7 @@ import {
   settingsAccessor,
   settingsFailedAccessor,
 } from "../../src/lib/settings-store";
-import {
-  __resetTasksCache,
-  hasCachedTasks,
-  setCachedTasks,
-  setFreshTasks,
-} from "../../src/lib/tasks-store";
+import { __resetTasksCache, hasCachedTasks, setCachedTasks } from "../../src/lib/tasks-store";
 import {
   authFetchMock,
   redirectSpy,
@@ -136,7 +131,11 @@ describe("SettingsPanel", () => {
     expect(monthSelect()).toHaveAccessibleDescription(
       "Leave this as not decided if you haven't chosen yet. If you have ceremonies in different months, choose the first one your checklist should count to.",
     );
-    expect(screen.getByText(/the month and roughly how many guests/)).toBeTruthy();
+    expect(
+      screen.getByText(
+        /the month and roughly how many guests.+the currency; the rest is for you and your co-hosts\.$/,
+      ),
+    ).toBeTruthy();
     expect(screen.getByDisplayValue("120")).toBeTruthy();
   });
 
@@ -771,40 +770,39 @@ describe("SettingsPanel", () => {
   describe("the checklist's due dates", () => {
     afterEach(() => __resetTasksCache());
 
-    async function saveAnswering(saved: unknown, loaded: unknown = PROFILE) {
+    async function saveAnswering(saved: unknown) {
       setCachedTasks("wed_1", []);
-      await openAsOwner(loaded);
+      await openAsOwner(PROFILE);
       await saveAnswered(saved);
     }
 
-    it("are read again after a save that moves the wedding month", async () => {
-      await saveAnswering({ ...PROFILE, weddingMonth: "2027-04", weddingDate: "2027-04-01" });
+    it.each([
+      ["moves the month", { ...PROFILE, weddingMonth: "2027-04", weddingDate: "2027-04-01" }],
+      ["takes the month away", EMPTY_PROFILE],
+      ["leaves the month where it was", { ...PROFILE, displayName: "Aisha & Benjamin" }],
+    ])("are read again after an owner's save that %s", async (_name, saved) => {
+      await saveAnswering(saved);
       expect(hasCachedTasks("wed_1")).toBe(false);
     });
 
-    it("are read again after a save that takes the month away", async () => {
-      await saveAnswering(EMPTY_PROFILE);
-      expect(hasCachedTasks("wed_1")).toBe(false);
-    });
-
-    it("are read again when a second save moves the month back", async () => {
-      await saveAnswering({ ...PROFILE, weddingMonth: "2027-09", weddingDate: "2027-09-01" });
-      expect(hasCachedTasks("wed_1")).toBe(false);
-
-      setFreshTasks("wed_1", []);
-      expect(hasCachedTasks("wed_1")).toBe(true);
-      choose(monthSelect(), "03");
-      await saveAnswered(PROFILE);
-      expect(hasCachedTasks("wed_1")).toBe(false);
-    });
-
-    it("are kept after a save that leaves the month where it was", async () => {
-      await saveAnswering({ ...PROFILE, displayName: "Aisha & Benjamin" });
-      expect(hasCachedTasks("wed_1")).toBe(true);
-    });
-
-    it("are kept when a newer API answers the save with the same month, on its 1st", async () => {
-      await saveAnswering(PROFILE, OLD_API_PROFILE);
+    it("are kept after an editor's save, which sends no month", async () => {
+      setCachedTasks("wed_1", []);
+      authFetchMock.mockResolvedValueOnce(json({ wedding: PROFILE }));
+      render(() => (
+        <SettingsPanel
+          exportPage={EXPORT_PAGE}
+          weddingId="wed_1"
+          tier="gold"
+          canManage={false}
+          canEditRsvpDeadline
+        />
+      ));
+      await screen.findByDisplayValue("Aisha & Ben");
+      authFetchMock.mockResolvedValueOnce(
+        json({ wedding: { ...PROFILE, weddingMonth: "2027-04", weddingDate: "2027-04-01" } }),
+      );
+      fireEvent.click(screen.getByText("Save RSVP-by date"));
+      await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Settings saved"));
       expect(hasCachedTasks("wed_1")).toBe(true);
     });
   });
