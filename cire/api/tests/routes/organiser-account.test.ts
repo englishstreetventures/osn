@@ -601,6 +601,7 @@ describe("a host's removal of their Cire data: the holder of a payout account", 
       unsettledWeddings: [],
       cleanUp: "not_run",
       finished: false,
+      doneAt: expect.any(Number),
     });
     expect(sessionsOf(h.db, P)).toBe(1);
     expect(sessionsOf(h.db, O)).toBe(1);
@@ -629,6 +630,7 @@ describe("a host's removal of their Cire data: the holder of a payout account", 
       unsettledWeddings: [],
       cleanUp: "not_run",
       finished: false,
+      doneAt: expect.any(Number),
     });
 
     const noneStore = memoryDeletionRecordStore();
@@ -748,6 +750,7 @@ describe("a host's removal of their Cire data: the holder of a payout account", 
       unsettledWeddings: [],
       cleanUp: "done",
       finished: true,
+      doneAt: expect.any(Number),
     });
   });
 
@@ -1171,6 +1174,7 @@ describe("a host's removal of their Cire data: the deletion record", () => {
         unsettledWeddings: [],
         cleanUp: "done",
         finished: true,
+        doneAt: expect.any(Number),
       },
     });
     expect(JSON.stringify(store.records())).not.toContain(O);
@@ -1205,6 +1209,7 @@ describe("a host's removal of their Cire data: the deletion record", () => {
       unsettledWeddings: [],
       cleanUp: "unsettled",
       finished: false,
+      doneAt: expect.any(Number),
     });
   });
 
@@ -1231,6 +1236,7 @@ describe("a host's removal of their Cire data: the deletion record", () => {
       unsettledWeddings: [],
       cleanUp: "done",
       finished: false,
+      doneAt: expect.any(Number),
     });
   });
 

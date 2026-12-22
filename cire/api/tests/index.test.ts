@@ -1196,7 +1196,7 @@ describe("D1 session routing at the entry points", () => {
     expect(sweep).toHaveLength(1);
   }, 30_000);
 
-  it("gives the wedding purge a session of its own, and skips it alone while sweep/stop stands or a deployed tier binds no bucket", async () => {
+  it("gives the wedding purge a session of its own, and skips it, but no other sweep, while sweep/stop stands or a deployed tier binds no bucket", async () => {
     const purgeQueries = (probe: Awaited<ReturnType<typeof runCron>>["probe"]) =>
       probe.sessionQueries.filter((queries) => queries.some((q) => /deleted_at" <= \?/.test(q)));
     const { probe, opened } = await runCron();
@@ -1709,6 +1709,56 @@ describe("D1 session routing at the entry points", () => {
 
     expect(sent).toEqual([["owner@example.test"]]);
   }, 30_000);
+
+  it("sends no RSVP digest while sweep/stop stands or a deployed tier binds no bucket, and sends it once the stop is gone", async () => {
+    const id = "wed_cron_digest";
+    const d1 = drizzle(DB);
+    for (const statement of fullWeddingStatements(id, { owner: "usr_cron_digest" })) {
+      // oxlint-disable-next-line no-await-in-loop -- in order
+      await d1.run(statement);
+    }
+    const mailed: unknown[] = [];
+    const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(((
+      input: string | URL | Request,
+      init?: RequestInit,
+    ) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url === "https://osn.example.test/internal/accounts/emails") {
+        return Promise.resolve(
+          Response.json({
+            emails: [{ profile_id: "usr_cron_digest", email: "digest@example.test" }],
+          }),
+        );
+      }
+      if (url.startsWith("https://api.resend.com/")) {
+        const body = JSON.parse(String(init?.body)) as unknown;
+        for (const email of [body].flat() as { to: unknown }[]) mailed.push(email.to);
+        return Promise.resolve(Response.json({ data: [{ id: "email_test" }] }));
+      }
+      return Promise.reject(new Error(`unexpected fetch ${url}`));
+    }) as typeof fetch);
+    const mail = { RESEND_API_KEY: "re_test", ...(await osnArc()) };
+    const stopped = memoryDeletionRecordBucket();
+    await stopped.put(SWEEP_STOP_KEY, "restore");
+    try {
+      for (const bucket of [stopped, undefined]) {
+        // oxlint-disable-next-line no-await-in-loop -- one run at a time
+        const logs = await captureLogs(() => runCron({ ...mail, DELETION_RECORDS: bucket }));
+        expect(logs).toContain("rsvp digest paused by the restore stop");
+        expect(mailed).toEqual([]);
+      }
+      await captureLogs(() => runCron(mail));
+      expect(mailed).toEqual([["digest@example.test"]]);
+    } finally {
+      fetchSpy.mockRestore();
+      await DB.batch([
+        DB.prepare("DELETE FROM weddings WHERE id = ?").bind(id),
+        DB.prepare("DELETE FROM platform_sales WHERE id = ?").bind(`sale_${id}`),
+        DB.prepare("DELETE FROM unlock_codes WHERE id = ?").bind(`ulc_${id}`),
+        DB.prepare("DELETE FROM directory_vendors WHERE id = ?").bind(`dv_${id}`),
+      ]);
+    }
+  });
 
   it.each([
     ["osn-api's ARC settings but no Resend key", {}, true],

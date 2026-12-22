@@ -129,6 +129,8 @@ function lookupOf(addresses: Record<string, string>) {
   return { lookup, calls };
 }
 
+const NO_RESTORE = { bucket: undefined, deployed: false };
+
 async function run(
   db: TestDb,
   layer: Layer.Layer<EmailService>,
@@ -141,7 +143,13 @@ async function run(
 ): Promise<RsvpDigestResult> {
   return Effect.runPromise(
     rsvpDigestService
-      .sendDailyDigests({ now: opts.now ?? NOW, organiserOrigin: ORIGIN, lookup, ...opts })
+      .sendDailyDigests({
+        now: opts.now ?? NOW,
+        organiserOrigin: ORIGIN,
+        lookup,
+        restoreStop: NO_RESTORE,
+        ...opts,
+      })
       .pipe(Effect.provideService(DbService, db), Effect.provide(layer)),
   );
 }
@@ -508,7 +516,12 @@ describe("rsvpDigestService.sendDailyDigests", () => {
     db.run(sql`DROP TABLE rsvp_changes`);
     const error = await Effect.runPromise(
       rsvpDigestService
-        .sendDailyDigests({ now: NOW, organiserOrigin: ORIGIN, lookup: lookupOf(ADDRESSES).lookup })
+        .sendDailyDigests({
+          now: NOW,
+          organiserOrigin: ORIGIN,
+          lookup: lookupOf(ADDRESSES).lookup,
+          restoreStop: NO_RESTORE,
+        })
         .pipe(Effect.flip, Effect.provideService(DbService, db), Effect.provide(transport().layer)),
     );
     expect(error._tag).toBe("RsvpDigestError");
@@ -536,6 +549,7 @@ describe("rsvpDigestService.sendDailyDigests", () => {
           now: NOW,
           organiserOrigin: `${ORIGIN}/`,
           lookup: lookupOf({ [OWNER]: ADDRESSES[OWNER]! }).lookup,
+          restoreStop: NO_RESTORE,
         })
         .pipe(Effect.provideService(DbService, db), Effect.provide(layer)),
     );

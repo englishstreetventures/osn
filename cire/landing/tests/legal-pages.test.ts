@@ -258,6 +258,12 @@ describe("legal pages", () => {
     }
   });
 
+  it("the hosts' notice says a daily summary turned off is noted for 31 days, against a restore", () => {
+    expect(flat(hosts)).toContain(
+      "restore copies for up to 30 days. When you turn off the daily RSVP summary, we also keep a note of it for 31 days in a separate store, with the wedding, your profile&rsquo;s identifier and the time, so that if we ever restore our database to an earlier point we can turn it off again.",
+    );
+  });
+
   it("the terms say their date changes and a change that matters is emailed", () => {
     const changes = section(terms, "Changes to these terms");
     expect(changes).toMatch(/The &ldquo;last updated&rdquo; date above changes when we do/);

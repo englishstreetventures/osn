@@ -5,6 +5,7 @@ import {
   families,
   guestAccountLinks,
   guests,
+  hostRsvpNotices,
   organiserSessions,
   sessions,
   weddingHosts,
@@ -218,6 +219,7 @@ beforeEach(async () => {
     "wedding_replay_holds",
     "organiser_sessions",
     "sessions",
+    "host_rsvp_notices",
     "guest_account_links",
     "email_suppressions",
     "guests",
@@ -688,6 +690,157 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
         `${mailboxKey(await hashGuestEmail(W_UNSUB, ACCT))} -`,
       ].toSorted(),
     );
+  });
+
+  it("replays an erasure, a digest stop and guests' unlinks that fill the call, inside its statements, and leaves what was made after each", async () => {
+    const since = (Math.floor(Date.now() / S) - 7_200) * S;
+    const restoredAt = since + HOUR;
+    const run = since + 90 * MIN;
+    const at = (minutes: number): number => since + minutes * MIN;
+    const LATER = new Date(since - 10 * S);
+    const ACC_LINKED = "acc_linked_seed9";
+    const HOST = "usr_host_seed9";
+    const linked = Array.from({ length: 9 }, (_, i) => `gst_linked${i}_seed9`);
+    const relinked = linked[8]!;
+
+    await db.insert(weddings).values(
+      [W_SHARED, W_KEPT, W_GUESTS].map((id) => ({
+        id,
+        slug: `slug-${id}`,
+        displayName: `Wedding ${id}`,
+        createdAt: SEEDED,
+        updatedAt: SEEDED,
+      })),
+    );
+    await db
+      .insert(weddingHosts)
+      .values([
+        ownerSeat(W_SHARED, P, SEEDED),
+        ownerSeat(W_SHARED, Q, SEEDED),
+        ownerSeat(W_KEPT, P, LATER),
+        ownerSeat(W_GUESTS, Q, SEEDED),
+        ownerSeat(W_GUESTS, HOST, SEEDED),
+      ]);
+    await db.insert(families).values(
+      linked.map((guestId) => ({
+        id: `fam_${guestId}`,
+        weddingId: W_GUESTS,
+        publicId: `CODE-${guestId.toUpperCase()}`,
+        familyName: "Family",
+        createdAt: SEEDED,
+        updatedAt: SEEDED,
+      })),
+    );
+    await db.insert(guests).values(
+      linked.map((guestId) => ({
+        id: guestId,
+        familyId: `fam_${guestId}`,
+        firstName: "Ada",
+        createdAt: SEEDED,
+        updatedAt: SEEDED,
+      })),
+    );
+    for (const guestId of linked) {
+      const linkedAt = guestId === relinked ? new Date(since - 28 * S) : SEEDED;
+      // oxlint-disable-next-line no-await-in-loop -- one link at a time
+      await db.insert(guestAccountLinks).values({
+        id: `gal_${guestId}`,
+        guestId,
+        familyId: `fam_${guestId}`,
+        weddingId: W_GUESTS,
+        osnAccountId: ACC_LINKED,
+        osnProfileId: "usr_linked_seed9",
+        linkedAt,
+        updatedAt: linkedAt,
+      });
+    }
+
+    await writeRecords([
+      {
+        v: 1,
+        kind: "organiser_data_removed",
+        at: since - 50 * S,
+        accountId: ACCOUNT,
+        profileIds: [P],
+        deleteEverything: false,
+        deleteActions: [],
+        outcome: outcome({
+          removedSeats: [W_SHARED, W_KEPT].map((weddingId) => ({ weddingId, profileId: P })),
+          cleanUp: "done",
+          finished: true,
+          doneAt: since - 40 * S,
+        }),
+      },
+      {
+        v: 1,
+        kind: "guest_unlinked",
+        at: since - 30 * S + 789,
+        weddingId: W_GUESTS,
+        guestId: relinked,
+        osnAccountId: ACC_LINKED,
+      },
+      { v: 1, kind: "rsvp_digest_stopped", at: at(10), weddingId: W_GUESTS, profileId: HOST },
+      ...linked.slice(0, 8).map((guestId, i): DeletionRecord => ({
+        v: 1,
+        kind: "guest_unlinked",
+        at: at(20 + i),
+        weddingId: W_GUESTS,
+        guestId,
+        osnAccountId: ACC_LINKED,
+      })),
+    ]);
+    await bucket.put(SWEEP_STOP_KEY, "restore");
+    expect(
+      REPLAY_ERASURE_COST.removeSeats +
+        REPLAY_ERASURE_COST.cleanUp.host +
+        REPLAY_ERASURE_COST.clearDeleters +
+        REPLAY_ERASURE_COST.endSessions +
+        CIRE_REPLAY_COST.digestStop +
+        linked.length * CIRE_REPLAY_COST.unlink,
+    ).toBe(CIRE_REPLAY_STATEMENT_BUDGET);
+
+    const body = { since, restoredAt, run, dryRun: true };
+    const counts = {
+      organiser_data_removed: { applied: 1, unchanged: 0, refused: 0, needs_operator: 0 },
+      rsvp_digest_stopped: { applied: 1, unchanged: 0, refused: 0, needs_operator: 0 },
+      guest_unlinked: { applied: 8, unchanged: 1, refused: 0, needs_operator: 0 },
+    };
+    const before = await rowsBesideHolds();
+    const dry = await replay(body);
+    expect(dry.status).toBe(200);
+    expect(dry.body).toMatchObject({ done: true, records: 11, counts });
+    expect(dry.statements).toBeLessThanOrEqual(CALL_LIMIT);
+    expect(await rowsBesideHolds()).toEqual(before);
+
+    const live = await replay({ ...body, dryRun: false });
+    expect(live.status).toBe(200);
+    expect(live.body).toMatchObject({ done: true, cursor: null, operatorList: 0, counts });
+    expect(live.statements).toBeGreaterThan(CIRE_REPLAY_STATEMENT_BUDGET);
+    expect(live.statements).toBeLessThanOrEqual(CALL_LIMIT);
+
+    expect(await seatsOf(W_SHARED)).toEqual([Q]);
+    expect(await seatsOf(W_KEPT)).toEqual([P]);
+    expect(await db.select({ id: guestAccountLinks.id }).from(guestAccountLinks)).toEqual([
+      { id: `gal_${relinked}` },
+    ]);
+    expect(
+      await db
+        .select({
+          profile: hostRsvpNotices.osnProfileId,
+          enabled: hostRsvpNotices.digestEnabled,
+          updatedAt: hostRsvpNotices.updatedAt,
+        })
+        .from(hostRsvpNotices),
+    ).toEqual([{ profile: HOST, enabled: false, updatedAt: new Date(at(10)) }]);
+
+    const again = await replay({ ...body, run: run + MIN, dryRun: false });
+    expect(again.body).toMatchObject({
+      done: true,
+      counts: {
+        rsvp_digest_stopped: { applied: 0, unchanged: 1 },
+        guest_unlinked: { applied: 0, unchanged: 9 },
+      },
+    });
   });
 
   it("reads a window at the cap and stops inside the call's statements", async () => {

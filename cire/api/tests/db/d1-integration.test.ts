@@ -5958,6 +5958,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
                 answered: true,
                 emails: new Map(ids.map((id) => [id, `${id}@example.test`])),
               }),
+              restoreStop: { bucket: undefined, deployed: false },
             })
             .pipe(Effect.provideService(DbService, db), Effect.provide(layer)),
         );

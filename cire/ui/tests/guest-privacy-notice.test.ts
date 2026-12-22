@@ -246,6 +246,11 @@ describe("guest privacy notice", () => {
     );
     expect(body).toMatch(
       phrase(
+        "whatever you do next. When you remove the link to your Musubi account, we also keep a note of it there for 31 days, with the wedding, your place on the guest list, that account and the time, so that a restore cannot bring the link back.",
+      ),
+    );
+    expect(body).toMatch(
+      phrase(
         "For an address you added and removed yourself, the fingerprint applies to you alone: your hosts are told if they add it back for you",
       ),
     );

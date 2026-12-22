@@ -1654,6 +1654,7 @@ describe("accountErasureService.erase — the remaining owners of a payout accou
         unsettledWeddings: [],
         cleanUp: "not_run",
         finished: false,
+        doneAt: expect.any(Number),
       });
     }
   });
