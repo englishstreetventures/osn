@@ -10,7 +10,7 @@ related:
   - "[[cire]]"
   - "[[cire-auth]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-23
 ---
 
 # DSAR Runbook
@@ -177,6 +177,17 @@ owners, each with an `owner` seat. Two consequences:
   with each mark's wedding, which no route does, and the marks hold nothing
   else of theirs. The bucket's lifecycle rule deletes each mark 31 days after its
   last write ([[retention]]).
+- **The records of an unsubscribe, an unlink and a stopped digest are out of
+  reach of a request too, for 31 days.** Each holds ids in cire's
+  deletion-record bucket: `rsvp_digest_stopped` a host's profile id,
+  `guest_unlinked` a guest's id and account id, `guest_unsubscribed` the
+  mailbox's hash and, when the email went to a linked account, that account's
+  id ([[data-map]], the deletion records row). An object's key names no one,
+  so finding a person's means reading every object of the last 31 days, which
+  no route does. An access answer says that these records exist, what they
+  hold and that each goes after 31 days ([[retention]]). An erasure leaves
+  them: they are what keeps a restore from undoing the person's own choice
+  ([[backup-dr#Deletion records outside the databases]]).
 - **OSN account deletion reaches cire** over ARC
   (`cire/api/src/routes/internal-account-deletion.ts`,
   `cire/api/src/services/account-erasure.ts`), audience `cire-api`

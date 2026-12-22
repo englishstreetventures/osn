@@ -13,7 +13,7 @@ related:
   - "[[cire-rsvp-table]]"
   - "[[cire-rsvp-questions]]"
   - "[[backup-dr]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-23
 ---
 # RSVP changes
 
@@ -87,7 +87,7 @@ An organiser's **status-only save** — `PUT …/guests/:guestId/rsvps/:eventId`
   - A household's change row writes four index entries and an organiser's three.
 - The whole change set is **one** `INSERT … SELECT … FROM json_each(?)` statement with one bound parameter, so a 200-pair RSVP stays under D1's 100-parameter cap ([[d1-limits]]).
 
-`host_rsvp_notices`: primary key `(wedding_id, osn_profile_id)`; `seen_seq` (the feed cursor), `digest_seq` (the last change mailed), `digest_enabled` (default on), `updated_at`. No row reads as "nothing seen, digest on". Removing a co-host deletes their row in the same batch as the seat.
+`host_rsvp_notices`: primary key `(wedding_id, osn_profile_id)`; `seen_seq` (the feed cursor), `digest_seq` (the last change mailed), `digest_enabled` (default on), `updated_at`. No row reads as "nothing seen, digest on". Every write that makes a row reads the seat in the same statement, so none is made for someone whose seat has gone, and none moves `updated_at` back: a replay of a digest stop reads a later time as a digest turned on again. Removing a co-host deletes their row in the same batch as the seat.
 
 ## API
 
@@ -96,7 +96,7 @@ An organiser's **status-only save** — `PUT …/guests/:guestId/rsvps/:eventId`
 | `GET /api/organiser/weddings/:weddingId/rsvp-changes` | `weddingMember(db, { rsvpDigest: true })` | The card's summary: `households` (distinct households in the newest 5,001 unseen rows), `truncated` (more than 5,000 unseen, so the count is a floor), the five households with the newest change and their kinds, and `digest: { available, enabled }`. No rows and no marker. `no-store` |
 | `GET …/rsvp-changes/rows` | `weddingMember` | The table's badges: the oldest 5,001 unseen rows grouped by guest×event, at most 500 pairs in the order each first changed, and `markSeq`, the marker that covers exactly those pairs. `no-store` |
 | `POST …/rsvp-changes/seen` `{ seq }` | `weddingMember` | Moves the caller's `seen_seq` to `seq`, clamped to the wedding's newest change and never backwards |
-| `PUT …/rsvp-changes/digest` `{ enabled }` | `weddingEditor` | The caller's own digest switch. Turning it back on moves `digest_seq` to the newest change, so the next email covers what happens from then. Turning off one that was on is recorded outside the database (below) |
+| `PUT …/rsvp-changes/digest` `{ enabled }` | `weddingEditor` | The caller's own digest switch. Turning it back on moves `digest_seq` to the newest change, so the next email covers what happens from then. Turning off one that was on is recorded outside the database (below). Behind a per-user limiter of its own, 10 a minute (`defaultRsvpDigestLimiter` in `cire/api/src/app.ts`), after `osnAuth` and before the gate: each such stop writes a record, and a replay reads a bounded number of them |
 
 `digest.available` is `decideCapability(role, "editor")` — the portal shows the switch without deciding anything from a role itself. `digest.enabled` comes from the card's gate: `rsvpDigest: true` LEFT JOINs the caller's `host_rsvp_notices` row (its primary key) into the query that finds their seat, so past sign-in (the session read, when the request carries the cookie) the card costs two statements, the gate's and the unseen households'. The card's route sits in a group of its own for that gate; `/rows` and the seen POST sit behind the plain `weddingMember` in a sibling group, and neither gate runs in front of the other group's routes. The seen POST sits behind the read gate because it writes only the caller's own row. The read and write routes are sibling Elysia instances so the read and write gates never share a chain.
 
