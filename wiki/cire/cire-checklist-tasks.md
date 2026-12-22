@@ -594,7 +594,7 @@ tasks of a wedding below Gold too; they are correct when it comes back to Gold.
 
 **The old date, until englishstreetventures/osn#2979.** `weddings.wedding_date`
 is still in the table and no code reads or writes it. Two triggers from
-`20261222050821_wedding_month_and_setup.sql` keep it in step for a Worker from
+`20261222110412_wedding_month_and_setup.sql` keep it in step for a Worker from
 before that migration, should one serve again: `weddings_date_sets_month`
 carries a date in another month into `wedding_month`, and
 `weddings_month_sets_date` carries a month the date is not in into
