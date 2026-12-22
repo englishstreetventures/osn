@@ -1,3 +1,4 @@
+import { resetToasts, toast, toasts } from "@shared/toast";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 import { createSignal, flush } from "solid-js";
@@ -58,6 +59,7 @@ const settings = (currency: string): WeddingSettings => ({
 });
 
 afterEach(() => {
+  resetToasts();
   cleanup();
   vi.useRealTimers();
 });
@@ -153,6 +155,8 @@ describe("VendorsView", () => {
     authFetch.mockResolvedValueOnce(new Response(null, { status: 204 }));
     render(() => <VendorsView weddingId="wed_1" currency="AUD" canEdit={true} canManage={true} />);
     fireEvent.click(await screen.findByRole("button", { name: "Delete Band" }));
+    expect(freshDirectoryPage("wed_1")).not.toBeNull();
+    toast.dismiss(toasts()[0]!.id);
     await waitFor(() => expect(freshDirectoryPage("wed_1")).toBeNull());
     expect(String(authFetch.mock.calls[0]![0])).toMatch(/\/vendors\/a$/);
   });
@@ -439,7 +443,7 @@ describe("VendorsView", () => {
       setFreshSettings("wed_1", settings("JPY"));
       answerWith("JPY");
       const quote = await open("JPY");
-      const contact = screen.getByLabelText("Contact");
+      const contact = screen.getByLabelText(/^contact/i);
       fireEvent.input(contact, { target: { value: "Jo" } });
       fireEvent.input(quote, { target: { value: "0.4" } });
       add();
