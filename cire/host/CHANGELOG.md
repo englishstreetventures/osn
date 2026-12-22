@@ -1,5 +1,13 @@
 # @cire/host
 
+## 0.74.1
+
+### Patch Changes
+
+- Updated dependencies [a79ea92]
+  - @cire/theme@0.3.14
+  - @cire/ui@0.11.1
+
 ## 0.74.0
 
 ### Minor Changes

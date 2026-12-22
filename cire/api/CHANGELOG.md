@@ -1,5 +1,12 @@
 # @cire/api
 
+## 0.82.1
+
+### Patch Changes
+
+- Updated dependencies [a79ea92]
+  - @cire/theme@0.3.14
+
 ## 0.82.0
 
 ### Minor Changes
