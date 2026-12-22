@@ -1,14 +1,17 @@
+import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 
-import type { Locator, Page } from "@playwright/test";
+import type { Locator, Page, Route } from "@playwright/test";
 
 import { CIRE_ORGANISER, CLOCK_T0, DB_FILES, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
 import {
+  cookieNamed,
   declineCireHostSignIn,
   expect,
   queryOne,
   signInToCireHost,
   test,
+  writeRow,
   type Flow,
 } from "../support/fixtures";
 
@@ -18,6 +21,7 @@ const { weddingId, helper } = CIRE_ORGANISER.scope;
 const RS = CIRE_ORGANISER.runSheet;
 const RSH = CIRE_ORGANISER.runSheetHelper;
 const weddingApi = (id: string) => `${ORIGINS.cireApi}/api/organiser/weddings/${id}`;
+const SESSION_API = `${ORIGINS.cireApi}/api/auth/session`;
 const HOSTS_API = `${ORIGINS.cireApi}/api/organiser/weddings/${weddingId}/hosts/${helper.profileId}`;
 
 function seatInDb(): string {
@@ -134,6 +138,32 @@ function shot(page: Page, name: string) {
     animations: "disabled",
   });
 }
+
+async function sessionHash(page: Page): Promise<string> {
+  const cookie = await cookieNamed(page.context(), ORIGINS.cireApi, "cire_org_session");
+  return cookie ? createHash("sha256").update(cookie.value).digest("hex") : "no cookie";
+}
+
+function sessionRows(hash: string): number {
+  return (
+    queryOne<{ n: number }>(
+      DB_FILES.cire,
+      "SELECT count(*) AS n FROM organiser_sessions WHERE token = ?",
+      hash,
+    )?.n ?? 0
+  );
+}
+
+const cireIsDown = (route: Route) =>
+  route.fulfill({
+    status: 503,
+    headers: {
+      "access-control-allow-origin": ORIGINS.cireHost,
+      "access-control-allow-credentials": "true",
+    },
+    contentType: "application/json",
+    body: JSON.stringify({ error: "unavailable" }),
+  });
 
 async function widen(flow: Flow, page: Page, name: string): Promise<number> {
   return flow.step(name, async () => {
@@ -493,4 +523,89 @@ test("cire-helper-scope", async ({ page, flow }) => {
     seat.arrivalRunOfShow,
   );
   flow.check("helper: their task says You", true, seat.programmesOwn);
+
+  const outage = page.getByText("Cire is temporarily unavailable. Try again in a moment.", {
+    exact: true,
+  });
+  const helped = `${ORIGINS.cireHost}/#/w/${RSH.weddingId}`;
+  const down = await flow.step("open the portal while cire cannot read the session", async () => {
+    await page.route(SESSION_API, cireIsDown, { times: 1 });
+    await freshPortal(page, `#/w/${RSH.weddingId}`);
+    await expect(page.getByRole("alert")).toBeVisible();
+    const read = { said: await outage.isVisible(), stayed: page.url().startsWith(helped) };
+    await shot(page, "session-outage");
+    return read;
+  });
+  flow.check("outage: the portal says cire is unavailable", true, down.said);
+  flow.check("outage: they stay on the address they opened", true, down.stayed);
+
+  const back = await flow.step("press Try again once cire answers", async () => {
+    await page.getByRole("button", { name: "Try again" }).click();
+    await expect(sheetRow(page, RSH.programmes.id)).toBeVisible();
+    return { notices: await outage.count(), stayed: page.url().startsWith(helped) };
+  });
+  flow.check("outage: the retry opens the wedding", 0, back.notices);
+  flow.check("outage: at the address they opened", true, back.stayed);
+
+  const firstSession = await sessionHash(page);
+  flow.check("the browser's session is in cire's database", 1, sessionRows(firstSession));
+  await flow.step("sign out from the account menu", async () => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.getByRole("button", { name: "Account menu" }).click();
+    await page.getByRole("menuitem", { name: "Sign out" }).click();
+    await expect(page).toHaveURL(`${ORIGINS.cireHost}/login/`);
+  });
+  flow.check("signed out: the session is gone from cire's database", 0, sessionRows(firstSession));
+
+  const signedInAs = page.getByRole("heading", { name: "Signed in as", exact: true });
+  const asked = await flow.step("sign in again, and be asked which account to use", async () => {
+    const start = page.waitForRequest((request) =>
+      request.url().startsWith(`${ORIGINS.cireApi}/api/auth/oidc/start?`),
+    );
+    await page.getByRole("button", { name: "Continue with musubi" }).click();
+    const prompt = new URL((await start).url()).searchParams.get("prompt");
+    await expect(signedInAs).toBeVisible();
+    const another = page.getByRole("button", { name: "Use another account" });
+    await expect(another).toBeVisible();
+    await shot(page, "account-choice");
+    return { prompt, another: await another.count() };
+  });
+  flow.check(
+    "after a sign-out: the sign-in asks for the account",
+    "select_account",
+    asked.prompt ?? "none",
+  );
+  flow.check("after a sign-out: Musubi offers another account", 1, asked.another);
+
+  await flow.step("go on as the same account", async () => {
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await page.getByRole("button", { name: "Allow", exact: true }).click();
+    await expect(page).toHaveURL(`${ORIGINS.cireHost}/#/weddings`);
+  });
+  flow.check("both of that sign-in's legs went from the decline address", 5, legs.sent());
+
+  const hosts = `/#/w/${weddingId}/settings/hosts`;
+  const secondSession = await sessionHash(page);
+  flow.check("signed in again: one new session", 1, sessionRows(secondSession));
+  flow.check("signed in again: it is not the old one", true, secondSession !== firstSession);
+  const ended = await flow.step("change a role after the session has ended elsewhere", async () => {
+    await page.goto(`${ORIGINS.cireHost}${hosts}`);
+    await expect(roleSelect(page)).toHaveValue("helper");
+    writeRow(DB_FILES.cire, "DELETE FROM organiser_sessions WHERE token = ?", secondSession);
+    const status = await answered(page, "role", () =>
+      roleSelect(page)
+        .selectOption("viewer")
+        .then(() => undefined),
+    );
+    await expect(page).toHaveURL(/\/login\//);
+    await expect(page.getByRole("button", { name: "Continue with musubi" })).toBeVisible();
+    return { status, returnTo: new URL(page.url()).searchParams.get("returnTo") };
+  });
+  flow.check("ended session: cire refuses the change", 401, ended.status);
+  flow.check("ended session: the seat is as it was", "helper/own", seatInDb());
+  flow.check(
+    "ended session: the sign-in page keeps the page to come back to",
+    hosts,
+    ended.returnTo ?? "no returnTo",
+  );
 });
