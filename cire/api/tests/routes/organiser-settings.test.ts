@@ -8,7 +8,13 @@ import { createApp } from "../../src/app";
 import { createDb, seedDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { CHECKLIST_TEMPLATES } from "../../src/lib/checklist-templates";
-import { appRequest, failStatements, setTier } from "../test-helpers";
+import {
+  appRequest,
+  beforeStatement,
+  failStatements,
+  recordStatements,
+  setTier,
+} from "../test-helpers";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
@@ -209,6 +215,31 @@ describe("PUT /api/organiser/weddings/:weddingId/settings", () => {
     const row = getWedding(db);
     expect(row.rsvpDeadline).toBe("2027-02-20");
     expect(row.rsvpDeadlineTimezone).toBe("Australia/Sydney");
+  });
+
+  it("answers the month another owner saves while a deadline is on its way in", async () => {
+    const { app, db } = buildApp();
+    db.update(weddings)
+      .set({ weddingMonth: "2027-06" })
+      .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
+      .run();
+    beforeStatement(db, /^update "weddings"/, () => {
+      db.update(weddings)
+        .set({ weddingMonth: "2027-09", displayName: "Renamed meanwhile" })
+        .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
+        .run();
+    });
+    const res = await req(app, "PUT", SETTINGS_PATH, CO_HOST, { rsvpDeadline: "2027-02-20" });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      wedding: {
+        displayName: "Renamed meanwhile",
+        weddingMonth: "2027-09",
+        weddingDate: "2027-09-01",
+        rsvpDeadline: "2027-02-20",
+      },
+    });
+    expect(getWedding(db)).toMatchObject({ weddingMonth: "2027-09", rsvpDeadline: "2027-02-20" });
   });
 
   it("lets an EDITOR co-host clear the deadline (zone goes with it)", async () => {
@@ -674,6 +705,20 @@ describe("a month move tells open checklists", () => {
     expect((await save(app, { weddingMonth: "2099-07" })).status).toBe(200);
     expect((await save(app, { displayName: "Renamed" })).status).toBe(200);
     expect(publishes).toStrictEqual([redated]);
+  });
+
+  it("writes the checklist only for a save that carries the month", async () => {
+    const { app, db } = buildWithHub();
+    await seedStarterTask(app);
+    const recorded = recordStatements(db);
+    const taskWrites = async (as: string, body: unknown) => {
+      recorded.length = 0;
+      expect((await req(app, "PUT", SETTINGS_PATH, as, body)).status).toBe(200);
+      return recorded.filter((r) => r.sql.startsWith('update "tasks"')).length;
+    };
+    expect(await taskWrites(OWNER, { displayName: "Renamed" })).toBe(0);
+    expect(await taskWrites(CO_HOST, { rsvpDeadline: "2099-02-20" })).toBe(0);
+    expect(await taskWrites(OWNER, { weddingMonth: "2099-07" })).toBe(1);
   });
 
   it("publishes tasks-changed when the month moves the tasks to another event, and only then", async () => {
