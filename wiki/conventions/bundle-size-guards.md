@@ -239,11 +239,11 @@ the guard's warning regardless of how large or small the app's own baseline is:
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
 | cire/invites | worker | 260820 B | 260900 B *(raised for Solid 2, then for guest email, the shared dialogs, the RSVP form's questions, the link-preview tags, `@shared/temporal/now`, `@cire/ui`'s toggle Button, the session probing in `@shared/rp-auth` and the invite's inlined first-paint CSS — see below)* |
-| cire/host | static | 627558 B | 627558 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK and with Kobalte gone, then 73 B for `@shared/temporal/now`, then raised for chairs on the seating chart, the handle field's "@", the seating floor view, arranging the room, its review round and seating guests on the floor — see below)* |
-| cire/vendor | static | 192118 B | 192118 B *(raised for Solid 2, then two shared fixes, then for the menus on UI SDK, then lowered with Kobalte gone, then raised for `@shared/temporal/now` and `@cire/ui`'s toggle Button — see below)* |
-| cire/landing | static | 74047 B | 74047 B *(raised for Solid 2, the shared dialogs and `@cire/ui`'s toggle Button — see below)* |
-| musubi/landing | static | 35325 B | 35325 B *(raised for Solid 2 — see below)* |
-| pulse/landing | static | 38448 B | 38448 B *(raised for Solid 2 — see below)* |
+| cire/host | static | 636207 B | 636207 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK and with Kobalte gone, then 73 B for `@shared/temporal/now`, then raised for chairs on the seating chart, the handle field's "@", the seating floor view, arranging the room, its review round and seating guests on the floor, and set again by each host change since — see below and the comments over its row)* |
+| cire/vendor | static | 194104 B | 194104 B *(raised for Solid 2, then two shared fixes, then for the menus on UI SDK, then lowered with Kobalte gone, then raised for `@shared/temporal/now`, `@cire/ui`'s toggle Button and `@shared/rp-auth`'s session probing — see below)* |
+| cire/landing | static | 74938 B | 74938 B *(raised for Solid 2, the shared dialogs, `@cire/ui`'s toggle Button and the shared field and button classes — see below)* |
+| musubi/landing | static | 35328 B | 35328 B *(raised for Solid 2, then Tailwind 4.3.5 — see below)* |
+| pulse/landing | static | 38452 B | 38452 B *(raised for Solid 2, then Tailwind 4.3.5 — see below)* |
 
 *Measured 2026-09-06 — clean `bun run build` at the worktree root with no
 `PUBLIC_*` vars set, then `scripts/guard-bundle-size.sh --all`, which prints
@@ -1285,6 +1285,25 @@ what a guest does download is the next section's.
 *Measured 2026-12-22 — `bun run --cwd cire/invites build` on main at 8c158cfbc
 and on the branch, in one worktree: the guard's own `dist/server gzip total`
 line*
+
+### The three landing sites set to what main builds
+
+No library is in this growth. cire/landing's demo form draws `@shared/ui`'s
+Input and `@cire/ui`'s Button, so each class those two gain is in its script
+and its stylesheet, whether the form uses the state or not.
+
+| App | Row was | Now | What grew |
+|---|---:|---:|---|
+| cire/landing | 74047 B | 74938 B | the search field's clear button in the shared Input (#2953) +838 B, the pressed state of the shared Button (#2961) +168 B, its own `global.css` (#2968) +16 B |
+| musubi/landing | 35325 B | 35328 B | its stylesheet, from Tailwind 4.3.3 to 4.3.5 (#2899) |
+| pulse/landing | 38448 B | 38452 B | the same |
+
+cire/landing's three steps come to more than its row's rise, because the row
+was measured on a stack whose base stood 131 B above main's 73916 B.
+
+*Measured 2026-12-22 — a clean build of each site at each of those commits and
+at the one before it, in one worktree, reading the guard's `dist/_astro gzip
+total`*
 
 ## `scripts/guard-first-load.ts` — what a page downloads first
 

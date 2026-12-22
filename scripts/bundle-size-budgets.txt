@@ -277,9 +277,16 @@ cire/vendor    static  194104   # measured 194104
 # join the Button the site imports, +140 B. Its base, feat/cire-seating-floor-view-3 at 74feba183, measured 73907 B
 # on this machine, over the line above from main's changes since; the branch measured 74047 B. The threshold is the
 # measured total.
-cire/landing   static  74047    # measured 74047
+# cire/landing is then set to its measured total on main at 8c158cfbc (englishstreetventures/osn#2786, 2026-12-22).
+# The line above was measured on a stack whose base lacked main's newest changes: main without them measured 73916 B.
+# Its demo form draws @shared/ui's Input and @cire/ui's Button, and only their classes grew, no library: +838 B for
+# the search field's clear button (#2953), +168 B for the pressed Button (#2961), and +16 B in its own global.css
+# (#2968). Each step is a build at that commit. The threshold is the measured total.
+cire/landing   static  74938    # measured 74938
 # musubi/landing and pulse/landing are raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-10): Solid 2's
 # client runtime (@solidjs/signals, @solidjs/web, solid-js) and the Astro Solid renderer's island props store,
 # +19938 B and +21391 B on the Task 1 tree's 15387 and 17057. No headroom: the threshold is the measured total.
-musubi/landing static  35325    # measured 35325
-pulse/landing  static  38448    # measured 38448
+# Both are then set to their measured totals on main at 8c158cfbc (englishstreetventures/osn#2786, 2026-12-22):
+# Tailwind 4.3.3 to 4.3.5 (#2899) adds 3 B and 4 B to their one stylesheet, and no script changed.
+musubi/landing static  35328    # measured 35328
+pulse/landing  static  38452    # measured 38452
