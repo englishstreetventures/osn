@@ -14,6 +14,7 @@ import {
 } from "solid-js";
 
 import { billingState } from "../lib/billing-store";
+import { needsDays, type OrgAvailability } from "../lib/org-availability";
 import type { OrgBilling } from "../lib/org-billing";
 import type { OrgSummary } from "../lib/vendor-store";
 import ListingEditor from "./ListingEditor";
@@ -26,11 +27,16 @@ import ListingEditor from "./ListingEditor";
 export const loadBillingPanel = () => import("./BillingPanel");
 const BillingPanel = lazy(loadBillingPanel);
 
-/** The organisation's two views. */
-export type OrgPane = "listing" | "billing";
+/** The calendar view, in its own chunk for the same reason. */
+export const loadAvailabilityPanel = () => import("./AvailabilityPanel");
+const AvailabilityPanel = lazy(loadAvailabilityPanel);
+
+/** The organisation's three views. */
+export type OrgPane = "listing" | "availability" | "billing";
 
 const PANES: ReadonlyArray<{ value: OrgPane; label: string }> = [
   { value: "listing", label: "Listing" },
+  { value: "availability", label: "Availability" },
   { value: "billing", label: "Billing" },
 ];
 
@@ -59,13 +65,16 @@ function BillingBanner(props: { billing: OrgBilling; onOpen: () => void }) {
 
 /**
  * One organisation: the way back to the list, the glass strip that picks its
- * listing or its billing (host `DESIGN.md` §7, A tab strip inside a view), and
- * the view it picks. `current`, as the top bar's strip is: each choice moves
- * the address (`#/orgs/<id>` or `#/orgs/<id>/billing`) and Back undoes it.
+ * listing, its availability or its billing (host `DESIGN.md` §7, A tab strip
+ * inside a view), and the view it picks. `current`, as the top bar's strip is:
+ * each choice moves the address (`#/orgs/<id>`, `#/orgs/<id>/availability` or
+ * `#/orgs/<id>/billing`) and Back undoes it.
  *
- * The listing editor stays mounted, hidden, while billing shows, so a switch
- * never drops an unsaved edit; it mounts the first time the listing view
- * shows. After the first switch each view fades up as it shows (`panel-in`),
+ * The listing editor and the calendar stay mounted, hidden, while another view
+ * shows, so a switch never drops an unsaved edit, the picked status or the
+ * month; each mounts the first time its view shows. A saved listing reads the
+ * calendar again, since the first save is what makes one.
+ * After the first switch each view fades up as it shows (`panel-in`),
  * as a swap in the dashboard's frame does, while the frame animates to its
  * height; the view the organisation opens on does not fade twice.
  */
@@ -73,15 +82,20 @@ export default function OrgView(props: {
   org: OrgSummary;
   pane: OrgPane;
   billing: OrgBilling;
+  availability: OrgAvailability;
   onPane: (next: OrgPane) => void;
   onBack: () => void;
 }) {
   const [listingSeen, setListingSeen] = createSignal(untrack(() => props.pane === "listing"));
+  const [calendarSeen, setCalendarSeen] = createSignal(
+    untrack(() => props.pane === "availability"),
+  );
   const [swapped, setSwapped] = createSignal(false);
   createEffect(
     () => props.pane,
     (pane) => {
       if (pane === "listing") setListingSeen(true);
+      if (pane === "availability") setCalendarSeen(true);
       setSwapped(true);
     },
     { defer: true },
@@ -107,7 +121,36 @@ export default function OrgView(props: {
       <Show when={listingSeen()}>
         <div class={`flex flex-col gap-4 ${arrive()}`} hidden={props.pane !== "listing"}>
           <BillingBanner billing={props.billing} onOpen={() => props.onPane("billing")} />
-          <ListingEditor orgId={props.org.id} orgName={props.org.name} />
+          <Show when={needsDays(props.availability.read())}>
+            <Notice
+              tone="info"
+              size="sm"
+              action={
+                <NoticeAction onClick={() => props.onPane("availability")}>
+                  Mark your days
+                </NoticeAction>
+              }
+            >
+              Couples can't see which days you're free yet.
+            </Notice>
+          </Show>
+          <ListingEditor
+            orgId={props.org.id}
+            orgName={props.org.name}
+            onSaved={props.availability.refresh}
+          />
+        </div>
+      </Show>
+
+      <Show when={calendarSeen()}>
+        <div class={arrive()} hidden={props.pane !== "availability"}>
+          <Loading>
+            <AvailabilityPanel
+              orgName={props.org.name}
+              availability={props.availability}
+              onListing={() => props.onPane("listing")}
+            />
+          </Loading>
         </div>
       </Show>
 
