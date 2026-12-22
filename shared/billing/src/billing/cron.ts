@@ -1,9 +1,11 @@
+import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 
+import { after } from "../clock";
 import { metricReconcile } from "../metrics";
 import type { SubscriptionRecord } from "../storage/port";
 import { applyAccess } from "./access";
-import { after, type BillingContext } from "./context";
+import type { BillingContext } from "./context";
 import type { ReapplyReport, ReconcileReport, SweepReport } from "./types";
 import { planIdFor } from "./webhook";
 
@@ -39,7 +41,7 @@ const refresh = (ctx: BillingContext, row: SubscriptionRecord) =>
       sub.status === "active" &&
       sub.currentPeriodStart !== null &&
       (row.paidPeriodStart === null ||
-        row.paidPeriodStart.getTime() < sub.currentPeriodStart.getTime());
+        Temporal.Instant.compare(row.paidPeriodStart, sub.currentPeriodStart) < 0);
     if (unconfirmed && sub.latestInvoiceId !== null) {
       const period = yield* ctx.provider.retrieveInvoicePaidPeriod(sub.latestInvoiceId, sub.id);
       if (period !== null) {

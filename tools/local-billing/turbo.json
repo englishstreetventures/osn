@@ -23,6 +23,8 @@
         "$TURBO_ROOT$/shared/db-utils/package.json",
         "$TURBO_ROOT$/shared/observability/src/**",
         "$TURBO_ROOT$/shared/observability/package.json",
+        "$TURBO_ROOT$/shared/temporal/src/**",
+        "$TURBO_ROOT$/shared/temporal/package.json",
         "$TURBO_ROOT$/shared/infra/src/**",
         "$TURBO_ROOT$/shared/infra/package.json",
         "$TURBO_ROOT$/cire/billing/src/**",

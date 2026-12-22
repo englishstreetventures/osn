@@ -1,5 +1,7 @@
+import { Temporal } from "@shared/temporal";
 import { Duration, Effect } from "effect";
 
+import { after, toEpochSeconds } from "../clock";
 import { AccessBusy, AccessHookError } from "../errors";
 import { metricAccessApplied, type AccessSource } from "../metrics";
 import {
@@ -11,7 +13,7 @@ import {
   type SubscriptionFacts,
 } from "../policy";
 import type { GrantRecord, SubscriptionRecord } from "../storage/port";
-import { after, type BillingContext } from "./context";
+import type { BillingContext } from "./context";
 import type {
   AccessDecision,
   ApplyError,
@@ -19,8 +21,6 @@ import type {
   ForgetError,
   SubscriptionStatus,
 } from "./types";
-
-const seconds = (date: Date) => Math.floor(date.getTime() / 1000);
 
 /** The declared plan a stored subscription is on; `undefined` when it is on none. */
 export const planOf = (ctx: BillingContext, row: SubscriptionRecord) =>
@@ -30,7 +30,7 @@ function subscriptionStatus(ctx: BillingContext, row: SubscriptionRecord): Subsc
   const paid =
     row.paidPeriodStart !== null && row.paidPeriodEnd !== null
       ? {
-          id: `${row.providerSubscriptionId}:${seconds(row.paidPeriodStart)}`,
+          id: `${row.providerSubscriptionId}:${toEpochSeconds(row.paidPeriodStart)}`,
           start: row.paidPeriodStart,
           end: row.paidPeriodEnd,
         }
@@ -51,9 +51,7 @@ function subscriptionStatus(ctx: BillingContext, row: SubscriptionRecord): Subsc
     pastDueSince: row.pastDueSince,
     paidPeriod: paid,
     currentPeriodPaid:
-      paid !== null &&
-      row.currentPeriodStart !== null &&
-      paid.start.getTime() === row.currentPeriodStart.getTime(),
+      paid !== null && row.currentPeriodStart !== null && paid.start.equals(row.currentPeriodStart),
   };
 }
 
@@ -75,7 +73,7 @@ export const decideStatus = (
   customerRef: string,
   rows: readonly SubscriptionRecord[],
   grants: readonly GrantRecord[],
-  now: Date,
+  now: Temporal.Instant,
 ): Effect.Effect<BillingStatus> =>
   Effect.gen(function* () {
     for (const row of rows) {
@@ -153,7 +151,7 @@ export const applyAccess = (
   customerRef: string,
   source: AccessSource,
   wait: ApplyWait,
-  retryAt?: Date,
+  retryAt?: Temporal.Instant,
 ): Effect.Effect<ApplyOutcome, ApplyError> =>
   Effect.gen(function* () {
     const { storage, tuning } = ctx;
@@ -185,7 +183,7 @@ export const applyAccess = (
             if (row.accessAppliedVersion >= target) return "covered" as const;
           }
           const lock = row.accessLockUntil;
-          if (lock === null || lock.getTime() <= ctx.now().getTime()) break;
+          if (lock === null || Temporal.Instant.compare(lock, ctx.now()) <= 0) break;
         }
         continue;
       }

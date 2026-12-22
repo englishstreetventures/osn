@@ -6,7 +6,7 @@ related:
   - "[[contributing]]"
   - "[[testing-patterns]]"
   - "[[devloop-urls]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-23
 ---
 
 # CLI Commands Reference
@@ -47,6 +47,10 @@ bun run test:e2e:repro                    # twice; fails unless results.json mat
 bun run test:e2e:stripe                   # one flow against a Stripe sandbox; needs its key and account
 bun run test:e2e:perf                     # times the Guests views on a production build; gates locally
 ```
+
+When other sessions are busy on the same machine, run `bunx turbo test --continue --concurrency=2`: several suites boot Miniflare or a DOM, and at Turbo's default of ten tasks at once they pass their time limits. Run a package that still fails on its own before you read the failure as a defect.
+
+_Measured 2026-12-23 — one tree, 70 tasks: ten at once at a load average of 108, 9 failed; two at once at about 25, one failed, and it passed alone._
 
 The E2E suite refuses to start while anything holds its ports, so stop `bun run dev` first. What it boots and how to read its artifact: [[testing-patterns#The end-to-end suite]]; what the Stripe run needs: [[testing-patterns#A gift against Stripe's test mode]]; the timing run: [[testing-patterns#Timing the Guests views]].
 

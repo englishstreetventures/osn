@@ -30,6 +30,7 @@
   "dependencies": {
     "@shared/db-utils": "workspace:*",
     "@shared/observability": "workspace:*",
+    "@shared/temporal": "workspace:*",
     "drizzle-orm": "1.0.0-rc.6",
     "effect": "4.1.7"
   },

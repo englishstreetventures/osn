@@ -1,4 +1,5 @@
 import type { AnyPlan, AnyProduct } from "@shared/billing";
+import type { Temporal } from "@shared/temporal";
 
 import { TEST_PLANS } from "./catalogue";
 
@@ -346,10 +347,10 @@ async function hmacHex(secret: string, payload: string): Promise<string> {
 /** A delivery to the Worker's webhook with exactly this body, signed as Stripe signs it. */
 export async function signedDelivery(
   body: string,
-  now: Date,
+  now: Temporal.Instant,
   secret = WEBHOOK_SECRET,
 ): Promise<Request> {
-  const t = Math.floor(now.getTime() / 1000);
+  const t = Math.floor(now.epochMilliseconds / 1000);
   return new Request("https://billing.example.test/webhook", {
     method: "POST",
     headers: {

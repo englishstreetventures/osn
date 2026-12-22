@@ -1,6 +1,7 @@
 import { defineProduct, type AnyProduct } from "@shared/billing";
 import { createDrizzleClient, type Db } from "@shared/db-utils";
 import { loadConfig } from "@shared/observability/config";
+import { Temporal } from "@shared/temporal";
 import { sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -517,7 +518,7 @@ describe("purchase events on a Worker that sells nothing", () => {
           amount_refunded: 7900,
         },
       }),
-      new Date(),
+      Temporal.Now.instant(),
     );
 
   afterEach(() => {
@@ -527,7 +528,7 @@ describe("purchase events on a Worker that sells nothing", () => {
   async function withCompletedPurchase() {
     const db = await migrated();
     database.current = db;
-    const now = new Date();
+    const now = Temporal.Now.instant();
     await db.insert(billingPurchases).values({
       id: "bpur_completed",
       consumer: CONSUMER,
@@ -585,7 +586,7 @@ describe("purchase events on a Worker that sells nothing", () => {
 });
 
 describe("T6: scheduled", () => {
-  const SCHEDULED = Date.parse("2026-12-10T04:15:00.000Z");
+  const SCHEDULED = Temporal.Instant.from("2026-12-10T04:15:00.000Z").epochMilliseconds;
   const controller = { scheduledTime: SCHEDULED, cron: "*/15 * * * *" } as ScheduledController;
 
   async function run(env: Env) {
