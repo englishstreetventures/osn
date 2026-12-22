@@ -307,10 +307,10 @@ export const DEV_LOGIN_SECRET = "e2e-dev-login-secret-not-a-real-secret";
  * `vendorBilling` weddings, on Crimson, and the two `upgrade` weddings and
  * `seatingLocked`, on Ivory, and `envelope`'s three have no seat; `profileId`,
  * the profile osn-api's `/dev/login` signs in as, owns every other one and is
- * a helper on `runSheetHelper`. The co-hosts
- * are bare
- * profile ids: the local cire-api resolves no names, so the portal shows the
- * ids, and a flow finds each person by theirs.
+ * a helper on `runSheetHelper`. The co-hosts are bare profile ids but for the
+ * dev profile and those in the removal and leaving weddings, who are real OSN
+ * profiles: the portal shows a real one by name and any other by its id, and a
+ * flow finds each person that way.
  */
 export const CIRE_ORGANISER = {
   profileId: "usr_dev_bootstrap_owner",
@@ -386,6 +386,8 @@ export const CIRE_ORGANISER = {
   runSheetHelper: {
     weddingId: "wed_e2e_rs_helper",
     seatId: "whost_e2e_rs_helper_me",
+    /** An editor who holds nothing, mentioned in the notes of `programmes`. */
+    mentioned: { hostId: "whost_e2e_rsh_keeper", profileId: "usr_e2e_keeper" },
     owner: { hostId: "whost_e2e_gus", profileId: "usr_e2e_gus" },
     arrival: { id: "evt_e2e_rsh_arrival", name: "Guest arrival", runOfShow: "Welcome drinks" },
     speeches: { id: "evt_e2e_rsh_speeches", name: "Speeches", runOfShow: "Best man" },

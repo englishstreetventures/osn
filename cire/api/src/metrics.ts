@@ -57,6 +57,7 @@ export const CIRE_METRICS = {
   checklistTemplateApplied: "cire.tasks.template.applied",
   taskAssignmentChanged: "cire.tasks.assignment.changed",
   taskRunTimeChanged: "cire.tasks.run_time.changed",
+  taskNotesChanged: "cire.tasks.notes.changed",
   runSheetReadCompleted: "cire.run_sheet.read.completed",
   importApplied: "cire.import.applied",
   importRows: "cire.import.rows",
@@ -623,6 +624,12 @@ export type TaskRunTimeResult =
   | "task_not_found"
   | "error";
 type TaskRunTimeChangedAttrs = { kind: TaskRunTimeKind; result: TaskRunTimeResult };
+/** Whether the notes written mention a co-host. */
+export type TaskNotesMentions = "none" | "some";
+/** `ok` — written; `task_not_found` — no such task on the wedding; `error` —
+ *  the database failed. A patch refused for its run time counts there alone. */
+export type TaskNotesResult = "ok" | "task_not_found" | "error";
+type TaskNotesChangedAttrs = { mentions: TaskNotesMentions; result: TaskNotesResult };
 /** The run sheet a reader was served: their own tasks, or the whole day. */
 type RunSheetScopeAttr = "own" | "full";
 type RunSheetReadResult = "ok" | "error";
@@ -1223,6 +1230,12 @@ const taskRunTimeChanged = createCounter<TaskRunTimeChangedAttrs>({
   unit: "{request}",
 });
 
+const taskNotesChanged = createCounter<TaskNotesChangedAttrs>({
+  name: CIRE_METRICS.taskNotesChanged,
+  description: "Notes writes on a checklist task, by whether they mention a co-host and outcome",
+  unit: "{request}",
+});
+
 const runSheetReadCompleted = createCounter<RunSheetReadCompletedAttrs>({
   name: CIRE_METRICS.runSheetReadCompleted,
   description: "Day-of run-sheet reads, by the scope served and outcome",
@@ -1721,6 +1734,12 @@ export const metricTaskAssignmentChanged = (
 /** One run-time write on a checklist task, and how it ended. */
 export const metricTaskRunTimeChanged = (kind: TaskRunTimeKind, result: TaskRunTimeResult): void =>
   taskRunTimeChanged.inc({ kind, result });
+
+/** One notes write on a checklist task, and how it ended. */
+export const metricTaskNotesChanged = (
+  mentions: TaskNotesMentions,
+  result: TaskNotesResult,
+): void => taskNotesChanged.inc({ mentions, result });
 
 /** One run-sheet read, the scope it served, and how it ended. */
 export const metricRunSheetRead = (scope: RunSheetScopeAttr, result: RunSheetReadResult): void =>

@@ -33,7 +33,8 @@ interface RunSheetPersonDto {
  *
  * Answers `{ scope, viewerHostId, items, people }`, narrowed by
  * `runSheetService.read` to what `scope` entitles the reader to. Names are
- * looked up only for the people in the answer, and never fail the read: an
+ * looked up only for the people in the answer — those holding its tasks, and
+ * those its tasks' notes mention, who come without their photo — and never fail the read: an
  * unreachable lookup leaves each person their seat id alone. Pass a cached
  * resolver (`cacheProfileDisplayResolver`): every open run sheet reads again
  * on each publish, and a task change changes no name. The answer itself is
@@ -81,7 +82,7 @@ export const createRunSheetRoutes = (
                       const display = displays?.get(seat.osnProfileId);
                       if (display) person.handle = display.handle;
                       if (display?.displayName) person.displayName = display.displayName;
-                      if (display?.avatarUrl) person.avatarUrl = display.avatarUrl;
+                      if (seat.holds && display?.avatarUrl) person.avatarUrl = display.avatarUrl;
                       return person;
                     });
                     return { ...sheet, people };

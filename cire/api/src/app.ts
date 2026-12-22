@@ -1032,7 +1032,15 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         : new Elysia(),
     )
     .use(createOrganiserWeddingsRoutes(db, osnAuthOptions))
-    .use(createOrganiserExportRoutes(db, osnAuthOptions, exportLimiter, options.effectDb))
+    .use(
+      createOrganiserExportRoutes(
+        db,
+        osnAuthOptions,
+        exportLimiter,
+        options.effectDb,
+        resolveOsnProfileDisplays,
+      ),
+    )
     .use(
       createOrganiserGiftExportRoutes(
         db,
@@ -1047,6 +1055,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         archiveLimiter,
         exportLimiter,
         effectDb: options.effectDb,
+        resolveDisplays: resolveOsnProfileDisplays,
         assets,
         sheets: r2,
       }),
