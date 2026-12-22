@@ -86,9 +86,9 @@
 # Rounded up to the next 100 B, as above.
 # cire/invites is then raised for the invite's first paint (englishstreetventures/osn#2786, 2026-12-22): each
 # design pack's Worker code now holds its own critical CSS, about 21.7 KB raw, to write into the HTML. Main at
-# 8c158cfbc measured 246359 B in this worktree and the branch 260972 B. Rounded up to the next 100 B, as above.
+# 8c158cfbc measured 246359 B in this worktree and the branch 260969 B. Rounded up to the next 100 B, as above.
 # What a guest downloads is a separate check, with its limits in scripts/first-load-budgets.txt.
-cire/invites   worker  261000   # measured 260972
+cire/invites   worker  261000   # measured 260969
 # cire/host is set for the phone menu's shared bottom sheet (englishstreetventures/osn#2584), a lazy
 # chunk only a phone fetches, on top of the invite builder's two preview waves (englishstreetventures/osn#2415),
 # lazy chunks fetched only when the narrow preview opens. Measured 429585 in a build that could not fetch

@@ -155,9 +155,9 @@ interface Outline {
 const SILENT_TAGS = new Set(["astro-island", "link", "script", "style", "template"]);
 const CLASSIC_SCRIPT = /^(?:|text\/javascript|application\/javascript)$/i;
 const STATIC_IMPORT = /(?:\bfrom|\bimport)\s*["']([^"']+)["']/g;
+const IMPORT_CALL = /\bimport\s*\(\s*["']([^"']+)["']/g;
 const PICTURE_SIZE = /^data:image\/svg\+xml,.*?\bwidth='(\d+)' height='(\d+)'/;
 const UNCOUNTED_PIXELS = 32 * 32;
-const IMPORT_CALL = /\bimport\s*\(\s*["']([^"']+)["']/g;
 
 function outlineOf(html: string): Outline {
   const outline: Outline = {
@@ -187,10 +187,10 @@ function outlineOf(html: string): Outline {
     .on("body img", {
       element(element) {
         const size = PICTURE_SIZE.exec(element.getAttribute("src") ?? "");
-        const laidOut =
-          !element.hasAttribute("hidden") &&
-          !/display:\s*none/.test(element.getAttribute("style") ?? "");
-        if (!size || !laidOut || element.getAttribute("loading") === "lazy") return;
+        const takenOut =
+          element.hasAttribute("hidden") ||
+          /display:\s*none/.test(element.getAttribute("style") ?? "");
+        if (!size || takenOut || element.getAttribute("loading") === "lazy") return;
         if (Number(size[1]) * Number(size[2]) > UNCOUNTED_PIXELS) outline.order.push("picture");
       },
     })

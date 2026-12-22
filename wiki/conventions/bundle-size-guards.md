@@ -239,7 +239,7 @@ the guard's warning regardless of how large or small the app's own baseline is:
 
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
-| cire/invites | worker | 260972 B | 261000 B *(raised for Solid 2, then for guest email, the shared dialogs, the RSVP form's questions, the link-preview tags, `@shared/temporal/now`, `@cire/ui`'s toggle Button, the session probing in `@shared/rp-auth` and the invite's inlined first-paint CSS — see below)* |
+| cire/invites | worker | 260969 B | 261000 B *(raised for Solid 2, then for guest email, the shared dialogs, the RSVP form's questions, the link-preview tags, `@shared/temporal/now`, `@cire/ui`'s toggle Button, the session probing in `@shared/rp-auth` and the invite's inlined first-paint CSS — see below)* |
 | cire/host | static | 640151 B | 640151 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK and with Kobalte gone, then 73 B for `@shared/temporal/now`, then raised for chairs on the seating chart, the handle field's "@", the seating floor view, arranging the room, its review round, seating guests on the floor and the brand's marks — see below, and the budgets file for what came between)* |
 | cire/vendor | static | 197641 B | 197641 B *(raised for Solid 2, then two shared fixes, then for the menus on UI SDK, then lowered with Kobalte gone, then raised for `@shared/temporal/now`, `@cire/ui`'s toggle Button and the brand's marks — see below, and the budgets file for what came between)* |
 | cire/landing | static | 75016 B | 75016 B *(raised for Solid 2, the shared dialogs, `@cire/ui`'s toggle Button, the shared field and button classes and the brand's marks — see below)* |
@@ -1304,7 +1304,7 @@ file in `dist/_astro`.*
 
 Each design pack's critical CSS is a string in its Worker code, written into
 the HTML of every invite. Two packs hold about 21.7 KB of CSS each, and the
-Worker total grows from 246359 to 260972 bytes. No guest downloads the Worker;
+Worker total grows from 246359 to 260969 bytes. No guest downloads the Worker;
 what a guest does download is the next section's.
 
 *Measured 2026-12-22 — `bun run --cwd cire/invites build` on main at 8c158cfbc
@@ -1381,8 +1381,8 @@ its row is the measured size rounded up.
 
 | Page | First load | First paint |
 |---|---:|---:|
-| basic invite, classic / gala | 125870 / 126067 B | 13424 / 13570 B |
-| premium invite, classic / gala | 275278 / 275470 B | 14488 / 14630 B |
+| basic invite, classic / gala | 125870 / 126067 B | 13422 / 13567 B |
+| premium invite, classic / gala | 275278 / 275470 B | 14485 / 14628 B |
 
 *Measured 2026-12-22 — `bun run --cwd cire/invites build`, then `bun run
 scripts/guard-first-load.ts cire/invites`*
@@ -1415,8 +1415,8 @@ build.
 
 - **A long story.** The fixture is the seeded wedding, with a story of about 230
   characters. The API allows 4000, and the story is in the HTML twice: as text
-  and as its island's props. An invite passes 14000 bytes somewhere past 1100
-  characters in gala and 1400 in classic, depending on the words. Such a page
+  and as its island's props. An invite passes 14000 bytes somewhere past 900
+  characters in gala and 1100 in classic, depending on the words. Such a page
   works as any other; its first screen may take a second round trip.
 - **Idle prefetches.** Once an invite is idle it fetches `EventSheet`,
   `EventCard` and its pack's `UnlockReveal.motion`, about 33 KB, so the unlock
@@ -1431,7 +1431,7 @@ build.
   WebKit either: CI installs Chromium alone, so for Safari the guard checks that
   the picture it needs is in the HTML, not that Safari paints.
 
-*Measured 2026-12-22 — the built Worker rendered in-process with four pieces of
+*Measured 2026-12-22 — the built Worker rendered in-process with three pieces of
 English prose of rising length as the story, gzip level 6. The idle figure is
 what the three chunks add to the JS closure on main at 8c158cfbc. The deploy
 figure is the guard's own, on `bun run --cwd cire/invites build` with those four
