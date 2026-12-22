@@ -1,5 +1,11 @@
 # @tools/e2e
 
+## 0.3.15
+
+### Patch Changes
+
+- 27bf490: The end-to-end suite builds Cire's marketing site and serves the build, rather than running its dev server, so its flows test what ships.
+
 ## 0.3.14
 
 ### Patch Changes
