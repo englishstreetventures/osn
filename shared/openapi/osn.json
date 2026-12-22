@@ -13161,6 +13161,27 @@
             },
             "description": "Response for status 401"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Response for status 409"
+          },
           "429": {
             "content": {
               "application/json": {
@@ -13241,6 +13262,12 @@
               "application/json": {
                 "schema": {
                   "properties": {
+                    "mainProfileId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "maxProfiles": {
                       "type": "integer"
                     },
@@ -13283,7 +13310,8 @@
                   },
                   "required": [
                     "profiles",
-                    "maxProfiles"
+                    "maxProfiles",
+                    "mainProfileId"
                   ],
                   "type": "object"
                 }
@@ -13664,161 +13692,6 @@
           },
           "required": true
         },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "profile": {
-                      "properties": {
-                        "avatarUrl": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        },
-                        "displayName": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        },
-                        "email": {
-                          "type": "string"
-                        },
-                        "handle": {
-                          "type": "string"
-                        },
-                        "id": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "id",
-                        "handle",
-                        "email",
-                        "displayName",
-                        "avatarUrl"
-                      ],
-                      "type": "object"
-                    }
-                  },
-                  "required": [
-                    "profile"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Response for status 200"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "message": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Response for status 400"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "message": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Response for status 401"
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "message": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Response for status 429"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "message": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Response for status 500"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
-      }
-    },
-    "/profiles/{profileId}/default": {
-      "post": {
-        "operationId": "setDefaultProfile",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "profileId",
-            "required": true,
-            "schema": {
-              "pattern": "^usr_[a-f0-9]{12}$",
-              "type": "string"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "content": {

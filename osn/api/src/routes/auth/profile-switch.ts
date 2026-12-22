@@ -11,7 +11,11 @@ export function createProfileSwitchRoutes(ctx: AuthRouteContext) {
       "/profiles/list",
       {
         response: {
-          200: t.Object({ profiles: t.Array(publicProfile), maxProfiles: t.Integer() }),
+          200: t.Object({
+            profiles: t.Array(publicProfile),
+            maxProfiles: t.Integer(),
+            mainProfileId: t.Union([t.String(), t.Null()]),
+          }),
           400: errorResponse,
           401: errorResponse,
           429: errorResponse,
