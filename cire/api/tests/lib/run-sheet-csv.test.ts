@@ -280,6 +280,28 @@ describe("run-sheet.csv: a run of show across a clock change", () => {
       ["2099-04-05 04:00", "Australia/Sydney (UTC+10:00)"],
     ]);
   });
+
+  it.each([
+    ["first", "+11:00"],
+    ["second", "+10:00"],
+  ])("follows an event in the %s pass of a repeated hour", (_pass, offset) => {
+    const rows = rowsOf([
+      event({
+        startAt: `2099-04-05T02:15:00${offset}`,
+        runOfShow: [
+          { time: "02:45", label: "First dance" },
+          { time: "04:00", label: "Pack down" },
+          { time: "01:00", label: "Hand back keys" },
+        ],
+      }),
+    ]);
+    expect(rows.map((row) => cells(row, "Starts", "Time Zone"))).toEqual([
+      ["2099-04-05 02:15", `Australia/Sydney (UTC${offset})`],
+      ["2099-04-05 02:45", `Australia/Sydney (UTC${offset})`],
+      ["2099-04-05 04:00", "Australia/Sydney (UTC+10:00)"],
+      ["2099-04-06 01:00", "Australia/Sydney (UTC+10:00)"],
+    ]);
+  });
 });
 
 describe("run-sheet.csv: the snapshot row", () => {

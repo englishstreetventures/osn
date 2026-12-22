@@ -499,7 +499,6 @@ export function parseEventsCsv(
   options: ParseEventsOptions = {},
 ): Effect.Effect<ParsedEvent[], SpreadsheetParseError> {
   const snapshot = options.snapshot === true;
-  const stamp = snapshot ? restoreEventOffset : stampEventOffset;
   return Effect.gen(function* () {
     const result: CsvParseResult = snapshot
       ? { ok: true, rows: parseCsv(content) }
@@ -600,8 +599,8 @@ export function parseEventsCsv(
           idxEventId === -1 ? undefined : (nullableString(row[idxEventId] ?? "") ?? undefined);
         const event: Types.Mutable<ParsedEvent> = {
           name,
-          startAt: zoneKnown ? stamp(startAt, timezone) : startAt,
-          endAt: zoneKnown ? stamp(endAt, timezone) : endAt,
+          startAt: zoneKnown ? restoreEventOffset(startAt, timezone) : startAt,
+          endAt: zoneKnown ? restoreEventOffset(endAt, timezone) : endAt,
           timezone,
           ...sheetText(row, idxDescription, idxVenueName),
           ...details.value,

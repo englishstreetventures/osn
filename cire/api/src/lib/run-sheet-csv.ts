@@ -36,21 +36,26 @@ interface Stamp {
   zone: string;
   date: string | null;
   time: string | null;
+  offset: string | null;
 }
 
 const OFFSET = /[+-]\d{2}:\d{2}$/;
 
-const zoneLabel = (zone: string, offset: string | null | undefined): string =>
+const zoneLabel = (zone: string, offset: string | null): string =>
   offset ? `${zone} (UTC${offset})` : zone;
 
 function stampOf(text: string, zone: string): Stamp {
   const wall = parseWallTime(text);
-  if (wall === null) return { at: text, zone, date: countedDay(text) && text, time: null };
+  if (wall === null) {
+    return { at: text, zone, date: countedDay(text) && text, time: null, offset: null };
+  }
+  const offset = OFFSET.exec(text)?.[0] ?? null;
   return {
     at: `${wall.date} ${wall.time}`,
-    zone: zoneLabel(zone, OFFSET.exec(text)?.[0]),
+    zone: zoneLabel(zone, offset),
     date: wall.date,
     time: wall.time,
+    offset,
   };
 }
 
@@ -73,7 +78,8 @@ function runOfShowRows(event: RunSheetEventItem, start: Stamp): string[][] {
   const after = (line: RunOfShowLine) => (minutesOf(line.time) - from + DAY_MINUTES) % DAY_MINUTES;
   const tomorrow = start.date === null ? null : nextDay(start.date);
   const clock = start.time ?? "00:00";
-  const dayOffset = start.date === null ? null : zoneOffsetAt(zone, start.date, clock);
+  const firstPass = start.date === null ? null : zoneOffsetAt(zone, start.date, clock);
+  const dayOffset = firstPass && (start.offset ?? firstPass);
   const clocksChange = tomorrow !== null && zoneOffsetAt(zone, tomorrow, clock) !== dayOffset;
   return event.runOfShow
     .toSorted((a, b) => after(a) - after(b))
@@ -145,7 +151,8 @@ export interface RunSheetCsv {
  * the event's clock first, as the screen reads it. Text with no offset, or in a
  * zone that is not a real one, prints as the clock the organiser typed; a date
  * alone prints as the date, and text that is no time as itself. A run-of-show
- * item earlier on the clock than its event's start is the next day's.
+ * item earlier on the clock than its event's start is the next day's, and one
+ * in an hour the clocks repeat is in its event's own pass of it.
  */
 export function runSheetCsvRows(input: RunSheetCsvInput): RunSheetCsv {
   const { scope, items, readerName, nameOf, madeAt, maxRows, tasksCut } = input;

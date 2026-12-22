@@ -252,6 +252,15 @@ describe("stampEventOffset", () => {
     );
   });
 
+  it("stamps a day past its month's end, and 24:00, on the clock as typed", () => {
+    expect(stampEventOffset("2026-02-31T10:00", "Australia/Sydney")).toBe(
+      "2026-02-31T10:00:00+11:00",
+    );
+    expect(stampEventOffset("2026-11-14T24:00", "Australia/Sydney")).toBe(
+      "2026-11-14T24:00:00+11:00",
+    );
+  });
+
   it("corrects an offset the cell got wrong, without moving the wall clock", () => {
     expect(stampEventOffset("2026-11-14T15:00:00+10:00", "Australia/Sydney")).toBe(
       "2026-11-14T15:00:00+11:00",

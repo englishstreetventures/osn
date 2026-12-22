@@ -193,6 +193,16 @@ describe("parseEventsCsv", () => {
     expect(events[0]!.startAt).toBe("2026-11-14T15:00:00+11:00");
   });
 
+  it("reads an uploaded hour the clocks repeat as its first pass, whatever offset was typed", async () => {
+    const csv = [
+      EVENTS_HEADER,
+      "Afterparty,2027-04-04T02:30:00+10:00,2027-04-04T02:45:00+10:00,Australia/Sydney,Home,,,,,",
+    ].join("\n");
+    const events = await Effect.runPromise(parseEventsCsv(csv));
+    expect(events[0]!.startAt).toBe("2027-04-04T02:30:00+11:00");
+    expect(events[0]!.endAt).toBe("2027-04-04T02:45:00+11:00");
+  });
+
   it("keeps seconds when a cell gives them (a full-fidelity round trip is stable)", async () => {
     const csv = [EVENTS_HEADER, "Mehndi,2026-11-14T15:00:30,,Australia/Sydney,Home,,,,,"].join(
       "\n",
