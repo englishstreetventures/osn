@@ -751,7 +751,7 @@ describe("moving within the stack", () => {
     await vi.waitFor(() => expect(strip.scrollLeft).toBe(box.scrollLeft));
     expectPass("strip: follows the box", strip.scrollLeft === box.scrollLeft);
     const heads = [...strip.querySelectorAll("th")];
-    const cells = [...box.querySelectorAll("tbody tr:first-child > td")];
+    const cells = [...box.querySelectorAll("tbody:first-of-type > tr:first-child > td")];
     expectPass(
       "strip: every head is over its column",
       heads.length === cells.length &&
