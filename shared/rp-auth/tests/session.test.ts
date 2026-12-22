@@ -446,19 +446,23 @@ describe("probeSession", () => {
 });
 
 describe("account selection after signOut & onAuthExpired", () => {
-  it("marks account selection on signOut, keeps it across signed_out and outages, and clears it once a live session is probed", async () => {
+  const memoryStorage = () => {
     const map = new Map<string, string>();
-    vi.stubGlobal("window", {
-      sessionStorage: {
-        getItem: (k: string) => map.get(k) ?? null,
-        setItem: (k: string, v: string) => {
-          map.set(k, v);
-        },
-        removeItem: (k: string) => {
-          map.delete(k);
-        },
+    return {
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        map.set(k, v);
       },
-    });
+      removeItem: (k: string) => {
+        map.delete(k);
+      },
+    };
+  };
+  const openTab = (localStorage: ReturnType<typeof memoryStorage>) =>
+    vi.stubGlobal("window", { localStorage, sessionStorage: memoryStorage() });
+
+  it("marks account selection on signOut, keeps it across signed_out and outages, and clears it once a live session is probed", async () => {
+    openTab(memoryStorage());
     try {
       clearAccountSelection();
       expect(wantsAccountSelection()).toBe(false);
@@ -469,6 +473,51 @@ describe("account selection after signOut & onAuthExpired", () => {
       await probeSession(config({ fetch: stubFetch(json({ error: "down" }, 503)).fetch }));
       expect(wantsAccountSelection()).toBe(true);
       await probeSession(config({ fetch: stubFetch(json(SIGNED_IN)).fetch }));
+      expect(wantsAccountSelection()).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("asks for the account in a new tab too, until any tab's probe finds a live session", async () => {
+    const shared = memoryStorage();
+    openTab(shared);
+    try {
+      await signOut(config({ fetch: stubFetch(json({ ok: true })).fetch }));
+      openTab(shared);
+      expect(wantsAccountSelection()).toBe(true);
+      await probeSession(config({ fetch: stubFetch(json(SIGNED_IN)).fetch }));
+      expect(wantsAccountSelection()).toBe(false);
+      openTab(shared);
+      expect(wantsAccountSelection()).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("keeps the mark when the answer of a probe sent before the sign-out lands after it", async () => {
+    openTab(memoryStorage());
+    try {
+      let answer!: (res: Response) => void;
+      const slow = stubFetch(() => new Promise<Response>((resolve) => (answer = resolve)));
+      const probing = probeSession(config({ fetch: slow.fetch }));
+      await signOut(config({ fetch: stubFetch(json({ ok: true })).fetch }));
+      answer(json(SIGNED_IN));
+      await probing;
+      expect(wantsAccountSelection()).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("reads as unmarked where storage is refused, and still signs out", async () => {
+    vi.stubGlobal("window", {
+      get localStorage(): Storage {
+        throw new Error("denied");
+      },
+    });
+    try {
+      expect(await signOut(config({ fetch: stubFetch(json({ ok: true })).fetch }))).toBe(true);
       expect(wantsAccountSelection()).toBe(false);
     } finally {
       vi.unstubAllGlobals();

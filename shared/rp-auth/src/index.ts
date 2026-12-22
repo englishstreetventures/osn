@@ -144,21 +144,37 @@ function notifyAuthExpired(config: RpAuthConfig): void {
   }
 }
 
-/** Whether this tab explicitly signed out since its last active session. */
-export function wantsAccountSelection(): boolean {
-  return defaultStorage()?.getItem(SELECT_ACCOUNT_KEY) === "1";
+function browserStorage(): Storage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
 }
 
-/** Clears the post-sign-out account-selection flag for this tab. */
+/**
+ * Whether this browser signed out of the app since it last had a live session.
+ * Kept in `localStorage`, so a tab opened after the sign-out asks which
+ * account to use too, not only the tab that signed out.
+ */
+export function wantsAccountSelection(): boolean {
+  try {
+    return browserStorage()?.getItem(SELECT_ACCOUNT_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** Clears the post-sign-out account-selection flag for this browser. */
 export function clearAccountSelection(): void {
   try {
-    defaultStorage()?.removeItem(SELECT_ACCOUNT_KEY);
+    browserStorage()?.removeItem(SELECT_ACCOUNT_KEY);
   } catch {}
 }
 
 function markSignedOut(): void {
   try {
-    defaultStorage()?.setItem(SELECT_ACCOUNT_KEY, "1");
+    browserStorage()?.setItem(SELECT_ACCOUNT_KEY, "1");
   } catch {}
 }
 
@@ -167,8 +183,12 @@ function markSignedOut(): void {
  * (`401` or `{ signedIn: false }`) from a transient network, rate-limit, or
  * server outage so protected routes can offer retry instead of bouncing to
  * sign-in and dropping unsaved work.
+ *
+ * A live session clears the account-selection flag, when the flag was there as
+ * the probe was sent: one set while it was out belongs to a later sign-out.
  */
 export async function probeSession(config: RpAuthConfig): Promise<SessionProbe> {
+  const asksForAccount = wantsAccountSelection();
   let res: Response;
   try {
     res = await doFetch(config)(`${authBase(config)}/session`, {
@@ -199,7 +219,7 @@ export async function probeSession(config: RpAuthConfig): Promise<SessionProbe> 
     return { status: "unavailable", reason: "server" };
   }
 
-  clearAccountSelection();
+  if (asksForAccount) clearAccountSelection();
   return {
     status: "signed_in",
     session: {
