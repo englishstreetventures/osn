@@ -6,6 +6,7 @@ import { Notice } from "@shared/ui/ui/notice";
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
+import { isHttpsUrl, type LinkPage, type LinkPreviews } from "../lib/link-preview";
 import { haptic } from "../lib/touch-feedback";
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
@@ -16,21 +17,7 @@ interface SavedImage {
   imageUrl: string;
 }
 
-interface Preview {
-  title: string | null;
-  siteName: string | null;
-  images: string[];
-}
-
-function isHttpsUrl(value: string): boolean {
-  try {
-    return new URL(value).protocol === "https:";
-  } catch {
-    return false;
-  }
-}
-
-function candidateLabel(preview: Preview | null, index: number, total: number): string {
+function candidateLabel(preview: LinkPage | null, index: number, total: number): string {
   const from = preview?.title ?? preview?.siteName;
   return from
     ? `Picture ${index + 1} of ${total} from ${from}`
@@ -47,6 +34,8 @@ export default function RegistryImageField(props: {
   /** Ids of the controls are namespaced with this, so the add form and an open
    *  inline editor can both be on screen without colliding. */
   idPrefix: string;
+  /** The form's record of links read, so one the name asked for is not read again. */
+  previews: LinkPreviews;
   disabled?: boolean;
 }) {
   const { authFetch } = useAuth();
@@ -56,7 +45,7 @@ export default function RegistryImageField(props: {
   const [error, setError] = createSignal<string | null>(null);
   const [noImages, setNoImages] = createSignal(false);
   const [url, setUrl] = createSignal("");
-  const [preview, setPreview] = createSignal<Preview | null>(null);
+  const [preview, setPreview] = createSignal<LinkPage | null>(null);
   const [chosen, setChosen] = createSignal<string | null>(null);
   const [thumb, setThumb] = createSignal<string | null>(null, { ownedWrite: true });
   const [candidateThumbs, setCandidateThumbs] = createSignal<ReadonlyMap<string, string | null>>(
@@ -146,16 +135,12 @@ export default function RegistryImageField(props: {
     }
   }
 
-  const explain = async (res: Response, leg: "preview" | "upload" | "from-url") => {
-    if (res.status === 401) {
+  const explain = (status: number, code: string, leg: "preview" | "upload" | "from-url") => {
+    if (status === 401) {
       redirectToLogin();
       return null;
     }
-    const code = await res
-      .json()
-      .then((body: unknown) => (body as { error?: string }).error ?? "")
-      .catch(() => "");
-    switch (res.status) {
+    switch (status) {
       case 400:
         return code === "blocked_url"
           ? "That link can't be opened from here. Check the address, or upload a photo instead."
@@ -179,6 +164,14 @@ export default function RegistryImageField(props: {
       default:
         return leg === "preview" ? "Couldn't read that page." : "Couldn't save that picture.";
     }
+  };
+
+  const explainRes = async (res: Response, leg: "upload" | "from-url") => {
+    const code = await res
+      .json()
+      .then((body: unknown) => (body as { error?: string }).error ?? "")
+      .catch(() => "");
+    return explain(res.status, code, leg);
   };
 
   const saved = (image: SavedImage) => {
@@ -212,7 +205,7 @@ export default function RegistryImageField(props: {
         headers: { "Content-Type": file.type || "application/octet-stream" },
         body: file,
       });
-      if (!res.ok) return failed(await explain(res, "upload"));
+      if (!res.ok) return failed(await explainRes(res, "upload"));
       saved((await res.json()) as SavedImage);
     } catch (err) {
       if (isAuthExpired(err)) return redirectToLogin();
@@ -232,19 +225,14 @@ export default function RegistryImageField(props: {
     setChosen(null);
     setBusy("preview");
     try {
-      const res = await authFetch(apiUrl(`${base()}/link-preview`), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: link }),
-      });
-      if (res.status === 422) {
-        setNoImages(true);
+      const answer = await props.previews.read(link);
+      if (!answer.ok) {
+        if (answer.status === 422) setNoImages(true);
+        else failed(explain(answer.status, answer.code, "preview"));
         return;
       }
-      if (!res.ok) return failed(await explain(res, "preview"));
-      const body = (await res.json()) as Preview;
-      setPreview(body);
-      const usable = (body.images ?? []).filter(isHttpsUrl);
+      setPreview(answer.page);
+      const usable = (answer.page.images ?? []).filter(isHttpsUrl);
       if (usable.length === 0) setNoImages(true);
       else loadCandidateThumbs(usable);
     } catch (err) {
@@ -266,7 +254,7 @@ export default function RegistryImageField(props: {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url: pick }),
       });
-      if (!res.ok) return failed(await explain(res, "from-url"));
+      if (!res.ok) return failed(await explainRes(res, "from-url"));
       saved((await res.json()) as SavedImage);
     } catch (err) {
       if (isAuthExpired(err)) return redirectToLogin();

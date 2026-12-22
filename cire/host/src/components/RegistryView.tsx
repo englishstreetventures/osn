@@ -33,6 +33,7 @@ import {
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { FIELD_BAR_CLASS } from "../lib/form-field";
+import { createLinkPreviews, isHttpsUrl } from "../lib/link-preview";
 import {
   belowSmallestUnitError,
   formatMinor,
@@ -61,6 +62,7 @@ import { sameButOrder } from "../lib/sortable-rows";
 import { haptic } from "../lib/touch-feedback";
 import { deleteWithUndo, isPendingDelete, isReturning, returned } from "../lib/undo-delete";
 import { CsvExportButton } from "./CsvExportButton";
+import GiftNameField from "./GiftNameField";
 import { LinkPill } from "./LinkPill";
 import RegistryImageField from "./RegistryImageField";
 import ReorderControls from "./ReorderControls";
@@ -108,14 +110,6 @@ const kindOf = (item: RegistryItem): NewItemKind => (isGroupGift(item) ? "group_
 
 const MIN_QUANTITY = 1;
 const MAX_QUANTITY = 99;
-
-function isHttpsUrl(value: string): boolean {
-  try {
-    return new URL(value).protocol === "https:";
-  } catch {
-    return false;
-  }
-}
 
 function giftStatus(gift: GiftLogEntry) {
   if (gift.kind === "claim") {
@@ -288,6 +282,17 @@ export default function RegistryView(props: RegistryViewProps) {
     apiUrl(weddingPath(props.weddingId, `/registry/gifts?offset=${offset}`));
   const itemsUrl = () => apiUrl(weddingPath(props.weddingId, "/registry/items"));
   const itemUrl = (itemId: string) => `${itemsUrl()}/${encodeURIComponent(itemId)}`;
+
+  const previews = createLinkPreviews((link) =>
+    authFetch(apiUrl(weddingPath(props.weddingId, "/registry/link-preview")), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: link }),
+    }),
+  );
+  const askForName = (name: string, link: string) => {
+    if (name.trim() === "") previews.lookUp(link);
+  };
 
   const load = async (): Promise<RegistrySnapshot> => {
     const res = await authFetch(registryUrl());
@@ -824,7 +829,7 @@ export default function RegistryView(props: RegistryViewProps) {
 
       <Show when={props.view === "list"}>
         <Show when={props.canEdit}>
-          <form onSubmit={addItem} class={FIELD_BAR_CLASS}>
+          <form onSubmit={addItem} class={`${FIELD_BAR_CLASS} items-start`}>
             <div class="flex w-full flex-col gap-1">
               <Eyebrow id={kindLegendId} tone="muted" class="mb-1">
                 Add
@@ -884,17 +889,14 @@ export default function RegistryView(props: RegistryViewProps) {
               when={newKind() === "cash_fund"}
               fallback={
                 <Show when={newKind() === "product"}>
-                  <Field label="Gift" class="min-w-48 flex-1">
-                    {(field) => (
-                      <Input
-                        size="form"
-                        {...field}
-                        value={newTitle()}
-                        onInput={(e) => setNewTitle(e.currentTarget.value)}
-                        placeholder="Copper pan, a good bottle of something…"
-                      />
-                    )}
-                  </Field>
+                  <GiftNameField
+                    label="Gift"
+                    value={newTitle()}
+                    onInput={setNewTitle}
+                    onLeave={() => askForName(newTitle(), newUrl())}
+                    offer={previews.nameFor(newUrl())}
+                    placeholder="Copper pan, a good bottle of something…"
+                  />
                   <Field label={optionalLabel("Price")} class="w-28">
                     {(field) => (
                       <Input
@@ -931,6 +933,7 @@ export default function RegistryView(props: RegistryViewProps) {
                         type="url"
                         value={newUrl()}
                         onInput={(e) => setNewUrl(e.currentTarget.value)}
+                        onBlur={() => askForName(newTitle(), newUrl())}
                         placeholder="https://…"
                       />
                     )}
@@ -979,6 +982,7 @@ export default function RegistryView(props: RegistryViewProps) {
                 imageKey={newImageKey()}
                 onChange={setNewImageKey}
                 idPrefix="registry-new"
+                previews={previews}
               />
             </div>
             <Button type="submit" variant="primary">
@@ -1127,9 +1131,9 @@ export default function RegistryView(props: RegistryViewProps) {
                               <Show when={editingId() === item.id}>
                                 <form
                                   onSubmit={(e) => saveEdit(e, item)}
-                                  class="border-border/60 ml-2 flex flex-wrap items-end gap-3 border-l pl-3"
+                                  class="border-border/60 ml-2 flex flex-wrap items-start gap-3 border-l pl-3"
                                 >
-                                  <Field
+                                  <GiftNameField
                                     label={
                                       isGroupGift(item)
                                         ? "Group gift"
@@ -1137,17 +1141,12 @@ export default function RegistryView(props: RegistryViewProps) {
                                           ? "Fund"
                                           : "Gift"
                                     }
-                                    class="min-w-48 flex-1"
-                                  >
-                                    {(field) => (
-                                      <Input
-                                        {...field}
-                                        size="form-compact"
-                                        value={editTitle()}
-                                        onInput={(e) => setEditTitle(e.currentTarget.value)}
-                                      />
-                                    )}
-                                  </Field>
+                                    compact
+                                    value={editTitle()}
+                                    onInput={setEditTitle}
+                                    onLeave={() => askForName(editTitle(), editUrl())}
+                                    offer={previews.nameFor(editUrl())}
+                                  />
                                   <Show when={item.kind === "cash_fund"}>
                                     <Field
                                       label={isGroupGift(item) ? "Target" : "Goal"}
@@ -1213,6 +1212,7 @@ export default function RegistryView(props: RegistryViewProps) {
                                           type="url"
                                           value={editUrl()}
                                           onInput={(e) => setEditUrl(e.currentTarget.value)}
+                                          onBlur={() => askForName(editTitle(), editUrl())}
                                           placeholder="https://…"
                                         />
                                       )}
@@ -1235,6 +1235,7 @@ export default function RegistryView(props: RegistryViewProps) {
                                       imageKey={editImageKey()}
                                       onChange={setEditImageKey}
                                       idPrefix={`registry-edit-${item.id}`}
+                                      previews={previews}
                                     />
                                   </div>
                                   <div class="flex items-end gap-2">
