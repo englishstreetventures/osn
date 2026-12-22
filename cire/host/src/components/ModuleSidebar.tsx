@@ -353,6 +353,7 @@ function RailWeddingCard(props: {
   return (
     <Show when={props.card.date !== null || (!props.collapsed && props.card.replies)}>
       <div
+        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<fieldset>`: the card holds facts and a link, no form controls
         role="group"
         aria-label="Wedding date and replies"
         data-rail-card=""
@@ -438,11 +439,11 @@ function RailWeddingCard(props: {
               when={link()}
               fallback={
                 <TooltipTrigger
-                  class={`${tileClass} cursor-default`}
                   // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<img>`: the tile is drawn from text and an icon, named as one thing
                   role="img"
                   tabindex={0}
                   aria-label={whole()}
+                  class={`${tileClass} cursor-default`}
                   render={(attrs) => <div {...unreferenced(attrs)} />}
                 >
                   <Tile />
