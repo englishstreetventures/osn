@@ -6,6 +6,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { ChangeEmailForm } from "../src/ChangeEmailForm";
 import { dialogDescription } from "./helpers/dialog";
 import { DETAILS, WAIT, alertsText, apiError } from "./helpers/errors";
+import { reloadTab } from "./helpers/reload";
+
 interface AccountStub {
   changeEmailBegin: ReturnType<typeof vi.fn>;
   changeEmailStatus: ReturnType<typeof vi.fn>;
@@ -265,7 +267,7 @@ describe("ChangeEmailForm", () => {
     }
   });
 
-  it("resumes an active email-change wait across remount without storing the pairing code", async () => {
+  it("resumes an active email-change wait after a reload without storing the pairing code", async () => {
     account.changeEmailBegin.mockResolvedValue({
       ...CHANGE_REQUEST,
       expiresAt: Math.floor(Date.now() / 1000) + 600,
@@ -283,7 +285,7 @@ describe("ChangeEmailForm", () => {
     expect(stored).not.toBeNull();
     expect(stored).not.toContain(CHANGE_REQUEST.pairingCode);
 
-    cleanup();
+    reloadTab();
     mount();
 
     expect(screen.getByRole("heading", { name: "Check your email" })).toBeTruthy();
@@ -299,7 +301,7 @@ describe("ChangeEmailForm", () => {
     expect(sessionStorage.getItem("osn.email_change.pending")).toBeNull();
   });
 
-  it("resumes step_up and confirmed phases across remount, isolates by profileId, and drops corrupt or expired entries", async () => {
+  it("resumes step_up and confirmed phases after a reload, isolates by profileId, and drops corrupt or expired entries", async () => {
     const expiresAt = Math.floor(Date.now() / 1000) + 600;
     const saved = {
       email: "next@example.com",
@@ -372,5 +374,92 @@ describe("ChangeEmailForm", () => {
     mount();
     expect(screen.getByLabelText("New email")).toBeTruthy();
     expect(sessionStorage.getItem("osn.email_change.pending")).toBeNull();
+  });
+
+  const PENDING = "osn.email_change.pending";
+
+  async function waitOnNewAddress() {
+    account.changeEmailBegin.mockResolvedValue({
+      ...CHANGE_REQUEST,
+      expiresAt: Math.floor(Date.now() / 1000) + 600,
+    });
+    mount();
+    fireEvent.input(screen.getByLabelText("New email"), { target: { value: "next@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send a link" }));
+    await screen.findByRole("heading", { name: "Check your email" });
+    expect(sessionStorage.getItem(PENDING)).not.toBeNull();
+  }
+
+  it("ends the wait when the person moves to another page", async () => {
+    account.changeEmailStatus.mockResolvedValue({ status: "pending" });
+    await waitOnNewAddress();
+    cleanup();
+    expect(sessionStorage.getItem(PENDING)).toBeNull();
+    mount();
+    expect(screen.getByLabelText("New email")).toBeTruthy();
+  });
+
+  it("stores nothing for an answer that lands after the form has gone", async () => {
+    let confirm!: (value: unknown) => void;
+    account.changeEmailStatus.mockReturnValue(new Promise((resolve) => (confirm = resolve)));
+    await waitOnNewAddress();
+    window.dispatchEvent(new Event("focus"));
+    await waitFor(() => expect(account.changeEmailStatus).toHaveBeenCalledTimes(1));
+    cleanup();
+    confirm({ status: "confirmed" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(sessionStorage.getItem(PENDING)).toBeNull();
+  });
+
+  it("stores nothing for a request that begins after the form has gone", async () => {
+    let begin!: (value: unknown) => void;
+    account.changeEmailBegin.mockReturnValue(new Promise((resolve) => (begin = resolve)));
+    mount();
+    fireEvent.input(screen.getByLabelText("New email"), { target: { value: "next@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send a link" }));
+    cleanup();
+    begin({ ...CHANGE_REQUEST, expiresAt: Math.floor(Date.now() / 1000) + 600 });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(sessionStorage.getItem(PENDING)).toBeNull();
+  });
+
+  it("changes the email for a resumed step-up only on a press", async () => {
+    const expiresAt = Math.floor(Date.now() / 1000) + 600;
+    sessionStorage.setItem(
+      PENDING,
+      JSON.stringify({
+        email: "next@example.com",
+        requestId: CHANGE_REQUEST.requestId,
+        claimSecret: CHANGE_REQUEST.claimSecret,
+        expiresAt,
+        phase: "step_up",
+      }),
+    );
+    sessionStorage.setItem(
+      "osn.step_up.pending",
+      JSON.stringify({
+        purpose: "email_change",
+        requestId: STEP_UP_REQUEST.requestId,
+        claimSecret: STEP_UP_REQUEST.claimSecret,
+        expiresAt,
+      }),
+    );
+    stepUp.emailStatus.mockResolvedValue({
+      status: "complete",
+      token: { token: "eyJsu", expiresIn: 300 },
+    });
+    account.changeEmailComplete.mockResolvedValue({ email: "next@example.com" });
+    mount();
+
+    const go = await screen.findByRole("button", { name: "Continue" });
+    expect(account.changeEmailComplete).not.toHaveBeenCalled();
+    fireEvent.click(go);
+    await waitFor(() =>
+      expect(account.changeEmailComplete).toHaveBeenCalledWith({
+        requestId: CHANGE_REQUEST.requestId,
+        claimSecret: CHANGE_REQUEST.claimSecret,
+        stepUpToken: "eyJsu",
+      }),
+    );
   });
 });

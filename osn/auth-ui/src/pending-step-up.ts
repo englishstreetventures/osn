@@ -27,7 +27,7 @@ export function forgetStoredStepUpWait(requestId: string): void {
     const raw = sessionStorage.getItem(STEP_UP_PENDING_KEY);
     if (raw === null) return;
     const named = (JSON.parse(raw) as Partial<PendingStepUp> | null)?.requestId;
-    if (named === requestId) writeStoredStepUpWait(null);
+    if (named === requestId) sessionStorage.removeItem(STEP_UP_PENDING_KEY);
   } catch {}
 }
 

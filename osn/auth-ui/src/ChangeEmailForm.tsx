@@ -9,7 +9,7 @@ import { Button } from "@shared/ui/ui/button";
 import { Field, type FieldControlProps } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
-import { createSignal, createUniqueId, onSettled, Show } from "solid-js";
+import { createSignal, createUniqueId, onCleanup, onSettled, Show } from "solid-js";
 
 import { CheckEmailView, type CheckEmailStatus } from "./CheckEmailView";
 import { describedBy, fieldError, type FieldError } from "./error-lines";
@@ -33,10 +33,13 @@ import { StepUpDialog, type RunPasskeyCeremony } from "./StepUpDialog";
  *
  * A sensitive action because an email change downstream controls account
  * recovery: a stolen access token alone must not be enough to pivot into
- * permanent takeover. The request and claim secret wait in tab-scoped
- * `sessionStorage` (never the pairing number) so mobile background-tab
- * eviction resumes the wait, and clear on completion, start again, expiry, or
- * sign-out.
+ * permanent takeover.
+ *
+ * The request, its claim secret, the new address and the step reached, never
+ * the pairing number, are kept in the tab's `sessionStorage`, so a reload or a
+ * tab the phone discarded comes back to the same step. They go when the change
+ * is made, on Start again, when the link expires, when the form leaves the
+ * page, and at sign-out.
  */
 export interface ChangeEmailFormProps {
   accountClient: AccountClient;
@@ -45,7 +48,7 @@ export interface ChangeEmailFormProps {
   onChanged?: (newEmail: string) => void;
   /** Forwarded to the step-up dialog so passkeys work when available. */
   runPasskeyCeremony?: RunPasskeyCeremony;
-  /** Owning profile id, used to scope persisted email-change waits to the signed-in account. */
+  /** The active profile. The wait is stored under it and resumes only for it. */
   profileId?: string;
 }
 
@@ -79,8 +82,14 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
   const [linkError, setLinkError] = createSignal<string | undefined>(undefined);
   const linkPoll = createLinkPoll(pollLink);
   let refocusEmail = false;
+  let disposed = false;
+  onCleanup(() => {
+    disposed = true;
+    writeStoredEmailChangeWait(null);
+  });
 
   function persist(req: EmailChangeRequest, nextPhase: PendingEmailChangePhase) {
+    if (disposed) return;
     const base = {
       requestId: req.requestId,
       claimSecret: req.claimSecret,

@@ -18,6 +18,7 @@ import { createEffect, createSignal, createUniqueId, flush, For, onCleanup, Show
 import { AuthHeader } from "./AuthHeader";
 import { createCopy } from "./clipboard";
 import { LoadFailed } from "./LoadFailed";
+import { hasPendingStepUp } from "./pending-step-up";
 import { ownRead, writeEnd, type SettingsRead, type WriteEnd } from "./settings-read";
 import { StepUpDialog, type RunPasskeyCeremony } from "./StepUpDialog";
 import { stepAction, ViewStep } from "./ViewParts";
@@ -97,6 +98,11 @@ export interface RecoveryCodesViewProps {
    */
   totpClient?: TotpClient;
   /**
+   * The active profile, which the step-up sheet keeps an emailed link's wait
+   * under: a reload comes back to that wait only on the same profile.
+   */
+  profileId?: string;
+  /**
    * The host cannot deliver mail: the step-up sheet offers no emailed link.
    * See `StepUpDialog.passkeyOnly`. No host passes it today.
    */
@@ -152,7 +158,9 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const [acknowledged, setAcknowledged] = createSignal(false);
-  const [pending, setPending] = createSignal(false);
+  const [pending, setPending] = createSignal(
+    !props.passkeyOnly && hasPendingStepUp("recovery_generate", props.profileId),
+  );
   const [confirmRotate, setConfirmRotate] = createSignal(false);
   const [checking, setChecking] = createSignal(false);
   const clip = createCopy(COPY_FAILED);
@@ -527,6 +535,7 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
           onCancel={cancelStepUp}
           runPasskeyCeremony={props.runPasskeyCeremony}
           passkeyOnly={props.passkeyOnly}
+          profileId={props.profileId}
           totpClient={props.totpClient}
           reason="To generate recovery codes, confirm it's you."
           purpose="recovery_generate"

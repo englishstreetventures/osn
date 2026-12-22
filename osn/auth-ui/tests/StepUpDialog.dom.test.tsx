@@ -16,6 +16,7 @@ import {
   ceremonyError,
 } from "./helpers/errors";
 import { exitThatNeverEnds } from "./helpers/motion";
+import { reloadTab } from "./helpers/reload";
 
 interface ClientStub {
   passkeyBegin: ReturnType<typeof vi.fn>;
@@ -1303,141 +1304,195 @@ describe("StepUpDialog — the sheet", () => {
     });
   });
 
-  it("resumes an active email wait across remount via sessionStorage without storing the pairing code", async () => {
-    stub.emailBegin.mockResolvedValue({
-      ...LINK_REQUEST,
-      expiresAt: Math.floor(Date.now() / 1000) + 600,
+  describe("a wait the tab came back to", () => {
+    const WAIT_KEY = "osn.step_up.pending";
+    const ALICE = "usr_alice";
+    const later = () => Math.floor(Date.now() / 1000) + 600;
+    const heading = () => screen.queryByRole("heading", { name: "Check your email" });
+
+    const saved = (over: Record<string, unknown> = {}) =>
+      sessionStorage.setItem(
+        WAIT_KEY,
+        JSON.stringify({
+          purpose: "account_export",
+          profileId: ALICE,
+          requestId: LINK_REQUEST.requestId,
+          claimSecret: LINK_REQUEST.claimSecret,
+          expiresAt: later(),
+          ...over,
+        }),
+      );
+
+    async function waitOnLink(overrides: Partial<StepUpDialogProps> = {}) {
+      stub.emailBegin.mockResolvedValue({ ...LINK_REQUEST, expiresAt: later() });
+      stub.emailStatus.mockResolvedValue({ status: "pending", pairingCode: "83" });
+      const sheet = renderSheet({ purpose: "account_export", profileId: ALICE, ...overrides });
+      fireEvent.click(screen.getByRole("button", { name: "Email me a link" }));
+      await screen.findByRole("heading", { name: "Check your email" });
+      return sheet;
+    }
+
+    const confirmed = () =>
+      stub.emailStatus.mockResolvedValue({
+        status: "complete",
+        token: { token: "stpup_done", expiresIn: 300 },
+      });
+
+    it("resumes it after a reload, the number back from the first poll and never stored", async () => {
+      await waitOnLink();
+      const stored = sessionStorage.getItem(WAIT_KEY);
+      expect(stored).not.toBeNull();
+      expect(stored).not.toContain(LINK_REQUEST.pairingCode);
+
+      reloadTab();
+      renderSheet({ purpose: "account_export", profileId: ALICE });
+
+      expect(heading()).not.toBeNull();
+      await flush();
+      expect(document.activeElement).toBe(heading());
+      await waitFor(() =>
+        expect(stub.emailStatus).toHaveBeenCalledWith({
+          requestId: LINK_REQUEST.requestId,
+          claimSecret: LINK_REQUEST.claimSecret,
+        }),
+      );
+      await waitFor(() => expect(document.body.textContent).toContain("83"));
     });
-    stub.emailStatus.mockResolvedValue({ status: "pending", pairingCode: "83" });
-    const first = renderSheet({ purpose: "account_export" });
 
-    fireEvent.click(screen.getByRole("button", { name: "Email me a link" }));
-    await screen.findByRole("heading", { name: "Check your email" });
-
-    const stored = sessionStorage.getItem("osn.step_up.pending");
-    expect(stored).not.toBeNull();
-    expect(stored).not.toContain("47");
-
-    first.unmount();
-
-    renderSheet({ purpose: "account_export" });
-    expect(screen.getByRole("heading", { name: "Check your email" })).toBeTruthy();
-    await waitFor(() =>
-      expect(stub.emailStatus).toHaveBeenCalledWith({
-        requestId: LINK_REQUEST.requestId,
-        claimSecret: LINK_REQUEST.claimSecret,
-      }),
-    );
-    await waitFor(() => expect(document.body.textContent).toContain("83"));
-  });
-
-  it("does not resume a stored step-up wait for a different purpose and clears on Cancel", async () => {
-    stub.emailBegin.mockResolvedValue({
-      ...LINK_REQUEST,
-      expiresAt: Math.floor(Date.now() / 1000) + 600,
+    it("ends it when the host takes the sheet off the page", async () => {
+      const { unmount } = await waitOnLink();
+      unmount();
+      expect(sessionStorage.getItem(WAIT_KEY)).toBeNull();
+      renderSheet({ purpose: "account_export", profileId: ALICE });
+      expect(heading()).toBeNull();
     });
-    stub.emailStatus.mockResolvedValue({ status: "pending" });
-    const first = renderSheet({ purpose: "account_export" });
-    fireEvent.click(screen.getByRole("button", { name: "Email me a link" }));
-    await screen.findByRole("heading", { name: "Check your email" });
-    first.unmount();
 
-    const other = renderSheet({ purpose: "totp_enroll" });
-    expect(screen.queryByRole("heading", { name: "Check your email" })).toBeNull();
-    other.unmount();
-
-    renderSheet({ purpose: "account_export" });
-    expect(screen.getByRole("heading", { name: "Check your email" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(sessionStorage.getItem("osn.step_up.pending")).toBeNull();
-  });
-
-  it("isolates pending waits by profileId, ignores passkeyOnly, cleans up corrupt or expired entries, and clears on method switch or completion", async () => {
-    const expiresAt = Math.floor(Date.now() / 1000) + 600;
-    stub.emailBegin.mockResolvedValue({ ...LINK_REQUEST, expiresAt });
-    stub.emailStatus.mockResolvedValue({ status: "pending", pairingCode: "83" });
-
-    const first = renderSheet({ purpose: "account_export", profileId: "usr_alice" });
-    fireEvent.click(screen.getByRole("button", { name: "Email me a link" }));
-    await screen.findByRole("heading", { name: "Check your email" });
-    first.unmount();
-
-    const otherPurpose = renderSheet({ purpose: "totp_enroll", profileId: "usr_alice" });
-    expect(screen.queryByRole("heading", { name: "Check your email" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(sessionStorage.getItem("osn.step_up.pending")).not.toBeNull();
-    otherPurpose.unmount();
-
-    const passkeyOnly = renderSheet({
-      purpose: "account_export",
-      profileId: "usr_alice",
-      passkeyOnly: true,
+    it("leaves another sheet's wait alone as it goes", () => {
+      saved({ purpose: "totp_enroll" });
+      const { unmount } = renderSheet({ purpose: "account_export", profileId: ALICE });
+      expect(heading()).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      unmount();
+      expect(sessionStorage.getItem(WAIT_KEY)).not.toBeNull();
     });
-    expect(screen.queryByRole("heading", { name: "Check your email" })).toBeNull();
-    passkeyOnly.unmount();
 
-    const wrongProfile = renderSheet({ purpose: "account_export", profileId: "usr_bob" });
-    expect(screen.queryByRole("heading", { name: "Check your email" })).toBeNull();
-    expect(sessionStorage.getItem("osn.step_up.pending")).toBeNull();
-    wrongProfile.unmount();
-
-    sessionStorage.setItem("osn.step_up.pending", "{corrupt");
-    const afterCorrupt = renderSheet({ purpose: "account_export", profileId: "usr_alice" });
-    expect(screen.queryByRole("heading", { name: "Check your email" })).toBeNull();
-    expect(sessionStorage.getItem("osn.step_up.pending")).toBeNull();
-    afterCorrupt.unmount();
-
-    sessionStorage.setItem(
-      "osn.step_up.pending",
-      JSON.stringify({
-        purpose: "account_export",
-        profileId: "usr_alice",
-        requestId: LINK_REQUEST.requestId,
-        claimSecret: LINK_REQUEST.claimSecret,
-        expiresAt: Math.floor(Date.now() / 1000) - 10,
-      }),
-    );
-    const afterExpired = renderSheet({ purpose: "account_export", profileId: "usr_alice" });
-    expect(screen.queryByRole("heading", { name: "Check your email" })).toBeNull();
-    expect(sessionStorage.getItem("osn.step_up.pending")).toBeNull();
-    afterExpired.unmount();
-
-    sessionStorage.setItem(
-      "osn.step_up.pending",
-      JSON.stringify({
-        purpose: "account_export",
-        profileId: "usr_alice",
-        requestId: LINK_REQUEST.requestId,
-        claimSecret: LINK_REQUEST.claimSecret,
-        expiresAt,
-      }),
-    );
-    const resumed = renderSheet({ purpose: "account_export", profileId: "usr_alice" });
-    const heading = screen.getByRole("heading", { name: "Check your email" });
-    await flush();
-    expect(document.activeElement).not.toBe(screen.getByRole("button", { name: "Cancel" }));
-    expect(heading).toBeTruthy();
-
-    fireEvent.click(screen.getByRole("button", { name: "Use another method" }));
-    expect(sessionStorage.getItem("osn.step_up.pending")).toBeNull();
-    resumed.unmount();
-
-    sessionStorage.setItem(
-      "osn.step_up.pending",
-      JSON.stringify({
-        purpose: "account_export",
-        profileId: "usr_alice",
-        requestId: LINK_REQUEST.requestId,
-        claimSecret: LINK_REQUEST.claimSecret,
-        expiresAt,
-      }),
-    );
-    stub.emailStatus.mockResolvedValue({
-      status: "complete",
-      token: { token: "stpup_done", expiresIn: 300 },
+    it.each(["Cancel", "Use another method"])("%s ends a resumed wait", (way) => {
+      saved();
+      stub.emailStatus.mockResolvedValue({ status: "pending" });
+      renderSheet({ purpose: "account_export", profileId: ALICE });
+      expect(heading()).not.toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: way }));
+      expect(sessionStorage.getItem(WAIT_KEY)).toBeNull();
     });
-    renderSheet({ purpose: "account_export", profileId: "usr_alice" });
-    await waitFor(() => expect(sessionStorage.getItem("osn.step_up.pending")).toBeNull());
+
+    it.each([
+      ["another profile's", ALICE, "usr_bob"],
+      ["one stored with no profile", undefined, ALICE],
+    ])("resumes nothing from %s, and forgets it", (_, owner, host) => {
+      saved({ profileId: owner });
+      renderSheet({ purpose: "account_export", profileId: host });
+      expect(heading()).toBeNull();
+      expect(sessionStorage.getItem(WAIT_KEY)).toBeNull();
+    });
+
+    it("resumes no profile's wait in a host that names none, and leaves it", () => {
+      saved();
+      renderSheet({ purpose: "account_export" });
+      expect(heading()).toBeNull();
+      expect(sessionStorage.getItem(WAIT_KEY)).not.toBeNull();
+    });
+
+    it("resumes nothing where the host offers no emailed link", () => {
+      saved();
+      renderSheet({ purpose: "account_export", profileId: ALICE, passkeyOnly: true });
+      expect(heading()).toBeNull();
+    });
+
+    it.each([
+      ["corrupt", () => sessionStorage.setItem(WAIT_KEY, "{corrupt")],
+      ["expired", () => saved({ expiresAt: Math.floor(Date.now() / 1000) - 10 })],
+    ])("forgets a %s one", (_, store) => {
+      store();
+      renderSheet({ purpose: "account_export", profileId: ALICE });
+      expect(heading()).toBeNull();
+      expect(sessionStorage.getItem(WAIT_KEY)).toBeNull();
+    });
+
+    it("hands the token over only on a press, once the link is confirmed", async () => {
+      saved({ purpose: "account_delete" });
+      confirmed();
+      const onToken = vi.fn();
+      const onCancel = vi.fn();
+      renderSheet({
+        purpose: "account_delete",
+        profileId: ALICE,
+        reason: undefined,
+        warning: "Confirm it's you to delete your account.",
+        onToken,
+        onCancel,
+      });
+
+      const said = await screen.findByText("You've confirmed it's you. Choose Continue to go on.");
+      await flush();
+      expect(document.activeElement).toBe(said);
+      expect(onToken).not.toHaveBeenCalled();
+      expect(sessionStorage.getItem(WAIT_KEY)).toBeNull();
+      expect(screen.getByText("Confirm it's you to delete your account.")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Use passkey" })).toBeNull();
+
+      fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+      await waitFor(() =>
+        expect(onToken).toHaveBeenCalledWith({ token: "stpup_done", expiresIn: 300 }),
+      );
+      expect(onToken).toHaveBeenCalledTimes(1);
+      expect(onCancel).not.toHaveBeenCalled();
+    });
+
+    it("drops a confirmed token on Cancel", async () => {
+      saved();
+      confirmed();
+      const onToken = vi.fn();
+      const onCancel = vi.fn();
+      renderSheet({ purpose: "account_export", profileId: ALICE, onToken, onCancel });
+      await screen.findByRole("button", { name: "Continue" });
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(onCancel).toHaveBeenCalledTimes(1));
+      expect(onToken).not.toHaveBeenCalled();
+    });
+
+    it("asks again when the token has run out before the press", async () => {
+      saved();
+      confirmed();
+      const onToken = vi.fn();
+      renderSheet({ purpose: "account_export", profileId: ALICE, onToken });
+      const go = await screen.findByRole("button", { name: "Continue" });
+      const now = Date.now();
+      const clock = vi.spyOn(Date, "now").mockReturnValue(now + 301_000);
+      onTestFinished(() => clock.mockRestore());
+      fireEvent.click(go);
+
+      expect((await screen.findByRole("alert")).textContent).toContain(
+        "That took too long. Confirm it's you again.",
+      );
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Use passkey" }));
+      await flush();
+      expect(onToken).not.toHaveBeenCalled();
+    });
+
+    it("needs no second press for a link sent since the tab came back", async () => {
+      saved();
+      stub.emailStatus.mockResolvedValue({ status: "expired" });
+      stub.emailBegin.mockResolvedValue({ ...LINK_REQUEST, expiresAt: later() });
+      const onToken = vi.fn();
+      renderSheet({ purpose: "account_export", profileId: ALICE, onToken });
+      const again = await screen.findByRole("button", { name: "Send a new link" });
+      confirmed();
+      fireEvent.click(again);
+      await waitFor(() => expect(stub.emailBegin).toHaveBeenCalledTimes(1));
+      await flush();
+      window.dispatchEvent(new Event("focus"));
+      await waitFor(() => expect(onToken).toHaveBeenCalledTimes(1));
+    });
   });
 
   it("hands nothing to a host that removed it while open", async () => {
