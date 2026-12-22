@@ -1604,6 +1604,29 @@ describe("a guest's removal of their Cire data: what it removes", () => {
     expect(replies(h.db)["gst_o"]?.viaLink).toBe(true);
   });
 
+  it("a store that breaks as the finish time is written leaves the answer done, and the failure is logged and names no one", async () => {
+    const h = await guestSetup({
+      deletionRecords: {
+        ...memoryDeletionRecordStore(),
+        rewrite: () => Effect.die(new Error(`broken for ${ACCOUNT}`)),
+      },
+    });
+    const removal = await confirmation(h);
+    let res: Response | undefined;
+    const logs = await captureLogs(async () => {
+      res = await removeGuestLinks(h, removal);
+    });
+
+    expect({ status: res!.status, body: await jsonBody(res!) }).toEqual({
+      status: 200,
+      body: { removedLinks: 4, clearedReplies: 4 },
+    });
+    expect(logs).toMatch(
+      /ERROR[^\n]*deletion record settle failed\s*\{"kind":"guest_links_removed"\}/,
+    );
+    expect(logs).not.toContain(ACCOUNT);
+  });
+
   it("F42: links another request removes between the count and the batch leave no record, and the answer is none", async () => {
     const store = memoryDeletionRecordStore();
     const h = await guestSetup({ deletionRecords: store });

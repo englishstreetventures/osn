@@ -1560,8 +1560,9 @@ export function replayEndSessions(input: {
  * Clears every wedding deleter naming one of `profileIds`, without the live
  * clean-up's "no seat left" guard: a record that says the erasure finished
  * says the live call cleared them. It takes only weddings created before the
- * second `beforeMs` rounds up to: one created since keeps its deleter. Nothing else on the row changes.
- * Answers how many it cleared, or a dry run how many it would. One statement.
+ * second `beforeMs` rounds up to: one created since keeps its deleter. Nothing
+ * else on the row changes. Answers how many it cleared, or a dry run how many
+ * it would. One statement.
  */
 export function replayClearDeleters(input: {
   readonly profileIds: ReadonlyArray<string>;
@@ -1614,9 +1615,10 @@ export function replayRemoveGuestLinksStage(
  * sent, then deletes the guest account links naming `accountId` or one of
  * `profileIds`, and nothing else: a link the restored rows hold for another
  * account stays, and so does one linked at or after the second `beforeMs`
- * rounds up to, with the mark on the replies sent through it. One batch, the links last, as the live guest
- * removal sends it (`accountLinkService.removeForAccount`). Answers what it
- * removed, or a dry run what it would, in one read.
+ * rounds up to, with the mark on the replies sent through it. One batch, the
+ * links last, as the live guest removal sends it
+ * (`accountLinkService.removeForAccount`). Answers what it removed, or a dry
+ * run what it would, in one read.
  */
 export function replayRemoveGuestLinks(
   input: ReplayLinksInput & { readonly dryRun: boolean },

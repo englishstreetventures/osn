@@ -23,7 +23,8 @@ export interface PurgeStopOptions {
 /**
  * Whether `sweep/stop` stands in the deletion-record bucket, as the purge reads
  * it: stopped where the bucket fails or does not answer within the timeout,
- * and on a deployed tier with no bucket bound. Guest-comms sends read it too.
+ * and on a deployed tier with no bucket bound. Guest-comms sends and the daily
+ * RSVP digest read it too.
  */
 export const restoreStopState = (options: PurgeStopOptions): Effect.Effect<SweepStopState> =>
   options.bucket === undefined && options.deployed

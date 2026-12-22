@@ -149,9 +149,10 @@ export const CIRE_REPLAY_COST = {
 /**
  * What a dry call charges a subject: the reads it sends. A wedding, a guest, a
  * digest stop and an unlink each read their row once, and an unsubscribe its
- * wedding's; an account reads once for each stage it has, and places no hold. An account's sessions stage
- * reads only its profiles' revoke marks (`osr_`): the run's sign-out ends
- * every other session first, and a dry run cannot see a sign-in made later.
+ * wedding's; an account reads once for each stage it has, and places no hold.
+ * An account's sessions stage reads only its profiles' revoke marks (`osr_`):
+ * the run's sign-out ends every other session first, and a dry run cannot see
+ * a sign-in made later.
  */
 export const CIRE_REPLAY_DRY_COST = {
   wedding: 1,
@@ -321,13 +322,9 @@ const subjectOf = (record: CireRecord): string => {
 
 const idOf = (subjectId: string): string => subjectId.slice(subjectId.indexOf(":") + 1);
 
-const OF_A_WEDDING = [SUBJECT.unsubscribe, SUBJECT.digest, SUBJECT.unlink];
-
 const operatorSubject = (subjectId: string): string => {
   const id = idOf(subjectId);
-  return OF_A_WEDDING.some((prefix) => subjectId.startsWith(prefix))
-    ? id.slice(0, id.indexOf(":"))
-    : id;
+  return subjectId.startsWith(SUBJECT.unsubscribe) ? id.slice(0, id.indexOf(":")) : id;
 };
 
 const isCireRecord = (record: DeletionRecord): record is CireRecord =>
