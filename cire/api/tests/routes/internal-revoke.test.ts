@@ -477,6 +477,41 @@ describe("POST /internal/revoke-organiser-sessions", () => {
     expect(res.status).toBe(400);
   });
 
+  it.each([
+    ["links: delete", { links: "delete" }],
+    ["links: keep", { links: "keep" }],
+    ["a links profile", { linksProfileId: "usr_other" }],
+  ] as const)("answers 400, and changes nothing, to an account id beside %s", async (_, beside) => {
+    const db = createDb(":memory:");
+    seedDb(db);
+    const [ada] = db
+      .select({ id: guests.id })
+      .from(guests)
+      .where(eq(guests.firstName, "Ada"))
+      .all();
+    insertGuestAccountLink(db, {
+      guestId: ada!.id,
+      osnAccountId: "acc_target",
+      osnProfileId: "usr_target",
+      accountEmail: "target@example.test",
+    });
+    const session = await seedOrganiserSession(db, "usr_target");
+    const kept = accountEmails(db);
+    const app = createApp(db, { internalRevokeSecret: SECRET });
+
+    const res = await post(app, SECRET, {
+      osnProfileId: "usr_target",
+      osnAccountId: "acc_target",
+      ...beside,
+    });
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "invalid_request" });
+    expect(await isLive(db, session)).toBe(true);
+    expect(kept[ada!.id]).toBeTruthy();
+    expect(accountEmails(db)).toEqual(kept);
+  });
+
   it("accepts an id of exactly 64 characters", async () => {
     const app = createApp(freshDb(), { internalRevokeSecret: SECRET });
     const res = await post(app, SECRET, { osnProfileId: `usr_${"a".repeat(60)}` });

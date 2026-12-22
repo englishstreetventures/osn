@@ -32,7 +32,9 @@ const PREFIX = "/internal";
  * no address goes: `"delete"`, for a profile that is gone, deletes the guest
  * links it made, and `"keep"` leaves them. A body with `linksProfileId` and no
  * `links` is read as `"keep"` when it names the profile itself, and as
- * `"delete"` when it names another.
+ * `"delete"` when it names another. A body that names the account and says what
+ * becomes of the links, in either form, asks for two different things and
+ * answers 400.
  * `requestId` is a UUID, the same in every try of one request, so a try of a
  * request already carried out changes nothing; a request without one is always
  * new. A field the route does not know is ignored, because the two Workers
@@ -137,9 +139,16 @@ export const createInternalRevokeRoutes = (
         return { error: "invalid_request" };
       }
       const { osnProfileId, osnAccountId, requestId, linksProfileId } = body.value;
+      let { links } = body.value;
       // DEFER: bounded until englishstreetventures/osn#2865 lands.
-      const named = linksProfileId === osnProfileId ? "keep" : "delete";
-      const links = body.value.links ?? (linksProfileId === undefined ? undefined : named);
+      if (linksProfileId !== undefined) {
+        links ??= linksProfileId === osnProfileId ? "keep" : "delete";
+      }
+      if (links !== undefined && osnAccountId !== undefined) {
+        metricOrganiserSessionRevoked("error");
+        set.status = 400;
+        return { error: "invalid_request" };
+      }
 
       const ok = await runCire(
         organiserSessionService
