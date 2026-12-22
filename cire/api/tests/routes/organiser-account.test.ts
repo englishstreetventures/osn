@@ -414,13 +414,17 @@ describe("a host's removal of their Cire data: refusals", () => {
     untouched(h.db);
   });
 
-  it("C5b: the refusal for an unanswered wedding reads the sole-owned weddings once", async () => {
+  it("C5b: the refusal for an unanswered wedding is counted, and reads the sole-owned weddings once", async () => {
     const h = await setup();
     const cookie = await confirmation(h);
+    const counted = () =>
+      counterValue(CIRE_METRICS.accountRemovalRequests, { result: "open_actions" });
+    const before = await counted();
     const statements = recordStatements(h.db);
     const res = await remove(h, cookie, {});
     expect(res.status).toBe(409);
     expect(((await jsonBody(res)) as { error: string }).error).toBe("open_actions");
+    expect(await counted()).toBe(before + 1);
     const reads = statements.filter((s) => /^select .* from "wedding_hosts"/i.test(s.sql));
     expect(reads).toHaveLength(3);
     untouched(h.db);
