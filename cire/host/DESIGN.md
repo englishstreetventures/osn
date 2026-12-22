@@ -220,8 +220,9 @@ passed, an engagement party included. `weddingCountdown`
   name under it in `text-ui-sm`, `--text-muted`. The name wraps and is never cut.
 - **No event ahead:** the wedding's month, "June 2027", at `text-ui-xl`, light,
   and no number.
-- **Neither:** "No month yet" in the same type over the button "Set your wedding
-  month", which opens Settings › Profile and is drawn for every reader. It shows
+- **Neither:** "No month yet" in the same type. An owner has the button "Set your
+  wedding month" under it, which opens Settings › Profile; the month is the
+  owner's alone to save, so anyone else has the words and no button. It shows
   only when the settings were read, so a failed read never says the couple has
   no month.
 - **Settings that could not be read, and no event ahead:** "Couldn't load your

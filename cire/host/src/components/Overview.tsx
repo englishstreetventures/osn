@@ -152,6 +152,8 @@ export default function Overview(props: {
    *  locked module back to Overview, so a card linking to one would be a click
    *  that visibly does nothing. */
   tier: Tier;
+  /** An owner, the one seat that can save the wedding's month. */
+  canManage: boolean;
   /** The day clock the shell already runs, so one midnight timer serves the
    *  rail and the Overview; the Overview starts its own when rendered alone. */
   today?: () => number;
@@ -387,9 +389,11 @@ export default function Overview(props: {
           </Match>
           <Match when={counted()?.kind === "none"}>
             <p class="font-body text-text text-ui-xl leading-ui-tight font-light">No month yet</p>
-            <CardCtaButton onClick={() => props.onNavigate("settings", "wedding")}>
-              Set your wedding month
-            </CardCtaButton>
+            <Show when={props.canManage}>
+              <CardCtaButton onClick={() => props.onNavigate("settings", "wedding")}>
+                Set your wedding month
+              </CardCtaButton>
+            </Show>
           </Match>
         </Switch>
       </div>
