@@ -17,8 +17,12 @@
 # Everything else this script refuses fails with exit 1: a source map where
 # the app is served publicly, a measured directory that is missing, empty or
 # holds a symlink, `bun` missing in worker mode, a Worker whose modules and
-# source maps together gzip past Workers Free's 3 MiB, and a budgets file that
-# is absent or malformed or has no row for the app.
+# source maps together gzip past Workers Free's 3 MiB, an invite frame with no
+# Worker chunk of its own when the app's row has a per-frame limit, and a
+# budgets file that is absent or malformed or has no row for the app.
+#
+# This guard measures what is deployed. What a guest downloads first, page by
+# page and frame by frame, is scripts/guard-first-load.ts's.
 #
 # Every Astro app in the repo is guarded. cire/invites is the only
 # `output: "server"` app (it emits `dist/server`, a Worker, plus `dist/client`,
@@ -30,7 +34,9 @@
 #
 #   worker  — cire/invites. Measures `dist/server`, and separately refuses a
 #             source map, as a `*.map` file or inlined, under the sibling
-#             `dist/client` it serves publicly.
+#             `dist/client` it serves publicly. A row with a per-frame limit
+#             has each invite frame (`src/frames/<id>/`) counted apart, so
+#             adding a frame edits no number: see report_frames.
 #   static  — the other five. Measures `dist/_astro/*.js` and
 #             `dist/_astro/*.css` only, and separately refuses a source map,
 #             as a `*.map` file or inlined, anywhere under `dist`, all of
@@ -79,7 +85,12 @@ if [ ! -f "$BUDGETS_FILE" ]; then
   exit 1
 fi
 
-# Populated by parse_record: REC_PKG, REC_MODE, REC_THRESHOLD.
+# What one invite frame adds to the Worker code every frame shares: its lines in
+# the frame registry, in the map of stylesheets and in the build's own
+# manifests. A fourth frame, a copy of classic, added 297 B (2026-12-23).
+FRAME_SHARED_BYTES=300
+
+# Populated by parse_record: REC_PKG, REC_MODE, REC_THRESHOLD, REC_PER_FRAME.
 # `read` splits on IFS and does NOT glob. An unquoted array assignment
 # (`local fields=($stripped)`) would: bash pathname-expands it against the
 # caller's working directory, so a row containing a `*` would silently become
@@ -91,7 +102,8 @@ parse_record() {
   REC_PKG=""
   REC_MODE=""
   REC_THRESHOLD=""
-  read -r REC_PKG REC_MODE REC_THRESHOLD _ <<<"$stripped" || true
+  REC_PER_FRAME=""
+  read -r REC_PKG REC_MODE REC_THRESHOLD REC_PER_FRAME _ <<<"$stripped" || true
 }
 
 # Fails closed on a malformed row rather than silently mis-parsing it (too few
@@ -106,12 +118,12 @@ validate_budgets_file() {
     stripped="${line%%#*}"
     [[ "$stripped" =~ ^[[:space:]]*$ ]] && continue
     # `read`, not an unquoted array assignment — see parse_record above for why.
-    # `extra` catches a fourth field, which the three-name `read` would
-    # otherwise fold into the third.
-    local pkg="" extra=""
-    read -r pkg mode threshold extra <<<"$stripped" || true
+    # `extra` catches a fifth field, which the four-name `read` would
+    # otherwise fold into the fourth.
+    local pkg="" per_frame="" extra=""
+    read -r pkg mode threshold per_frame extra <<<"$stripped" || true
     if [ -z "$pkg" ] || [ -z "$mode" ] || [ -z "$threshold" ] || [ -n "$extra" ]; then
-      echo "::error::guard-bundle-size.sh: ${BUDGETS_FILE}:${lineno}: expected '<package-dir> <worker|static> <threshold>', got '${stripped}'" >&2
+      echo "::error::guard-bundle-size.sh: ${BUDGETS_FILE}:${lineno}: expected '<package-dir> <worker|static> <threshold> [<per-frame>]', got '${stripped}'" >&2
       return 1
     fi
     if [ "$mode" != "worker" ] && [ "$mode" != "static" ]; then
@@ -120,6 +132,14 @@ validate_budgets_file() {
     fi
     if ! [[ "$threshold" =~ ^[0-9]+$ ]]; then
       echo "::error::guard-bundle-size.sh: ${BUDGETS_FILE}:${lineno}: threshold must be a positive integer, got '${threshold}'" >&2
+      return 1
+    fi
+    if [ -n "$per_frame" ] && ! [[ "$per_frame" =~ ^[1-9][0-9]*$ ]]; then
+      echo "::error::guard-bundle-size.sh: ${BUDGETS_FILE}:${lineno}: the per-frame limit must be a positive integer, got '${per_frame}'" >&2
+      return 1
+    fi
+    if [ -n "$per_frame" ] && [ "$mode" != "worker" ]; then
+      echo "::error::guard-bundle-size.sh: ${BUDGETS_FILE}:${lineno}: a per-frame limit needs worker mode, got '${mode}'" >&2
       return 1
     fi
   done < "$BUDGETS_FILE"
@@ -140,11 +160,18 @@ resolve_label() {
 # build writes. The path reaches bun as an argument, never as part of the
 # script, and the script catches every failure and always exits 0, so a file
 # that is not a map reads as "other" rather than tripping `set -e`.
+#
+# Sets MAP_FRAMES to the invite frames whose files the map names, sorted, and
+# MAP_DOCUMENT to 1 when one of those files is a frame's `Document.astro`.
 is_source_map() {
   local f="$1" verdict
+  MAP_FRAMES=""
+  MAP_DOCUMENT=""
   [ -f "${f%.map}" ] || return 1
   verdict=$(bun -e '
     let ok = false;
+    let frames = [];
+    let page = false;
     try {
       const m = JSON.parse(await Bun.file(process.argv[1]).text());
       ok =
@@ -154,10 +181,57 @@ is_source_map() {
         typeof m.version === "number" &&
         Array.isArray(m.sources) &&
         typeof m.mappings === "string";
+      const own = (m.sources ?? []).map((s) => /(?:^|\/)src\/frames\/([\w-]+)\/(.+)$/.exec(s) ?? []);
+      frames = [...new Set(own.flatMap(([, id]) => id ?? []))].sort();
+      page = own.some(([, , file]) => file === "Document.astro");
     } catch {}
-    console.log(ok ? "source-map" : "other");
+    console.log(ok ? `source-map|${page ? 1 : ""}|${frames.join(" ")}` : "other");
   ' -- "$f" </dev/null) || return 1
-  [ "$verdict" = "source-map" ]
+  [[ "$verdict" == "source-map|"* ]] || return 1
+  verdict="${verdict#source-map|}"
+  MAP_DOCUMENT="${verdict%%|*}"
+  MAP_FRAMES="${verdict#*|}"
+}
+
+# Holds each invite frame to the per-frame limit and everything else in the
+# Worker to the threshold, which grows by FRAME_SHARED_BYTES a frame. A frame is
+# a `src/frames/<id>/` that holds a `Document.astro`; its chunks are the ones
+# whose source map names files of that frame and of no other. Each frame must
+# have a chunk with its own Document in it: without that refusal, a build that
+# folded the frames together would pass with every frame counted as shared.
+# Runs in run_guard's subshell, from the package directory, so its `exit` ends
+# only that app's run. Args: <label> <measured directory> <total bytes>
+# <threshold> <per-frame limit> <frame chunks: "<id> <bytes> <1 if it holds the
+# Document>" a line>.
+report_frames() {
+  local label="$1" measure_dir="$2" total="$3" threshold="$4" per_frame="$5" chunks="$6"
+  local page id bytes shared="$total" count=0 missing=0 limit
+  for page in src/frames/*/Document.astro; do
+    [ -f "$page" ] || continue
+    id="$(basename "$(dirname "$page")")"
+    count=$((count + 1))
+    if ! grep -Eq "^${id} [0-9]+ 1\$" <<<"$chunks"; then
+      echo "::error::${label} frame ${id} has no chunk of its own in ${measure_dir}: no source map there names src/frames/${id}/Document.astro and no other frame's files. Every request would evaluate it, and this guard cannot tell its bytes from shared code. Load it with import() in src/frames/registry.ts, and import nothing of another frame's."
+      missing=1
+      continue
+    fi
+    bytes=$(awk -v id="$id" '$1 == id { sum += $2 } END { print sum + 0 }' <<<"$chunks")
+    shared=$((shared - bytes))
+    echo "${label} frame ${id}: ${bytes} bytes gzip of ${per_frame}"
+    if [ "$bytes" -gt "$per_frame" ]; then
+      echo "::warning::${label} frame ${id} gzips to ${bytes} bytes, over the ${per_frame} byte limit for one frame. Check what src/frames/${id}/ imports that no other frame does, or raise the limit in scripts/bundle-size-budgets.txt if the frame needs it."
+    fi
+  done
+  if [ "$count" -eq 0 ]; then
+    echo "::error::${label} has a per-frame limit and no src/frames/<id>/Document.astro to hold to it."
+    exit 1
+  fi
+  [ "$missing" -eq 0 ] || exit 1
+  limit=$((threshold + count * FRAME_SHARED_BYTES))
+  echo "${label} shared by every frame: ${shared} bytes gzip of ${limit}"
+  if [ "$shared" -gt "$limit" ]; then
+    echo "::warning::${label} ${measure_dir} gzips to ${shared} bytes outside its frames, over its ${limit} byte limit (${threshold} and ${FRAME_SHARED_BYTES} for each of ${count} frames). Something may be pulling a new dependency into the bundle that does not need to ship — check what is newly reachable from an import that runs in this build — or re-baseline scripts/bundle-size-budgets.txt if the growth is intended."
+  fi
 }
 
 # Refuses a source map in a directory that is served publicly, in either form
@@ -205,9 +279,10 @@ refuse_public_source_maps() {
 
 # Runs the actual measurement for one app, in a subshell so its `cd` and any
 # `exit` never escape to affect a sibling record in --all's loop. Args:
-# <label for messages> <directory to cd into> <worker|static> <threshold>.
+# <label for messages> <directory to cd into> <worker|static> <threshold>
+# <per-frame limit, or empty>.
 run_guard() {
-  local label="$1" pkg_dir="$2" mode="$3" threshold="$4"
+  local label="$1" pkg_dir="$2" mode="$3" threshold="$4" per_frame="$5"
   (
     set -euo pipefail
     cd "$pkg_dir"
@@ -274,6 +349,7 @@ run_guard() {
     count=0
     maps_total=0
     maps_count=0
+    frame_chunks=""
     if [ "$mode" = "worker" ]; then
       if ! command -v bun >/dev/null 2>&1; then
         echo "::error::${label}: bun is not on PATH, and the worker guard needs it to tell a source map from any other file named *.map."
@@ -304,6 +380,13 @@ run_guard() {
           size=$(gzip -nc "$f" | wc -c)
           maps_total=$((maps_total + size))
           maps_count=$((maps_count + 1))
+          if [ -n "$per_frame" ] && [[ "$MAP_FRAMES" == *" "* ]]; then
+            chunk="${f%.map}"
+            echo "${label} ${chunk#"$measure_dir"/} holds code of more than one frame (${MAP_FRAMES}), so it counts as shared"
+          elif [ -n "$per_frame" ] && [ -n "$MAP_FRAMES" ]; then
+            size=$(gzip -nc "${f%.map}" | wc -c)
+            frame_chunks+="${MAP_FRAMES} $((size)) ${MAP_DOCUMENT}"$'\n'
+          fi
           continue
         fi
         # `-n` keeps the source filename out of the gzip header. Without it
@@ -363,6 +446,12 @@ run_guard() {
         echo "::error::${label} ${measure_dir} modules and source maps together gzip to ${upload} bytes (modules ${total}, source maps ${maps_total}), past Workers Free's 3 MiB (3145728 bytes) limit on a Worker's compressed size. Cloudflare would refuse the upload, or this guard counts maps it does not; shrink the bundle or its maps before deploying."
         exit 1
       fi
+      echo "${label} upload: ${upload} of 3145728 bytes, $((3145728 - upload)) left"
+    fi
+
+    if [ -n "$per_frame" ]; then
+      report_frames "$label" "$measure_dir" "$total" "$threshold" "$per_frame" "$frame_chunks"
+      exit 0
     fi
 
     # Threshold = the measured total plus headroom for ordinary dependency
@@ -406,7 +495,7 @@ lookup_and_run() {
     [[ "$stripped" =~ ^[[:space:]]*$ ]] && continue
     parse_record "$line"
     [ "$REC_PKG" = "$label" ] || continue
-    run_guard "$label" "$raw" "$REC_MODE" "$REC_THRESHOLD"
+    run_guard "$label" "$raw" "$REC_MODE" "$REC_THRESHOLD" "$REC_PER_FRAME"
     return $?
   done < "$BUDGETS_FILE"
 
@@ -434,7 +523,7 @@ run_all() {
       any_fail=1
       continue
     fi
-    if ! run_guard "$REC_PKG" "$pkg_dir" "$REC_MODE" "$REC_THRESHOLD"; then
+    if ! run_guard "$REC_PKG" "$pkg_dir" "$REC_MODE" "$REC_THRESHOLD" "$REC_PER_FRAME"; then
       any_fail=1
     fi
   done < "$BUDGETS_FILE"
