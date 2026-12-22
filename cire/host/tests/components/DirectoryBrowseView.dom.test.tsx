@@ -16,6 +16,7 @@ import DirectoryBrowseView from "../../src/components/DirectoryBrowseView";
 import {
   __resetDirectoryCache,
   freshDirectoryPage,
+  hasLeftWedding,
   markDirectoryListingLeft,
 } from "../../src/lib/directory-store";
 import { __resetEventsCache, invalidateEvents } from "../../src/lib/events-store";
@@ -138,6 +139,15 @@ describe("DirectoryBrowseView", () => {
     answer(json({ listings: [listing({ inWedding: true })], total: 1 }));
     expect(await screen.findByRole("button", { name: /add to wedding/i })).toBeInTheDocument();
     expect(screen.queryByLabelText("Already added to this wedding")).toBeNull();
+  });
+
+  it("keeps the mark of a listing the read did not bring", async () => {
+    markDirectoryListingLeft("w1", "LA");
+    markDirectoryListingLeft("w1", "LB");
+    authFetch.mockResolvedValueOnce(json({ listings: [listing({ id: "LB" })], total: 1 }));
+    render(() => <DirectoryBrowseView weddingId="w1" canEdit={true} />);
+    await screen.findByText("Acme Venue");
+    expect([hasLeftWedding("w1", "LA"), hasLeftWedding("w1", "LB")]).toEqual([true, false]);
   });
 
   it("keeps no such read for the next visit either", async () => {

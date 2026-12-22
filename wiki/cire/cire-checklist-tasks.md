@@ -640,7 +640,9 @@ only what changed: a date sent with a new title would stop a seeded task
 following the wedding's month and events. Clearing the date sends `dueAt: null`. An empty
 title, or one past 200 characters, is refused before anything is sent, and so is
 a date half typed, which the browser reads as empty. The form does not move a
-task to another bucket.
+task to another bucket. A task's title, date, notes and tick are sent one write
+at a time ([`write-queue.ts`](../../cire/host/src/lib/write-queue.ts)), so no
+late answer puts an old value back.
 
 `tools/e2e/tests/flows/cire-checklist-starter.flow.ts` previews and applies the
 starter on a Gold wedding in June 2099 with no events, in the portal against the
@@ -705,7 +707,7 @@ tasks-changed"), `organiser-settings.test.ts` ("a month move tells open
 checklists"), `organiser-changes.test.ts` ("a schedule change and the checklist
 tasks linked to its events"), `cire/host/tests/lib/tasks-store.test.ts` ("the portal's own
 writes", "a signal's re-read"), `cire/host/tests/components/ChecklistView.dom.test.tsx`,
-`ChecklistView.edit.dom.test.tsx` for the edit form, and, for the undo window, `ChecklistView.undo.browser.test.tsx` beside it. No E2E flow
+`ChecklistView.edit.dom.test.tsx` and `ChecklistView.writes.dom.test.tsx` for the edit form, and, for the undo window, `ChecklistView.undo.browser.test.tsx` beside it. No E2E flow
 reaches the hub ([[realtime#Tests]]).
 
 ## Tasks store (organiser client)

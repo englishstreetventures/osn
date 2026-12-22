@@ -194,6 +194,34 @@ describe("a vendor's writes", () => {
     expect(status()).toHaveValue("booked");
   });
 
+  it("holds a third status until the second is answered", async () => {
+    held.writes = [];
+    mount();
+    choose("contacted");
+    choose("quoted");
+    held.writes[0]!(answered({ status: "contacted" }));
+    await waitFor(() => expect(sent("PATCH")).toHaveLength(2));
+    choose("booked");
+    await settled();
+    expect(sent("PATCH")).toHaveLength(2);
+    held.writes[1]!(answered({ status: "quoted" }));
+    await waitFor(() => expect(sent("PATCH")[2]).toEqual({ status: "booked" }));
+  });
+
+  it("lists an added vendor once when a read brought it before the add was answered", async () => {
+    const added = { ...FLORIST, id: "ven_2", name: "Kyoto Lanterns" };
+    held.writes = [];
+    mount();
+    fireEvent.input(screen.getByLabelText("Vendor name"), { target: { value: added.name } });
+    fireEvent.click(screen.getByRole("button", { name: "Add vendor" }));
+    await waitFor(() => expect(held.writes).toHaveLength(1));
+    setCachedVendors("wed_1", [FLORIST, added]);
+    held.writes[0]!(Response.json({ vendor: added }));
+    await settled();
+    expect(screen.getAllByText(added.name)).toHaveLength(1);
+    expect(screen.getByText(FLORIST.name)).toBeInTheDocument();
+  });
+
   it("says nothing of a refused status once another has been chosen", async () => {
     held.writes = [];
     mount();

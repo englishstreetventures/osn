@@ -121,6 +121,32 @@ describe("a task's writes", () => {
     expect(patches()).toEqual([[PATH, { dueAt: "2098-03-01" }]]);
   });
 
+  it("changes no other task", async () => {
+    mount();
+    setCachedTasks("wed_1", [
+      TASK,
+      { ...TASK, id: "tsk_2", title: "Order the cake", sortOrder: 1 },
+    ]);
+    await screen.findByText("Order the cake");
+    fireEvent.click(screen.getByRole("button", { name: /^Edit Book the venue/ }));
+    type(title(), "Book the boathouse");
+    save();
+    expect(await screen.findByText("Book the boathouse")).toBeInTheDocument();
+    expect(screen.getByText("Order the cake")).toBeInTheDocument();
+  });
+
+  it("keeps the form and its words when a save gets no answer", async () => {
+    mount();
+    fireEvent.click(editButton());
+    type(title(), "Book the boathouse");
+    authFetch.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    save();
+    expect(await within(theForm()).findByRole("alert")).toHaveTextContent(
+      "Couldn't save those changes. Try again.",
+    );
+    expect(title()).toHaveValue("Book the boathouse");
+  });
+
   it("says a co-host removed the task when its save answers 404", async () => {
     mount();
     refuse = 404;

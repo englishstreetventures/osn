@@ -283,7 +283,12 @@ cire/invites   worker  237628 15900   # measured shared 238028, atelier 14465, g
 # cire/host is then raised by 38 B for the schedule editor's rule on nights the clocks change
 # (englishstreetventures/osn#2892, 2026-12-23): it tries the offset a day earlier, then the one a day later. No
 # dependency added. Measured with main at 0cc5cf6ce. The threshold is the measured total.
-cire/host      static  672369   # measured 672369
+# cire/host is then raised for editing a vendor or a task in its row, and undoing a vendor's delete
+# (englishstreetventures/osn#3020, englishstreetventures/osn#1590, 2026-12-23): the edit form and its fields, the check
+# on a quote before it is sent, the queue that sends a row's writes in turn, and what a delete does at sign-out. It
+# adds no dependency. Its base, main at af709d394, measured 670011 B on this machine, 17 B over the line above from
+# main's own changes since, and the branch adds 4914 B. The threshold is the measured total.
+cire/host      static  674925   # measured 674925
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
