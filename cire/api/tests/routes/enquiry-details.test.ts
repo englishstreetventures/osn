@@ -769,3 +769,32 @@ it("counts the guest number, and the details of an enquiry that goes by email", 
   const after = await read();
   expect(after.map((n, i) => n - before[i]!)).toEqual([1, 1]);
 });
+
+it.each([
+  ["no id", { date: "2027-03-06" }],
+  ["a number for its id", { id: 5, date: "2027-03-06" }],
+  ["no date", { id: CEREMONY.id }],
+  ["a number for its date", { id: CEREMONY.id, date: 20270306 }],
+  ["a list for its name", { ...PICKED.ceremonyDate, name: ["Garden Ceremony"] }],
+  ["nothing at all", null],
+])("refuses a picked event with %s: 400", async (_label, event) => {
+  const s = setup();
+  expect((await s.send({ events: [event] })).status).toBe(400);
+  wroteNothing(s);
+});
+
+it("records why an area was refused, and never the area", async () => {
+  const spans = await captureSpans(async () => {
+    await setup().send({ area: "Bendooley Estate" });
+  });
+  expect(spans.some((span) => span.attributes.refused === "area_names_place")).toBe(true);
+  expect(JSON.stringify(spans.map((span) => span.attributes))).not.toContain("Bendooley");
+});
+
+it("says that a send by email wrote nothing when a co-host's lands first", async () => {
+  const s = setup({ subscribed: false });
+  cohostWritesFirst(s, CLAIMED, /^insert into "vendor_enquiries"/i);
+  const res = await s.send();
+  expect([res.status, res.body.created, res.body.enquiry.id]).toEqual([201, false, "enq_first"]);
+  expect(s.mail.recorded()).toEqual([]);
+});
