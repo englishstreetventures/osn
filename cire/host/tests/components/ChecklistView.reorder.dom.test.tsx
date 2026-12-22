@@ -172,7 +172,7 @@ describe("checklist — reorder", () => {
     expect(screen.getByRole("checkbox", { name: "Send save-the-dates" })).toBe(dates);
   });
 
-  it("still rebuilds a row whose content changed", async () => {
+  it("keeps a row whose title changed, and shows the new title everywhere on it", async () => {
     render(() => <ChecklistView weddingId="wed_1" canEdit={true} />);
     await screen.findByText("Order the cake");
     const band = screen.getByRole("checkbox", { name: "Book the band" });
@@ -185,7 +185,9 @@ describe("checklist — reorder", () => {
     flush();
 
     expect(screen.getByRole("checkbox", { name: "Book the band" })).toBe(band);
-    expect(screen.getByRole("checkbox", { name: "Order the wedding cake" })).not.toBe(cake);
+    expect(screen.getByRole("checkbox", { name: "Order the wedding cake" })).toBe(cake);
+    expect(cake.closest("li")).toHaveTextContent("Order the wedding cake");
+    expect(grip("Order the wedding cake")).toBeInTheDocument();
   });
 
   it("drops a task onto another row of its bucket and saves only that bucket", async () => {
