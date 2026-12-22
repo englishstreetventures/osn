@@ -334,8 +334,8 @@ describe("Seat guests: names, banner and lit tables in Chromium", () => {
       parseFloat(
         getComputedStyle(group.querySelectorAll(":scope > rect, :scope > circle")[at]!).strokeWidth,
       );
-    const table = tableButton("Spare");
-    await userEvent.click(table.querySelector("[data-table-name]")!.parentElement!);
+    const spare = tableButton("Spare");
+    await userEvent.click(spare.querySelector("[data-table-name]")!.parentElement!);
     await waitFor(() => expect(edge(tableButton("Spare"), 1)).toBe(2));
     await userEvent.click(screen.getByRole("button", { name: /^Seat 3 together/ }));
     await waitFor(() => expect(document.querySelector("[data-pick-banner]")).not.toBeNull());
