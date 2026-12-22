@@ -1,5 +1,28 @@
 import { CACHE_MAX_AGE_MS, createWeddingCache } from "./wedding-cache";
 
+/** What a couple is told of a vendor's day. */
+export type DayStatus = "available" | "tentative" | "unavailable";
+
+/** One of the couple's events, on the local day it starts, `YYYY-MM-DD`. */
+export interface EventDay {
+  eventId: string;
+  eventName: string;
+  day: string;
+}
+
+/** An event whose day the vendor has marked. */
+export interface EventAvailability extends EventDay {
+  status: DayStatus;
+}
+
+/** A listing's calendar as a couple sees it, with their events to come, marked or not. */
+export interface VendorCalendar {
+  first: string;
+  last: string;
+  days: { date: string; status: DayStatus }[];
+  events: EventDay[];
+}
+
 export interface BrowseListing {
   id: string;
   name: string;
@@ -14,6 +37,12 @@ export interface BrowseListing {
   email: string | null;
   phone: string | null;
   inWedding: boolean;
+  /**
+   * The couple's events on days this vendor has marked, by day. Optional
+   * because the portal can deploy before the API that sends it; absent, the
+   * listing shows nothing of its calendar.
+   */
+  availability?: EventAvailability[];
 }
 
 export interface DirectoryPage {

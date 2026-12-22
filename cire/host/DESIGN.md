@@ -2667,6 +2667,67 @@ only the other replies are marked (§7, The floor plan). Its
 glyphs come from the same path data as `StatusMark`'s (`lib/reply-glyph-paths.ts`),
 so the two cannot drift.
 
+### A vendor's days
+
+A vendor in the directory shows whether it is free on the couple's event days.
+The three words are the owner's: Available, Tentative and Unavailable. They are
+status marks (§Status marks), drawn by `@cire/ui`'s `AvailabilityMark`:
+
+| Word        | Tone    | Glyph |
+| ----------- | ------- | ----- |
+| Available   | `yes`   | `✓`   |
+| Tentative   | `maybe` | `?`   |
+| Unavailable | `no`    | `✕`   |
+
+They are marks, not chips: a listing's categories are tag chips a few lines
+above, and a chip here would read as one more category.
+
+**On a card** each event the vendor has marked takes two short lines, its name
+over its day ("Sun, 14 Feb 2027"), with the mark at the end. Three events at
+most, then "and 2 more". An event on a day with no mark takes no line, and a
+vendor who has marked none of the couple's days shows nothing: silence means
+the vendor hasn't said, never that it is free.
+
+**In the opened listing** an Availability section holds the same lines for
+every marked event, then the vendor's calendar. Each line is a `sm` `tile`
+button that turns the calendar to its month and brings it into
+view. From 42rem of the dialog's own width the section sits beside the
+listing's details, 26rem wide, in a dialog up to 56rem; under that it follows
+them, after "Add to wedding". The calendar opens on the month of the first
+event to come, marked or not, else on this month. It is a lazy chunk
+(`ListingAvailability`) fetched once the directory has listings, and it reads
+the vendor's days as the listing opens. A failed read says so with "Try again".
+
+A vendor who has marked nothing gets the line "Acme Venue hasn't marked any
+days yet." and no calendar: an empty one reads as a vendor free every day.
+
+**The calendar** (`@cire/ui`'s `AvailabilityCalendar`, shared with the vendor
+portal) is a month with weeks from Sunday, as `DatePicker`'s are:
+
+- A day is a 6px cell, 48px tall, with 4px between cells: its number over its
+  mark's disc. From 56rem of its own width it is 64px tall and writes the
+  mark's word.
+- A marked day has no edge and a wash of its tone, gold at 16% for Available
+  and 7% for Tentative, red at 10% for Unavailable; a day with no mark has the
+  hairline and no fill. The wash only helps the eye: the disc's glyph and the
+  day's name ("Sunday 14 February 2027, Unavailable, your Ceremony and
+  Reception") say it.
+- The couple's event days have a 2px edge in `--gold-ink`, because `--gold` is
+  2.4:1 on the light ground and an edge that means something owes 3:1. The name
+  says the event.
+- Today's number is medium, underlined and in `--gold-ink`.
+- A legend over the grid names every disc and the ring, and says that a day
+  with no mark hasn't been filled in.
+- Every month holds six rows, so the dialog, which is centred, does not move
+  when the month turns.
+- Nothing moves. A month turns at once, since a reader turns several in a row,
+  and a hover's colours take `--dur-fast`.
+
+`tests/components/DirectoryBrowseView.browser.test.tsx` draws the cards, the
+opened listing and an unmarked vendor in Chromium at 390 and 1280px, light and
+dark, measures every day's number and every mark's word at 4.5:1, and writes
+each picture to `e2e-artifacts/cire-availability/host/`.
+
 ### The floor plan
 
 Seating's Floor view draws the plan in use as a room beside the same Not
