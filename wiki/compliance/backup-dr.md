@@ -12,7 +12,7 @@ related:
   - "[[cire-billing]]"
   - "[[cire-auth]]"
   - "[[dsar]]"
-last-reviewed: 2026-12-17
+last-reviewed: 2026-12-22
 ---
 
 # Backup + Disaster Recovery
@@ -114,7 +114,7 @@ A D1 Time Travel restore takes a database back to an earlier minute, and with it
 
 | Bucket | Worker | Records |
 |---|---|---|
-| `osn-deletion-records` | osn-api | `DELETE /account` (`account_deletion_requested`), `POST /account/restore` (`account_deletion_withdrawn`), `POST /profiles/delete` (`profile_deleted`) |
+| `osn-deletion-records` | osn-api | `DELETE /account` (`account_deletion_requested`), `POST /account/restore` (`account_deletion_withdrawn`). No route writes a `profile_deleted` record until englishstreetventures/osn#2989; a replay applies each one the bucket holds |
 | `cire-deletion-records` | cire-api | "Remove my Cire data" as a host (`organiser_data_removed`) and as a guest (`guest_links_removed`), an operator's erasure of a payout account holder's Cire data (`cire_data_erased`), a wedding's delete and restore (`wedding_deleted`, `wedding_restored`), a guest's removal of their own email address (`guest_email_removed`), osn-api's account erasure (`account_erased`); and, under `owner-notices/`, the mark that a wedding's remaining owners were told an erasure took their payout account's holder (below) |
 | `zap-deletion-records` | zap-api | osn-api's account erasure (`account_erased`) |
 
@@ -131,7 +131,7 @@ Dev buckets take a `-dev` suffix. Each is declared by its product's Alchemy stac
   |---|---|
   | `account_deletion_requested` | Schedules the deletion job again with its time, its answers and its hard-delete time. The hard delete then applies its rules to the rows as they stand at that time, as it would have; it removes an organisation only when no member of another account is left in it. |
   | `account_deletion_withdrawn` | Cancels that job alone, inside its window as at the record's time, and not once the restored job's purge has started. |
-  | `profile_deleted` | Deletes that profile alone, with its organisation invites, and asks cire-api to end that profile's sign-ins there and hand its guest links on ([[sessions#Sign out everywhere else reaches cire]]). Where the restored rows refuse it (the account's last profile, or an organisation owner, such as one that handed its organisation over after the restore point), it is counted for the operator. |
+  | `profile_deleted` | Deletes that profile alone, with its connections, blocks, organisation memberships and invites, OIDC consents and authorization codes. When the restored rows hold it as the account's main profile, the oldest profile left becomes the main one. It asks cire-api to end that profile's sign-ins there and delete its guest links and, when the account's consent to cire named that profile, to end the other profiles' sign-ins too and clear the account's address from its guest links ([[sessions#Sign out everywhere else reaches cire]]). Where the restored rows refuse it (the account's last profile, or an organisation owner, such as one that handed its organisation over after the restore point), it is counted for the operator. |
   | `wedding_deleted`, `wedding_restored` | Deletes or restores that wedding alone, as at the record's time. A delete applies to a live wedding and stamps the record's time and profile; a restore applies to a deleted wedding whose restore window was open at the record's time. A restore that finds the wedding deleted later than the record's time, to the second, leaves it deleted and counts unchanged: the record cannot have undone a later deletion. Neither checks the actor's seat: the restored rows cannot show it as it stood, and the record proves the live call passed. A wedding already as the record left it counts unchanged; a row the restored rows do not hold, or a restore past its window, goes to the operator `refused`. |
   | `guest_email_removed` | Removes whatever address the restored row holds and opts the guest out, except an address the guest gave themselves at or after the restore's end, rounded up to the second: that one is the guest's own later choice, so it stays and the guest goes to the operator `refused`. An address an organiser entered or imported since is removed and suppressed like any other. A guest the restored rows do not hold goes to the operator `refused` too. A dry run judges both cases the same way. |
   | `guest_links_removed` | Deletes the guest account links naming the record's account id or one of its profile ids, and first clears `submitted_via_link` on the replies those links' seats sent. An address the account unsubscribed stays so, since that is kept by its hash and not on the link ([[cire-guest-comms#Suppressions]]). Nothing else: a link the restored rows hold for another account stays, and so does one linked at or after the restore's end, rounded up to the second, which only the guest can have made, with the mark on the replies sent through it. |

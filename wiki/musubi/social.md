@@ -170,6 +170,9 @@ create-profile sheet's load — which `src/lib/shell-error.ts` holds, one for
 the page, since the menu that ran it has closed. `AuthProvider` keeps the last list it had when a list
 fails, so the shell drawn from it stays drawn, and exposes the failure as
 `profilesError` and the retry as `refetchProfiles` (`osn/client/README.md`).
+It exposes the id of the account's main profile as `mainProfileId`, which
+Settings' profiles and the account menu mark "Main profile"
+([[identity-model]]).
 It exposes the cap that list came with as `maxProfiles`; at the cap, the
 account menu and Settings' profiles offer no "Add a profile" and say the
 account has reached its limit (`src/lib/profile-cap.ts`). A list read before
@@ -233,7 +236,6 @@ What each mutation writes, with the scope mark taken before its request:
 | Where | Mutation | Cache |
 |---|---|---|
 | Connections | remove, accept, decline, cancel, unblock | the row taken off its tab's list, the list read again (not after unblock, whose answer leaves nothing to learn); accept also marks All stale; every one marks Discover's suggestions stale |
-| Settings' profiles | delete | nothing of its own: `deleteProfile` refetches the session, which starts a new scope, so every page reads again and no list keeps a connection to the profile that went |
 | Settings' profile head | rename (the display name) | nothing of its own: `updateProfile` writes osn-api's answer into the provider's profile list, so the head, the account menu and Settings' profiles show the new name at once. An organisation's roster cached with the person's row shows the old name until it reads again, as it does whenever it is shown |
 | Discover | connect | the card taken off (osn-api suggests nobody with a request in flight), the suggestions read again, Sent marked stale |
 | Search (rail and `/search`) | connect, accept | Sent, or Pending and All, and the suggestions marked stale |
