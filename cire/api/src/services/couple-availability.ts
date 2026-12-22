@@ -57,7 +57,7 @@ export function eventAvailability(
           status: coupleStatus,
         })
         .from(events)
-        // WARNING: a cross join keeps SQLite on the events first; an inner join reads every mark of every listing.
+        // WARNING: a cross join makes SQLite read the tables in this order; with the marks first it reads every mark of every listing.
         .crossJoin(vendorAvailability)
         .where(
           and(
@@ -76,7 +76,7 @@ export function eventAvailability(
       byListing.set(listingId, answers);
     }
     return byListing;
-  }).pipe(Effect.withSpan("cire.vendorAvailability.forListings"));
+  }).pipe(Effect.withSpan("cire.coupleAvailability.eventAvailability"));
 }
 
 /**
@@ -124,5 +124,5 @@ export function coupleCalendar(
       { concurrency: "unbounded" },
     );
     return live.length === 0 ? null : { first, last, days, events: coming };
-  }).pipe(Effect.withSpan("cire.vendorAvailability.calendarFor"));
+  }).pipe(Effect.withSpan("cire.coupleAvailability.coupleCalendar"));
 }

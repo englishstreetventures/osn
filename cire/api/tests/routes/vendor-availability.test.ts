@@ -204,6 +204,20 @@ describe("a calendar with nothing to write to", () => {
     expect((await save([{ date: day(5), status: "available" }])).status).toBe(404);
     expect(stored(db)).toEqual([]);
   });
+
+  it("deletes nothing when the listing changes owner before a clear", async () => {
+    const { db, save } = build();
+    mark(db, day(-3), "booked");
+    mark(db, day(5), "booked");
+    beforeStatement(db, /vendor_availability/, () => {
+      db.update(directoryVendors).set({ ownerOrgId: OTHER_ORG }).run();
+    });
+    expect((await save([{ date: day(5), status: null }])).status).toBe(404);
+    expect(stored(db)).toEqual([
+      { date: day(-3), status: "booked" },
+      { date: day(5), status: "booked" },
+    ]);
+  });
 });
 
 describe("a save the API refuses", () => {
@@ -215,6 +229,7 @@ describe("a save the API refuses", () => {
     ["a day with a time on it", [{ date: `${day(5)}T10:00`, status: "booked" }]],
     ["a status it does not know", [{ date: day(5), status: "holiday" }]],
     ["a change with no status", [{ date: day(5) }]],
+    ["a `from` it does not know", [{ date: day(5), status: "booked", from: "holiday" }]],
     [
       "one day twice",
       [
@@ -262,6 +277,47 @@ describe("a saved calendar", () => {
     });
     expect(stored(db)).toEqual(days as ReturnType<typeof stored>);
     expect(await jsonBody(await read(ADMIN))).toEqual(body);
+  });
+
+  it("applies a change with `from` only while that is still what is stored", async () => {
+    const { db, save } = build();
+    for (const offset of [5, 6, 7, 8]) mark(db, day(offset), "booked");
+    mark(db, day(9), "available");
+    mark(db, day(10), "tentative");
+    const res = await save([
+      { date: day(4), status: "available", from: null },
+      { date: day(5), status: "available", from: null },
+      { date: day(6), status: null, from: "available" },
+      { date: day(7), status: "available", from: "tentative" },
+      { date: day(8), status: "available" },
+      { date: day(9), status: null, from: "available" },
+      { date: day(10), status: "blocked", from: "tentative" },
+    ]);
+    const days = [
+      { date: day(4), status: "available" },
+      { date: day(5), status: "booked" },
+      { date: day(6), status: "booked" },
+      { date: day(7), status: "booked" },
+      { date: day(8), status: "available" },
+      { date: day(10), status: "blocked" },
+    ];
+    expect(res.status).toBe(200);
+    expect(
+      ((await jsonBody(res)) as { availability: { days: unknown } }).availability.days,
+    ).toEqual(days);
+    expect(stored(db)).toEqual(days as ReturnType<typeof stored>);
+  });
+
+  it("takes 200 changes at once, each at its longest", async () => {
+    const { db, save } = build();
+    const changes = Array.from({ length: 200 }, (_, i) => ({
+      date: day(i + 1),
+      status: "available",
+      from: "tentative",
+    }));
+    expect((await save(changes)).status).toBe(200);
+    expect((await save(changes.map(({ date, status }) => ({ date, status })))).status).toBe(200);
+    expect(stored(db)).toHaveLength(200);
   });
 
   it("holds no status but its four, whoever writes it", () => {

@@ -89,12 +89,18 @@ export const AddFromDirectoryBody = Schema.Struct({
 
 const MAX_AVAILABILITY_CHANGES = 200;
 
-/** Vendor marks days on its calendar, or clears them with a null status. */
+const DayMark = Schema.Union([Schema.Literals(VENDOR_AVAILABILITY_STATUSES), Schema.Null]);
+
+/**
+ * Vendor marks days on its calendar, or clears them with a null status. A
+ * change that carries `from` applies only while the day still holds that.
+ */
 export const SetAvailabilityBody = Schema.Struct({
   changes: Schema.Array(
     Schema.Struct({
       date: CalendarDate,
-      status: Schema.Union([Schema.Literals(VENDOR_AVAILABILITY_STATUSES), Schema.Null]),
+      status: DayMark,
+      from: Schema.optional(DayMark),
     }),
   ).check(
     Schema.isMinLength(1),

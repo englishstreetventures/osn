@@ -3011,10 +3011,20 @@ describe("cire/api over real D1 (Miniflare)", () => {
       saveVendorCalendar("org_calendar", [
         { date: days[0]!, status: "booked" },
         { date: days[1]!, status: null },
+        { date: days[2]!, status: "booked", from: null },
+        { date: days[3]!, status: null, from: "booked" },
+        { date: days[4]!, status: "tentative", from: "available" },
+        { date: days[5]!, status: null, from: "available" },
       ]),
     );
-    expect(changed.days).toHaveLength(199);
-    expect(changed.days[0]).toEqual({ date: days[0]!, status: "booked" });
+    expect(changed.days).toHaveLength(198);
+    expect(changed.days.slice(0, 5)).toEqual([
+      { date: days[0]!, status: "booked" },
+      { date: days[2]!, status: "available" },
+      { date: days[3]!, status: "available" },
+      { date: days[4]!, status: "tentative" },
+      { date: days[6]!, status: "available" },
+    ]);
     expect(await stored()).toEqual(changed.days);
   });
 
