@@ -63,7 +63,7 @@ const PHONE = "Chrome on Android";
 const ACCOUNT_KEY = "@osn/client:account_session";
 
 const STORED_ACCOUNT =
-  /^\{"hasSession":true,"activeProfileId":"usr_[a-z0-9_]+","signInId":"[0-9a-f-]{36}"\}$/;
+  /^\{"hasSession":true,"activeProfileId":"usr_[a-z0-9_]+","signInId":"[0-9a-f-]{36}","sessionEpoch":"[0-9a-f-]{36}"\}$/;
 
 const JWT = /eyJ[\w-]+\.[\w-]+\./;
 
@@ -564,7 +564,7 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
     (await storedValues()).some((v) => JWT.test(v)),
   );
   flow.check(
-    "the stored account is its two fields",
+    "the stored account is its four fields",
     true,
     STORED_ACCOUNT.test(await storedAccount()),
   );
@@ -1287,7 +1287,7 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
     false,
     (await storedValues()).some((v) => JWT.test(v)),
   );
-  flow.check("still the stored account's three fields", true, STORED_ACCOUNT.test(signedInAccount));
+  flow.check("still the stored account's four fields", true, STORED_ACCOUNT.test(signedInAccount));
 
   await flow.step("authorise Pulse through the API", async () => {
     const request = new URLSearchParams({
