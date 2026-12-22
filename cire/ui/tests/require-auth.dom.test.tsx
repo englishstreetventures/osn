@@ -73,6 +73,12 @@ describe("RequireAuth", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("offers no retry to a signed-out person whose latest check failed", () => {
+    const { onSignedOut } = gate(null, "server");
+    expect(onSignedOut).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("hands over a person whose session ends while the portal is open", () => {
     const { onSignedOut, setSession } = gate(SESSION);
     setSession(null);

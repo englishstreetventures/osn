@@ -5,7 +5,7 @@ import { createEffect, createMemo, Match, type ParentProps, Switch } from "solid
 import Loading from "./loading";
 import SessionOutage from "./session-outage";
 
-type AuthGateState = "loading" | "unavailable" | "signed_out" | "signed_in";
+type AuthGateState = "unknown" | "signed_out" | "signed_in";
 
 /**
  * The portals' gate: what stands in for a portal until its session is known.
@@ -32,8 +32,7 @@ export default function RequireAuth(
   const gateState = createMemo<AuthGateState>(() => {
     const session = auth.session();
     if (session) return "signed_in";
-    if (session === null) return "signed_out";
-    return auth.sessionError() === null ? "loading" : "unavailable";
+    return session === null ? "signed_out" : "unknown";
   });
 
   createEffect(gateState, (state) => {
@@ -43,10 +42,12 @@ export default function RequireAuth(
   return (
     <Switch>
       <Match when={gateState() === "signed_in"}>{props.children}</Match>
-      <Match when={gateState() === "unavailable"}>
-        <props.frame>
-          <SessionOutage reason={auth.sessionError() ?? "server"} onRetry={() => auth.refresh()} />
-        </props.frame>
+      <Match when={gateState() === "unknown" && auth.sessionError()}>
+        {(reason) => (
+          <props.frame>
+            <SessionOutage reason={reason()} onRetry={() => auth.refresh()} />
+          </props.frame>
+        )}
       </Match>
       <Match when={true}>
         <props.frame>
