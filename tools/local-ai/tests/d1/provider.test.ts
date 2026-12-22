@@ -107,6 +107,8 @@ test("an output check that throws is output that cannot be used: the call is cha
       freeUse: { profile_owner: COST },
     });
     expect(logs).toMatch(/\berror\b/i);
+    expect(logs).toContain("the feature's output check threw");
+    expect(logs).not.toContain("the provider's answer cannot be used");
     expect(logs).not.toContain(MARKER);
   }));
 
@@ -128,7 +130,7 @@ test("a named schema in a feature's output keeps its definition in the request",
 test("an error type or a stop reason that is not one plain word is logged as unknown", () =>
   scenario("provider: odd words", async (s) => {
     await givenIncluded(s);
-    const odd = [`${MARKER} ${TEXT}`, `${MARKER.toLowerCase()}`, `marker_${"a".repeat(64)}`];
+    const odd = [`${MARKER} ${TEXT}`, MARKER.toLowerCase(), `marker_${"a".repeat(64)}`];
     for (const [index, word] of odd.entries()) {
       s.provider.next({ kind: "error", status: 418, type: word, message: "no" });
       s.provider.next({ kind: "stopped", reason: word, text: "{}", usage: USAGE });
@@ -151,7 +153,7 @@ test("a refusal after thinking alone is charged, in a category that costs nothin
     await givenIncluded(s);
     for (const category of ["cyber", "cryptanalysis", "general_harms", null]) {
       const callId = `call_${category ?? "none"}`;
-      s.provider.next({ kind: "refusal", category, thinking: true, usage: USAGE });
+      s.provider.next({ kind: "refusal", category, thinkingOnly: true, usage: USAGE });
       expect(await s.run({ callId })).toEqual(refused("declined"));
       expect(await s.callRow(callId)).toMatchObject({ outcome: "declined", charged: COST });
     }
@@ -169,6 +171,25 @@ test("a call that never leaves the Worker costs nothing, counts for nothing and 
     expect(logs).toMatch(/\bnot_sent\b/);
     expect(logs).not.toContain(MARKER);
     expect([...s.provider.requests, ...s.provider.refused]).toEqual([]);
+  }));
+
+test("a call whose connection fails before any answer costs the payer nothing, keeps its hold in the limits and is logged as lost", () =>
+  scenario("provider: a connection that fails", async (s) => {
+    await givenIncluded(s, true);
+    s.provider.next({ kind: "unreachable" });
+    const { answer, logs } = await captureLogs(() => runHere(s.ai, call("call_1")));
+    expect(answer).toEqual(refused("unavailable"));
+    expect(s.provider.requests).toHaveLength(1);
+    const row = await s.callRow("call_1");
+    expect(row).toMatchObject({ outcome: "unavailable", charged: 0 });
+    const held = Number(row?.["held"]);
+    expect(held).toBeGreaterThan(0);
+    expect(await s.totals()).toEqual({
+      spent: held,
+      freeSpent: held,
+      freeUse: { profile_owner: held },
+    });
+    expect(logs).toMatch(/\bconnection_lost\b/);
   }));
 
 test("with no rate limiter bound a call is unavailable, and with one that throws it is rate limited; neither is held or sent", () =>

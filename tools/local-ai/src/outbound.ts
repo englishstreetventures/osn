@@ -29,13 +29,13 @@ export interface StoppedReply {
 
 /**
  * A refusal. `partial` is the output that came before it, if any did;
- * `thinking` puts a thinking block alone there instead.
+ * `thinkingOnly` puts a thinking block alone there instead.
  */
 export interface RefusalReply {
   readonly kind: "refusal";
   readonly category: string | null;
   readonly partial?: string;
-  readonly thinking?: true;
+  readonly thinkingOnly?: true;
   readonly explanation?: string;
   readonly usage: ReplyUsage;
 }
@@ -50,10 +50,11 @@ export interface ErrorReply {
 
 /**
  * A 200 whose body is not JSON (`unreadable`) or ends part of the way through
- * (`cut`), or no answer at all (`hang`), until the Worker gives up.
+ * (`cut`), or no answer at all (`hang`), until the Worker gives up. With
+ * `unreachable` the `fetch` itself rejects, for a call in the test's own process.
  */
 export interface LostReply {
-  readonly kind: "unreadable" | "cut" | "hang";
+  readonly kind: "unreadable" | "cut" | "hang" | "unreachable";
 }
 
 /** One answer of the stand-in for Anthropic. */
@@ -104,7 +105,7 @@ function messageOf(reply: AnswerReply | StoppedReply | RefusalReply) {
   const refusal = reply.kind === "refusal";
   const text = refusal ? reply.partial : reply.text;
   const thought = reply.kind === "answer" && reply.thinking === false ? [] : [THINKING];
-  const thoughtAlone = refusal && reply.thinking === true ? [THINKING] : [];
+  const thoughtAlone = refusal && reply.thinkingOnly === true ? [THINKING] : [];
   const message = {
     id: "msg_local_ai",
     type: "message",
@@ -156,6 +157,8 @@ async function responseOf(reply: Reply): Promise<Response> {
       return new Response(cutBody(), { headers: JSON_HEADERS });
     case "hang":
       return new Promise<Response>(() => {});
+    case "unreachable":
+      throw new TypeError("the stand-in cannot be reached");
   }
 }
 
