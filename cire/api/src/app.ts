@@ -51,6 +51,7 @@ import {
   createInviteResolveRoutes,
 } from "./routes/invite";
 import { createInviteFaqRoutes } from "./routes/invite-faq";
+import { createOnboardingRoutes } from "./routes/onboarding";
 import { createOrganiserAccountRoutes } from "./routes/organiser-account";
 import { createOrganiserChangeRoutes } from "./routes/organiser-changes";
 import { createOrganiserEnquiriesRoutes } from "./routes/organiser-enquiries";
@@ -1262,6 +1263,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
       }),
     )
     .use(createUnlockCodeRoutes(db, osnAuthOptions, unlockCodeLimiter))
+    .use(createOnboardingRoutes(db, osnAuthOptions))
     .use(createRealtimeFallbackRoutes({ limiter: realtimeFallbackLimiter }));
   const rootApp: AnyElysia = app;
   const withStripeWebhook: AnyElysia = connectWebhookSecret
