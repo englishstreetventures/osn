@@ -2,6 +2,7 @@ import Button from "@cire/ui/button";
 import Eyebrow from "@cire/ui/eyebrow";
 import { useAuth } from "@shared/rp-auth/solid";
 import { Chip } from "@shared/ui/ui/chip";
+import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
@@ -11,9 +12,10 @@ import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { apiUrl, redirectToLogin, weddingPath } from "../lib/api";
 import { invalidateDirectoryPage } from "../lib/directory-store";
 import { FIELD_BAR_CLASS } from "../lib/form-field";
-import { formatMinor } from "../lib/money";
+import { belowSmallestUnitError, formatMinor, parseMinor } from "../lib/money";
 import { optionalLabel } from "../lib/optional-label";
 import { categoryLabel, SERVICE_CATEGORIES, type ServiceCategory } from "../lib/service-categories";
+import { refreshSettings, settingsAccessor } from "../lib/settings-store";
 import { haptic } from "../lib/touch-feedback";
 import {
   ensureVendorsLoaded,
@@ -38,20 +40,18 @@ type VendorStatus = (typeof VENDOR_STATUSES)[number]["key"];
 
 interface VendorsViewProps {
   weddingId: string;
-  /** Currency code from the budget cache (e.g. "AUD"). Defaults to "AUD" when absent. */
-  currency?: string;
+  /** The wedding's currency, which every quote is in. `null` until the settings are read: no quote is shown or taken. */
+  currency: string | null;
   /** Owner/editor may add/edit/delete vendors and list in directory. */
   canEdit?: boolean;
   /** Owner-only operations (reserved; pass through canManage for parity). */
   canManage?: boolean;
 }
 
-const fmtMinor = (minor: number, currency: string): string =>
-  formatMinor(minor, currency, { wholeUnits: true });
-
 export default function VendorsView(props: VendorsViewProps) {
   const { authFetch } = useAuth();
   const vendors = vendorsAccessor(props.weddingId);
+  const settings = settingsAccessor(props.weddingId);
   const [error, setError] = createSignal<string | null>(null);
 
   const [newName, setNewName] = createSignal("");
@@ -61,6 +61,8 @@ export default function VendorsView(props: VendorsViewProps) {
   const [newEmail, setNewEmail] = createSignal("");
   const [newPhone, setNewPhone] = createSignal("");
   const [newQuoted, setNewQuoted] = createSignal("");
+  const [quotedIn, setQuotedIn] = createSignal<string | null>(null);
+  const [adding, setAdding] = createSignal(false);
 
   const [enquireVendor, setEnquireVendor] = createSignal<VendorRow | null>(null);
 
@@ -104,19 +106,53 @@ export default function VendorsView(props: VendorsViewProps) {
     })).filter((g) => g.vendors.length > 0);
   });
 
+  const typeQuote = (text: string) => {
+    if (newQuoted() === "") setQuotedIn(props.currency);
+    setNewQuoted(text);
+  };
+
+  const refuse = (message: string) => {
+    haptic("reject");
+    setError(message);
+  };
+
+  const quoteToSend = async (typed: string): Promise<number | null | "refused"> => {
+    if (typed === "") return null;
+    const typedIn = quotedIn();
+    let checked: boolean;
+    try {
+      checked = await refreshSettings(props.weddingId, authFetch);
+    } catch (err) {
+      if (needsSignIn(err)) {
+        redirectToLogin();
+        return "refused";
+      }
+      checked = false;
+    }
+    const currency = checked ? settings()?.currency : undefined;
+    if (!currency) {
+      refuse("Couldn't check your wedding's currency. Try again.");
+      return "refused";
+    }
+    if (currency !== typedIn) {
+      setQuotedIn(currency);
+      refuse(`Your wedding's currency is now ${currency}. Check the quote, then add the vendor.`);
+      return "refused";
+    }
+    const minor = parseMinor(typed, currency);
+    if (minor === null) {
+      refuse(belowSmallestUnitError(typed, currency) ?? "Quote must be a positive amount.");
+      return "refused";
+    }
+    return minor;
+  };
+
   const addVendor = async (e: Event) => {
     e.preventDefault();
     const name = newName().trim();
-    if (!name) return;
-    setError(null);
-    const quotedRaw = newQuoted().trim();
-    const quotedMinor = quotedRaw === "" ? null : Math.round(Number(quotedRaw) * 100);
-    if (quotedMinor !== null && (!Number.isFinite(quotedMinor) || quotedMinor < 0)) {
-      haptic("reject");
-      setError("Quote must be a positive amount.");
-      return;
-    }
-    const body = {
+    if (!name || adding()) return;
+    const sent = { name: newName(), contact: newContact(), email: newEmail(), quote: newQuoted() };
+    const details = {
       name,
       category: newCategory(),
       status: newStatus(),
@@ -124,13 +160,19 @@ export default function VendorsView(props: VendorsViewProps) {
       email: newEmail().trim() || null,
       phone: newPhone().trim() || null,
       notes: null,
-      quotedMinor,
     };
-    setNewName("");
-    setNewContact("");
-    setNewEmail("");
+    setError(null);
+    setAdding(true);
+    const quotedMinor = await quoteToSend(sent.quote.trim());
+    setAdding(false);
+    if (quotedMinor === "refused") return;
+    const body = { ...details, quotedMinor };
+    const unlessRetyped = (was: string) => (now: string) => (now === was ? "" : now);
+    setNewName(unlessRetyped(sent.name));
+    setNewContact(unlessRetyped(sent.contact));
+    setNewEmail(unlessRetyped(sent.email));
     setNewPhone("");
-    setNewQuoted("");
+    setNewQuoted(unlessRetyped(sent.quote));
     try {
       const res = await authFetch(vendorsUrl(), {
         method: "POST",
@@ -309,30 +351,46 @@ export default function VendorsView(props: VendorsViewProps) {
               />
             )}
           </Field>
-          <Field label={optionalLabel("Quote")} class="w-28">
+          <Field
+            label={optionalLabel(props.currency ? `Quote (${props.currency})` : "Quote")}
+            class="w-40"
+          >
             {(field) => (
               <Input
                 size="form"
                 {...field}
                 type="number"
                 min="0"
-                step="0.01"
+                step="any"
                 value={newQuoted()}
-                onInput={(e) => setNewQuoted(e.currentTarget.value)}
-                placeholder="0.00"
+                onInput={(e) => typeQuote(e.currentTarget.value)}
+                disabled={props.currency === null}
               />
             )}
           </Field>
-          <Button type="submit" variant="primary" size="form">
-            Add vendor
+          <Button
+            type="submit"
+            variant="primary"
+            size="form"
+            aria-disabled={adding() ? "true" : undefined}
+          >
+            {adding() ? "Adding…" : "Add vendor"}
           </Button>
         </form>
       </Show>
 
-      <Show
-        when={(vendors() ?? []).length > 0}
-        fallback={<p class="text-text-muted text-ui-sm italic">No vendors yet.</p>}
-      >
+      <Show when={vendors()?.length === 0}>
+        <EmptyState
+          title="No vendors yet"
+          description={
+            props.canEdit
+              ? "Add one above, or find one in Browse."
+              : "The wedding's owners and editors add its vendors here."
+          }
+        />
+      </Show>
+
+      <Show when={(vendors() ?? []).length > 0}>
         <For each={grouped()}>
           {(group) => (
             <section class="flex flex-col gap-2">
@@ -344,12 +402,12 @@ export default function VendorsView(props: VendorsViewProps) {
                   {(v) => (
                     <li class="border-border bg-surface/10 flex flex-col gap-2 rounded-sm border px-3 py-2">
                       <div class="flex flex-wrap items-center gap-3">
-                        <span class="text-text text-ui-base min-w-40 flex-1 font-medium">
+                        <span class="text-text text-ui-base min-w-40 flex-1 font-medium wrap-anywhere">
                           {v.name}
                         </span>
                         <Chip treatment="tag">{categoryLabel(v.category)}</Chip>
                         <Show when={v.contactName ?? v.email ?? v.phone}>
-                          <span class="text-text-muted text-ui-sm">
+                          <span class="text-text-muted text-ui-sm wrap-anywhere">
                             {v.contactName}
                             {v.contactName && (v.email || v.phone) ? " · " : ""}
                             {v.email}
@@ -357,16 +415,17 @@ export default function VendorsView(props: VendorsViewProps) {
                             {v.phone}
                           </span>
                         </Show>
-                        <Show when={v.quotedMinor != null}>
+                        <Show when={v.quotedMinor != null && props.currency !== null}>
                           <span class="text-text text-ui-sm">
-                            {fmtMinor(v.quotedMinor!, props.currency ?? "AUD")}
+                            {formatMinor(v.quotedMinor!, props.currency!)}
                           </span>
                         </Show>
 
                         <Show when={props.canEdit}>
-                          <div class="flex items-center gap-2">
+                          <div class="flex flex-wrap items-center gap-2">
                             <Select
                               size="form-compact"
+                              class="w-auto"
                               aria-label={`Status for ${v.name}`}
                               value={v.status}
                               onChange={(e) =>

@@ -627,7 +627,7 @@ export async function builderSurfaces(
     await probed(envelopeOther, "duration-(--dur-fast)", "transition-duration"),
     await computed(envelopeOther, "transition-duration"),
   );
-  const legend = page.locator("#invite-design > legend > span");
+  const legend = page.locator("#invite-frame > legend > span");
   const envelopeLabel = page.getByRole("heading", { name: "Envelope", exact: true });
   const ink = async (label: Locator) =>
     `${await computed(label, "color")} ${await trackingRatio(label)}`;

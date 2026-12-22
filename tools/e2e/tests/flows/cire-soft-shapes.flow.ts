@@ -41,7 +41,7 @@ const { weddingId, slug, code, guestName } = CIRE_GUEST;
 const HOST = `${ORIGINS.cireHost}/#/w/${weddingId}`;
 const INVITE = `${ORIGINS.cireInvites}/cire/invite?slug=${slug}`;
 const CLAIM_URL = `${ORIGINS.cireApi}/api/claim`;
-const DESIGN_URL = `${ORIGINS.cireApi}/api/organiser/weddings/${weddingId}/invite/design`;
+const FRAME_URL = `${ORIGINS.cireApi}/api/organiser/weddings/${weddingId}/invite/frame`;
 const EVENT = "Reception";
 
 type Scheme = (typeof SCHEMES)[number];
@@ -418,7 +418,7 @@ test("cire-soft-shapes", async ({ page, context, flow }) => {
 
   const design = (name: "Classic" | "Gala") =>
     page
-      .getByRole("radiogroup", { name: "Invite design" })
+      .getByRole("radiogroup", { name: "Invite frame" })
       .getByRole("radio", { name: new RegExp(`^${name}`) });
   await flow.step("open the invite designs", async () => {
     await page.goto(`${HOST}/invite/template`);
@@ -537,7 +537,7 @@ test("cire-soft-shapes", async ({ page, context, flow }) => {
       await expect(prompt).toBeHidden();
     });
     const designModules = (name: string, from = 0) =>
-      served.slice(from).some((path) => path.includes(`/src/designs/${name}/`));
+      served.slice(from).some((path) => path.includes(`/src/frames/${name}/`));
     flow.check("Classic's modules served", true, designModules("classic"));
     flow.check("Gala's modules not served", false, designModules("gala"));
 
@@ -546,7 +546,7 @@ test("cire-soft-shapes", async ({ page, context, flow }) => {
 
     const switchTo = async (name: "Classic" | "Gala") => {
       const response = page.waitForResponse(
-        (r) => r.url() === DESIGN_URL && r.request().method() === "PUT",
+        (r) => r.url() === FRAME_URL && r.request().method() === "PUT",
       );
       await design(name).click();
       const status = (await response).status();

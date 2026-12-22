@@ -1,3 +1,4 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, fireEvent, render, screen } from "@tools/solid-testing";
 import { createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -106,7 +107,7 @@ describe("CheckEmailView — the wait before Resend", () => {
       <CheckEmailView email={EMAIL} purpose="sign-up" status="waiting" onResend={() => {}} />
     ));
 
-    vi.setSystemTime(Date.now() + 5);
+    vi.setSystemTime(epochMilliseconds() + 5);
     vi.advanceTimersByTime(29_000);
     flush();
     expect(resend().disabled).toBe(true);
@@ -242,7 +243,7 @@ describe("CheckEmailView — the wait before Resend", () => {
       <CheckEmailView email={EMAIL} purpose="sign-up" status="waiting" onResend={() => {}} />
     ));
 
-    vi.setSystemTime(Date.now() + 120_000);
+    vi.setSystemTime(epochMilliseconds() + 120_000);
     vi.advanceTimersByTime(1_000);
     flush();
     expect(resend().disabled).toBe(false);

@@ -1,3 +1,4 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { render } from "@solidjs/web";
 import { Effect } from "effect";
 import { createRoot, flush, isPending, Show } from "solid-js";
@@ -55,7 +56,7 @@ function fakeRuntime() {
         return {
           accessToken: `token-${loads}`,
           idToken: null,
-          expiresAt: Date.now() + 60_000,
+          expiresAt: epochMilliseconds() + 60_000,
           scopes: [],
         };
       }),
@@ -218,7 +219,12 @@ function listingRuntime(
         }
         return Effect.succeed(
           signedIn
-            ? { accessToken: "token", idToken: null, expiresAt: Date.now() + 60_000, scopes: [] }
+            ? {
+                accessToken: "token",
+                idToken: null,
+                expiresAt: epochMilliseconds() + 60_000,
+                scopes: [],
+              }
             : null,
         );
       }),
@@ -395,7 +401,7 @@ it("adopting a session over another drops the old list, even if the new list fai
   await auth().adoptSession({
     accessToken: "token-2",
     idToken: null,
-    expiresAt: Date.now() + 60_000,
+    expiresAt: epochMilliseconds() + 60_000,
     scopes: [],
   } as never);
   await settle();
@@ -417,7 +423,7 @@ it("adopting a session after the stored one failed to load lists the profiles on
     auth().adoptSession({
       accessToken: "token-2",
       idToken: null,
-      expiresAt: Date.now() + 60_000,
+      expiresAt: epochMilliseconds() + 60_000,
       scopes: [],
     } as never),
   ).resolves.toBeUndefined();
@@ -451,7 +457,7 @@ it("a list that fails after the session ended (a server failure) leaves no error
   void auth().adoptSession({
     accessToken: "token-2",
     idToken: null,
-    expiresAt: Date.now() + 60_000,
+    expiresAt: epochMilliseconds() + 60_000,
     scopes: [],
   } as never);
   await settle();
@@ -485,7 +491,7 @@ it("adopting a first session lists the profiles once", async () => {
   await auth().adoptSession({
     accessToken: "token-2",
     idToken: null,
-    expiresAt: Date.now() + 60_000,
+    expiresAt: epochMilliseconds() + 60_000,
     scopes: [],
   } as never);
   await settle();
@@ -513,7 +519,7 @@ it("a list held when the session goes away by another path never shows in the ne
   await auth().adoptSession({
     accessToken: "token-2",
     idToken: null,
-    expiresAt: Date.now() + 60_000,
+    expiresAt: epochMilliseconds() + 60_000,
     scopes: [],
   } as never);
   await settle();
@@ -536,7 +542,7 @@ it("adopting a session over another lists the profiles again", async () => {
   await auth().adoptSession({
     accessToken: "token-2",
     idToken: null,
-    expiresAt: Date.now() + 60_000,
+    expiresAt: epochMilliseconds() + 60_000,
     scopes: [],
   } as never);
   await settle();
@@ -561,7 +567,7 @@ it("a pending-deletion session lists no profiles, and the provider follows a cha
       Effect.sync(() => ({
         accessToken: tokenOn(aud),
         idToken: null,
-        expiresAt: Date.now() + 60_000,
+        expiresAt: epochMilliseconds() + 60_000,
         scopes: [],
       })),
     listProfiles,
@@ -604,7 +610,7 @@ describe("renewSession", () => {
         Effect.sync(() => ({
           accessToken: token(),
           idToken: null,
-          expiresAt: Date.now() + 60_000,
+          expiresAt: epochMilliseconds() + 60_000,
           scopes: [],
         })),
       refreshSession: refresh,
@@ -681,7 +687,7 @@ describe("renewSession", () => {
         Effect.sync(() => ({
           accessToken: tokenOn(aud),
           idToken: null,
-          expiresAt: Date.now() + 60_000,
+          expiresAt: epochMilliseconds() + 60_000,
           scopes: [],
         })),
       refreshSession: () =>

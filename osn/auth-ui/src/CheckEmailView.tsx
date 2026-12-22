@@ -1,3 +1,4 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { Button } from "@shared/ui/ui/button";
 import { Notice } from "@shared/ui/ui/notice";
 import type { JSX } from "@solidjs/web";
@@ -197,7 +198,7 @@ export function CheckEmailView(props: CheckEmailViewProps) {
   }
 
   function tick(): number {
-    const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+    const left = Math.max(0, Math.ceil((deadline - epochMilliseconds()) / 1000));
     setRemaining(left);
     if (left === 0) {
       setWaited(true);
@@ -209,7 +210,7 @@ export function CheckEmailView(props: CheckEmailViewProps) {
   function startWait() {
     stopWait();
     waitLength = waitSeconds(props.resendWaitSeconds) * 1000;
-    deadline = Date.now() + waitLength;
+    deadline = epochMilliseconds() + waitLength;
     if (tick() > 0) timer = setInterval(tick, 1000);
   }
 
@@ -244,7 +245,7 @@ export function CheckEmailView(props: CheckEmailViewProps) {
   const counting = createMemo(() => remaining() > 0);
 
   const waitCue = (): JSX.Element => {
-    const gone = waitLength - Math.max(0, deadline - Date.now());
+    const gone = waitLength - Math.max(0, deadline - epochMilliseconds());
     return (
       <span
         aria-hidden="true"

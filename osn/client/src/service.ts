@@ -1,3 +1,4 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { Context, Effect, Layer, Option } from "effect";
 
 import { OsnApiError } from "./api-error";
@@ -53,7 +54,7 @@ function hasSessionMarker(): boolean {
 
 function toSession(account: AccountSession): Session | null {
   const profileToken = account.profileTokens[account.activeProfileId];
-  if (!profileToken || Date.now() >= profileToken.expiresAt) return null;
+  if (!profileToken || epochMilliseconds() >= profileToken.expiresAt) return null;
   return {
     accessToken: profileToken.accessToken,
     idToken: account.idToken,
@@ -93,7 +94,7 @@ function renewLeadMs(accessToken: string): number {
 }
 
 function needsRenewal(token: ProfileToken | undefined): boolean {
-  return !token || Date.now() >= token.expiresAt - renewLeadMs(token.accessToken);
+  return !token || epochMilliseconds() >= token.expiresAt - renewLeadMs(token.accessToken);
 }
 
 const ROTATION_RACE_MESSAGE = "Session rotated by a concurrent grant";
@@ -135,7 +136,7 @@ function storedValue(account: AccountSession): string {
 }
 
 function pruneExpiredTokens(account: AccountSession): void {
-  const now = Date.now();
+  const now = epochMilliseconds();
   for (const id of Object.keys(account.profileTokens)) {
     if (id !== account.activeProfileId && account.profileTokens[id]!.expiresAt <= now) {
       delete account.profileTokens[id];
@@ -717,7 +718,7 @@ export function createOsnAuthLive(
             renewBackoffMs === 0
               ? RENEW_BACKOFF_FIRST_MS
               : Math.min(renewBackoffMs * 2, RENEW_BACKOFF_MAX_MS);
-          renewBlockedUntil = Date.now() + (failure.retryAfterMs ?? renewBackoffMs);
+          renewBlockedUntil = epochMilliseconds() + (failure.retryAfterMs ?? renewBackoffMs);
           return;
         }
         if (failure instanceof StorageError) return;
@@ -1047,7 +1048,7 @@ export function createOsnAuthLive(
 
       const renew = () =>
         Effect.gen(function* () {
-          if (Date.now() < renewBlockedUntil) {
+          if (epochMilliseconds() < renewBlockedUntil) {
             return yield* Effect.fail(
               new TokenRefreshError({
                 cause: "renewal paused after a failed attempt",
@@ -1074,7 +1075,11 @@ export function createOsnAuthLive(
         Effect.gen(function* () {
           const renewed = yield* Effect.result(renew());
           if (renewed._tag === "Success") return renewed.success.accessToken;
-          if (renewed.failure instanceof TokenRefreshError && held && Date.now() < held.expiresAt) {
+          if (
+            renewed.failure instanceof TokenRefreshError &&
+            held &&
+            epochMilliseconds() < held.expiresAt
+          ) {
             return held.accessToken;
           }
           return yield* Effect.fail(renewed.failure);
@@ -1226,7 +1231,7 @@ export function createOsnAuthLive(
               new ProfileManagementError({ cause: "the profile was deleted during the switch" }),
             );
           }
-          const expiresAt = Date.now() + res.expires_in * 1000;
+          const expiresAt = epochMilliseconds() + res.expires_in * 1000;
           account.profileTokens[serverProfileId] = {
             accessToken: res.access_token,
             expiresAt,

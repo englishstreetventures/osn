@@ -1,5 +1,7 @@
+import { Temporal } from "@shared/temporal";
 import { Duration, Effect } from "effect";
 
+import { after, toEpochSeconds } from "../clock";
 import {
   AcknowledgementRefused,
   BillingProviderError,
@@ -27,7 +29,7 @@ import { isWaitingStatus, type AnyProduct, type PurchaseStatus } from "../produc
 import type { ProviderPrice, ProviderRefund, RefundStatus } from "../provider/port";
 import { allowedReturnUrl } from "../return-url";
 import type { PurchaseColumns, PurchaseRecord, PurchaseStorage } from "../storage/port";
-import { after, type BillingContext, type PurchaseChangesHook } from "./context";
+import type { BillingContext, PurchaseChangesHook } from "./context";
 import type {
   ProductOffer,
   PurchaseCalls,
@@ -55,7 +57,8 @@ const NO_SESSION_FLOOR_MS = 31 * 60_000;
 
 const newPurchaseId = () => `bpur_${crypto.randomUUID().replaceAll("-", "")}`;
 
-const wholeSeconds = (ms: number) => new Date(Math.floor(ms / 1000) * 1000);
+const wholeSeconds = (at: Temporal.Instant) =>
+  Temporal.Instant.fromEpochMilliseconds(toEpochSeconds(at) * 1000);
 
 const returnHashOf = (successUrl: string, cancelUrl: string) =>
   Effect.promise(async () => {
@@ -166,11 +169,13 @@ export const notify = (
     return sent;
   });
 
-const viewOf = (row: PurchaseRecord, now: Date): PurchaseView => ({
+const viewOf = (row: PurchaseRecord, now: Temporal.Instant): PurchaseView => ({
   reference: row.reference,
   productId: row.productId,
   status:
-    row.status === "open" && now.getTime() >= row.expiresAt.getTime() ? "expired" : row.status,
+    row.status === "open" && Temporal.Instant.compare(now, row.expiresAt) >= 0
+      ? "expired"
+      : row.status,
   acknowledgedStatus: row.acknowledgedStatus,
   currency: row.currency,
   amountTotal: row.amountTotal,
@@ -449,7 +454,7 @@ export function createPurchases(ctx: BillingContext) {
 
   const pricesFor = (s: SellingContext, products: readonly AnyProduct[]) =>
     Effect.gen(function* () {
-      const nowMs = s.now().getTime();
+      const nowMs = s.now().epochMilliseconds;
       const answers = new Map<string, PriceAnswer>();
       const lacking: AnyProduct[] = [];
       for (const product of products) {
@@ -490,8 +495,8 @@ export function createPurchases(ctx: BillingContext) {
     Effect.gen(function* () {
       if (row.status === "expired") return yield* Effect.fail(new ReferenceUsed());
       if (row.status !== "open") return yield* Effect.fail(new PurchaseUnsettled());
-      const now = s.now().getTime();
-      if (now >= row.expiresAt.getTime()) return yield* Effect.fail(new ReferenceUsed());
+      const left = row.expiresAt.epochMilliseconds - s.now().epochMilliseconds;
+      if (left <= 0) return yield* Effect.fail(new ReferenceUsed());
       const sessionId = row.providerSessionId;
       if (sessionId !== null) {
         const session = yield* s.provider.retrieveCheckoutSession(sessionId);
@@ -504,7 +509,7 @@ export function createPurchases(ctx: BillingContext) {
         }
       } else {
         if (row.returnHash !== hash) return yield* Effect.fail(new ReferenceRetryChanged());
-        if (row.expiresAt.getTime() - now >= NO_SESSION_FLOOR_MS) return "create" as const;
+        if (left >= NO_SESSION_FLOOR_MS) return "create" as const;
       }
       const closed = yield* move(s, row, "expired", "purchase", {
         sessionId,
@@ -643,7 +648,7 @@ export function createPurchases(ctx: BillingContext) {
             priceId: price.id,
             returnHash: hash,
             automaticTax: product.tax.automatic,
-            expiresAt: wholeSeconds(now.getTime() + sell.tuning.purchaseSessionMs),
+            expiresAt: wholeSeconds(after(now, sell.tuning.purchaseSessionMs)),
             now,
           });
           ours = row.id === id;

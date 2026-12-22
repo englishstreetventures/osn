@@ -1,3 +1,4 @@
+import type { Temporal } from "@shared/temporal";
 import type { Effect } from "effect";
 
 import type { BillingProviderError, WebhookSignatureError } from "../errors";
@@ -30,17 +31,17 @@ export interface ProviderSubscription {
   readonly productId: string;
   readonly planIdMetadata: string | null;
   readonly interval: string | null;
-  readonly currentPeriodStart: Date | null;
-  readonly currentPeriodEnd: Date | null;
-  readonly trialEnd: Date | null;
+  readonly currentPeriodStart: Temporal.Instant | null;
+  readonly currentPeriodEnd: Temporal.Instant | null;
+  readonly trialEnd: Temporal.Instant | null;
   readonly cancelAtPeriodEnd: boolean;
   readonly latestInvoiceId: string | null;
 }
 
 /** A billing period the provider has confirmed paid. */
 export interface PaidPeriod {
-  readonly start: Date;
-  readonly end: Date;
+  readonly start: Temporal.Instant;
+  readonly end: Temporal.Instant;
 }
 
 export interface ProviderCheckoutSession {
@@ -73,7 +74,7 @@ export interface PaymentCheckoutInput {
   readonly cancelUrl: string;
   readonly automaticTax: boolean;
   /** Whole seconds; the page closes at this instant. */
-  readonly expiresAt: Date;
+  readonly expiresAt: Temporal.Instant;
   readonly idempotencyKey: string;
 }
 
@@ -238,6 +239,6 @@ export interface BillingProvider {
   verifyWebhook(input: {
     readonly payload: string;
     readonly headers: Headers;
-    readonly now: Date;
+    readonly now: Temporal.Instant;
   }): Effect.Effect<ProviderEvent, WebhookSignatureError | BillingProviderError>;
 }

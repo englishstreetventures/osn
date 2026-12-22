@@ -1,4 +1,5 @@
 import { it, expect } from "@effect/vitest";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { Effect, Layer } from "effect";
 import { vi } from "vitest";
 
@@ -60,7 +61,7 @@ it.effect("authFetch silent-refreshes on 401 and retries once", () =>
     yield* auth.setSession({
       accessToken: tok("stale"),
       idToken: null,
-      expiresAt: Date.now() + 60_000,
+      expiresAt: epochMilliseconds() + 60_000,
       scopes: ["openid", "profile"],
     });
 

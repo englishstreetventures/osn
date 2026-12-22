@@ -8,7 +8,7 @@ related:
   - "[[access-control]]"
   - "[[cire-billing]]"
   - "[[cire-vendor-billing]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-23
 ---
 # Vendors — directory, CRM, and email-verification claim
 
@@ -37,7 +37,7 @@ Global directory of vendors. One row per vendor business (not per wedding). A ve
 | `price_band`, `price_min_minor`, `price_max_minor` | Optional price guide |
 | `listed` | `'draft'` (seeded, not browsable) or `'live'`; defaults to `'draft'` |
 | `lead_forward_email` | A second address a new enquiry to an unclaimed listing is copied to. Nothing in cire-api or the portal writes it — `UpsertListingBody` has no such field — so it is null unless set by hand (englishstreetventures/osn#1622) |
-| `claimed_by_profile_id` | The OSN profile that claimed the listing; the vendor-side member of any enquiry chat. Zap takes a message only from a chat member (`zap/api/src/services/messages.ts`, `NotChatMember`), so only this profile can reply or quote, though every member of the owning org can read the thread. Null until an operator confirms the claim; only that confirm writes it, so a listing the vendor creates in the portal never has one, and enquiries to it never reach a chat (englishstreetventures/osn#1621) |
+| `claimed_by_profile_id` | The OSN profile that claimed the listing; the vendor-side member of any enquiry chat. Zap takes a message only from a chat member (`zap/api/src/services/messages.ts`, `NotChatMember`), so only this profile can reply or quote, and cire-api answers any other member of the owning org 403 `not_claimant`, though every member can read the thread. Null until an operator confirms the claim; only that confirm writes it, so a listing the vendor creates in the portal never has one, and enquiries to it never reach a chat (englishstreetventures/osn#1621) |
 | `review_org_id`, `review_profile_id`, `review_requested_at` | A redeemed claim waiting for an operator: the org and profile that redeemed it, and when. Null when no claim waits. `review_org_id` is unique (`directory_vendors_review_org_uniq`), so an org holds at most one pending claim |
 | `created_at`, `updated_at` | Timestamps (second precision) |
 
@@ -63,7 +63,7 @@ Wedding-scoped vendor CRM rows. Each is an organiser's record of a vendor they a
 | `status` | `researching`, `contacted`, `quoted`, `booked` or `declined` (`VENDOR_STATUSES` in `cire/db/src/schema.ts`). The triggers `vendors_status_stage` and `vendors_status_stage_update` refuse any other value on insert and update |
 | `contact_name`, `email`, `phone` | Contact details (sole-trader PII) |
 | `notes` | Organiser free text |
-| `quoted_minor` | The vendor's quote, in minor units |
+| `quoted_minor` | The vendor's quote, in minor units of `weddings.currency` ([[cire-budget#Money]]). Set by the organiser's add form, or by the vendor's quote on an enquiry ([[cire#Vendor enquiries (S4)]]) |
 | `sort_order` | Position within its `(wedding_id, status)` group; `vendors_wedding_status_idx (wedding_id, status, sort_order)` serves the board order and the "append to the end of the group" read |
 | `created_at`, `updated_at` | Timestamps |
 

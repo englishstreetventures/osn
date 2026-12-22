@@ -1,4 +1,5 @@
 import type { StepUpClient, StepUpPurpose, StepUpToken, TotpClient } from "@osn/client";
+import { epochMilliseconds } from "@shared/temporal/now";
 import type { AuthenticationResponseJSON } from "@simplewebauthn/browser";
 import { render, cleanup, screen, fireEvent, waitFor, within } from "@tools/solid-testing";
 import { createSignal, flush as flushSync, Loading, onSettled, Show } from "solid-js";
@@ -1312,7 +1313,7 @@ describe("StepUpDialog — the sheet", () => {
   describe("a wait the tab came back to", () => {
     const WAIT_KEY = "osn.step_up.pending";
     const ALICE = "usr_alice";
-    const later = () => Math.floor(Date.now() / 1000) + 600;
+    const later = () => Math.floor(epochMilliseconds() / 1000) + 600;
     const heading = () => screen.queryByRole("heading", { name: "Check your email" });
 
     const saved = (over: Record<string, unknown> = {}) =>
@@ -1347,7 +1348,8 @@ describe("StepUpDialog — the sheet", () => {
       await waitOnLink();
       const stored = sessionStorage.getItem(WAIT_KEY);
       expect(stored).not.toBeNull();
-      expect(stored).not.toContain(LINK_REQUEST.pairingCode);
+      expect(stored).not.toContain("pairingCode");
+      expect(Object.values(JSON.parse(stored!))).not.toContain(LINK_REQUEST.pairingCode);
 
       reloadTab();
       renderSheet({ purpose: "account_export", profileId: ALICE });
@@ -1415,7 +1417,7 @@ describe("StepUpDialog — the sheet", () => {
 
     it.each([
       ["corrupt", () => sessionStorage.setItem(WAIT_KEY, "{corrupt")],
-      ["expired", () => saved({ expiresAt: Math.floor(Date.now() / 1000) - 10 })],
+      ["expired", () => saved({ expiresAt: Math.floor(epochMilliseconds() / 1000) - 10 })],
     ])("forgets a %s one", (_, store) => {
       store();
       renderSheet({ purpose: "account_export", profileId: ALICE });
@@ -1471,9 +1473,8 @@ describe("StepUpDialog — the sheet", () => {
       const onToken = vi.fn();
       renderSheet({ purpose: "account_export", profileId: ALICE, onToken });
       const go = await screen.findByRole("button", { name: "Continue" });
-      const now = Date.now();
-      const clock = vi.spyOn(Date, "now").mockReturnValue(now + 301_000);
-      onTestFinished(() => clock.mockRestore());
+      vi.setSystemTime(epochMilliseconds() + 301_000);
+      onTestFinished(() => void vi.useRealTimers());
       fireEvent.click(go);
 
       expect((await screen.findByRole("alert")).textContent).toContain(

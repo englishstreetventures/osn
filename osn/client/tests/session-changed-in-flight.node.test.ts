@@ -1,4 +1,5 @@
 import { it, expect } from "@effect/vitest";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { Effect, Fiber, Layer } from "effect";
 import { afterEach, vi } from "vitest";
 
@@ -20,7 +21,7 @@ afterEach(() => {
 
 function jwt(sub: string): string {
   const enc = (o: object) => btoa(JSON.stringify(o)).replace(/=+$/, "");
-  return `${enc({ alg: "none" })}.${enc({ sub, iat: Math.floor(Date.now() / 1000) })}.sig`;
+  return `${enc({ alg: "none" })}.${enc({ sub, iat: Math.floor(epochMilliseconds() / 1000) })}.sig`;
 }
 
 function json(status: number, body: unknown): Response {
@@ -151,7 +152,7 @@ function hookedStorage() {
 const session = (sub: string, ms: number) => ({
   accessToken: jwt(sub),
   idToken: null,
-  expiresAt: Date.now() + ms,
+  expiresAt: epochMilliseconds() + ms,
   scopes: ["openid", "profile"],
 });
 
@@ -675,7 +676,7 @@ it.effect("T16: an unreadable stored account does not stop a renewal's answer", 
 
     expect(outcome(yield* Fiber.join(renewing))).toBe("Success");
     expect(yield* auth.getActiveProfile()).toBe(A);
-    expect((yield* auth.getSession())?.expiresAt).toBeGreaterThan(Date.now());
+    expect((yield* auth.getSession())?.expiresAt).toBeGreaterThan(epochMilliseconds());
   }).pipe(Effect.provide(layer())),
 );
 
@@ -1058,7 +1059,7 @@ it.effect("T28: sign-ins whose tokens name no profile never share a signInId", (
     const noSub = {
       accessToken: `${btoa(JSON.stringify({ alg: "none" }))}.${btoa(JSON.stringify({ iat: 1 }))}.sig`,
       idToken: null,
-      expiresAt: Date.now() + 60_000,
+      expiresAt: epochMilliseconds() + 60_000,
       scopes: ["openid"],
     };
     yield* auth.setSession(noSub);
@@ -1126,10 +1127,10 @@ it.effect(
       expect(outcome(yield* ask())).toBe("TokenRefreshError");
       expect(net.count("/token")).toBe(2);
 
-      vi.setSystemTime(Date.now() + 2_500);
+      vi.setSystemTime(epochMilliseconds() + 2_500);
       expect(outcome(yield* ask())).toBe("TokenRefreshError");
       expect(net.count("/token")).toBe(2);
-      vi.setSystemTime(Date.now() + 2_000);
+      vi.setSystemTime(epochMilliseconds() + 2_000);
       expect((yield* ask())._tag).toBe("Success");
     }).pipe(Effect.provide(layer())),
 );

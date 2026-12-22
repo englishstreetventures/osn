@@ -1,3 +1,4 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { Schema } from "effect";
 
 const TokenResponseSchema = Schema.Struct({
@@ -44,7 +45,7 @@ export function parseTokenResponse(raw: unknown): Session {
   return {
     accessToken: t.access_token,
     idToken: t.id_token ?? null,
-    expiresAt: Date.now() + t.expires_in * 1000,
+    expiresAt: epochMilliseconds() + t.expires_in * 1000,
     scopes: t.scope ? t.scope.split(" ") : [],
   };
 }

@@ -28,7 +28,7 @@
         "@cire/dietary": "workspace:*",
         "@cire/envelope": "workspace:*",
         "@cire/guest-email": "workspace:*",
-        "@cire/invite-designs": "workspace:*",
+        "@cire/invite-frames": "workspace:*",
         "@cire/theme": "workspace:*",
         "@elysia/cors": "2.0.0-rc.1",
         "@shared/crypto": "workspace:*",
@@ -138,7 +138,7 @@
         "@cire/dietary": "workspace:*",
         "@cire/envelope": "workspace:*",
         "@cire/guest-email": "workspace:*",
-        "@cire/invite-designs": "workspace:*",
+        "@cire/invite-frames": "workspace:*",
         "@cire/theme": "workspace:*",
         "@cire/ui": "workspace:*",
         "@cire/waves": "workspace:*",
@@ -196,8 +196,8 @@
         "vitest": "5.1.2",
       },
     },
-    "cire/invite-designs": {
-      "name": "@cire/invite-designs",
+    "cire/invite-frames": {
+      "name": "@cire/invite-frames",
       "version": "0.2.15",
       "devDependencies": {
         "@shared/typescript-config": "workspace:*",
@@ -213,7 +213,7 @@
         "@cire/dietary": "workspace:*",
         "@cire/envelope": "workspace:*",
         "@cire/guest-email": "workspace:*",
-        "@cire/invite-designs": "workspace:*",
+        "@cire/invite-frames": "workspace:*",
         "@cire/theme": "workspace:*",
         "@cire/ui": "workspace:*",
         "@cloudflare/vite-plugin": "1.70.1",
@@ -422,6 +422,7 @@
         "@osn/client": "workspace:*",
         "@shared/design-tokens": "workspace:*",
         "@shared/legal": "workspace:*",
+        "@shared/temporal": "workspace:*",
         "@shared/toast": "workspace:*",
         "@shared/ui": "workspace:*",
         "@simplewebauthn/browser": "^14.0.0",
@@ -489,6 +490,7 @@
       "version": "7.8.15",
       "dependencies": {
         "@osn/client": "workspace:*",
+        "@shared/temporal": "workspace:*",
         "@shared/toast": "workspace:*",
         "@shared/ui": "workspace:*",
         "@simplewebauthn/browser": "^14.0.0",
@@ -512,6 +514,7 @@
       "name": "@osn/client",
       "version": "5.4.1",
       "dependencies": {
+        "@shared/temporal": "workspace:*",
         "effect": "4.1.7",
       },
       "devDependencies": {
@@ -679,6 +682,7 @@
       "dependencies": {
         "@shared/db-utils": "workspace:*",
         "@shared/observability": "workspace:*",
+        "@shared/temporal": "workspace:*",
         "drizzle-orm": "1.0.0-rc.6",
         "effect": "4.1.7",
       },
@@ -699,6 +703,7 @@
         "@shared/billing": "workspace:*",
         "@shared/db-utils": "workspace:*",
         "@shared/observability": "workspace:*",
+        "@shared/temporal": "workspace:*",
         "drizzle-orm": "1.0.0-rc.6",
         "effect": "4.1.7",
       },
@@ -1526,7 +1531,7 @@
 
     "@cire/infra": ["@cire/infra@workspace:cire/infra"],
 
-    "@cire/invite-designs": ["@cire/invite-designs@workspace:cire/invite-designs"],
+    "@cire/invite-frames": ["@cire/invite-frames@workspace:cire/invite-frames"],
 
     "@cire/invites": ["@cire/invites@workspace:cire/invites"],
 

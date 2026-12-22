@@ -4,7 +4,7 @@ import { createMemo, createSignal, Show } from "solid-js";
 
 import { cropAspectRatio, cropBackgroundStyle, type ImageCrop } from "../../lib/image-crop";
 import { inviteImageSrc } from "../../lib/invite-image";
-import { designLayout } from "./design-layout";
+import { frameLayout } from "./frame-layout";
 import { DEFAULTS } from "./model";
 
 /**
@@ -74,24 +74,23 @@ export function HeroSample(props: {
   backdropBlur: number;
   /** The surface the hero's tone paints, behind the gradient. */
   surface: string;
-  /** The wedding's design pack id — decides where the title block sits (see
-   *  `design-layout.ts`). Absent ⇒ the default pack's centred hero. */
-  design?: string;
+  /** The wedding's frame pack id — decides where the title block sits (see
+   *  `frame-layout.ts`). Absent ⇒ the default pack's centred hero. */
+  frame?: string;
   class?: string;
 }) {
-  const layout = () => designLayout(props.design);
+  const layout = () => frameLayout(props.frame);
   const src = () => previewVariantSrc(props.imageUrl);
   const cropStyle = () => {
     const url = src();
     return url ? cropBackgroundStyle(url, props.crop) : null;
   };
   const titleText = () => (props.title.trim().length > 0 ? props.title : DEFAULTS.heroTitle);
+  const centered = () => layout().heroAnchor !== "bottom-left";
   return (
     <div
       class={`@container relative flex overflow-hidden ${
-        layout().heroAnchor === "center"
-          ? "items-center justify-center"
-          : "flex-col items-start justify-end p-3"
+        centered() ? "items-center justify-center" : "flex-col items-start justify-end p-3"
       } ${props.class ?? "h-44"}`}
       style={{
         "background-color": props.surface,
@@ -126,9 +125,17 @@ export function HeroSample(props: {
         )}
       </Show>
       <div class="absolute inset-0" style={{ background: PREVIEW_HERO_SCRIM }} />
+      <Show when={layout().heroAnchor === "arch"}>
+        <div
+          aria-hidden="true"
+          data-preview-arch
+          class="rounded-t-ui-pill pointer-events-none absolute inset-x-4 top-2.5 bottom-2.5 border"
+          style={{ "border-color": "var(--color-border)" }}
+        />
+      </Show>
       <div
         class={`rounded-ui-lg relative flex px-6 py-4 ${
-          layout().heroAnchor === "center" ? "items-center justify-center" : "items-start"
+          centered() ? "items-center justify-center" : "items-start"
         }`}
         style={
           props.backdropOpacity > 0
@@ -141,9 +148,7 @@ export function HeroSample(props: {
         }
       >
         <span
-          class={`max-w-full leading-none break-words ${
-            layout().heroAnchor === "center" ? "text-center" : "text-left"
-          }`}
+          class={`max-w-full leading-none break-words ${centered() ? "text-center" : "text-left"}`}
           style={{
             color: "var(--color-gold)",
             "font-family": "var(--font-display)",
@@ -177,9 +182,9 @@ export function HeroPreview(props: {
   tokens: Record<string, string>;
   /** The surface the hero's tone paints, behind the gradient. */
   surface: string;
-  /** The wedding's design pack id — forwarded so the inline card shows the same
+  /** The wedding's frame pack id — forwarded so the inline card shows the same
    *  hero shape the composed pane does. */
-  design?: string;
+  frame?: string;
 }) {
   const [device, setDevice] = createSignal<PreviewDevice>("desktop");
   const activeCrop = () =>
@@ -205,7 +210,7 @@ export function HeroPreview(props: {
           backdropOpacity={props.backdropOpacity}
           backdropBlur={props.backdropBlur}
           surface={props.surface}
-          design={props.design}
+          frame={props.frame}
           class={device() === "phone" ? "mx-auto h-64 w-40" : "h-44"}
         />
       </div>
@@ -243,20 +248,23 @@ export function SectionSample(props: {
   body: string;
   /** Optional mini event card (the events section's preview). */
   card?: { name: string; meta: string };
-  /** The wedding's design pack id — decides copy alignment (see
-   *  `design-layout.ts`). Absent ⇒ the default pack's centred column. */
-  design?: string;
-  /** Close the header with a hairline rule where the pack does (gala's events
-   *  section). Only honoured when the pack asks for it. */
+  /** The wedding's frame pack id — decides copy alignment (see
+   *  `frame-layout.ts`). Absent ⇒ the default pack's centred column. */
+  frame?: string;
+  /** Close the header with a hairline rule where the pack does (gala's and
+   *  atelier's events section). Only honoured when the pack asks for it. */
   rule?: boolean;
-  /** Render the content as an INSET bordered panel rather than filling the
-   *  surface — gala's code-entry card, which sits on the section instead of
-   *  being it. Only honoured when the pack asks for it. */
+  /** Render the content as an INSET bordered card rather than filling the
+   *  surface — gala's left panel or atelier's centred framed card. Only
+   *  honoured when the pack asks for it. */
   panel?: boolean;
   class?: string;
 }) {
-  const layout = () => designLayout(props.design);
+  const layout = () => frameLayout(props.frame);
   const leftAligned = () => layout().align === "left";
+  const insetWelcome = () =>
+    props.panel && (layout().welcome === "panel" || layout().welcome === "framed");
+  const framedWelcome = () => props.panel && layout().welcome === "framed";
   const imageCropStyle = createMemo(() => {
     const url = previewVariantSrc(props.imageUrl ?? null);
     return url ? cropBackgroundStyle(url, props.imageCrop) : null;
@@ -299,14 +307,21 @@ export function SectionSample(props: {
         class={`flex flex-1 flex-col justify-center gap-1.5 ${
           leftAligned() ? "items-start text-left" : "items-center text-center"
         } ${
-          props.panel && layout().welcome === "panel"
-            ? "rounded-ui-lg m-4 max-w-44 border p-3"
-            : "p-4"
+          framedWelcome()
+            ? "rounded-ui-lg mx-auto my-4 max-w-48 border p-3"
+            : insetWelcome()
+              ? "rounded-ui-lg m-4 max-w-44 border p-3"
+              : "p-4"
         }`}
         style={
-          props.panel && layout().welcome === "panel"
-            ? { "border-color": "var(--color-border)" }
-            : undefined
+          framedWelcome()
+            ? {
+                "border-color": "var(--color-border)",
+                "box-shadow": `inset 0 0 0 3px ${props.surface}, inset 0 0 0 4px var(--color-border)`,
+              }
+            : insetWelcome()
+              ? { "border-color": "var(--color-border)" }
+              : undefined
         }
       >
         <Show when={props.eyebrow}>
@@ -392,9 +407,9 @@ export function SectionPreview(props: {
   imageCrop?: ImageCrop | null;
   body: string;
   card?: { name: string; meta: string };
-  /** The wedding's design pack id — forwarded for the same reason as on the
+  /** The wedding's frame pack id — forwarded for the same reason as on the
    *  hero: the inline card and the composed pane must show one shape. */
-  design?: string;
+  frame?: string;
   rule?: boolean;
   panel?: boolean;
 }) {
@@ -414,7 +429,7 @@ export function SectionPreview(props: {
           imageCrop={props.imageCrop}
           body={props.body}
           card={props.card}
-          design={props.design}
+          frame={props.frame}
           rule={props.rule}
           panel={props.panel}
           class="min-h-28"

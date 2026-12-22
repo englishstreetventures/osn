@@ -134,7 +134,7 @@ describe.each([320, 390, 1440])("the sign-in panel's placeholder at %ipx", (widt
     chunk.release();
     await waitFor(() => expect(placeholder.isConnected).toBe(false));
     expect(screen.getByRole("heading", { name: heading })).toBeTruthy();
-    expect(document.querySelector("[aria-busy]")).toBeNull();
+    await waitFor(() => expect(document.querySelector("[aria-busy]")).toBeNull());
     expect(frame.getBoundingClientRect().height).toBeCloseTo(held, 0);
     await page.screenshot({ path: `${shot}-panel.png` });
   });

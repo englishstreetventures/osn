@@ -393,7 +393,7 @@ is the action after one. A call site may not recolour a `Button`
 Uses: `@osn/auth-ui`'s `LoadFailed` (exported as `@osn/auth-ui/LoadFailed`,
 which Musubi's shell draws for its profile list) and `SignIn`'s passkey line;
 Musubi's `PageErrorBoundary`, in the entry chunk, which names nothing from
-`@osn/auth-ui` or `@osn/client` (`musubi/social/tests/webauthn-chunks.test.ts`);
+`@osn/auth-ui` or `@osn/client` (`musubi/social/tests/webauthn-chunks.node.test.ts`);
 the account-deletion screens; and `/confirm/:requestId`.
 `shared/ui/tests/notice-action.browser.test.tsx` holds the ink in three tones,
 the underline and weight, a click that submits no form, the focus mark from

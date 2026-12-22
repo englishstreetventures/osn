@@ -21,6 +21,14 @@ test("musubi-register-retry", async ({ page, browser, flow }) => {
     await expect(page.getByRole("button", { name: "Create account" }).first()).toBeVisible();
   });
 
+  await flow.step("pointing at Create account fetches its form", async () => {
+    const form = page.waitForRequest((request) =>
+      /\/Register(-[\w-]+\.js|\.tsx)$/.test(new URL(request.url()).pathname),
+    );
+    await page.getByRole("button", { name: "Create account" }).first().hover();
+    await form;
+  });
+
   await refuseNextMailTo(grace.email);
 
   await flow.step("register: details, and the first send is refused", async () => {

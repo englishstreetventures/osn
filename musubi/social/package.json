@@ -1,6 +1,6 @@
 {
   "name": "@musubi/social",
-  "version": "0.37.16",
+  "version": "0.37.18",
   "private": true,
   "description": "Musubi — identity and social graph app, built on OSN",
   "type": "module",
@@ -29,6 +29,7 @@
     "@osn/client": "workspace:*",
     "@shared/design-tokens": "workspace:*",
     "@shared/legal": "workspace:*",
+    "@shared/temporal": "workspace:*",
     "@shared/toast": "workspace:*",
     "@shared/ui": "workspace:*",
     "@simplewebauthn/browser": "^14.0.0",

@@ -1,4 +1,5 @@
 import { AuthContext } from "@osn/client/solid";
+import { Temporal } from "@shared/temporal";
 import { cleanup, screen, waitFor, within } from "@tools/solid-testing";
 import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -6,9 +7,13 @@ import { page } from "vitest/browser";
 
 import "../../src/App.css";
 
-const NOW = new Date(2026, 10, 30, 13, 30);
+const NOW = Temporal.PlainDateTime.from("2026-11-30T13:30").toZonedDateTime(
+  Temporal.Now.timeZoneId(),
+);
 const at = (daysAgo: number, hour: number, minute: number) =>
-  Math.floor(new Date(2026, 10, 30 - daysAgo, hour, minute).getTime() / 1000);
+  Math.floor(
+    NOW.subtract({ days: daysAgo }).withPlainTime({ hour, minute }).epochMilliseconds / 1000,
+  );
 
 const fixture = vi.hoisted(() => ({ rows: [] as unknown[] }));
 
@@ -105,7 +110,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
-  vi.setSystemTime(NOW);
+  vi.setSystemTime(NOW.epochMilliseconds);
 });
 
 afterEach(() => {

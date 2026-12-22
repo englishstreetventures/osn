@@ -1,5 +1,47 @@
 # @tools/e2e
 
+## 0.3.25
+
+### Patch Changes
+
+- 5cffeed: When a gift on the list has a link and no name, the portal offers the linked page's title as a button under the name. Pressing it fills the name in, ready to edit; nothing is filled in without the press. The offer is in the add form and the edit form. A link used for both the name and the picture is read once.
+
+## 0.3.24
+
+### Patch Changes
+
+- 3d7f92b: Vendor quotes are read and shown in the wedding currency's own minor unit in the organiser and vendor portals: a quote of 50,000 yen is stored as 50,000, not 5,000,000. A vendor's quote names its currency, and cire-api refuses one the couple has since changed. Neither portal takes or prints a quote until it knows the currency. The hosts' and vendors' privacy notices say the vendor sees the wedding's currency.
+
+## 0.3.23
+
+### Patch Changes
+
+- c56c46c: The guest editor marks a guest who is invited to no event, in words, and counts them. Pressing the count goes to the next one, and so does a button in the row it went to. The preview of a save and of a spreadsheet import says how many guests are invited to nothing and names the first five. Nothing is ticked for the host, and saving works as before.
+
+  A spreadsheet import that leaves a hand-added guest in place keeps their invitations, and their plus-one's.
+
+  The guest editor's bar keeps Add household clear of the sub-tabs at every panel width.
+
+## 0.3.22
+
+### Patch Changes
+
+- 46ac923: The phones on the cireweddings.com home page draw their invitations in Chrome with JavaScript off, whichever of the page's stylesheets arrives first.
+
+## 0.3.21
+
+### Patch Changes
+
+- 4795c74: Rename Cire invitation designs to frames across the catalog, database, API, guest site, host portal, landing page and E2E flows, and add the free Atelier frame alongside Classic and Gala.
+
+## 0.3.20
+
+### Patch Changes
+
+- 44e82bf: The OSN client, the auth UI and Musubi read time through `@shared/temporal` instead of `Date`. Every label, stored value and expiry reads the same as before. The sign-up form, now a chunk of its own that signing in does not download, the security settings and the account deletion window load the Temporal polyfill, about 19 KB gzip; no other screen does. `@shared/temporal` gains `localTimeZone()`, which answers `UTC` where a browser cannot name its zone, and `@shared/temporal/iso`, which turns ISO text into epoch milliseconds and back without the polyfill.
+- @osn/db@0.34.8
+  - @pulse/db@0.20.42
+
 ## 0.3.19
 
 ### Patch Changes

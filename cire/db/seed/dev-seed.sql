@@ -159,7 +159,7 @@ INSERT OR IGNORE INTO wedding_invite_customisations (
   theme_heading_weight, theme_heading_style, theme_body_weight, theme_body_style,
   palette_preset, palette_ground, palette_card, palette_ink, palette_gilt, palette_bloom,
   hero_tone, story_tone, details_tone, welcome_tone,
-  invite_message, design_id,
+  invite_message, frame_id,
   updated_at, images_updated_at
 ) VALUES (
   'wed_bootstrap',

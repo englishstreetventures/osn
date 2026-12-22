@@ -36,6 +36,7 @@ import {
   flushBufferedEnquiry,
   listingEnquiriesQuery,
   MAX_INBOX_LISTINGS,
+  QuoteCurrencyChanged,
   type VendorInboxArm,
   weddingEnquiriesQuery,
   ZapUnavailable,
@@ -585,6 +586,108 @@ describe("enquiryService.quote", () => {
   });
 });
 
+const setWeddingCurrency = (db: TestDb, currency: string) =>
+  db.update(weddings).set({ currency }).where(eq(weddings.id, BOOTSTRAP_WEDDING_ID)).run();
+
+describe("enquiryService.quote stores nothing it cannot be sure of", () => {
+  async function openedEnquiry() {
+    const db = db0();
+    const zap = fakeZap();
+    const email = fakeEmail();
+    const svc = createEnquiryService({
+      zap: zap.client,
+      sendEmail: email.sendEmail,
+      threadBaseUrl: THREAD_BASE,
+    });
+    const opened = await run(db, svc.open(openInput()));
+    if (!Exit.isSuccess(opened)) throw new Error("open failed");
+    const enquiry = readEnquiry(db, opened.value.id);
+    const quote = () =>
+      run(
+        db,
+        svc.quote({
+          enquiry,
+          senderProfileId: VENDOR_PROFILE_ID,
+          amountMinor: 50_000,
+          coupleEmail: "couple@wedding.test",
+          vendorName: "Bloom & Co",
+          currency: "AUD",
+        }),
+      );
+    const crmQuote = () =>
+      db.select().from(vendors).where(eq(vendors.id, enquiry.vendorId)).get()!.quotedMinor;
+    const said = () => ({
+      chat: zap.sendCalls.filter((c) => c.body.startsWith("Quote:")).length,
+      email: email.sent.filter((m) => m.template === "enquiry-quote").length,
+    });
+    return { db, enquiry, quote, crmQuote, said };
+  }
+
+  it("refuses a quote in a currency the wedding no longer uses, and answers the one it does", async () => {
+    const { db, enquiry, quote, crmQuote, said } = await openedEnquiry();
+    setWeddingCurrency(db, "JPY");
+
+    const res = await quote();
+    if (!Exit.isFailure(res)) throw new Error("quote was stored");
+    const refused = Option.getOrUndefined(Cause.findErrorOption(res.cause));
+    expect(refused).toBeInstanceOf(QuoteCurrencyChanged);
+    expect((refused as QuoteCurrencyChanged).currency).toBe("JPY");
+
+    const after = readEnquiry(db, enquiry.id);
+    expect([after.quotedMinor, after.status, after.updatedAt]).toEqual([
+      null,
+      "open",
+      enquiry.updatedAt,
+    ]);
+    expect(crmQuote()).toBeNull();
+    expect(said()).toEqual({ chat: 0, email: 0 });
+  });
+
+  it("answers not found, and leaves the couple's vendor alone, once the enquiry is gone", async () => {
+    const { db, enquiry, quote, crmQuote, said } = await openedEnquiry();
+    db.delete(vendorEnquiries).where(eq(vendorEnquiries.id, enquiry.id)).run();
+
+    const res = await quote();
+    if (!Exit.isFailure(res)) throw new Error("quote was stored");
+    expect(Option.getOrUndefined(Cause.findErrorOption(res.cause))).toMatchObject({
+      _tag: "EnquiryNotFound",
+    });
+    expect(crmQuote()).toBeNull();
+    expect(said()).toEqual({ chat: 0, email: 0 });
+  });
+
+  it.each([
+    [
+      "the wedding was deleted",
+      (db: TestDb) =>
+        db
+          .update(weddings)
+          .set({ deletedAt: new Date() })
+          .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
+          .run(),
+    ],
+    [
+      "the enquiry was closed",
+      (db: TestDb) => db.update(vendorEnquiries).set({ status: "closed" }).run(),
+    ],
+  ])("answers not found once %s after the enquiry was read", async (_, change) => {
+    const { db, enquiry, quote, crmQuote, said } = await openedEnquiry();
+    change(db);
+    const before = said();
+    const res = await quote();
+    if (!Exit.isFailure(res)) throw new Error("quote was stored");
+    expect(Cause.squash(res.cause)).toMatchObject({ _tag: "EnquiryNotFound" });
+    const [after] = db
+      .select()
+      .from(vendorEnquiries)
+      .where(eq(vendorEnquiries.id, enquiry.id))
+      .all();
+    expect(after!.quotedMinor).toBeNull();
+    expect(crmQuote()).toBeNull();
+    expect(said()).toEqual(before);
+  });
+});
+
 const intl = (major: number, currency: string): string =>
   new Intl.NumberFormat(undefined, { style: "currency", currency }).format(major);
 
@@ -604,6 +707,7 @@ describe("enquiryService.quote prints the amount in the wedding currency's own m
         sendEmail: email.sendEmail,
         threadBaseUrl: THREAD_BASE,
       });
+      setWeddingCurrency(db, currency);
       const opened = await run(db, svc.open(openInput()));
       if (!Exit.isSuccess(opened)) throw new Error("open failed");
 

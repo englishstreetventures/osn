@@ -199,7 +199,7 @@ test("cire-invite-edges", async ({ page, browser, flow }) => {
       },
       {
         name: "gala design",
-        url: `${ORIGINS.cireInvites}/cire/invite?slug=${envelope}&design=gala`,
+        url: `${ORIGINS.cireInvites}/cire/invite?slug=${envelope}&frame=gala`,
         image: "hero",
         canonical: `/cire/invite?slug=${envelope}`,
       },

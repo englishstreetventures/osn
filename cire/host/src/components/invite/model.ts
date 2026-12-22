@@ -95,7 +95,7 @@ export interface InviteCustomisation {
   visibility?: Partial<Record<VisibilitySection, boolean>>;
   faqs?: FaqEntry[];
   inviteMessage: string | null;
-  designId?: string;
+  frameId?: string;
   envelopeId?: string | null;
   envelopeEntitled?: boolean;
 }
@@ -105,7 +105,7 @@ export interface InviteCustomisation {
  *  that key there for a Crimson wedding as well as for one holding the one-off
  *  entitlement, and enforces the same rule regardless — this only drives the
  *  aria-disabled state + lock badge. */
-export function isDesignLocked(tier: "free" | "premium", entitlements: readonly string[]): boolean {
+export function isFrameLocked(tier: "free" | "premium", entitlements: readonly string[]): boolean {
   return tier === "premium" && !entitlements.includes("premium_templates");
 }
 

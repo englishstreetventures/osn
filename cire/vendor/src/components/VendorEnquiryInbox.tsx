@@ -8,6 +8,7 @@ import { createSignal, For, onSettled, Show } from "solid-js";
 
 import type { VendorEnquiryListItem } from "../lib/enquiries-store";
 import type { EnquiryInbox } from "../lib/enquiry-inbox";
+import { formatMinor } from "../lib/money";
 import { categoryLabel } from "../lib/service-categories";
 function statusTone(status: VendorEnquiryListItem["status"]): ChipTone {
   switch (status) {
@@ -31,12 +32,10 @@ function shortDate(epochMs: number): string {
 interface VendorEnquiryInboxProps {
   /** The dashboard's inbox: the pages loaded so far outlive this component. */
   inbox: EnquiryInbox;
-  onOpen: (id: string) => void;
+  onOpen: (enquiry: VendorEnquiryListItem) => void;
 }
 
 const ROW_CLASS = `${cardClass({ interactive: true, padding: "sm" })} w-full gap-1.5`;
-
-const aud = new Intl.NumberFormat(undefined, { style: "currency", currency: "AUD" });
 
 export default function VendorEnquiryInbox(props: VendorEnquiryInboxProps) {
   onSettled(() => {
@@ -87,9 +86,8 @@ export default function VendorEnquiryInbox(props: VendorEnquiryInboxProps) {
                 <button
                   type="button"
                   ref={(el) => rowButtons.set(item.id, el)}
-                  onClick={() => props.onOpen(item.id)}
+                  onClick={() => props.onOpen(item)}
                   class={ROW_CLASS}
-                  aria-label={`${item.weddingName} – ${categoryLabel(item.category)}`}
                 >
                   <div class="flex items-center justify-between gap-3">
                     <span class="font-body text-text min-w-0 truncate font-medium">
@@ -99,12 +97,10 @@ export default function VendorEnquiryInbox(props: VendorEnquiryInboxProps) {
                   </div>
 
                   <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <span class="font-body text-text-muted text-ui-xs tracking-ui-wider uppercase">
-                      {categoryLabel(item.category)}
-                    </span>
-                    <Show when={item.quotedMinor != null}>
+                    <Chip treatment="tag">{categoryLabel(item.category)}</Chip>
+                    <Show when={item.quotedMinor != null && item.currency}>
                       <span class="font-body text-gold-ink text-ui-sm tabular-nums">
-                        {aud.format(item.quotedMinor! / 100)}
+                        {formatMinor(item.quotedMinor!, item.currency!)}
                       </span>
                     </Show>
                     <time

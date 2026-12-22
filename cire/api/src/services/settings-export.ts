@@ -88,7 +88,7 @@ export function inviteCsvOf(
   if (!row) return serialiseCsv(FIELD_HEADER, []);
   const text = (value: string | null): string => value ?? "";
   return serialiseCsv(FIELD_HEADER, [
-    ["Design", row.designId],
+    ["Frame", row.frameId],
     ["Envelope", text(row.envelopeId)],
     ["Hero title", text(row.heroTitle)],
     ["Hero subtitle", text(row.heroSubtitle)],
@@ -148,7 +148,7 @@ export const settingsExportService = {
 
   /**
    * The invite's words and look: every section's text, which sections show,
-   * the design, envelope, type and colours. Image keys and crops are left out:
+   * the frame, envelope, type and colours. Image keys and crops are left out:
    * the images themselves are in the archive's `files/invite/` folder.
    */
   inviteCsv(weddingId: string): Effect.Effect<string, never, DbService> {

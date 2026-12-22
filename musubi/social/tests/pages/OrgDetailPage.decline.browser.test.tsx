@@ -1,4 +1,5 @@
 import { OrgClientError } from "@osn/client";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, fireEvent, screen, within } from "@tools/solid-testing";
 import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -26,7 +27,7 @@ vi.mock("@osn/client/solid", async () => {
   const token = `h.${btoa(JSON.stringify({ sub: "usr_bob", handle: "bobwhite" }))}.s`;
   const signedIn = {
     sessionError: () => undefined,
-    session: resource({ accessToken: token, expiresAt: Date.now() + 300_000 }),
+    session: resource({ accessToken: token, expiresAt: epochMilliseconds() + 300_000 }),
     profiles: resource([
       { id: "usr_bob", handle: "bobwhite", displayName: "Bob White", avatarUrl: null },
     ]),

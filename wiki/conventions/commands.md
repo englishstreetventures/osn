@@ -6,7 +6,7 @@ related:
   - "[[contributing]]"
   - "[[testing-patterns]]"
   - "[[devloop-urls]]"
-last-reviewed: 2026-12-18
+last-reviewed: 2026-12-23
 ---
 
 # CLI Commands Reference
@@ -48,6 +48,10 @@ bun run test:e2e:stripe                   # one flow against a Stripe sandbox; n
 bun run test:e2e:perf                     # times the Guests views on a production build; gates locally
 ```
 
+When other sessions are busy on the same machine, run `bunx turbo test --continue --concurrency=2`: several suites boot Miniflare or a DOM, and at Turbo's default of ten tasks at once they pass their time limits. Run a package that still fails on its own before you read the failure as a defect.
+
+_Measured 2026-12-23 — one tree, 70 tasks: ten at once at a load average of 108, 9 failed; two at once at about 25, one failed, and it passed alone._
+
 The E2E suite refuses to start while anything holds its ports, so stop `bun run dev` first. What it boots and how to read its artifact: [[testing-patterns#The end-to-end suite]]; what the Stripe run needs: [[testing-patterns#A gift against Stripe's test mode]]; the timing run: [[testing-patterns#Timing the Guests views]].
 
 `@shared/ui` splits its suite into a `unit` project and a `browser` one, so
@@ -64,6 +68,8 @@ bun run fmt              # Format code with bun fmt
 bun run fmt:check        # Check formatting (used in CI)
 bun scripts/check-wikilinks.ts  # Every wikilink in wiki/ resolves; exit 1 lists the ones that do not
 ```
+
+To format some files by hand, pass source files only (`bunx --bun oxfmt musubi/social/src`). Never pass a folder that holds Markdown, JSON or CSS, `wiki/` above all: `bun run fmt` leaves those out with a glob, and a direct `oxfmt` rewrites every one.
 
 Pre-commit hooks (via lefthook) automatically run oxlint + bun fmt on staged files, and an advisory secret scan (`scripts/secret-scan.sh staged`). Pre-push hooks run the type checker.
 

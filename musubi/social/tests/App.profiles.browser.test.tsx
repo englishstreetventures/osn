@@ -1,3 +1,4 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { resetToasts } from "@shared/toast";
 import { cleanup, screen, waitFor, within } from "@tools/solid-testing";
 import { renderAt } from "@tools/solid-testing/router";
@@ -61,7 +62,7 @@ vi.mock("@osn/client/solid", async () => {
     };
     const current = createMemo(() => {
       const accessToken = token();
-      return accessToken ? { accessToken, expiresAt: Date.now() + 300_000 } : null;
+      return accessToken ? { accessToken, expiresAt: epochMilliseconds() + 300_000 } : null;
     });
     const resource = <T,>(read: () => T) =>
       Object.assign(read, {

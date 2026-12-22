@@ -1179,7 +1179,7 @@ export const weddingInviteCustomisations = sqliteTable("wedding_invite_customisa
   footerVisible: integer("footer_visible", { mode: "boolean" }).notNull().default(true),
   faqVisible: integer("faq_visible", { mode: "boolean" }).notNull().default(true),
   inviteMessage: text("invite_message"),
-  designId: text("design_id").notNull().default("classic"),
+  frameId: text("frame_id").notNull().default("classic"),
   envelopeId: text("envelope_id"),
   updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
   imagesUpdatedAt: integer("images_updated_at", { mode: "timestamp" }),

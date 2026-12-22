@@ -191,6 +191,6 @@ export async function navSurfaces(flow: Flow, page: Page, host: string): Promise
   await flow.step("nav: back to Template at a desktop width", async () => {
     await page.setViewportSize(DESKTOP);
     await views.getByRole("tab", { name: "Template" }).click();
-    await expect(page.getByRole("radiogroup", { name: "Invite design" })).toBeVisible();
+    await expect(page.getByRole("radiogroup", { name: "Invite frame" })).toBeVisible();
   });
 }

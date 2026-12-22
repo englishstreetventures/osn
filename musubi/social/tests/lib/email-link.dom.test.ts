@@ -1,3 +1,4 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -107,7 +108,7 @@ describe("email-link secret capture and reload survival", () => {
       JSON.stringify({
         requestId: id,
         secret: "f".repeat(64),
-        capturedAt: Date.now() - 16 * 60_000,
+        capturedAt: epochMilliseconds() - 16 * 60_000,
       }),
     );
     window.history.replaceState(null, "", `/verify/${id}`);
@@ -128,9 +129,9 @@ describe("email-link secret capture and reload survival", () => {
       window.history.replaceState(null, "", `/verify/${id}#${"9".repeat(64)}`);
       captureEmailLinkSecret();
 
-      vi.setSystemTime(Date.now() + 15 * 60_000);
+      vi.setSystemTime(epochMilliseconds() + 15 * 60_000);
       expect(emailLinkSecret(id)).toBe("9".repeat(64));
-      vi.setSystemTime(Date.now() + 1);
+      vi.setSystemTime(epochMilliseconds() + 1);
       expect(emailLinkSecret(id)).toBeNull();
       expect(sessionStorage.getItem("osn.verify.link")).toBeNull();
     } finally {

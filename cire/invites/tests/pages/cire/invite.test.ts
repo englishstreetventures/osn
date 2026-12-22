@@ -39,8 +39,8 @@ describe("pages/cire/invite.astro (the invitation's fixed-path route)", () => {
     );
   });
 
-  it("keeps the organiser's ?design= preview override", () => {
-    expect(code).toContain("Astro.url.searchParams.get('design')");
-    expect(code).toContain("isDesignId(designOverride)");
+  it("keeps the organiser's ?frame= preview override", () => {
+    expect(code).toContain("Astro.url.searchParams.get('frame')");
+    expect(code).toContain("isFrameId(frameOverride)");
   });
 });

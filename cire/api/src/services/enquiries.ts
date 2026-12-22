@@ -2,11 +2,11 @@ import { directoryVendors, vendorEnquiries, vendors, weddings } from "@cire/db";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
 import type { EmailTemplateData, SendEmailInput } from "@shared/email";
 import type { EnquiryNewThreadData } from "@shared/email/templates";
-import { and, desc, eq, inArray, isNull, lte, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, exists, inArray, isNull, lte, ne, or, type SQL, sql } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/sqlite-core";
 import { Data, Effect, type Types } from "effect";
 
-import { commitBatch, type Db, DbService, dbQuery } from "../db";
+import { commitBatchResults, type Db, DbService, dbQuery } from "../db";
 import { epochSeconds, weddingIsLive } from "../db/live-wedding";
 import {
   encodeEnquiryCursor,
@@ -28,6 +28,10 @@ class EnquiryNotFound extends Data.TaggedError("EnquiryNotFound") {}
 export class EnquiryAwaitingVendor extends Data.TaggedError("EnquiryAwaitingVendor") {}
 /** `deps.zap` is null — the vendor-chat feature is disabled (missing/corrupt config). 503-class. */
 export class ZapUnavailable extends Data.TaggedError("ZapUnavailable") {}
+/** The quote's amount is in a currency the wedding no longer uses; `currency` is the one it does. 409 `quote_currency_changed`. */
+export class QuoteCurrencyChanged extends Data.TaggedError("QuoteCurrencyChanged")<{
+  readonly currency: string;
+}> {}
 
 type EnquiryError = EnquiryNotFound | EnquiryAwaitingVendor | ZapUnavailable;
 
@@ -121,9 +125,13 @@ export interface EnquiryListItem extends EnquiryDto {
   category: string;
 }
 
-/** One row of a vendor's inbox: the couple's enquiry, plus the wedding's display name. */
+/** One row of a vendor's inbox: the couple's enquiry, plus the wedding's display name and currency. */
 export interface VendorInboxItem extends EnquiryListItem {
   weddingName: string;
+  /** What `quotedMinor` is in, and what a new quote must be. */
+  currency: string;
+  /** Who claimed the listing. For the route to tell the caller whether they may reply; never sent. */
+  claimedByProfileId: string | null;
 }
 
 /** One page of an inbox. `nextCursor` continues after its last row; `null` on the last page. */
@@ -337,7 +345,9 @@ export interface QuoteEnquiryInput {
   amountMinor: number;
   note?: string;
   coupleEmail: string | null;
-  vendorName: string;
+  /** Names the vendor in the couple's email, so only an input with a `coupleEmail` needs it. */
+  vendorName?: string;
+  /** The currency `amountMinor` was read in. The quote is stored only while the wedding still uses it. */
   currency: string;
 }
 
@@ -425,6 +435,8 @@ const vendorInboxColumns = {
   vendorName: vendors.name,
   category: vendors.category,
   weddingName: weddings.displayName,
+  currency: weddings.currency,
+  claimedByProfileId: directoryVendors.claimedByProfileId,
 };
 
 /**
@@ -455,6 +467,7 @@ export function listingEnquiriesQuery(
       .from(vendorEnquiries)
       .innerJoin(vendors, eq(vendorEnquiries.vendorId, vendors.id))
       .innerJoin(weddings, eq(vendorEnquiries.weddingId, weddings.id))
+      .innerJoin(directoryVendors, eq(vendorEnquiries.directoryVendorId, directoryVendors.id))
       .where(
         and(
           eq(vendorEnquiries.directoryVendorId, listingId),
@@ -1024,6 +1037,8 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
               vendorName: r.vendorName,
               category: r.category,
               weddingName: r.weddingName,
+              currency: r.currency,
+              claimedByProfileId: r.claimedByProfileId,
             }),
         );
       }).pipe(Effect.withSpan("cire.enquiries.vendor_inbox"));
@@ -1106,7 +1121,9 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
       }).pipe(Effect.withSpan("cire.enquiries.reply"));
     },
 
-    quote(input: QuoteEnquiryInput): Effect.Effect<EnquiryDto, EnquiryError, DbService> {
+    quote(
+      input: QuoteEnquiryInput,
+    ): Effect.Effect<EnquiryDto, EnquiryError | QuoteCurrencyChanged, DbService> {
       return Effect.gen(function* () {
         const db = yield* DbService;
         const { enquiry } = input;
@@ -1116,8 +1133,20 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
         const chatId = enquiry.zapChatId;
 
         const now = new Date();
-        yield* dbQuery(() =>
-          commitBatch(db, [
+        const canBeQuoted = and(
+          eq(vendorEnquiries.id, enquiry.id),
+          ne(vendorEnquiries.status, "closed"),
+          weddingIsLive,
+        );
+        const inItsCurrency = exists(
+          db
+            .select({ id: vendorEnquiries.id })
+            .from(vendorEnquiries)
+            .innerJoin(weddings, eq(vendorEnquiries.weddingId, weddings.id))
+            .where(and(canBeQuoted, eq(weddings.currency, input.currency))),
+        );
+        const [quoted] = yield* dbQuery(() =>
+          commitBatchResults(db, [
             db
               .update(vendorEnquiries)
               .set({
@@ -1126,13 +1155,25 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
                 lastMessageAt: now,
                 updatedAt: now,
               })
-              .where(eq(vendorEnquiries.id, enquiry.id)),
+              .where(and(eq(vendorEnquiries.id, enquiry.id), inItsCurrency)),
             db
               .update(vendors)
               .set({ quotedMinor: input.amountMinor, updatedAt: now })
-              .where(eq(vendors.id, enquiry.vendorId)),
+              .where(and(eq(vendors.id, enquiry.vendorId), inItsCurrency)),
           ]),
         );
+        if (rowsChanged(quoted) !== 1) {
+          const [wedding] = yield* dbQuery(() =>
+            db
+              .select({ currency: weddings.currency })
+              .from(vendorEnquiries)
+              .innerJoin(weddings, eq(vendorEnquiries.weddingId, weddings.id))
+              .where(canBeQuoted)
+              .all(),
+          );
+          if (!wedding) return yield* Effect.fail(new EnquiryNotFound());
+          return yield* Effect.fail(new QuoteCurrencyChanged({ currency: wedding.currency }));
+        }
 
         const amountFormatted = formatMinor(input.amountMinor, input.currency);
         const quoteBody = input.note
@@ -1142,7 +1183,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
           zap.sendC2bMessage(chatId, { senderProfileId: input.senderProfileId, body: quoteBody }),
         );
 
-        if (input.coupleEmail) {
+        if (input.coupleEmail && input.vendorName) {
           const data: Types.Mutable<EmailTemplateData<"enquiry-quote">> = {
             vendorName: input.vendorName,
             amountFormatted,

@@ -1,5 +1,18 @@
 # @osn/api
 
+## 0.31.11
+
+### Patch Changes
+
+- @shared/crypto@0.20.1
+  - @shared/db-utils@0.16.1
+  - @shared/observability@0.30.4
+  - @shared/osn-auth-client@0.10.1
+  - @shared/rate-limit@0.4.6
+  - @osn/db@0.34.8
+  - @pulse/db@0.20.42
+  - @zap/db@0.8.4
+
 ## 0.31.10
 
 ### Patch Changes

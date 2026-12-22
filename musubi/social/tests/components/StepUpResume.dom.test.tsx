@@ -1,5 +1,6 @@
 import type { AccountDeletionOpenAction } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, fireEvent, screen, waitFor, within } from "@tools/solid-testing";
 import { renderAt } from "@tools/solid-testing/router";
 import type { Component } from "solid-js";
@@ -173,7 +174,7 @@ beforeEach(() => {
     requestId: "stepup_0123456789ab",
     claimSecret: "c".repeat(64),
     pairingCode: "47",
-    expiresAt: Math.floor(Date.now() / 1000) + 600,
+    expiresAt: Math.floor(epochMilliseconds() / 1000) + 600,
   });
   mocks.emailStatus.mockResolvedValue({ status: "pending", pairingCode: "47" });
   for (const act of [mocks.exportAccount, mocks.cancelAccountDeletion, mocks.deleteAccount]) {

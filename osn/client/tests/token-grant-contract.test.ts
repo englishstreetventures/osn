@@ -1,3 +1,4 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { Effect, Option, type Layer } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -43,7 +44,7 @@ function json(status: number, body: unknown): Response {
 }
 
 function granted(): Response {
-  const now = Math.floor(Date.now() / 1000);
+  const now = Math.floor(epochMilliseconds() / 1000);
   return json(200, {
     access_token: jwt({ sub: SUB, iat: now, exp: now + 300 }),
     token_type: "Bearer",

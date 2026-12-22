@@ -6,7 +6,7 @@ import {
 } from "@osn/client";
 import { render, cleanup, screen, fireEvent, waitFor } from "@tools/solid-testing";
 import { flush } from "solid-js";
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, onTestFinished, vi } from "vitest";
 
 import { SecurityEventsBanner } from "../src/SecurityEventsBanner";
 import { dialogDescription } from "./helpers/dialog";
@@ -128,6 +128,8 @@ describe("SecurityEventsBanner", () => {
   });
 
   it("says when and on which device, under the headline", async () => {
+    vi.stubEnv("TZ", "UTC");
+    onTestFinished(() => void vi.unstubAllEnvs());
     stub.list.mockResolvedValue({ events: [recoveryConsumeEvent] });
     render(() => (
       <SecurityEventsBanner
@@ -140,6 +142,9 @@ describe("SecurityEventsBanner", () => {
       expect(screen.getByText(/a recovery code was used on your Musubi account/i)).toBeTruthy();
       expect(screen.getByText(/Safari on iOS/)).toBeTruthy();
     });
+    expect(screen.getByText(/Safari on iOS/).parentElement!.textContent).toMatch(
+      /2023.*(10|22):21:40/,
+    );
   });
 
   it("falls back to a general headline for a kind it does not know (forward-compat)", async () => {

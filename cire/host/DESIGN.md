@@ -1156,7 +1156,8 @@ the owner's choice (2026-11-10, englishstreetventures/osn#2164). Its height
 grows from nothing as it fades in, on `--dur-base` with `--ease-out`, so the
 rows below move down with it rather than jump; it closes at once, because it
 holds fields. Where the portal draws it: a budget line's "per head" and
-"payments (n)" panels, and a message's time on a phone (§7, `MessageThread`).
+"payments (n)" panels, a message's time on a phone (§7, `MessageThread`), and
+the name offered for a gift from its link (§7).
 The owner chose `--dur-base` for the budget panels on 2026-11-11: one rung
 above `--dur-fast` (200ms on touch, 150ms at a desk), a little slower than the
 comparison page's fast defaults. `Reveal` opens on `--dur-base` unless its
@@ -2785,12 +2786,42 @@ column, setting that field's label a line above its neighbours'. The label's
 accessible name is unchanged.
 
 **An empty list is an `EmptyState`, not an italic line.** The budget's items,
-the gift list and a checklist with no task at all draw `@shared/ui`'s
-`EmptyState`: a title, one sentence on how to fill it, a dashed box. A
+the gift list, the gift log, the vendors, the enquiries and a checklist with no
+task at all draw `@shared/ui`'s `EmptyState`: a title, one sentence on how to
+fill it, a dashed box. The vendors, the enquiries and the checklist draw it only
+once the list is read, so a failed read never says there is nothing. A
 checklist with no tasks draws one, not one per lead-time bucket; its buckets
 stay mounted under it, hidden, because each holds its sortable list. A bucket
 empty beside others that are not says "Nothing due in this window." in the
 muted ink, upright.
+
+### A name offered from a link
+
+`GiftNameField` (`src/components/GiftNameField.tsx`) draws the name of a gift to
+reserve in the gift list's add form, and any gift's or fund's in the inline
+editor. While the name is empty and the gift's link leads to a page whose title
+is known, the title is offered under the name: a `sm` `tile`, "Use the page's
+title" in the muted ink over the title in the body ink. The field stays empty
+until the tile is pressed, because a page's title is often wrong as a gift's
+name and an empty field shows what is missing.
+
+- **The whole title, wrapped anywhere, never cut.** What is read on the tile is
+  what the press puts in the field, 200 characters at most.
+- **Under the field it fills**, in the name's own column. The other fields of
+  the row hold still: both forms line their fields up on the labels
+  (`items-start`), not on the foot as `FIELD_BAR_CLASS` does alone. The column is
+  at least `min-w-60`, so on a phone the name has a row to itself.
+- **It grows in through `Reveal`** (§4), since nobody pressed for it and the
+  fields below move down; it goes at once.
+- **Nothing is said when there is nothing to offer.** A page with no title, a
+  refused link and a failed read show no notice and no wait. A title that
+  arrives is spoken politely, with where its button is, as text only a screen
+  reader hears.
+- **The press moves focus to the name**, caret at the end, where a shop's own
+  words usually are.
+
+`tests/components/GiftNameField.browser.test.tsx` measures both forms at 390 and
+1280px in both ramps and leaves screenshots in `__screenshots__/`.
 
 ### Two rules that apply to all of them
 
@@ -2901,6 +2932,9 @@ at four sub-pixel places, screenshots it and finds the glyph's centre within
 border: at 1px a red edge on either ground was the poorest contrast on the page.
 The circle alone (`StatusDot`, 14px) stands for its word on a chip that names
 it.
+
+A guest invited to no event, in the guest editor, takes the `maybe` tone with a
+`minus` glyph and the words "No event" (§The stuck stack, Edit).
 
 The seating floor plan draws chair marks of its own, not `StatusMark`: a chair
 is drawn in the room's centimetres, attending is the plain brand chair, and
@@ -3382,13 +3416,13 @@ marks scans down the page.
 
 ### A choice the plan does not include
 
-The invite builder's pickers (`invite/DesignPicker.tsx`,
+The invite builder's pickers (`invite/FramePicker.tsx`,
 `invite/EnvelopePicker.tsx`) show every option, including the ones the
 wedding's plan leaves locked, as cards in one radiogroup. Both draw their cards
 from `pickerCardClass` (`invite/picker-card.ts`), so they match: the card at
 `sm` on `none`, chosen and half-chosen as a block pressed to choose (§4), half
 only while the pointer is on a radio a press would choose. The
-envelope group sits inside the Design card under the designs, headed by a
+envelope group sits inside the Frame card under the frames, headed by a
 muted `Eyebrow` (`as="h3"`), the ink of the card's own "Design" legend.
 
 - **A locked card stays in reach.** It is `aria-disabled`, never `disabled`, so
@@ -3549,10 +3583,16 @@ owner's download in the first row; the slim search, the reply filter and the
 reply key in the second; on a phone the search, the sort select, the key and
 the download in the second and the reply filter in a third.
 Households: the count and the search in the first row, and on a phone the
-search alone. Edit: Add household, a divider and the mode switch, icons alone
-below 36rem. Add household comes first in the document as on screen, so Tab
-meets it where the eye does; choosing Spreadsheet import takes it away, and the
-right-aligned switch stays where it was rather than sliding over by its width.
+search alone. Edit: the count of guests with no event, when there are any and
+the panel is at least 55rem; Add household, an icon alone below 36rem; a
+divider; and the mode switch, icons alone below 44rem on Guests and 36rem on
+Events, whose bar holds nothing else. Those are the narrowest panels the words
+fit in: nothing in the bar may meet the sub-tabs, whatever the count
+(`GuestsEditor.no-events.browser.test.tsx` checks each width). The count and Add
+household come first in the document as on screen, so Tab meets them where the
+eye does. The count is leftmost, so nothing else moves when it goes; choosing
+Spreadsheet import takes both away, and the right-aligned switch stays where it
+was rather than sliding over by their width.
 "Showing n of m" and the tallies stay in the panel, under the bar.
 Measured with the third phone row, the phone RSVP stack is 185px of its 200.
 
@@ -3605,6 +3645,30 @@ otherwise the guest's first field marked invalid. The field lands on screen
 below its card's header and above the bar, not the card's top, when the card
 is taller than the window. When every error is on an event, which the editor
 does not show, the line is words alone.
+
+A guest with no event ticked carries the status mark "No event" (tone `maybe`,
+the `minus` glyph) on a line of its own under their row. A guest's row and the
+lines under it are one `<tbody>`, so they share one hairline and one hover
+ground. The mark holds at the panel's left edge while the table scrolls
+sideways, and below 36rem the guest's name follows it, since the name has
+scrolled away by the time the ticks show. It is information: never the danger
+ink, never `aria-invalid`, and Save stays open. The guest's first tick box is
+described by it, and the mark goes with the first tick.
+
+The count says how many there are and goes to the next: a `quiet` `sm` button
+in the bar from 55rem, holding the mark's circle and "12 with no event"; below
+that a sentence under the editor's heading with a "Show next" button beside it,
+since a bare number in the bar next to Add household's plus reads as a stepper.
+Each press takes focus to the first tick box of the next such guest in list
+order and round to the top, in the middle of the window, with the focus ring
+drawn after a mouse press too. The row it went to carries its own "Show next"
+while another is left, before and after the tick, so the next step is where
+focus already is. When that guest is removed, or the list is loaded again, it
+goes on from the same place in the list. The sentence shows once anyone has
+been without an event since the editor opened, and then says "Every guest is
+invited to an event." at none, so the list does not jump up at the last tick. A
+wedding with no events shows none of this. Nothing here moves: ticking is too
+frequent, and a focus jump is never animated.
 
 **Moving within the stack.** A search, a reply filter, a sort or an event change
 made deep in a list brings the list's top back to the stack's foot (on RSVPs,

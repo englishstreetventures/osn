@@ -38,6 +38,7 @@ export function messageBatch(queue: string, bodies: readonly unknown[]) {
   const acked = { all: 0, each: 0, retried: 0 };
   const messages = bodies.map((body, index) => ({
     id: `msg_${index}`,
+    // oxlint-disable-next-line house/no-date -- workerd hands a Date
     timestamp: new Date(0),
     body,
     attempts: 1,

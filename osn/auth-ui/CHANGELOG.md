@@ -1,5 +1,21 @@
 # @osn/ui
 
+## 7.8.18
+
+### Patch Changes
+
+- 0f4c2f2: Make StepUpDialog's pairing-code sessionStorage assertion check parsed values rather than raw JSON substrings (which collided with matching digits in `expiresAt`), and give VendorApp's cold-import `beforeAll` hook a 30s timeout on busy CI runners.
+
+## 7.8.17
+
+### Patch Changes
+
+- 44e82bf: The OSN client, the auth UI and Musubi read time through `@shared/temporal` instead of `Date`. Every label, stored value and expiry reads the same as before. The sign-up form, now a chunk of its own that signing in does not download, the security settings and the account deletion window load the Temporal polyfill, about 19 KB gzip; no other screen does. `@shared/temporal` gains `localTimeZone()`, which answers `UTC` where a browser cannot name its zone, and `@shared/temporal/iso`, which turns ISO text into epoch milliseconds and back without the polyfill.
+- Updated dependencies [44e82bf]
+  - @shared/temporal@0.3.0
+  - @osn/client@5.4.3
+  - @shared/ui@0.31.1
+
 ## 7.8.16
 
 ### Patch Changes

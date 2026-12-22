@@ -1,10 +1,11 @@
 import { Effect } from "effect";
 
+import { after, msSince } from "../clock";
 import { BillingProviderError, BillingStorageError } from "../errors";
 import { metricPurchaseResend, metricPurchaseStuck, metricRefund } from "../metrics";
 import { isWaitingStatus } from "../products";
 import type { PurchaseRecord } from "../storage/port";
-import { after, type BillingContext } from "./context";
+import type { BillingContext } from "./context";
 import { paidReadBack, settleCheckout } from "./purchase-events";
 import {
   applyRefunds,
@@ -77,7 +78,7 @@ const checkOpen = (ctx: SellingContext, row: PurchaseRecord) =>
         Effect.annotateLogs({ purchaseId: row.id }),
       );
     }
-    if (ctx.now().getTime() >= row.expiresAt.getTime() + OPEN_WATCH_MS) {
+    if (msSince(ctx.now(), row.expiresAt) >= OPEN_WATCH_MS) {
       const stopped = yield* ctx.purchases.stopPurchaseChecks({ id: row.id, status: "open" });
       if (stopped) {
         yield* Effect.logError(
@@ -100,7 +101,7 @@ const checkRefunding = (ctx: SellingContext, row: PurchaseRecord, intent: string
     const own = reading.own;
     const adopting = own !== null && own.id !== row.providerRefundId;
     const askedAt = row.refundRequestedAt ?? row.statusChangedAt;
-    if (now.getTime() >= askedAt.getTime() + ctx.tuning.refundGiveUpMs) {
+    if (msSince(now, askedAt) >= ctx.tuning.refundGiveUpMs) {
       const watching = ownWaiting(own?.status);
       const givenUp = yield* move(ctx, row, "refund_failed", "cron", {
         set: {
@@ -138,7 +139,7 @@ const checkRefundFailed = (ctx: SellingContext, row: PurchaseRecord, intent: str
     const moved = yield* applyRefunds(ctx, row, reading, "cron");
     if (moved !== null) return yield* settled(ctx, moved);
     const askedAt = row.refundRequestedAt ?? row.statusChangedAt;
-    const pastWatch = ctx.now().getTime() >= askedAt.getTime() + REFUND_WATCH_MS;
+    const pastWatch = msSince(ctx.now(), askedAt) >= REFUND_WATCH_MS;
     if (ownWaiting(reading.own?.status) && !pastWatch) return NONE;
     yield* ctx.purchases.stopPurchaseChecks({ id: row.id, status: "refund_failed" });
     if (pastWatch && ownWaiting(reading.own?.status)) {
@@ -218,7 +219,7 @@ export const reconcilePurchases = (
     for (const row of resend) {
       if (!isWaitingStatus(row.status)) continue;
       metricPurchaseResend(row.status);
-      if (now.getTime() - row.statusChangedAt.getTime() >= sell.tuning.stuckAfterMs) {
+      if (msSince(now, row.statusChangedAt) >= sell.tuning.stuckAfterMs) {
         report.stuck += 1;
         metricPurchaseStuck(row.status);
         yield* Effect.logError("billing: a purchase change is still unacknowledged").pipe(

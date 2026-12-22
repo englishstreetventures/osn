@@ -9,9 +9,10 @@ import {
   oklchToHex,
   startEdgeColours,
 } from "../../src/components/edge-boot";
-import ClassicInviteHeader from "../../src/designs/classic/InviteHeader";
-import GalaInviteHeader from "../../src/designs/gala/InviteHeader";
-import type { InviteCustomisation } from "../../src/designs/types";
+import AtelierInviteHeader from "../../src/frames/atelier/InviteHeader";
+import ClassicInviteHeader from "../../src/frames/classic/InviteHeader";
+import GalaInviteHeader from "../../src/frames/gala/InviteHeader";
+import type { InviteCustomisation } from "../../src/frames/types";
 import { Z_CLASS } from "../../src/lib/z-index";
 
 const insets = (top: number, bottom: number) => () => ({ top, bottom });
@@ -187,6 +188,7 @@ describe("startEdgeColours in the real classic hero", () => {
   it.each([
     ["classic", ClassicInviteHeader],
     ["gala", GalaInviteHeader],
+    ["atelier", AtelierInviteHeader],
   ] as const)(
     "takes the hero colour on the top edge when the %s invite arrives after start-up, with no event sent by the test",
     async (_name, Header) => {

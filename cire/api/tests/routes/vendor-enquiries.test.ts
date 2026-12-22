@@ -1,6 +1,12 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 
-import { BOOTSTRAP_WEDDING_ID, directoryVendors, vendorEnquiries, vendors } from "@cire/db";
+import {
+  BOOTSTRAP_WEDDING_ID,
+  directoryVendors,
+  vendorEnquiries,
+  vendors,
+  weddings,
+} from "@cire/db";
 import { makeLogEmailLive } from "@shared/email";
 import { createRateLimiter } from "@shared/rate-limit";
 import { eq } from "drizzle-orm";
@@ -15,6 +21,7 @@ import type {
 } from "../../src/services/osn-bridge";
 import type { ZapChatClient } from "../../src/services/zap-bridge";
 import { appRequest, boundParameterCount, jsonBody, recordStatements } from "../test-helpers";
+import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 import { insertWedding } from "../test-helpers/wedding";
@@ -308,6 +315,57 @@ describe("GET /api/vendor/enquiries", () => {
     expect(item.weddingName.length).toBeGreaterThan(0);
   });
 
+  it("says whether the caller can reply to each enquiry", async () => {
+    const { app, db } = buildApp();
+    seedProvisionedEnquiry(db);
+    const canReply = async (row: {
+      claimedByProfileId: string | null;
+      zapChatId: string | null;
+    }) => {
+      db.update(directoryVendors)
+        .set({ claimedByProfileId: row.claimedByProfileId })
+        .where(eq(directoryVendors.id, DV_CLAIMED))
+        .run();
+      db.update(vendorEnquiries).set({ zapChatId: row.zapChatId }).run();
+      const res = await req(app, "GET", "/api/vendor/enquiries", VENDOR);
+      const { enquiries } = (await res.json()) as { enquiries: Record<string, unknown>[] };
+      expect(JSON.stringify(enquiries)).not.toContain("usr_colleague");
+      return enquiries.map((e) => e.canReply);
+    };
+    expect(await canReply({ claimedByProfileId: VENDOR, zapChatId: "chat_seeded" })).toEqual([
+      true,
+    ]);
+    expect(
+      await canReply({ claimedByProfileId: "usr_colleague", zapChatId: "chat_seeded" }),
+    ).toEqual([false]);
+    expect(await canReply({ claimedByProfileId: null, zapChatId: "chat_seeded" })).toEqual([false]);
+    expect(await canReply({ claimedByProfileId: null, zapChatId: null })).toEqual([true]);
+  });
+
+  it("gives each enquiry its own wedding's currency", async () => {
+    const { app, db } = buildApp();
+    const now = new Date();
+    for (const currency of ["JPY", "KWD"]) {
+      const weddingId = `wed_${currency}`;
+      insertWedding(db, {
+        id: weddingId,
+        slug: weddingId.toLowerCase().replace("_", "-"),
+        displayName: `${currency} Wedding`,
+        currency,
+        createdAt: now,
+        updatedAt: now,
+        owners: [COUPLE],
+      });
+      seedProvisionedEnquiry(db, { weddingId, enquiryId: `enq_${currency}` });
+    }
+    const res = await req(app, "GET", "/api/vendor/enquiries", VENDOR);
+    const body = (await res.json()) as { enquiries: { id: string; currency: string }[] };
+    expect(Object.fromEntries(body.enquiries.map((e) => [e.id, e.currency]))).toEqual({
+      enq_JPY: "JPY",
+      enq_KWD: "KWD",
+    });
+  });
+
   it("binds the caller's org ids as one parameter, however many orgs they are in", async () => {
     const { app, db } = buildApp();
     const mine = seedProvisionedEnquiry(db, { directoryVendorId: DV_CLAIMED });
@@ -449,6 +507,7 @@ describe("POST /api/vendor/enquiries/:id/quote", () => {
 
     const res = await req(app, "POST", `/api/vendor/enquiries/${mine.enquiryId}/quote`, VENDOR, {
       amountMinor: 250_000,
+      currency: "AUD",
       note: "Full-day coverage",
     });
     expect(res.status).toBe(201);
@@ -477,6 +536,7 @@ describe("POST /api/vendor/enquiries/:id/quote", () => {
     });
     const res = await req(app, "POST", `/api/vendor/enquiries/${foreign.enquiryId}/quote`, VENDOR, {
       amountMinor: 100,
+      currency: "AUD",
     });
     expect(res.status).toBe(404);
   });
@@ -501,6 +561,7 @@ describe("POST /api/vendor/enquiries/:id/quote", () => {
 
     const res = await req(app, "POST", `/api/vendor/enquiries/${mine.enquiryId}/quote`, VENDOR, {
       amountMinor: 250_000,
+      currency: "USD",
     });
     expect(res.status).toBe(201);
 
@@ -509,6 +570,78 @@ describe("POST /api/vendor/enquiries/:id/quote", () => {
     expect(quoteMsg).toBeDefined();
     expect(quoteMsg!.body).toContain("$2,500.00");
     expect(quoteMsg!.body).not.toContain("A$");
+  });
+
+  const stored = (
+    db: ReturnType<typeof buildApp>["db"],
+    ids: { enquiryId: string; vendorId: string },
+  ) => {
+    const enquiry = db
+      .select()
+      .from(vendorEnquiries)
+      .where(eq(vendorEnquiries.id, ids.enquiryId))
+      .get()!;
+    const vendor = db.select().from(vendors).where(eq(vendors.id, ids.vendorId)).get()!;
+    return [enquiry.quotedMinor, enquiry.status, vendor.quotedMinor];
+  };
+
+  it("is 409 with the wedding's currency when the quote names another, and stores nothing", async () => {
+    const { app, db, fakeZap } = buildApp();
+    const mine = seedProvisionedEnquiry(db);
+    db.update(weddings).set({ currency: "JPY" }).where(eq(weddings.id, BOOTSTRAP_WEDDING_ID)).run();
+
+    const url = `/api/vendor/enquiries/${mine.enquiryId}/quote`;
+    const refused = await req(app, "POST", url, VENDOR, { amountMinor: 50_000, currency: "AUD" });
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({ error: "quote_currency_changed", currency: "JPY" });
+    expect(stored(db, mine)).toEqual([null, "open", null]);
+    expect(fakeZap.messagesByChat.get("chat_seeded") ?? []).toEqual([]);
+
+    const sent = await req(app, "POST", url, VENDOR, { amountMinor: 500, currency: "JPY" });
+    expect(sent.status).toBe(201);
+    expect(stored(db, mine)).toEqual([500, "quoted", 500]);
+  });
+
+  it("is 403 for a member of the organisation who did not claim the listing, and stores nothing", async () => {
+    const { app, db, fakeZap } = buildApp();
+    const mine = seedProvisionedEnquiry(db);
+    for (const claimedByProfileId of ["usr_colleague", null]) {
+      db.update(directoryVendors)
+        .set({ claimedByProfileId })
+        .where(eq(directoryVendors.id, DV_CLAIMED))
+        .run();
+      const res = await req(app, "POST", `/api/vendor/enquiries/${mine.enquiryId}/quote`, VENDOR, {
+        amountMinor: 250_000,
+        currency: "AUD",
+      });
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: "not_claimant" });
+    }
+    expect(stored(db, mine)).toEqual([null, "open", null]);
+    expect(fakeZap.messagesByChat.get("chat_seeded") ?? []).toEqual([]);
+  });
+
+  it("is 400 for a note or an amount past its limit, and takes both at it", async () => {
+    const { app, db } = buildApp();
+    const mine = seedProvisionedEnquiry(db);
+    const url = `/api/vendor/enquiries/${mine.enquiryId}/quote`;
+    const send = async (amountMinor: number, note: string) =>
+      (await req(app, "POST", url, VENDOR, { amountMinor, currency: "AUD", note })).status;
+    expect(await send(100, "n".repeat(2001))).toBe(400);
+    expect(await send(9_000_000_000_001, "")).toBe(400);
+    expect(stored(db, mine)).toEqual([null, "open", null]);
+    expect(await send(9_000_000_000_000, "n".repeat(2000))).toBe(201);
+  });
+
+  it("is 400 for a quote that names no currency, or something that is not a code", async () => {
+    const { app, db } = buildApp();
+    const mine = seedProvisionedEnquiry(db);
+    const url = `/api/vendor/enquiries/${mine.enquiryId}/quote`;
+    for (const currency of [undefined, "", "aud", "AUDS", 36]) {
+      const res = await req(app, "POST", url, VENDOR, { amountMinor: 100, currency });
+      expect({ currency, status: res.status }).toEqual({ currency, status: 400 });
+    }
+    expect(stored(db, mine)).toEqual([null, "open", null]);
   });
 });
 
@@ -522,6 +655,32 @@ describe("POST /api/vendor/enquiries/:id/messages (reply)", () => {
     expect(res.status).toBe(201);
     const body = (await res.json()) as { message: { body: string } };
     expect(body.message.body).toBe("Thanks for reaching out!");
+  });
+
+  it("is 403 for a member of the organisation who did not claim the listing, and sends nothing", async () => {
+    const { app, db, fakeZap } = buildApp();
+    const mine = seedProvisionedEnquiry(db);
+    db.update(directoryVendors)
+      .set({ claimedByProfileId: "usr_colleague" })
+      .where(eq(directoryVendors.id, DV_CLAIMED))
+      .run();
+    const res = await req(app, "POST", `/api/vendor/enquiries/${mine.enquiryId}/messages`, VENDOR, {
+      message: "Hello",
+    });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "not_claimant" });
+    expect(fakeZap.messagesByChat.get("chat_seeded") ?? []).toEqual([]);
+  });
+
+  it("is 404 for a cross-tenant enquiry", async () => {
+    const { app, db } = buildApp();
+    const foreign = seedProvisionedEnquiry(db, {
+      directoryVendorId: DV_OTHER,
+      weddingId: OTHER_WEDDING_ID,
+      enquiryId: "enq_foreign",
+    });
+    const path = `/api/vendor/enquiries/${foreign.enquiryId}/messages`;
+    expect((await req(app, "POST", path, VENDOR, { message: "Hello" })).status).toBe(404);
   });
 
   it("is 429 once the per-user write limit is exceeded", async () => {
@@ -548,6 +707,71 @@ describe("POST /api/vendor/enquiries/:id/messages (reply)", () => {
     );
     expect(second.status).toBe(429);
   });
+});
+
+describe("who may reply and quote (POST /api/vendor/enquiries/:id/messages and /quote)", () => {
+  const roomy = () => createRateLimiter({ maxRequests: 100, windowMs: 60_000 });
+  const writes = [
+    { route: "messages", body: { message: "Hello" } },
+    { route: "quote", body: { amountMinor: 100, currency: "AUD" } },
+  ];
+  const send = (
+    app: ReturnType<typeof buildApp>["app"],
+    path: string,
+    body: unknown,
+    headers: Record<string, string> = {},
+  ) =>
+    appRequest(app, path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...headers },
+      body: JSON.stringify(body),
+    });
+  const rows = (db: Db) => [
+    db.select().from(vendorEnquiries).all(),
+    db.select().from(vendors).all(),
+  ];
+
+  it.each(writes)(
+    "$route is 401 with no credential or a session that is not live, and 201 with one that is",
+    async ({ route, body }) => {
+      const { app, db, fakeZap } = buildApp({ enquiryLimiter: roomy() });
+      const mine = seedProvisionedEnquiry(db);
+      const path = `/api/vendor/enquiries/${mine.enquiryId}/${route}`;
+      const before = rows(db);
+      expect((await send(app, path, body)).status).toBe(401);
+      const dead = `cire_org_session=${"0".repeat(64)}`;
+      expect((await send(app, path, body, { Cookie: dead })).status).toBe(401);
+      expect(rows(db)).toEqual(before);
+      expect(fakeZap.messagesByChat.get("chat_seeded") ?? []).toEqual([]);
+
+      const live = `cire_org_session=${await seedOrganiserSession(db, VENDOR)}`;
+      expect((await send(app, path, body, { Cookie: live })).status).toBe(201);
+    },
+  );
+
+  it.each(writes)(
+    "$route is 409 awaiting_vendor while a listing nobody claimed has no chat",
+    async ({ route, body }) => {
+      const { app, db } = buildApp({ enquiryLimiter: roomy() });
+      const mine = seedProvisionedEnquiry(db);
+      db.update(vendorEnquiries).set({ zapChatId: null }).run();
+      db.update(directoryVendors)
+        .set({ claimedByProfileId: null })
+        .where(eq(directoryVendors.id, DV_CLAIMED))
+        .run();
+      const before = rows(db);
+      const res = await req(
+        app,
+        "POST",
+        `/api/vendor/enquiries/${mine.enquiryId}/${route}`,
+        VENDOR,
+        body,
+      );
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: "awaiting_vendor" });
+      expect(rows(db)).toEqual(before);
+    },
+  );
 });
 
 describe("claim hold and hand-off (POST /api/vendor/claims/:token/consume)", () => {

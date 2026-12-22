@@ -1,5 +1,4 @@
 import { AuthHeader } from "@osn/auth-ui/AuthHeader";
-import { HANDLE_HINT, IDENTIFIER_HINT } from "@osn/auth-ui/handle-copy";
 import { writeStoredWait } from "@osn/auth-ui/pending-recovery";
 import { hasPendingSignUp } from "@osn/auth-ui/pending-sign-up";
 import type { AuthorizeContext, PublicProfile } from "@osn/client";
@@ -9,10 +8,10 @@ import { Button, buttonVariants } from "@shared/ui/ui/button";
 import { Card } from "@shared/ui/ui/card";
 import { Chip } from "@shared/ui/ui/chip";
 import { Notice, type NoticeTone } from "@shared/ui/ui/notice";
-import { Skeleton } from "@shared/ui/ui/skeleton";
 import { useSearchParams } from "@solidjs/router";
 import type { JSX } from "@solidjs/web";
 import {
+  createEffect,
   createMemo,
   createSignal,
   For,
@@ -27,11 +26,12 @@ import {
 import { BackError, BackLabel } from "../components/DeletionWindowBack";
 import { WindowLoading } from "../components/DeletionWindowFrame";
 import { ProfileChoice, ProfileIdentity, ProfileRow } from "../components/ProfileChoice";
-import { ResponsiveSkeleton } from "../components/ResponsiveSkeleton";
+import { SignInLoading } from "../components/SignInLoading";
 import { PRODUCT_NAME } from "../lib/auth";
 import { authorizeClient } from "../lib/authorize";
 import { usePageTitle } from "../lib/page-title";
 import { createRead } from "../lib/read";
+import { warmSignUp } from "../lib/sign-up";
 import { safeAvatarUrl } from "../lib/utils";
 
 const REQUEST_PATTERN = /^oar_[a-f0-9]{12}$/;
@@ -234,6 +234,13 @@ export function AuthorizePage() {
   const shownHalf = () => panelShown() ?? panelMode();
   usePageTitle(() =>
     screen() === "signedOut" && shownHalf() === "register" ? SIGN_UP_TITLE : SCREEN_TITLE[screen()],
+  );
+
+  createEffect(
+    () => screen() === "signedOut" && panelMode() === "register",
+    (wanted) => {
+      if (wanted) warmSignUp();
+    },
   );
 
   const [retried, setRetried] = createSignal(false);
@@ -817,71 +824,3 @@ function ClientCard(props: { context: AuthorizeContext | undefined }) {
     </div>
   );
 }
-
-function SignInLoading(props: { mode: "register" | "signIn" }) {
-  const register = () => props.mode === "register";
-  const fields = () =>
-    register()
-      ? [
-          { label: 4, hint: undefined },
-          {
-            label: 3.5,
-            hint: HANDLE_HINT,
-          },
-          { label: 3.5, hint: "You must be 13 or older to create an account." },
-          { label: 3.5, hint: undefined },
-        ]
-      : [{ label: 3.5, hint: IDENTIFIER_HINT }];
-  return (
-    <div aria-busy="true">
-      <div class="flex items-center justify-between gap-3">
-        <h2 class="text-ui-ink text-ui-md font-ui-title wrap-anywhere">
-          {register() ? `Create your ${PRODUCT_NAME} account` : `Sign in to ${PRODUCT_NAME}`}
-        </h2>
-        <Show when={register()}>
-          <ResponsiveSkeleton
-            standsFor="control"
-            width={SIGN_IN_INSTEAD_WIDTH}
-            height={8}
-            phoneHeight={10}
-            class="shrink-0"
-          />
-        </Show>
-      </div>
-      <div class="flex flex-col gap-4 pt-6">
-        <For each={fields()}>
-          {(field) => (
-            <div class="flex flex-col gap-1.5">
-              <Skeleton standsFor="line" width={28} height={field.label} />
-              <Skeleton standsFor="field" height={9} />
-              <Show when={field.hint}>
-                {(hint) => (
-                  <p class="font-ui-body text-ui-ink-secondary text-ui-xs leading-ui-snug">
-                    {hint()}
-                  </p>
-                )}
-              </Show>
-            </div>
-          )}
-        </For>
-        <Show when={register()}>
-          <p class="text-ui-sm leading-ui-snug text-ui-ink-secondary">
-            By creating an account you agree to the Terms of Service and acknowledge the Privacy
-            Notice.
-          </p>
-        </Show>
-        <Skeleton standsFor="control" height={9} />
-        <Show when={!register()}>
-          <Skeleton standsFor="control" width={35} height={8} class="self-center" />
-        </Show>
-      </div>
-      <Show when={!register()}>
-        <div class="mt-6">
-          <Skeleton standsFor="line" width={40} height={4.5} class="mx-auto" />
-        </div>
-      </Show>
-    </div>
-  );
-}
-
-const SIGN_IN_INSTEAD_WIDTH = 29;

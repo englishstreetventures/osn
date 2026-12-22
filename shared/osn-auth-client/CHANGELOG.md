@@ -1,5 +1,13 @@
 # @shared/osn-auth-client
 
+## 0.10.1
+
+### Patch Changes
+
+- Updated dependencies [44e82bf]
+  - @shared/temporal@0.3.0
+  - @shared/crypto@0.20.1
+
 ## 0.10.0
 
 ### Minor Changes

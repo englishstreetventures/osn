@@ -27,7 +27,7 @@ thing; the portal is the desk it was made on."
 
 ## 1. What the couple chooses, and what the house keeps
 
-The couple choose the look: a design pack (`classic` or `gala`), five colours,
+The couple choose the look: an invite frame (`classic`, `gala` or `atelier`), five colours,
 a tone for each section, the heading and body fonts, and the heading size,
 weight and style. The house keeps the floors under any choice: every word's
 contrast, the corner roles and the motion below. A choice never lowers a floor;
@@ -219,7 +219,7 @@ The portals' ladder, value for value, in `global.css`:
 | The scroll cue leaving on the first scroll                                           | 500ms                                                      | `--ease-out`, the default curve             | yes    |
 | The hero photo fading in once it loads                                               | 700ms                                                      | `--ease-out`, the default curve             | yes    |
 | The closing band settling into or out of its cap, on a live resize across 1536px     | 500ms                                                      | `--ease-out`                                | yes    |
-| The unlock reveal after a claim (`unlock-rise` and `unlock-shimmer` in `src/styles/page.css`, ordered by `src/components/unlock-reveal.ts`) | classic: rises of 450–500ms and a 1.2s shimmer, a 200ms beat, cards 120ms apart after 150ms; gala: 350–400ms and 1s, a 150ms beat, cards 80ms apart after 100ms | the rises `--ease-out`; the shimmer one CSS `ease-in-out`, cut at its keyframes | yes    |
+| The unlock reveal after a claim (`unlock-rise` and `unlock-shimmer` in `src/styles/page.css`, ordered by `src/components/unlock-reveal.ts`) | classic: rises of 450–500ms and a 1.2s shimmer, a 200ms beat, cards 120ms apart after 150ms; gala: 350–400ms and 1s, a 150ms beat, cards 80ms apart after 100ms; atelier: 400–460ms and 1.1s, a 180ms beat, cards 100ms apart after 120ms | the rises `--ease-out`; the shimmer one CSS `ease-in-out`, cut at its keyframes | yes    |
 | A swipe between the sheet's panels settling (`settleCurve`, `[data-settling]`)       | a critically damped spring with a 0.3s response, started at the finger's speed: a full panel from rest settles in about 0.4s | the spring sampled into a `linear()` at release; a `cubic-bezier()` with the same first slope where the engine has none | yes    |
 | The envelope opening (`@cire/envelope`)                                              | its own timeline: `wiki/cire/cire-envelope.md` §Taps, timeline and breaks | —                    | —      |
 
@@ -326,11 +326,11 @@ A new pseudo-element animation or a script-driven motion needs a gate of its own
 
 ---
 
-## 6. Design packs
+## 6. Invite frames
 
-Each pack — `classic`, `gala` — owns its shell (`src/designs/<pack>/Document.astro`),
+Each frame — `classic`, `gala`, `atelier` — owns its shell (`src/frames/<frame>/Document.astro`),
 its hero, its layout and its unlock reveal's timing, and draws the shared pieces in
-`src/components/`. Each pack inlines its own `critical.css` and links
+`src/components/`. Each frame inlines its own `critical.css` and links
 `src/styles/page.css` under its hero (`wiki/cire/cire-invite-designs.md` §First
-paint); both are built on `global.css`, and a pack declares no colour, corner or
-motion token of its own. Adding one: the same page, §Adding a design.
+paint); both are built on `global.css`, and a frame declares no colour, corner or
+motion token of its own. Adding one: the same page, §Adding a frame.

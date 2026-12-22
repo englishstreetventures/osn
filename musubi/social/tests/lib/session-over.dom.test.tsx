@@ -1,5 +1,6 @@
 import { OsnAuth } from "@osn/client";
 import { AuthProvider, useAuth } from "@osn/client/solid";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, render, waitFor } from "@tools/solid-testing";
 import { Effect } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -97,7 +98,7 @@ describe("what the tab waits on goes with the session", () => {
         service.setSession({
           accessToken: `h.${btoa(JSON.stringify({ sub: "usr_alice" }))}.s`,
           idToken: null,
-          expiresAt: Date.now() + 300_000,
+          expiresAt: epochMilliseconds() + 300_000,
           scopes: [],
         }),
       ),

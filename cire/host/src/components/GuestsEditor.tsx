@@ -18,6 +18,7 @@ import {
   createMemo,
   createSignal,
   createUniqueId,
+  flush,
   For,
   onCleanup,
   onFlush,
@@ -79,11 +80,13 @@ import ChangePreview, {
   type ChangePlan,
   type ClearedHalves,
 } from "./ChangePreview";
-import { Plus } from "./icons";
+import { Minus, Plus } from "./icons";
 import SectionIntro from "./SectionIntro";
+import { StatusDot, StatusMark } from "./StatusMark";
 import { createCompact, holdUntilReady, ViewBar } from "./ViewBar";
 
 const NARROW_BAR_REM = 36;
+const COUNT_IN_BAR_REM = 55;
 
 const COLUMNS = { first: 9, last: 9, nickname: 8, email: 14, event: 8, actions: 6.5 } as const;
 
@@ -113,6 +116,7 @@ type FocusPick = (card: HTMLElement) => HTMLElement | null;
 interface PendingFocus {
   key: string;
   pick: FocusPick;
+  centre: boolean;
   stop: AbortController;
 }
 interface PreviewResponse {
@@ -133,6 +137,13 @@ interface PreviewResponse {
  * discard for free); Save posts the whole draft as DesiredState JSON to
  * `changes/preview`, shows the shared {@link ChangePreview} (diff + confirm-gated
  * impact warnings), then `changes/apply` on confirm, refetches, and toasts.
+ *
+ * A guest with no event ticked is marked under their row. A count of them, in
+ * the view bar where its words fit and above the list where they do not, goes
+ * from one to the next, and so does a button in the row it went to. It is
+ * information, never an error: a guest may be invited to nothing on purpose, so
+ * nothing is ticked for the host and Save stays open. A wedding with no events
+ * shows none of this.
  *
  * Field-invalid drafts can't be submitted — the Save button disables and errors
  * render inline next to the offending row.
@@ -160,14 +171,24 @@ export default function GuestsEditor(props: {
       }
     | undefined;
 
-  function focusCard(key: string, pick: FocusPick) {
+  function takeFocus(el: HTMLElement | null, centre: boolean) {
+    if (!centre) {
+      el?.focus();
+      return;
+    }
+    flush();
+    el?.focus({ focusVisible: true, preventScroll: true });
+    el?.scrollIntoView({ block: "center", inline: compact() ? "center" : "nearest" });
+  }
+
+  function focusCard(key: string, pick: FocusPick, centre = false) {
     const drawn = cards?.drawn(key);
     if (drawn) {
       setPendingFocus(null);
-      pick(drawn)?.focus();
+      takeFocus(pick(drawn), centre);
       return;
     }
-    const want = { key, pick, stop: new AbortController() };
+    const want = { key, pick, centre, stop: new AbortController() };
     setPendingFocus(want);
     void takeUp(want);
   }
@@ -176,7 +197,7 @@ export default function GuestsEditor(props: {
     const card = await cards?.reveal(want.key, want.stop.signal);
     if (pendingFocus() !== want) return;
     setPendingFocus(null);
-    if (card?.isConnected) want.pick(card)?.focus();
+    if (card?.isConnected) takeFocus(want.pick(card), want.centre);
   }
 
   createEffect(pendingFocus, (want) => {
@@ -500,6 +521,50 @@ export default function GuestsEditor(props: {
     }
   }
 
+  const { compact: countAboveList } = createCompact(
+    () => COUNT_IN_BAR_REM,
+    () => props.compact ?? false,
+  );
+  const noEventCount = createMemo(() =>
+    store.draft.events.length === 0
+      ? 0
+      : store.draft.families.reduce(
+          (n, family) => n + family.guests.filter((g) => g.eventKeys.length === 0).length,
+          0,
+        ),
+  );
+  const everHadNoEvent = createMemo<boolean>((was = false) => was || noEventCount() > 0);
+  const hasInvitations = () =>
+    store.draft.events.length > 0 && store.draft.families.some((f) => f.guests.length > 0);
+
+  const [shown, setShown] = createSignal<{ key: string; at: number }>();
+  const offersNext = (guest: DraftGuest) =>
+    shown()?.key === guest.key && noEventCount() > (guest.eventKeys.length === 0 ? 1 : 0);
+
+  function showNextWithNoEvent() {
+    const list = store.draft.families.flatMap((family) =>
+      family.guests.map((guest) => ({ family, guest })),
+    );
+    const last = shown();
+    const found = list.findIndex(({ guest }) => guest.key === last?.key);
+    const from = found === -1 ? (last?.at ?? 0) : found + 1;
+    const order = [...list.keys()];
+    const at = [...order.slice(from), ...order.slice(0, from)].find(
+      (i) => list[i]!.guest.eventKeys.length === 0,
+    );
+    if (at === undefined) return;
+    const { family, guest } = list[at]!;
+    const key = guest.key;
+    focusCard(
+      cardKey(family),
+      (card) => {
+        setShown({ key, at });
+        return card.querySelector<HTMLElement>(`tr[data-guest-key="${key}"] input[type=checkbox]`);
+      },
+      true,
+    );
+  }
+
   function WindowedCards() {
     const windowed = createWindowList<DraftFamily>({
       items: () => store.draft.families,
@@ -566,6 +631,8 @@ export default function GuestsEditor(props: {
                 errorsByKey={errorsByKey()}
                 store={store}
                 compact={compact}
+                offersNext={offersNext}
+                onNext={showNextWithNoEvent}
                 clipped={clipped}
                 onHead={toggleHead}
                 onHeadGone={dropHead}
@@ -696,6 +763,20 @@ export default function GuestsEditor(props: {
 
       <Show when={store.loaded()}>
         <ViewBar slot="end">
+          <Show when={!countAboveList() && noEventCount() > 0}>
+            <Button
+              variant="quiet"
+              size="sm"
+              type="button"
+              class="shrink-0"
+              aria-label={`${noEventCount()} with no event, go to the next one`}
+              data-tip="Go to the next guest with no event"
+              onClick={showNextWithNoEvent}
+            >
+              <StatusDot tone="maybe" glyph={Minus} />
+              {noEventCount()} with no event
+            </Button>
+          </Show>
           <Show
             when={compact()}
             fallback={
@@ -716,6 +797,29 @@ export default function GuestsEditor(props: {
         <Notice tone="danger" alert>
           {loadError()}
         </Notice>
+      </Show>
+
+      <Show when={countAboveList() && everHadNoEvent() && hasInvitations()}>
+        <div data-no-event-count class="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-2">
+          <p class="font-body text-text-muted text-ui-sm">
+            {noEventCount() === 0
+              ? "Every guest is invited to an event."
+              : noEventCount() === 1
+                ? "1 guest is invited to no event."
+                : `${noEventCount()} guests are invited to no event.`}
+          </p>
+          <Show when={noEventCount() > 0}>
+            <Button
+              variant="quiet"
+              size="sm"
+              type="button"
+              aria-label="Show next guest with no event"
+              onClick={showNextWithNoEvent}
+            >
+              Show next
+            </Button>
+          </Show>
+        </div>
       </Show>
 
       <Show when={replayNotes().length > 0}>
@@ -971,6 +1075,8 @@ function FamilyCard(props: {
   onHead: (el: HTMLElement, name: string) => void;
   onHeadGone: (el: HTMLElement) => void;
   isOpenHead: (el: HTMLElement | undefined) => boolean;
+  offersNext: (guest: DraftGuest) => boolean;
+  onNext: () => void;
 }) {
   const famErrors = () => props.errorsByKey.get(props.family.key) ?? [];
   const width = () => tableWidth(props.events.length);
@@ -1121,18 +1227,19 @@ function FamilyCard(props: {
             <Th srOnly>Actions</Th>
           </tr>
         </thead>
-        <tbody>
-          <For each={props.family.guests}>
-            {(guest) => (
-              <GuestRow
-                guest={guest}
-                events={props.events}
-                errors={props.errorsByKey.get(guest.key) ?? []}
-                store={props.store}
-              />
-            )}
-          </For>
-        </tbody>
+        <For each={props.family.guests}>
+          {(guest) => (
+            <GuestRows
+              guest={guest}
+              events={props.events}
+              errors={props.errorsByKey.get(guest.key) ?? []}
+              store={props.store}
+              compact={props.compact}
+              offersNext={props.offersNext(guest)}
+              onNext={props.onNext}
+            />
+          )}
+        </For>
       </Table>
 
       <Show when={props.family.guests.length === 0}>
@@ -1218,16 +1325,26 @@ function GuestEmailCell(props: {
   );
 }
 
-function GuestRow(props: {
+function GuestRows(props: {
   guest: DraftGuest;
   events: { key: string; name: string }[];
   errors: string[];
   store: ReturnType<typeof createGuestEventDraft>;
+  compact: Accessor<boolean>;
+  offersNext: boolean;
+  onNext: () => void;
 }) {
   const errorsId = createUniqueId();
+  const noEventId = createUniqueId();
+  const noEvent = () => props.events.length > 0 && props.guest.eventKeys.length === 0;
+  const hasLine = () => noEvent() || props.offersNext;
+  const name = () => `${props.guest.firstName} ${props.guest.lastName}`.trim();
   return (
-    <>
-      <tr data-guest-key={props.guest.key} class="hover:[&>td]:bg-surface/50">
+    <tbody class="group/guest">
+      <tr
+        data-guest-key={props.guest.key}
+        class={`group-hover/guest:[&>td]:bg-surface/50 ${hasLine() ? "[&>td]:border-b-0" : ""}`}
+      >
         <Td>
           <Input
             size="form-compact"
@@ -1279,6 +1396,9 @@ function GuestRow(props: {
                 class="items-center"
                 checked={props.guest.eventKeys.includes(evt.key)}
                 aria-label={`${props.guest.firstName || "Guest"} attends ${evt.name || "event"}`}
+                aria-describedby={
+                  noEvent() && evt.key === props.events[0]?.key ? noEventId : undefined
+                }
                 onChange={() => props.store.toggleAttendance(props.guest.key, evt.key)}
               />
             </Td>
@@ -1297,12 +1417,47 @@ function GuestRow(props: {
         </Td>
       </tr>
       <Show when={props.errors.length > 0}>
-        <tr>
+        <tr class="group-hover/guest:[&>td]:bg-surface/50">
           <td id={errorsId} colspan={4 + props.events.length + 1} class="px-2 pb-2">
             <For each={props.errors}>{(msg) => <p class="text-error text-ui-sm">{msg}</p>}</For>
           </td>
         </tr>
       </Show>
-    </>
+      <Show when={hasLine()}>
+        <tr
+          data-no-event={noEvent() ? props.guest.key : undefined}
+          class="group-hover/guest:[&>td]:bg-surface/50"
+        >
+          <td
+            colspan={4 + props.events.length + 1}
+            class="border-ui-hairline/40 border-b px-4 pb-3"
+          >
+            <div class="sticky left-4 inline-flex min-h-7 max-w-[calc(100cqw-2rem)] flex-wrap items-center gap-x-3 gap-y-2">
+              <Show when={noEvent()}>
+                <span class="inline-flex max-w-52 items-center gap-1.5">
+                  <span id={noEventId} class="inline-flex shrink-0">
+                    <StatusMark tone="maybe" glyph={Minus} label="No event" />
+                  </span>
+                  <Show when={props.compact() && name()}>
+                    <span class="text-text-muted text-ui-xs truncate">· {name()}</span>
+                  </Show>
+                </span>
+              </Show>
+              <Show when={props.offersNext}>
+                <Button
+                  variant="quiet"
+                  size="sm"
+                  type="button"
+                  aria-label="Show next guest with no event"
+                  onClick={props.onNext}
+                >
+                  Show next
+                </Button>
+              </Show>
+            </div>
+          </td>
+        </tr>
+      </Show>
+    </tbody>
   );
 }

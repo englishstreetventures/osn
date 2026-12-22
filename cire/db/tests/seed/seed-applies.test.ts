@@ -74,7 +74,9 @@ describe("dev-seed.sql over a chart the seating-plans migration moved", () => {
     expect(title, "dev-seed.sql has no Seating chart section").toBeGreaterThan(0);
     const next = lines.findIndex((line, i) => i > title + 1 && isRule(line));
     expect(next, "no section follows Seating chart in dev-seed.sql").toBeGreaterThan(title);
-    return [...lines.slice(0, title - 1), ...lines.slice(next)].join("\n");
+    return [...lines.slice(0, title - 1), ...lines.slice(next)]
+      .join("\n")
+      .replace("invite_message, frame_id,", "invite_message, design_id,");
   }
 
   function movedDatabase(): Database {
@@ -200,7 +202,11 @@ describe("dev-seed.sql's seating floor", () => {
     const lines = readFileSync(SEED, "utf8").split("\n");
     const title = lines.findIndex((line) => line.startsWith("-- Seating chart"));
     const next = lines.findIndex((line, i) => i > title + 1 && line.startsWith("-- ────"));
-    db.exec([...lines.slice(0, title - 1), ...lines.slice(next)].join("\n"));
+    db.exec(
+      [...lines.slice(0, title - 1), ...lines.slice(next)]
+        .join("\n")
+        .replace("invite_message, frame_id,", "invite_message, design_id,"),
+    );
     const inUse = seatingPlans.find((plan) => plan.selected)!;
     const [first, second] = seatingTables.filter((t) => t.planId === inUse.id);
     const [ada, bo, eli] = [...new Set(seats.map((seat) => seat.guestId))];

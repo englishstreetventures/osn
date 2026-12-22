@@ -170,7 +170,7 @@ INSERT OR IGNORE INTO wedding_invite_customisations (
   theme_heading_weight, theme_heading_style, theme_body_weight, theme_body_style,
   palette_preset, palette_ground, palette_card, palette_ink, palette_gilt, palette_bloom,
   hero_tone, story_tone, details_tone, welcome_tone,
-  invite_message, design_id,
+  invite_message, frame_id,
   updated_at, images_updated_at
 ) VALUES (
   ${sql(bootstrapWedding.id)},
@@ -187,7 +187,7 @@ INSERT OR IGNORE INTO wedding_invite_customisations (
   ${sql(c.themeHeadingWeight)}, ${sql(c.themeHeadingStyle)}, ${sql(c.themeBodyWeight)}, ${sql(c.themeBodyStyle)},
   ${sql(c.palettePreset)}, ${sql(c.paletteGround)}, ${sql(c.paletteCard)}, ${sql(c.paletteInk)}, ${sql(c.paletteGilt)}, ${sql(c.paletteBloom)},
   ${sql(c.heroTone)}, ${sql(c.storyTone)}, ${sql(c.detailsTone)}, ${sql(c.welcomeTone)},
-  ${sql(c.inviteMessage)}, ${sql(c.designId)},
+  ${sql(c.inviteMessage)}, ${sql(c.frameId)},
   unixepoch(), unixepoch()
 );`,
   );

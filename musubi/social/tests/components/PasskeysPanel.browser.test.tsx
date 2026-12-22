@@ -1,4 +1,5 @@
 import { AuthContext } from "@osn/client/solid";
+import { Temporal } from "@shared/temporal";
 import { resetToasts, Toaster } from "@shared/toast";
 import { cleanup, screen, waitFor, within } from "@tools/solid-testing";
 import { renderAt } from "@tools/solid-testing/router";
@@ -7,10 +8,13 @@ import { page, userEvent } from "vitest/browser";
 
 import "../../src/App.css";
 
-const ADDED = Math.floor(new Date(2026, 9, 21, 12).getTime() / 1000);
-const today = new Date();
+const ADDED = Math.floor(
+  Temporal.PlainDateTime.from("2026-10-21T12:00").toZonedDateTime(Temporal.Now.timeZoneId())
+    .epochMilliseconds / 1000,
+);
 const THREE_DAYS_AGO = Math.floor(
-  new Date(today.getFullYear(), today.getMonth(), today.getDate() - 3, 12).getTime() / 1000,
+  Temporal.Now.zonedDateTimeISO().subtract({ days: 3 }).withPlainTime("12:00").epochMilliseconds /
+    1000,
 );
 
 const passkey = (id: string, label: string | null, lastUsedAt: number | null, synced = false) => ({

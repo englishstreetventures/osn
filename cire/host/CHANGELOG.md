@@ -1,5 +1,49 @@
 # @cire/host
 
+## 0.78.0
+
+### Minor Changes
+
+- 5cffeed: When a gift on the list has a link and no name, the portal offers the linked page's title as a button under the name. Pressing it fills the name in, ready to edit; nothing is filled in without the press. The offer is in the add form and the edit form. A link used for both the name and the picture is read once.
+
+## 0.77.1
+
+### Patch Changes
+
+- 3d7f92b: Vendor quotes are read and shown in the wedding currency's own minor unit in the organiser and vendor portals: a quote of 50,000 yen is stored as 50,000, not 5,000,000. A vendor's quote names its currency, and cire-api refuses one the couple has since changed. Neither portal takes or prints a quote until it knows the currency. The hosts' and vendors' privacy notices say the vendor sees the wedding's currency.
+
+## 0.77.0
+
+### Minor Changes
+
+- c56c46c: The guest editor marks a guest who is invited to no event, in words, and counts them. Pressing the count goes to the next one, and so does a button in the row it went to. The preview of a save and of a spreadsheet import says how many guests are invited to nothing and names the first five. Nothing is ticked for the host, and saving works as before.
+
+  A spreadsheet import that leaves a hand-added guest in place keeps their invitations, and their plus-one's.
+
+  The guest editor's bar keeps Add household clear of the sub-tabs at every panel width.
+
+## 0.76.0
+
+### Minor Changes
+
+- 4795c74: Rename Cire invitation designs to frames across the catalog, database, API, guest site, host portal, landing page and E2E flows, and add the free Atelier frame alongside Classic and Gala.
+
+### Patch Changes
+
+- Updated dependencies [4795c74]
+  - @cire/invite-frames@0.3.0
+  - @cire/theme@0.3.15
+
+## 0.75.1
+
+### Patch Changes
+
+- @shared/db-utils@0.16.1
+  - @shared/realtime@0.3.9
+  - @shared/rp-auth@0.3.4
+  - @shared/ui@0.31.1
+  - @cire/ui@0.11.2
+
 ## 0.75.0
 
 ### Minor Changes

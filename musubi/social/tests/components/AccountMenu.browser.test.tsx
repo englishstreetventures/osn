@@ -1,4 +1,5 @@
 import { AuthContext } from "@osn/client/solid";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
@@ -30,7 +31,10 @@ function authValue(profiles: Face[], main: string | null) {
   const claims = btoa(JSON.stringify({ sub: profiles[0]!.id, handle: profiles[0]!.handle }));
   return {
     sessionError: () => undefined,
-    session: resource({ accessToken: `e30.${claims}.sig`, expiresAt: Date.now() + 300_000 }),
+    session: resource({
+      accessToken: `e30.${claims}.sig`,
+      expiresAt: epochMilliseconds() + 300_000,
+    }),
     profiles: resource(profiles),
     maxProfiles: () => 5,
     mainProfileId: () => main,

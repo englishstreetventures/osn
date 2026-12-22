@@ -1,3 +1,4 @@
+import { fromEpochSeconds } from "../clock";
 import type { PaidPeriod } from "../provider/port";
 import type { StripeInvoice } from "./schemas";
 
@@ -6,8 +7,6 @@ const PERIOD_REASONS: ReadonlySet<string> = new Set([
   "subscription_cycle",
   "subscription_update",
 ]);
-
-const seconds = (s: number) => new Date(s * 1000);
 
 /**
  * The billing period this invoice confirms paid for `subscriptionId`, or `null`.
@@ -30,7 +29,10 @@ export function paidPeriodOf(invoice: StripeInvoice, subscriptionId: string): Pa
     if (line.amount <= 0 || line.period.end <= line.period.start) continue;
     if (best === null || line.period.end > best.end) best = line.period;
   }
-  return best === null ? null : { start: seconds(best.start), end: seconds(best.end) };
+  if (best === null) return null;
+  const start = fromEpochSeconds(best.start);
+  const end = fromEpochSeconds(best.end);
+  return start === null || end === null ? null : { start, end };
 }
 
 /** The subscription an invoice belongs to (basil: under `parent`). */

@@ -1,0 +1,112 @@
+---
+import criticalStyles from './critical.css?inline'
+import pageStylesheet from '../../styles/page.css?url'
+import { apiPreconnectHref } from '../../lib/api-origin'
+import { inviteTitle } from '../../lib/invite-title'
+import { linkPreviewTags } from '../../lib/link-preview'
+import { invitePath } from '../../lib/invite'
+import { heroPreloadHref } from '../../components/invite-images'
+import InviteHeader from './InviteHeader'
+import InvitePage from './InvitePage'
+import { filterThemeVars, paletteRootVars, sectionVars, styleAttr } from '../../components/invite-theme'
+import { heroState } from '../../components/invite-emptiness'
+import { EDGE_BOOT_SCRIPT, EDGE_STRIP_CLASS, edgeStyle, serverEdgeColours } from '../../components/edge-boot'
+import { ENVELOPE_BOOT_SCRIPT, envelopeStyle } from '@cire/envelope/boot'
+import { envelopeKeyFor } from '../../components/envelope-key'
+import { Z_CLASS, Z_LAYER } from '../../lib/z-index'
+import { GiftRegistryTeaserIsland } from '../../components/gift-registry/GiftRegistryTeaserIsland'
+import FirstPaintPicture from '../../components/FirstPaintPicture.astro'
+import GuestFooter from '../../components/GuestFooter.astro'
+import { ConsentBanner } from '../../components/consent/ConsentBanner'
+import type { InviteFrameProps } from '../types'
+
+type Props = InviteFrameProps
+
+const { apiUrl, slug, initialInvite, siteUrl } = Astro.props
+
+const preloadHeroHref = heroPreloadHref(apiUrl, initialInvite)
+const pageTitle = inviteTitle(initialInvite?.hero.title)
+const previewTags = linkPreviewTags({
+  invite: initialInvite,
+  title: pageTitle,
+  path: invitePath(slug),
+  siteOrigin: siteUrl || Astro.url.origin,
+  apiUrl,
+})
+const palette = paletteRootVars(initialInvite?.theme ?? null)
+const paletteStyle = styleAttr(palette)
+const heroShown =
+  heroState(initialInvite?.visibility?.hero, {
+    imageUrl: initialInvite?.hero?.imageUrl,
+    title: initialInvite?.hero?.title,
+    subtitle: initialInvite?.hero?.subtitle,
+  }) === 'shown'
+const edgeColours = serverEdgeColours(palette, heroShown)
+const rootStyle = [paletteStyle, edgeStyle(edgeColours), heroShown ? 'scrollbar-gutter:stable' : '']
+  .filter(Boolean)
+  .join(';')
+
+const envelopeKey = await envelopeKeyFor({ slug, envelopeId: initialInvite?.envelopeId, heroShown })
+const heroCrossOrigin = envelopeKey ? 'anonymous' : undefined
+const apiPreconnect = apiPreconnectHref(apiUrl)
+const registryVars = filterThemeVars(sectionVars(initialInvite?.theme ?? null, 'registry'))
+---
+<!DOCTYPE html>
+<html lang="en" style={rootStyle} data-frame="atelier" data-envelope-key={envelopeKey ?? undefined}>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content={edgeColours.top} />
+    <script is:inline set:html={EDGE_BOOT_SCRIPT}></script>
+    {envelopeKey && <style is:inline set:html={envelopeStyle(Z_LAYER.ENVELOPE)}></style>}
+    {envelopeKey && <script is:inline set:html={ENVELOPE_BOOT_SCRIPT}></script>}
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <title>{pageTitle}</title>
+    {previewTags.map((tag) => (tag.attr === 'property' ? <meta property={tag.key} content={tag.content} /> : <meta name={tag.key} content={tag.content} />))}
+    {apiPreconnect && <link rel="preconnect" href={apiPreconnect} />}
+    {apiPreconnect && heroCrossOrigin && <link rel="preconnect" href={apiPreconnect} crossorigin={heroCrossOrigin} />}
+    {preloadHeroHref && <link rel="preload" as="image" href={preloadHeroHref} crossorigin={heroCrossOrigin} />}
+    <link rel="preload" as="style" href={pageStylesheet} />
+    <style is:inline data-critical set:html={criticalStyles}></style>
+  </head>
+  <body class="invite-page">
+    <FirstPaintPicture />
+    <div class={`${EDGE_STRIP_CLASS} edge-top ${Z_CLASS.EDGE}`} aria-hidden="true"></div>
+    <InviteHeader client:load apiUrl={apiUrl} slug={slug} initial={initialInvite} imageCrossOrigin={heroCrossOrigin} />
+    <link rel="stylesheet" href={pageStylesheet} />
+    <InvitePage
+      client:visible={{ rootMargin: "600px" }}
+      apiUrl={apiUrl}
+      slug={slug}
+      siteUrl={siteUrl}
+      theme={initialInvite?.theme ?? null}
+      details={initialInvite?.details ?? null}
+      welcomeMessage={initialInvite?.welcome?.message ?? null}
+      inviteMissing={initialInvite === null}
+    />
+    <GiftRegistryTeaserIsland
+      client:visible={{ rootMargin: "600px" }}
+      apiUrl={apiUrl}
+      slug={slug}
+      eyebrow={initialInvite?.registry?.eyebrow ?? null}
+      heading={initialInvite?.registry?.heading ?? null}
+      body={initialInvite?.registry?.body ?? null}
+      themeVars={registryVars}
+    />
+    {envelopeKey && (
+      <div class="text-center">
+        <button type="button" data-envelope-replay>Open the envelope again</button>
+      </div>
+    )}
+    <GuestFooter closing={initialInvite?.hero.title ?? null} />
+    <ConsentBanner client:idle />
+    <div class={`${EDGE_STRIP_CLASS} edge-bottom ${Z_CLASS.EDGE}`} aria-hidden="true"></div>
+  </body>
+</html>
+
+<script>
+  import { startEdgeColours } from '../../components/edge-boot'
+  import { startEnvelope } from '../../components/envelope-mount'
+  startEdgeColours()
+  startEnvelope()
+</script>

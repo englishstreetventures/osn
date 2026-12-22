@@ -64,7 +64,7 @@ export const UPGRADE_COPY = {
   },
   crimson: {
     title: "Crimson",
-    blurb: "Everything in Gold, plus vendors and premium invite designs, for up to 1,000 guests.",
+    blurb: "Everything in Gold, plus vendors and premium invite frames, for up to 1,000 guests.",
   },
 } satisfies Record<PaidTier, { title: string; blurb: string }>;
 

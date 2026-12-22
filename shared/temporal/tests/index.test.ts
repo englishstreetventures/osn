@@ -151,8 +151,9 @@ describe("the package's entries", () => {
       .toSorted();
 
   test("route workerd first, then development, then everything else", () => {
-    expect(Object.keys(manifest.exports)).toEqual([".", "./now"]);
+    expect(Object.keys(manifest.exports)).toEqual([".", "./iso", "./now"]);
     expect(manifest.exports["."]).toBe("./src/index.ts");
+    expect(manifest.exports["./iso"]).toBe("./src/iso.ts");
     expect(Object.entries(manifest.imports["#implementation"] ?? {})).toEqual([
       ["workerd", "./src/implementation/workerd.ts"],
       ["development", "./src/implementation/development.ts"],
@@ -162,6 +163,10 @@ describe("the package's entries", () => {
 
   test("the workerd entry imports nothing, so no polyfill reaches a Worker bundle", () => {
     expect(importsOf("src/implementation/workerd.ts")).toEqual([]);
+  });
+
+  test("the iso entry imports nothing, so a screen that labels a time carries no polyfill", () => {
+    expect(importsOf("src/iso.ts")).toEqual([]);
   });
 
   test("the other entries reach the polyfill only through its side-effect-free implementation module", () => {
