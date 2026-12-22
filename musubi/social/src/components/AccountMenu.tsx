@@ -34,6 +34,11 @@ import { ProfileAvatar } from "./Avatars";
  * shell's. A single profile is not a choice, so an account with one shows no
  * rows.
  *
+ * The account's main profile says "Main profile" at the end of its row, before
+ * the check, and so in the row's accessible name. A row is one line: where it
+ * runs short the name and the handle each end in an ellipsis, the handle at
+ * 48px or more.
+ *
  * "Add a profile" opens the create-profile sheet once the menu has closed and
  * handed focus back to its trigger, so the sheet gives focus back there when
  * it closes. The sheet's chunk is fetched as the menu opens. An account at
@@ -49,7 +54,7 @@ export function AccountMenu(props: {
   triggerLabel?: string;
   children: JSX.Element;
 }) {
-  const { session, logout, profiles, activeProfileId, switchProfile } = useAuth();
+  const { session, logout, profiles, activeProfileId, mainProfileId, switchProfile } = useAuth();
   const claims = createMemo(() => getTokenClaims(session()?.accessToken ?? null));
   const all = () => profiles() ?? [];
   const capReached = useProfileCapReached();
@@ -94,12 +99,22 @@ export function AccountMenu(props: {
                   <span class="mr-2.5 inline-flex shrink-0">
                     <ProfileAvatar profile={profile} class="size-5" letters={1} decorative />
                   </span>
-                  <span class="min-w-0 flex-1 truncate">
-                    {profile.displayName || `@${profile.handle}`}
-                    <Show when={profile.displayName}>
-                      <span class="text-muted-foreground ml-1.5">@{profile.handle}</span>
-                    </Show>
+                  <Show when={profile.displayName}>
+                    <span class="mr-1.5 min-w-0 truncate">{profile.displayName}</span>
+                  </Show>
+                  <span
+                    class={[
+                      "min-w-12 flex-auto truncate",
+                      { "text-muted-foreground": !!profile.displayName },
+                    ]}
+                  >
+                    @{profile.handle}
                   </span>
+                  <Show when={profile.id === mainProfileId()}>
+                    <span class="text-muted-foreground text-meta mr-1.5 ml-2 shrink-0 last:mr-0">
+                      Main profile
+                    </span>
+                  </Show>
                 </DropdownMenuRadioItem>
               )}
             </For>

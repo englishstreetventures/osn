@@ -337,10 +337,11 @@ written in sentence case, on the pill corner. Uses today: the roster's role
 ("Admin", "Member", from `ROLE_LABEL` in `OrgDetailPage.tsx`, never the API's
 raw value), "Member" on an organisation the searcher belongs to (`/search`
 and the rail's results panel, `SearchResultRows.tsx`), `/authorize`'s
-"Third-party app", "Active" on the profile in use in Settings' profiles
-(`ProfilesSection.tsx`), and "This device" on the current device's row in
-Settings → Security's session list (`@osn/auth-ui`'s `SessionsView`, which
-draws it as this tag in place of a Sign out, the owner's D20 A).
+"Third-party app", "Main profile" on the account's main profile and "Active"
+on the profile in use in Settings' profiles (`ProfilesSection.tsx`), and "This
+device" on the current device's row in Settings → Security's session list
+(`@osn/auth-ui`'s `SessionsView`, which draws it as this tag in
+place of a Sign out, the owner's D20 A).
 
 - **Not filled.** The filled neutral chip paints `--ui-surface` at 60%, which
   Musubi maps to `--card`: white on a white page, so its shape vanishes in
@@ -358,6 +359,10 @@ draws it as this tag in place of a Sign out, the owner's D20 A).
   consent screen's other mark (§Typography, Consent marks). The weight comes
   from a `font-medium` span inside the chip; `Chip`'s `class` is for layout
   only.
+- **Not in a menu row.** The account menu says "Main profile" in plain words,
+  `text-meta` in `text-muted-foreground`: a chip's 22px stands taller than the
+  row's 20px line, and its edge and padding take 18px from a name and a handle
+  that have about 90px between them (§Layout, The account menu).
 
 ## Icons
 
@@ -615,7 +620,7 @@ finger on a critically damped spring with a 0.3s response, started at the
 sheet's speed, with no bounce. The spring is the release's alone: Cancel,
 Escape and the scrim keep the 200ms close on `--ui-ease-sheet` above. A sheet
 that cannot close — the step-up, "Create a new profile" and the
-delete-organisation and delete-profile confirmations while their call runs,
+delete-organisation confirmation while its call runs,
 and the sign-in sheet while it holds a recovery session — gives on the band
 both ways and comes back; a press on it while it springs back stops it under
 the finger once the finger moves, and a tap goes through. A sheet already on
@@ -813,9 +818,17 @@ its three motions that are not a colour or opacity change.
   and the top bar's avatar) is also the profile switcher (the owner's choice
   on #2046, 2026-11-26: "Menu of menuitemradio"): under the identity label,
   one `DropdownMenuRadioItem` per profile — a 20px avatar, the display name
-  (or the handle), the handle after it in the secondary ink, truncated — the
-  active one checked; then "Add a profile", a plain row led by a 14px plus in
-  a 20px box so its words line up with the names above; then Sign out
+  (or the handle), the handle after it in the secondary ink — the
+  active one checked. The account's main profile, the `mainProfileId` osn-api
+  sends with the list, says "Main profile" at the end of its row, 8px after
+  the handle and 6px before the check (`text-meta` in the secondary ink,
+  §Chips), so the words are part of the row's accessible name ("Alice @alice
+  Main profile"); while the list names none, no row says it. Every row is one
+  line in the 240px panel: the name and the handle shrink together, each to an
+  ellipsis, the handle never under 48px, and the mark never shrinks
+  (`tests/components/AccountMenu.browser.test.tsx`). Then "Add a profile", a
+  plain row led by a 14px plus in a 20px box so its words line up with the
+  names above; then Sign out
   (`src/lib/sign-out.ts`), which says "Signed out" in a toast once osn-api
   has cleared its cookies. Otherwise the shell's line says so (§Empty states
   and failed loads, A failed action): "We couldn't reach Musubi, so this
@@ -935,29 +948,20 @@ its three motions that are not a colour or opacity change.
   one profile, is not drawn either. `tests/App.profiles.browser.test.tsx`
   reads the line's ink, size, leading and weight against the section's
   intro line and its 12px gap under the list, at 390 and 1440px in both
-  schemes, and the card's absence at a cap of one. The profile in use carries the outline tag
-  "Active" and no Delete, as the current device's session row carries no
-  Sign out (the owner's D20 A); with no way to tell which profile is in use
-  (no active profile and no `sub` in the token), no row offers Delete. Every
-  other row carries Delete (`ghostDanger`, `sm`, `h-7 max-md:h-10`, named
-  "Delete @handle"), held while a profile switch runs, and only on an account
-  of more than one profile. Delete asks first in a confirmation sheet, since
-  osn-api asks for no step-up to delete a profile (the owner's D16 B):
-  "Delete @handle?", what goes with the profile, that the organisations it
-  owns must be handed over or deleted first (osn-api's own words for that
-  refusal), then Cancel and "Delete profile"
-  (`destructive`, busy "Deleting…"), all its words one `DialogDescription`.
-  The sheet keeps naming the profile while it closes, and its "Delete
-  profile" asks the same rules again as it is pressed, so a profile that
-  became the one in use meanwhile (a switch in another tab) is not deleted.
-  It says "Deleted @handle" in a toast; a refusal keeps the sheet open and
-  says "Couldn't delete @handle." and the copy map's sentence above its
-  buttons. While the list loads, one row's
-  placeholder holds its place (§Empty states and failed loads). The
+  schemes, and the card's absence at a cap of one. The account's main profile
+  carries the outline tag "Main profile" and the profile in use the
+  outline tag "Active" (§Chips), in that order, 4px apart, where one row carries
+  both; below `md` that row stacks them, "Main profile" on top, since
+  side by side at 320px they leave the name 13px. With no main profile named
+  in the list no row carries the first, and with no way to tell which profile
+  is in use (no active profile and no `sub` in the token) none carries the
+  second. No row offers Delete: osn-api refuses to delete a profile. While
+  the list loads, one row's placeholder holds its place (§Empty states and
+  failed loads). The
   Profile tab draws no display-name field until a profile can be edited.
-  `tests/App.profiles.browser.test.tsx` holds the rows, each refusal of
-  Delete, the confirmation and both outcomes, and shoots the tab and both
-  sheets at 320, 390 and 768px in both schemes.
+  `tests/App.profiles.browser.test.tsx` holds the rows and
+  both tags inside the card at 320, 390 and 1440px, and shoots the tab, the
+  menu and the create sheet in both schemes.
 - **An organisation's page offers what the reader may do**, by the standing
   osn-api sends with the organisation (`caller`): Edit for an admin, Delete
   for the owner, Leave for every member but the owner (in Delete's place, so
@@ -1351,9 +1355,9 @@ the step-up sheet, "Generate a new set?", "Leave without saving your codes?" and
   of 56px, the owner's own), a Discover card 114px and
   126px, a connected app 70px and 74px, and 110px and 126px with its app's
   removal link (§Links); an organisation card is 74px at both; Settings'
-  profiles stand one row for the profile in use while the list loads, 70px at
-  both widths (17.5 spacing steps; that row carries no Delete), with
-  `aria-busy` on the list. Settings'
+  profiles stand one row for the profile in use while the list loads, 70px and
+  82px, with both tags on it (an account of one profile has no other row),
+  with `aria-busy` on the list. Settings'
   Security fallback stands for `@osn/auth-ui`'s passkey
   head, 32px and 40px below `md`, and one of its rows, 92px and 144px,
   copying the package's own placeholder, which it keeps internal; `/authorize`'s
@@ -1514,8 +1518,7 @@ the step-up sheet, "Generate a new set?", "Leave without saving your codes?" and
     listbox, which may hold only options, with a long handle breaking
     anywhere so the line stays inside the 215px panel;
   - a dialog's whose call runs inside it (the organisation dialogs' Create
-    and Save, Delete's sheets for an organisation and a profile, an
-    organisation's Leave and Hand over sheets) inside the
+    and Save, an organisation's Delete, Leave and Hand over sheets) inside the
     dialog above its buttons, 16px under the last field or 12px under the
     sheet's words, and the dialog stays open, keeping what was typed; the
     organisation forms read the map's sentence for a form of details
@@ -1689,9 +1692,8 @@ back…"), an organisation's Decline ("Declining…") and the Delete in
 its confirmation dialog ("Deleting…"), its Leave sheet's Leave ("Leaving…"),
 its Hand over sheet's "Send offer" ("Sending…") and the standing offer's
 "Withdraw offer" ("Withdrawing…"), an invite card's Join ("Joining…"),
-Accept ("Accepting…") and Decline ("Declining…"), "Delete profile" in Settings'
-profiles' confirmation ("Deleting…"), and Save on Settings' profile head
-("Saving…"). The
+Accept ("Accepting…") and Decline ("Declining…"), and Save on Settings'
+profile head ("Saving…"). The
 rail's results panel shows the same words as text, since
 a listbox option holds no button (`SearchResultRows.tsx`). The auth views' are
 in `osn/auth-ui/DESIGN.md` §6.
@@ -1902,9 +1904,9 @@ The notice's Sign in opens the shell's sign-in dialog through
 `useShellDialogs()`, as the shells' own buttons do (§Responsive layout).
 
 A profile switch, a connection request, accept, decline, cancel, remove or
-unblock, an organisation's create, save, delete, decline or removal, and a
-profile's delete that fails says so in a line, never a toast (§Empty states
-and failed loads, A failed action); a session that ended reads the copy map's
+unblock, or an organisation's create, save, delete, decline or removal that
+fails says so in a line, never a toast (§Empty states and failed loads,
+A failed action); a session that ended reads the copy map's
 "Your session has ended. Sign in again." after the lead, as any other failure
 reads its sentence.
 
