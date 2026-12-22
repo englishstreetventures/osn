@@ -57,7 +57,14 @@ function Framed(props: { onFrame: (el: HTMLElement) => void }) {
           canEdit
           onBack={() => {}}
           onSend={vi.fn().mockResolvedValue(undefined)}
-          onAddToBudget={vi.fn().mockResolvedValue(undefined)}
+          inBudget={null}
+          choice={null}
+          saving={false}
+          refusal={null}
+          onAddToBudget={() => {}}
+          onLinkLine={() => {}}
+          onNewLine={() => {}}
+          onCancelChoice={() => {}}
         />
       </div>
     </div>

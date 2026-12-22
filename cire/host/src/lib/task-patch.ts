@@ -9,7 +9,7 @@ import {
 } from "./tasks-store";
 import { createWriteQueue } from "./write-queue";
 
-export type TaskPatch = Partial<Pick<TaskRow, "title" | "dueAt" | "notes">>;
+export type TaskPatch = Partial<Pick<TaskRow, "title" | "dueAt" | "notes" | "status">>;
 
 /** `status` is cire-api's, and 0 when no answer came. */
 export type TaskPatchResult =
@@ -20,8 +20,12 @@ export type TaskPatchResult =
 /** The turn of a write to one task: {@link createWriteQueue}. */
 export const inTaskTurn = createWriteQueue();
 
-const sentOf = (saved: TaskRow, patch: TaskPatch): TaskPatch =>
-  Object.fromEntries(Object.keys(patch).map((field) => [field, saved[field as keyof TaskPatch]]));
+const sentOf = (saved: TaskRow, patch: TaskPatch): Partial<TaskRow> => ({
+  ...Object.fromEntries(
+    Object.keys(patch).map((field) => [field, saved[field as keyof TaskPatch]]),
+  ),
+  ...("status" in patch ? { completedAt: saved.completedAt } : undefined),
+});
 
 /**
  * Change a task's own fields as one of the portal's task writes

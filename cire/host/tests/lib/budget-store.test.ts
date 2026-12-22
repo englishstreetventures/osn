@@ -1,19 +1,23 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   __resetBudgetCache,
   type BudgetItemRow,
   type BudgetSnapshot,
   budgetAccessor,
+  clearVendorLinks,
   ensureBudgetLoaded,
   hasCachedBudget,
+  hideLine,
   invalidateBudget,
   itemSpend,
+  landBudget,
   lineEstimate,
   type PaymentRow,
   peekCachedBudget,
   revalidateBudget,
   setCachedBudget,
+  showLine,
   spentSoFar,
   upcomingPayments,
 } from "../../src/lib/budget-store";
@@ -360,5 +364,87 @@ describe("per-head lines", () => {
     expect(await second).toBe(true);
     expect(calls).toBe(1);
     expect(peekCachedBudget("wed_1")?.items[0]?.headcount?.expected).toBe(7);
+  });
+});
+
+describe("a line being deleted", () => {
+  const payment = (id: string, budgetItemId: string): PaymentRow => ({
+    id,
+    budgetItemId,
+    label: id,
+    amountMinor: 100,
+    dueAt: null,
+    paidAt: null,
+    createdAt: 1,
+  });
+  const both = () =>
+    snap({
+      items: [item({ id: "a", actualMinor: 500 }), item({ id: "b", actualMinor: 70 })],
+      payments: [payment("pa", "a"), payment("pb", "b")],
+    });
+
+  it("is off every total and list with its payments, whichever read lands meanwhile", async () => {
+    setCachedBudget("wed_1", both());
+    hideLine("a");
+    expect(budgetAccessor("wed_1")()?.items.map((i) => i.id)).toEqual(["b"]);
+    expect(budgetAccessor("wed_1")()?.payments.map((p) => p.id)).toEqual(["pb"]);
+    expect(spentSoFar("wed_1")).toBe(70);
+    expect(upcomingPayments("wed_1").map((p) => p.id)).toEqual(["pb"]);
+
+    invalidateBudget("wed_1");
+    await ensureBudgetLoaded("wed_1", async () => both());
+    expect(budgetAccessor("wed_1")()?.items.map((i) => i.id)).toEqual(["b"]);
+  });
+
+  it("comes back as the cache holds it by then", () => {
+    setCachedBudget("wed_1", both());
+    hideLine("a");
+    landBudget("wed_1", (s) => ({
+      ...s,
+      items: s.items.map((it) => (it.id === "a" ? { ...it, quotedMinor: 9 } : it)),
+    }));
+    showLine("a");
+    expect(budgetAccessor("wed_1")()?.items.map((i) => [i.id, i.quotedMinor])).toEqual([
+      ["a", 9],
+      ["b", null],
+    ]);
+  });
+});
+
+describe("landBudget", () => {
+  it("keeps a write's answer when a read sent before it lands after, and reads again", async () => {
+    setCachedBudget("wed_1", snap({ items: [item({ id: "a" })] }));
+    invalidateBudget("wed_1");
+    let landOld!: (s: BudgetSnapshot) => void;
+    const old = ensureBudgetLoaded("wed_1", () => new Promise((resolve) => (landOld = resolve)));
+    let rereads = 0;
+    landBudget(
+      "wed_1",
+      (s) => ({ ...s, items: [...s.items, item({ id: "new" })] }),
+      () => {
+        rereads += 1;
+      },
+    );
+    landOld(snap({ items: [item({ id: "a" })] }));
+    await old;
+    expect(budgetAccessor("wed_1")()?.items.map((i) => i.id)).toEqual(["a", "new"]);
+    expect(rereads).toBe(1);
+  });
+
+  it("asks for no read when none was out", () => {
+    setCachedBudget("wed_1", snap({ items: [] }));
+    const reread = vi.fn();
+    landBudget("wed_1", (s) => s, reread);
+    expect(reread).not.toHaveBeenCalled();
+  });
+});
+
+describe("clearVendorLinks", () => {
+  it("takes the vendor off their own lines and leaves every figure", () => {
+    const mine = item({ id: "a", vendorId: "ven_1", quotedMinor: 5 });
+    const theirs = item({ id: "b", vendorId: "ven_2" });
+    setCachedBudget("wed_1", snap({ items: [mine, theirs] }));
+    clearVendorLinks("wed_1", "ven_1");
+    expect(budgetAccessor("wed_1")()?.items).toEqual([{ ...mine, vendorId: null }, theirs]);
   });
 });

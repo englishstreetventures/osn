@@ -2,24 +2,35 @@ import Loading from "@cire/ui/loading";
 import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
 import { Notice } from "@shared/ui/ui/notice";
-import { createEffect, createMemo, createSignal, onSettled, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, flush, onSettled, Show, untrack } from "solid-js";
 
 import { isAuthExpired, redirectToLogin } from "../lib/api";
 import {
-  addEnquiryToBudget,
+  budgetAccessor,
+  type BudgetItemRow,
+  ensureBudget,
+  peekCachedBudget,
+} from "../lib/budget-store";
+import { addLine, budgetWriter, linkLine } from "../lib/budget-writes";
+import {
   enquiryErrorMessage,
   fetchEnquiries,
   fetchMessages,
+  postEnquiryToBudget,
   replyEnquiry,
 } from "../lib/enquiries-api";
 import {
   enquiriesAccessor,
   enquiriesNextCursor,
   ensureEnquiriesLoaded,
+  type EnquiryListItem,
   type EnquiryMessage,
   loadMoreEnquiries,
   upsertCachedEnquiry,
 } from "../lib/enquiries-store";
+import { createLinePanel } from "../lib/line-panel";
+import { inBudgetText, linesOf, linkableLines, saidOfAdd } from "../lib/vendor-budget";
+import { needsSignIn } from "../lib/wedding-read";
 import EnquiryInbox from "./EnquiryInbox";
 import EnquiryThread from "./EnquiryThread";
 
@@ -121,15 +132,53 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
     }
   };
 
-  const handleAddToBudget = async () => {
-    const id = selectedId();
-    if (!id) return;
+  const budget = createMemo(budgetAccessor(props.weddingId));
+  const writer = untrack(() => budgetWriter(props.weddingId, authFetch));
+  onSettled(() => {
+    ensureBudget(props.weddingId, authFetch).catch((err) => {
+      if (needsSignIn(err)) redirectToLogin();
+    });
+  });
+  const addButton = () => document.querySelector<HTMLElement>("[data-add-to-budget]");
+  const choice = createLinePanel(addButton);
+
+  const nowInBudget = () => {
+    choice.close();
+    flush();
+    const active = document.activeElement;
+    if (active === document.body) document.querySelector<HTMLElement>("[data-in-budget]")?.focus();
+  };
+
+  const addNewLine = async (enquiry: EnquiryListItem) => {
+    const answer = await choice.run(() =>
+      addLine(writer, () => postEnquiryToBudget(authFetch, props.weddingId, enquiry.id)),
+    );
+    if (!answer) return;
+    toast.success(saidOfAdd(answer, props.currency));
+    nowInBudget();
+  };
+
+  const linkToLine = async (enquiry: EnquiryListItem, line: BudgetItemRow) => {
+    if (await choice.run(() => linkLine(writer, line.id, enquiry.vendorId))) nowInBudget();
+  };
+
+  const handleAddToBudget = async (enquiry: EnquiryListItem) => {
     try {
-      await addEnquiryToBudget(authFetch, props.weddingId, id);
-      toast.success("Added to budget");
+      await ensureBudget(props.weddingId, authFetch);
     } catch (err) {
-      toast.error(enquiryErrorMessage(err));
+      if (needsSignIn(err)) return redirectToLogin();
+      toast.error("Couldn't check your budget, so nothing was added. Please try again.");
+      return;
     }
+    const read = peekCachedBudget(props.weddingId);
+    const older = read?.vendorLinks && linkableLines(budget(), enquiry.category).alike.length > 0;
+    if (older) {
+      choice.show(enquiry.id);
+      flush();
+      document.querySelector<HTMLElement>("[data-line-choice] select")?.focus();
+      return;
+    }
+    await addNewLine(enquiry);
   };
 
   return (
@@ -179,7 +228,22 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
               canEdit={props.canEdit}
               onBack={() => setSelectedId(null)}
               onSend={handleSend}
-              onAddToBudget={handleAddToBudget}
+              inBudget={
+                props.currency === null
+                  ? null
+                  : inBudgetText(linesOf(budget(), selectedEnquiry()!.vendorId), props.currency)
+              }
+              choice={
+                choice.isOpen(enquiryId)
+                  ? linkableLines(budget(), selectedEnquiry()!.category)
+                  : null
+              }
+              saving={choice.saving()}
+              refusal={choice.refusal()}
+              onAddToBudget={() => void handleAddToBudget(selectedEnquiry()!)}
+              onLinkLine={(line) => void linkToLine(selectedEnquiry()!, line)}
+              onNewLine={() => void addNewLine(selectedEnquiry()!)}
+              onCancelChoice={choice.close}
             />
           )}
         </Show>

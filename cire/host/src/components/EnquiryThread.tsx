@@ -3,15 +3,19 @@ import { cardBoxClass } from "@cire/ui/card";
 import { EnquiryDetailsBox } from "@cire/ui/enquiry-details";
 import Eyebrow from "@cire/ui/eyebrow";
 import MessageThread, { type MessageThreadItem } from "@cire/ui/message-thread";
+import Reveal from "@cire/ui/reveal";
 import { toast } from "@shared/toast";
 import { Chip } from "@shared/ui/ui/chip";
 import { Notice } from "@shared/ui/ui/notice";
 import { Show } from "solid-js";
 
+import type { BudgetItemRow } from "../lib/budget-store";
 import type { EnquiryListItem, EnquiryMessage } from "../lib/enquiries-store";
 import { formatMinor } from "../lib/money";
 import { categoryLabel } from "../lib/service-categories";
 import { haptic } from "../lib/touch-feedback";
+import type { LinkableLines } from "../lib/vendor-budget";
+import { LineChoice } from "./VendorBudget";
 
 interface EnquiryThreadProps {
   enquiry: EnquiryListItem;
@@ -24,7 +28,19 @@ interface EnquiryThreadProps {
   canEdit: boolean;
   onBack: () => void;
   onSend: (message: string) => Promise<void>;
-  onAddToBudget: () => Promise<void>;
+  /** What the budget has for this vendor, in words; `null` when it has nothing. */
+  inBudget: string | null;
+  /** The lines this vendor may already be, while the couple are asked which. */
+  choice: LinkableLines | null;
+  /** An add or a link is out. */
+  saving: boolean;
+  /** Why the last one was refused. */
+  refusal: string | null;
+  onAddToBudget: () => void;
+  /** The answer to the question: a line that is there, or a new one. */
+  onLinkLine: (line: BudgetItemRow) => void;
+  onNewLine: () => void;
+  onCancelChoice: () => void;
 }
 
 function emailNote(enquiry: EnquiryListItem, ownProfileId: string): string {
@@ -90,21 +106,54 @@ export default function EnquiryThread(props: EnquiryThreadProps) {
           <span class="text-text text-ui-base flex-1 font-medium">
             {formatMinor(props.enquiry.quotedMinor!, props.currency!)}
           </span>
-          <Show when={props.canEdit}>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => {
-                void props
-                  .onAddToBudget()
-                  .then(() => haptic("commit"))
-                  .catch(() => haptic("reject"));
-              }}
-            >
-              Add to budget
-            </Button>
+          <Show
+            when={props.inBudget}
+            fallback={
+              <Show when={props.canEdit && props.choice === null}>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  data-add-to-budget
+                  aria-disabled={props.saving ? "true" : undefined}
+                  onClick={() => {
+                    if (!props.saving) props.onAddToBudget();
+                  }}
+                >
+                  Add to budget
+                </Button>
+              </Show>
+            }
+          >
+            {(said) => (
+              <span class="text-text-muted text-ui-sm" data-in-budget tabindex="-1">
+                {said()}
+              </span>
+            )}
           </Show>
         </div>
+        <Reveal when={props.choice !== null}>
+          <div class="flex flex-col gap-3 pt-1" data-line-choice>
+            <p class="text-text-muted text-ui-sm max-w-prose">
+              Your budget has a line this could be. Choose it, or add a new one.
+            </p>
+            <LineChoice
+              lines={props.choice ?? { alike: [], other: [] }}
+              offersNew
+              newNeedsName={false}
+              saving={props.saving}
+              onLink={props.onLinkLine}
+              onNew={props.onNewLine}
+              onCancel={props.onCancelChoice}
+            />
+            <Show when={props.refusal}>
+              {(refusal) => (
+                <Notice size="inline" tone="danger" alert>
+                  {refusal()}
+                </Notice>
+              )}
+            </Show>
+          </div>
+        </Reveal>
       </Show>
 
       <Show when={props.enquiry.details}>

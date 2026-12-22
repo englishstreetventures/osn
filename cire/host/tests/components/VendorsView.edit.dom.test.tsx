@@ -4,12 +4,14 @@ import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import VendorsView from "../../src/components/VendorsView";
+import { __resetBudgetCache, setCachedBudget } from "../../src/lib/budget-store";
 import {
   __resetSettingsCache,
   setFreshSettings,
   type WeddingSettings,
 } from "../../src/lib/settings-store";
 import { __resetVendorsCache, setCachedVendors, type VendorRow } from "../../src/lib/vendors-store";
+import { NO_BUDGET } from "../test-support/vendor-budget-server";
 
 const authFetch = vi.fn();
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
@@ -61,6 +63,8 @@ const reads = () => authFetch.mock.calls.filter(([, init]) => init?.method === u
 
 beforeEach(() => {
   __resetVendorsCache();
+  __resetBudgetCache();
+  setCachedBudget("wed_1", NO_BUDGET);
   __resetSettingsCache();
   stored = { ...FLORIST };
   serverCurrency = "AUD";

@@ -19,7 +19,16 @@ import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
 import { Select } from "@shared/ui/ui/select";
-import { createMemo, createSignal, flush, For, onSettled, Show, untrack } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  flush,
+  For,
+  onSettled,
+  Show,
+  untrack,
+} from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import {
@@ -27,25 +36,42 @@ import {
   type BudgetSnapshot,
   budgetAccessor,
   ensureBudgetLoaded,
+  fetchBudget,
+  hideLine,
   invalidateBudget,
   itemSpend,
+  landBudget,
   lineEstimate,
   type PaymentRow,
   peekCachedBudget,
   revalidateBudget,
   setCachedBudget,
+  showLine,
 } from "../lib/budget-store";
+import { budgetKey, type BudgetWriter, linkLine, patchLine } from "../lib/budget-writes";
 import { createDeleteRefusal, isGone } from "../lib/delete-refusal";
+import { isVendorDeleted } from "../lib/deleted-vendors";
 import { FIELD_BAR_CLASS } from "../lib/form-field";
+import { createLinePanel } from "../lib/line-panel";
 import { belowSmallestUnitError, formatMinor, minorToInput, parseMinor } from "../lib/money";
 import { optionalLabel } from "../lib/optional-label";
 import { categoryLabel, SERVICE_CATEGORIES, type ServiceCategory } from "../lib/service-categories";
 import { patchBudgetTotal } from "../lib/settings-store";
 import { sameButOrder } from "../lib/sortable-rows";
 import { haptic } from "../lib/touch-feedback";
-import { deleteWithUndo, isPendingDelete, isReturning, returned } from "../lib/undo-delete";
+import { deleteWithUndo, isReturning, returned } from "../lib/undo-delete";
+import { linesOf, quoteGap } from "../lib/vendor-budget";
+import {
+  ensureVendors,
+  invalidateVendors,
+  peekCachedVendors,
+  vendorsAccessor,
+} from "../lib/vendors-store";
+import { needsSignIn } from "../lib/wedding-read";
 import { type PerHeadChange, PerHeadPanel, PerHeadSummary } from "./BudgetPerHead";
+import BudgetVendor from "./BudgetVendor";
 import ReorderControls from "./ReorderControls";
+import { QuoteDifference } from "./VendorBudget";
 
 const SUMMARY_CLASS = `${cardClass({ padding: "sm" })} flex-row flex-wrap items-center justify-between gap-4`;
 
@@ -55,6 +81,8 @@ interface BudgetViewProps {
   canEdit?: boolean;
   /** Owner-only: edit the overall budget cap. */
   canManage?: boolean;
+  /** The wedding's plan has Vendors, so a line can name the one it is with. */
+  vendorsOpen?: boolean;
 }
 
 const fmtMinor = (minor: number, currency: string): string => formatMinor(minor, currency);
@@ -66,7 +94,7 @@ const NO_ITEMS: BudgetItemRow[] = [];
 const sameRows = <T,>(a: readonly T[], b: readonly T[]): boolean =>
   a.length === b.length && a.every((row, k) => row === b[k]);
 
-const budgetKey = (itemId: string) => `budget:${itemId}`;
+const READ_LIVE = ["vendorId", "updatedAt"] as const;
 
 export default function BudgetView(props: BudgetViewProps) {
   const { authFetch } = useAuth();
@@ -81,30 +109,16 @@ export default function BudgetView(props: BudgetViewProps) {
   const [perHeadOpen, setPerHeadOpen] = createSignal<string | null>(null);
   let root!: HTMLDivElement;
 
-  const budgetUrl = () => apiUrl(weddingPath(props.weddingId, "/budget"));
   const currency = () => snapshot()?.currency ?? "AUD";
   const rsvpsClosed = () => snapshot()?.rsvpsClosed ?? false;
   const weddingEvents = () => snapshot()?.events ?? [];
   const perHeadSupported = () => snapshot()?.events !== undefined;
 
-  const load = async (): Promise<BudgetSnapshot> => {
-    const res = await authFetch(budgetUrl());
-    if (res.status === 401) {
-      redirectToLogin();
-      return { items: [], payments: [], budgetTotalMinor: null, currency: "AUD" };
-    }
-    if (!res.ok) throw new Error(`Failed to load budget (${res.status})`);
-    const snap = (await res.json()) as BudgetSnapshot;
-    return {
-      ...snap,
-      items: snap.items.filter((it) => !isPendingDelete(budgetKey(it.id))),
-      payments: snap.payments.filter((p) => !isPendingDelete(budgetKey(p.budgetItemId))),
-    };
-  };
+  const load = () => fetchBudget(props.weddingId, authFetch);
 
   onSettled(() => {
     revalidateBudget(props.weddingId, load).catch((err) => {
-      if (isAuthExpired(err)) return redirectToLogin();
+      if (needsSignIn(err)) return redirectToLogin();
       setError("Couldn't load your budget. Refresh to try again.");
     });
   });
@@ -114,9 +128,64 @@ export default function BudgetView(props: BudgetViewProps) {
     try {
       await ensureBudgetLoaded(props.weddingId, load);
     } catch (err) {
-      if (isAuthExpired(err)) return redirectToLogin();
+      if (needsSignIn(err)) return redirectToLogin();
       setError("Couldn't refresh your budget.");
     }
+  };
+
+  const writer: BudgetWriter = {
+    weddingId: untrack(() => props.weddingId),
+    authFetch,
+    reread: () => void reload(),
+  };
+
+  const vendors = createMemo(vendorsAccessor(props.weddingId));
+  const vendorOf = (itemId: string) => {
+    const vendorId = snapshot()?.items.find((it) => it.id === itemId)?.vendorId;
+    return props.vendorsOpen && vendorId ? vendors()?.find((v) => v.id === vendorId) : undefined;
+  };
+  const [vendorsFailed, setVendorsFailed] = createSignal(false);
+  const readVendors = () => {
+    ensureVendors(props.weddingId, authFetch).catch((err: unknown) => {
+      if (needsSignIn(err)) return redirectToLogin();
+      setVendorsFailed(true);
+    });
+  };
+  onSettled(() => {
+    if (props.vendorsOpen) readVendors();
+  });
+  const unknownVendor = createMemo(() => {
+    const known = peekCachedVendors(props.weddingId);
+    if (!props.vendorsOpen || vendors() === null || known === null) return false;
+    return (snapshot()?.items ?? []).some(
+      (it) =>
+        it.vendorId && !isVendorDeleted(it.vendorId) && !known.some((v) => v.id === it.vendorId),
+    );
+  });
+  let readAgain = false;
+  createEffect(unknownVendor, (unknown) => {
+    if (!unknown || readAgain) return;
+    readAgain = true;
+    invalidateVendors(props.weddingId);
+    readVendors();
+  });
+
+  const vendorPanel = createLinePanel((itemId) =>
+    root.querySelector<HTMLElement>(`[data-line-vendor-toggle="${CSS.escape(itemId)}"]`),
+  );
+  const linksVendors = () =>
+    props.canEdit === true && props.vendorsOpen === true && snapshot()?.vendorLinks === true;
+  const saveVendor = async (itemId: string, vendorId: string | null) => {
+    if (await vendorPanel.run(() => linkLine(writer, itemId, vendorId))) vendorPanel.close();
+  };
+  const takeQuote = async (itemId: string, quotedMinor: number) => {
+    setError(null);
+    await saveMoney(itemId, "quotedMinor", quotedMinor);
+    flush();
+    if (document.activeElement === document.body)
+      root
+        .querySelector<HTMLElement>(`[data-line-vendor-toggle="${CSS.escape(itemId)}"]`)
+        ?.focus({ preventScroll: true });
   };
 
   const patchSnap = (fn: (s: BudgetSnapshot) => BudgetSnapshot) => {
@@ -180,7 +249,7 @@ export default function BudgetView(props: BudgetViewProps) {
       if (res.status === 401) return redirectToLogin();
       if (!res.ok) throw new Error(`create ${res.status}`);
       const { item } = (await res.json()) as { item: BudgetItemRow };
-      patchSnap((s) => ({ ...s, items: [...s.items, item] }));
+      landBudget(props.weddingId, (s) => ({ ...s, items: [...s.items, item] }), writer.reread);
       haptic("commit");
     } catch {
       haptic("reject");
@@ -200,62 +269,44 @@ export default function BudgetView(props: BudgetViewProps) {
       setError(belowSmallestUnitError(raw, currency()) ?? "Amounts must be positive.");
       return;
     }
+    await saveMoney(item.id, field, minor);
+  };
+
+  const saveMoney = async (
+    itemId: string,
+    field: "estimateMinor" | "quotedMinor" | "actualMinor",
+    minor: number | null,
+  ) => {
     patchSnap((s) => ({
       ...s,
-      items: s.items.map((it) => (it.id === item.id ? { ...it, [field]: minor } : it)),
+      items: s.items.map((it) => (it.id === itemId ? { ...it, [field]: minor } : it)),
     }));
     haptic("commit");
-    try {
-      const res = await authFetch(
-        apiUrl(weddingPath(props.weddingId, `/budget/items/${encodeURIComponent(item.id)}`)),
-        {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ [field]: minor }),
-        },
-      );
-      if (res.status === 401) return redirectToLogin();
-      if (!res.ok) throw new Error(`patch ${res.status}`);
-      const { item: updated } = (await res.json()) as { item: BudgetItemRow };
-      patchSnap((s) => ({
-        ...s,
-        items: s.items.map((it) => (it.id === updated.id ? updated : it)),
-      }));
-    } catch {
-      haptic("reject");
-      setError("Couldn't save that amount.");
-      void reload();
-    }
+    const result = await patchLine(
+      writer,
+      itemId,
+      { [field]: minor },
+      "Couldn't save that amount.",
+    );
+    if (result.ok || result.refused === null) return;
+    haptic("reject");
+    setError(result.refused);
   };
 
   const patchPerHead = async (
     item: BudgetItemRow,
-    body: { perHead: PerHeadChange | null; estimateMinor?: number | null },
+    patch: { perHead: PerHeadChange | null; estimateMinor?: number | null },
     failure: string,
   ) => {
-    try {
-      const res = await authFetch(
-        apiUrl(weddingPath(props.weddingId, `/budget/items/${encodeURIComponent(item.id)}`)),
-        {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        },
-      );
-      if (res.status === 401) return redirectToLogin();
-      if (!res.ok) throw new Error(`patch ${res.status}`);
-      const { item: updated } = (await res.json()) as { item: BudgetItemRow };
-      patchSnap((s) => ({
-        ...s,
-        items: s.items.map((it) => (it.id === updated.id ? updated : it)),
-      }));
+    const result = await patchLine(writer, item.id, patch, failure);
+    if (result.ok) {
       closePerHead(item.id);
       haptic("commit");
-    } catch {
-      haptic("reject");
-      setError(failure);
-      void reload();
+      return;
     }
+    if (result.refused === null) return;
+    haptic("reject");
+    setError(result.refused);
   };
 
   const closePerHead = (itemId: string) => {
@@ -276,35 +327,17 @@ export default function BudgetView(props: BudgetViewProps) {
     );
 
   const deleteItem = (item: BudgetItemRow, click: MouseEvent) => {
-    const cur = peekCachedBudget(props.weddingId);
-    const kept = cur?.items.find((it) => it.id === item.id) ?? item;
-    const keptPayments = cur?.payments.filter((p) => p.budgetItemId === item.id) ?? [];
-    const drop = () =>
-      patchSnap((s) => ({
-        ...s,
-        items: s.items.filter((it) => it.id !== item.id),
-        payments: s.payments.filter((p) => p.budgetItemId !== item.id),
-      }));
     deleteWithUndo(
       {
         key: budgetKey(item.id),
         message: `Deleted “${item.name}”`,
         undoName: `Undo deleting “${item.name}”`,
         restored: `Restored “${item.name}”`,
-        hide: drop,
-        restore: () =>
-          patchSnap((s) =>
-            s.items.some((it) => it.id === item.id)
-              ? s
-              : {
-                  ...s,
-                  items: [...s.items, kept],
-                  payments: [
-                    ...s.payments,
-                    ...keptPayments.filter((p) => !s.payments.some((q) => q.id === p.id)),
-                  ],
-                },
-          ),
+        hide: () => hideLine(item.id),
+        restore: () => {
+          showLine(item.id);
+          if (peekCachedBudget(props.weddingId) === null) void reload();
+        },
         commit: async ({ keepalive }) => {
           try {
             const res = await authFetch(
@@ -312,9 +345,9 @@ export default function BudgetView(props: BudgetViewProps) {
               { method: "DELETE", keepalive },
             );
             if (!isGone(res)) throw new Error(`delete ${res.status}`);
-            drop();
           } catch (err) {
             if (isAuthExpired(err)) return redirectToLogin();
+            showLine(item.id);
             refuseDelete(
               "Couldn't delete that item.",
               `Couldn't delete “${item.name}”. It is back in the budget.`,
@@ -402,7 +435,11 @@ export default function BudgetView(props: BudgetViewProps) {
       if (res.status === 401) return redirectToLogin();
       if (!res.ok) throw new Error(`payment ${res.status}`);
       const { payment } = (await res.json()) as { payment: PaymentRow };
-      patchSnap((s) => ({ ...s, payments: [...s.payments, payment] }));
+      landBudget(
+        props.weddingId,
+        (s) => ({ ...s, payments: [...s.payments, payment] }),
+        writer.reread,
+      );
       haptic("commit");
     } catch {
       haptic("reject");
@@ -687,7 +724,7 @@ export default function BudgetView(props: BudgetViewProps) {
                           <For each={ids()}>
                             {(id, i) => {
                               const row = createMemo(() => itemById().get(id), {
-                                equals: sameButOrder,
+                                equals: (a, b) => sameButOrder(a, b, READ_LIVE),
                               });
                               return (
                                 <Show when={row()} keyed>
@@ -751,46 +788,66 @@ export default function BudgetView(props: BudgetViewProps) {
                                               patchItemMoney(item, "actualMinor", raw)
                                             }
                                           />
-                                          <Button
-                                            variant="bare"
-                                            type="button"
-                                            aria-expanded={
-                                              expanded() === item.id ? "true" : "false"
-                                            }
-                                            onClick={() =>
-                                              setExpanded(expanded() === item.id ? null : item.id)
-                                            }
-                                          >
-                                            payments ({paymentsFor(item.id).length})
-                                          </Button>
-                                          <Show when={props.canEdit && perHeadSupported()}>
+                                          <div class="flex flex-wrap items-center gap-3">
                                             <Button
-                                              data-per-head-toggle={item.id}
                                               variant="bare"
                                               type="button"
                                               aria-expanded={
-                                                perHeadOpen() === item.id ? "true" : "false"
+                                                expanded() === item.id ? "true" : "false"
                                               }
                                               onClick={() =>
-                                                setPerHeadOpen(
-                                                  perHeadOpen() === item.id ? null : item.id,
-                                                )
+                                                setExpanded(expanded() === item.id ? null : item.id)
                                               }
                                             >
-                                              per head
+                                              payments ({paymentsFor(item.id).length})
                                             </Button>
-                                          </Show>
-                                          <Show when={props.canEdit}>
-                                            <Button
-                                              variant="bareDanger"
-                                              type="button"
-                                              aria-label="Delete item"
-                                              data-undo-key={budgetKey(item.id)}
-                                              onClick={(e) => deleteItem(item, e)}
-                                            >
-                                              ✕
-                                            </Button>
-                                          </Show>
+                                            <Show when={props.canEdit && perHeadSupported()}>
+                                              <Button
+                                                data-per-head-toggle={item.id}
+                                                variant="bare"
+                                                type="button"
+                                                aria-expanded={
+                                                  perHeadOpen() === item.id ? "true" : "false"
+                                                }
+                                                onClick={() =>
+                                                  setPerHeadOpen(
+                                                    perHeadOpen() === item.id ? null : item.id,
+                                                  )
+                                                }
+                                              >
+                                                per head
+                                              </Button>
+                                            </Show>
+                                            <Show when={linksVendors()}>
+                                              <Button
+                                                data-line-vendor-toggle={item.id}
+                                                variant="bare"
+                                                type="button"
+                                                aria-label={`Vendor for ${item.name}`}
+                                                aria-expanded={
+                                                  vendorPanel.isOpen(item.id) ? "true" : "false"
+                                                }
+                                                onClick={() =>
+                                                  vendorPanel.isOpen(item.id)
+                                                    ? vendorPanel.close()
+                                                    : vendorPanel.show(item.id)
+                                                }
+                                              >
+                                                vendor
+                                              </Button>
+                                            </Show>
+                                            <Show when={props.canEdit}>
+                                              <Button
+                                                variant="bareDanger"
+                                                type="button"
+                                                aria-label="Delete item"
+                                                data-undo-key={budgetKey(item.id)}
+                                                onClick={(e) => deleteItem(item, e)}
+                                              >
+                                                ✕
+                                              </Button>
+                                            </Show>
+                                          </div>
                                         </div>
                                         <Show when={item.unitPriceMinor != null}>
                                           <div class="py-1 pr-1">
@@ -801,6 +858,37 @@ export default function BudgetView(props: BudgetViewProps) {
                                               rsvpsClosed={rsvpsClosed()}
                                             />
                                           </div>
+                                        </Show>
+                                        <Show when={vendorOf(item.id)}>
+                                          {(vendor) => (
+                                            <div class="flex flex-col gap-1 py-1 pr-1">
+                                              <p
+                                                class="text-text-muted text-ui-sm wrap-anywhere"
+                                                data-testid="line-vendor"
+                                              >
+                                                With {vendor().name}
+                                              </p>
+                                              <Show
+                                                when={quoteGap(
+                                                  vendor().quotedMinor,
+                                                  linesOf(snapshot(), vendor().id),
+                                                )}
+                                              >
+                                                {(gap) => (
+                                                  <QuoteDifference
+                                                    gap={gap()}
+                                                    currency={currency()}
+                                                    onUse={
+                                                      props.canEdit
+                                                        ? (line, quoted) =>
+                                                            void takeQuote(line.id, quoted)
+                                                        : undefined
+                                                    }
+                                                  />
+                                                )}
+                                              </Show>
+                                            </div>
+                                          )}
                                         </Show>
                                         <Reveal when={perHeadOpen() === item.id}>
                                           <div class="py-1 pr-1">
@@ -827,6 +915,24 @@ export default function BudgetView(props: BudgetViewProps) {
                                             />
                                           </div>
                                         </Reveal>
+                                        <Show when={linksVendors()}>
+                                          <Reveal when={vendorPanel.isOpen(item.id)}>
+                                            <div class="py-1 pr-1">
+                                              <BudgetVendor
+                                                item={item}
+                                                vendors={vendors()}
+                                                vendorsFailed={vendorsFailed()}
+                                                linkedTo={vendorOf(item.id)?.id ?? null}
+                                                saving={vendorPanel.saving()}
+                                                refusal={vendorPanel.refusal()}
+                                                onSave={(vendorId) =>
+                                                  void saveVendor(item.id, vendorId)
+                                                }
+                                                onCancel={vendorPanel.close}
+                                              />
+                                            </div>
+                                          </Reveal>
+                                        </Show>
                                       </li>
                                     );
                                   }}

@@ -2,6 +2,7 @@ import Button from "@cire/ui/button";
 import Eyebrow from "@cire/ui/eyebrow";
 import Reveal from "@cire/ui/reveal";
 import { useAuth } from "@shared/rp-auth/solid";
+import { toast } from "@shared/toast";
 import { Chip } from "@shared/ui/ui/chip";
 import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Field } from "@shared/ui/ui/field";
@@ -11,17 +12,30 @@ import { Select } from "@shared/ui/ui/select";
 import { createMemo, createSignal, flush, For, onSettled, Show, untrack } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
+import { tasksToOffer } from "../lib/booking-tasks";
+import { budgetAccessor, clearVendorLinks, ensureBudget } from "../lib/budget-store";
+import { addVendorLine, budgetWriter, linkLine, patchLine } from "../lib/budget-writes";
 import { createDeleteRefusal, isGone } from "../lib/delete-refusal";
 import { hideVendor, showVendor } from "../lib/deleted-vendors";
 import { markDirectoryListingLeft } from "../lib/directory-store";
 import { peekCachedEnquiries } from "../lib/enquiries-store";
 import { FIELD_BAR_CLASS } from "../lib/form-field";
+import { createLinePanel } from "../lib/line-panel";
 import { formatMinor } from "../lib/money";
 import { createQuoteEntry } from "../lib/quote-entry";
 import { createRowEdit, createRowEdits, editRefusal, type SaveResult } from "../lib/row-edits";
 import { categoryLabel, SERVICE_CATEGORIES } from "../lib/service-categories";
+import { patchTask } from "../lib/task-patch";
+import {
+  ensureTasks,
+  peekCachedTasks,
+  setCachedTasks,
+  type TaskRow,
+  tasksAccessor,
+} from "../lib/tasks-store";
 import { haptic } from "../lib/touch-feedback";
 import { deleteWithUndo, isReturning, returned } from "../lib/undo-delete";
+import { linesOf, linkableLines, saidOfAdd } from "../lib/vendor-budget";
 import {
   detailsOf,
   type VendorChanges,
@@ -41,7 +55,9 @@ import {
 } from "../lib/vendors-store";
 import { needsSignIn } from "../lib/wedding-read";
 import { createWriteQueue } from "../lib/write-queue";
+import BookedTasks from "./BookedTasks";
 import EnquireDialog from "./EnquireDialog";
+import { VendorBudgetFigures, VendorBudgetPanel } from "./VendorBudget";
 import VendorEditor, { type VendorEdit } from "./VendorEditor";
 import VendorFields from "./VendorFields";
 
@@ -104,6 +120,97 @@ export default function VendorsView(props: VendorsViewProps) {
   const [listCategories, setListCategories] = createSignal<string[]>([]);
   const [invite, setInvite] = createSignal<{ email: string; sent: boolean } | null>(null);
   const [listingLoading, setListingLoading] = createSignal(false);
+
+  const budget = createMemo(budgetAccessor(props.weddingId));
+  const [budgetUnread, setBudgetUnread] = createSignal(false);
+  const writer = untrack(() => budgetWriter(props.weddingId, authFetch));
+  const budgetToggle = (vendorId: string) =>
+    document.querySelector<HTMLElement>(`[data-budget-key="${CSS.escape(vendorId)}"]`);
+  const panel = createLinePanel(budgetToggle);
+
+  onSettled(() => {
+    ensureBudget(props.weddingId, authFetch).catch((err) => {
+      if (needsSignIn(err)) return redirectToLogin();
+      setBudgetUnread(true);
+    });
+  });
+
+  const addLine = async (v: VendorRow, name?: string) => {
+    const answer = await panel.run(() => addVendorLine(writer, v.id, name));
+    if (!answer) return;
+    toast.success(saidOfAdd(answer, props.currency));
+    panel.close();
+  };
+
+  const link = async (v: VendorRow, itemId: string) => {
+    if (await panel.run(() => linkLine(writer, itemId, v.id))) panel.close();
+  };
+
+  const unlink = async (itemId: string) => {
+    if (!(await panel.run(() => linkLine(writer, itemId, null)))) return;
+    flush();
+    if (document.activeElement === document.body)
+      document.querySelector<HTMLElement>("[data-vendor-budget] select")?.focus();
+  };
+
+  const takeQuote = async (v: VendorRow, itemId: string, quotedMinor: number) => {
+    const saved = await panel.run(() =>
+      patchLine(writer, itemId, { quotedMinor }, "Couldn't change that line's quote. Try again."),
+    );
+    if (!saved) return;
+    flush();
+    if (document.activeElement === document.body) budgetToggle(v.id)?.focus();
+  };
+
+  const tasks = createMemo(tasksAccessor(props.weddingId));
+  const [booked, setBooked] = createSignal<{ vendorId: string; tasks: TaskRow[] } | null>(null);
+
+  const offerTasks = async (vendorId: string) => {
+    try {
+      await ensureTasks(props.weddingId, authFetch);
+    } catch (err) {
+      if (needsSignIn(err)) redirectToLogin();
+      return;
+    }
+    const vendor = peekCachedVendors(props.weddingId)?.find((v) => v.id === vendorId);
+    if (vendor?.status !== "booked") return;
+    const matching = tasksToOffer(peekCachedTasks(props.weddingId) ?? [], vendor.category);
+    setBooked(matching.length > 0 ? { vendorId, tasks: matching } : null);
+  };
+
+  const closeBooked = () => {
+    const vendorId = booked()?.vendorId ?? "";
+    setBooked(null);
+    flush();
+    if (document.activeElement !== document.body) return;
+    document
+      .querySelector<HTMLElement>(`[data-status-key="${CSS.escape(vendorId)}"]`)
+      ?.focus({ preventScroll: true });
+  };
+
+  const tickTask = async (task: TaskRow, done: boolean): Promise<boolean> => {
+    const show = (status: TaskRow["status"]) => {
+      const rows = peekCachedTasks(props.weddingId);
+      if (rows)
+        setCachedTasks(
+          props.weddingId,
+          rows.map((t) => (t.id === task.id ? { ...t, status } : t)),
+        );
+    };
+    show(done ? "done" : "open");
+    haptic("commit");
+    const result = await patchTask(authFetch, props.weddingId, task.id, {
+      status: done ? "done" : "open",
+    });
+    if (result.ok) return true;
+    if (result.reason === "signed_out") {
+      redirectToLogin();
+      return true;
+    }
+    haptic("reject");
+    show(done ? "open" : "done");
+    return false;
+  };
 
   const vendorsUrl = () => apiUrl(weddingPath(props.weddingId, "/vendors"));
 
@@ -191,6 +298,7 @@ export default function VendorsView(props: VendorsViewProps) {
       const { vendor } = (await res.json()) as { vendor: VendorRow };
       landVendors((vs) => [...vs.filter((v) => v.id !== vendor.id), vendor]);
       haptic("commit");
+      if (vendor.status === "booked") void offerTasks(vendor.id);
     } catch {
       haptic("reject");
       setError("Couldn't add that vendor.");
@@ -231,12 +339,14 @@ export default function VendorsView(props: VendorsViewProps) {
 
   const patchStatus = async (v: VendorRow, status: VendorStatus) => {
     patchVendors((vs) => vs.map((x) => (x.id === v.id ? { ...x, status } : x)));
+    if (booked()?.vendorId === v.id) setBooked(null);
     haptic("commit");
     const mine = { status };
     chosenStatus.set(v.id, mine);
     const result = await queuePatch(v.id, { status });
     if (chosenStatus.get(v.id) !== mine) return;
     chosenStatus.delete(v.id);
+    if (result === "saved" && status === "booked") void offerTasks(v.id);
     if (result === "saved" || result.refused === null) return;
     refuse("Couldn't update that vendor.");
     void reload();
@@ -256,12 +366,15 @@ export default function VendorsView(props: VendorsViewProps) {
     const url = vendorUrl(v.id);
     const { weddingId } = props;
     const enquired = peekCachedEnquiries(weddingId)?.some((enquiry) => enquiry.vendorId === v.id);
+    const held = linesOf(budget(), v.id).length;
+    const stays =
+      held === 0 ? "" : held === 1 ? " Its budget line stays." : ` Its ${held} budget lines stay.`;
     deleteWithUndo(
       {
         key: vendorKey(v.id),
         message: enquired
-          ? `Deleted “${v.name}” and its enquiry`
-          : `Deleted “${v.name}”. Any enquiry with them goes too.`,
+          ? `Deleted “${v.name}” and its enquiry${stays && "."}${stays}`
+          : `Deleted “${v.name}”. Any enquiry with them goes too.${stays}`,
         undoName: `Undo deleting “${v.name}”`,
         restored: `Restored “${v.name}”`,
         hide: () => hideVendor(v.id),
@@ -275,6 +388,7 @@ export default function VendorsView(props: VendorsViewProps) {
             if (res.status === 401) return redirectToLogin();
             if (!isGone(res)) throw new Error(`delete ${res.status}`);
             edits.close(v.id);
+            clearVendorLinks(weddingId, v.id, writer.reread);
             markDirectoryListingLeft(weddingId, v.directoryVendorId);
           } catch (err) {
             if (isAuthExpired(err)) return redirectToLogin();
@@ -354,6 +468,16 @@ export default function VendorsView(props: VendorsViewProps) {
           {error()}
         </Notice>
       </Show>
+
+      <Show when={budgetUnread() && budget() === null}>
+        <Notice tone="warn" size="sm">
+          Couldn't load your budget, so what it holds for each vendor isn't shown. Refresh to try
+          again.
+        </Notice>
+      </Show>
+      <p role="status" class="sr-only">
+        {booked() ? "Booked. Some checklist tasks may be finished: see under the vendor." : ""}
+      </p>
 
       <Show when={props.canEdit}>
         <form onSubmit={addVendor} class={`${FIELD_BAR_CLASS} items-start`}>
@@ -447,6 +571,7 @@ export default function VendorsView(props: VendorsViewProps) {
                               size="form-compact"
                               class="w-auto"
                               aria-label={`Status for ${v().name}`}
+                              data-status-key={v().id}
                               value={v().status}
                               disabled={edits.of(v().id)?.saving()}
                               onChange={(e) =>
@@ -468,6 +593,20 @@ export default function VendorsView(props: VendorsViewProps) {
                             >
                               Edit
                             </Button>
+                            <Show when={budget()?.vendorLinks}>
+                              <Button
+                                variant="link"
+                                type="button"
+                                aria-label={`Budget for ${v().name}`}
+                                aria-expanded={panel.isOpen(v().id) ? "true" : "false"}
+                                data-budget-key={v().id}
+                                onClick={() =>
+                                  panel.isOpen(v().id) ? panel.close() : panel.show(v().id)
+                                }
+                              >
+                                Budget
+                              </Button>
+                            </Show>
                             <Button
                               variant="link"
                               type="button"
@@ -509,90 +648,135 @@ export default function VendorsView(props: VendorsViewProps) {
                         </p>
                       </Show>
 
-                      <Show when={props.canEdit}>
-                        <Reveal when={edits.of(v().id) !== undefined}>
-                          <Show when={edits.of(v().id)} keyed>
-                            {(edit) => (
-                              <div class="pt-2">
-                                <VendorEditor
-                                  edit={edit}
-                                  editKey={vendorKey(v().id)}
-                                  currency={props.currency}
-                                  onSave={(changes) => queuePatch(edit.opened.id, changes)}
-                                  onClose={() => edits.close(edit.opened.id, edit)}
-                                />
-                              </div>
-                            )}
-                          </Show>
-                        </Reveal>
+                      <Show when={props.currency !== null && budget()}>
+                        {(snapshot) => (
+                          <VendorBudgetFigures
+                            quotedMinor={v().quotedMinor}
+                            lines={linesOf(snapshot(), v().id)}
+                            snapshot={snapshot()}
+                            currency={props.currency!}
+                            onUse={
+                              props.canEdit
+                                ? (line, quotedMinor) => void takeQuote(v(), line.id, quotedMinor)
+                                : undefined
+                            }
+                          />
+                        )}
                       </Show>
 
-                      <Reveal when={listingId() === v().id}>
-                        <div class="pt-2">
-                          <div class="border-border/60 ml-2 flex flex-col gap-3 border-l pl-3">
-                            <Show
-                              when={invite()}
-                              fallback={
-                                <form
-                                  onSubmit={(e) => submitListing(e, v())}
-                                  class="flex flex-wrap items-end gap-3"
-                                >
-                                  <Field label="Vendor email (for claim invite)" class="w-56">
-                                    {(field) => (
-                                      <Input
-                                        {...field}
-                                        size="form-compact"
-                                        type="email"
-                                        value={listEmail()}
-                                        onInput={(e) => setListEmail(e.currentTarget.value)}
-                                        placeholder="vendor@example.com"
-                                      />
-                                    )}
-                                  </Field>
-                                  <div class="flex items-end gap-2">
-                                    <Button
-                                      type="submit"
-                                      variant="primary"
-                                      size="form"
-                                      disabled={listingLoading()}
-                                    >
-                                      {listingLoading() ? "Listing…" : "List + invite"}
-                                    </Button>
-                                    <Button variant="quiet" size="form" onClick={closeListing}>
-                                      Cancel
-                                    </Button>
-                                  </div>
-                                </form>
-                              }
-                            >
-                              <div class="flex flex-col gap-2">
-                                <Show
-                                  when={invite()?.sent}
-                                  fallback={
-                                    <Notice tone="warn" alert>
-                                      Listed, but the claim invite to {invite()?.email} did not
-                                      send.
-                                    </Notice>
-                                  }
-                                >
-                                  <output class="text-text text-ui-sm block">
-                                    Listed! We emailed {v().name} a link to claim it at{" "}
-                                    {invite()?.email}.
-                                  </output>
-                                </Show>
-                                <Button
-                                  variant="quiet"
-                                  size="sm"
-                                  class="self-start"
-                                  onClick={closeListing}
-                                >
-                                  Done
-                                </Button>
-                              </div>
+                      <div class="flex flex-col">
+                        <Show when={props.canEdit}>
+                          <Reveal when={booked()?.vendorId === v().id}>
+                            <div class="pt-2">
+                              <BookedTasks
+                                tasks={booked()?.tasks ?? []}
+                                isDone={(id) =>
+                                  tasks()?.find((t) => t.id === id)?.status === "done"
+                                }
+                                onTick={tickTask}
+                                onClose={closeBooked}
+                              />
+                            </div>
+                          </Reveal>
+                          <Reveal when={panel.isOpen(v().id) && budget()?.vendorLinks === true}>
+                            <div class="pt-2" data-vendor-budget>
+                              <VendorBudgetPanel
+                                vendorName={v().name}
+                                lines={linesOf(budget(), v().id)}
+                                linkable={linkableLines(budget(), v().category)}
+                                saving={panel.saving()}
+                                refusal={panel.refusal()}
+                                onAdd={(name) => void addLine(v(), name)}
+                                onLink={(line) => void link(v(), line.id)}
+                                onUnlink={(line) => void unlink(line.id)}
+                                onCancel={panel.close}
+                              />
+                            </div>
+                          </Reveal>
+                          <Reveal when={edits.of(v().id) !== undefined}>
+                            <Show when={edits.of(v().id)} keyed>
+                              {(edit) => (
+                                <div class="pt-2">
+                                  <VendorEditor
+                                    edit={edit}
+                                    editKey={vendorKey(v().id)}
+                                    currency={props.currency}
+                                    onSave={(changes) => queuePatch(edit.opened.id, changes)}
+                                    onClose={() => edits.close(edit.opened.id, edit)}
+                                  />
+                                </div>
+                              )}
                             </Show>
+                          </Reveal>
+                        </Show>
+
+                        <Reveal when={listingId() === v().id}>
+                          <div class="pt-2">
+                            <div class="border-border/60 ml-2 flex flex-col gap-3 border-l pl-3">
+                              <Show
+                                when={invite()}
+                                fallback={
+                                  <form
+                                    onSubmit={(e) => submitListing(e, v())}
+                                    class="flex flex-wrap items-end gap-3"
+                                  >
+                                    <Field label="Vendor email (for claim invite)" class="w-56">
+                                      {(field) => (
+                                        <Input
+                                          {...field}
+                                          size="form-compact"
+                                          type="email"
+                                          value={listEmail()}
+                                          onInput={(e) => setListEmail(e.currentTarget.value)}
+                                          placeholder="vendor@example.com"
+                                        />
+                                      )}
+                                    </Field>
+                                    <div class="flex items-end gap-2">
+                                      <Button
+                                        type="submit"
+                                        variant="primary"
+                                        size="form"
+                                        disabled={listingLoading()}
+                                      >
+                                        {listingLoading() ? "Listing…" : "List + invite"}
+                                      </Button>
+                                      <Button variant="quiet" size="form" onClick={closeListing}>
+                                        Cancel
+                                      </Button>
+                                    </div>
+                                  </form>
+                                }
+                              >
+                                <div class="flex flex-col gap-2">
+                                  <Show
+                                    when={invite()?.sent}
+                                    fallback={
+                                      <Notice tone="warn" alert>
+                                        Listed, but the claim invite to {invite()?.email} did not
+                                        send.
+                                      </Notice>
+                                    }
+                                  >
+                                    <output class="text-text text-ui-sm block">
+                                      Listed! We emailed {v().name} a link to claim it at{" "}
+                                      {invite()?.email}.
+                                    </output>
+                                  </Show>
+                                  <Button
+                                    variant="quiet"
+                                    size="sm"
+                                    class="self-start"
+                                    onClick={closeListing}
+                                  >
+                                    Done
+                                  </Button>
+                                </div>
+                              </Show>
+                            </div>
                           </div>
-                        </div>
-                      </Reveal>
+                        </Reveal>
+                      </div>
                     </li>
                   )}
                 </For>

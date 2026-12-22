@@ -38,6 +38,9 @@ export interface TaskRow {
   anchored?: boolean;
   /** The task's event was removed by a schedule change; it kept its time. */
   eventRemoved?: boolean;
+  /** The starter list the task came from, and its item there; `null` for one the couple typed. */
+  templateId?: string | null;
+  templateItem?: string | null;
 }
 
 /**

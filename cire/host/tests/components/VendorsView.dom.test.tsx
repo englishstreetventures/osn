@@ -5,6 +5,7 @@ import { createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import VendorsView from "../../src/components/VendorsView";
+import { __resetBudgetCache, setCachedBudget } from "../../src/lib/budget-store";
 import {
   __resetDirectoryCache,
   freshDirectoryPage,
@@ -18,6 +19,7 @@ import {
 } from "../../src/lib/settings-store";
 import { __resetVendorsCache, setCachedVendors, type VendorRow } from "../../src/lib/vendors-store";
 import { chipLook } from "../test-support/chip-look";
+import { NO_BUDGET } from "../test-support/vendor-budget-server";
 
 const authFetch = vi.fn();
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
@@ -66,6 +68,8 @@ afterEach(() => {
 
 beforeEach(() => {
   __resetVendorsCache();
+  __resetBudgetCache();
+  setCachedBudget("wed_1", NO_BUDGET);
   __resetDirectoryCache();
   __resetSettingsCache();
   setFreshSettings("wed_1", settings("AUD"));

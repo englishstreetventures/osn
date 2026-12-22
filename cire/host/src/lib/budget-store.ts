@@ -1,6 +1,9 @@
 import { type Accessor, type Setter } from "solid-js";
 
+import type { AuthFetch } from "./api";
+import { createHiddenRows } from "./hidden-rows";
 import { createSharedSignal } from "./shared-signal";
+import { lostAccess, needsSignIn, readWeddingJson } from "./wedding-read";
 import { isWeddingClosed } from "./wedding-scope";
 
 /** Guests at a per-head line's events. */
@@ -30,6 +33,8 @@ export interface BudgetItemRow {
   eventIds?: string[] | null;
   /** Guests at the line's events; `null` on a fixed line. */
   headcount?: Headcount | null;
+  /** The vendor the line is with. Theirs to name only while `vendorLinks` is there. */
+  vendorId?: string | null;
 }
 
 /** One of the wedding's events, as the per-head event picker lists it. */
@@ -60,12 +65,27 @@ export interface BudgetSnapshot {
   events?: BudgetEvent[];
   /** The RSVP deadline has passed, so a per-head line prices confirmed guests. */
   rsvpsClosed?: boolean;
+  /** The API links lines to vendors. Absent from an older one, which a release
+   *  can put behind this portal: no link is offered then. */
+  vendorLinks?: true;
 }
 
 interface CacheEntry {
   snapshot: Accessor<BudgetSnapshot | null>;
   setSnapshot: Setter<BudgetSnapshot | null>;
+  shown?: { of: BudgetSnapshot; without: ReadonlySet<string>; snapshot: BudgetSnapshot };
 }
+
+const hidden = createHiddenRows();
+
+/** Take a line, and its payments, off every screen while its undo toast is up. */
+export const hideLine = hidden.hide;
+
+/** Put a line back as the cache holds it now: Undo, or a refused delete. */
+export const showLine = hidden.show;
+
+/** The line is being deleted, or is gone. */
+export const isLineHidden = (itemId: string): boolean => hidden.ids().has(itemId);
 
 const cache = new Map<string, CacheEntry>();
 
@@ -97,8 +117,44 @@ export function itemSpend(item: BudgetItemRow, rsvpsClosed: boolean): number {
   return item.actualMinor ?? item.quotedMinor ?? lineEstimate(item, rsvpsClosed) ?? 0;
 }
 
+function visible(entry: CacheEntry): BudgetSnapshot | null {
+  const snapshot = entry.snapshot();
+  const without = hidden.ids();
+  if (!snapshot?.items.some((it) => without.has(it.id))) return snapshot;
+  if (entry.shown?.of !== snapshot || entry.shown.without !== without) {
+    entry.shown = {
+      of: snapshot,
+      without,
+      snapshot: {
+        ...snapshot,
+        items: snapshot.items.filter((it) => !without.has(it.id)),
+        payments: snapshot.payments.filter((p) => !without.has(p.budgetItemId)),
+      },
+    };
+  }
+  return entry.shown.snapshot;
+}
+
+/** The wedding's budget, without a line that is being deleted. */
 export function budgetAccessor(weddingId: string): Accessor<BudgetSnapshot | null> {
-  return entryFor(weddingId).snapshot;
+  const entry = entryFor(weddingId);
+  return () => visible(entry);
+}
+
+export interface PaymentTotals {
+  paid: number;
+  total: number;
+}
+
+/** What a line's payments come to, and how much of that is paid. */
+export function paymentTotals(payments: readonly PaymentRow[]): PaymentTotals {
+  let paid = 0;
+  let total = 0;
+  for (const p of payments) {
+    total += p.amountMinor;
+    if (p.paidAt != null) paid += p.amountMinor;
+  }
+  return { paid, total };
 }
 
 /** Subscribes only when the entry already exists — a read from a cold cache
@@ -113,9 +169,9 @@ export function setCachedBudget(weddingId: string, snapshot: BudgetSnapshot): vo
   entryFor(weddingId).setSnapshot(snapshot);
 }
 
-/** Subscribes only when the entry already exists — a read from a cold cache
- *  registers no dependency. Never use it for a value a view must track; use
- *  the accessor for that. */
+/** The budget as cached, a line being deleted included. Subscribes only when
+ *  the entry already exists — a read from a cold cache registers no dependency.
+ *  Never use it for a value a view must track; use the accessor for that. */
 export function peekCachedBudget(weddingId: string): BudgetSnapshot | null {
   return cache.get(weddingId)?.snapshot() ?? null;
 }
@@ -133,7 +189,7 @@ const stale = new Set<string>();
 
 /** Reactive spend-so-far for the Overview widget: `null` until first load. */
 export function spentSoFar(weddingId: string): number | null {
-  const snap = entryFor(weddingId).snapshot();
+  const snap = visible(entryFor(weddingId));
   if (snap == null) return null;
   const closed = snap.rsvpsClosed ?? false;
   return snap.items.reduce((sum, it) => sum + itemSpend(it, closed), 0);
@@ -142,7 +198,7 @@ export function spentSoFar(weddingId: string): number | null {
 /** Unpaid payments, earliest `due_at` first (nulls last). Reactive; `[]` until
  *  load. The Overview flags overdue rows against today. */
 export function upcomingPayments(weddingId: string): PaymentRow[] {
-  const snap = entryFor(weddingId).snapshot();
+  const snap = visible(entryFor(weddingId));
   if (snap == null) return [];
   return snap.payments
     .filter((p) => p.paidAt == null)
@@ -158,6 +214,7 @@ const inflight = new Map<string, Promise<boolean>>();
 export function ensureBudgetLoaded(
   weddingId: string,
   fetcher: () => Promise<BudgetSnapshot>,
+  onFailure: "blank" | "keep" = "blank",
 ): Promise<boolean> {
   if (isWeddingClosed(weddingId)) return Promise.resolve(false);
   if (hasCachedBudget(weddingId)) return Promise.resolve(true);
@@ -173,7 +230,8 @@ export function ensureBudgetLoaded(
           return true;
         },
         (err: unknown) => {
-          if (generationOf(weddingId) === startedAt) {
+          const kept = onFailure === "keep" && !lostAccess(err) && !needsSignIn(err);
+          if (generationOf(weddingId) === startedAt && !kept) {
             entryFor(weddingId).setSnapshot(null);
             stale.delete(weddingId);
           }
@@ -187,6 +245,58 @@ export function ensureBudgetLoaded(
     inflight.set(weddingId, pending);
   }
   return pending;
+}
+
+/** `GET …/budget`. Throws as {@link readWeddingJson} does. */
+export function fetchBudget(weddingId: string, authFetch: AuthFetch): Promise<BudgetSnapshot> {
+  return readWeddingJson<BudgetSnapshot>(authFetch, weddingId, "/budget");
+}
+
+/** The wedding's budget, read once and shared, as {@link ensureBudgetLoaded}
+ *  with the one fetcher every view uses. */
+export function ensureBudget(weddingId: string, authFetch: AuthFetch): Promise<boolean> {
+  return ensureBudgetLoaded(weddingId, () => fetchBudget(weddingId, authFetch));
+}
+
+/**
+ * Read the budget again from a view that shows part of it. A failed read keeps
+ * the rows there are, still marked stale, unless this seat has lost the wedding.
+ */
+export function rereadBudget(weddingId: string, authFetch: AuthFetch): Promise<boolean> {
+  invalidateBudget(weddingId);
+  return ensureBudgetLoaded(weddingId, () => fetchBudget(weddingId, authFetch), "keep");
+}
+
+/**
+ * Fold what a write just answered into the cached budget. A read that is out
+ * went before the write, so its answer must not replace this: `reread` runs,
+ * and has to send a new one.
+ */
+export function landBudget(
+  weddingId: string,
+  fold: (snapshot: BudgetSnapshot) => BudgetSnapshot,
+  reread: () => void = () => {},
+): void {
+  const cached = peekCachedBudget(weddingId);
+  if (cached) setCachedBudget(weddingId, fold(cached));
+  if (!inflight.has(weddingId)) return;
+  invalidateBudget(weddingId);
+  reread();
+}
+
+/** The vendor is gone, and the server has taken them off their lines. */
+export function clearVendorLinks(weddingId: string, vendorId: string, reread?: () => void): void {
+  landBudget(
+    weddingId,
+    (s) =>
+      s.items.some((it) => it.vendorId === vendorId)
+        ? {
+            ...s,
+            items: s.items.map((it) => (it.vendorId === vendorId ? { ...it, vendorId: null } : it)),
+          }
+        : s,
+    reread,
+  );
 }
 
 /**
@@ -228,4 +338,5 @@ export function __resetBudgetCache(): void {
   inflight.clear();
   generation.clear();
   stale.clear();
+  hidden.reset();
 }
