@@ -1,5 +1,42 @@
 # @tools/lab
 
+## 0.4.23
+
+### Patch Changes
+
+- 771bcbd: The `cire/ui/UsernameInput` story becomes `cire/ui/Handle field`: the same four states in cire's light and dark mapping, on `@shared/ui`'s `ProfileHandleInput`.
+- Updated dependencies [771bcbd]
+- Updated dependencies [9e24c6c]
+  - @cire/ui@0.8.0
+  - @shared/ui@0.31.1
+  - @osn/auth-ui@7.8.15
+
+## 0.4.22
+
+### Patch Changes
+
+- 8a3ddd1: Add the `ProfileHandle` story for `ProfileHandleInput` (empty, filled, invalid, disabled and combobox, on both fills at both corners) and its entry in the shared/ui overview.
+- Updated dependencies [8a3ddd1]
+  - @shared/ui@0.31.0
+  - @cire/ui@0.7.16
+  - @osn/auth-ui@7.8.14
+
+## 0.4.21
+
+### Patch Changes
+
+- Updated dependencies [7b60479]
+- Updated dependencies [7b60479]
+  - @cire/ui@0.7.15
+  - @shared/design-tokens@0.13.0
+  - @shared/ui@0.30.0
+
+## 0.4.20
+
+### Patch Changes
+
+- e0a1736: Install the third-party `transitions-dev` and `transitions-polish` skills from `Jakubantalik/transitions.dev`, pinned to their upstream commit, route motion work to them from the design-system skill and the designer agent, and keep their files out of the lint run.
+
 ## 0.4.19
 
 ### Patch Changes

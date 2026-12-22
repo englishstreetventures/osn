@@ -4,6 +4,7 @@ import { createSignal, flush } from "solid-js";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import ModuleSidebar from "../../src/components/ModuleSidebar";
+import type { Module } from "../../src/lib/dashboard-route";
 import { MODULE_NAV } from "../../src/lib/module-nav";
 import { __resetModuleRowsStore, moduleRowsAccessor } from "../../src/lib/module-rows-store";
 import type { Tier } from "../../src/lib/tiers";
@@ -234,6 +235,117 @@ describe("ModuleSidebar", () => {
     expect(onSelect).toHaveBeenCalledWith("settings");
   });
 
+  describe("sections and the footer", () => {
+    const mount = (opts: { tier?: Tier; canManage?: boolean; active?: Module } = {}) =>
+      render(() => (
+        <ModuleSidebar
+          weddingId="wed_test"
+          weddingSlug="test-wedding"
+          canManage={opts.canManage ?? false}
+          active={opts.active ?? "overview"}
+          tier={opts.tier ?? TOP}
+          onSelect={vi.fn()}
+        />
+      ));
+    const rowName = (b: HTMLElement) =>
+      (b.getAttribute("aria-label") ?? b.textContent ?? "").split(" — ")[0];
+
+    it("heads the planning and the people modules, in the rail's order", () => {
+      mount();
+      const order: string[] = [];
+      for (const el of rail().querySelectorAll<HTMLElement>("h2, button")) {
+        order.push(el.tagName === "H2" ? `# ${el.textContent}` : rowName(el));
+      }
+      expect(order).toEqual([
+        "Overview",
+        "Events",
+        "# Planning",
+        "Checklist",
+        "Run sheet",
+        "Budget",
+        "Vendors",
+        "# People",
+        "Guests",
+        "Seating",
+        "Invite",
+        "Registry",
+        "Settings",
+      ]);
+    });
+
+    it("ends the rail with the plan, then Settings, under a rule", () => {
+      mount({ tier: "gold" });
+      const settings = within(rail()).getByRole("button", { name: /^Settings/ });
+      const foot = settings.parentElement!;
+      expect(foot.textContent).toMatch(/^Gold plan/);
+      expect(foot.lastElementChild).toBe(settings);
+    });
+
+    it("marks Settings as the open module in the footer", () => {
+      mount({ active: "settings" });
+      const settings = within(rail()).getByRole("button", { name: /^Settings/ });
+      expect(settings.getAttribute("aria-current")).toBe("page");
+    });
+
+    for (const [tier, next, blurb] of [
+      ["ivory", "Gold", "Opens Checklist, Run sheet, Budget, Seating, and Registry."],
+      ["gold", "Crimson", "Opens Vendors."],
+    ] as const) {
+      it(`offers an owner on ${tier} the ${next} plan from the footer`, async () => {
+        mount({ tier, canManage: true });
+        const upgrade = within(rail()).getByRole("button", {
+          name: `Upgrade to the ${next} plan`,
+        });
+        expect(upgrade.textContent).toBe("Upgrade");
+        fireEvent.click(upgrade);
+        const dialog = await screen.findByRole("dialog", {
+          name: new RegExp(`upgrade: ${next}`, "i"),
+        });
+        expect(within(dialog).getByText(blurb)).toBeTruthy();
+      });
+    }
+
+    it("names Crimson with nothing to buy", () => {
+      mount({ tier: "crimson", canManage: true });
+      expect(within(rail()).getByText("Crimson plan")).toBeTruthy();
+      expect(within(rail()).queryByRole("button", { name: /^Upgrade/ })).toBeNull();
+    });
+
+    it("shows a co-host the plan and no upgrade", () => {
+      mount({ tier: "ivory", canManage: false });
+      expect(within(rail()).getByText("Ivory plan")).toBeTruthy();
+      expect(within(rail()).queryByRole("button", { name: /^Upgrade to the/ })).toBeNull();
+    });
+
+    it("groups the sheet's tiles under the same headings, Settings beside Overview", async () => {
+      mount();
+      fireEvent.click(screen.getByRole("button", { name: /^More, open wedding navigation$/ }));
+      const sheet = await screen.findByRole("dialog", { name: /Wedding modules/i });
+      const groups = within(sheet)
+        .getAllByRole("list")
+        .map((list) =>
+          [
+            list.getAttribute("aria-labelledby")
+              ? `# ${document.getElementById(list.getAttribute("aria-labelledby")!)!.textContent}`
+              : "",
+            ...within(list)
+              .getAllByRole("button")
+              .map((b) => rowName(b)),
+          ].filter(Boolean),
+        );
+      expect(groups).toEqual([
+        ["Overview", "Events", "Settings"],
+        ["# Planning", "Checklist", "Run sheet", "Budget", "Vendors"],
+        ["# People", "Guests", "Seating", "Invite", "Registry"],
+      ]);
+      expect(
+        within(sheet)
+          .getAllByRole("heading", { level: 3 })
+          .map((h) => h.textContent),
+      ).toEqual(["Planning", "People"]);
+    });
+  });
+
   describe("a locked module", () => {
     afterEach(() => {
       vi.useRealTimers();
@@ -316,7 +428,7 @@ describe("ModuleSidebar", () => {
         <ModuleSidebar
           weddingId="wed_test"
           weddingSlug="test-wedding"
-          canManage={false}
+          canManage
           active="overview"
           tier="gold"
           onSelect={vi.fn()}
@@ -357,7 +469,7 @@ describe("ModuleSidebar", () => {
         <ModuleSidebar
           weddingId="wed_test"
           weddingSlug="test-wedding"
-          canManage={false}
+          canManage
           active="overview"
           tier="ivory"
           onSelect={vi.fn()}
@@ -371,6 +483,31 @@ describe("ModuleSidebar", () => {
       fireEvent.click(upgrade);
       const dialog = await screen.findByRole("dialog", { name: /upgrade: gold/i });
       expect(dialog).toBeTruthy();
+    });
+
+    it("gives a co-host the card's explanation and no upgrade, on the rail and in the sheet", async () => {
+      render(() => (
+        <ModuleSidebar
+          weddingId="wed_test"
+          weddingSlug="test-wedding"
+          canManage={false}
+          active="overview"
+          tier="ivory"
+          onSelect={vi.fn()}
+        />
+      ));
+      fireEvent.click(lockedRow());
+      expect(await screen.findByText("Gift registry")).toBeTruthy();
+      expect(screen.getByText(/List the gifts you'd like/)).toBeTruthy();
+      expect(screen.getByText("Included with Gold")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /^upgrade to gold$/i })).toBeNull();
+      fireEvent.click(lockedRow());
+
+      fireEvent.click(screen.getByRole("button", { name: /^More, open wedding navigation$/ }));
+      const sheet = await screen.findByRole("dialog", { name: /Wedding modules/i });
+      fireEvent.click(within(sheet).getByRole("button", { name: /^Registry — locked/ }));
+      expect(await screen.findByText("Gift registry")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /^upgrade to gold$/i })).toBeNull();
     });
 
     it("opens nothing on keyboard focus alone", async () => {
@@ -627,8 +764,8 @@ describe("ModuleSidebar", () => {
         "Run sheet",
         "Budget",
         "Vendors",
-        "Registry",
         "Seating",
+        "Registry",
       ]);
       expect(lockedOn("gold")).toEqual(["Vendors"]);
       expect(lockedOn("crimson")).toEqual([]);

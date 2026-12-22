@@ -43,11 +43,13 @@ const RETURN_MODULES: ReadonlySet<string> = new Set([
   "overview",
   "events",
   "checklist",
+  "run-sheet",
   "budget",
   "vendors",
-  "registry",
   "guests",
+  "seating",
   "invite",
+  "registry",
   "settings",
 ]);
 

@@ -126,3 +126,21 @@ describe("<OrganisationsPage /> create failure", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });
+
+describe("<OrganisationsPage /> create dialog's Handle", () => {
+  it("draws the @ inside the field's box, and drops a typed one from the handle", async () => {
+    renderAt("/", [{ path: "/", component: OrganisationsPage }], {
+      wrapper: (props) => <AuthContext value={authedProvider()}>{props.children}</AuthContext>,
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Create" }));
+    const dialog = await screen.findByRole("dialog", { name: "Create organisation" });
+    const input = within(dialog).getByLabelText("Handle") as HTMLInputElement;
+    const at = input.previousElementSibling;
+    expect(at?.textContent).toBe("@");
+    expect(at?.getAttribute("aria-hidden")).toBe("true");
+    expect(at?.parentElement).toBe(input.parentElement);
+
+    fireEvent.input(input, { target: { value: "@Acme_1" } });
+    expect(input.value).toBe("acme_1");
+  });
+});

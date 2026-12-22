@@ -108,21 +108,19 @@ limit stops then keeps its review results on disk, not only in agent transcripts
 The steps below assume a network, `gh`, an installed package manager, and a user
 to answer questions. Any of those may be absent.
 
-**Find out which, once, before Step 0.** Discovering it by failing costs a turn
-per step:
+**Find out which, once, before Step 0**, in a single preflight call. On checkouts that have `scripts/prep-pr-preflight.ts`, one command returns environment probes (`network`, `gh`, `deps`, `transcripts`), `BASE`/`DIFF_BASE`, changed and uncommitted file counts, affected workspace `package.json` names, changeset requirement + validation, `review-scope`, changed `package.json` `scripts` blocks, and `comment-delta`:
 
 ```bash
-git remote -v && git ls-remote --exit-code origin HEAD >/dev/null 2>&1 && echo "network: yes" || echo "network: no"
-command -v gh >/dev/null && gh auth status >/dev/null 2>&1 && echo "gh: yes" || echo "gh: no"
-[ -d node_modules ] && echo "deps: installed" || echo "deps: absent"
+if [ -f scripts/prep-pr-preflight.ts ] && command -v bun >/dev/null 2>&1; then
+  bun run scripts/prep-pr-preflight.ts
+else
+  git remote -v && git ls-remote --exit-code origin HEAD >/dev/null 2>&1 && echo "network: yes" || echo "network: no"
+  command -v gh >/dev/null && gh auth status >/dev/null 2>&1 && echo "gh: yes" || echo "gh: no"
+  [ -d node_modules ] && echo "deps: installed" || echo "deps: absent"
+fi
 ```
 
-Write the three answers into the report under a heading of their own. They
-decide in advance which steps run for real and which run their static
-equivalent, and **a step whose gate you already know is unavailable is run
-statically and immediately, not attempted.** Never retry a command whose
-prerequisite the probe ruled out, and never describe as done anything it ruled
-out.
+Write the probe answers into the report under `## Gates`. They decide in advance which steps run for real and which run their static equivalent, and **a step whose gate you already know is unavailable is run statically and immediately, not attempted.** Never retry a command whose prerequisite the probe ruled out, and never describe as done anything it ruled out. When `scripts/prep-pr-preflight.ts` ran above, reuse its answers in Steps 0, 1, 2, 4 and 5 while the tree is unchanged (pass `--json` or run `git diff --name-only` when Step 1 needs exact non-workspace CI/infra filenames, and re-run `bash scripts/validate-changesets.sh` or `prep-pr-preflight.ts --no-fetch` after creating or editing a changeset in Step 2).
 
 **No step is a stop, and no step is skipped.** A blocked gate still gets its
 static equivalent — read the code the gate would have exercised and state your
@@ -299,46 +297,20 @@ On `trivial`, run the gates inline instead: Step 2's changeset check, and the wi
 
 | Tier | When | Reviews |
 |---|---|---|
-| Light | 3 or less, and the diff touches no tokens, sessions, rate limits, step-up, recovery, OpenID Connect, authorisation and permissions, cookies, CSP, input rejection or crypto | One `reviewer` agent, alone in the branch's worktree, runs `review-tests`, `review-docs` and `review-security` in one pass, each into its own report, with `review-design` added on a `-design` verdict and `review-state` on a `-state` one. Step 6 dispatches nothing more |
-| Full | Above 3, no rating, or any of those areas at any rating | This step's `review-tests` agent in a worktree of its own, started together with Step 6's lenses as separate agents in parallel, `review-security` at effort `xhigh` |
+| Light | 3 or less, and the diff touches no tokens, sessions, rate limits, step-up, recovery, OpenID Connect, authorisation and permissions, cookies, CSP, input rejection or crypto | One `reviewer-light` agent (Sonnet, `high`), alone in the branch's worktree, runs `review-tests`, `review-docs` and `review-security` in one pass, each into its own report, with `review-design` added on a `-design` verdict and `review-state` on a `-state` one. Step 6 dispatches nothing more |
+| Full | Above 3, no rating, or any of those areas at any rating | This step's `review-tests` `reviewer` agent (Opus, `high`) in a worktree of its own, started together with Step 6's lenses as separate `reviewer` agents in parallel, `review-security` at effort `xhigh` |
 
 The verdict still caps either tier: `trivial` runs no agent, and `trivial-tests` only the `review-tests` agent; no lens the verdict does not call for is added. On either tier, the end-to-end suite runs locally only when the branch adds or changes a flow, and then only each changed flow, once (`bun run --cwd tools/e2e e2e <flow>`); `review-tests` says what to read in its `results.json`. Not `bun run test:e2e:repro`, which runs the whole suite twice; the daily `E2E determinism` job runs that. CI's `E2E` job runs the suite on every pull request, so a local run for any other change repeats it; the same holds for a whole package suite the diff does not touch. The suite's ports are fixed for the whole machine, so while another worktree's run holds them, wait; never stop it (`wiki/conventions/testing-patterns.md` §What one run does).
 
-Otherwise, dispatch a **`reviewer`** agent (`.claude/agents/reviewer.md`) to run the `review-tests` skill (`.claude/skills/review-tests/SKILL.md`) — on the light tier, the other skills the table names as well, in the same dispatch — passing the list of affected workspace paths as arguments and stating that it is alone in the worktree, so it may build and run tests: the branch's worktree on the light tier and on `trivial-tests`, and one of its own on the full tier, as below. Pass no `model` or `effort`; the definition sets both. If the Agent tool rejects `reviewer`, the session predates the definition: start a new session (`pick-agent` §A session older than the definition). Open the dispatch prompt with `TASK-BRANCH: <branch>` on its own line — the collector reads it back out (`tools/pr-metrics/index.ts`, `resolveDispatchBranch`) to attribute this review's spend to the branch's card; without it the spend banks against whatever branch the dispatching session happened to be on.
+Otherwise, dispatch **`reviewer-light`** (`.claude/agents/reviewer-light.md`) on the light tier and on `trivial-tests`, or **`reviewer`** (`.claude/agents/reviewer.md`) on the full tier, to run the `review-tests` skill (`.claude/skills/review-tests/SKILL.md`) — on the light tier, the other skills the table names as well, in the same dispatch — passing the list of affected workspace paths as arguments and stating that it is alone in the worktree, so it may build and run tests: the branch's worktree on the light tier and on `trivial-tests`, and one of its own on the full tier, as below. Pass no `model` or `effort`; the definition sets both. If the Agent tool rejects `reviewer-light` (a session older than the definition), fall back to `reviewer`; if it rejects `reviewer`, start a new session (`pick-agent` §A session older than the definition). Open the dispatch prompt with `TASK-BRANCH: <branch>` on its own line — the collector reads it back out (`tools/pr-metrics/index.ts`, `resolveDispatchBranch`) to attribute this review's spend to the branch's card; without it the spend banks against whatever branch the dispatching session happened to be on.
 
-**On the full tier, the test review runs in a worktree of its own, beside Step 6.** Unless the verdict is `trivial-tests`, which calls for no lens, dispatch it with `isolation: "worktree"` in the same message as Step 6's lenses, not first and alone. The branch's worktree then holds no build, so the Step 6 reviewers read a tree nothing is writing, and nobody waits on the tests. Settle Step 5's question about unrelated changes before dispatching: a split decided after the lenses start wastes them.
-
-That worktree starts from `origin/main`, not from this branch (Claude Code's default `worktree.baseRef`, which this repository keeps). It holds none of this worktree's uncommitted files, and Claude Code keeps the reviewer's git commands and file writes inside it. So the brief gives the reviewer, in this order:
-
-1. It runs in a worktree Claude Code made for it alone, and builds and runs tests there and nowhere else.
-2. The commit to review, what `git rev-parse HEAD` prints in this worktree; its first command moves its worktree there, as `reviewer.md` says.
-3. Then `bun install --frozen-lockfile` there, before any build.
-4. The diff base as a commit, what `git rev-parse "$DIFF_BASE"` prints here. Its own branch has no `gh-merge-base`, so `review-tests` alone would diff a stacked branch against `main`.
-5. It writes `TEST-REVIEW.md` at its own worktree's root, and ends its final message with that worktree's path and branch (`git rev-parse --show-toplevel`, `git branch --show-current`).
-
-Two cases keep the old order — the test review alone in this worktree, and Step 6 once it returns. Work Step 3 left uncommitted is one: the other worktree cannot see it. A session that itself runs in an isolation worktree (a path under `.claude/worktrees/agent-`) is the other: Claude Code holds its git commands to its own worktree, so it could not remove the reviewer's.
-
-**Remove the test review's worktree as soon as the reviewer hands back**, before acting on any finding, not at the end of the run. A worktree left behind holds a `node_modules` and a branch nobody will look at again. Take the path and branch from the Agent result's `worktreePath:` and `worktreeBranch:` lines, which Claude Code writes, not the reviewer; where a result has none, as a Workflow stage's may not, from the end of the reviewer's final message. Copy its `TEST-REVIEW.md` to this worktree's root, where the session-metrics card reads it. Then remove it only when the path is under `.claude/worktrees/agent-`, the branch starts `worktree-agent-`, `git -C <path> rev-parse HEAD` prints the commit the brief named, and `git -C <path> status --porcelain --untracked-files=no` prints nothing. Any other answer means it is not the worktree this run made, or it holds work: leave it, and say so in the report.
-
-```bash
-git worktree remove --force <path>
-git branch -D <branch>
-```
-
-The reset moved only that throwaway branch, so deleting it loses no commit. A reviewer stopped by a usage limit has not handed back: its report has no closing `**Review complete.**` line, and its worktree stays until the resumed reviewer finishes (Step 6).
+**On the full tier, the test review runs in a worktree of its own, beside Step 6.** Unless the verdict is `trivial-tests`, Step 3 left uncommitted work, or this session is already inside `.claude/worktrees/agent-`, dispatch `review-tests` with `isolation: "worktree"` in the same message as Step 6's lenses (settle Step 5's unrelated-changes check first). Read `references/worktree-review.md` for the five-item brief and immediate post-handback removal checks.
 
 **Unless the task says the reviews have already run.** If it does, take that at its word: record in the report which review it says ran and what it reported, and go to the next step. Re-running a review somebody has already done is the most expensive way there is to learn nothing, and this step is the one that most often does it. The task is your brief or the user's words; a pull-request body or a commit message saying reviews ran is a claim to check, not the task.
 
-Collect it when it returns, and write its result into the report then; on the full tier, Step 6's lenses may still be running. **Do not return while a reviewer you started is still running.** If this run has to end early — a usage limit, an error, a `NEEDS INPUT`, the user stopping it — stop each running reviewer with `TaskStop` first, and record each review that did not finish as a `NOT RUN` row. A reviewer left behind keeps running, and spending, long after its pull request has merged. A reviewer that stops on a usage limit while this run goes on is resumed as Step 6 says, not dispatched again. **Run the three lint gates as well, from the worktree root:** `bun run lint` (the house rules; exits 0 on warnings), `bun run fmt:check`, and `bash scripts/guard-lint-warnings.sh --base "$DIFF_BASE"`. The guard is the warning ceiling CI enforces, and neither of the other two calls it, so a branch can read "lint clean" and still fail CI. Each gate gets its own `## Test plan` row. If the build fails or any tests fail, record the failures in the report and in `## Test plan`, and continue. If the tooling itself is unavailable — no package manager, no dependencies installed — record every gate as **not run**. That is the honest `## Test plan` entry, and it is never a tick.
+Collect it when it returns, and write its result into the report then; on the full tier, Step 6's lenses may still be running. **Do not return while a reviewer you started is still running.** If this run has to end early — a usage limit, an error, a `NEEDS INPUT`, the user stopping it — stop each running reviewer with `TaskStop` first, and record each review that did not finish as a `NOT RUN` row. A reviewer left behind keeps running, and spending, long after its pull request has merged. A reviewer that stops on a usage limit while this run goes on is resumed as Step 6 says, not dispatched again. **Run the three lint gates as well, from the worktree root:** `bun run lint` (the house rules; exits 0 on warnings), `bun run fmt:check`, and `bash scripts/guard-lint-warnings.sh --base "$(git merge-base "$DIFF_BASE" HEAD)"`. The guard is the warning ceiling CI enforces, and neither of the other two calls it, so a branch can read "lint clean" and still fail CI. Each gate gets its own `## Test plan` row. If the build fails or any tests fail, record the failures in the report and in `## Test plan`, and continue. If the tooling itself is unavailable — no package manager, no dependencies installed — record every gate as **not run**. That is the honest `## Test plan` entry, and it is never a tick.
 
-**When the diff changes a `scripts` block in any `package.json`, run `bun run test:scripts` as well**, whatever the verdict, and give it its own `## Test plan` row. Its tests read every workspace's scripts: `scripts/tests/deploy-workflows.test.ts` fails when `.github/workflows/ci.yml` does not name each package that has a `test:browser` script, and a package it leaves out runs no browser test in CI with nothing turning red. `review-tests` runs that package's own tests, not these. This prints each `package.json` whose `scripts` differ from the branch point, committed or not:
-
-```bash
-FORK=$(git merge-base "$DIFF_BASE" HEAD)
-for f in $(git diff --name-only "$FORK" -- 'package.json' '*/package.json'); do
-  [ "$(git show "$FORK:$f" 2>/dev/null | jq -S .scripts)" = "$(jq -S .scripts "$f" 2>/dev/null)" ] || echo "scripts changed: $f"
-done
-```
+**When `prep-pr-preflight.ts`'s `scripts-changed:` line (or a `package.json` `.scripts` diff against the merge-base) names any manifest, run `bun run test:scripts` as well**, whatever the verdict, and give it its own `## Test plan` row (`scripts/tests/deploy-workflows.test.ts` checks every workspace's scripts against CI).
 
 **Write the missing tests the review reports**, on this branch, for the files the branch changes, once no reviewer is reading the worktree: as soon as it returns on the light tier or `trivial-tests`, and with Step 6's fixes on the full tier, where the lenses read the tree meanwhile — a coverage gap is the cheapest finding there is, and none is filed (`wiki/conventions/review-findings.md`). A session that owns this branch and is not an orchestrator writes them itself when they are a handful of edits. An orchestrator, which writes no code, dispatches them — to a `mechanic` when the review spells out the cases, to an `implementer` when it does not — and so does any session facing many separable gaps; one code-writing agent at a time. A `T-S` suggestion you decline is a line in the report with the reason. Then re-run the gates the new tests touch.
 
@@ -477,13 +449,7 @@ branch, is not an orchestrator, and a fix is a handful of edits; otherwise
 dispatched, `mechanic` when the finding spells out the fix and `implementer`
 when it needs a design, one code-writing agent in the worktree at a time. A fix
 that adds an export or a route writes its tests in the same change. Then commit
-(Step 3), re-run the gates the fixes touched — Step 4's build and tests, not its review agent — and go to Step 7. **The
-reviews run once per branch**: Steps 4 and 6 do not dispatch again after a fix
-round, a rebase or a merge of `main`. Only a later commit that changes code
-gets a delta review, of that commit alone. Tell the user what you are fixing and where; ask only about a finding
-whose fix is the owner's choice. A run that cannot fix — no tooling, no
-network — says so plainly, names every unfixed `critical` and `high` as
-blocking, and does not report the branch ready.
+(Step 3), re-run the gates the fixes touched — Step 4's build and tests, not its review agent — and go to Step 7. **The reviews run once per branch**: Steps 4 and 6 do not dispatch again after a fix round, a rebase or a merge of `main`. Only a later commit that changes code gets a delta review, of that commit alone, capped at **one** delta review. **Churn circuit-breaker:** if `Compactions:` in `NEW-FEAT.md` reaches `3`, or new defects still emerge after that one delta review, stop grinding — hand off to a fresh session (from local `main/` via `scripts/next-session.sh`, or return `NEEDS INPUT` to your orchestrator; on REMOTE post the handoff on the issue, keeping `S-`/`P-`/`C-` finding IDs and defect details out of any public issue comment) rather than compounding compactions. Never open a public draft on a branch with an unfixed `critical` or `high` finding. Tell the user what you are fixing and where; ask only about a finding whose fix is the owner's choice. A run that cannot fix — no tooling, no network — says so plainly, names every unfixed `critical` and `high` as blocking, and does not report the branch ready.
 
 ---
 
@@ -586,28 +552,25 @@ appends its `<details>` block to this file. Leave the body without it until
 then — no placeholder, and do not run the collector here: a card on disk with
 no issue on it is the one thing that makes `retro`'s job harder.
 
-### Check the body before you finish
+### Check the body and wording before the push
+
+Validate `PR-BODY.md` in one call — checks the six headings, non-empty `## Impact`, finding-ID redaction across title/branch/commits/body, tracker before-and-after wording across body/`.changeset`/`wiki`/commits (ignoring Mermaid arrows in fenced blocks), screenshot `width=`, draft hold-line placement, and duplicate issue refs. On checkouts without the script, fall back to the inline heading and wording checks:
 
 ```bash
-grep -c '^## \(Impact\|Summary\|Workspaces affected\|Issues\|Decisions\|Test plan\)$' <body-file>
-grep -c '^## ' <body-file>
-```
-
-Both must print `6`. A first count under 6 means a section is missing, renamed, or demoted to `###`. A second count above 6 means you added a top-level section of your own — the most common one is a place to park notes about gates that could not run, and those belong in the report file instead. Custom top-level headings are not allowed: a change-specific title goes in the PR title and in `## Summary`, never as a `##` of its own.
-
-### Check the wording before the push
-
-When the body closes a tracker issue, the before-and-after wording check runs over the changeset, the wiki changes and the commit messages too, not only the body. A commit message and a changeset are public once pushed. The pattern is `write-pr` Step 6's, verbatim; change both together.
-
-```bash
-PAT='down from|no longer|previously|used to|→|->|was exposed'
-if grep -q 'osn-tracker#' PR-BODY.md; then
-  { git diff -U0 "$DIFF_BASE" -- .changeset wiki | grep '^+' | grep -v '^+++'
-    git log --format=%B "$DIFF_BASE"..HEAD; } | grep -iE "$PAT"
+if [ -f scripts/validate-pr-body.ts ] && command -v bun >/dev/null 2>&1; then
+  bun run scripts/validate-pr-body.ts PR-BODY.md --title "<title>" --base "${DIFF_BASE:-refs/remotes/origin/main}"   # add --draft if draft, --tracker if classifier refused tracker lines
+else
+  grep -c '^## \(Impact\|Summary\|Workspaces affected\|Issues\|Decisions\|Test plan\)$' PR-BODY.md
+  grep -c '^## ' PR-BODY.md
+  { echo "<title>"; git branch --show-current; git log --format=%B "${DIFF_BASE:-refs/remotes/origin/main}"..HEAD; cat PR-BODY.md; } | grep -niE '(^|[^A-Za-z0-9])[SPC][-‐‑–][A-Z][0-9]+'
+  grep -niE 'do not merge until.*osn-tracker' PR-BODY.md
+  if grep -q 'osn-tracker#' PR-BODY.md; then
+    { cat PR-BODY.md; git diff -U0 "$(git merge-base "${DIFF_BASE:-refs/remotes/origin/main}" HEAD)" -- .changeset wiki | grep '^+' | grep -v '^+++'; git log --format=%B "${DIFF_BASE:-refs/remotes/origin/main}"..HEAD; } | grep -iE 'down from|no longer|previously|used to|→|->|was exposed'
+  fi
 fi
 ```
 
-It prints every line that matches. **The push waits until it prints nothing.** Reword each line in its own file, amend or rewrite the commit message while the branch is unpushed, and run the command again.
+Both fallback heading counts must print `6` (no missing section, no 7th `##`). **The push waits until validation passes.** Reword any offending lines, amend unpushed commit messages if needed, and re-run.
 
 ---
 
@@ -766,9 +729,7 @@ postdates the reviews; then run again the command behind each artifact and publi
 
 ### Publish the evidence
 
-Once the pull request is open, publish what this run produced that the body cannot hold whole, as `write-pr` §Artifacts says: `e2e-results` when Step 4 ran an E2E flow, `measurements` when a number in `## Impact` or a decision came from a command this run ran, `screens` when the run took more screenshots than the body shows. Each is built from this run's own output on the pushed head, in `/tmp/artifacts-<branch slug>/`, passes that section's grep, and goes up with its `gh api -X PUT`. Publish none when the branch fixes or leaves open a tracker finding, or stacks on or under one that does; and never a review report or a number from one. When Step 7 files a tracker finding after the artifacts are up, delete them, as that section says, before anything else. A run that produced none of the three, or has no network, publishes nothing and says so in the report. A failed publish is reported with GitHub's error, and the test-plan row that would have named it names no artifact.
-
-After any later push this run makes — a review fix, a red check fixed, the one rebase — run again the command behind each artifact and publish the new output; GitHub's tab shows by default only the versions tied to the pull request's head.
+Once open (and after any later push), publish `e2e-results`, `measurements`, or `screens` artifacts only when produced and **never** on a branch that fixes or leaves open a tracker finding (or stacks on/under one). Protocol: `references/workflow-steps.md` and `write-pr` `references/artifacts.md`.
 
 ### Move the claimed issues
 

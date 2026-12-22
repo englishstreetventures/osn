@@ -1,27 +1,109 @@
 import { Temporal } from "@shared/temporal";
 import { Data } from "effect";
-import { SignJWT, exportJWK, importJWK, calculateJwkThumbprint } from "jose";
+import {
+  SignJWT,
+  exportJWK,
+  generateKeyPair,
+  importJWK,
+  calculateJwkThumbprint,
+  type JWK,
+} from "jose";
 
 export class ArcTokenError extends Data.TaggedError("ArcTokenError")<{
   readonly message: string;
   readonly cause?: unknown;
 }> {}
 
-export const ARC_ALG = "ES256";
+export const SUPPORTED_SIGNING_ALGS = ["ES256", "ML-DSA-44", "ML-DSA-65", "ML-DSA-87"] as const;
+
+export type SigningAlgorithm = (typeof SUPPORTED_SIGNING_ALGS)[number];
+
+export type MldsaAlgorithm = Exclude<SigningAlgorithm, "ES256">;
+
+export const DEFAULT_ALLOWED_ALGORITHMS = ["ES256"] as const satisfies readonly SigningAlgorithm[];
+
+export const ARC_ALG: SigningAlgorithm = "ES256";
+
+const MLDSA_ALGS: ReadonlySet<string> = new Set<MldsaAlgorithm>([
+  "ML-DSA-44",
+  "ML-DSA-65",
+  "ML-DSA-87",
+]);
+
+const SUPPORTED_ALG_SET: ReadonlySet<string> = new Set<SigningAlgorithm>(SUPPORTED_SIGNING_ALGS);
+
+/** True when `value` is a supported ML-DSA JWS/AKP algorithm identifier. */
+export function isMldsaAlgorithm(value: unknown): value is MldsaAlgorithm {
+  return typeof value === "string" && MLDSA_ALGS.has(value);
+}
+
+/** True when `value` is a supported signing/verifying algorithm identifier. */
+export function isSigningAlgorithm(value: unknown): value is SigningAlgorithm {
+  return typeof value === "string" && SUPPORTED_ALG_SET.has(value);
+}
 
 /**
- * Generates an ES256 (ECDSA P-256) key pair for ARC token signing/verification.
- * Returns Web Crypto CryptoKeyPair with extractable keys suitable for JWK export.
+ * Validates and deduplicates an explicit algorithm allowlist. Returns `null`
+ * when empty or when any entry is unsupported, so verifiers fail closed.
  */
-export async function generateArcKeyPair(): Promise<CryptoKeyPair> {
-  const key = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, [
-    "sign",
-    "verify",
-  ]);
-  if (!("privateKey" in key)) {
-    throw new TypeError("generateKey returned a single key for ECDSA P-256");
+export function normaliseAllowedAlgorithms(
+  algorithms: readonly string[] = DEFAULT_ALLOWED_ALGORITHMS,
+): readonly SigningAlgorithm[] | null {
+  if (algorithms.length === 0) return null;
+  const out: SigningAlgorithm[] = [];
+  for (const alg of algorithms) {
+    if (!isSigningAlgorithm(alg)) return null;
+    if (!out.includes(alg)) out.push(alg);
   }
-  return key;
+  return out.length > 0 ? out : null;
+}
+
+/**
+ * Derives the JWS `alg` identifier from a Web Crypto `CryptoKey`.
+ * Throws `ArcTokenError` for unsupported key algorithms.
+ */
+export function signingAlgorithmOf(key: CryptoKey): SigningAlgorithm {
+  const algo = key.algorithm as { readonly name: string; readonly namedCurve?: string };
+  if (algo.name === "ECDSA" && algo.namedCurve === "P-256") {
+    return "ES256";
+  }
+  if (isMldsaAlgorithm(algo.name)) {
+    return algo.name;
+  }
+  throw new ArcTokenError({
+    message: `Unsupported signing key algorithm: "${algo.name}"`,
+  });
+}
+
+/**
+ * Returns the Web Crypto `AlgorithmIdentifier` for `crypto.subtle.sign`/`verify`
+ * corresponding to `key`.
+ */
+export function subtleSignAlgorithmOf(
+  key: CryptoKey,
+): { readonly name: "ECDSA"; readonly hash: "SHA-256" } | { readonly name: MldsaAlgorithm } {
+  const alg = signingAlgorithmOf(key);
+  if (alg === "ES256") return { name: "ECDSA", hash: "SHA-256" };
+  return { name: alg };
+}
+
+/**
+ * Generates an extractable signing key pair for ARC / JWT signing and verification.
+ * Defaults to `ES256` (ECDSA P-256); also supports `ML-DSA-44`, `ML-DSA-65`, and `ML-DSA-87`.
+ */
+export async function generateArcKeyPair(alg: SigningAlgorithm = ARC_ALG): Promise<CryptoKeyPair> {
+  if (alg === "ES256") {
+    const key = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, [
+      "sign",
+      "verify",
+    ]);
+    if (!("privateKey" in key)) {
+      throw new TypeError(`generateKey returned a single key for ${alg}`);
+    }
+    return key;
+  }
+  const { privateKey, publicKey } = await generateKeyPair(alg, { extractable: true });
+  return { privateKey, publicKey };
 }
 
 /**
@@ -49,31 +131,113 @@ export interface Es256Jwk {
   readonly d?: string;
   /** Key ID, when the publisher set one (JWKS entries carry one). */
   readonly kid?: string;
-  readonly alg?: string;
+  readonly alg?: "ES256";
   readonly use?: string;
 }
 
-function validateEs256Jwk(jwk: unknown): asserts jwk is Es256Jwk {
+/**
+ * An RFC 9964 Algorithm Key Pair (`AKP`) JWK for ML-DSA keys.
+ * `priv` carries the 32-byte seed on private keys and is absent on public keys.
+ */
+export interface AkpJwk {
+  readonly kty: "AKP";
+  readonly alg: MldsaAlgorithm;
+  /** Base64url public key material. */
+  readonly pub: string;
+  /** Base64url private seed — private keys only. */
+  readonly priv?: string;
+  readonly kid?: string;
+  readonly use?: string;
+}
+
+/** A supported signing/verifying JWK (`EC` P-256 or RFC 9964 `AKP`). */
+export type SigningJwk = Es256Jwk | AkpJwk;
+
+/** Options controlling which algorithms a JWK import permits. */
+export interface ImportJwkOptions {
+  readonly algorithms?: readonly SigningAlgorithm[];
+}
+
+interface RawJwkFields {
+  readonly kty?: unknown;
+  readonly crv?: unknown;
+  readonly x?: unknown;
+  readonly y?: unknown;
+  readonly d?: unknown;
+  readonly pub?: unknown;
+  readonly priv?: unknown;
+  readonly alg?: unknown;
+}
+
+interface ValidatedSigningJwk {
+  readonly jwk: JWK;
+  readonly alg: SigningAlgorithm;
+}
+
+function validateSigningJwk(
+  jwk: unknown,
+  allowed: readonly SigningAlgorithm[],
+): ValidatedSigningJwk {
   if (typeof jwk !== "object" || jwk === null) {
     throw new ArcTokenError({ message: `Invalid JWK: expected an object, got "${typeof jwk}"` });
   }
-  const kty = "kty" in jwk ? jwk.kty : undefined;
-  if (kty !== "EC") {
-    throw new ArcTokenError({
-      message: `Invalid JWK: expected kty "EC", got "${String(kty)}"`,
-    });
+  const obj = jwk as RawJwkFields;
+  const kty = obj.kty;
+
+  if (kty === "EC") {
+    const crv = obj.crv;
+    if (crv !== "P-256") {
+      throw new ArcTokenError({
+        message: `Invalid JWK: expected crv "P-256", got "${String(crv)}"`,
+      });
+    }
+    const x = obj.x;
+    const y = obj.y;
+    if (typeof x !== "string" || x.length === 0 || typeof y !== "string" || y.length === 0) {
+      throw new ArcTokenError({ message: "Invalid JWK: missing x or y coordinates" });
+    }
+    if (obj.pub !== undefined || obj.priv !== undefined) {
+      throw new ArcTokenError({ message: "Invalid JWK: EC key carries AKP members" });
+    }
+    if (obj.alg !== undefined && obj.alg !== "ES256") {
+      throw new ArcTokenError({
+        message: `Invalid JWK: EC P-256 key carries mismatched alg "${String(obj.alg)}"`,
+      });
+    }
+    if (!allowed.includes("ES256")) {
+      throw new ArcTokenError({ message: 'Invalid JWK: algorithm "ES256" is not allowed' });
+    }
+    return { jwk: jwk as JWK, alg: "ES256" };
   }
-  const crv = "crv" in jwk ? jwk.crv : undefined;
-  if (crv !== "P-256") {
-    throw new ArcTokenError({
-      message: `Invalid JWK: expected crv "P-256", got "${String(crv)}"`,
-    });
+
+  if (kty === "AKP") {
+    const alg = obj.alg;
+    if (!isMldsaAlgorithm(alg)) {
+      throw new ArcTokenError({
+        message: `Invalid JWK: unsupported AKP alg "${String(alg)}"`,
+      });
+    }
+    const pub = obj.pub;
+    if (typeof pub !== "string" || pub.length === 0) {
+      throw new ArcTokenError({ message: "Invalid JWK: missing AKP pub material" });
+    }
+    if (
+      obj.crv !== undefined ||
+      obj.x !== undefined ||
+      obj.y !== undefined ||
+      obj.d !== undefined
+    ) {
+      throw new ArcTokenError({ message: "Invalid JWK: AKP key carries EC members" });
+    }
+    if (!allowed.includes(alg)) {
+      throw new ArcTokenError({ message: `Invalid JWK: algorithm "${alg}" is not allowed` });
+    }
+    return { jwk: jwk as JWK, alg };
   }
-  const x = "x" in jwk ? jwk.x : undefined;
-  const y = "y" in jwk ? jwk.y : undefined;
-  if (typeof x !== "string" || typeof y !== "string") {
-    throw new ArcTokenError({ message: "Invalid JWK: missing x or y coordinates" });
-  }
+
+  throw new ArcTokenError({
+    message: `Invalid JWK: expected kty "EC" or "AKP", got "${String(kty)}"`,
+  });
 }
 
 /**
@@ -89,29 +253,43 @@ export async function thumbprintKid(publicKey: CryptoKey): Promise<string> {
  * Imports a JWK (JSON string or already-parsed value) to a CryptoKey.
  *
  * The input is untrusted — DB rows, env vars and fetched JWKS documents all
- * land here — so it is parsed and validated into an `Es256Jwk` first. Anything
- * that is not an ES256 (EC P-256) key throws `ArcTokenError`.
+ * land here — so it is parsed and validated into a {@link SigningJwk} first.
+ * Anything outside the allowed algorithm set throws `ArcTokenError`.
  */
-export async function importKeyFromJwk(jwk: unknown): Promise<CryptoKey> {
+export async function importKeyFromJwk(
+  jwk: unknown,
+  options?: ImportJwkOptions,
+): Promise<CryptoKey> {
+  const allowed = normaliseAllowedAlgorithms(options?.algorithms ?? SUPPORTED_SIGNING_ALGS);
+  if (!allowed) {
+    throw new ArcTokenError({ message: "Invalid algorithm allowlist" });
+  }
   const parsed: unknown = typeof jwk === "string" ? JSON.parse(jwk) : jwk;
-  validateEs256Jwk(parsed);
-  return importJWK(parsed, ARC_ALG) as Promise<CryptoKey>;
+  const validated = validateSigningJwk(parsed, allowed);
+  return importJWK(validated.jwk, validated.alg) as Promise<CryptoKey>;
 }
 
 /**
- * Imports a public ES256 (EC P-256) JWK to a verifying CryptoKey.
+ * Imports a public signing JWK (`EC` P-256 or RFC 9964 `AKP`) to a verifying CryptoKey.
  * Rejects any JWK carrying private key material (`d` or `priv`).
  */
-export async function importPublicKeyFromJwk(jwk: unknown): Promise<CryptoKey> {
-  const parsed: unknown = typeof jwk === "string" ? JSON.parse(jwk) : jwk;
-  validateEs256Jwk(parsed);
-  if (
-    ("d" in parsed && parsed.d !== undefined) ||
-    ("priv" in parsed && (parsed as { priv?: unknown }).priv !== undefined)
-  ) {
-    throw new ArcTokenError({ message: "Invalid JWK: expected a public key" });
+export async function importPublicKeyFromJwk(
+  jwk: unknown,
+  options?: ImportJwkOptions,
+): Promise<CryptoKey> {
+  const allowed = normaliseAllowedAlgorithms(options?.algorithms ?? SUPPORTED_SIGNING_ALGS);
+  if (!allowed) {
+    throw new ArcTokenError({ message: "Invalid algorithm allowlist" });
   }
-  const key = (await importJWK(parsed, ARC_ALG)) as CryptoKey;
+  const parsed: unknown = typeof jwk === "string" ? JSON.parse(jwk) : jwk;
+  if (typeof parsed === "object" && parsed !== null) {
+    const raw = parsed as RawJwkFields;
+    if (raw.d !== undefined || raw.priv !== undefined) {
+      throw new ArcTokenError({ message: "Invalid JWK: expected a public key" });
+    }
+  }
+  const validated = validateSigningJwk(parsed, allowed);
+  const key = (await importJWK(validated.jwk, validated.alg)) as CryptoKey;
   if (key.type !== "public" || !key.usages.includes("verify")) {
     throw new ArcTokenError({ message: "Invalid JWK: expected a verifying public key" });
   }
@@ -180,10 +358,11 @@ export async function signArcToken(
   const scopes = normaliseScopes(claims.scope);
   validateScopeFormat(scopes);
 
+  const alg = signingAlgorithmOf(privateKey);
   const issuedAt = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
 
   return new SignJWT({ scope: scopes.join(",") })
-    .setProtectedHeader({ alg: ARC_ALG, kid: claims.kid })
+    .setProtectedHeader({ alg, kid: claims.kid })
     .setIssuer(claims.iss)
     .setAudience(claims.aud)
     .setIssuedAt(issuedAt)

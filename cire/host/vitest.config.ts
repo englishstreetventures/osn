@@ -3,6 +3,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { playwright } from "@vitest/browser-playwright";
 import { defineConfig } from "vitest/config";
 
+import { cancelButton } from "../../shared/ui/tests/test-support/browser-commands.ts";
 import {
   dropRealtime,
   emulateMedia,
@@ -39,6 +40,7 @@ function browserProject(name: string, include: string[], exclude: string[] = [])
         headless: true,
         instances: [{ browser: "chromium" as const }],
         commands: {
+          cancelButton,
           emulateMedia,
           servePhotos,
           startRealtimeServer,

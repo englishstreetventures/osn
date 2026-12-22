@@ -2,6 +2,7 @@ import { arcOutboundKeys } from "@osn/db/schema";
 import { Db, type DbService } from "@osn/db/service";
 import { exportKeyToJwk, generateArcKeyPair, getOrCreateArcToken } from "@shared/crypto";
 import { arcKidMacSecret, mintArcKid, type ArcKidSecrets } from "@shared/crypto/arc-kid";
+import { isMldsaAlgorithm, type MldsaAlgorithm } from "@shared/crypto/jwk";
 import { commitBatch } from "@shared/db-utils";
 import { Temporal } from "@shared/temporal";
 import { and, count, desc, gt, gte, lt, sql } from "drizzle-orm";
@@ -428,31 +429,59 @@ export class OutboundKeyReadError extends Data.TaggedError("OutboundKeyReadError
   readonly cause: unknown;
 }> {}
 
-/** One published key, as `GET /.well-known/arc-jwks.json` serves it: an EC P-256 public JWK. */
-export interface PublishedArcKey {
-  readonly kty: string;
-  readonly crv: string;
-  readonly x: string;
-  readonly y: string;
-  readonly kid: string;
-  readonly alg: "ES256";
-  readonly use: "sig";
+/** One published key, as `GET /.well-known/arc-jwks.json?kid=` serves it: EC P-256 or RFC 9964 AKP. */
+export type PublishedArcKey =
+  | {
+      readonly kty: "EC";
+      readonly crv: "P-256";
+      readonly x: string;
+      readonly y: string;
+      readonly kid: string;
+      readonly alg: "ES256";
+      readonly use: "sig";
+    }
+  | {
+      readonly kty: "AKP";
+      readonly pub: string;
+      readonly kid: string;
+      readonly alg: MldsaAlgorithm;
+      readonly use: "sig";
+    };
+
+interface RawStoredJwk {
+  readonly kty?: unknown;
+  readonly crv?: unknown;
+  readonly x?: unknown;
+  readonly y?: unknown;
+  readonly alg?: unknown;
+  readonly pub?: unknown;
 }
 
-function publicMembers(stored: string): { kty: string; crv: string; x: string; y: string } | null {
+function publicMembers(stored: string, kid: string): PublishedArcKey | null {
   try {
-    const { kty, crv, x, y } = JSON.parse(stored) as {
-      kty?: string;
-      crv?: string;
-      x?: string;
-      y?: string;
-    };
-    return typeof kty === "string" &&
-      typeof crv === "string" &&
-      typeof x === "string" &&
-      typeof y === "string"
-      ? { kty, crv, x, y }
-      : null;
+    const parsed = JSON.parse(stored) as RawStoredJwk | null;
+    if (typeof parsed !== "object" || parsed === null) return null;
+    if (parsed.kty === "EC") {
+      const { crv, x, y } = parsed;
+      if (
+        crv !== "P-256" ||
+        typeof x !== "string" ||
+        x.length === 0 ||
+        typeof y !== "string" ||
+        y.length === 0
+      ) {
+        return null;
+      }
+      return { kty: "EC", crv: "P-256", x, y, kid, alg: "ES256", use: "sig" };
+    }
+    if (parsed.kty === "AKP") {
+      const { alg, pub } = parsed;
+      if (!isMldsaAlgorithm(alg) || typeof pub !== "string" || pub.length === 0) {
+        return null;
+      }
+      return { kty: "AKP", pub, kid, alg, use: "sig" };
+    }
+    return null;
   } catch {
     return null;
   }
@@ -501,10 +530,8 @@ export const publishedOutboundKeys: Effect.Effect<
   });
   yield* warnAboutBound(rows.length);
   return rows.slice(0, PUBLISHED_OUTBOUND_KEYS_BOUND).flatMap((row) => {
-    const members = publicMembers(row.publicKeyJwk);
-    return members
-      ? [{ ...members, kid: row.keyId, alg: "ES256" as const, use: "sig" as const }]
-      : [];
+    const member = publicMembers(row.publicKeyJwk, row.keyId);
+    return member ? [member] : [];
   });
 }).pipe(Effect.withSpan("osn.arc.published_outbound_keys"));
 
@@ -536,9 +563,8 @@ export const publishedOutboundKeyById = (
     for (const row of rows) {
       if (row.expiresAt <= now) continue;
       if (row.keyId !== id && !row.keyId.startsWith(`${id}.`)) continue;
-      const members = publicMembers(row.publicKeyJwk);
-      if (members)
-        return { ...members, kid: row.keyId, alg: "ES256" as const, use: "sig" as const };
+      const member = publicMembers(row.publicKeyJwk, row.keyId);
+      if (member) return member;
     }
     return null;
   }).pipe(Effect.withSpan("osn.arc.published_outbound_key_by_id"));

@@ -198,24 +198,28 @@ export function createPasskeysModule(
         ? account.email
         : `@${profile.handle}`;
 
+      const registrationOpts: Parameters<typeof generateRegistrationOptions>[0] = {
+        rpName: config.rpName,
+        rpID: config.rpId,
+        userID: new Uint8Array(textEncoder.encode(account.passkeyUserId)),
+        userName: label,
+        userDisplayName: profile.displayName ?? label,
+        attestationType: "none",
+        excludeCredentials: existingPasskeys.map((pk) => ({
+          id: pk.credentialId,
+          transports: storedTransports(pk.transports),
+        })),
+        authenticatorSelection: {
+          residentKey: "preferred",
+          userVerification: "required",
+        },
+      };
+      if (config.supportedAlgorithmIDs !== undefined) {
+        registrationOpts.supportedAlgorithmIDs = [...config.supportedAlgorithmIDs];
+      }
+
       const options = yield* Effect.tryPromise({
-        try: () =>
-          generateRegistrationOptions({
-            rpName: config.rpName,
-            rpID: config.rpId,
-            userID: new Uint8Array(textEncoder.encode(account.passkeyUserId)),
-            userName: label,
-            userDisplayName: profile.displayName ?? label,
-            attestationType: "none",
-            excludeCredentials: existingPasskeys.map((pk) => ({
-              id: pk.credentialId,
-              transports: storedTransports(pk.transports),
-            })),
-            authenticatorSelection: {
-              residentKey: "preferred",
-              userVerification: "required",
-            },
-          }).then(creationOptions),
+        try: () => generateRegistrationOptions(registrationOpts).then(creationOptions),
         catch: (cause) => new AuthError({ message: String(cause) }),
       });
 
@@ -254,14 +258,18 @@ export function createPasskeysModule(
         return yield* Effect.fail(new AuthError({ message: "Challenge expired or not found" }));
       }
 
+      const verifyOpts: Parameters<typeof verifyRegistrationResponse>[0] = {
+        response: attestation,
+        expectedChallenge: entry.challenge,
+        expectedOrigin: config.origin,
+        expectedRPID: config.rpId,
+      };
+      if (config.supportedAlgorithmIDs !== undefined) {
+        verifyOpts.supportedAlgorithmIDs = [...config.supportedAlgorithmIDs];
+      }
+
       const verification = yield* Effect.tryPromise({
-        try: () =>
-          verifyRegistrationResponse({
-            response: attestation,
-            expectedChallenge: entry.challenge,
-            expectedOrigin: config.origin,
-            expectedRPID: config.rpId,
-          }),
+        try: () => verifyRegistrationResponse(verifyOpts),
         catch: (cause) => new AuthError({ message: String(cause) }),
       });
 

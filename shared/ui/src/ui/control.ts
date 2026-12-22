@@ -52,6 +52,7 @@ const SHUT =
 const GROUND_BODY =
   "base:border-ui-hairline-strong base:bg-ui-ground base:text-ui-ink base:ring-offset-ui-ground";
 
+// WARNING: profile-handle-input.tsx's MUTED.ground and this file's SEARCH_CLEAR_REST.ground repeat this colour; change all three together.
 const GROUND_PLACEHOLDER = "base:placeholder:text-ui-ink-secondary";
 
 const GROUND_HEAD = `${GROUND_BODY} ${GROUND_PLACEHOLDER}`;
@@ -74,6 +75,7 @@ const GROUND_BOX =
 
 const INK_BODY = "base:border-ui-ink/55 base:bg-ui-ink/4.5 base:text-ui-ink";
 
+// WARNING: profile-handle-input.tsx's MUTED.ink and this file's SEARCH_CLEAR_REST.ink repeat this colour; change all three together.
 const INK_PLACEHOLDER =
   "base:placeholder:text-[color:color-mix(in_oklab,var(--ui-ink-secondary),var(--ui-ink)_15%)]";
 
@@ -93,6 +95,24 @@ const INK_BOX =
   "base:has-[input:focus-visible]:outline-2 base:has-[input:focus-visible]:outline-offset-2 " +
   "base:has-[input:focus-visible]:outline-ui-focus " +
   `${INK_FADE} ${SHUT}`;
+
+const SEARCH_CLEAR =
+  "base:[&::-webkit-search-cancel-button]:appearance-none base:[&::-webkit-search-cancel-button]:size-[1em] " +
+  "base:[&::-webkit-search-cancel-button]:[mask:url(data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%2016%2016%27%3E%3Cpath%20d=%27M4%204l8%208M12%204l-8%208%27%20stroke=%27%23000%27%20stroke-width=%271.5%27%20stroke-linecap=%27round%27/%3E%3C/svg%3E)_center/contain_no-repeat] " +
+  "base:[&::-webkit-search-cancel-button:hover]:bg-ui-ink " +
+  "base:[&::-webkit-search-cancel-button]:transition-[background-color] " +
+  "base:[&::-webkit-search-cancel-button]:duration-[var(--dur-fast,var(--ui-dur-fast))] " +
+  "base:[&::-webkit-search-cancel-button]:ease-(--ui-ease-out) " +
+  "base:motion-reduce:[&::-webkit-search-cancel-button]:transition-none " +
+  "base:forced-colors:[&::-webkit-search-cancel-button]:forced-color-adjust-none " +
+  "base:forced-colors:[&::-webkit-search-cancel-button]:bg-[CanvasText] " +
+  "base:forced-colors:[&::-webkit-search-cancel-button:hover]:bg-[CanvasText]";
+
+// WARNING: GROUND_PLACEHOLDER and INK_PLACEHOLDER above and profile-handle-input.tsx's MUTED hold these colours; change all three together.
+const SEARCH_CLEAR_REST = {
+  ground: "base:[&::-webkit-search-cancel-button]:bg-ui-ink-secondary",
+  ink: "base:[&::-webkit-search-cancel-button]:bg-[color:color-mix(in_oklab,var(--ui-ink-secondary),var(--ui-ink)_15%)]",
+} satisfies Readonly<Record<ControlFill, string>>;
 
 interface FillParts {
   readonly head: string;
@@ -252,7 +272,7 @@ export function controlClass(
 
 /**
  * The box for a wrapper that holds one bare `<input>` beside something drawn in
- * the field, as `UsernameInput` holds its "@": the height `Input` takes
+ * the field, as `ProfileHandleInput` holds its "@": the height `Input` takes
  * ({@link CONTROL_HEIGHT}) and the fill, edge, `field` corner, type and
  * letter-spacing `controlClass` gives at the same size, face and fill, as a
  * flex row centred on its cross axis. It takes the size's sides only, since its
@@ -305,4 +325,17 @@ export function controlInnerClass(fill?: ControlFill, face?: ControlFace): strin
     CONTROL_FILL[fill ?? "ground"].placeholder,
     CONTROL_FACE[face ?? "text"].face,
   );
+}
+
+/**
+ * The browser's clear button inside an `<input type="search">`, redrawn: an
+ * "×" at the field's type size, in the fill's placeholder colour at rest and the
+ * text colour under the pointer, and the system text colour in a forced-colours
+ * theme. The browser still decides when the button shows. Only a search input
+ * has the button, so only a search input takes these classes: `Input` and
+ * `ProfileHandleInput` add them when their `type` is `search`, and a field drawn
+ * with {@link controlClass} by hand adds them itself.
+ */
+export function controlSearchClearClass(fill?: ControlFill): string {
+  return `${SEARCH_CLEAR} ${SEARCH_CLEAR_REST[fill ?? "ground"]}`;
 }

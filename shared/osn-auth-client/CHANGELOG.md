@@ -1,5 +1,16 @@
 # @shared/osn-auth-client
 
+## 0.10.0
+
+### Minor Changes
+
+- d5258a4: Add post-quantum algorithm agility (RFC 9964 `AKP` / `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87`) across `@shared/crypto`, `@shared/osn-auth-client`, `@osn/api`, and `@zap/api` while keeping the default verifier allowlist at `["ES256"]`; retire the unpaginated full-list fallback on `GET /.well-known/arc-jwks.json` (requiring `?kid=`); raise `EMAIL_VERIFICATION_TOKEN_MAX` to 20480 with `AKP` support; and make WebAuthn `supportedAlgorithmIDs` configurable via `OSN_WEBAUTHN_SUPPORTED_ALGORITHM_IDS`.
+
+### Patch Changes
+
+- Updated dependencies [d5258a4]
+  - @shared/crypto@0.20.0
+
 ## 0.9.5
 
 ### Patch Changes

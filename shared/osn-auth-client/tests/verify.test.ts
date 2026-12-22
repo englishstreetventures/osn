@@ -378,4 +378,30 @@ describe("extractClaims — negative + rotation paths", () => {
     const result = await extractClaims(`Bearer ${token}`, JWKS_URL);
     expect(result).toBeNull();
   });
+
+  it("rejects an ML-DSA-65 token by default with zero JWKS fetch, and accepts when allowlisted", async () => {
+    const pq = await generateKeyPair("ML-DSA-65");
+    const pqKid = "pq-kid-1";
+    const pqJwk = { ...(await exportJWK(pq.publicKey)), kid: pqKid, alg: "ML-DSA-65", use: "sig" };
+    servedKeys = [keyA.jwk, pqJwk];
+
+    const token = await new SignJWT({ email: "pq@example.com" })
+      .setProtectedHeader({ alg: "ML-DSA-65", kid: pqKid })
+      .setSubject("usr_pq")
+      .setIssuedAt()
+      .setExpirationTime("5m")
+      .sign(pq.privateKey);
+
+    expect(await extractClaims(`Bearer ${token}`, JWKS_URL)).toBeNull();
+    expect(fetchCount).toBe(0);
+
+    expect(await extractClaims(`Bearer ${token}`, JWKS_URL, { algorithms: [] })).toBeNull();
+    expect(fetchCount).toBe(0);
+
+    const claims = await extractClaims(`Bearer ${token}`, JWKS_URL, {
+      algorithms: ["ES256", "ML-DSA-65"],
+    });
+    expect(claims?.profileId).toBe("usr_pq");
+    expect(fetchCount).toBe(1);
+  });
 });

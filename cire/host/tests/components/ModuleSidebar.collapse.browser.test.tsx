@@ -1,6 +1,6 @@
 import { contrastRatio, WCAG_TEXT_MIN, WCAG_UI_MIN } from "@cire/theme";
 import { cleanup, render, screen, within } from "@tools/solid-testing";
-import { flush } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { cdp, commands, page, userEvent } from "vitest/browser";
 
@@ -26,10 +26,13 @@ vi.mock("../../src/lib/rsvp-changes", async (importOriginal) => ({
 }));
 
 import ModuleShell from "../../src/components/ModuleShell";
+import ModuleSidebar from "../../src/components/ModuleSidebar";
+import type { Module } from "../../src/lib/dashboard-route";
 import { RAIL_PREFERENCE_KEY } from "../../src/lib/rail-preference";
 import type { Tier } from "../../src/lib/tiers";
 import { rangeTotal } from "../test-support/reveal";
 import { eventPayload, guestList } from "../test-support/rsvp-guests";
+import { resetViewCaches } from "../test-support/view-caches";
 
 const EXPANDED = 224;
 const COLLAPSED = 42;
@@ -118,6 +121,11 @@ const marks = () =>
   });
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+
+async function restOffTiles(sheet: HTMLElement) {
+  await userEvent.hover(within(sheet).getByRole("heading", { level: 3, name: "Planning" }));
+  expect(sheet.querySelector("li button:hover")).toBeNull();
+}
 
 async function slide(to: number) {
   await userEvent.click(toggle());
@@ -306,6 +314,57 @@ describe("the collapsed rail at desktop width", () => {
         WCAG_TEXT_MIN,
       );
       expectOnTop(tip()!, "the Vendors label");
+    });
+  }
+
+  for (const theme of ["light", "dark"] as const) {
+    it(`heads the sections in small caps and thins them to a rule when collapsed, ${theme}`, async () => {
+      document.documentElement.dataset.theme = theme;
+      await page.viewport(1280, 800);
+      await ready(renderPage());
+      const plan = within(nav()).getByRole("heading", { level: 2, name: "Planning" });
+      const dividers = () => [...nav().querySelectorAll<HTMLElement>("[data-rail-divider]")];
+      expect(getComputedStyle(plan).textTransform).toBe("uppercase");
+      expect(getComputedStyle(labelOf(row("Guests"))).textTransform).toBe("none");
+      expect(getComputedStyle(labelOf(row("Guests"))).letterSpacing).toBe("normal");
+      expect(dividers().every((rule) => !rule.checkVisibility())).toBe(true);
+      const footer = nav().querySelector<HTMLElement>("[data-rail-plan]")!;
+      expect(footer.textContent).toBe("Gold plan·Upgrade");
+      await userEvent.hover(heading());
+      const upgradeLink = within(footer).getByRole("button", {
+        name: "Upgrade to the Crimson plan",
+      });
+      expect(upgradeLink.matches(":hover")).toBe(false);
+      expect(getComputedStyle(upgradeLink).textDecorationLine).toBe("underline");
+      expect(box(row("Settings")).top).toBeGreaterThan(box(footer).bottom);
+      const rule = getComputedStyle(footer.parentElement!.parentElement!);
+      expect(rule.borderTopWidth).toBe("1px");
+      await page.screenshot({ path: shot(`${theme}-1280-sections`) });
+
+      await userEvent.click(toggle());
+      await nextFrame();
+      await nextFrame();
+      expect(width(rail()), "the rail is mid-slide").toBeGreaterThan(COLLAPSED);
+      expect(width(rail())).toBeLessThan(EXPANDED);
+      for (const each of dividers()) expect(width(each), "a rule mid-slide").toBe(18);
+      await expect.poll(() => width(rail())).toBe(COLLAPSED);
+      expect(box(plan).width).toBeLessThanOrEqual(1);
+      expect(dividers()).toHaveLength(2);
+      for (const each of dividers()) {
+        expect(each.checkVisibility()).toBe(true);
+        expect(box(each).height).toBe(1);
+        expect(box(each).left).toBe(box(glyph(row("Overview"))).left);
+        expect(box(each).right).toBe(box(glyph(row("Overview"))).right);
+      }
+      expect(screen.queryByRole("button", { name: /^Upgrade to the/ })).toBeNull();
+      expect(box(labelOf(footer)).width).toBe(0);
+      expect(footer.scrollWidth).toBeLessThanOrEqual(footer.clientWidth);
+      expect(footer.textContent).toBe("Gold plan");
+      expect(box(glyph(footer)).left).toBe(box(glyph(row("Settings"))).left);
+      await userEvent.hover(footer);
+      await vi.waitFor(() => expect(tip()?.textContent).toBe("Gold plan"));
+      expectOnTop(tip()!, "the plan's label");
+      await page.screenshot({ path: shot(`${theme}-1280-sections-collapsed`) });
     });
   }
 
@@ -548,7 +607,149 @@ describe("on a phone", () => {
         .focus();
       await pause(400);
       expect(tip()).toBeNull();
+      await restOffTiles(sheet);
       await page.screenshot({ path: shot(`${theme}-390-sheet`) });
+    });
+  }
+});
+
+describe("the rail on a short window", () => {
+  afterEach(() => resetViewCaches());
+  const scroller = () => rail().querySelector<HTMLElement>("[data-rail-scroll]")!;
+  const fade = () =>
+    Number(getComputedStyle(rail().querySelector("[data-rail-fade]")!, "::after").opacity);
+
+  for (const [theme, w, h] of [
+    ["light", 1366, 657],
+    ["light", 1280, 600],
+    ["dark", 1366, 657],
+    ["dark", 1280, 600],
+  ] as const) {
+    it(`keeps the footer in the window at ${w}×${h}, the rows scrolling above it under a fade, ${theme}`, async () => {
+      document.documentElement.dataset.theme = theme;
+      await page.viewport(w, h);
+      resetViewCaches();
+      await ready(renderPage(300));
+      const footer = nav().querySelector<HTMLElement>("[data-rail-plan]")!;
+      expect(scroller().scrollHeight).toBeGreaterThan(scroller().clientHeight);
+      for (const at of [0, 0.5]) {
+        window.scrollTo(0, (document.documentElement.scrollHeight - innerHeight) * at);
+        await nextFrame();
+        expect(box(footer).top, `plan line at ${at}`).toBeGreaterThanOrEqual(0);
+        expect(box(row("Settings")).bottom, `Settings at ${at}`).toBeLessThanOrEqual(innerHeight);
+      }
+      await expect.poll(fade).toBe(1);
+      const band = getComputedStyle(rail().querySelector("[data-rail-fade]")!, "::after");
+      expect(band.backgroundColor, "the band is the page's ground").toBe(
+        getComputedStyle(document.body).backgroundColor,
+      );
+      await page.screenshot({ path: shot(`${theme}-${w}x${h}-rail-fade`), element: rail() });
+
+      scroller().scrollTop = scroller().scrollHeight;
+      await expect.poll(fade).toBe(0);
+      expect(box(row("Registry")).bottom).toBeLessThanOrEqual(box(footer).top);
+      await page.screenshot({ path: shot(`${theme}-${w}x${h}-rail-end`), element: rail() });
+    });
+  }
+
+  it("shows no scrollbar on the scrolled rail, even where scrollbars take room", async ({
+    annotate,
+  }) => {
+    await page.viewport(1280, 600);
+    resetViewCaches();
+    await ready(renderPage(300));
+    const control = document.createElement("div");
+    control.style.cssText =
+      "position: fixed; top: 0; left: 0; width: 100px; height: 50px; overflow-y: scroll";
+    control.innerHTML = "<div style='height: 200px'></div>";
+    document.body.append(control);
+    const gutter = control.offsetWidth - control.clientWidth;
+    control.remove();
+    await annotate(`this engine's scrollbar takes ${gutter}px`);
+    expect(scroller().scrollHeight).toBeGreaterThan(scroller().clientHeight);
+    expect(getComputedStyle(scroller()).scrollbarWidth).toBe("none");
+    expect(scroller().offsetWidth - scroller().clientWidth).toBe(0);
+    expect(box(row("Guests")).width).toBe(box(row("Settings")).width);
+  });
+
+  it("draws no fade and no scrollbar where the rail fits, at 1280×800", async () => {
+    document.documentElement.dataset.theme = "light";
+    await page.viewport(1280, 800);
+    resetViewCaches();
+    await ready(renderPage(300));
+    expect(scroller().scrollHeight).toBeLessThanOrEqual(scroller().clientHeight);
+    expect(scroller().offsetWidth - scroller().clientWidth).toBe(0);
+    expect(fade()).toBe(0);
+    await page.screenshot({ path: shot("light-1280x800-rail"), element: rail() });
+  });
+});
+
+describe("the pill across the groups", () => {
+  it("lands on the open row in each group and in the footer", async () => {
+    await page.viewport(1280, 800);
+    const [active, setActive] = createSignal<Module>("overview");
+    render(() => (
+      <div class="@container/shell" style={{ width: "1200px" }}>
+        <ModuleSidebar
+          weddingId="wed_1"
+          weddingSlug="rosa-and-viktor"
+          canManage={false}
+          active={active()}
+          tier="crimson"
+          onSelect={setActive}
+        />
+      </div>
+    ));
+    const pill = () =>
+      [...nav().querySelectorAll<HTMLElement>("span[aria-hidden='true'][style]")].find(
+        (each) => each.style.opacity === "1",
+      )!;
+    for (const name of ["Budget", "Registry", "Settings", "Events"]) {
+      await userEvent.click(row(name));
+      await vi.waitFor(() => {
+        expect(row(name).getAttribute("aria-current")).toBe("page");
+        const at = box(pill());
+        const want = box(row(name));
+        expect(Math.round(at.top)).toBe(Math.round(want.top));
+        expect(Math.round(at.height)).toBe(Math.round(want.height));
+      });
+    }
+  });
+});
+
+describe("the menu on a narrow phone", () => {
+  for (const [w, h] of [
+    [320, 568],
+    [375, 667],
+  ] as const) {
+    it(`fits every group on one screen at ${w}×${h}, each tile's word whole`, async () => {
+      await page.viewport(w, h);
+      await ready(renderPage());
+      await userEvent.click(screen.getByRole("button", { name: /open wedding navigation$/ }));
+      const sheet = await vi.waitFor(() => screen.getByRole("dialog", { name: "Wedding modules" }));
+      await expect.poll(() => sheet.hasAttribute("data-starting-style")).toBe(false);
+      await Promise.all(sheet.getAnimations().map((animation) => animation.finished));
+      for (const list of within(sheet).getAllByRole("list")) {
+        const tops = new Set(
+          [...list.querySelectorAll("li")].map((li) => Math.round(li.getBoundingClientRect().top)),
+        );
+        expect(tops.size, "one row per group").toBe(1);
+      }
+      for (const tile of within(sheet)
+        .getAllByRole("button")
+        .filter((b) => b.closest("li"))) {
+        const word = labelOf(tile);
+        expect(word.scrollWidth, `${word.textContent} spills`).toBeLessThanOrEqual(
+          word.clientWidth,
+        );
+      }
+      const tiles = within(sheet)
+        .getAllByRole("button")
+        .filter((b) => b.closest("li"));
+      expect(box(tiles.at(-1)!).bottom).toBeLessThanOrEqual(window.innerHeight);
+      expect(box(sheet).top).toBeGreaterThanOrEqual(0);
+      await restOffTiles(sheet);
+      await page.screenshot({ path: shot(`light-${w}-sheet`) });
     });
   }
 });

@@ -5,6 +5,7 @@ import { defineConfig } from "vitest/config";
 
 import {
   allowRequests,
+  cancelButton,
   emulateMedia,
   paintedBox,
   failRequests,
@@ -72,6 +73,7 @@ export default defineConfig({
               releaseKey,
               failRequests,
               allowRequests,
+              cancelButton,
             },
           },
         },

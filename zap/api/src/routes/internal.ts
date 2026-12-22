@@ -204,7 +204,7 @@ export const createInternalRoutes = (
             pattern: "^[a-z][a-z0-9-]{1,30}$",
           }),
           keyId: t.String({ minLength: 1, maxLength: 128 }),
-          publicKeyJwk: t.String({ minLength: 2, maxLength: 2048 }),
+          publicKeyJwk: t.String({ minLength: 2, maxLength: 8192 }),
           allowedScopes: t.String({ minLength: 1, maxLength: 256 }),
           expiresAt: t.Optional(t.Integer({ minimum: 0 })),
         }),

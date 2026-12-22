@@ -42,6 +42,8 @@ operations in this loop, and you run the cheapest model in the fleet — the two
 facts belong together. Read-only `gh pr view`, `gh pr checks`, `gh run view`
 and the wait script are your whole surface.
 
+**Batch read-only `gh` calls.** When inspecting a red job, combine the failed-log fetch, `HEAD is now at` grep and `main` SHA read into one shell call rather than one turn per command.
+
 Whoever dispatched you decides what happens next, and they need one line they
 can act on rather than a transcript. If the pull request needs a change of any
 kind, say so and stop.

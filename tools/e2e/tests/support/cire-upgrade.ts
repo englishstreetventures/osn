@@ -60,6 +60,10 @@ const MODULE_READING_NO_EXPORT_ALLOWANCE = "events";
 
 const GOLD_ROW_WITHOUT_DOWNLOAD = "Run sheet — locked. Included with Gold.";
 
+const FOOTER_UPGRADE = "Upgrade to the Gold plan";
+
+type CheckoutEntry = "locked row" | "footer";
+
 const checkoutWaiters = new WeakMap<Page, (sessionId: string) => void>();
 
 async function routeCheckout(page: Page): Promise<void> {
@@ -82,6 +86,7 @@ interface Opened {
   readonly price: string;
   readonly catalogue: number;
   readonly module: string;
+  readonly tier: string;
 }
 
 async function openCheckout(
@@ -89,8 +94,9 @@ async function openCheckout(
   page: Page,
   { weddingId, name }: { weddingId: string; name: string },
   label: string,
+  entry: CheckoutEntry = "locked row",
 ): Promise<Opened> {
-  return flow.step(`open a Gold checkout for ${weddingId}${label}`, async () => {
+  return flow.step(`open a Gold checkout for ${weddingId}${label}, from the ${entry}`, async () => {
     await routeCheckout(page);
     const reached = nextCheckout(page);
     const catalogue = page.waitForResponse(
@@ -106,15 +112,19 @@ async function openCheckout(
     await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/${MODULE_READING_NO_EXPORT_ALLOWANCE}`);
     await expect(page.getByRole("button", { name: "Switch wedding" })).toContainText(name);
     const nav = page.getByRole("navigation", { name: "Wedding modules" });
-    await nav.getByRole("button", { name: GOLD_ROW_WITHOUT_DOWNLOAD, exact: true }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Upgrade to Gold" }).click();
+    if (entry === "footer") {
+      await nav.getByRole("button", { name: FOOTER_UPGRADE, exact: true }).click();
+    } else {
+      await nav.getByRole("button", { name: GOLD_ROW_WITHOUT_DOWNLOAD, exact: true }).click();
+      await page.getByRole("dialog").getByRole("button", { name: "Upgrade to Gold" }).click();
+    }
     const dialog = page.getByRole("dialog", { name: "Upgrade: Gold" });
     const price = dialog.locator("p", { hasText: "one-off" }).first();
     await expect(price).toBeVisible();
     const status = (await catalogue).status();
     const priceText = (await price.textContent())?.replace(/\s+/g, " ").trim() ?? "";
     await dialog.getByRole("button", { name: "Continue to payment" }).click();
-    const body = ((await started).postDataJSON() ?? {}) as { module?: unknown };
+    const body = ((await started).postDataJSON() ?? {}) as { module?: unknown; tier?: unknown };
     const sessionId = await reached;
     await expect(page.getByRole("heading", { name: "Checkout" })).toBeVisible();
     return {
@@ -122,6 +132,7 @@ async function openCheckout(
       price: priceText,
       catalogue: status,
       module: typeof body.module === "string" ? body.module : "overview",
+      tier: typeof body.tier === "string" ? body.tier : "none",
     };
   });
 }
@@ -277,7 +288,13 @@ export async function buyGold(flow: Flow, page: Page): Promise<void> {
   await flow.step("close the first page at Stripe without telling the Worker", () =>
     expireCheckoutQuietly(first.sessionId),
   );
-  const second = await openCheckout(flow, page, CIRE_ORGANISER.upgrade.bought, ", again");
+  const second = await openCheckout(flow, page, CIRE_ORGANISER.upgrade.bought, ", again", "footer");
+  flow.check("upgrade: the rail footer's Upgrade asks for Gold", "gold", second.tier);
+  flow.check(
+    "upgrade: the rail footer's Upgrade returns to the open module",
+    MODULE_READING_NO_EXPORT_ALLOWANCE,
+    second.module,
+  );
   flow.check("upgrade: the second page is a new one", true, second.sessionId !== first.sessionId);
   flow.check(
     "upgrade: the first purchase is expired",

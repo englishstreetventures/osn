@@ -1,5 +1,13 @@
 # @osn/api
 
+## 0.31.9
+
+### Patch Changes
+
+- Updated dependencies [d5258a4]
+  - @shared/crypto@0.20.0
+  - @shared/osn-auth-client@0.10.0
+
 ## 0.31.8
 
 ### Patch Changes

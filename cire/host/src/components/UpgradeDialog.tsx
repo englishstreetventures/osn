@@ -43,12 +43,15 @@ import { catalogueAccessor, setCatalogue } from "../lib/upgrade-store";
 interface UpgradeDialogProps {
   open: boolean;
   weddingId: string;
-  /** The tier this dialog sells: the lowest one that includes the module the
-   *  organiser asked for. */
+  /** The tier this dialog sells. From a locked row's card, the lowest one that
+   *  includes that module; from the rail footer's Upgrade, the plan above the
+   *  wedding's. */
   tier: PaidTier;
-  /** The module the organiser asked for. Stripe sends them back to it. */
+  /** The module to come back to: the locked row's, or the one open when the
+   *  footer's Upgrade was pressed. Stripe sends the organiser back to it. */
   module: Module;
-  /** Fallback copy, from the nav row, shown until the catalogue lands. */
+  /** Fallback copy, shown until the catalogue lands: the locked row's, or for
+   *  the footer the modules the tier opens. */
   title: string;
   blurb: string;
   onClose: () => void;

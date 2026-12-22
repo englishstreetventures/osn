@@ -44,6 +44,8 @@ workspace. `LSP` is for following a call inside a package — `goToDefinition`,
 `incomingCalls`, `hover` for a type. Rules: `wiki/conventions/agent-tooling.md`
 §Code search.
 
+**Batch tool calls.** Issue independent `Read`, `Grep` and `Glob` calls in parallel in one turn, chain read-only shell probes with `&&` or `;`, and prefer `Read`/`Grep`/`Glob` over `Bash` for single-file reads and simple searches.
+
 Report findings, not encouragement, each with its finding ID and a file and
 line. A branch with nothing wrong is a finding too — say what you checked to
 reach it.

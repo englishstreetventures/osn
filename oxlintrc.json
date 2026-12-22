@@ -891,6 +891,8 @@
     ".claude/skills/prototype",
     ".claude/skills/remove-animations",
     ".claude/skills/review-animations",
+    ".claude/skills/transitions-dev",
+    ".claude/skills/transitions-polish",
     ".claude/skills/write-swift"
   ]
 }

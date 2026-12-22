@@ -339,17 +339,15 @@ describe("GET /.well-known/arc-jwks.json?kid= — a full key memory's warning", 
 });
 
 describe("GET /.well-known/arc-jwks.json?kid= — budgets", () => {
-  it("answers an app by kid after its zone's list budgets and its probe budget are spent, and asks the store nothing", async () => {
+  it("answers an app by kid after its probe budget is spent, refuses bare list fetches with 422, and asks the store nothing", async () => {
     const api = osnApi();
     const kid = await api.publish();
     vi.setSystemTime(now().epochMilliseconds);
+    expect(await api.list(APP)).toBe(422);
     for (let i = 0; i < OSN_RATE_LIMITS.arcJwksIp.maxRequests; i++) {
-      // eslint-disable-next-line no-await-in-loop -- a window counts hits in order
-      await api.list(APP);
       // eslint-disable-next-line no-await-in-loop -- a window counts hits in order
       await api.ask(madeUp(), APP);
     }
-    expect(await api.list(APP)).toBe(429);
     expect((await api.ask(madeUp(), APP)).status).toBe(429);
     const checks = api.hour.counter.checks;
     for (let i = 0; i < 100; i++) {
@@ -373,20 +371,39 @@ describe("GET /.well-known/arc-jwks.json?kid= — budgets", () => {
     expect(api.hour.counter.checks).toBe(0);
   });
 
-  it("gives every address one hour budget for the whole list, and each app zone its own", async () => {
+  it("refuses a bare whole-list fetch without ?kid= with 422 on every lane", async () => {
     const api = osnApi();
-    vi.setSystemTime(now().epochMilliseconds);
-    const statuses: number[] = [];
-    for (const address of ["203.0.113.60", "203.0.113.61", "203.0.113.62"]) {
-      for (let i = 0; i < OSN_RATE_LIMITS.arcJwksIp.maxRequests; i++) {
-        // eslint-disable-next-line no-await-in-loop -- a window counts hits in order
-        statuses.push(await api.list({ "cf-connecting-ip": address }));
-      }
-    }
-    const hour = OSN_RATE_LIMITS.arcJwksIpHour.maxRequests;
-    expect(statuses.slice(0, hour).every((status) => status === 200)).toBe(true);
-    expect(statuses.slice(hour).every((status) => status === 429)).toBe(true);
-    expect(await api.list(APP)).toBe(200);
+    expect(await api.list({ "cf-connecting-ip": "203.0.113.60" })).toBe(422);
+    expect(await api.list(APP)).toBe(422);
+    expect(api.hour.counter.checks).toBe(0);
+  });
+
+  it("serves an ML-DSA-65 AKP outbound key by kid without leaking priv", async () => {
+    const api = osnApi();
+    const pair = await generateArcKeyPair("ML-DSA-65");
+    const kid = await mintArcKid(HOLDS["the kid secret"], nowSec() + 3_600);
+    await api.db.insert(arcOutboundKeys).values({
+      keyId: kid,
+      publicKeyJwk: await exportKeyToJwk(pair.privateKey),
+      createdAt: nowSec(),
+      expiresAt: nowSec() + 3_600,
+    });
+    const res = await api.routes.handle(
+      new Request(`http://localhost/.well-known/arc-jwks.json?kid=${encodeURIComponent(kid)}`, {
+        headers: APP,
+      }),
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { keys: Record<string, unknown>[] };
+    expect(body.keys).toHaveLength(1);
+    expect(body.keys[0]).toMatchObject({
+      kty: "AKP",
+      alg: "ML-DSA-65",
+      kid,
+      use: "sig",
+    });
+    expect(typeof body.keys[0]!["pub"]).toBe("string");
+    expect(body.keys[0]!["priv"]).toBeUndefined();
   });
 });
 
@@ -538,35 +555,28 @@ describe("an app verifying osn-api's calls by asking for one key", () => {
     },
   );
 
-  it("refuses no real call once strangers spend the whole list's shared hour budget", async () => {
-    const api = osnApi(HOLDS["the kid secret"]);
-    vi.setSystemTime(now().epochMilliseconds);
-    for (const address of ["203.0.113.70", "203.0.113.71", "203.0.113.72"]) {
-      for (let i = 0; i < OSN_RATE_LIMITS.arcJwksIp.maxRequests; i++) {
-        // eslint-disable-next-line no-await-in-loop -- a window counts hits in order
-        await api.list({ "cf-connecting-ip": address });
-      }
-    }
-    expect(await api.list({ "cf-connecting-ip": "203.0.113.73" })).toBe(429);
-    const { header } = await signed(api, HOLDS["the kid secret"]);
-    const verdict = async (from: Record<string, string>, ignoreKid: boolean) => {
-      clearJwksCache();
-      const { issuer } = serve(api, { from, ignoreKid });
-      return (await verify(header, issuer, HOLDS.nothing)).ok;
-    };
-    expect(await verdict(APP, false)).toBe(true);
-    expect(await verdict({ "cf-connecting-ip": "203.0.113.74" }, false)).toBe(true);
-    expect(await verdict(APP, true)).toBe(true);
+  it("verifies an ML-DSA-65 outbound ARC token end-to-end when the app allowlists ML-DSA-65", async () => {
+    const api = roomyApi(HOLDS["the kid secret"]);
+    const { issuer } = serve(api);
+    const pair = await generateArcKeyPair("ML-DSA-65");
+    const kid = await mintArcKid(HOLDS["the kid secret"], nowSec() + 3_600);
+    await api.db.insert(arcOutboundKeys).values({
+      keyId: kid,
+      publicKeyJwk: await exportKeyToJwk(pair.publicKey),
+      createdAt: nowSec(),
+      expiresAt: nowSec() + 3_600,
+    });
+    const header = `ARC ${await signArcToken(pair.privateKey, { iss: "osn-api", aud: AUDIENCE, scope: SCOPE, kid })}`;
+    expect(await verify(header, issuer, HOLDS["the kid secret"])).toEqual({
+      ok: false,
+      reason: "malformed",
+    });
+    expect(
+      await verifyOsnArcToken(
+        header,
+        { osnIssuer: issuer, ...HOLDS["the kid secret"], algorithms: ["ES256", "ML-DSA-65"] },
+        { audience: AUDIENCE, scope: SCOPE, allowedScopes: new Set([SCOPE]) },
+      ),
+    ).toEqual({ ok: true });
   });
-
-  it.each(["nothing", "the kid secret"] as const)(
-    "an app holding %s verifies against an osn-api that ignores the kid and answers the whole list",
-    async (appHolds) => {
-      const api = roomyApi(HOLDS["the kid secret"]);
-      const { issuer } = serve(api, { ignoreKid: true });
-      await api.publish();
-      const { header } = await signed(api, HOLDS["the kid secret"]);
-      expect((await verify(header, issuer, HOLDS[appHolds])).ok).toBe(true);
-    },
-  );
 });

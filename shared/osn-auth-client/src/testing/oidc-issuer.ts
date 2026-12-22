@@ -1,3 +1,4 @@
+import type { SigningAlgorithm } from "@shared/crypto/jwk";
 import { SignJWT, generateKeyPair } from "jose";
 
 import type { FetchLike, OidcConfig } from "../oidc-rp";
@@ -76,12 +77,15 @@ export interface OidcTestIssuerOptions {
    * overriding the allowlist at every call.
    */
   returnOrigin?: string;
+  /** Signing algorithm for the test issuer key pair. Defaults to `ES256`. */
+  alg?: SigningAlgorithm;
 }
 
 export async function makeOidcTestIssuer(
   options: OidcTestIssuerOptions = {},
 ): Promise<OidcTestIssuer> {
-  const { privateKey, publicKey } = await generateKeyPair("ES256");
+  const alg: SigningAlgorithm = options.alg ?? "ES256";
+  const { privateKey, publicKey } = await generateKeyPair(alg);
   const returnOrigin = options.returnOrigin ?? TEST_RETURN_ORIGIN;
 
   return {
@@ -105,7 +109,7 @@ export async function makeOidcTestIssuer(
       if (overrides.authTime !== undefined) claims.auth_time = overrides.authTime;
 
       return new SignJWT(claims)
-        .setProtectedHeader({ alg: "ES256", kid: "test-oidc-kid" })
+        .setProtectedHeader({ alg, kid: "test-oidc-kid" })
         .setSubject(overrides.sub ?? TEST_PAIRWISE_SUB)
         .setIssuer(overrides.issuer ?? TEST_ISSUER)
         .setAudience(overrides.audience ?? TEST_CLIENT_ID)

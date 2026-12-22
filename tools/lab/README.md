@@ -27,7 +27,7 @@ view. For a component's full range of variants and states, open its own group:
 | `shared/ui`          | Everything, one state each                                                      |
 | `shared/ui/Button`   | All variants, all sizes; Inline (a link inside a sentence); Busy (every variant busy, and a timed wait); live playground |
 | `shared/ui/display`  | Badge (`Badges`, `BadgeWeights`), Avatar, Card (title weight, padding steps) |
-| `shared/ui/forms`    | Input, Label, Textarea, Select (every size, the ink fill, the chevron), Field (both label treatments: `PlainLabels`, `FieldPlayground`), Fieldset, Checkbox and RadioGroup (each state, drawn and native), UsernameInput, OtpInput (`Otp`, `OtpStates`, `OtpNarrow`) |
+| `shared/ui/forms`    | Input, Label, Textarea, Select (every size, the ink fill, the chevron), Field (both label treatments: `PlainLabels`, `FieldPlayground`), Fieldset, Checkbox and RadioGroup (each state, drawn and native), UsernameInput, ProfileHandleInput (`ProfileHandle`), OtpInput (`Otp`, `OtpStates`, `OtpNarrow`) |
 | `shared/ui/feedback` | Notice, Chip, EmptyState, Stat, Skeleton (`Skeletons`, `SkeletonGrounds`, `SkeletonInPlace`, `SkeletonPlayground`) |
 | `shared/ui/data`     | Table, Meter                                                                    |
 | `shared/ui/Orb`      | The nine states at 64 and 20px, the orb inside each Button variant, live playground |
@@ -37,7 +37,7 @@ view. For a component's full range of variants and states, open its own group:
 | `cire/ui/Disclosure` | Each tone closed and open, a card disclosure holding rows, and a nested one, in cire's light and dark mapping, captioned with the marker's painted turn |
 | `cire/ui/Eyebrow` | Both tones and every element it renders as, in cire's light and dark mapping, measured from the painted label |
 | `cire/ui/FileInput` | One story per state — `Empty`, `FileChosen`, `Focused` (one theme at a time) and `Disabled` — in cire's light and dark mapping |
-| `cire/ui/UsernameInput` | One story per state — `Empty` (the add-host field's "alice" placeholder beside the muted "@"; type to see it turn), `Filled`, `Invalid` and `Disabled` — at the `form` size in cire's light and dark mapping |
+| `cire/ui/Handle field` | The add-host field: `@shared/ui`'s `ProfileHandleInput` in cire's light and dark mapping, one story per state — `Empty` (the "alice" placeholder beside the muted "@"; type to see it turn), `Filled`, `Invalid` and `Disabled` — at the `form` size |
 | `pulse/Icon`      | The Pulse glyph set, every icon at every size                                   |
 | `shared/toast`    | Tones, positions, stacking, actions/promises, overflow                          |
 | `shared/sortable` | Drag feel, the shift/settle animation, grip hover/focus, multi-container        |
@@ -146,7 +146,9 @@ Two homes, both auto-discovered:
 
 - `tools/lab/src/stories/**` — spikes, throwaways, anything with no home yet,
   and every UI-package component: `@shared/ui` in `stories/shared-ui/`,
-  `@osn/auth-ui` in `stories/osn-auth-ui/`, `@cire/ui` in `stories/cire-ui/`.
+  `@osn/auth-ui` in `stories/osn-auth-ui/`, `@cire/ui` in `stories/cire-ui/`,
+  which also shows a `@shared/ui` component as a cire surface draws it
+  (`handle-field.story.tsx`).
   Their fixtures stay out of app source there, and out of cire's mutation run.
   `wiki/conventions/component-lab.md` §Stories for auth and cire components has
   the fixture and colour rules.

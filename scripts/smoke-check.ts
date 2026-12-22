@@ -364,6 +364,7 @@ interface Jwk {
   readonly kty: string;
   readonly crv: string;
   readonly alg: string;
+  readonly pub: string;
 }
 
 function jwkSet(body: string): readonly Jwk[] {
@@ -371,16 +372,25 @@ function jwkSet(body: string): readonly Jwk[] {
     const parsed = JSON.parse(body) as { keys?: unknown } | null;
     if (!Array.isArray(parsed?.keys)) return [];
     return parsed.keys.map((item) => {
-      const key = item as { kty?: unknown; crv?: unknown; alg?: unknown } | null;
+      const key = item as { kty?: unknown; crv?: unknown; alg?: unknown; pub?: unknown } | null;
       const text = (value: unknown) => (typeof value === "string" ? value : "");
-      return { kty: text(key?.kty), crv: text(key?.crv), alg: text(key?.alg) };
+      return {
+        kty: text(key?.kty),
+        crv: text(key?.crv),
+        alg: text(key?.alg),
+        pub: text(key?.pub),
+      };
     });
   } catch {
     return [];
   }
 }
 
-const isEs256 = (key: Jwk) => key.kty === "EC" && key.crv === "P-256" && key.alg === "ES256";
+const MLDSA_ALGS: ReadonlySet<string> = new Set(["ML-DSA-44", "ML-DSA-65", "ML-DSA-87"]);
+
+const isSupportedSigningJwk = (key: Jwk) =>
+  (key.kty === "EC" && key.crv === "P-256" && key.alg === "ES256") ||
+  (key.kty === "AKP" && MLDSA_ALGS.has(key.alg) && key.pub.length > 0);
 
 /**
  * What one answer says about the Worker. `access` marks a host behind
@@ -453,8 +463,8 @@ export function judge(probe: Probe, response: Response, body: string, access: bo
         : wrong(want);
     }
     case "jwks": {
-      const want = "200 with an ES256 P-256 key";
-      return status === 200 && jwkSet(body).some(isEs256) ? PASS : wrong(want);
+      const want = "200 with a supported ES256 or ML-DSA signing key";
+      return status === 200 && jwkSet(body).some(isSupportedSigningJwk) ? PASS : wrong(want);
     }
     case "redirect": {
       const want = `a redirect to ${expects.to}`;

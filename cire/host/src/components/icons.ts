@@ -17,6 +17,7 @@ import {
   EyeOff as EyeOffNode,
   FileSpreadsheet as FileSpreadsheetNode,
   FolderDown as FolderDownNode,
+  Gem as GemNode,
   Gift as GiftNode,
   Globe as GlobeNode,
   Heart as HeartNode,
@@ -94,6 +95,7 @@ export const Eye = /* @__PURE__ */ lucideIcon("eye", EyeNode);
 export const EyeOff = /* @__PURE__ */ lucideIcon("eye-off", EyeOffNode);
 export const FileSpreadsheet = /* @__PURE__ */ lucideIcon("file-spreadsheet", FileSpreadsheetNode);
 export const FolderDown = /* @__PURE__ */ lucideIcon("folder-down", FolderDownNode);
+export const Gem = /* @__PURE__ */ lucideIcon("gem", GemNode);
 export const Gift = /* @__PURE__ */ lucideIcon("gift", GiftNode);
 export const Globe = /* @__PURE__ */ lucideIcon("globe", GlobeNode);
 export const Heart = /* @__PURE__ */ lucideIcon("heart", HeartNode);
