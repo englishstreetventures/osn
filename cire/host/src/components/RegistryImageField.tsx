@@ -1,6 +1,8 @@
 import Button from "@cire/ui/button";
+import Eyebrow from "@cire/ui/eyebrow";
 import FileInput from "@cire/ui/file-input";
 import { useAuth } from "@shared/rp-auth/solid";
+import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
@@ -34,7 +36,7 @@ export default function RegistryImageField(props: {
   /** Ids of the controls are namespaced with this, so the add form and an open
    *  inline editor can both be on screen without colliding. */
   idPrefix: string;
-  /** The form's record of links read, so one the name asked for is not read again. */
+  /** The gift list's record of links read, so one the name asked for is not read again. */
   previews: LinkPreviews;
   disabled?: boolean;
 }) {
@@ -166,7 +168,7 @@ export default function RegistryImageField(props: {
     }
   };
 
-  const explainRes = async (res: Response, leg: "upload" | "from-url") => {
+  const explainResponse = async (res: Response, leg: "upload" | "from-url") => {
     const code = await res
       .json()
       .then((body: unknown) => (body as { error?: string }).error ?? "")
@@ -205,7 +207,7 @@ export default function RegistryImageField(props: {
         headers: { "Content-Type": file.type || "application/octet-stream" },
         body: file,
       });
-      if (!res.ok) return failed(await explainRes(res, "upload"));
+      if (!res.ok) return failed(await explainResponse(res, "upload"));
       saved((await res.json()) as SavedImage);
     } catch (err) {
       if (isAuthExpired(err)) return redirectToLogin();
@@ -254,7 +256,7 @@ export default function RegistryImageField(props: {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url: pick }),
       });
-      if (!res.ok) return failed(await explainRes(res, "from-url"));
+      if (!res.ok) return failed(await explainResponse(res, "from-url"));
       saved((await res.json()) as SavedImage);
     } catch (err) {
       if (isAuthExpired(err)) return redirectToLogin();
@@ -289,9 +291,9 @@ export default function RegistryImageField(props: {
 
   return (
     <div class="flex flex-col gap-2">
-      <span class="font-body text-text-muted text-ui-sm" id={`${props.idPrefix}-picture-label`}>
+      <Eyebrow as="span" tone="muted">
         Picture
-      </span>
+      </Eyebrow>
 
       <Show when={props.imageKey}>
         <div class="flex flex-wrap items-center gap-3">
@@ -365,19 +367,19 @@ export default function RegistryImageField(props: {
       <Show when={mode() === "link"}>
         <div class="flex flex-col gap-2">
           <div class="flex flex-wrap items-end gap-2">
-            <label class="font-body text-text-muted text-ui-sm" for={`${props.idPrefix}-shop-link`}>
-              Shop link
-            </label>
-            <Input
-              id={`${props.idPrefix}-shop-link`}
-              size="form-compact"
-              type="url"
-              class="min-w-64 flex-1"
-              placeholder="https://…"
-              value={url()}
-              disabled={props.disabled || busy() !== null}
-              onInput={(e) => setUrl(e.currentTarget.value)}
-            />
+            <Field label="Shop link" class="min-w-60 flex-1">
+              {(field) => (
+                <Input
+                  {...field}
+                  size="form-compact"
+                  type="url"
+                  placeholder="https://…"
+                  value={url()}
+                  disabled={props.disabled || busy() !== null}
+                  onInput={(e) => setUrl(e.currentTarget.value)}
+                />
+              )}
+            </Field>
             <Button
               size="form"
               variant="outline"

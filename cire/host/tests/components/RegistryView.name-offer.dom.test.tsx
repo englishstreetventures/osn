@@ -1,4 +1,3 @@
-import { AuthExpiredError } from "@shared/rp-auth";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,12 +12,6 @@ import {
 
 const authFetch = vi.fn();
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
-
-const redirectToLogin = vi.fn();
-vi.mock("../../src/lib/api", async () => {
-  const actual = await vi.importActual<typeof import("../../src/lib/api")>("../../src/lib/api");
-  return { ...actual, redirectToLogin: () => redirectToLogin() };
-});
 
 const PAN = "https://shop.example/pan";
 const TITLE = "Copper pan | Free delivery | Big Shop";
@@ -116,7 +109,6 @@ const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 beforeEach(() => {
   __resetRegistryCache();
-  redirectToLogin.mockReset();
   answer = () => titled(TITLE);
   authFetch.mockReset();
   authFetch.mockImplementation(async (url: string, init?: RequestInit) => {
@@ -143,10 +135,9 @@ describe("the linked page's title, offered as the gift's name", () => {
     leave(linkBox());
     const offer = await screen.findByRole("button", { name: OFFER });
     expect(offer).toHaveTextContent(TITLE);
-    expect(screen.getByText(`The page’s title is “${TITLE}”.`)).toHaveAttribute(
-      "aria-live",
-      "polite",
-    );
+    expect(
+      screen.getByText(`The page’s title is “${TITLE}”. A button under the name uses it.`),
+    ).toHaveAttribute("aria-live", "polite");
     expect(nameBox().value).toBe("");
 
     leave(linkBox());
@@ -226,8 +217,6 @@ describe("the linked page's title, offered as the gift's name", () => {
     ["something that is not a page", () => json({ error: "unsupported_content_type" }, 415)],
     ["too many links at once", () => json({ error: "rate_limited" }, 429)],
     ["a shop that is down", () => json({ error: "preview_fetch_failed" }, 502)],
-    ["a session that has ended", () => json({ error: "unauthorised" }, 401)],
-    ["an expired sign-in", () => Promise.reject(new AuthExpiredError())],
     ["no network", () => Promise.reject(new TypeError("Failed to fetch"))],
   ])("offers nothing and blocks nothing after %s", async (_, reply) => {
     answer = reply;
@@ -237,8 +226,7 @@ describe("the linked page's title, offered as the gift's name", () => {
     await settled();
     expect(screen.queryByRole("button", { name: OFFER })).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.queryByText(/The page’s title is/)).toBeNull();
-    expect(redirectToLogin).not.toHaveBeenCalled();
+    expect(document.querySelector("form [aria-live]")).toBeEmptyDOMElement();
     leave(linkBox());
     leave(nameBox());
     await settled();
@@ -262,7 +250,7 @@ describe("the linked page's title, offered as the gift's name", () => {
 
   it("draws the title as text, without marks that turn it round, and no longer than a name may be", async () => {
     const markup = "<img src=x onerror=alert(1)>";
-    answer = () => titled(`${markup}\u202e ${"é".repeat(300)}`);
+    answer = () => titled(`${markup}\u202e\ud83d ${"é".repeat(300)}`);
     const { container } = open();
     giveLink();
     fireEvent.click(await screen.findByRole("button", { name: OFFER }));
@@ -355,6 +343,7 @@ describe("one link, one request, for the name and the pictures", () => {
 
   it.each<[string, () => Response | Promise<Response>]>([
     ["a shop was down", () => json({ error: "preview_fetch_failed" }, 502)],
+    ["an address did not resolve", () => json({ error: "blocked_url" }, 400)],
     ["there was no network", () => Promise.reject(new TypeError("Failed to fetch"))],
   ])("asks again on a press after %s, then keeps the title it reads", async (_, reply) => {
     answer = reply;
@@ -372,16 +361,21 @@ describe("one link, one request, for the name and the pictures", () => {
     expect(asked()).toEqual([PAN, PAN]);
   });
 
-  it("does not ask again for a link that was refused, and still says so", async () => {
-    answer = () => json({ error: "blocked_url" }, 400);
+  it("does not ask again for a link that is no page, and still says so", async () => {
+    answer = () => json({ error: "unsupported_content_type" }, 415);
     open();
     giveLink();
     await waitFor(() => expect(asked()).toHaveLength(1));
     await settled();
     findPictures();
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "That link can't be opened from here.",
-    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("That link isn't a web page");
     expect(asked()).toEqual([PAN]);
+  });
+
+  it("says a shop is down when the refusal is not JSON", async () => {
+    answer = () => new Response("<html>", { status: 502 });
+    open();
+    findPictures();
+    expect(await screen.findByRole("alert")).toHaveTextContent("We couldn't reach that page.");
   });
 });

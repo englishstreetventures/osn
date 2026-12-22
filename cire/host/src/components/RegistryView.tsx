@@ -290,7 +290,7 @@ export default function RegistryView(props: RegistryViewProps) {
       body: JSON.stringify({ url: link }),
     }),
   );
-  const askForName = (name: string, link: string) => {
+  const lookUpForName = (name: string, link: string) => {
     if (name.trim() === "") previews.lookUp(link);
   };
 
@@ -893,7 +893,7 @@ export default function RegistryView(props: RegistryViewProps) {
                     label="Gift"
                     value={newTitle()}
                     onInput={setNewTitle}
-                    onLeave={() => askForName(newTitle(), newUrl())}
+                    onLeave={() => lookUpForName(newTitle(), newUrl())}
                     offer={previews.nameFor(newUrl())}
                     placeholder="Copper pan, a good bottle of something…"
                   />
@@ -933,7 +933,7 @@ export default function RegistryView(props: RegistryViewProps) {
                         type="url"
                         value={newUrl()}
                         onInput={(e) => setNewUrl(e.currentTarget.value)}
-                        onBlur={() => askForName(newTitle(), newUrl())}
+                        onBlur={() => lookUpForName(newTitle(), newUrl())}
                         placeholder="https://…"
                       />
                     )}
@@ -1144,7 +1144,7 @@ export default function RegistryView(props: RegistryViewProps) {
                                     compact
                                     value={editTitle()}
                                     onInput={setEditTitle}
-                                    onLeave={() => askForName(editTitle(), editUrl())}
+                                    onLeave={() => lookUpForName(editTitle(), editUrl())}
                                     offer={previews.nameFor(editUrl())}
                                   />
                                   <Show when={item.kind === "cash_fund"}>
@@ -1212,7 +1212,7 @@ export default function RegistryView(props: RegistryViewProps) {
                                           type="url"
                                           value={editUrl()}
                                           onInput={(e) => setEditUrl(e.currentTarget.value)}
-                                          onBlur={() => askForName(editTitle(), editUrl())}
+                                          onBlur={() => lookUpForName(editTitle(), editUrl())}
                                           placeholder="https://…"
                                         />
                                       )}
@@ -1412,7 +1412,10 @@ export default function RegistryView(props: RegistryViewProps) {
           when={gifts().length > 0}
           fallback={
             <Show when={!giftSummary()}>
-              <p class="text-text-muted text-ui-sm italic">No gifts yet.</p>
+              <EmptyState
+                title="No gifts yet"
+                description="What guests reserve or give shows here."
+              />
             </Show>
           }
         >

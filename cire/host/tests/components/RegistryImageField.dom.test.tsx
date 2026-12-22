@@ -264,6 +264,18 @@ describe("RegistryImageField — the link path", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/couldn't download that picture/i);
   });
 
+  it("says a picture's address can't be opened when the copy is refused", async () => {
+    authFetch
+      .mockImplementationOnce(() => res(200, preview(["https://shop.example/a.jpg"])))
+      .mockImplementationOnce(() => res(400, { error: "blocked_url" }));
+    setup();
+    await findPictures();
+    fireEvent.click(await screen.findByRole("radio"));
+    fireEvent.click(screen.getByRole("button", { name: /Use this picture/ }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/can't be opened from here/);
+  });
+
   it("sends the organiser to sign in again on a 401 rather than showing a message", async () => {
     authFetch.mockImplementation(() => res(401, { error: "Unauthorized" }));
     setup();

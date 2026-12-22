@@ -54,7 +54,9 @@ export default function GiftNameField(props: {
         )}
       </Field>
       <span aria-live="polite" class="sr-only">
-        {offered() === null ? "" : `The page’s title is “${offered()}”.`}
+        {offered() === null
+          ? ""
+          : `The page’s title is “${offered()}”. A button under the name uses it.`}
       </span>
       <Reveal when={offered() !== null}>
         <Button

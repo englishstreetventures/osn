@@ -24,7 +24,7 @@ export interface LinkPreviews {
   nameFor: (link: string) => string | null;
 }
 
-const FINAL_REFUSALS: ReadonlySet<number> = new Set([400, 415, 422]);
+const FINAL_REFUSALS: ReadonlySet<number> = new Set([415, 422]);
 
 /** True for a full `https:` address. */
 export function isHttpsUrl(value: string): boolean {
@@ -61,7 +61,7 @@ export function createLinkPreviews(ask: (link: string) => Promise<Response>): Li
   const worthRetrying = new Set<string>();
   const [names, setNames] = createSignal<ReadonlyMap<string, string>>(new Map());
 
-  const note = async (key: string, answer: Promise<LinkAnswer>) => {
+  const record = async (key: string, answer: Promise<LinkAnswer>) => {
     try {
       const got = await answer;
       if (got.ok) {
@@ -78,7 +78,7 @@ export function createLinkPreviews(ask: (link: string) => Promise<Response>): Li
     worthRetrying.delete(key);
     const answer = ask(link).then(toAnswer);
     answers.set(key, answer);
-    void note(key, answer);
+    void record(key, answer);
     return answer;
   };
 

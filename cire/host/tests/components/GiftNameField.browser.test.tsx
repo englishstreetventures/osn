@@ -81,6 +81,12 @@ const tops = (form: HTMLElement) =>
     Math.round(el.getBoundingClientRect().top - form.getBoundingClientRect().top),
   );
 
+const movedBy = (form: HTMLElement, before: number[]) =>
+  tops(form).map((top, i) => (top === before[i] ? "still" : "moved"));
+
+const stillness = (before: number[], width: number) =>
+  before.map((_, i) => (i === 0 || width === 1280 ? "still" : "moved"));
+
 beforeEach(() => {
   __resetRegistryCache();
   authFetch.mockReset();
@@ -149,18 +155,18 @@ describe.each(VIEWPORTS)("the offered name at $name", (viewport) => {
       const ink = over(getComputedStyle(text).color, ground);
       expect(contrastRatio(ink, ground)).toBeGreaterThanOrEqual(WCAG_TEXT_MIN);
     }
-    const [name0, ...others] = tops(add).map((top, i) => top - before[i]!);
-    expect(name0).toBe(0);
-    expect(others.map((moved) => moved === 0)).toEqual(others.map(() => viewport.width === 1280));
+    expect(movedBy(add, before)).toEqual(stillness(before, viewport.width));
     await page.screenshot({ path: shot(`add-${viewport.name}-${theme}`) });
 
     screen.getByRole("button", { name: "Edit Kettle" }).click();
     const save = await screen.findByRole("button", { name: "Save" });
     const edit = save.closest("form")!;
     const name = within(edit).getByRole("textbox", { name: "Gift" });
+    const editBefore = tops(edit);
     fireEvent.input(name, { target: { value: "" } });
     const editOffer = await offerIn(edit);
     expect(whole(editOffer, edit)).toEqual(WHOLE);
+    expect(movedBy(edit, editBefore)).toEqual(stillness(editBefore, viewport.width));
     await page.screenshot({ path: shot(`edit-${viewport.name}-${theme}`) });
 
     editOffer.click();

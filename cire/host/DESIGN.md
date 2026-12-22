@@ -1156,7 +1156,8 @@ the owner's choice (2026-11-10, englishstreetventures/osn#2164). Its height
 grows from nothing as it fades in, on `--dur-base` with `--ease-out`, so the
 rows below move down with it rather than jump; it closes at once, because it
 holds fields. Where the portal draws it: a budget line's "per head" and
-"payments (n)" panels, and a message's time on a phone (§7, `MessageThread`).
+"payments (n)" panels, a message's time on a phone (§7, `MessageThread`), and
+the name offered for a gift from its link (§7).
 The owner chose `--dur-base` for the budget panels on 2026-11-11: one rung
 above `--dur-fast` (200ms on touch, 150ms at a desk), a little slower than the
 comparison page's fast defaults. `Reveal` opens on `--dur-base` unless its
@@ -2785,10 +2786,10 @@ column, setting that field's label a line above its neighbours'. The label's
 accessible name is unchanged.
 
 **An empty list is an `EmptyState`, not an italic line.** The budget's items,
-the gift list, the vendors, the enquiries and a checklist with no task at all
-draw `@shared/ui`'s `EmptyState`: a title, one sentence on how to fill it, a
-dashed box. The vendors, the enquiries and the checklist draw it only once the
-list is read, so a failed read never says there is nothing. A
+the gift list, the gift log, the vendors, the enquiries and a checklist with no
+task at all draw `@shared/ui`'s `EmptyState`: a title, one sentence on how to
+fill it, a dashed box. The vendors, the enquiries and the checklist draw it only
+once the list is read, so a failed read never says there is nothing. A
 checklist with no tasks draws one, not one per lead-time bucket; its buckets
 stay mounted under it, hidden, because each holds its sortable list. A bucket
 empty beside others that are not says "Nothing due in this window." in the
@@ -2796,9 +2797,9 @@ muted ink, upright.
 
 ### A name offered from a link
 
-`GiftNameField` (`src/components/GiftNameField.tsx`) draws a gift's name in the
-gift list's add form and inline editor. While the name is empty and the gift's
-link leads to a page whose title is known, the title is offered under the name:
+`GiftNameField` (`src/components/GiftNameField.tsx`) draws the name of a gift to
+reserve in the gift list's add form, and any gift's or fund's in the inline
+editor. While the name is empty and the gift's link leads to a page whose title is known, the title is offered under the name:
 a `sm` `tile`, "Use the page's title" in the muted ink over the title in the body
 ink. The field stays empty until the tile is pressed, because a page's title is
 often wrong as a gift's name and an empty field shows what is missing.
@@ -2813,7 +2814,8 @@ often wrong as a gift's name and an empty field shows what is missing.
   fields below move down; it goes at once.
 - **Nothing is said when there is nothing to offer.** A page with no title, a
   refused link and a failed read show no notice and no wait. A title that
-  arrives is spoken politely, as text only a screen reader hears.
+  arrives is spoken politely, with where its button is, as text only a screen
+  reader hears.
 - **The press moves focus to the name**, caret at the end, where a shop's own
   words usually are.
 

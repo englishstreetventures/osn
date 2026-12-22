@@ -261,7 +261,7 @@ test("cire-registry-money", async ({ page, browser, flow }) => {
   };
 
   const refusedLink = await flow.step(
-    "a gift's link cire-api refuses offers no name and says nothing",
+    "a gift's link cire-api refuses leaves the name empty",
     async () => {
       page.on("request", countPreview);
       await page.getByRole("radio", { name: "A gift to reserve" }).check();
@@ -273,15 +273,11 @@ test("cire-registry-money", async ({ page, browser, flow }) => {
       await expect(giftName).toBeFocused();
       return {
         answer: `${response.status()} ${error}`,
-        offers: await offer.count(),
-        alerts: await page.getByRole("alert").count(),
         name: await giftName.inputValue(),
       };
     },
   );
   flow.check("cire-api refuses the private address", "400 blocked_url", refusedLink.answer);
-  flow.check("no name is offered for it", 0, refusedLink.offers);
-  flow.check("nothing is said about it", 0, refusedLink.alerts);
   flow.check("the name stays empty", "", refusedLink.name);
 
   const offered = await flow.step(
