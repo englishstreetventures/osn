@@ -77,11 +77,13 @@ describe("modern-web-guidance CLI matches the installed skill", () => {
   });
 });
 
-describe("the goodnight skill", () => {
-  test("only the owner can start it", () => {
-    const text = readFileSync(join(ROOT, ".claude/skills/goodnight/SKILL.md"), "utf8");
-    expect(text.split(/^---$/m)[1] ?? "").toMatch(/^disable-model-invocation: true$/m);
-  });
+describe("the goodnight and goodmorning skills", () => {
+  for (const name of ["goodnight", "goodmorning"]) {
+    test(`only the owner can start ${name}`, () => {
+      const text = readFileSync(join(ROOT, `.claude/skills/${name}/SKILL.md`), "utf8");
+      expect(text.split(/^---$/m)[1] ?? "").toMatch(/^disable-model-invocation: true$/m);
+    });
+  }
 });
 
 describe("third-party skill frontmatter", () => {
