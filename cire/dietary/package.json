@@ -10,7 +10,8 @@
     "url": "git+https://github.com/englishstreetventures/osn.git"
   },
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./enquiry-details": "./src/enquiry-details.ts"
   },
   "scripts": {
     "typecheck": "bun check --no-script && bun check --no-script -p tests/tsconfig.json",

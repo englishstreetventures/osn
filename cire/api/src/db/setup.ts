@@ -549,6 +549,9 @@ CREATE TABLE IF NOT EXISTS vendor_enquiries (
   email_attempts INTEGER NOT NULL DEFAULT 0,
   email_failed_at INTEGER,
   handoff_until INTEGER,
+  shared_events TEXT,
+  shared_area TEXT,
+  shared_guest_count INTEGER CONSTRAINT vendor_enquiries_guest_count_ck CHECK (shared_guest_count IS NULL OR shared_guest_count BETWEEN 1 AND 10000),
   CONSTRAINT vendor_enquiries_routing_ck CHECK (routing in ('thread','email')),
   CONSTRAINT vendor_enquiries_email_due_ck CHECK (email_due_at IS NULL OR routing = 'email'),
   CONSTRAINT vendor_enquiries_email_failed_ck CHECK (email_failed_at IS NULL OR (email_due_at IS NULL AND emailed_at IS NULL))

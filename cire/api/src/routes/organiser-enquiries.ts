@@ -16,8 +16,10 @@ import { weddingEditor } from "../middleware/wedding-editor";
 import { weddingMember } from "../middleware/wedding-member";
 import { weddingTier } from "../middleware/wedding-tier";
 import { runCire } from "../observability";
+import { EnquiryDetailsBody } from "../schemas/enquiry-details";
 import type { createDirectoryService, DirectoryVendorRow } from "../services/directory";
 import { type createEnquiryService, type EnquiryRow, routesByEmail } from "../services/enquiries";
+import { offerDetails } from "../services/enquiry-details";
 
 const manualParse = { parse: () => ({}) };
 
@@ -26,6 +28,7 @@ const OpenBody = Schema.Struct({
   category: Schema.String.check(Schema.isMinLength(1)),
   message: Schema.String.check(Schema.isMinLength(1)),
   repliesByEmailShown: Schema.optional(Schema.Boolean),
+  details: Schema.optionalKey(EnquiryDetailsBody),
 });
 
 const ReplyBody = Schema.Struct({
@@ -163,9 +166,25 @@ export const createOrganiserEnquiriesRoutes = (
           if (!weddingId) return internalSync(set);
           return runCire(
             Effect.gen(function* () {
-              const listing = yield* directoryService.getLiveListingReach(params.directoryVendorId);
-              if (!listing) return yield* listingNotFound(set);
-              const gate = yield* enquiryService.gateFor(listing);
+              const [listing, stored] = yield* Effect.all(
+                [
+                  directoryService.getListingReach(params.directoryVendorId),
+                  enquiryService.storedEnquiry(weddingId, params.directoryVendorId),
+                ],
+                { concurrency: 2 },
+              );
+              if (!listing || (listing.listed !== "live" && !stored)) {
+                return yield* listingNotFound(set);
+              }
+              const [gate, offer] = yield* Effect.all(
+                [
+                  enquiryService.gateFor(listing),
+                  stored
+                    ? Effect.succeed({ events: [], guestCountEstimate: null })
+                    : offerDetails(weddingId),
+                ],
+                { concurrency: 2 },
+              );
               yield* Effect.annotateCurrentSpan("gate", gate);
               const byEmail = routesByEmail(gate);
               const canReceive = !byEmail || Boolean(listing.email);
@@ -174,6 +193,10 @@ export const createOrganiserEnquiriesRoutes = (
                   id: listing.id,
                   repliesByEmail: byEmail && canReceive,
                   canReceive,
+                },
+                sharing: {
+                  enquired: stored ? enquiryService.secondSend(stored, listing, gate) : null,
+                  ...offer,
                 },
               };
             }).pipe(
@@ -214,6 +237,11 @@ export const createOrganiserEnquiriesRoutes = (
                   .all(),
               );
               const dvRow = (dv as DirectoryVendorRow | undefined) ?? null;
+              const details = yield* enquiryService.checkDetails({
+                weddingId,
+                listing: dvRow,
+                chosen: body.details,
+              });
               const [wedding] = yield* dbQuery(() =>
                 db_
                   .select({ displayName: weddings.displayName })
@@ -232,6 +260,7 @@ export const createOrganiserEnquiriesRoutes = (
                 directoryVendorId: body.directoryVendorId,
                 category: body.category,
                 message: body.message,
+                details,
                 createdBy: osnProfileId,
                 listing: dvRow,
                 claimUrl: claim?.claimUrl ?? "",
@@ -249,6 +278,21 @@ export const createOrganiserEnquiriesRoutes = (
               ),
               Effect.catchTags({
                 EnquiryNotFound: () => notFound(set),
+                AlreadyEnquired: () =>
+                  Effect.sync(() => {
+                    set.status = 409;
+                    return { error: "already_enquired" };
+                  }),
+                EventDetailsChanged: () =>
+                  Effect.sync(() => {
+                    set.status = 409;
+                    return { error: "event_details_changed" };
+                  }),
+                AreaNamesPlace: () =>
+                  Effect.sync(() => {
+                    set.status = 400;
+                    return { error: "area_names_place" };
+                  }),
                 EnquiryAwaitingVendor: () =>
                   Effect.sync(() => {
                     set.status = 409;

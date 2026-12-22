@@ -1,7 +1,8 @@
 import { directoryVendors, vendorEnquiries, vendors, weddings } from "@cire/db";
+import { detailRows, type EnquiryDetails } from "@cire/dietary/enquiry-details";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
 import type { EmailTemplateData, SendEmailInput } from "@shared/email";
-import type { EnquiryNewThreadData } from "@shared/email/templates";
+import type { EnquiryNewEmailOnlyData, EnquiryNewThreadData } from "@shared/email/templates";
 import { and, desc, eq, exists, inArray, isNull, lte, ne, or, type SQL, sql } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/sqlite-core";
 import { Data, Effect, type Types } from "effect";
@@ -16,9 +17,20 @@ import {
 import { formatMinor } from "../lib/money";
 import type { ServiceCategory } from "../lib/service-categories";
 import { metricEnquiryDisclosureRefused, metricEnquiryRouting } from "../metrics";
+import type { EnquiryDetailsBody } from "../schemas/enquiry-details";
 import { askVendorPro, type BillingClient } from "./billing";
 import { budgetService } from "./budget";
-import type { DirectoryVendorRow } from "./directory";
+import type { DirectoryVendorRow, ListingReach } from "./directory";
+import {
+  type AreaNamesPlace,
+  choseSomething,
+  countDetails,
+  type DetailColumns,
+  detailColumns,
+  type EventDetailsChanged,
+  resolveDetails,
+  storedDetails,
+} from "./enquiry-details";
 import type { OsnOrganiserEmailLookup } from "./osn-bridge";
 import { vendorsService } from "./vendors";
 import { type ZapChatClient, ZapChatRejected } from "./zap-bridge";
@@ -48,15 +60,19 @@ export class CoupleEmailMissing extends Data.TaggedError("CoupleEmailMissing") {
  */
 export class EmailNotDisclosed extends Data.TaggedError("EmailNotDisclosed") {}
 
+/** Details for a vendor the couple already wrote to, who keeps the enquiry as it was sent. 409 `already_enquired`. */
+export class AlreadyEnquired extends Data.TaggedError("AlreadyEnquired") {}
+
 type OpenError =
   | EnquiryError
+  | AlreadyEnquired
   | EnquiryNoReplyAddress
   | CoupleEmailUnavailable
   | CoupleEmailMissing
   | EmailNotDisclosed;
 
 /** The `vendor_enquiries` row as Drizzle returns it (timestamps are `Date`). */
-export interface EnquiryRow {
+export interface EnquiryRow extends DetailColumns {
   id: string;
   weddingId: string;
   directoryVendorId: string;
@@ -118,6 +134,8 @@ export interface EnquiryDto {
   lastMessageAt: number;
   createdAt: number;
   updatedAt: number;
+  /** What the couple chose to send with it, as it was then. Absent when they sent nothing more than words, as is each detail they left out. */
+  details?: EnquiryDetails;
 }
 
 export interface EnquiryListItem extends EnquiryDto {
@@ -152,23 +170,28 @@ type EnquiryDtoSource = Omit<
   "pendingBody" | "handoffChatId" | "emailDueAt" | "emailAttempts" | "handoffUntil"
 >;
 
-const toDto = (r: EnquiryDtoSource): EnquiryDto => ({
-  id: r.id,
-  weddingId: r.weddingId,
-  directoryVendorId: r.directoryVendorId,
-  vendorId: r.vendorId,
-  zapChatId: r.zapChatId,
-  routing: r.routing,
-  emailCarriesAddress: r.emailCarriesAddress,
-  emailed: r.emailedAt !== null,
-  emailFailed: r.emailFailedAt !== null,
-  status: r.status,
-  createdBy: r.createdBy,
-  quotedMinor: r.quotedMinor,
-  lastMessageAt: r.lastMessageAt.getTime(),
-  createdAt: r.createdAt.getTime(),
-  updatedAt: r.updatedAt.getTime(),
-});
+const toDto = (r: EnquiryDtoSource): EnquiryDto => {
+  const dto: EnquiryDto = {
+    id: r.id,
+    weddingId: r.weddingId,
+    directoryVendorId: r.directoryVendorId,
+    vendorId: r.vendorId,
+    zapChatId: r.zapChatId,
+    routing: r.routing,
+    emailCarriesAddress: r.emailCarriesAddress,
+    emailed: r.emailedAt !== null,
+    emailFailed: r.emailFailedAt !== null,
+    status: r.status,
+    createdBy: r.createdBy,
+    quotedMinor: r.quotedMinor,
+    lastMessageAt: r.lastMessageAt.getTime(),
+    createdAt: r.createdAt.getTime(),
+    updatedAt: r.updatedAt.getTime(),
+  };
+  const details = storedDetails(r);
+  if (details) dto.details = details;
+  return dto;
+};
 
 interface EnquiryServiceDeps {
   /** Zap c2b chat client, or null when the feature is disabled (missing config). */
@@ -261,16 +284,18 @@ export interface EmailOnlyEnquiry {
   readonly vendorName: string;
   readonly weddingName: string;
   readonly message: string;
+  readonly details: EnquiryDetails | undefined;
   readonly coupleEmail: string | null;
 }
 
 export const emailOnlyEnquiry = (enquiry: EmailOnlyEnquiry): SendEmailInput => {
-  const data = {
+  const data: Types.Mutable<EnquiryNewEmailOnlyData> = {
     emailOnly: true,
     vendorName: enquiry.vendorName,
     weddingName: enquiry.weddingName,
     message: enquiry.message,
-  } as const;
+  };
+  if (enquiry.details) data.details = detailRows(enquiry.details);
   return enquiry.coupleEmail === null
     ? { template: "enquiry-new", to: enquiry.to, data }
     : {
@@ -324,6 +349,7 @@ interface OpenEnquiryInput {
   directoryVendorId: string;
   category: string;
   message: string;
+  details?: EnquiryDetails | undefined;
   createdBy: string;
   listing: DirectoryVendorRow | null;
   claimUrl: string;
@@ -429,6 +455,9 @@ const vendorInboxColumns = {
   status: vendorEnquiries.status,
   createdBy: vendorEnquiries.createdBy,
   quotedMinor: vendorEnquiries.quotedMinor,
+  sharedEvents: vendorEnquiries.sharedEvents,
+  sharedArea: vendorEnquiries.sharedArea,
+  sharedGuestCount: vendorEnquiries.sharedGuestCount,
   lastMessageAt: vendorEnquiries.lastMessageAt,
   createdAt: vendorEnquiries.createdAt,
   updatedAt: vendorEnquiries.updatedAt,
@@ -684,26 +713,26 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
       return row as EnquiryRow | undefined;
     });
 
+  const couldMove = (row: EnquiryRow, claimant: string | null, now: Date): boolean =>
+    row.routing === "email" &&
+    row.status === "open" &&
+    row.zapChatId === null &&
+    !(row.emailDueAt !== null && row.emailDueAt > now) &&
+    !(claimant && !deps.zap);
+
+  const takesThreads = (gate: VendorGateAnswer): boolean =>
+    !routesByEmail(gate) && gate !== "unavailable";
+
   const reopen = (
     row: EnquiryRow,
     listing: DirectoryVendorRow,
   ): Effect.Effect<EnquiryDto, never, DbService> =>
     Effect.gen(function* () {
       const now = new Date();
-      const claimHolds = row.emailDueAt !== null && row.emailDueAt > now;
-      if (
-        row.routing !== "email" ||
-        row.status !== "open" ||
-        row.zapChatId !== null ||
-        claimHolds
-      ) {
-        return toDto(row);
-      }
       const claimant = listing.claimedByProfileId;
       const zap = deps.zap;
-      if (claimant && !zap) return toDto(row);
-      const gate = yield* vendorGate(deps.gate, listing.ownerOrgId, true);
-      if (routesByEmail(gate) || gate === "unavailable") return toDto(row);
+      if (!couldMove(row, claimant, now)) return toDto(row);
+      if (!takesThreads(yield* gateFor(listing))) return toDto(row);
 
       const db = yield* DbService;
       const flipped = yield* dbQuery(() =>
@@ -736,10 +765,14 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
       return toDto(current ?? row);
     }).pipe(Effect.withSpan("cire.enquiries.reopen"));
 
+  const refuseAsEnquired = Effect.annotateCurrentSpan("refused", "already_enquired").pipe(
+    Effect.andThen(Effect.fail(new AlreadyEnquired())),
+  );
+
   const insertUnlessStored = (
     row: EnquiryRow,
     listing: DirectoryVendorRow,
-  ): Effect.Effect<EnquiryDto | null, never, DbService> =>
+  ): Effect.Effect<EnquiryDto | null, AlreadyEnquired, DbService> =>
     Effect.gen(function* () {
       const db = yield* DbService;
       const written = yield* dbQuery(() =>
@@ -753,6 +786,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
           .all(),
       );
       if (written.length > 0) return null;
+      if (storedDetails(row)) return yield* refuseAsEnquired;
       const stored = yield* storedEnquiry(row.weddingId, row.directoryVendorId);
       if (!stored) {
         return yield* Effect.die(
@@ -806,6 +840,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
         status: "open",
         createdBy: input.createdBy,
         quotedMinor: null,
+        ...detailColumns(input.details),
         lastMessageAt: now,
         createdAt: now,
         updatedAt: now,
@@ -813,12 +848,14 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
       const stored = yield* insertUnlessStored(row, listing);
       if (stored) return stored;
       yield* Effect.sync(() => metricEnquiryRouting("email", "open"));
+      yield* countDetails(input.details);
       const sent = yield* deps.sendEmail(
         emailOnlyEnquiry({
           to,
           vendorName: listing.name,
           weddingName: input.weddingName,
           message: input.message,
+          details: input.details,
           coupleEmail,
         }),
       );
@@ -844,6 +881,36 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
 
   return {
     gateFor,
+
+    storedEnquiry,
+
+    secondSend(
+      row: EnquiryRow,
+      listing: Pick<ListingReach, "claimedByProfileId">,
+      gate: VendorGateAnswer,
+    ): "stands" | "can_move" {
+      return couldMove(row, listing.claimedByProfileId, new Date()) && takesThreads(gate)
+        ? "can_move"
+        : "stands";
+    },
+
+    checkDetails(input: {
+      readonly weddingId: string;
+      readonly listing: DirectoryVendorRow | null;
+      readonly chosen: EnquiryDetailsBody | undefined;
+    }): Effect.Effect<
+      EnquiryDetails | undefined,
+      AlreadyEnquired | AreaNamesPlace | EventDetailsChanged,
+      DbService
+    > {
+      const { weddingId, listing, chosen } = input;
+      return Effect.gen(function* () {
+        if (!listing || !chosen || !choseSomething(chosen)) return undefined;
+        if (yield* storedEnquiry(weddingId, listing.id)) return yield* refuseAsEnquired;
+        if (listing.listed !== "live") return undefined;
+        return yield* resolveDetails(weddingId, chosen);
+      }).pipe(Effect.withSpan("cire.enquiries.checkDetails"));
+    },
 
     open(input: OpenEnquiryInput): Effect.Effect<EnquiryDto, OpenError, DbService> {
       return Effect.gen(function* () {
@@ -920,6 +987,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
           status: "open",
           createdBy: input.createdBy,
           quotedMinor: null,
+          ...detailColumns(input.details),
           lastMessageAt: now,
           createdAt: now,
           updatedAt: now,
@@ -933,32 +1001,23 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
           ),
         );
 
+        yield* countDetails(input.details);
+
         const unclaimed = !claimedBy;
-        const url = threadUrl(deps.threadBaseUrl, row.id);
+        const data: Types.Mutable<EnquiryNewThreadData> = {
+          vendorName: listing.name,
+          weddingName: input.weddingName,
+          message: input.message,
+          threadUrl: threadUrl(deps.threadBaseUrl, row.id),
+          unclaimed,
+        };
+        if (unclaimed) data.claimUrl = input.claimUrl;
+        if (input.details) data.details = detailRows(input.details);
         if (listing.email) {
-          const data: Types.Mutable<EnquiryNewThreadData> = {
-            vendorName: listing.name,
-            weddingName: input.weddingName,
-            message: input.message,
-            threadUrl: url,
-            unclaimed,
-          };
-          if (unclaimed) data.claimUrl = input.claimUrl;
           yield* deps.sendEmail({ template: "enquiry-new", to: listing.email, data });
         }
         if (unclaimed && listing.leadForwardEmail) {
-          yield* deps.sendEmail({
-            template: "enquiry-new",
-            to: listing.leadForwardEmail,
-            data: {
-              vendorName: listing.name,
-              weddingName: input.weddingName,
-              message: input.message,
-              threadUrl: url,
-              unclaimed: true,
-              claimUrl: input.claimUrl,
-            },
-          });
+          yield* deps.sendEmail({ template: "enquiry-new", to: listing.leadForwardEmail, data });
         }
 
         return toDto(row);
