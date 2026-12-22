@@ -23,7 +23,7 @@ import { createEffect, createMemo, createSignal, For, onSettled, Show } from "so
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { TIMEFRAME_BUCKETS, type TimeframeBucket } from "../lib/checklist-buckets";
-import { createDeleteRefusal } from "../lib/delete-refusal";
+import { createDeleteRefusal, isGone } from "../lib/delete-refusal";
 import { ensureEventsLoaded, type EventRow, eventsAccessor } from "../lib/events-store";
 import { FIELD_BAR_CLASS } from "../lib/form-field";
 import { createHolderWrites, readerFirst } from "../lib/holder-writes";
@@ -81,7 +81,9 @@ function TaskTitle(props: { task: TaskRow }) {
       {props.task.title}
       <Show when={props.task.dueAt}>
         {" "}
-        <span class="text-text-muted text-ui-xs whitespace-nowrap">· due {props.task.dueAt}</span>
+        <span class="text-text-muted text-ui-xs">
+          · <span class="whitespace-nowrap">due {props.task.dueAt}</span>
+        </span>
       </Show>
     </span>
   );
@@ -173,10 +175,12 @@ export default function ChecklistView(props: ChecklistViewProps) {
   });
   const noteDrafts = new Map<string, Draft>();
   const edits = createRowEdits<TaskEdit>();
-  const toggleEdit = (task: TaskRow) =>
-    edits.of(task.id)
-      ? edits.close(task.id)
-      : edits.open(task.id, createRowEdit(task, { title: task.title, due: task.dueAt ?? "" }));
+  const toggleEdit = (task: TaskRow) => {
+    const open = edits.of(task.id);
+    if (!open)
+      return edits.open(task.id, createRowEdit(task, { title: task.title, due: task.dueAt ?? "" }));
+    if (!open.saving()) edits.close(task.id);
+  };
 
   const openPeople = () => {
     if (!seatsReadThisVisit) invalidateHosts(props.weddingId);
@@ -365,7 +369,7 @@ export default function ChecklistView(props: ChecklistViewProps) {
               apiUrl(weddingPath(props.weddingId, `/tasks/${encodeURIComponent(task.id)}`)),
               { method: "DELETE", keepalive },
             );
-            if (!res.ok) throw new Error(`delete ${res.status}`);
+            if (!isGone(res)) throw new Error(`delete ${res.status}`);
             edits.close(task.id);
             drop();
           } catch (err) {
@@ -586,16 +590,19 @@ export default function ChecklistView(props: ChecklistViewProps) {
                                           >
                                             <Button
                                               variant="bare"
-                                              size="lg"
+                                              size="swatch"
                                               class="group/title min-h-6 max-w-full justify-start self-start text-start whitespace-normal"
                                               aria-expanded={edits.of(id) ? "true" : "false"}
+                                              aria-disabled={
+                                                edits.of(id)?.saving() ? "true" : undefined
+                                              }
                                               data-edit-key={taskKey(id)}
                                               onClick={() => toggleEdit(task())}
                                             >
                                               <span class="min-w-0">
                                                 <span class="sr-only">Edit </span>
                                                 <TaskTitle task={task()} />{" "}
-                                                <PencilGlyph class="group-hover/title:text-gold-ink inline-block size-3" />
+                                                <PencilGlyph class="group-hover/title:text-gold-ink transition-ui-colors inline-block size-3 duration-(--dur-fast) ease-(--ease-out)" />
                                               </span>
                                             </Button>
                                           </Show>
@@ -655,7 +662,7 @@ export default function ChecklistView(props: ChecklistViewProps) {
                                               <Button
                                                 variant="bareDanger"
                                                 type="button"
-                                                aria-label="Delete task"
+                                                aria-label={`Delete ${task().title}`}
                                                 data-undo-key={taskKey(id)}
                                                 onClick={(e) => deleteTask(task(), e)}
                                               >
@@ -674,7 +681,7 @@ export default function ChecklistView(props: ChecklistViewProps) {
                                                   weddingId={props.weddingId}
                                                   edit={edit}
                                                   editKey={taskKey(id)}
-                                                  onClose={() => edits.close(id)}
+                                                  onClose={() => edits.close(id, edit)}
                                                 />
                                               </div>
                                             )}

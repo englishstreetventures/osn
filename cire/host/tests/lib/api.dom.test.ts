@@ -11,7 +11,7 @@ import {
   weddingPath,
 } from "../../src/lib/api";
 import { keepAnswers, keepCode, keptAnswers, keptCode } from "../../src/lib/removal-storage";
-import { deleteWithUndo } from "../../src/lib/undo-delete";
+import { __resetUndoDelete, deleteWithUndo } from "../../src/lib/undo-delete";
 
 describe("isAuthExpired", () => {
   it("accepts the real error", () => {
@@ -168,6 +168,7 @@ describe("signOutToLogin", () => {
     window.location.href = original;
     vi.useRealTimers();
     resetToasts();
+    __resetUndoDelete();
   });
 
   it("goes to the login page with nothing to resume and forgets any kept removal confirmation", async () => {
@@ -198,9 +199,9 @@ describe("signOutToLogin", () => {
     expect(window.location.href).toBe(`${ORIGIN}/login/`);
   });
 
-  const deleteRow = (commit: () => Promise<void>) =>
+  const deleteRow = (commit: () => Promise<void>, key = "row:1") =>
     deleteWithUndo({
-      key: "row:1",
+      key,
       message: "Deleted “Bower”",
       undoName: "Undo deleting “Bower”",
       restored: "Restored “Bower”",
@@ -238,6 +239,33 @@ describe("signOutToLogin", () => {
     setTimeout(answer, 10);
     await left;
     expect(order).toEqual(["delete sent", "delete answered", "signed out"]);
+  });
+
+  it("sends a delete pressed while it waits at once, and waits for that one too", async () => {
+    const order: string[] = [];
+    const answers: (() => void)[] = [];
+    const slow = (name: string) => async () => {
+      order.push(`${name} sent`);
+      await new Promise<void>((done) => answers.push(done));
+      order.push(`${name} answered`);
+    };
+    deleteRow(slow("first"));
+    const left = signOutToLogin(async () => {
+      order.push("signed out");
+    });
+    deleteRow(slow("second"), "row:2");
+    expect(order).toEqual(["first sent", "second sent"]);
+    answers[0]!();
+    await new Promise((done) => setTimeout(done, 10));
+    answers[1]!();
+    await left;
+    expect(order).toEqual([
+      "first sent",
+      "second sent",
+      "first answered",
+      "second answered",
+      "signed out",
+    ]);
   });
 
   it.each([

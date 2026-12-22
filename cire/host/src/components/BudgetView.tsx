@@ -35,7 +35,7 @@ import {
   revalidateBudget,
   setCachedBudget,
 } from "../lib/budget-store";
-import { createDeleteRefusal } from "../lib/delete-refusal";
+import { createDeleteRefusal, isGone } from "../lib/delete-refusal";
 import { FIELD_BAR_CLASS } from "../lib/form-field";
 import { belowSmallestUnitError, formatMinor, minorToInput, parseMinor } from "../lib/money";
 import { optionalLabel } from "../lib/optional-label";
@@ -311,7 +311,7 @@ export default function BudgetView(props: BudgetViewProps) {
               apiUrl(weddingPath(props.weddingId, `/budget/items/${encodeURIComponent(item.id)}`)),
               { method: "DELETE", keepalive },
             );
-            if (!res.ok) throw new Error(`delete ${res.status}`);
+            if (!isGone(res)) throw new Error(`delete ${res.status}`);
             drop();
           } catch (err) {
             if (isAuthExpired(err)) return redirectToLogin();

@@ -16,10 +16,10 @@ interface VendorFieldsProps {
   quote: QuoteEntry;
   /** The wedding's currency, `null` until it is read: the quote waits for it. */
   currency: string | null;
-  /** In a row: the compact box. */
+  /** In a row: the compact box, and no examples in it that could be taken for the vendor's own details. */
   compact?: boolean;
   /** A save is out: nothing can be typed. */
-  held?: boolean;
+  saving?: boolean;
   /** The email the vendor was stored with, let through whatever it is. */
   storedEmail?: string;
   /** A field that sits after the category. */
@@ -35,19 +35,20 @@ export default function VendorFields(props: VendorFieldsProps) {
           <Input
             size={props.compact ? "form-compact" : "form"}
             {...field}
-            readonly={props.held}
+            readonly={props.saving}
             value={props.words.name}
             onInput={(e) => props.onType({ name: e.currentTarget.value })}
             placeholder="Florist, photographer…"
+            autocomplete="off"
           />
         )}
       </Field>
-      <Field label="Category" class="grow sm:grow-0">
+      <Field label="Category" class="grow @lg/panel:grow-0">
         {(field) => (
           <Select
             size={props.compact ? "form-compact" : "form"}
             {...field}
-            disabled={props.held}
+            disabled={props.saving}
             value={props.words.category}
             onChange={(e) => props.onType({ category: e.currentTarget.value })}
           >
@@ -61,10 +62,11 @@ export default function VendorFields(props: VendorFieldsProps) {
           <Input
             size={props.compact ? "form-compact" : "form"}
             {...field}
-            readonly={props.held}
+            readonly={props.saving}
             value={props.words.contactName}
             onInput={(e) => props.onType({ contactName: e.currentTarget.value })}
-            placeholder="Jane Smith"
+            placeholder={props.compact ? undefined : "Jane Smith"}
+            autocomplete="off"
           />
         )}
       </Field>
@@ -75,10 +77,11 @@ export default function VendorFields(props: VendorFieldsProps) {
             {...field}
             type="email"
             data-stored={props.storedEmail}
-            readonly={props.held}
+            readonly={props.saving}
             value={props.words.email}
             onInput={(e) => props.onType({ email: e.currentTarget.value })}
-            placeholder="vendor@example.com"
+            placeholder={props.compact ? undefined : "vendor@example.com"}
+            autocomplete="off"
           />
         )}
       </Field>
@@ -88,7 +91,8 @@ export default function VendorFields(props: VendorFieldsProps) {
             size={props.compact ? "form-compact" : "form"}
             {...field}
             type="tel"
-            readonly={props.held}
+            autocomplete="off"
+            readonly={props.saving}
             value={props.words.phone}
             onInput={(e) => props.onType({ phone: e.currentTarget.value })}
           />
@@ -105,7 +109,7 @@ export default function VendorFields(props: VendorFieldsProps) {
             type="number"
             min="0"
             step="any"
-            readonly={props.held}
+            readonly={props.saving}
             value={props.quote.text()}
             onInput={(e) => props.quote.type(e.currentTarget.value)}
             disabled={props.currency === null}
@@ -118,7 +122,8 @@ export default function VendorFields(props: VendorFieldsProps) {
             size={props.compact ? "form-compact" : "form"}
             {...field}
             rows={2}
-            readonly={props.held}
+            class="field-sizing-content max-h-60"
+            readonly={props.saving}
             value={props.words.notes}
             onInput={(e) => props.onType({ notes: e.currentTarget.value })}
           />

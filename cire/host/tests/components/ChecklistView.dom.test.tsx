@@ -338,7 +338,7 @@ describe("ChecklistView — the open wedding's signals", () => {
     [
       "a delete",
       () => {
-        fireEvent.click(screen.getAllByRole("button", { name: "Delete task" })[0]!);
+        fireEvent.click(screen.getAllByRole("button", { name: /^Delete / })[0]!);
         toast.dismiss();
       },
     ],

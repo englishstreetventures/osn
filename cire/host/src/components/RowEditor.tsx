@@ -29,18 +29,19 @@ const wrongField = (form: HTMLFormElement) =>
 /**
  * A row's edit form, opened under the row by its Edit control. It stays open
  * while the save is out, and on a refusal, with the reason in it, so what was
- * typed is never lost; Save and Cancel close it and hand focus back to Edit.
+ * typed is never lost. Cancel waits for a save that is out, so a refusal always
+ * has a form to show in; Save and Cancel hand focus back to Edit.
  */
 export default function RowEditor(props: RowEditorProps) {
   let form: HTMLFormElement | undefined;
 
   const close = () => {
     const active = document.activeElement;
-    const held = !active || active === document.body || !!form?.contains(active);
+    const focusWasHere = !active || active === document.body || !!form?.contains(active);
     const { editKey } = props;
     props.onClose();
     flush();
-    if (!held) return;
+    if (!focusWasHere) return;
     document
       .querySelector<HTMLElement>(`[data-edit-key="${CSS.escape(editKey)}"]`)
       ?.focus({ preventScroll: true });
@@ -49,7 +50,6 @@ export default function RowEditor(props: RowEditorProps) {
   const submit = async (e: SubmitEvent) => {
     e.preventDefault();
     const { edit, send } = props;
-    if (edit.saving()) return;
     const wrong = form && wrongField(form);
     if (wrong) {
       haptic("reject");
@@ -90,7 +90,14 @@ export default function RowEditor(props: RowEditorProps) {
         >
           {props.edit.saving() ? "Saving…" : "Save"}
         </Button>
-        <Button variant="quiet" size="sm" onClick={close}>
+        <Button
+          variant="quiet"
+          size="sm"
+          aria-disabled={props.edit.saving() ? "true" : undefined}
+          onClick={() => {
+            if (!props.edit.saving()) close();
+          }}
+        >
           Cancel
         </Button>
       </div>

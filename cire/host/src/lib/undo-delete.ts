@@ -31,7 +31,7 @@ export interface UndoableDelete {
   restored: string;
   /** Take the row off the screen. Runs at once. */
   hide: () => void;
-  /** Put the row back as it was. Runs when Undo is pressed; nothing was sent. */
+  /** Put the row back. Runs when Undo is pressed; no DELETE was sent. */
   restore: () => void;
   /**
    * Send the delete. Runs once, when the toast has gone without Undo, or as the
@@ -50,6 +50,8 @@ interface Pending {
 const pending = new Map<string, Pending>();
 
 const sending = new Set<Promise<void>>();
+
+let signingOut = false;
 
 const [returning, setReturning] = createSharedSignal<ReadonlySet<string>>(new Set());
 
@@ -89,10 +91,13 @@ function take(entry: Pending): boolean {
   return true;
 }
 
-function settle(entry: Pending, keepalive: boolean): void {
-  if (!take(entry)) return;
-  const sent = Promise.resolve(entry.row.commit({ keepalive })).finally(() => sending.delete(sent));
+function send(row: UndoableDelete, keepalive: boolean): void {
+  const sent = Promise.resolve(row.commit({ keepalive })).finally(() => sending.delete(sent));
   sending.add(sent);
+}
+
+function settle(entry: Pending, keepalive: boolean): void {
+  if (take(entry)) send(entry.row, keepalive);
 }
 
 const toastElement = (id: string) =>
@@ -121,20 +126,32 @@ function flush(): void {
   }
 }
 
+async function allAnswered(): Promise<void> {
+  if (sending.size === 0) return;
+  await Promise.allSettled(sending);
+  return allAnswered();
+}
+
 /**
  * Send every delete still waiting on its toast, and wait until each one on its
  * way has been answered, for `atMostMs` at the longest. A delete sent after the
- * session has ended is refused, so a sign-out calls this first.
+ * session has ended is refused, so a sign-out calls this first, and one pressed
+ * from here on goes at once, with no toast to wait for.
  */
 export async function settlePendingDeletes(atMostMs: number): Promise<void> {
+  signingOut = true;
   flush();
-  if (sending.size === 0) return;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const longEnough = new Promise<void>((resolve) => {
     timer = setTimeout(resolve, atMostMs);
   });
-  await Promise.race([Promise.allSettled(sending), longEnough]);
+  await Promise.race([allAnswered(), longEnough]);
   clearTimeout(timer);
+}
+
+/** Test-only. */
+export function __resetUndoDelete(): void {
+  signingOut = false;
 }
 
 /**
@@ -154,6 +171,7 @@ export async function settlePendingDeletes(atMostMs: number): Promise<void> {
 export function deleteWithUndo(row: UndoableDelete, click?: MouseEvent): void {
   row.hide();
   haptic("commit");
+  if (signingOut) return send(row, true);
   const entry: Pending = { row, toastId: "", stop: () => {} };
   entry.toastId = toast.success(row.message, {
     duration: UNDO_MS,

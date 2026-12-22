@@ -112,6 +112,12 @@ export function vendorCount(weddingId: string): number | null {
 
 const inflight = new Map<string, Promise<boolean>>();
 
+/**
+ * A read of the list is out. It went before whatever is written now, so its
+ * answer must not replace it: write the row, then read the list again.
+ */
+export const isReadingVendors = (weddingId: string): boolean => inflight.has(weddingId);
+
 export function ensureVendorsLoaded(
   weddingId: string,
   fetcher: () => Promise<VendorRow[]>,

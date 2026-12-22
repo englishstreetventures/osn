@@ -8,10 +8,10 @@ import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
 import { Select } from "@shared/ui/ui/select";
-import { createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js";
+import { createMemo, createSignal, flush, For, onSettled, Show, untrack } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
-import { createDeleteRefusal } from "../lib/delete-refusal";
+import { createDeleteRefusal, isGone } from "../lib/delete-refusal";
 import { hideVendor, showVendor } from "../lib/deleted-vendors";
 import { markDirectoryListingLeft } from "../lib/directory-store";
 import { peekCachedEnquiries } from "../lib/enquiries-store";
@@ -33,6 +33,7 @@ import {
   ensureVendorsLoaded,
   fetchVendors,
   invalidateVendors,
+  isReadingVendors,
   peekCachedVendors,
   setCachedVendors,
   type VendorRow,
@@ -129,6 +130,11 @@ export default function VendorsView(props: VendorsViewProps) {
     if (cur) setCachedVendors(props.weddingId, fn(cur));
   };
 
+  const landVendors = (fn: (vs: VendorRow[]) => VendorRow[]) => {
+    patchVendors(fn);
+    if (isReadingVendors(props.weddingId)) void reload();
+  };
+
   const grouped = createMemo(() => {
     const rows = vendors() ?? [];
     return VENDOR_STATUSES.map((s) => ({
@@ -178,7 +184,7 @@ export default function VendorsView(props: VendorsViewProps) {
       if (res.status === 401) return redirectToLogin();
       if (!res.ok) throw new Error(`create ${res.status}`);
       const { vendor } = (await res.json()) as { vendor: VendorRow };
-      patchVendors((vs) => [...vs, vendor]);
+      landVendors((vs) => [...vs.filter((v) => v.id !== vendor.id), vendor]);
       haptic("commit");
     } catch {
       haptic("reject");
@@ -188,6 +194,8 @@ export default function VendorsView(props: VendorsViewProps) {
   };
 
   const vendorUrl = (vendorId: string) => `${vendorsUrl()}/${encodeURIComponent(vendorId)}`;
+
+  const chosenStatus = new Map<string, { status: VendorStatus }>();
 
   const patchVendor = async (
     vendorId: string,
@@ -205,7 +213,8 @@ export default function VendorsView(props: VendorsViewProps) {
       }
       if (!res.ok) return { refused: editRefusal(res.status, "vendor") };
       const { vendor: updated } = (await res.json()) as { vendor: VendorRow };
-      patchVendors((vs) => vs.map((x) => (x.id === updated.id ? updated : x)));
+      const status = chosenStatus.get(vendorId)?.status ?? updated.status;
+      landVendors((vs) => vs.map((x) => (x.id === updated.id ? { ...updated, status } : x)));
       return "saved";
     } catch (err) {
       if (!isAuthExpired(err)) return { refused: editRefusal(0, "vendor") };
@@ -214,27 +223,42 @@ export default function VendorsView(props: VendorsViewProps) {
     }
   };
 
-  const statusWrites = new Map<string, Promise<unknown>>();
+  const rowWrites = new Map<string, Promise<SaveResult>>();
+
+  const queuePatch = (
+    vendorId: string,
+    patch: VendorChanges & { status?: VendorStatus },
+  ): Promise<SaveResult> => {
+    const before = rowWrites.get(vendorId);
+    const send = () => patchVendor(vendorId, patch);
+    const turn = (before ? before.then(send) : send()).finally(() => {
+      if (rowWrites.get(vendorId) === turn) rowWrites.delete(vendorId);
+    });
+    rowWrites.set(vendorId, turn);
+    return turn;
+  };
 
   const patchStatus = async (v: VendorRow, status: VendorStatus) => {
     patchVendors((vs) => vs.map((x) => (x.id === v.id ? { ...x, status } : x)));
     haptic("commit");
-    const write = patchVendor(v.id, { status });
-    statusWrites.set(v.id, Promise.all([statusWrites.get(v.id), write]));
-    const result = await write;
+    const mine = { status };
+    chosenStatus.set(v.id, mine);
+    const result = await queuePatch(v.id, { status });
+    if (chosenStatus.get(v.id) !== mine) return;
+    chosenStatus.delete(v.id);
     if (result === "saved" || result.refused === null) return;
     refuse("Couldn't update that vendor.");
     void reload();
   };
 
-  const saveEdit = async (vendorId: string, changes: VendorChanges): Promise<SaveResult> => {
-    await statusWrites.get(vendorId);
-    return patchVendor(vendorId, changes);
-  };
-
   const toggleEdit = (v: VendorRow) => {
-    if (edits.of(v.id)) return edits.close(v.id);
-    edits.open(v.id, { ...createRowEdit(v, wordsOf(v)), quote: quoteFor(v.quotedMinor) });
+    const open = edits.of(v.id);
+    if (!open)
+      return edits.open(v.id, {
+        ...createRowEdit(v, wordsOf(v)),
+        quote: quoteFor(v.quotedMinor),
+      });
+    if (!open.saving()) edits.close(v.id);
   };
 
   const deleteVendor = (v: VendorRow, click: MouseEvent) => {
@@ -258,7 +282,7 @@ export default function VendorsView(props: VendorsViewProps) {
           try {
             const res = await authFetch(url, { method: "DELETE", keepalive });
             if (res.status === 401) return redirectToLogin();
-            if (!res.ok) throw new Error(`delete ${res.status}`);
+            if (!isGone(res)) throw new Error(`delete ${res.status}`);
             edits.close(v.id);
             markDirectoryListingLeft(weddingId, v.directoryVendorId);
           } catch (err) {
@@ -283,12 +307,18 @@ export default function VendorsView(props: VendorsViewProps) {
     setInvite(null);
   };
 
+  const listingLink = (vendorId: string) =>
+    document.querySelector<HTMLElement>(`[data-listing-key="${CSS.escape(vendorId)}"]`);
+
   const closeListing = () => {
+    const link = listingLink(listingId() ?? "");
     setListingId(null);
     setListEmail("");
     setListCategories([]);
     setInvite(null);
     setListingLoading(false);
+    flush();
+    link?.focus({ preventScroll: true });
   };
 
   const submitListing = async (e: Event, v: VendorRow) => {
@@ -335,14 +365,14 @@ export default function VendorsView(props: VendorsViewProps) {
       </Show>
 
       <Show when={props.canEdit}>
-        <form onSubmit={addVendor} class={FIELD_BAR_CLASS}>
+        <form onSubmit={addVendor} class={`${FIELD_BAR_CLASS} items-start`}>
           <VendorFields
             words={newWords()}
             onType={(change) => setNewWords((now) => ({ ...now, ...change }))}
             quote={newQuote}
             currency={props.currency}
             afterCategory={
-              <Field label="Status">
+              <Field label="Status" class="grow @lg/panel:grow-0">
                 {(field) => (
                   <Select
                     size="form"
@@ -362,6 +392,7 @@ export default function VendorsView(props: VendorsViewProps) {
             type="submit"
             variant="primary"
             size="form"
+            class="self-end"
             aria-disabled={adding() ? "true" : undefined}
           >
             {adding() ? "Adding…" : "Add vendor"}
@@ -440,6 +471,7 @@ export default function VendorsView(props: VendorsViewProps) {
                               type="button"
                               aria-label={`Edit ${v().name}`}
                               aria-expanded={edits.of(v().id) ? "true" : "false"}
+                              aria-disabled={edits.of(v().id)?.saving() ? "true" : undefined}
                               data-edit-key={vendorKey(v().id)}
                               onClick={() => toggleEdit(v())}
                             >
@@ -449,7 +481,11 @@ export default function VendorsView(props: VendorsViewProps) {
                               variant="link"
                               type="button"
                               aria-label={`List ${v().name} in directory`}
-                              onClick={() => openListing(v())}
+                              aria-expanded={listingId() === v().id ? "true" : "false"}
+                              data-listing-key={v().id}
+                              onClick={() =>
+                                listingId() === v().id ? closeListing() : openListing(v())
+                              }
                             >
                               List in directory
                             </Button>
@@ -491,8 +527,8 @@ export default function VendorsView(props: VendorsViewProps) {
                                   edit={edit}
                                   editKey={vendorKey(v().id)}
                                   currency={props.currency}
-                                  onSave={(changes) => saveEdit(edit.opened.id, changes)}
-                                  onClose={() => edits.close(edit.opened.id)}
+                                  onSave={(changes) => queuePatch(edit.opened.id, changes)}
+                                  onClose={() => edits.close(edit.opened.id, edit)}
                                 />
                               </div>
                             )}
@@ -500,69 +536,72 @@ export default function VendorsView(props: VendorsViewProps) {
                         </Reveal>
                       </Show>
 
-                      <Show when={listingId() === v().id}>
-                        <div class="border-border/60 mt-2 ml-2 flex flex-col gap-3 border-l pl-3">
-                          <Show
-                            when={invite()}
-                            fallback={
-                              <form
-                                onSubmit={(e) => submitListing(e, v())}
-                                class="flex flex-wrap items-end gap-3"
-                              >
-                                <Field label="Vendor email (for claim invite)" class="w-56">
-                                  {(field) => (
-                                    <Input
-                                      {...field}
-                                      size="form-compact"
-                                      type="email"
-                                      value={listEmail()}
-                                      onInput={(e) => setListEmail(e.currentTarget.value)}
-                                      placeholder="vendor@example.com"
-                                    />
-                                  )}
-                                </Field>
-                                <div class="flex items-end gap-2">
-                                  <Button
-                                    type="submit"
-                                    variant="primary"
-                                    size="form"
-                                    disabled={listingLoading()}
-                                  >
-                                    {listingLoading() ? "Listing…" : "List + invite"}
-                                  </Button>
-                                  <Button variant="quiet" size="form" onClick={closeListing}>
-                                    Cancel
-                                  </Button>
-                                </div>
-                              </form>
-                            }
-                          >
-                            <div class="flex flex-col gap-2">
-                              <Show
-                                when={invite()?.sent}
-                                fallback={
-                                  <Notice tone="warn" alert>
-                                    Listed, but the claim invite to {invite()?.email} did not send.
-                                  </Notice>
-                                }
-                              >
-                                <output class="text-text text-ui-sm block">
-                                  Listed! We emailed {v().name} a link to claim it at{" "}
-                                  {invite()?.email}.
-                                </output>
-                              </Show>
-                              <Button
-                                variant="quiet"
-                                size="sm"
-                                class="self-start"
-                                onClick={closeListing}
-                              >
-                                Done
-                              </Button>
-                            </div>
-                          </Show>
+                      <Reveal when={listingId() === v().id}>
+                        <div class="pt-2">
+                          <div class="border-border/60 ml-2 flex flex-col gap-3 border-l pl-3">
+                            <Show
+                              when={invite()}
+                              fallback={
+                                <form
+                                  onSubmit={(e) => submitListing(e, v())}
+                                  class="flex flex-wrap items-end gap-3"
+                                >
+                                  <Field label="Vendor email (for claim invite)" class="w-56">
+                                    {(field) => (
+                                      <Input
+                                        {...field}
+                                        size="form-compact"
+                                        type="email"
+                                        value={listEmail()}
+                                        onInput={(e) => setListEmail(e.currentTarget.value)}
+                                        placeholder="vendor@example.com"
+                                      />
+                                    )}
+                                  </Field>
+                                  <div class="flex items-end gap-2">
+                                    <Button
+                                      type="submit"
+                                      variant="primary"
+                                      size="form"
+                                      disabled={listingLoading()}
+                                    >
+                                      {listingLoading() ? "Listing…" : "List + invite"}
+                                    </Button>
+                                    <Button variant="quiet" size="form" onClick={closeListing}>
+                                      Cancel
+                                    </Button>
+                                  </div>
+                                </form>
+                              }
+                            >
+                              <div class="flex flex-col gap-2">
+                                <Show
+                                  when={invite()?.sent}
+                                  fallback={
+                                    <Notice tone="warn" alert>
+                                      Listed, but the claim invite to {invite()?.email} did not
+                                      send.
+                                    </Notice>
+                                  }
+                                >
+                                  <output class="text-text text-ui-sm block">
+                                    Listed! We emailed {v().name} a link to claim it at{" "}
+                                    {invite()?.email}.
+                                  </output>
+                                </Show>
+                                <Button
+                                  variant="quiet"
+                                  size="sm"
+                                  class="self-start"
+                                  onClick={closeListing}
+                                >
+                                  Done
+                                </Button>
+                              </div>
+                            </Show>
+                          </div>
                         </div>
-                      </Show>
+                      </Reveal>
                     </li>
                   )}
                 </For>

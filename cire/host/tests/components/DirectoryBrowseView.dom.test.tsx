@@ -140,6 +140,49 @@ describe("DirectoryBrowseView", () => {
     expect(screen.queryByLabelText("Already added to this wedding")).toBeNull();
   });
 
+  it("keeps no such read for the next visit either", async () => {
+    let answer: (res: Response) => void = () => {};
+    authFetch.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    authFetch.mockResolvedValueOnce(json({ listings: [listing()], total: 1 }));
+    const first = render(() => <DirectoryBrowseView weddingId="w1" canEdit={true} />);
+    markDirectoryListingLeft("w1", "LA");
+    answer(json({ listings: [listing({ inWedding: true })], total: 1 }));
+    await screen.findByRole("button", { name: /add to wedding/i });
+    fireEvent.change(screen.getByLabelText("Category"), { target: { value: "venue" } });
+    await waitFor(() => expect(authFetch).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getAllByText("Acme Venue")).toHaveLength(1));
+    await new Promise((resolve) => setImmediate(resolve));
+    first.unmount();
+
+    render(() => <DirectoryBrowseView weddingId="w1" canEdit={true} />);
+    expect(screen.getByRole("button", { name: /add to wedding/i })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Already added to this wedding")).toBeNull();
+  });
+
+  it("marks a listing added again after its vendor was deleted, and no other", async () => {
+    const acme = listing({ categories: ["venue"] });
+    authFetch.mockResolvedValueOnce(
+      json({
+        listings: [acme, listing({ id: "LB", name: "Bloom Florals", categories: ["florals"] })],
+        total: 2,
+      }),
+    );
+    authFetch.mockResolvedValueOnce(json({ vendor: { id: "v1" } }, 201));
+    const first = render(() => <DirectoryBrowseView weddingId="w1" canEdit={true} />);
+    await screen.findByText("Acme Venue");
+    markDirectoryListingLeft("w1", "LA");
+    fireEvent.click(screen.getAllByRole("button", { name: /add to wedding/i })[0]!);
+    expect(await screen.findByLabelText("Already added to this wedding")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /add to wedding/i })).toHaveLength(1);
+
+    authFetch.mockResolvedValueOnce(json({ listings: [acme], total: 1 }));
+    markDirectoryListingLeft("w1", "LA");
+    fireEvent.change(screen.getByLabelText("Category"), { target: { value: "venue" } });
+    await waitFor(() => expect(screen.queryByText("Bloom Florals")).toBeNull());
+    expect(screen.getByRole("button", { name: /add to wedding/i })).toBeInTheDocument();
+    first.unmount();
+  });
+
   it("caches the unfiltered page, not a category read that lands after the filters were cleared", async () => {
     let answerFlorals!: (res: Response) => void;
     authFetch.mockResolvedValueOnce(json({ listings: [listing()], total: 1 }));

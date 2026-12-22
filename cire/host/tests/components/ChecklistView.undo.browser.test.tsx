@@ -58,6 +58,7 @@ const json = (body: unknown, status = 200) =>
 
 let server: TaskRow[] = [];
 let refuse: Set<string>;
+let gone: Set<string>;
 let expired: Set<string>;
 const deleteCalls = () =>
   authFetch.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === "DELETE");
@@ -68,6 +69,7 @@ beforeEach(() => {
   __resetTasksCache();
   server = structuredClone(TASKS);
   refuse = new Set();
+  gone = new Set();
   expired = new Set();
   redirectToLogin.mockReset();
   authFetch.mockReset();
@@ -76,6 +78,7 @@ beforeEach(() => {
     if (init?.method === "DELETE" && one) {
       if (expired.has(one[1]!)) throw new AuthExpiredError();
       if (refuse.has(one[1]!)) return json({ error: "nope" }, 500);
+      if (gone.has(one[1]!)) return json({ error: "not_found" }, 404);
       server = server.filter((t) => t.id !== one[1]);
       return json({ ok: true });
     }
@@ -112,7 +115,7 @@ const titles = () =>
   );
 const rowOf = (title: string) => screen.getByRole("checkbox", { name: title }).closest("li")!;
 const deleteTask = (title: string) =>
-  userEvent.click(within(rowOf(title)).getByRole("button", { name: "Delete task" }));
+  userEvent.click(within(rowOf(title)).getByRole("button", { name: `Delete ${title}` }));
 const toastOf = (title: string) =>
   [...document.querySelectorAll<HTMLElement>(".ui-toast")].find(
     (el) => el.querySelector(".ui-toast__message")?.textContent === `Deleted “${title}”`,
@@ -181,7 +184,9 @@ describe("deleting a task", () => {
   it("takes a keyboard press of ✕ to Undo, and Undo back to the task's ✕", async () => {
     mount();
     await screen.findByText("Send the invitations");
-    within(rowOf("Send the invitations")).getByRole("button", { name: "Delete task" }).focus();
+    within(rowOf("Send the invitations"))
+      .getByRole("button", { name: "Delete Send the invitations" })
+      .focus();
 
     await userEvent.keyboard("{Enter}");
 
@@ -195,7 +200,9 @@ describe("deleting a task", () => {
     );
     await waitFor(() =>
       expect(document.activeElement).toBe(
-        within(rowOf("Send the invitations")).getByRole("button", { name: "Delete task" }),
+        within(rowOf("Send the invitations")).getByRole("button", {
+          name: "Delete Send the invitations",
+        }),
       ),
     );
     expect(deletes()).toEqual([]);
@@ -348,7 +355,7 @@ describe("the undo stack, pictured", () => {
         await screen.findByText("Send the invitations");
 
         for (const title of ["Book the venue", "Send the invitations", "Order the cake"]) {
-          fireEvent.click(within(rowOf(title)).getByRole("button", { name: "Delete task" }), {
+          fireEvent.click(within(rowOf(title)).getByRole("button", { name: `Delete ${title}` }), {
             detail: 1,
           });
         }
@@ -394,5 +401,20 @@ describe("the undo stack, pictured", () => {
         "Couldn't delete “Send the invitations”. It is back on the checklist.",
       ),
     );
+  });
+
+  it("counts a task a co-host has already deleted as deleted", async () => {
+    mount();
+    await screen.findByText("Send the invitations");
+    gone.add("b");
+
+    await deleteTask("Send the invitations");
+    toast.dismiss(toasts()[0]!.id);
+
+    await waitFor(() => expect(deletes()).toHaveLength(1));
+    await Promise.all(authFetch.mock.results.map(({ value }) => value));
+    await new Promise(requestAnimationFrame);
+    expect(screen.queryByText("Send the invitations")).toBeNull();
+    expect(screen.queryByText("Couldn't delete that task.")).toBeNull();
   });
 });

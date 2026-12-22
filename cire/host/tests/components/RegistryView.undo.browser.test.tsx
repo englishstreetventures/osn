@@ -86,6 +86,7 @@ const json = (body: unknown, status = 200) =>
 
 let server: RegistrySnapshot;
 let refuse: Set<string>;
+let gone: Set<string>;
 let expired: Set<string>;
 const deleteCalls = () =>
   authFetch.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === "DELETE");
@@ -96,6 +97,7 @@ beforeEach(() => {
   __resetRegistryCache();
   server = snapshot();
   refuse = new Set();
+  gone = new Set();
   expired = new Set();
   redirectToLogin.mockReset();
   authFetch.mockReset();
@@ -104,6 +106,7 @@ beforeEach(() => {
     if (init?.method === "DELETE" && one) {
       if (expired.has(one[1]!)) throw new AuthExpiredError();
       if (refuse.has(one[1]!)) return json({ error: "nope" }, 500);
+      if (gone.has(one[1]!)) return json({ error: "not_found" }, 404);
       server = { ...server, items: server.items.filter((gift) => gift.id !== one[1]) };
       return json({ ok: true });
     }
@@ -260,5 +263,20 @@ describe("removing a gift", () => {
         "Couldn't remove “Wine fridge”. It is back on the gift list.",
       ),
     );
+  });
+
+  it("counts a gift a co-host has already deleted as deleted", async () => {
+    mount();
+    await screen.findByText("Wine fridge");
+    gone.add("b");
+
+    await removeGift("Wine fridge");
+    toast.dismiss(toasts()[0]!.id);
+
+    await waitFor(() => expect(deletes()).toHaveLength(1));
+    await Promise.all(authFetch.mock.results.map(({ value }) => value));
+    await new Promise(requestAnimationFrame);
+    expect(screen.queryByText("Wine fridge")).toBeNull();
+    expect(screen.queryByText("Couldn't remove that gift.")).toBeNull();
   });
 });

@@ -667,7 +667,9 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   const leftWith = task(DELETED.leftWith);
 
   const undone = await flow.step("delete a task and take it back with Undo", async () => {
-    await rowOf(takenBack.title).getByRole("button", { name: "Delete task", exact: true }).click();
+    await rowOf(takenBack.title)
+      .getByRole("button", { name: `Delete ${takenBack.title}`, exact: true })
+      .click();
     await expect(rowOf(takenBack.title)).toHaveCount(0);
     await page.getByRole("button", { name: `Undo deleting “${takenBack.title}”` }).click();
     await expect(page.getByText(`Restored “${takenBack.title}”`)).toBeVisible();
@@ -678,7 +680,9 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   flow.check("undo: the task is back on the checklist", 1, undone.onPage);
 
   const ranOut = await flow.step("delete a task and let its toast run out", async () => {
-    await rowOf(runOut.title).getByRole("button", { name: "Delete task", exact: true }).click();
+    await rowOf(runOut.title)
+      .getByRole("button", { name: `Delete ${runOut.title}`, exact: true })
+      .click();
     await expect(page.getByText(`Deleted “${runOut.title}”`)).toBeVisible();
     const during = taskRows(runOut.id);
     const answered = page.waitForResponse(
@@ -694,7 +698,9 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   flow.check("toast gone: the task's row has left cire-api", 0, taskRows(runOut.id));
 
   const left = await flow.step("delete a task and leave the page at once", async () => {
-    await rowOf(leftWith.title).getByRole("button", { name: "Delete task", exact: true }).click();
+    await rowOf(leftWith.title)
+      .getByRole("button", { name: `Delete ${leftWith.title}`, exact: true })
+      .click();
     await expect(page.getByText(`Deleted “${leftWith.title}”`)).toBeVisible();
     const during = taskRows(leftWith.id);
     await page.goto("about:blank");

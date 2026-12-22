@@ -1,6 +1,6 @@
 /**
  * The small marks the run sheet and a checklist row's title, time and notes are
- * drawn with. Each is decorative: a word beside it says the same thing. Stroked in
+ * drawn with. Each is decorative: a word beside it, shown or read aloud, says the same. Stroked in
  * `currentColor`, so a mark takes the ink of the label it sits in.
  */
 

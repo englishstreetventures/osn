@@ -102,17 +102,25 @@ export function markDirectoryListingLeft(weddingId: string, listingId: string | 
 
 /**
  * A directory read is going out. Call what this returns with the listings it
- * brings: a read made after a vendor left knows of it, and of a co-host who has
- * added the listing again since, so it is believed. One that was out when the
- * vendor left is not.
+ * brings, and keep what comes back. A read made after a vendor left knows of
+ * it, and of a co-host who has added the listing again since, so it is
+ * believed. One that was out when the vendor left is not: that listing comes
+ * back as out of the wedding, so no copy of it outlives the mark.
  */
-export function beginDirectoryRead(weddingId: string): (listings: BrowseListing[]) => void {
+export function beginDirectoryRead(
+  weddingId: string,
+): (listings: BrowseListing[]) => BrowseListing[] {
   const before = untrack(left);
   return (listings) => {
     const brought = new Set(listings.map(({ id }) => placeOf(weddingId, id)));
-    const known = ([place, mark]: [string, symbol]) =>
-      brought.has(place) && before.get(place) === mark;
-    setLeft((places) => new Map([...places].filter((entry) => !known(entry))));
+    const marks = untrack(left);
+    const leftSince = (place: string) => marks.has(place) && marks.get(place) !== before.get(place);
+    setLeft(
+      (places) => new Map([...places].filter(([place]) => !brought.has(place) || leftSince(place))),
+    );
+    return listings.map((l) =>
+      l.inWedding && leftSince(placeOf(weddingId, l.id)) ? { ...l, inWedding: false } : l,
+    );
   };
 }
 

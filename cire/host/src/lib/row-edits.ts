@@ -47,15 +47,17 @@ export function createRowEdit<Row, Words extends object>(
 /**
  * The open edits of a list, by row id. Held above the list, so what is typed
  * outlives a row that is drawn again: moved to another group, deleted and
- * taken back, or gone while the list is read.
+ * taken back, or gone while the list is read. `close` given an edit closes only
+ * that one, so a newer edit of the row stays open.
  */
 export function createRowEdits<Edit>() {
   const [open, setOpen] = createSignal<ReadonlyMap<string, Edit>>(new Map());
   return {
     of: (id: string) => open().get(id),
     open: (id: string, edit: Edit) => setOpen((edits) => new Map(edits).set(id, edit)),
-    close: (id: string) =>
+    close: (id: string, edit?: Edit) =>
       setOpen((edits) => {
+        if (edit && edits.get(id) !== edit) return edits;
         const rest = new Map(edits);
         rest.delete(id);
         return rest;

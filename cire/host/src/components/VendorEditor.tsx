@@ -51,7 +51,7 @@ export default function VendorEditor(props: VendorEditorProps) {
         onType={props.edit.type}
         quote={props.edit.quote}
         currency={props.currency}
-        held={props.edit.saving()}
+        saving={props.edit.saving()}
         storedEmail={wordsOf(props.edit.opened).email}
       />
     </RowEditor>

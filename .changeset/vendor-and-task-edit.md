@@ -8,4 +8,4 @@ An owner or editor can change a vendor's name, category, contact, email, phone, 
 
 Deleting a vendor can be undone for five seconds. The toast says that any enquiry goes with the vendor, and Undo brings back both.
 
-Signing out sends any delete still waiting on its undo toast before the session ends, on every list that offers Undo. A delete the server refuses says so in a toast when the couple have moved to another screen. The vendors' privacy notice lists the notes a couple write about a vendor.
+Signing out sends any delete still waiting on its undo toast before the session ends, on every list that offers Undo. A delete the server refuses says so in a toast when the couple have moved to another screen, and a row someone else has already deleted counts as deleted. Changes to one vendor reach the server one at a time, in the order they were made. The vendors' privacy notice lists the notes a couple write about a vendor.

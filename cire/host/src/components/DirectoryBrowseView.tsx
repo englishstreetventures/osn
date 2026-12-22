@@ -144,8 +144,10 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
 
   let pageSeq = 0;
   const addedHere = new Set<string>();
-  const withAdded = (rows: BrowseListing[]) =>
-    rows.map((l) => (addedHere.has(l.id) && !l.inWedding ? { ...l, inWedding: true } : l));
+  const withAdded = (rows: BrowseListing[]) => {
+    for (const { id } of rows) if (hasLeftWedding(props.weddingId, id)) addedHere.delete(id);
+    return rows.map((l) => (addedHere.has(l.id) && !l.inWedding ? { ...l, inWedding: true } : l));
+  };
 
   const fetchPage = async (currentOffset: number, append: boolean) => {
     const seq = ++pageSeq;
@@ -163,8 +165,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
       if (!res.ok) throw new Error(`browse ${res.status}`);
       const body = (await res.json()) as { listings: BrowseListing[]; total: number };
       if (seq !== pageSeq) return;
-      landed(body.listings);
-      const data = { listings: withAdded(body.listings), total: body.total };
+      const data = { listings: landed(withAdded(body.listings)), total: body.total };
       if (append) {
         setListings((prev) => [...prev, ...data.listings]);
       } else {

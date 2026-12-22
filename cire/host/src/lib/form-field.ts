@@ -11,6 +11,8 @@ export const FIELD_BAR_CLASS = `${cardClass({ padding: "sm" })} flex-row flex-wr
 
 /**
  * The form that edits a row, under the row: its fields wrap as a bar's do, set
- * in from the row by a hairline down their start.
+ * in from the row by a hairline down their start. They line up on their labels,
+ * so a taller field, or an offer that opens under one, moves no other.
  */
-export const ROW_FORM_CLASS = "border-border/60 ml-2 flex flex-wrap items-end gap-3 border-l pl-3";
+export const ROW_FORM_CLASS =
+  "border-border/60 ml-2 flex flex-wrap items-start gap-3 border-l pl-3";

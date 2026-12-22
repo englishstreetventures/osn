@@ -93,7 +93,8 @@ focus inside pauses the clock, so a keyboard user reaches Undo and keeps it. A
 page left with one up sends its delete on `pagehide`, with `keepalive`. Signing
 out sends it first and waits for the answer, three seconds at the longest, since
 a delete sent after the session has ended is refused (`settlePendingDeletes`,
-called by `signOutToLogin`). A refused delete says so on its own screen, or in a
+called by `signOutToLogin`); one pressed during that wait goes at once, with no
+toast. A delete answered 404 counts as done, since a co-host sent theirs first. A refused delete says so on its own screen, or in a
 toast when that screen has been left (`cire/host/src/lib/delete-refusal.ts`). Undo
 puts the same row back, since nothing has left the server, hands focus to the
 restored row's ✕, and raises a second toast so the restore is announced in a

@@ -1222,8 +1222,9 @@ grows from nothing as it fades in, on `--dur-base` with `--ease-out`, so the
 rows below move down with it rather than jump; it closes at once, because it
 holds fields. Where the portal draws it: a budget line's "per head" and
 "payments (n)" panels, a message's time on a phone (§7, `MessageThread`),
-the name offered for a gift from its link (§7), and the form that edits a
-vendor or a task (§7, Changing a row in place).
+the name offered for a gift from its link (§7), the form that edits a vendor or
+a task (§7, Changing a row in place), and the form that lists a vendor in the
+directory.
 The owner chose `--dur-base` for the budget panels on 2026-11-11: one rung
 above `--dur-fast` (200ms on touch, 150ms at a desk), a little slower than the
 comparison page's fast defaults. `Reveal` opens on `--dur-base` unless its
@@ -2552,15 +2553,20 @@ own box:
   task's row has no room for one at 390px, so its title is the button, with a
   12px pencil after the last word, so the pencil wraps with the words. The button's
   name is "Edit Book the venue · due 2098-06-20", and it carries `aria-expanded`.
-  Pressing it again closes the form without saving.
+  It is a bare `Button` at `swatch`, whose 14px corner keeps the focus ring
+  clear of a title on two lines or more, and the call site adds `min-h-6` for the
+  24px target. Pressing it again closes the form without saving.
 - **The form is set in by a hairline** (`ROW_FORM_CLASS`, the gift editor's too)
   and takes `form-compact` fields, wrapping as the add bar's do. On a phone each
-  field fills the row, or shares it with one other.
+  field fills the row, or shares it with one other. Category fills its row in a
+  narrow pane (`@lg/panel`), whatever the window's width. Fields line up on their
+  labels, here and in the add bar, since Notes grows with its text.
 - **It grows open through `Reveal`**, on `--dur-base`, and closes at once (§4).
   Opening leaves the focus on the control that opened it, so no phone keyboard
   jumps up. Save and Cancel hand the focus back to that control.
 - **It stays open while the save is out**: the fields are held, and Save says
-  "Saving…". The gift editor closes first, so a refused save loses what was typed. This one
+  "Saving…". Cancel and the control that opened the form wait too, so a refusal
+  always has a form to show in. The gift editor closes first, so a refused save loses what was typed. This one
   waits, because a quote is checked against the wedding's currency before it is
   sent and a refusal must not lose what was typed. A refusal is a `Notice`
   inside the form, above Save.
@@ -2570,7 +2576,9 @@ own box:
 - **Words are not lost to the list.** A row that moves group, is deleted and
   taken back, or goes while the list is read keeps its open form
   (`lib/row-edits.ts`).
-- **Nothing is filled in.** An empty field opens empty. "Clear date" shows only
+- **Nothing is filled in.** An empty field opens empty, with no example in it: a
+  grey "Jane Smith" would read as the vendor's own contact. The add form keeps
+  its examples. "Clear date" shows only
   when there is a date, and moves the focus to the date. A quote waits, disabled, until
   the wedding's currency is known; the other fields do not.
 - **A vendor's notes sit under the row**, `text-ui-sm` in `--text-muted`, whole
@@ -2580,11 +2588,13 @@ own box:
   cannot tell, and says so: "Deleted “Bower & Bloom”. Any enquiry with them goes
   too." The enquiry leaves the inbox with the row, and Undo brings back both.
   A refused delete says so above the list, or, once My vendors has been left, in
-  a toast that names the vendor and says it is back.
+  a toast that names the vendor and says it is back. On all four lists a row a
+  co-host has already deleted counts as deleted, and nothing is said.
 
 `row-editor.browser.test.tsx` holds the forms inside their row at 320, 390,
 768, 1024 and 1280px in both ramps, a task with nothing filled in to one line
-at 390px, and a date half typed; its pictures go to
+at 390px, a date half typed, Category in a narrow pane, and a wrapped title's
+focus ring; its pictures go to
 `e2e-artifacts/cire-host/row-editor/`.
 
 ### The whole wedding as one download: Settings → Export

@@ -76,11 +76,11 @@ const mountTasks = (tasks: TaskRow[]) => {
     </div>
   ));
 };
-const mountVendors = (vendors: VendorRow[]) => {
+const mountVendors = (vendors: VendorRow[], width?: string) => {
   setCachedVendors("wed_1", vendors);
   render(() => (
     <>
-      <div style={{ padding: "16px" }}>
+      <div class="@container/panel" style={{ padding: "16px", width }}>
         <VendorsView weddingId="wed_1" currency="AUD" canEdit={true} />
       </div>
       <Toaster position="bottom-right" topLayer />
@@ -186,10 +186,36 @@ describe("a row being edited", () => {
     mountTasks([{ ...TASK, title: "Order the cake", dueAt: null }]);
     await document.fonts.ready;
     const title = screen.getByRole("button", { name: "Edit Order the cake" });
-    const remove = screen.getByRole("button", { name: "Delete task" });
+    const remove = screen.getByRole("button", { name: "Delete Order the cake" });
     expect(remove.getBoundingClientRect().top).toBeLessThan(title.getBoundingClientRect().bottom);
     expect(title.getBoundingClientRect().height).toBeLessThan(30);
     expect(title.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+  });
+});
+
+describe("a vendor's form in a narrow pane of a wide window", () => {
+  it("fills the row with a Category that stands alone on it", async () => {
+    await page.viewport(1280, 1500);
+    mountVendors([VENDOR], "340px");
+    const form = await openForm();
+    const box = (label: string) => within(form).getByLabelText(label).getBoundingClientRect();
+    expect(box("Category").top).toBeGreaterThan(box("Vendor name").top);
+    expect(box("Category").width).toBeCloseTo(box("Vendor name").width, 0);
+  });
+});
+
+describe("a task title that wraps", () => {
+  it("keeps its words inside the corners of its focus ring", async () => {
+    await page.viewport(390, 844);
+    mountTasks([{ ...TASK, title: "Book the venue and the marquee for the garden" }]);
+    await document.fonts.ready;
+    const title = screen.getByRole("button", { name: /^Edit / });
+    title.focus();
+    await userEvent.keyboard("{Shift}");
+    const line = parseFloat(getComputedStyle(title).lineHeight);
+    expect(title.getBoundingClientRect().height).toBeGreaterThan(line * 2);
+    expect(parseFloat(getComputedStyle(title).borderTopLeftRadius)).toBeLessThan(line);
+    await page.screenshot({ path: `${SHOTS}/task-title-focus-390.png` });
   });
 });
 
