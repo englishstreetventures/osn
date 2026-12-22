@@ -114,6 +114,7 @@ test("T9: CireAi cannot approve a product, make a loan or read a wallet id, and 
       await s.cire.call("forgetGroup", { group: "group_a" }),
     ];
     expect(JSON.stringify(toCire)).not.toContain("wallet");
+    expect(await s.ai.fetchStatus("/")).toBe(404);
   }));
 
 test("T15: a purchase notice adds once, a wallet has one credits fund, and a refund larger than what is left leaves other funds paying", () =>
@@ -226,6 +227,7 @@ test("T10: deleting a wedding removes its included AI and loans and clears its i
     expect(await s.columnsHolding("group_a")).not.toEqual([]);
     expect(await s.cire.call("forgetGroup", { group: "group_a" })).toEqual(OK);
     expect(await s.columnsHolding("group_a")).toEqual([]);
+    expect(await s.columnsHolding("profile_early")).toEqual([]);
     answerTheCall();
     expect(await running).toMatchObject({ ok: true, paidBy: "included" });
 
@@ -270,6 +272,15 @@ test("T10: deleting a profile ends its permissions, removes its free use for goo
     expect(await s.provider.arrived(2), "a call reached the provider").toBe(true);
     expect(await s.account.call("forgetProfile", { profile: "profile_gone" })).toEqual(OK);
     expect(await s.columnsHolding("profile_gone")).toEqual([]);
+    expect(
+      (await s.rows("permissions"))
+        .filter(({ wallet_id }) => wallet_id === "wallet_a")
+        .map(({ profile_id, group_id }) => [profile_id, group_id]),
+    ).toEqual([
+      [null, null],
+      [null, null],
+      [null, null],
+    ]);
     answerTheCall();
     expect(await running).toMatchObject({ ok: true, paidBy: "included" });
 

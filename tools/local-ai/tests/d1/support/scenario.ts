@@ -136,7 +136,7 @@ async function dump(ai: LocalAi, table: Table): Promise<readonly Row[]> {
 
 async function columnsHolding(ai: LocalAi, text: string): Promise<readonly string[]> {
   const { results: tables } = await ai.db
-    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '%cf_%'")
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB '_cf_*'")
     .all<{ name: string }>();
   const found = new Set<string>();
   for (const { name } of tables) {
@@ -194,9 +194,9 @@ async function rowsForRecord(ai: LocalAi) {
 }
 
 /**
- * Runs `body` against a Worker and a database of its own, then writes the
- * case's answers, rows and provider requests to the results file and stops
- * the Worker, whether or not the case passed.
+ * Runs `body` against a Worker and a database of its own, then writes whether
+ * the case passed, its answers, its rows and its provider requests to the
+ * results file and stops the Worker.
  */
 export async function scenario(
   name: string,
@@ -208,6 +208,7 @@ export async function scenario(
   const steps: { step: string; value: unknown }[] = [];
   const refusals: string[] = [];
   let calls = 0;
+  let passed = false;
 
   const record = async <Answer>(step: string, answer: Promise<Answer>): Promise<Answer> => {
     const slot: { step: string; value: unknown } = { step, value: "<no answer>" };
@@ -313,6 +314,7 @@ export async function scenario(
   try {
     await body(s);
     if (refusals.length > 0) throw new Error(setUp());
+    passed = true;
   } catch (error) {
     if (refusals.length > 0 && error instanceof Error && !error.message.includes(setUp())) {
       error.message = `${error.message}\n\n${setUp()}`;
@@ -321,6 +323,7 @@ export async function scenario(
   } finally {
     try {
       writeResult(name, {
+        passed,
         steps,
         rows: await rowsForRecord(ai),
         requests: ai.provider.requests.map(({ url, body: sent }) => ({

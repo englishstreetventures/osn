@@ -1,6 +1,6 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 
-import type { SpanAttribute, SpanName } from "@musubi/ai/contract";
+import type { SpanAttribute, SpanName, SpanOutcome } from "@musubi/ai/contract";
 
 import { captureSpans } from "./support/capture-spans";
 import { runHere } from "./support/in-process";
@@ -10,6 +10,19 @@ setDefaultTimeout(120_000);
 
 const NAMES: readonly SpanName[] = ["musubi_ai.hold", "musubi_ai.provider", "musubi_ai.settle"];
 const NAMED: readonly SpanAttribute[] = ["feature", "model", "outcome", "product"];
+const OUTCOMES: readonly string[] = Object.keys({
+  open: true,
+  ok: true,
+  no_payer: true,
+  limit_reached: true,
+  too_large: true,
+  rate_limited: true,
+  ai_off: true,
+  duplicate: true,
+  declined: true,
+  unavailable: true,
+  bad_request: true,
+} satisfies Record<SpanOutcome, true>);
 const ATTRIBUTES: ReadonlySet<string> = new Set(["error.type", ...NAMED]);
 
 test("T8: the spans of a call name its product, feature, model and outcome, and hold no id, prompt or answer", () =>
@@ -68,7 +81,14 @@ test("T8: the spans of a call name its product, feature, model and outcome, and 
     expect(valuesOf("product")).toEqual(["cire"]);
     expect(valuesOf("feature")).toEqual(["probe"]);
     expect(valuesOf("model")).toEqual(["claude-haiku-5-5"]);
-    expect(valuesOf("outcome")).toEqual(["declined", "ok", "unavailable"]);
+    expect(valuesOf("outcome").filter((held) => !OUTCOMES.includes(String(held)))).toEqual([]);
+    const settled = [answered, failed, declined].map((spans) =>
+      spans
+        .filter(({ name }) => name === "musubi_ai.settle")
+        .map(({ attributes }) => attributes.outcome),
+    );
+    expect(settled).toEqual([["ok"], ["unavailable"], ["declined"]]);
+    expect(s.provider.refused).toEqual([]);
 
     const rows = await s.rows("calls");
     expect(rows).toHaveLength(3);

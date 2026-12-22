@@ -49,6 +49,9 @@ test("T7: a provider failure releases the hold, and a call whose cost is never l
   scenario(
     "T7",
     async (s) => {
+      const intoTheDay = now() % DAY;
+      if (intoTheDay > DAY - MINUTE) await Bun.sleep(DAY - intoTheDay + 100);
+
       const H = s.hold;
       const aNewDay = () => s.execute("UPDATE day_spend SET day = day - 10");
       const kept = (counted: number) => ({
@@ -77,9 +80,13 @@ test("T7: a provider failure releases the hold, and a call whose cost is never l
 
       s.provider.next({ kind: "hang" });
       s.provider.next({ kind: "hang" });
+      const hungFrom = performance.now();
       expect(
         await Promise.all([s.run({ callId: "call_late_1" }), s.run({ callId: "call_late_2" })]),
       ).toEqual([refused("unavailable"), refused("unavailable")]);
+      const hung = performance.now() - hungFrom;
+      expect(hung).toBeGreaterThanOrEqual(24_000);
+      expect(hung).toBeLessThan(30_000);
       expect(s.provider.requests).toHaveLength(3);
       await unpaid("call_late_1");
       await unpaid("call_late_2");
@@ -88,6 +95,7 @@ test("T7: a provider failure releases the hold, and a call whose cost is never l
       expect(await s.run({ callId: "call_no_payer", group: "group_none" })).toEqual(
         refused("ai_off"),
       );
+      expect(await s.run({ callId: "call_late_1" })).toEqual(refused("duplicate"));
 
       await aNewDay();
       s.provider.next({ kind: "unreadable" });
@@ -128,6 +136,7 @@ for (const tier of ["local", "dev"]) {
           {
             kind: "answer",
             text: JSON.stringify({ reply: `${MARKERS.answer} hello` }),
+            thinking: false,
             usage: USAGE,
           },
           {
@@ -346,6 +355,12 @@ test("T16: with the flag off, a limit missing or malformed, or no key, every cal
   scenario("T16 off", async (s) => {
     await givenIncluded(s, 100_000, false);
     expect(await s.account.call("health")).toEqual({ ok: true, on: true, keyed: true });
+    await s.execute("ALTER TABLE wallets RENAME TO wallets_away");
+    try {
+      expect(await s.account.call("health")).toEqual(refused("unavailable"));
+    } finally {
+      await s.execute("ALTER TABLE wallets_away RENAME TO wallets");
+    }
 
     const answers: unknown[] = [];
     for (const variables of OFF) {
@@ -431,6 +446,7 @@ test("T16: input over the size limit, an unknown feature and a malformed call ar
 
     await s.ai.restart(DEFAULTS);
     expect(await s.runAnswered(good)).toEqual(INCLUDED);
+    expect(await s.runAnswered({ input: { text: "a".repeat(1_000) } })).toEqual(INCLUDED);
   }));
 
 test("T16: a profile's 21st call in a minute is refused with rate_limited, and another profile's is not", () =>

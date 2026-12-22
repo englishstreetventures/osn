@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { REPO_ROOT } from "../../../src/bundle";
@@ -46,16 +46,18 @@ function scrub(value: unknown): unknown {
 
 const caseNumber = (name: string) => Number.parseInt(name.slice(1), 10);
 
+rmSync(FILE, { force: true });
+const written = new Map<string, unknown>();
+
 /**
  * Writes one case's record into `e2e-artifacts/musubi-ai/results.json` under
  * its name, with ids replaced by their order of appearance and times left
- * out, so two runs write the same bytes.
+ * out, so two runs write the same bytes. The file holds the cases of this run
+ * alone, so none that was renamed or removed stays in it.
  */
 export function writeResult(name: string, record: unknown): void {
-  const held = existsSync(FILE)
-    ? (JSON.parse(readFileSync(FILE, "utf8")) as Record<string, unknown>)
-    : {};
-  const all = Object.entries({ ...held, [name]: scrub(record) }).toSorted(
+  written.set(name, scrub(record));
+  const all = [...written].toSorted(
     ([a], [b]) => caseNumber(a) - caseNumber(b) || (a < b ? -1 : 1),
   );
   mkdirSync(DIR, { recursive: true });

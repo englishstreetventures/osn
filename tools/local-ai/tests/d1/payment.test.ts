@@ -1,7 +1,7 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 
 import { runHere } from "./support/in-process";
-import { measuredD1 } from "./support/measured-d1";
+import { batchesOf, measuredD1 } from "./support/measured-d1";
 import {
   ANSWER,
   answered,
@@ -10,6 +10,7 @@ import {
   errorOf,
   HOUR,
   LARGEST,
+  MINUTE,
   monthStart,
   NO_MONEY,
   now,
@@ -21,6 +22,15 @@ import {
 
 setDefaultTimeout(120_000);
 
+interface SentBody {
+  readonly system: unknown;
+  readonly messages: unknown;
+  readonly output_config: { readonly format: { readonly schema: unknown } };
+}
+
+const bytesOf = (parts: readonly unknown[]) =>
+  parts.reduce<number>((all, part) => all + Buffer.byteLength(JSON.stringify(part) ?? ""), 0);
+
 test("T1: a paid call is answered and charged its real cost", () =>
   scenario("T1", async (s) => {
     await s.givenWallet({
@@ -30,7 +40,8 @@ test("T1: a paid call is answered and charged its real cost", () =>
       credits: 10_000,
     });
 
-    expect(await s.runAnswered({ callId: "call_1" })).toEqual(answered("own"));
+    const text = `${TEXT} ${"€".repeat(300)}`;
+    expect(await s.runAnswered({ callId: "call_1", input: { text } })).toEqual(answered("own"));
 
     const row = await s.callRow("call_1");
     expect(row).toMatchObject({
@@ -47,8 +58,6 @@ test("T1: a paid call is answered and charged its real cost", () =>
       output_tokens: USAGE.output,
       outcome: "ok",
     });
-    const leastHeld = Math.ceil((TEXT.length + 2_000) * 0.1 + 1_024 * 0.5);
-    expect(row.held).toBeGreaterThanOrEqual(leastHeld);
     expect(row.held).toBeLessThanOrEqual(LARGEST);
 
     expect(await s.totals()).toEqual({ spent: COST, freeSpent: 0, freeUse: {} });
@@ -65,12 +74,16 @@ test("T1: a paid call is answered and charged its real cost", () =>
     expect(s.provider.refused).toEqual([]);
     expect(s.provider.requests).toHaveLength(1);
     const [request] = s.provider.requests;
-    expect(JSON.parse(request?.body ?? "{}")).toMatchObject({
+    const body = JSON.parse(request?.body ?? "{}") as SentBody;
+    expect(body).toMatchObject({
       model: "claude-haiku-5-5",
       max_tokens: 1_024,
       output_config: { effort: "low", format: { type: "json_schema" } },
     });
-    expect(request?.body).toContain(TEXT);
+    expect(request?.body).toContain(text);
+    const bytes = bytesOf([body.system, body.messages, body.output_config.format.schema]);
+    const leastHeld = Math.ceil((bytes + 2_000 + 5 * 1_024) / 10);
+    expect(row.held).toBeGreaterThanOrEqual(leastHeld);
     const sent = JSON.stringify(request);
     const ids = ["wallet_a", "profile_a", "group_a", "call_1", row.fund_id, row.permission_id];
     expect(ids.filter((id) => sent.includes(String(id)))).toEqual([]);
@@ -227,9 +240,7 @@ test("T3: a hold binds fewer than 100 parameters, and unrelated calls, funds and
         db,
       );
       expect(answer).toEqual(answered("own"));
-      const holds = batches.filter((batch) =>
-        batch.some(({ sql }) => /insert\s+into\s+["`]?calls\b/i.test(sql)),
-      );
+      const holds = batchesOf(batches, "hold");
       expect(holds).toHaveLength(1);
       const [hold = []] = holds;
       expect(Math.max(...hold.map(({ parameters }) => parameters))).toBeLessThan(100);
@@ -252,6 +263,25 @@ test("T3: a hold binds fewer than 100 parameters, and unrelated calls, funds and
     const { fund_id: fund } = await s.callRow("call_alone");
     await s.execute(SEEDED_CALLS(10_000), "old_", String(fund), monthStart() - 40 * DAY);
     s.note("rows a hold reads on a fund that paid 10,000 old calls", await holdReads("call_old"));
+    expect(s.provider.refused).toEqual([]);
+  }));
+
+test("T4: who pays is priced at the feature's largest input", () =>
+  scenario("T4 largest", async (s) => {
+    const whoPaysWith = async (amount: number) => {
+      await s.given(
+        `included AI of ${amount}`,
+        s.cire.call("setIncluded", { group: "group_a", amount, owner: "profile_a", free: false }),
+      );
+      return s.cire.call("whoPays", {
+        profile: "profile_a",
+        group: "group_a",
+        feature: "probe",
+        asked: true,
+      });
+    };
+    expect(await whoPaysWith(LARGEST - 1)).toEqual(refused("limit_reached"));
+    expect(await whoPaysWith(LARGEST)).toEqual({ ok: true, paidBy: "included" });
   }));
 
 test("T4: included AI pays first, then the person's own, then a loan, and within each the plan before the credits", () =>
@@ -367,6 +397,11 @@ test("T5: a loan stops at its monthly limit, pays again in a new month, and stop
     for (const call of ["call_1", "call_2"]) await s.backdate(call, monthStart());
     expect(await s.run({ callId: "call_4" })).toEqual(refused("limit_reached"));
     for (const call of ["call_1", "call_2"]) await s.backdate(call, monthStart() - 1);
+    expect(await s.account.call("usage", { wallet: "wallet_lender" })).toMatchObject({
+      ok: true,
+      funds: [{ kind: "credits", left: 100_000 - 2 * COST }],
+      permissions: [{ id, used: 0 }],
+    });
     expect(await s.runAnswered({ callId: "call_5" })).toEqual(answered("shared"));
 
     const answerTheCall = s.provider.nextWhenTold(ANSWER);
@@ -416,10 +451,70 @@ test("T5: cire ends one lender's loans to a group when they leave it, or every l
       newer,
     ]);
 
+    await s.execute("UPDATE permissions SET ended_at = ? WHERE id = ?", now() - MINUTE, older);
+    const before = await s.rows("permissions");
     expect(await s.cire.call("endLoans", { group: "group_a" })).toEqual({ ok: true });
+    expect(await s.rows("permissions")).toEqual(
+      before.map((row) =>
+        row.id === newer ? Object.assign({}, row, { ended_at: expect.any(Number) }) : row,
+      ),
+    );
     expect(NO_MONEY).toContain(errorOf(await s.run({ callId: "call_3" })));
     expect(await s.runAnswered({ callId: "call_4", group: "group_b" })).toEqual(answered("shared"));
     expect((await s.callRow("call_4")).permission_id).toBe(elsewhere);
+  }));
+
+test("T5: a lender sees the last 100 calls, newest first", () =>
+  scenario("T5 usage", async (s) => {
+    const permission = await s.givenLoan({
+      wallet: "wallet_lender",
+      profile: "profile_lender",
+      group: "group_a",
+    });
+    const fund = await s.givenCredits("wallet_lender", 100_000, "credits");
+    const start = now() - HOUR;
+    await s.execute(
+      `INSERT INTO calls (product, call_id, attempt, paid_by, feature, model, profile_id, group_id, fund_id, permission_id, free, held, charged, input_tokens, output_tokens, outcome, created_at)
+       ${SERIES(120)}
+       SELECT 'cire', 'seeded_' || i, 'seeded', 'shared', 'probe', 'claude-haiku-5-5', 'profile_a', 'group_a', ?, ?, 0, 700, 1 + (i * 37) % 120, 10, 1, 'ok', ? + 1000 * (1 + (i * 37) % 120) FROM series`,
+      fund,
+      permission,
+      start,
+    );
+    const usage = await s.ai.account.call("usage", { wallet: "wallet_lender" });
+    const seen = usage.ok ? usage.calls.map(({ charged, at }) => [charged, at - start]) : [];
+    s.note("the charges of the calls a lender sees", seen);
+    expect(seen).toEqual(
+      Array.from({ length: 100 }, (_, index) => [120 - index, 1_000 * (120 - index)]),
+    );
+  }));
+
+test("T6: a call answered after midnight corrects the day it began on", () =>
+  scenario("T6 midnight", async (s) => {
+    await s.given(
+      "free included AI",
+      s.cire.call("setIncluded", {
+        group: "group_a",
+        amount: 100_000,
+        owner: "profile_owner",
+        free: true,
+      }),
+    );
+    const answerTheCall = s.provider.nextWhenTold(ANSWER);
+    const running = s.run({ callId: "call_1" });
+    expect(await s.provider.arrived(1), "the call reached the provider").toBe(true);
+
+    const began = Number((await s.callRow("call_1")).created_at);
+    const day = Math.floor(began / DAY);
+    await s.backdate("call_1", began - DAY);
+    await s.execute("UPDATE day_spend SET day = day - 1");
+    await s.execute("INSERT INTO day_spend (day, spent, free_spent) VALUES (?, 5000, 3000)", day);
+    answerTheCall();
+    expect(await running).toEqual(answered("included"));
+    expect(await s.rows("day_spend")).toEqual([
+      { day: day - 1, spent: COST, free_spent: COST },
+      { day, spent: 5_000, free_spent: 3_000 },
+    ]);
   }));
 
 test("T6: a repeated callId is not charged twice, and a hold settles once", () =>

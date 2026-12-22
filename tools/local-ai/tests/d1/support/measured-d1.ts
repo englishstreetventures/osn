@@ -1,11 +1,36 @@
 import type { D1Handle } from "../../../src/runner";
 
-/** One statement of a batch: its text, how many parameters it bound, and the rows D1 read for it. */
+/**
+ * One statement of a batch: its text, how many parameters it bound, and the
+ * rows D1 read for it, or `NaN` when its batch threw.
+ */
 export interface MeasuredStatement {
   readonly sql: string;
   readonly parameters: number;
   readonly rowsRead: number;
 }
+
+/** The two batches a call sends: the one that inserts its row, and the one that closes it. */
+export type BatchKind = "hold" | "settle";
+
+/** Which batches throw, `before` they reach the database or `after` it has written them, and how many. */
+export interface Fault {
+  readonly on: BatchKind;
+  readonly when: "before" | "after";
+  readonly times: number;
+}
+
+const WRITES = {
+  hold: /\binsert\s+into\s+["`]?calls\b/i,
+  settle: /\bupdate\s+["`]?calls\b/i,
+} satisfies Record<BatchKind, RegExp>;
+
+/** The batches of one kind, in the order they were sent. */
+export const batchesOf = (
+  batches: readonly (readonly MeasuredStatement[])[],
+  kind: BatchKind,
+): readonly (readonly MeasuredStatement[])[] =>
+  batches.filter((batch) => batch.some(({ sql }) => WRITES[kind].test(sql)));
 
 type Statement = ReturnType<D1Handle["prepare"]>;
 
@@ -15,13 +40,18 @@ interface Known {
   readonly parameters: number;
 }
 
+const textOf = (batch: readonly MeasuredStatement[]) => batch.map(({ sql }) => sql).join("\n");
+
 const member = (target: object, name: string | symbol): unknown => {
   const value: unknown = Reflect.get(target, name);
   return typeof value === "function" ? value.bind(target) : value;
 };
 
-/** `db`, with every batch sent through it measured into `batches`. */
-export function measuredD1(db: D1Handle): {
+/** `db`, with every batch sent through it measured into `batches`, those that `fault` makes throw included. */
+export function measuredD1(
+  db: D1Handle,
+  fault?: Fault,
+): {
   readonly db: D1Handle;
   readonly batches: readonly (readonly MeasuredStatement[])[];
 } {
@@ -39,20 +69,28 @@ export function measuredD1(db: D1Handle): {
     return wrapped;
   };
 
+  const lost = (sent: readonly MeasuredStatement[], when: Fault["when"]) => {
+    if (fault === undefined || fault.when !== when || !WRITES[fault.on].test(textOf(sent))) return;
+    if (batchesOf(batches, fault.on).length > fault.times) return;
+    throw new Error("D1_ERROR: Network connection lost.");
+  };
+
   const batch = async (statements: Statement[]) => {
     const sent = statements.map((statement) => {
       const entry = known.get(statement);
       if (entry === undefined) throw new Error("a statement this handle did not prepare");
       return entry;
     });
+    const measured = sent.map(({ sql, parameters }) => ({ sql, parameters, rowsRead: Number.NaN }));
+    const place = batches.push(measured) - 1;
+    lost(measured, "before");
     const results = await db.batch(sent.map((entry) => entry.statement));
-    batches.push(
-      sent.map(({ sql, parameters }, index) => ({
-        sql,
-        parameters,
-        rowsRead: results[index]?.meta.rows_read ?? Number.NaN,
-      })),
-    );
+    lost(measured, "after");
+    batches[place] = measured.map(({ sql, parameters }, index) => ({
+      sql,
+      parameters,
+      rowsRead: results[index]?.meta.rows_read ?? Number.NaN,
+    }));
     return results;
   };
 
