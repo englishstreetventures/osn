@@ -26,11 +26,12 @@ than assuming either, and name both in your sentence.
 
 | Definition | Give it |
 |---|---|
-| `implementer` | Anything that designs something. New behaviour, a schema change, a major version bump, auth or session work, a bug whose cause is unknown. The default. |
-| `designer` | UI work that needs a design decision: a new page or component, a layout, a redesign, a token the design system does not have yet. It loads the `design-system` skill, which maps each surface to its `DESIGN.md` and says which design skill fits. UI logic with no visual change stays with `implementer`. |
+| `implementer` | Novel design, cross-package contracts, schema migrations with new invariants, major version bumps, auth/session/token/crypto work, or a bug whose cause is unknown. The default when the rubric does not settle the tier. |
+| `designer` | UI work that needs a design decision: a new page or component, a layout, a redesign, a token the design system does not have yet. It loads the `design-system` skill, which maps each surface to its `DESIGN.md` and says which design skill fits. UI logic with no visual change stays with `implementer` (or `mechanic` when it mirrors an existing pattern). |
 | `design-mechanic` | A small visual change the surface's `DESIGN.md` already settles: a token swap, spacing or a type step on the existing scale, a missing dark-mode value, a variant that already exists. Same `design-system` skill; hands back anything that needs a choice. |
-| `mechanic` | Work whose answer is fixed before it starts: patch and minor dependency sweeps, renames, changesets, a known pattern applied across files, and skill-text, docs or test-only edits whose issue already states the change. |
-| `reviewer` | Reviewing a branch or a pull request through one lens — `review-tests`, `review-security`, `review-performance`, `review-state`, `review-design`, `review-docs`, or a whole branch against its plan — or, on `prep-pr`'s light tier, several in one pass. Reports findings; fixes nothing. Reviewing *and fixing* an open pull request is whole-task work: `implementer`, or `designer` when the pull request changes how a screen looks. A design audit is a review: name the `review-design` skill in the brief, with `--full <surface path>` for a whole surface; it finds the surface's `DESIGN.md` through the `design-system` skill's map. `reviewer` has no `WebFetch`, so `web-design-guidelines` is not for it, and fetching its rules another way is not either. |
+| `mechanic` | Non-visual work on Sonnet (`high` effort): all `complexity: 1–2` tasks by default (patch and minor dependency sweeps, renames, changesets, known-cause fixes, skill-text, docs or test edits) and `complexity: 3` single-package tasks that follow an existing repository pattern (a route, test, script, or helper mirroring a reference implementation). Hands back novel architecture, unknown causes, auth/security design, or major bumps to `implementer`. |
+| `reviewer` | Full-tier reviews (`complexity > 3`, unrated, or security-sensitive diffs) through one lens — `review-tests`, `review-security` (`xhigh`), `review-performance`, `review-state`, `review-design`, `review-docs`, or a whole branch against its plan. Reports findings; fixes nothing. Reviewing *and fixing* an open pull request is whole-task work: `implementer`, or `designer` when the pull request changes how a screen looks. A design audit is a review: name the `review-design` skill in the brief, with `--full <surface path>` for a whole surface; it finds the surface's `DESIGN.md` through the `design-system` skill's map. `reviewer` has no `WebFetch`, so `web-design-guidelines` is not for it, and fetching its rules another way is not either. |
+| `reviewer-light` | Light-tier combined reviews (`prep-pr` Step 4 when `complexity <= 3` and non-security), `trivial-tests`, and `review-docs` on Sonnet (`high` effort). Same read-only rules and `tools:` as `reviewer`; flags any diff that warrants escalation to `reviewer`. |
 | `explorer` | Read-only orientation. Returns `file:line`, proposes nothing. |
 | `shepherd` | Reading a pull request's red CI and returning the decisive line, or polling it to a terminal state. |
 | `attacker` | Attacking a plan, cold, in a fresh context. |
@@ -40,8 +41,8 @@ before work started, which is exactly why it is worth something:
 
 | Declared | Usually |
 |---|---|
-| 1–2 | `mechanic`, unless the cause is unknown or a version bump crosses a major |
-| 3 | `implementer` |
+| 1–2 | `mechanic` by default, unless the cause is unknown, it touches auth/sessions/crypto, or a version bump crosses a major |
+| 3 | `mechanic` when single-package and following an existing repository pattern (route, test, script, known-cause fix); `implementer` when novel design, unknown cause, or auth/security |
 | 5–8 | `implementer`, and consider splitting the task before dispatching at all |
 
 A task that changes how a screen looks goes to one of the two design agents at
@@ -169,7 +170,7 @@ other dispatch sites are fixed by role and name their definition directly:
 | `orchestrate` Step 1 | `explorer` |
 | `orchestrate` Step 5 rebases and check-failure fixes | `implementer` |
 | `orchestrate` Step 5 reading a red check | `shepherd` |
-| `prep-pr` Steps 4 and 6 | `reviewer` |
+| `prep-pr` Steps 4 and 6 | `reviewer-light` (light tier, `trivial-tests`, `review-docs`), `reviewer` (full tier) |
 | `review-pr` reviews | `reviewer` |
 | `stress-plan` Step 2 | `attacker` |
 | `new-feat` Step 2 | the built-in `Plan` agent |

@@ -275,7 +275,7 @@ Dispatch **one** subagent that owns the task. Give it the task, the Step 1 point
 
 **Which one: apply the `pick-agent` skill to every hand-off and every re-dispatch of it**, and write its answer on the task's `agent:` line before sending. Load it once per run, and again after a compaction; its text does not change between dispatches. Its §The rubric table and its complexity table decide — `implementer` for anything that designs something, `designer` or `design-mechanic` for work that changes how a screen looks, `mechanic` for work whose answer is fixed before it starts — and it says why a `complexity:unconfirmed` rating counts for nothing. Three cases decide most hand-offs:
 
-- A skill-text, docs or test-only task whose issue already states the change — the wording, the test — goes to `mechanic`, once Step 1's third check has passed: a `mechanic` applies the issue's words exactly, so they must be the owner's.
+- A `complexity: 1–2` non-visual task (by default, unless unknown cause, auth/security, or major bump), or a `complexity: 3` single-package task following an existing repository pattern (including skill-text, docs or test edits whose issue states the change once Step 1's third check has passed), goes to `mechanic` (Sonnet, `high`).
 - Reviewing and fixing an open pull request is whole-task work and goes to `implementer`, or to `designer` when the pull request changes how a screen looks. A review that fixes nothing goes to `reviewer`, a plan attack to `attacker`; neither ever goes to `implementer` or `general-purpose`.
 - Anything the rubric does not settle goes to `implementer`: defaulting up is recoverable, and defaulting down produces a subagent that does a worse job and reports success. Unsure means the rubric did not settle it, not that it was not run.
 
@@ -348,15 +348,7 @@ Then the instructions themselves, for an `implementer` or `designer` hand-off:
 
 Do not re-implement or second-guess its design. Its final message is a report to you, not to the user.
 
-**A `mechanic` hand-off does not run `new-feat`.** The definition applies a change
-whose answer the brief already holds, so the brief carries that answer: the
-issue's Fix and Done when, verbatim, the files the issue names and the command
-that proves the change. You are not designing it — the issue states it, which is
-what made the task mechanical. Its instructions: apply the change exactly,
-commit on the branch, do not push, and return `NEEDS INPUT` the moment the
-change needs a decision nobody has made. A `NEEDS INPUT` from a `mechanic` is
-answered by re-dispatching the task to an `implementer` with the question in
-its brief, and the `agent:` line changes to say so.
+**A `mechanic` hand-off does not run `new-feat`.** For fixed-answer tasks (renames, patch/minor sweeps, changesets, issues that already specify the exact files and diff), carry the issue's Fix and Done when verbatim. For a pattern-following `complexity: 3` single-package task, point `mechanic` at the reference implementation and let it write its short plan to `NEW-FEAT.md` before coding. Either way: commit on the branch, do not push, and return `NEEDS INPUT` the moment the change needs novel architecture, an ambiguous root-cause investigation, or auth/security design — re-dispatch that to `implementer` and update `agent:`.
 
 For a **large phase** — a plan with many independent tasks — tell the subagent to run `superpowers:subagent-driven-development` against the plan file instead of `new-feat`: a fresh implementer per task, a review per task, a review of the whole branch, all inside the one branch. Still one PR; `prep-pr` runs once at the end. That plugin's templates dispatch `general-purpose` with a `model`; tell the subagent to route them as `pick-agent` §Never `general-purpose` says — cheapest-tier implementer prompts to `mechanic`, the rest to `implementer`, the final whole-branch review to `reviewer`, per-task reviews left as the plugin dispatches them.
 
