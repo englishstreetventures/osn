@@ -104,7 +104,7 @@ renders on the page today; the demo's dietary choices are `@cire/ui` chips.
 | The journey's tabs and plan badge (`Journey.astro`, `.tab`, `.panel__tier`) | the tabs none: a 2px gold underline marks the chosen one; the "Included in Gold" badge a pill, `var(--ui-radius-pill)` | the tabs small caps, a tab row as the privacy row is; the badge small caps at `--ui-tracking-wider`, as `Chip`'s caps | the tabs' colour and underline on `--dur-fast` |
 | The plan cards (`Pricing.astro`, `.plan`) | 16px, `var(--ui-radius-lg)`, a card set on the page | — | — |
 | The closing field (`FinalCta.astro`, `.claim__input`) | the 14px field corner, `var(--ui-radius-field)`, as the guest site's ink field | — | its edge on `--dur-fast` |
-| The product drawings (`components/mock/`, the journey's dashboard, the closing thread) | their own, drawn at the phone's scale in `cqi` or as the portal draws its 10px module card; a round end `var(--ui-radius-pill)` | their own ([[#Product views]]) | — |
+| The product drawings (`components/mock/`, the journey's dashboard, the closing thread) | their own, drawn at the phone's scale in `--screen-u` or as the portal draws its 10px module card; a round end `var(--ui-radius-pill)` | their own ([[#Product views]]) | — |
 | The masthead link, `.site-nav__cta` (`SiteNav.astro`) | none: an underlined link with no box, which a corner would curl | sentence case at 0.875rem, the footer links' size, no medium weight | `--dur-fast`; the masthead's scrolled wash on `--dur-slow` |
 | The photo (`Figure.astro`) | the 14px field corner, as a framed picture takes; the credit badge 6px, a text badge set in from the frame | — | the credit's fade on `--dur-fast` |
 | The demo invitation (`DemoRsvp.tsx`) | its frame and its two event cards 16px, as the guest event card is; the preview notice and member fieldset 6px, as in the guest sheet; Attending / Not attending pills, `@cire/ui` `Button` `choice` at the 44px floor as on the guest sheet — the chosen one with a 2px gold ring, side by side above 16rem and stacked below | sentence case | the pair on `--dur-base`, the field on `--dur-fast` |
@@ -219,10 +219,19 @@ carries only synthetic data.
   style a child component's root; a parent positions a wrapper of its own.
 - **`InviteScreen.astro`** draws one guest screen (`sealed`, `opened`, `rsvp`,
   `replied`, `on-the-day`, `gifts`), in the guest site's own words where it has
-  them ("Open Invitation", "Send RSVP"). The phone's screen is a size container
-  and the type is set in `cqi`, so the screen scales with the phone at every
-  breakpoint. Buttons and fields are `<span>`s: nothing on the page offers a
+  them ("Open Invitation", "Send RSVP"). Its type and spacing are multiples of
+  `--screen-u`, a hundredth of the screen's width that `PhoneFrame` works out
+  from `--phone-w`, so the screen scales with the phone at every breakpoint. The
+  screen's own width is 100 of the unit, so the two agree at every zoom, where a
+  1px border is not always 1px wide.
+  Buttons and fields are `<span>`s: nothing on the page offers a
   press that does nothing.
+- **The phone's screen is never a size container.** With JavaScript off the
+  browser parses the body before the page's two stylesheets are in. If the
+  sections' file lands first and Chrome reads a style before the tokens' file
+  lands, as it does for the page's text field, a `container-type` on the screen
+  can leave everything inside it with no box: an empty phone. The flow holds back
+  each stylesheet in turn to check this.
 - **`SealMark.astro`** is the CSS wax seal (a gold disc, unevenly round, with a
   monogram), sized by `--seal-size`.
 - **Hidden from assistive technology.** Every phone is `aria-hidden`; the hero's
@@ -532,7 +541,8 @@ platform is a product decision, not a migration — see [[cire]].
   mouse and arrow keys and by the caption a screen reader hears; the demo
   sending nothing; the journey tabs; the plans' prices and caps, and the FAQ
   giving each plan the same; the craft photo loading from the site's own
-  origin; the page with JavaScript off and under reduced motion; and the layout
+  origin; the page with JavaScript off, once as it loads and once with each
+  stylesheet arriving last, and under reduced motion; and the layout
   at 390 and 768 px. It never loads the portal, whose API calls would make
   `results.json` differ between runs: Enter in the claim field lands on a page
   the flow serves at the portal's address. The portal's half is
