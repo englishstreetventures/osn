@@ -42,6 +42,7 @@ const PICTURES = "../../../../test-artifacts/wedding-month";
 const shot = (name: string) => `__screenshots__/ModuleSidebar.card.browser.test.tsx/${name}.png`;
 
 const LONG_NAME = "Ceremony and blessing at the old boathouse down by the river";
+const UNBROKEN_NAME = "Eheschließungszeremoniegartengesellschaftsnachmittagsvorbereitung";
 
 const dayOf = (days: number) => {
   const now = new Date();
@@ -387,7 +388,22 @@ describe("the rail's wedding card", () => {
     });
   }
 
-  it("gives a cut name whole, with its day, to a pointer resting on it", async () => {
+  const panelBeside = async (of: HTMLElement) => {
+    const panel = await vi.waitFor(() => {
+      const shown = tip();
+      if (!shown) throw new Error("no tooltip");
+      return shown;
+    });
+    await Promise.all(panel.getAnimations().map((animation) => animation.finished));
+    expect(Math.abs(box(panel).left - box(of).right - 8)).toBeLessThan(2);
+    expect(panel.scrollWidth, "the tooltip cuts nothing").toBeLessThanOrEqual(panel.clientWidth);
+    for (const each of words(panel)) {
+      expect(box(each).right, `"${each.textContent}" right`).toBeLessThanOrEqual(box(panel).right);
+    }
+    return panel;
+  };
+
+  it("gives a cut name whole, with its day, beside the card and clear of the toggle", async () => {
     await page.viewport(1280, 800);
     mount({ name: LONG_NAME });
     const el = await drawn();
@@ -395,21 +411,81 @@ describe("the rail's wedding card", () => {
     const name = within(el).getByText(LONG_NAME);
     expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
     await userEvent.hover(name);
-    const panel = await vi.waitFor(() => {
-      const shown = document.querySelector<HTMLElement>("[data-tip-panel]");
-      if (!shown) throw new Error("no tooltip");
-      return shown;
-    });
+    const panel = await panelBeside(el);
     expect(panel.textContent).toContain(LONG_NAME);
     expect(panel.textContent).toContain(inFull(142));
-    expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
-    expect(box(panel).left).toBeGreaterThanOrEqual(0);
-    expect(box(panel).bottom, "the tooltip leaves the count in sight").toBeLessThanOrEqual(
-      box(within(el).getByText("142")).top,
-    );
+    const [over, button] = [box(panel), box(toggle())];
+    expect(
+      over.left >= button.right || over.top >= button.bottom || over.bottom <= button.top,
+      "the tooltip crosses the toggle",
+    ).toBe(true);
     await still();
     await pictureViewport(`${PICTURES}/rail-long-name-open-hovered-1280-light.png`);
+
+    await userEvent.click(toggle());
+    await expect.poll(() => box(rail()).width).toBe(COLLAPSED);
   });
+
+  it("opens the counted block's tooltip from the keyboard, and says it once", async () => {
+    await page.viewport(1280, 800);
+    mount({ name: LONG_NAME });
+    const el = await drawn();
+    await still();
+    toggle().focus();
+    await userEvent.tab();
+    const block = within(el).getByRole("img", {
+      name: new RegExp(`^142 days to go\\s+${LONG_NAME}\\s+.+${inFull(142)}$`),
+    });
+    expect(document.activeElement).toBe(block);
+    expect(block.hasAttribute("aria-describedby")).toBe(false);
+    ringInside(block);
+    const panel = await panelBeside(el);
+    expect(panel.textContent).toContain(LONG_NAME);
+    expect(panel.textContent).toContain(inFull(142));
+    expect(panel.getAttribute("aria-hidden")).toBe("true");
+    await page.screenshot({ path: shot("light-event-open-focus") });
+    await userEvent.tab();
+    expect(document.activeElement).toBe(row("Overview"));
+    await vi.waitFor(() => expect(tip()).toBeNull());
+  });
+
+  for (const state of ["open", "collapsed"] as const) {
+    it(`shows the name and the day for a tap, and says nothing more, ${state}`, async () => {
+      await page.viewport(1280, 800);
+      mount({ name: LONG_NAME });
+      await drawn();
+      await still();
+      if (state === "collapsed") await collapse();
+      const block = within(card()!).getByRole("img");
+      const touch = (type: string) =>
+        block.dispatchEvent(
+          new PointerEvent(type, { pointerType: "touch", bubbles: true, isPrimary: true }),
+        );
+      touch("pointerover");
+      touch("pointerdown");
+      touch("pointerup");
+      block.click();
+      const panel = await panelBeside(card()!);
+      expect(panel.textContent).toContain(LONG_NAME);
+      expect(panel.textContent).toContain(inFull(142));
+      await nextFrame();
+      const live = [...document.querySelectorAll("[aria-live], [role='status'], [role='alert']")];
+      expect(live.filter((region) => region.textContent?.includes(LONG_NAME))).toHaveLength(0);
+      await userEvent.click(toggle());
+      await expect.poll(() => box(rail()).width).toBe(state === "open" ? COLLAPSED : 224);
+    });
+
+    it(`keeps a long name with no break inside its tooltip, ${state}`, async () => {
+      await page.viewport(1280, 800);
+      mount({ name: UNBROKEN_NAME });
+      await drawn();
+      await still();
+      if (state === "collapsed") await collapse();
+      await userEvent.hover(within(card()!).getByRole("img"));
+      const panel = await panelBeside(card()!);
+      expect(panel.textContent).toContain(UNBROKEN_NAME);
+    });
+  }
 
   it("holds its room while its reads are out, so no row moves when they land", async () => {
     await page.viewport(1280, 800);

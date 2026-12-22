@@ -287,6 +287,21 @@ describe("the page's one tooltip", () => {
     await closed();
   });
 
+  it("keeps a long name with no break inside its panel", async () => {
+    await page.viewport(800, 600);
+    const name = "Eheschließungszeremoniegartengesellschaftsnachmittagsvorbereitung";
+    await mount(() => (
+      <IconButton label={`Delete ${name}`} variant="quiet" size="icon">
+        <span aria-hidden="true">X</span>
+      </IconButton>
+    ));
+    await userEvent.hover(control(`Delete ${name}`));
+    const shown = await opened();
+    await frames();
+    expect(shown.textContent).toBe(`Delete ${name}`);
+    expect(shown.scrollWidth).toBeLessThanOrEqual(shown.clientWidth);
+  });
+
   it("leaves no panel behind when its control goes", async () => {
     await page.viewport(800, 600);
     const [there, setThere] = createSignal(true);

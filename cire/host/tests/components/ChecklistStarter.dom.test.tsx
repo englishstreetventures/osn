@@ -190,11 +190,11 @@ describe("the starter's preview", () => {
     const dialog = await openPreview();
     await dialog.findByRole("checkbox", { name: /agree on an overall budget/i });
     expect(dialog.queryByText(/until then they are added without one/i) !== null).toBe(asks);
-    expect(
-      dialog.getByText(
-        /^Each task is due a set time before the first event in your wedding month\. Until you add one, dates count from the 1st\./,
-      ),
-    ).toBeInTheDocument();
+    const intro = dialog.getByText(
+      /^Each task is due a set time before the first event in your wedding month\./,
+    );
+    expect(/until you add one, dates count from the 1st\./i.test(intro.textContent!)).toBe(!asks);
+    expect(intro).toHaveTextContent(/Untick what does not fit/);
   });
 
   it("is read again after the events change, not drawn from what it showed before", async () => {
@@ -224,6 +224,7 @@ describe("the starter's preview", () => {
     const dialog = await openPreview();
     const status = dialog.getByRole("status");
     expect(status).toHaveTextContent("Loading…");
+    expect(dialog.getByText(/Until you add one, dates count from the 1st\./)).toBeInTheDocument();
     const list = status.closest("[aria-busy]")!;
     expect(list).toHaveAttribute("aria-busy", "true");
     expect(dialog.getByRole("button", { name: "Add 0 tasks" })).toBeDisabled();

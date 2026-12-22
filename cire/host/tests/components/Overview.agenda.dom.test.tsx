@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { flush } from "solid-js";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import Overview from "../../src/components/Overview";
 import { __resetBudgetCache, setCachedBudget } from "../../src/lib/budget-store";
@@ -133,5 +134,29 @@ describe("Overview what's-next band", () => {
     setCachedEvents("wed_1", [{ id: "e1", name: "Ceremony" } as never]);
     render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={() => {}} />);
     expect(await screen.findByText(/nothing scheduled yet/i)).toBeInTheDocument();
+  });
+});
+
+describe("the Overview's countdown at midnight", () => {
+  it("moves to the next event when the day turns, with no new read", async () => {
+    vi.useFakeTimers({
+      now: new Date(2026, 9, 14, 23, 59),
+      toFake: ["Date", "Temporal", "setTimeout", "clearTimeout"],
+      shouldAdvanceTime: true,
+    });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    setCachedEvents("wed_1", [
+      { id: "e1", name: "Mehndi", startAt: new Date(2026, 9, 14, 15).toISOString() } as never,
+      { id: "e2", name: "Ceremony", startAt: new Date(2026, 9, 19, 15).toISOString() } as never,
+    ]);
+    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+    const countdown = (await screen.findByText("Today!")).parentElement!;
+    expect(countdown.textContent).toBe("CountdownToday!Mehndi");
+    vi.advanceTimersByTime(66_000);
+    flush();
+    expect(countdown.textContent).toBe("Countdown4days to goCeremony");
+    expect(authFetch.mock.calls.filter(([url]) => url.endsWith("/events"))).toHaveLength(0);
   });
 });

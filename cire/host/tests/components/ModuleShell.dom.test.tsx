@@ -1,7 +1,7 @@
 import type { JSX } from "@solidjs/web";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import { createEffect, createSignal, flush } from "solid-js";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { __resetBudgetCache, setCachedBudget } from "../../src/lib/budget-store";
 import { isModule, isSubOf, type Module } from "../../src/lib/dashboard-route";
@@ -613,6 +613,28 @@ describe("ModuleShell", () => {
       await settle();
       clock.mockRestore();
       expect([readsOf("/settings"), readsOf("/events")]).toEqual([1, 1]);
+    });
+
+    it("moves to the next event when the day turns, with no new read", async () => {
+      vi.useFakeTimers({
+        now: new Date(2026, 9, 14, 23, 59),
+        toFake: ["Date", "Temporal", "setTimeout", "clearTimeout"],
+        shouldAdvanceTime: true,
+      });
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      const events = [startsIn(0, "Mehndi"), startsIn(5)];
+      answer("/events", () => json(events));
+      renderShell({ module: "events", sub: "list" });
+      await waitFor(() => expect(card()).toContain("Today"));
+      expect(card()).toContain("Mehndi");
+      vi.advanceTimersByTime(66_000);
+      flush();
+      expect(card()).toContain("4 days to go");
+      expect(card()).toContain("Ceremony");
+      expect(card()).not.toMatch(/Today|Mehndi/);
+      expect(readsOf("/events")).toBe(1);
     });
 
     it("keeps the replies when a later settings read fails, with no month made up", async () => {

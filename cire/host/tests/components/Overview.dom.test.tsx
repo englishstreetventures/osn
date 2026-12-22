@@ -601,6 +601,20 @@ describe("Overview", () => {
       expect(redirectSpy).not.toHaveBeenCalled();
     });
 
+    it("says the month could not be loaded, not that there is none, when the settings cannot be read", async () => {
+      routeFetch({ rsvps: RSVPS, events: [inDays(-3)], guests: GUESTS });
+      const routed = authFetchMock.getMockImplementation()!;
+      authFetchMock.mockImplementation((url: string) =>
+        url.endsWith("/settings") ? Promise.resolve(json({}, 500)) : routed(url),
+      );
+      render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+      await waitFor(() => expect(document.querySelector("[data-skeleton-outline]")).toBeNull());
+      expect(countdown().textContent).toBe(
+        "CountdownCouldn't load your wedding month. Refresh to try again.",
+      );
+      expect(within(countdown()).queryByRole("button")).toBeNull();
+    });
+
     it("says there is no month yet with neither, and sends the couple to set it", async () => {
       const onNavigate = vi.fn();
       routeFetch({
