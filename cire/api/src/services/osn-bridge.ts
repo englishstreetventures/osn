@@ -313,6 +313,17 @@ export interface OsnProfileDisplay {
   readonly avatarUrl: string | null;
 }
 
+const PLACEHOLDER_HANDLE = "deleted_";
+
+/**
+ * The handle to show for a person, or `null` where osn-api answers a
+ * placeholder it reserves (`DELETED_HANDLE_PREFIX`): that is nobody's name, and
+ * is built from an id no reader is given.
+ */
+export function shownHandle(display: OsnProfileDisplay): string | null {
+  return display.handle.startsWith(PLACEHOLDER_HANDLE) ? null : display.handle;
+}
+
 const AVATAR_URL_MAX = 2048;
 
 function allowedAvatarUrl(value: unknown, origins: readonly string[]): string | null {

@@ -237,6 +237,22 @@ describe("PATCH /tasks/:taskId: notes with a mention", () => {
     expect(db.select().from(tasks).where(eq(tasks.id, "keys")).get()?.notes).toBe(notes);
   });
 
+  it("gives no name for a placeholder handle, to a holder or someone mentioned", async () => {
+    const { db, task, hold } = build();
+    task("keys", "day_of", mention("ann"));
+    hold("keys", "helper");
+    const { raw, sheet } = await read(
+      db,
+      "helper",
+      async (ids) =>
+        new Map(
+          ids.map((id) => [id, { handle: "deleted_0a1b2c", displayName: null, avatarUrl: null }]),
+        ),
+    );
+    expect(sheet.people).toEqual([{ hostId: seatOf("helper") }, { hostId: seatOf("ann") }]);
+    expect(raw).not.toContain("deleted_");
+  });
+
   it("counts a notes write by whether it mentions anyone, and by how it ended", async () => {
     const { db, task } = build();
     task("keys", "day_of", null);

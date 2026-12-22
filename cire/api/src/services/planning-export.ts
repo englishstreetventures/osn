@@ -12,7 +12,7 @@ import { SERVICE_CATEGORIES } from "../lib/service-categories";
 import { budgetService, lineEstimate } from "./budget";
 import type { PaymentDto } from "./budget";
 import { giftCountSql } from "./gift-export";
-import type { OsnProfileDisplayResolver } from "./osn-bridge";
+import { type OsnProfileDisplayResolver, shownHandle } from "./osn-bridge";
 import { allPlansRowCount } from "./seating-export";
 
 /**
@@ -116,7 +116,10 @@ function mentionNames(
     );
     for (const seat of seats) {
       const display = displays?.get(seat.osnProfileId);
-      if (display) names.set(seat.hostId, display.displayName || `@${display.handle}`);
+      if (!display) continue;
+      const handle = shownHandle(display);
+      const name = display.displayName || (handle && `@${handle}`);
+      if (name) names.set(seat.hostId, name);
     }
     return names;
   });

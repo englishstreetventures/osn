@@ -4,17 +4,11 @@ const MENTION = /@\[(whost_[A-Za-z0-9_-]{1,64})\]/g;
  *  or OSN gave no name for it. */
 export const UNNAMED_MENTION = "a co-host";
 
-/** What opens a mention in a task's notes. The seat's id follows, never a
- *  handle, so a rename breaks nothing; then {@link MENTION_END}. */
-export const MENTION_START = "@[";
-
-/** What closes a mention. */
-export const MENTION_END = "]";
-
 /**
- * The seat ids `notes` mention, each once, in the order first mentioned. The
- * ids are whatever was typed: resolve them only against the seats of the
- * wedding being read.
+ * The seat ids `notes` mention, each once, in the order first mentioned. A
+ * mention is stored as `@[whost_…]`, the seat's id and never a handle, so a
+ * rename breaks nothing. The ids are whatever was typed: resolve them only
+ * against the seats of the wedding being read.
  */
 export function mentionedSeats(notes: string | null): string[] {
   if (notes === null) return [];

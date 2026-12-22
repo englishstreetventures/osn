@@ -133,7 +133,9 @@ on the event's own clock, as `GET …/events` answers it
 alongside. A person is their seat id — what a task's `assigneeHostIds` name —
 and the handle, display name and photo URL OSN gives them: no role, and no OSN
 profile id. Someone only mentioned, holding none of the answered tasks, comes
-after the holders and without the photo URL. A mention puts no task on anyone's
+after the holders and without the photo URL. A placeholder handle osn-api
+reserves (`deleted_…`) is no name, and is left out (`shownHandle` in
+`cire/api/src/services/osn-bridge.ts`). A mention puts no task on anyone's
 sheet: an `own` helper mentioned in a task they do not hold never learns of it.
 Names are looked up for those people alone, fail-soft: an
 unreachable lookup leaves each their seat id alone. The lookup goes through a
@@ -148,10 +150,11 @@ lookup.
 One batch of four reads (listed tasks, holders, events — each carrying its run
 of show as one JSON column, `runOfShowColumn` in
 `cire/api/src/services/run-of-show.ts` — and seats), then the narrowing in the
-Worker. For `own` each read already keeps to the reader's tasks in SQL — the
-tasks their seat holds, those tasks' holders and events, the seats holding them
-or mentioned in their notes — so a helper's read does not grow with the rest of the wedding; the Worker's
-narrowing still decides what is answered. The tasks are read unsorted:
+Worker. For `own` the first three already keep to the reader's tasks in SQL: the
+tasks their seat holds, and those tasks' holders and events. The seats are read
+whole for either scope, since a wedding has few and matching each against the
+notes in SQL would read every held task once per seat. The Worker's narrowing
+decides what is answered. The tasks are read unsorted:
 `orderRunSheet` puts the whole day in order.
 
 **Order** (`orderRunSheet`, `cire/api/src/lib/run-sheet.ts`): by instant, not by

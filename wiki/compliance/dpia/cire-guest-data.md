@@ -349,7 +349,8 @@ final sign-off now turns only on the residual retention gaps below.
     the same wedding, never a guest, and stops naming them when their seat
     goes. Nothing of any task, event or person not linked to their own tasks.
   - **`full`** — every task on the run sheet, who holds it and who its notes
-    mention (the same fields for each person), and every event of the wedding with the same fields,
+    mention (the same fields for each person, with no photo for one only
+    mentioned), and every event of the wedding with the same fields,
     addresses and runs of show included.
 
   Never the guest list, an RSVP, a dietary answer or a claim code, and no

@@ -84,6 +84,18 @@ describe("tasks.csv: mentions", () => {
     }
   });
 
+  it("prints a co-host for a placeholder handle", async () => {
+    const file = await csv(
+      build("Ask @[whost_ann]"),
+      async (ids) =>
+        new Map(
+          ids.map((id) => [id, { handle: "deleted_0a1b2c", displayName: null, avatarUrl: null }]),
+        ),
+    );
+    expect(file).toContain("Ask a co-host");
+    expect(file).not.toContain("deleted_");
+  });
+
   it("reads no seats and asks for no names when nobody is mentioned", async () => {
     const db = build("Ask @ann");
     let asked = 0;

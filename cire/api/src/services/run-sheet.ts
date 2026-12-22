@@ -1,9 +1,9 @@
 import { events, taskAssignees, tasks, weddingHosts } from "@cire/db";
-import { and, asc, eq, exists, inArray, isNotNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, or } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { commitBatchResults, DbService, dbQuery } from "../db";
-import { MENTION_END, MENTION_START, mentionedSeats } from "../lib/mentions";
+import { mentionedSeats } from "../lib/mentions";
 import { orderRunSheet } from "../lib/run-sheet";
 import type { RunSheetEventRow, RunSheetItem } from "../lib/run-sheet";
 import { metricRunSheetRead } from "../metrics";
@@ -37,11 +37,11 @@ export const runSheetService = {
   /**
    * One batch of four reads — the listed tasks, their holders, the events and
    * the seats — then the narrowing, the derived times and the order, in the
-   * Worker. For `own` each read already keeps to the reader's tasks (the
-   * tasks they hold, those tasks' holders and events, the seats holding
-   * them or mentioned in their notes), so a helper's read does not grow with the rest of the wedding; the
-   * Worker's narrowing below still decides what is answered. The tasks are
-   * read unsorted: `orderRunSheet` puts the whole day in order. A database
+   * Worker. For `own` the first three already keep to the reader's tasks (the
+   * tasks they hold, those tasks' holders and events). The seats are read
+   * whole for either scope: a wedding has few, and matching each against the
+   * notes in SQL would read every held task once per seat. The Worker's
+   * narrowing below decides what is answered. The tasks are read unsorted: `orderRunSheet` puts the whole day in order. A database
    * failure is logged with the wedding and the scope alone: a task's text, a
    * person and an event's address never reach a log.
    */
@@ -108,39 +108,7 @@ export const runSheetService = {
           db
             .select({ hostId: weddingHosts.id, osnProfileId: weddingHosts.osnProfileId })
             .from(weddingHosts)
-            .where(
-              and(
-                eq(weddingHosts.weddingId, weddingId),
-                own
-                  ? or(
-                      inArray(
-                        weddingHosts.id,
-                        db
-                          .select({ hostId: taskAssignees.hostId })
-                          .from(taskAssignees)
-                          .where(
-                            and(
-                              eq(taskAssignees.weddingId, weddingId),
-                              inArray(taskAssignees.taskId, held()),
-                            ),
-                          ),
-                      ),
-                      exists(
-                        db
-                          .select({ one: sql`1` })
-                          .from(tasks)
-                          .where(
-                            and(
-                              eq(tasks.weddingId, weddingId),
-                              inArray(tasks.id, held()),
-                              sql`instr(${tasks.notes}, ${MENTION_START} || ${weddingHosts.id} || ${MENTION_END}) > 0`,
-                            ),
-                          ),
-                      ),
-                    )
-                  : undefined,
-              ),
-            )
+            .where(eq(weddingHosts.weddingId, weddingId))
             .orderBy(asc(weddingHosts.createdAt), asc(weddingHosts.id)),
         ]),
       );

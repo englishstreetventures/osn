@@ -592,10 +592,10 @@ describe("GET /run-sheet: what it reads", () => {
     }
   });
 
-  it("reads, for a helper scoped to their own tasks, only rows they could be shown", async () => {
+  it("reads, for a helper scoped to their own tasks, only their tasks, with every seat", async () => {
     const reads = await readsFor(HELPER);
     expect([reads.tasks.rows, reads.holders.rows, reads.events.rows, reads.seats.rows]).toEqual([
-      3, 4, 1, 2,
+      3, 4, 1, 7,
     ]);
   });
 
