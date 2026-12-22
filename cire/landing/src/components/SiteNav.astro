@@ -64,13 +64,14 @@ import { ORGANISER_URL } from '../lib/site'
     align-items: center;
     justify-content: space-between;
     gap: 1rem;
+    container: site-nav / inline-size;
   }
 
   .site-nav__brand {
     display: flex;
     flex-shrink: 0;
     align-items: center;
-    gap: 0.5rem;
+    gap: 0.3125rem;
     color: var(--color-gold);
   }
 
@@ -88,6 +89,15 @@ import { ORGANISER_URL } from '../lib/site'
 
   .site-nav__lockup > :global(svg) {
     height: 1.625rem;
+  }
+
+  /* The marks, the gap and the action on one line take 15rem. A row with less
+     room, as a phone with its text size turned up has, draws the monogram alone
+     so the action stays on the screen. */
+  @container site-nav (max-width: 15rem) {
+    .site-nav__lockup {
+      display: none;
+    }
   }
 
   /* An underlined text link, not a box, so it takes no button corner: a

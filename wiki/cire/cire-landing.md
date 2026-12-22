@@ -157,12 +157,22 @@ the commit, or "local" for a build without it. Every link keeps the word's size
 and takes a 44px hit area laid over it.
 
 A minimal fixed masthead (`SiteNav.astro`) — the brand's monogram and lettering,
-in the site's gold, and the one primary CTA — sits over the hero and gains a hairline + blurred wash once scrolled (toggled by
-an `IntersectionObserver` sentinel, no per-frame scroll handler). The drawings are `@cire/ui`'s brand files, set
-inline with `set:html` and `aria-hidden`; their link is named "Cire Weddings",
-the words they draw. `public/favicon.svg` is written by `bun run --cwd
-cire/invites favicon`, never by hand. How to replace the artwork is in
-[[component-library]], under cire's `Wordmark`.
+in the site's gold, and the one primary CTA — sits over the hero and gains a
+hairline + blurred wash once scrolled (toggled by an `IntersectionObserver`
+sentinel, no per-frame scroll handler). The monogram is 2.75rem high and the
+lettering 1.625rem, 0.3125rem apart, the brand sheet's own spacing. Both show at
+every screen wider than 288px; a row of 15rem or less, as a phone with its text at
+200% has, draws the monogram alone, so the action stays on the screen. The drawings are `@cire/ui`'s brand files, set inline with
+`set:html` and `aria-hidden`; their link is named "Cire Weddings", the words they
+draw. The `cire-landing-home` flow holds the marks' heights and gold, and the
+row at 390 and 320px. `public/favicon.svg` is written by
+`bun run --cwd cire/invites favicon`, never by hand, and `public/_headers` caches
+it for a day. How to replace the artwork is in [[component-library]], under
+cire's `Wordmark`.
+
+`BaseLayout.astro` preloads the three font files the first screen draws: roman
+Cormorant for the heading, and Lato at 300 and 400. Italic Cormorant, whose one
+reader there is the seal's "A&S", and Lato 700 load when the page asks for them.
 
 ### Chips and tabs without script
 
