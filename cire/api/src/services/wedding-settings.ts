@@ -17,6 +17,9 @@ type WeddingProfile = {
   id: string;
   slug: string;
   displayName: string;
+  /** The month the wedding starts in (`YYYY-MM`), or null while not decided. */
+  weddingMonth: string | null;
+  // DEFER: weddingDate, the month's 1st, is answered beside weddingMonth until englishstreetventures/osn#2979 lands.
   weddingDate: string | null;
   guestCountEstimate: number | null;
   currency: string;
@@ -61,12 +64,24 @@ const PROFILE_COLUMNS = {
   id: weddings.id,
   slug: weddings.slug,
   displayName: weddings.displayName,
-  weddingDate: weddings.weddingDate,
+  weddingMonth: weddings.weddingMonth,
   guestCountEstimate: weddings.guestCountEstimate,
   currency: weddings.currency,
   budgetTotalMinor: weddings.budgetTotalMinor,
   rsvpDeadline: weddings.rsvpDeadline,
   rsvpDeadlineTimezone: weddings.rsvpDeadlineTimezone,
+};
+
+const withLegacyDate = (profile: Omit<WeddingProfile, "weddingDate">): WeddingProfile => ({
+  ...profile,
+  // DEFER: weddingDate is answered beside weddingMonth until englishstreetventures/osn#2979 lands.
+  weddingDate: profile.weddingMonth === null ? null : `${profile.weddingMonth}-01`,
+});
+
+const monthIn = (patch: UpdateSettingsBody): string | null | undefined => {
+  if (patch.weddingMonth !== undefined) return patch.weddingMonth;
+  // DEFER: weddingDate alone sets the month until englishstreetventures/osn#2979 lands.
+  return patch.weddingDate?.slice(0, 7) ?? patch.weddingDate;
 };
 
 export const weddingSettingsService = {
@@ -82,7 +97,7 @@ export const weddingSettingsService = {
         db.select(PROFILE_COLUMNS).from(weddings).where(eq(weddings.id, weddingId)).limit(1).all(),
       );
       if (!row) return yield* new WeddingNotFound({ weddingId });
-      return row;
+      return withLegacyDate(row);
     }).pipe(Effect.withSpan("cire.wedding_settings.get"));
   },
 
@@ -112,9 +127,9 @@ export const weddingSettingsService = {
 
   /**
    * {@link weddingSettingsService.update}, answering also how many checklist
-   * tasks the save re-dated: a save that moves the wedding date re-dates every
-   * open task that follows it, in the same batch, and an open checklist shows
-   * those dates.
+   * tasks the save re-dated: a save that carries the month re-dates, in the
+   * same batch, every open task whose due date follows the wedding and is no
+   * longer right, and an open checklist shows those dates.
    */
   save(
     weddingId: string,
@@ -129,10 +144,12 @@ export const weddingSettingsService = {
       const db = yield* DbService;
       const current = yield* weddingSettingsService.get(weddingId);
 
+      const weddingMonth = monthIn(patch);
+
       const next: WeddingProfile = {
         ...current,
         ...(patch.displayName !== undefined && { displayName: patch.displayName }),
-        ...(patch.weddingDate !== undefined && { weddingDate: patch.weddingDate }),
+        ...(weddingMonth !== undefined && { weddingMonth }),
         ...(patch.guestCountEstimate !== undefined && {
           guestCountEstimate: patch.guestCountEstimate,
         }),
@@ -146,7 +163,7 @@ export const weddingSettingsService = {
 
       const changes: Partial<typeof weddings.$inferInsert> = {
         ...(patch.displayName !== undefined && { displayName: patch.displayName }),
-        ...(patch.weddingDate !== undefined && { weddingDate: patch.weddingDate }),
+        ...(weddingMonth !== undefined && { weddingMonth }),
         ...(patch.guestCountEstimate !== undefined && {
           guestCountEstimate: patch.guestCountEstimate,
         }),
@@ -191,7 +208,7 @@ export const weddingSettingsService = {
 
       const [written, redated] = yield* Effect.tryPromise({
         try: async () => {
-          if (patch.weddingDate === undefined) return [await Promise.resolve(write.all()), []];
+          if (weddingMonth === undefined) return [await Promise.resolve(write.all()), []];
           const results = await commitBatchResults(db, [
             write,
             reanchorTemplateDueDates(db, weddingId),
@@ -206,7 +223,7 @@ export const weddingSettingsService = {
           : new WeddingNotFound({ weddingId });
       }
 
-      return { wedding: next, tasksRedated: redated.length };
+      return { wedding: withLegacyDate(next), tasksRedated: redated.length };
     }).pipe(
       Effect.tap(() => Effect.sync(() => metricWeddingSettingsSaved("ok"))),
       Effect.tapErrorTag("SettingsWriteError", () =>

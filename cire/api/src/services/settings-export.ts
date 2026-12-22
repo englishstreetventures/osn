@@ -30,7 +30,7 @@ const tierName = (tier: string): string => {
 export const WEDDING_SETTINGS_COLUMNS = {
   displayName: weddings.displayName,
   slug: weddings.slug,
-  weddingDate: weddings.weddingDate,
+  weddingMonth: weddings.weddingMonth,
   guestCountEstimate: weddings.guestCountEstimate,
   currency: weddings.currency,
   budgetTotalMinor: weddings.budgetTotalMinor,
@@ -45,7 +45,7 @@ export const WEDDING_SETTINGS_COLUMNS = {
 export interface WeddingSettingsRow {
   readonly displayName: string;
   readonly slug: string;
-  readonly weddingDate: string | null;
+  readonly weddingMonth: string | null;
   readonly guestCountEstimate: number | null;
   readonly currency: string;
   readonly budgetTotalMinor: number | null;
@@ -62,7 +62,7 @@ export function weddingCsvOf(row: WeddingSettingsRow | undefined): string {
   return serialiseCsv(FIELD_HEADER, [
     ["Name", row.displayName],
     ["Invite address", row.slug],
-    ["Wedding date", row.weddingDate ?? ""],
+    ["Wedding month", row.weddingMonth ?? ""],
     ["Guests expected", row.guestCountEstimate === null ? "" : String(row.guestCountEstimate)],
     ["Currency", row.currency],
     [
