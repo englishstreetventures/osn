@@ -402,12 +402,12 @@ export default function VendorsView(props: VendorsViewProps) {
                   {(v) => (
                     <li class="border-border bg-surface/10 flex flex-col gap-2 rounded-sm border px-3 py-2">
                       <div class="flex flex-wrap items-center gap-3">
-                        <span class="text-text text-ui-base min-w-40 flex-1 font-medium">
+                        <span class="text-text text-ui-base min-w-40 flex-1 font-medium wrap-anywhere">
                           {v.name}
                         </span>
                         <Chip treatment="tag">{categoryLabel(v.category)}</Chip>
                         <Show when={v.contactName ?? v.email ?? v.phone}>
-                          <span class="text-text-muted text-ui-sm">
+                          <span class="text-text-muted text-ui-sm wrap-anywhere">
                             {v.contactName}
                             {v.contactName && (v.email || v.phone) ? " · " : ""}
                             {v.email}
@@ -422,7 +422,7 @@ export default function VendorsView(props: VendorsViewProps) {
                         </Show>
 
                         <Show when={props.canEdit}>
-                          <div class="flex items-center gap-2">
+                          <div class="flex flex-wrap items-center gap-2">
                             <Select
                               size="form-compact"
                               aria-label={`Status for ${v.name}`}
