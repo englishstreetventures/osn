@@ -11,7 +11,7 @@ related:
   - "[[cire-registry]]"
   - "[[cire-entitlements]]"
   - "[[toast]]"
-last-reviewed: 2026-11-16
+last-reviewed: 2026-12-23
 ---
 # Budget
 
@@ -164,11 +164,13 @@ A line with a `unit_price_minor` is priced per guest. The couple enters the pric
 
 ## Money
 
-Every amount is an integer in minor units of `weddings.currency`, and a minor unit is not always a hundredth: JPY has none, and KWD, BHD and JOD have three. The organiser portal never converts with a fixed 100.
+Every amount is an integer in minor units of `weddings.currency`, and a minor unit is not always a hundredth: JPY has none, and KWD, BHD and JOD have three. The organiser portal converts with the currency's own exponent everywhere but the vendor directory, whose listing prices are still read as hundredths (`DirectoryBrowseView.tsx`, englishstreetventures/osn#1178).
 
 - **Inputs** — the add-item estimate or per-head price, the Est, Quote and Actual cells, the payment amount, the budget total and the per-head panel's price parse with `parseMinor` and open at their stored figure with `minorToInput`, both in `cire/host/src/lib/money.ts`. A cleared field saves as no amount, except a payment's, which is required. `parseMinor` rounds a half-way amount up by decimal rules (1.005 AUD is 101 cents) and refuses a positive amount that rounds to zero minor units, so ¥0.4 shows "Amounts between 0 and ¥1 are not allowed." A typed 0 still saves as 0. Anything else `parseMinor` refuses, such as a negative number, shows an error and sends nothing.
 - **`step="any"`** on every money input, as on the gift list's price inputs ([[cire-registry]]): a hundredths step makes a valid three-decimal amount invalid, and the browser then refuses to submit the add-item and payment forms. A JPY amount typed with decimals is rounded to whole yen.
 - **Display** — the Budget tab, the Overview's budget card and the agenda's payment rows format through `formatMinor`.
+- **Vendor quotes** — the add-vendor form in My vendors parses its quote the same way, and the vendor list, the enquiry list and the enquiry's quote card print quotes in full. Their currency comes from the wedding's settings (`settings-store.ts`), never from the budget snapshot. The quote field's label names the currency. Until the settings are read the field is disabled and no figure is drawn, and a failed read says so above the list. A vendor added with a quote reads the settings again first when the copy is over a minute old, and is not sent if the read fails or the currency is not the one the quote was typed in.
+- **The vendor portal** has its own `parseMinor` and `formatMinor` in `cire/vendor/src/lib/money.ts`, which reads the exponent from `Intl` too. How a quote names its currency is in [[cire#Vendor enquiries (S4)]].
 - **Changing currency rescales nothing.** A settings change writes the new code and leaves every stored amount as it was, so the same integers are read in the new unit.
 - **Changing currency waits for money gifts.** While money gifts are on and the couple's Stripe account pays out in anything but the new currency, the change answers 409 `currency_locked_by_cash_gifts`: every gift is charged in the wedding's currency. See [[cire-registry#One currency, held three ways]].
 
@@ -193,7 +195,10 @@ line with an estimate, records its actual cost, sets a total the line runs
 over, schedules a deposit and ticks it paid, then deletes the line and lets its
 Undo toast run out; the flow reads `budget_items` and `payments` at each step.
 On a Crimson wedding it adds a vendor's quote from an enquiry with Add to
-budget, and finds the line in the module at the quoted figure.
+budget, and finds the line in the module at the quoted figure. On a wedding in yen the
+vendor portal sends a quote of 50,000, the host portal prints it, and a vendor
+added by hand takes one of 30,000 with the Budget never opened; the flow reads
+`vendor_enquiries` and `vendors` for both.
 
 ## Deferred Items
 

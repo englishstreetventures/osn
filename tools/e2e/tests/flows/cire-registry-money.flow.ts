@@ -12,6 +12,7 @@ import {
 } from "../support/cire-payout-account";
 import { vendorAvailabilitySteps } from "../support/cire-vendor-availability";
 import { vendorBillingSteps } from "../support/cire-vendor-billing";
+import { vendorQuoteSteps } from "../support/cire-vendor-quote";
 import {
   expect,
   onSuiteClock,
@@ -649,6 +650,7 @@ test("cire-registry-money", async ({ page, browser, flow }) => {
   await enquirySteps(flow, planning);
   await vendorBillingSteps(flow, planning);
   await vendorAvailabilitySteps(flow, planning);
+  await vendorQuoteSteps(flow, planning);
   await giveToANewFund(flow, planning, browser);
   await replaceAbsentHolderSteps(flow, page.context(), lastStripeCall);
 
@@ -974,8 +976,10 @@ async function enquirySteps(flow: Flow, page: Page): Promise<void> {
     await inboxRow(quoted.name).click();
     const status = (await read).status();
     await expect(page.getByText(SEEDED_CHAT.message)).toBeVisible();
-    await expect(page.getByRole("button", { name: "Add to budget" })).toBeVisible();
-    return { status, card: await page.getByText("$4,800", { exact: true }).count() };
+    const add = page.getByRole("button", { name: "Add to budget" });
+    await expect(add).toBeVisible();
+    const card = add.locator("..").getByText("$4,800.00", { exact: true });
+    return { status, card: await card.count() };
   });
   flow.check("its messages come from the vendor chat", 200, quote.status);
   flow.check("the thread shows the quote", 1, quote.card);

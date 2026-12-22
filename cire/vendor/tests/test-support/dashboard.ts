@@ -85,6 +85,7 @@ export const ENQUIRY = {
   status: "open",
   createdBy: "usr_couple",
   quotedMinor: null,
+  currency: "AUD",
   lastMessageAt: Date.now() - 2 * 60 * 60 * 1000,
   createdAt: Date.now() - 3 * 60 * 60 * 1000,
   updatedAt: Date.now() - 2 * 60 * 60 * 1000,

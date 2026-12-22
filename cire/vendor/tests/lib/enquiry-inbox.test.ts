@@ -14,6 +14,7 @@ const row = (id: string, lastMessageAt: number, over: Partial<VendorEnquiryListI
     status: "open",
     createdBy: "p1",
     quotedMinor: null,
+    currency: "AUD",
     lastMessageAt,
     createdAt: 0,
     updatedAt: 0,

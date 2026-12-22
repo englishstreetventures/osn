@@ -2785,8 +2785,10 @@ column, setting that field's label a line above its neighbours'. The label's
 accessible name is unchanged.
 
 **An empty list is an `EmptyState`, not an italic line.** The budget's items,
-the gift list and a checklist with no task at all draw `@shared/ui`'s
-`EmptyState`: a title, one sentence on how to fill it, a dashed box. A
+the gift list, the vendors, the enquiries and a checklist with no task at all
+draw `@shared/ui`'s `EmptyState`: a title, one sentence on how to fill it, a
+dashed box. The vendors, the enquiries and the checklist draw it only once the
+list is read, so a failed read never says there is nothing. A
 checklist with no tasks draws one, not one per lead-time bucket; its buckets
 stay mounted under it, hidden, because each holds its sortable list. A bucket
 empty beside others that are not says "Nothing due in this window." in the

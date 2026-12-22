@@ -2406,11 +2406,17 @@ function seedE2eVendorBilling(db: TestDb, now: Date): void {
 
 function seedE2eVendorAvailability(db: TestDb, now: Date): void {
   const weddings = [
-    { id: "wed_e2e_availability", slug: "two-day-wedding", name: "Two Day Wedding" },
+    {
+      id: "wed_e2e_availability",
+      slug: "two-day-wedding",
+      name: "Two Day Wedding",
+      currency: "AUD",
+    },
     {
       id: "wed_e2e_availability_undated",
       slug: "no-events-yet-wedding",
       name: "No Events Yet Wedding",
+      currency: "JPY",
     },
   ];
   for (const wedding of weddings) {
@@ -2419,6 +2425,7 @@ function seedE2eVendorAvailability(db: TestDb, now: Date): void {
         id: wedding.id,
         slug: wedding.slug,
         displayName: wedding.name,
+        currency: wedding.currency,
         tier: "crimson",
         tierSource: "comp",
         tierGrantedBy: "script:e2e-seed",
@@ -2473,6 +2480,32 @@ function seedE2eVendorAvailability(db: TestDb, now: Date): void {
     .run();
   db.insert(schema.directoryVendorCategories)
     .values({ directoryVendorId: "dir_e2e_bower_marquees", category: "venue" })
+    .run();
+  db.insert(schema.vendors)
+    .values({
+      id: "vnd_e2e_bower",
+      weddingId: "wed_e2e_availability_undated",
+      directoryVendorId: "dir_e2e_bower_marquees",
+      name: "Bower Marquees",
+      category: "venue",
+      status: "contacted",
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run();
+  db.insert(schema.vendorEnquiries)
+    .values({
+      id: "enq_e2e_bower",
+      weddingId: "wed_e2e_availability_undated",
+      directoryVendorId: "dir_e2e_bower_marquees",
+      vendorId: "vnd_e2e_bower",
+      zapChatId: "chat_e2e_bower",
+      status: "open",
+      createdBy: "usr_e2e_yuki",
+      lastMessageAt: now,
+      createdAt: now,
+      updatedAt: now,
+    })
     .run();
 }
 

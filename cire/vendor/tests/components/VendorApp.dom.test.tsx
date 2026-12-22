@@ -111,6 +111,7 @@ const enquiry = (id: string, weddingName: string, lastMessageAt: number) =>
     status: "open",
     createdBy: "p1",
     quotedMinor: null,
+    currency: "AUD",
     lastMessageAt,
     createdAt: 0,
     updatedAt: 0,
