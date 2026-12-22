@@ -24,7 +24,7 @@ packages:
   - "@shared/ui"
   - "@osn/auth-ui"
   - "@cire/ui"
-last-reviewed: 2026-12-21
+last-reviewed: 2026-12-22
 ---
 
 # Component Library (Zaidan)
@@ -2976,9 +2976,14 @@ column never scrolls sideways.
   because the form that sent the link has just gone, and again when a send
   ends with Resend holding focus and the wait disabling it. Focus never falls
   to `<body>`.
-- **Recovery promises nothing.** Recovery answers every address alike, so its
-  sentence reads "If ada@example.com has an account, a link is on its way". The
-  other three say "We sent a link to …", as the code screens they replace did.
+- **Recovery and sign-up promise nothing.** Both answer every address alike, so
+  recovery's sentence reads "If ada@example.com has an account, a link is on its
+  way" and sign-up's "If ada@example.com isn't already registered, a link is on
+  its way". Step-up and email change say "We sent a link to …".
+- **A way across for someone who has an account.** Pass `onSignIn` on sign-up's
+  wait, and the view draws "Already have an account? Sign in" above Resend; the
+  host leaves the request and opens sign-in. Without it the view says "Try
+  signing in if you already have an account.", with no action.
 - **The wait drains.** While Resend counts down, a fill behind its label
   empties from full to nothing at an even pace towards the button's start,
   ending as the label reads "Resend link": the button's whole box in the
@@ -3279,8 +3284,12 @@ For a host:
   `"expired"` when the read of the numbers was refused.
 - The link's secret is a one-use credential. Read it from the fragment and
   clear it with `history.replaceState` before the page renders, so nothing else
-  on the route reads it from the URL. Hold it in memory only, never in
-  `sessionStorage`, `localStorage` or a cookie. Send it in the JSON body of the
+  on the route reads it from the URL. Hold it in memory, and in this tab's
+  `sessionStorage` if a reload should keep the page working, as Musubi does
+  ([email-link.ts](../../musubi/social/src/lib/email-link.ts), 15 minutes at
+  most); never in `localStorage` or a cookie. Drop it once the link has a final
+  answer and when the page goes, and keep it through a confirm that got no
+  answer, which Try again sends once more. Send it in the JSON body of the
   confirm `POST`, never in its path or query, as the cross-device routes do
   ([cross-device.ts](../../osn/api/src/routes/auth/cross-device.ts)). Keep it
   out of anything the host throws or logs.

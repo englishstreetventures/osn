@@ -15,7 +15,7 @@ related:
   - "[[cire-entitlements]]"
   - "[[social-graph]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-21
+last-reviewed: 2026-12-22
 ---
 
 # Cire auth model
@@ -96,7 +96,9 @@ Cire still adds no login surface of its own, and still owns no identity store �
 
 **One door.** The login page offers a single _Continue with musubi_, and a line of copy saying an account can be made on the next screen. Only the issuer knows whether this person already has an account, so the issuer decides between sign-in and sign-up, not cire: a cire-side guess that sent an existing organiser to a sign-up form would be wrong. The issuer's own sign-in screen carries "No account yet? Create one" ([[authorize-ui]]), so nobody is stranded — they make the account one screen later, on the surface that owns account creation.
 
-`startCreateAccount()` and the start leg's `prompt=create` allowlist both survive as a supported [[oidc-provider]] capability with no current caller; nothing in cire sends `prompt` any more.
+The start leg forwards two `prompt` values and drops any other. `select_account` is sent by both portals on the first sign-in after a sign-out, so the issuer asks which account to use rather than signing the last one back in: `signOut()` in `@shared/rp-auth` sets `rp-auth.select-account` in `localStorage`, so a tab opened later asks too, and the next probe that finds a live session clears it. `create`, and `startCreateAccount()` which sends it, are a supported [[oidc-provider]] capability with no caller in cire.
+
+**When cire-api cannot be reached.** Both portals gate every page on the session probe. A probe that fails for the network, a rate limit or a server error is not a sign-out: while no session has been read yet, the page shows a line saying which it was and Try again, and stays where it is. Only an answer that says signed out goes to `/login/`. A page that already has its session keeps it through a later outage, and a 401 on any request signs it out at once.
 
 **Resuming instead of redirecting.** The login page does **not** redirect on mount. It asks `GET /api/auth/session` behind the rendered page — `resumeSession()` in `@shared/rp-auth`. A visitor who still holds a cire session is sent to the dashboard with `location.replace`, so the login page leaves no history entry to bounce back through; everyone else sees the button with no wait, because the check runs after the panel renders and an unreachable API reads as signed out.
 
@@ -109,9 +111,9 @@ Two things about that check are worth keeping straight:
 
 ```
 @shared/rp-auth startSignIn()          top-level navigation, never fetch
-  │  (startCreateAccount() is the same call plus prompt=create — supported,
-  │   but nothing in cire calls it: the issuer owns that choice now)
-  └─▶ GET /api/auth/oidc/start?return_to=…[&prompt=create]   cire-api (cire/api/src/routes/auth-oidc.ts)
+  │  (after a sign-out it adds prompt=select_account; startCreateAccount() is
+  │   the same call plus prompt=create, which nothing in cire calls)
+  └─▶ GET /api/auth/oidc/start?return_to=…[&prompt=…]   cire-api (cire/api/src/routes/auth-oidc.ts)
         │  mints state + nonce + PKCE verifier (S256), stashes them with return_to
         │  in a 10-min HttpOnly tx cookie; return_to checked against the CORS allowlist
         └─▶ 302 → {OSN_ISSUER_URL}/authorize      passkey ceremony + consent on musubi.social

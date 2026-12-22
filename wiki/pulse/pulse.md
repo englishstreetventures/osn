@@ -16,7 +16,7 @@ related:
   - "[[event-access]]"
   - "[[devloop-urls]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-14
+last-reviewed: 2026-12-22
 ---
 
 # Pulse
@@ -229,7 +229,7 @@ The web app signs in through the OSN issuer as an OIDC relying party ([`routes/a
 - **The cookie** is host-only, `SameSite=Lax`, and `__Host-`-prefixed + `Secure` on HTTPS tiers, so the Pulse API host and the web origin must share a registrable domain; a web origin on another domain never receives it. Never add `Domain=`. HTTPS readers accept only `__Host-pulse_web_session` and `__Host-pulse_oidc_tx`; setting or clearing on HTTPS also clears any unprefixed cookie. Completing `/api/auth/oidc/callback` revokes any pre-existing web session cookie (best-effort) after the new session is created.
 - **A session lasts seven days**, as cire's does. While the person's 30-day OSN session lives, the OIDC round trip renews it with no prompt. The cached profile columns refresh after an access token's life, so a bearer caller and a cookie caller see a rename in the same window.
 - **The transaction cookie** (`__Host-pulse_oidc_tx` on HTTPS, `pulse_oidc_tx` on plain HTTP) is HMAC-signed with a key derived under a Pulse-only HKDF `info`, `pulse-oidc-tx-hmac-v1`. Two relying parties that ever shared an OSN client secret therefore cannot verify each other's transaction cookies and plant a sign-in across products. Changing the value breaks only sign-ins in flight, which last ten minutes.
-- **`/api/auth/oidc/start`** forwards `prompt=create` and drops any other `prompt`, so a link cannot turn a sign-in into `prompt=none`. The issuer's error text is never echoed, and a failed sign-in goes back to an allowlisted page. Sign-out answers 200 whether or not the session was live, so it tells no caller which tokens are live.
+- **`/api/auth/oidc/start`** forwards `prompt=create` and `prompt=select_account` and drops any other `prompt`, so a link cannot turn a sign-in into `prompt=none`. The issuer's error text is never echoed, and a failed sign-in goes back to an allowlisted page. Sign-out answers 200 whether or not the session was live, so it tells no caller which tokens are live. After a sign-out, the web app sends `prompt=select_account` on the next sign-in from that browser, in any tab, so the person chooses the account.
 - **The CSRF origin guard** ([`lib/origin-guard.ts`](../../pulse/api/src/lib/origin-guard.ts)) refuses a state-changing request with a missing or unlisted `Origin` only when it carries the tier's Pulse session cookie (`__Host-pulse_web_session` on HTTPS, `pulse_web_session` on HTTP). cire-api and osn-api guard every write; Pulse cannot, since the iOS app sends no `Origin` and the share and exposure pings come with no session. A request with an `Authorization` header is not a simple request, so CORS preflight already stops a cross-site page sending one.
 
 ### Account deletion

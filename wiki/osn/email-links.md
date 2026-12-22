@@ -11,7 +11,7 @@ related:
   - "[[account-recovery-factors]]"
   - "[[step-up]]"
   - "[[email-verification-api]]"
-last-reviewed: 2026-12-21
+last-reviewed: 2026-12-22
 ---
 
 # Emailed links
@@ -34,7 +34,7 @@ sign-up's begin with a fifth, the retire secret:
 | Value | Where it lives | What it is for |
 |---|---|---|
 | Request id | The link's path, the tab, both routes' paths | `signup_`, `recovery_`, `stepup_` or `emailchange_` + 12 hex. The prefix tells the link's page which flow it is, without a read |
-| Link secret | The email only, in the link's **fragment** | 256 random bits. A fragment is never sent to a server, so it reaches no log and no referrer |
+| Link secret | The email, in the link's **fragment**; once the link is opened, that tab, in memory and its `sessionStorage` (`osn.verify.link`, 15 minutes at most) | 256 random bits. A fragment is never sent to a server, so it reaches no log and no referrer |
 | Claim secret | The tab that began, in memory or this tab's `sessionStorage`, never a cookie | 256 random bits. Whoever holds it gets the flow's result (sign-up: the account's session; step-up: a step-up token) |
 | Pairing number | The tab that began shows it | Two digits. The confirm step requires the number shown on the waiting screen (see Pairing below) |
 | Retire secret (sign-up only) | The browser that began: this tab's `sessionStorage` and the browser's `localStorage`, for every tab of it | 256 random bits. It only ends the request, as a later begin's `previous` for the same address ([[#Sign-up]]). No poll, Resend, candidates read or confirm compares it, so it never yields the number, a link or the account. Only sign-up's requests have one: another flow's request carries no retire hash, and nothing can retire it |
@@ -468,10 +468,21 @@ before it mails, reads, replaces or spends anything
   side as closing does: the poll stops and the claim secret and number go, so
   choosing the link again sends a new one. The request and claim secret (never
   the pairing number) wait in tab-scoped `sessionStorage` (`osn.step_up.pending`)
-  so mobile background-tab eviction resumes the wait, and clear on Cancel, "Use
-  another method", expiry, completion, sign-out or sign-in; without a `purpose`
-  the sheet does not offer the factor. `ChangeEmailForm` keeps its pending
-  request and phase in `osn.email_change.pending` the same way.
+  so a tab a phone drops in the background comes back to the wait, and clear on Cancel, "Use
+  another method", expiry, completion, sign-out or sign-in, and when the sheet
+  leaves the page; without a `purpose` the sheet does not offer the factor.
+  `ChangeEmailForm` keeps its pending request, the new address and its phase in
+  `osn.email_change.pending` the same way.
+- **Coming back to a wait.** Each kept wait names the active profile, and one
+  kept under another profile, or none, is dropped. Every view that opens the
+  sheet looks for its own wait as it mounts and opens the sheet on it:
+  `PasskeysView`, `TotpView`, `RecoveryCodesView`, `SecurityEventsBanner`,
+  `ChangeEmailForm`, and in Musubi the data download, "Keep my account" and the
+  account's deletion, whose page also keeps its answers
+  (`musubi.delete_account.draft`, never the typed handle) and checks them
+  against a fresh preview first. A resumed wait hands its token over only when
+  the person presses Continue. Musubi drops every wait as its session ends,
+  however it ends (`onSessionOver`, `musubi/social/src/lib/auth.ts`).
 
 ## Email change
 
