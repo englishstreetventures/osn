@@ -218,6 +218,14 @@ describe("run-sheet.csv: times", () => {
     expect(cells(third!, "Starts", "Item")).toEqual(["16:00", "Second"]);
   });
 
+  it("prints a date that is no day as the text it is, and still makes the file", () => {
+    const [row, line] = rowsOf([
+      event({ startAt: "2099-13-45", endAt: "", runOfShow: [{ time: "09:00", label: "Doors" }] }),
+    ]);
+    expect(cells(row!, "Starts")).toEqual(["2099-13-45"]);
+    expect(cells(line!, "Starts")).toEqual(["09:00"]);
+  });
+
   it("reads an event's run of show from its start: past midnight last, on the next day's date", () => {
     const rows = rowsOf([
       event({
@@ -235,6 +243,24 @@ describe("run-sheet.csv: times", () => {
       ["2099-12-31 18:00", "Music"],
       ["2099-12-31 23:59", "Countdown"],
       ["2100-01-01 00:15", "Last dance"],
+    ]);
+  });
+});
+
+describe("run-sheet.csv: a run of show across a clock change", () => {
+  it("gives each line the offset of its own moment", () => {
+    const rows = rowsOf([
+      event({
+        startAt: "2099-04-04T23:00:00+11:00",
+        runOfShow: [
+          { time: "23:30", label: "Last dance" },
+          { time: "04:00", label: "Pack down" },
+        ],
+      }),
+    ]).slice(1);
+    expect(rows.map((row) => cells(row, "Starts", "Time Zone"))).toEqual([
+      ["2099-04-04 23:30", "Australia/Sydney (UTC+11:00)"],
+      ["2099-04-05 04:00", "Australia/Sydney (UTC+10:00)"],
     ]);
   });
 });

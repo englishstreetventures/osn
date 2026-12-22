@@ -6,6 +6,7 @@ import type { HTTPHeaders } from "elysia";
 import { DbService } from "../db";
 import type { Db } from "../db";
 import { EffectDbService, type EffectD1Db } from "../db/effect-handle";
+import { csvAttachment, exportDefect } from "../lib/csv-attachment";
 import { osnAuth } from "../middleware/osn-auth";
 import type { OsnAuthOptions } from "../middleware/osn-auth";
 import { rateLimitMiddleware, rateLimitMiddlewareByUser } from "../middleware/rate-limit";
@@ -34,23 +35,6 @@ import { legacyEntitlementKeys, tierService } from "../services/tiers";
 import { weddingsService } from "../services/weddings";
 
 const manualParse = { parse: () => ({}) };
-
-const csvAttachment = (csv: string, filename: string) =>
-  new Response(csv, {
-    headers: {
-      "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="${filename}"`,
-      "Cache-Control": "no-store",
-      "X-Content-Type-Options": "nosniff",
-    },
-  });
-
-const exportDefect = (set: { status?: number | string }, exportName: string, weddingId: string) =>
-  Effect.gen(function* () {
-    yield* Effect.logError("csv export failed", { export: exportName, weddingId });
-    set.status = 500;
-    return { error: "Internal error" };
-  });
 
 const onEffectDb = <A>(
   effectDb: EffectD1Db | undefined,

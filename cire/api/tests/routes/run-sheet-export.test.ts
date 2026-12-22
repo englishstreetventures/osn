@@ -318,7 +318,7 @@ describe("GET /run-sheet.csv: the file", () => {
     const handles: OsnProfileDisplayResolver = async (ids) =>
       new Map(ids.map((id) => [id, { handle: id.slice(8), displayName: null, avatarUrl: null }]));
     expect((await fileFor("owner", build(), handles)).column("Title cue", "Held By")).toBe(
-      "@gus, @editor",
+      "'@gus, @editor",
     );
 
     let file: Awaited<ReturnType<typeof fileFor>> | undefined;

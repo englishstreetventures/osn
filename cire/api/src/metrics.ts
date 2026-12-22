@@ -633,7 +633,14 @@ type TaskNotesChangedAttrs = { mentions: TaskNotesMentions; result: TaskNotesRes
 /** The run sheet a reader was served: their own tasks, or the whole day. */
 type RunSheetScopeAttr = "own" | "full";
 type RunSheetReadResult = "ok" | "error";
-type RunSheetReadCompletedAttrs = { scope: RunSheetScopeAttr; result: RunSheetReadResult };
+/** What the read was for: the live view, the reader's own CSV file, or the
+ *  whole-wedding archive. */
+export type RunSheetOutput = "view" | "csv" | "archive";
+type RunSheetReadCompletedAttrs = {
+  scope: RunSheetScopeAttr;
+  output: RunSheetOutput;
+  result: RunSheetReadResult;
+};
 /** Why a guest plus-one write was refused before any write — one label per
  *  gate on the guest routes. */
 type PlusOneBlockedReason = "preview" | "deadline" | "not_allowed" | "capacity";
@@ -1238,7 +1245,7 @@ const taskNotesChanged = createCounter<TaskNotesChangedAttrs>({
 
 const runSheetReadCompleted = createCounter<RunSheetReadCompletedAttrs>({
   name: CIRE_METRICS.runSheetReadCompleted,
-  description: "Day-of run-sheet reads, by the scope served and outcome",
+  description: "Day-of run-sheet reads, by the scope served, what for and outcome",
   unit: "{request}",
 });
 
@@ -1741,9 +1748,12 @@ export const metricTaskNotesChanged = (
   result: TaskNotesResult,
 ): void => taskNotesChanged.inc({ mentions, result });
 
-/** One run-sheet read, the scope it served, and how it ended. */
-export const metricRunSheetRead = (scope: RunSheetScopeAttr, result: RunSheetReadResult): void =>
-  runSheetReadCompleted.inc({ scope, result });
+/** One run-sheet read, the scope it served, what it was for, and how it ended. */
+export const metricRunSheetRead = (
+  scope: RunSheetScopeAttr,
+  output: RunSheetOutput,
+  result: RunSheetReadResult,
+): void => runSheetReadCompleted.inc({ scope, output, result });
 
 export const metricPlusOneBlocked = (reason: PlusOneBlockedReason): void =>
   plusOneBlocked.inc({ reason });

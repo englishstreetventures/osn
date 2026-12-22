@@ -1528,6 +1528,7 @@ describe("organiser CSV exports read the wedding row once", () => {
   for (const [route, filename] of exportsByFilename) {
     it(`${route} names the file from the gate's read`, async () => {
       const { db, app } = buildApp();
+      setTier(db, BOOTSTRAP_WEDDING_ID, "gold");
       const statements = recordStatements(db);
       const res = await get(
         app,
