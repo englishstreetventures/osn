@@ -69,6 +69,10 @@ const inRow = () =>
 const marks = () => [...document.querySelectorAll<HTMLElement>("[data-no-event]")];
 const sentence = () => document.querySelector("[data-no-event-count] p")?.textContent ?? null;
 
+const root = document.documentElement;
+const onScreen = (el: Element) =>
+  rect(el).left >= 0 && rect(el).right <= root.clientWidth && onTop(el);
+
 function expectClear(label: string) {
   const tabs = document.querySelector<HTMLElement>("[data-view-bar] [role=tablist]")!;
   const controls = [
@@ -79,9 +83,7 @@ function expectClear(label: string) {
   expectPass(
     `${label}: every control is clear of the sub-tabs, on screen and on top`,
     controls.length > 1 &&
-      controls.every(
-        (el) => rect(el).left >= rect(tabs).right && rect(el).right <= innerWidth && onTop(el),
-      ),
+      controls.every((el) => rect(el).left >= rect(tabs).right && onScreen(el)),
     `tabs end ${rect(tabs).right}; ${controls.map((el) => `${el.ariaLabel ?? el.textContent} ${rect(el).left}–${rect(el).right}`).join(", ")}`,
   );
 }
@@ -119,7 +121,7 @@ describe("a guest invited to no event, among 300 households", () => {
           const box = rect(el);
           expectPass(
             `no event ${width}, turn ${turn}: the ${what} is on screen`,
-            box.left >= 0 && box.right <= innerWidth && onTop(el),
+            onScreen(el),
             `${box.left}–${box.right}, ${box.top}–${box.bottom}`,
           );
         }
@@ -153,11 +155,11 @@ describe("a guest invited to no event, among 300 households", () => {
     for (const el of [inRow().element(), line.querySelector("[data-status-label]")!]) {
       expectPass(
         `no event 320: ${el.textContent} is on screen`,
-        rect(el).left >= 0 && rect(el).right <= innerWidth && onTop(el),
+        onScreen(el),
         `${rect(el).left}–${rect(el).right}`,
       );
     }
-    expect(document.documentElement.scrollWidth).toBe(innerWidth);
+    expect(root.scrollWidth).toBeLessThanOrEqual(root.clientWidth);
   });
 
   it("at 1280: a row and the lines under it share one hover ground", async () => {
@@ -200,7 +202,7 @@ describe("a guest invited to no event, among 300 households", () => {
         await page.viewport(width, 800);
         await whenStill();
         expectClear(`bar, ${what}, window ${width}`);
-        expect(document.documentElement.scrollWidth).toBe(innerWidth);
+        expect(root.scrollWidth).toBeLessThanOrEqual(root.clientWidth);
       }
       drawn.unmount();
       __resetGuestsCache();
