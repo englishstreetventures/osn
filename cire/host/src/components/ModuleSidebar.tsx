@@ -172,6 +172,7 @@ function RailTip(props: {
   detail?: JSX.Element;
   inset?: number;
   toggleable?: boolean;
+  clickThrough?: boolean;
   trigger?: () => HTMLElement | undefined;
   children: JSX.Element;
 }) {
@@ -201,7 +202,7 @@ function RailTip(props: {
         sideOffset={(props.inset ?? 0) + TIP_GAP}
         aria-hidden="true"
         data-rail-tip={shown() ? "" : undefined}
-        class="rail-tip border-border bg-surface-raised z-50 max-w-64 rounded-md border px-3 py-2 shadow-md"
+        class={`rail-tip border-border bg-surface-raised z-50 max-w-64 rounded-md border px-3 py-2 shadow-md ${props.clickThrough ? "pointer-events-none" : ""}`}
       >
         <Show when={shown()}>
           <span aria-hidden="true" class="flex flex-col gap-0.5">
@@ -430,6 +431,7 @@ function RailWeddingCard(props: {
                       enabled={props.tips}
                       inset={CARD_INSET}
                       toggleable
+                      clickThrough
                       detail={
                         <>
                           <span class="font-body text-text text-ui-xs leading-ui-snug wrap-anywhere">
@@ -481,6 +483,7 @@ function RailWeddingCard(props: {
             enabled={props.tips}
             label={headline()}
             toggleable={!link()}
+            clickThrough
             detail={
               <>
                 <Show when={coming()}>
