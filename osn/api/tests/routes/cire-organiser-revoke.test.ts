@@ -113,6 +113,7 @@ function setup(cire: CireOrganiserRevokeConfig = CONFIGURED) {
     null,
     cire,
   );
+
   async function send(request: Request): Promise<Response> {
     const handed: Promise<unknown>[] = [];
     const response = await withBackgroundSink({ waitUntil: (p) => handed.push(p) }, async () =>

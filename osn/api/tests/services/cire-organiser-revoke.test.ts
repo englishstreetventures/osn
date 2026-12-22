@@ -23,17 +23,23 @@ afterEach(() => {
 
 type Written = Parameters<typeof revokeCireSessionsOfProfile>[3];
 
-async function tell(written: Written, config: CireOrganiserRevokeConfig = CONFIGURED) {
+async function tell(
+  written: Written,
+  config: CireOrganiserRevokeConfig = CONFIGURED,
+  status = 200,
+) {
   const bodies: Record<string, unknown>[] = [];
   const levels: string[] = [];
+  const lines: string[] = [];
   vi.spyOn(globalThis, "fetch").mockImplementation(async (_, init) => {
     bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
-    return Response.json({ ok: true });
+    return Response.json({ ok: status === 200 }, { status });
   });
   const counted = vi.spyOn(metrics, "metricCireSessionRevocation");
   const logs = Logger.layer([
     Logger.map(Logger.formatStructured, (line) => {
       levels.push(line.level.toLowerCase());
+      lines.push(JSON.stringify(line));
     }),
   ]);
   await Effect.runPromise(
@@ -41,7 +47,7 @@ async function tell(written: Written, config: CireOrganiserRevokeConfig = CONFIG
       Effect.provide(logs),
     ),
   );
-  return { bodies, levels, counted: counted.mock.calls };
+  return { bodies, levels, lines, counted: counted.mock.calls };
 }
 
 describe("what cire is told of a deleted profile", () => {
@@ -98,5 +104,28 @@ describe("what cire is told of a deleted profile", () => {
     expect(bodies).toEqual([]);
     expect(levels).toEqual(["warn"]);
     expect(counted).toEqual([["profile_deleted", "unconfigured"]]);
+  });
+
+  it("logs each request cire refuses, without the secret or any id", async () => {
+    const { bodies, levels, lines, counted } = await tell(
+      { outcome: "deleted", consentsOf: ["cid_cire"], otherProfileIds: [FIRST] },
+      CONFIGURED,
+      401,
+    );
+
+    expect(bodies).toHaveLength(2);
+    expect(levels).toEqual(["error", "error"]);
+    for (const line of lines) {
+      expect(line).toContain("cire organiser-session revoke rejected");
+      expect(line).toContain("profile_deleted");
+      expect(line).toContain("401");
+      for (const secret of [GONE, FIRST, ACCOUNT, CONFIGURED.secret!]) {
+        expect(line).not.toContain(secret);
+      }
+    }
+    expect(counted).toEqual([
+      ["profile_deleted", "rejected"],
+      ["profile_deleted", "rejected"],
+    ]);
   });
 });
