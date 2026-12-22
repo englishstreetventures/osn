@@ -18,7 +18,7 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[zap]]"
   - "[[arc-token-debugging]]"
-last-reviewed: 2026-12-19
+last-reviewed: 2026-12-22
 ---
 
 # Production Deploy Runbook — osn + cire
@@ -1760,9 +1760,9 @@ dispatch it by hand, or open the scheduled one, and read the plan before approvi
 The cire stack job (`stack-cire-production`) deploys cire-api and the organiser portal
 in one Alchemy run, in no set order, and naming either surface in `surfaces` asks for
 the whole stack. So no release ships one without the other: every cire release deploys
-whatever `main` holds for both. When a change alters the contract between them — the
-plan tiers ([[cire-entitlements]]) are the case that exists — ship it in **two pull
-requests and two releases, host first**:
+whatever `main` holds for both. When a change alters the contract between them so that a
+pairing breaks — the plan tiers ([[cire-entitlements]]) are the case that exists —
+ship it in **two pull requests and two releases, host first**:
 
 1. Run the pre-flight queries below, before approving anything.
 2. Merge the portal side alone: the portal change that reads both shapes. Let dev
@@ -1776,8 +1776,14 @@ requests and two releases, host first**:
    migrations, then deploys the Worker.
 
 The plan summary warns on every release in which `cire_api` and `cire_host` both
-change. If such a release carries a contract change, reject it: the portal side has to
-reach production in a release that does not carry the API side.
+change. If such a release carries a contract change that breaks a pairing, reject it:
+the portal side has to reach production in a release that does not carry the API side.
+
+A contract change in which every pairing of old and new Worker, portal and database
+works may ship in one release. The wedding month does
+(`20261222050821_wedding_month_and_setup.sql`): each side reads either shape and sends
+both, and two triggers keep the old and new columns in step for a Worker from before
+the migration.
 
 The order matters because only one pairing breaks. The new portal reads either
 wedding-list shape: `tier` when the API sends it, the legacy entitlement keys

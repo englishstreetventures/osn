@@ -255,22 +255,25 @@ component was previously reading a container it did not live in.
   to its cache: a reply the RSVP table records, a ticked task, a vendor's new
   status. `cire/host/DESIGN.md` §5 The rail's right edge holds the look.
 - **The rail's wedding card** (`ModuleSidebar`) — on every module but the
-  Overview a wedding card stands above the first row:
-  the days to go, the date and the replies bar. It sits in the rail's
-  scrolling box and outside the box the sliding pill is measured in
-  (`pill.track`): anything that changes height above the rows must stay out of
-  that box, or a window too short for the rows leaves the pill where they
-  were. Its room is one fixed height, open or shut by the module alone, so no
-  read moves a row, and collapsing the rail moves no icon. `ModuleShell` builds
-  it (`src/lib/rail-card.ts`) from the replies above and the wedding's settings,
-  and hands it over once both have answered or failed. As the wedding opens,
-  and on each move while a cache is empty, it asks for that cache's value
-  (`ensureSettings`, `ensureReplies`), so a move between modules sends nothing
-  once both are held. It leaves Settings › Profile and the RSVPs tab to their
-  own reads, which fill the caches; a failure of either is not reported to the
-  shell, so the card waits for a move to another page (or, for the replies, the
-  next refresh). `cire/host/DESIGN.md` §5 The rail's wedding card holds the
-  look.
+  Overview a wedding card stands above the first row: the days to the next event
+  and its name, or the wedding's month when no event is coming, and the replies
+  bar. It sits in the rail's scrolling box and outside the box the sliding pill
+  is measured in (`pill.track`): anything that changes height above the rows
+  must stay out of that box, or a window too short for the rows leaves the pill
+  where they were. Its room is one fixed height, open or shut by the module
+  alone, so no read moves a row, and collapsing the rail moves no icon.
+  `ModuleShell` builds it (`src/lib/rail-card.ts`) from the replies above, the
+  wedding's settings and its events, and hands it over once all three have
+  answered or failed. The countdown is the Overview's, by the same rule
+  ([[cire-organiser#Widgets]]). As the wedding opens, and on each move while a
+  cache is empty, it asks for that cache's value (`ensureSettings`,
+  `ensureReplies`, `ensureEvents`), so a move between modules sends nothing once
+  all three are held; events a write marked stale are left to the next view that
+  reads them. It leaves Settings › Profile, the RSVPs tab and the Events and
+  Guests editors to their own reads, which fill the caches; a failure of one is
+  not reported to the shell, so the card waits for a move to another page (or,
+  for the replies, the next refresh). `cire/host/DESIGN.md` §5 The rail's
+  wedding card holds the look.
 - **Phone bottom bar** (`ModuleSidebar`) — below `@2xl/shell`, Overview, Guests,
   Events, Invite and More sit in a bar fixed to the foot of the screen; More
   opens every module as a grid of tiles in a sheet that rises from the bar, on

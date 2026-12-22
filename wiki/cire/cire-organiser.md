@@ -7,7 +7,8 @@ related:
   - "[[cire-budget]]"
   - "[[cire-platform-plan]]"
   - "[[cire-landing]]"
-last-reviewed: 2026-12-10
+  - "[[cire-auth]]"
+last-reviewed: 2026-12-22
 ---
 # Organiser Overview
 
@@ -23,7 +24,13 @@ landing view: "how's the wedding tracking?" at a glance. For a brand-new wedding
   (`buildAgenda`). Overdue payments/tasks surface at the top; the agenda drops
   past events. Horizon 90 days, ≤ 6 upcoming items + all overdue. Each row links to
   its module (event → Schedule, payment → Budget, task → Checklist).
-- **Countdown** — days to the wedding date.
+- **Countdown** — days to the first event of any kind that has not passed, an
+  engagement party included, with the event's name; on the last two days
+  "Tomorrow!" and "Today!" stand in place of the figure. With no such event, the
+  wedding's month and no number. With neither, "No month yet" and a button to
+  Settings. `weddingCountdown` (`src/lib/wedding-month.ts`) is the one rule, and
+  the rail's wedding card counts by it too
+  ([[cire-host-portal-layout#Layout switches worth knowing]]).
 - **RSVPs** — rolled-up totals + a responded/invited progress bar + a per-event
   attending breakdown (first 5 events). Data from `/rsvps` (already per-event).
 - **Guests & schedule** — household + event counts, guest estimate.
@@ -37,13 +44,17 @@ weddingId-keyed stores (events, guests, tasks, budget, vendors, settings,
 replies and their changes), each filled by its `ensure…Loaded` call, all fired
 in parallel by one `Promise.allSettled` as the view mounts
 (`cire/host/src/components/Overview.tsx`). Any source that fails to load
-contributes nothing to its widget (soft-fail) — the page never blanks.
+contributes nothing to its widget (soft-fail) — the page never blanks. Events
+that fail leave the countdown on the month, as having none does. Settings that
+fail while no event is coming make the countdown say it could not load, since
+only settings that were read can say there is no month.
 
 ## Agenda merge rules (`overview-agenda.ts`)
 
 Pure + unit-tested. `now` is injected. All dates normalised to a local
 `YYYY-MM-DD` key via `toLocalDateKey` (accepts ISO datetime / date string /
-ms-epoch) so the agenda never disagrees with the Countdown across timezones.
+ms-epoch). The Countdown takes an event's day through the same function, the day
+it falls on where the reader is, so the two never disagree across timezones.
 Excludes: past events, paid payments, done tasks, undated payments/tasks.
 Deterministic tie-break: same date → event < payment < task → label.
 
@@ -53,6 +64,38 @@ Before a wedding is open, the portal shows `WeddingList`
 (`cire/host/src/components/WeddingList.tsx`): the organiser's weddings to open,
 the ones they deleted and can still restore, and the create form. With no
 weddings the form shows at once; otherwise it opens behind "+ Create a wedding".
+
+### Setup state
+
+cire-api can record how far a couple is through setting a wedding up. The portal
+has no setup pages yet and calls none of this, and nothing starts setup:
+`POST /api/organiser/weddings` leaves the step NULL.
+
+| Column (`weddings`) | Holds |
+|---|---|
+| `onboarding_step` | The page setup has reached: `partner`, `month`, `size` or `plan`, in that order. NULL on a wedding that never began setup. A trigger pair refuses any other value |
+| `onboarding_completed_at` | When setup finished; a CHECK refuses it without a step |
+
+A wedding is in setup while it has a step and no completion time.
+
+`PUT /api/organiser/weddings/:weddingId/onboarding` saves it, for an owner only
+(`weddingOwner()`, [[cire-auth]]). The body is `{ "step": … }` or
+`{ "completed": true }`; both, neither, or any other key is a 400. It answers
+`{ "setup": { "step": … } }`, or `{ "setup": null }` for a wedding not in setup.
+
+- **A step only moves forward.** An earlier page than the stored one changes
+  nothing and answers the stored one, so of two owners saving at once the
+  further page wins.
+- **Finished stays finished.** A later save changes nothing, the completion time
+  included, and answers null; so does any save on a wedding that never began.
+- Both rules sit in the write's own `WHERE` (`cire/api/src/services/onboarding.ts`).
+  A save records progress, not an edit, so it stamps neither `updated_at` nor
+  `updated_by_osn_profile_id`.
+
+`GET /api/organiser/weddings` carries `setup: { step }` on a wedding in setup, to
+its owners alone. A save counts on `cire.onboarding.state_saved`
+(`result: ok | error`, `kind: step | completed`) under the span
+`cire.onboarding.save`. Tests: `cire/api/tests/routes/onboarding.test.ts`.
 
 ### Arriving from the marketing site
 
