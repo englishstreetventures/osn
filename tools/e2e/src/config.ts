@@ -314,6 +314,10 @@ export const DEV_LOGIN_SECRET = "e2e-dev-login-secret-not-a-real-secret";
  */
 export const CIRE_ORGANISER = {
   profileId: "usr_dev_bootstrap_owner",
+  /** `profileId`'s handle and name (`DEV_PRINCIPAL` in
+   *  osn/api/src/routes/auth/dev-login.ts). */
+  handle: "dev_bootstrap",
+  name: "Dev Bootstrap",
   /** The address osn-api's `/dev/login` gives `profileId`'s account, where
    *  cire-api's owner notices to it land (`DEV_PRINCIPAL` in
    *  osn/api/src/routes/auth/dev-login.ts). */
@@ -373,6 +377,9 @@ export const CIRE_ORGANISER = {
       rings: { id: "tsk_e2e_rs_rings", title: "Bring the rings" },
       cards: { id: "tsk_e2e_rs_cards", title: "Order thank-you cards" },
     },
+    ownerSeatId: "whost_e2e_runsheet_owner",
+    /** A helper OSN has no profile for, so no name is ever known for them. */
+    nameless: { hostId: "whost_e2e_fay", profileId: "usr_e2e_fay" },
     /** The Reception's run of show as the run sheet reads it. */
     receptionRunOfShow: [
       "6:30 pm Entrée",
@@ -387,7 +394,12 @@ export const CIRE_ORGANISER = {
     weddingId: "wed_e2e_rs_helper",
     seatId: "whost_e2e_rs_helper_me",
     /** An editor who holds nothing, mentioned in the notes of `programmes`. */
-    mentioned: { hostId: "whost_e2e_rsh_keeper", profileId: "usr_e2e_keeper" },
+    mentioned: {
+      hostId: "whost_e2e_rsh_keeper",
+      profileId: "usr_e2e_keeper",
+      handle: "e2e_keeper",
+      name: "Keeper E2E",
+    },
     owner: { hostId: "whost_e2e_gus", profileId: "usr_e2e_gus" },
     arrival: { id: "evt_e2e_rsh_arrival", name: "Guest arrival", runOfShow: "Welcome drinks" },
     speeches: { id: "evt_e2e_rsh_speeches", name: "Speeches", runOfShow: "Best man" },

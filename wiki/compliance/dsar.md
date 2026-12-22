@@ -10,7 +10,7 @@ related:
   - "[[cire]]"
   - "[[cire-auth]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-18
+last-reviewed: 2026-12-22
 ---
 
 # DSAR Runbook
@@ -570,6 +570,16 @@ owners, each with an `owner` seat. Two consequences:
   `SELECT t.wedding_id, t.title FROM tasks t JOIN wedding_hosts h ON h.id = t.assigned_host_id WHERE h.osn_profile_id = ?`,
   and removing the seat clears it (ON DELETE SET NULL). See
   [[cire-checklist-tasks#Assignees]].
+- **Mentions in task notes.** A task's notes may mention an organiser by their
+  seat id, `@[whost_…]` inside `tasks.notes`. An access request finds them
+  through the requester's seats:
+  `SELECT t.wedding_id, t.title, t.notes FROM tasks t JOIN wedding_hosts h ON h.wedding_id = t.wedding_id WHERE h.osn_profile_id = ? AND instr(t.notes, '@[' || h.id || ']') > 0`.
+  Read each note before it goes out: it may name other people (Art. 15(4)).
+  Removing the seat leaves the token in the text, where it names nobody: the
+  seat id is a random key, the row that tied it to a profile is gone, and every
+  reader sees "a co-host". So an erasure needs no separate step for them. A name
+  someone typed as plain text is not a mention, and is found and edited by hand.
+  See [[cire-checklist-tasks#Notes and mentions]].
 
 **OSN account deletion and cire — decision: refuse until the person acts**
 (owner, 2026-11-16: "weddings shouldn't exist without owners"; "Refuse until

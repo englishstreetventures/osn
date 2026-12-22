@@ -8,7 +8,7 @@ related:
   - "[[cire-host-portal-layout]]"
   - "[[cire-entitlements]]"
   - "[[realtime]]"
-last-reviewed: 2026-11-17
+last-reviewed: 2026-12-22
 ---
 # Run sheet
 
@@ -122,8 +122,9 @@ over ARC, and every publish sends each open run sheet to read again.
 **Narrowed on the server, and nowhere else** (`runSheetService.read`,
 `cire/api/src/services/run-sheet.ts`). For `own`: only the tasks the reader's
 seat holds (`runSheetVisibleTo`), only the events those tasks link to, only
-the people holding them. For `full`: every listed task, every event, every
-holder. Every reader gets an event's name, times, zone, venue name, address
+the people holding them or mentioned in their notes
+([[cire-checklist-tasks#Notes and mentions]]). For `full`: every listed task,
+every event, every holder and everyone those tasks mention. Every reader gets an event's name, times, zone, venue name, address
 and run of show, and no other field. The run of show rides on its event, so an
 `own` reader gets the items of the events they are given and of no other. It is
 answered in the organiser's order (`sort_order`), each item's `time` an `HH:MM`
@@ -131,7 +132,10 @@ on the event's own clock, as `GET …/events` answers it
 ([[cire-guest-event-editor]]); the portal orders it. No count or total rides
 alongside. A person is their seat id — what a task's `assigneeHostIds` name —
 and the handle, display name and photo URL OSN gives them: no role, and no OSN
-profile id. Names are looked up for those people alone, fail-soft: an
+profile id. Someone only mentioned, holding none of the answered tasks, comes
+after the holders and without the photo URL. A mention puts no task on anyone's
+sheet: an `own` helper mentioned in a task they do not hold never learns of it.
+Names are looked up for those people alone, fail-soft: an
 unreachable lookup leaves each their seat id alone. The lookup goes through a
 per-isolate cache (`cacheProfileDisplayResolver` in
 `cire/api/src/services/osn-bridge.ts`: five minutes, 500 profiles, oldest out
@@ -146,7 +150,7 @@ of show as one JSON column, `runOfShowColumn` in
 `cire/api/src/services/run-of-show.ts` — and seats), then the narrowing in the
 Worker. For `own` each read already keeps to the reader's tasks in SQL — the
 tasks their seat holds, those tasks' holders and events, the seats holding them
-— so a helper's read does not grow with the rest of the wedding; the Worker's
+or mentioned in their notes — so a helper's read does not grow with the rest of the wedding; the Worker's
 narrowing still decides what is answered. The tasks are read unsorted:
 `orderRunSheet` puts the whole day in order.
 
@@ -231,7 +235,10 @@ and why, is `cire/host/DESIGN.md` §7; where they sit in the layout is
   nobody holding them. A task still links only to an event's start.
 - **Tasks** show their time, title, notes and holders (the read-only avatar
   stack, the reader first). A holder OSN gave no name is a face alone, and the
-  holders' text counts them ("Held by 2 people") rather than naming anyone. A linked task says where it sits against its
+  holders' text counts them ("Held by 2 people") rather than naming anyone. A
+  mention in the notes reads as the person's name, the reader's own as
+  "Sam Lee (you)" on a tint, and one with no name to show as "a co-host"
+  (`MentionText.tsx`). A linked task says where it sits against its
   event: "30 min before Ceremony", "At the start of Ceremony", "3 hr 30 min
   after Reception".
 - **Flags**, each a word and a glyph: "You" on the reader's tasks
@@ -304,6 +311,7 @@ Anyone else sees the time as text, and nothing on an untimed task.
 | Span `cire.run_sheet.read` | the read; a defect logs `run sheet read failed` with `weddingId` and `scope` only |
 | `cire.run_sheet.read.completed` (`{request}`) | `scope: own \| full`, `result: ok \| error` |
 | `cire.tasks.run_time.changed` (`{request}`) | `kind: fixed \| offset \| clock \| clear`, `result: ok \| event_not_in_wedding \| out_of_range \| task_not_found \| error` |
+| `cire.tasks.notes.changed` (`{request}`) | `mentions: none \| some`, `result: ok \| task_not_found \| error` |
 | `run sheet names unresolved` (warning) | the name lookup failed; `weddingId` only |
 | `import applied: …` (info) | gains `linkedTasksKept` / `linkedTasksRemoved`, counts only |
 
@@ -318,6 +326,8 @@ titles and notes are sensitive).
 | New portal | API older than run times | `GET /run-sheet` is 404, which the view shows as a quiet error; a time saved is "not saved" |
 | Old portal | New API | its apply sends no `removeLinkedTasks`, so every linked task is kept, frozen; it does not read `runOfShow` |
 | New portal | API without the run of show on the run sheet | the store reads an absent `runOfShow` as none: the bands show no items |
+| New portal | API that names only holders | a mention of anyone else reads "a co-host" |
+| Old portal | New API, notes holding a mention | the notes show the raw `@[whost_…]` until the tab loads the new portal |
 
 ## Tests
 
@@ -334,6 +344,10 @@ titles and notes are sensitive).
   event fields and a person's (no profile id), gates (the session cookie live
   and dead, the whole 402), limiter, names asked once in five minutes, what
   each read fetches for `own` and `full`, failure.
+- `cire/api/tests/routes/run-sheet-mentions.test.ts` — who a mention names for
+  `own` and `full`, no photo for someone only mentioned, the raw-text absence of
+  anyone mentioned in a task the helper is not given, another wedding's seat, a
+  seat that has gone, a rename, a failed lookup.
 - `cire/api/tests/services/import-linked-tasks.test.ts` and
   `tests/routes/organiser-changes.test.ts` — the preview list, keep and remove,
   races, dismissals, every removed event and its tasks in one group of single
