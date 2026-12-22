@@ -232,7 +232,7 @@ export default function RegistryImageField(props: {
         return;
       }
       setPreview(answer.page);
-      const usable = (answer.page.images ?? []).filter(isHttpsUrl);
+      const usable = answer.page.images.filter(isHttpsUrl);
       if (usable.length === 0) setNoImages(true);
       else loadCandidateThumbs(usable);
     } catch (err) {

@@ -16,7 +16,7 @@ related:
   - "[[toast]]"
   - "[[cire-gift-payout-laws]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-23
 ---
 
 # Gift registry
@@ -408,7 +408,7 @@ A group gift is one named item — an espresso machine, a sofa — that several 
 
 **After the retention sweep** the gifts go with the households, so a live figure would say nothing came in. While the snapshot carries a `giftSummary`, a group gift's row shows only its target and the gifts tab draws no group-gift card; the record band holds what arrived. A household an organiser deletes takes its gifts out of the log, the wedding's total and `raised` together.
 
-**The end-to-end flow** `cire-registry-money` reads the seeded group gift past its target — two received gifts counted, a refunded one and an unpaid one left out — and sees its row say so, and a second whose one gift meets its target exactly, whose row says the target is reached. It adds a third through the form and finds it stored as a cash fund marked a group gift, edits it to find a cleared target refused before anything is sent and a new one stored, and finds all three on the gifts tab. On that stack, which takes money gifts, the gift list hides none of them from guests. What a guest gives towards a group gift is held by `cire/api/tests/routes/registry-group-gifts.test.ts`: concurrent checkouts past the target, a gift after it, refunds and disputes, the preview household, the guest list's key set and bytes, and the edit rules.
+**The end-to-end flow** `cire-registry-money` reads the seeded group gift past its target — two received gifts counted, a refunded one and an unpaid one left out — and sees its row say so, and a second whose one gift meets its target exactly, whose row says the target is reached. It adds a third through the form and finds it stored as a cash fund marked a group gift, edits it to find a cleared target refused before anything is sent and a new one stored, and finds all three on the gifts tab. Between the two it gives a gift a link cire-api refuses, which offers no name, then one to a shop page (its answer stubbed in the browser, since the stack reaches no outside host), whose title it takes, cuts down and saves. On that stack, which takes money gifts, the gift list hides none of them from guests. What a guest gives towards a group gift is held by `cire/api/tests/routes/registry-group-gifts.test.ts`: concurrent checkouts past the target, a gift after it, refunds and disputes, the preview household, the guest list's key set and bytes, and the edit rules.
 
 ### What the couple keeps (built)
 
@@ -632,7 +632,7 @@ Registry images are **always our own copy in R2**, through the existing invite-a
 
 ## Link preview
 
-`POST /api/organiser/weddings/:weddingId/registry/link-preview` takes `{ url }` and answers `{ title, siteName, images: string[] }` — up to six candidate image URLs for the item picker. The organiser pastes a shop link; we fetch the page, read its tags, and hand back what they can choose from.
+`POST /api/organiser/weddings/:weddingId/registry/link-preview` takes `{ url }` and answers `{ title, siteName, images: string[] }` — up to six candidate image URLs for the item picker, and the page's title, which the portal offers as the gift's name ([[#Organiser surface (`@cire/host`)|below]]). The organiser pastes a shop link; we fetch the page, read its tags, and hand back what they can choose from.
 
 **This is the most dangerous module in `cire/api`, and the only one of its kind.** Every other outbound fetch we make goes to a host _we_ chose — the OSN issuer, Resend, Stripe, Pinterest. This one goes wherever a caller's URL points, which is the textbook definition of a server-side request forgery sink: the Worker sits in a network position the caller does not have, so "fetch this for me" is a request to borrow it. [`pinterest-resolve.ts`](../../cire/api/src/services/pinterest-resolve.ts)'s answer is a host **allowlist**, which is correct when there is exactly one destination and impossible when the destination is any shop on the internet. So the guard has a different shape.
 
@@ -792,6 +792,10 @@ The module lives at `cire/host/src/components/RegistryView.tsx`, wired into the 
 **The picture field** is `components/RegistryImageField.tsx`, mounted in both the add form and the inline editor, and it matches `invite/ImageField.tsx` in structure, error surface and accessibility handling. Two divergences, both forced: every picture is `authFetch`ed into an object URL — the saved one from the gated, `private` serve route, and each candidate from [Thumbnails](#thumbnails), so no shop host is ever loaded — and the link path offers a **choice** rather than taking the first candidate — a radio group with roving tabindex, arrow/Home/End keys, and an accessible name built from the page's own title rather than "image 1". `ImageCropModal` is deliberately **not** reused: it is slot-typed to the invite's `CropSlot`s and reads `CROP_ASPECT[slot]`, and registry items have no crop slot.
 
 Candidates are filtered to `https:` **again in the browser** before any of them is sent for a thumbnail, and the pick is re-checked before it is posted. A thumbnail that fails is not an alert: the radio shows "Picture N" and stays selectable. The API emits nothing else, but a render site that trusts its input because of what the server promised is one API change away from being wrong. "No pictures on that page" (422) is a normal outcome, not an error: it renders as a note that offers the upload path, not an alert.
+
+**A name offered from the link.** While a gift's name is empty, leaving its link (or leaving the empty name) with a full `https://` address in the link box reads the page once, and its title is offered as a button under the name (`components/GiftNameField.tsx`). Nothing fills the name but that press. The offer is worked out from the link in the box now, so an answer for a link since changed shows nothing. The title is a stranger's text: `tidyName` (`lib/name-prefill.ts`) strips control and direction marks and cuts it to the 200 characters `title` may hold, and it is drawn as text only. A page with no title, a refused link, a failure and a 401 all say nothing and block nothing. A page with no picture answers `422` and carries no title, so it offers no name either. A cash fund and a group gift have no link and get no offer.
+
+**One link, one request.** The list holds one record of the links it has asked about (`createLinkPreviews`, `lib/link-preview.ts`), shared by the name and the picture field in both forms, because the route allows a profile 10 a minute. Two links that differ only after the `#` are one page. An answer a second try would not change (`200`, `400`, `415`, `422`) is kept while the list is open. After any other failure, only a press on **Find pictures** asks again; the lookup nobody pressed for never does.
 
 **The gift log says what a status means, not what the column holds.** `giftStatus()` in `RegistryView.tsx` maps the row to a word the couple would use — a claim reads Promised / Bought / No longer coming, a contribution reads Not cleared yet / Received / Refunded / Payment disputed — because the two tables share the column and share none of its values, and nobody should meet "succeeded" in their own gift log. Refunded and released carry the error tint, and a refunded gift gets a sentence under it: it went back, and it is not in the total above. A status this build has no word for is rendered as it arrived rather than swallowed.
 

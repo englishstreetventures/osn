@@ -2794,6 +2794,32 @@ stay mounted under it, hidden, because each holds its sortable list. A bucket
 empty beside others that are not says "Nothing due in this window." in the
 muted ink, upright.
 
+### A name offered from a link
+
+`GiftNameField` (`src/components/GiftNameField.tsx`) draws a gift's name in the
+gift list's add form and inline editor. While the name is empty and the gift's
+link leads to a page whose title is known, the title is offered under the name:
+a `sm` `tile`, "Use the page's title" in the muted ink over the title in the body
+ink. The field stays empty until the tile is pressed, because a page's title is
+often wrong as a gift's name and an empty field shows what is missing.
+
+- **The whole title, wrapped anywhere, never cut.** What is read on the tile is
+  what the press puts in the field, 200 characters at most.
+- **Under the field it fills**, in the name's own column. The other fields of
+  the row hold still: both forms line their fields up on the labels
+  (`items-start`), not on the foot as `FIELD_BAR_CLASS` does alone. The column is
+  at least `min-w-60`, so on a phone the name has a row to itself.
+- **It grows in through `Reveal`** (§4), since nobody pressed for it and the
+  fields below move down; it goes at once.
+- **Nothing is said when there is nothing to offer.** A page with no title, a
+  refused link and a failed read show no notice and no wait. A title that
+  arrives is spoken politely, as text only a screen reader hears.
+- **The press moves focus to the name**, caret at the end, where a shop's own
+  words usually are.
+
+`tests/components/GiftNameField.browser.test.tsx` measures both forms at 390 and
+1280px in both ramps and leaves screenshots in `__screenshots__/`.
+
 ### Two rules that apply to all of them
 
 **Anything spread onto an element takes `SafeProps`.** Solid's `HTMLAttributes`

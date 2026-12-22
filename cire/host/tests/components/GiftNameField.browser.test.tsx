@@ -166,6 +166,7 @@ describe.each(VIEWPORTS)("the offered name at $name", (viewport) => {
     editOffer.click();
     await waitFor(() => expect(document.activeElement).toBe(name));
     expect((name as HTMLInputElement).value).toBe(TITLES.shop);
+    expect((name as HTMLInputElement).selectionStart).toBe(TITLES.shop.length);
   });
 
   it("breaks one long word rather than run off the card", async () => {

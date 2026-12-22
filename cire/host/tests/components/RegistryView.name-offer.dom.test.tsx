@@ -81,7 +81,10 @@ let answer: (link: string) => Response | Promise<Response>;
 
 const asked = () =>
   authFetch.mock.calls
-    .filter(([url]) => String(url).endsWith("/registry/link-preview"))
+    .filter(
+      ([url, init]) =>
+        String(url).endsWith("/registry/link-preview") && (init as RequestInit).method === "POST",
+    )
     .map(([, init]) => (JSON.parse(String((init as RequestInit).body)) as { url: string }).url);
 
 const added = () =>
@@ -234,6 +237,7 @@ describe("the linked page's title, offered as the gift's name", () => {
     await settled();
     expect(screen.queryByRole("button", { name: OFFER })).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText(/The page’s title is/)).toBeNull();
     expect(redirectToLogin).not.toHaveBeenCalled();
     leave(linkBox());
     leave(nameBox());
@@ -294,6 +298,17 @@ describe("the linked page's title, offered as the gift's name", () => {
     expect(name).toHaveFocus();
     expect(asked()).toEqual([PAN]);
     expect(nameBoxes()).toEqual(["", TITLE]);
+
+    const kettle = "https://shop.example/kettle";
+    answer = () => titled("Kettle");
+    type(name, "");
+    const link = editor.getByRole("textbox", { name: "Link" });
+    type(link, kettle);
+    leave(link);
+    await waitFor(() =>
+      expect(editor.getByRole("button", { name: OFFER })).toHaveTextContent("Kettle"),
+    );
+    expect(asked()).toEqual([PAN, kettle]);
   });
 });
 
@@ -338,8 +353,11 @@ describe("one link, one request, for the name and the pictures", () => {
     expect(asked()).toEqual([PAN]);
   });
 
-  it("asks again on a press after a shop was down, and offers the title it then reads", async () => {
-    answer = () => json({ error: "preview_fetch_failed" }, 502);
+  it.each<[string, () => Response | Promise<Response>]>([
+    ["a shop was down", () => json({ error: "preview_fetch_failed" }, 502)],
+    ["there was no network", () => Promise.reject(new TypeError("Failed to fetch"))],
+  ])("asks again on a press after %s, then keeps the title it reads", async (_, reply) => {
+    answer = reply;
     open();
     giveLink();
     await waitFor(() => expect(asked()).toHaveLength(1));
@@ -347,6 +365,10 @@ describe("one link, one request, for the name and the pictures", () => {
     answer = () => titled(TITLE);
     findPictures();
     expect(await screen.findByRole("button", { name: OFFER })).toHaveTextContent(TITLE);
+    expect(asked()).toEqual([PAN, PAN]);
+
+    findPictures();
+    expect(await screen.findByRole("radio", { name: /^Picture 1 of 1/ })).toBeInTheDocument();
     expect(asked()).toEqual([PAN, PAN]);
   });
 

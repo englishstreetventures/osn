@@ -44,7 +44,7 @@ export default function GiftNameField(props: {
         {(field) => (
           <Input
             {...field}
-            ref={(el) => (input = el)}
+            ref={input}
             size={props.compact ? "form-compact" : "form"}
             value={props.value}
             onInput={(e) => props.onInput(e.currentTarget.value)}

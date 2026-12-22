@@ -37,11 +37,11 @@ export function isHttpsUrl(value: string): boolean {
 
 function pageKey(link: string): string {
   try {
-    const url = new URL(link.trim());
+    const url = new URL(link);
     url.hash = "";
     return url.href;
   } catch {
-    return link.trim();
+    return link;
   }
 }
 
@@ -76,7 +76,7 @@ export function createLinkPreviews(ask: (link: string) => Promise<Response>): Li
   const send = (link: string): Promise<LinkAnswer> => {
     const key = pageKey(link);
     worthRetrying.delete(key);
-    const answer = ask(link.trim()).then(toAnswer);
+    const answer = ask(link).then(toAnswer);
     answers.set(key, answer);
     void note(key, answer);
     return answer;
@@ -89,7 +89,7 @@ export function createLinkPreviews(ask: (link: string) => Promise<Response>): Li
       return held && !worthRetrying.has(key) ? held : send(link);
     },
     lookUp: (link) => {
-      if (isHttpsUrl(link.trim()) && !answers.has(pageKey(link))) void send(link);
+      if (isHttpsUrl(link) && !answers.has(pageKey(link))) void send(link);
     },
     nameFor: (link) => names().get(pageKey(link)) ?? null,
   };
