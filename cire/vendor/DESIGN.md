@@ -91,9 +91,10 @@ with the host portal.
 ### Type: no italic
 
 The host portal ships Cormorant's italics because its invite preview uses them.
-There is no invite preview here, so only the roman is downloaded. Cormorant is
-rationed to an organisation's name, the name on a claim invite,
-and an account's initial (`PersonAvatar`, host §3).
+There is no invite preview here, so only the roman is downloaded. Cormorant draws
+what it draws there: a page's heading ("Your inbox", "Claim your listing"), an
+empty state's title, an organisation's name, the name on a claim invite and an
+account's initial (`PersonAvatar`, host §3).
 
 Lato is gone. It was the guest site's body face and this is not the guest site —
 the same split `cire/host` made.

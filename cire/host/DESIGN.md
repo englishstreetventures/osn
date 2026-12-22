@@ -189,14 +189,18 @@ a DNS lookup, a TLS handshake and a render-blocking round trip to a third party
 before a signed-in dashboard could paint — and told Google about every host who
 opened it.
 
-| Family             | Variable       | Tailwind       | Used for                                                                 |
-| ------------------ | -------------- | -------------- | ------------------------------------------------------------------------ |
-| Schibsted Grotesk  | `--font-ui`    | `font-body`    | everything                                                               |
-| Cormorant Garamond | `--font-flair` | `font-display` | a wedding's name, an account's initial, the invite preview               |
+| Family             | Variable       | Tailwind       | Used for                                                                                  |
+| ------------------ | -------------- | -------------- | ----------------------------------------------------------------------------------------- |
+| Schibsted Grotesk  | `--font-ui`    | `font-body`    | everything else                                                                           |
+| Cormorant Garamond | `--font-flair` | `font-display` | headings and dialog titles, the name of a thing, an account's initial, the invite preview |
 
-Cormorant is **rationed to three things**. A portal is read as data — guest
-tables, budget columns, RSVP counts — so the working face is a grotesque with real
-tabular numerals, not the invite's stationery serif.
+Cormorant is for **headings and names**: the heading of a screen, a panel or a
+card, a dialog's title and an empty state's, the name of a wedding, an event or a
+household, and an account's initial. The invite preview draws the couple's own
+faces. A portal is read as data — guest tables, budget columns, RSVP counts — so
+the working face is a grotesque with real tabular numerals, not the invite's
+stationery serif. A small caps label that heads a group is `Eyebrow`, in the
+working face.
 
 **A figure is never Cormorant.** Its numerals are old-style: a 0 sits at
 x-height and reads as the letter O, and a 3 drops below the line. The
@@ -231,21 +235,20 @@ thin strokes go faint at that size on the light ramp.
 from Tailwind's own. A paragraph of prose takes `leading-ui-normal` (1.6) and a
 hint or a tight stack of lines `leading-ui-snug` (1.4); `leading-ui-relaxed`
 (1.75) is the `md` `Notice` body's (its `sm` box takes 1.6, its `inline` line
-1.4). Words or figures in Cormorant are never set at a
-line height of 1, because its descenders need the room. A display line that
-keeps to one line — a module's heading, the wedding switcher's
-name, the overview's briefing figures — takes `leading-ui-none` (1.1); a
-title that can wrap — a section heading, a popover's title, a wedding's name in
-the list — takes `leading-ui-tight` (1.2). Where a display line is clipped, as
-the switcher's name is by `truncate`, 1.1 is still short of Cormorant's g, j, p
-and y, so the line keeps 2px of padding inside the clip. Tailwind's
-`leading-none` stays only on a glyph or a short label — a ✦, an avatar's
-initial, a status word, a run sheet flag — which is where
-`@shared/design-tokens` keeps it. The invite preview is the exception: it draws
-the guest site's lines at the guest site's own line heights. Text in a code face
-— an id or a claim code, a file name, the counts in the overview's and the RSVP
-page's summaries, and the module rail's counts — takes `font-ui-mono`, the platform's monospace; the portal
-loads no mono family.
+1.4). Words or figures in Cormorant are never set at a line height of 1, because
+its descenders need the room. A display line that keeps to one line — a module's
+heading, the wedding switcher's name — takes `leading-ui-none` (1.1); a title
+that can wrap — a section heading, a popover's title, a wedding's name in the
+list — takes `leading-ui-tight` (1.2). Where a display line is clipped, as the
+switcher's name is by `truncate`, 1.1 is still short of Cormorant's g, j, p and
+y, so the line keeps 2px of padding inside the clip. Tailwind's `leading-none`
+stays only on a glyph or a short label — a ✦, an avatar's initial, a status
+word, a run sheet flag — which is where `@shared/design-tokens` keeps it. The
+invite preview is the exception: it draws the guest site's lines at the guest
+site's own line heights. Text in a code face — an id or a claim code, a file
+name, the counts in the overview's and the RSVP page's summaries, and the module
+rail's counts — takes `font-ui-mono`, the platform's monospace; the portal loads
+no mono family.
 
 **A line earns its place.** A heading, an eyebrow or a label names a control, a
 region a reader moves to, or data; a line that only decorates is not drawn
@@ -2177,7 +2180,7 @@ It is read-only for every role. The decisions it settles:
   time on its own clock" and puts the zone under every time.
 - **Day headings** are `h3`s drawn as muted eyebrows (`Eyebrow as="h3"
   tone="muted"`), the small caps every group's head in a module takes (the
-  owner's choice). Not Cormorant (rationed, §3).
+  owner's choice), so not Cormorant (§3).
   The words are written in sentence case and only drawn in capitals, so the
   text a screen reader is given is the date as written in the source; Chrome
   hands it the transform as well, which the owner's answer accepts.
