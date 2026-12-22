@@ -4,8 +4,12 @@ import type { Product } from "./contract";
 import type { Env } from "./env";
 import type { ModelId } from "./price";
 
+/** Every feature's name, closed so that a metric may carry it. */
+export type FeatureName = "probe";
+
 /** One thing a product asks the model to do, and the most it may send and get back. */
 export interface Feature<I, O> {
+  readonly name: FeatureName;
   readonly product: Product;
   readonly model: ModelId;
   /** `dev-only` runs only while `OSN_ENV` is `dev` or `local`. */
@@ -24,6 +28,7 @@ export interface Feature<I, O> {
 export type AnyFeature = Feature<unknown, unknown>;
 
 const probe: Feature<{ readonly text: string }, { readonly reply: string }> = {
+  name: "probe",
   product: "cire",
   model: "claude-haiku-5-5",
   tiers: "dev-only",
@@ -35,7 +40,7 @@ const probe: Feature<{ readonly text: string }, { readonly reply: string }> = {
   output: Schema.Struct({ reply: Schema.String }),
 };
 
-const FEATURES: ReadonlyMap<string, AnyFeature> = new Map([["probe", probe]]);
+const FEATURES: ReadonlyMap<string, AnyFeature> = new Map([[probe.name, probe]]);
 
 const DEV_TIERS: ReadonlySet<string | undefined> = new Set(["dev", "local"]);
 
