@@ -8,10 +8,10 @@ import { todayDate } from "@ui-sdk/solid/date";
 import { createMemo, createSignal, For, Match, onCleanup, Show, Switch } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
-import type { EventAvailability, VendorCalendar } from "../lib/directory-store";
+import type { CoupleCalendar, EventAvailability } from "../lib/directory-store";
 import { formatDay } from "../lib/event-display";
 
-function openingMonth(calendar: VendorCalendar): string {
+function openingMonth(calendar: CoupleCalendar): string {
   const today = todayDate();
   const next = calendar.events.find((event) => event.day >= today) ?? calendar.events[0];
   const day = next?.day ?? today;
@@ -36,7 +36,7 @@ export default function ListingAvailability(props: {
   events: readonly EventAvailability[];
 }) {
   const { authFetch } = useAuth();
-  const [calendar, setCalendar] = createSignal<VendorCalendar | null>(null);
+  const [calendar, setCalendar] = createSignal<CoupleCalendar | null>(null);
   const [failed, setFailed] = createSignal(false);
   const [month, setMonth] = createSignal<string | null>(null);
   let frame: HTMLDivElement | undefined;
@@ -49,7 +49,7 @@ export default function ListingAvailability(props: {
       const res = await authFetch(url, { signal: abort.signal });
       if (res.status === 401) return redirectToLogin();
       if (!res.ok) throw new Error(`availability ${res.status}`);
-      const { availability } = (await res.json()) as { availability: VendorCalendar };
+      const { availability } = (await res.json()) as { availability: CoupleCalendar };
       if (abort.signal.aborted) return;
       setMonth((shown) => shown ?? openingMonth(availability));
       setCalendar(availability);

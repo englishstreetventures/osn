@@ -14,22 +14,8 @@ vi.mock("../../src/lib/vendors-store", () => ({
 
 import DirectoryBrowseView from "../../src/components/DirectoryBrowseView";
 import { __resetDirectoryCache } from "../../src/lib/directory-store";
-
-const LISTING = {
-  id: "LA",
-  name: "Acme Venue",
-  description: "garden venue",
-  categories: ["venue"],
-  locationText: "Sydney",
-  priceBand: "$$",
-  priceMinMinor: null,
-  priceMaxMinor: null,
-  website: null,
-  instagram: null,
-  email: "a@x.com",
-  phone: null,
-  inWedding: false,
-};
+import { over } from "../test-support/painted";
+import { calendar, json, LISTING, listings } from "../test-support/vendor-days";
 
 afterEach(() => {
   cleanup();
@@ -58,40 +44,6 @@ describe("the vendor directory, painted", () => {
     }
   });
 });
-
-const EVENTS = [
-  { eventId: "ev_mehndi", eventName: "Mehndi", day: "2027-02-12" },
-  { eventId: "ev_ceremony", eventName: "Ceremony", day: "2027-02-14" },
-  { eventId: "ev_reception", eventName: "Reception with everyone we know", day: "2027-02-14" },
-  { eventId: "ev_brunch", eventName: "Farewell brunch", day: "2027-03-06" },
-  { eventId: "ev_party", eventName: "Sydney party", day: "2027-04-10" },
-];
-const DAYS = [
-  { date: "2027-02-06", status: "available" },
-  { date: "2027-02-12", status: "tentative" },
-  { date: "2027-02-13", status: "available" },
-  { date: "2027-02-14", status: "unavailable" },
-  { date: "2027-02-20", status: "unavailable" },
-  { date: "2027-02-21", status: "available" },
-  { date: "2027-03-06", status: "available" },
-];
-const answersFor = (days: typeof DAYS) =>
-  EVENTS.flatMap((event) => {
-    const status = days.find((held) => held.date === event.day)?.status;
-    return status ? [{ ...event, status }] : [];
-  });
-const calendar = (days = DAYS, events = EVENTS) => ({
-  first: "2026-12-07",
-  last: "2029-12-08",
-  days,
-  events,
-});
-const listings = (days = DAYS) => [
-  { ...LISTING, availability: answersFor(days) },
-  { ...LISTING, id: "LB", name: "Quiet Quartet", categories: ["music"], availability: [] },
-];
-const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
 describe("a vendor's days in the directory", () => {
   const VIEWPORTS = [
@@ -142,27 +94,15 @@ describe("a vendor's days in the directory", () => {
   const settle = () =>
     Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined)));
 
-  function composite(layers: readonly string[]): string {
-    const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = 1;
-    const ctx = canvas.getContext("2d")!;
-    for (const layer of layers) {
-      ctx.fillStyle = layer;
-      ctx.fillRect(0, 0, 1, 1);
-    }
-    const [red, green, blue] = ctx.getImageData(0, 0, 1, 1).data;
-    return `rgb(${red}, ${green}, ${blue})`;
-  }
   function inkRatio(element: Element): number {
-    const under = [getComputedStyle(document.documentElement).getPropertyValue("--bg")];
     const layers: string[] = [];
     for (let node: Element | null = element; node; node = node.parentElement) {
       layers.unshift(getComputedStyle(node).backgroundColor);
       if (node.tagName === "DIALOG") break;
     }
-    under.push(...layers);
-    const ink = composite([...under, getComputedStyle(element).color]);
-    return contrastRatio(ink, composite(under)) ?? 0;
+    const root = over(getComputedStyle(document.documentElement).getPropertyValue("--bg"), "white");
+    const ground = layers.reduce((under, layer) => over(layer, under), root);
+    return contrastRatio(over(getComputedStyle(element).color, ground), ground) ?? 0;
   }
 
   for (const viewport of VIEWPORTS) {
@@ -229,52 +169,18 @@ describe("a vendor's days in the directory", () => {
     }
   }
 
-  it("opens on the first coming event's month, marked or not", async () => {
-    const [, , , , party] = EVENTS;
-    answer = () => json({ availability: calendar(DAYS, [party!]) });
-    const dialog = await openListing();
-    expect(await dialog.findByRole("grid", { name: "April 2027" })).toBeVisible();
-    expect(dialog.getByRole("gridcell", { name: /^Saturday,? 10 April/ })).toHaveAccessibleName(
-      /not marked, your Sydney party$/,
-    );
-  });
-
-  it("opens on this month with no event to come", async () => {
-    answer = () => json({ availability: calendar(DAYS, []) });
-    const dialog = await openListing();
-    expect(await dialog.findByRole("grid", { name: "December 2026" })).toBeVisible();
-  });
-
-  it("turns the calendar to an event's month from its line, and marks nothing on a press", async () => {
-    await page.viewport(390, 844);
+  it("turns the calendar to an event's month from its line, and brings it into view", async () => {
+    await page.viewport(390, 540);
     const dialog = await openListing();
     await dialog.findByRole("grid", { name: "February 2027" });
-    await userEvent.click(dialog.getByRole("button", { name: /^Farewell brunch/ }));
-    const grid = await dialog.findByRole("grid", { name: "March 2027" });
-    await waitFor(() => {
-      const box = grid.getBoundingClientRect();
-      expect(box.top).toBeGreaterThanOrEqual(0);
-      expect(box.bottom).toBeLessThanOrEqual(innerHeight);
-    });
-    const day = within(grid).getByRole("gridcell", { name: /^Saturday,? 6 March 2027/ });
-    const before = day.getAttribute("aria-label");
-    await userEvent.click(day);
-    expect(day.getAttribute("aria-label")).toBe(before);
-  });
-
-  it("says a calendar didn't load, and reads it again on request", async () => {
-    answer = () => json({ error: "x" }, 500);
-    const dialog = await openListing();
-    expect(await dialog.findByText(/calendar didn't load/)).toBeVisible();
-    answer = () => json({ availability: calendar() });
-    await userEvent.click(dialog.getByRole("button", { name: "Try again" }));
-    expect(await dialog.findByRole("grid", { name: "February 2027" })).toBeVisible();
-  });
-
-  it("draws nothing of a calendar before the API sends one", async () => {
-    rows = [LISTING];
-    const dialog = await openListing();
-    expect(dialog.queryByRole("heading", { name: "Availability" })).toBeNull();
-    expect(authFetch.mock.calls.map(([url]) => String(url))).toHaveLength(1);
+    const line = dialog.getByRole("button", { name: /^Farewell brunch/ });
+    line.scrollIntoView({ block: "start" });
+    const below = () =>
+      dialog.getByRole("grid").getBoundingClientRect().bottom -
+      document.querySelector("dialog[open]")!.getBoundingClientRect().bottom;
+    expect(below()).toBeGreaterThan(0);
+    await userEvent.click(line);
+    await dialog.findByRole("grid", { name: "March 2027" });
+    await waitFor(() => expect(below()).toBeLessThanOrEqual(0));
   });
 });

@@ -17,12 +17,14 @@ vi.mock("../../src/lib/api", async () => {
 });
 
 const invalidateEventsMock = vi.hoisted(() => vi.fn());
+const markEventsStaleMock = vi.hoisted(() => vi.fn());
 const invalidateGuestsMock = vi.hoisted(() => vi.fn());
 const invalidateHouseholdsMock = vi.hoisted(() => vi.fn());
 
 vi.mock("../../src/lib/events-store", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   invalidateEvents: invalidateEventsMock,
+  markEventsStale: markEventsStaleMock,
 }));
 vi.mock("../../src/lib/guests-store", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -179,6 +181,7 @@ describe("EventsEditor", () => {
     __resetHouseholdsCache();
     __resetEventsCache();
     invalidateEventsMock.mockReset();
+    markEventsStaleMock.mockReset();
     invalidateGuestsMock.mockReset();
     invalidateHouseholdsMock.mockReset();
   });
@@ -214,7 +217,8 @@ describe("EventsEditor", () => {
     expect(urls.some((u) => u.endsWith("/events"))).toBe(true);
     expect(urls.some((u) => u.endsWith("/guests"))).toBe(false);
     expect(urls.some((u) => u.endsWith("/households"))).toBe(false);
-    expect(invalidateEventsMock).toHaveBeenCalledWith("wed_a");
+    expect(markEventsStaleMock).toHaveBeenCalledWith("wed_a");
+    expect(invalidateEventsMock).not.toHaveBeenCalled();
   });
 
   it("saving posts scope: 'events' to changes/preview", async () => {
@@ -1199,7 +1203,7 @@ describe("EventsEditor", () => {
   });
 
   it("reloads with the organiser's edits kept when the draft is older than the head", async () => {
-    invalidateEventsMock.mockImplementation(() => __resetEventsCache());
+    markEventsStaleMock.mockImplementation(() => __resetEventsCache());
     let head = "rev_1";
     let rows = EVENTS;
     const posted: Record<string, unknown>[] = [];

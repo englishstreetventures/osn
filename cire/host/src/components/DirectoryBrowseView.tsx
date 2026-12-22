@@ -200,7 +200,10 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
     void fetchPage(0, false);
   });
 
-  onCleanup(() => clearTimeout(debounceTimer));
+  onCleanup(() => {
+    clearTimeout(debounceTimer);
+    pageSeq++;
+  });
 
   const clearFilters = () => {
     setCategory("");

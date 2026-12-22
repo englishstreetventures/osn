@@ -96,14 +96,21 @@ export function patchCachedEvent(
   );
 }
 
+/** Mark a wedding's cached events out of date so the next read refetches. For
+ *  a view that wants a fresh list and has changed none of it; after a change,
+ *  call {@link invalidateEvents}. */
+export function markEventsStale(weddingId: string): void {
+  stale.add(weddingId);
+  inflight.delete(weddingId);
+  generation.set(weddingId, generationOf(weddingId) + 1);
+}
+
 /** Drop a wedding's cached events so the next read refetches, and its saved
  *  directory page, which answers for the days of those events. Call after a
  *  mutation that can change the event list — e.g. an import apply. */
 export function invalidateEvents(weddingId: string): void {
   invalidateDirectoryPage(weddingId);
-  stale.add(weddingId);
-  inflight.delete(weddingId);
-  generation.set(weddingId, generationOf(weddingId) + 1);
+  markEventsStale(weddingId);
 }
 
 const generation = new Map<string, number>();

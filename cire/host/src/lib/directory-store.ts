@@ -1,7 +1,7 @@
 import { CACHE_MAX_AGE_MS, createWeddingCache } from "./wedding-cache";
 
 /** What a couple is told of a vendor's day. */
-export type DayStatus = "available" | "tentative" | "unavailable";
+export type CoupleDayStatus = "available" | "tentative" | "unavailable";
 
 /** One of the couple's events, on the local day it starts, `YYYY-MM-DD`. */
 export interface EventDay {
@@ -12,14 +12,14 @@ export interface EventDay {
 
 /** An event whose day the vendor has marked. */
 export interface EventAvailability extends EventDay {
-  status: DayStatus;
+  status: CoupleDayStatus;
 }
 
 /** A listing's calendar as a couple sees it, with their events to come, marked or not. */
-export interface VendorCalendar {
+export interface CoupleCalendar {
   first: string;
   last: string;
-  days: { date: string; status: DayStatus }[];
+  days: { date: string; status: CoupleDayStatus }[];
   events: EventDay[];
 }
 

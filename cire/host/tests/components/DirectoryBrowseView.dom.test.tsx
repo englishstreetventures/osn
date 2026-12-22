@@ -13,7 +13,8 @@ const { haptic } = vi.hoisted(() => ({ haptic: vi.fn() }));
 vi.mock("../../src/lib/touch-feedback", () => ({ haptic }));
 
 import DirectoryBrowseView from "../../src/components/DirectoryBrowseView";
-import { __resetDirectoryCache } from "../../src/lib/directory-store";
+import { __resetDirectoryCache, freshDirectoryPage } from "../../src/lib/directory-store";
+import { __resetEventsCache, invalidateEvents } from "../../src/lib/events-store";
 import { invalidateVendors, upsertCachedVendor } from "../../src/lib/vendors-store";
 import { chipLook } from "../test-support/chip-look";
 
@@ -39,6 +40,7 @@ const json = (body: unknown, status = 200) =>
 afterEach(() => {
   cleanup();
   __resetDirectoryCache();
+  __resetEventsCache();
   vi.restoreAllMocks();
   vi.clearAllMocks();
 });
@@ -131,6 +133,17 @@ describe("DirectoryBrowseView", () => {
     expect(screen.getByText("Cedar Hall")).toBeInTheDocument();
     expect(screen.queryByText("Bloom Florals")).toBeNull();
     expect(authFetch).not.toHaveBeenCalled();
+  });
+
+  it("saves no page read before the couple left and moved an event", async () => {
+    let answer: (res: Response) => void = () => {};
+    authFetch.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const view = render(() => <DirectoryBrowseView weddingId="w1" canEdit={true} />);
+    view.unmount();
+    invalidateEvents("w1");
+    answer(json({ listings: [listing()], total: 1 }));
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(freshDirectoryPage("w1")).toBeNull();
   });
 
   it("keeps a vendor added while the page's read is out marked in the wedding", async () => {
