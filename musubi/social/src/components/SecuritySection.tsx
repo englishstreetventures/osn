@@ -92,6 +92,7 @@ export default function SecuritySection(props: SecuritySectionProps) {
         <TotpView
           client={totpClient}
           stepUpClient={stepUpClient}
+          profileId={props.profileId}
           runPasskeyCeremony={runPasskeyCeremony}
           read={authenticator}
         />
@@ -101,6 +102,7 @@ export default function SecuritySection(props: SecuritySectionProps) {
         <RecoveryCodesView
           client={recoveryClient}
           stepUpClient={stepUpClient}
+          profileId={props.profileId}
           runPasskeyCeremony={runPasskeyCeremony}
           totpClient={totpClient}
           productName={PRODUCT_NAME}

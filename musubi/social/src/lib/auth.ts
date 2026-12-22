@@ -1,6 +1,7 @@
 import { clearPendingWaits } from "@osn/auth-ui/pending-waits";
 import { createOsnAuthRuntime } from "@osn/client";
 
+import { clearDeleteAccountDraft } from "./delete-account-draft";
 import { clearEmailLinkSecret } from "./email-link";
 
 export const OSN_ISSUER_URL = import.meta.env.VITE_OSN_ISSUER_URL ?? "http://localhost:4000";
@@ -19,6 +20,7 @@ export const osnAuth = createOsnAuthRuntime(
   {
     onSessionOver: () => {
       clearPendingWaits();
+      clearDeleteAccountDraft();
       clearEmailLinkSecret();
     },
   },

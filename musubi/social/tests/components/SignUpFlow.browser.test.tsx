@@ -780,6 +780,44 @@ describe("sign-in and create-account", () => {
     expect(watch.seen.both).toBe(false);
   });
 
+  it.each([
+    ["light", 390],
+    ["dark", 320],
+  ] as const)(
+    "cross to sign-in from the wait on the emailed link, leaving it (%s, %ipx)",
+    async (theme, width) => {
+      document.documentElement.classList.toggle("dark", theme === "dark");
+      await page.viewport(width, 844);
+      hoisted.registration.beginRegistration.mockResolvedValueOnce(begun(1));
+      mount("register");
+      let dialog = await sheet(REGISTER);
+      await fillDetails(dialog, {
+        email: "ada@example.com",
+        handle: "ada",
+        birthdate: "1990-01-01",
+      });
+      await waitFor(() => expect(send(dialog).disabled).toBe(false));
+      await userEvent.click(send(dialog));
+      await within(dialog).findByRole("heading", { name: "Check your email" });
+      const line = within(dialog).getByText(/Already have an account\?/);
+      expect(line.textContent).toBe("Already have an account? Sign in");
+      expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
+      await settle();
+      await page.screenshot({ path: `${SHOTS}/wait-sign-in-${width}-${theme}.png` });
+
+      await userEvent.click(within(dialog).getByRole("button", { name: "Sign in" }));
+      dialog = await sheet(SIGN_IN);
+      expect(sessionStorage.getItem("osn.signup.pending")).toBeNull();
+      const field = within(dialog).getByLabelText("Email or @handle");
+      const hint = within(dialog).getByText(
+        "Account scheduled for deletion? Sign in with its email address.",
+      );
+      expect(field.getAttribute("aria-describedby")?.split(" ")).toContain(hint.id);
+      await settle();
+      await page.screenshot({ path: `${SHOTS}/sign-in-hint-${width}-${theme}.png` });
+    },
+  );
+
   it.each(["no-preference", "reduce"] as const)(
     "swaps one sheet for the other with no frame showing both (motion: %s)",
     async (motion) => {

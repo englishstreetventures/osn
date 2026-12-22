@@ -5,6 +5,7 @@ import { Effect } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { osnAuth } from "../../src/lib/auth";
+import { writeDeleteAccountDraft } from "../../src/lib/delete-account-draft";
 import {
   captureEmailLinkSecret,
   clearEmailLinkSecret,
@@ -13,13 +14,19 @@ import {
 import { signOut } from "../../src/lib/sign-out";
 
 const REQUEST = "signup_0123456789ab";
-const WAITS = ["osn.step_up.pending", "osn.email_change.pending", "osn.verify.link"] as const;
+const WAITS = [
+  "osn.step_up.pending",
+  "osn.email_change.pending",
+  "osn.verify.link",
+  "musubi.delete_account.draft",
+] as const;
 
 const waits = () => WAITS.filter((key) => sessionStorage.getItem(key) !== null);
 
 function leaveWaits() {
   sessionStorage.setItem("osn.step_up.pending", JSON.stringify({ requestId: "stepup_1" }));
   sessionStorage.setItem("osn.email_change.pending", JSON.stringify({ requestId: "email_1" }));
+  writeDeleteAccountDraft({ profileId: "usr_alice", everything: false, answers: {} });
   window.history.replaceState(null, "", `/verify/${REQUEST}#${"c".repeat(64)}`);
   captureEmailLinkSecret();
   expect(waits()).toEqual([...WAITS]);
