@@ -81,7 +81,8 @@ const withLegacyDate = (profile: Omit<WeddingProfile, "weddingDate">): WeddingPr
 const monthIn = (patch: UpdateSettingsBody): string | null | undefined => {
   if (patch.weddingMonth !== undefined) return patch.weddingMonth;
   // DEFER: weddingDate alone sets the month until englishstreetventures/osn#2979 lands.
-  return patch.weddingDate?.slice(0, 7) ?? patch.weddingDate;
+  if (patch.weddingDate === undefined || patch.weddingDate === null) return patch.weddingDate;
+  return patch.weddingDate.slice(0, 7);
 };
 
 export const weddingSettingsService = {
