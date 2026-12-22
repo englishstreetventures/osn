@@ -1853,7 +1853,7 @@ test("cire-seating", async ({ page, flow, context }) => {
 
   const opened = await flow.step("open Seating from the sidebar, on a laptop", async () => {
     const modules = page.getByRole("navigation", { name: "Wedding modules" });
-    await modules.getByRole("button", { name: "Guests", exact: true }).click();
+    await modules.getByRole("button", { name: /^Guests(,|$)/ }).click();
     await expect(page).toHaveURL(new RegExp(`#/w/${weddingId}/guests`));
     await modules.getByRole("button", { name: "Seating", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`#/w/${weddingId}/seating/floor$`));

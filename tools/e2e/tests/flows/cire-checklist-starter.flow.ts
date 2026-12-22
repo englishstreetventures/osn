@@ -348,8 +348,15 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   const vendors = nav.getByRole("button", { name: RAIL_ROWS[5], exact: true });
 
   const railLabels = page.locator("[data-rail-tip]");
+  const railRow = (name: string) =>
+    nav.getByRole(
+      "button",
+      name === "Guests" || name === "Checklist"
+        ? { name: new RegExp(`^${name}(,|$)`) }
+        : { name, exact: true },
+    );
   const labelsOnFocus = async (name: string): Promise<number> => {
-    await nav.getByRole("button", { name, exact: true }).focus();
+    await railRow(name).focus();
     return railLabels.count();
   };
 
@@ -366,7 +373,7 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     await expect.poll(railWidth).toBe(RAIL_COLLAPSED);
     let reachable = 0;
     for (const name of RAIL_ROWS) {
-      if (await nav.getByRole("button", { name, exact: true }).isVisible()) reachable += 1;
+      if (await railRow(name).isVisible()) reachable += 1;
     }
     return {
       expandedLabels,
