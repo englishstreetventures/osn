@@ -972,6 +972,31 @@ describe("a profile deletion", () => {
     ]);
   });
 
+  it("of the main profile makes the one with the lower id main, of two as old as each other", async () => {
+    const w = await world();
+    const left = [await w.addProfile("erasera"), await w.addProfile("eraserb")];
+    w.base.sqlite.run(
+      "UPDATE users SET created_at = (SELECT max(created_at) FROM users) WHERE id IN (?, ?)",
+      left.map(({ id }) => id),
+    );
+    const snap = w.snapshot();
+    await w.deleteProfile(w.eraser.profile.id);
+    const r = restore(w, snap);
+
+    await r.replay(snap.at);
+
+    const [lower, higher] = left.map(({ id }) => id).toSorted();
+    expect(
+      r.rows(
+        "SELECT id, is_default FROM users WHERE account_id = ? ORDER BY id",
+        w.eraser.profile.accountId,
+      ),
+    ).toEqual([
+      { id: lower, is_default: 1 },
+      { id: higher, is_default: 0 },
+    ]);
+  });
+
   it("is refused for the account's last profile and an organisation's owner, and left to the operator on a pending account", async () => {
     const w = await world();
     const second = await w.addProfile("erasertwo");
