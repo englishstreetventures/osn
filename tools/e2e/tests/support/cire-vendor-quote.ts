@@ -53,12 +53,11 @@ export async function vendorQuoteSteps(flow: Flow, page: Page): Promise<void> {
   const added = await flow.step("My vendors: the quote, and one added by hand", async () => {
     const couple = await flow.newPage(page.context());
     await couple.goto(`${ORIGINS.cireHost}/#/w/${yen.weddingId}/vendors`);
-    await expect(
-      couple
-        .getByRole("listitem")
-        .filter({ hasText: listing.name })
-        .getByText(/^JPY\s50,000$/),
-    ).toBeVisible({ timeout: 60_000 });
+    const quoted = couple
+      .getByRole("listitem")
+      .filter({ hasText: listing.name })
+      .getByText(/^JPY\s50,000$/);
+    await expect(quoted).toBeVisible({ timeout: 60_000 });
     await couple.getByLabel("Vendor name", { exact: true }).fill(BY_HAND);
     await couple.getByLabel(/^Quote/).fill("30000");
     const answered = couple.waitForResponse(
@@ -72,6 +71,7 @@ export async function vendorQuoteSteps(flow: Flow, page: Page): Promise<void> {
         .filter({ hasText: BY_HAND })
         .getByText(/^JPY\s30,000$/),
     ).toBeVisible();
+    await expect(quoted).toBeInViewport({ ratio: 1 });
     await shoot(couple, FLOW, "host-vendors-yen.png");
     await couple.close();
     return status;
