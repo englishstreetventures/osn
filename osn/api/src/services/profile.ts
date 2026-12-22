@@ -11,7 +11,20 @@ import {
 } from "@osn/db/schema";
 import { Db, type DbService } from "@osn/db/service";
 import { driverErrorText, rowsChanged } from "@shared/db-utils";
-import { and, asc, desc, eq, exists, inArray, isNull, ne, notExists, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  exists,
+  inArray,
+  isNull,
+  lt,
+  ne,
+  notExists,
+  or,
+  sql,
+} from "drizzle-orm";
 import { alias, unionAll } from "drizzle-orm/sqlite-core";
 import { Data, Effect, Schema } from "effect";
 
@@ -107,6 +120,8 @@ const liveAccount = (db: DbService["db"], accountId: string) =>
     ),
   );
 
+const profilesHeld = sql<number>`(SELECT COUNT(*) FROM ${users} WHERE ${users.accountId} = ${accounts.id})`;
+
 export function createProfileService(authService: AuthService) {
   const createProfile = (
     accountId: string,
@@ -142,10 +157,7 @@ export function createProfileService(authService: AuthService) {
               .select({
                 maxProfiles: accounts.maxProfiles,
                 email: accounts.email,
-                profileCount:
-                  sql<number>`(SELECT COUNT(*) FROM ${users} WHERE ${users.accountId} = ${accounts.id})`.mapWith(
-                    Number,
-                  ),
+                profileCount: profilesHeld.mapWith(Number),
               })
               .from(accounts)
               .where(eq(accounts.id, accountId))
@@ -182,10 +194,10 @@ export function createProfileService(authService: AuthService) {
                 displayName: bound(dn, users.displayName),
                 isDefault: bound(false, users.isDefault),
                 createdAt: afterEveryOther.as(users.createdAt.name),
-                updatedAt: bound(ts, users.updatedAt),
+                updatedAt: afterEveryOther.as(users.updatedAt.name),
               })
               .from(accounts)
-              .where(liveAccount(db, accountId)),
+              .where(and(liveAccount(db, accountId), lt(profilesHeld, accounts.maxProfiles))),
           ),
         catch: (cause) => {
           const msg = driverErrorText(cause);
@@ -196,7 +208,20 @@ export function createProfileService(authService: AuthService) {
         },
       });
       if (rowsChanged(inserted) === 0) {
-        return yield* Effect.fail(new AuthError({ message: "Account not found" }));
+        const live = yield* Effect.tryPromise({
+          try: () =>
+            db
+              .select({ id: accounts.id })
+              .from(accounts)
+              .where(liveAccount(db, accountId))
+              .limit(1),
+          catch: (cause) => new DatabaseError({ cause }),
+        });
+        return yield* Effect.fail(
+          live.length > 0
+            ? new ProfileLimitError()
+            : new AuthError({ message: "Account not found" }),
+        );
       }
 
       return { id, handle, email: account.email, displayName: dn, avatarUrl: null };
