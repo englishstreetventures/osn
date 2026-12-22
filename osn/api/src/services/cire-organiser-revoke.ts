@@ -24,9 +24,9 @@ import type { ProfileDeleteWritten } from "./profile";
  * profile made them, authenticated by a shared bearer secret. An
  * account that has never signed in to cire holds no cire session, so nothing
  * about it is sent. Deleting one profile of an account that lives on sends one
- * request for that profile, so that cire deletes its guest links, and one for
- * each of the account's others when the consent to cire went with it
- * ({@link revokeCireSessionsOfProfile}).
+ * request for that profile, so that cire deletes its guest links, and the
+ * account-wide request for each of the account's others when the consent to
+ * cire went with it ({@link revokeCireSessionsOfProfile}).
  *
  * Best effort and never in the user's way: callers fork this with
  * `forkBackground`, and every failure is an error log and a counter. A request
@@ -260,12 +260,15 @@ export const revokeCireOrganiserSessions = (
  * once it is `"deleted"`. While the outcome is `"unknown"` the profile may
  * still stand, so cire keeps the links. Sent whether or not the account holds a
  * consent to cire, since a guest link outlives that. When the consent to cire
- * named this profile it went too, and nothing on this side could end the
- * sessions of the account's other profiles later, so theirs end with it and
- * their links stay. Reads no database. Never fails, and logs no id.
+ * named this profile it went too, and no later sign out or email change would
+ * reach cire for the account, so each other profile is asked for now as
+ * {@link revokeCireOrganiserSessions} asks: its sessions end, and cire forgets
+ * the address it keeps for the account's guest links until the next sign-in
+ * there. Reads no database. Never fails, and logs no id.
  */
 export const revokeCireSessionsOfProfile = (
   config: CireOrganiserRevokeConfig,
+  osnAccountId: string,
   osnProfileId: string,
   written: ProfileDeleteWritten,
   trigger: CireSessionRevokeTrigger,
@@ -274,7 +277,7 @@ export const revokeCireSessionsOfProfile = (
     Effect.succeed<readonly Ask[]>([
       { osnProfileId, links: written.outcome === "deleted" ? "delete" : "keep" },
       ...(written.consentsOf.includes(cireClientId)
-        ? written.otherProfileIds.map((other) => ({ osnProfileId: other, links: "keep" as const }))
+        ? written.otherProfileIds.map((other) => ({ osnProfileId: other, osnAccountId }))
         : []),
     ]),
   );
