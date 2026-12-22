@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/soli
 import { createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import "../../src/components/seating/FloorView";
 import SeatingView from "../../src/components/SeatingView";
 import { __resetEventsCache, type EventRow, setCachedEvents } from "../../src/lib/events-store";
 import {
