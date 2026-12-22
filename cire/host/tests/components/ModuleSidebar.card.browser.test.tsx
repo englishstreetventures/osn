@@ -301,6 +301,7 @@ describe("the rail's wedding card", () => {
         expect(el.textContent).toMatch(shown);
         expect(el.textContent?.includes("84 of 120 replied")).toBe(name !== "no-invites");
         expect(el.textContent?.includes(event)).toBe(days !== null);
+        await userEvent.hover(screen.getAllByRole("heading", { level: 2 })[0]!);
         await still();
         await picture("open");
         const legible = (root: Element) => {
@@ -403,6 +404,9 @@ describe("the rail's wedding card", () => {
     expect(panel.textContent).toContain(inFull(142));
     expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
     expect(box(panel).left).toBeGreaterThanOrEqual(0);
+    expect(box(panel).bottom, "the tooltip leaves the count in sight").toBeLessThanOrEqual(
+      box(within(el).getByText("142")).top,
+    );
     await still();
     await pictureViewport(`${PICTURES}/rail-long-name-open-hovered-1280-light.png`);
   });

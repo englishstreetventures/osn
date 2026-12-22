@@ -1,4 +1,4 @@
-import { cleanup, screen } from "@tools/solid-testing";
+import { cleanup, screen, within } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
@@ -136,4 +136,16 @@ describe("the Overview's countdown", () => {
       });
     });
   }
+
+  it("keeps a long name in What's next inside its card, cut with an ellipsis", async () => {
+    await openOverview([eventIn(12, UNBROKEN_NAME)]);
+    const card = document.querySelector<HTMLElement>(".overview-agenda")!;
+    const name = within(card).getByText(UNBROKEN_NAME);
+    for (const width of [390, 1280]) {
+      await page.viewport(width, 844);
+      expect(rect(name).right, `${width}px`).toBeLessThan(rect(card).right);
+      expect(name.scrollWidth, `${width}px cut`).toBeGreaterThan(name.clientWidth);
+      expect(getComputedStyle(name).textOverflow).toBe("ellipsis");
+    }
+  });
 });
