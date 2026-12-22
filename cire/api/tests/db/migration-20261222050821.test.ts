@@ -3,8 +3,6 @@ import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { weddings } from "@cire/db";
-
 import { listMigrations, migrationStatements } from "../../../../scripts/migration-files";
 
 const MIGRATIONS_DIR = join(import.meta.dir, "..", "..", "..", "db", "migrations");
@@ -203,7 +201,7 @@ describe("migration 20261222050821_wedding_month_and_setup", () => {
     expect(() =>
       db.exec("UPDATE weddings SET onboarding_completed_at = 1 WHERE id = 'wed'"),
     ).toThrow("weddings_onboarding_completed_ck");
-    for (const step of weddings.onboardingStep.enumValues) {
+    for (const step of ["partner", "month", "size", "plan"]) {
       newWedding(`new_${step}`, "onboarding_step", `'${step}'`);
       db.exec(`UPDATE weddings SET onboarding_step = '${step}' WHERE id = 'wed'`);
     }
