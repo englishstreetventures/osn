@@ -10,7 +10,7 @@ import {
 } from "@cire/db/seed";
 import type { EnvelopeId } from "@cire/envelope";
 import { GUEST_EMAIL_CONSENT, ORGANISER_EMAIL_ATTESTATION } from "@cire/guest-email";
-import type { DesignId } from "@cire/invite-designs";
+import type { FrameId } from "@cire/invite-frames";
 import { hashRecoveryCode } from "@shared/crypto/recovery";
 import { LOCAL_SQLITE_BUSY_TIMEOUT_MS } from "@shared/db-utils";
 import { and, eq, ne } from "drizzle-orm";
@@ -342,7 +342,7 @@ CREATE TABLE IF NOT EXISTS wedding_invite_customisations (
   details_tone TEXT,
   welcome_tone TEXT,
   invite_message TEXT,
-  design_id TEXT NOT NULL DEFAULT 'classic',
+  frame_id TEXT NOT NULL DEFAULT 'classic',
   envelope_id TEXT,
   updated_at INTEGER NOT NULL,
   images_updated_at INTEGER,
@@ -2572,7 +2572,7 @@ function seedE2eEnvelope(db: TestDb, now: Date): void {
     slug: string,
     title: string,
     envelope: boolean,
-    designId: DesignId = "classic",
+    frameId: FrameId = "classic",
   ) => {
     db.insert(schema.weddings)
       .values({
@@ -2590,7 +2590,7 @@ function seedE2eEnvelope(db: TestDb, now: Date): void {
       .values({
         weddingId,
         heroTitle: title,
-        designId,
+        frameId,
         envelopeId: envelope ? ("wax-seal" satisfies EnvelopeId) : null,
         updatedAt: now,
       })

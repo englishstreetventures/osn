@@ -419,8 +419,6 @@
           "cire/invites/tests/components/AnimatedModal.browser.test.tsx": 1,
           "cire/invites/tests/components/EventSheet.browser.test.tsx": 4,
           "cire/invites/tests/components/LoginSection.warm-no-plus-one.test.tsx": 1,
-          "cire/invites/tests/designs/classic/InviteHeader.test.tsx": 1,
-          "cire/invites/tests/designs/gala/InviteHeader.test.tsx": 2,
           "cire/ui/tests/file-input.browser.test.tsx": 1,
           "cire/ui/tests/message-thread.browser.test.tsx": 4,
           "cire/vendor/tests/components/VendorApp.thread-chunk.dom.test.tsx": 1,

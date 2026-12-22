@@ -36,9 +36,9 @@ vi.mock("../../src/lib/osn", () => ({
   CIRE_WEB_URL: "https://guests.test",
   CIRE_MARKETING_URL: "https://cire.test",
 }));
-vi.mock("@cire/invite-designs", () => ({
-  DESIGNS: [{ id: "classic", name: "Classic", tier: "free" }],
-  DEFAULT_DESIGN_ID: "classic",
+vi.mock("@cire/invite-frames", () => ({
+  FRAMES: [{ id: "classic", name: "Classic", tier: "free" }],
+  DEFAULT_FRAME_ID: "classic",
 }));
 
 import { __resetEventsCache } from "../../src/lib/events-store";

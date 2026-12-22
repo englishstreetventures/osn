@@ -1,9 +1,9 @@
 import { motionScale } from "../lib/motion-scale";
 
-/** A design pack's reveal. */
+/** A frame pack's reveal. */
 export interface RevealPack {
   /** Picks the pack's timing in `styles/page.css` (`[data-unlock-pack]`). */
-  name: "classic" | "gala";
+  name: "classic" | "gala" | "atelier";
   /**
    * The pause between the welcome's rise and the events' step: the events
    * section takes its place in the layout first. Script waits it out, so it

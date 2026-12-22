@@ -877,7 +877,7 @@ describe("LoginSection layout", () => {
     expect(getByText("Enter your code").closest(".text-center")).toBeNull();
   });
 
-  it.each<LoginSectionLayout>(["band", "panel"])(
+  it.each<LoginSectionLayout>(["band", "panel", "framed"])(
     "%s: every heading follows the organiser's heading typography",
     (layout) => {
       const { container } = render(() => (
@@ -940,6 +940,7 @@ describe("LoginSection household controls", () => {
   it.each([
     ["band", ["max-w-column-sm", "mx-auto", "mb-8"], []],
     ["panel", ["mb-8"], ["mx-auto", "max-w-column-sm"]],
+    ["framed", ["max-w-column-sm", "mx-auto", "mb-8"], []],
   ] as const)(
     "%s: places the account link on the panel's own measure",
     async (layout, expected, absent) => {

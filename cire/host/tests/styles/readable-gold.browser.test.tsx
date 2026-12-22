@@ -40,7 +40,7 @@ vi.mock("../../src/lib/osn", () => ({
 import CommandPalette from "../../src/components/CommandPalette";
 import type { WeddingSummary } from "../../src/components/CreateWeddingForm";
 import GettingStarted from "../../src/components/GettingStarted";
-import DesignPicker from "../../src/components/invite/DesignPicker";
+import FramePicker from "../../src/components/invite/FramePicker";
 import ModuleSidebar from "../../src/components/ModuleSidebar";
 import Overview from "../../src/components/Overview";
 import { __resetBudgetCache } from "../../src/lib/budget-store";
@@ -153,15 +153,15 @@ for (const theme of THEMES) {
       expect([theme, unreadable({ "tally Attending": attending })]).toEqual([theme, []]);
     });
 
-    it("reads the chosen design card's Current", async () => {
+    it("reads the chosen frame card's Current", async () => {
       document.documentElement.dataset.theme = theme;
       render(() => (
-        <DesignPicker
+        <FramePicker
           entitlements={[]}
           currentId="classic"
           saving={false}
           onSelect={() => {}}
-          previewHref={(id) => `https://guests.test/?design=${id}`}
+          previewHref={(id) => `https://guests.test/?frame=${id}`}
         />
       ));
       expect([theme, unreadable({ Current: screen.getByText("Current") })]).toEqual([theme, []]);
@@ -343,14 +343,14 @@ describe("the palette's depth and a chosen design card", () => {
     expect(shadows.some((s) => s.includes("12px 32px -8px"))).toBe(true);
   });
 
-  it("marks the chosen design with a gold edge and a 2px ring, no wash", async () => {
+  it("marks the chosen frame with a gold edge and a 2px ring, no wash", async () => {
     render(() => (
-      <DesignPicker
+      <FramePicker
         entitlements={[]}
         currentId="classic"
         saving={false}
         onSelect={() => {}}
-        previewHref={(id) => `https://guests.test/?design=${id}`}
+        previewHref={(id) => `https://guests.test/?frame=${id}`}
       />
     ));
     const chosen = screen.getByRole("radio", { checked: true }).closest("div")!;

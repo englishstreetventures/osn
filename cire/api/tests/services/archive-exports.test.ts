@@ -248,7 +248,7 @@ describe("each archive file prints every column from its own field", () => {
     db.insert(weddingInviteCustomisations)
       .values({
         weddingId: W,
-        designId: "gala",
+        frameId: "gala",
         envelopeId: "wax-seal",
         heroTitle: "Ama & Jonah",
         heroSubtitle: "Sydney",
@@ -287,7 +287,7 @@ describe("each archive file prints every column from its own field", () => {
     expect(await run(db, settingsExportService.inviteCsv(W))).toBe(
       [
         "Field,Value",
-        "Design,gala",
+        "Frame,gala",
         "Envelope,wax-seal",
         "Hero title,Ama & Jonah",
         "Hero subtitle,Sydney",

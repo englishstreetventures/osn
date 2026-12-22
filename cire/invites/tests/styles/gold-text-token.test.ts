@@ -75,12 +75,17 @@ const ALLOWED: { file: string; metal: number; reason: string }[] = [
     reason: "the gift page's masthead heading — clamp(2.25rem,…) × 0.85 = 30.6px, large text",
   },
   {
-    file: "designs/classic/InviteHeader.tsx",
+    file: "frames/atelier/InviteHeader.tsx",
     metal: 2,
     reason: "the hero couple names — clamp(2.5rem,…) × 0.85 = 34px, large text",
   },
   {
-    file: "designs/gala/InviteHeader.tsx",
+    file: "frames/classic/InviteHeader.tsx",
+    metal: 2,
+    reason: "the hero couple names — clamp(2.5rem,…) × 0.85 = 34px, large text",
+  },
+  {
+    file: "frames/gala/InviteHeader.tsx",
     metal: 2,
     reason: "the hero couple names — clamp(2.75rem,…) × 0.85 = 37.4px, large text",
   },

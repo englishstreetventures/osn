@@ -8,9 +8,9 @@
 // LoginSection reads `code` client-side, so it survives untouched here.
 import { fetchInvite, API_URL } from '../lib/invite'
 import NotFoundDocument from '../components/NotFoundDocument.astro'
-import { registry } from '../designs/registry'
-import { resolveDesignId } from '../designs/resolve'
-import { isDesignId } from '@cire/invite-designs'
+import { registry } from '../frames/registry'
+import { resolveFrameId } from '../frames/resolve'
+import { isFrameId } from '@cire/invite-frames'
 
 const { slug } = Astro.params
 
@@ -29,15 +29,15 @@ if (result.kind === 'not-found') {
 
 const siteUrl = import.meta.env.PUBLIC_SITE_URL
 
-// Which design pack renders this wedding — resolved server-side off the same
-// SSR fetch (zero extra round-trips, no client-side design switch, no flash).
-// `?design=<id>` is an ORGANISER PREVIEW override: render this request in that
-// design without persisting anything. Unknown override → the wedding's own
-// design; unknown/missing stored id → classic.
-const designOverride = Astro.url.searchParams.get('design')
+// Which frame pack renders this wedding — resolved server-side off the same
+// SSR fetch (zero extra round-trips, no client-side frame switch, no flash).
+// `?frame=<id>` is an ORGANISER PREVIEW override: render this request in that
+// frame without persisting anything. Unknown override → the wedding's own
+// frame; unknown/missing stored id → classic.
+const frameOverride = Astro.url.searchParams.get('frame')
 const invite = result.kind === 'ok' ? result.invite : null
-const designId = isDesignId(designOverride) ? designOverride : resolveDesignId(invite?.designId)
-const { Document } = registry[designId]
+const frameId = isFrameId(frameOverride) ? frameOverride : resolveFrameId(invite?.frameId)
+const { Document } = registry[frameId]
 ---
 {result.kind === 'not-found' ? (
   <NotFoundDocument />
