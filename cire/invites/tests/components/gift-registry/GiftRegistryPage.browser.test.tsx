@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
-import "../../../src/styles/global.css";
+import "../../../src/styles/page.css";
 import { GiftRegistryPage } from "../../../src/components/gift-registry/GiftRegistryPage";
 import type { GiftRegistry } from "../../../src/lib/gift-registry-read";
 import { Z_LAYER } from "../../../src/lib/z-index";

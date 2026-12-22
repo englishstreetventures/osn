@@ -158,6 +158,23 @@ The `reset` an `<Errored>` fallback receives reruns the computation that threw, 
 ### The toolchain
 
 - **`@solidjs/vite-plugin` 3 compiles Solid**, through `@solidjs/compiler`; no package uses `vite-plugin-solid` or Babel 7. In a Vitest project whose `environment` is `node` it compiles for the server, where effects never run again ([[testing-patterns#Solid component tests]]).
+- **No app compiles through `solid-optimizer`**, a build-time wrapper round that plugin that inlines components (the owner's decision, englishstreetventures/osn#2858). Version 1.1.2 saves at most 1.3% of an app's JavaScript, and it calls itself experimental. Each change below is against the plain plugin, in bytes of gzipped JavaScript:
+
+  | App | Plain plugin | Default options | `alwaysInline: true` |
+  |---|---|---|---|
+  | `cire/landing` | 51,172 | −571, and the RSVP demo stops responding | −641 |
+  | `cire/host` | 602,118 | −1,811 | +37,499 |
+  | `cire/vendor` | 172,813 | −690 | +2,802 |
+  | `cire/invites`, `dist/client/_astro` | 309,900 | −1,082, with 10 modules compiled differently on the server and the client | +5,595 |
+  | `musubi/landing` | 30,447 | +54 | +54 |
+  | `pulse/landing` | 32,879 | +86 | +86 |
+  | `musubi/social` | 332,159 | from −2,252 to +50, varying between builds of the same source | +13,255 |
+  | `pulse/web` | 257,840 | does not build; −475 with `mode: "module"` | +2,959 with `mode: "module"` |
+
+  *Measured 2026-12-22 on 8c158cfbc — each app built with its own config, then with its Solid plugin swapped for `solid-optimizer/vite` 1.1.2, `dist` deleted first, at least twice each; `gzip -nc <file> | wc -c` summed over the built scripts.*
+
+  **Its default options break an Astro page that hydrates.** It inlines a component by how many modules use it, counted from each build's entries. Astro's server build starts from the pages and its client build from the islands, so the counts differ, the two builds inline different components, and the island does not match its markup. `alwaysInline: true` skips the count.
+- **Production Solid prints nothing when an island fails to hydrate.** The page looks right, the console is empty and the buttons do nothing. To see Solid's warnings, build with `bunx --bun astro build --devOutput`, which ships its development runtime, and open the page.
 - **Its dev server render keeps workspace TypeScript out of Vite.** It treats a workspace package that peers on `solid-js` (`@cire/ui`) as a Solid package and puts that package's own dependencies on Vite's server-render external list. Node then imports one of them, `@cire/dietary`, from its TypeScript source, fails on an extensionless import, and `astro dev` answers 500. `cire/landing`'s `astro.config.mjs` keeps every `@cire/*` and `@shared/*` package in Vite's pipeline with `vite: { ssr: { noExternal: [/^@(?:cire|shared)\//] } }`. The build never externalised them, and the other Astro apps have not failed this way; the same line fixes one that does.
 - **Astro's Solid renderer carries an upstream fix as a patch.** withastro/astro#18923, which makes islands hydrate one at a time so typing into an island that hydrates after another keeps its text and focus, is merged upstream but in no release of `@astrojs/solid-js-renderer` 0.2.0 or `@astrojs/runtime` 0.1.3, so both carry it as `patchedDependencies` (`patches/`). Its queue hands each island to the next on a `setTimeout`, which an end-to-end flow on a paused clock has to step ([[testing-patterns#The end-to-end suite]]).
 - **`seroval` is held by a root `overrides` entry.** `solid-js` and `@solidjs/web` serialise server data for hydration with it. The entry (`~1.8.6`, the version `solid-js` 2.0.5 resolves) keeps the advisory patch englishstreetventures/osn#1416 brought in, and keeps one resolved version: `bun pm ls seroval` lists one.
@@ -487,6 +504,11 @@ arriving through the one axis it does not watch. `Textarea`'s `resize` prop
 (`@shared/ui`, [textarea.tsx](../../shared/ui/src/ui/textarea.tsx), default
 `"y"`) is the fix: pass `resize="none"` to a textarea that sits inside an
 auto-sized frame.
+
+The observed width is the one in the observer's `borderBoxSize`, which is the
+layout size. `getBoundingClientRect()` gives the painted one, and a `Modal`
+panel scales as it opens: a frame inside it would hold a width a few pixels
+short, read the next change of content as a reflow, and jump to it.
 
 ### `sr-only` is `position: absolute`, so a pill in a scroller needs a positioned parent
 

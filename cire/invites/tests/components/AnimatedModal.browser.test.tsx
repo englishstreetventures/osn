@@ -2,7 +2,7 @@ import { cleanup, render } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
-import "../../src/styles/global.css";
+import "../../src/styles/page.css";
 import { AnimatedModal } from "../../src/components/AnimatedModal";
 
 describe("the guest sheet, in a real engine", () => {
@@ -188,6 +188,23 @@ describe("the guest sheet, in a real engine", () => {
       });
     } finally {
       vi.unstubAllGlobals();
+    }
+  });
+
+  it("leaves the gutter an invite with a hero sets for itself", () => {
+    const root = document.documentElement;
+    root.style.scrollbarGutter = "stable";
+    try {
+      const { unmount } = render(() => (
+        <AnimatedModal onClose={() => {}} label="Event details">
+          <p>body</p>
+        </AnimatedModal>
+      ));
+      expect(root.style.scrollbarGutter).toBe("stable");
+      unmount();
+      expect(root.style.scrollbarGutter).toBe("stable");
+    } finally {
+      root.style.scrollbarGutter = "";
     }
   });
 

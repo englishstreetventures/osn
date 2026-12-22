@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { AnimatedModal } from "../../src/components/AnimatedModal";
 
-import "../../src/styles/global.css";
+import "../../src/styles/page.css";
 import { Z_CLASS, Z_LAYER } from "../../src/lib/z-index";
 
 function Popover() {

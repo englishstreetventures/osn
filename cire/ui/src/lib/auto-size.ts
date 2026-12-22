@@ -40,6 +40,11 @@ export interface AutoSize {
   height: () => number | null;
 }
 
+/**
+ * Animates a frame between its content's own heights. It takes the size the
+ * content is laid out at from the observer, not the painted one, so a frame in
+ * a dialog that scales as it opens still knows its height and width.
+ */
 export function createAutoSize(cap = AUTO_SIZE_CAP): AutoSize {
   const [height, setHeight] = createSignal<number | null>(null);
 
@@ -94,15 +99,15 @@ export function createAutoSize(cap = AUTO_SIZE_CAP): AutoSize {
     timer = setTimeout(release, RELEASE_MS);
   }
 
-  function measure() {
+  function measure(laidOut?: ResizeObserverSize) {
     if (!contentEl?.isConnected) return;
-    const rect = contentEl.getBoundingClientRect();
-    apply(contentEl, rect.height, rect.width);
+    const painted = contentEl.getBoundingClientRect();
+    apply(contentEl, laidOut?.blockSize ?? painted.height, laidOut?.inlineSize ?? painted.width);
   }
 
   function start() {
     if (!contentEl || observer) return;
-    observer = new ResizeObserver(() => measure());
+    observer = new ResizeObserver((entries) => measure(entries?.at(-1)?.borderBoxSize[0]));
     observer.observe(contentEl, { box: "border-box" });
   }
 

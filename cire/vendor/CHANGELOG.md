@@ -1,5 +1,36 @@
 # @cire/vendor
 
+## 0.6.1
+
+### Patch Changes
+
+- a79ea92: A wedding invite paints its first screen from its first response. Each design pack's hero styles are written into the page, and the full stylesheet loads after the hero without holding it up. A guest opening an invite with no envelope downloads about 13.5 KB before the first paint, where that took about 33.7 KB, and that page leaves out the envelope's style, script and button. A new `cire-invite-first-paint` flow holds the stylesheet back in both designs and checks the hero is already painted, and does not move when it arrives. Safari paints that first screen at once too, on an invite with no photo and a short story as on any other, because each page carries a small clear picture, which is what WebKit needs before it paints.
+- Updated dependencies [a79ea92]
+  - @cire/theme@0.3.14
+  - @cire/ui@0.11.1
+
+## 0.6.0
+
+### Minor Changes
+
+- d806f5a: Vendors mark the days they are available, tentative, booked or blocked on a calendar in the vendor portal, and couples see in the directory whether each vendor is free for each of their events. Opening a listing shows the vendor's calendar with the couple's event days marked. Booked and blocked days both reach a couple as Unavailable.
+
+### Patch Changes
+
+- Updated dependencies [d806f5a]
+  - @cire/ui@0.11.0
+
+## 0.5.0
+
+### Minor Changes
+
+- 4a6eccf: Cire's new brand replaces the star and the word "Cire". The host and vendor top bars draw the monogram with the "CIRE / WEDDINGS" lettering beside it, and the monogram alone on a phone. The landing nav draws both, and its link is named "Cire Weddings". The favicons on the landing and invite sites are the monogram's C and W. The artwork is three SVG files in `cire/ui/src/brand`, traced from the brand sheet until the vector files replace them. The host and landing pages preload only the font files their first screens draw. The upgrade dialog shows its price in the portal's working face with tabular numerals.
+
+### Patch Changes
+
+- Updated dependencies [4a6eccf]
+  - @cire/ui@0.10.0
+
 ## 0.4.20
 
 ### Patch Changes

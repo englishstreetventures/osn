@@ -1,5 +1,35 @@
 # @tools/e2e
 
+## 0.3.18
+
+### Patch Changes
+
+- a79ea92: A wedding invite paints its first screen from its first response. Each design pack's hero styles are written into the page, and the full stylesheet loads after the hero without holding it up. A guest opening an invite with no envelope downloads about 13.5 KB before the first paint, where that took about 33.7 KB, and that page leaves out the envelope's style, script and button. A new `cire-invite-first-paint` flow holds the stylesheet back in both designs and checks the hero is already painted, and does not move when it arrives. Safari paints that first screen at once too, on an invite with no photo and a short story as on any other, because each page carries a small clear picture, which is what WebKit needs before it paints.
+
+## 0.3.17
+
+### Patch Changes
+
+- d806f5a: Vendors mark the days they are available, tentative, booked or blocked on a calendar in the vendor portal, and couples see in the directory whether each vendor is free for each of their events. Opening a listing shows the vendor's calendar with the couple's event days marked. Booked and blocked days both reach a couple as Unavailable.
+
+## 0.3.16
+
+### Patch Changes
+
+- 4a6eccf: Cire's new brand replaces the star and the word "Cire". The host and vendor top bars draw the monogram with the "CIRE / WEDDINGS" lettering beside it, and the monogram alone on a phone. The landing nav draws both, and its link is named "Cire Weddings". The favicons on the landing and invite sites are the monogram's C and W. The artwork is three SVG files in `cire/ui/src/brand`, traced from the brand sheet until the vector files replace them. The host and landing pages preload only the font files their first screens draw. The upgrade dialog shows its price in the portal's working face with tabular numerals.
+
+## 0.3.15
+
+### Patch Changes
+
+- 27bf490: The end-to-end suite builds Cire's marketing site and serves the build, rather than running its dev server, so its flows test what ships.
+
+## 0.3.14
+
+### Patch Changes
+
+- 80a92ef: The host portal's module rail opens with a wedding card on every page but the Overview: the days to go, the wedding date, and how many invitations have a reply, as a bar and its count. A wedding with no date shows an owner "Set a date", which opens Settings, and anyone else "No date yet". Collapsed, the rail keeps the day count, with the rest in its tooltip. The phone's bar does not carry it. A host who opens the portal on a page other than the Overview now reads the wedding's settings once.
+
 ## 0.3.13
 
 ### Patch Changes

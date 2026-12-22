@@ -1,4 +1,6 @@
+import type { AuthFetch } from "./api";
 import { CACHE_MAX_AGE_MS, createWeddingCache } from "./wedding-cache";
+import { readWeddingJson } from "./wedding-read";
 
 export interface WeddingSettings {
   id: string;
@@ -19,6 +21,15 @@ const cache = createWeddingCache<WeddingSettings>({ maxAgeMs: CACHE_MAX_AGE_MS }
 export const settingsAccessor = (weddingId: string) => cache.accessor(weddingId);
 export const ensureSettingsLoaded = (weddingId: string, fetcher: () => Promise<WeddingSettings>) =>
   cache.ensureLoaded(weddingId, fetcher);
+/** The wedding's profile, read once and shared, as {@link ensureSettingsLoaded}
+ *  with the one fetcher the rail and the Overview use. */
+export const ensureSettings = (weddingId: string, authFetch: AuthFetch) =>
+  ensureSettingsLoaded(
+    weddingId,
+    async () =>
+      (await readWeddingJson<{ wedding: WeddingSettings }>(authFetch, weddingId, "/settings"))
+        .wedding,
+  );
 /** Settings › Profile opened: the next load reads, whatever the cache holds. */
 export const invalidateSettings = (weddingId: string) => cache.invalidate(weddingId);
 /** The profile the save answered with: the newest there is. */

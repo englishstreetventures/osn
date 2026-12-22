@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { DEV_APPS } from "@shared/dev-urls";
 import { PING, PING_INTERVAL_MS, PONG } from "@shared/realtime";
 
-import { PORTS, REALTIME_KEEPALIVE, VENDOR_PORTAL_ORIGIN } from "../src/config";
+import { PORTS, REALTIME_KEEPALIVE } from "../src/config";
 
 describe("CLOCK_T0", () => {
   const load = (start: string | undefined) => {
@@ -48,11 +48,8 @@ describe("PORTS", () => {
     expect(PORTS.cireInvites).toBe(DEV_APPS["@cire/invites"].port);
     expect(PORTS.cireHost).toBe(DEV_APPS["@cire/host"].port);
     expect(PORTS.cireLanding).toBe(DEV_APPS["@cire/landing"].port);
+    expect(PORTS.cireVendor).toBe(DEV_APPS["@cire/vendor"].port);
     expect(PORTS.billing).toBe(DEV_APPS["@tools/local-billing"].port);
-  });
-
-  test("the vendor portal origin cire-api is told is the vendor dev app's", () => {
-    expect(VENDOR_PORTAL_ORIGIN).toBe(`http://localhost:${DEV_APPS["@cire/vendor"].port}`);
   });
 
   test("the stand-ins' ports belong to no dev app", () => {

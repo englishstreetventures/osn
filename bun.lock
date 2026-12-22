@@ -291,6 +291,7 @@
         "@shared/legal": "workspace:*",
         "@shared/rp-auth": "workspace:*",
         "@shared/ui": "workspace:*",
+        "@ui-sdk/solid": "0.1.0-beta.25",
         "web-haptics": "0.0.6",
       },
       "devDependencies": {

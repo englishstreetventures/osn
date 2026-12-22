@@ -41,11 +41,7 @@ import {
   rsvpTotals,
   setCachedRsvpChanges,
 } from "../lib/rsvps-store";
-import {
-  ensureSettingsLoaded,
-  settingsAccessor,
-  type WeddingSettings,
-} from "../lib/settings-store";
+import { ensureSettings, settingsAccessor, type WeddingSettings } from "../lib/settings-store";
 import { useTasksChanged } from "../lib/tasks-changed";
 import {
   ensureTasks,
@@ -56,6 +52,7 @@ import {
 } from "../lib/tasks-store";
 import type { Tier } from "../lib/tiers";
 import { ensureVendors, vendorCount } from "../lib/vendors-store";
+import { countdownWords, daysUntil, formatWeddingDate } from "../lib/wedding-date";
 import GettingStarted from "./GettingStarted";
 import ModuleIcon from "./ModuleIcon";
 import RsvpChangesCard from "./RsvpChangesCard";
@@ -79,18 +76,6 @@ interface OverviewData {
   guests: OrganiserGuestRow[];
 }
 
-function daysUntil(isoDate: string, nowMs: number = Date.now()): number | null {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
-  if (!m) return null;
-  const [, y, mo, d] = m;
-  const target = new Date(Number(y), Number(mo) - 1, Number(d));
-  if (Number.isNaN(target.getTime())) return null;
-  const now = new Date(nowMs);
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const MS_PER_DAY = 24 * 60 * 60 * 1000;
-  return Math.round((target.getTime() - today.getTime()) / MS_PER_DAY);
-}
-
 const AGENDA_MODULE = {
   event: "events",
   payment: "budget",
@@ -103,20 +88,6 @@ function fmtAgendaDate(dateKey: string): string {
   return new Intl.DateTimeFormat("en-AU", { day: "numeric", month: "short" }).format(
     new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])),
   );
-}
-
-function formatWeddingDate(isoDate: string): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
-  if (!m) return isoDate;
-  const [, y, mo, d] = m;
-  const date = new Date(Number(y), Number(mo) - 1, Number(d));
-  if (Number.isNaN(date.getTime())) return isoDate;
-  return new Intl.DateTimeFormat("en-AU", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  }).format(date);
 }
 
 const sampleAgendaItem = (
@@ -228,9 +199,7 @@ export default function Overview(props: {
         if (!changes) throw new Error("rsvp-changes unavailable");
         return changes;
       }),
-      ensureSettingsLoaded(props.weddingId, async () => {
-        return (await read<{ wedding: WeddingSettings }>("/settings")).wedding;
-      }),
+      ensureSettings(props.weddingId, authFetch),
       ensureReplies(props.weddingId, authFetch),
       ensureEventsLoaded(props.weddingId, () => read<EventRow[]>("/events")),
       ensureGuestsLoaded(props.weddingId, () => read<OrganiserGuestRow[]>("/guests")),
@@ -402,11 +371,8 @@ export default function Overview(props: {
                     </p>
                   );
                 }
-                const abs = Math.abs(days);
-                const unit = abs === 1 ? "day" : "days";
-                return (
-                  <Stat size="lg" value={abs} label={days > 0 ? `${unit} to go` : `${unit} ago`} />
-                );
+                const { figure, unit } = countdownWords(days);
+                return <Stat size="lg" value={figure} label={unit} />;
               })()}
             </Show>
             <p class="font-body text-text-muted text-ui-sm">{formatWeddingDate(iso())}</p>

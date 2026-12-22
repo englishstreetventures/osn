@@ -61,6 +61,23 @@ const CIRE_COLOR = {
   },
 } as const satisfies Record<CireTheme, Record<ColorToken, string>>;
 
+const CIRE_STATUS = {
+  dark: {
+    "--status-yes": "oklch(75% 0.085 82)",
+    "--status-no": "oklch(40% 0.1 22)",
+    "--status-no-ink": "oklch(95% 0.015 22)",
+    "--status-maybe": "oklch(36% 0.05 82)",
+    "--status-maybe-ink": "oklch(84% 0.072 84)",
+  },
+  light: {
+    "--status-yes": "oklch(64% 0.095 78)",
+    "--status-no": "oklch(47% 0.14 24)",
+    "--status-no-ink": "oklch(97% 0.01 24)",
+    "--status-maybe": "oklch(80% 0.08 82)",
+    "--status-maybe-ink": "oklch(36% 0.07 74)",
+  },
+} as const satisfies Record<CireTheme, Record<`--status-${string}`, string>>;
+
 const CIRE_RADIUS = {
   "--ui-radius-hair": "2px",
   "--ui-radius-sm": "6px",
@@ -106,10 +123,11 @@ const CIRE_UNMAPPED = {
   "--ui-scale-exit": "initial",
 } as const;
 
-/** Every `--ui-*` token cire maps, for one theme, ready for a `style` prop. */
+/** Every `--ui-*` token cire maps, and the portals' status marks, for one theme, ready for a `style` prop. */
 export function cireStyle(which: CireTheme): JSX.CSSProperties {
   return {
     ...CIRE_COLOR[which],
+    ...CIRE_STATUS[which],
     ...CIRE_RADIUS,
     ...CIRE_TEXT,
     ...CIRE_TRACKING,

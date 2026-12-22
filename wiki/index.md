@@ -8,7 +8,7 @@ related:
   - "[[osn-and-musubi]]"
   - "[[monorepo-structure]]"
   - "[[compliance/index]]"
-last-reviewed: 2026-12-17
+last-reviewed: 2026-12-22
 ---
 
 # OSN Wiki
@@ -166,7 +166,7 @@ How we work: tests, comments, commands, pull requests, agent tooling.
 - [[contributing]] — PR workflow, changesets, branching
 - [[stacked-prs]] — basing one PR on another with the gh CLI, and merging the stack
 - [[component-lab]] — the in-repo Storybook replacement: prototyping components, three.js and canvas
-- [[bundle-size-guards]] — the two rules any guard with a threshold obeys, and the guards that hold them: per-app Astro bundle size (which warns) and the public source-map refusal beside it, the src/pages test-route check, D1 migration-cost, and the monorepo-wide lint-warning ceiling
+- [[bundle-size-guards]] — the two rules any guard with a threshold obeys, and the guards that hold them: per-app Astro bundle size (which warns) and the public source-map refusal beside it, what each page downloads first (which fails CI for a wedding invite), the src/pages test-route check, D1 migration-cost, and the monorepo-wide lint-warning ceiling
 - [[wiki-search]] — the three ways to search this vault, which exist where, and the guard that stops a branch reading stale
 - [[house-lint-rules]] — the `house/*` oxlint rules this repo writes for itself, and the code rule each one enforces
 - [[agent-tooling]] — where agent sessions start, skills and their evals, third-party skills, subagent definitions, vendored trees
@@ -186,7 +186,7 @@ decided it — see [[decisions/README]] for what belongs here and what does not.
 - [[closing-band-width-bound-over-height-clip]] — the closing band takes the crop's aspect, and its height bound is applied to the width so nothing is clipped
 - [[d1-session-first-primary]] — one D1 session per request, `first-primary` Worker-wide, over a per-route constraint
 - [[coordination-store-on-durable-objects]] — why osn-api's shared state lives on one Durable Object per key; rotated sessions in D1, per-user minute limiters on native bindings, production on Workers Paid
-- [[one-account-with-profiles-over-osn-multi-profile]] — one account per person, managed profiles in OSN, personal alts in each app, per-app follows reported to OSN; decided, not built
+- [[one-account-with-personal-and-managed-profiles]] — one account per person, personal and managed profiles in OSN, apps enabled per profile, per-app follows reported to OSN; decided, not built
 - [[ui-sdk-pilot]] — cire/host's colour picker and command palette on UI SDK, not Kobalte: two defects gone, the decision to move every Kobalte component to UI SDK, and what `cire/host` ships with Kobalte gone, against the Kobalte baseline
 
 ## Compliance

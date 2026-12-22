@@ -1,5 +1,41 @@
 # @cire/host
 
+## 0.74.1
+
+### Patch Changes
+
+- Updated dependencies [a79ea92]
+  - @cire/theme@0.3.14
+  - @cire/ui@0.11.1
+
+## 0.74.0
+
+### Minor Changes
+
+- d806f5a: Vendors mark the days they are available, tentative, booked or blocked on a calendar in the vendor portal, and couples see in the directory whether each vendor is free for each of their events. Opening a listing shows the vendor's calendar with the couple's event days marked. Booked and blocked days both reach a couple as Unavailable.
+
+### Patch Changes
+
+- Updated dependencies [d806f5a]
+  - @cire/ui@0.11.0
+
+## 0.73.0
+
+### Minor Changes
+
+- 4a6eccf: Cire's new brand replaces the star and the word "Cire". The host and vendor top bars draw the monogram with the "CIRE / WEDDINGS" lettering beside it, and the monogram alone on a phone. The landing nav draws both, and its link is named "Cire Weddings". The favicons on the landing and invite sites are the monogram's C and W. The artwork is three SVG files in `cire/ui/src/brand`, traced from the brand sheet until the vector files replace them. The host and landing pages preload only the font files their first screens draw. The upgrade dialog shows its price in the portal's working face with tabular numerals.
+
+### Patch Changes
+
+- Updated dependencies [4a6eccf]
+  - @cire/ui@0.10.0
+
+## 0.72.0
+
+### Minor Changes
+
+- 80a92ef: The host portal's module rail opens with a wedding card on every page but the Overview: the days to go, the wedding date, and how many invitations have a reply, as a bar and its count. A wedding with no date shows an owner "Set a date", which opens Settings, and anyone else "No date yet". Collapsed, the rail keeps the day count, with the rest in its tooltip. The phone's bar does not carry it. A host who opens the portal on a page other than the Overview now reads the wedding's settings once.
+
 ## 0.71.3
 
 ### Patch Changes

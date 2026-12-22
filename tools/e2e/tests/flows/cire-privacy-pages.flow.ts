@@ -175,7 +175,7 @@ async function legalPage(flow: Flow, page: Page, target: (typeof LEGAL_PAGES)[nu
       `${((await back.textContent()) ?? "").trim()} ${(await back.getAttribute("href")) ?? ""}`,
     );
     flow.check(
-      `${name}: the sign-off is the italic logotype`,
+      `${name}: the sign-off is in italic`,
       "Cire italic",
       await footer
         .locator(".signoff")

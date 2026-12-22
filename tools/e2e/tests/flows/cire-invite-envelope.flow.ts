@@ -836,11 +836,16 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
     );
     flow.check("no envelope: the page renders the classic pack", "classic", state.design ?? "none");
     flow.check("no envelope: the hero says it has no image", "none", state.backdrop ?? "missing");
-    flow.check("no envelope: the browser is capable", true, state.capable);
+    flow.check(
+      "no envelope: the browser is capable",
+      true,
+      await page.evaluate(() => "requestPaint" in HTMLCanvasElement.prototype),
+    );
+    flow.check("no envelope: the page carries no boot script", false, state.capable);
     flow.check("no envelope: no key", "none", state.key ?? "none");
     flow.check("no envelope: not sealed", "none", state.state ?? "none");
     flow.check("no envelope: no overlay", false, state.overlay);
-    await expect(page.getByRole("button", { name: "Open the envelope again" })).toBeHidden();
+    await expect(page.locator("[data-envelope-replay]")).toHaveCount(0);
     await page.screenshot({ path: resolve(SHOTS, "08-no-envelope.png") });
   });
 });

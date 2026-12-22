@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
-import "../../src/styles/global.css";
+import "../../src/styles/page.css";
 import { LoginSection, type LoginSectionLayout } from "../../src/components/LoginSection";
 import type { ClaimResult, FamilyMember } from "../../src/components/types";
 

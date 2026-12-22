@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { commands } from "vitest/browser";
 
-import "../../src/styles/global.css";
+import "../../src/styles/page.css";
 import { unlockRevealSequence as classicReveal } from "../../src/designs/classic/UnlockReveal.motion";
 import { unlockRevealSequence as galaReveal } from "../../src/designs/gala/UnlockReveal.motion";
 

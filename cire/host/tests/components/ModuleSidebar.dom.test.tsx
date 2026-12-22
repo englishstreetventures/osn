@@ -7,6 +7,7 @@ import ModuleSidebar from "../../src/components/ModuleSidebar";
 import type { Module } from "../../src/lib/dashboard-route";
 import { MODULE_NAV } from "../../src/lib/module-nav";
 import { __resetModuleRowsStore, moduleRowsAccessor } from "../../src/lib/module-rows-store";
+import type { RailCard } from "../../src/lib/rail-card";
 import { RAIL_PREFERENCE_KEY } from "../../src/lib/rail-preference";
 import type { Tier } from "../../src/lib/tiers";
 
@@ -872,6 +873,138 @@ describe("ModuleSidebar", () => {
         expect(vendors.getAttribute("aria-label")).toBe("Vendors — locked. Included with Crimson.");
         expect(vendors.querySelector("[data-rail-count], [data-rail-dot]")).toBeNull();
         expect(names().some((name) => name.includes("6 due"))).toBe(false);
+      });
+    });
+
+    describe("the wedding card", () => {
+      beforeEach(() => localStorage.removeItem(RAIL_PREFERENCE_KEY));
+      const DATED: RailCard = {
+        date: { days: 142, text: "Saturday, 20 March 2027" },
+        replies: { responded: 84, invited: 120 },
+      };
+      const onOpen = vi.fn();
+      const mountCard = (card: RailCard | null, owner = true) =>
+        render(() => (
+          <ModuleSidebar
+            weddingId="wed_test"
+            weddingSlug="test-wedding"
+            canManage={owner}
+            active="guests"
+            tier="crimson"
+            card={card}
+            setDateLink={owner ? { href: "#/date", onOpen } : undefined}
+            onSelect={vi.fn()}
+          />
+        ));
+      const group = () => within(rail()).queryByRole("group", { name: "Wedding date and replies" });
+      const collapse = () => {
+        fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+        flush();
+      };
+
+      it("says the days, the date and the replies, with the bar named by its count", () => {
+        mountCard(DATED);
+        expect(group()!.textContent).toBe("142 days to goSaturday, 20 March 202784 of 120 replied");
+        const bar = within(group()!).getByRole("progressbar", { name: "84 of 120 replied" });
+        expect(bar.getAttribute("aria-valuenow")).toBe("70");
+        expect(within(group()!).queryByRole("link")).toBeNull();
+      });
+
+      it("collapses to the day count, still read whole", () => {
+        mountCard(DATED);
+        collapse();
+        const drawn = [...group()!.querySelectorAll("[aria-hidden='true']")];
+        expect(drawn.map((el) => el.textContent)).toEqual(["142", "days"]);
+        expect(within(group()!).getByRole("img").getAttribute("aria-label")).toBe(
+          "142 days to go. Saturday, 20 March 2027. 84 of 120 replied",
+        );
+      });
+
+      it.each([
+        [1, ["1", "day"]],
+        [0, ["Today"]],
+        [-1, ["1", "ago"]],
+        [-400, ["400", "ago"]],
+      ])("draws %i days on the collapsed tile as %j", (days, words) => {
+        mountCard({ ...DATED, date: { days, text: "a day" } });
+        collapse();
+        const drawn = [...group()!.querySelectorAll("[aria-hidden='true']")];
+        expect(drawn.map((el) => el.textContent)).toEqual(words);
+      });
+
+      it("keeps an owner's way to set the date, by the same name, collapsed too", () => {
+        mountCard({ ...DATED, date: "unset" });
+        for (const step of [() => {}, collapse]) {
+          step();
+          const link = within(group()!).getByRole("link", { name: "Set a date" });
+          expect(link.getAttribute("href")).toBe("#/date");
+          onOpen.mockClear();
+          fireEvent.click(link);
+          expect(onOpen).toHaveBeenCalledTimes(1);
+          expect(group()!.textContent).toContain("84 of 120 replied");
+        }
+      });
+
+      it("tells anyone else there is no date yet, with nothing to press", () => {
+        mountCard({ ...DATED, date: "unset" }, false);
+        expect(group()!.textContent).toContain("No date yet");
+        expect(within(group()!).queryByRole("link")).toBeNull();
+        collapse();
+        expect(
+          within(group()!).getByRole("img", { name: "No date yet. 84 of 120 replied" }),
+        ).toBeTruthy();
+        expect(within(group()!).queryByRole("link")).toBeNull();
+      });
+
+      it("has no bar while nobody is invited", () => {
+        mountCard({ ...DATED, replies: null });
+        expect(within(group()!).queryByRole("progressbar")).toBeNull();
+        expect(group()!.textContent).not.toContain("replied");
+      });
+
+      it("reads the collapsed tile with nothing for what is missing", () => {
+        mountCard({ ...DATED, date: "unset" }, false);
+        collapse();
+        const spoken = () => within(group()!).getByRole("img").getAttribute("aria-label");
+        expect(spoken()).toBe("No date yet. 84 of 120 replied");
+        cleanup();
+        localStorage.removeItem(RAIL_PREFERENCE_KEY);
+        mountCard({ date: { days: 0, text: "Saturday, 20 March 2027" }, replies: null });
+        collapse();
+        expect(spoken()).toBe("Today. Saturday, 20 March 2027");
+      });
+
+      it("drops the bar in place when the last invitation goes", () => {
+        const [card, setCard] = createSignal<RailCard>(DATED);
+        render(() => (
+          <ModuleSidebar
+            weddingId="wed_test"
+            weddingSlug="test-wedding"
+            canManage
+            active="guests"
+            tier="crimson"
+            card={card()}
+            onSelect={vi.fn()}
+          />
+        ));
+        const drawn = group();
+        setCard({ ...DATED, replies: null });
+        flush();
+        expect(group()).toBe(drawn);
+        expect(within(drawn!).queryByRole("progressbar")).toBeNull();
+        expect(drawn!.textContent).toBe("142 days to goSaturday, 20 March 2027");
+      });
+
+      it("draws no empty box when neither read gave anything", () => {
+        mountCard({ date: null, replies: null });
+        expect(group()).toBeNull();
+      });
+
+      it("draws no blank tile collapsed when only the replies are known", () => {
+        mountCard({ ...DATED, date: null });
+        expect(group()!.textContent).toBe("84 of 120 replied");
+        collapse();
+        expect(group()).toBeNull();
       });
     });
 

@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, waitFor, within } from "@tools/solid-testin
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import "../../src/styles/global.css";
+import "../../src/styles/page.css";
 import { EventSheet } from "../../src/components/EventSheet";
 import { applyPaletteToRoot } from "../../src/components/invite-theme";
 import type { RsvpQuestion } from "../../src/components/rsvp-answers";

@@ -201,20 +201,31 @@ export async function loginSurfaces(flow: Flow, page: Page): Promise<void> {
 }
 
 /**
- * The host top bar's first frame and the island's: the boot bar's wordmark
- * copy and the real wordmark land in the same place, so the swap moves
- * nothing. The island's script is held on a fresh load, so the boot bar can be
- * measured before it goes.
+ * The host top bar's first frame and the island's: the boot bar's copy of the
+ * marks and the real ones land in the same place, so the swap moves nothing.
+ * A phone's bar draws the monogram alone, a desktop's the lettering beside it.
+ * The island's script is held on a fresh load, so the boot bar can be measured
+ * before it goes.
  */
 export async function wordmarkSwap(flow: Flow, page: Page): Promise<void> {
-  const star = (scope: string) =>
-    page.locator(`${scope} span[aria-hidden='true'] > span`, { hasText: "✦" }).first();
+  const places = (marks: Locator) =>
+    marks.evaluateAll((svgs) =>
+      svgs
+        .filter((svg) => svg.checkVisibility())
+        .map((svg) => {
+          const { x, y, width, height } = svg.getBoundingClientRect();
+          return [x, y, width, height];
+        }),
+    );
+  const samePlace = (before: number[][], after: number[][]) =>
+    before.length === after.length &&
+    before.every((box, i) => box.every((side, j) => Math.abs(side - after[i]![j]!) < 0.5));
   for (const size of WIDTHS) {
     await flow.step(`surfaces: the wordmark swap at ${size.width}px`, async () => {
       await page.setViewportSize(size);
       let release: () => void = () => {};
-      const held = new Promise<void>((resolve) => {
-        release = resolve;
+      const held = new Promise<void>((open) => {
+        release = open;
       });
       await page.route("**/OrganiserApp*", async (route) => {
         await held;
@@ -222,22 +233,26 @@ export async function wordmarkSwap(flow: Flow, page: Page): Promise<void> {
       });
       await page.goto("about:blank");
       const loaded = page.goto(SAMPLE);
-      const boot = star("#boot-chrome");
-      await expect(boot).toBeVisible({ timeout: 60_000 });
-      const bootBox = await boot.boundingBox();
+      const boot = page.locator("#boot-chrome svg");
+      await expect(boot.first()).toBeVisible({ timeout: 60_000 });
+      const before = await places(boot);
       release();
       await loaded;
       await expect(page.locator("#boot-chrome")).toHaveCount(0, { timeout: 60_000 });
-      const island = page
-        .getByRole("button", { name: "Cire — all weddings" })
-        .locator("span")
-        .first();
-      const islandBox = await island.boundingBox();
+      const island = page.getByRole("button", { name: "Cire — all weddings" }).locator("svg");
+      const after = await places(island);
       await page.unroute("**/OrganiserApp*");
       flow.check(
-        `wordmark: the boot bar's star and the island's share a left edge at ${size.width}px`,
-        `${bootBox?.x}`,
-        `${islandBox?.x}`,
+        `wordmark: the marks the bar draws at ${size.width}px`,
+        size === PHONE ? 1 : 2,
+        after.length,
+      );
+      flow.check(
+        `wordmark: the boot bar's marks and the island's share their places at ${size.width}px`,
+        "yes",
+        samePlace(before, after)
+          ? "yes"
+          : `boot ${JSON.stringify(before)}, island ${JSON.stringify(after)}`,
       );
     });
   }

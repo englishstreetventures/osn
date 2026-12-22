@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { EventCard } from "../../src/components/EventCard";
 
-import "../../src/styles/global.css";
+import "../../src/styles/page.css";
 import { SWEEP_DURATION_MS, TOTAL_DURATION_MS } from "../../src/components/rsvp-responded";
 import type { EventSummary } from "../../src/components/types";
 

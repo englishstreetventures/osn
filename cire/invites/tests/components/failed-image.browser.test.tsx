@@ -6,7 +6,7 @@ import { EventCard } from "../../src/components/EventCard";
 import { InviteClosing } from "../../src/components/InviteClosing";
 import type { EventSummary } from "../../src/components/types";
 
-import "../../src/styles/global.css";
+import "../../src/styles/page.css";
 
 const serveImages = (commands as unknown as { serveImages: () => Promise<void> }).serveImages;
 

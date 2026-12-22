@@ -10,13 +10,14 @@ let mockSessionError: () => "network" | "server" | "rate_limited" | null = () =>
 const mockRefresh = vi.fn().mockResolvedValue(undefined);
 
 vi.mock("@shared/rp-auth/solid", () => {
+  const readCalendar = async () => Response.json({ availability: null });
   return {
     AuthProvider: (props: any) => props.children,
     useAuth: () => ({
       session: () => mockSession(),
       sessionError: () => mockSessionError(),
       activeProfileId: () => "p-vendor",
-      authFetch: vi.fn(),
+      authFetch: vi.fn(readCalendar),
       logout: vi.fn(),
       refresh: mockRefresh,
     }),

@@ -91,9 +91,10 @@ with the host portal.
 ### Type: no italic
 
 The host portal ships Cormorant's italics because its invite preview uses them.
-There is no invite preview here, so only the roman is downloaded. Cormorant is
-rationed to the wordmark, an organisation's name, the name on a claim invite,
-and an account's initial (`PersonAvatar`, host §3).
+There is no invite preview here, so only the roman is downloaded. Cormorant draws
+what it draws there: a page's heading ("Your inbox", "Claim your listing"), an
+empty state's title, an organisation's name, the name on a claim invite and an
+account's initial (`PersonAvatar`, host §3).
 
 Lato is gone. It was the guest site's body face and this is not the guest site —
 the same split `cire/host` made.
@@ -133,10 +134,11 @@ sibling of the strip plus roving arrow-key focus, and neither is true — these
 swap the whole page and push history. Two buttons, with `aria-current` naming
 the one you are on.
 
-### An organisation's two views: a strip inside the view
+### An organisation's three views: a strip inside the view
 
-An open organisation shows one of two things: its **Listing** (the editor) or
-its **Billing** (Vendor Pro). It picks one from a glass strip inside the view,
+An open organisation shows one of three things: its **Listing** (the editor),
+its **Availability** (the calendar couples see) or its **Billing** (Vendor
+Pro). It picks one from a glass strip inside the view,
 `OrgView`'s `SegmentedTabs`, on a row with "← All organisations" before it —
 host §7, "A tab strip inside a view": a view that shows one of several things
 at a time picks it from a strip. The other two places were weighed and do not
@@ -147,15 +149,20 @@ subscription at the foot of a long form, where a vendor editing their listing
 scrolls past it, and would make the past-due warning a thing to scroll to.
 
 The strip takes `semantics="current"`, as the top bar's does, not the host's
-`tabs`: each choice moves the address (`#/orgs/<id>` and
-`#/orgs/<id>/billing`), so Back undoes it, and a link or a return from Stripe
-can open either view. Two buttons, with `aria-current` naming the one shown.
+`tabs`: each choice moves the address (`#/orgs/<id>`,
+`#/orgs/<id>/availability` and `#/orgs/<id>/billing`), so Back undoes it, and
+a link or a return from Stripe can open any view. Three buttons, with
+`aria-current` naming the one shown.
 
-The listing editor stays mounted, hidden, while Billing shows, so an edit not
-yet saved survives a look at billing and back. Billing is a lazy chunk
-(`BillingPanel`), fetched when an organisation opens rather than when the tab
-is pressed. Both views share one billing read, taken as the organisation
-opens (`src/lib/org-billing.ts`), so a switch sends no second request.
+The listing editor and the calendar stay mounted, hidden, while another view
+shows, so an edit not yet saved survives a look elsewhere and back.
+Availability and Billing are lazy chunks (`AvailabilityPanel`,
+`BillingPanel`), fetched when an organisation opens rather than when the tab
+is pressed. Each has one read, taken as the organisation opens
+(`src/lib/org-availability.ts`, `src/lib/org-billing.ts`) and shared with the
+Listing view, so a switch sends no second request. The availability read also
+holds the days marked but not saved, so they end with the organisation and
+never reach another's calendar.
 
 The Listing view leads with one line when billing needs the vendor: past due
 ("Your last Vendor Pro payment didn't go through.", `warn`) or off until
@@ -163,6 +170,11 @@ billing is sorted out (`danger`), each a small `Notice` ending in an "Open
 billing" `NoticeAction`. It shows nothing in any other state, and nothing when
 the read fails: the billing view says why, and the listing is not about
 billing.
+
+Under it, a live listing with no day marked from today on has a small `info`
+notice, "Couples can't see which days you're free yet.", ending in a "Mark your
+days" `NoticeAction` that opens Availability. A draft, a claim awaiting
+confirmation and a read that failed show nothing.
 
 ### Account: a link out, not a panel
 
@@ -186,7 +198,8 @@ the host portal draws on (host §7).
   link inside the claim page's warning keeps the readable gold, as host §7 says
   of a link inside a tinted `Notice`), `Card`, `cardClass`,
   `cardBoxClass`, `Eyebrow`, `eyebrowClass`, `Wordmark` and
-  `WordmarkPlaceholder` (the top bar's way home and the boot bar's copy),
+  `WordmarkPlaceholder` (the top bar's way home, the brand's monogram with its
+  lettering from a 42rem frame up, and the boot bar's copy: host §7),
   `SignInCard` and `SignInPanel` (the login page), `RequireAuth` and its
   `SessionOutage` (the session check before the portal opens, and its "Try
   again" when the session could not be read: host §7, here in
@@ -194,8 +207,9 @@ the host portal draws on (host §7).
   `avatarTriggerClass` (the account trigger, and its placeholder while the
   menu's code loads), and `MessageThread` (an enquiry's messages and reply box,
   host §7, An enquiry thread) and `SegmentedTabs` (the top bar's strip, an
-  organisation's two views, and the billing view's currency choice as
-  `radio`) from `@cire/ui`; `Notice`, `Stat` (a plan's price, at its default
+  organisation's three views, and the billing view's currency choice as
+  `radio`), and `AvailabilityCalendar` and `AvailabilityMark` (the
+  availability view, host §7, A vendor's days) from `@cire/ui`; `Notice`, `Stat` (a plan's price, at its default
   `md` step), `EmptyState`, `Field`, `Fieldset`, `Input`, `Textarea` and
   `Select` from `@shared/ui`.
 
@@ -294,6 +308,68 @@ and each plan card's corner is 6px, and writes each picture to
 `e2e-artifacts/cire-billing/vendor/`. It also opens a return for an
 organisation the vendor is not in, which must land on the picker.
 
+**The availability view** is one `Card`: the organisation's name, a line on
+what couples see, a row of statuses to pick from, the calendar, and "Save
+calendar". The
+vendor picks what days are, then presses the days: one choice, many presses,
+one save (the owner's choice).
+
+The statuses are a wrapping row of `glass` `Button`s, `aria-pressed`, in a
+`Fieldset` whose legend is "Mark days as": loose pills rather than a strip because five words with their
+discs do not fit a phone's width, and a strip would hide the last behind a
+scroll. The row is the calendar's legend too, so each pill carries its disc:
+
+| Pick | Disc | Couples read |
+| --- | --- | --- |
+| Available | gold, a tick | Available |
+| Tentative | gold tint, a question mark | Tentative |
+| Booked | red, a bookmark | Unavailable |
+| Blocked | a ring, a bar | Unavailable |
+| Clear | an empty ring | nothing |
+
+Booked and Blocked differ by shape before colour: a job taken is a filled disc,
+a day off a ring. A blocked day's wash is neutral, the secondary ink at 10%.
+The bookmark is drawn 0.6 units low in its 24-unit box, so its ink, heavy at the
+top, sits in the middle of the disc, as host §Status marks asks.
+The calendar is host §7's (A vendor's days) with three differences:
+
+- A day can be pressed, and takes a gold edge under the pointer. A day not
+  saved has a dashed edge, which a contrast theme keeps, and its name ends "not
+  saved"; the same dashed square stands before the count beside Save.
+- Each weekday's name is a button, 32px tall and as wide as its column, that
+  marks the month's days under it that have no mark. It takes `quiet`'s colours
+  (`buttonLook`) on a 6px corner, a column head's (host §4), and its label is in
+  sentence case, as a button's is. Its name says what a press would do
+  ("Saturdays: mark as Available", "Saturdays: clear Available"). When that is
+  nothing it is `aria-disabled` and drawn at 40%, as a locked Save is. The seven are one tab stop, with
+  the arrows, Home and End between them.
+- It has no legend of its own.
+
+Save, Discard and the count hold their row at all times, so marking the first
+day moves nothing. With nothing to save both buttons are `aria-disabled`, not
+`disabled`, so focus stays where it was once a save goes through. The count is a
+`role="status"`: "3 unsaved days", "Nothing to save". A save that fails puts a
+small `danger` notice above the row, with how many days it left ("Saved 200
+days, but not the other 37.") and what to do; the days it left keep their marks.
+A save that goes through raises "Calendar saved". When it left a weekday
+heading's days as another member had changed them, it says so with the count:
+"Calendar saved. 1 day another member had changed was left as it is." A day
+pressed itself always takes the vendor's mark, so it never counts.
+
+With no listing the calendar's place holds an `EmptyState`, "There is no
+listing yet", with "Open the listing"; it does not say the reader can make one,
+since a member may not be able to. A claim awaiting confirmation is an `info`
+notice, a draft listing a small `info` notice above the picker, and a failed
+read a small `danger` notice with "Try again".
+
+`tests/components/availability.browser.test.tsx` draws the view in Chromium in
+each of these states and the Listing view's prompt, at 390 and 1280px, light
+and dark, on a pinned clock, measures every day's number and mark's word at
+4.5:1 on its wash, today's among them, and writes
+each picture to `e2e-artifacts/cire-availability/vendor/`. It also walks the
+headings by keyboard. `availability.dom.test.tsx` beside it marks, clears,
+saves, fails and splits a save.
+
 `tests/components/soft-shapes.browser.test.tsx` renders the dashboard's listing
 editor in Chromium at 390 and 1440px, light and dark, and measures the computed
 corners: "Save listing" and "← All organisations" pills, every text field and
@@ -315,12 +391,13 @@ never carries a meaning on its own.
 
 `VendorApp` holds one `createAutoSize` frame around the whole panel. Switching
 view, picking an organisation, opening an enquiry, and moving between an
-organisation's Listing and Billing are all content swaps inside it: the frame
+organisation's Listing, Availability and Billing are all content swaps inside it: the frame
 animates between heights and the new contents fade up (`panel-in`), and
 nothing in the top bar moves. Inside an organisation the fade starts with the
 first switch, as host §4's `view-arrive` does: the view that opens with the
 organisation arrives with it, and the view it replaces goes at once. Notices
-and states inside the billing view arrive at once, as every `Notice` does.
+and states inside the availability and billing views arrive at once, as every
+`Notice` does.
 
 `createAutoSize` holds nothing at rest — no pixel height survives the
 transition — so a resized window or a late font never fights a stale number.

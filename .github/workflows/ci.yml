@@ -470,6 +470,18 @@ jobs:
       - name: Check Astro app bundle sizes and refuse public source maps
         run: ./scripts/guard-bundle-size.sh --all
 
+      # The step above sizes what an app deploys; this one sizes what a visitor
+      # downloads. It opens each page the Build step left, renders the guest
+      # site's from its built Worker on a fixture invite, and follows the
+      # client manifest. It fails when a basic invite's first load is over
+      # 150 KB or its first paint over 14 KB, when a premium invite is over its
+      # own limit, or when a design pack's hero would paint unstyled. Another
+      # app's page over 150 KB is a warning. The limits are rows in
+      # scripts/first-load-budgets.txt.
+      - name: Check what each Astro page downloads first
+        timeout-minutes: 5
+        run: bun run scripts/guard-first-load.ts --all
+
       # Every cire page is built as `<dir>/index.html`, and Cloudflare's asset
       # server answers its address without the trailing slash (`/privacy`)
       # with a redirect to `/privacy/`. This reads the four cire builds the
@@ -1089,15 +1101,26 @@ jobs:
       # a failed package runs again, in a new Chromium page: never the failed
       # test again inside the page it failed in, which starts from what the
       # first run left there. A pass on the second run is a flake: the step
-      # passes with a warning and a summary naming what failed. The slowest leg
-      # takes about 2.5 minutes (165 s at most in 18 runs, 2026-11-13); each
-      # run is cut at ten.
+      # passes with a warning and a summary naming what failed. The slowest
+      # leg, cire-host, takes 4 to 5.5 minutes on a four-CPU runner (240-330 s
+      # in 40 runs to 2026-12-21); each run is cut at ten.
+      #
+      # turbo streams its output as it comes (`--log-order=stream`), and
+      # Vitest's verbose reporter prints each test as it finishes. In GitHub
+      # Actions turbo otherwise holds a task's output until the task ends, so a
+      # run cut at the limit printed nothing and looked hung. Console output
+      # is printed for failed tests only (`--silent=passed-only`): cire-host's
+      # pages log about 110,000 Solid dev warnings a run. Vitest sizes its
+      # browser pages from the runner's CPUs, one page fewer than the count: on
+      # a two-CPU runner (a private repository's) the cire-host suite runs one
+      # file at a time, about 13 minutes, and every run is cut (CI run
+      # 50768394555, #2956).
       - name: Browser tests
         shell: bash
         timeout-minutes: 21
         run: |
           # shellcheck disable=SC2086 # FILTERS holds several flags.
-          bash scripts/test-with-retry.sh 2 600 "Browser tests ($LEG)" bunx --no-install turbo run test:browser $FILTERS --continue --concurrency=1 --cache-dir=.turbo/browser --summarize
+          bash scripts/test-with-retry.sh 2 600 "Browser tests ($LEG)" bunx --no-install turbo run test:browser $FILTERS --continue --concurrency=1 --cache-dir=.turbo/browser --summarize --log-order=stream -- --reporter=verbose --silent=passed-only
 
       - name: Prune stale turbo cache entries
         if: github.event_name != 'merge_group'
