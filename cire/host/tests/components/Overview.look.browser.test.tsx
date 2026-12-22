@@ -21,6 +21,7 @@ vi.mock("../../src/lib/api", async (importOriginal) => ({
   redirectToLogin: () => {},
 }));
 
+import { __resetBudgetCache } from "../../src/lib/budget-store";
 import { renderOrganiserPage } from "../test-support/organiser-page";
 
 const SHOTS = "../../../../e2e-artifacts/cire-host/overview-look";
@@ -48,13 +49,31 @@ const EVENTS = [
   { id: "ev_5", name: "Farewell brunch", attending: 120 },
 ] as const;
 
+const BALANCE = {
+  id: "pay_1",
+  budgetItemId: "b_1",
+  label: "Balance",
+  amountMinor: 250_000,
+  dueAt: dayKey(30),
+  paidAt: null,
+  createdAt: 1,
+};
+
+const LONG_PAYMENT = {
+  ...BALANCE,
+  id: "pay_2",
+  label: "Second instalment for the boathouse, marquee, lighting and dance floor hire",
+  amountMinor: 12_500_000,
+  dueAt: dayKey(-3),
+};
+
 const json = (body: unknown) =>
   new Response(JSON.stringify(body), {
     status: 200,
     headers: { "Content-Type": "application/json" },
   });
 
-function route() {
+function route(payments: readonly (typeof BALANCE)[] = [BALANCE]) {
   authFetch.mockImplementation(async (input: unknown) => {
     const path = String(input).split("?")[0]!;
     if (path.endsWith("/settings")) {
@@ -119,17 +138,7 @@ function route() {
     if (path.endsWith("/budget")) {
       return json({
         items: [],
-        payments: [
-          {
-            id: "pay_1",
-            budgetItemId: "b_1",
-            label: "Balance",
-            amountMinor: 250_000,
-            dueAt: dayKey(30),
-            paidAt: null,
-            createdAt: 1,
-          },
-        ],
+        payments,
         budgetTotalMinor: 5_000_000,
         currency: "AUD",
       });
@@ -147,9 +156,22 @@ function cardOf(label: HTMLElement): HTMLElement {
   return el;
 }
 
+async function motionSettled(): Promise<void> {
+  const finite = document
+    .getAnimations()
+    .filter(
+      (a) =>
+        a.timeline instanceof DocumentTimeline &&
+        a.playState === "running" &&
+        a.effect?.getComputedTiming().endTime !== Infinity,
+    );
+  await Promise.allSettled(finite.map((a) => a.finished));
+}
+
 afterEach(() => {
   cleanup();
   authFetch.mockReset();
+  __resetBudgetCache();
 });
 
 for (const viewport of VIEWPORTS) {
@@ -164,7 +186,7 @@ for (const viewport of VIEWPORTS) {
       ),
     );
     const budgetCard = cardOf(await screen.findByText(/Next: Balance/));
-    await new Promise((done) => setTimeout(done, 400));
+    await motionSettled();
 
     const shoot = async (name: string, element: HTMLElement) => {
       element.scrollIntoView({ block: "center" });
@@ -198,4 +220,46 @@ for (const viewport of VIEWPORTS) {
     const longest = within(rows[1]!).getByText(EVENTS[1].name);
     expect(longest.scrollWidth).toBeGreaterThan(longest.clientWidth);
   });
+
+  it(`cuts a long What's next name short and keeps its overdue mark and amount in the card, at ${viewport.name}`, async () => {
+    await page.viewport(viewport.width, viewport.height);
+    route([LONG_PAYMENT, BALANCE]);
+    renderOrganiserPage({ module: "overview", sub: "" });
+
+    const label = await screen.findByText(LONG_PAYMENT.label);
+    const card = cardOf(await screen.findByText("What\u2019s next"));
+    await motionSettled();
+    card.scrollIntoView({ block: "center" });
+    await page.screenshot({ path: `${SHOTS}/whats-next-${viewport.name}.png`, element: card });
+
+    const rows = within(card).getAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    const edge =
+      card.getBoundingClientRect().right -
+      Number.parseFloat(getComputedStyle(card).paddingRight) +
+      0.5;
+    expect(edge).toBeLessThanOrEqual(document.documentElement.clientWidth);
+    for (const row of rows) {
+      const amount = within(row).getByText(/^A\$[\d,]+$/);
+      expect(amount.getBoundingClientRect().right).toBeLessThanOrEqual(edge);
+    }
+    expect(within(rows[0]!).getByText("overdue").getBoundingClientRect().right).toBeLessThanOrEqual(
+      edge,
+    );
+    expect(label.scrollWidth).toBeGreaterThan(label.clientWidth);
+  });
 }
+
+it("lists a payment under What's next when only the budget has still to load", async () => {
+  await page.viewport(390, 844);
+  route();
+  renderOrganiserPage({ module: "overview", sub: "" });
+  await screen.findByText(/Next: Balance/);
+  cleanup();
+  __resetBudgetCache();
+
+  renderOrganiserPage({ module: "overview", sub: "" });
+  await screen.findByText(/Next: Balance/);
+  const card = cardOf(await screen.findByText("What\u2019s next"));
+  expect(await within(card).findByText("Balance")).toBeTruthy();
+});

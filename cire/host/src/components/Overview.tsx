@@ -19,8 +19,8 @@ import {
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import {
   type BudgetSnapshot,
+  budgetAccessor,
   ensureBudgetLoaded,
-  peekCachedBudget,
   spentSoFar,
   upcomingPayments,
 } from "../lib/budget-store";
@@ -52,9 +52,9 @@ import { useTasksChanged } from "../lib/tasks-changed";
 import {
   ensureTasks,
   fetchTasks,
-  peekCachedTasks,
   rereadTasks,
   taskCounts,
+  tasksAccessor,
 } from "../lib/tasks-store";
 import type { Tier } from "../lib/tiers";
 import { ensureVendors, vendorCount } from "../lib/vendors-store";
@@ -191,6 +191,8 @@ export default function Overview(props: {
   const replies = rsvpsAccessor(props.weddingId);
   const eventRows = eventsAccessor(props.weddingId);
   const guestRows = guestsAccessor(props.weddingId);
+  const budget = budgetAccessor(props.weddingId);
+  const tasks = tasksAccessor(props.weddingId);
 
   const read = async <T,>(path: string): Promise<T> => {
     const res = await authFetch(apiUrl(weddingPath(props.weddingId, path)));
@@ -273,8 +275,7 @@ export default function Overview(props: {
 
   const isFresh = createMemo(() => eventCount() === 0 && householdCount() === 0);
 
-  const budgetCurrency = () =>
-    peekCachedBudget(props.weddingId)?.currency ?? data()?.profile?.currency ?? "AUD";
+  const budgetCurrency = () => budget()?.currency ?? data()?.profile?.currency ?? "AUD";
 
   const nowMs = props.today ?? createDayClock();
 
@@ -285,8 +286,8 @@ export default function Overview(props: {
   const agenda = createMemo(() =>
     buildAgenda({
       events: (eventRows() ?? []).map((e) => ({ id: e.id, name: e.name, startAt: e.startAt })),
-      payments: budgetLocked() ? [] : (peekCachedBudget(props.weddingId)?.payments ?? []),
-      tasks: checklistLocked() ? [] : (peekCachedTasks(props.weddingId) ?? []),
+      payments: budgetLocked() ? [] : (budget()?.payments ?? []),
+      tasks: checklistLocked() ? [] : (tasks() ?? []),
       now: nowMs(),
       currency: budgetCurrency(),
       horizonDays: 90,
@@ -311,7 +312,7 @@ export default function Overview(props: {
           </p>
         }
       >
-        <ul class="grid gap-x-8 @3xl/agenda:grid-cols-2">
+        <ul class="grid grid-cols-1 gap-x-8 @3xl/agenda:grid-cols-2">
           <For each={items()}>
             {(item) => (
               <li class="border-border/40 min-w-0 border-t">
@@ -655,8 +656,7 @@ export default function Overview(props: {
                     >
                       <Show
                         when={
-                          (peekCachedBudget(props.weddingId)?.budgetTotalMinor ??
-                            data()?.profile?.budgetTotalMinor) != null
+                          (budget()?.budgetTotalMinor ?? data()?.profile?.budgetTotalMinor) != null
                         }
                         fallback={
                           <p class="text-text-muted text-ui-sm">
@@ -673,16 +673,14 @@ export default function Overview(props: {
                           <span class="text-text-muted">
                             of{" "}
                             {formatMinor(
-                              (peekCachedBudget(props.weddingId)?.budgetTotalMinor ??
-                                data()?.profile?.budgetTotalMinor)!,
+                              (budget()?.budgetTotalMinor ?? data()?.profile?.budgetTotalMinor)!,
                               budgetCurrency(),
                             )}
                           </span>
                         </p>
                         {(() => {
                           const cap =
-                            peekCachedBudget(props.weddingId)?.budgetTotalMinor ??
-                            data()?.profile?.budgetTotalMinor;
+                            budget()?.budgetTotalMinor ?? data()?.profile?.budgetTotalMinor;
                           const spent = spentSoFarMemo() ?? 0;
                           return (
                             <Show when={cap != null}>
