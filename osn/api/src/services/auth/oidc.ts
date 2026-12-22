@@ -2,7 +2,7 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
 import { accounts, oauthAuthorizationCodes, oauthClients, oauthConsents } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
-import { rowsChanged } from "@shared/db-utils";
+import { driverErrorText, rowsChanged } from "@shared/db-utils";
 import type { Temporal } from "@shared/temporal";
 import { and, eq, isNull, lte, sql } from "drizzle-orm";
 import { Effect } from "effect";
@@ -480,6 +480,10 @@ export const runExpiredAuthCodeSweep = (
 
 const CONSENT_WRITE_PASSES = 2;
 
+const namesMissingRow = (error: DatabaseError | CoordinationError): boolean =>
+  error._tag === "DatabaseError" &&
+  driverErrorText(error.cause).includes("FOREIGN KEY constraint failed");
+
 const ID_TOKEN_TTL_SEC = ID_TOKEN_TTL.total("seconds");
 
 export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
@@ -744,25 +748,25 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
     Effect.gen(function* () {
       const { db } = yield* Db;
       const nowSec = toEpochSeconds(now());
-      const inserted = yield* Effect.tryPromise({
-        try: () =>
-          db
-            .insert(oauthConsents)
-            .values({
-              id: genId("ocs_"),
-              accountId,
-              clientId,
-              profileId,
-              scope,
-              grantedAt: nowSec,
-            })
-            .onConflictDoNothing({ target: [oauthConsents.accountId, oauthConsents.clientId] })
-            .returning({ id: oauthConsents.id }),
-        catch: (cause) => new DatabaseError({ cause }),
-      });
-      if (inserted.length > 0) return true;
-
       for (let pass = 0; pass < CONSENT_WRITE_PASSES; pass++) {
+        const inserted = yield* Effect.tryPromise({
+          try: () =>
+            db
+              .insert(oauthConsents)
+              .values({
+                id: genId("ocs_"),
+                accountId,
+                clientId,
+                profileId,
+                scope,
+                grantedAt: nowSec,
+              })
+              .onConflictDoNothing({ target: [oauthConsents.accountId, oauthConsents.clientId] })
+              .returning({ id: oauthConsents.id }),
+          catch: (cause) => new DatabaseError({ cause }),
+        });
+        if (inserted.length > 0) return true;
+
         const existing = yield* Effect.tryPromise({
           try: () =>
             db
@@ -779,7 +783,7 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
           catch: (cause) => new DatabaseError({ cause }),
         });
         const row = existing[0];
-        if (!row) return false;
+        if (!row) continue;
 
         const nextScope = row.revokedAt !== null ? scope : mergeScope(row.scope, scope);
         const updated = yield* Effect.tryPromise({
@@ -1227,14 +1231,13 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
       const { accountId, authTime } = session;
 
       const readAccount = () => findAuthorizingAccount(accountId, request.client.clientId);
+      const noSession = {
+        kind: "error" as const,
+        code: "login_required" as const,
+        description: "No session",
+      };
       const silentRead = silent ? yield* readAccount() : null;
-      if (silentRead?.state === "pending_deletion") {
-        return {
-          kind: "error" as const,
-          code: "login_required" as const,
-          description: "No session",
-        };
-      }
+      if (silentRead?.state === "pending_deletion") return noSession;
 
       const stale = request.maxAge !== null && nowSec - session.authTime > request.maxAge;
       if (stale) {
@@ -1251,61 +1254,71 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
         return yield* interaction("select_account");
       }
 
-      const authorizing = silentRead ?? (yield* readAccount());
-      if (authorizing.state === "gone") {
-        return {
-          kind: "error" as const,
-          code: "access_denied" as const,
-          description: "Access denied",
-        };
-      }
-      if (authorizing.state === "pending_deletion") {
-        return yield* interaction("consent");
-      }
-
-      const { consent } = authorizing;
-      const consentUsable =
-        consent !== null && scopeCovers(consent.scope, request.scope) && !prompts.has("consent");
-
-      if (consentUsable && consent !== null) {
-        const code = yield* createAuthorizationCode({
-          clientId: request.client.clientId,
-          accountId,
-          profileId: consent.profileId,
-          redirectUri: request.redirectUri,
-          scope: request.scope,
-          codeChallenge: request.codeChallenge,
-          nonce: request.nonce,
-          authTime,
-        });
-        return { kind: "code" as const, code };
-      }
-
-      if (request.client.isFirstParty && !prompts.has("consent")) {
-        const profile = yield* findDefaultProfile(accountId);
-        if (profile) {
-          yield* recordConsent(accountId, request.client.clientId, profile.id, request.scope);
-          const code = yield* createAuthorizationCode({
+      const codeFor = (profileId: string) =>
+        Effect.map(
+          createAuthorizationCode({
             clientId: request.client.clientId,
             accountId,
-            profileId: profile.id,
+            profileId,
             redirectUri: request.redirectUri,
             scope: request.scope,
             codeChallenge: request.codeChallenge,
             nonce: request.nonce,
             authTime,
-          });
-          return { kind: "code" as const, code };
-        }
-      }
+          }),
+          (code) => ({ kind: "code" as const, code }),
+        );
 
-      return silent
-        ? {
-            kind: "error" as const,
-            code: "consent_required" as const,
-            description: "The user has not linked this account to this client",
+      const answer = (
+        authorizing: AuthorizingAccount,
+        readAgain: boolean,
+      ): Effect.Effect<AuthorizeOutcome, DatabaseError | CoordinationError, Db> =>
+        Effect.gen(function* () {
+          if (authorizing.state === "gone") {
+            return {
+              kind: "error" as const,
+              code: "access_denied" as const,
+              description: "Access denied",
+            };
           }
-        : yield* interaction("consent");
+          if (authorizing.state === "pending_deletion") {
+            return silent ? noSession : yield* interaction("consent");
+          }
+
+          const { consent } = authorizing;
+          if (
+            consent !== null &&
+            scopeCovers(consent.scope, request.scope) &&
+            !prompts.has("consent")
+          ) {
+            const linked = codeFor(consent.profileId);
+            return yield* readAgain
+              ? linked
+              : linked.pipe(
+                  Effect.catchIf(namesMissingRow, () =>
+                    Effect.flatMap(readAccount(), (fresh) => answer(fresh, true)),
+                  ),
+                );
+          }
+
+          if (request.client.isFirstParty && !prompts.has("consent")) {
+            const profile = yield* findDefaultProfile(accountId);
+            if (profile) {
+              yield* recordConsent(accountId, request.client.clientId, profile.id, request.scope);
+              return yield* codeFor(profile.id);
+            }
+          }
+
+          return silent
+            ? {
+                kind: "error" as const,
+                code: "consent_required" as const,
+                description: "The user has not linked this account to this client",
+              }
+            : yield* interaction("consent");
+        });
+
+      return yield* answer(silentRead ?? (yield* readAccount()), false);
     });
 
   const loadAuthorizeRequest = (
