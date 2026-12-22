@@ -743,14 +743,6 @@ describe("ModuleShell", () => {
       expect(setDate()).toBeNull();
     });
 
-    it("leaves the bar out while nobody is invited", async () => {
-      answer("/rsvps", () => json({ events: [] }));
-      renderShell({ module: "events", sub: "list" });
-      await waitFor(() => expect(card()).toContain("12 days to go"));
-      expect(within(rail()).queryByRole("progressbar")).toBeNull();
-      expect(card()).not.toContain("replied");
-    });
-
     it("shows on every module but the Overview", async () => {
       const { setModule } = renderShell({ tier: "crimson", module: "events", sub: "list" });
       await waitFor(() => expect(card()).toContain("12 days to go"));

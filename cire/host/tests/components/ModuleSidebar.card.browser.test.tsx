@@ -479,7 +479,7 @@ describe("the rail's wedding card", () => {
       const visible = () =>
         [...document.querySelectorAll<HTMLElement>("body *")]
           .filter((el) => /replied|to go/.test(el.textContent ?? "") && el.checkVisibility())
-          .filter((el) => el.closest("[data-rail], nav[data-tab-bar], dialog"));
+          .filter((el) => el.closest("[data-rail], nav[data-tab-bar], [role='dialog'], dialog"));
       await vi.waitFor(() => expect(document.querySelector("nav[data-tab-bar]")).not.toBeNull());
       await vi.waitFor(() => expect(card()).not.toBeNull());
       expect(visible()).toHaveLength(0);

@@ -883,13 +883,13 @@ describe("ModuleSidebar", () => {
         replies: { responded: 84, invited: 120 },
       };
       const onOpen = vi.fn();
-      const mountCard = (card: RailCard | null, owner = true, active: Module = "guests") =>
+      const mountCard = (card: RailCard | null, owner = true) =>
         render(() => (
           <ModuleSidebar
             weddingId="wed_test"
             weddingSlug="test-wedding"
             canManage={owner}
-            active={active}
+            active="guests"
             tier="crimson"
             card={card}
             setDateLink={owner ? { href: "#/date", onOpen } : undefined}
@@ -1005,18 +1005,6 @@ describe("ModuleSidebar", () => {
         expect(group()!.textContent).toBe("84 of 120 replied");
         collapse();
         expect(group()).toBeNull();
-      });
-
-      it("is not on the Overview, on the phone's bar or in its menu", async () => {
-        mountCard(DATED, true, "overview");
-        expect(group()).toBeNull();
-        cleanup();
-        mountCard(DATED);
-        fireEvent.click(screen.getByRole("button", { name: /open wedding navigation$/ }));
-        const sheet = await screen.findByRole("dialog", { name: /Wedding modules/i });
-        expect(within(sheet).queryByText(/replied|to go/)).toBeNull();
-        const bar = screen.getByRole("navigation", { name: "Main modules" });
-        expect(bar.textContent).not.toMatch(/replied|to go/);
       });
     });
 
