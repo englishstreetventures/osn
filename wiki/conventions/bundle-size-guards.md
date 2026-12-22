@@ -1363,13 +1363,17 @@ manifest does not hold, or a missing build.
   `EventCard` and its pack's `UnlockReveal.motion`, about 33 KB, so the unlock
   does not wait on them. They come after the page can be used, so they are on
   the lazy list and not in the first load.
+- **What a deploy adds.** CI builds with no `PUBLIC_*` values. With a build SHA,
+  a Turnstile sitekey and the site and API addresses set, first paint grows by
+  about 90 bytes and first load by about 610.
 - **How it paints.** The guard reads bytes. The `cire-invite-first-paint` flow
   holds the stylesheet back and checks what is on screen, on the dev server; no
   recurring check opens the built page in a browser.
 
 *Measured 2026-12-22 — the built Worker rendered in-process with English prose
 of rising length as the story, gzip level 6. The idle figure is what the three
-chunks add to the JS closure on main at 8c158cfbc.*
+chunks add to the JS closure on main at 8c158cfbc. The deploy figure is the
+guard's own, on `bun run --cwd cire/invites build` with those four variables set.*
 
 ### Where it runs
 

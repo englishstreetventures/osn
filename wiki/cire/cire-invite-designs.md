@@ -96,7 +96,8 @@ in `<head>` instead.
   when one is missing: it compares every computed style with and without
   `page.css`.
 - **A letter outside latin** in the couple's names paints in the fallback until
-  `page.css` brings the latin-ext faces.
+  `page.css` brings the latin-ext faces, and the title may rewrap once as they
+  load.
 - **The scrollbar's room** is kept from the start (`scrollbar-gutter: stable` on
   `<html>`) when the hero is shown, so the hero does not shift as the rest of
   the page arrives. With the hero off the page may be short, and none is kept.

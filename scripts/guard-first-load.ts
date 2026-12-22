@@ -468,7 +468,9 @@ async function workerPages(appDir: string, build: Build): Promise<Page[]> {
   }
   const scene = Object.keys(build.manifest).find((key) => key.endsWith("envelope/src/scene.ts"));
   if (!scene)
-    throw new Refusal("the client manifest holds no envelope scene (envelope/src/scene.ts)");
+    throw new Refusal(
+      "the client manifest holds no envelope scene (envelope/src/scene.ts); it must stay behind a dynamic import",
+    );
 
   const invites = headers.flatMap(({ pack, file }) =>
     [null, "wax-seal"].map((envelopeId) => ({ pack, file, envelopeId })),
