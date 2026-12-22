@@ -22,28 +22,28 @@
 @source "../../src";
 
 :root {
-  --ui-ground: oklch(16.8% 0.026 148);
-  --ui-ground-deep: oklch(13.2% 0.021 148);
-  --ui-surface: oklch(20.6% 0.028 149);
-  --ui-surface-raised: oklch(24.4% 0.032 149);
-  --ui-surface-sunk: oklch(14.4% 0.022 148);
-  --ui-hairline: oklch(85% 0.06 145 / 0.11);
-  --ui-hairline-strong: oklch(85% 0.06 145 / 0.44);
-  --ui-ink: oklch(94.6% 0.011 90);
-  --ui-ink-secondary: oklch(94.6% 0.011 90 / 0.58);
-  --ui-ink-tertiary: oklch(94.6% 0.011 90 / 0.4);
-  --ui-accent: oklch(75% 0.085 82);
-  --ui-accent-strong: oklch(82% 0.085 82);
-  --ui-accent-soft: oklch(75% 0.085 82 / 0.3);
-  --ui-accent-ink: oklch(84% 0.072 84);
-  --ui-on-accent: oklch(16.8% 0.026 148);
-  --ui-success: oklch(76% 0.142 147);
-  --ui-warn: oklch(80% 0.125 78);
-  --ui-danger: oklch(68% 0.14 21);
-  --ui-on-danger: oklch(16.8% 0.026 148);
-  --ui-focus: oklch(75% 0.085 82);
-  --brand-ink: oklch(80% 0.098 143);
-  --brand-wash: oklch(38% 0.072 141 / 0.55);
+  --ui-ground: oklch(16.9% 0.025 142);
+  --ui-ground-deep: oklch(12.3% 0.019 142);
+  --ui-surface: oklch(20.8% 0.03 143);
+  --ui-surface-raised: oklch(24.8% 0.036 143);
+  --ui-surface-sunk: oklch(13.9% 0.021 142);
+  --ui-hairline: oklch(88% 0.05 122 / 0.14);
+  --ui-hairline-strong: oklch(88% 0.05 122 / 0.5);
+  --ui-ink: oklch(94.4% 0.014 85);
+  --ui-ink-secondary: oklch(94.4% 0.014 85 / 0.68);
+  --ui-ink-tertiary: oklch(94.4% 0.014 85 / 0.48);
+  --ui-accent: oklch(68.2% 0.078 77);
+  --ui-accent-strong: oklch(75% 0.078 78);
+  --ui-accent-soft: oklch(68.2% 0.078 77 / 0.34);
+  --ui-accent-ink: oklch(82% 0.072 80);
+  --ui-on-accent: oklch(16.9% 0.025 142);
+  --ui-success: oklch(78% 0.14 145);
+  --ui-warn: oklch(81% 0.125 78);
+  --ui-danger: oklch(72% 0.13 21);
+  --ui-on-danger: oklch(16.9% 0.025 142);
+  --ui-focus: oklch(75% 0.078 78);
+  --brand-ink: oklch(83% 0.09 142);
+  --brand-wash: oklch(42% 0.08 142 / 0.55);
 
   --ui-radius-sm: 6px;
   --ui-radius-lg: 16px;
@@ -73,26 +73,26 @@
 }
 
 [data-ramp="light"] {
-  --ui-ground: oklch(88.6% 0.011 92);
-  --ui-ground-deep: oklch(84.5% 0.014 92);
-  --ui-surface: oklch(92.4% 0.009 92);
-  --ui-surface-raised: oklch(95.2% 0.007 92);
-  --ui-surface-sunk: oklch(85.8% 0.013 92);
-  --ui-hairline: oklch(44% 0.022 340 / 0.18);
-  --ui-hairline-strong: oklch(44% 0.022 340 / 0.74);
-  --ui-ink: oklch(27% 0.018 340);
-  --ui-ink-secondary: oklch(44% 0.022 340);
-  --ui-ink-tertiary: oklch(44% 0.022 340 / 0.74);
+  --ui-ground: oklch(90.2% 0.02 85);
+  --ui-ground-deep: oklch(86.4% 0.022 85);
+  --ui-surface: oklch(94.4% 0.014 85);
+  --ui-surface-raised: oklch(96.6% 0.01 85);
+  --ui-surface-sunk: oklch(87.6% 0.021 85);
+  --ui-hairline: oklch(22.1% 0.053 144 / 0.15);
+  --ui-hairline-strong: oklch(22.1% 0.053 144 / 0.6);
+  --ui-ink: oklch(20% 0.035 143);
+  --ui-ink-secondary: oklch(41% 0.03 140);
+  --ui-ink-tertiary: oklch(41% 0.03 140 / 0.76);
   --ui-accent: oklch(64% 0.095 78);
   --ui-accent-strong: oklch(70% 0.095 78);
-  --ui-accent-soft: oklch(64% 0.095 78 / 0.34);
-  --ui-accent-ink: oklch(46% 0.082 74);
-  --ui-on-accent: oklch(24% 0.018 340);
+  --ui-accent-soft: oklch(60% 0.08 76 / 0.4);
+  --ui-accent-ink: oklch(45% 0.078 72);
+  --ui-on-accent: oklch(16.9% 0.025 142);
   --ui-success: oklch(43% 0.115 148);
   --ui-warn: oklch(45% 0.105 62);
   --ui-danger: oklch(46% 0.15 25);
-  --ui-on-danger: oklch(88.6% 0.011 92);
-  --ui-focus: oklch(38% 0.072 141);
-  --brand-ink: oklch(36% 0.07 141);
-  --brand-wash: oklch(38% 0.072 141 / 0.12);
+  --ui-on-danger: oklch(90.2% 0.02 85);
+  --ui-focus: oklch(45% 0.078 72);
+  --brand-ink: oklch(44% 0.078 72);
+  --brand-wash: oklch(64% 0.095 78 / 0.2);
 }

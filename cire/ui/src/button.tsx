@@ -45,7 +45,7 @@ import { GLASS_CHOICE, GLASS_WORD } from "./lib/glass";
  *   height of the tracks and filters beside it; unset, the padding's own
  *   height (31px), which the guest site's small buttons keep.
  * - `--brand-ink` and `--brand-wash`, a pressed `toggle`'s edge and ground:
- *   in the portals the brand green's readable ink and its wash; unset, the
+ *   in the portals the brand's readable ink and its wash; unset, the
  *   accent ink's edge (`--ui-accent-ink`) on no wash, so a pressed toggle
  *   still reads as pressed by its edge and ink.
  *

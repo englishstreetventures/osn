@@ -564,7 +564,7 @@ export default function FloorTable(props: FloorTableProps): JSX.Element {
           <Outline
             local={bodyBox(body())}
             corner={8}
-            width={2}
+            width={3}
             class="fill-brand-wash stroke-brand-ink"
           />
         </Show>

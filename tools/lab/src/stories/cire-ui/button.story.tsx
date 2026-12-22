@@ -21,12 +21,12 @@ type ThemeChoice = CireTheme | "both";
 
 const BRAND = {
   dark: {
-    "--brand-ink": "oklch(80% 0.098 143)",
-    "--brand-wash": "oklch(38% 0.072 141 / 0.55)",
+    "--brand-ink": "oklch(83% 0.09 142)",
+    "--brand-wash": "oklch(42% 0.08 142 / 0.55)",
   },
   light: {
-    "--brand-ink": "oklch(36% 0.07 141)",
-    "--brand-wash": "oklch(38% 0.072 141 / 0.12)",
+    "--brand-ink": "oklch(44% 0.078 72)",
+    "--brand-wash": "oklch(64% 0.095 78 / 0.2)",
   },
 } as const satisfies Record<CireTheme, JSX.CSSProperties>;
 

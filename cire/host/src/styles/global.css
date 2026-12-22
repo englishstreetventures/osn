@@ -1,6 +1,6 @@
 /* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5
  * genre: editorial · theme: cire house, two ramps · scope: app shell
- * contrast: asserted in tokens.test.ts · motion: cut (CSS only) · nav: rail + sheet
+ * contrast: asserted in tokens.node.test.ts · motion: cut (CSS only) · nav: rail + sheet
  */
 @import "@ui-sdk/core/layer.css";
 @import "tailwindcss";
@@ -35,7 +35,7 @@
  * Authored in OKLCH because the ramps are built by moving lightness at a fixed
  * hue; in sRGB hex the same moves shift hue and the greens drift blue.
  *
- * `styles/tokens.test.ts` asserts the contrast contract stated in each comment
+ * `styles/tokens.node.test.ts` asserts the contrast contract stated in each comment
  * below — including compositing the translucent tokens over their ground, which
  * a naive ratio would overstate.
  */
@@ -45,74 +45,74 @@
   /* Grounds. `bg` is the page; `bg-deep` is what the page recedes to behind a
      sticky bar or under a scrim. `surface` is a card, `surface-raised` a menu
      or popover above it, `surface-sunk` a well (an input, a code block). */
-  --bg: oklch(16.8% 0.026 148);
-  --bg-deep: oklch(13.2% 0.021 148);
-  --surface: oklch(20.6% 0.028 149);
-  --surface-raised: oklch(24.4% 0.032 149);
-  --surface-sunk: oklch(14.4% 0.022 148);
+  --bg: oklch(16.9% 0.025 142);
+  --bg-deep: oklch(12.3% 0.019 142);
+  --surface: oklch(20.8% 0.03 143);
+  --surface-raised: oklch(24.8% 0.036 143);
+  --surface-sunk: oklch(13.9% 0.021 142);
 
   /* Edges. `border` is a hairline — decoration, held to no contrast floor,
      because a card is told apart by its surface and not by its edge.
      `border-strong` is the visible boundary of a control that has no fill (an
      input, an outline button) and clears WCAG 3:1 against both grounds. */
-  --border: oklch(85% 0.06 145 / 0.11);
-  --border-strong: oklch(85% 0.06 145 / 0.44);
+  --border: oklch(88% 0.05 122 / 0.14);
+  --border-strong: oklch(88% 0.05 122 / 0.5);
 
   /* Ink. `text` and `text-muted` clear 4.5:1; `text-faint` clears 3:1 and is
      therefore for large text, ornament and disabled states only. */
-  --text: oklch(94.6% 0.011 90);
-  --text-muted: oklch(94.6% 0.011 90 / 0.58);
-  --text-faint: oklch(94.6% 0.011 90 / 0.4);
+  --text: oklch(94.4% 0.014 85);
+  --text-muted: oklch(94.4% 0.014 85 / 0.68);
+  --text-faint: oklch(94.4% 0.014 85 / 0.48);
 
-  /* Brand — #2F4B26. It is a *fill*: a task holder's tick when on.
+  /* Brand — green here, gold in light. It is a *fill*: a task holder's tick when on.
      `brand-ink` is the readable-on-a-ground variant (the reader's row bar), and
      `on-brand` is what sits on top of a brand fill. The primary button is gold
      (`--ui-accent`), not this (DESIGN.md §2). */
-  --brand: oklch(38% 0.072 141);
-  --brand-hi: oklch(46% 0.083 141);
-  --brand-ink: oklch(80% 0.098 143);
-  --brand-wash: oklch(38% 0.072 141 / 0.55);
-  --on-brand: oklch(96% 0.008 90);
+  --brand: oklch(42% 0.08 142);
+  --brand-hi: oklch(48% 0.085 142);
+  --brand-ink: oklch(83% 0.09 142);
+  --brand-wash: oklch(42% 0.08 142 / 0.55);
+  --on-brand: oklch(96% 0.012 85);
 
   /* Gold is metal, not ink: rules, ornament, the seal, a hairline gradient. It
      carries no contrast contract and must never be readable text — that is
      what `gold-ink` is for. It IS a fill, though, and `on-gold` is what sits on
      it: a dark ink in both themes, because gold is mid-lightness in both. The
-     primary button spelled that as `text-bg`, which held in dark (8.5:1) and
-     did not in light, where the page ground is a pale beige — 2.4:1 on the one
+     primary button spelled that as `text-bg`, which held in dark (6.6:1) and
+     did not in light, where the page ground is ivory — 2.5:1 on the one
      control the portal most wants pressed. */
-  --gold: oklch(75% 0.085 82);
-  --gold-hi: oklch(82% 0.085 82);
-  --gold-dim: oklch(75% 0.085 82 / 0.3);
-  --gold-ink: oklch(84% 0.072 84);
-  --on-gold: oklch(16.8% 0.026 148);
+  --gold: oklch(68.2% 0.078 77);
+  --gold-hi: oklch(75% 0.078 78);
+  --gold-dim: oklch(68.2% 0.078 77 / 0.34);
+  --gold-ink: oklch(82% 0.072 80);
+  --on-gold: oklch(16.9% 0.025 142);
 
   /* Status. Separate from the accent, as status colour always should be. */
-  --success: oklch(76% 0.142 147);
-  --warn: oklch(80% 0.125 78);
-  --error: oklch(68% 0.14 21);
+  --success: oklch(78% 0.14 145);
+  --warn: oklch(81% 0.125 78);
+  --error: oklch(72% 0.13 21);
 
   /* A warning mark: the toast's triangle, filled, and the "!" painted on it.
      The fill holds 3:1 on `surface-raised`, where a toast sits, and the ink
      4.5:1 on the fill. Dark's warn is amber already; light's is too dark to
      read as amber at this size, so light takes its own (the owner's call,
      englishstreetventures/osn#2644). */
-  --warn-mark: oklch(80% 0.125 78);
-  --warn-mark-ink: oklch(16.8% 0.026 148);
+  --warn-mark: oklch(81% 0.125 78);
+  --warn-mark-ink: oklch(16.9% 0.025 142);
 
   /* Reply marks: a filled circle and a glyph (DESIGN.md §Status marks).
      Attending is solid gold with `--on-gold` on it; Declined a deep muted red
      with a light glyph, never a red border; Maybe a gold tint. Each glyph
      clears 4.5:1 on its circle. No reply is a ring in `--text-faint`. */
-  --status-yes: oklch(75% 0.085 82);
-  --status-no: oklch(40% 0.1 22);
+  --status-yes: oklch(68.2% 0.078 77);
+  --status-no: oklch(42% 0.1 22);
   --status-no-ink: oklch(95% 0.015 22);
-  --status-maybe: oklch(36% 0.05 82);
-  --status-maybe-ink: oklch(84% 0.072 84);
+  --status-maybe: oklch(40% 0.05 80);
+  --status-maybe-ink: oklch(88% 0.06 82);
 
   /* The focus ring is its own token rather than an alias of gold: gold is
      unreadable on the light ground and a focus indicator has a 3:1 floor. */
-  --focus: oklch(75% 0.085 82);
+  --focus: oklch(75% 0.078 78);
 
   /* Depth. One inner highlight along the top edge of a raised surface — the
      single trick that makes a flat card read as a lit object rather than a
@@ -127,7 +127,7 @@
   /* The chosen glass's outer ring. On the light ramp glass and track are
      both pale, and the gold word needs a pale glass to read at 4.5:1, so the
      ring carries the 3:1 a chosen state owes its track (WCAG 1.4.11):
-     readable gold at 80% and 1px, the owner's choice, about 3.6:1; 1px since
+     readable gold at 80% and 1px, the owner's choice, about 3.9:1; 1px since
      a thinner ring paints at part coverage on a 1x screen. The dark ramp keeps the hairline at 0.5px, the owner's choice:
      there the gold-tinted glass stands about 1.4:1 off its track and the
      hairline 1.25:1, both short of 3:1, and the chosen word's medium weight
@@ -139,7 +139,7 @@
   --lift-ink: oklch(0% 0 0 / 0.55);
   --elev-2: var(--inner-lip), 0 12px 32px -8px var(--lift-ink);
   /* The seating floor's spacing outlines in Arrange room: `--warn-mark` here,
-     `--warn` on the light ramp, where `--warn-mark` reads 2.34:1 on the
+     `--warn` on the light ramp, where `--warn-mark` reads 2.48:1 on the
      floor (the owner's choice, DESIGN.md §The floor plan). */
   --floor-flag: var(--warn-mark);
 }
@@ -148,40 +148,40 @@
   :root:not([data-theme]) {
     color-scheme: light;
 
-    /* Warm, and deliberately below #DBDBDB: an unintended light mode at night
-       should not be a flashbang. The neutrals carry a trace of the accent's
-       hue rather than being a pure grey. */
-    --bg: oklch(88.6% 0.011 92);
-    --bg-deep: oklch(84.5% 0.014 92);
-    --surface: oklch(92.4% 0.009 92);
-    --surface-raised: oklch(95.2% 0.007 92);
-    --surface-sunk: oklch(85.8% 0.013 92);
+    /* The brand sheet's ivory, `#E5DED0`. The ink and the edges are its near-black
+       green, and gold is the one accent: `--brand` and `--focus` take gold values
+       here (DESIGN.md §2). */
+    --bg: oklch(90.2% 0.02 85);
+    --bg-deep: oklch(86.4% 0.022 85);
+    --surface: oklch(94.4% 0.014 85);
+    --surface-raised: oklch(96.6% 0.01 85);
+    --surface-sunk: oklch(87.6% 0.021 85);
 
-    --border: oklch(44% 0.022 340 / 0.18);
-    --border-strong: oklch(44% 0.022 340 / 0.74);
+    --border: oklch(22.1% 0.053 144 / 0.15);
+    --border-strong: oklch(22.1% 0.053 144 / 0.6);
 
-    --text: oklch(27% 0.018 340);
-    --text-muted: oklch(44% 0.022 340);
-    --text-faint: oklch(44% 0.022 340 / 0.74);
+    --text: oklch(20% 0.035 143);
+    --text-muted: oklch(41% 0.03 140);
+    --text-faint: oklch(41% 0.03 140 / 0.76);
 
-    --brand: oklch(38% 0.072 141);
-    --brand-hi: oklch(33% 0.066 141);
-    --brand-ink: oklch(36% 0.07 141);
-    --brand-wash: oklch(38% 0.072 141 / 0.12);
-    --on-brand: oklch(96% 0.008 90);
+    --brand: oklch(64% 0.095 78);
+    --brand-hi: oklch(70% 0.095 78);
+    --brand-ink: oklch(44% 0.078 72);
+    --brand-wash: oklch(64% 0.095 78 / 0.2);
+    --on-brand: oklch(16.9% 0.025 142);
 
     --gold: oklch(64% 0.095 78);
     --gold-hi: oklch(70% 0.095 78);
-    --gold-dim: oklch(64% 0.095 78 / 0.34);
-    --gold-ink: oklch(46% 0.082 74);
-    --on-gold: oklch(24% 0.018 340);
+    --gold-dim: oklch(60% 0.08 76 / 0.4);
+    --gold-ink: oklch(45% 0.078 72);
+    --on-gold: oklch(16.9% 0.025 142);
 
     --success: oklch(43% 0.115 148);
     --warn: oklch(45% 0.105 62);
     --error: oklch(46% 0.15 25);
 
     --warn-mark: oklch(63% 0.135 70);
-    --warn-mark-ink: oklch(24% 0.018 340);
+    --warn-mark-ink: oklch(16.9% 0.025 142);
 
     --status-yes: oklch(64% 0.095 78);
     --status-no: oklch(47% 0.14 24);
@@ -189,13 +189,13 @@
     --status-maybe: oklch(80% 0.08 82);
     --status-maybe-ink: oklch(36% 0.07 74);
 
-    --focus: oklch(38% 0.072 141);
+    --focus: oklch(45% 0.078 72);
 
     --inner-lip: inset 0 1px 0 oklch(100% 0 0 / 0.6);
-    --elev-1: 0 1px 2px oklch(30% 0.02 340 / 0.12);
+    --elev-1: 0 1px 2px oklch(22.1% 0.053 144 / 0.12);
     --glass-edge: oklch(100% 0 0 / 0.7);
     --glass-ring: 0 0 0 1px color-mix(in srgb, var(--gold-ink) 80%, transparent);
-    --lift-ink: oklch(30% 0.02 340 / 0.22);
+    --lift-ink: oklch(22.1% 0.053 144 / 0.22);
     --elev-2: var(--inner-lip), 0 12px 32px -8px var(--lift-ink);
     --floor-flag: var(--warn);
   }
@@ -204,37 +204,37 @@
 :root[data-theme="light"] {
   color-scheme: light;
 
-  --bg: oklch(88.6% 0.011 92);
-  --bg-deep: oklch(84.5% 0.014 92);
-  --surface: oklch(92.4% 0.009 92);
-  --surface-raised: oklch(95.2% 0.007 92);
-  --surface-sunk: oklch(85.8% 0.013 92);
+  --bg: oklch(90.2% 0.02 85);
+  --bg-deep: oklch(86.4% 0.022 85);
+  --surface: oklch(94.4% 0.014 85);
+  --surface-raised: oklch(96.6% 0.01 85);
+  --surface-sunk: oklch(87.6% 0.021 85);
 
-  --border: oklch(44% 0.022 340 / 0.18);
-  --border-strong: oklch(44% 0.022 340 / 0.74);
+  --border: oklch(22.1% 0.053 144 / 0.15);
+  --border-strong: oklch(22.1% 0.053 144 / 0.6);
 
-  --text: oklch(27% 0.018 340);
-  --text-muted: oklch(44% 0.022 340);
-  --text-faint: oklch(44% 0.022 340 / 0.74);
+  --text: oklch(20% 0.035 143);
+  --text-muted: oklch(41% 0.03 140);
+  --text-faint: oklch(41% 0.03 140 / 0.76);
 
-  --brand: oklch(38% 0.072 141);
-  --brand-hi: oklch(33% 0.066 141);
-  --brand-ink: oklch(36% 0.07 141);
-  --brand-wash: oklch(38% 0.072 141 / 0.12);
-  --on-brand: oklch(96% 0.008 90);
+  --brand: oklch(64% 0.095 78);
+  --brand-hi: oklch(70% 0.095 78);
+  --brand-ink: oklch(44% 0.078 72);
+  --brand-wash: oklch(64% 0.095 78 / 0.2);
+  --on-brand: oklch(16.9% 0.025 142);
 
   --gold: oklch(64% 0.095 78);
   --gold-hi: oklch(70% 0.095 78);
-  --gold-dim: oklch(64% 0.095 78 / 0.34);
-  --gold-ink: oklch(46% 0.082 74);
-  --on-gold: oklch(24% 0.018 340);
+  --gold-dim: oklch(60% 0.08 76 / 0.4);
+  --gold-ink: oklch(45% 0.078 72);
+  --on-gold: oklch(16.9% 0.025 142);
 
   --success: oklch(43% 0.115 148);
   --warn: oklch(45% 0.105 62);
   --error: oklch(46% 0.15 25);
 
   --warn-mark: oklch(63% 0.135 70);
-  --warn-mark-ink: oklch(24% 0.018 340);
+  --warn-mark-ink: oklch(16.9% 0.025 142);
 
   --status-yes: oklch(64% 0.095 78);
   --status-no: oklch(47% 0.14 24);
@@ -242,13 +242,13 @@
   --status-maybe: oklch(80% 0.08 82);
   --status-maybe-ink: oklch(36% 0.07 74);
 
-  --focus: oklch(38% 0.072 141);
+  --focus: oklch(45% 0.078 72);
 
   --inner-lip: inset 0 1px 0 oklch(100% 0 0 / 0.6);
-  --elev-1: 0 1px 2px oklch(30% 0.02 340 / 0.12);
+  --elev-1: 0 1px 2px oklch(22.1% 0.053 144 / 0.12);
   --glass-edge: oklch(100% 0 0 / 0.7);
   --glass-ring: 0 0 0 1px color-mix(in srgb, var(--gold-ink) 80%, transparent);
-  --lift-ink: oklch(30% 0.02 340 / 0.22);
+  --lift-ink: oklch(22.1% 0.053 144 / 0.22);
   --elev-2: var(--inner-lip), 0 12px 32px -8px var(--lift-ink);
   --floor-flag: var(--warn);
 }
@@ -543,7 +543,7 @@
  * follows, and for the same reason: `data-theme` re-points the ramp, and every
  * `--ui-*` name follows it with no rebuild and no second mapping for light.
  *
- * ## The accent is gold, not the brand green
+ * ## The accent is gold, not the brand family
  *
  * cire carries two accent families and the contract has one role. Counted
  * across both portals' components, gold appears in 422 colour utilities and
