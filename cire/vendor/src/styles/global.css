@@ -263,7 +263,7 @@
 }
 
 /* ── Motion ─────────────────────────────────────────────────────────────────
- * Three durations, two easings, no animation library in this package by
+ * Four durations, two easings, no animation library in this package by
  * design. The spring easing is `cire/host`'s alone: it declares one only
  * where an animation reads it. Every duration is `calc(… * var(--motion-scale))` so a reference
  * behaviour can be slowed to 0.1× and judged frame by frame. Nothing in the

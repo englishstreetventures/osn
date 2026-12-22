@@ -223,7 +223,7 @@ describe("one shape and one pace across cire", () => {
 
   it("every cire surface carries one motion ladder", () => {
     const ladders = mapSurfaces((css) => ladder(declarations(css)));
-    expect(Object.values(ladders.host).map((lines) => lines.length)).toEqual([4, 3, 2, 3, 4]);
+    expect(Object.values(ladders.host).map((lines) => lines.length)).toEqual([5, 4, 2, 3, 4]);
     expect(ladders.host.easing).toContain("--default-transition-timing-function: var(--ease-out)");
     const noSpring = { ...ladders.host, spring: [] };
     expect(ladders).toEqual({
@@ -274,7 +274,7 @@ describe("one shape and one pace across cire", () => {
       .map((d) => `${d.name}: ${d.value.replace(/\s+/g, "")}`);
     expected.sort();
     copy.sort();
-    expect(expected).toHaveLength(9);
+    expect(expected).toHaveLength(10);
     expect(copy).toEqual(expected);
   });
 

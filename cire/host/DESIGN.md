@@ -686,7 +686,7 @@ the contract paints black at 50%. `tests/styles/modal-scrim.browser.test.tsx`
 holds it in both themes, and `cire/vendor`'s `tests/styles/tokens.test.ts`
 holds the four stylesheets to the one line.
 
-**Motion.** Three durations and four easings, and **no animation library in
+**Motion.** Four durations and four easings, and **no animation library in
 this package by design**.
 
 ```css
@@ -780,14 +780,14 @@ on touch, 340ms at a desk) and `--ease-out` (`rail-count-in`, `rail-count-out`
 in `global.css`). A count that arrives once the rail is drawn fades in the same
 way; one already there when the rail first draws does not move, and a count
 that returns with an expanding rail fades with its label (`rail-label`).
-Under reduced motion the base layer's switch stops both and the old character
-is never drawn. `--dur-count` sits in all four cire stylesheets beside the
+Under reduced motion the base layer's switch cuts both to 0.01ms and the old
+character is never drawn. `--dur-count` sits in all four cire stylesheets beside the
 ladder, as every cire duration does.
 
 **The ladder follows the input, not the screen.** With a fine pointer — a mouse
 or a trackpad, at a desk — an organiser waits on every popover and panel before
 the next click, so `@media (pointer: fine)` shortens the ladder to 90 / 150 /
-200ms. On touch the ladder above stays: a phone is held, not worked at. The
+200ms, and `--dur-count` to 340ms. On touch the ladder above stays: a phone is held, not worked at. The
 query reads the _primary_ pointer, so a touch laptop driven by its trackpad
 gets the desk pace. `Modal` (`@shared/ui`) takes its two durations from the same
 ladder through `--ui-modal-enter` and `--ui-modal-exit`, set under the same

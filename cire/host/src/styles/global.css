@@ -254,7 +254,7 @@
 }
 
 /* ── Motion ─────────────────────────────────────────────────────────────────
- * Three durations, three easings, no animation library in this package by
+ * Four durations, three easings, no animation library in this package by
  * design. Every duration is `calc(… * var(--motion-scale))` so a reference
  * behaviour can be slowed to 0.1× and judged frame by frame. Nothing in the
  * app writes `--motion-scale`.
@@ -999,8 +999,8 @@
  * its slot and the old one leaving the other way (`--count-dir`, -1 when the
  * number fell), with a 0.042em blur, on `--dur-count` and `--ease-out`.
  * `RailCount` in `ModuleSidebar.tsx` wraps each changed character. Under
- * reduced motion the switch above zeroes both, and the old character is
- * never drawn.
+ * reduced motion the switch above cuts both to 0.01ms, and the old character
+ * is never drawn.
  */
 @keyframes rail-count-in {
   from {

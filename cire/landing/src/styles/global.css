@@ -88,7 +88,7 @@
 }
 
 /* ── Motion ─────────────────────────────────────────────────────────────────
- * The portals' ladder, value for value: three durations, two easings, no
+ * The portals' ladder, value for value: four durations, two easings, no
  * animation library. The spring easing is `cire/host`'s alone: it declares one
  * only where an animation reads it. Every duration is `calc(… * var(--motion-scale))` so a
  * reference behaviour can be slowed to 0.1× and judged frame by frame. Nothing
