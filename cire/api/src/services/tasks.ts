@@ -359,10 +359,11 @@ export const anchoredDueAt = (weddingId: string, offset: SQL): SQL =>
  * Re-date every open task of `weddingId` whose due date follows the wedding,
  * from its month and events as stored. A done task keeps the date it was done
  * against, and a date the couple set (`due_source = 'manual'`) is never
- * touched. A task already on the right date is not written, so a save that
+ * touched. A task already on the right date is not written, so a change that
  * does not move the day they count from writes no task row. Returned unrun, so
- * the settings save can commit it in the same batch as the month it reads; it
- * answers the id of each task it re-dated.
+ * a settings save commits it in the same batch as the month it reads, and an
+ * event change after the last event it writes; it answers the id of each task
+ * it re-dated.
  */
 export const reanchorTemplateDueDates = (db: Db, weddingId: string) => {
   const anchored = anchoredDueAt(weddingId, sql`${tasks.dueOffsetDays}`);
