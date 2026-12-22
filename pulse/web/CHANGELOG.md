@@ -1,5 +1,12 @@
 # @osn/pulse
 
+## 0.26.14
+
+### Patch Changes
+
+- Updated dependencies [8a3ddd1]
+  - @shared/ui@0.31.0
+
 ## 0.26.13
 
 ### Patch Changes
