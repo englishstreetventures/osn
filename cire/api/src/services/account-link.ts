@@ -6,7 +6,6 @@ import type { SQL } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
 import { commitBatch, commitBatchResults, DbService, dbQuery, driverErrorText } from "../db";
-import type { Db } from "../db";
 import { epochSeconds } from "../db/live-wedding";
 import { type GuestNames, namesGuest } from "../lib/guest-name-match";
 import type { AccountLinkMatchResult } from "../metrics";
