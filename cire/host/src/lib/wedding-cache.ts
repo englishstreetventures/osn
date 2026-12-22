@@ -163,7 +163,7 @@ export function createWeddingCache<T>(options: { maxAgeMs: number }): WeddingCac
       bump(weddingId);
     },
     ensureLoaded,
-    refresh(weddingId, fetcher, olderThanMs, options = {}) {
+    refresh(weddingId, fetcher, olderThanMs, rules = {}) {
       const pending = inflight.get(weddingId);
       if (pending) return pending;
       const age = Date.now() - (readAt.get(weddingId) ?? 0);
@@ -178,7 +178,7 @@ export function createWeddingCache<T>(options: { maxAgeMs: number }): WeddingCac
           (next) => {
             if (generationOf(weddingId) !== startedAt || isWeddingClosed(weddingId)) return false;
             const held = cache.get(weddingId)?.value();
-            if (held == null || !options.same?.(held, next)) {
+            if (held == null || !rules.same?.(held, next)) {
               entryFor(weddingId).setValue(() => next);
             }
             readAt.set(weddingId, Date.now());
@@ -186,7 +186,7 @@ export function createWeddingCache<T>(options: { maxAgeMs: number }): WeddingCac
             return true;
           },
           (err: unknown) => {
-            if (generationOf(weddingId) === startedAt && options.clearsOnError?.(err)) {
+            if (generationOf(weddingId) === startedAt && rules.clearsOnError?.(err)) {
               cache.get(weddingId)?.setValue(null);
               stale.delete(weddingId);
             }
