@@ -306,10 +306,11 @@ export interface AppOptions {
   r2?: R2Bucket;
   /**
    * Where each erasure request and withdrawal cire accepts, and each guest's
-   * unsubscribe, is recorded outside the database (`lib/deletion-records.ts`):
-   * the `cire-deletion-records` bucket on Workers, memory on the Bun entry and
-   * in tests. Absent, every erasure route answers 503, and an unsubscribe goes
-   * ahead unrecorded.
+   * unsubscribe or unlink and host's stopped RSVP digest, is recorded outside
+   * the database (`lib/deletion-records.ts`): the `cire-deletion-records`
+   * bucket on Workers, memory on the Bun entry and in tests. Absent, every
+   * erasure route answers 503, and an unsubscribe, an unlink and a digest stop
+   * go ahead unrecorded.
    */
   deletionRecords?: DeletionRecordStore;
   /**
@@ -980,6 +981,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
       createRsvpDigestStopRoutes(db, {
         key: digestStopSecret ? digestStopKeyOnce(digestStopSecret) : null,
         limiter: digestStopLimiter,
+        deletionRecords,
       }),
     )
     .use(
@@ -1099,7 +1101,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     .use(createOrganiserSettingsRoutes(db, osnAuthOptions, weddingSignals))
     .use(createOrganiserRsvpRoutes(db, osnAuthOptions, organiserRsvpLimiter))
     .use(createOrganiserRsvpChangeReadRoutes(db, osnAuthOptions))
-    .use(createOrganiserRsvpChangeWriteRoutes(db, osnAuthOptions))
+    .use(createOrganiserRsvpChangeWriteRoutes(db, osnAuthOptions, deletionRecords))
     .use(createOrganiserPlusOneRoutes(db, osnAuthOptions))
     .use(createTaskReadRoutes(db, osnAuthOptions))
     .use(createTaskWriteRoutes(db, osnAuthOptions, taskWriteLimiter, weddingSignals))
@@ -1182,7 +1184,15 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     .use(createInvitePublicRoutes(db, assets, images, secureCookies))
     .use(createInviteOrganiserRoutes(db, assets, osnAuthOptions, inviteLimiter, inviteFrames))
     .use(createInviteFaqRoutes(db, osnAuthOptions, inviteLimiter))
-    .use(createAccountLinkRoutes(db, accountLinkLimiter, accountLinking, secureCookies))
+    .use(
+      createAccountLinkRoutes(
+        db,
+        accountLinkLimiter,
+        accountLinking,
+        secureCookies,
+        deletionRecords,
+      ),
+    )
     .use(
       createAccountLinkPostRoute(
         db,

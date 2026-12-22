@@ -1312,6 +1312,8 @@ export const REPLAY = {
         "wedding_restored",
         "guest_email_removed",
         "guest_unsubscribed",
+        "rsvp_digest_stopped",
+        "guest_unlinked",
       ],
       held: "wedding",
       stopped: "Wedding purge",

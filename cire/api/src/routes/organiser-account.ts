@@ -18,6 +18,7 @@ import {
   parseRemovalCookie,
 } from "../lib/cookie";
 import {
+  afterWrite,
   erasureOutcome,
   instrumentDeletionRecords,
   settleDeletionRecord,
@@ -511,8 +512,15 @@ export const createOrganiserAccountRoutes = (
           Effect.gen(function* () {
             const linked = yield* accountLinkService.countForAccount({ accountId, profileIds });
             if (linked === 0) return guestCounted("none", { removedLinks: 0, clearedReplies: 0 });
+            const removal = {
+              v: 1,
+              kind: "guest_links_removed",
+              at: Date.now(),
+              accountId,
+              profileIds,
+            } as const satisfies DeletionRecord;
             const recorded = yield* records
-              .write({ v: 1, kind: "guest_links_removed", at: Date.now(), accountId, profileIds })
+              .write(removal)
               .pipe(Effect.catchTag("DeletionRecordWriteError", () => Effect.succeed(null)));
             if (!recorded) {
               set.status = 503;
@@ -523,6 +531,17 @@ export const createOrganiserAccountRoutes = (
               yield* settleDeletionRecord(records, recorded, null);
               return guestCounted("none", removed);
             }
+            const settled = { ...removal, doneAt: Date.now() };
+            yield* Effect.promise(() =>
+              afterWrite(
+                request,
+                settleDeletionRecord(records, recorded, settled).pipe(
+                  Effect.catchDefect(() =>
+                    Effect.logError("deletion record settle failed", { kind: settled.kind }),
+                  ),
+                ),
+              ),
+            );
             return guestCounted("done", removed);
           }).pipe(
             Effect.provideService(DbService, db),

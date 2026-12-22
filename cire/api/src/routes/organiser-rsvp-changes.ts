@@ -1,8 +1,10 @@
+import type { DeletionRecordStore } from "@shared/db-utils/deletion-records";
 import { Effect, Schema } from "effect";
 import { Elysia } from "elysia";
 
 import { DbService } from "../db";
 import type { Db } from "../db";
+import { recordAfterWrite } from "../lib/deletion-records";
 import { osnAuth } from "../middleware/osn-auth";
 import type { OsnAuthOptions } from "../middleware/osn-auth";
 import { weddingEditor } from "../middleware/wedding-editor";
@@ -142,9 +144,16 @@ export const createOrganiserRsvpChangeReadRoutes = (db: Db, osnAuthOptions: OsnA
  *
  * The caller's own daily digest, on or off, for this wedding. Only the owner
  * and editors are ever sent one, so only they may set it; a viewer gets 403
- * `read_only_role` from the gate.
+ * `read_only_role` from the gate. Turning off a digest that was on is recorded
+ * outside the database in `deletionRecords` once it is written, as the stop
+ * link's stop is (`rsvp-digest-stop.ts`): the same choice, which a restore of
+ * the database would undo the same way.
  */
-export const createOrganiserRsvpChangeWriteRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =>
+export const createOrganiserRsvpChangeWriteRoutes = (
+  db: Db,
+  osnAuthOptions: OsnAuthOptions,
+  deletionRecords?: DeletionRecordStore,
+) =>
   new Elysia({ prefix: "/api/organiser" })
     .use(osnAuth(osnAuthOptions))
     .group("/weddings/:weddingId", (group) =>
@@ -162,11 +171,27 @@ export const createOrganiserRsvpChangeWriteRoutes = (db: Db, osnAuthOptions: Osn
             return runCire(
               Effect.gen(function* () {
                 const body = yield* Schema.decodeUnknownEffect(RsvpDigestBody)(raw);
-                const enabled = yield* rsvpChangeService.setDigest(
+                const { enabled, stopped } = yield* rsvpChangeService.setDigest(
                   weddingId,
                   osnProfileId,
                   body.enabled,
                 );
+                if (stopped) {
+                  const at = Date.now();
+                  yield* Effect.promise(() =>
+                    recordAfterWrite(
+                      deletionRecords,
+                      {
+                        v: 1,
+                        kind: "rsvp_digest_stopped",
+                        at,
+                        weddingId,
+                        profileId: osnProfileId,
+                      },
+                      request,
+                    ),
+                  );
+                }
                 return { enabled };
               }).pipe(
                 Effect.provideService(DbService, db),

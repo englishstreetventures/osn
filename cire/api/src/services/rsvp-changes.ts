@@ -3,6 +3,7 @@ import {
   hostRsvpNotices,
   RSVP_CHANGE_KINDS,
   rsvpChanges,
+  weddingHosts,
   type RsvpChangeKind,
   type RsvpHostChangeKind,
 } from "@cire/db";
@@ -441,6 +442,96 @@ export function summarisePairs(pairs: readonly UnseenPairRow[], pairLimit: numbe
 const newestSeq = (weddingId: string): SQL =>
   sql`(SELECT coalesce(max(${rsvpChanges.seq}), 0) FROM ${rsvpChanges} WHERE ${rsvpChanges.weddingId} = ${weddingId} AND ${householdChanges})`;
 
+/** One person's place at one wedding, whose digest a stop turns off. */
+export interface DigestSeat {
+  readonly weddingId: string;
+  readonly osnProfileId: string;
+}
+
+/**
+ * What a replay's stop leaves alone, in whole seconds of Unix time: a seat
+ * given at or after `keepFromS`, and a digest whose row was last written from
+ * `keepFromS` up to, not including, `keepToS`, which its host turned on again
+ * before the restore point.
+ */
+export interface DigestStopBounds {
+  readonly keepFromS: number;
+  readonly keepToS: number;
+}
+
+const seatOfDigest = (seat: DigestSeat, bounds?: DigestStopBounds): SQL =>
+  sql`${and(
+    eq(weddingHosts.weddingId, seat.weddingId),
+    eq(weddingHosts.osnProfileId, seat.osnProfileId),
+    bounds && sql`${weddingHosts.createdAt} < ${bounds.keepFromS}`,
+  )}`;
+
+const digestStops = (bounds?: DigestStopBounds): SQL =>
+  bounds === undefined
+    ? sql`${hostRsvpNotices.digestEnabled} = 1`
+    : sql`${hostRsvpNotices.digestEnabled} = 1 AND NOT (${hostRsvpNotices.updatedAt} >= ${bounds.keepFromS} AND ${hostRsvpNotices.updatedAt} < ${bounds.keepToS})`;
+
+/**
+ * Turns one person's digest off for one wedding, for a live stop and for the
+ * replay of one after a restore (`bounds`). It changes a row only when the
+ * digest was on, a missing row being one that is on, so the rows changed say
+ * whether there was a stop to record; it writes nothing for someone with no
+ * seat there, and never moves `updated_at` back or a marker at all.
+ */
+export function stopDigestStatement(db: Db, seat: DigestSeat, at: Date, bounds?: DigestStopBounds) {
+  const columns = {
+    weddingId: sql`${weddingHosts.weddingId}`,
+    osnProfileId: sql`${weddingHosts.osnProfileId}`,
+    seenSeq: sql`0`,
+    digestSeq: sql`0`,
+    digestEnabled: sql`0`,
+    updatedAt: sql`${hostRsvpNotices.updatedAt.mapToDriverValue(at)}`,
+  } satisfies Record<keyof typeof hostRsvpNotices.$inferSelect, SQL>;
+  return db
+    .insert(hostRsvpNotices)
+    .select(
+      sql`SELECT ${sql.join(
+        Object.keys(getTableColumns(hostRsvpNotices)).map(
+          (key) => columns[key as keyof typeof columns],
+        ),
+        sql`, `,
+      )} FROM ${weddingHosts} WHERE ${seatOfDigest(seat, bounds)}`,
+    )
+    .onConflictDoUpdate({
+      target: [hostRsvpNotices.weddingId, hostRsvpNotices.osnProfileId],
+      set: {
+        digestEnabled: false,
+        updatedAt: sql`max(${hostRsvpNotices.updatedAt}, excluded.updated_at)`,
+      },
+      setWhere: digestStops(bounds),
+    });
+}
+
+/** The read of what {@link stopDigestStatement} would change: one row or none. */
+export const digestStopQuery = (db: Db, seat: DigestSeat, bounds: DigestStopBounds) =>
+  db
+    .select({ weddingId: weddingHosts.weddingId })
+    .from(weddingHosts)
+    .leftJoin(
+      hostRsvpNotices,
+      and(
+        eq(hostRsvpNotices.weddingId, weddingHosts.weddingId),
+        eq(hostRsvpNotices.osnProfileId, weddingHosts.osnProfileId),
+      ),
+    )
+    .where(
+      and(
+        seatOfDigest(seat, bounds),
+        sql`(${hostRsvpNotices.weddingId} IS NULL OR (${digestStops(bounds)}))`,
+      ),
+    );
+
+/** A digest as {@link rsvpChangeService.setDigest} left it. */
+export interface DigestSetting {
+  readonly enabled: boolean;
+  readonly stopped: boolean;
+}
+
 const read = <A>(run: () => A | Promise<A>) =>
   Effect.tryPromise({
     try: () => Promise.resolve(run()),
@@ -520,37 +611,38 @@ export const rsvpChangeService = {
    * Turn the caller's digest on or off for this wedding. Turning it back on
    * moves their digest marker to the newest change, so the next email covers
    * what happens from now, not what happened while it was off. A digest that
-   * was already on keeps its marker.
+   * was already on keeps its marker. `stopped` says whether this call turned a
+   * digest off that was on ({@link stopDigestStatement}): the caller records it.
    */
   setDigest(
     weddingId: string,
     osnProfileId: string,
     enabled: boolean,
     now: Date = new Date(),
-  ): Effect.Effect<boolean, RsvpChangeError, DbService> {
+  ): Effect.Effect<DigestSetting, RsvpChangeError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      yield* Effect.tryPromise({
+      const result = yield* Effect.tryPromise({
         try: () =>
           Promise.resolve(
-            db
-              .insert(hostRsvpNotices)
-              .values({ weddingId, osnProfileId, digestEnabled: enabled, updatedAt: now })
-              .onConflictDoUpdate({
-                target: [hostRsvpNotices.weddingId, hostRsvpNotices.osnProfileId],
-                set: {
-                  digestSeq: enabled
-                    ? sql`CASE WHEN ${hostRsvpNotices.digestEnabled} = 0 THEN max(${hostRsvpNotices.digestSeq}, ${newestSeq(weddingId)}) ELSE ${hostRsvpNotices.digestSeq} END`
-                    : sql`${hostRsvpNotices.digestSeq}`,
-                  digestEnabled: enabled,
-                  updatedAt: now,
-                },
-              })
-              .run(),
+            enabled
+              ? db
+                  .insert(hostRsvpNotices)
+                  .values({ weddingId, osnProfileId, digestEnabled: true, updatedAt: now })
+                  .onConflictDoUpdate({
+                    target: [hostRsvpNotices.weddingId, hostRsvpNotices.osnProfileId],
+                    set: {
+                      digestSeq: sql`CASE WHEN ${hostRsvpNotices.digestEnabled} = 0 THEN max(${hostRsvpNotices.digestSeq}, ${newestSeq(weddingId)}) ELSE ${hostRsvpNotices.digestSeq} END`,
+                      digestEnabled: true,
+                      updatedAt: now,
+                    },
+                  })
+                  .run()
+              : stopDigestStatement(db, { weddingId, osnProfileId }, now).run(),
           ),
         catch: (e) => new RsvpChangeError({ op: "digest", reason: String(e) }),
       });
-      return enabled;
+      return { enabled, stopped: !enabled && rowsChanged(result) > 0 };
     }).pipe(Effect.withSpan("cire.rsvp_changes.setDigest"));
   },
 

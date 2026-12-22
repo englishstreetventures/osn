@@ -1,6 +1,13 @@
 import { describe, expect, it } from "bun:test";
 
-import { BOOTSTRAP_WEDDING_ID, families, guests, hostRsvpNotices, rsvpChanges } from "@cire/db";
+import {
+  BOOTSTRAP_WEDDING_ID,
+  families,
+  guests,
+  hostRsvpNotices,
+  rsvpChanges,
+  weddingHosts,
+} from "@cire/db";
 import { events as eventsData } from "@cire/db/seed";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { Cause, Effect, Exit } from "effect";
@@ -26,7 +33,7 @@ import {
   type PriorReply,
 } from "../../src/services/rsvp-changes";
 import { counterValue } from "../test-helpers/metrics-harness";
-import { insertWedding } from "../test-helpers/wedding";
+import { insertWedding, ownerSeat } from "../test-helpers/wedding";
 
 const OWNER = "usr_dev_bootstrap_owner";
 const EDITOR = "usr_changes_editor";
@@ -45,6 +52,12 @@ function fixture() {
   const bo = rows.find((g) => g.firstName === "Bo")!;
   return { db, ada, bo };
 }
+
+const seatEditor = (db: TestDb) =>
+  db
+    .insert(weddingHosts)
+    .values({ ...ownerSeat(BOOTSTRAP_WEDDING_ID, EDITOR), role: "editor" })
+    .run();
 
 async function ok<A, E>(db: TestDb, effect: Effect.Effect<A, E, DbService>): Promise<A> {
   const exit = await Effect.runPromiseExit(effect.pipe(Effect.provideService(DbService, db)));
@@ -515,6 +528,7 @@ describe("rsvpChangeService.setDigest", () => {
 
   it("turns the digest off and on for one organiser only", async () => {
     const { db } = fixture();
+    seatEditor(db);
     await ok(db, rsvpChangeService.setDigest(BOOTSTRAP_WEDDING_ID, EDITOR, false));
     expect(notices(db, EDITOR)?.digestEnabled).toBe(false);
     expect(notices(db, OWNER)?.digestEnabled ?? true).toBe(true);
@@ -524,6 +538,7 @@ describe("rsvpChangeService.setDigest", () => {
 
   it("starts a re-enabled digest after the changes made while it was off", async () => {
     const { db, ada } = fixture();
+    seatEditor(db);
     await ok(db, rsvpChangeService.setDigest(BOOTSTRAP_WEDDING_ID, EDITOR, false));
     await record(db, ada.familyId, [{ guestId: ada.id, eventId: HINDU, kind: "reply_new" }]);
     const [newest] = db.select({ seq: rsvpChanges.seq }).from(rsvpChanges).all();
