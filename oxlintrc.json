@@ -541,8 +541,6 @@
         "pulse/db/**",
         "pulse/web/**",
         "scripts/**",
-        "shared/billing/**",
-        "shared/billing-worker/**",
         "tools/e2e/**",
         "tools/lab/**",
         "tools/local-billing/**",
