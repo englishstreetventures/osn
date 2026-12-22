@@ -1,6 +1,9 @@
+import lockup from "./brand/lockup.svg?raw";
+import monogram from "./brand/monogram.svg?raw";
+
 const BOX =
   "base:-ml-1 base:flex base:shrink-0 base:items-center base:gap-2 base:rounded-ui-sm " +
-  "base:px-1.5 base:py-1.5";
+  "base:px-1.5 base:py-0.5";
 
 const CONTROL =
   "base:hover:bg-ui-surface/60 " +
@@ -8,23 +11,22 @@ const CONTROL =
   "base:transition-[background-color] base:duration-(--dur-fast,100ms) " +
   "base:ease-(--ease-out) base:motion-reduce:transition-none";
 
+const MARK = "base:text-ui-ink base:shrink-0 base:*:w-auto base:*:overflow-visible";
+
 function Glyphs() {
   return (
     <>
-      <span aria-hidden="true" class="base:text-ui-accent-ink base:text-ui-sm base:leading-none">
-        ✦
-      </span>
+      <span aria-hidden="true" class={`${MARK} base:*:h-10`} innerHTML={monogram} />
       <span
         aria-hidden="true"
-        class="base:font-ui-display base:text-ui-ink base:text-ui-md base:tracking-ui-wide base:leading-ui-none base:font-light"
-      >
-        Cire
-      </span>
+        class={`${MARK} base:hidden base:*:h-6 base:@2xl/frame:block`}
+        innerHTML={lockup}
+      />
     </>
   );
 }
 
-/** The button's accessible name: the visible word first, then where it goes. */
+/** The button's accessible name: the brand's first word, then where it goes. */
 export type WordmarkLabel = `Cire — ${string}`;
 
 export default function Wordmark(props: { label: WordmarkLabel; onClick: () => void }) {

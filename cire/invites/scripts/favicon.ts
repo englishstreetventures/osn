@@ -5,12 +5,29 @@ import { join, resolve } from "node:path";
 import { chromium } from "playwright";
 
 const SIZES = [16, 32, 48] as const;
-const FONT = "@fontsource/cormorant-garamond/files/cormorant-garamond-latin-400-italic.woff2";
-const FAMILY = "CireFavicon";
+const MARK = "@cire/ui/brand/monogram-small.svg";
+const GROUND = "#0b1a0d";
+const GOLD = "#c8a86b";
+const VIEW = 32;
+const INSET = 1.5;
 
 const appRoot = resolve(import.meta.dirname, "..");
-const svg = readFileSync(join(appRoot, "public/favicon.svg"), "utf8");
-const font = readFileSync(createRequire(import.meta.url).resolve(FONT)).toString("base64");
+const mark = readFileSync(createRequire(import.meta.url).resolve(MARK), "utf8");
+
+const side = VIEW - 2 * INSET;
+const placed = mark
+  .trim()
+  .replace(
+    /<svg\b[^>]*?(viewBox="[^"]+")[^>]*>/,
+    `<svg x="${INSET}" y="${INSET}" width="${side}" height="${side}" $1 color="${GOLD}">`,
+  );
+if (!placed.startsWith("<svg x=")) throw new Error(`${MARK} has no <svg> with a viewBox to place`);
+
+const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${VIEW} ${VIEW}">
+  <rect width="${VIEW}" height="${VIEW}" rx="7" fill="${GROUND}" />
+  ${placed}
+</svg>
+`;
 
 function ico(images: readonly { size: number; png: Buffer }[]): Buffer {
   const head = Buffer.alloc(6 + 16 * images.length);
@@ -31,6 +48,11 @@ function ico(images: readonly { size: number; png: Buffer }[]): Buffer {
   return Buffer.concat([head, ...images.map(({ png }) => png)]);
 }
 
+for (const site of ["invites", "landing"]) {
+  writeFileSync(join(appRoot, "..", site, "public/favicon.svg"), svg);
+  process.stdout.write(`wrote cire/${site}/public/favicon.svg\n`);
+}
+
 const executablePath = process.env.VITEST_BROWSER_EXECUTABLE_PATH;
 const browser = await chromium.launch(executablePath ? { executablePath } : {});
 try {
@@ -40,23 +62,10 @@ try {
   );
   await page.setContent(`<!doctype html>
 <style>
-  @font-face {
-    font-family: "${FAMILY}";
-    font-style: italic;
-    font-weight: 400;
-    src: url(data:font/woff2;base64,${font}) format("woff2");
-  }
   html, body { margin: 0; background: transparent; }
-  svg { display: block; }
-  svg text { font-family: "${FAMILY}"; }
+  body > svg { display: block; }
 </style>
 ${copies.join("\n")}`);
-  const faces = await page.evaluate(
-    async (family) => (await document.fonts.load(`italic 15px "${family}"`)).length,
-    FAMILY,
-  );
-  if (faces === 0)
-    throw new Error(`${FONT} did not load; refusing to draw the icon in a fallback font`);
 
   const images = await Promise.all(
     SIZES.map(async (size) => ({
@@ -65,7 +74,7 @@ ${copies.join("\n")}`);
     })),
   );
   writeFileSync(join(appRoot, "public/favicon.ico"), ico(images));
-  process.stdout.write(`wrote public/favicon.ico: ${SIZES.join(", ")} px\n`);
+  process.stdout.write(`wrote cire/invites/public/favicon.ico: ${SIZES.join(", ")} px\n`);
 } finally {
   await browser.close();
 }

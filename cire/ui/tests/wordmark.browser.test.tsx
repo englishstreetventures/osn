@@ -115,6 +115,11 @@ describe("Wordmark", () => {
     const mark = drawing(monogram);
     const words = drawing(lockup);
     expect([mark.height, words.height]).toEqual([40, 24]);
+    for (const el of [monogram, lockup]) {
+      expect(getComputedStyle(el.querySelector("svg")!).overflow, "clips at a zoom").toBe(
+        "visible",
+      );
+    }
     expect(mark.width).toBeCloseTo(40 * ratioOf(monogram), 1);
     expect(words.width).toBeCloseTo(24 * ratioOf(lockup), 1);
     expect(words.left - mark.right).toBeCloseTo(8, 1);
@@ -184,12 +189,14 @@ describe("Wordmark", () => {
       ));
       const [bootRow, islandRow] = [...container.querySelectorAll("[data-row]")] as HTMLElement[];
       const marks = (row: HTMLElement) =>
-        [...row.firstElementChild!.querySelectorAll("svg")].map((mark) => {
-          const rect = mark.getBoundingClientRect();
-          const top = row.getBoundingClientRect().top;
-          return [rect.left, rect.top - top, rect.width, rect.height].map((n) => n.toFixed(2));
-        });
-      expect(marks(bootRow!)).toHaveLength(2);
+        [...row.firstElementChild!.querySelectorAll("svg")]
+          .filter((mark) => mark.checkVisibility())
+          .map((mark) => {
+            const rect = mark.getBoundingClientRect();
+            const top = row.getBoundingClientRect().top;
+            return [rect.left, rect.top - top, rect.width, rect.height].map((n) => n.toFixed(2));
+          });
+      expect(marks(bootRow!)).toHaveLength(frame === WIDE ? 2 : 1);
       expect(marks(bootRow!)).toEqual(marks(islandRow!));
     });
   }

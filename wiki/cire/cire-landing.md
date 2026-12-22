@@ -17,7 +17,7 @@ related:
   - "[[cire-entitlements]]"
   - "[[cire-upgrades]]"
   - "[[cire-organiser]]"
-last-reviewed: 2026-12-17
+last-reviewed: 2026-12-22
 ---
 
 # Cire Landing
@@ -63,7 +63,7 @@ controls and scrollbars match the one dark palette, and `scroll-padding-top:
 screen is a finished invitation, and the page sells the product by showing it
 from both sides: what a guest holds, and what the couple run it from. Display
 headings are **roman** (`.display` in `global.css`): italic stays on the
-wordmark logotype, the seal's monogram and inside running body copy only. The
+footer's "Cire" sign-off, the seal's monogram and inside running body copy only. The
 whole page uses one eyebrow, the hero's: "Digital wedding invitations" is the
 first screen's only line saying what Cire makes, since the heading and the lede
 never say "wedding". "See it live" carries none, because its lede and the demo's
@@ -156,9 +156,13 @@ first seven characters of `PUBLIC_BUILD_SHA`, which the deploy workflows set to
 the commit, or "local" for a build without it. Every link keeps the word's size
 and takes a 44px hit area laid over it.
 
-A minimal fixed masthead (`SiteNav.astro`) — wordmark + the one primary CTA —
-sits over the hero and gains a hairline + blurred wash once scrolled (toggled by
-an `IntersectionObserver` sentinel, no per-frame scroll handler).
+A minimal fixed masthead (`SiteNav.astro`) — the brand's monogram and lettering,
+in the site's gold, and the one primary CTA — sits over the hero and gains a hairline + blurred wash once scrolled (toggled by
+an `IntersectionObserver` sentinel, no per-frame scroll handler). The drawings are `@cire/ui`'s brand files, set
+inline with `set:html` and `aria-hidden`; their link is named "Cire Weddings",
+the words they draw. `public/favicon.svg` is written by `bun run --cwd
+cire/invites favicon`, never by hand. How to replace the artwork is in
+[[component-library]], under cire's `Wordmark`.
 
 ### Chips and tabs without script
 

@@ -35,7 +35,8 @@ function problems(source: string): string[] {
     }
     for (const { name, value } of el.attributes) {
       if (!allowed.includes(name)) found.push(`<${tag} ${name}>`);
-      if (name === "fill" && !["currentColor", "none"].includes(value)) found.push(`fill ${value}`);
+      if (name === "fill" && !["currentColor", "none"].includes(value ?? ""))
+        found.push(`fill ${value}`);
     }
   }
   const painted = shapes.some((el) => el.getAttribute("fill") === "currentColor");

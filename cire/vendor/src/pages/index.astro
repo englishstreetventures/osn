@@ -19,8 +19,9 @@ import { THEME_BOOT_SCRIPT } from '../lib/preference-keys'
          late. -->
     <script is:inline set:html={THEME_BOOT_SCRIPT}></script>
     <!-- Self-hosted; see the `fonts` block in astro.config.mjs. Both faces are
-         preloaded because both are above the fold — the wordmark is Cormorant
-         and everything beside it is Schibsted.
+         preloaded because both are above the fold as soon as the island mounts:
+         the account's initial in the top bar is Cormorant, and everything
+         beside it is Schibsted.
 
          The `latin` filter is load-bearing, not tidiness. A subsetted
          @font-face carries a `unicode-range` and is only fetched when the page
@@ -47,8 +48,10 @@ import { THEME_BOOT_SCRIPT } from '../lib/preference-keys'
 
       The bar below is that bar's first frame, not a placeholder for it: same
       height, same hairline, same wordmark in the same place, so the page has
-      something to paint (and a text LCP candidate) before the island's
-      JavaScript has run, and the real bar replaces it without moving anything.
+      something to paint before the island's JavaScript has run, and the real
+      bar replaces it without moving anything. The wordmark is an SVG, which
+      counts as a first contentful paint but never as an LCP candidate: the
+      island's own text is the page's LCP.
       TopBar removes it on mount. It is `aria-hidden` and holds no controls —
       nothing here works until the island is up, and a screen reader should not
       be offered a wordmark that does nothing.

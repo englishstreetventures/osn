@@ -164,7 +164,7 @@ describe("public/favicon.ico", () => {
     const svg = readFileSync(join(publicDir, "favicon.svg"), "utf8");
     const image = readIco(readFileSync(file)).find((i) => i.width === 32);
     if (!image) throw new Error("no 32 px image");
-    expect(pngPixel(image.data, 2, 16)).toBe(svgGround(svg));
+    expect(pngPixel(image.data, 0, 16)).toBe(svgGround(svg));
   });
 
   it("holds the 16 and 32 px images tabs and bookmarks use", () => {
