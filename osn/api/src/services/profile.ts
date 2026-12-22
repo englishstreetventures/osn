@@ -40,16 +40,19 @@ class ValidationError extends Data.TaggedError("ValidationError")<{
 class ProfileLimitError extends Data.TaggedError("ProfileLimitError")<{}> {}
 
 /**
- * How a profile delete ended: its row is `"deleted"`, also when the write
- * failed and a read after it finds no row. When that read finds the row or
- * fails too, whether the row goes is `"unknown"`.
+ * How a profile delete ended. `"deleted"`: its row is gone, because the write
+ * landed, or because a read after a failed write finds no row. `"unknown"`:
+ * the write failed, and that read finds the row or fails too.
  */
 export type ProfileDeleteOutcome = "deleted" | "unknown";
 
 /** What a profile delete that reached its write answers for the apps to be told. */
 export interface ProfileDeleteWritten {
   readonly outcome: ProfileDeleteOutcome;
-  /** The client ids of the consents that named the profile, read before the write. */
+  /**
+   * The client ids of the consents that named the profile: those the write
+   * deleted or, when the write failed, those a read before it found.
+   */
   readonly consentsOf: readonly string[];
   /** The account's other profiles, read before the write. */
   readonly otherProfileIds: readonly string[];
@@ -263,10 +266,9 @@ export function createProfileService(authService: AuthService) {
         return yield* Effect.fail(new AuthError({ message: "Cannot delete the last profile" }));
       }
 
-      const told = {
-        consentsOf: consents.map(({ clientId }) => clientId),
-        otherProfileIds: others.map(({ id }) => id),
-      };
+      const clientIdsOf = (rows: readonly { readonly clientId: string }[]) =>
+        rows.map(({ clientId }) => clientId);
+      const otherProfileIds = others.map(({ id }) => id);
 
       const other = alias(users, "other");
       const otherProfileRemains = exists(
@@ -320,7 +322,8 @@ export function createProfileService(authService: AuthService) {
               otherProfileRemains,
               ownsNone,
             ),
-          ),
+          )
+          .returning({ clientId: oauthConsents.clientId }),
         codes: db
           .delete(oauthAuthorizationCodes)
           .where(
@@ -368,7 +371,7 @@ export function createProfileService(authService: AuthService) {
           )
           .limit(1),
       };
-      const { outcome: after } = yield* Effect.tryPromise({
+      const { outcome: after, consents: deletedConsents } = yield* Effect.tryPromise({
         try: () => commitNamedBatch(db, statements),
         catch: (cause) => new DatabaseError({ cause }),
       }).pipe(
@@ -382,7 +385,13 @@ export function createProfileService(authService: AuthService) {
             return rows.length === 0;
           }).pipe(
             Effect.catch(() => Effect.succeed(false)),
-            Effect.flatMap((gone) => onWritten({ outcome: gone ? "deleted" : "unknown", ...told })),
+            Effect.flatMap((gone) =>
+              onWritten({
+                outcome: gone ? "deleted" : "unknown",
+                consentsOf: clientIdsOf(consents),
+                otherProfileIds,
+              }),
+            ),
           ),
         ),
       );
@@ -406,7 +415,11 @@ export function createProfileService(authService: AuthService) {
         }
         return yield* Effect.fail(new AuthError({ message: "Cannot delete the last profile" }));
       }
-      yield* onWritten({ outcome: "deleted", ...told });
+      yield* onWritten({
+        outcome: "deleted",
+        consentsOf: clientIdsOf(deletedConsents),
+        otherProfileIds,
+      });
       return { defaultProfileId: first.id };
     }).pipe(withProfileCrud("delete"));
 

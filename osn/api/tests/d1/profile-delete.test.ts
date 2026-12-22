@@ -152,4 +152,46 @@ describe("deleteProfile of a profile that signed in to an app, on D1", () => {
       .where(eq(oauthAuthorizationCodes.accountId, accountId));
     expect(codes).toEqual([{ clientId: "cid_main", profileId: main }]);
   });
+
+  it("reports the consents the batch deleted, not those it named before a sign-in landed", async () => {
+    const { accountId, ids } = await account("d1late_main", "d1late_alt");
+    const [main, alt] = ids as [string, string];
+    for (const [profileId, app] of [
+      [main, "comes"],
+      [alt, "goes"],
+      [alt, "stays"],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- seeding
+      await db.insert(oauthConsents).values({
+        id: `ocs_${accountId}_${app}`,
+        accountId,
+        clientId: `cid_${app}`,
+        profileId,
+        scope: "openid",
+        grantedAt: 1,
+      });
+    }
+    const point = (app: string, profileId: string) =>
+      db
+        .update(oauthConsents)
+        .set({ profileId })
+        .where(eq(oauthConsents.id, `ocs_${accountId}_${app}`));
+    const told: string[][] = [];
+
+    const batch = hold(/^delete from "connections"/);
+    const deleting = run(
+      profiles.deleteProfile(accountId, alt, ({ consentsOf }) =>
+        Effect.sync(() => {
+          told.push(consentsOf.toSorted());
+        }),
+      ),
+    );
+    await batch.reached;
+    await point("comes", alt);
+    await point("goes", main);
+    batch.release();
+    await deleting;
+
+    expect(told).toEqual([["cid_comes", "cid_stays"]]);
+  });
 });

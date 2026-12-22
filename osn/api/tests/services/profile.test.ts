@@ -613,6 +613,49 @@ describe("deleteProfile and what named the profile", () => {
       expect(h.told.map(sorted)).toEqual([{ outcome: "unknown", ...named }]);
     }).pipe(Effect.provide(h.layer));
   });
+
+  it.live("reports the consents its write deleted, when one moves to another profile first", () => {
+    const h = setup();
+    return Effect.gen(function* () {
+      const { gone, kept, accountId, sorted, named } = yield* three(h, "moveoff");
+      const batch = h.hold(/^delete from "connections"/);
+      const deleting = yield* Effect.forkChild(
+        profile.deleteProfile(accountId, gone.id, h.onWritten),
+      );
+      yield* Effect.promise(() => batch.reached);
+      h.sqlite.run("UPDATE oauth_consents SET profile_id = ? WHERE id = 'ocs_gone_one'", [kept.id]);
+      batch.release();
+      yield* Fiber.join(deleting);
+
+      expect(h.idsIn("oauth_consents")).toEqual(["ocs_gone_one", "ocs_kept", "ocs_stranger"]);
+      expect(h.told.map(sorted)).toEqual([
+        { ...named, outcome: "deleted", consentsOf: ["cid_two"] },
+      ]);
+    }).pipe(Effect.provide(h.layer));
+  });
+
+  it.live(
+    "reports the consents its write deleted, when one comes to name the profile first",
+    () => {
+      const h = setup();
+      return Effect.gen(function* () {
+        const { gone, accountId, sorted, named } = yield* three(h, "moveon");
+        const batch = h.hold(/^delete from "connections"/);
+        const deleting = yield* Effect.forkChild(
+          profile.deleteProfile(accountId, gone.id, h.onWritten),
+        );
+        yield* Effect.promise(() => batch.reached);
+        h.sqlite.run("UPDATE oauth_consents SET profile_id = ? WHERE id = 'ocs_kept'", [gone.id]);
+        batch.release();
+        yield* Fiber.join(deleting);
+
+        expect(h.idsIn("oauth_consents")).toEqual(["ocs_stranger"]);
+        expect(h.told.map(sorted)).toEqual([
+          { ...named, outcome: "deleted", consentsOf: ["cid_one", "cid_three", "cid_two"] },
+        ]);
+      }).pipe(Effect.provide(h.layer));
+    },
+  );
 });
 
 describe("updateProfile", () => {
