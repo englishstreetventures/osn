@@ -28,6 +28,7 @@ vi.mock("../../src/lib/rsvp-changes", async (importOriginal) => ({
 import ModuleShell from "../../src/components/ModuleShell";
 import ModuleSidebar from "../../src/components/ModuleSidebar";
 import type { Module } from "../../src/lib/dashboard-route";
+import type { RailCounts } from "../../src/lib/rail-counts";
 import { RAIL_PREFERENCE_KEY } from "../../src/lib/rail-preference";
 import type { Tier } from "../../src/lib/tiers";
 import { rangeTotal } from "../test-support/reveal";
@@ -113,7 +114,7 @@ const tip = () => document.querySelector<HTMLElement>("[data-rail-tip]");
 const width = (el: Element) => el.getBoundingClientRect().width;
 const box = (el: Element) => el.getBoundingClientRect();
 const glyph = (el: Element) => el.querySelector("svg")!;
-const labelOf = (el: Element) => el.querySelector("span")!;
+const labelOf = (el: Element) => el.querySelector("[data-rail-label]")!;
 const marks = () =>
   [...rail().querySelectorAll("svg")].map((svg) => {
     const { left, top } = svg.getBoundingClientRect();
@@ -240,6 +241,189 @@ afterEach(async () => {
   await commands.emulateMedia({ reducedMotion: "no-preference" });
 });
 
+describe("the right of a row: counts and plans", () => {
+  const COUNTS = {
+    guests: { shown: "84/120", spoken: "84 of 120 replied" },
+    checklist: { shown: "6 due", spoken: "6 tasks due within 14 days" },
+  };
+
+  function mountRail(tier: Tier = "gold") {
+    const [counts, setCounts] = createSignal<RailCounts>(COUNTS);
+    render(() => (
+      <div class="@container/shell" style={{ width: "1200px" }}>
+        <ModuleSidebar
+          weddingId="wed_1"
+          weddingSlug="rosa-and-viktor"
+          canManage={false}
+          active="overview"
+          tier={tier}
+          counts={counts()}
+          onSelect={() => {}}
+        />
+      </div>
+    ));
+    return (next: RailCounts) => {
+      setCounts(next);
+      flush();
+    };
+  }
+
+  const countOf = (el: Element) => el.querySelector<HTMLElement>("[data-rail-count]");
+  const pillOf = (el: Element) => el.querySelector<HTMLElement>("[data-rail-plan-pill]");
+  const dotOf = (el: Element) => el.querySelector<HTMLElement>("[data-rail-dot]");
+
+  for (const theme of ["light", "dark"] as const) {
+    it(`sets the count and the plan at the row's right, every row one height, ${theme}`, async () => {
+      document.documentElement.dataset.theme = theme;
+      await page.viewport(1280, 800);
+      mountRail("ivory");
+      await document.fonts.ready;
+      const guests = row(/^Guests/);
+      const checklist = row(/^Checklist/);
+      const overview = row("Overview");
+      expect(box(guests).right - box(countOf(guests)!).right).toBeCloseTo(12, 0);
+      expect(countOf(checklist)).toBeNull();
+      expect(pillOf(checklist)?.textContent).toBe("Gold");
+      expect(box(checklist).right - box(pillOf(checklist)!).right).toBeCloseTo(12, 0);
+      expect(pillOf(vendors())?.textContent).toBe("Crimson");
+      expect(getComputedStyle(pillOf(checklist)!).textTransform).toBe("uppercase");
+      for (const el of [guests, checklist, vendors()]) {
+        expect(box(el).height).toBe(box(overview).height);
+      }
+      expect(box(labelOf(guests)).right).toBeLessThanOrEqual(box(countOf(guests)!).left);
+      await page.screenshot({ path: shot(`${theme}-1280-counts-ivory`) });
+    });
+
+    it(`puts a dot on a counted icon when collapsed, and the count in its tooltip, ${theme}`, async () => {
+      document.documentElement.dataset.theme = theme;
+      await page.viewport(1280, 800);
+      mountRail("gold");
+      const before = marks();
+      await slide(COLLAPSED);
+      expect(marks()).toEqual(before.map(([, top]) => [box(glyph(row("Overview"))).left, top]));
+      const guests = row(/^Guests/);
+      expect(countOf(guests)).toBeNull();
+      expect(pillOf(vendors())).toBeNull();
+      const dot = dotOf(guests)!;
+      const icon = box(glyph(guests));
+      expect(box(dot).width).toBe(6);
+      expect(box(dot).right).toBeCloseTo(icon.right + 2, 0);
+      expect(box(dot).top).toBeCloseTo(icon.top - 2, 0);
+      expect(dotOf(row("Overview"))).toBeNull();
+      await userEvent.hover(guests);
+      const label = await openTip();
+      expect([...label.querySelectorAll("span")].map((el) => el.textContent).at(-1)).toBe(
+        "84 of 120 replied",
+      );
+      await page.screenshot({ path: shot(`${theme}-1280-counts-collapsed`) });
+    });
+  }
+
+  it("fits every name beside its plan or its largest count on the narrow rail, on the label's baseline", async () => {
+    await page.viewport(1000, 800);
+    const worst = {
+      guests: { shown: "4999/5000", spoken: "4999 of 5000 replied" },
+      checklist: { shown: "999 due", spoken: "999 tasks due within 14 days" },
+      vendors: { shown: "99 to book", spoken: "99 vendors to book" },
+    };
+    const baseline = (el: Element) => {
+      const probe = document.createElement("span");
+      probe.style.cssText = "display:inline-block;width:0;height:0;vertical-align:baseline";
+      el.append(probe);
+      const y = probe.getBoundingClientRect().top;
+      probe.remove();
+      return y;
+    };
+    for (const tier of ["ivory", "crimson"] as const) {
+      const { unmount } = render(() => (
+        <div class="@container/shell" style={{ width: "900px" }}>
+          <ModuleSidebar
+            weddingId="wed_1"
+            weddingSlug="rosa-and-viktor"
+            canManage={false}
+            active="overview"
+            tier={tier}
+            counts={worst}
+            onSelect={() => {}}
+          />
+        </div>
+      ));
+      await document.fonts.ready;
+      expect(width(rail())).toBe(208);
+      const marked = [...nav().querySelectorAll<HTMLElement>("button")].filter((el) =>
+        el.querySelector("[data-rail-count], [data-rail-plan-pill]"),
+      );
+      expect(marked.length).toBeGreaterThan(2);
+      for (const el of marked) {
+        const label = labelOf(el) as HTMLElement;
+        const right = el.querySelector("[data-rail-count], [data-rail-plan-pill]")!;
+        expect(label.scrollWidth, `${tier} ${label.textContent} truncated`).toBeLessThanOrEqual(
+          label.clientWidth,
+        );
+        expect(box(right).left - box(label).right).toBeGreaterThanOrEqual(8);
+      }
+      const offsets = marked
+        .map((el) => [el.querySelector("[data-rail-count]"), labelOf(el)] as const)
+        .filter(([count]) => count !== null)
+        .map(([count, label]) => Math.abs(baseline(count!) - baseline(label)));
+      expect(offsets.length).toBeGreaterThan(0);
+      expect(Math.max(...offsets)).toBeLessThanOrEqual(1);
+      if (tier === "crimson") await page.screenshot({ path: shot("light-900-counts-worst") });
+      unmount();
+    }
+  });
+
+  it("cross-fades only the characters that changed, and draws no old one under reduced motion", async () => {
+    await page.viewport(1280, 800);
+    const setCounts = mountRail("gold");
+    const guests = row(/^Guests/);
+    expect(guests.querySelector(".rail-count-new")).toBeNull();
+    setCounts({ ...COUNTS, guests: { shown: "85/120", spoken: "85 of 120 replied" } });
+    const changed = [...guests.querySelectorAll(".rail-count-new")].map((el) => el.textContent);
+    expect(changed).toEqual(["5"]);
+    expect([...guests.querySelectorAll(".rail-count-old")].map((el) => el.textContent)).toEqual([
+      "4",
+    ]);
+    const motion = guests.querySelector(".rail-count-new")!.getAnimations() as CSSAnimation[];
+    expect(motion.map((animation) => animation.animationName)).toEqual(["rail-count-in"]);
+    expect(getComputedStyle(countOf(guests)!).getPropertyValue("--count-dir")).toBe("1");
+    expect(guests.getAttribute("aria-label")).toBe("Guests, 85 of 120 replied");
+    await Promise.all(motion.map((animation) => animation.finished));
+    await expect.poll(() => countOf(guests)!.querySelector(".rail-count-old")).toBeNull();
+    expect(countOf(guests)!.textContent).toBe("85/120");
+
+    await commands.emulateMedia({ reducedMotion: "reduce" });
+    setCounts({ ...COUNTS, guests: { shown: "84/120", spoken: "84 of 120 replied" } });
+    expect(getComputedStyle(countOf(guests)!).getPropertyValue("--count-dir")).toBe("-1");
+    expect(getComputedStyle(guests.querySelector(".rail-count-old")!).display).toBe("none");
+  });
+
+  it("draws no old character for a change that lands while the last one is still moving", async () => {
+    await page.viewport(1280, 800);
+    const setCounts = mountRail("gold");
+    const guests = row(/^Guests/);
+    setCounts({ ...COUNTS, guests: { shown: "85/120", spoken: "85 of 120 replied" } });
+    expect(guests.querySelectorAll(".rail-count-old")).toHaveLength(1);
+    setCounts({ ...COUNTS, guests: { shown: "86/120", spoken: "86 of 120 replied" } });
+    expect(guests.querySelectorAll(".rail-count-old")).toHaveLength(0);
+    expect([...guests.querySelectorAll(".rail-count-new")].map((el) => el.textContent)).toEqual([
+      "6",
+    ]);
+  });
+
+  it("fades a count in when it arrives after the rail has drawn", async () => {
+    await page.viewport(1280, 800);
+    const setCounts = mountRail("gold");
+    setCounts({ checklist: COUNTS.checklist });
+    expect(countOf(row(/^Guests/))).toBeNull();
+    await nextFrame();
+    setCounts(COUNTS);
+    const arrived = [...countOf(row(/^Guests/))!.querySelectorAll(".rail-count-new")];
+    expect(arrived.map((el) => el.textContent).join("")).toBe("84/120");
+    expect(countOf(row(/^Guests/))!.querySelector(".rail-count-old")).toBeNull();
+  });
+});
+
 describe("the collapsed rail at desktop width", () => {
   for (const theme of ["light", "dark"] as const) {
     it(`shows a row's label beside it, on top, readable, in the ${theme} theme`, async () => {
@@ -279,7 +463,7 @@ describe("the collapsed rail at desktop width", () => {
           `${each.getAttribute("aria-label") ?? each.textContent} icon measured ${measured.toFixed(2)}:1`,
         ).toBeGreaterThanOrEqual(WCAG_UI_MIN);
       }
-      expect(getComputedStyle(glyph(row("Guests"))).color).not.toBe(
+      expect(getComputedStyle(glyph(row(/^Guests/))).color).not.toBe(
         getComputedStyle(glyph(row("Overview"))).color,
       );
       await userEvent.hover(heading());
@@ -325,8 +509,8 @@ describe("the collapsed rail at desktop width", () => {
       const plan = within(nav()).getByRole("heading", { level: 2, name: "Planning" });
       const dividers = () => [...nav().querySelectorAll<HTMLElement>("[data-rail-divider]")];
       expect(getComputedStyle(plan).textTransform).toBe("uppercase");
-      expect(getComputedStyle(labelOf(row("Guests"))).textTransform).toBe("none");
-      expect(getComputedStyle(labelOf(row("Guests"))).letterSpacing).toBe("normal");
+      expect(getComputedStyle(labelOf(row(/^Guests/))).textTransform).toBe("none");
+      expect(getComputedStyle(labelOf(row(/^Guests/))).letterSpacing).toBe("normal");
       expect(dividers().every((rule) => !rule.checkVisibility())).toBe(true);
       const footer = nav().querySelector<HTMLElement>("[data-rail-plan]")!;
       expect(footer.textContent).toBe("Gold plan·Upgrade");
@@ -669,7 +853,7 @@ describe("the rail on a short window", () => {
     expect(scroller().scrollHeight).toBeGreaterThan(scroller().clientHeight);
     expect(getComputedStyle(scroller()).scrollbarWidth).toBe("none");
     expect(scroller().offsetWidth - scroller().clientWidth).toBe(0);
-    expect(box(row("Guests")).width).toBe(box(row("Settings")).width);
+    expect(box(row(/^Guests/)).width).toBe(box(row("Settings")).width);
   });
 
   it("draws no fade and no scrollbar where the rail fits, at 1280×800", async () => {

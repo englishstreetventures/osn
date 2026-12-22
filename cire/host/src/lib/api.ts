@@ -34,6 +34,9 @@ export function isAuthExpired(err: unknown): boolean {
   }
 }
 
+/** The `fetch` the auth context hands out: a request that carries the session. */
+export type AuthFetch = (input: string, init?: RequestInit) => Promise<Response>;
+
 const LOGIN_PAGE = /^\/login\/*$/;
 
 /**

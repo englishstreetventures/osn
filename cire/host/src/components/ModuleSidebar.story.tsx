@@ -2,7 +2,8 @@ import type { JSX } from "@solidjs/web";
 import { createSignal } from "solid-js";
 
 import type { Module } from "../lib/dashboard-route";
-import { type Tier, TIERS } from "../lib/tiers";
+import type { RailCounts } from "../lib/rail-counts";
+import { TIER_LABEL, type Tier, TIERS } from "../lib/tiers";
 import ModuleSidebar from "./ModuleSidebar";
 
 /**
@@ -45,6 +46,7 @@ export const meta = { title: "cire/host/ModuleSidebar", layout: "padded" as cons
 
 const RAIL_IN_LAB = `
   .lab-shell [data-rail] { display: flex; }
+  .lab-shell [data-rail] + span { display: none; }
 `;
 
 function Shell(props: { width: string; wide?: boolean; children: JSX.Element }) {
@@ -71,6 +73,12 @@ interface Args {
 }
 
 const controls = { tier: { kind: "select", options: TIERS } } as const;
+
+const COUNTS: RailCounts = {
+  guests: { shown: "84/120", spoken: "84 of 120 replied" },
+  checklist: { shown: "6 due", spoken: "6 tasks due within 14 days" },
+  vendors: { shown: "3 to book", spoken: "3 vendors to book" },
+};
 
 /**
  * The wide surface. Every gated row starts locked, which is what a wedding on
@@ -106,12 +114,52 @@ export const Rail = {
             canManage={false}
             active={active()}
             tier={args.tier}
+            counts={COUNTS}
             onSelect={setActive}
           />
           <div class="border-border text-text-muted font-body text-ui-sm tracking-ui-wider flex min-h-64 flex-1 items-center justify-center rounded-sm border border-dashed uppercase">
             {active()}
           </div>
         </Shell>
+      </div>
+    );
+  },
+};
+
+/**
+ * Every plan at once, expanded. A locked row names the plan that opens it in a
+ * small pill at its right (Gold, or Crimson for Vendors); an open Guests,
+ * Checklist or Vendors row shows its count there instead. A locked row never
+ * shows a count. Collapse any rail with its toggle: the pills go, and a
+ * counted row keeps a dot on its icon, its count in its tooltip.
+ */
+export const Tiers = {
+  render: () => {
+    const [active, setActive] = createSignal<Module>("overview");
+    return (
+      <div class="flex flex-col gap-5">
+        <Guidance>
+          Ivory, Gold and Crimson side by side. The pills name the plan each locked row needs; the
+          counts sit where a pill would on the rows the plan opens.
+        </Guidance>
+        <div class="flex gap-10">
+          {TIERS.map((tier) => (
+            <div class="flex flex-col gap-3">
+              <p class="font-body text-text-muted text-ui-sm">{TIER_LABEL[tier]}</p>
+              <Shell width="15rem" wide>
+                <ModuleSidebar
+                  weddingId={`wed_${tier}`}
+                  weddingSlug="test-wedding"
+                  canManage
+                  active={active()}
+                  tier={tier}
+                  counts={COUNTS}
+                  onSelect={setActive}
+                />
+              </Shell>
+            </div>
+          ))}
+        </div>
       </div>
     );
   },

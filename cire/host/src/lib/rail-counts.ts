@@ -1,0 +1,85 @@
+import type { Module } from "./dashboard-route";
+import { isModuleLocked } from "./module-nav";
+import { toLocalDateKey } from "./overview-agenda";
+import { type RsvpEvent, rsvpTotals } from "./rsvps-store";
+import type { TaskRow } from "./tasks-store";
+import type { Tier } from "./tiers";
+import type { VendorRow } from "./vendors-store";
+
+/** A count on a rail row: `shown` is what the row draws ("84/120"), `spoken`
+ *  what its name and the collapsed tooltip say ("84 of 120 replied"). */
+export interface RailCount {
+  shown: string;
+  spoken: string;
+}
+
+/** The rail's counts by module. A module with no entry shows none. */
+export type RailCounts = Partial<Record<Module, RailCount>>;
+
+/** How many days ahead a task counts as due soon. */
+export const DUE_SOON_DAYS = 14;
+
+const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
+
+/** Replies over invitations, summed over every event as the Overview's RSVP
+ *  meter sums them; none while nobody is invited or the replies are unread. */
+export function guestsCount(events: readonly RsvpEvent[] | null): RailCount | null {
+  if (!events) return null;
+  const { invited, responded } = rsvpTotals(events);
+  if (invited === 0) return null;
+  return { shown: `${responded}/${invited}`, spoken: `${responded} of ${invited} replied` };
+}
+
+/** Open tasks due on or before today plus {@link DUE_SOON_DAYS}, by local
+ *  day, overdue ones included; none at zero or before the tasks are read. */
+export function checklistCount(
+  tasks: readonly Pick<TaskRow, "status" | "dueAt">[] | null,
+  now: number,
+): RailCount | null {
+  if (!tasks) return null;
+  const today = new Date(now);
+  const horizon = toLocalDateKey(
+    new Date(today.getFullYear(), today.getMonth(), today.getDate() + DUE_SOON_DAYS).getTime(),
+  )!;
+  let due = 0;
+  for (const task of tasks) {
+    if (task.status !== "open" || task.dueAt == null) continue;
+    const key = toLocalDateKey(task.dueAt);
+    if (key !== null && key <= horizon) due += 1;
+  }
+  if (due === 0) return null;
+  return {
+    shown: `${due} due`,
+    spoken: `${due} ${plural(due, "task", "tasks")} due within ${DUE_SOON_DAYS} days`,
+  };
+}
+
+/** Vendors still to book: neither booked nor declined. None at zero. */
+export function vendorsCount(
+  vendors: readonly Pick<VendorRow, "status">[] | null,
+): RailCount | null {
+  if (!vendors) return null;
+  const open = vendors.filter((v) => v.status !== "booked" && v.status !== "declined").length;
+  if (open === 0) return null;
+  return {
+    shown: `${open} to book`,
+    spoken: `${open} ${plural(open, "vendor", "vendors")} to book`,
+  };
+}
+
+/** Every count the rail shows for a wedding on `tier`; a locked module none. */
+export function railCounts(input: {
+  tier: Tier;
+  replies: readonly RsvpEvent[] | null;
+  tasks: readonly Pick<TaskRow, "status" | "dueAt">[] | null;
+  vendors: readonly Pick<VendorRow, "status">[] | null;
+  now: number;
+}) {
+  const open = (module: Module, count: RailCount | null) =>
+    count && !isModuleLocked(module, input.tier) ? count : undefined;
+  return {
+    guests: open("guests", guestsCount(input.replies)),
+    checklist: open("checklist", checklistCount(input.tasks, input.now)),
+    vendors: open("vendors", vendorsCount(input.vendors)),
+  } satisfies RailCounts;
+}

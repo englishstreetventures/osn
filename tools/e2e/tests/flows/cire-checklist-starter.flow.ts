@@ -19,6 +19,7 @@ import {
   signInToCireHost,
   suiteNow,
   test,
+  writeRow,
 } from "../support/fixtures";
 import {
   logApiCalls,
@@ -33,6 +34,8 @@ const { weddingId, firstItem } = CIRE_ORGANISER.checklist;
 
 const UNDO_WINDOW_MS = 5_000;
 
+const REPLIES_REFRESH_MS = 60_000;
+
 const DELETED = {
   takenBack: "draft-guest-list",
   runOut: "book-venues",
@@ -44,7 +47,7 @@ const CLAIM_ARRIVAL = "/?name=Amara%20%26%20Sam";
 const CREATE_WEDDING = `${ORIGINS.cireApi}/api/organiser/weddings`;
 
 const SHARED_EXPORT_ALLOWANCE =
-  /^\/api\/organiser\/weddings\/[^/]+\/(?:(?:export\/)?[^/]+\.csv|rsvps|module-rows|archive)$/;
+  /^\/api\/organiser\/weddings\/[^/]+\/(?:(?:export\/)?[^/]+\.csv|module-rows|archive)$/;
 
 async function countPushPongs(page: Page): Promise<void> {
   await page.addInitScript(
@@ -345,8 +348,15 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   const vendors = nav.getByRole("button", { name: RAIL_ROWS[5], exact: true });
 
   const railLabels = page.locator("[data-rail-tip]");
+  const railRow = (name: string) =>
+    nav.getByRole(
+      "button",
+      name === "Guests" || name === "Checklist"
+        ? { name: new RegExp(`^${name}(,|$)`) }
+        : { name, exact: true },
+    );
   const labelsOnFocus = async (name: string): Promise<number> => {
-    await nav.getByRole("button", { name, exact: true }).focus();
+    await railRow(name).focus();
     return railLabels.count();
   };
 
@@ -363,7 +373,7 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     await expect.poll(railWidth).toBe(RAIL_COLLAPSED);
     let reachable = 0;
     for (const name of RAIL_ROWS) {
-      if (await nav.getByRole("button", { name, exact: true }).isVisible()) reachable += 1;
+      if (await railRow(name).isVisible()) reachable += 1;
     }
     return {
       expandedLabels,
@@ -707,7 +717,11 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     );
     return log;
   };
-  const toModule = (name: string) => () => nav.getByRole("button", { name, exact: true }).click();
+  const toModule = (name: string | RegExp) => () =>
+    nav.getByRole("button", typeof name === "string" ? { name, exact: true } : { name }).click();
+  const GUESTS_ROW = /^Guests, \d+ of \d+ replied$/;
+  const guestsRowName = () =>
+    nav.getByRole("button", { name: /^Guests/ }).getAttribute("aria-label");
   const toTab = (name: string) => () => page.getByRole("tab", { name, exact: true }).click();
   const responseTo = (method: string, path: string) => () =>
     page.waitForResponse(
@@ -730,7 +744,7 @@ test("cire-checklist-starter", async ({ page, flow }) => {
       await expect(starterDialog).toBeHidden();
     });
 
-  await logged("checklist, first visit", "tasks", STARTER_BUTTON, () =>
+  await logged("checklist, first visit", "rsvps · tasks", STARTER_BUTTON, () =>
     page.goto(`${ORIGINS.cireHost}/#/w/${cached.weddingId}/checklist`),
   );
   await logged("starter checklist, first opening", "tasks/templates/starter", STARTER_ITEM, () =>
@@ -751,7 +765,7 @@ test("cire-checklist-starter", async ({ page, flow }) => {
 
   await logged(
     "overview, first visit",
-    "events · guests · rsvp-changes · rsvps · settings",
+    "events · guests · rsvp-changes · settings",
     OVERVIEW,
     toModule("Overview"),
   );
@@ -760,7 +774,12 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     true,
     await page.getByText("1 household changed their RSVP").isVisible(),
   );
-  await logged("households, first visit", "invite", HOUSEHOLDS, toModule("Guests"));
+  flow.check(
+    "rail: the Guests row counts replies over invitations, read once as the wedding opened",
+    "Guests, 1 of 4 replied",
+    (await guestsRowName()) ?? "",
+  );
+  await logged("households, first visit", "invite", HOUSEHOLDS, toModule(GUESTS_ROW));
   await logged(
     "guest editor, first visit",
     "changes/head · events · guests · households",
@@ -863,7 +882,7 @@ test("cire-checklist-starter", async ({ page, flow }) => {
       .count(),
   );
 
-  await logged("households, after the rename", "", HOUSEHOLDS, toModule("Guests"));
+  await logged("households, after the rename", "", HOUSEHOLDS, toModule(GUESTS_ROW));
   await logged(
     "RSVPs, after the Overview read them",
     "rsvp-changes/rows · rsvps",
@@ -881,6 +900,15 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     },
   );
   flow.check("RSVPs: the reply is recorded", 200, recorded);
+  await expect
+    .poll(guestsRowName)
+    .toBe("Guests, 2 of 4 replied")
+    .catch(() => undefined);
+  flow.check(
+    "rail: the Guests row counts the recorded reply, with no reload",
+    "Guests, 2 of 4 replied",
+    (await guestsRowName()) ?? "",
+  );
   await logged("overview, after a reply was recorded", "", OVERVIEW, toModule("Overview"));
   flow.check(
     "overview: the Ceremony counts the recorded reply",
@@ -893,6 +921,61 @@ test("cire-checklist-starter", async ({ page, flow }) => {
         .getByText(/^\d+$/)
         .allInnerTexts()
     ).join(" "),
+  );
+
+  const elsewhere = await flow.step(
+    `${cached.ada} replies to the ${cached.renamed} on the invitation`,
+    async () => {
+      writeRow(
+        DB_FILES.cire,
+        "INSERT INTO rsvps (id, guest_id, event_id, status, created_at) VALUES (?, ?, ?, 'attending', ?)",
+        "rsvp_e2e_cache_ada_reception",
+        "gst_e2e_cache_ada",
+        "evt_e2e_cache_reception",
+        Math.floor(suiteNow() / 1000),
+      );
+      const rsvpsSent = () =>
+        page.evaluate(
+          (path) =>
+            (Reflect.get(globalThis, "__e2eApiCalls") as { method: string; path: string }[]).filter(
+              (call) => call.method === "GET" && call.path === path,
+            ).length,
+          `${weddingApi}rsvps`,
+        );
+      const before = await rsvpsSent();
+      await page.clock.setFixedTime((await page.evaluate(() => Date.now())) + 40_000);
+      await page.evaluate(() => {
+        Object.defineProperty(document, "visibilityState", {
+          configurable: true,
+          get: () => "hidden",
+        });
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await page.clock.runFor(2 * REPLIES_REFRESH_MS);
+      const hiddenReads = (await rsvpsSent()) - before;
+      await page.evaluate(() => {
+        Reflect.deleteProperty(document, "visibilityState");
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await expect.poll(guestsRowName).toBe("Guests, 3 of 4 replied");
+      const shownReads = (await rsvpsSent()) - before - hiddenReads;
+      await nav.screenshot({
+        path: resolve(SCREENSHOT_DIR, "cire-checklist-starter", "rail-guests-count.png"),
+        animations: "disabled",
+      });
+      return { hiddenReads, reads: shownReads, name: (await guestsRowName()) ?? "" };
+    },
+  );
+  flow.check(
+    "rail: hidden past two refresh intervals, the replies are not read",
+    0,
+    elsewhere.hiddenReads,
+  );
+  flow.check("rail: back in front, the replies are read once", 1, elsewhere.reads);
+  flow.check(
+    "rail: the Guests row picks up a reply made on the invitation, with no reload",
+    "Guests, 3 of 4 replied",
+    elsewhere.name,
   );
   await page.clock.setSystemTime(suiteNow());
   mkdirSync(resolve(ARTIFACT_DIR, "request-logs"), { recursive: true });
