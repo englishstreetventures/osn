@@ -1188,6 +1188,9 @@ describe("ModuleShell", () => {
 
       const start = Date.now();
       const clock = vi.spyOn(Date, "now").mockReturnValue(start + 2 * 60_000);
+      setSub("browse");
+      expect(await screen.findByTestId("directory-browse")).toBeTruthy();
+      expect(readsOf("/settings")).toBe(1);
       respond = down;
       setSub("index");
       await waitFor(() => expect(readsOf("/settings")).toBe(2));

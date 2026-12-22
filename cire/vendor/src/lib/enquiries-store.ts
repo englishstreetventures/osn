@@ -140,6 +140,7 @@ interface EnquiryFriendlyMessages {
 
 const ENQUIRY_FRIENDLY: EnquiryFriendlyMessages = {
   enquiry_closed: "This enquiry is closed and can no longer receive messages.",
+  not_claimant: "Only the person who claimed this listing can reply or send a quote.",
   enquiry_not_found: "This enquiry could not be found.",
   quote_already_submitted: "A quote has already been submitted for this enquiry.",
 } satisfies Record<string, string>;

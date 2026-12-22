@@ -655,6 +655,37 @@ describe("enquiryService.quote stores nothing it cannot be sure of", () => {
     expect(crmQuote()).toBeNull();
     expect(said()).toEqual({ chat: 0, email: 0 });
   });
+
+  it.each([
+    [
+      "the wedding was deleted",
+      (db: TestDb) =>
+        db
+          .update(weddings)
+          .set({ deletedAt: new Date() })
+          .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
+          .run(),
+    ],
+    [
+      "the enquiry was closed",
+      (db: TestDb) => db.update(vendorEnquiries).set({ status: "closed" }).run(),
+    ],
+  ])("answers not found once %s after the enquiry was read", async (_, change) => {
+    const { db, enquiry, quote, crmQuote, said } = await openedEnquiry();
+    change(db);
+    const before = said();
+    const res = await quote();
+    if (!Exit.isFailure(res)) throw new Error("quote was stored");
+    expect(Cause.squash(res.cause)).toMatchObject({ _tag: "EnquiryNotFound" });
+    const [after] = db
+      .select()
+      .from(vendorEnquiries)
+      .where(eq(vendorEnquiries.id, enquiry.id))
+      .all();
+    expect(after!.quotedMinor).toBeNull();
+    expect(crmQuote()).toBeNull();
+    expect(said()).toEqual(before);
+  });
 });
 
 const intl = (major: number, currency: string): string =>

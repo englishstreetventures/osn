@@ -528,12 +528,18 @@ describe("VendorEnquiryThread", () => {
     it("says why an amount below the smallest unit cannot be sent", async () => {
       const box = await openIn("JPY");
       type(box, "0.4");
+      await waitFor(() => expect(box).toHaveValue(0.4));
+      expect(box).not.toHaveAccessibleDescription();
+      fireEvent.blur(box);
       await waitFor(() =>
         expect(box).toHaveAccessibleDescription(
           /Amounts between 0 and (¥|JPY\s)1 are not allowed\./,
         ),
       );
       expect(sendQuote()).toBeDisabled();
+
+      type(box, "0.45");
+      await waitFor(() => expect(box).not.toHaveAccessibleDescription());
     });
 
     it("sends no quote of nothing", async () => {
@@ -562,6 +568,7 @@ describe("VendorEnquiryThread", () => {
 
       type(box, "50000");
       await waitFor(() => expect(sendQuote()).toBeEnabled());
+      expect(box).toHaveAccessibleDescription(/^(¥|JPY\s)50,000$/);
       fireEvent.click(sendQuote());
       await waitFor(() =>
         expect(mockSubmitQuote).toHaveBeenLastCalledWith(mockAuthFetch, "enq_1", {
@@ -576,7 +583,7 @@ describe("VendorEnquiryThread", () => {
       const box = await openIn(undefined);
       expect(box).toHaveAccessibleName("Quote amount");
       expect(box).toBeDisabled();
-      expect(box).toHaveAccessibleDescription("Reload the page to send a quote.");
+      expect(box).toHaveAccessibleDescription("Refresh the page to send a quote.");
       expect(sendQuote()).toBeDisabled();
     });
   });

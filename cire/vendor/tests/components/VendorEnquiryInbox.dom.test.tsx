@@ -89,10 +89,10 @@ describe("VendorEnquiryInbox", () => {
       ]),
     );
     renderInbox();
-    expect(await screen.findByRole("button", { name: /^Yen/ })).toHaveTextContent(
-      /(¥|JPY\s)50,000/,
-    );
-    expect(screen.getByRole("button", { name: /^Dinar/ })).toHaveTextContent(/KWD\s1\.500/);
+    expect(
+      await screen.findByRole("button", { name: /^Yen.*(¥|JPY\s)50,000/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Dinar.*KWD\s1\.500/ })).toBeInTheDocument();
   });
 
   it("prints no figure for a quote whose currency the API did not send", async () => {

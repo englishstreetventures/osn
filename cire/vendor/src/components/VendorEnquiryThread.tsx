@@ -93,6 +93,13 @@ export default function VendorEnquiryThread(props: VendorEnquiryThreadProps) {
   const [quoting, setQuoting] = createSignal(false);
   const [quoteError, setQuoteError] = createSignal<string | null>(null);
 
+  const [amountLeft, setAmountLeft] = createSignal(false);
+  const typeAmount = (text: string) => {
+    setQuoteAmount(text);
+    setAmountLeft(false);
+    setQuoteError(null);
+  };
+
   const [changedCurrency, setChangedCurrency] = createSignal<string | null>(null);
   const currency = () => changedCurrency() ?? props.currency;
 
@@ -103,14 +110,14 @@ export default function VendorEnquiryThread(props: VendorEnquiryThreadProps) {
   };
 
   const quoteHint = () => {
-    if (!currency()) return "Reload the page to send a quote.";
+    if (!currency()) return "Refresh the page to send a quote.";
     const now = quote();
     return now ? formatMinor(now.amountMinor, now.currency) : undefined;
   };
 
   const quoteErrors = () => {
     const code = currency();
-    const tooSmall = code ? belowSmallestUnitError(quoteAmount(), code) : null;
+    const tooSmall = code && amountLeft() ? belowSmallestUnitError(quoteAmount(), code) : null;
     return [quoteError(), tooSmall].filter((error) => error !== null);
   };
 
@@ -178,7 +185,8 @@ export default function VendorEnquiryThread(props: VendorEnquiryThreadProps) {
               min="0"
               step="any"
               value={quoteAmount()}
-              onInput={(e) => setQuoteAmount(e.currentTarget.value)}
+              onInput={(e) => typeAmount(e.currentTarget.value)}
+              onBlur={() => setAmountLeft(true)}
               disabled={quoting() || !currency()}
               class="max-w-48"
             />
@@ -188,7 +196,7 @@ export default function VendorEnquiryThread(props: VendorEnquiryThreadProps) {
         <Field
           label={
             <>
-              Note <span class="lowercase">(optional)</span>
+              Note <span class="tracking-ui-normal normal-case">(optional)</span>
             </>
           }
         >
@@ -197,6 +205,7 @@ export default function VendorEnquiryThread(props: VendorEnquiryThreadProps) {
               size="form"
               {...field}
               placeholder="Anything the couple should know about the quote"
+              maxlength={2000}
               value={quoteNote()}
               onInput={(e) => setQuoteNote(e.currentTarget.value)}
               disabled={quoting()}

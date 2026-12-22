@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
+import { createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import VendorsView from "../../src/components/VendorsView";
@@ -292,6 +293,56 @@ describe("VendorsView", () => {
       expect(added()).toEqual([]);
       expect(quote).toHaveValue(500);
       expect(screen.getByLabelText("Vendor name")).toHaveValue("Band");
+    });
+
+    it("refuses a quote when the field's currency changed under it, then takes it once checked", async () => {
+      setFreshSettings("wed_1", settings("AUD"));
+      answerWith("JPY");
+      setCachedVendors("wed_1", []);
+      const [currency, setCurrency] = createSignal("AUD");
+      render(() => <VendorsView weddingId="wed_1" currency={currency()} canEdit={true} />);
+      fireEvent.input(await screen.findByLabelText("Vendor name"), { target: { value: "Band" } });
+      const quote = screen.getByLabelText(/^quote/i);
+      expect(quote).toHaveAccessibleName(/AUD/);
+      fireEvent.input(quote, { target: { value: "50" } });
+
+      setFreshSettings("wed_1", settings("JPY"));
+      setCurrency("JPY");
+      flush();
+      expect(quote).toHaveAccessibleName(/JPY/);
+      fireEvent.input(quote, { target: { value: "500" } });
+      add();
+      expect(await screen.findByText(/currency is now JPY/)).toBeInTheDocument();
+      expect(added()).toEqual([]);
+
+      add();
+      expect(await screen.findByText("Band")).toBeInTheDocument();
+      expect(added()).toEqual([500]);
+    });
+
+    it("shows that it is adding while it checks the currency, and sends what was there at the press", async () => {
+      vi.useFakeTimers({ toFake: ["Date", "Temporal"], now: Date.now() + 2 * 60_000 });
+      let answerSettings: (res: Response) => void = () => {};
+      const settingsRead = new Promise<Response>((resolve) => {
+        answerSettings = resolve;
+      });
+      answerWith("AUD");
+      const answer = authFetch.getMockImplementation()!;
+      authFetch.mockImplementation((input, init) =>
+        String(input).endsWith("/settings") ? settingsRead : answer(input, init),
+      );
+      fireEvent.input(await open("AUD"), { target: { value: "500" } });
+      fireEvent.input(screen.getByLabelText(/^email/i), { target: { value: "a@band.test" } });
+      add();
+      const button = await screen.findByRole("button", { name: "Adding…" });
+      expect(button).toHaveAttribute("aria-disabled", "true");
+      fireEvent.click(button);
+      answerSettings(new Response(JSON.stringify({ wedding: settings("AUD") })));
+      expect(await screen.findByText("Band")).toBeInTheDocument();
+      expect(added()).toEqual([50_000]);
+      expect(screen.getByRole("button", { name: "Add vendor" })).not.toHaveAttribute(
+        "aria-disabled",
+      );
     });
 
     it("sends no quote when it cannot check an old currency, and keeps the fields", async () => {

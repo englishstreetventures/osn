@@ -126,7 +126,7 @@ async function fixture(deleted: boolean): Promise<Fixture> {
   for (const statement of fullWeddingStatements(WID)) db.run(statement);
   const now = new Date();
   db.update(directoryVendors)
-    .set({ ownerOrgId: ORG })
+    .set({ ownerOrgId: ORG, claimedByProfileId: VENDOR_PROFILE })
     .where(eq(directoryVendors.id, LISTING))
     .run();
   db.update(vendorEnquiries)

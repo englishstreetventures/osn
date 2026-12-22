@@ -5,7 +5,7 @@ interface CurrencyFormat {
 
 const formats = new Map<string, CurrencyFormat>();
 
-function formatOf(currency: string): CurrencyFormat {
+function formatterFor(currency: string): CurrencyFormat {
   let known = formats.get(currency);
   if (!known) {
     const format = new Intl.NumberFormat(undefined, { style: "currency", currency });
@@ -17,13 +17,13 @@ function formatOf(currency: string): CurrencyFormat {
 
 /** `formatMinor(50000, "JPY")` → `"¥50,000"`; `formatMinor(1500, "KWD")` → `"KWD 1.500"`. */
 export function formatMinor(minor: number, currency: string): string {
-  const { format, exponent } = formatOf(currency);
+  const { format, exponent } = formatterFor(currency);
   return format.format(minor / 10 ** exponent);
 }
 
 /** A plan's price as its card shows it: in English, a whole price without decimals (`"A$49"`). */
 export function formatPrice(minor: number, currency: string): string {
-  const { exponent } = formatOf(currency);
+  const { exponent } = formatterFor(currency);
   const major = minor / 10 ** exponent;
   return new Intl.NumberFormat("en", {
     style: "currency",
@@ -32,7 +32,7 @@ export function formatPrice(minor: number, currency: string): string {
   }).format(major);
 }
 
-function toMinor(units: number, exponent: number): number {
+function unitsToMinor(units: number, exponent: number): number {
   const text = String(units);
   if (text.includes("e")) return Math.round(units * 10 ** exponent);
   const [whole = "0", fraction = ""] = text.split(".");
@@ -53,7 +53,7 @@ function toMinor(units: number, exponent: number): number {
 export function parseMinor(text: string, currency: string): number | null {
   const units = Number(text);
   if (text.trim() === "" || !Number.isFinite(units) || units < 0) return null;
-  const minor = toMinor(units, formatOf(currency).exponent);
+  const minor = unitsToMinor(units, formatterFor(currency).exponent);
   return minor === 0 && units > 0 ? null : minor;
 }
 

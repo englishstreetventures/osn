@@ -2,6 +2,7 @@ import Button from "@cire/ui/button";
 import Eyebrow from "@cire/ui/eyebrow";
 import { useAuth } from "@shared/rp-auth/solid";
 import { Chip } from "@shared/ui/ui/chip";
+import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
@@ -60,6 +61,8 @@ export default function VendorsView(props: VendorsViewProps) {
   const [newEmail, setNewEmail] = createSignal("");
   const [newPhone, setNewPhone] = createSignal("");
   const [newQuoted, setNewQuoted] = createSignal("");
+  const [quotedIn, setQuotedIn] = createSignal<string | null>(null);
+  const [adding, setAdding] = createSignal(false);
 
   const [enquireVendor, setEnquireVendor] = createSignal<VendorRow | null>(null);
 
@@ -103,6 +106,11 @@ export default function VendorsView(props: VendorsViewProps) {
     })).filter((g) => g.vendors.length > 0);
   });
 
+  const typeQuote = (text: string) => {
+    if (newQuoted() === "") setQuotedIn(props.currency);
+    setNewQuoted(text);
+  };
+
   const refuse = (message: string) => {
     haptic("reject");
     setError(message);
@@ -110,21 +118,25 @@ export default function VendorsView(props: VendorsViewProps) {
 
   const quoteToSend = async (typed: string): Promise<number | null | "refused"> => {
     if (typed === "") return null;
-    const readIn = props.currency;
+    const typedIn = quotedIn();
+    let checked: boolean;
     try {
-      await refreshSettings(props.weddingId, authFetch);
+      checked = await refreshSettings(props.weddingId, authFetch);
     } catch (err) {
-      if (needsSignIn(err)) redirectToLogin();
-      else refuse("Couldn't check your wedding's currency. Try again.");
+      if (needsSignIn(err)) {
+        redirectToLogin();
+        return "refused";
+      }
+      checked = false;
+    }
+    const currency = checked ? settings()?.currency : undefined;
+    if (!currency) {
+      refuse("Couldn't check your wedding's currency. Try again.");
       return "refused";
     }
-    const currency = settings()?.currency;
-    if (!currency || currency !== readIn) {
-      refuse(
-        currency
-          ? `Your wedding's currency is now ${currency}. Check the quote, then add the vendor.`
-          : "Couldn't check your wedding's currency. Try again.",
-      );
+    if (currency !== typedIn) {
+      setQuotedIn(currency);
+      refuse(`Your wedding's currency is now ${currency}. Check the quote, then add the vendor.`);
       return "refused";
     }
     const minor = parseMinor(typed, currency);
@@ -135,17 +147,11 @@ export default function VendorsView(props: VendorsViewProps) {
     return minor;
   };
 
-  let checkingQuote = false;
   const addVendor = async (e: Event) => {
     e.preventDefault();
     const name = newName().trim();
-    if (!name || checkingQuote) return;
-    setError(null);
-    checkingQuote = true;
-    const quotedMinor = await quoteToSend(newQuoted().trim());
-    checkingQuote = false;
-    if (quotedMinor === "refused") return;
-    const body = {
+    if (!name || adding()) return;
+    const typed = {
       name,
       category: newCategory(),
       status: newStatus(),
@@ -153,8 +159,13 @@ export default function VendorsView(props: VendorsViewProps) {
       email: newEmail().trim() || null,
       phone: newPhone().trim() || null,
       notes: null,
-      quotedMinor,
     };
+    setError(null);
+    setAdding(true);
+    const quotedMinor = await quoteToSend(newQuoted().trim());
+    setAdding(false);
+    if (quotedMinor === "refused") return;
+    const body = { ...typed, quotedMinor };
     setNewName("");
     setNewContact("");
     setNewEmail("");
@@ -338,7 +349,10 @@ export default function VendorsView(props: VendorsViewProps) {
               />
             )}
           </Field>
-          <Field label={optionalLabel("Quote")} class="w-28">
+          <Field
+            label={optionalLabel(props.currency ? `Quote (${props.currency})` : "Quote")}
+            class="w-40"
+          >
             {(field) => (
               <Input
                 size="form"
@@ -347,20 +361,34 @@ export default function VendorsView(props: VendorsViewProps) {
                 min="0"
                 step="any"
                 value={newQuoted()}
-                onInput={(e) => setNewQuoted(e.currentTarget.value)}
+                onInput={(e) => typeQuote(e.currentTarget.value)}
                 disabled={props.currency === null}
               />
             )}
           </Field>
-          <Button type="submit" variant="primary" size="form">
-            Add vendor
+          <Button
+            type="submit"
+            variant="primary"
+            size="form"
+            aria-disabled={adding() ? "true" : undefined}
+          >
+            {adding() ? "Adding…" : "Add vendor"}
           </Button>
         </form>
       </Show>
 
       <Show
         when={(vendors() ?? []).length > 0}
-        fallback={<p class="text-text-muted text-ui-sm italic">No vendors yet.</p>}
+        fallback={
+          <EmptyState
+            title="No vendors yet"
+            description={
+              props.canEdit
+                ? "Add one above, or find one in Browse."
+                : "The wedding's owners and editors add its vendors here."
+            }
+          />
+        }
       >
         <For each={grouped()}>
           {(group) => (

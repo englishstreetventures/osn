@@ -574,6 +574,37 @@ describe("POST /api/vendor/enquiries/:id/quote", () => {
     expect(stored(db, mine)).toEqual([500, "quoted", 500]);
   });
 
+  it("is 403 for a member of the organisation who did not claim the listing, and stores nothing", async () => {
+    const { app, db, fakeZap } = buildApp();
+    const mine = seedProvisionedEnquiry(db);
+    for (const claimedByProfileId of ["usr_colleague", null]) {
+      db.update(directoryVendors)
+        .set({ claimedByProfileId })
+        .where(eq(directoryVendors.id, DV_CLAIMED))
+        .run();
+      const res = await req(app, "POST", `/api/vendor/enquiries/${mine.enquiryId}/quote`, VENDOR, {
+        amountMinor: 250_000,
+        currency: "AUD",
+      });
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: "not_claimant" });
+    }
+    expect(stored(db, mine)).toEqual([null, "open", null]);
+    expect(fakeZap.messagesByChat.get("chat_seeded") ?? []).toEqual([]);
+  });
+
+  it("is 400 for a note or an amount past its limit, and takes both at it", async () => {
+    const { app, db } = buildApp();
+    const mine = seedProvisionedEnquiry(db);
+    const url = `/api/vendor/enquiries/${mine.enquiryId}/quote`;
+    const send = async (amountMinor: number, note: string) =>
+      (await req(app, "POST", url, VENDOR, { amountMinor, currency: "AUD", note })).status;
+    expect(await send(100, "n".repeat(2001))).toBe(400);
+    expect(await send(9_000_000_000_001, "")).toBe(400);
+    expect(stored(db, mine)).toEqual([null, "open", null]);
+    expect(await send(9_000_000_000_000, "n".repeat(2000))).toBe(201);
+  });
+
   it("is 400 for a quote that names no currency, or something that is not a code", async () => {
     const { app, db } = buildApp();
     const mine = seedProvisionedEnquiry(db);
@@ -596,6 +627,21 @@ describe("POST /api/vendor/enquiries/:id/messages (reply)", () => {
     expect(res.status).toBe(201);
     const body = (await res.json()) as { message: { body: string } };
     expect(body.message.body).toBe("Thanks for reaching out!");
+  });
+
+  it("is 403 for a member of the organisation who did not claim the listing, and sends nothing", async () => {
+    const { app, db, fakeZap } = buildApp();
+    const mine = seedProvisionedEnquiry(db);
+    db.update(directoryVendors)
+      .set({ claimedByProfileId: "usr_colleague" })
+      .where(eq(directoryVendors.id, DV_CLAIMED))
+      .run();
+    const res = await req(app, "POST", `/api/vendor/enquiries/${mine.enquiryId}/messages`, VENDOR, {
+      message: "Hello",
+    });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "not_claimant" });
+    expect(fakeZap.messagesByChat.get("chat_seeded") ?? []).toEqual([]);
   });
 
   it("is 429 once the per-user write limit is exceeded", async () => {

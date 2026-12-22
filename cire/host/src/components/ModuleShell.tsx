@@ -300,7 +300,7 @@ export default function ModuleShell(props: ModuleShellProps) {
       }
       if (view === "settings:wedding") return;
       if (untrack(settings) != null) {
-        if (view.startsWith("vendors:")) {
+        if (view === "vendors:index" || view === "vendors:enquiries") {
           refreshSettings(props.weddingId, authFetch).catch(onReadError);
         }
         return;
@@ -709,9 +709,9 @@ export default function ModuleShell(props: ModuleShellProps) {
 
                 <Show when={module() === "vendors"}>
                   <Show when={active() !== "browse" && settingsFailed() && settings() == null}>
-                    <Notice tone="warn" alert class="mb-6">
-                      Couldn't load your wedding's currency, so quotes aren't shown. Refresh to try
-                      again.
+                    <Notice tone="danger" alert class="mb-6">
+                      Couldn't load your wedding's currency, so quotes can't be shown or added.
+                      Refresh to try again.
                     </Notice>
                   </Show>
                   <Loading fallback={<PanelLoading />}>
@@ -816,11 +816,11 @@ export default function ModuleShell(props: ModuleShellProps) {
                   <Show
                     when={props.canEdit}
                     fallback={
-                      <p class="border-border bg-surface/30 text-text-muted text-ui-base rounded-sm border p-6">
+                      <Notice tone="info">
                         You have view-only access to this wedding. Use “Preview invite” above to see
                         the invitation as guests will — ask an owner for editor access to customise
                         it.
-                      </p>
+                      </Notice>
                     }
                   >
                     <div class="flex flex-col gap-6">

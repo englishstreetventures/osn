@@ -2,7 +2,7 @@ import { directoryVendors, vendorEnquiries, vendors, weddings } from "@cire/db";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
 import type { EmailTemplateData, SendEmailInput } from "@shared/email";
 import type { EnquiryNewThreadData } from "@shared/email/templates";
-import { and, desc, eq, exists, inArray, isNull, lte, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, exists, inArray, isNull, lte, ne, or, type SQL, sql } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/sqlite-core";
 import { Data, Effect, type Types } from "effect";
 
@@ -343,7 +343,8 @@ export interface QuoteEnquiryInput {
   amountMinor: number;
   note?: string;
   coupleEmail: string | null;
-  vendorName: string;
+  /** Names the vendor in the couple's email, so only an input with a `coupleEmail` needs it. */
+  vendorName?: string;
   /** The currency `amountMinor` was read in. The quote is stored only while the wedding still uses it. */
   currency: string;
 }
@@ -1127,12 +1128,17 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
         const chatId = enquiry.zapChatId;
 
         const now = new Date();
+        const canBeQuoted = and(
+          eq(vendorEnquiries.id, enquiry.id),
+          ne(vendorEnquiries.status, "closed"),
+          weddingIsLive,
+        );
         const inItsCurrency = exists(
           db
             .select({ id: vendorEnquiries.id })
             .from(vendorEnquiries)
             .innerJoin(weddings, eq(vendorEnquiries.weddingId, weddings.id))
-            .where(and(eq(vendorEnquiries.id, enquiry.id), eq(weddings.currency, input.currency))),
+            .where(and(canBeQuoted, eq(weddings.currency, input.currency))),
         );
         const [quoted] = yield* dbQuery(() =>
           commitBatchResults(db, [
@@ -1157,7 +1163,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
               .select({ currency: weddings.currency })
               .from(vendorEnquiries)
               .innerJoin(weddings, eq(vendorEnquiries.weddingId, weddings.id))
-              .where(eq(vendorEnquiries.id, enquiry.id))
+              .where(canBeQuoted)
               .all(),
           );
           if (!wedding) return yield* Effect.fail(new EnquiryNotFound());
@@ -1172,7 +1178,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
           zap.sendC2bMessage(chatId, { senderProfileId: input.senderProfileId, body: quoteBody }),
         );
 
-        if (input.coupleEmail) {
+        if (input.coupleEmail && input.vendorName) {
           const data: Types.Mutable<EmailTemplateData<"enquiry-quote">> = {
             vendorName: input.vendorName,
             amountFormatted,

@@ -88,7 +88,6 @@ export default function VendorEnquiryInbox(props: VendorEnquiryInboxProps) {
                   ref={(el) => rowButtons.set(item.id, el)}
                   onClick={() => props.onOpen(item)}
                   class={ROW_CLASS}
-                  aria-label={`${item.weddingName} – ${categoryLabel(item.category)}`}
                 >
                   <div class="flex items-center justify-between gap-3">
                     <span class="font-body text-text min-w-0 truncate font-medium">
@@ -98,9 +97,7 @@ export default function VendorEnquiryInbox(props: VendorEnquiryInboxProps) {
                   </div>
 
                   <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <span class="font-body text-text-muted text-ui-xs tracking-ui-wider uppercase">
-                      {categoryLabel(item.category)}
-                    </span>
+                    <Chip treatment="tag">{categoryLabel(item.category)}</Chip>
                     <Show when={item.quotedMinor != null && item.currency}>
                       <span class="font-body text-gold-ink text-ui-sm tabular-nums">
                         {formatMinor(item.quotedMinor!, item.currency!)}

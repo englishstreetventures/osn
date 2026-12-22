@@ -1,5 +1,6 @@
 import Button from "@cire/ui/button";
 import { Chip, type ChipTone } from "@shared/ui/ui/chip";
+import { EmptyState } from "@shared/ui/ui/empty-state";
 import { createSignal, For, Show } from "solid-js";
 
 import type { EnquiryListItem } from "../lib/enquiries-store";
@@ -57,7 +58,12 @@ export default function EnquiryInbox(props: EnquiryInboxProps) {
       <output class="sr-only">{announcement()}</output>
       <Show
         when={props.items.length > 0}
-        fallback={<p class="text-text-muted text-ui-sm italic">No enquiries yet.</p>}
+        fallback={
+          <EmptyState
+            title="No enquiries yet"
+            description="Ask a vendor from My vendors or Browse, and the conversation lands here."
+          />
+        }
       >
         <ul class="flex flex-col gap-1">
           <For each={props.items}>
