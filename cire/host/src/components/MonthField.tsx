@@ -86,16 +86,8 @@ export default function MonthField(props: MonthFieldProps) {
             disabled={props.disabled}
             onChange={(e) => pickMonth(e.currentTarget.value)}
           >
-            <option value="" selected={month() === ""}>
-              {NOT_DECIDED}
-            </option>
-            <For each={MONTHS}>
-              {(entry) => (
-                <option value={entry.value} selected={entry.value === month()}>
-                  {entry.name}
-                </option>
-              )}
-            </For>
+            <option value="">{NOT_DECIDED}</option>
+            <For each={MONTHS}>{(entry) => <option value={entry.value}>{entry.name}</option>}</For>
           </Select>
           <Select
             size="form"
@@ -105,17 +97,9 @@ export default function MonthField(props: MonthFieldProps) {
             onChange={(e) => pickYear(e.currentTarget.value)}
           >
             <Show when={year() === ""}>
-              <option value="" selected>
-                Year
-              </option>
+              <option value="">Year</option>
             </Show>
-            <For each={years()}>
-              {(entry) => (
-                <option value={entry} selected={entry === year()}>
-                  {entry}
-                </option>
-              )}
-            </For>
+            <For each={years()}>{(entry) => <option value={entry}>{entry}</option>}</For>
           </Select>
         </div>
         <Show when={props.hint}>
