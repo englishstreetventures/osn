@@ -77,7 +77,7 @@ test("cire-checklist-holders", async ({ page, flow }) => {
 
   await flow.step("open the task's assign popover", async () => {
     await trigger.click();
-    const people = page.getByRole("listbox", { name: "People" });
+    const people = page.getByRole("listbox", { name: "Co-hosts" });
     await expect(people.getByRole("option")).toHaveCount(3);
     await expect(people.getByRole("option", { name: new RegExp(editor.profileId) })).toBeVisible();
     await expect(people.getByRole("option", { name: new RegExp(viewer.profileId) })).toBeVisible();
@@ -95,7 +95,7 @@ test("cire-checklist-holders", async ({ page, flow }) => {
 
   await flow.step("close the popover", async () => {
     await page.keyboard.press("Escape");
-    await expect(page.getByRole("listbox", { name: "People" })).toBeHidden();
+    await expect(page.getByRole("listbox", { name: "Co-hosts" })).toBeHidden();
     await expect(trigger.locator("[data-holder]")).toHaveCount(1);
   });
   flow.check("the stack shows the one person left", editor.hostId, await holdersOnStack(page));

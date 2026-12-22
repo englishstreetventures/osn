@@ -421,7 +421,7 @@ test("cire-helper-scope", async ({ page, flow }) => {
     const editor = page.getByRole("dialog", { name: "Task notes" });
     const field = editor.getByRole("textbox", { name: "Notes" });
     await field.pressSequentially("@");
-    const people = editor.getByRole("listbox", { name: "Co-hosts" });
+    const people = page.getByRole("listbox", { name: "Co-hosts" });
     const offered = await people.getByRole("option").count();
     await shot(page, "mentions-editor");
     await field.pressSequentially("dev");
