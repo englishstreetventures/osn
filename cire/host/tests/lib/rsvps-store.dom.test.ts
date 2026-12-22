@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   __resetRsvpsCache,
   ensureReplies,
+  ensureRsvpsLoaded,
+  hasTableRsvps,
   peekCachedRsvps,
   REPLIES_FOCUS_FRESH_MS,
   REPLIES_REFRESH_MS,
@@ -121,6 +123,43 @@ describe("watchReplies", () => {
     await vi.advanceTimersByTimeAsync(REPLIES_REFRESH_MS);
     expect(errors).toHaveLength(2);
     expect(peekCachedRsvps("wed_1")).toBeNull();
+  });
+
+  it("keeps the held replies, badges and all, when a poll answers the same, and takes a changed answer", async () => {
+    __resetRsvpsCache();
+    await ensureRsvpsLoaded("wed_1", async () => ({
+      events: [event({ invited: 2, responded: 1, attending: 1 })],
+      withBadges: true,
+    }));
+    const held = peekCachedRsvps("wed_1");
+    watch();
+    await vi.advanceTimersByTimeAsync(REPLIES_REFRESH_MS);
+    expect(reads).toHaveBeenCalledTimes(1);
+    expect(peekCachedRsvps("wed_1")).toBe(held);
+    expect(hasTableRsvps("wed_1")).toBe(true);
+    reads.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ events: [event({ invited: 2, responded: 2, attending: 2 })] }),
+        {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        },
+      ),
+    );
+    await vi.advanceTimersByTimeAsync(REPLIES_REFRESH_MS);
+    expect(peekCachedRsvps("wed_1")?.events[0]?.responded).toBe(2);
+    expect(peekCachedRsvps("wed_1")?.withBadges).toBe(false);
+  });
+
+  it("reads on a tick when the last read was more than half a minute before", async () => {
+    watch();
+    await vi.advanceTimersByTimeAsync(REPLIES_FOCUS_FRESH_MS + 10_000);
+    setVisibility("hidden");
+    setVisibility("visible");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reads).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(REPLIES_REFRESH_MS - REPLIES_FOCUS_FRESH_MS - 10_000);
+    expect(reads).toHaveBeenCalledTimes(2);
   });
 
   it("stops its timer and its listener with its owner", async () => {

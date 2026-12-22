@@ -349,5 +349,38 @@ describe("createWeddingCache", () => {
       );
       expect(cache.peek("wed_1")).toBeNull();
     });
+
+    it("resolves true and makes a stale value fresh when it lands", async () => {
+      await loaded();
+      cache.invalidate("wed_1");
+      expect(cache.has("wed_1")).toBe(false);
+      await expect(cache.refresh("wed_1", async () => "new", 0)).resolves.toBe(true);
+      expect(cache.has("wed_1")).toBe(true);
+    });
+
+    it("writes nothing when the wedding moved on while it was out", async () => {
+      await loaded();
+      vi.advanceTimersByTime(20_000);
+      const out = deferred<string>();
+      const read = cache.refresh("wed_1", () => out.promise, 10_000);
+      cache.setFresh("wed_1", "newer");
+      out.resolve("late");
+      await expect(read).resolves.toBe(false);
+      expect(cache.peek("wed_1")).toBe("newer");
+    });
+
+    it("blanks nothing for a refused read the wedding moved past", async () => {
+      await loaded();
+      vi.advanceTimersByTime(20_000);
+      const out = deferred<string>();
+      const refused = new Error("403");
+      const read = cache.refresh("wed_1", () => out.promise, 10_000, {
+        clearsOnError: () => true,
+      });
+      cache.setFresh("wed_1", "newer");
+      out.reject(refused);
+      await expect(read).rejects.toBe(refused);
+      expect(cache.peek("wed_1")).toBe("newer");
+    });
   });
 });
