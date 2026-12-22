@@ -186,12 +186,12 @@ export default function InviteHeader(props: InviteHeaderProps) {
           </Show>
           <div
             aria-hidden="true"
-            class="border-gold/25 rounded-ui-lg pointer-events-none absolute inset-3 border sm:inset-5 md:inset-7"
+            class="border-border rounded-ui-lg pointer-events-none absolute inset-4 border md:inset-7"
           />
           <div
             aria-hidden="true"
             data-atelier-arch
-            class="border-gold/40 rounded-b-ui-field md:max-w-column-lg rounded-t-ui-pill pointer-events-none absolute inset-x-6 top-6 bottom-12 border sm:inset-x-10 sm:top-8 md:inset-x-auto md:left-1/2 md:w-full md:-translate-x-1/2"
+            class="border-gold-dim rounded-b-ui-field md:max-w-column-lg rounded-t-ui-pill pointer-events-none absolute inset-x-6 top-6 bottom-12 mx-auto border"
           />
           <div class="relative flex min-h-dvh flex-col items-center justify-center bg-[radial-gradient(ellipse_at_center,var(--invite-scrim-from)_0%,var(--invite-scrim-to)_100%)] px-10 pt-[max(3rem,env(safe-area-inset-top))] pb-[max(3.5rem,env(safe-area-inset-bottom))]">
             <div
@@ -212,7 +212,7 @@ export default function InviteHeader(props: InviteHeaderProps) {
                   : undefined
               }
             >
-              <span aria-hidden="true" class="bg-gold/50 block h-7 w-px shrink-0" />
+              <span aria-hidden="true" class="bg-gold-dim block h-7 w-px shrink-0" />
               <Show
                 when={hero()?.title}
                 fallback={
@@ -231,11 +231,11 @@ export default function InviteHeader(props: InviteHeaderProps) {
               <Show when={hero()?.subtitle}>
                 {(subtitle) => (
                   <div class="flex max-w-full items-center justify-center gap-3">
-                    <span class="bg-gold/50 h-px w-6 shrink-0" aria-hidden="true" />
+                    <span class="bg-gold-dim h-px w-6 shrink-0" aria-hidden="true" />
                     <p class="font-body text-gold-ink text-ui-sm tracking-ui-ultra min-w-0 text-center text-balance break-words uppercase">
                       {subtitle()}
                     </p>
-                    <span class="bg-gold/50 h-px w-6 shrink-0" aria-hidden="true" />
+                    <span class="bg-gold-dim h-px w-6 shrink-0" aria-hidden="true" />
                   </div>
                 )}
               </Show>
@@ -257,7 +257,7 @@ export default function InviteHeader(props: InviteHeaderProps) {
                 class="border-border rounded-ui-lg max-w-column-lg mx-auto border px-7 py-12 text-center md:px-12 md:py-16"
                 data-has-image="false"
               >
-                <span aria-hidden="true" class="bg-gold/50 mx-auto mb-5 block h-px w-10" />
+                <span aria-hidden="true" class="bg-gold-dim mx-auto mb-5 block h-px w-10" />
                 <Eyebrow class="mb-3">{story()?.eyebrow ?? "Our Story"}</Eyebrow>
                 <h2 class="font-display text-text leading-ui-none mb-5 text-[calc(clamp(2rem,5vw,3rem)*var(--invite-heading-scale,1))] [font-weight:var(--invite-heading-weight,300)] [font-style:var(--invite-heading-style,normal)]">
                   {story()?.heading ?? "How It All Began"}
@@ -288,10 +288,10 @@ export default function InviteHeader(props: InviteHeaderProps) {
                 cropBackgroundStyle(variantSrc(url(), "card"), story()?.imageCrop);
               return (
                 <div
-                  class="max-w-column-xl md:max-w-column-3xl mx-auto flex flex-col gap-10 text-center md:grid md:grid-cols-12 md:items-center md:gap-x-10 md:text-left"
+                  class="max-w-column-xl md:max-w-column-3xl mx-auto flex flex-col gap-10 text-center md:grid md:grid-cols-2 md:items-center md:gap-12 md:text-left"
                   data-has-image="true"
                 >
-                  <div class="md:border-border/60 md:col-span-6 md:border-r md:pr-10">
+                  <div class="md:border-border md:border-r md:pr-10">
                     <Eyebrow class="mb-3">{story()?.eyebrow ?? "Our Story"}</Eyebrow>
                     <h2 class="font-display text-text leading-ui-none mb-5 text-[calc(clamp(2rem,5vw,3rem)*var(--invite-heading-scale,1))] [font-weight:var(--invite-heading-weight,300)] [font-style:var(--invite-heading-style,normal)]">
                       {story()?.heading ?? "How It All Began"}
@@ -315,18 +315,18 @@ export default function InviteHeader(props: InviteHeaderProps) {
                       </Show>
                     </div>
                   </div>
-                  <div class="order-first md:order-none md:col-span-5 md:col-start-8">
+                  <div class="max-w-column-xs mx-auto w-full">
                     <Show
                       when={cropStyle()}
                       fallback={
                         <img
                           src={url()}
                           srcset={buildSrcSet(url(), ["thumb", "card"])}
-                          sizes="(min-width: 768px) 440px, 100vw"
+                          sizes="(min-width: 768px) 400px, 100vw"
                           alt=""
                           loading="lazy"
                           decoding="async"
-                          class="border-border rounded-b-ui-field max-w-column-xs rounded-t-ui-pill mx-auto w-full border object-cover md:max-w-full"
+                          class="border-border rounded-b-ui-field rounded-t-ui-pill w-full border object-cover"
                           style={{ "aspect-ratio": String(STORY_DEFAULT_ASPECT) }}
                         />
                       }
@@ -334,7 +334,7 @@ export default function InviteHeader(props: InviteHeaderProps) {
                       {(style) => (
                         <div
                           aria-hidden="true"
-                          class="border-border rounded-b-ui-field max-w-column-xs rounded-t-ui-pill mx-auto w-full overflow-hidden border md:max-w-full"
+                          class="border-border rounded-b-ui-field rounded-t-ui-pill w-full overflow-hidden border"
                           style={{
                             ...style(),
                             "aspect-ratio": String(
