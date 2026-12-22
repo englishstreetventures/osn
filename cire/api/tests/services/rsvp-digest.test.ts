@@ -30,6 +30,7 @@ import {
   rsvpDigestService,
   type RsvpDigestResult,
 } from "../../src/services/rsvp-digest";
+import { beforeStatement } from "../test-helpers";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { insertWedding } from "../test-helpers/wedding";
 
@@ -671,6 +672,31 @@ describe("rsvpDigestService.sendDailyDigests", () => {
     });
     expect(recipients(sent)).toContain("small@example.test");
     expect(sent).toHaveLength(2);
+  });
+
+  it("moves a marker without moving back the time of a row written while the run was going", async () => {
+    const { db, ada } = fixture();
+    change(db, ada, "reply_new");
+    const [newest] = db.select({ seq: rsvpChanges.seq }).from(rsvpChanges).all();
+    const during = new Date(NOW.getTime() + 7_000);
+    beforeStatement(db, /^insert into "host_rsvp_notices"/i, () => {
+      db.insert(hostRsvpNotices)
+        .values({ weddingId: BOOTSTRAP_WEDDING_ID, osnProfileId: EDITOR, updatedAt: during })
+        .run();
+    });
+    await run(db, transport().layer, lookupOf(ADDRESSES).lookup);
+    const times = Object.fromEntries(
+      db
+        .select()
+        .from(hostRsvpNotices)
+        .all()
+        .map((row) => [row.osnProfileId, [row.digestSeq, row.updatedAt]]),
+    );
+    expect(times).toEqual({
+      [EDITOR]: [newest!.seq, during],
+      [LEGACY_HOST]: [newest!.seq, NOW],
+      [OWNER]: [newest!.seq, NOW],
+    });
   });
 
   it("writes no marker for a co-host removed while the run was going", async () => {

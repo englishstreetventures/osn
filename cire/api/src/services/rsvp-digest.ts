@@ -20,7 +20,12 @@ import { decideCapability, type WeddingRole } from "../middleware/wedding-role";
 import { normaliseHostRole } from "./hosts";
 import type { OrganiserEmailAnswer, OsnOrganiserEmailLookup } from "./osn-bridge";
 import { type PurgeStopOptions, restoreStopState } from "./purge-stop";
-import { householdChanges, rsvpChangeService, type RsvpChangeError } from "./rsvp-changes";
+import {
+  householdChanges,
+  laterNoticeTime,
+  rsvpChangeService,
+  type RsvpChangeError,
+} from "./rsvp-changes";
 
 /**
  * Recipients per run. One osn-api lookup call takes 100 ids and one Resend
@@ -190,7 +195,7 @@ function buildMarkStatement(db: Db, marks: readonly Mark[], now: Date) {
       target: [hostRsvpNotices.weddingId, hostRsvpNotices.osnProfileId],
       set: {
         digestSeq: sql`max(${hostRsvpNotices.digestSeq}, excluded.digest_seq)`,
-        updatedAt: sql`excluded.updated_at`,
+        updatedAt: laterNoticeTime,
       },
     });
 }

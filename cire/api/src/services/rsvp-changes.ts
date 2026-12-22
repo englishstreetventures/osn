@@ -472,6 +472,39 @@ const digestStops = (bounds?: DigestStopBounds): SQL =>
     : sql`${hostRsvpNotices.digestEnabled} = 1 AND NOT (${hostRsvpNotices.updatedAt} >= ${bounds.keepFromS} AND ${hostRsvpNotices.updatedAt} < ${bounds.keepToS})`;
 
 /**
+ * The `updated_at` a write to a notice row that is already there sets: its own
+ * time, or the row's when that is later. A replay of a digest stop reads a time
+ * after the stop as a digest turned on again ({@link DigestStopBounds}), so no
+ * write that took its time earlier may move it back.
+ */
+export const laterNoticeTime = sql`max(${hostRsvpNotices.updatedAt}, excluded.updated_at)`;
+
+const insertNoticeOfSeat = (
+  db: Db,
+  seat: DigestSeat,
+  at: Date,
+  marks: { readonly seenSeq?: SQL; readonly digestEnabled?: boolean },
+  bounds?: DigestStopBounds,
+) => {
+  const columns = {
+    weddingId: sql`${weddingHosts.weddingId}`,
+    osnProfileId: sql`${weddingHosts.osnProfileId}`,
+    seenSeq: marks.seenSeq ?? sql`0`,
+    digestSeq: sql`0`,
+    digestEnabled: marks.digestEnabled === false ? sql`0` : sql`1`,
+    updatedAt: sql`${hostRsvpNotices.updatedAt.mapToDriverValue(at)}`,
+  } satisfies Record<keyof typeof hostRsvpNotices.$inferSelect, SQL>;
+  return db.insert(hostRsvpNotices).select(
+    sql`SELECT ${sql.join(
+      Object.keys(getTableColumns(hostRsvpNotices)).map(
+        (key) => columns[key as keyof typeof columns],
+      ),
+      sql`, `,
+    )} FROM ${weddingHosts} WHERE ${seatOfDigest(seat, bounds)}`,
+  );
+};
+
+/**
  * Turns one person's digest off for one wedding, for a live stop and for the
  * replay of one after a restore (`bounds`). It changes a row only when the
  * digest was on, a missing row being one that is on, so the rows changed say
@@ -479,32 +512,11 @@ const digestStops = (bounds?: DigestStopBounds): SQL =>
  * seat there, and never moves `updated_at` back or a marker at all.
  */
 export function stopDigestStatement(db: Db, seat: DigestSeat, at: Date, bounds?: DigestStopBounds) {
-  const columns = {
-    weddingId: sql`${weddingHosts.weddingId}`,
-    osnProfileId: sql`${weddingHosts.osnProfileId}`,
-    seenSeq: sql`0`,
-    digestSeq: sql`0`,
-    digestEnabled: sql`0`,
-    updatedAt: sql`${hostRsvpNotices.updatedAt.mapToDriverValue(at)}`,
-  } satisfies Record<keyof typeof hostRsvpNotices.$inferSelect, SQL>;
-  return db
-    .insert(hostRsvpNotices)
-    .select(
-      sql`SELECT ${sql.join(
-        Object.keys(getTableColumns(hostRsvpNotices)).map(
-          (key) => columns[key as keyof typeof columns],
-        ),
-        sql`, `,
-      )} FROM ${weddingHosts} WHERE ${seatOfDigest(seat, bounds)}`,
-    )
-    .onConflictDoUpdate({
-      target: [hostRsvpNotices.weddingId, hostRsvpNotices.osnProfileId],
-      set: {
-        digestEnabled: false,
-        updatedAt: sql`max(${hostRsvpNotices.updatedAt}, excluded.updated_at)`,
-      },
-      setWhere: digestStops(bounds),
-    });
+  return insertNoticeOfSeat(db, seat, at, { digestEnabled: false }, bounds).onConflictDoUpdate({
+    target: [hostRsvpNotices.weddingId, hostRsvpNotices.osnProfileId],
+    set: { digestEnabled: false, updatedAt: laterNoticeTime },
+    setWhere: digestStops(bounds),
+  });
 }
 
 /** The read of what {@link stopDigestStatement} would change: one row or none. */
@@ -570,7 +582,8 @@ export const rsvpChangeService = {
   /**
    * Move the caller's marker to `seq`, clamped to the wedding's newest change
    * and never backwards, so a bad value cannot hide changes that have not
-   * happened yet. Returns the stored marker.
+   * happened yet. Returns the stored marker, 0 for someone whose seat has gone,
+   * for whom it writes nothing.
    */
   markSeen(
     weddingId: string,
@@ -583,19 +596,14 @@ export const rsvpChangeService = {
       const rows = yield* Effect.tryPromise({
         try: () =>
           Promise.resolve(
-            db
-              .insert(hostRsvpNotices)
-              .values({
-                weddingId,
-                osnProfileId,
-                seenSeq: sql`min(${seq}, ${newestSeq(weddingId)})`,
-                updatedAt: now,
-              })
+            insertNoticeOfSeat(db, { weddingId, osnProfileId }, now, {
+              seenSeq: sql`min(${seq}, ${newestSeq(weddingId)})`,
+            })
               .onConflictDoUpdate({
                 target: [hostRsvpNotices.weddingId, hostRsvpNotices.osnProfileId],
                 set: {
                   seenSeq: sql`max(${hostRsvpNotices.seenSeq}, excluded.seen_seq)`,
-                  updatedAt: now,
+                  updatedAt: laterNoticeTime,
                 },
               })
               .returning({ seenSeq: hostRsvpNotices.seenSeq })
@@ -613,6 +621,7 @@ export const rsvpChangeService = {
    * what happens from now, not what happened while it was off. A digest that
    * was already on keeps its marker. `stopped` says whether this call turned a
    * digest off that was on ({@link stopDigestStatement}): the caller records it.
+   * Neither way writes a row for someone whose seat has gone.
    */
   setDigest(
     weddingId: string,
@@ -626,15 +635,13 @@ export const rsvpChangeService = {
         try: () =>
           Promise.resolve(
             enabled
-              ? db
-                  .insert(hostRsvpNotices)
-                  .values({ weddingId, osnProfileId, digestEnabled: true, updatedAt: now })
+              ? insertNoticeOfSeat(db, { weddingId, osnProfileId }, now, {})
                   .onConflictDoUpdate({
                     target: [hostRsvpNotices.weddingId, hostRsvpNotices.osnProfileId],
                     set: {
                       digestSeq: sql`CASE WHEN ${hostRsvpNotices.digestEnabled} = 0 THEN max(${hostRsvpNotices.digestSeq}, ${newestSeq(weddingId)}) ELSE ${hostRsvpNotices.digestSeq} END`,
                       digestEnabled: true,
-                      updatedAt: now,
+                      updatedAt: laterNoticeTime,
                     },
                   })
                   .run()
