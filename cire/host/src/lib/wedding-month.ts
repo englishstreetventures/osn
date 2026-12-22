@@ -1,6 +1,6 @@
+import { daysUntil } from "./event-day";
 import { toLocalDateKey } from "./overview-agenda";
 import type { WeddingSettings } from "./settings-store";
-import { daysUntil } from "./wedding-date";
 
 /** A wedding month (`YYYY-MM`) as the portal prints it, "June 2027"; a value
  *  that is not a month comes back as it is. */

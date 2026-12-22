@@ -31,6 +31,7 @@ import {
 } from "solid-js";
 
 import type { Module } from "../lib/dashboard-route";
+import { countdownWords, formatEventDay } from "../lib/event-day";
 import { followInApp, type InAppLink } from "../lib/link-click";
 import { type LockedExport as LockedExportSpec, lockedExportFor } from "../lib/locked-exports";
 import {
@@ -47,7 +48,6 @@ import { type RailCounts, repliesWords } from "../lib/rail-counts";
 import { readRailCollapsed, writeRailCollapsed } from "../lib/rail-preference";
 import { isPaidTier, type PaidTier, type Tier, TIER_LABEL, TIERS } from "../lib/tiers";
 import { haptic } from "../lib/touch-feedback";
-import { countdownWords, formatEventDay } from "../lib/wedding-date";
 import { formatMonth } from "../lib/wedding-month";
 import {
   CalendarOff,

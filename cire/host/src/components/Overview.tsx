@@ -25,6 +25,7 @@ import {
 } from "../lib/budget-store";
 import type { Module } from "../lib/dashboard-route";
 import { createDayClock } from "../lib/day-clock";
+import { countdownWords } from "../lib/event-day";
 import { ensureEvents, type EventRow, eventsAccessor, hasCachedEvents } from "../lib/events-store";
 import {
   ensureGuestsLoaded,
@@ -56,7 +57,6 @@ import {
 } from "../lib/tasks-store";
 import type { Tier } from "../lib/tiers";
 import { ensureVendors, vendorCount } from "../lib/vendors-store";
-import { countdownWords } from "../lib/wedding-date";
 import { formatMonth, weddingCountdown, type WeddingCountdown } from "../lib/wedding-month";
 import GettingStarted from "./GettingStarted";
 import ModuleIcon from "./ModuleIcon";

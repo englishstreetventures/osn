@@ -281,7 +281,7 @@ export default function SettingsPanel(props: SettingsPanelProps) {
     <div class={PANEL_CLASS}>
       <SectionIntro
         title="Wedding profile"
-        description="The facts that drive your planning tools — the month and roughly how many guests, in the currency you think in. Where each event happens is set per event on the Events tab, so celebrations across cities or countries just work. Guests only ever see the name, the invite link and the RSVP-by date; the rest is yours alone."
+        description="The facts that drive your planning tools — the month and roughly how many guests, in the currency you think in. Where each event happens is set per event on the Events tab, so celebrations across cities or countries just work. Guests only ever see the name, the invite link, the RSVP-by date and, in the registry, the currency; the rest is yours alone."
       />
 
       <Show when={loadError()}>

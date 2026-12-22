@@ -11,6 +11,7 @@ import { createMemo, createSignal, For, Show } from "solid-js";
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { TIMEFRAME_BUCKETS } from "../lib/checklist-buckets";
 import { toLocalDateKey } from "../lib/overview-agenda";
+import { settingsAccessor } from "../lib/settings-store";
 import {
   ensureStarterPreviewLoaded,
   hasStarterPreview,
@@ -22,6 +23,7 @@ import {
 } from "../lib/starter-store";
 import { readTaskRow, setFreshTasks, type TaskWire } from "../lib/tasks-store";
 import { haptic } from "../lib/touch-feedback";
+import { monthOf } from "../lib/wedding-month";
 
 const STARTER_CLASS = `${cardClass({ padding: "sm" })} items-start`;
 
@@ -39,9 +41,10 @@ const TITLE_ID = "checklist-starter-title";
 
 /**
  * The starter checklist: a preview of suggested tasks, each due a set time
- * before the first event in the wedding's month (or the month's 1st until
- * there is one), from which the couple picks what to add. Rendered for an
- * owner or editor only.
+ * before the first event in or after the wedding's month (or the month's 1st
+ * until there is one), or with no month before the first event of any kind,
+ * from which the couple picks what to add. Rendered for an owner or editor
+ * only.
  *
  * Ticked at first: every item not yet on the checklist whose date is still
  * ahead (or that has no date yet). Left for the couple to tick: an item whose
@@ -116,6 +119,21 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
     else next.add(key);
     setPicked(next);
   }
+
+  const settings = settingsAccessor(props.weddingId);
+  const dueRule = () => {
+    if (preview()?.countsFrom === null) {
+      return "Each task is due a set time before the first event in or after your wedding month.";
+    }
+    const profile = settings();
+    if (!profile) return "Each task is due a set time before your wedding.";
+    if (monthOf(profile) !== null) {
+      return "Each task is due a set time before the first event in or after your wedding month. Until you add one, dates count from the 1st.";
+    }
+    return props.canManage
+      ? "Each task is due a set time before your first event. Choose your wedding month in Settings to count from the first event in or after it instead."
+      : "Each task is due a set time before your first event. Once an owner chooses the wedding month, dates count from the first event in or after it.";
+  };
 
   const items = () => preview()?.items ?? [];
   const groups = createMemo(() =>
@@ -215,11 +233,7 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
             Starter checklist
           </h2>
           <p class="text-text-muted text-ui-sm leading-ui-snug">
-            Each task is due a set time before the first event in your wedding month.{" "}
-            <Show when={preview()?.countsFrom !== null}>
-              Until you add one, dates count from the 1st.{" "}
-            </Show>
-            Untick what does not fit; you can change or delete any task later.
+            {dueRule()} Untick what does not fit; you can change or delete any task later.
           </p>
         </div>
         <div
