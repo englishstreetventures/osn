@@ -416,6 +416,25 @@ describe("the printed run sheet: cell by cell", () => {
     expect(words(any!)).not.toMatch(/Times in|own clock/);
   });
 
+  it("names an event and a task still to do on their marks, for a reader who hears the file", async () => {
+    await shown();
+    beforePrint();
+    const mark = (id: string) => row(id)!.querySelector("svg")!;
+    expect(mark("evt_arrival").getAttribute("role")).toBe("img");
+    expect(mark("evt_arrival").getAttribute("aria-label")).toBe("Event");
+    expect(mark("programmes").getAttribute("role")).toBe("img");
+    expect(mark("programmes").getAttribute("aria-label")).toBe("To do");
+    expect(mark("cars").getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("puts the day and its clock in the table's head, which is what a later page repeats", async () => {
+    await shown();
+    beforePrint();
+    const heads = [...sheet()!.querySelectorAll("thead")].map(words);
+    expect(heads[0]).toMatch(/^Saturday 20 June.*Times in AEST.*TimeWhatWho$/);
+    expect(heads[1]).toBe("Any time on the dayTimeWhatWho");
+  });
+
   it("names the day an event ends on when it is not the day it starts", async () => {
     await shown({ ...DAY, items: [event({ id: "late", endAt: "2099-06-21T00:30:00+10:00" })] });
     beforePrint();

@@ -20,9 +20,12 @@ import { __resetRunSheetCache } from "../../src/lib/run-sheet-store";
 const ARTIFACTS = "../../.vitest/attachments/run-sheet-print";
 const SYDNEY = "Australia/Sydney";
 
+const SIDE_MARGIN_MM = 12;
+const printable = (paperMm: number) => Math.floor(((paperMm - 2 * SIDE_MARGIN_MM) / 25.4) * 96);
+
 const PAPER = [
-  { name: "a4", width: 718 },
-  { name: "letter", width: 740 },
+  { name: "a4", width: printable(210) },
+  { name: "letter", width: printable(215.9) },
 ] as const;
 const THEMES = ["light", "dark"] as const;
 
@@ -63,6 +66,17 @@ const DAY = {
       eventRemoved: i === 7,
       assigneeHostIds: i % 3 === 0 ? ["whost_ana", "whost_ben", "whost_long"] : [],
     })),
+    {
+      kind: "event",
+      id: "evt_farewell",
+      name: "Farewell",
+      startAt: "2099-06-20T20:30:00+10:00",
+      endAt: "",
+      timezone: SYDNEY,
+      venueName: null,
+      address: null,
+      runOfShow: [],
+    },
   ],
   people: [
     { hostId: "whost_ana", displayName: "Ana Okafor" },
@@ -129,6 +143,9 @@ describe("the run sheet on paper", () => {
         }
 
         expect(getComputedStyle(document.body).backgroundColor).toBe("rgb(255, 255, 255)");
+        const root = getComputedStyle(document.documentElement);
+        expect(root.backgroundColor).toBe("rgb(255, 255, 255)");
+        expect(root.colorScheme).toBe("light");
         const words = wordsIn(sheet);
         expect(words.length).toBeGreaterThan(DAY.items.length);
         const faults = words.flatMap((el) => {
@@ -153,5 +170,25 @@ describe("the run sheet on paper", () => {
     expect(rows).toHaveLength(DAY.items.length);
     for (const row of rows) expect(getComputedStyle(row).breakInside).toBe("avoid");
     expect(getComputedStyle(sheet.querySelector("h2")!).breakAfter).toBe("avoid");
+    expect(head.contains(sheet.querySelector("h2"))).toBe(true);
+  });
+
+  it("rules an event off above and below, whole at a page's foot, and a task lightly", async () => {
+    const sheet = await printed(PAPER[0].width);
+    expect(getComputedStyle(sheet.querySelector("table")!).borderCollapse).toBe("separate");
+    const under = (el: Element) =>
+      new Set(
+        [...el.querySelectorAll("td, th")].map((cell) => getComputedStyle(cell).borderBottomWidth),
+      );
+    const rows = [...sheet.querySelectorAll("tbody tr")];
+    const heavy = new Set(["2px"]);
+    expect(under(sheet.querySelector("thead tr:last-child")!)).toEqual(heavy);
+    for (const [i, row] of rows.entries()) {
+      const event = [row, rows[i + 1]].some((el) => el?.getAttribute("data-kind") === "event");
+      expect({ row: row.getAttribute("data-print-row"), rule: under(row) }).toEqual({
+        row: row.getAttribute("data-print-row"),
+        rule: event ? heavy : new Set(["1px"]),
+      });
+    }
   });
 });

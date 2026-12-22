@@ -2206,15 +2206,21 @@ the same code (`lib/run-sheet-days.ts`), under the rules of a print sheet (§5).
   it shares one, else the reader's, and always name their zone.
 - **Each page's foot** says the wedding, the time it stood at, "not the whole
   day" where that is so, and "Page 2 of 3", at 8pt: a page that comes loose from
-  the first still says what it is. A browser that does not
-  draw a page's margin boxes prints no foot, and the page loses nothing else.
-- **A day is a table**, Time, What and Who (26mm, the rest, 27%), under its date
-  at 14pt and its zone line. Its heads repeat on every page over a 1.5pt rule,
-  no row splits across two pages, and a date never ends one. A day does not
-  start a new page. Text is 10pt and a title 11pt; times start at the page's
-  edge, with the page's name and the date.
+  the first still says what it is. The longest wedding name takes the foot to two
+  lines, and the page number stays on one. A browser that does not draw a page's
+  margin boxes prints no foot, and the page loses nothing else.
+- **A day is a table**, Time, What and Who (26mm, the rest, 27%). Its date at
+  14pt and its zone line are the first row of the table's head, over the columns'
+  names at 9pt and a 1.5pt rule, so every page a day runs to says which day it is
+  and what its columns are; the date in the foot is when the sheet was read. No
+  row splits across two pages unless it is taller than one, and a date never
+  ends one. A day does not start a new page. Text is 10pt and a title 11pt;
+  times start at the page's edge, with the page's name and the date. Untimed
+  tasks keep the Time column, empty, for a time to be written in.
 - **An event is a heavy row**: a 1.5pt rule above and below, its name and start
-  at 13pt, and the thread's diamond. It takes the Who column's width too, since
+  at 13pt, and the thread's diamond. Each row draws the rule under it, and the
+  row before an event draws it heavy, so an event that ends a page keeps its own.
+  It takes the Who column's width too, since
   nobody holds it. Its run of show is a list under its place, on a 0.5pt rule at
   its start edge, each time in a 19mm column of its own.
 - **A task has a box to tick**, on a 0.5pt rule. Done, the box is ticked, the
@@ -2223,10 +2229,13 @@ the same code (`lib/run-sheet-days.ts`), under the rules of a print sheet (§5).
   on screen: a line through 11pt type is hard to read on a photocopy, and a line
   through a title is what a pen adds.
 - **Who** is names, as text, in the order they were put on the task. "Nobody
-  yet" is at 600, because a gap is what a coordinator looks for. A name in the
-  notes is at 600 too.
+  yet" is at 600, because a gap is what a coordinator looks for. A done task
+  nobody held leaves it empty: there is no gap to fill. A name in the notes is at
+  600 too.
 - **Marks are drawn, not filled in**: the diamond, the box and its tick are SVG,
-  which prints with background graphics off.
+  which prints with background graphics off. Saved as a PDF, the page is also
+  heard, so the diamond is named "Event" and an empty box "To do", as pictures
+  with a text alternative; a ticked box has none, beside the word "Done".
 - **Digits are tabular in the times alone.** Schibsted Grotesk's tabular figures
   widen the comma and the full stop, and would space out every note.
 - **Nobody is "you" and nothing is "Coming up"**: a page is handed on, and is
@@ -2234,8 +2243,16 @@ the same code (`lib/run-sheet-days.ts`), under the rules of a print sheet (§5).
 - **Margins** are 14mm above, 12mm at each side and 16mm below, for a clip, a
   hole punch and a printer that cannot reach the edge.
 
-`RunSheetView.print.browser.test.tsx` holds it to black on white, the width of
-A4 and Letter, repeated heads and whole rows, from both ramps.
+Chromium and Firefox draw all of this but the foot, which Firefox leaves out.
+Safari's engine repeats no table head and can break a row between two of its
+lines, whatever the stylesheet asks, so a later page there names no day.
+
+_Measured 2026-12-22 — one two-day sheet printed to PDF by Chromium (Playwright
+1.64.1), Firefox 157 and a `WKWebView` on macOS 27.2.1._
+
+`RunSheetView.print.browser.test.tsx` holds it to black on white, the width
+inside A4's and Letter's margins, repeated heads, whole rows and an event's
+rules, from both ramps.
 
 ### A task's time on its row
 

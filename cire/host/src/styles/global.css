@@ -1723,55 +1723,65 @@ body > [data-print-sheet] {
      An event is told from a task by its heavy rule, its larger name and its
      diamond; a task has a box to tick, ticked when it is done. */
   .run-sheet-print {
+    /* Where a row's mark starts, and its words after it. */
+    --mark-start: 3mm;
+    --words-start: calc(var(--mark-start) + 5.5mm);
+    --mark-size: 11pt;
+    --title-size: 11pt;
+    --row-pad: 5pt;
+    --leading: 1.35;
+
     page: run-sheet;
     font-size: 10pt;
-    line-height: 1.35;
+    line-height: var(--leading);
 
     h1 + p {
-      margin: 0 0 0.5rem;
-      font-size: 12pt;
+      margin-block-end: 2mm;
     }
 
     section {
-      margin-block-start: 1.25rem;
+      margin-block-start: 5mm;
     }
 
-    h2,
-    h2 + p {
-      break-after: avoid;
+    /* Aligned digits are for the times: they space out a sentence's commas.
+       Borders are separate so that a row keeps its whole rule at the foot of a
+       page: a collapsed one is shared with the row after the break. */
+    table {
+      font-variant-numeric: normal;
+      inline-size: 100%;
+      table-layout: fixed;
+      border-collapse: separate;
+      border-spacing: 0;
+    }
+
+    .run-sheet-print-time {
+      inline-size: 26mm;
+    }
+
+    .run-sheet-print-who {
+      inline-size: 27%;
+    }
+
+    /* The day is in the table's head, so each page the table runs to names it. */
+    thead {
+      break-inside: avoid;
     }
 
     h2 {
       margin: 0;
       font-size: 14pt;
-    }
-
-    /* Aligned digits are for the times: they space out a sentence's commas. */
-    table {
-      font-variant-numeric: normal;
-      inline-size: 100%;
-      margin-block-start: 0.375rem;
-      table-layout: fixed;
-      border-collapse: collapse;
+      break-after: avoid;
     }
 
     th {
-      padding: 0 0 3pt;
+      padding: 1.5mm 0 3pt;
       border-block-end: 1.5pt solid #000;
       font-size: 9pt;
       font-weight: 600;
       text-align: start;
 
-      &:first-child {
-        inline-size: 26mm;
-      }
-
       &:nth-child(2) {
-        padding-inline-start: calc(5mm + 3.5mm);
-      }
-
-      &:last-child {
-        inline-size: 27%;
+        padding-inline-start: var(--words-start);
       }
     }
 
@@ -1779,8 +1789,9 @@ body > [data-print-sheet] {
       break-inside: avoid;
     }
 
-    td {
-      padding-block: 5pt;
+    /* A row draws the rule under it alone; the head's is over the first. */
+    tbody td {
+      padding-block: var(--row-pad);
       border-block-end: 0.5pt solid #000;
       vertical-align: baseline;
       overflow-wrap: anywhere;
@@ -1788,36 +1799,36 @@ body > [data-print-sheet] {
       &:first-child {
         font-variant-numeric: tabular-nums;
       }
-    }
 
-    td:nth-child(2) {
-      position: relative;
-      padding-inline: calc(5mm + 3.5mm) 5mm;
+      &:nth-child(2) {
+        position: relative;
+        padding-inline: var(--words-start) 5mm;
+      }
 
       > svg {
         position: absolute;
-        inset-inline-start: 3mm;
-        inset-block-start: calc(5pt + 1.5pt);
-        inline-size: 11pt;
-        block-size: 11pt;
+        inset-inline-start: var(--mark-start);
+        /* The middle of the title's first line. */
+        inset-block-start: calc(
+          var(--row-pad) + (var(--leading) * var(--title-size) - var(--mark-size)) / 2
+        );
+        inline-size: var(--mark-size);
+        block-size: var(--mark-size);
       }
     }
 
-    [data-kind="event"] > td {
-      padding-block: 7pt;
-      border-block: 1.5pt solid #000;
+    [data-kind="event"] {
+      --title-size: 13pt;
+      --row-pad: 7pt;
+    }
 
-      .run-sheet-print-title {
-        font-size: 13pt;
-      }
-
-      > svg {
-        inset-block-start: calc(7pt + 3.25pt);
-      }
+    [data-kind="event"] > td,
+    [data-before-event] > td {
+      border-block-end-width: 1.5pt;
     }
 
     .run-sheet-print-title {
-      font-size: 11pt;
+      font-size: var(--title-size);
       font-weight: 600;
     }
 
@@ -1870,5 +1881,6 @@ body > [data-print-sheet] {
     color: #000;
     font-size: 8pt;
     text-align: right;
+    white-space: nowrap;
   }
 }

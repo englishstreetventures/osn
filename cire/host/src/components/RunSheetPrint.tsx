@@ -112,10 +112,19 @@ function DayTable(props: { day: Day; eventNames: ReadonlyMap<string, string>; na
   const mixed = () => props.day.zones.length > 1;
   return (
     <section>
-      <h2>{props.day.heading}</h2>
-      <Show when={zoneLine(props.day)}>{(line) => <p>{line()}</p>}</Show>
       <table>
+        <colgroup>
+          <col class="run-sheet-print-time" />
+          <col />
+          <col class="run-sheet-print-who" />
+        </colgroup>
         <thead>
+          <tr>
+            <td colspan={3}>
+              <h2>{props.day.heading}</h2>
+              <Show when={zoneLine(props.day)}>{(line) => <p>{line()}</p>}</Show>
+            </td>
+          </tr>
           <tr>
             <th scope="col">Time</th>
             <th scope="col">What</th>
@@ -124,10 +133,11 @@ function DayTable(props: { day: Day; eventNames: ReadonlyMap<string, string>; na
         </thead>
         <tbody>
           <For each={props.day.rows}>
-            {(row) => (
+            {(row, index) => (
               <tr
                 data-print-row={row.item.id}
                 data-kind={row.item.kind}
+                data-before-event={props.day.rows[index() + 1]?.item.kind === "event" || undefined}
                 data-done={(row.item.kind === "task" && row.item.status === "done") || undefined}
               >
                 <td>
@@ -180,7 +190,7 @@ function EventCell(props: { event: RunSheetEventItem }) {
   );
   return (
     <td colspan={2}>
-      <svg aria-hidden="true" viewBox="0 0 12 12" fill="currentColor">
+      <svg role="img" aria-label="Event" viewBox="0 0 12 12" fill="currentColor">
         <path d="M6 0.5 11.5 6 6 11.5 0.5 6Z" />
       </svg>
       <p class="run-sheet-print-title">{props.event.name}</p>
@@ -208,7 +218,14 @@ function TaskCells(props: { task: RunSheetTaskItem; linked: string | null; nameO
   return (
     <>
       <td>
-        <svg aria-hidden="true" viewBox="0 0 12 12" fill="none" stroke="currentColor">
+        <svg
+          role={done() ? undefined : "img"}
+          aria-label={done() ? undefined : "To do"}
+          aria-hidden={done() ? "true" : undefined}
+          viewBox="0 0 12 12"
+          fill="none"
+          stroke="currentColor"
+        >
           <rect x="0.75" y="0.75" width="10.5" height="10.5" rx="1" />
           <Show when={done()}>
             <path d="m3 6.25 2.25 2.25L9.25 3.75" stroke-width="1.75" />

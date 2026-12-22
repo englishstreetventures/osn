@@ -323,12 +323,16 @@ and why, is `cire/host/DESIGN.md` §7; where they sit in the layout is
   snapshot: later changes are not on it." Both times are on the clock every timed
   row shares, or the browser's when rows are on several. The foot of every page
   names the wedding, the time it was read, a partial page as one, and the page
-  number, through the `@page` margin boxes a browser may leave out.
+  number, through the `@page` margin boxes a browser may leave out. A day's date
+  and its zone line are in its table's head, which a browser repeats on every page
+  the day runs to; Safari does not repeat it.
 - **What it leaves out or words differently.** Nobody is "You", since a page is
   handed on: the reader is named like anyone else. "Coming up" is left out. An
   open task nobody holds says "Nobody yet", and holders with no name are counted
   as they are in the file ("a co-host", "2 co-hosts"). A done task keeps its slot,
-  its box ticked.
+  its box ticked, and says "Done"; one nobody held says nothing under Who. The
+  mark on an event is named "Event" and the box on an open task "To do", which a
+  tagged PDF carries as each picture's alternative text.
 - **Download run sheet CSV** saves [[#`GET /run-sheet.csv`]] through
   `CsvExportButton`, the one kind of its files that is not an owner's alone.
 
@@ -474,7 +478,8 @@ titles and notes are sensitive).
 - `cire/host/tests/components/RunSheetView.print.dom.test.tsx` and
   `RunSheetView.print.browser.test.tsx` — what the page says for each role, scope
   and state, when it is drawn and taken away, and the page in print media:
-  the portal hidden, black on white in both themes, inside A4 and Letter.
+  the portal hidden, black on white in both themes, inside A4's and Letter's
+  margins, an event's rules whole.
 - `cire/host/tests/components/RunSheetView.browser.test.tsx` and
   `RunTimeEditor.browser.test.tsx` — painted in Chromium at 390 and 1280px in
   both ramps: markers on the thread, the holders' column, a run of show inside
