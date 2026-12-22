@@ -696,9 +696,7 @@ export default function ModuleSidebar(props: {
     writeRailCollapsed(next);
   };
 
-  const slideEnded = (event: TransitionEvent & { currentTarget: HTMLElement }) => {
-    if (event.target === event.currentTarget) setSliding(false);
-  };
+  const slideEnded = () => setSliding(false);
 
   const offerUpgrade = (offer: UpgradeOffer, opener: HTMLElement | undefined) => {
     upgradeOpener = opener;

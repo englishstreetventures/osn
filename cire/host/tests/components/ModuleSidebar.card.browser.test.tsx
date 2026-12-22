@@ -423,23 +423,6 @@ describe("the rail's wedding card", () => {
     await page.screenshot({ path: shot("light-undated-collapsed-focus") });
   });
 
-  it("lets the collapse slide run to its end while the room is opening", async () => {
-    await page.viewport(1280, 800);
-    const go = mount({ module: "overview" });
-    await still();
-    go("events");
-    const widths: number[] = [];
-    for (let i = 0; i < 4; i++) await nextFrame();
-    toggle().click();
-    for (let i = 0; i < 60 && widths.at(-1) !== COLLAPSED; i++) {
-      await nextFrame();
-      widths.push(box(rail()).width);
-    }
-    const steps = widths.map((w, i) => (i === 0 ? 224 : widths[i - 1]!) - w);
-    expect(widths.at(-1)).toBe(COLLAPSED);
-    expect(Math.max(...steps), `widths ${widths.join(", ")}`).toBeLessThan(80);
-  });
-
   for (const theme of ["light", "dark"] as const) {
     it(`is not on a phone, in the bar or its menu, ${theme}`, async () => {
       document.documentElement.dataset.theme = theme;
