@@ -104,6 +104,7 @@ describe("VendorsView", () => {
     expect(screen.getByRole("heading", { name: "Researching" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Booked" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Contacted" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/\$/)).not.toBeInTheDocument();
   });
 
   it("tags each vendor with its category's name, in sentence case", async () => {
@@ -404,11 +405,14 @@ describe("VendorsView", () => {
     });
 
     it("goes to sign in when the session ends while it checks the currency", async () => {
-      const answerSettings = holdSettings();
+      vi.useFakeTimers({ toFake: ["Date", "Temporal"], now: Date.now() + 2 * 60_000 });
+      answerWith(
+        Object.assign(new Error("boom"), {
+          toString: () => "(FiberFailure) AuthExpiredError: session gone",
+        }),
+      );
       fireEvent.input(await open("AUD"), { target: { value: "500" } });
       add();
-      await screen.findByRole("button", { name: "Adding…" });
-      answerSettings(new Response(null, { status: 401 }));
       await waitFor(() => expect(redirectToLogin).toHaveBeenCalled());
       await screen.findByRole("button", { name: "Add vendor" });
       expect(added()).toEqual([]);
@@ -424,10 +428,29 @@ describe("VendorsView", () => {
       fireEvent.click(button);
       answerSettings(new Response(JSON.stringify({ wedding: settings("AUD") })));
       expect(await screen.findByText("Band")).toBeInTheDocument();
-      expect(added()).toEqual([50_000]);
       expect(screen.getByRole("button", { name: "Add vendor" })).not.toHaveAttribute(
         "aria-disabled",
       );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(added()).toEqual([50_000]);
+    });
+
+    it("empties every field and takes back its refusal once the vendor is added", async () => {
+      setFreshSettings("wed_1", settings("JPY"));
+      answerWith("JPY");
+      const quote = await open("JPY");
+      const contact = screen.getByLabelText("Contact");
+      fireEvent.input(contact, { target: { value: "Jo" } });
+      fireEvent.input(quote, { target: { value: "0.4" } });
+      add();
+      expect(await screen.findByText(/are not allowed/)).toBeInTheDocument();
+      fireEvent.input(quote, { target: { value: "400" } });
+      add();
+      expect(await screen.findByText("Band")).toBeInTheDocument();
+      expect(screen.queryByText(/are not allowed/)).not.toBeInTheDocument();
+      expect(screen.getByLabelText("Vendor name")).toHaveValue("");
+      expect(contact).toHaveValue("");
+      expect(quote).toHaveValue(null);
     });
 
     it("sends no quote when it cannot check an old currency, and keeps the fields", async () => {

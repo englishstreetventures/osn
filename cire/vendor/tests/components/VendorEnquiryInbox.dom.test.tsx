@@ -50,6 +50,7 @@ describe("VendorEnquiryInbox", () => {
     renderInbox();
     await waitFor(() => expect(screen.getByText("Alex & Sam")).toBeInTheDocument());
     expect(screen.getByText("Florals")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Alex & Sam/ })).not.toHaveTextContent("$");
   });
 
   it("calls onOpen with the enquiry when a row is clicked", async () => {

@@ -34,6 +34,7 @@ describe("parseMinor", () => {
 
   it("reads an amount written with an exponent", () => {
     expect(parseMinor("1e21", "JPY")).toBe(1e21);
+    expect(parseMinor("1e21", "AUD")).toBe(1e23);
     expect(parseMinor("1e-9", "AUD")).toBeNull();
   });
 });

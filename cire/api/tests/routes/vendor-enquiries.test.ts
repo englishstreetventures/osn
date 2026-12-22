@@ -672,6 +672,17 @@ describe("POST /api/vendor/enquiries/:id/messages (reply)", () => {
     expect(fakeZap.messagesByChat.get("chat_seeded") ?? []).toEqual([]);
   });
 
+  it("is 404 for a cross-tenant enquiry", async () => {
+    const { app, db } = buildApp();
+    const foreign = seedProvisionedEnquiry(db, {
+      directoryVendorId: DV_OTHER,
+      weddingId: OTHER_WEDDING_ID,
+      enquiryId: "enq_foreign",
+    });
+    const path = `/api/vendor/enquiries/${foreign.enquiryId}/messages`;
+    expect((await req(app, "POST", path, VENDOR, { message: "Hello" })).status).toBe(404);
+  });
+
   it("is 429 once the per-user write limit is exceeded", async () => {
     const { app, db } = buildApp({
       enquiryLimiter: createRateLimiter({ maxRequests: 1, windowMs: 60_000 }),

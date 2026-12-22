@@ -175,6 +175,18 @@ describe("EnquiryInbox", () => {
     expect(screen.queryByRole("button", { name: /load more/i })).not.toBeInTheDocument();
   });
 
+  it("prints no figure for an enquiry with no quote", () => {
+    render(() => (
+      <EnquiryInbox
+        items={[item({ quotedMinor: null })]}
+        canEdit={true}
+        currency="AUD"
+        onOpen={() => {}}
+      />
+    ));
+    expect(screen.getByRole("button")).not.toHaveTextContent("$");
+  });
+
   it("prints no figure until the currency is known", () => {
     render(() => (
       <EnquiryInbox items={[item()]} canEdit={true} currency={null} onOpen={() => {}} />

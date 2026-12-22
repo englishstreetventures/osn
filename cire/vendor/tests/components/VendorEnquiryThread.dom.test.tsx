@@ -666,6 +666,8 @@ describe("VendorEnquiryThread", () => {
     fireEvent.click(screen.getByRole("button", { name: /send quote/i }));
 
     await waitFor(() => expect(mockToastError).toHaveBeenCalled());
+    expect(await screen.findByRole("button", { name: "Send quote" })).toBeEnabled();
+    expect(screen.getByLabelText(/quote amount/i)).toHaveValue(15);
   });
 
   it("shows an error state when message fetch fails", async () => {
