@@ -11,6 +11,7 @@ import { Select } from "@shared/ui/ui/select";
 import { createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
+import { createDeleteRefusal } from "../lib/delete-refusal";
 import { hideVendor, showVendor } from "../lib/deleted-vendors";
 import { markDirectoryListingLeft } from "../lib/directory-store";
 import { peekCachedEnquiries } from "../lib/enquiries-store";
@@ -75,8 +76,9 @@ interface VendorsViewProps {
 
 export default function VendorsView(props: VendorsViewProps) {
   const { authFetch } = useAuth();
-  const vendors = vendorsAccessor(props.weddingId);
+  const vendors = createMemo(vendorsAccessor(props.weddingId));
   const [error, setError] = createSignal<string | null>(null);
+  const refuseDelete = createDeleteRefusal(setError);
 
   const quoteFor = (stored: number | null) =>
     createQuoteEntry({
@@ -262,7 +264,10 @@ export default function VendorsView(props: VendorsViewProps) {
           } catch (err) {
             if (isAuthExpired(err)) return redirectToLogin();
             showVendor(v.id);
-            refuse("Couldn't delete that vendor.");
+            refuseDelete(
+              "Couldn't delete that vendor.",
+              `Couldn't delete “${v.name}”. It is back in My vendors.`,
+            );
             void reload();
           }
         },
@@ -332,7 +337,6 @@ export default function VendorsView(props: VendorsViewProps) {
       <Show when={props.canEdit}>
         <form onSubmit={addVendor} class={FIELD_BAR_CLASS}>
           <VendorFields
-            size="form"
             words={newWords()}
             onType={(change) => setNewWords((now) => ({ ...now, ...change }))}
             quote={newQuote}

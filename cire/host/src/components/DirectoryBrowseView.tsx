@@ -23,6 +23,7 @@ import {
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import {
+  beginDirectoryRead,
   type BrowseListing,
   type EventAvailability,
   freshDirectoryPage,
@@ -150,6 +151,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
     const seq = ++pageSeq;
     const firstUnfiltered = currentOffset === 0 && !category() && !q() && !location();
     const url = buildUrl(currentOffset);
+    const landed = beginDirectoryRead(props.weddingId);
     setLoading(true);
     setError(null);
     try {
@@ -161,6 +163,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
       if (!res.ok) throw new Error(`browse ${res.status}`);
       const body = (await res.json()) as { listings: BrowseListing[]; total: number };
       if (seq !== pageSeq) return;
+      landed(body.listings);
       const data = { listings: withAdded(body.listings), total: body.total };
       if (append) {
         setListings((prev) => [...prev, ...data.listings]);

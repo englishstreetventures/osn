@@ -23,6 +23,7 @@ import { createEffect, createMemo, createSignal, For, onSettled, Show } from "so
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { TIMEFRAME_BUCKETS, type TimeframeBucket } from "../lib/checklist-buckets";
+import { createDeleteRefusal } from "../lib/delete-refusal";
 import { ensureEventsLoaded, type EventRow, eventsAccessor } from "../lib/events-store";
 import { FIELD_BAR_CLASS } from "../lib/form-field";
 import { createHolderWrites, readerFirst } from "../lib/holder-writes";
@@ -98,6 +99,7 @@ export default function ChecklistView(props: ChecklistViewProps) {
   const { authFetch } = useAuth();
   const tasks = tasksAccessor(props.weddingId);
   const [error, setError] = createSignal<string | null>(null);
+  const refuseDelete = createDeleteRefusal(setError);
   const [newTitle, setNewTitle] = createSignal("");
   const [newBucket, setNewBucket] = createSignal<TimeframeBucket>(TIMEFRAME_BUCKETS[0]!.key);
   const [newDue, setNewDue] = createSignal("");
@@ -369,8 +371,10 @@ export default function ChecklistView(props: ChecklistViewProps) {
           } catch (err) {
             done();
             if (isAuthExpired(err)) return redirectToLogin();
-            haptic("reject");
-            setError("Couldn't delete that task.");
+            refuseDelete(
+              "Couldn't delete that task.",
+              `Couldn't delete “${task.title}”. It is back on the checklist.`,
+            );
             void reload();
           } finally {
             done();

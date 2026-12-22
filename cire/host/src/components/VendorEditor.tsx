@@ -46,7 +46,7 @@ export default function VendorEditor(props: VendorEditorProps) {
       onClose={props.onClose}
     >
       <VendorFields
-        size="form-compact"
+        compact
         words={props.edit.words()}
         onType={props.edit.type}
         quote={props.edit.quote}

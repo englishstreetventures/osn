@@ -222,4 +222,15 @@ describe("deleting a vendor", () => {
     expect(await screen.findByText("Couldn't delete that vendor.")).toBeInTheDocument();
     expect(await screen.findByText("Bower")).toBeInTheDocument();
   });
+
+  it("says so in a toast when the server refuses after My vendors has been left", async () => {
+    refuse = true;
+    press("Bower");
+    cleanup();
+    toast.dismiss(toasts()[0]!.id);
+    await waitFor(() =>
+      expect(messages()).toContain("Couldn't delete “Bower”. It is back in My vendors."),
+    );
+    expect(listed()).toEqual(["a", "b"]);
+  });
 });

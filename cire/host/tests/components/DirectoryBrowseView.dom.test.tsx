@@ -13,7 +13,11 @@ const { haptic } = vi.hoisted(() => ({ haptic: vi.fn() }));
 vi.mock("../../src/lib/touch-feedback", () => ({ haptic }));
 
 import DirectoryBrowseView from "../../src/components/DirectoryBrowseView";
-import { __resetDirectoryCache, freshDirectoryPage } from "../../src/lib/directory-store";
+import {
+  __resetDirectoryCache,
+  freshDirectoryPage,
+  markDirectoryListingLeft,
+} from "../../src/lib/directory-store";
 import { __resetEventsCache, invalidateEvents } from "../../src/lib/events-store";
 import { invalidateVendors, upsertCachedVendor } from "../../src/lib/vendors-store";
 import { chipLook } from "../test-support/chip-look";
@@ -107,6 +111,33 @@ describe("DirectoryBrowseView", () => {
     expect(screen.getByLabelText("Already added to this wedding")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /add to wedding/i })).toBeNull();
     expect(authFetch).not.toHaveBeenCalled();
+  });
+
+  it("believes a read made after the listing's vendor was deleted", async () => {
+    markDirectoryListingLeft("w1", "LA");
+    markDirectoryListingLeft("w1", "LB");
+    authFetch.mockResolvedValueOnce(
+      json({
+        listings: [
+          listing({ inWedding: true }),
+          listing({ id: "LB", name: "Bloom Florals", inWedding: false }),
+        ],
+        total: 2,
+      }),
+    );
+    render(() => <DirectoryBrowseView weddingId="w1" canEdit={true} />);
+    expect(await screen.findByLabelText("Already added to this wedding")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /add to wedding/i })).toHaveLength(1);
+  });
+
+  it("does not believe a read that was out when the listing's vendor was deleted", async () => {
+    let answer: (res: Response) => void = () => {};
+    authFetch.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    render(() => <DirectoryBrowseView weddingId="w1" canEdit={true} />);
+    markDirectoryListingLeft("w1", "LA");
+    answer(json({ listings: [listing({ inWedding: true })], total: 1 }));
+    expect(await screen.findByRole("button", { name: /add to wedding/i })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Already added to this wedding")).toBeNull();
   });
 
   it("caches the unfiltered page, not a category read that lands after the filters were cleared", async () => {

@@ -49,6 +49,8 @@ interface Pending {
 
 const pending = new Map<string, Pending>();
 
+const sending = new Set<Promise<void>>();
+
 const [returning, setReturning] = createSharedSignal<ReadonlySet<string>>(new Set());
 
 /**
@@ -89,7 +91,8 @@ function take(entry: Pending): boolean {
 
 function settle(entry: Pending, keepalive: boolean): void {
   if (!take(entry)) return;
-  void entry.row.commit({ keepalive });
+  const sent = Promise.resolve(entry.row.commit({ keepalive })).finally(() => sending.delete(sent));
+  sending.add(sent);
 }
 
 const toastElement = (id: string) =>
@@ -116,6 +119,22 @@ function flush(): void {
     settle(entry, true);
     toast.remove(entry.toastId);
   }
+}
+
+/**
+ * Send every delete still waiting on its toast, and wait until each one on its
+ * way has been answered, for `atMostMs` at the longest. A delete sent after the
+ * session has ended is refused, so a sign-out calls this first.
+ */
+export async function settlePendingDeletes(atMostMs: number): Promise<void> {
+  flush();
+  if (sending.size === 0) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const longEnough = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, atMostMs);
+  });
+  await Promise.race([Promise.allSettled(sending), longEnough]);
+  clearTimeout(timer);
 }
 
 /**

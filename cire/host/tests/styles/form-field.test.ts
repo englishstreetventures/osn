@@ -42,8 +42,6 @@ function fields(): Array<{ file: string; at: string; tag: string }> {
 
 const FILTER_PARTS = ["components/FilterField.tsx:<Select"];
 
-const SIZED_BY_CALLER = "components/VendorFields.tsx";
-
 const FILTERS = [
   { file: "components/SeatingView.tsx", marker: "setEventId(" },
   { file: "components/SeatingView.tsx", marker: "openPlan(" },
@@ -63,13 +61,9 @@ describe("Input and Select", () => {
     const controls = all.filter((f) => /^<(Input|Select)\b/.test(f.tag));
     const without = controls.filter(
       (f) =>
-        !/\bsize=(?:"form(?:-compact)?"|\{props\.compact \? "form-compact" : "form"\})/.test(f.tag) &&
-        !(f.file === SIZED_BY_CALLER && f.tag.includes("size={props.size}")),
+        !/\bsize=(?:"form(?:-compact)?"|\{props\.compact \? "form-compact" : "form"\})/.test(f.tag),
     );
     expect(without.map((f) => `${f.file}:${f.tag.match(/^<\w+/)![0]}`)).toEqual(FILTER_PARTS);
-    expect(readFileSync(join(SRC, SIZED_BY_CALLER), "utf8")).toContain(
-      '  size: "form" | "form-compact";',
-    );
     expect(without.every((f) => /\bsize="sm"/.test(f.tag))).toBe(true);
     const filters = all.filter((f) => /^<Filter(Search|Select)\b/.test(f.tag));
     const named = filters.map((f) => {

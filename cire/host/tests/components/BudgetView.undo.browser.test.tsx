@@ -220,4 +220,20 @@ describe("deleting a budget line", () => {
     await waitFor(() => expect(redirectToLogin).toHaveBeenCalledTimes(1));
     expect(screen.queryByText("Couldn't delete that item.")).toBeNull();
   });
+
+  it("says so in a toast when the server refuses after the screen has been left", async () => {
+    mount();
+    await screen.findByText("Ceremony hire");
+    refuse.add("b");
+
+    await deleteLine("Ceremony hire");
+    cleanup();
+    toast.dismiss(toasts()[0]!.id);
+
+    await waitFor(() =>
+      expect(toasts().map((t) => t.message)).toContain(
+        "Couldn't delete “Ceremony hire”. It is back in the budget.",
+      ),
+    );
+  });
 });

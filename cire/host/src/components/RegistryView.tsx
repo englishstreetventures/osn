@@ -32,6 +32,7 @@ import {
 } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
+import { createDeleteRefusal } from "../lib/delete-refusal";
 import { FIELD_BAR_CLASS, ROW_FORM_CLASS } from "../lib/form-field";
 import { createLinkPreviews, isHttpsUrl } from "../lib/link-preview";
 import {
@@ -255,6 +256,7 @@ export default function RegistryView(props: RegistryViewProps) {
   const { authFetch } = useAuth();
   const snapshot = registryAccessor(props.weddingId);
   const [error, setError] = createSignal<string | null>(null);
+  const refuseDelete = createDeleteRefusal(setError);
   const [loadingMore, setLoadingMore] = createSignal(false);
 
   const [newKind, setNewKind] = createSignal<NewItemKind>("product");
@@ -611,8 +613,10 @@ export default function RegistryView(props: RegistryViewProps) {
             drop();
           } catch (err) {
             if (isAuthExpired(err)) return redirectToLogin();
-            haptic("reject");
-            setError("Couldn't remove that gift.");
+            refuseDelete(
+              "Couldn't remove that gift.",
+              `Couldn't remove “${item.title}”. It is back on the gift list.`,
+            );
             void reload();
           }
         },

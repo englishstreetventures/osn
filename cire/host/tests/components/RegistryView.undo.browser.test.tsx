@@ -245,4 +245,20 @@ describe("removing a gift", () => {
     await waitFor(() => expect(redirectToLogin).toHaveBeenCalledTimes(1));
     expect(screen.queryByText("Couldn't remove that gift.")).toBeNull();
   });
+
+  it("says so in a toast when the server refuses after the screen has been left", async () => {
+    mount();
+    await screen.findByText("Wine fridge");
+    refuse.add("b");
+
+    await removeGift("Wine fridge");
+    cleanup();
+    toast.dismiss(toasts()[0]!.id);
+
+    await waitFor(() =>
+      expect(toasts().map((t) => t.message)).toContain(
+        "Couldn't remove “Wine fridge”. It is back on the gift list.",
+      ),
+    );
+  });
 });

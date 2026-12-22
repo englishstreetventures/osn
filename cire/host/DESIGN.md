@@ -514,10 +514,11 @@ heights, chosen by what the field does (the owner's choice):
   inline editor — so the 14px corner leaves a straight side. That is
   every field in a form or a modal, the guest editor's household name and cells,
   the budget's add form, money cells, payment form and price per head, the
-  registry's add form and inline editor, a vendor's and a task's edit form, a co-host's handle, role and run-sheet
-  scope, a vendor's status and listing email, the event drawer, the run-time
-  popover and the colour picker's hex value. The compact box is the guest
-  editor's household name and cells, the registry's inline editor, the
+  registry's add form and inline editor, a vendor's and a task's edit form, a
+  co-host's handle, role and run-sheet scope, a vendor's status and listing
+  email, the event drawer, the run-time popover and the colour picker's hex
+  value. The compact box is the guest editor's household name and cells, the
+  registry's inline editor, a vendor's and a task's edit form, the
   budget's payment fields and price per head, the colour's hex value, a
   co-host's role and run-sheet scope selects, a vendor's status select and the
   registry picture's shop link. `@shared/ui`'s `ProfileHandleInput` hands its
@@ -1309,8 +1310,8 @@ the row at once. A drag that catches a settling row picks it up where it is.
 into its slot).
 
 **A one-click delete can be taken back.** A task's, a budget line's, a gift's
-or a vendor's ✕ takes the row off at once, since it holds live controls, and raises a
-`@shared/toast` toast that offers Undo for five seconds (`lib/undo-delete.ts`,
+or a vendor's ✕ takes the row off at once, since it holds live controls, and
+raises a `@shared/toast` toast that offers Undo for five seconds (`lib/undo-delete.ts`,
 the owner's choice of a toast over an in-place strip, englishstreetventures/osn#2164).
 The toast's own clock is the window, so it pauses while the pointer or focus
 is on the toast. A ✕ pressed from the keyboard or by a screen reader moves
@@ -2559,10 +2560,10 @@ own box:
   Opening leaves the focus on the control that opened it, so no phone keyboard
   jumps up. Save and Cancel hand the focus back to that control.
 - **It stays open while the save is out**: the fields are held, and Save says
-  "Saving…". The gift editor closes first and undoes on a refusal. This one
+  "Saving…". The gift editor closes first, so a refused save loses what was typed. This one
   waits, because a quote is checked against the wedding's currency before it is
-  sent and a refusal must not lose what was typed. A refusal is a `Notice` inside the
-  form, above Save.
+  sent and a refusal must not lose what was typed. A refusal is a `Notice`
+  inside the form, above Save.
 - **Only what changed is sent**, counted from the row as it stood when the form
   opened, and Save with nothing changed closes it. A field nobody touched cannot
   put an old value back over a co-host's.
@@ -2578,6 +2579,8 @@ own box:
   already read: "Deleted “Bower & Bloom” and its enquiry". Otherwise the portal
   cannot tell, and says so: "Deleted “Bower & Bloom”. Any enquiry with them goes
   too." The enquiry leaves the inbox with the row, and Undo brings back both.
+  A refused delete says so above the list, or, once My vendors has been left, in
+  a toast that names the vendor and says it is back.
 
 `row-editor.browser.test.tsx` holds the forms inside their row at 320, 390,
 768, 1024 and 1280px in both ramps, a task with nothing filled in to one line

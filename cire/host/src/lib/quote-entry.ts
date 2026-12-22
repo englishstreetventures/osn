@@ -14,8 +14,8 @@ export interface QuoteEntry {
   text: Accessor<string>;
   type: (text: string) => void;
   /**
-   * The quote in minor units, checked against the wedding's currency as cire-api
-   * holds it. A quote nobody changed is given back as it is stored, unchecked.
+   * The quote in minor units, checked against the wedding's currency as settings
+   * at most a minute old have it ({@link refreshSettings}). A quote nobody changed is given back as it is stored, unchecked.
    */
   read: (next: "add the vendor" | "save") => Promise<QuoteRead>;
 }

@@ -16,8 +16,8 @@ interface VendorFieldsProps {
   quote: QuoteEntry;
   /** The wedding's currency, `null` until it is read: the quote waits for it. */
   currency: string | null;
-  /** `form` in the add bar, `form-compact` in a row. */
-  size: "form" | "form-compact";
+  /** In a row: the compact box. */
+  compact?: boolean;
   /** A save is out: nothing can be typed. */
   held?: boolean;
   /** The email the vendor was stored with, let through whatever it is. */
@@ -33,7 +33,7 @@ export default function VendorFields(props: VendorFieldsProps) {
       <Field label="Vendor name" class="min-w-48 flex-1">
         {(field) => (
           <Input
-            size={props.size}
+            size={props.compact ? "form-compact" : "form"}
             {...field}
             readonly={props.held}
             value={props.words.name}
@@ -45,7 +45,7 @@ export default function VendorFields(props: VendorFieldsProps) {
       <Field label="Category" class="grow sm:grow-0">
         {(field) => (
           <Select
-            size={props.size}
+            size={props.compact ? "form-compact" : "form"}
             {...field}
             disabled={props.held}
             value={props.words.category}
@@ -59,7 +59,7 @@ export default function VendorFields(props: VendorFieldsProps) {
       <Field label={optionalLabel("Contact")} class="min-w-36 flex-1">
         {(field) => (
           <Input
-            size={props.size}
+            size={props.compact ? "form-compact" : "form"}
             {...field}
             readonly={props.held}
             value={props.words.contactName}
@@ -71,7 +71,7 @@ export default function VendorFields(props: VendorFieldsProps) {
       <Field label={optionalLabel("Email")} class="min-w-48 flex-1">
         {(field) => (
           <Input
-            size={props.size}
+            size={props.compact ? "form-compact" : "form"}
             {...field}
             type="email"
             data-stored={props.storedEmail}
@@ -85,7 +85,7 @@ export default function VendorFields(props: VendorFieldsProps) {
       <Field label={optionalLabel("Phone")} class="min-w-36 flex-1">
         {(field) => (
           <Input
-            size={props.size}
+            size={props.compact ? "form-compact" : "form"}
             {...field}
             type="tel"
             readonly={props.held}
@@ -100,7 +100,7 @@ export default function VendorFields(props: VendorFieldsProps) {
       >
         {(field) => (
           <Input
-            size={props.size}
+            size={props.compact ? "form-compact" : "form"}
             {...field}
             type="number"
             min="0"
@@ -115,7 +115,7 @@ export default function VendorFields(props: VendorFieldsProps) {
       <Field label={optionalLabel("Notes")} class="min-w-56 grow basis-96">
         {(field) => (
           <Textarea
-            size={props.size}
+            size={props.compact ? "form-compact" : "form"}
             {...field}
             rows={2}
             readonly={props.held}

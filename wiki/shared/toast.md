@@ -90,7 +90,11 @@ A ✕ pressed with no pointer — a click whose `detail` is 0, from Enter, Space
 a screen reader — moves focus to the toast's Undo, found by its
 `data-toast-id`: the container sits at the end of the page, past every row, and
 focus inside pauses the clock, so a keyboard user reaches Undo and keeps it. A
-page left with one up sends its delete on `pagehide`, with `keepalive`. Undo
+page left with one up sends its delete on `pagehide`, with `keepalive`. Signing
+out sends it first and waits for the answer, three seconds at the longest, since
+a delete sent after the session has ended is refused (`settlePendingDeletes`,
+called by `signOutToLogin`). A refused delete says so on its own screen, or in a
+toast when that screen has been left (`cire/host/src/lib/delete-refusal.ts`). Undo
 puts the same row back, since nothing has left the server, hands focus to the
 restored row's ✕, and raises a second toast so the restore is announced in a
 live region of its own. A toast holding a live Undo leaves at once: the
@@ -329,10 +333,12 @@ Unit: mock `@shared/toast`. Two shared factories exist —
 `pulse/web/tests/helpers/toast.ts` — see `[[testing-patterns]]`. The host's
 factory answers an empty `toasts()`, so an undo toast there has no life and
 its delete is sent at once; the window itself is held against the real store
-by `cire/host/tests/lib/undo-delete.browser.test.tsx` and the three
-`*.undo.browser.test.tsx` suites in `cire/host/tests/components/`, and against
-the real API by the `cire-checklist-starter` E2E flow, which takes one task
-back, lets one toast run out and leaves the page with a third delete up.
+by `cire/host/tests/lib/undo-delete.browser.test.tsx` and, in
+`cire/host/tests/components/`, the three `*.undo.browser.test.tsx` suites and,
+for a vendor, `VendorsView.undo.dom.test.tsx` and `row-editor.browser.test.tsx`.
+Two E2E flows hold it against the real API: `cire-checklist-starter` takes one
+task back, lets one toast run out and leaves the page with a third delete up,
+and `cire-registry-money` takes one vendor back and lets another go.
 
 The same browser file holds the rule that hover and focus cannot touch a
 leaving toast's clock, in one pass: with fake timers, it presses an Undo that

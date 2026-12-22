@@ -1,3 +1,5 @@
+import { untrack } from "solid-js";
+
 import { createSharedSignal } from "./shared-signal";
 import { CACHE_MAX_AGE_MS, createWeddingCache } from "./wedding-cache";
 
@@ -62,7 +64,7 @@ export function freshDirectoryPage(weddingId: string): DirectoryPage | null {
 export const setFreshDirectoryPage = (weddingId: string, page: DirectoryPage) =>
   cache.setFresh(weddingId, page);
 
-const [left, setLeft] = createSharedSignal<ReadonlySet<string>>(new Set());
+const [left, setLeft] = createSharedSignal<ReadonlyMap<string, symbol>>(new Map());
 const placeOf = (weddingId: string, listingId: string) => `${weddingId}:${listingId}`;
 
 /**
@@ -75,7 +77,7 @@ export const hasLeftWedding = (weddingId: string, listingId: string): boolean =>
 /** The wedding now has this listing's vendor. */
 export function markDirectoryListingAdded(weddingId: string, listingId: string): void {
   setLeft((places) => {
-    const rest = new Set(places);
+    const rest = new Map(places);
     rest.delete(placeOf(weddingId, listingId));
     return rest;
   });
@@ -94,14 +96,31 @@ export const invalidateDirectoryPage = (weddingId: string) => cache.invalidate(w
 
 /** A vendor left the wedding, and with it its listing, when it has one. */
 export function markDirectoryListingLeft(weddingId: string, listingId: string | null): void {
-  if (listingId) setLeft((places) => new Set(places).add(placeOf(weddingId, listingId)));
+  if (listingId) setLeft((places) => new Map(places).set(placeOf(weddingId, listingId), Symbol()));
   invalidateDirectoryPage(weddingId);
 }
+
+/**
+ * A directory read is going out. Call what this returns with the listings it
+ * brings: a read made after a vendor left knows of it, and of a co-host who has
+ * added the listing again since, so it is believed. One that was out when the
+ * vendor left is not.
+ */
+export function beginDirectoryRead(weddingId: string): (listings: BrowseListing[]) => void {
+  const before = untrack(left);
+  return (listings) => {
+    const brought = new Set(listings.map(({ id }) => placeOf(weddingId, id)));
+    const known = ([place, mark]: [string, symbol]) =>
+      brought.has(place) && before.get(place) === mark;
+    setLeft((places) => new Map([...places].filter((entry) => !known(entry))));
+  };
+}
+
 /** A directory read was refused: the cached page is not drawn again. */
 export const refuseDirectoryPage = (weddingId: string) => cache.refuse(weddingId);
 export const dropDirectoryPage = (weddingId: string) => cache.drop(weddingId);
 /** Test-only. */
 export const __resetDirectoryCache = () => {
-  setLeft(new Set<string>());
+  setLeft(new Map<string, symbol>());
   cache.reset();
 };

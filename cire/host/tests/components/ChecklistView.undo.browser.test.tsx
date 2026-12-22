@@ -379,4 +379,20 @@ describe("the undo stack, pictured", () => {
       });
     }
   }
+
+  it("says so in a toast when the server refuses after the screen has been left", async () => {
+    mount();
+    await screen.findByText("Send the invitations");
+    refuse.add("b");
+
+    await deleteTask("Send the invitations");
+    cleanup();
+    toast.dismiss(toasts()[0]!.id);
+
+    await waitFor(() =>
+      expect(toasts().map((t) => t.message)).toContain(
+        "Couldn't delete “Send the invitations”. It is back on the checklist.",
+      ),
+    );
+  });
 });

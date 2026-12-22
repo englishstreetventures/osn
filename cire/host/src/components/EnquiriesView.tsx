@@ -2,7 +2,7 @@ import Loading from "@cire/ui/loading";
 import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
 import { Notice } from "@shared/ui/ui/notice";
-import { createEffect, createSignal, onSettled, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, onSettled, Show } from "solid-js";
 
 import { isAuthExpired, redirectToLogin } from "../lib/api";
 import {
@@ -44,7 +44,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
     );
   });
 
-  const read = enquiriesAccessor(props.weddingId);
+  const read = createMemo(enquiriesAccessor(props.weddingId));
   const enquiries = () => read() ?? [];
 
   const hasMore = () => enquiriesNextCursor(props.weddingId)() !== null;

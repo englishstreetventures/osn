@@ -1,5 +1,6 @@
 import { CIRE_API_URL } from "./osn";
 import { forgetRemoval } from "./removal-storage";
+import { settlePendingDeletes } from "./undo-delete";
 
 export const apiUrl = (path: string) => `${CIRE_API_URL}${path}`;
 
@@ -63,16 +64,21 @@ export function redirectToLogin(): void {
 
 let signingOut = false;
 
+const DELETE_WAIT_MS = 3000;
+
 /**
  * Sign out, then the login page with nothing to resume, so the next person to
  * sign in on this device does not land on the last one's page. Signing out
  * clears the session before the request returns, which sets off the app's
  * own expired-session redirect; while a sign-out runs, that redirect carries
- * nothing either.
+ * nothing either. A delete still waiting on its undo toast goes first, while
+ * the session it needs is there, and is waited for {@link DELETE_WAIT_MS} at
+ * the longest.
  */
 export async function signOutToLogin(logout: () => Promise<void>): Promise<void> {
   signingOut = true;
   forgetRemoval();
+  await settlePendingDeletes(DELETE_WAIT_MS);
   try {
     await logout();
   } finally {
