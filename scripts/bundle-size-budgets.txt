@@ -231,7 +231,10 @@ cire/invites   worker  246400   # measured 246363
 # main at 80a92ef66, measured 636207 B on this machine. The threshold is the measured total.
 # cire/host is then raised by 9 B for the upgrade dialog's price, set in the working face with tabular numerals
 # (englishstreetventures/osn#2938, 2026-12-22). The threshold is the measured total.
-cire/host      static  640151   # measured 640151
+# cire/host is then raised by 18391 B for vendor availability (englishstreetventures/osn#476, 2026-12-22): the
+# calendar an opened directory listing draws, in a lazy chunk of its own on UI SDK's calendar, with the frame that
+# closes to a shorter answer, and the event lines on each vendor card. The threshold is the measured total.
+cire/host      static  658542   # measured 658542
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
@@ -268,7 +271,11 @@ cire/host      static  640151   # measured 640151
 # cire/vendor is then raised by 3537 B for the brand's monogram and lettering (englishstreetventures/osn#2938,
 # 2026-12-22): two outlined SVGs in the top bar's code where a star and a word were. No dependency added. Its base,
 # main at 80a92ef66, measured 194104 B on this machine. The threshold is the measured total.
-cire/vendor    static  197641   # measured 197641
+# cire/vendor is then raised by 20536 B for vendor availability (englishstreetventures/osn#476, 2026-12-22): the
+# Availability view with UI SDK's calendar and @shared/ui's Fieldset, in a lazy chunk of its own, and in the dashboard
+# the organisation's shared calendar read, the words a save answers with, and the Listing view's prompt. The threshold
+# is the measured total.
+cire/vendor    static  218177   # measured 218177
 # cire/landing is raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
 # (@solidjs/signals, @solidjs/web, solid-js), +23492 B on main's 48227. No headroom: the threshold is the
 # measured total.

@@ -488,6 +488,13 @@ CREATE TABLE IF NOT EXISTS directory_vendor_categories (
   category TEXT NOT NULL,
   PRIMARY KEY (directory_vendor_id, category)
 );
+CREATE TABLE IF NOT EXISTS vendor_availability (
+  directory_vendor_id TEXT NOT NULL REFERENCES directory_vendors(id) ON DELETE CASCADE,
+  date TEXT NOT NULL,
+  status TEXT NOT NULL,
+  PRIMARY KEY (directory_vendor_id, date),
+  CONSTRAINT vendor_availability_status_ck CHECK (status in ('available','tentative','booked','blocked'))
+);
 CREATE TABLE IF NOT EXISTS vendors (
   id TEXT PRIMARY KEY,
   wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,
@@ -2054,6 +2061,7 @@ function seedE2eOrganiser(db: TestDb): void {
   seedE2ePayoutAccounts(db, now);
   seedE2eEnquiries(db, now);
   seedE2eVendorBilling(db, now);
+  seedE2eVendorAvailability(db, now);
   seedE2eEnvelope(db, now);
   seedE2eLegacyEvent(db, now);
   seedE2eCreationBound(db, now);
@@ -2382,6 +2390,78 @@ function seedE2eVendorBilling(db: TestDb, now: Date): void {
     .run();
   db.insert(schema.directoryVendorCategories)
     .values({ directoryVendorId: "dir_e2e_billing_lumen", category: "photography" })
+    .run();
+}
+
+function seedE2eVendorAvailability(db: TestDb, now: Date): void {
+  const weddings = [
+    { id: "wed_e2e_availability", slug: "two-day-wedding", name: "Two Day Wedding" },
+    {
+      id: "wed_e2e_availability_undated",
+      slug: "no-events-yet-wedding",
+      name: "No Events Yet Wedding",
+    },
+  ];
+  for (const wedding of weddings) {
+    db.insert(schema.weddings)
+      .values({
+        id: wedding.id,
+        slug: wedding.slug,
+        displayName: wedding.name,
+        tier: "crimson",
+        tierSource: "comp",
+        tierGrantedBy: "script:e2e-seed",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    seatDevOwner(db, wedding.id, `whost_${wedding.id}_owner`, now);
+  }
+  const events = [
+    {
+      id: "evt_e2e_availability_ceremony",
+      name: "Garden Ceremony",
+      start: "2027-03-06T08:00:00",
+      end: "2027-03-06T10:00:00",
+    },
+    {
+      id: "evt_e2e_availability_lunch",
+      name: "Long Lunch",
+      start: "2027-04-10T12:00:00",
+      end: "2027-04-10T16:00:00",
+    },
+  ];
+  for (const [index, event] of events.entries()) {
+    const offset = index === 0 ? "+11:00" : "+10:00";
+    db.insert(schema.events)
+      .values({
+        id: event.id,
+        weddingId: "wed_e2e_availability",
+        slug: event.id,
+        name: event.name,
+        startAt: `${event.start}${offset}`,
+        endAt: `${event.end}${offset}`,
+        timezone: "Australia/Sydney",
+        sortOrder: index,
+      })
+      .run();
+  }
+  db.insert(schema.directoryVendors)
+    .values({
+      id: "dir_e2e_bower_marquees",
+      ownerOrgId: "org_dev_bootstrap",
+      claimedByProfileId: DEV_OWNER_PROFILE_ID,
+      name: "Bower Marquees",
+      description: "Clear-roofed marquees for gardens and paddocks.",
+      email: "bower@e2e.test",
+      locationText: "Bowral",
+      listed: "live",
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run();
+  db.insert(schema.directoryVendorCategories)
+    .values({ directoryVendorId: "dir_e2e_bower_marquees", category: "venue" })
     .run();
 }
 

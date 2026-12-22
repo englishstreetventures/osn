@@ -24,6 +24,10 @@ function getFormatters(timezone: string) {
   return entry;
 }
 
+/** "Sun, 14 Feb 2027" for a plain `YYYY-MM-DD` day, whatever zone the reader is in. */
+export const formatDay = (day: string): string =>
+  getFormatters("UTC").dateFmt.format(new Date(`${day}T00:00:00Z`));
+
 function wallClock(value: string): string {
   const { date, time } = splitIso(value);
   if (date.length === 0) return value;

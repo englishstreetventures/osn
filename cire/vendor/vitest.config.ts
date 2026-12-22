@@ -31,6 +31,8 @@ export default defineConfig({
           name: "unit-dom",
           environment: "happy-dom",
           include: ["tests/**/*.dom.test.{ts,tsx}"],
+          // WARNING: left to Node, UI SDK's plain modules load a second Solid, and a part cannot find its root's context.
+          server: { deps: { inline: [/@ui-sdk/] } },
           exclude: ["**/node_modules/**", "**/dist/**", "**/*.browser.test.{ts,tsx}"],
           setupFiles: ["../../shared/test-config/no-jest-dom.ts"],
         },

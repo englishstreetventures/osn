@@ -6,7 +6,7 @@ related:
   - "[[cire-invite-builder]]"
   - "[[monorepo-structure]]"
   - "[[cire-guest-event-editor]]"
-last-reviewed: 2026-12-17
+last-reviewed: 2026-12-22
 ---
 # Platform Plan — from digital invite to wedding management platform
 
@@ -196,7 +196,7 @@ vendor_enquiries:      id, wedding_id FK↘, directory_vendor_id FK, status ('se
 - **Vendor identity = OSN accounts**, same `osnAuth()` verification cire already does for organisers — a third principal class (guest cookie / organiser JWT / vendor JWT is just an organiser JWT + `directory_vendors.owner_osn_profile_id` authz). No new auth system. OSN **orgs** may later model a vendor business with staff; opaque-id + `osn-bridge` ARC pattern as always, no cross-DB FKs.
 - **Directory sourcing**: start curated (hand-seeded local listings; an admin import path), open self-serve claim/creation once moderation exists. External APIs (Google Places) only as a **live search overlay** for gaps — Places ToS forbids storing results, so it can never seed `directory_vendors` (§9).
 - **Location search on D1** (no geospatial extension): index `lat`/`lng`, prefilter by bounding box computed from the wedding's canonical point + radius, order by haversine in SQL, `LIMIT` page. Fine for directory scale on the Free tier; revisit with a geohash column if listing count makes box scans hot.
-- **"Available on your date"**: join `vendor_availability` on `weddings.wedding_date` in the search query; unknown ≠ unavailable (badge, not filter-out, by default).
+- **Availability is built**, per event and not per wedding date: [[cire-vendors#Availability]]. Unknown ≠ unavailable, so it marks a listing and never filters one out.
 
 ## 6. Phase 3 — pricing estimates
 

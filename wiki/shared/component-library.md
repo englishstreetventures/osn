@@ -45,7 +45,7 @@ product layer, and which one a component belongs in is decided by
 | -------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
 | `@shared/ui`   | `shared/ui/src/ui/`, `shared/ui/src/lib/` | The primitives — `Button`, `Card`, `Modal`, `Field`, `Table`, `Input`, `Select`, the rest — plus `clsx()`                                                                       | `@ui-sdk/solid`, `@ui-sdk/core`, `clsx`, CVA                           |
 | `@osn/auth-ui` | `osn/auth-ui/src/`                        | The auth views — `SignIn`, `Register`, `AuthHeader` (the title row of the sign-in views and of every dialog, the host's own included), `DialogActions` (every dialog's footer), `PasskeysView`, `StepUpDialog`, `TotpView`, `SessionsView`, `RecoveryCodesView`, `ChangeEmailForm`, `CheckEmailView`, `ConfirmLinkPage`, the profile forms, `TurnstileWidget` | `@shared/ui`, `@osn/client`, `@shared/toast`, `@simplewebauthn/browser` |
-| `@cire/ui`     | `cire/ui/src/`                            | cire's house style — `Button`, `Card`, `Disclosure`, `Eyebrow`, `FileInput`, `Loading`, `MessageThread`, `Note`, `PersonAvatar`, `RequireAuth`, `SegmentedTabs`, `SessionOutage`, `SignInPanel`, `SignInCard`, `Skeleton`, `SkeletonOutline`, `Wordmark`, `DietaryPresets`, `DietaryPresetsPopover`, `Reveal` — and the guest-facing content both cire sites publish: the guest privacy notice (`guest-privacy-notice.astro`) and the consent registry it is built from, the footer (`site-footer.astro`) and the legal pages' document (`legal-layout.astro`) | `@shared/ui`, `@shared/design-tokens`, `@shared/legal`                  |
+| `@cire/ui`     | `cire/ui/src/`                            | cire's house style — `AvailabilityCalendar`, `AvailabilityMark`, `Button`, `Card`, `Disclosure`, `Eyebrow`, `FileInput`, `Loading`, `MessageThread`, `Note`, `PersonAvatar`, `RequireAuth`, `SegmentedTabs`, `SessionOutage`, `SignInPanel`, `SignInCard`, `Skeleton`, `SkeletonOutline`, `Wordmark`, `DietaryPresets`, `DietaryPresetsPopover`, `Reveal` — and the guest-facing content both cire sites publish: the guest privacy notice (`guest-privacy-notice.astro`) and the consent registry it is built from, the footer (`site-footer.astro`) and the legal pages' document (`legal-layout.astro`) | `@shared/ui`, `@shared/design-tokens`, `@shared/legal`, `@ui-sdk/solid` |
 
 [[osn-and-musubi]] §Where the UI packages landed is the canonical statement of
 _why_ the line falls there, and is not re-argued here. The short version is that
@@ -1275,11 +1275,11 @@ RSVP table ([[cire-rsvp-table]]) and household tables, in page mode.
 
 Each layer has its own specifier shape, and they do not agree on default versus
 named. `@shared/ui` exports a **named** binding per component. `@osn/auth-ui`
-exports a barrel _and_ a subpath per view. `@cire/ui` is mixed: its nineteen
-components — `button`, `card`, `dietary-presets`, `dietary-presets-popover`,
+exports a barrel _and_ a subpath per view. `@cire/ui` is mixed: its twenty-one
+components — `availability-calendar`, `availability-mark`, `button`, `card`, `dietary-presets`, `dietary-presets-popover`,
 `disclosure`, `eyebrow`, `file-input`, `loading`, `message-thread`, `note`, `person-avatar`, `require-auth`, `reveal`, `segmented-tabs`, `session-outage`, `sign-in-panel`, `skeleton`, `skeleton-outline`, `wordmark` — are **default** exports, while `sign-in-card-class`, `sign-in-press` and `avatar-trigger-class` are named,
 `card` carries named `cardClass` / `cardBoxClass` / `CardCta` / `CardCtaButton` beside its
-default, `message-thread` the `MessageThreadItem` and `MessageThreadReply` types, `eyebrow` a named `eyebrowClass`, `lib/glass` a named `GLASS_FILL`,
+default, `availability-mark` a named `AvailabilityDisc` and `AVAILABILITY_WORD`, `message-thread` the `MessageThreadItem` and `MessageThreadReply` types, `eyebrow` a named `eyebrowClass`, `lib/glass` a named `GLASS_FILL`,
 `sign-in-panel` the `SignInAuth` type, `skeleton` the `SkeletonStandIn` type, `skeleton-outline` the `SkeletonOutlineProps` type, `sign-in-press` `createSignInPress` and `SIGN_IN_PENDING_RESET_MS`, and
 `wordmark` a named `WordmarkPlaceholder`. `sign-in-card.astro`, `site-footer.astro` and `legal-layout.astro` are Astro components, imported by default. So a named `Button` import from `@cire/ui/button` resolves to nothing:
 
@@ -1297,7 +1297,7 @@ import CireButton from "@cire/ui/button";
 
 | Package                    | Role                                                                                        |
 | -------------------------- | ------------------------------------------------------------------------------------------- |
-| `@ui-sdk/solid`, `@ui-sdk/core` | Headless UI primitives (Dialog, DropdownMenu, Popover, Tooltip, Tabs); each app that renders one imports `@ui-sdk/core/layer.css` above Tailwind and excludes `@ui-sdk/core` from Vite's `optimizeDeps` |
+| `@ui-sdk/solid`, `@ui-sdk/core` | Headless UI primitives (Calendar, Dialog, DropdownMenu, Popover, Tooltip, Tabs); each app that renders one imports `@ui-sdk/core/layer.css` above Tailwind and excludes `@ui-sdk/core` from Vite's `optimizeDeps` |
 | `class-variance-authority` | Type-safe variant definitions for Button, Badge                                             |
 | `clsx`                     | Conditional class string joining                                                            |
 
@@ -2736,6 +2736,47 @@ glyphs, the hints, the untouched frame, hairlines and ground, the outline's
 size against the loaded markup's at two widths, that nothing inside takes
 focus or a click, and the pulse on the pieces alone. Stories:
 `tools/lab/src/stories/cire-ui/skeleton-outline.story.tsx`.
+
+### cire's `AvailabilityCalendar` — a vendor's days, marked or read
+
+`AvailabilityCalendar` (`cire/ui/src/availability-calendar.tsx`) is a month of
+a vendor's days on UI SDK's headless calendar. The vendor portal marks days on
+it and the host portal reads them in an opened listing; how it looks is
+`cire/host/DESIGN.md` §7, A vendor's days. `AvailabilityMark`
+(`availability-mark.tsx`) is one day's state, a disc with a glyph and its word,
+and exports the disc alone as `AvailabilityDisc`.
+
+- **The mark is its own file so a page can draw it without the calendar.** The
+  host's directory card imports the mark; both portals import the calendar from
+  a lazy chunk only.
+- **`paint` turns reading into marking.** Without it the days can be reached
+  and not pressed, `events` are ringed and named, and a legend shows. With it a
+  press reports the days it changes through `onChange`, and the caller draws
+  them by passing a new `days`; the component holds no marks.
+- **The weekday heading's rule lives in the component**, so no caller can get it
+  wrong: it marks only the shown month's days with no mark, never one that
+  holds another status, and clears the picked status once none is unmarked.
+  Its changes carry `from`, what each day showed; a press on one day carries
+  none. The caller passes on what it last read as saved, so the server can
+  leave alone a day marked since ([[cire-vendors#Availability]]).
+- **The headings take `quiet`'s colours through `buttonLook`**, and fade to 40%
+  when a press would do nothing. Without `paint` the weekdays are plain table
+  heads in small caps.
+- **`headingLevel` places the month in the page's outline**: `h3` by default,
+  `h4` in the host's opened listing, under its "Availability" `h3`.
+- **A day is a plain `YYYY-MM-DD` string.** Format one with `formatDate` from
+  `@ui-sdk/solid/date`, never through a local-time `Date`, which names the day
+  before for a reader west of UTC.
+- **`first` and `last` bound it.** A day outside them has no mark, cannot be
+  pressed or focused, and stops Previous and Next.
+- **The guest and marketing sites leave both files out of their Tailwind scan**
+  (`@source not` in each stylesheet), as they do the glass.
+
+A headless test of a page that draws it needs UI SDK transformed with the app
+rather than loaded by Node (`server.deps.inline`, set in the `unit-dom` project of
+`cire/ui`, `cire/vendor` and `cire/host`, and in `tools/lab/vitest.config.ts`):
+loaded by Node, its plain modules bring a second Solid and a part cannot find
+its root's context.
 
 ### cire's waves — the builder's narrow preview, opened by a wave
 

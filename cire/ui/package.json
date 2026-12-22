@@ -10,6 +10,8 @@
   },
   "type": "module",
   "exports": {
+    "./availability-calendar": "./src/availability-calendar.tsx",
+    "./availability-mark": "./src/availability-mark.tsx",
     "./avatar-trigger-class": "./src/avatar-trigger-class.ts",
     "./brand/lockup.svg": "./src/brand/lockup.svg",
     "./brand/monogram-small.svg": "./src/brand/monogram-small.svg",
@@ -62,6 +64,7 @@
     "@shared/legal": "workspace:*",
     "@shared/rp-auth": "workspace:*",
     "@shared/ui": "workspace:*",
+    "@ui-sdk/solid": "0.1.0-beta.25",
     "web-haptics": "0.0.6"
   },
   "devDependencies": {

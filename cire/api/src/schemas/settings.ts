@@ -5,7 +5,8 @@ import { MAX_DISPLAY_NAME } from "../lib/slug";
 
 const trimmed = (max: number) => Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(max));
 
-const CalendarDate = Schema.String.check(
+/** A real calendar day, `YYYY-MM-DD`. */
+export const CalendarDate = Schema.String.check(
   Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/),
   Schema.makeFilter((s) => {
     const t = Date.parse(`${s}T00:00:00Z`);

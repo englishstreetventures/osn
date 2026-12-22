@@ -20,12 +20,13 @@ import { reloadOnRestore } from "../lib/bfcache";
 import { takeBillingTrip } from "../lib/billing-trip";
 import { listEnquiries } from "../lib/enquiries-store";
 import { createEnquiryInbox } from "../lib/enquiry-inbox";
+import { createOrgAvailability } from "../lib/org-availability";
 import { createOrgBilling, isReturning, type Returning } from "../lib/org-billing";
 import { CIRE_API_URL } from "../lib/osn";
 import { initTheme } from "../lib/preferences";
 import { drainClaimedListing, listMyOrgs, type OrgSummary } from "../lib/vendor-store";
 import OrgPicker from "./OrgPicker";
-import OrgView, { loadBillingPanel, type OrgPane } from "./OrgView";
+import OrgView, { loadAvailabilityPanel, loadBillingPanel, type OrgPane } from "./OrgView";
 import TopBar from "./TopBar";
 import VendorEnquiryInbox from "./VendorEnquiryInbox";
 import type { VendorView } from "./ViewTabs";
@@ -44,17 +45,18 @@ interface OrgRoute {
 
 function hashOrgRoute(): OrgRoute | null {
   if (typeof window === "undefined") return null;
-  const m = window.location.hash.match(/^#\/orgs\/([^/]+)(\/billing)?$/);
+  const m = window.location.hash.match(/^#\/orgs\/([^/]+)(?:\/(availability|billing))?$/);
   if (!m) return null;
   try {
-    return { orgId: decodeURIComponent(m[1]!), pane: m[2] ? "billing" : "listing" };
+    const pane = m[2] === "availability" || m[2] === "billing" ? m[2] : "listing";
+    return { orgId: decodeURIComponent(m[1]!), pane };
   } catch {
     return null;
   }
 }
 
 const orgHash = (id: string, pane: OrgPane) =>
-  `#/orgs/${encodeURIComponent(id)}${pane === "billing" ? "/billing" : ""}`;
+  `#/orgs/${encodeURIComponent(id)}${pane === "listing" ? "" : `/${pane}`}`;
 
 function setOrgHash(id: string, pane: OrgPane = "listing") {
   if (typeof window === "undefined") return;
@@ -193,17 +195,24 @@ function Dashboard() {
   }
 
   const openOrgId = createMemo(() => selectedOrg()?.id ?? null);
-  const billingOrgId = createMemo(() => openOrgId() ?? restoring());
+  const readOrgId = createMemo(() => openOrgId() ?? restoring());
   const orgBilling = createMemo(() => {
-    const id = billingOrgId();
+    const id = readOrgId();
     if (id === null) return null;
     const back = billingReturn?.orgId === id ? billingReturn.how : null;
     billingReturn = null;
     return createOrgBilling(authFetch, id, back);
   });
 
-  createEffect(billingOrgId, (id) => {
-    if (id !== null) void loadBillingPanel();
+  const orgAvailability = createMemo(() => {
+    const id = readOrgId();
+    return id === null ? null : createOrgAvailability(authFetch, id);
+  });
+
+  createEffect(readOrgId, (id) => {
+    if (id === null) return;
+    void loadAvailabilityPanel();
+    void loadBillingPanel();
   });
 
   if (start) void findOrg(start.orgId);
@@ -282,6 +291,7 @@ function Dashboard() {
                           org={o()}
                           pane={pane()}
                           billing={orgBilling()!}
+                          availability={orgAvailability()!}
                           onPane={goPane}
                           onBack={clearSelection}
                         />
