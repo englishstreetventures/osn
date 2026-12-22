@@ -8,10 +8,14 @@ export interface ReplyUsage {
   readonly output: number;
 }
 
-/** A finished message whose text is `text`. A null `usage` leaves the field out. */
+/**
+ * A finished message whose text is `text`, after a thinking block unless
+ * `thinking` is false. A null `usage` leaves the field out.
+ */
 export interface AnswerReply {
   readonly kind: "answer";
   readonly text: string;
+  readonly thinking?: false;
   readonly usage: ReplyUsage | null;
 }
 
@@ -95,13 +99,14 @@ const textBlock = (text: string) => ({ type: "text", text, citations: null });
 function messageOf(reply: AnswerReply | StoppedReply | RefusalReply) {
   const refusal = reply.kind === "refusal";
   const text = refusal ? reply.partial : reply.text;
+  const thought = reply.kind === "answer" && reply.thinking === false ? [] : [THINKING];
   const message = {
     id: "msg_local_ai",
     type: "message",
     role: "assistant",
     model: "claude-haiku-5-5",
     container: null,
-    content: text === undefined ? [] : [THINKING, textBlock(text)],
+    content: text === undefined ? [] : [...thought, textBlock(text)],
     diagnostics: null,
     stop_reason:
       reply.kind === "answer" ? "end_turn" : reply.kind === "refusal" ? "refusal" : reply.reason,

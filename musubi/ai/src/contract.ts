@@ -207,5 +207,8 @@ export type SpanName =
 /** An attribute a span may carry, spelt as it is here. None holds an id. */
 export type SpanAttribute = "product" | "feature" | "model" | "outcome";
 
+/** What a span's `outcome` may say: a hold left `open`, a call that came out `ok`, or why it did not. */
+export type SpanOutcome = "open" | "ok" | AiError;
+
 /** What every method answers when it cannot do its work. */
 export const UNAVAILABLE = { ok: false, error: "unavailable" } as const satisfies Refused;

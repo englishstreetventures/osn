@@ -29,6 +29,12 @@ export const DEFAULTS = {
   MUSUBI_AI_ANTHROPIC_KEY: TEST_KEY,
 } as const satisfies AiVariables;
 
+const SDK_ENVIRONMENT = {
+  ANTHROPIC_BASE_URL: "https://not-anthropic.invalid",
+  ANTHROPIC_CUSTOM_HEADERS: "x-local-ai-environment: set",
+  ANTHROPIC_LOG: "debug",
+};
+
 const MIGRATIONS = join(REPO_ROOT, "musubi/ai/migrations");
 
 const CALLER = `
@@ -91,6 +97,8 @@ export interface LocalAi {
   readonly cire: Entrypoint<CireAiCalls>;
   readonly account: Entrypoint<AiAccountCalls>;
   readonly provider: StandIn;
+  /** The status the Worker's own `fetch`, its default export, answers a request for `path`. */
+  fetchStatus(path: string): Promise<number>;
   /** The Worker's database. A restart replaces the handle, so read it from here each time. */
   readonly db: D1Handle;
   /** Everything the Worker has written to its output, restarts included. */
@@ -116,12 +124,14 @@ const toRequest = async (request: MiniflareRequest): Promise<Request> =>
     body: BODILESS.has(request.method) ? null : await request.arrayBuffer(),
   });
 
-const bindingsOf = (variables: AiVariables): Record<string, string> =>
-  Object.fromEntries(
+const bindingsOf = (variables: AiVariables) => ({
+  ...SDK_ENVIRONMENT,
+  ...Object.fromEntries(
     Object.entries({ ...DEFAULTS, ...variables }).filter(
       (entry): entry is [string, string] => typeof entry[1] === "string",
     ),
-  );
+  ),
+});
 
 async function migrate(db: D1Handle): Promise<void> {
   for (const file of listMigrations(MIGRATIONS)) {
@@ -135,7 +145,11 @@ async function migrate(db: D1Handle): Promise<void> {
  * Starts the Musubi AI Worker, the bundle the musubi stack deploys, in workerd
  * through Miniflare: a caller Worker with one binding to each entrypoint, the
  * Worker on a new D1 database, and its outbound fetch held to a stand-in for
- * Anthropic. `stop` removes the database, and so does a start that fails.
+ * Anthropic. The Worker's environment also holds what the Anthropic SDK reads
+ * when its client is not told otherwise, so a client that leaves out `baseURL`
+ * calls an address the stand-in refuses, and one that leaves out `logLevel`
+ * prints what it sends. The SDK adds the custom header whatever its client is
+ * told. `stop` removes the database, and so does a start that fails.
  */
 export async function startLocalAi(variables: AiVariables = {}): Promise<LocalAi> {
   const { modules } = await aiBundle();
@@ -151,11 +165,11 @@ export async function startLocalAi(variables: AiVariables = {}): Promise<LocalAi
       cf: false,
       d1Persist: join(state, "d1"),
       handleRuntimeStdio: (stdout: Readable, stderr: Readable) => {
-        const keep = (chunk: Buffer) => {
-          output += chunk.toString("utf8");
-        };
-        stdout.on("data", keep);
-        stderr.on("data", keep);
+        for (const stream of [stdout, stderr]) {
+          stream.setEncoding("utf8").on("data", (text: string) => {
+            output += text;
+          });
+        }
       },
       workers: [
         {
@@ -266,6 +280,10 @@ export async function startLocalAi(variables: AiVariables = {}): Promise<LocalAi
     cire: entrypoint<CireAiCalls>("CIRE"),
     account: entrypoint<AiAccountCalls>("ACCOUNT"),
     provider,
+    async fetchStatus(path) {
+      const worker = await live().miniflare.getWorker("ai");
+      return (await worker.fetch(new URL(path, "http://localhost").href)).status;
+    },
     get db() {
       return live().db;
     },
