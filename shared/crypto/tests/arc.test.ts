@@ -26,6 +26,9 @@ import {
   exportKeyToJwk,
   importKeyFromJwk,
   importPublicKeyFromJwk,
+  signingAlgorithmOf,
+  subtleSignAlgorithmOf,
+  thumbprintKid,
   ArcTokenError,
 } from "../src/jwk";
 import { createTestLayer } from "./helpers/db";
@@ -63,6 +66,57 @@ describe("exportKeyToJwk / importKeyFromJwk", () => {
     const badJwk = JSON.stringify({ kty: "EC", crv: "P-256" });
     await expect(importKeyFromJwk(badJwk)).rejects.toThrow("missing x or y");
   });
+
+  it("round-trips an ML-DSA-65 AKP key pair and thumbprint", async () => {
+    const { privateKey, publicKey } = await generateArcKeyPair("ML-DSA-65");
+    expect(signingAlgorithmOf(publicKey)).toBe("ML-DSA-65");
+    expect(subtleSignAlgorithmOf(privateKey)).toEqual({ name: "ML-DSA-65" });
+
+    const pubJwk = await exportKeyToJwk(publicKey);
+    const parsedPub = JSON.parse(pubJwk);
+    expect(parsedPub.kty).toBe("AKP");
+    expect(parsedPub.alg).toBe("ML-DSA-65");
+    expect(typeof parsedPub.pub).toBe("string");
+    expect(parsedPub.priv).toBeUndefined();
+
+    const importedPub = await importPublicKeyFromJwk(pubJwk);
+    expect(signingAlgorithmOf(importedPub)).toBe("ML-DSA-65");
+    expect(await thumbprintKid(importedPub)).toBe(await thumbprintKid(publicKey));
+
+    const privJwk = await exportKeyToJwk(privateKey);
+    const importedPriv = await importKeyFromJwk(privJwk);
+    expect(signingAlgorithmOf(importedPriv)).toBe("ML-DSA-65");
+  });
+
+  it("rejects malformed or disallowed AKP and mixed EC/AKP JWKs", async () => {
+    const { publicKey } = await generateArcKeyPair("ML-DSA-65");
+    const pubJwk = JSON.parse(await exportKeyToJwk(publicKey)) as Record<string, unknown>;
+
+    await expect(importPublicKeyFromJwk(pubJwk, { algorithms: ["ES256"] })).rejects.toThrow(
+      'algorithm "ML-DSA-65" is not allowed',
+    );
+    await expect(importPublicKeyFromJwk({ ...pubJwk, pub: "" })).rejects.toThrow(
+      "missing AKP pub material",
+    );
+    await expect(importPublicKeyFromJwk({ ...pubJwk, alg: "ML-DSA-99" })).rejects.toThrow(
+      "unsupported AKP alg",
+    );
+    await expect(importPublicKeyFromJwk({ ...pubJwk, crv: "P-256" })).rejects.toThrow(
+      "AKP key carries EC members",
+    );
+    await expect(
+      importPublicKeyFromJwk({
+        kty: "EC",
+        crv: "P-256",
+        x: "abc",
+        y: "def",
+        alg: "ML-DSA-65",
+      }),
+    ).rejects.toThrow("mismatched alg");
+    await expect(importKeyFromJwk(pubJwk, { algorithms: [] })).rejects.toThrow(
+      "Invalid algorithm allowlist",
+    );
+  });
 });
 
 describe("importPublicKeyFromJwk", () => {
@@ -83,6 +137,12 @@ describe("importPublicKeyFromJwk", () => {
   it("rejects a JWK carrying a priv parameter", async () => {
     const { publicKey } = await generateArcKeyPair();
     const jwk = { ...JSON.parse(await exportKeyToJwk(publicKey)), priv: "secret" };
+    await expect(importPublicKeyFromJwk(jwk)).rejects.toThrow("expected a public key");
+  });
+
+  it("rejects an ML-DSA private AKP JWK on public import", async () => {
+    const { privateKey } = await generateArcKeyPair("ML-DSA-65");
+    const jwk = await exportKeyToJwk(privateKey);
     await expect(importPublicKeyFromJwk(jwk)).rejects.toThrow("expected a public key");
   });
 });
@@ -264,6 +324,38 @@ describe("createArcToken / verifyArcToken", () => {
     const refused = verifyArcToken(token, publicKey, "osn-core", "graph:read", "");
     await expect(refused).rejects.toBeInstanceOf(ArcTokenError);
     await expect(refused).rejects.toThrow("ARC token verification needs an expected issuer");
+  });
+
+  it("fails closed on empty or unknown algorithm allowlists and cross-algorithm verification", async () => {
+    const mldsa = await generateArcKeyPair("ML-DSA-65");
+    const mldsaToken = await createArcToken(mldsa.privateKey, {
+      iss: "pulse-api",
+      aud: "osn-core",
+      scope: "graph:read",
+      kid: "pq-kid",
+    });
+
+    await expect(
+      verifyArcToken(mldsaToken, mldsa.publicKey, "osn-core", "graph:read", "pulse-api", {
+        algorithms: [],
+      }),
+    ).rejects.toThrow("valid algorithm allowlist");
+
+    await expect(
+      verifyArcToken(mldsaToken, publicKey, "osn-core", "graph:read", "pulse-api", {
+        algorithms: ["ES256", "ML-DSA-65"],
+      }),
+    ).rejects.toThrow("ARC token verification failed");
+
+    const ok = await verifyArcToken(
+      mldsaToken,
+      mldsa.publicKey,
+      "osn-core",
+      "graph:read",
+      "pulse-api",
+      { algorithms: ["ML-DSA-65"] },
+    );
+    expect(ok.iss).toBe("pulse-api");
   });
 });
 

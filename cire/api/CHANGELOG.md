@@ -1,5 +1,19 @@
 # @cire/api
 
+## 0.79.5
+
+### Patch Changes
+
+- Updated dependencies [d5258a4]
+  - @shared/crypto@0.20.0
+  - @shared/osn-auth-client@0.10.0
+
+## 0.79.4
+
+### Patch Changes
+
+- 7b60479: An owner who starts an upgrade from the run sheet or the seating plan comes back from Stripe to that module, not to Overview.
+
 ## 0.79.3
 
 ### Patch Changes

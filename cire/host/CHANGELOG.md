@@ -1,5 +1,38 @@
 # @cire/host
 
+## 0.69.2
+
+### Patch Changes
+
+- 9e24c6c: The guest-list and RSVP search boxes draw their clear "×" in the filter's secondary ink, turning to the body ink under the pointer.
+- 771bcbd: `@cire/ui` drops its `UsernameInput` and the `./username-input` export; use `ProfileHandleInput` from `@shared/ui/ui/profile-handle-input`. `@cire/host`'s add-host field renders `ProfileHandleInput`, which looks as before; its suggestion list now draws the portal menu's panel and eyebrow label, and the active suggestion takes the command palette's gold wash at the 6px corner, fading only under the pointer, with a 2px inset focus ring while the arrow keys move it or once the pointer leaves the list. The arrow keys scroll the active suggestion into view. `@shared/ui`'s `ProfileHandleInput` browser tests also check the ink fill's type floor, the claim face's type size and a press on either side of the box firing `onFocus` once each.
+- Updated dependencies [771bcbd]
+- Updated dependencies [9e24c6c]
+  - @cire/ui@0.8.0
+  - @shared/ui@0.31.1
+
+## 0.69.1
+
+### Patch Changes
+
+- Updated dependencies [8a3ddd1]
+  - @shared/ui@0.31.0
+  - @cire/ui@0.7.16
+
+## 0.69.0
+
+### Minor Changes
+
+- 7b60479: The module rail groups its rows under Planning and People heads, which collapse to a hairline, and ends on a footer with the wedding's plan, an owner's Upgrade to the next plan (underlined, as a link that ends a line of words is), and Settings. A locked row's card offers its upgrade to an owner alone. Its rows are in sentence case. On a window shorter than the rail, its groups scroll inside it under a fade and the footer stays in view. The phone's module menu shows the same groups, four tiles to a row.
+
+### Patch Changes
+
+- Updated dependencies [7b60479]
+- Updated dependencies [7b60479]
+  - @cire/ui@0.7.15
+  - @shared/design-tokens@0.13.0
+  - @shared/ui@0.30.0
+
 ## 0.68.1
 
 ### Patch Changes

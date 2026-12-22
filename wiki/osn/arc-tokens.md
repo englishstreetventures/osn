@@ -276,9 +276,10 @@ and each app fetches the one a token names:
    app's section as the reader pulls it, so a reader slower than two hours can
    get the later sections refused.
 4. `GET /.well-known/arc-jwks.json?kid=<kid>` answers the one key an app asks
-   for, as a JWK Set of one key or none; without `kid` the same path serves the
-   whole list. Neither may be cached (`cache-control: no-store`;
-   `osn/api/src/routes/arc-jwks.ts`).
+   for, as a JWK Set of one key or none (EC P-256 or RFC 9964 `AKP` ML-DSA
+   public JWK, never cached: `cache-control: no-store`;
+   `osn/api/src/routes/arc-jwks.ts`). Requests without `kid` are rejected with
+   `422` — there is no full-list endpoint.
    - **By kid.** osn-api first reads the ask (`readArcKeyAsk`,
      `@shared/crypto/arc-kid`): a uuid as `crypto.randomUUID` writes it, an
      expiry ahead of now by at most a key's life and five minutes, and at most
@@ -287,79 +288,47 @@ and each app fetches the one a token names:
      kid secret is answered from the isolate's memory
      (`osn/api/src/lib/outbound-key-memory.ts`): a key found is held a minute
      from when its read started, a key not found 30 seconds; at most 1,024
-     keys, about 1.4 KB each on V8, past which a key is answered from a read
-     and not held, and at most 128 absences in a map of their own, so ids a
-     holder of a kid secret MACs can never push a key out. Asks that arrive
-     while a read runs share it for five seconds, then start their own, so a
-     read whose request was cancelled holds nothing up. A key written a
-     moment ago is read on its first ask, so it is found at once: no token
-     names a kid before its row is written. The read is one seek down the
-     primary key's index for the row whose kid starts with the ask's
-     `<uuid>.<expiry>`, so it never depends on a MAC part. A kid osn-api
-     cannot verify (a made-up one, or one minted under a kid secret value this
-     isolate does not hold, during a rotation) is answered from memory when
-     its key is held; otherwise it is read under a budget of its own, 30 a
-     minute per app zone or address, which the native binding counts in each
-     Cloudflare location, and a key that read finds is held, an absence never.
-     A kid osn-api verifies has no budget in the app lane, and no ask calls
-     the coordination store, so while osn-api's isolates hold the secret value
-     a key was minted under, nothing a sender makes an app ask for can refuse
-     its asks for osn-api's real keys. During a rotation, a key minted under
-     the old value takes that budget on its first ask in each isolate each
-     minute, which a sender can spend through an app holding no secret: while
-     those keys are in use, a sender can have such asks refused for the rest
-     of a minute. A direct caller's asks also spend
-     its address's minute budget. Each answer is counted (`osn.arc.jwks.key_lookups`, by
-     `lane` and `result`: `memory`, `read`, `probe` or `refused`), and a full
+     keys, past which a key is answered from a read and not held, and at most
+     128 absences in a map of their own, so ids a holder of a kid secret MACs
+     can never push a key out. Asks that arrive while a read runs share it for
+     five seconds, then start their own, so a read whose request was cancelled
+     holds nothing up. A key written a moment ago is read on its first ask, so
+     it is found at once: no token names a kid before its row is written. The
+     read is one seek down the primary key's index for the row whose kid starts
+     with the ask's `<uuid>.<expiry>`, so it never depends on a MAC part. A kid
+     osn-api cannot verify (a made-up one, or one minted under a kid secret
+     value this isolate does not hold, during a rotation) is answered from
+     memory when its key is held; otherwise it is read under a budget of its
+     own, 30 a minute per app zone or address, which the native binding counts
+     in each Cloudflare location, and a key that read finds is held, an absence
+     never. A kid osn-api verifies has no budget in the app lane, and no ask
+     calls the coordination store, so while osn-api's isolates hold the secret
+     value a key was minted under, nothing a sender makes an app ask for can
+     refuse its asks for osn-api's real keys. During a rotation, a key minted
+     under the old value takes that budget on its first ask in each isolate
+     each minute, which a sender can spend through an app holding no secret:
+     while those keys are in use, a sender can have such asks refused for the
+     rest of a minute. A direct caller's asks also spend its address's minute
+     budget. Each answer is counted (`osn.arc.jwks.key_lookups`, by `lane` and
+     `result`: `memory`, `read`, `probe` or `refused`), each refusal is counted
+     (`osn.arc.jwks.refused`, by `lane` and `reason`) and logged once a minute
+     per lane (`osn.arc key list refused a caller over its budget`), and a full
      memory is logged once a minute (`osn.arc key memory is full; answering
-     without holding`).
-   - **The whole list.** The unexpired rows, read fresh on every request: a key
-     written a moment ago must be in the next answer, or an app asking for it
-     would refuse that `kid` for 30 seconds. osn-db reads its primary
-     (`readReplication: "disabled"`), so it is. It serves at most the newest
-     1,000 keys by expiry (`PUBLISHED_OUTBOUND_KEYS_BOUND`), so a key just
-     written is always among them. The set holds the keys written in the last
-     four hours: one for each isolate that started in that time, two for one
-     older than two hours. From 500 live keys the read logs
-     `osn.arc published outbound keys are nearing the read bound`, and past
-     1,000 `... passed the read bound; the oldest are left out`, each at most
-     once a minute per isolate. A key left out is refused by every app on the
-     code before key-by-id that has not cached it, until its isolate's next
-     call replaces it (step 3); calls signed in the thirty seconds a passing
-     check stands can still be refused. No published figure caps how many
-     isolates load can start: Cloudflare runs 348 cities
-     ([network](https://www.cloudflare.com/network/)), publishes no server
-     count per city, and runs a Worker on more than one server in a data
-     centre when the first is overloaded
-     ([sharding](https://blog.cloudflare.com/eliminating-cold-starts-2-shard-and-conquer/)).
-     On either warning, find why the set grew before raising the bound. Each
-     caller's address (an IPv6 one by its /64) may read the list 30 times a
-     minute, and every address shares one budget of 60 an hour; a configured
-     app's fetch, which Cloudflare sends from the address every Worker's
-     cross-zone subrequest shares, is budgeted under the app's zone (its
-     `CF-Worker` header) instead, 30 a minute and 60 an hour. The apps read
-     the list only while a release runs their code from before key-by-id, and
-     a person may read it by hand. A refused app fetches again 30 seconds
-     later, so it recovers when its window ends, at most an hour; meanwhile
-     some of osn-api's calls to it can be refused. Each refusal is counted
-     (`osn.arc.jwks.refused`, by `lane` and `reason`) and the first in each
-     minute per lane is logged (`osn.arc key list refused a caller over its
-     budget`) ([[rate-limiting]]).
+     without holding`) ([[rate-limiting]]).
 5. The app verifies with `verifyOsnArcToken` (`@shared/osn-auth-client/arc`,
-   Worker-safe): the token must claim `iss: "osn-api"`, ask for a scope the app
-   lets osn-api use, and, when the app holds a kid secret that can key a MAC,
-   carry a `kid` with a MAC that verifies under it and an expiry that has not
-   passed.
-   Only then does it ask osn-api for the key,
+   Worker-safe): the token's `alg` header must be in the configured algorithm
+   allowlist (default `["ES256"]`; supports `ML-DSA-44`, `ML-DSA-65`, and
+   `ML-DSA-87` via RFC 9964 `AKP` JWKs), it must claim `iss: "osn-api"`, ask
+   for a scope the app lets osn-api use, and, when the app holds a kid secret
+   that can key a MAC, carry a `kid` with a MAC that verifies under it and an
+   expiry that has not passed. Only then does it ask osn-api for the key,
    `<issuer>/.well-known/arc-jwks.json?kid=<ask>` below the issuer origin it
    already pins, and keep it four minutes, through the same bounded kid cache
    the app uses for access-token keys (`@shared/osn-auth-client/jwks-cache`).
-   A checked kid is looked up, cached and fetched once by the
-   `<uuid>.<expiry>` its verified MAC covers, never by a part the app did not
-   verify (below). An osn-api on the code before key-by-id ignores `kid` and
-   answers the whole list, from which the app takes the same key, so either
-   side may deploy first. Then jose checks the signature (ES256 only), `iss`,
-   `aud`, `exp` and `iat`, and the token's scope must hold the route's.
+   A checked kid is looked up, cached and fetched once by the `<uuid>.<expiry>`
+   its verified MAC covers, never by a part the app did not verify (below).
+   Then jose checks the signature under the allowlist, `iss`, `aud`, `exp` and
+   `iat`, and the token's scope must hold the route's.
 
 **The key id.** `<uuid>.<expiry>.<MAC>`. The MAC is the first 22 base64url
 characters of HMAC-SHA256 over the uuid and the expiry

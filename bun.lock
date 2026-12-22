@@ -22,7 +22,7 @@
     },
     "cire/api": {
       "name": "@cire/api",
-      "version": "0.79.2",
+      "version": "0.79.5",
       "dependencies": {
         "@cire/db": "workspace:*",
         "@cire/dietary": "workspace:*",
@@ -66,7 +66,7 @@
     },
     "cire/billing": {
       "name": "@cire/billing",
-      "version": "0.2.2",
+      "version": "0.2.3",
       "dependencies": {
         "@shared/billing": "workspace:*",
         "@shared/billing-worker": "workspace:*",
@@ -132,7 +132,7 @@
     },
     "cire/host": {
       "name": "@cire/host",
-      "version": "0.68.0",
+      "version": "0.69.1",
       "dependencies": {
         "@astrojs/solid-js": "8.0.0",
         "@cire/dietary": "workspace:*",
@@ -179,7 +179,7 @@
     },
     "cire/infra": {
       "name": "@cire/infra",
-      "version": "0.10.3",
+      "version": "0.10.4",
       "dependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.85",
         "@effect/platform-bun": "4.1.7",
@@ -206,7 +206,7 @@
     },
     "cire/invites": {
       "name": "@cire/invites",
-      "version": "0.39.5",
+      "version": "0.39.7",
       "dependencies": {
         "@astrojs/cloudflare": "14.4.9",
         "@astrojs/solid-js": "8.0.0",
@@ -247,7 +247,7 @@
     },
     "cire/landing": {
       "name": "@cire/landing",
-      "version": "0.3.16",
+      "version": "0.3.18",
       "dependencies": {
         "@astrojs/solid-js": "8.0.0",
         "@cire/dietary": "workspace:*",
@@ -284,7 +284,7 @@
     },
     "cire/ui": {
       "name": "@cire/ui",
-      "version": "0.7.14",
+      "version": "0.7.16",
       "dependencies": {
         "@cire/dietary": "workspace:*",
         "@shared/design-tokens": "workspace:*",
@@ -318,7 +318,7 @@
     },
     "cire/vendor": {
       "name": "@cire/vendor",
-      "version": "0.4.14",
+      "version": "0.4.16",
       "dependencies": {
         "@astrojs/solid-js": "8.0.0",
         "@cire/theme": "workspace:*",
@@ -374,7 +374,7 @@
     },
     "musubi/infra": {
       "name": "@musubi/infra",
-      "version": "0.12.8",
+      "version": "0.12.11",
       "dependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.85",
         "@effect/platform-bun": "4.1.7",
@@ -415,7 +415,7 @@
     },
     "musubi/social": {
       "name": "@musubi/social",
-      "version": "0.37.11",
+      "version": "0.37.14",
       "dependencies": {
         "@osn/auth-ui": "workspace:*",
         "@osn/client": "workspace:*",
@@ -448,7 +448,7 @@
     },
     "osn/api": {
       "name": "@osn/api",
-      "version": "3.66.12",
+      "version": "3.67.0",
       "dependencies": {
         "@elysia/cors": "2.0.0-rc.1",
         "@elysia/openapi": "2.0.0-rc.2",
@@ -485,7 +485,7 @@
     },
     "osn/auth-ui": {
       "name": "@osn/auth-ui",
-      "version": "7.8.12",
+      "version": "7.8.14",
       "dependencies": {
         "@osn/client": "workspace:*",
         "@shared/toast": "workspace:*",
@@ -529,7 +529,7 @@
     },
     "osn/db": {
       "name": "@osn/db",
-      "version": "0.34.6",
+      "version": "0.34.7",
       "dependencies": {
         "@shared/db-utils": "workspace:*",
         "drizzle-orm": "1.0.0-rc.6",
@@ -547,7 +547,7 @@
     },
     "pulse/api": {
       "name": "@pulse/api",
-      "version": "0.31.7",
+      "version": "0.31.9",
       "dependencies": {
         "@elysia/cors": "2.0.0-rc.1",
         "@elysia/eden": "2.0.0-rc.2",
@@ -598,7 +598,7 @@
     },
     "pulse/infra": {
       "name": "@pulse/infra",
-      "version": "0.2.10",
+      "version": "0.2.11",
       "dependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.85",
         "@effect/platform-bun": "4.1.7",
@@ -638,7 +638,7 @@
     },
     "pulse/web": {
       "name": "@pulse/web",
-      "version": "0.26.10",
+      "version": "0.26.14",
       "dependencies": {
         "@fontsource/geist-mono": "^5.3.1",
         "@fontsource/geist-sans": "^5.3.1",
@@ -674,7 +674,7 @@
     },
     "shared/billing": {
       "name": "@shared/billing",
-      "version": "0.6.2",
+      "version": "0.6.3",
       "dependencies": {
         "@shared/db-utils": "workspace:*",
         "@shared/observability": "workspace:*",
@@ -693,7 +693,7 @@
     },
     "shared/billing-worker": {
       "name": "@shared/billing-worker",
-      "version": "0.4.2",
+      "version": "0.4.3",
       "dependencies": {
         "@shared/billing": "workspace:*",
         "@shared/db-utils": "workspace:*",
@@ -732,7 +732,7 @@
     },
     "shared/crypto": {
       "name": "@shared/crypto",
-      "version": "0.19.1",
+      "version": "0.20.0",
       "dependencies": {
         "@osn/db": "workspace:*",
         "@shared/observability": "workspace:*",
@@ -764,7 +764,7 @@
     },
     "shared/design-tokens": {
       "name": "@shared/design-tokens",
-      "version": "0.12.7",
+      "version": "0.13.0",
       "dependencies": {
         "@shared/color": "workspace:*",
       },
@@ -786,7 +786,7 @@
     },
     "shared/email": {
       "name": "@shared/email",
-      "version": "0.27.3",
+      "version": "0.27.4",
       "dependencies": {
         "@shared/observability": "workspace:*",
         "@shared/temporal": "workspace:*",
@@ -812,7 +812,7 @@
     },
     "shared/infra": {
       "name": "@shared/infra",
-      "version": "0.20.2",
+      "version": "0.20.3",
       "dependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.85",
         "@effect/platform-bun": "4.1.7",
@@ -842,7 +842,7 @@
     },
     "shared/observability": {
       "name": "@shared/observability",
-      "version": "0.30.3",
+      "version": "0.30.4",
       "dependencies": {
         "@effect/opentelemetry": "4.1.7",
         "@opentelemetry/api": "^1.10.0",
@@ -877,7 +877,7 @@
     },
     "shared/osn-auth-client": {
       "name": "@shared/osn-auth-client",
-      "version": "0.9.4",
+      "version": "0.10.0",
       "dependencies": {
         "@shared/crypto": "workspace:*",
         "@shared/temporal": "workspace:*",
@@ -901,7 +901,7 @@
     },
     "shared/realtime": {
       "name": "@shared/realtime",
-      "version": "0.3.7",
+      "version": "0.3.8",
       "dependencies": {
         "@shared/observability": "workspace:*",
         "@shared/temporal": "workspace:*",
@@ -1012,7 +1012,7 @@
     },
     "shared/ui": {
       "name": "@shared/ui",
-      "version": "0.30.0",
+      "version": "0.31.0",
       "dependencies": {
         "@ui-sdk/core": "0.1.0-beta.25",
         "@ui-sdk/solid": "0.1.0-beta.25",
@@ -1043,7 +1043,7 @@
     },
     "tools/e2e": {
       "name": "@tools/e2e",
-      "version": "0.3.7",
+      "version": "0.3.9",
       "dependencies": {
         "@osn/db": "workspace:*",
         "@pulse/db": "workspace:*",
@@ -1060,7 +1060,7 @@
     },
     "tools/lab": {
       "name": "@tools/lab",
-      "version": "0.4.18",
+      "version": "0.4.22",
       "dependencies": {
         "@cire/ui": "workspace:*",
         "@osn/auth-ui": "workspace:*",
@@ -1087,7 +1087,7 @@
     },
     "tools/local-billing": {
       "name": "@tools/local-billing",
-      "version": "0.4.5",
+      "version": "0.4.6",
       "dependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.85",
         "@cire/billing": "workspace:*",
@@ -1114,7 +1114,7 @@
     },
     "tools/metrics": {
       "name": "@tools/metrics",
-      "version": "0.3.8",
+      "version": "0.3.9",
       "dependencies": {
         "@observablehq/plot": "^0.6.19",
         "@shared/ui": "workspace:*",
@@ -1186,7 +1186,7 @@
     },
     "zap/api": {
       "name": "@zap/api",
-      "version": "0.15.7",
+      "version": "0.16.0",
       "dependencies": {
         "@elysia/cors": "2.0.0-rc.1",
         "@shared/crypto": "workspace:*",
@@ -1233,7 +1233,7 @@
     },
     "zap/infra": {
       "name": "@zap/infra",
-      "version": "0.5.10",
+      "version": "0.5.11",
       "dependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.85",
         "@effect/platform-bun": "4.1.7",
@@ -2921,7 +2921,7 @@
 
     "parse-ms": ["parse-ms@4.0.0", "", {}, "sha512-TXfryirbmq34y8QBwgqCVLi+8oA3oWx2eAnSn62ITyEhEYaWRlVZ2DvMM9eZbMs/RfxPu/PK/aBLyGj4IrqMHw=="],
 
-    "parse5": ["parse5@8.0.1", "", { "dependencies": { "entities": "^8.0.0" } }, "sha512-z1e/HMG90obSGeidlli3hj7cbocou0/wa5HacvI3ASx34PecNjNQeaHNo5WIZpWofN9kgkqV1q5YvXe3F0FoPw=="],
+    "parse5": ["parse5@8.1.1", "", { "dependencies": { "entities": "^9.0.0" } }, "sha512-EcR/6WDcU7b2N3vQSxKALCk9lXGtUMQxXio008OEMBE0kavu/7JLfBEeFPzi43nMqVDSbEn3QCK+BMCc9zO//w=="],
 
     "path-key": ["path-key@4.0.0", "", {}, "sha512-haREypq7xkM7ErfgIyA0z+Bj4AGKlMSdlQE2jvJo6huWD1EdkKYV+G/T4nq0YEF2vgTT8kqMFKo1uHn950r4SQ=="],
 
@@ -3467,7 +3467,7 @@
 
     "ofetch/ufo": ["ufo@1.6.3", "", {}, "sha512-yDJTmhydvl5lJzBmy/hyOAA0d+aqCBuwl818haVdYCRrWV84o7YyeVm4QlVHStqNrrJSTb6jKuFAVqAFsr+K3Q=="],
 
-    "parse5/entities": ["entities@8.0.0", "", {}, "sha512-zwfzJecQ/Uej6tusMqwAqU/6KL2XaB2VZ2Jg54Je6ahNBGNH6Ek6g3jjNCF0fG9EWQKGZNddNjU5F1ZQn/sBnA=="],
+    "parse5/entities": ["entities@9.0.0", "", {}, "sha512-oJFNDJg3kTPwAD1cNn2+WmUq4wFoo09npc3Ydf1D7ED4smRiWrsKnaLxykrTWgyGEcusc87P5dxlAleol9kpkg=="],
 
     "rolldown/@oxc-project/types": ["@oxc-project/types@0.160.0", "", {}, "sha512-gw4k9syEmnckbOgw2A2FU1TBDdX9hfwV9jEn/uio65pguPzwWiXQS3OIJDMEhv9m06tj9XiEe6RoD0YA+LgreA=="],
 

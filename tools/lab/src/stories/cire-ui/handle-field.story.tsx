@@ -1,11 +1,11 @@
-import { UsernameInput } from "@cire/ui/username-input";
+import { ProfileHandleInput } from "@shared/ui/ui/profile-handle-input";
 import type { JSX } from "@solidjs/web";
 import { For } from "solid-js";
 
 import { Eyebrow } from "../design-system/chrome.tsx";
 import { type CireTheme, cireStyle } from "./cire-mapping.ts";
 
-export const meta = { title: "cire/ui/UsernameInput", layout: "padded" as const };
+export const meta = { title: "cire/ui/Handle field", layout: "padded" as const };
 
 const THEMES = ["dark", "light"] as const satisfies readonly CireTheme[];
 
@@ -40,7 +40,7 @@ function BothThemes(props: { children: (theme: CireTheme) => JSX.Element }) {
 export const Empty = () => (
   <BothThemes>
     {(theme) => (
-      <UsernameInput
+      <ProfileHandleInput
         size="form"
         placeholder="alice"
         autocomplete="off"
@@ -54,7 +54,7 @@ export const Empty = () => (
 export const Filled = () => (
   <BothThemes>
     {(theme) => (
-      <UsernameInput
+      <ProfileHandleInput
         size="form"
         placeholder="alice"
         value="flora212"
@@ -69,7 +69,7 @@ export const Filled = () => (
 export const Invalid = () => (
   <BothThemes>
     {(theme) => (
-      <UsernameInput
+      <ProfileHandleInput
         size="form"
         placeholder="alice"
         value="no-such-handle"
@@ -85,7 +85,7 @@ export const Invalid = () => (
 export const Disabled = () => (
   <BothThemes>
     {(theme) => (
-      <UsernameInput
+      <ProfileHandleInput
         size="form"
         placeholder="alice"
         value="flora212"

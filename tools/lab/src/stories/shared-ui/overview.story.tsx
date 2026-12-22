@@ -28,6 +28,7 @@ import { Notice, NoticeAction } from "@shared/ui/ui/notice";
 import { Orb } from "@shared/ui/ui/orb";
 import { OtpInput } from "@shared/ui/ui/otp-input";
 import { Popover, PopoverContent, PopoverTrigger } from "@shared/ui/ui/popover";
+import { ProfileHandleInput } from "@shared/ui/ui/profile-handle-input";
 import { RadioGroup, RadioGroupItem } from "@shared/ui/ui/radio-group";
 import { Select } from "@shared/ui/ui/select";
 import { Skeleton } from "@shared/ui/ui/skeleton";
@@ -144,6 +145,12 @@ export const Everything = () => {
           <RadioGroupItem value="friends" label="Friends" />
           <RadioGroupItem value="private" label="Private" />
         </RadioGroup>
+      </Entry>
+
+      <Entry name="ProfileHandleInput" from="@shared/ui/ui/profile-handle-input">
+        <div class="w-64">
+          <ProfileHandleInput aria-label="Handle" placeholder="alice" />
+        </div>
       </Entry>
 
       <Entry name="UsernameInput" from="@shared/ui/ui/username-input">

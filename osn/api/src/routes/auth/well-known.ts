@@ -1,6 +1,7 @@
 import { Elysia, t } from "elysia";
 
 import { metricAuthJwksServed } from "../../metrics";
+import { jwtAlgorithmOf } from "../../services/auth/helpers";
 import type { AuthRouteContext } from "./context";
 
 const openidConfiguration = t.Object({
@@ -28,6 +29,7 @@ const jwkSet = t.Object({
         crv: t.Optional(t.String()),
         x: t.Optional(t.String()),
         y: t.Optional(t.String()),
+        pub: t.Optional(t.String()),
         use: t.String(),
         alg: t.String(),
         kid: t.String(),
@@ -57,7 +59,7 @@ export function createWellKnownRoutes(ctx: AuthRouteContext) {
         grant_types_supported: ["authorization_code", "refresh_token"],
         scopes_supported: ["openid", "profile", "email"],
         subject_types_supported: ["pairwise"],
-        id_token_signing_alg_values_supported: ["ES256"],
+        id_token_signing_alg_values_supported: [jwtAlgorithmOf(authConfig.jwtPublicKey)],
         code_challenge_methods_supported: ["S256"],
         authorization_response_iss_parameter_supported: true,
         token_endpoint_auth_methods_supported: [

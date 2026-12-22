@@ -1,11 +1,15 @@
+import type { JSX } from "@solidjs/web";
 import { render, screen } from "@tools/solid-testing";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import type { ControlSize } from "../src/ui/control";
+import type { ControlFill, ControlSize } from "../src/ui/control";
 import { Input } from "../src/ui/input";
 import { Select } from "../src/ui/select";
 import { Textarea } from "../src/ui/textarea";
+import { cancelButton, cancelButtonPicture } from "./test-support/cancel-button";
+import { emulateMedia, movePointer, rootEasing, rootMs } from "./test-support/motion";
+import type { Picture } from "./test-support/painted";
 
 import "./test-support/tailwind.css";
 
@@ -458,4 +462,224 @@ describe("the select's chevron", () => {
       expect([r.theme, contrast(stroke, fill) >= 3]).toEqual([r.theme, true]);
     }
   });
+});
+
+describe("a search field's clear button", () => {
+  beforeEach(async () => {
+    await movePointer({ selector: page.elementLocator(document.body).selector, x: 0, y: 0 });
+  });
+
+  const NATIVE = { width: 10, height: 10 };
+
+  const RAMPS: { name: string; style: JSX.CSSProperties; ground: string }[] = [
+    { name: "light", style: { background: "#ffffff" }, ground: "#ffffff" },
+    {
+      name: "dark",
+      style: {
+        "--ui-ground": "#18181c",
+        "--ui-ink": "#f2f2f5",
+        "--ui-ink-secondary": "#b4b4c0",
+        "--ui-hairline-strong": "#8a8a96",
+        background: "#18181c",
+        color: "#f2f2f5",
+      },
+      ground: "#18181c",
+    },
+  ];
+
+  const FILLS: ControlFill[] = ["ground", "ink"];
+
+  function rgb(color: string): [number, number, number] {
+    return paint([color]);
+  }
+
+  function systemText(): string {
+    const probe = document.createElement("span");
+    probe.style.setProperty("forced-color-adjust", "none");
+    probe.style.color = "CanvasText";
+    document.body.append(probe);
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  }
+
+  function inkAt(shot: Picture, x: number, y: number, well: number[], mark: number[]): number {
+    const i = (y * shot.width + x) * 4;
+    const px = [shot.data[i]!, shot.data[i + 1]!, shot.data[i + 2]!];
+    const span = Math.hypot(...mark.map((c, k) => c - well[k]!));
+    return Math.hypot(...px.map((c, k) => c - well[k]!)) / span;
+  }
+
+  it("is, natively, the box this test pins", async () => {
+    render(() => (
+      <>
+        <Input type="search" aria-label="Styled" />
+        <input type="search" aria-label="Native" value="flora" />
+      </>
+    ));
+    const native = screen.getByRole("searchbox", { name: "Native" });
+    native.style.fontSize = getComputedStyle(
+      screen.getByRole("searchbox", { name: "Styled" }),
+    ).fontSize;
+    native.focus();
+    const button = await cancelButton(native);
+    expect([button.style.appearance, button.width, button.height]).toEqual([
+      "auto",
+      NATIVE.width,
+      NATIVE.height,
+    ]);
+  });
+
+  for (const ramp of RAMPS) {
+    it.each(FILLS)(
+      `draws the "×" in the placeholder colour, at 3:1 on the well and no smaller than the native box, on %s, ${ramp.name}`,
+      async (fill) => {
+        render(() => (
+          <div style={ramp.style}>
+            <Input fill={fill} type="search" aria-label="Search" value="flora" />
+            <Input fill={fill} placeholder="name or handle" aria-label="Plain" />
+          </div>
+        ));
+        const field = screen.getByRole("searchbox");
+        const plain = screen.getByRole("textbox", { name: "Plain" });
+        field.focus();
+        const button = await cancelButton(field);
+        const rest = getComputedStyle(plain, "::placeholder").color;
+        const well = paint([ramp.ground, getComputedStyle(field).backgroundColor]);
+        const mark = paint([ramp.ground, getComputedStyle(field).backgroundColor, rest]);
+        const size = Math.round(Number.parseFloat(getComputedStyle(field).fontSize));
+        expect([
+          button.style.appearance,
+          button.style["background-color"],
+          button.style.opacity,
+          button.style["mask-image"] === "none",
+        ]).toEqual(["none", rest, "1", false]);
+        expect(contrast(mark, well)).toBeGreaterThanOrEqual(3);
+        expect(button.width).toBeGreaterThanOrEqual(NATIVE.width);
+        expect(button.height).toBeGreaterThanOrEqual(NATIVE.height);
+        expect([button.width, button.height]).toEqual([size, size]);
+      },
+    );
+  }
+
+  for (const ramp of RAMPS) {
+    it.each(FILLS)(
+      `paints an "×" in its box, its centre and four arms in the rest colour and its corners bare, on %s, ${ramp.name}`,
+      async (fill) => {
+        render(() => (
+          <div style={ramp.style}>
+            <Input fill={fill} type="search" aria-label="Search" value="flora" />
+            <Input fill={fill} placeholder="name or handle" aria-label="Plain" />
+          </div>
+        ));
+        const field = screen.getByRole("searchbox");
+        const plain = screen.getByRole("textbox", { name: "Plain" });
+        field.focus();
+        const shot = await cancelButtonPicture(field);
+        const rest = getComputedStyle(plain, "::placeholder").color;
+        const well = paint([ramp.ground, getComputedStyle(field).backgroundColor]);
+        const mark = paint([ramp.ground, getComputedStyle(field).backgroundColor, rest]);
+        const [w, h] = [shot.width, shot.height];
+        const block = (x: number, y: number) =>
+          Math.max(
+            ...[0, 1].flatMap((dx) => [0, 1].map((dy) => inkAt(shot, x + dx, y + dy, well, mark))),
+          );
+        const arm = Math.floor(w * 0.22);
+        const stroked = [
+          [Math.floor(w / 2) - 1, Math.floor(h / 2) - 1],
+          [arm, arm],
+          [w - 2 - arm, arm],
+          [arm, h - 2 - arm],
+          [w - 2 - arm, h - 2 - arm],
+        ].map(([x, y]) => block(x!, y!));
+        const bare = [
+          [0, 0],
+          [w - 2, 0],
+          [0, h - 2],
+          [w - 2, h - 2],
+        ].map(([x, y]) => block(x!, y!));
+        expect(Math.min(...stroked)).toBeGreaterThanOrEqual(0.9);
+        expect(Math.max(...bare)).toBeLessThanOrEqual(0.15);
+      },
+    );
+  }
+
+  it.each(FILLS)(
+    "keeps the rest colour while the pointer is on the field, and turns to the text colour on the button, on %s",
+    async (fill) => {
+      await emulateMedia({ reducedMotion: "reduce" });
+      render(() => (
+        <>
+          <Input fill={fill} type="search" aria-label="Search" value="flora" />
+          <Input fill={fill} placeholder="name or handle" aria-label="Plain" />
+        </>
+      ));
+      const field = screen.getByRole("searchbox");
+      const plain = screen.getByRole("textbox", { name: "Plain" });
+      field.focus();
+      await movePointer({ selector: page.elementLocator(field).selector, x: 0.1 });
+      const off = await cancelButton(field);
+      const on = await cancelButton(field, { hover: true });
+      expect(rgb(off.style["background-color"]!)).toEqual(
+        rgb(getComputedStyle(plain, "::placeholder").color),
+      );
+      expect(rgb(on.style["background-color"]!)).toEqual(rgb(getComputedStyle(field).color));
+    },
+  );
+
+  it("fades on the fast duration and the ease-out curve, and not under reduced motion", async () => {
+    render(() => <Input type="search" aria-label="Search" value="flora" />);
+    const field = screen.getByRole("searchbox");
+    field.focus();
+    const button = await cancelButton(field);
+    expect([
+      button.style["transition-property"],
+      button.style["transition-duration"],
+      button.style["transition-timing-function"],
+    ]).toEqual([
+      "background-color",
+      `${rootMs("--ui-dur-fast") / 1000}s`,
+      rootEasing("--ui-ease-out"),
+    ]);
+    await emulateMedia({ reducedMotion: "reduce" });
+    expect((await cancelButton(field)).style["transition-property"]).toBe("none");
+  });
+
+  it("shows nothing on a disabled or a read-only field", async () => {
+    render(() => (
+      <>
+        <Input type="search" aria-label="Disabled" value="flora" disabled />
+        <Input type="search" aria-label="Read only" value="flora" readonly />
+      </>
+    ));
+    const disabled = screen.getByRole("searchbox", { name: "Disabled" });
+    const readOnly = screen.getByRole("searchbox", { name: "Read only" });
+    await movePointer({ selector: page.elementLocator(disabled).selector });
+    const off = await cancelButton(disabled);
+    readOnly.focus();
+    const shut = await cancelButton(readOnly);
+    expect([
+      (disabled as HTMLInputElement).disabled,
+      (readOnly as HTMLInputElement).readOnly,
+    ]).toEqual([true, true]);
+    expect([off.style.opacity, off.style["pointer-events"]]).toEqual(["0", "none"]);
+    expect([shut.style.opacity, shut.style["pointer-events"]]).toEqual(["0", "none"]);
+  });
+
+  it.each(FILLS)(
+    "stays visible, in the system text colour, in a forced-colours theme, on %s",
+    async (fill) => {
+      await emulateMedia({ forcedColors: "active", reducedMotion: "reduce" });
+      render(() => <Input fill={fill} type="search" aria-label="Search" value="flora" />);
+      const field = screen.getByRole("searchbox");
+      field.focus();
+      const button = await cancelButton(field);
+      const well = rgb(getComputedStyle(field).backgroundColor);
+      const hovered = await cancelButton(field, { hover: true });
+      expect(button.style["forced-color-adjust"]).toBe("none");
+      expect(rgb(button.style["background-color"]!)).toEqual(rgb(systemText()));
+      expect(rgb(hovered.style["background-color"]!)).toEqual(rgb(systemText()));
+      expect(contrast(rgb(button.style["background-color"]!), well)).toBeGreaterThanOrEqual(3);
+    },
+  );
 });

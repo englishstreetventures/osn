@@ -16,14 +16,17 @@ import {
 } from "./arc-metrics";
 import {
   ArcTokenError,
-  ARC_ALG,
   ARC_DEFAULT_TTL_SECONDS,
+  DEFAULT_ALLOWED_ALGORITHMS,
   importPublicKeyFromJwk,
+  normaliseAllowedAlgorithms,
   normaliseScopes,
   signArcToken,
+  signingAlgorithmOf,
   validateTtl,
+  type ArcTokenClaims,
+  type SigningAlgorithm,
 } from "./jwk";
-import type { ArcTokenClaims } from "./jwk";
 
 export type { ArcTokenClaims } from "./jwk";
 
@@ -72,20 +75,38 @@ export async function createArcToken(
  *   cryptographically binds the signed `iss` to the kid→issuer DB mapping.
  *   An empty string throws {@link ArcTokenError} before the token is read.
  */
+export interface VerifyArcTokenOptions {
+  /** Permitted JWS signing algorithms. Defaults to `["ES256"]`. */
+  readonly algorithms?: readonly SigningAlgorithm[];
+}
+
 export async function verifyArcToken(
   token: string,
   publicKey: CryptoKey,
   expectedAudience: string,
   requiredScope: string | undefined,
   expectedIssuer: string,
+  options?: VerifyArcTokenOptions,
 ): Promise<ArcTokenPayload> {
   if (expectedIssuer === "") {
     throw new ArcTokenError({ message: "ARC token verification needs an expected issuer" });
   }
+  const allowed = normaliseAllowedAlgorithms(options?.algorithms ?? DEFAULT_ALLOWED_ALGORITHMS);
+  if (!allowed) {
+    throw new ArcTokenError({
+      message: "ARC token verification needs a valid algorithm allowlist",
+    });
+  }
   let issForMetric = "unknown";
   try {
+    const keyAlg = signingAlgorithmOf(publicKey);
+    if (!allowed.includes(keyAlg)) {
+      throw new ArcTokenError({
+        message: `ARC token key algorithm "${keyAlg}" is not permitted by allowlist`,
+      });
+    }
     const verifyOptions: JWTVerifyOptions = {
-      algorithms: [ARC_ALG],
+      algorithms: [...allowed],
       audience: expectedAudience,
       issuer: expectedIssuer,
       requiredClaims: ["exp", "iat", "iss", "aud"],

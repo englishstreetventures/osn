@@ -9,7 +9,7 @@ related:
   - "[[rate-limiting]]"
   - "[[cire-auth]]"
   - "[[musubi-identity-migration]]"
-last-reviewed: 2026-12-16
+last-reviewed: 2026-12-22
 ---
 
 # OIDC provider
@@ -76,7 +76,7 @@ sequenceDiagram
 | `GET /oidc/connections` | The account owner (Bearer access token) | The apps this account has authorised: client id/name/logo, linked profile, scope, granted-at, and the app's own remove-my-data screen (`manageDataUrl`) when it passes [[#Manage-your-data link]], null otherwise. A revoked consent is not listed, so Revoke takes the link away with the row |
 | `DELETE /oidc/connections/:clientId` | The account owner (Bearer access token, live session; `409 session_stale` otherwise) | Withdraws the grant (Art. 7(3)) and deletes any authorization code in flight for the pair — revocation is immediate, not "after the 60 s code window drains". 404 when nothing is live. When the client is cire's (`CIRE_OIDC_CLIENT_ID`), a live revoke also ends the account's cire organiser sessions in the background, as sign out everywhere else does ([[sessions#Sign out everywhere else reaches cire]]); no other client's revoke reaches cire. With `CIRE_OIDC_CLIENT_ID` unset, any live revoke logs the back-channel as unconfigured instead. A second revoke finds nothing live, answers 404 and sends nothing; sign out everywhere else sends the calls again |
 | `GET /.well-known/openid-configuration` | Anyone | Discovery |
-| `GET /.well-known/jwks.json` | Anyone | The ES256 public key, shared with access tokens |
+| `GET /.well-known/jwks.json` | Anyone | The active signing public key (`ES256` or RFC 9964 `AKP` `ML-DSA-*`), shared with access tokens; `id_token_signing_alg_values_supported` advertises its `alg` |
 
 Everything is `cache-control: no-store`. `GET /authorize` also sends `Referrer-Policy: no-referrer`, so a rendered error page or a bounce off the authorize URL cannot carry the query string — `client_id`, `redirect_uri`, the PKCE challenge — into a third party's referrer log.
 

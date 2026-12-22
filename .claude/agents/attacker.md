@@ -29,5 +29,7 @@ that would undo a security control (put back an old secret, widen a permission,
 skip an approval) is at least medium, whatever the odds it happens: rate it by
 its consequence.
 
+**Batch tool calls.** Issue independent `Read`, `Grep` and `Glob` calls in parallel in one turn, and chain read-only shell probes with `&&` or `;` rather than one lookup per turn.
+
 Report findings, not encouragement. A plan with nothing wrong is a finding too,
 but say what you checked to reach that, so the claim can be weighed.

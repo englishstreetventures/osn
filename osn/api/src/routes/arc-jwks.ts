@@ -21,7 +21,6 @@ import {
   OUTBOUND_KEY_LIFE,
   OutboundKeyReadError,
   publishedOutboundKeyById,
-  publishedOutboundKeys,
   type PublishedArcKey,
 } from "../lib/outbound-arc";
 import { createOutboundKeyMemory, KEY_MEMORY_MAX } from "../lib/outbound-key-memory";
@@ -44,8 +43,9 @@ const arcJwkSet = t.Object({
         crv: t.Optional(t.String()),
         x: t.Optional(t.String()),
         y: t.Optional(t.String()),
+        pub: t.Optional(t.String()),
         kid: t.String(),
-        alg: t.Literal("ES256"),
+        alg: t.String(),
         use: t.Literal("sig"),
       },
       { additionalProperties: true },
@@ -53,14 +53,12 @@ const arcJwkSet = t.Object({
   ),
 });
 
-const keyAsk = t.Object({ kid: t.Optional(t.String({ minLength: 1, maxLength: 128 })) });
+const keyAsk = t.Object({ kid: t.String({ minLength: 1, maxLength: 128 }) });
 
 /**
- * The route's budgets (`OSN_RATE_LIMITS.arcJwksIp` and `arcJwksIpHour`): the
- * minute one, per address or app zone, first, so a flood is refused before it
- * reaches the hour one, which bounds the reads of the whole list. The minute
- * one also budgets, under keys of their own, the asks for one key osn-api
- * cannot verify, and a direct caller's asks.
+ * The route's minute budget (`OSN_RATE_LIMITS.arcJwksIp`), applied per address
+ * to direct callers and under `probe:` keys to unverified kid lookups. `hour`
+ * stays optional on the type for coordination-bundle compatibility.
  */
 export interface ArcJwksRateLimiters {
   readonly minute: RateLimiterBackend;
@@ -77,15 +75,9 @@ async function admittedBy(limiter: RateLimiterBackend, key: string): Promise<boo
   }
 }
 
-const HOUR_REFUSAL_MEMO = duration({ seconds: 60 });
-
-const HOUR_REFUSAL_MEMO_MAX = 4_096;
-
 const REFUSAL_LOG_INTERVAL = duration({ seconds: 60 });
 
 const MEMORY_FULL_LOG_INTERVAL = duration({ seconds: 60 });
-
-const ADDRESSES_HOUR_KEY = "addresses";
 
 const MAX_ASK_LIFE = OUTBOUND_KEY_LIFE.add({ seconds: 300 });
 
@@ -159,30 +151,6 @@ export function createArcJwksRoutes(
   const checksKids = holdsArcKidKey(kidSecrets);
   const memory = createOutboundKeyMemory();
   let memoryFullLoggedAt = Temporal.Instant.fromEpochMilliseconds(0);
-
-  const hourRefused = new Map<string, Temporal.Instant>();
-
-  const rememberHourRefusal = (key: string, now: Temporal.Instant): void => {
-    for (const [held, until] of hourRefused) {
-      if (Temporal.Instant.compare(until, now) <= 0) hourRefused.delete(held);
-    }
-    if (hourRefused.size >= HOUR_REFUSAL_MEMO_MAX) return;
-    hourRefused.set(key, now.add(HOUR_REFUSAL_MEMO));
-  };
-
-  const refusal = async (minuteKey: string, hourKey: string): Promise<ArcJwksRefusal | null> => {
-    const now = clockNow();
-    const refusedUntil = hourRefused.get(hourKey);
-    if (refusedUntil !== undefined && Temporal.Instant.compare(refusedUntil, now) > 0) {
-      return (await admittedBy(limiters.minute, minuteKey)) ? "hour" : "minute";
-    }
-    if (!(await admittedBy(limiters.minute, minuteKey))) return "minute";
-    if (!(await admittedBy(limiters.hour, hourKey))) {
-      rememberHourRefusal(hourKey, now);
-      return "hour";
-    }
-    return null;
-  };
 
   const loggedAt = {
     app: Temporal.Instant.fromEpochMilliseconds(0),
@@ -265,19 +233,14 @@ export function createArcJwksRoutes(
       if (zone === null && isUnresolvedIp(ip)) return refuse("unresolved");
       const caller = zone === null ? clientNetwork(ip) : `zone:${zone}`;
       try {
-        if (query.kid !== undefined) {
-          const answer = await keyById(
-            query.kid,
-            lane,
-            zone === null ? caller : null,
-            `probe:${caller}`,
-          );
-          if (typeof answer === "string") return refuse(answer);
-          return { keys: answer === null ? [] : [answer] };
-        }
-        const reason = await refusal(caller, zone === null ? ADDRESSES_HOUR_KEY : caller);
-        if (reason !== null) return refuse(reason);
-        return { keys: [...(await run(publishedOutboundKeys))] };
+        const answer = await keyById(
+          query.kid,
+          lane,
+          zone === null ? caller : null,
+          `probe:${caller}`,
+        );
+        if (typeof answer === "string") return refuse(answer);
+        return { keys: answer === null ? [] : [answer] };
       } catch (e) {
         const { status, body } = publicError(e, loggerLayer);
         if (e instanceof OutboundKeyReadError) {

@@ -16,7 +16,7 @@ Four things, in this order — each depends on the one before:
 
 Report all four in the final message: issue number and its project status, branch name (and worktree path), the plan, and what the stress-test found.
 
-**Write the plan to `NEW-FEAT.md` at the root of the checkout, always** — not only in a non-interactive run. It is this branch's blackboard as well as its plan: a long session gets compacted, and what survives a compaction is what was written down, not what was being held in context. Read it first after any compaction, before touching a file. Keep it current at every boundary — a step finished, a gate run, a commit made — and record a gate you have not run as `NOT RUN` rather than leaving it blank; that is a real value and usually the honest one. It is scratch, never committed.
+**Write the plan to `NEW-FEAT.md` at the root of the checkout, always** — not only in a non-interactive run. It is this branch's blackboard as well as its plan: a long session gets compacted, and what survives a compaction is what was written down, not what was being held in context. Read it first after any compaction, increment a `Compactions: <n>` line in it (starting from `0`) so the churn circuit-breaker in `prep-pr` has an observable count, and only then touch a file. Keep it current at every boundary — a step finished, a gate run, a commit made — and record a gate you have not run as `NOT RUN` rather than leaving it blank; that is a real value and usually the honest one. It is scratch, never committed.
 
 Open it with the branch name and the issue, on lines of their own:
 
@@ -24,6 +24,7 @@ Open it with the branch name and the issue, on lines of their own:
 # NEW-FEAT — fix/example-branch
 
 Issue: #412
+Compactions: 0
 ```
 
 The session-metrics collector reads those two lines to name the card's issue when the pull request closes several: the branch line proves the file is this branch's, and the `Issue:` line names its issue. For a tracker finding write the repository-qualified form, `Issue: englishstreetventures/osn-tracker#601` — a bare `#601` names a public issue. For several issues, list the branch's own first: `Issues: #412, #415`.
@@ -120,6 +121,7 @@ The plan names:
 - **for a change to any build config, the directories that build writes** and which of them are served publicly. "The build passes" and "the output is what I expected" are different claims
 - **the issue's premise, and each wiki claim the design rests on, verified against the code.** An issue states what was true when it was written, and a recently reviewed page can still be wrong about the one thing the plan needs. Cite the file and line that confirms each claim. Only the claims the design depends on, not every page read
 - **for a change that moves, merges or deletes tested code, a table of each test case it deletes and the test that covers the same behaviour afterwards.** A case with no new home is lost coverage, found now by `stress-plan` rather than after the commit by `review-tests`
+- **for `complexity: 5` or above, or any change touching database state transitions or UI open/close/focus interactions, an invariant table**: one row per trigger, close path, or failure mode → expected state, focus target, or response → the test that proves it. Listing every path before code prevents multi-round review-fix churn
 - **a `## Decided` list**: each trade-off the owner or this plan settles, one line each, naming who decided and quoting the owner's words or the plan's reason. A review finding or an automated notice that asks to undo one is answered from this list in one line, not with a code change, and a critical or high one only when the owner made the call (`prep-pr` Step 6); the pull request's `## Decisions` carries the same calls
 - **the test plan: the E2E test that proves the feature, and the artifact it ends by producing.** For any part that must also be tested in isolation, every way that part can fail, listed now, before its code. The isolated tests are one per entry, written before the code; no unit tests beyond that list, and none written after the code. For code that only an E2E flow covers, list each branch the code takes and the flow step that reaches it, in `NEW-FEAT.md`, before the code exists. **A new flow section joins an existing flow's sign-in**: organiser sign-ins are capped at seven in `tools/e2e/tests/flows.test.ts`, and the suite sits at the cap, so read the headroom there before planning a flow, and keep each flow inside its two minute test limit. A tested area a plan cuts goes through §Cutting tests in the same page: each case read, never cut by line range. Rules: `wiki/conventions/testing-patterns.md` §What to test, and when
 - **for a change whose safety depends on what production rows hold, how the code makes it safe without reading them** — tolerate the old shape, let the migration guard itself, or a release-time check that prints counts only. No step reads a production database (`AGENTS.md` §Standing rules, Production data)
@@ -151,7 +153,7 @@ code against the plan; nothing else checks the plan against the repo.
 
 ## Step 4 — Implement
 
-While implementing, invoke the skill that already encodes the sub-task — UI, Cloudflare, TDD, debugging, brainstorming when scope is open, Obsidian syntax for any wiki edit. The routing table is `references/skills-routing.md`; when unsure whether one fits, invoke it — a wrong fit costs little.
+While implementing, invoke the skill that already encodes the sub-task — UI, Cloudflare, TDD, debugging, brainstorming when scope is open, `write-wiki` for any wiki edit. The routing table is `references/skills-routing.md`; when unsure whether one fits, invoke it — a wrong fit costs little.
 
 Tests the plan writes before the code are locked once they fail for the right reason: commit them, then add `Locked tests: <sha>` and their paths under `## Locked tests` in `NEW-FEAT.md` (`wiki/conventions/testing-patterns.md` §Locked tests). The Stop check then fails while an assertion line in them is removed, changed or reflowed.
 

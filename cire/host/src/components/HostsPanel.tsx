@@ -1,14 +1,15 @@
 import Button from "@cire/ui/button";
 import { cardClass } from "@cire/ui/card";
 import Skeleton from "@cire/ui/skeleton";
-import { UsernameInput } from "@cire/ui/username-input";
 import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
 import { Chip } from "@shared/ui/ui/chip";
 import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Field, Fieldset } from "@shared/ui/ui/field";
+import { menuLabelClass, menuPanelClass } from "@shared/ui/ui/menu-classes";
 import { heldWhileClosing, Modal } from "@shared/ui/ui/modal";
 import { Notice } from "@shared/ui/ui/notice";
+import { ProfileHandleInput } from "@shared/ui/ui/profile-handle-input";
 import { Select } from "@shared/ui/ui/select";
 import {
   createEffect,
@@ -264,6 +265,7 @@ export default function HostsPanel(props: HostsPanelProps) {
 
   const [suggestions, setSuggestions] = createSignal<HandleSuggestion[]>([]);
   const [open, setOpen] = createSignal(false);
+  const [pointerActive, setPointerActive] = createSignal(false);
   const [activeIdx, setActiveIdx] = createSignal(-1);
   const [browsingConnections, setBrowsingConnections] = createSignal(false);
   let debounceTimer: ReturnType<typeof setTimeout> | undefined;
@@ -350,7 +352,13 @@ export default function HostsPanel(props: HostsPanelProps) {
     closeSuggestions();
   }
 
+  function moveTo(i: number) {
+    setActiveIdx(i);
+    document.getElementById(optionId(i))?.scrollIntoView({ block: "nearest" });
+  }
+
   function onHandleKeyDown(e: KeyboardEvent) {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") setPointerActive(false);
     if (!open() || suggestions().length === 0) {
       if (e.key === "ArrowDown" && suggestions().length > 0) {
         e.preventDefault();
@@ -363,11 +371,11 @@ export default function HostsPanel(props: HostsPanelProps) {
     switch (e.key) {
       case "ArrowDown":
         e.preventDefault();
-        setActiveIdx((i) => (i >= last ? 0 : i + 1));
+        moveTo(activeIdx() >= last ? 0 : activeIdx() + 1);
         break;
       case "ArrowUp":
         e.preventDefault();
-        setActiveIdx((i) => (i <= 0 ? last : i - 1));
+        moveTo(activeIdx() <= 0 ? last : activeIdx() - 1);
         break;
       case "Enter": {
         const i = activeIdx();
@@ -826,7 +834,7 @@ export default function HostsPanel(props: HostsPanelProps) {
             {(field) => (
               <div class="flex flex-wrap items-center gap-3">
                 <div class="relative min-w-48 flex-1">
-                  <UsernameInput
+                  <ProfileHandleInput
                     {...field}
                     size="form"
                     name="osnHandle"
@@ -851,11 +859,12 @@ export default function HostsPanel(props: HostsPanelProps) {
                     disabled={adding()}
                   />
                   <Show when={open() && suggestions().length > 0}>
-                    <div class="border-border bg-bg absolute top-full right-0 left-0 z-10 mt-1 overflow-hidden rounded-md border shadow-(--elev-2)">
+                    <div
+                      class={`${menuPanelClass("accent")} absolute top-full right-0 left-0 z-10 mt-1`}
+                      onMouseLeave={() => setPointerActive(false)}
+                    >
                       <Show when={browsingConnections()}>
-                        <p class="border-border text-text-muted font-body text-ui-xs tracking-ui-wider border-b px-3 py-2 uppercase">
-                          From your OSN connections
-                        </p>
+                        <p class={menuLabelClass("accent", "eyebrow")}>From your OSN connections</p>
                       </Show>
                       <ul
                         id={LISTBOX_ID}
@@ -877,11 +886,18 @@ export default function HostsPanel(props: HostsPanelProps) {
                                 e.preventDefault();
                                 pick(s);
                               }}
-                              onMouseEnter={() => setActiveIdx(i())}
+                              onPointerMove={() => {
+                                setPointerActive(true);
+                                setActiveIdx(i());
+                              }}
                               class={[
-                                "flex cursor-pointer flex-col gap-0.5 px-3 py-2 text-left",
+                                "flex cursor-pointer flex-col gap-0.5 rounded-sm px-3 py-2 text-left",
                                 {
-                                  "bg-surface": activeIdx() === i(),
+                                  "transition-ui-colors duration-(--dur-fast) ease-(--ease-out)":
+                                    pointerActive(),
+                                  "bg-gold/10": activeIdx() === i(),
+                                  "outline-ui-focus outline-2 -outline-offset-2 outline-solid":
+                                    activeIdx() === i() && !pointerActive(),
                                 },
                               ]}
                             >

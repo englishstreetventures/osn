@@ -256,5 +256,32 @@ describe("verifyIdToken", () => {
 
       expect(await verifyIdToken(token, JWKS_URL, jwksOpts)).toBeNull();
     });
+
+    it("rejects an ML-DSA-65 ID token by default with zero fetch, and accepts when allowlisted", async () => {
+      const pq = await generateKeyPair("ML-DSA-65");
+      const pqKid = "pq-id-kid";
+      served = [{ ...(await exportJWK(pq.publicKey)), kid: pqKid, alg: "ML-DSA-65", use: "sig" }];
+      const token = await new SignJWT({ nonce: "n-1", osn_profile_id: "usr_pq" })
+        .setProtectedHeader({ alg: "ML-DSA-65", kid: pqKid })
+        .setSubject("pw_pq")
+        .setIssuer(ISSUER)
+        .setAudience(AUDIENCE)
+        .setIssuedAt()
+        .setExpirationTime("5m")
+        .sign(pq.privateKey);
+
+      expect(await verifyIdToken(token, JWKS_URL, jwksOpts)).toBeNull();
+      expect(fetchCount).toBe(0);
+
+      expect(await verifyIdToken(token, JWKS_URL, { ...jwksOpts, algorithms: [] })).toBeNull();
+      expect(fetchCount).toBe(0);
+
+      const claims = await verifyIdToken(token, JWKS_URL, {
+        ...jwksOpts,
+        algorithms: ["ES256", "ML-DSA-65"],
+      });
+      expect(claims?.osnProfileId).toBe("usr_pq");
+      expect(fetchCount).toBe(1);
+    });
   });
 });

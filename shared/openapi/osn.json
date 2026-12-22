@@ -23,7 +23,7 @@
           {
             "in": "query",
             "name": "kid",
-            "required": false,
+            "required": true,
             "schema": {
               "maxLength": 128,
               "minLength": 1,
@@ -42,7 +42,6 @@
                         "additionalProperties": true,
                         "properties": {
                           "alg": {
-                            "const": "ES256",
                             "type": "string"
                           },
                           "crv": {
@@ -52,6 +51,9 @@
                             "type": "string"
                           },
                           "kty": {
+                            "type": "string"
+                          },
+                          "pub": {
                             "type": "string"
                           },
                           "use": {
@@ -158,6 +160,9 @@
                             "type": "string"
                           },
                           "kty": {
+                            "type": "string"
+                          },
+                          "pub": {
                             "type": "string"
                           },
                           "use": {
@@ -14787,7 +14792,7 @@
                     "type": "string"
                   },
                   "emailVerificationToken": {
-                    "maxLength": 8192,
+                    "maxLength": 20480,
                     "type": "string"
                   },
                   "handle": {
@@ -14840,7 +14845,7 @@
                     "type": "string"
                   },
                   "emailVerificationToken": {
-                    "maxLength": 8192,
+                    "maxLength": 20480,
                     "type": "string"
                   },
                   "handle": {
@@ -14893,7 +14898,7 @@
                     "type": "string"
                   },
                   "emailVerificationToken": {
-                    "maxLength": 8192,
+                    "maxLength": 20480,
                     "type": "string"
                   },
                   "handle": {

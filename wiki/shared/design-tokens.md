@@ -12,7 +12,7 @@ related:
   - "[[toast]]"
   - "[[osn-and-musubi]]"
   - "[[house-lint-rules]]"
-last-reviewed: 2026-12-16
+last-reviewed: 2026-12-21
 ---
 
 # Design tokens — `@shared/design-tokens` and the `ui-*` contract
@@ -390,6 +390,20 @@ the page holds the band whole at rest: finish only those on the
 scroll-driven run for the shot, so an E2E shot of a scrolled dialog shows no
 fade; `dialog-scroll-edge.browser.test.tsx` and Musubi's and pulse's browser
 tests take the scrolled shots.
+
+**The same edge at a box's foot is `scroll-edge-fade-end`.** Over the rows
+that scroll on below a part stuck to the bottom of a scrolling box, a 16px band
+of the fill it hangs from fades to clear upwards: put `scroll-edge-timeline` on
+the box and `scroll-edge-fade-end` on the part's `::after` (or on the `::after`
+of a zero-height element stuck to the box's foot), behind the same
+`supports-[animation-timeline:scroll()]:` variant. It hangs above its element
+(`bottom: 100%`), runs `ui-scroll-edge-end` (opacity 1 to 0) over the last
+`--ui-scroll-edge-size` of the scroll range (`animation-range:
+calc(100% - size) 100%`), so it is whole while more than 16px is left below and
+gone at the end, and keeps its own `opacity: 0` in a box whose content fits.
+Timing, the 1ms duration, `linear` and the pass through reduced motion are the
+top edge's. The cire host's module rail draws it above its footer
+(`cire/host/DESIGN.md`, "The rail's sections and footer").
 
 **A fade with no scale is the two scale tokens at 1.** An app whose overlays
 should fade without moving sets `--ui-scale-enter` and `--ui-scale-exit` to 1

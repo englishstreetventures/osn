@@ -1,6 +1,6 @@
 import { cleanup, render, screen, within } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { userEvent } from "vitest/browser";
+import { commands, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
@@ -19,6 +19,7 @@ vi.mock("../../src/lib/api", async (importOriginal) => ({
   redirectToLogin: () => {},
 }));
 
+import { cancelButton } from "../../../../shared/ui/tests/test-support/cancel-button";
 import CreateWeddingForm from "../../src/components/CreateWeddingForm";
 import { FilterSearch, FilterSelect } from "../../src/components/FilterField";
 import DesignPicker from "../../src/components/invite/DesignPicker";
@@ -26,9 +27,11 @@ import EnvelopePicker from "../../src/components/invite/EnvelopePicker";
 import RemintPanel from "../../src/components/RemintPanel";
 import SecurityPanel from "../../src/components/SecurityPanel";
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
   authFetch.mockReset();
+  delete document.documentElement.dataset.theme;
+  await commands.emulateMedia({ reducedMotion: "no-preference" });
 });
 
 const paint = (property: "color" | "backgroundColor", value: string) => {
@@ -203,6 +206,66 @@ describe("a filter part", () => {
       expect(style.transitionProperty).not.toMatch(/outline|all/);
     }
   });
+});
+
+describe("a filter search's clear button", () => {
+  const RAMPS = ["dark", "light"] as const;
+
+  function rgb(layers: readonly string[]): [number, number, number] {
+    const canvas = document.createElement("canvas");
+    canvas.width = 1;
+    canvas.height = 1;
+    const context = canvas.getContext("2d", { willReadFrequently: true })!;
+    for (const layer of layers) {
+      context.fillStyle = layer;
+      context.fillRect(0, 0, 1, 1);
+    }
+    const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
+    return [r!, g!, b!];
+  }
+
+  function contrast(a: [number, number, number], b: [number, number, number]): number {
+    const lum = (channels: [number, number, number]) => {
+      const [lr, lg, lb] = channels.map((c) => {
+        const v = c / 255;
+        return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * lr! + 0.7152 * lg! + 0.0722 * lb!;
+    };
+    const [la, lb] = [lum(a), lum(b)];
+    return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+  }
+
+  it.each(RAMPS)(
+    'draws the "×" in the secondary ink at 3:1 on the pill, the body ink under the pointer, on --dur-fast, %s',
+    async (ramp) => {
+      document.documentElement.dataset.theme = ramp;
+      const clock = quickStep();
+      await commands.emulateMedia({ reducedMotion: "reduce" });
+      render(() => (
+        <div class="bg-bg w-80 p-4" data-testid="bar">
+          <FilterSearch type="search" aria-label="Search guests" value="flora" />
+        </div>
+      ));
+      const field = screen.getByRole("searchbox", { name: "Search guests" });
+      field.focus();
+      await userEvent.hover(screen.getByTestId("bar"), { position: { x: 2, y: 2 } });
+      const rest = await cancelButton(field);
+      const hovered = await cancelButton(field, { hover: true });
+      const ground = getComputedStyle(screen.getByTestId("bar")).backgroundColor;
+      const pill = getComputedStyle(field).backgroundColor;
+      const ink = rest.style["background-color"]!;
+      expect(rest.style.appearance).toBe("none");
+      expect(rgb([ground, ink])).toEqual(
+        rgb([ground, paint("backgroundColor", "var(--text-muted)")]),
+      );
+      expect(contrast(rgb([ground, pill, ink]), rgb([ground, pill]))).toBeGreaterThanOrEqual(3);
+      expect(rest.style["transition-duration"]).toBe(clock);
+      expect(rgb([ground, hovered.style["background-color"]!])).toEqual(
+        rgb([ground, paint("backgroundColor", "var(--text)")]),
+      );
+    },
+  );
 });
 
 describe("Security", () => {

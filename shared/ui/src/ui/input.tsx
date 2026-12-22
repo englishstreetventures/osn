@@ -4,6 +4,7 @@ import { type Component, omit } from "solid-js";
 import {
   controlClass,
   CONTROL_HEIGHT,
+  controlSearchClearClass,
   type ControlFace,
   type ControlFill,
   type ControlSize,
@@ -45,7 +46,7 @@ const Input: Component<InputProps> = (props) => {
   return (
     <input
       {...FACE_ATTRIBUTES[props.face ?? "text"]}
-      class={`base:flex ${CONTROL_HEIGHT[props.size ?? "md"]} ${FILE} ${controlClass(props.size, clsx(props.class), props.face, props.fill)}`}
+      class={`base:flex ${CONTROL_HEIGHT[props.size ?? "md"]} ${FILE} ${controlClass(props.size, clsx(props.type === "search" && controlSearchClearClass(props.fill), props.class), props.face, props.fill)}`}
       {...others}
     />
   );

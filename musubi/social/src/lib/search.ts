@@ -12,6 +12,24 @@ function normaliseQuery(raw: string): string {
   return raw.trim().replace(/^@+/, "");
 }
 
+/**
+ * Drops the leading "@"s from a search field as they are typed or pasted, since
+ * the field draws its own "@", and writes the shorter value back with the
+ * caret and selection where they were in the text. Returns the value it leaves.
+ */
+export function stripLeadingAt(input: HTMLInputElement): string {
+  const raw = input.value;
+  const value = raw.replace(/^@+/, "");
+  if (value === raw) return raw;
+  const cut = raw.length - value.length;
+  const { selectionStart, selectionEnd } = input;
+  input.value = value;
+  if (selectionStart !== null && selectionEnd !== null) {
+    input.setSelectionRange(Math.max(0, selectionStart - cut), Math.max(0, selectionEnd - cut));
+  }
+  return value;
+}
+
 const EMPTY: SearchResults = { people: [], organisations: [] };
 
 export interface SearchController {

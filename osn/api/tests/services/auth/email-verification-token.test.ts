@@ -1,4 +1,6 @@
-import { generateKeyPair } from "jose";
+import { createHash } from "node:crypto";
+
+import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { duration, now, toEpochSeconds } from "../../../src/lib/clock";
@@ -292,5 +294,56 @@ describe("refusals", () => {
       '"iss=issuer-b.example"',
     ]);
     expect((await check()).outcome).toBe("issuer");
+  });
+
+  it("handles ML-DSA-65 tokens above 10 KiB: refused by default with zero fetch, verified when allowlisted", async () => {
+    const pqIssuer = await generateKeyPair("ML-DSA-65", { extractable: true });
+    const pqHolder = await generateKeyPair("ML-DSA-65", { extractable: true });
+    const pqIssuerJwk = { ...(await exportJWK(pqIssuer.publicKey)), kid: "pq-k1" };
+    const pqHolderJwk = await exportJWK(pqHolder.publicKey);
+    issuer.routes.set(`https://${issuer.host}/jwks`, () => Response.json({ keys: [pqIssuerJwk] }));
+
+    const { nonce, nonceSecret } = freshNonce();
+    const issuedAt = toEpochSeconds(now());
+    const evtJwt = await new SignJWT({
+      iss: `https://${issuer.host}`,
+      iat: issuedAt,
+      cnf: { jwk: pqHolderJwk },
+      email,
+      email_verified: true,
+    })
+      .setProtectedHeader({ alg: "ML-DSA-65", kid: "pq-k1", typ: "evt+jwt" })
+      .sign(pqIssuer.privateKey);
+    const sdHash = createHash("sha256").update(`${evtJwt}~`).digest("base64url");
+    const kbJwt = await new SignJWT({
+      aud: AUDIENCE,
+      nonce,
+      iat: issuedAt,
+      sd_hash: sdHash,
+    })
+      .setProtectedHeader({ alg: "ML-DSA-65", typ: "kb+jwt" })
+      .sign(pqHolder.privateKey);
+    const token = `${evtJwt}~${kbJwt}`;
+    expect(token.length).toBeGreaterThan(10_000);
+
+    const baseArgs = {
+      emailVerificationToken: token,
+      nonceSecret,
+      email,
+      audience: AUDIENCE,
+      network: createIssuerNetwork(issuer.fetch),
+      serverMac,
+      now: now(),
+      signal: AbortSignal.timeout(5_000),
+    };
+
+    expect((await checkEmailVerificationToken(baseArgs)).outcome).toBe("malformed");
+    expect(issuerRequests()).toHaveLength(0);
+
+    const verified = await checkEmailVerificationToken({
+      ...baseArgs,
+      allowedAlgorithms: ["Ed25519", "EdDSA", "ES256", "ML-DSA-65"],
+    });
+    expect(verified.outcome).toBe("verified");
   });
 });
