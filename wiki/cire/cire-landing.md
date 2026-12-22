@@ -173,6 +173,8 @@ cire's `Wordmark`.
 `BaseLayout.astro` preloads the three font files the first screen draws: roman
 Cormorant for the heading, and Lato at 300 and 400. Italic Cormorant, whose one
 reader there is the seal's "A&S", and Lato 700 load when the page asks for them.
+`LegalPage.astro`, under the terms, the refunds and the privacy pages, preloads
+roman Cormorant and Lato at 400 and 700, the weights their first screens draw.
 
 ### Chips and tabs without script
 
