@@ -177,6 +177,7 @@ beforeEach(() => {
 
 beforeAll(async () => {
   await import("../../src/components/ProfileMenu");
+  await import("../../src/components/VendorEnquiryThread");
 });
 
 afterEach(() => {
