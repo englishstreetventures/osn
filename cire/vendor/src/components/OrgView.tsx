@@ -48,15 +48,21 @@ function BillingBanner(props: { billing: OrgBilling; onOpen: () => void }) {
   return (
     <Switch>
       <Match when={kind() === "past_due"}>
-        <Notice tone="warn" size="sm">
-          Your last Vendor Pro payment didn't go through.{" "}
-          <NoticeAction onClick={props.onOpen}>Open billing</NoticeAction>
+        <Notice
+          tone="warn"
+          size="sm"
+          action={<NoticeAction onClick={props.onOpen}>Open billing</NoticeAction>}
+        >
+          Your last Vendor Pro payment didn't go through.
         </Notice>
       </Match>
       <Match when={kind() === "needs_portal"}>
-        <Notice tone="danger" size="sm">
-          Vendor Pro is off until billing is sorted out.{" "}
-          <NoticeAction onClick={props.onOpen}>Open billing</NoticeAction>
+        <Notice
+          tone="danger"
+          size="sm"
+          action={<NoticeAction onClick={props.onOpen}>Open billing</NoticeAction>}
+        >
+          Vendor Pro is off until billing is sorted out.
         </Notice>
       </Match>
     </Switch>
