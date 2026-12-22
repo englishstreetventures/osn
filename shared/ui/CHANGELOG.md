@@ -1,5 +1,11 @@
 # @shared/ui
 
+## 0.31.3
+
+### Patch Changes
+
+- 6a0b785: A focused `Input`, `Select` or `Textarea` on the ground fill draws an outline in a Windows contrast theme, which drops the ring.
+
 ## 0.31.2
 
 ### Patch Changes

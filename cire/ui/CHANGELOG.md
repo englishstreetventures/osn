@@ -1,5 +1,12 @@
 # @cire/ui
 
+## 0.11.4
+
+### Patch Changes
+
+- Updated dependencies [6a0b785]
+  - @shared/ui@0.31.3
+
 ## 0.11.3
 
 ### Patch Changes
