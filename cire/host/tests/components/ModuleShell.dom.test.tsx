@@ -60,6 +60,15 @@ const REPLY_EVENT = {
 };
 
 const { authFetch } = vi.hoisted(() => ({ authFetch: vi.fn() }));
+const auth = vi.hoisted(() => ({ redirect: vi.fn(), expired: new Error("session expired") }));
+vi.mock("../../src/lib/api", async () => {
+  const actual = await vi.importActual<typeof import("../../src/lib/api")>("../../src/lib/api");
+  return {
+    ...actual,
+    redirectToLogin: auth.redirect,
+    isAuthExpired: (err: unknown) => err === auth.expired,
+  };
+});
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
 
 const json = (body: unknown) =>
@@ -69,6 +78,7 @@ const json = (body: unknown) =>
   });
 
 beforeEach(() => {
+  auth.redirect.mockReset();
   __resetRsvpsCache();
   __resetTasksCache();
   __resetVendorsCache();
@@ -355,6 +365,7 @@ function renderShell(opts: {
 }) {
   const [module, setModule] = createSignal<Module>(opts.module ?? "overview");
   const [sub, setSub] = createSignal(opts.sub ?? "index");
+  const [tier, setTier] = createSignal<Tier>(opts.tier ?? "ivory");
   const onModule = vi.fn((m: Module, next?: string) => {
     if (opts.refuseModule) return;
     setModule(m);
@@ -386,7 +397,7 @@ function renderShell(opts: {
       sub={sub()}
       onModule={onModule}
       onSub={onSub}
-      tier={opts.tier ?? "ivory"}
+      tier={tier()}
       entitlements={opts.entitlements ?? []}
       guestCap={opts.guestCap ?? 100}
       onLeftWedding={opts.onLeftWedding}
@@ -404,6 +415,10 @@ function renderShell(opts: {
     },
     setSub: (s: string) => {
       setSub(s);
+      flush();
+    },
+    setTier: (t: Tier) => {
+      setTier(t);
       flush();
     },
   };
@@ -440,6 +455,68 @@ describe("ModuleShell", () => {
       renderShell({ tier: "crimson", module: "guests", sub: "rsvps" });
       await waitFor(() => expect(readsOf("/tasks")).toBe(1));
       expect(readsOf("/rsvps")).toBe(0);
+    });
+
+    it("reads the replies when the wedding opens on another Guests page", async () => {
+      renderShell({ tier: "crimson", module: "guests", sub: "list" });
+      await waitFor(() => expect(named("Guests, 1 of 4 replied")).toBeTruthy());
+      expect(readsOf("/rsvps")).toBe(1);
+    });
+
+    it("reads a module's count once when the plan rises to include it, and not again", async () => {
+      const { setTier } = renderShell({ tier: "ivory" });
+      await waitFor(() => expect(named("Guests, 1 of 4 replied")).toBeTruthy());
+      expect([readsOf("/tasks"), readsOf("/vendors")]).toEqual([0, 0]);
+      setTier("crimson");
+      await waitFor(() => expect(named("Vendors, 1 vendor to book")).toBeTruthy());
+      await waitFor(() => expect(named("Checklist, 1 task due within 14 days")).toBeTruthy());
+      setTier("crimson");
+      expect([readsOf("/tasks"), readsOf("/vendors")]).toEqual([1, 1]);
+    });
+
+    const answering = (path: string, status: number) => {
+      const answer = authFetch.getMockImplementation()!;
+      authFetch.mockImplementation(async (input: unknown) =>
+        String(input).split("?")[0]!.endsWith(path)
+          ? new Response("{}", { status })
+          : answer(input),
+      );
+    };
+
+    for (const [path, row] of [
+      ["/rsvps", "Guests"],
+      ["/tasks", "Checklist"],
+      ["/vendors", "Vendors"],
+    ] as const) {
+      it(`sends a signed-out organiser to sign in from the shell's ${path} read, and counts nothing`, async () => {
+        answering(path, 401);
+        renderShell({ tier: "crimson" });
+        await waitFor(() => expect(auth.redirect).toHaveBeenCalledTimes(1));
+        await waitFor(() => expect(readsOf(path)).toBe(1));
+        expect(named(row)).toBeTruthy();
+      });
+
+      it(`shows no ${row} count when the shell's ${path} read fails, and stays signed in`, async () => {
+        answering(path, 500);
+        renderShell({ tier: "crimson" });
+        await waitFor(() => expect(readsOf(path)).toBe(1));
+        await Promise.all(authFetch.mock.results.map((result) => result.value));
+        await new Promise<void>((resolve) => queueMicrotask(resolve));
+        flush();
+        expect(named(row)).toBeTruthy();
+        expect(auth.redirect).not.toHaveBeenCalled();
+      });
+    }
+
+    it("sends the organiser to sign in when the session expires under a read", async () => {
+      const answer = authFetch.getMockImplementation()!;
+      authFetch.mockImplementation(async (input: unknown) => {
+        if (String(input).endsWith("/rsvps")) throw auth.expired;
+        return answer(input);
+      });
+      renderShell({ tier: "ivory" });
+      await waitFor(() => expect(auth.redirect).toHaveBeenCalledTimes(1));
+      expect(named("Guests")).toBeTruthy();
     });
 
     it("reads nothing for a module the plan locks", async () => {

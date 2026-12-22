@@ -271,4 +271,83 @@ describe("createWeddingCache", () => {
     expect(cache.has("wed_1")).toBe(false);
     expect(cache.accessor("wed_1")()).toBe("patched");
   });
+
+  describe("refresh", () => {
+    const loaded = async () => {
+      await cache.ensureLoaded("wed_1", async () => "rows");
+    };
+
+    it("joins a read already out rather than sending a second", async () => {
+      await loaded();
+      vi.advanceTimersByTime(MAX_AGE);
+      const out = deferred<string>();
+      const fetcher = vi.fn(() => out.promise);
+      const first = cache.refresh("wed_1", fetcher, 10_000);
+      const second = cache.refresh("wed_1", fetcher, 10_000);
+      expect(second).toBe(first);
+      out.resolve("new");
+      await first;
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(cache.peek("wed_1")).toBe("new");
+    });
+
+    it("sends nothing for a value younger than it asks, and reads a stale one", async () => {
+      await loaded();
+      const fetcher = vi.fn(async () => "new");
+      vi.advanceTimersByTime(5_000);
+      await cache.refresh("wed_1", fetcher, 10_000);
+      expect(fetcher).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(6_000);
+      await cache.refresh("wed_1", fetcher, 10_000);
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(cache.peek("wed_1")).toBe("new");
+    });
+
+    it("keeps the held value and its readers asleep when the answer is the same", async () => {
+      const objects = createWeddingCache<{ n: number }>({ maxAgeMs: MAX_AGE });
+      const held = { n: 1 };
+      await objects.ensureLoaded("wed_1", async () => held);
+      vi.advanceTimersByTime(20_000);
+      await objects.refresh("wed_1", async () => ({ n: 1 }), 10_000, {
+        same: (a, b) => a.n === b.n,
+      });
+      expect(objects.peek("wed_1")).toBe(held);
+      expect(objects.has("wed_1")).toBe(true);
+      await objects.refresh("wed_1", async () => ({ n: 2 }), 0, {
+        same: (a, b) => a.n === b.n,
+      });
+      expect(objects.peek("wed_1")).toEqual({ n: 2 });
+    });
+
+    it("keeps the value and its age through a failed read", async () => {
+      await loaded();
+      vi.advanceTimersByTime(20_000);
+      const failed = new Error("500");
+      await expect(cache.refresh("wed_1", async () => Promise.reject(failed), 10_000)).rejects.toBe(
+        failed,
+      );
+      expect(cache.peek("wed_1")).toBe("rows");
+      expect(cache.has("wed_1")).toBe(true);
+    });
+
+    it("blanks the value when the failure says the seat lost access", async () => {
+      await loaded();
+      vi.advanceTimersByTime(20_000);
+      const refused = new Error("403");
+      await expect(
+        cache.refresh("wed_1", async () => Promise.reject(refused), 10_000, {
+          clearsOnError: (err) => err === refused,
+        }),
+      ).rejects.toBe(refused);
+      expect(cache.peek("wed_1")).toBeNull();
+    });
+
+    it("blanks on a failed first read, as ensureLoaded does", async () => {
+      const failed = new Error("500");
+      await expect(cache.refresh("wed_1", async () => Promise.reject(failed), 10_000)).rejects.toBe(
+        failed,
+      );
+      expect(cache.peek("wed_1")).toBeNull();
+    });
+  });
 });
