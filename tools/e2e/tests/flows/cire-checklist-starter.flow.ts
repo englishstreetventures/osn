@@ -34,6 +34,8 @@ const { weddingId, firstItem } = CIRE_ORGANISER.checklist;
 
 const UNDO_WINDOW_MS = 5_000;
 
+const REPLIES_REFRESH_MS = 60_000;
+
 const DELETED = {
   takenBack: "draft-guest-list",
   runOut: "book-venues",
@@ -709,7 +711,7 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     return log;
   };
   const toModule = (name: string | RegExp) => () =>
-    nav.getByRole("button", { name, exact: true }).click();
+    nav.getByRole("button", typeof name === "string" ? { name, exact: true } : { name }).click();
   const GUESTS_ROW = /^Guests, \d+ of \d+ replied$/;
   const guestsRowName = () =>
     nav.getByRole("button", { name: /^Guests/ }).getAttribute("aria-label");
@@ -925,12 +927,16 @@ test("cire-checklist-starter", async ({ page, flow }) => {
         "evt_e2e_cache_reception",
         Math.floor(suiteNow() / 1000),
       );
-      const reads: string[] = [];
-      const watch = (request: Request): void => {
-        if (new URL(request.url()).pathname === `${weddingApi}rsvps`) reads.push(request.url());
-      };
-      page.on("request", watch);
-      await page.clock.setFixedTime((await page.evaluate(() => Date.now())) + 20_000);
+      const rsvpsSent = () =>
+        page.evaluate(
+          (path) =>
+            (Reflect.get(globalThis, "__e2eApiCalls") as { method: string; path: string }[]).filter(
+              (call) => call.method === "GET" && call.path === path,
+            ).length,
+          `${weddingApi}rsvps`,
+        );
+      const before = await rsvpsSent();
+      await page.clock.setFixedTime((await page.evaluate(() => Date.now())) + 40_000);
       await page.evaluate(() => {
         Object.defineProperty(document, "visibilityState", {
           configurable: true,
@@ -938,21 +944,26 @@ test("cire-checklist-starter", async ({ page, flow }) => {
         });
         document.dispatchEvent(new Event("visibilitychange"));
       });
-      const hiddenReads = reads.length;
+      await page.clock.runFor(2 * REPLIES_REFRESH_MS);
+      const hiddenReads = (await rsvpsSent()) - before;
       await page.evaluate(() => {
         Reflect.deleteProperty(document, "visibilityState");
         document.dispatchEvent(new Event("visibilitychange"));
       });
       await expect.poll(guestsRowName).toBe("Guests, 3 of 4 replied");
-      page.off("request", watch);
+      const shownReads = (await rsvpsSent()) - before - hiddenReads;
       await nav.screenshot({
         path: resolve(SCREENSHOT_DIR, "cire-checklist-starter", "rail-guests-count.png"),
         animations: "disabled",
       });
-      return { hiddenReads, reads: reads.length, name: (await guestsRowName()) ?? "" };
+      return { hiddenReads, reads: shownReads, name: (await guestsRowName()) ?? "" };
     },
   );
-  flow.check("rail: hidden, the replies are not read", 0, elsewhere.hiddenReads);
+  flow.check(
+    "rail: hidden past two refresh intervals, the replies are not read",
+    0,
+    elsewhere.hiddenReads,
+  );
   flow.check("rail: back in front, the replies are read once", 1, elsewhere.reads);
   flow.check(
     "rail: the Guests row picks up a reply made on the invitation, with no reload",
