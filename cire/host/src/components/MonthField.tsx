@@ -1,4 +1,4 @@
-import { Fieldset } from "@shared/ui/ui/field";
+import { Field, Fieldset } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Select } from "@shared/ui/ui/select";
 import type { JSX } from "@solidjs/web";
@@ -43,7 +43,6 @@ interface MonthFieldProps {
  */
 export default function MonthField(props: MonthFieldProps) {
   const hintId = createUniqueId();
-  const labelId = createUniqueId();
 
   const month = () => props.value?.slice(5, 7) ?? "";
   const year = () => props.value?.slice(0, 4) ?? "";
@@ -65,20 +64,16 @@ export default function MonthField(props: MonthFieldProps) {
     <Show
       when={!props.readOnly}
       fallback={
-        <div class="flex flex-col gap-1.5">
-          <span
-            id={labelId}
-            class="font-body text-text-muted text-ui-xs tracking-ui-wider uppercase"
-          >
-            {props.label}
-          </span>
-          <Input
-            size="form"
-            readonly
-            aria-labelledby={labelId}
-            value={props.value === null ? NOT_DECIDED : formatMonth(props.value)}
-          />
-        </div>
+        <Field label={props.label}>
+          {(field) => (
+            <Input
+              size="form"
+              readonly
+              {...field}
+              value={props.value === null ? NOT_DECIDED : formatMonth(props.value)}
+            />
+          )}
+        </Field>
       }
     >
       <Fieldset legend={props.label}>
