@@ -21,9 +21,9 @@ import type { ProfileDeleteWritten } from "./profile";
  * `POST /internal/revoke-organiser-sessions` (`cire/api/src/routes/internal-revoke.ts`):
  * one request per live profile of the account, each naming one profile id and
  * the account id, by which cire finds the account's guest links whichever
- * profile made them, authenticated by a shared bearer secret. An
- * account that has never signed in to cire holds no cire session, so nothing
- * about it is sent. Deleting one profile of an account that lives on sends one
+ * profile made them, authenticated by a shared bearer secret. An account that
+ * has never signed in to cire holds no cire session, so nothing about it is
+ * sent. Deleting one profile of an account that lives on sends one
  * request for that profile, so that cire deletes its guest links, and the
  * account-wide request for each of the account's others when the consent to
  * cire went with it ({@link revokeCireSessionsOfProfile}).

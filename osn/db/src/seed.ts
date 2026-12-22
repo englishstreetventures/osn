@@ -149,7 +149,7 @@ type SeedProfileRow = Omit<NewProfile, "isDefault"> & { isDefault?: boolean | SQ
 /**
  * The seed's profiles as written: a seeded default stays plain when its
  * account already has a default, since an account holds one and its index
- * refuses a second. A re-seed beside a default someone chose keeps theirs.
+ * refuses a second.
  */
 export function seedProfileRows(now: Date): SeedProfileRow[] {
   const rows: SeedProfileRow[] = buildSeedUsers(now);
