@@ -1907,8 +1907,8 @@ The focus mark matches the ground-fill text field's ring (`GROUND_HEAD` and
 test fails when a ring class on `Input` is missing from the boxes, so a change
 to one reaches the other. It is 2px of `--ui-focus` 2px off a `--ui-ground`
 offset, drawn at once because the boxes fade only their colours, on the
-contract's `--ui-dur-fast`. `focus-visible:outline-hidden`, where the text
-field has `outline-none`, adds a transparent 2px outline that only a Windows
+contract's `--ui-dur-fast`. `focus-visible:outline-hidden`, on the text field
+too, adds a transparent 2px outline that only a Windows
 contrast theme paints, on the focused box only, because the theme drops the
 ring's box shadow.
 
