@@ -61,7 +61,7 @@ export interface OfferedEvent {
   name: string;
   /** The calendar day it starts, `YYYY-MM-DD`. */
   date: string;
-  /** False when only its date can go: the name is empty or says where the event is held. */
+  /** False when only its date can go: the name is empty, or holds a place or a link. */
   canSendName: boolean;
 }
 
@@ -218,5 +218,10 @@ export function enquiryErrorMessage(err: unknown): string {
     return "We couldn't check your email address just now. Please try again shortly.";
   if (code === "couple_email_missing")
     return "This vendor replies by email, and your account has no email address for them to reply to.";
+  if (code === "replies_by_email")
+    return "Nothing was sent: this vendor replies by email and would receive your email address.";
+  if (code === "event_details_changed") return "Nothing was sent: your events changed.";
+  if (code === "area_names_place")
+    return "Nothing was sent: the area reads as a venue, a street address or a link.";
   return "Something went wrong. Please try again.";
 }

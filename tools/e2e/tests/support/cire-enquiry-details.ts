@@ -79,7 +79,7 @@ export async function enquiryDetailsSteps(flow: Flow, page: Page): Promise<void>
   flow.check("a cancelled enquiry's choices are gone", "nothing", reads.reopened);
   flow.check(
     "and what goes whatever they choose",
-    "Your message, your wedding's name, its currency and the service always go.",
+    "Your message, your wedding's name, its currency, the service and your email address always go.",
     reads.always,
   );
   flow.check("the couple reads all of it before Send", `${NAMED_DAY} | ${AREA}`, reads.chosen);

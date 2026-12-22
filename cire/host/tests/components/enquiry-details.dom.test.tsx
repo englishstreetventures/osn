@@ -5,7 +5,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import EnquireDialog from "../../src/components/EnquireDialog";
 import EnquiryThread from "../../src/components/EnquiryThread";
-import type { EnquiryListItem } from "../../src/lib/enquiries-store";
+import {
+  __resetEnquiriesCache,
+  type EnquiryListItem,
+  type EnquiryPage,
+  ensureEnquiriesLoaded,
+  hasCachedEnquiries,
+  setCachedEnquiries,
+} from "../../src/lib/enquiries-store";
+import {
+  __resetVendorsCache,
+  ensureVendorsLoaded,
+  hasCachedVendors,
+  setCachedVendors,
+  type VendorRow,
+} from "../../src/lib/vendors-store";
 
 const authFetch = vi.fn();
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
@@ -380,6 +394,77 @@ describe("EnquireDialog details, when the send and the server disagree", () => {
   });
 });
 
+describe("the lists a send leaves behind", () => {
+  const vendorRow = (directoryVendorId: string): VendorRow => ({
+    id: `ven_${directoryVendorId}`,
+    weddingId: "wed_1",
+    directoryVendorId,
+    name: "Blue Roses",
+    category: "florals",
+    status: "researching",
+    contactName: null,
+    email: null,
+    phone: null,
+    notes: null,
+    quotedMinor: null,
+    sortOrder: 0,
+    createdAt: 0,
+    updatedAt: 0,
+  });
+  afterEach(() => {
+    __resetVendorsCache();
+    __resetEnquiriesCache();
+  });
+
+  it.each([
+    ["was sent", () => json({ enquiry: { id: "enq_1", routing: "thread" }, created: true }, 201)],
+    ["was already there", () => json({ enquiry: { id: "enq_1" }, created: false }, 201)],
+    ["was refused as already there", () => json({ error: "already_enquired" }, 409)],
+  ])("reads My vendors again only when it lacks the vendor: the enquiry %s", async (_l, answer) => {
+    for (const [listed, stillGood] of [
+      ["dv_other", false],
+      ["dv_1", true],
+    ] as const) {
+      setCachedVendors("wed_1", [vendorRow(listed)]);
+      sends = [answer()];
+      open();
+      send();
+      // eslint-disable-next-line no-await-in-loop
+      await waitFor(() => expect(haptic).toHaveBeenCalled());
+      expect(hasCachedVendors("wed_1")).toBe(stillGood);
+      cleanup();
+      haptic.mockClear();
+      __resetVendorsCache();
+    }
+  });
+
+  it("reads Enquiries again after a co-host's enquiry is found", async () => {
+    setCachedEnquiries("wed_1", []);
+    sends = [json({ error: "already_enquired" }, 409)];
+    open();
+    send();
+    await screen.findByText(/already enquired with this vendor/i);
+    expect(hasCachedEnquiries("wed_1")).toBe(false);
+  });
+
+  it("leaves a first load of either list to finish", async () => {
+    let landVendors: (rows: VendorRow[]) => void = () => {};
+    let landEnquiries: (page: EnquiryPage) => void = () => {};
+    const vendorsRead = ensureVendorsLoaded("wed_1", () => new Promise((r) => (landVendors = r)));
+    const enquiriesRead = ensureEnquiriesLoaded(
+      "wed_1",
+      () => new Promise((r) => (landEnquiries = r)),
+    );
+    sends = [json({ error: "already_enquired" }, 409)];
+    open();
+    send();
+    await screen.findByText(/already enquired with this vendor/i);
+    landVendors([]);
+    landEnquiries({ enquiries: [], nextCursor: null });
+    expect([await vendorsRead, await enquiriesRead]).toEqual([true, true]);
+  });
+});
+
 describe("EnquireDialog closed while it sends", () => {
   const VENDORS = [
     { id: "dv_1", name: "Blue Roses" },
@@ -433,7 +518,7 @@ describe("EnquireDialog closed while it sends", () => {
   });
 
   it.each([
-    ["it was refused", json({ error: "event_details_changed" }, 409), /went wrong/],
+    ["it was refused", json({ error: "event_details_changed" }, 409), /your events changed/],
     ["a co-host wrote first", json({ error: "already_enquired" }, 409), /Nothing was sent/],
   ])("says in a toast that %s once the dialog is gone", async (_label, res, words) => {
     const answer = holdSend();

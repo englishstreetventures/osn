@@ -23,8 +23,7 @@ export const EMPTY_DRAFT: DetailsDraft = {
   guests: "",
 };
 
-/** The ticked events that are still on offer, in the order they are listed. */
-export const pickedEvents = (sharing: EnquirySharing, draft: DetailsDraft): OfferedEvent[] =>
+const pickedEvents = (sharing: EnquirySharing, draft: DetailsDraft): OfferedEvent[] =>
   sharing.events.filter((event) => draft.picked.has(event.id));
 
 /** The ticked events whose names can go too. */

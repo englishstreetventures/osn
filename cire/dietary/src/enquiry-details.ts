@@ -179,16 +179,22 @@ export interface EventPlace {
   readonly mapsUrl: string | null;
 }
 
-const LINK =
-  /:\/\/|\bwww\.|[\p{L}\p{N}]\.(?:\p{L}{2,}\/|(?:com|net|org|co|io|gl|app|au|nz|uk)\b)/iu;
+const LINK = /:\/\/|\bwww\.|[\p{L}\p{N}]\.(?:com|net|org|co|io|gl|app|au|nz|uk)\b/iu;
+const HOST_AND_PATH = /[\p{L}\p{N}]\.\p{L}{2,}\//u;
+const SHORT_WORD = /\b(?:St|Mt|Pt|Ft|Mrs?|Ms|Dr)\.(?=\p{Lu})/gu;
 const UNSPACED =
   /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}]/u;
 const HIDDEN = /\p{Default_Ignorable_Code_Point}/gu;
 const APOSTROPHES = /['’‘‛ʼʻ`´′]/gu;
 const LATIN_ACCENTS = /[\u0300-\u036f]/gu;
 const NUMBER_THEN_STREET = /(?:^| )((?:\d+\p{L}? )+)(\d*\p{L}[\p{L}\p{M}\p{N}]*)/gu;
-const STREET_THEN_NUMBER = /(?:^| )(\p{L}[\p{L}\p{M}]*) (\d{1,3}\p{L}?)$/u;
-const NUMBER_ALONE = /^(?:no )?\d{1,3}\p{L}?$/u;
+const STREET_THEN_NUMBER =
+  /^(?:[\p{L}\p{M}]+ )*([\p{L}\p{M}]+)((?: \d{1,3}\p{L}?)+)(?: \d{4,}(?: .*)?)?$/u;
+const NUMBER_ALONE = /^(?:no )?(\d{1,3}\p{L}?)$/u;
+const NOT_A_STREET =
+  /^(?:apartment|apt|block|district|flat|floor|gate|level|lot|no|phase|quan|room|sector|shop|suite|tower|unit|ward|zone)$/u;
+const UNSPACED_STREET = /\p{L}{1,3}\d+/gu;
+const MAX_STREETS = 8;
 const MAX_PLACE_CHARS = 500;
 
 const shown = (text: string): string => cleanLine(text).replace(HIDDEN, "");
@@ -201,6 +207,7 @@ const wordsOf = (text: string): string =>
     .normalize("NFKC")
     .toLowerCase()
     .replaceAll("ß", "ss")
+    .replace(/strasse(?!\p{L})/gu, "str")
     .replaceAll("&", " and ")
     .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
     .trim();
@@ -211,26 +218,45 @@ const withoutThe = (words: string): string =>
     .filter((word) => word !== "the")
     .join(" ");
 
-function venueNames(venueName: string): string[] {
+const partsOfPlace = (place: string): string[] =>
+  place
+    .split(/[,;\r\n]/)
+    .map(wordsOf)
+    .filter(Boolean);
+
+function venueNames(venueName: string, address: string): string[] {
   const whole = wordsOf(venueName);
-  const beforeTown = wordsOf(venueName.split(/[,(]/, 1)[0]!);
-  return [
-    whole,
-    ...[withoutThe(whole), beforeTown, withoutThe(beforeTown)].filter((name) => name.includes(" ")),
-  ];
+  const first = wordsOf(venueName.split(/[,(]/, 1)[0]!);
+  const isTown = partsOfPlace(address)
+    .slice(1)
+    .some((part) => `${part} `.startsWith(`${first} `));
+  const shorter = [withoutThe(whole), ...(isTown ? [] : [first, withoutThe(first)])];
+  return [whole, ...shorter.filter((name) => name.includes(" "))];
+}
+
+function streetBeforeNumber(lines: readonly string[]): string[] {
+  for (const line of lines) {
+    if (!/\d/.test(line)) continue;
+    const [, street, numbers] = STREET_THEN_NUMBER.exec(line) ?? [];
+    if (street === undefined) return [];
+    if (NOT_A_STREET.test(street)) continue;
+    return numbers!
+      .trim()
+      .split(" ")
+      .map((number) => `${street} ${number}`);
+  }
+  return [];
 }
 
 function streetsIn(address: string): string[] {
-  const parts = address
-    .split(/[,;\r\n]/)
-    .map((part) => withoutThe(wordsOf(part)))
-    .filter(Boolean);
-  const lines = parts.flatMap((part, i) =>
-    NUMBER_ALONE.test(part)
-      ? [`${parts[i - 1] ?? ""} ${part}`, `${part} ${parts[i + 1] ?? ""}`]
-      : [part],
-  );
-  const numberFirst = lines
+  const parts = partsOfPlace(address).map(withoutThe).filter(Boolean);
+  const lines = parts.flatMap((part, i) => {
+    const alone = NUMBER_ALONE.exec(part)?.[1];
+    return alone === undefined
+      ? [part]
+      : [`${parts[i - 1] ?? ""} ${alone}`, `${alone} ${parts[i + 1] ?? ""}`];
+  });
+  const afterNumber = lines
     .flatMap((line) => [...line.matchAll(NUMBER_THEN_STREET)])
     .flatMap(([, numbers, street]) =>
       numbers!
@@ -238,22 +264,21 @@ function streetsIn(address: string): string[] {
         .split(" ")
         .map((number) => `${number} ${street}`),
     );
-  const numberLast = lines.flatMap((line) => {
-    const last = STREET_THEN_NUMBER.exec(line);
-    return last ? [`${last[1]} ${last[2]}`] : [];
-  });
-  return [...numberFirst, ...numberLast];
+  const unspaced = parts
+    .filter((part) => UNSPACED.test(part))
+    .flatMap((part) => part.match(UNSPACED_STREET) ?? []);
+  return [...streetBeforeNumber(lines), ...afterNumber, ...unspaced].slice(0, MAX_STREETS);
 }
 
 /**
  * A test of whether a text gives away where one of `events` is held: it holds a
  * link, an event's venue name, or a street number of its address beside the
- * street's first word. Spelling that people vary does not hide one: capitals,
- * accents, apostrophes, "&", "the", the word for the street, a hidden
- * character. A suburb or town does not match, unless it is a venue's
- * name. A street with no number, and an address that is not one of `events`'
- * own, are not recognised. The events are read once, however many texts are
- * then tested.
+ * word that stands next to it. Spelling that people vary does not hide one:
+ * capitals, accents, apostrophes, "&", "the", the word for the street, a hidden
+ * character. A suburb or town does not match, unless a venue is named after it.
+ * Not recognised: a street with no number, an address that is none of
+ * `events`' own, and one written the other way round from the stored one. The
+ * events are read once, however many texts are then tested.
  */
 export function placeFinder(events: readonly EventPlace[]): (text: string) => boolean {
   const places = new Set(
@@ -261,13 +286,16 @@ export function placeFinder(events: readonly EventPlace[]): (text: string) => bo
       const [venue, address, map] = [event.venueName, event.address, event.mapsUrl].map((place) =>
         (place ?? "").slice(0, MAX_PLACE_CHARS),
       );
-      return [...venueNames(venue!), ...streetsIn(address!), wordsOf(map!)].filter(Boolean);
+      return [...venueNames(venue!, address!), ...streetsIn(address!), wordsOf(map!)].filter(
+        Boolean,
+      );
     }),
   );
   const needles = [...places].map((place) => (UNSPACED.test(place) ? place : ` ${place} `));
   return (text) => {
     const held = shown(text).slice(0, MAX_PLACE_CHARS);
-    if (LINK.test(held.normalize("NFKC"))) return true;
+    const asRead = held.normalize("NFKC");
+    if (LINK.test(asRead) || HOST_AND_PATH.test(asRead.replace(SHORT_WORD, ""))) return true;
     const words = wordsOf(held);
     const spellings = ` ${words} | ${withoutThe(words)} `;
     return needles.some((place) => spellings.includes(place));

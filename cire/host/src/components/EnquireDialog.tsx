@@ -16,7 +16,11 @@ import {
   fetchEnquiryReach,
   openEnquiry,
 } from "../lib/enquiries-api";
-import { invalidateEnquiries, upsertCachedEnquiry } from "../lib/enquiries-store";
+import {
+  invalidateEnquiries,
+  peekCachedEnquiries,
+  upsertCachedEnquiry,
+} from "../lib/enquiries-store";
 import {
   chosenDetails,
   type DetailsDraft,
@@ -144,9 +148,16 @@ export default function EnquireDialog(props: EnquireDialogProps) {
       setDraft((kept) => keepsNames(now, kept));
       return true;
     };
+    const refreshVendors = () => {
+      const held = peekCachedVendors(weddingId);
+      if (held && !held.some((vendor) => vendor.directoryVendorId === directoryVendorId)) {
+        invalidateVendors(weddingId);
+      }
+    };
     const showFound = async () => {
       haptic("reject");
-      invalidateEnquiries(weddingId);
+      refreshVendors();
+      if (peekCachedEnquiries(weddingId)) invalidateEnquiries(weddingId);
       if (!here.open) {
         toast.error("Nothing was sent: you've already enquired with this vendor.");
         return;
@@ -166,13 +177,11 @@ export default function EnquireDialog(props: EnquireDialogProps) {
         repliesByEmailShown: repliesByEmail(),
         details: offered && chosenDetails(offered, draft()),
       });
-      if (!peekCachedVendors(weddingId)?.some((vendor) => vendor.id === item.vendorId)) {
-        invalidateVendors(weddingId);
-      }
       if (alreadyThere && !moving) {
         await showFound();
         return;
       }
+      refreshVendors();
       upsertCachedEnquiry(weddingId, item);
       if (moving && item.routing === "email") {
         haptic("reject");
