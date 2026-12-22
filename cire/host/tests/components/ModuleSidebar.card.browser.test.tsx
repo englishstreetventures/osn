@@ -346,6 +346,7 @@ describe("the rail's wedding card", () => {
         expect(el.textContent?.includes("84 of 120 replied")).toBe(name !== "no-invites");
         expect(el.textContent?.includes(event)).toBe(days !== null);
         await userEvent.hover(screen.getAllByRole("heading", { level: 2 })[0]!);
+        await vi.waitFor(() => expect(tip()).toBeNull());
         await still();
         await picture("open");
         const legible = (root: Element) => {
