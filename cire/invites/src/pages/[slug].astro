@@ -37,10 +37,10 @@ const siteUrl = import.meta.env.PUBLIC_SITE_URL
 const frameOverride = Astro.url.searchParams.get('frame')
 const invite = result.kind === 'ok' ? result.invite : null
 const frameId = isFrameId(frameOverride) ? frameOverride : resolveFrameId(invite?.frameId)
-const { default: Document } = await registry[frameId]()
+const Document = result.kind === 'not-found' ? null : (await registry[frameId]()).default
 ---
 {result.kind === 'not-found' ? (
   <NotFoundDocument />
-) : (
+) : Document && (
   <Document apiUrl={API_URL} slug={slug!} initialInvite={invite} siteUrl={siteUrl} />
 )}

@@ -1,15 +1,15 @@
 ---
 // The gift list's page shell — `/<slug>/registry`.
 //
-// WHY THERE IS ONE SHELL AND NOT ONE PER DESIGN PACK. The packs (`classic`,
-// `gala`) differ in the invite's own structure: where the hero title sits, how
-// the story column is laid out. The gift list has never been part of that — it
-// is one shared component in both packs, and its surface comes from the same
-// derived palette, fonts and section tone every other section reads. So the
-// page is design-agnostic on purpose: a wedding's list looks like that wedding
-// (its colours, its faces, its section tone) without either pack owning a copy
-// of this file. If a pack ever forks the gift surfaces, this shell takes the
-// pack as a prop rather than being duplicated.
+// WHY THERE IS ONE SHELL AND NOT ONE PER FRAME. The frames differ in the
+// invite's own structure: where the hero title sits, how the story column is
+// laid out. The gift list has never been part of that — it is one shared
+// component in every frame, and its surface comes from the same derived palette,
+// fonts and section tone every other section reads. So the page is the same in
+// every frame on purpose: a wedding's list looks like that wedding (its colours,
+// its faces, its section tone) without any frame owning a copy of this file. If
+// a frame ever forks the gift surfaces, this shell takes the frame as a prop
+// rather than being duplicated.
 //
 // WHAT IS SERVER-RENDERED HERE, and what cannot be. The masthead comes from the
 // invite's own public payload, so the page paints the couple's band, colours and

@@ -27,7 +27,7 @@ const CRITICAL = import.meta.glob<string>("../../src/*/*/critical.css", {
   query: "?inline",
   import: "default",
 });
-const PAGE = import.meta.glob<string>("../../src/*/*/page.css", {
+const PAGE = import.meta.glob<string>("../../src/frames/*/page.css", {
   eager: true,
   query: "?inline",
   import: "default",

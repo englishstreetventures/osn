@@ -210,7 +210,7 @@ report_frames() {
     [ -f "$page" ] || continue
     id="$(basename "$(dirname "$page")")"
     count=$((count + 1))
-    if ! grep -Eq "^${id} [0-9]+ 1\$" <<<"$chunks"; then
+    if ! awk -v id="$id" '$1 == id && $3 == 1 { found = 1 } END { exit !found }' <<<"$chunks"; then
       echo "::error::${label} frame ${id} has no chunk of its own in ${measure_dir}: no source map there names src/frames/${id}/Document.astro and no other frame's files. Every request would evaluate it, and this guard cannot tell its bytes from shared code. Load it with import() in src/frames/registry.ts, and import nothing of another frame's."
       missing=1
       continue

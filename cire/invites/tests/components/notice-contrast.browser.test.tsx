@@ -1,3 +1,4 @@
+import { FRAMES } from "@cire/invite-frames";
 import { PALETTE_PRESET_KEYS, SECTION_TONES, sectionToneVars, WCAG_TEXT_MIN } from "@cire/theme";
 import legalLayout from "@cire/ui/legal-layout.astro?raw";
 import { Notice, type NoticeTone } from "@shared/ui/ui/notice";
@@ -28,7 +29,6 @@ const GROUNDS = {
   surface: "bg-surface",
   "raised surface": "bg-surface-raised",
 } as const;
-const FRAMES = ["classic", "gala"] as const;
 
 const LAZY = { timeout: 5_000 };
 
@@ -281,10 +281,10 @@ describe.each(PALETTE_PRESET_KEYS)("the %s scheme", (palettePreset) => {
     expect(short).toEqual([]);
   });
 
-  it("holds the welcome's preview note to 4.5:1 on every tone, in both frames", () => {
+  it("holds the welcome's preview note to 4.5:1 on every tone, in every frame", () => {
     apply();
     const short: string[] = [];
-    for (const frame of FRAMES) {
+    for (const { id: frame } of FRAMES) {
       wearFrame(frame);
       for (const tone of SECTION_TONES) {
         const { unmount } = render(() => (
@@ -304,10 +304,10 @@ describe.each(PALETTE_PRESET_KEYS)("the %s scheme", (palettePreset) => {
     expect(short).toEqual([]);
   });
 
-  it("holds the household's boxes' gold words to 4.5:1 on every tone, in both frames", async () => {
+  it("holds the household's boxes' gold words to 4.5:1 on every tone, in every frame", async () => {
     apply();
     const short: string[] = [];
-    for (const frame of FRAMES) {
+    for (const { id: frame } of FRAMES) {
       wearFrame(frame);
       for (const tone of SECTION_TONES) {
         const { unmount } = render(() => (

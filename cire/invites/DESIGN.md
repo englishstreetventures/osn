@@ -81,7 +81,8 @@ an already-loaded face or a system stack, so no choice adds a font download.
 - **Metric-matched fallbacks** on Georgia and Arial hold the box the web font
   will take, so the hero title does not reflow when the font lands. A title with
   an extended latin letter (Ł, ğ) is the exception: that letter paints in the
-  fallback until the page's stylesheet brings its face, and the title may rewrap once.
+  fallback until the page's stylesheet brings its face, and the title may rewrap
+  once.
 - **Weights.** Cormorant loads 300, 400, 600 and 700; Lato 300, 400 and 700. A
   boxed label's medium weight draws Lato's 400.
 - **The root is 16px, and 17px from 1024px.** The type is in rem, so the one

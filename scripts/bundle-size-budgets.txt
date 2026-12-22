@@ -98,10 +98,10 @@
 # next 100 B, as above.
 # cire/invites is then split by frame (englishstreetventures/osn#2975, 2026-12-23): each frame's Worker code is in
 # chunks of its own, loaded when a page asks for that frame, so the row holds the shared code and one frame apart and
-# a new frame raises neither. Shared: measured 238013 B with three frames, less 300 B a frame, plus 500 B. A frame:
-# the largest, atelier, measured 14465 B, plus 10%, rounded down to 100 B. The whole Worker measured 280258 B, 6051 B
+# a new frame raises neither. Shared: measured 238028 B with three frames, less 300 B a frame, plus 500 B. A frame:
+# the largest, atelier, measured 14465 B, plus 10%, rounded down to 100 B. The whole Worker measured 280273 B, 6066 B
 # over main's 274207 on this machine: chunks compress apart, and each names the shared chunks it imports.
-cire/invites   worker  237613 15900   # measured shared 238013, atelier 14465, gala 13988, classic 13792
+cire/invites   worker  237628 15900   # measured shared 238028, atelier 14465, gala 13988, classic 13792
 # cire/host is set for the phone menu's shared bottom sheet (englishstreetventures/osn#2584), a lazy
 # chunk only a phone fetches, on top of the invite builder's two preview waves (englishstreetventures/osn#2415),
 # lazy chunks fetched only when the narrow preview opens. Measured 429585 in a build that could not fetch
