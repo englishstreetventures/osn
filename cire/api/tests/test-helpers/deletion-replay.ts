@@ -226,6 +226,35 @@ export const linksRemoved = (atMs: number, doneAt?: number): DeletionRecord => (
   ...(doneAt === undefined ? {} : { doneAt }),
 });
 
+export const codeReplaced = (
+  weddingId: string,
+  familyId: string,
+  atMs: number,
+): DeletionRecord => ({ v: 1, kind: "household_code_replaced", at: atMs, weddingId, familyId });
+
+/** A re-mint in `codeStyle` (null: one that failed), whose last batch answered at `doneAt`. */
+export const codesReminted = (
+  weddingId: string,
+  codeStyle: "simple" | "secure" | null,
+  atMs: number,
+  doneAt = atMs,
+): DeletionRecord => ({
+  v: 1,
+  kind: "household_codes_reminted",
+  at: atMs,
+  weddingId,
+  codeStyle,
+  doneAt,
+});
+
+export const emailRemoved = (weddingId: string, guestId: string, atMs: number): DeletionRecord => ({
+  v: 1,
+  kind: "guest_email_removed",
+  at: atMs,
+  weddingId,
+  guestId,
+});
+
 export const outcome = (fields: Partial<ErasureOutcome> = {}): ErasureOutcome => ({
   deletedWeddings: [],
   removedSeats: [],
