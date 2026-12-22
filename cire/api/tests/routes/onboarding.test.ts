@@ -12,6 +12,7 @@ import { captureLogs } from "../test-helpers/capture-logs";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
+import { insertWedding } from "../test-helpers/wedding";
 
 const WID = BOOTSTRAP_WEDDING_ID;
 const OWNER = DEV_OWNER_PROFILE_ID;
@@ -156,6 +157,28 @@ describe("PUT …/onboarding with completed", () => {
     await expectSaved(app, { completed: true }, null);
     expect(row()).toEqual(before);
   });
+});
+
+describe("PUT …/onboarding and other weddings", () => {
+  it.each([[{ step: "plan" }], [{ completed: true }]])(
+    "saves %j to the wedding in the path alone",
+    async (body) => {
+      const { app, db, row } = buildApp({ step: "partner" });
+      insertWedding(db, {
+        id: "wed_other",
+        slug: "other-wedding",
+        displayName: "Other",
+        onboardingStep: "partner",
+        owners: [OWNER],
+      });
+      const other = () => db.select().from(weddings).where(eq(weddings.id, "wed_other")).get()!;
+      const before = { ours: row(), other: other() };
+
+      expect((await save(app, body)).status).toBe(200);
+      expect(row()).not.toEqual(before.ours);
+      expect(other()).toEqual(before.other);
+    },
+  );
 });
 
 describe("PUT …/onboarding on a wedding that was never in setup", () => {
