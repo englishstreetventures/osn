@@ -459,6 +459,9 @@ test("T5: cire ends one lender's loans to a group when they leave it, or every l
         row.id === newer ? Object.assign({}, row, { ended_at: expect.any(Number) }) : row,
       ),
     );
+    const ended = await s.rows("permissions");
+    await s.account.call("endPermission", { wallet: "wallet_older", permission: older });
+    expect(await s.rows("permissions")).toEqual(ended);
     expect(NO_MONEY).toContain(errorOf(await s.run({ callId: "call_3" })));
     expect(await s.runAnswered({ callId: "call_4", group: "group_b" })).toEqual(answered("shared"));
     expect((await s.callRow("call_4")).permission_id).toBe(elsewhere);

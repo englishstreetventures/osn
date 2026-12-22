@@ -78,7 +78,9 @@ test("T7: a settle that throws twice is given up and logged as an error, with th
     const from = lines.findIndex((line) => /\berror\b/i.test(line));
     const error = from < 0 ? "" : lines.slice(from).join("\n");
     expect(error, "an error was logged with the outcome").toMatch(/\bok\b/);
-    expect(error, "an error was logged with the cost").toMatch(new RegExp(`\\b${COST}\\b`));
+    expect(error, "an error was logged with the cost").toMatch(
+      new RegExp(`(?<![.:\\d])${COST}\\b`),
+    );
 
     const row = await s.callRow("call_marked");
     const ids = [row.attempt, row.fund_id, row.permission_id].map(String);

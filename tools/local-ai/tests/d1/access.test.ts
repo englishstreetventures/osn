@@ -4,7 +4,9 @@ import {
   ANSWER,
   COST,
   errorOf,
+  HOUR,
   NO_MONEY,
+  now,
   OK,
   refused,
   scenario,
@@ -28,6 +30,15 @@ const ACCOUNT_METHODS = [
   "health",
 ];
 const ON_NEITHER = ["addFunds", "removeFunds"];
+
+const givenEndedAt = async (s: Scenario, permission: string) => {
+  const endedAt = now() - HOUR;
+  await s.execute("UPDATE permissions SET ended_at = ? WHERE id = ?", endedAt, permission);
+  return endedAt;
+};
+
+const endedAtOf = async (s: Scenario, permission: string) =>
+  (await s.rows("permissions")).find(({ id }) => id === permission)?.ended_at;
 
 const whoPaysFor = (s: Scenario, profile: string, group = "group_a") =>
   s.cire.call("whoPays", { profile, group, feature: "probe", asked: true });
@@ -216,6 +227,7 @@ test("T10: deleting a wedding removes its included AI and loans and clears its i
       "ending a loan before the deletion",
       s.account.call("endPermission", { wallet: "wallet_early", permission: ended }),
     );
+    const endedAt = await givenEndedAt(s, ended);
     await lend("lender", "group_a");
     const kept = await lend("lender", "group_b");
     await s.given("a finished call", s.runAnswered({ callId: "call_done" }));
@@ -228,6 +240,7 @@ test("T10: deleting a wedding removes its included AI and loans and clears its i
     expect(await s.cire.call("forgetGroup", { group: "group_a" })).toEqual(OK);
     expect(await s.columnsHolding("group_a")).toEqual([]);
     expect(await s.columnsHolding("profile_early")).toEqual([]);
+    expect(await endedAtOf(s, ended)).toBe(endedAt);
     answerTheCall();
     expect(await running).toMatchObject({ ok: true, paidBy: "included" });
 
@@ -260,6 +273,7 @@ test("T10: deleting a profile ends its permissions, removes its free use for goo
       "ending a loan before the deletion",
       s.account.call("endPermission", { wallet: "wallet_a", permission: ended }),
     );
+    const endedAt = await givenEndedAt(s, ended);
     await lend("group_b");
     await s.givenWallet({ wallet: "wallet_stays", profile: "profile_stays" });
     await s.given(
@@ -281,6 +295,7 @@ test("T10: deleting a profile ends its permissions, removes its free use for goo
       [null, null],
       [null, null],
     ]);
+    expect(await endedAtOf(s, ended)).toBe(endedAt);
     answerTheCall();
     expect(await running).toMatchObject({ ok: true, paidBy: "included" });
 

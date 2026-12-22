@@ -10,19 +10,25 @@ const outside = globalThis.fetch;
 
 const LOOPBACK: ReadonlySet<string> = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
-const heldTo =
-  (standIn: StandIn) =>
-  async (...args: Parameters<typeof fetch>): Promise<Response> => {
-    const [target] = args;
-    const { hostname } = new URL(target instanceof Request ? target.url : String(target));
-    return LOOPBACK.has(hostname) ? outside(...args) : standIn.handle(new Request(...args));
-  };
+let standIn: StandIn | undefined;
+
+const toStandIn = async (...args: Parameters<typeof fetch>): Promise<Response> => {
+  const [target] = args;
+  const { hostname } = new URL(target instanceof Request ? target.url : String(target));
+  if (LOOPBACK.has(hostname)) return outside(...args);
+  if (standIn === undefined) throw new Error(`a request to ${hostname} while no case was running`);
+  return standIn.handle(new Request(...args));
+};
+
+const held = Object.assign(toStandIn, { preconnect: outside.preconnect });
 
 /**
  * The product's own `run`, called in this process on `ai`'s database and
  * stand-in, so a test can read what Miniflare hides: its spans, and what each
  * statement reads. Only Miniflare's own loopback addresses are reached; every
- * other request goes to the stand-in, which refuses all but Anthropic's.
+ * other request goes to the stand-in, which refuses all but Anthropic's. The
+ * `fetch` is the same one in every case, so a client that keeps the one it was
+ * built with still reaches the stand-in of the case that is running.
  */
 export async function runHere(
   ai: LocalAi,
@@ -34,10 +40,12 @@ export async function runHere(
     DB: database as unknown as Env["DB"],
     RL_AI_PROFILE_20_60: { limit: () => Promise.resolve({ success: true }) },
   };
-  globalThis.fetch = Object.assign(heldTo(ai.provider), { preconnect: outside.preconnect });
+  standIn = ai.provider;
+  globalThis.fetch = held;
   try {
     return await runAi(run(env, input));
   } finally {
     globalThis.fetch = outside;
+    standIn = undefined;
   }
 }
