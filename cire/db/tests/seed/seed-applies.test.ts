@@ -193,7 +193,7 @@ describe("dev-seed.sql's seating floor", () => {
 
   it("applies over a chart testers changed before the floor, leaving each chair one guest", () => {
     const FLOOR = "20261218011039_seating_floor.sql";
-    const files = listMigrations(fileURLToPath(MIGRATIONS));
+    const files = listMigrations(fileURLToPath(MIGRATIONS), { newLast: [FLOOR] });
     const cut = files.indexOf(FLOOR);
     expect(cut, `${FLOOR} is not in the chain`).toBeGreaterThan(0);
     const db = new Database(":memory:");
