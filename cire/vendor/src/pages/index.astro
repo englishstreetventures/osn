@@ -18,10 +18,11 @@ import { THEME_BOOT_SCRIPT } from '../lib/preference-keys'
          from bundling it into a deferred module, which would be a frame too
          late. -->
     <script is:inline set:html={THEME_BOOT_SCRIPT}></script>
-    <!-- Self-hosted; see the `fonts` block in astro.config.mjs. Both faces are
-         preloaded because both are above the fold as soon as the island mounts:
-         the account's initial in the top bar is Cormorant, and everything
-         beside it is Schibsted.
+    <!-- Self-hosted; see the `fonts` block in astro.config.mjs. Schibsted draws
+         the island's first words. Cormorant comes with the top bar, once the
+         session read answers: the account's initial, then an organisation's
+         name. Without its preload the initial paints in a fallback face and
+         changes half a second later, on a cold visit over slow 4G.
 
          The `latin` filter is load-bearing, not tidiness. A subsetted
          @font-face carries a `unicode-range` and is only fetched when the page

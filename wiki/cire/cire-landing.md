@@ -63,8 +63,8 @@ controls and scrollbars match the one dark palette, and `scroll-padding-top:
 screen is a finished invitation, and the page sells the product by showing it
 from both sides: what a guest holds, and what the couple run it from. Display
 headings are **roman** (`.display` in `global.css`): italic stays on the
-footer's "Cire" sign-off, the seal's monogram and inside running body copy only. The
-whole page uses one eyebrow, the hero's: "Digital wedding invitations" is the
+footer's "Cire" sign-off, the seal's monogram and inside running body copy only.
+The whole page uses one eyebrow, the hero's: "Digital wedding invitations" is the
 first screen's only line saying what Cire makes, since the heading and the lede
 never say "wedding". "See it live" carries none, because its lede and the demo's
 frame already say the invitation is live (`cire/host/DESIGN.md` §3, "An eyebrow
@@ -149,7 +149,7 @@ an invitation" in the footer. The footer's section links go to `/#journey`,
 
 The footer (`MarketingFooter.astro`, filling `@cire/ui`'s `site-footer.astro`,
 the one the guest site ends on too) is one centred stack: the italic "Cire"
-logotype and "Invitations worthy of the moment.", a gold rule, the section
+sign-off and "Invitations worthy of the moment.", a gold rule, the section
 links, the legal row (`/privacy/`, `/terms/`, `/refunds/`; the legal pages are
 review drafts), "© 2026 Cire. Made with care." and the build's version — the
 first seven characters of `PUBLIC_BUILD_SHA`, which the deploy workflows set to

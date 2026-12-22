@@ -53,12 +53,16 @@ const canonical = Astro.site ? new URL(Astro.url.pathname, Astro.site).href : As
           front rather than leaving it hidden (SEO + accessibility). */}
       <style is:inline>[data-reveal]{opacity:1 !important;transform:none !important}</style>
     </noscript>
-    <!-- Both faces are above the fold — the hero's heading is Cormorant, the copy
-         under it is Lato — so both preload. A bare `preload` ignores each face's
-         `unicode-range` and fetches every subset unconditionally — naming
-         the subset keeps the preload to what the page can actually use. -->
-    <Font cssVariable="--font-cormorant" preload={[{ subset: "latin" }]} />
-    <Font cssVariable="--font-lato" preload={[{ subset: "latin" }]} />
+    <!-- The three files the first screen draws: the hero's heading is roman
+         Cormorant, the copy and the links are Lato 300 and 400. A bare
+         `preload` ignores each face's `unicode-range` and fetches every subset,
+         style and weight unconditionally. The italic (the seal's "A&S") and
+         Lato 700 (first bold in Pricing) load on demand. -->
+    <Font cssVariable="--font-cormorant" preload={[{ subset: "latin", style: "normal" }]} />
+    <Font
+      cssVariable="--font-lato"
+      preload={[{ subset: "latin", weight: 300 }, { subset: "latin", weight: 400 }]}
+    />
   </head>
   <body>
     <div class="page-root">
