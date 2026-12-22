@@ -70,6 +70,15 @@ describe("a vendor's calendar in its opened listing", () => {
     expect(await dialog.findByRole("grid", { name: "February 2027" })).toBeVisible();
   });
 
+  it("reads it again from an event's line, and opens on that event's month", async () => {
+    answer = () => json({ error: "x" }, 500);
+    const dialog = await openListing();
+    await dialog.findByText(/calendar didn't load/);
+    answer = () => json({ availability: calendar() });
+    fireEvent.click(dialog.getByRole("button", { name: /^Farewell brunch/ }));
+    expect(await dialog.findByRole("grid", { name: "March 2027" })).toBeVisible();
+  });
+
   it("draws nothing of a calendar before the API sends one", async () => {
     rows = [LISTING];
     const dialog = await openListing();

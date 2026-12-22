@@ -1,6 +1,7 @@
 import AvailabilityCalendar from "@cire/ui/availability-calendar";
 import AvailabilityMark from "@cire/ui/availability-mark";
 import Button from "@cire/ui/button";
+import { createAutoSize } from "@cire/ui/lib/auto-size";
 import Loading from "@cire/ui/loading";
 import { useAuth } from "@shared/rp-auth/solid";
 import { Notice, NoticeAction } from "@shared/ui/ui/notice";
@@ -24,10 +25,12 @@ function openingMonth(calendar: CoupleCalendar): string {
  *
  * The event lines come with the directory page, so they show at once; the read
  * replaces them, since it is newer. Each is a button that turns the calendar
- * to its month and brings it into view. A vendor who has marked nothing gets a
- * line saying so in the calendar's place: an empty calendar would read as a
- * vendor free every day. Never changes a day. In its own chunk: only an opened
- * listing draws the calendar.
+ * to its month and brings it into view, reading it again first when it didn't
+ * load. A vendor who has marked nothing gets a line saying so in the calendar's
+ * place: an empty calendar would read as a vendor free every day. The loading
+ * state holds the calendar's height, and a shorter answer closes to its own, so
+ * the centred dialog never jumps. Never changes a day. In its own chunk: only
+ * an opened listing draws the calendar.
  */
 export default function ListingAvailability(props: {
   weddingId: string;
@@ -39,6 +42,7 @@ export default function ListingAvailability(props: {
   const [calendar, setCalendar] = createSignal<CoupleCalendar | null>(null);
   const [failed, setFailed] = createSignal(false);
   const [month, setMonth] = createSignal<string | null>(null);
+  const size = createAutoSize();
   let frame: HTMLDivElement | undefined;
 
   const abort = new AbortController();
@@ -89,6 +93,7 @@ export default function ListingAvailability(props: {
 
   function show(day: string) {
     setMonth(day.slice(0, 7));
+    if (failed()) retry();
     frame?.scrollIntoView({ block: "nearest" });
   }
 
@@ -122,44 +127,53 @@ export default function ListingAvailability(props: {
         </ul>
       </Show>
 
-      <Switch
-        fallback={
-          <div class="min-h-104">
-            <Loading label="Loading calendar…" />
-          </div>
-        }
+      <div
+        ref={(el) => {
+          frame = el;
+          size.frame(el);
+        }}
+        class="scroll-m-4"
       >
-        <Match when={failed()}>
-          <Notice
-            tone="danger"
-            size="sm"
-            alert
-            action={<NoticeAction onClick={retry}>Try again</NoticeAction>}
+        <div ref={size.content} class="flow-root">
+          <Switch
+            fallback={
+              <div class="min-h-108">
+                <Loading label="Loading calendar…" />
+              </div>
+            }
           >
-            This vendor's calendar didn't load.
-          </Notice>
-        </Match>
-        <Match when={calendar()?.days.length === 0}>
-          <p class="text-text-muted text-ui-sm leading-ui-snug">
-            {props.name} hasn't marked any days yet.
-          </p>
-        </Match>
-        <Match when={calendar()}>
-          {(now) => (
-            <div ref={frame} class="scroll-m-4">
-              <AvailabilityCalendar
-                label={`${props.name}'s days`}
-                days={days()}
-                first={now().first}
-                last={now().last}
-                month={month() ?? undefined}
-                onMonthChange={setMonth}
-                events={ringed()}
-              />
-            </div>
-          )}
-        </Match>
-      </Switch>
+            <Match when={failed()}>
+              <Notice
+                tone="danger"
+                size="sm"
+                alert
+                action={<NoticeAction onClick={retry}>Try again</NoticeAction>}
+              >
+                This vendor's calendar didn't load.
+              </Notice>
+            </Match>
+            <Match when={calendar()?.days.length === 0}>
+              <p class="text-text-muted text-ui-sm leading-ui-snug wrap-anywhere">
+                {props.name} hasn't marked any days yet.
+              </p>
+            </Match>
+            <Match when={calendar()}>
+              {(now) => (
+                <AvailabilityCalendar
+                  label={`${props.name}'s days`}
+                  days={days()}
+                  first={now().first}
+                  last={now().last}
+                  month={month() ?? undefined}
+                  onMonthChange={setMonth}
+                  events={ringed()}
+                  headingLevel="h4"
+                />
+              )}
+            </Match>
+          </Switch>
+        </div>
+      </div>
     </section>
   );
 }

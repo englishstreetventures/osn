@@ -910,7 +910,9 @@ vendor portal:
   survives the transition, so a resized window, a changed font size or a late
   image never fights a stale number. The measured wrapper is a `flow-root`, so a
   child's top margin cannot escape it and change the answer depending on whether
-  the frame was clipped at the time. While a disclosure inside it grows open,
+  the frame was clipped at the time. It reads the size the content is laid out
+  at, not the painted one, so a frame inside a dialog that scales as it opens
+  still knows its height. While a disclosure inside it grows open,
   the frame follows the content with no transition of its own, and so for the
   growth's last step: one growth has one clock, and a frame animating each
   frame of it would trail the growth and cut the panel's foot.
@@ -1799,7 +1801,7 @@ is given the house dark.
 ## 7. Components
 
 The parts every module is built from come from two packages: `@shared/ui`
-(`shared/ui/src/ui/`) and, for `Button`, `Card`, `Disclosure`, `Eyebrow`, `FileInput`, `Loading`, `MessageThread`, `Note`, `PersonAvatar`, `RequireAuth`, `SegmentedTabs`, `SessionOutage`, `SignInCard`, `SignInPanel`, `Skeleton`, `SkeletonOutline` and `Wordmark`, `@cire/ui`
+(`shared/ui/src/ui/`) and, for `AvailabilityCalendar`, `AvailabilityMark`, `Button`, `Card`, `Disclosure`, `Eyebrow`, `FileInput`, `Loading`, `MessageThread`, `Note`, `PersonAvatar`, `RequireAuth`, `SegmentedTabs`, `SessionOutage`, `SignInCard`, `SignInPanel`, `Skeleton`, `SkeletonOutline` and `Wordmark`, `@cire/ui`
 (`cire/ui/src/`).
 This package holds no copy of either. They are class-mapping components: they
 own a look and its variants, and almost no behaviour. A part that grows real
@@ -2696,14 +2698,27 @@ listing's details, 26rem wide, in a dialog up to 56rem; under that it follows
 them, after "Add to wedding". The calendar opens on the month of the first
 event to come, marked or not, else on this month. It is a lazy chunk
 (`ListingAvailability`) fetched once the directory has listings, and it reads
-the vendor's days as the listing opens. A failed read says so with "Try again".
+the vendor's days as the listing opens. A failed read says so with "Try again",
+and an event's line then reads the calendar again as well, so a press never does
+nothing.
 
 A vendor who has marked nothing gets the line "Acme Venue hasn't marked any
 days yet." and no calendar: an empty one reads as a vendor free every day.
 
+The dialog is centred, so any change of its height moves both edges. The loading
+state holds 432px, the calendar's own height in its 26rem column and on a phone,
+so a calendar that arrives moves nothing. A shorter answer, that line or the
+failure, closes the space in a `createAutoSize` frame (§4), and the dialog
+follows it. A vendor's words, an email address above all, break inside their
+column (`wrap-anywhere`): beside the calendar it is 224px at its narrowest.
+
 **The calendar** (`@cire/ui`'s `AvailabilityCalendar`, shared with the vendor
 portal) is a month with weeks from Sunday, as `DatePicker`'s are:
 
+- The month's name is medium at the `base` step, no larger than the
+  "Availability" over it, and a heading one level under that one (`headingLevel`).
+  Previous and Next are `quiet` `icon` buttons with `DatePicker`'s chevrons.
+- The weekdays are small caps, as every table head is (Labels, above).
 - A day is a 6px cell, 48px tall, with 4px between cells: its number over its
   mark's disc. From 56rem of its own width it is 64px tall and writes the
   mark's word.
@@ -2725,8 +2740,10 @@ portal) is a month with weeks from Sunday, as `DatePicker`'s are:
 
 `tests/components/DirectoryBrowseView.browser.test.tsx` draws the cards, the
 opened listing and an unmarked vendor in Chromium at 390 and 1280px, light and
-dark, measures every day's number and every mark's word at 4.5:1, and writes
-each picture to `e2e-artifacts/cire-availability/host/`.
+dark, measures every day's number and every mark's word at 4.5:1 and an event
+day's edge at 3:1, and writes each picture to
+`e2e-artifacts/cire-availability/host/`. It also holds a long email to its
+column at 768px, and the dialog still when the calendar arrives.
 
 ### The floor plan
 

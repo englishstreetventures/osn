@@ -1,4 +1,4 @@
-import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
+import { contrastRatio, WCAG_TEXT_MIN, WCAG_UI_MIN } from "@cire/theme";
 import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
@@ -92,17 +92,26 @@ describe("a vendor's days in the directory", () => {
     return within(await screen.findByRole("dialog", { name: "Acme Venue" }));
   };
   const settle = () =>
-    Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined)));
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+        .map((a) => a.finished.catch(() => undefined)),
+    );
+  const openDialog = () => document.querySelector("dialog[open]")!;
 
-  function inkRatio(element: Element): number {
+  function ground(element: Element): string {
     const layers: string[] = [];
     for (let node: Element | null = element; node; node = node.parentElement) {
       layers.unshift(getComputedStyle(node).backgroundColor);
       if (node.tagName === "DIALOG") break;
     }
     const root = over(getComputedStyle(document.documentElement).getPropertyValue("--bg"), "white");
-    const ground = layers.reduce((under, layer) => over(layer, under), root);
-    return contrastRatio(over(getComputedStyle(element).color, ground), ground) ?? 0;
+    return layers.reduce((under, layer) => over(layer, under), root);
+  }
+  function inkRatio(element: Element): number {
+    const under = ground(element);
+    return contrastRatio(over(getComputedStyle(element).color, under), under) ?? 0;
   }
 
   for (const viewport of VIEWPORTS) {
@@ -146,7 +155,11 @@ describe("a vendor's days in the directory", () => {
         ]) {
           expect(inkRatio(cell)).toBeGreaterThanOrEqual(WCAG_TEXT_MIN);
         }
-        const panel = document.querySelector("dialog[open]")!;
+        const panel = openDialog();
+        for (const cell of grid.querySelectorAll("[data-event]")) {
+          const edge = getComputedStyle(cell).borderTopColor;
+          expect(contrastRatio(edge, ground(panel))).toBeGreaterThanOrEqual(WCAG_UI_MIN);
+        }
         expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
         await page.screenshot({ path: shot(`listing-${name}`) });
         if (viewport.name === "390") {
@@ -169,6 +182,55 @@ describe("a vendor's days in the directory", () => {
     }
   }
 
+  it("keeps a long email inside its own column beside the calendar", async () => {
+    await page.viewport(768, 1024);
+    const email = `${"weddings".repeat(6)}@example.com`;
+    rows = [{ ...LISTING, email, availability: [] }];
+    const dialog = await openListing();
+    await dialog.findByRole("grid");
+    const words = document.createRange();
+    words.selectNodeContents(dialog.getByText(email));
+    const days = dialog.getByRole("group", { name: "Acme Venue's days" });
+    const details = dialog.getByText(email).parentElement!.getBoundingClientRect();
+    expect(details.right).toBeLessThan(days.getBoundingClientRect().left);
+    expect(words.getBoundingClientRect().right).toBeLessThanOrEqual(details.right);
+    await settle();
+    await page.screenshot({ path: shot("listing-768-long-email") });
+  });
+
+  it("stays still when its calendar arrives, and closes in steps on a line in its place", async () => {
+    await page.viewport(1280, 900);
+    const top = () => openDialog().getBoundingClientRect().top;
+    const frame = () => new Promise((done) => requestAnimationFrame(done));
+    let send: (res: Response) => void = () => {};
+    answer = () => new Promise((resolve) => (send = resolve));
+    rows = [{ ...LISTING, availability: [] }];
+    const dialog = await openListing();
+    await dialog.findByText("Loading calendar…");
+    await settle();
+    const held = top();
+    send(json({ availability: calendar(undefined, []) }));
+    await dialog.findByRole("grid");
+    await settle();
+    expect(Math.abs(top() - held)).toBeLessThan(1);
+
+    cleanup();
+    __resetDirectoryCache();
+    const again = await openListing();
+    await again.findByText("Loading calendar…");
+    await settle();
+    send(json({ availability: calendar([], []) }));
+    const box = again.getByText("Loading calendar…").closest<HTMLElement>(".scroll-m-4")!;
+    const heights = new Set<number>();
+    await again.findByText(/hasn't marked any days yet/);
+    for (let i = 0; i < 30; i++) {
+      await frame();
+      heights.add(Math.round(box.getBoundingClientRect().height));
+    }
+    expect(heights.size).toBeGreaterThan(3);
+    expect(box.getAttribute("style")).toBeFalsy();
+  });
+
   it("turns the calendar to an event's month from its line, and brings it into view", async () => {
     await page.viewport(390, 540);
     const dialog = await openListing();
@@ -177,7 +239,7 @@ describe("a vendor's days in the directory", () => {
     line.scrollIntoView({ block: "start" });
     const below = () =>
       dialog.getByRole("grid").getBoundingClientRect().bottom -
-      document.querySelector("dialog[open]")!.getBoundingClientRect().bottom;
+      openDialog().getBoundingClientRect().bottom;
     expect(below()).toBeGreaterThan(0);
     await userEvent.click(line);
     await dialog.findByRole("grid", { name: "March 2027" });

@@ -527,7 +527,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
 
               <div class="@container/listing">
                 <div class="flex flex-col gap-6 @2xl/listing:flex-row @2xl/listing:gap-8">
-                  <div class="flex min-w-0 flex-1 flex-col gap-4">
+                  <div class="flex min-w-0 flex-1 flex-col gap-4 wrap-anywhere">
                     <div class="flex flex-wrap gap-1">
                       <For each={ml().categories}>
                         {(cat) => <Chip treatment="tag">{categoryLabel(cat)}</Chip>}
