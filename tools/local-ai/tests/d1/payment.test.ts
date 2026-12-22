@@ -453,6 +453,8 @@ test("T5: cire ends one lender's loans to a group when they leave it, or every l
 
     await s.execute("UPDATE permissions SET ended_at = ? WHERE id = ?", now() - MINUTE, older);
     const before = await s.rows("permissions");
+    await s.cire.call("endLoans", { group: "group_a", profile: "profile_older" });
+    expect(await s.rows("permissions")).toEqual(before);
     expect(await s.cire.call("endLoans", { group: "group_a" })).toEqual({ ok: true });
     expect(await s.rows("permissions")).toEqual(
       before.map((row) =>

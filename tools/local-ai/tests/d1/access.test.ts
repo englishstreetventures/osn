@@ -265,6 +265,13 @@ test("T10: deleting a profile ends its permissions, removes its free use for goo
     const freeFor = (owner: string) =>
       s.cire.call("setIncluded", { group: "group_a", amount: 100_000, owner, free: true });
     await s.given("free AI", freeFor("profile_gone"));
+    await s.givenWallet({ wallet: "wallet_early", profile: "profile_gone" });
+    const approval = String((await s.rows("permissions"))[0]?.id);
+    await s.given(
+      "ending an approval before the deletion",
+      s.account.call("endPermission", { wallet: "wallet_early", permission: approval }),
+    );
+    const approvalEndedAt = await givenEndedAt(s, approval);
     await s.givenWallet({ wallet: "wallet_a", profile: "profile_gone", credits: 50_000 });
     const lend = (group: string) =>
       s.givenLoan({ wallet: "wallet_a", profile: "profile_gone", group });
@@ -296,6 +303,7 @@ test("T10: deleting a profile ends its permissions, removes its free use for goo
       [null, null],
     ]);
     expect(await endedAtOf(s, ended)).toBe(endedAt);
+    expect(await endedAtOf(s, approval)).toBe(approvalEndedAt);
     answerTheCall();
     expect(await running).toMatchObject({ ok: true, paidBy: "included" });
 

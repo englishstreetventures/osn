@@ -20,7 +20,7 @@ const toStandIn = async (...args: Parameters<typeof fetch>): Promise<Response> =
   return standIn.handle(new Request(...args));
 };
 
-const held = Object.assign(toStandIn, { preconnect: outside.preconnect });
+const standInFetch = Object.assign(toStandIn, { preconnect: outside.preconnect });
 
 /**
  * The product's own `run`, called in this process on `ai`'s database and
@@ -41,7 +41,7 @@ export async function runHere(
     RL_AI_PROFILE_20_60: { limit: () => Promise.resolve({ success: true }) },
   };
   standIn = ai.provider;
-  globalThis.fetch = held;
+  globalThis.fetch = standInFetch;
   try {
     return await runAi(run(env, input));
   } finally {

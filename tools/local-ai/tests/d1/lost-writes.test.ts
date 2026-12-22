@@ -10,7 +10,7 @@ setDefaultTimeout(120_000);
 const PROFILE = "profile_marked";
 const GROUP = "group_marked";
 
-const CLOCK = /\d{2}:\d{2}:\d{2}[.,]\d+/g;
+const CLOCK_OR_FIBER = /\d{2}:\d{2}:\d{2}[.,]\d+|#\d+/g;
 
 const call = (callId: string) => ({
   callId,
@@ -78,7 +78,7 @@ test("T7: a settle that throws twice is given up and logged as an error, with th
     expect(s.provider.requests).toHaveLength(1);
     const lines = logs.split("\n");
     const from = lines.findIndex((line) => /\berror\b/i.test(line));
-    const error = from < 0 ? "" : lines.slice(from).join("\n").replaceAll(CLOCK, "");
+    const error = from < 0 ? "" : lines.slice(from).join("\n").replaceAll(CLOCK_OR_FIBER, "");
     expect(error, "an error was logged with the outcome").toMatch(/\bok\b/);
     expect(error, "an error was logged with the cost").toMatch(new RegExp(`\\b${COST}\\b`));
 
