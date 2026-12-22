@@ -167,12 +167,12 @@ export function zoneOffset(zone: string, date: string, time: string): string | n
   if (!d || !t) return null;
   const naive = Date.UTC(Number(d[1]), Number(d[2]) - 1, Number(d[3]), Number(t[1]), Number(t[2]));
   if (Number.isNaN(naive)) return null;
-  const isOn = (offset: number) =>
-    offsetMinutesAt(canonical, new Date(naive - offset * 60_000)) === offset;
+  const isOn = (offset: number | null) =>
+    offset !== null && offsetMinutesAt(canonical, new Date(naive - offset * 60_000)) === offset;
   const before = offsetMinutesAt(canonical, new Date(naive - DAY_MS));
   const after = offsetMinutesAt(canonical, new Date(naive + DAY_MS));
-  if (before === null || after === null) return null;
-  return formatOffsetMinutes(!isOn(before) && isOn(after) ? after : before);
+  const offset = [before, after].find(isOn) ?? before;
+  return offset === null ? null : formatOffsetMinutes(offset);
 }
 
 const FALLBACK_ZONES = [

@@ -80,6 +80,11 @@ describe("zoneOffset", () => {
     expect(zoneOffset(zone, date, time)).toBe(offset);
   });
 
+  it("answers null for a year before standard time, and reads its first day", () => {
+    expect(zoneOffset("Australia/Sydney", "1026-11-14", "15:00")).toBeNull();
+    expect(zoneOffset("Australia/Sydney", "1895-02-01", "12:00")).toBe("+10:00");
+  });
+
   it("reads the hours either side of a change on their own offset", () => {
     expect(zoneOffset("America/New_York", "2027-03-14", "01:59")).toBe("-05:00");
     expect(zoneOffset("America/New_York", "2027-03-14", "03:00")).toBe("-04:00");
