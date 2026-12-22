@@ -262,7 +262,10 @@ cire/invites   worker  274200   # measured 274180
 # cire/host is then raised by 803 B for quotes in the wedding's own currency (englishstreetventures/osn#1269,
 # 2026-12-23): the settings check before a quoted vendor is added, the notices for a currency or a list that did not
 # load, and the empty lists' shared component. It adds no dependency. The threshold is the measured total.
-cire/host      static  669135   # measured 669135
+# cire/host is then raised by 859 B for a gift's name offered from its link (englishstreetventures/osn#3023,
+# 2026-12-23): the name field that shows the linked page's title, and the record of links it shares with the picture
+# field. It adds no dependency. The threshold is the measured total.
+cire/host      static  669994   # measured 669994
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own

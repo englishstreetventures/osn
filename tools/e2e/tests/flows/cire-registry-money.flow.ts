@@ -27,6 +27,10 @@ const REGISTRY_URL = `${ORIGINS.cireApi}/api/organiser/weddings/${weddingId}/reg
 const ONBOARDING_URL = `${REGISTRY_URL}/stripe/session`;
 const SESSION_URL = `${ORIGINS.cireApi}/api/auth/session`;
 
+function responseTo(page: Page, url: string) {
+  return page.waitForResponse((r) => r.url() === url && r.request().method() === "POST");
+}
+
 function organiserSessions(): number {
   const row = queryOne<{ n: number }>(
     DB_FILES.cire,
@@ -241,6 +245,95 @@ test("cire-registry-money", async ({ page, browser, flow }) => {
     "the row says what is left of the new target",
     true,
     edited.row.includes("$700.00 to go"),
+  );
+
+  const addForm = page
+    .locator("form")
+    .filter({ has: page.getByRole("button", { name: "Add gift" }) });
+  const giftName = addForm.getByLabel("Gift", { exact: true });
+  const giftLink = addForm.getByLabel("Link (optional)", { exact: true });
+  const offer = addForm.getByRole("button", { name: /^Use the page’s title/ });
+  const PREVIEW_URL = `${REGISTRY_URL}/link-preview`;
+  const pageTitle = "Enamel kettle | Free delivery | Big Shop";
+  let previews = 0;
+  const countPreview = (sent: { method(): string; url(): string }) => {
+    if (sent.method() === "POST" && sent.url() === PREVIEW_URL) previews += 1;
+  };
+
+  const refusedLink = await flow.step(
+    "a gift's link cire-api refuses leaves the name empty",
+    async () => {
+      page.on("request", countPreview);
+      await page.getByRole("radio", { name: "A gift to reserve" }).check();
+      const answered = responseTo(page, PREVIEW_URL);
+      await giftLink.fill("https://127.0.0.1/kettle");
+      await giftName.focus();
+      const response = await answered;
+      const { error } = (await response.json()) as { error?: string };
+      await expect(giftName).toBeFocused();
+      return {
+        answer: `${response.status()} ${error}`,
+        name: await giftName.inputValue(),
+      };
+    },
+  );
+  flow.check("cire-api refuses the private address", "400 blocked_url", refusedLink.answer);
+  flow.check("the name stays empty", "", refusedLink.name);
+
+  const offered = await flow.step(
+    "a shop page's title is offered as the gift's name, and only a press fills it in",
+    async () => {
+      await page.route(PREVIEW_URL, (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          headers: {
+            "access-control-allow-origin": ORIGINS.cireHost,
+            "access-control-allow-credentials": "true",
+          },
+          body: JSON.stringify({ title: pageTitle, siteName: "Big Shop", images: [] }),
+        }),
+      );
+      previews = 0;
+      await giftLink.fill("");
+      await giftLink.pressSequentially("https://shop.example/kettle");
+      const whileTyping = previews;
+      await giftName.focus();
+      await expect(offer).toContainText(pageTitle);
+      const before = await giftName.inputValue();
+      await offer.click();
+      await expect(giftName).toHaveValue(pageTitle);
+      await expect(giftName).toBeFocused();
+      await expect(offer).toHaveCount(0);
+      const asked = previews;
+      page.off("request", countPreview);
+      await page.unroute(PREVIEW_URL);
+      return { whileTyping, before, asked };
+    },
+  );
+  flow.check("no page is read while the link is typed", 0, offered.whileTyping);
+  flow.check("the name is empty until the press", "", offered.before);
+  flow.check("the page is read once", 1, offered.asked);
+
+  const kettle = await flow.step("cut the offered name down and add the gift", async () => {
+    await giftName.fill("Enamel kettle");
+    const created = responseTo(page, `${REGISTRY_URL}/items`);
+    await addForm.getByRole("button", { name: "Add gift" }).click();
+    const response = await created;
+    const { item } = (await response.json()) as { item: { id: string } };
+    await expect(rows.filter({ hasText: "Enamel kettle" })).toBeVisible();
+    const stored = queryOne<{ title: string; url: string }>(
+      DB_FILES.cire,
+      "SELECT title, external_url AS url FROM registry_items WHERE id = ?",
+      item.id,
+    );
+    return { status: response.status(), stored: `${stored?.title} ${stored?.url}` };
+  });
+  flow.check("cire-api adds the gift", 200, kettle.status);
+  flow.check(
+    "it is stored under the name the host left",
+    "Enamel kettle https://shop.example/kettle",
+    kettle.stored,
   );
 
   const together = await flow.step("the gifts tab lists the group gifts together", async () => {
