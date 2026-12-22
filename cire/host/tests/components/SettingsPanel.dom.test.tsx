@@ -35,7 +35,12 @@ import {
   patchBudgetTotal,
   settingsAccessor,
 } from "../../src/lib/settings-store";
-import { __resetTasksCache, hasCachedTasks, setCachedTasks } from "../../src/lib/tasks-store";
+import {
+  __resetTasksCache,
+  hasCachedTasks,
+  setCachedTasks,
+  setFreshTasks,
+} from "../../src/lib/tasks-store";
 import {
   authFetchMock,
   redirectSpy,
@@ -285,6 +290,19 @@ describe("SettingsPanel", () => {
     await waitFor(() => expect(monthSelect()).toBeEnabled());
   });
 
+  it("keeps the chosen month through a refused save, and sends it on the retry", async () => {
+    await openAsOwner(PROFILE);
+    choose(monthSelect(), "09");
+    authFetchMock.mockResolvedValueOnce(json({ error: "internal" }, 500));
+    fireEvent.click(screen.getByText("Save settings"));
+    await waitFor(() => expect(toastError).toHaveBeenCalled());
+    await waitFor(() => expect(monthSelect()).toBeEnabled());
+    expect([monthSelect().value, yearSelect().value]).toEqual(["09", "2027"]);
+
+    await saveAnswered({ ...PROFILE, weddingMonth: "2027-09", weddingDate: "2027-09-01" });
+    expect(sentMonth(2)).toEqual({ weddingMonth: "2027-09", weddingDate: "2027-09-01" });
+  });
+
   it("sends nulls for cleared optional fields", async () => {
     await openAsOwner(EMPTY_PROFILE);
     expect([monthSelect().value, yearSelect().value]).toEqual(["", ""]);
@@ -323,6 +341,15 @@ describe("SettingsPanel", () => {
       choose(monthSelect(), "03");
       await saveAnswered({ ...OLD_API_PROFILE, weddingDate: "2027-03-01" });
       expect(sentMonth(2)).toEqual({ weddingMonth: "2027-03", weddingDate: "2027-03-01" });
+    });
+
+    it("is sent back, on the next save, the exact date a save answered", async () => {
+      await openAsOwner(PROFILE);
+      await saveAnswered(OLD_API_PROFILE);
+      expect(sentMonth(1)).toEqual({ weddingMonth: "2027-03", weddingDate: "2027-03-01" });
+
+      await saveAnswered(OLD_API_PROFILE);
+      expect(sentMonth(2)).toEqual({ weddingMonth: "2027-03", weddingDate: "2027-03-20" });
     });
 
     it("reads a null date as not decided", async () => {
@@ -755,6 +782,17 @@ describe("SettingsPanel", () => {
 
     it("are read again after a save that takes the month away", async () => {
       await saveAnswering(EMPTY_PROFILE);
+      expect(hasCachedTasks("wed_1")).toBe(false);
+    });
+
+    it("are read again when a second save moves the month back", async () => {
+      await saveAnswering({ ...PROFILE, weddingMonth: "2027-09", weddingDate: "2027-09-01" });
+      expect(hasCachedTasks("wed_1")).toBe(false);
+
+      setFreshTasks("wed_1", []);
+      expect(hasCachedTasks("wed_1")).toBe(true);
+      choose(monthSelect(), "03");
+      await saveAnswered(PROFILE);
       expect(hasCachedTasks("wed_1")).toBe(false);
     });
 

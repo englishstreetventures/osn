@@ -117,13 +117,15 @@ export function renderOrganiserPage(opts: PageOptions): OrganiserPage {
   const [module, setModule] = createSignal<Module>(opts.module);
   const [sub, setSub] = createSignal(opts.sub);
   const [rsvpEvent, setRsvpEvent] = createSignal(opts.rsvpEvent);
+  const wedding: WeddingSummary =
+    opts.canManage === false ? { ...WEDDING, role: "editor" } : WEDDING;
   const result = render(() => (
     <div class="@container/frame">
       <div class="chrome-scope contents">
         <TopBar
           session={SESSION}
-          wedding={WEDDING}
-          weddings={[WEDDING]}
+          wedding={wedding}
+          weddings={[wedding]}
           sectionLabel="All weddings"
           onWedding={() => {}}
           onAll={() => {}}
@@ -137,7 +139,7 @@ export function renderOrganiserPage(opts: PageOptions): OrganiserPage {
             weddingId="wed_1"
             weddingName="Rosa & Viktor"
             weddingSlug="rosa-and-viktor"
-            callerRole={opts.canManage === false ? "editor" : "owner"}
+            callerRole={wedding.role}
             canManage={opts.canManage ?? true}
             canEdit={opts.canEdit ?? true}
             module={module()}

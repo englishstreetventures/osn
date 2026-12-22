@@ -96,7 +96,7 @@ describe("MonthField", () => {
     expect(year().value).toBe("2028");
   });
 
-  it("shows a stored month that arrives after the first draw, each option marked", () => {
+  it("shows a stored month and year that arrive after the first draw", () => {
     const { setValue } = draw(null);
     setValue("2099-06");
     expect(marked(month())).toEqual(["06"]);

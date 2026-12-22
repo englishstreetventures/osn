@@ -38,17 +38,20 @@ export async function pictureEach(
   const screenful = document.createElement("div");
   screenful.style.cssText = "position:fixed;inset:0;pointer-events:none";
   document.body.append(screenful);
-  for (const viewport of VIEWPORTS) {
-    for (const theme of THEMES) {
-      await page.viewport(viewport.width, viewport.height);
-      options.setTheme(theme);
-      await settle();
-      expect(document.documentElement.dataset.theme, `${name}-${viewport.width}`).toBe(theme);
-      await page.screenshot({
-        path: `${options.dir}/${name}-${viewport.width}-${theme}.png`,
-        element: screenful,
-      });
+  try {
+    for (const viewport of VIEWPORTS) {
+      for (const theme of THEMES) {
+        await page.viewport(viewport.width, viewport.height);
+        options.setTheme(theme);
+        await settle();
+        expect(document.documentElement.dataset.theme, `${name}-${viewport.width}`).toBe(theme);
+        await page.screenshot({
+          path: `${options.dir}/${name}-${viewport.width}-${theme}.png`,
+          element: screenful,
+        });
+      }
     }
+  } finally {
+    screenful.remove();
   }
-  screenful.remove();
 }
