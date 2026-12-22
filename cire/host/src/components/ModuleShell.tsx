@@ -26,6 +26,7 @@ import {
   serializeRoute,
 } from "../lib/dashboard-route";
 import { createDayClock } from "../lib/day-clock";
+import { ensureEvents, eventsAccessor } from "../lib/events-store";
 import type { InAppLink } from "../lib/link-click";
 import { isModuleLocked, moduleDef } from "../lib/module-nav";
 import { railCard } from "../lib/rail-card";
@@ -228,6 +229,8 @@ const MODULE_SUB_TABS: ModuleSubTabs = {
 
 const ICON_TABS_BELOW_PX = 36 * 16;
 
+const EVENTS_EDITORS: ReadonlySet<string> = new Set(["events:edit", "guests:edit"]);
+
 interface PlaceRoute {
   module: Module;
   sub: string;
@@ -291,12 +294,20 @@ export default function ModuleShell(props: ModuleShellProps) {
   watchReplies(props.weddingId, authFetch, onRepliesError);
   const settings = settingsAccessor(props.weddingId);
   const replies = rsvpsAccessor(props.weddingId);
+  const events = eventsAccessor(props.weddingId);
   const [settingsFailed, setSettingsFailed] = createSignal(false);
+  const [eventsFailed, setEventsFailed] = createSignal(false);
   createEffect(
     () => `${module()}:${active()}`,
     (view) => {
       if (view !== "guests:rsvps" && untrack(replies) === null) {
         untrack(() => ensureReplies(props.weddingId, authFetch)).catch(onRepliesError);
+      }
+      if (!EVENTS_EDITORS.has(view) && untrack(events) === null) {
+        untrack(() => ensureEvents(props.weddingId, authFetch)).catch((err: unknown) => {
+          setEventsFailed(true);
+          onReadError(err);
+        });
       }
       if (view === "settings:wedding") return;
       if (untrack(settings) != null) {
@@ -337,12 +348,15 @@ export default function ModuleShell(props: ModuleShellProps) {
   const cardReady = createMemo<boolean>(
     (was) =>
       was === true ||
-      ((settings() != null || settingsFailed()) && (replies() !== null || repliesFailed())),
+      ((settings() != null || settingsFailed()) &&
+        (events() !== null || eventsFailed()) &&
+        (replies() !== null || repliesFailed())),
   );
   const card = createMemo(() =>
     cardReady()
       ? railCard({
           settings: settings() ?? null,
+          events: events(),
           replies: replies()?.events ?? null,
           now: today(),
         })
@@ -597,7 +611,7 @@ export default function ModuleShell(props: ModuleShellProps) {
           canManage={props.canManage}
           counts={counts()}
           card={card()}
-          setDateLink={props.canManage ? settingsLink("wedding") : undefined}
+          setMonthLink={props.canManage ? settingsLink("wedding") : undefined}
           onSelect={props.onModule}
         />
 

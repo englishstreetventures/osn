@@ -1,5 +1,6 @@
 import { toLocalDateKey } from "./overview-agenda";
 import type { WeddingSettings } from "./settings-store";
+import { daysUntil } from "./wedding-date";
 
 /** A wedding month (`YYYY-MM`) as the portal prints it, "June 2027"; a value
  *  that is not a month comes back as it is. */
@@ -53,4 +54,28 @@ export function firstUpcomingEvent(
     }
   }
   return first && { name: first.name, date: first.date };
+}
+
+/** What a wedding counts to: an event `days` away, its month with no number,
+ *  or `none` when it is known to have neither. */
+export type WeddingCountdown =
+  | (UpcomingEvent & { kind: "event"; days: number })
+  | { kind: "month"; month: string }
+  | { kind: "none" };
+
+/** The one rule the Overview and the rail's card count by: the first event of
+ *  any kind that has not passed, or else the wedding's month. `events` is
+ *  `null` while they are unread or could not be read, and counts as none;
+ *  the answer is `null` while no event is known and the settings are unread. */
+export function weddingCountdown(input: {
+  settings: Pick<WeddingSettings, "weddingMonth" | "weddingDate"> | null;
+  events: readonly { name: string; startAt: string }[] | null;
+  now: number;
+}): WeddingCountdown | null {
+  const event = firstUpcomingEvent(input.events ?? [], input.now);
+  const days = event && daysUntil(event.date, input.now);
+  if (event && days !== null) return { kind: "event", days, ...event };
+  if (!input.settings) return null;
+  const month = monthOf(input.settings);
+  return month === null ? { kind: "none" } : { kind: "month", month };
 }

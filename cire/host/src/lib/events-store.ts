@@ -1,9 +1,11 @@
 import { type Accessor, type Setter } from "solid-js";
 
+import type { AuthFetch } from "./api";
 import { invalidateDirectoryPage } from "./directory-store";
 import type { ChildrenPolicy, PlusOnePolicy } from "./event-guest-details";
 import type { ImageCrop } from "./image-crop";
 import { createSharedSignal } from "./shared-signal";
+import { readWeddingJson } from "./wedding-read";
 import { isWeddingClosed } from "./wedding-scope";
 
 export interface DressSwatch {
@@ -160,6 +162,11 @@ export function ensureEventsLoaded(
   }
   return pending;
 }
+
+/** The wedding's events, read once and shared, as {@link ensureEventsLoaded}
+ *  with the one fetcher the rail and the Overview use. */
+export const ensureEvents = (weddingId: string, authFetch: AuthFetch) =>
+  ensureEventsLoaded(weddingId, () => readWeddingJson<EventRow[]>(authFetch, weddingId, "/events"));
 
 /**
  * Forget a wedding: release its rows, drop its in-flight slot, and bump its
