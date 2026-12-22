@@ -84,7 +84,7 @@ The follow-up that removes `weddingDate` from both sides, then the two triggers 
 - With no month chosen, the checklist still counts from the first event of any kind, an engagement party included. Owner, 2026-12-22, told what that does and choosing "Count from the first event anyway".
 - The countdown counts to the first event of any kind that has not passed, as the spec says, so it can count to an engagement party the checklist passes over. It names the event. Owner, 2026-12-22, choosing "Whatever comes next", twice.
 - One month, meaning when the wedding starts, and no end month. An event before it is a pre-wedding event, and nothing marks it. Owner, 2026-12-22, choosing "One month, the start" and "By the month". The guest side of pre-wedding events is englishstreetventures/osn#2980.
-- Overview no longer says "12 days ago". The spec counts only to an event that has not passed. "Today!" and "Tomorrow!" stay. This plan.
+- Overview never says "12 days ago". The spec counts only to an event that has not passed. "Today!" and "Tomorrow!" stay. This plan.
 - The step list is held by a trigger pair, not a CHECK, as `20261218011039_seating_floor.sql` does for value lists on parent tables, so a later phase can widen it without rebuilding `weddings`. This plan.
 - Saving setup state does not stamp `updated_by_osn_profile_id`: it records progress, not an edit, and one column fewer names a person. This plan.
 - `wedding_date` is dropped in a later release, and the exact days go with it. Owner, 2026-12-22, choosing "Yes, in a later release".
