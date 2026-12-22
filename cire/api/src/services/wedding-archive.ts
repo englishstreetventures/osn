@@ -226,13 +226,17 @@ function readCutCounts(
     if (!cut.rsvpAnswers && !cut.catering && !cut.runSheet) return uncounted;
     const db = yield* DbService;
     const none = sql<number>`0`.mapWith(Number);
+    const eventIds = db
+      .select({ id: events.id })
+      .from(events)
+      .where(eq(events.weddingId, weddingId));
     const [row] = yield* dbQuery(() =>
       db
         .select({
           rsvpAnswers: cut.rsvpAnswers ? shownAnswerCount(weddingId) : none,
           catering: cut.catering ? cateringRowCount(db, weddingId) : none,
           runSheet: cut.runSheet
-            ? sql<number>`(${db.$count(events, eq(events.weddingId, weddingId))} + ${db.$count(runOfShowItems, eq(runOfShowItems.weddingId, weddingId))} + ${db.$count(tasks, listedOnRunSheet(weddingId))})`.mapWith(
+            ? sql<number>`(${db.$count(events, eq(events.weddingId, weddingId))} + ${db.$count(runOfShowItems, inArray(runOfShowItems.eventId, eventIds))} + ${db.$count(tasks, listedOnRunSheet(weddingId))})`.mapWith(
                 Number,
               )
             : none,

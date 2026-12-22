@@ -535,6 +535,27 @@ describe("what an archive holds when R2 or a limit gets in the way", () => {
     ]);
   });
 
+  it("counts a cut run sheet without reading another wedding's run of show", async () => {
+    const { db, assets, sheets } = seedWedding();
+    db.$client.run(
+      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${MAX_RUN_SHEET_EXPORT_ROWS + 1}) INSERT INTO tasks (id, wedding_id, title, timeframe_bucket, created_at) SELECT 'td_' || i, '${W}', 'Task', 'day_of', 0 FROM n`,
+    );
+    const recorded = recordStatements(db);
+    await archiveOf(db, { assets, sheets });
+    const counts = recorded.filter(
+      ({ sql }) => /count\(\*\)/i.test(sql) && sql.includes("run_of_show_items"),
+    );
+    expect(counts.length).toBeGreaterThan(0);
+    const plans = counts.flatMap(({ sql, params }) =>
+      (
+        db.$client.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...(params as never[])) as {
+          detail: string;
+        }[]
+      ).map(({ detail }) => detail),
+    );
+    expect(plans.filter((detail) => detail.startsWith("SCAN run_of_show_items"))).toEqual([]);
+  });
+
   it("the run sheet is whole at its ceiling; past it, both counts take in the schedule, its run of show and the listed tasks alone", async () => {
     const { db, assets, sheets } = seedWedding();
     const listed = (from: number, to: number) =>

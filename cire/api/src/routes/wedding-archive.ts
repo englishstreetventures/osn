@@ -30,8 +30,8 @@ export interface WeddingArchiveRouteOptions extends ArchiveSources {
  * ZIP, for an owner (`services/wedding-archive.ts` says what it holds and the
  * limits it keeps).
  *
- * Gates in order: `osnAuth`, `weddingOwner()` (the multi-owner design: every
- * export is an owner's, and a soft-deleted wedding answers 404 here as
+ * Gates in order: `osnAuth`, `weddingOwner()` (the multi-owner design: the
+ * wedding's data is an owner's to take away, and a soft-deleted wedding answers 404 here as
  * everywhere but its restore), the archive's own per-user limit, then the
  * shared export one, so an archive it refuses spends nothing else. No tier
  * gate: the archive is how an owner takes the wedding's data away, at any
