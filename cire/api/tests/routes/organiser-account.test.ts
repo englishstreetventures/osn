@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "bun:test";
+import { beforeAll, describe, expect, it, spyOn } from "bun:test";
 import { createHash } from "node:crypto";
 
 import {
@@ -33,6 +33,7 @@ import {
   MAX_LOWER_SEATS_PER_CALL,
   MAX_OWNED_WEDDINGS_PER_CALL,
 } from "../../src/services/account-erasure";
+import { accountRemovalService } from "../../src/services/account-removal";
 import type { OsnRemovalBridge } from "../../src/services/osn-bridge";
 import {
   appRequest,
@@ -410,6 +411,40 @@ describe("a host's removal of their Cire data: refusals", () => {
     expect(body.weddings.find((w) => w.weddingId === "w_sibling")?.soleOwner).toBe(true);
     expect(body.weddings.some((w) => w.weddingId === "w_theirs")).toBe(false);
     expect((await remove(h, cookie, {})).status).toBe(409);
+    untouched(h.db);
+  });
+
+  it("C5b: the refusal for an unanswered wedding reads the sole-owned weddings once", async () => {
+    const h = await setup();
+    const cookie = await confirmation(h);
+    const statements = recordStatements(h.db);
+    const res = await remove(h, cookie, {});
+    expect(res.status).toBe(409);
+    expect(((await jsonBody(res)) as { error: string }).error).toBe("open_actions");
+    const reads = statements.filter((s) => /^select .* from "wedding_hosts"/i.test(s.sql));
+    expect(reads).toHaveLength(3);
+    untouched(h.db);
+  });
+
+  it("C5c: the removal reads the payout holds and the sole-owned weddings together", async () => {
+    const h = await setup();
+    const cookie = await confirmation(h);
+    const soleRead = Promise.withResolvers<"together">();
+    beforeStatement(h.db, /^select .* from "wedding_hosts"/i, () => soleRead.resolve("together"));
+    const order: string[] = [];
+    const holds = spyOn(accountRemovalService, "payoutHolds").mockImplementation(() =>
+      Effect.promise(async () => {
+        const apart = new Promise<"apart">((resolve) => setTimeout(() => resolve("apart"), 500));
+        order.push(await Promise.race([soleRead.promise, apart]));
+        return [];
+      }),
+    );
+    try {
+      expect((await remove(h, cookie, {})).status).toBe(409);
+    } finally {
+      holds.mockRestore();
+    }
+    expect(order).toEqual(["together"]);
     untouched(h.db);
   });
 
