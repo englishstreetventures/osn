@@ -53,7 +53,7 @@ async function allText(page: Page): Promise<string> {
   return page.evaluate(() => {
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
       acceptNode: (node) =>
-        node.parentElement?.closest("script, style, template, astro-dev-toolbar")
+        node.parentElement?.closest("script, style, template")
           ? NodeFilter.FILTER_REJECT
           : NodeFilter.FILTER_ACCEPT,
     });
@@ -100,7 +100,6 @@ async function overflowsSideways(page: Page): Promise<boolean> {
 }
 
 async function readyForScreenshot(page: Page): Promise<void> {
-  await page.addStyleTag({ content: "astro-dev-toolbar { display: none !important; }" });
   await page.evaluate(() => {
     for (const el of document.querySelectorAll("[data-reveal]"))
       el.setAttribute("data-revealed", "");
