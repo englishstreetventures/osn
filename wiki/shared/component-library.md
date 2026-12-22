@@ -2543,19 +2543,24 @@ own text is the page's LCP.
 
 **The artwork** is three SVG files in `cire/ui/src/brand/`, and nowhere else:
 `monogram.svg`, `lockup.svg` (the lettering, as outlines) and
-`monogram-small.svg`, the C and the W alone, which the favicons draw because the
-crest and the scrolls blur at 16px. They are traced from the brand sheet and
-stand in until the owner's vector files arrive. To put those in, save them over
-the same names and run `bun run --cwd cire/invites favicon`, which draws every
-favicon again; no component changes, since each sets a height and takes the
-width from the drawing. `cire/ui/src/brand/README.md` holds the steps, and
+`monogram-small.svg`, the C, with its two left-hand scrolls, and the W, which
+the favicons draw because the crest and the right-hand scroll blur at 16px. They
+are traced from the brand sheet and stand in until the owner's vector files
+arrive. To put those in, save them over the same names and run
+`bun run --cwd cire/invites favicon`, which draws every favicon again; no
+component changes, since each sets a height and takes the width from the
+drawing. `cire/ui/src/brand/README.md` holds the steps, and
 `cire/ui/tests/brand.node.test.ts` refuses a file that is not a plain
-`currentColor` drawing. The files are imported with `?raw` and set as markup
-(`innerHTML`, or Astro's `set:html`), so they carry no id, style or script. An
-app draws them through `@cire/ui/brand/monogram.svg?raw` and gives the SVG
-`overflow: visible`: an SVG clips to whole device pixels, and a height that lands
-between two, as browser zoom makes any height do, loses the foot of the
-lettering. cire's landing nav does this in its own gold ([[cire-landing]]).
+`currentColor` drawing: it matches the whole text against the few tags and
+attributes a drawing needs, so a comment or an XML line is refused too, and it
+holds each file to a byte ceiling, since the marks ship in every page.
+`brand.browser.test.ts` refuses one whose artwork does not fill its `viewBox`.
+The files are imported with `?raw` and set as markup (`innerHTML`, or Astro's
+`set:html`), so they carry no id, style or script. An app draws them through
+`@cire/ui/brand/monogram.svg?raw` and gives the SVG `overflow: visible`: an SVG
+clips to whole device pixels, and a height that lands between two, as browser
+zoom makes any height do, loses the foot of the lettering. cire's landing nav
+does this in its own gold ([[cire-landing]]).
 
 `cire/ui/tests/wordmark.dom.test.tsx` holds the click, the form, the
 placeholder's inertness, the left-only pull and the ring's classes;
