@@ -189,6 +189,10 @@ export const REDACT_KEYS: ReadonlySet<string> = new Set(
     "dietary_presets",
     "textValue",
     "text_value",
+    "sharedEvents",
+    "shared_events",
+    "sharedArea",
+    "shared_area",
     "osnAccountId",
     "osn_account_id",
 

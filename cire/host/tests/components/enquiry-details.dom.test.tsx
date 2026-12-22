@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
+import { createSignal, Show } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import EnquireDialog from "../../src/components/EnquireDialog";
@@ -310,5 +311,136 @@ describe("EnquiryThread details", () => {
   it("shows nothing for an enquiry sent without details", () => {
     thread({});
     expect(screen.queryByRole("heading", { name: "Sent with your enquiry" })).toBeNull();
+  });
+});
+
+describe("EnquireDialog details, when the send and the server disagree", () => {
+  const found = () => screen.findByText(/already enquired with this vendor/i);
+
+  it("announces that a co-host wrote first, even when the vendor cannot be read again", async () => {
+    reaches = [reachOf(SHARING), { error: "nope" }];
+    sends = [json({ error: "already_enquired" }, 409)];
+    open();
+    type(await area(), "Bowral");
+    send();
+    await found();
+    expect(screen.getByRole("alert")).toHaveTextContent(/already enquired/i);
+    expect(await screen.findByRole("button", { name: "Send" })).toBeDisabled();
+    expect(screen.queryByRole("textbox", { name: /^Area/ })).toBeNull();
+    expect(success).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["details on offer", reachOf(SHARING)],
+    ["none, for want of an answer", {}],
+  ])("does not call a send that wrote nothing sent, with %s", async (_label, reach) => {
+    reaches = [reach];
+    sends = [json({ enquiry: { id: "enq_1", routing: "thread" }, created: false }, 201)];
+    open();
+    send();
+    await found();
+    expect(screen.getByRole("alert")).toHaveTextContent(/already enquired/i);
+    expect(screen.getByRole("textbox", { name: "Your message" })).toHaveValue("Hello");
+    expect(success).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("does not say it shows the events as they are now when it could not read them", async () => {
+    reaches = [reachOf(SHARING), { listing: {} }, reachOf(SHARING)];
+    sends = [
+      json({ error: "event_details_changed" }, 409),
+      json({ error: "event_details_changed" }, 409),
+    ];
+    open();
+    await area();
+    tick(/Garden Ceremony/);
+    send();
+    expect(await screen.findByRole("alert")).toHaveTextContent(/couldn't read them again/i);
+    expect(screen.getByRole("alert")).not.toHaveTextContent(/Check what/);
+    send();
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/Check what/));
+  });
+
+  it("forgets the name choice when the events read again leave no name to send", async () => {
+    const unnameable = { ...CEREMONY, canSendName: false };
+    reaches = [
+      reachOf(SHARING),
+      reachOf({ ...SHARING, events: [unnameable, { ...LUNCH, canSendName: true }] }),
+    ];
+    sends = [json({ error: "event_details_changed" }, 409)];
+    open();
+    await area();
+    tick(/Garden Ceremony/);
+    tick(/^Send the event name/);
+    send();
+    await screen.findByRole("alert");
+    expect(screen.queryByRole("checkbox", { name: /^Send the event name/ })).toBeNull();
+    tick(/Lunch at The Mill/);
+    expect(screen.getByRole("checkbox", { name: /^Send the event name/ })).not.toBeChecked();
+  });
+});
+
+describe("EnquireDialog closed while it sends", () => {
+  const VENDORS = [
+    { id: "dv_1", name: "Blue Roses" },
+    { id: "dv_2", name: "Red Barn" },
+  ];
+
+  function openFrom() {
+    const [vendor, setVendor] = createSignal<(typeof VENDORS)[number] | null>(VENDORS[0]!);
+    render(() => (
+      <Show when={vendor()}>
+        {(v) => (
+          <EnquireDialog
+            open
+            weddingId="wed_1"
+            directoryVendorId={v().id}
+            category="florals"
+            vendorName={v().name}
+            onClose={() => setVendor(null)}
+          />
+        )}
+      </Show>
+    ));
+    return setVendor;
+  }
+  const holdSend = () => {
+    let answer: (res: Response) => void = () => {};
+    const reply = new Promise<Response>((resolve) => (answer = resolve));
+    authFetch.mockImplementation(async (url: string) =>
+      url.endsWith("/reach") ? json(reachOf(SHARING)) : reply,
+    );
+    return (res: Response) => answer(res);
+  };
+  const startSend = async () => {
+    await area();
+    fireEvent.input(screen.getByRole("textbox", { name: "Your message" }), {
+      target: { value: "Hello" },
+    });
+    send();
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+  };
+
+  it("leaves the next vendor's dialog open when the first send lands", async () => {
+    const answer = holdSend();
+    const setVendor = openFrom();
+    await startSend();
+    setVendor(VENDORS[1]!);
+    await screen.findByText("Enquire with Red Barn");
+    answer(json({ enquiry: { id: "enq_1", routing: "thread" }, created: true }, 201));
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Enquiry sent"));
+    expect(screen.getByText("Enquire with Red Barn")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["it was refused", json({ error: "event_details_changed" }, 409), /went wrong/],
+    ["a co-host wrote first", json({ error: "already_enquired" }, 409), /Nothing was sent/],
+  ])("says in a toast that %s once the dialog is gone", async (_label, res, words) => {
+    const answer = holdSend();
+    openFrom();
+    await startSend();
+    answer(res);
+    await waitFor(() => expect(failure).toHaveBeenCalledWith(expect.stringMatching(words)));
+    expect(success).not.toHaveBeenCalled();
   });
 });

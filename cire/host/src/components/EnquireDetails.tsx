@@ -6,7 +6,7 @@ import { Input } from "@shared/ui/ui/input";
 import { For, Show } from "solid-js";
 
 import type { EnquirySharing, OfferedEvent } from "../lib/enquiries-api";
-import { type DetailsDraft, guestsProblem, pickedEvents } from "../lib/enquiry-draft";
+import { type DetailsDraft, guestsProblem, keepsNames, nameableEvents } from "../lib/enquiry-draft";
 import { optionalLabel } from "../lib/optional-label";
 
 interface EnquireDetailsProps {
@@ -22,7 +22,7 @@ function dateLine(event: OfferedEvent): string {
   const day = formatEventDay(event.date);
   return event.canSendName || event.name === ""
     ? day
-    : `${day}. Its name says where it is, so only the date can go.`;
+    : `${day}. Its name holds a place or a link, so only the date can go.`;
 }
 
 /**
@@ -30,15 +30,13 @@ function dateLine(event: OfferedEvent): string {
  * guest number in Settings is offered as a button, never filled in.
  */
 export default function EnquireDetails(props: EnquireDetailsProps) {
-  const picked = () => pickedEvents(props.sharing, props.draft);
-  const nameable = () => picked().filter((event) => event.canSendName).length;
+  const nameable = () => nameableEvents(props.sharing, props.draft.picked).length;
 
   const toggle = (id: string, on: boolean) => {
     const next = new Set(props.draft.picked);
     if (on) next.add(id);
     else next.delete(id);
-    const stillNamed = props.sharing.events.some((e) => next.has(e.id) && e.canSendName);
-    props.onChange({ picked: next, withNames: props.draft.withNames && stillNamed });
+    props.onChange(keepsNames(props.sharing, { ...props.draft, picked: next }));
   };
 
   return (
@@ -95,7 +93,7 @@ export default function EnquireDetails(props: EnquireDetailsProps) {
               type="button"
               onClick={() => props.onChange({ guests: String(estimate()) })}
             >
-              Use {estimate()}, the number in Settings
+              Use {estimate().toLocaleString("en-AU")}, the number in Settings
             </Button>
           )}
         </Show>
@@ -110,13 +108,12 @@ export default function EnquireDetails(props: EnquireDetailsProps) {
             </p>
           }
         >
-          <div class="flex flex-col gap-3">
+          <div class="flex flex-col gap-2">
             <For each={props.sharing.events}>
               {(event) => (
                 <Checkbox
                   box="native"
                   size="sm"
-                  touch
                   checked={props.draft.picked.has(event.id)}
                   onChange={(on) => toggle(event.id, on)}
                   label={<span class="wrap-anywhere">{event.name || "An event with no name"}</span>}
@@ -132,7 +129,6 @@ export default function EnquireDetails(props: EnquireDetailsProps) {
         <Checkbox
           box="native"
           size="sm"
-          touch
           checked={props.draft.withNames}
           onChange={(withNames) => props.onChange({ withNames })}
           label={nameable() > 1 ? "Send the event names too" : "Send the event name too"}

@@ -35,7 +35,7 @@ const UNSEEN = /(?![‌‍])\p{Cf}/gu;
  * emoji need them. `""` when nothing would draw.
  */
 export function cleanLine(value: string): string {
-  const line = value.normalize("NFC").replace(UNSEEN, "").replace(GAPS, " ").trim();
+  const line = value.replace(UNSEEN, "").normalize("NFC").replace(GAPS, " ").trim();
   return hasVisibleText(line) ? line : "";
 }
 
@@ -140,6 +140,8 @@ export interface DetailRow {
   readonly values: readonly string[];
 }
 
+const guestsText = (count: number): string => `About ${count.toLocaleString("en-AU")}`;
+
 const eventText = ({ date, name }: EnquiryEventDetail): string =>
   name ? `${name} on ${formatEventDay(date)}` : formatEventDay(date);
 
@@ -153,7 +155,7 @@ export function detailRows(details: EnquiryDetails): DetailRow[] {
   }
   if (details.area) rows.push({ label: "Area", values: [details.area] });
   if (details.guestCount !== undefined) {
-    rows.push({ label: "Guests", values: [`About ${details.guestCount}`] });
+    rows.push({ label: "Guests", values: [guestsText(details.guestCount)] });
   }
   return rows;
 }
@@ -166,7 +168,7 @@ export function detailLine(details: EnquiryDetails): string {
     ...(area ? [area] : []),
     ...(guestCount === undefined
       ? []
-      : [`About ${guestCount} ${guestCount === 1 ? "guest" : "guests"}`]),
+      : [`${guestsText(guestCount)} ${guestCount === 1 ? "guest" : "guests"}`]),
   ].join(" · ");
 }
 
@@ -177,39 +179,100 @@ export interface EventPlace {
   readonly mapsUrl: string | null;
 }
 
-const LINK = /:\/\/|\bwww\.|[\p{L}\p{N}]\.(?:com|net|org|co|io|gl|app|au|nz|uk)\b/iu;
-const UNSPACED = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}\p{sc=Thai}]/u;
-const NUMBERED_STREET = /(?:^| )(\d+\p{L}? \p{L}\S*(?: \p{L}\S*)?)/u;
+const LINK =
+  /:\/\/|\bwww\.|[\p{L}\p{N}]\.(?:\p{L}{2,}\/|(?:com|net|org|co|io|gl|app|au|nz|uk)\b)/iu;
+const UNSPACED =
+  /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}]/u;
+const HIDDEN = /\p{Default_Ignorable_Code_Point}/gu;
+const APOSTROPHES = /['’‘‛ʼʻ`´′]/gu;
+const LATIN_ACCENTS = /[\u0300-\u036f]/gu;
+const NUMBER_THEN_STREET = /(?:^| )((?:\d+\p{L}? )+)(\d*\p{L}[\p{L}\p{M}\p{N}]*)/gu;
+const STREET_THEN_NUMBER = /(?:^| )(\p{L}[\p{L}\p{M}]*) (\d{1,3}\p{L}?)$/u;
+const NUMBER_ALONE = /^(?:no )?\d{1,3}\p{L}?$/u;
+const MAX_PLACE_CHARS = 500;
+
+const shown = (text: string): string => cleanLine(text).replace(HIDDEN, "");
 
 const wordsOf = (text: string): string =>
-  text
+  shown(text)
+    .replace(APOSTROPHES, "")
+    .normalize("NFKD")
+    .replace(LATIN_ACCENTS, "")
     .normalize("NFKC")
     .toLowerCase()
+    .replaceAll("ß", "ss")
+    .replaceAll("&", " and ")
     .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
     .trim();
 
-function streetOf(address: string): string | undefined {
-  for (const part of address.split(/[,;\n]/)) {
-    const street = NUMBERED_STREET.exec(wordsOf(part))?.[1];
-    if (street !== undefined) return street;
-  }
-  return undefined;
+const withoutThe = (words: string): string =>
+  words
+    .split(" ")
+    .filter((word) => word !== "the")
+    .join(" ");
+
+function venueNames(venueName: string): string[] {
+  const whole = wordsOf(venueName);
+  const beforeTown = wordsOf(venueName.split(/[,(]/, 1)[0]!);
+  return [
+    whole,
+    ...[withoutThe(whole), beforeTown, withoutThe(beforeTown)].filter((name) => name.includes(" ")),
+  ];
+}
+
+function streetsIn(address: string): string[] {
+  const parts = address
+    .split(/[,;\r\n]/)
+    .map((part) => withoutThe(wordsOf(part)))
+    .filter(Boolean);
+  const lines = parts.flatMap((part, i) =>
+    NUMBER_ALONE.test(part)
+      ? [`${parts[i - 1] ?? ""} ${part}`, `${part} ${parts[i + 1] ?? ""}`]
+      : [part],
+  );
+  return lines.flatMap((line) => {
+    const last = STREET_THEN_NUMBER.exec(line);
+    return [
+      ...[...line.matchAll(NUMBER_THEN_STREET)].flatMap(([, numbers, street]) =>
+        numbers!
+          .trim()
+          .split(" ")
+          .map((number) => `${number} ${street}`),
+      ),
+      ...(last ? [`${last[1]} ${last[2]}`] : []),
+    ];
+  });
 }
 
 /**
- * Whether `text` gives away where one of `events` is held: it holds a link, an
- * event's venue name, or the numbered street line of its address. The suburb or
- * town an address ends with does not match, unless it is also the venue's whole
- * name. An address that is not one of `events`' own is not recognised.
+ * A test of whether a text gives away where one of `events` is held: it holds a
+ * link, an event's venue name, or a street number of its address beside the
+ * street's first word. Spelling that people vary does not hide one: capitals,
+ * accents, apostrophes, "&", "the", the word for the street, a hidden
+ * character. A suburb or town does not match, unless it is a venue's
+ * name. A street with no number, and an address that is not one of `events`'
+ * own, are not recognised. The events are read once, however many texts are
+ * then tested.
  */
-export function namesPlace(text: string, events: readonly EventPlace[]): boolean {
-  if (LINK.test(text)) return true;
-  const words = ` ${wordsOf(text)} `;
-  return events.some((event) =>
-    [
-      wordsOf(event.venueName ?? ""),
-      streetOf(event.address ?? ""),
-      wordsOf(event.mapsUrl ?? ""),
-    ].some((place) => place && words.includes(UNSPACED.test(place) ? place : ` ${place} `)),
+export function placeFinder(events: readonly EventPlace[]): (text: string) => boolean {
+  const places = new Set(
+    events.flatMap((event) => {
+      const [venue, address, map] = [event.venueName, event.address, event.mapsUrl].map((place) =>
+        (place ?? "").slice(0, MAX_PLACE_CHARS),
+      );
+      return [...venueNames(venue!), ...streetsIn(address!), wordsOf(map!)].filter(Boolean);
+    }),
   );
+  const needles = [...places].map((place) => (UNSPACED.test(place) ? place : ` ${place} `));
+  return (text) => {
+    const held = shown(text).slice(0, MAX_PLACE_CHARS);
+    if (LINK.test(held.normalize("NFKC"))) return true;
+    const words = wordsOf(held);
+    const spellings = ` ${words} | ${withoutThe(words)} `;
+    return needles.some((place) => spellings.includes(place));
+  };
 }
+
+/** {@link placeFinder} for one text. */
+export const namesPlace = (text: string, events: readonly EventPlace[]): boolean =>
+  placeFinder(events)(text);

@@ -78,3 +78,19 @@ it("has no details heading on an enquiry without any", async () => {
   await screen.findByText("Send a quote");
   expect(screen.queryByRole("heading", { name: "From the couple" })).not.toBeInTheDocument();
 });
+
+it("shows the details to a member who may only read", async () => {
+  render(() => (
+    <VendorEnquiryThread
+      enquiryId="enq_1"
+      currency="AUD"
+      details={{ area: "Bowral" }}
+      ownProfileId="p-vendor"
+      canReply={false}
+      onBack={() => {}}
+    />
+  ));
+  expect(await screen.findByRole("heading", { name: "From the couple" })).toBeInTheDocument();
+  expect(screen.getByRole("definition")).toHaveTextContent("Bowral");
+  expect(screen.queryByText("Send a quote")).not.toBeInTheDocument();
+});

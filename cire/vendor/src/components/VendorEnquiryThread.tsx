@@ -171,7 +171,7 @@ export default function VendorEnquiryThread(props: VendorEnquiryThreadProps) {
       </Notice>
 
       <Show when={props.details}>
-        {(details) => <EnquiryDetailsBox title="From the couple" details={details()} />}
+        {(details) => <EnquiryDetailsBox title="From the couple" details={details()} nested />}
       </Show>
 
       <MessageThread

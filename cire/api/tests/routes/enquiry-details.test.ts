@@ -644,3 +644,128 @@ it("counts each kind of detail once per new enquiry", async () => {
   const after = await read();
   expect(after.map((n, i) => n - before[i]!)).toEqual([1, 1, 1, 0]);
 });
+
+function cohostWritesFirst(s: ReturnType<typeof setup>, listing: string, before: RegExp) {
+  beforeStatement(s.db, before, () => {
+    const now = new Date();
+    const vendorId = s.db.select().from(vendors).get()?.id ?? "vnd_cohost";
+    s.db
+      .insert(vendors)
+      .values({
+        id: vendorId,
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        directoryVendorId: listing,
+        name: "Unclaimed Florals",
+        category: "florals",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .onConflictDoNothing()
+      .run();
+    s.db
+      .insert(vendorEnquiries)
+      .values({
+        id: "enq_first",
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        directoryVendorId: listing,
+        vendorId,
+        routing: "thread",
+        pendingBody: "The first words",
+        createdBy: "usr_cohost",
+        lastMessageAt: now,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+  });
+}
+
+describe("a co-host's send that lands after the details were checked", () => {
+  it("refuses the details rather than dropping them", async () => {
+    const s = setup();
+    cohostWritesFirst(s, UNCLAIMED, /^insert into "vendor_claims"/i);
+    const res = await s.send({ area: "Bowral" }, UNCLAIMED);
+    expect([res.status, res.body]).toEqual([409, { error: "already_enquired" }]);
+    expect(s.db.select().from(vendorEnquiries).all()).toHaveLength(1);
+    expect(s.row()).toMatchObject({ id: "enq_first", sharedArea: null });
+    expect(s.mail.recorded()).toEqual([]);
+  });
+
+  it.each([
+    ["before the enquiry is looked for", /^insert into "vendor_claims"/i],
+    ["before the enquiry is written", /^insert into "vendor_enquiries"/i],
+  ])("says that a send without details wrote nothing, when it lands %s", async (_l, before) => {
+    const s = setup();
+    cohostWritesFirst(s, UNCLAIMED, before);
+    const res = await s.send(undefined, UNCLAIMED);
+    expect([res.status, res.body.created, res.body.enquiry.id]).toEqual([201, false, "enq_first"]);
+    expect(Object.hasOwn(res.body.enquiry, "created")).toBe(false);
+    expect(s.mail.recorded()).toEqual([]);
+  });
+});
+
+it.each([true, false])(
+  "says whether a send wrote the enquiry or found it (thread %p)",
+  async (subscribed) => {
+    const s = setup({ subscribed });
+    expect((await s.send()).body.created).toBe(true);
+    expect((await s.send()).body.created).toBe(false);
+  },
+);
+
+it.each([
+  ["event_details_changed", { events: [{ id: "evt_gone", date: "2027-03-06" }] }],
+  ["area_names_place", { area: "Bendooley Estate" }],
+  ["Missing or invalid fields", { guestCount: 0 }],
+])("mints no claim link for an unclaimed vendor on %s", async (error, details) => {
+  const s = setup();
+  expect((await s.send(details, UNCLAIMED)).body).toEqual({ error });
+  wroteNothing(s);
+});
+
+it("reads a name as the vendor would, so a hidden letter carries no venue or link past it", async () => {
+  const s = setup({
+    events: [
+      {
+        id: "a",
+        name: "Ceremony at Ben\u00ADdooley Estate",
+        venueName: "Bendooley Estate",
+        startAt: "2027-03-01T10:00:00+11:00",
+      },
+      { id: "b", name: "RSVP example\u200B.com", startAt: "2027-03-02T10:00:00+11:00" },
+      {
+        id: "c",
+        name: `${"x".repeat(130)} Bendooley Estate`,
+        startAt: "2027-03-03T10:00:00+11:00",
+      },
+      { id: "d", name: "Dinner", startAt: "2027-03-04T10:00:00+11:00" },
+    ],
+  });
+  const { events: offered } = (await s.reach()).body.sharing;
+  expect(offered.map((e: { canSendName: boolean }) => e.canSendName)).toEqual([
+    false,
+    false,
+    false,
+    true,
+  ]);
+});
+
+it.each([
+  ["80 letters", { area: "x".repeat(80) }],
+  ["one guest", { guestCount: 1 }],
+  ["10,000 guests", { guestCount: 10_000 }],
+])("takes %s, the most or least it allows", async (_label, details) => {
+  const res = await setup().send(details);
+  expect([res.status, res.body.enquiry.details]).toEqual([201, details]);
+});
+
+it("counts the guest number, and the details of an enquiry that goes by email", async () => {
+  const read = () =>
+    Promise.all(
+      ["area", "guests"].map((detail) => counterValue(CIRE_METRICS.enquiryDetails, { detail })),
+    );
+  const before = await read();
+  await setup({ subscribed: false }).send({ area: "Bowral", guestCount: 90 });
+  const after = await read();
+  expect(after.map((n, i) => n - before[i]!)).toEqual([1, 1]);
+});

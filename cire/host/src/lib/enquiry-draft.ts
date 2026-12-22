@@ -27,6 +27,21 @@ export const EMPTY_DRAFT: DetailsDraft = {
 export const pickedEvents = (sharing: EnquirySharing, draft: DetailsDraft): OfferedEvent[] =>
   sharing.events.filter((event) => draft.picked.has(event.id));
 
+/** The ticked events whose names can go too. */
+export const nameableEvents = (
+  sharing: EnquirySharing,
+  picked: ReadonlySet<string>,
+): OfferedEvent[] => sharing.events.filter((event) => picked.has(event.id) && event.canSendName);
+
+/**
+ * The draft against what is on offer now: the choice to send names is dropped
+ * once no ticked event has a name to send, so a later tick never brings it back.
+ */
+export const keepsNames = (sharing: EnquirySharing, draft: DetailsDraft): DetailsDraft => ({
+  ...draft,
+  withNames: draft.withNames && nameableEvents(sharing, draft.picked).length > 0,
+});
+
 function guestCount(draft: DetailsDraft): number | undefined {
   const typed = draft.guests.trim();
   const count = /^\d+$/.test(typed) ? Number(typed) : 0;

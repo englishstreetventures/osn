@@ -107,7 +107,12 @@ const loadEnquiryInWedding = (
  * `weddingId` and answers 404 on a mismatch (cross-tenant hidden). Service
  * tagged errors map: EnquiryNotFound→404, EnquiryAwaitingVendor→409
  * `awaiting_vendor`, ZapUnavailable→503, EmailNotDisclosed→409
- * `replies_by_email`.
+ * `replies_by_email`, AlreadyEnquired→409 `already_enquired`,
+ * EventDetailsChanged→409 `event_details_changed`, AreaNamesPlace→400
+ * `area_names_place`.
+ *
+ * A send answers 201 with `created`: false when the wedding had already
+ * written to this vendor, so the message in the request went nowhere.
  */
 export const createOrganiserEnquiriesRoutes = (
   db: Db,
@@ -219,41 +224,50 @@ export const createOrganiserEnquiriesRoutes = (
             Effect.gen(function* () {
               const body = yield* Schema.decodeUnknownEffect(OpenBody)(raw);
               const db_ = yield* DbService;
-              const [dv] = yield* dbQuery(() =>
-                db_
-                  .select({
-                    id: directoryVendors.id,
-                    ownerOrgId: directoryVendors.ownerOrgId,
-                    reviewOrgId: directoryVendors.reviewOrgId,
-                    email: directoryVendors.email,
-                    name: directoryVendors.name,
-                    phone: directoryVendors.phone,
-                    claimedByProfileId: directoryVendors.claimedByProfileId,
-                    leadForwardEmail: directoryVendors.leadForwardEmail,
-                    listed: directoryVendors.listed,
-                  })
-                  .from(directoryVendors)
-                  .where(eq(directoryVendors.id, body.directoryVendorId))
-                  .all(),
+              const [[dv], [wedding], stored] = yield* Effect.all(
+                [
+                  dbQuery(() =>
+                    db_
+                      .select({
+                        id: directoryVendors.id,
+                        ownerOrgId: directoryVendors.ownerOrgId,
+                        reviewOrgId: directoryVendors.reviewOrgId,
+                        email: directoryVendors.email,
+                        name: directoryVendors.name,
+                        phone: directoryVendors.phone,
+                        claimedByProfileId: directoryVendors.claimedByProfileId,
+                        leadForwardEmail: directoryVendors.leadForwardEmail,
+                        listed: directoryVendors.listed,
+                      })
+                      .from(directoryVendors)
+                      .where(eq(directoryVendors.id, body.directoryVendorId))
+                      .all(),
+                  ),
+                  dbQuery(() =>
+                    db_
+                      .select({ displayName: weddings.displayName })
+                      .from(weddings)
+                      .where(eq(weddings.id, weddingId))
+                      .all(),
+                  ),
+                  body.details
+                    ? enquiryService.storedEnquiry(weddingId, body.directoryVendorId)
+                    : Effect.succeed(undefined),
+                ],
+                { concurrency: 3 },
               );
               const dvRow = (dv as DirectoryVendorRow | undefined) ?? null;
               const details = yield* enquiryService.checkDetails({
                 weddingId,
                 listing: dvRow,
+                stored,
                 chosen: body.details,
               });
-              const [wedding] = yield* dbQuery(() =>
-                db_
-                  .select({ displayName: weddings.displayName })
-                  .from(weddings)
-                  .where(eq(weddings.id, weddingId))
-                  .all(),
-              );
               const claim =
                 dvRow?.listed === "live"
                   ? yield* directoryService.issueClaimForListing(dvRow)
                   : null;
-              const enquiry = yield* enquiryService.open({
+              const { created, ...enquiry } = yield* enquiryService.open({
                 weddingId,
                 weddingName:
                   (wedding as { displayName: string } | undefined)?.displayName ?? "A couple",
@@ -267,7 +281,7 @@ export const createOrganiserEnquiriesRoutes = (
                 repliesByEmailShown: body.repliesByEmailShown === true,
               });
               set.status = 201;
-              return { enquiry };
+              return { enquiry, created };
             }).pipe(
               Effect.provideService(DbService, db),
               Effect.catchTag("SchemaError", () =>

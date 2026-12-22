@@ -5,8 +5,8 @@ import {
   type EnquiryEventDetail,
   eventNameToSend,
   isRealDay,
-  namesPlace,
   packDetails,
+  placeFinder,
 } from "@cire/dietary/enquiry-details";
 import { asc, eq } from "drizzle-orm";
 import { Data, Effect } from "effect";
@@ -62,6 +62,7 @@ const readEvents = (weddingId: string) =>
         .limit(MAX_EVENTS)
         .all(),
     );
+    const saysWhere = placeFinder(rows);
     const offered = rows
       .filter((row) => row.dated)
       .map((row): OfferedEvent => {
@@ -70,10 +71,10 @@ const readEvents = (weddingId: string) =>
           id: row.id,
           name,
           date: row.date,
-          canSendName: name !== "" && !namesPlace(row.name, rows),
+          canSendName: name !== "" && !saysWhere(row.name),
         };
       });
-    return { offered, places: rows };
+    return { offered, saysWhere };
   });
 
 /** The wedding's events that hold a real date, in date order, and Settings' guest number. */
@@ -116,7 +117,7 @@ export const resolveDetails = (
     const picked = new Map((chosen.events ?? []).map((event) => [event.id, event]));
     if (picked.size === 0 && area === "") return packDetails({ guestCount: chosen.guestCount });
 
-    const { offered, places } = yield* readEvents(weddingId);
+    const { offered, saysWhere } = yield* readEvents(weddingId);
     const sent: EnquiryEventDetail[] = [];
     for (const event of offered) {
       const pick = picked.get(event.id);
@@ -131,7 +132,7 @@ export const resolveDetails = (
       yield* Effect.annotateCurrentSpan("refused", "event_details_changed");
       return yield* Effect.fail(new EventDetailsChanged());
     }
-    if (area !== "" && namesPlace(area, places)) {
+    if (area !== "" && saysWhere(area)) {
       yield* Effect.annotateCurrentSpan("refused", "area_names_place");
       return yield* Effect.fail(new AreaNamesPlace());
     }

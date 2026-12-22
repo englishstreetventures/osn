@@ -138,6 +138,12 @@ export interface EnquiryDto {
   details?: EnquiryDetails;
 }
 
+/** The enquiry a send wrote, or the one the wedding had already sent this vendor. */
+export interface OpenedEnquiry extends EnquiryDto {
+  /** False when the enquiry was already there, so this send's message went nowhere. */
+  readonly created: boolean;
+}
+
 export interface EnquiryListItem extends EnquiryDto {
   vendorName: string;
   category: string;
@@ -192,6 +198,10 @@ const toDto = (r: EnquiryDtoSource): EnquiryDto => {
   if (details) dto.details = details;
   return dto;
 };
+
+const newEnquiry = (row: EnquiryRow): OpenedEnquiry => Object.assign(toDto(row), { created: true });
+const foundEnquiry = (enquiry: EnquiryDto): OpenedEnquiry =>
+  Object.assign(enquiry, { created: false });
 
 interface EnquiryServiceDeps {
   /** Zap c2b chat client, or null when the feature is disabled (missing config). */
@@ -799,7 +809,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
   const openByEmail = (
     input: OpenEnquiryInput,
     listing: DirectoryVendorRow,
-  ): Effect.Effect<EnquiryDto, OpenError, DbService> =>
+  ): Effect.Effect<OpenedEnquiry, OpenError, DbService> =>
     Effect.gen(function* () {
       const to = listing.email;
       if (!to) return yield* Effect.fail(new EnquiryNoReplyAddress());
@@ -846,7 +856,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
         updatedAt: now,
       };
       const stored = yield* insertUnlessStored(row, listing);
-      if (stored) return stored;
+      if (stored) return foundEnquiry(stored);
       yield* Effect.sync(() => metricEnquiryRouting("email", "open"));
       yield* countDetails(input.details);
       const sent = yield* deps.sendEmail(
@@ -859,7 +869,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
           coupleEmail,
         }),
       );
-      if (!sent) return toDto(row);
+      if (!sent) return newEnquiry(row);
       const [cleared] = yield* dbQuery(() =>
         db
           .update(vendorEnquiries)
@@ -871,12 +881,12 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
           .returning({ emailedAt: vendorEnquiries.emailedAt })
           .all(),
       );
-      if (cleared) return toDto({ ...row, emailedAt: cleared.emailedAt });
+      if (cleared) return newEnquiry({ ...row, emailedAt: cleared.emailedAt });
       const [current] = yield* dbQuery(() =>
         db.select().from(vendorEnquiries).where(eq(vendorEnquiries.id, row.id)).all(),
       );
       if (!current) return yield* Effect.fail(new EnquiryNotFound());
-      return toDto(current);
+      return newEnquiry(current);
     });
 
   return {
@@ -897,28 +907,32 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
     checkDetails(input: {
       readonly weddingId: string;
       readonly listing: DirectoryVendorRow | null;
+      readonly stored: EnquiryRow | undefined;
       readonly chosen: EnquiryDetailsBody | undefined;
     }): Effect.Effect<
       EnquiryDetails | undefined,
       AlreadyEnquired | AreaNamesPlace | EventDetailsChanged,
       DbService
     > {
-      const { weddingId, listing, chosen } = input;
+      const { weddingId, listing, stored, chosen } = input;
       return Effect.gen(function* () {
         if (!listing || !chosen || !choseSomething(chosen)) return undefined;
-        if (yield* storedEnquiry(weddingId, listing.id)) return yield* refuseAsEnquired;
+        if (stored) return yield* refuseAsEnquired;
         if (listing.listed !== "live") return undefined;
         return yield* resolveDetails(weddingId, chosen);
       }).pipe(Effect.withSpan("cire.enquiries.checkDetails"));
     },
 
-    open(input: OpenEnquiryInput): Effect.Effect<EnquiryDto, OpenError, DbService> {
+    open(input: OpenEnquiryInput): Effect.Effect<OpenedEnquiry, OpenError, DbService> {
       return Effect.gen(function* () {
         const listing = input.listing;
         if (!listing) return yield* Effect.fail(new EnquiryNotFound());
 
         const existing = yield* storedEnquiry(input.weddingId, input.directoryVendorId);
-        if (existing) return yield* reopen(existing, listing);
+        if (existing) {
+          if (input.details) return yield* refuseAsEnquired;
+          return foundEnquiry(yield* reopen(existing, listing));
+        }
 
         if (listing.listed !== "live") return yield* Effect.fail(new EnquiryNotFound());
 
@@ -993,7 +1007,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
           updatedAt: now,
         };
         const stored = yield* insertUnlessStored(row, listing);
-        if (stored) return stored;
+        if (stored) return foundEnquiry(stored);
         yield* Effect.sync(() =>
           metricEnquiryRouting(
             gate === "unavailable" ? "fallback" : claimedBy ? "thread" : "buffered",
@@ -1020,7 +1034,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
           yield* deps.sendEmail({ template: "enquiry-new", to: listing.leadForwardEmail, data });
         }
 
-        return toDto(row);
+        return newEnquiry(row);
       }).pipe(Effect.withSpan("cire.enquiries.open"));
     },
 

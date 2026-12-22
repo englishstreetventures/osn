@@ -6,7 +6,7 @@ import { Field } from "@shared/ui/ui/field";
 import { Modal } from "@shared/ui/ui/modal";
 import { Notice } from "@shared/ui/ui/notice";
 import { Textarea } from "@shared/ui/ui/textarea";
-import { createEffect, createSignal, createUniqueId, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, Show } from "solid-js";
 
 import { redirectToLogin } from "../lib/api";
 import {
@@ -16,16 +16,17 @@ import {
   fetchEnquiryReach,
   openEnquiry,
 } from "../lib/enquiries-api";
-import { type EnquiryListItem, upsertCachedEnquiry } from "../lib/enquiries-store";
+import { invalidateEnquiries, upsertCachedEnquiry } from "../lib/enquiries-store";
 import {
   chosenDetails,
   type DetailsDraft,
   EMPTY_DRAFT,
   guestsProblem,
+  keepsNames,
   previewDetails,
 } from "../lib/enquiry-draft";
 import { haptic } from "../lib/touch-feedback";
-import { invalidateVendors } from "../lib/vendors-store";
+import { invalidateVendors, peekCachedVendors } from "../lib/vendors-store";
 import EnquireDetails from "./EnquireDetails";
 
 interface EnquireDialogProps {
@@ -35,7 +36,6 @@ interface EnquireDialogProps {
   category: string;
   vendorName: string;
   onClose: () => void;
-  onSent?: (item: EnquiryListItem) => void;
 }
 
 export default function EnquireDialog(props: EnquireDialogProps) {
@@ -45,20 +45,25 @@ export default function EnquireDialog(props: EnquireDialogProps) {
   const [reach, setReach] = createSignal<EnquiryReach | null>(null);
   const [refusedForEmail, setRefusedForEmail] = createSignal(false);
   const [draft, setDraft] = createSignal<DetailsDraft>(EMPTY_DRAFT);
-  const [eventsChanged, setEventsChanged] = createSignal(false);
+  const [eventsChanged, setEventsChanged] = createSignal<"read" | "unread" | null>(null);
+  const [foundSent, setFoundSent] = createSignal(false);
   const [areaRefused, setAreaRefused] = createSignal(false);
   let areaBox: HTMLInputElement | undefined;
+  let visit = { open: false };
   createEffect(
     () => [props.open, props.weddingId, props.directoryVendorId] as const,
     ([open, weddingId, directoryVendorId]) => {
       setReach(null);
       setRefusedForEmail(false);
       setDraft(EMPTY_DRAFT);
-      setEventsChanged(false);
+      setEventsChanged(null);
+      setFoundSent(false);
       setAreaRefused(false);
+      setSending(false);
+      const here = { open };
+      visit = here;
       if (!open) return;
       const controller = new AbortController();
-      let current = true;
       const load = async () => {
         const answer = await fetchEnquiryReach(
           authFetch,
@@ -66,18 +71,18 @@ export default function EnquireDialog(props: EnquireDialogProps) {
           directoryVendorId,
           controller.signal,
         );
-        if (current) setReach(answer);
+        if (here.open) setReach(answer);
       };
       void load();
       return () => {
-        current = false;
+        here.open = false;
         controller.abort();
       };
     },
   );
   const repliesByEmail = () => refusedForEmail() || reach()?.repliesByEmail === true;
   const canReceive = () => reach()?.canReceive !== false;
-  const enquired = () => reach()?.sharing?.enquired ?? null;
+  const enquired = () => reach()?.sharing?.enquired ?? (foundSent() ? "stands" : null);
   const canWrite = () => enquired() !== "stands" && (enquired() !== null || canReceive());
   const sharing = () => (enquired() === null && canReceive() ? reach()?.sharing : undefined);
   const noticeId = createUniqueId();
@@ -91,6 +96,9 @@ export default function EnquireDialog(props: EnquireDialogProps) {
     }
     if (!canReceive()) {
       return "This vendor can't take enquiries yet: their listing has no email address.";
+    }
+    if (eventsChanged() === "unread") {
+      return "Your events changed, and we couldn't read them again. Press Send to try once more.";
     }
     const lines: string[] = [];
     if (eventsChanged()) lines.push("Your events changed. Check what this vendor will get.");
@@ -106,10 +114,10 @@ export default function EnquireDialog(props: EnquireDialogProps) {
     setDraft((now) => ({ ...now, ...next }));
   };
 
-  const readAgain = async () => {
-    const answer = await fetchEnquiryReach(authFetch, props.weddingId, props.directoryVendorId);
-    if (answer.sharing) setReach(answer);
-  };
+  const preview = createMemo(() => {
+    const offered = sharing();
+    return offered ? previewDetails(offered, draft()) : {};
+  });
 
   const dismiss = () => {
     if (!props.open) return;
@@ -120,21 +128,52 @@ export default function EnquireDialog(props: EnquireDialogProps) {
   const handleSend = async () => {
     const text = message().trim();
     if (!text || sending()) return;
+    const here = visit;
+    const { weddingId, directoryVendorId, category, vendorName, onClose } = props;
     const offered = sharing();
     const moving = enquired() === "can_move";
+
+    const readAgain = async (): Promise<boolean> => {
+      const { sharing: now, ...answer } = await fetchEnquiryReach(
+        authFetch,
+        weddingId,
+        directoryVendorId,
+      );
+      if (!now || !here.open) return false;
+      setReach({ ...answer, sharing: now });
+      setDraft((kept) => keepsNames(now, kept));
+      return true;
+    };
+    const showFound = async () => {
+      haptic("reject");
+      invalidateEnquiries(weddingId);
+      if (!here.open) {
+        toast.error("Nothing was sent: you've already enquired with this vendor.");
+        return;
+      }
+      setFoundSent(true);
+      await readAgain();
+    };
+
     setSending(true);
-    setEventsChanged(false);
+    setEventsChanged(null);
     try {
-      const item = await openEnquiry(authFetch, props.weddingId, {
-        directoryVendorId: props.directoryVendorId,
-        category: props.category,
+      const { alreadyThere, ...item } = await openEnquiry(authFetch, weddingId, {
+        directoryVendorId,
+        category,
         message: text,
-        vendorName: props.vendorName,
+        vendorName,
         repliesByEmailShown: repliesByEmail(),
         details: offered && chosenDetails(offered, draft()),
       });
-      upsertCachedEnquiry(props.weddingId, item);
-      invalidateVendors(props.weddingId);
+      if (!peekCachedVendors(weddingId)?.some((vendor) => vendor.id === item.vendorId)) {
+        invalidateVendors(weddingId);
+      }
+      if (alreadyThere && !moving) {
+        await showFound();
+        return;
+      }
+      upsertCachedEnquiry(weddingId, item);
       if (moving && item.routing === "email") {
         haptic("reject");
         toast.error("Nothing was sent: this vendor still replies by email.");
@@ -142,25 +181,23 @@ export default function EnquireDialog(props: EnquireDialogProps) {
         haptic("commit");
         toast.success(moving ? "Your enquiry is now a conversation in Cire" : "Enquiry sent");
       }
-      props.onSent?.(item);
+      if (!here.open) return;
       setMessage("");
-      props.onClose();
+      onClose();
     } catch (err) {
+      const code = err instanceof EnquiryApiError ? err.code : "";
       if (err instanceof EnquiryApiError && err.status === 401) {
         redirectToLogin();
+      } else if (code === "already_enquired") {
+        await showFound();
       } else {
         haptic("reject");
-        const code = err instanceof EnquiryApiError ? err.code : "";
-        if (code === "replies_by_email") {
+        if (!here.open) {
+          toast.error(enquiryErrorMessage(err));
+        } else if (code === "replies_by_email") {
           setRefusedForEmail(true);
         } else if (code === "event_details_changed") {
-          await readAgain();
-          setEventsChanged(true);
-        } else if (code === "already_enquired") {
-          setReach((now) =>
-            now?.sharing ? { ...now, sharing: { ...now.sharing, enquired: "stands" } } : now,
-          );
-          await readAgain();
+          setEventsChanged((await readAgain()) ? "read" : "unread");
         } else if (code === "area_names_place") {
           setAreaRefused(true);
           areaBox?.focus();
@@ -169,7 +206,7 @@ export default function EnquireDialog(props: EnquireDialogProps) {
         }
       }
     } finally {
-      setSending(false);
+      if (here.open) setSending(false);
     }
   };
 
@@ -218,13 +255,10 @@ export default function EnquireDialog(props: EnquireDialogProps) {
                 areaBox = el;
               }}
             />
-            <EnquiryDetailsBox
-              title="What this vendor will get"
-              details={previewDetails(offered(), draft())}
-            >
+            <EnquiryDetailsBox title="What this vendor will get" details={preview()} nested>
               <p class="text-text-muted text-ui-xs">
                 {repliesByEmail()
-                  ? "Your message, your wedding's name and your email address always go."
+                  ? "Your message, your wedding's name, its currency, the service and your email address always go."
                   : "Your message, your wedding's name, its currency and the service always go."}
               </p>
             </EnquiryDetailsBox>
@@ -234,7 +268,12 @@ export default function EnquireDialog(props: EnquireDialogProps) {
 
       <Show when={notice()}>
         {(line) => (
-          <Notice tone="info" size="sm" id={noticeId} alert={refusedForEmail() || eventsChanged()}>
+          <Notice
+            tone="info"
+            size="sm"
+            id={noticeId}
+            alert={refusedForEmail() || eventsChanged() !== null || foundSent()}
+          >
             {line()}
           </Notice>
         )}

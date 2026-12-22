@@ -356,6 +356,10 @@ describe("redact", () => {
       dietary_presets: "halal,shellfish",
       textValue: "I have a nut allergy",
       text_value: "I have a nut allergy",
+      sharedEvents: '[{"date":"2027-03-06","name":"Nikah"}]',
+      shared_events: '[{"date":"2027-03-06","name":"Nikah"}]',
+      sharedArea: "Bowral",
+      shared_area: "Bowral",
     };
     const out = redact(input) as Record<string, unknown>;
     expect(out.weddingId).toBe("wed_123");

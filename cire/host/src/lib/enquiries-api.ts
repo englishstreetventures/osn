@@ -126,6 +126,12 @@ export async function fetchEnquiryReach(
   }
 }
 
+/** The enquiry a send came to. */
+export interface SentEnquiry extends EnquiryListItem {
+  /** The wedding had already written to this vendor, so this message went nowhere. */
+  alreadyThere: boolean;
+}
+
 export async function openEnquiry(
   authFetch: AuthFetch,
   weddingId: string,
@@ -139,7 +145,7 @@ export async function openEnquiry(
     /** What the couple chose to send with it. Leave out when they chose nothing. */
     details?: ChosenDetails | undefined;
   },
-): Promise<EnquiryListItem> {
+): Promise<SentEnquiry> {
   const res = await authFetch(apiUrl(base(weddingId)), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -154,8 +160,14 @@ export async function openEnquiry(
   await ensureOk(res);
   const body = (await res.json()) as {
     enquiry: Omit<EnquiryListItem, "vendorName" | "category">;
+    created?: boolean;
   };
-  return { ...body.enquiry, vendorName: input.vendorName, category: input.category };
+  return {
+    ...body.enquiry,
+    vendorName: input.vendorName,
+    category: input.category,
+    alreadyThere: body.created === false,
+  };
 }
 
 export async function replyEnquiry(
