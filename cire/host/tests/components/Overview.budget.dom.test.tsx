@@ -187,7 +187,7 @@ describe("Overview budget widget", () => {
     render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={() => {}} />);
 
     const agendaRow = (await screen.findByText("Balance")).closest("button")!;
-    const agendaDate = agendaRow.querySelector("span")!.textContent!;
+    const agendaDate = agendaRow.querySelector("time")!.textContent!;
     const next = await screen.findByText(/Next: Balance/);
     expect(next.textContent).toBe(`Next: Balance · due ${agendaDate}`);
     expect(next.textContent).toMatch(/· due \d{1,2} [A-Z][a-z]{2,3}$/);

@@ -324,6 +324,22 @@ small-caps label can come out in capitals. A figure keeps its line
 1280px. **A date on the Overview reads as What's next prints it** ("25 Oct",
 `fmtAgendaDate`), the Budget card's next payment included.
 
+**What's next is grouped by urgency** (the owner's choice of three layouts,
+2026-12-22): Overdue, This week (the seven days from today), then Later, and an
+empty group draws nothing. Overdue alone has a ground, `--error` at 10% on the
+`md` corner, reaching 12px past the rows on each side; its heading is
+`--error`, the others muted, all at `text-ui-sm` medium. The word is said once,
+by the heading, never on a row. A row's name has the first line and wraps once,
+the date sits under it at `text-ui-xs`, and a payment's amount ends the row. A
+name keeps at least 8rem: an amount that would take it below that drops under
+the date. Each group's list sets `grid-cols-1` for its narrow column, for the
+reason `overview-body` does. `Overview.look.browser.test.tsx` holds this at
+320px, 390px and 1280px.
+
+A Checklist, Vendors or Budget card on the Overview that is still loading says
+so in one muted `text-ui-sm` line, not `Loading`: each card is a button, and
+three pulsing status lines would announce themselves side by side.
+
 **An eyebrow over a heading says what the screen does not** (the owner's
 choice, englishstreetventures/osn#1991). Where the module's header, the open
 sub-tab, the top bar, the button that opened a dialog or the heading itself

@@ -220,33 +220,54 @@ for (const viewport of VIEWPORTS) {
     const longest = within(rows[1]!).getByText(EVENTS[1].name);
     expect(longest.scrollWidth).toBeGreaterThan(longest.clientWidth);
   });
+}
 
-  it(`cuts a long What's next name short and keeps its overdue mark and amount in the card, at ${viewport.name}`, async () => {
-    await page.viewport(viewport.width, viewport.height);
-    route([LONG_PAYMENT, BALANCE]);
+for (const width of [320, 390, 1280]) {
+  it(`groups What's next by urgency and keeps every name and amount readable, at ${width}`, async () => {
+    await page.viewport(width, 844);
+    route([
+      LONG_PAYMENT,
+      { ...BALANCE, id: "pay_3", label: "Sixth day", dueAt: dayKey(6) },
+      {
+        ...BALANCE,
+        id: "pay_4",
+        label: "Seventh day",
+        amountMinor: 1_500_000_000_000,
+        dueAt: dayKey(7),
+      },
+      BALANCE,
+    ]);
     renderOrganiserPage({ module: "overview", sub: "" });
 
-    const label = await screen.findByText(LONG_PAYMENT.label);
+    const overdue = await screen.findByRole("list", { name: "Overdue" });
     const card = cardOf(await screen.findByText("What\u2019s next"));
     await motionSettled();
     card.scrollIntoView({ block: "center" });
-    await page.screenshot({ path: `${SHOTS}/whats-next-${viewport.name}.png`, element: card });
+    await page.screenshot({ path: `${SHOTS}/whats-next-${width}.png`, element: card });
 
-    const rows = within(card).getAllByRole("listitem");
-    expect(rows).toHaveLength(2);
-    const edge =
-      card.getBoundingClientRect().right -
-      Number.parseFloat(getComputedStyle(card).paddingRight) +
-      0.5;
+    const lists = within(card).getAllByRole("list");
+    const names = (list: HTMLElement) =>
+      within(list)
+        .getAllByRole("listitem")
+        .map((row) => row.querySelector("time")!.previousElementSibling as HTMLElement);
+    expect(lists[0]).toBe(overdue);
+    expect(lists.map((list) => names(list).map((name) => name.textContent))).toEqual([
+      [LONG_PAYMENT.label],
+      ["Sixth day"],
+      ["Seventh day", "Balance"],
+    ]);
+
+    const edge = card.getBoundingClientRect().right;
     expect(edge).toBeLessThanOrEqual(document.documentElement.clientWidth);
-    for (const row of rows) {
-      const amount = within(row).getByText(/^A\$[\d,]+$/);
-      expect(amount.getBoundingClientRect().right).toBeLessThanOrEqual(edge);
+    const inner = edge - Number.parseFloat(getComputedStyle(card).paddingRight) + 0.5;
+    for (const name of lists.flatMap(names)) {
+      expect(name.getBoundingClientRect().width).toBeGreaterThanOrEqual(128);
+      const amount = within(name.closest("button")!).getByText(/^A\$[\d,]+$/);
+      expect(amount.getBoundingClientRect().right).toBeLessThanOrEqual(inner);
     }
-    expect(within(rows[0]!).getByText("overdue").getBoundingClientRect().right).toBeLessThanOrEqual(
-      edge,
-    );
-    expect(label.scrollWidth).toBeGreaterThan(label.clientWidth);
+    const [long] = names(overdue);
+    const lineHeight = Number.parseFloat(getComputedStyle(long!).lineHeight);
+    expect(long!.getBoundingClientRect().height).toBeLessThanOrEqual(lineHeight * 2 + 1);
   });
 }
 

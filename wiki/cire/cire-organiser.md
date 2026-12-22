@@ -18,11 +18,12 @@ landing view: "how's the wedding tracking?" at a glance. For a brand-new wedding
 
 ## Widgets
 
-- **What's next** (full-width band) — one chronological agenda merging upcoming
+- **What's next** (the first card under the briefing) — one agenda merging upcoming
   schedule events, unpaid budget payments with a due date, and open checklist
   tasks with a due date. Built by the pure `lib/overview-agenda.ts`
-  (`buildAgenda`). Overdue payments/tasks surface at the top; the agenda drops
-  past events. Horizon 90 days, ≤ 6 upcoming items + all overdue. Each row links to
+  (`buildAgenda`) and split by `groupAgenda` into Overdue, This week (the seven
+  days from today) and Later; an empty group is not drawn. The agenda drops past
+  events. Horizon 90 days, ≤ 6 upcoming items + all overdue. Each row links to
   its module (event → Schedule, payment → Budget, task → Checklist).
 - **Countdown** — days to the first event of any kind that has not passed, an
   engagement party included, with the event's name; on the last two days

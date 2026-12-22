@@ -36,7 +36,7 @@ import {
 } from "../lib/guests-store";
 import { isModuleLocked, moduleDef } from "../lib/module-nav";
 import { formatMinor } from "../lib/money";
-import { buildAgenda, type AgendaItem, toLocalDateKey } from "../lib/overview-agenda";
+import { type AgendaItem, buildAgenda, groupAgenda, toLocalDateKey } from "../lib/overview-agenda";
 import { fetchRsvpChanges, type RsvpChanges } from "../lib/rsvp-changes";
 import {
   ensureReplies,
@@ -116,6 +116,8 @@ const SAMPLE_AGENDA: readonly AgendaItem[] = [
   sampleAgendaItem("payment", "2027-02-12", "Photographer", "$900.00"),
   sampleAgendaItem("task", "2027-02-19", "Choose the menu"),
 ];
+
+const SAMPLE_NOW = new Date(2027, 0, 8).getTime();
 
 const SAMPLE_COUNTDOWN = {
   kind: "event",
@@ -301,7 +303,7 @@ export default function Overview(props: {
 
   const spentSoFarMemo = createMemo(() => spentSoFar(props.weddingId));
 
-  const whatsNext = (items: () => readonly AgendaItem[]) => (
+  const whatsNext = (items: () => readonly AgendaItem[], now: () => number) => (
     <Card class="overview-agenda @container/agenda">
       <Eyebrow>What&rsquo;s next</Eyebrow>
       <Show
@@ -312,38 +314,68 @@ export default function Overview(props: {
           </p>
         }
       >
-        <ul class="grid grid-cols-1 gap-x-8 @3xl/agenda:grid-cols-2">
-          <For each={items()}>
-            {(item) => (
-              <li class="border-border/40 min-w-0 border-t">
-                <button
-                  type="button"
-                  data-skeleton="text"
-                  onClick={() => props.onNavigate(AGENDA_MODULE[item.kind])}
-                  class="hover:bg-surface/40 transition-ui-colors flex w-full items-center gap-3 py-2 text-left duration-(--dur-fast) ease-(--ease-out)"
+        <div class="flex flex-col gap-4">
+          <For each={groupAgenda(items(), now())} keyed={(group) => group.key}>
+            {(group) => (
+              <div
+                class={
+                  group().key === "overdue" ? "bg-error/10 rounded-ui-md -mx-3 px-3 pt-2.5" : ""
+                }
+              >
+                <p
+                  id={`agenda-${group().key}`}
+                  class={`font-body text-ui-sm pb-1.5 font-medium ${
+                    group().key === "overdue" ? "text-error" : "text-text-muted"
+                  }`}
                 >
-                  <span class="text-text-muted text-ui-sm font-ui-mono w-14 shrink-0 tabular-nums">
-                    {fmtAgendaDate(item.date)}
-                  </span>
-                  <ModuleIcon icon={moduleDef(AGENDA_MODULE[item.kind]).icon} />
-                  <span dir="auto" class="text-text text-ui-base grow truncate text-left">
-                    {item.label}
-                  </span>
-                  <Show when={item.overdue}>
-                    <span class="font-body text-error text-ui-xs tracking-ui-wider shrink-0 uppercase">
-                      overdue
-                    </span>
-                  </Show>
-                  <Show when={item.detail}>
-                    <span class="text-text-muted text-ui-sm font-ui-mono shrink-0 tabular-nums">
-                      {item.detail}
-                    </span>
-                  </Show>
-                </button>
-              </li>
+                  {group().heading}
+                </p>
+                <ul
+                  aria-labelledby={`agenda-${group().key}`}
+                  class="grid grid-cols-1 gap-x-8 @3xl/agenda:grid-cols-2"
+                >
+                  <For each={group().items}>
+                    {(item) => (
+                      <li
+                        class={`border-t ${item.overdue ? "border-error/20" : "border-border/40"}`}
+                      >
+                        <button
+                          type="button"
+                          data-skeleton="text"
+                          onClick={() => props.onNavigate(AGENDA_MODULE[item.kind])}
+                          class="hover:bg-surface/40 transition-ui-colors flex w-full items-start gap-3 py-2.5 text-left duration-(--dur-fast) ease-(--ease-out)"
+                        >
+                          <ModuleIcon icon={moduleDef(AGENDA_MODULE[item.kind]).icon} />
+                          <span class="flex min-w-0 grow flex-wrap gap-x-3 gap-y-1">
+                            <span class="min-w-32 grow basis-0">
+                              <span
+                                dir="auto"
+                                class="text-text text-ui-base leading-ui-snug line-clamp-2 text-left wrap-anywhere"
+                              >
+                                {item.label}
+                              </span>
+                              <time
+                                datetime={item.date}
+                                class="text-text-muted text-ui-xs leading-ui-snug block"
+                              >
+                                {fmtAgendaDate(item.date)}
+                              </time>
+                            </span>
+                            <Show when={item.detail}>
+                              <span class="text-text text-ui-sm font-ui-mono max-w-full wrap-anywhere tabular-nums">
+                                {item.detail}
+                              </span>
+                            </Show>
+                          </span>
+                        </button>
+                      </li>
+                    )}
+                  </For>
+                </ul>
+              </div>
             )}
           </For>
-        </ul>
+        </div>
       </Show>
     </Card>
   );
@@ -539,7 +571,10 @@ export default function Overview(props: {
               () => SAMPLE_RSVPS,
             )}
             <div class={BODY}>
-              {whatsNext(() => SAMPLE_AGENDA)}
+              {whatsNext(
+                () => SAMPLE_AGENDA,
+                () => SAMPLE_NOW,
+              )}
               <div class="overview-side flex flex-col gap-4">
                 {byEvent(() => SAMPLE_RSVPS)}
                 {guestsCard(
@@ -570,7 +605,7 @@ export default function Overview(props: {
             {briefing(countdown, replySummary)}
 
             <div class={BODY}>
-              {whatsNext(agenda)}
+              {whatsNext(agenda, nowMs)}
               <div class="overview-side flex flex-col gap-4">
                 <RsvpChangesCard
                   weddingId={props.weddingId}
