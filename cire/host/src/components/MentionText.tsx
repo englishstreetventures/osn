@@ -30,7 +30,10 @@ export default function MentionText(props: {
             <Show
               when={segment.hostId === props.viewerHostId}
               fallback={
-                <span data-mention="other" class="text-text">
+                <span
+                  data-mention="other"
+                  class={["text-text", { "whitespace-nowrap": name() === null }]}
+                >
                   {name() ?? UNNAMED_MENTION}
                 </span>
               }

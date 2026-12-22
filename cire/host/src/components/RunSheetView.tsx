@@ -509,11 +509,13 @@ function TaskRow(props: TaskRowProps) {
           )}
         </Show>
         <Show when={props.task.notes}>
-          <MentionText
-            notes={props.task.notes!}
-            seatOf={(hostId) => props.people.get(hostId)}
-            viewerHostId={props.viewerHostId}
-          />
+          {(notes) => (
+            <MentionText
+              notes={notes()}
+              seatOf={(hostId) => props.people.get(hostId)}
+              viewerHostId={props.viewerHostId}
+            />
+          )}
         </Show>
         <Show when={mine() || soon() || done() || props.task.eventRemoved}>
           <div class="flex flex-wrap items-center gap-1.5 pt-0.5">

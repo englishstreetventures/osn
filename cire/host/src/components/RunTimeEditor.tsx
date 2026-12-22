@@ -343,202 +343,207 @@ export default function RunTimeEditor(props: RunTimeEditorProps) {
         container={null}
         ref={droplet.panel}
         {...droplet.attrs()}
-        class="flex w-80 max-w-[calc(100vw-2rem)] flex-col overflow-hidden"
+        class="flex max-h-(--available-height) w-80 max-w-[calc(100vw-2rem)] flex-col overflow-hidden"
       >
         <form
-          class="droplet-popover-body flex flex-col gap-4 p-4"
+          class="droplet-popover-body flex min-h-0 flex-col"
           onSubmit={save}
           novalidate
           aria-busy={saving() ? "true" : undefined}
         >
-          <PopoverTitle render={(attrs) => <TimeHeading {...attrs} />}>Set task time</PopoverTitle>
-          <PopoverDescription class="sr-only">{props.task.title}</PopoverDescription>
+          <div class="flex min-h-0 flex-col gap-4 overflow-y-auto overscroll-contain p-4 pb-1">
+            <PopoverTitle render={(attrs) => <TimeHeading {...attrs} />}>
+              Set task time
+            </PopoverTitle>
+            <PopoverDescription class="sr-only">{props.task.title}</PopoverDescription>
 
-          <Field
-            label="Event"
-            hint={props.eventsFailed ? "Couldn't load the events: set a fixed time." : undefined}
-          >
-            {(field) => (
-              <Select
-                size="form"
-                class="min-w-0"
-                {...field}
-                value={eventId()}
-                onChange={(e) => pickEvent(e.currentTarget.value)}
-              >
-                <option value="" selected={eventId() === ""}>
-                  No event — a fixed time
-                </option>
-                <Show when={props.events === null && !props.eventsFailed}>
-                  <option value="" disabled>
-                    Loading the events…
-                  </option>
-                </Show>
-                <Show when={eventId() !== "" && chosen() === null}>
-                  <option value={eventId()} selected>
-                    {props.events === null ? "Its event" : "An event no longer on the schedule"}
-                  </option>
-                </Show>
-                <For each={events()}>
-                  {(entry) => (
-                    <option value={entry.event.id} selected={entry.event.id === eventId()}>
-                      {entry.start
-                        ? `${entry.event.name} · ${entry.start.day}, ${entry.start.time}`
-                        : entry.event.name}
-                    </option>
-                  )}
-                </For>
-              </Select>
-            )}
-          </Field>
-
-          <Show
-            when={eventId() !== ""}
-            fallback={
-              <>
-                <DateAndTime
-                  date={date()}
-                  time={time()}
-                  onDate={(v) => {
-                    dateTouched = true;
-                    setDate(v);
-                  }}
-                  onTime={setTime}
-                />
-                <Field
-                  label="Time zone"
-                  hint={zone() ? describeTimeZone(zone(), date()) : undefined}
+            <Field
+              label="Event"
+              hint={props.eventsFailed ? "Couldn't load the events: set a fixed time." : undefined}
+            >
+              {(field) => (
+                <Select
+                  size="form"
+                  class="min-w-0"
+                  {...field}
+                  value={eventId()}
+                  onChange={(e) => pickEvent(e.currentTarget.value)}
                 >
-                  {(field) => (
-                    <Select
-                      size="form"
-                      class="min-w-0"
-                      {...field}
-                      value={zone()}
-                      onChange={(e) => {
-                        zoneTouched = true;
-                        setZone(e.currentTarget.value);
-                      }}
-                    >
-                      <For each={zoneGroups()}>
-                        {(group) => (
-                          <optgroup label={group.label}>
-                            <For each={group.zones}>{(z) => <option value={z}>{z}</option>}</For>
-                          </optgroup>
-                        )}
-                      </For>
-                    </Select>
-                  )}
-                </Field>
-              </>
-            }
-          >
-            <>
-              <RadioGroup
-                box="native"
-                size="sm"
-                orientation="vertical"
-                name={`${id}-mode`}
-                value={mode()}
-                onChange={(value) => setMode(value === "clock" ? "clock" : "offset")}
-                aria-label={`How the time follows ${eventName()}`}
-              >
-                <RadioGroupItem value="offset" label="Before or after the start" />
-                <RadioGroupItem value="clock" label="At a clock time" />
-              </RadioGroup>
-              <Show
-                when={mode() === "offset"}
-                fallback={
+                  <option value="" selected={eventId() === ""}>
+                    No event — a fixed time
+                  </option>
+                  <Show when={props.events === null && !props.eventsFailed}>
+                    <option value="" disabled>
+                      Loading the events…
+                    </option>
+                  </Show>
+                  <Show when={eventId() !== "" && chosen() === null}>
+                    <option value={eventId()} selected>
+                      {props.events === null ? "Its event" : "An event no longer on the schedule"}
+                    </option>
+                  </Show>
+                  <For each={events()}>
+                    {(entry) => (
+                      <option value={entry.event.id} selected={entry.event.id === eventId()}>
+                        {entry.start
+                          ? `${entry.event.name} · ${entry.start.day}, ${entry.start.time}`
+                          : entry.event.name}
+                      </option>
+                    )}
+                  </For>
+                </Select>
+              )}
+            </Field>
+
+            <Show
+              when={eventId() !== ""}
+              fallback={
+                <>
+                  <DateAndTime
+                    date={date()}
+                    time={time()}
+                    onDate={(v) => {
+                      dateTouched = true;
+                      setDate(v);
+                    }}
+                    onTime={setTime}
+                  />
+                  <Field
+                    label="Time zone"
+                    hint={zone() ? describeTimeZone(zone(), date()) : undefined}
+                  >
+                    {(field) => (
+                      <Select
+                        size="form"
+                        class="min-w-0"
+                        {...field}
+                        value={zone()}
+                        onChange={(e) => {
+                          zoneTouched = true;
+                          setZone(e.currentTarget.value);
+                        }}
+                      >
+                        <For each={zoneGroups()}>
+                          {(group) => (
+                            <optgroup label={group.label}>
+                              <For each={group.zones}>{(z) => <option value={z}>{z}</option>}</For>
+                            </optgroup>
+                          )}
+                        </For>
+                      </Select>
+                    )}
+                  </Field>
+                </>
+              }
+            >
+              <>
+                <RadioGroup
+                  box="native"
+                  size="sm"
+                  orientation="vertical"
+                  name={`${id}-mode`}
+                  value={mode()}
+                  onChange={(value) => setMode(value === "clock" ? "clock" : "offset")}
+                  aria-label={`How the time follows ${eventName()}`}
+                >
+                  <RadioGroupItem value="offset" label="Before or after the start" />
+                  <RadioGroupItem value="clock" label="At a clock time" />
+                </RadioGroup>
+                <Show
+                  when={mode() === "offset"}
+                  fallback={
+                    <div class="flex flex-col gap-1.5">
+                      <DateAndTime
+                        date={date()}
+                        time={time()}
+                        onDate={(v) => {
+                          dateTouched = true;
+                          setDate(v);
+                        }}
+                        onTime={setTime}
+                      />
+                      <p class="font-body text-text-muted text-ui-xs leading-ui-snug">
+                        {chosen()
+                          ? `On ${eventName()}'s clock: ${describeTimeZone(chosen()!.event.timezone, date())}`
+                          : "On the event's own clock."}
+                      </p>
+                    </div>
+                  }
+                >
                   <div class="flex flex-col gap-1.5">
-                    <DateAndTime
-                      date={date()}
-                      time={time()}
-                      onDate={(v) => {
-                        dateTouched = true;
-                        setDate(v);
-                      }}
-                      onTime={setTime}
-                    />
-                    <p class="font-body text-text-muted text-ui-xs leading-ui-snug">
-                      {chosen()
-                        ? `On ${eventName()}'s clock: ${describeTimeZone(chosen()!.event.timezone, date())}`
-                        : "On the event's own clock."}
+                    <div class="flex items-end gap-2">
+                      <Field label="Minutes" class="w-24 shrink-0">
+                        {(field) => (
+                          <Input
+                            size="form"
+                            {...field}
+                            type="number"
+                            inputmode="numeric"
+                            min="0"
+                            max={String(MAX_OFFSET_MINUTES)}
+                            step="1"
+                            value={minutes()}
+                            onInput={(e) => setMinutes(e.currentTarget.value)}
+                          />
+                        )}
+                      </Field>
+                      <Field label="Before or after" class="min-w-0 flex-1">
+                        {(field) => (
+                          <Select
+                            size="form"
+                            {...field}
+                            value={direction()}
+                            onChange={(e) =>
+                              setDirection(e.currentTarget.value === "after" ? "after" : "before")
+                            }
+                          >
+                            <option value="before">before the start</option>
+                            <option value="after">after the start</option>
+                          </Select>
+                        )}
+                      </Field>
+                    </div>
+                    <p
+                      class="font-body text-text-muted text-ui-xs leading-ui-snug"
+                      aria-live="polite"
+                    >
+                      {lands()
+                        ? `${lands()}, on ${eventName()}'s clock`
+                        : `Moves with ${eventName()}.`}
                     </p>
                   </div>
-                }
-              >
-                <div class="flex flex-col gap-1.5">
-                  <div class="flex items-end gap-2">
-                    <Field label="Minutes" class="w-24 shrink-0">
-                      {(field) => (
-                        <Input
-                          size="form"
-                          {...field}
-                          type="number"
-                          inputmode="numeric"
-                          min="0"
-                          max={String(MAX_OFFSET_MINUTES)}
-                          step="1"
-                          value={minutes()}
-                          onInput={(e) => setMinutes(e.currentTarget.value)}
-                        />
-                      )}
-                    </Field>
-                    <Field label="Before or after" class="min-w-0 flex-1">
-                      {(field) => (
-                        <Select
-                          size="form"
-                          {...field}
-                          value={direction()}
-                          onChange={(e) =>
-                            setDirection(e.currentTarget.value === "after" ? "after" : "before")
-                          }
-                        >
-                          <option value="before">before the start</option>
-                          <option value="after">after the start</option>
-                        </Select>
-                      )}
-                    </Field>
-                  </div>
-                  <p
-                    class="font-body text-text-muted text-ui-xs leading-ui-snug"
-                    aria-live="polite"
-                  >
-                    {lands()
-                      ? `${lands()}, on ${eventName()}'s clock`
-                      : `Moves with ${eventName()}.`}
-                  </p>
-                </div>
-              </Show>
-            </>
-          </Show>
-
-          <Show when={error()}>
-            {(message) => (
-              <Notice tone="danger" alert>
-                {message()}
-              </Notice>
-            )}
-          </Show>
-
-          <div class="flex flex-wrap items-center gap-2 pt-1">
-            <Show when={hasTime()}>
-              <Button variant="subtle" onClick={() => void send(null)}>
-                Clear time
-              </Button>
+                </Show>
+              </>
             </Show>
-            <div class="ms-auto flex items-center gap-3">
-              <Button variant="subtle" onClick={() => setOpen(false)}>
-                Cancel
-              </Button>
-              <Button
-                type="submit"
-                variant="primary"
-                size="sm"
-                aria-disabled={saving() ? "true" : undefined}
-              >
-                {saving() ? "Saving…" : "Save"}
-              </Button>
+          </div>
+
+          <div class="flex shrink-0 flex-col gap-4 p-4">
+            <Show when={error()}>
+              {(message) => (
+                <Notice tone="danger" alert>
+                  {message()}
+                </Notice>
+              )}
+            </Show>
+            <div class="flex flex-wrap items-center gap-2">
+              <Show when={hasTime()}>
+                <Button variant="subtle" onClick={() => void send(null)}>
+                  Clear time
+                </Button>
+              </Show>
+              <div class="ms-auto flex items-center gap-3">
+                <Button variant="subtle" onClick={() => setOpen(false)}>
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="sm"
+                  aria-disabled={saving() ? "true" : undefined}
+                >
+                  {saving() ? "Saving…" : "Save"}
+                </Button>
+              </div>
             </div>
           </div>
         </form>

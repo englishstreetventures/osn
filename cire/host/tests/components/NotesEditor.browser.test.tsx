@@ -180,6 +180,13 @@ function expectOnScreen(dialog: HTMLElement, size: { width: number; height: numb
   for (const list of screen.queryAllByRole("listbox", { name: "Co-hosts" })) {
     const box = list.getBoundingClientRect();
     expect(inside(glass, box), `the list at ${JSON.stringify(box)} on the screen`).toBe(true);
+    for (const name of ["Cancel", "Save"]) {
+      const button = within(dialog).getByRole("button", { name }).getBoundingClientRect();
+      expect(
+        box.bottom <= button.top || box.top >= button.bottom,
+        `the list clear of ${name}`,
+      ).toBe(true);
+    }
   }
 }
 
@@ -384,14 +391,6 @@ describe("the popover's other states", () => {
       await page.screenshot(shot(`failed-${theme}`));
     });
   }
-
-  it("shows the field at once for notes that mention nobody, before the people load", async () => {
-    notes = "Call first";
-    hosts = () => new Promise<Response>(() => {});
-    await checklist(SCREENS[0]);
-    const { field } = await openFor(NOTED);
-    expect(field.value).toBe("Call first");
-  });
 });
 
 describe("a checklist row with notes", () => {

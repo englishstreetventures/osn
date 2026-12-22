@@ -1,6 +1,5 @@
-import Button from "@cire/ui/button";
+import Button, { buttonClass } from "@cire/ui/button";
 import { eyebrowClass } from "@cire/ui/eyebrow";
-import PersonAvatar from "@cire/ui/person-avatar";
 import { useAuth } from "@shared/rp-auth/solid";
 import { Field } from "@shared/ui/ui/field";
 import { Notice } from "@shared/ui/ui/notice";
@@ -26,7 +25,7 @@ import {
 
 import { redirectToLogin } from "../lib/api";
 import { createDroplet } from "../lib/droplet";
-import { type HostSeat, seatName } from "../lib/hosts-store";
+import { type HostSeat, type SeatFace, seatName } from "../lib/hosts-store";
 import { listOfNames } from "../lib/list-of-names";
 import {
   type Draft,
@@ -43,6 +42,7 @@ import { ROW_SLOT } from "../lib/row-slot";
 import type { TaskRow } from "../lib/tasks-store";
 import { haptic } from "../lib/touch-feedback";
 import { ROLE_COPY } from "../lib/wedding-roles";
+import PersonOption, { createLitRow, NOBODY, showOption } from "./PersonOption";
 import { NoteGlyph } from "./RunGlyphs";
 
 interface NotesEditorProps {
@@ -54,6 +54,8 @@ interface NotesEditorProps {
   seats: readonly HostSeat[] | null;
   /** The seats could not be read: nobody can be picked. */
   seatsFailed: boolean;
+  /** A seat by its id, once they have loaded. */
+  seatOf: (hostId: string) => SeatFace | undefined;
   /** The reader's own seat, listed first and marked as them. */
   viewerHostId: string | null;
   /** Unsaved drafts by task id, held above the list so one outlives its row. */
@@ -62,13 +64,13 @@ interface NotesEditorProps {
   onOpen: () => void;
 }
 
-const FILLED =
-  "border-border-strong text-text hover:border-gold data-[open]:border-gold data-[open]:text-gold-ink flex size-7 shrink-0 items-center justify-center rounded-full border transition-ui-colors duration-(--dur-fast) ease-(--ease-out)";
+const LIST_GAP = 4;
+const LIST_MARGIN = 10;
 
-function NotesTrigger(props: SafeProps<"button"> & { filled: boolean }) {
-  return (
-    <button type="button" {...omit(props, "filled")} class={props.filled ? FILLED : ROW_SLOT} />
-  );
+const NOTED = buttonClass({ variant: "quiet", size: "icon" });
+
+function NotesTrigger(props: SafeProps<"button"> & { noted: boolean }) {
+  return <button type="button" {...omit(props, "noted")} class={props.noted ? NOTED : ROW_SLOT} />;
 }
 
 function NotesHeading(props: SafeProps<"h2">) {
@@ -79,15 +81,17 @@ function NotesHeading(props: SafeProps<"h2">) {
   );
 }
 
-const NOBODY = -1;
-
 /**
  * A task's notes, written from its checklist row by an owner or editor. The
  * trigger is an empty dotted slot until there are notes, then a solid circle;
- * it opens a popover with one field. Typing `@` lists the wedding's people
- * under the field, and a pick mentions one: the field shows `@handle`, and the
- * seat is what is stored (`lib/mentions.ts`). A handle typed and not picked
- * stays text, so the line under the field names everyone mentioned.
+ * it opens a popover with one field. Typing `@` lists the wedding's people,
+ * and a pick mentions one: the field shows `@handle`, and the seat is what is
+ * stored (`lib/mentions.ts`). A handle typed and not picked stays text, so the
+ * line under the field names everyone mentioned.
+ *
+ * The list is a popover of its own, over the field or, with no room there,
+ * under the panel: opening and filtering it moves nothing, and it never covers
+ * Cancel and Save. The focus stays in the field throughout.
  *
  * The draft waits for the seats, so no mention is drawn without the handle it
  * has; where they cannot be read it is drawn with a number and still saved as
@@ -105,7 +109,8 @@ export default function NotesEditor(props: NotesEditorProps) {
   const optionId = (index: number) => `${id}-person-${index}`;
   let trigger: HTMLButtonElement | undefined;
   let field: HTMLTextAreaElement | undefined;
-  let listRef: HTMLUListElement | undefined;
+  let panel: HTMLElement | undefined;
+  let list: HTMLUListElement | undefined;
 
   const [open, setOpen] = createSignal(false);
   const droplet = createDroplet();
@@ -115,17 +120,16 @@ export default function NotesEditor(props: NotesEditorProps) {
   const [unsaved, setUnsaved] = createSignal(false);
   const [caret, setCaret] = createSignal<number | null>(null);
   const [dismissed, setDismissed] = createSignal<number | null>(null);
-  const [active, setActive] = createSignal(NOBODY);
+  const row = createLitRow();
   let openedOn = "";
 
-  const seatById = createMemo(() => new Map(props.seats?.map((s) => [s.hostId, s])));
   const settled = () => props.seats !== null || props.seatsFailed;
 
   createEffect(
     () => open() && draft() === null && settled(),
     (ready) => {
       if (!ready) return;
-      const stored = toDraft(props.task.notes, (hostId) => seatById().get(hostId)?.handle);
+      const stored = toDraft(props.task.notes, (hostId) => props.seatOf(hostId)?.handle);
       const held = props.drafts.get(props.task.id);
       openedOn = fromDraft(stored);
       const changed = held !== undefined && fromDraft(held) !== openedOn;
@@ -156,25 +160,29 @@ export default function NotesEditor(props: NotesEditorProps) {
     return [...found.filter(isReader), ...found.filter((seat) => !isReader(seat))];
   });
   const listed = () => people().length > 0;
-  const lit = () => (active() < people().length ? active() : people().length - 1);
+  const lit = () => (row.active() < people().length ? row.active() : people().length - 1);
   const activeId = () => (listed() && lit() !== NOBODY ? optionId(lit()) : undefined);
 
-  createEffect(activeId, (option) => {
-    const row = option && listRef?.querySelector<HTMLElement>(`[id="${option}"]`);
-    if (!listRef || !row) return;
-    const top = row.offsetTop;
-    const bottom = top + row.offsetHeight;
-    if (top < listRef.scrollTop) listRef.scrollTop = top;
-    else if (bottom > listRef.scrollTop + listRef.clientHeight) {
-      listRef.scrollTop = bottom - listRef.clientHeight;
-    }
-  });
+  createEffect(activeId, (option) => showOption(list, option));
+
+  const listAnchor = {
+    getBoundingClientRect: () => {
+      const from = field?.getBoundingClientRect() ?? new DOMRect();
+      const end = panel?.getBoundingClientRect().bottom ?? from.bottom;
+      const screenTop = window.visualViewport?.offsetTop ?? 0;
+      const screenEnd = screenTop + (window.visualViewport?.height ?? window.innerHeight);
+      const room = Math.max(from.top - screenTop, screenEnd - end) - LIST_GAP - LIST_MARGIN;
+      // WARNING: UI SDK lays a popup over its anchor when neither side fits it, so cap the list here, before it is measured.
+      list?.style.setProperty("--list-room", `${Math.max(room, 0)}px`);
+      return new DOMRect(from.x, from.y, from.width, end - from.y);
+    },
+  };
 
   const aim = (el: HTMLTextAreaElement) => {
     setCaret(el.selectionStart === el.selectionEnd ? el.selectionStart : null);
     flush();
     if (query()?.from !== dismissed()) setDismissed(null);
-    setActive(query()?.query ? 0 : NOBODY);
+    row.byKeys(query()?.query ? 0 : NOBODY);
   };
   const caretMoved = (el: HTMLTextAreaElement) => {
     if (el.selectionStart !== caret()) aim(el);
@@ -188,7 +196,7 @@ export default function NotesEditor(props: NotesEditorProps) {
     const picked = insertMention(now, from, at, seat.hostId, seat.handle);
     change(picked.draft);
     setCaret(picked.caret);
-    setActive(NOBODY);
+    row.byKeys(NOBODY);
     flush();
     field?.setSelectionRange(picked.caret, picked.caret);
   };
@@ -199,11 +207,11 @@ export default function NotesEditor(props: NotesEditorProps) {
     switch (e.key) {
       case "ArrowDown":
         e.preventDefault();
-        setActive((lit() + 1) % count);
+        row.byKeys((lit() + 1) % count);
         break;
       case "ArrowUp":
         e.preventDefault();
-        setActive(lit() <= 0 ? count - 1 : lit() - 1);
+        row.byKeys(lit() <= 0 ? count - 1 : lit() - 1);
         break;
       case "Enter": {
         const seat = people()[lit()];
@@ -225,7 +233,7 @@ export default function NotesEditor(props: NotesEditorProps) {
     const names: string[] = [];
     let unnamed = 0;
     for (const hostId of ids) {
-      const name = mentionName(seatById().get(hostId));
+      const name = mentionName(props.seatOf(hostId));
       if (hostId === props.viewerHostId) names.push(name ? `${name} (you)` : "you");
       else if (name) names.push(name);
       else unnamed += 1;
@@ -238,7 +246,8 @@ export default function NotesEditor(props: NotesEditorProps) {
     if (props.seats !== null || !props.seatsFailed) {
       return names ?? "Type @ to mention a co-host.";
     }
-    const failed = "Couldn't load your co-hosts, so you can't mention anyone new.";
+    const failed =
+      "Couldn't load your co-hosts. Close this and open it again to mention someone new.";
     return names ? `${failed} ${names}` : failed;
   };
 
@@ -307,7 +316,7 @@ export default function NotesEditor(props: NotesEditorProps) {
     >
       <PopoverTrigger
         ref={trigger}
-        render={(attrs) => <NotesTrigger {...attrs} filled={Boolean(props.task.notes)} />}
+        render={(attrs) => <NotesTrigger {...attrs} noted={Boolean(props.task.notes)} />}
       >
         <NoteGlyph class="size-3.5" />
         <span class="sr-only">
@@ -325,9 +334,12 @@ export default function NotesEditor(props: NotesEditorProps) {
         padding="none"
         variant="accent"
         container={null}
-        ref={droplet.panel}
+        ref={(el: HTMLElement) => {
+          panel = el;
+          droplet.panel(el);
+        }}
         {...droplet.attrs()}
-        class="flex w-80 max-w-[calc(100vw-2rem)] flex-col overflow-hidden"
+        class="flex max-h-(--available-height) w-80 max-w-[calc(100vw-2rem)] flex-col overflow-hidden"
         onKeyDown={(e: KeyboardEvent) => {
           if (e.target !== e.currentTarget || !field) return;
           if (e.key.length !== 1 || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -336,144 +348,147 @@ export default function NotesEditor(props: NotesEditorProps) {
         }}
       >
         <form
-          class="droplet-popover-body flex flex-col gap-3 p-4"
+          class="droplet-popover-body flex min-h-0 flex-col"
           onSubmit={save}
           novalidate
           aria-busy={saving() || draft() === null ? "true" : undefined}
         >
-          <PopoverTitle render={(attrs) => <NotesHeading {...attrs} />}>Task notes</PopoverTitle>
-          <PopoverDescription class="sr-only">{props.task.title}</PopoverDescription>
+          <div class="flex min-h-0 flex-col gap-3 overflow-y-auto overscroll-contain p-4 pb-1">
+            <PopoverTitle render={(attrs) => <NotesHeading {...attrs} />}>Task notes</PopoverTitle>
+            <PopoverDescription class="sr-only">{props.task.title}</PopoverDescription>
 
-          <Show when={unsaved()}>
-            <p class="font-body text-text-muted text-ui-sm leading-ui-snug">
-              You haven't saved these changes yet.
-            </p>
-          </Show>
+            <Show when={unsaved()}>
+              <p class="font-body text-text-muted text-ui-sm leading-ui-snug">
+                You have unsaved changes.
+              </p>
+            </Show>
 
-          <Show
-            when={draft()}
-            fallback={
-              <output class="font-body text-text-muted text-ui-sm block min-h-24">
-                Finding the people on this wedding…
-              </output>
-            }
-          >
-            {(now) => (
-              <>
-                <Field label="Notes" labelHidden>
-                  {(wired) => (
-                    <Textarea
-                      size="form"
-                      {...wired}
-                      ref={field}
-                      aria-describedby={`${id}-hint`}
-                      aria-autocomplete="list"
-                      aria-controls={listed() ? listId : undefined}
-                      aria-activedescendant={activeId()}
-                      readonly={saving()}
-                      class="field-sizing-content max-h-60 min-h-24 w-full"
-                      value={now().text}
-                      onInput={(e) => {
-                        const el = e.currentTarget;
-                        change(editDraft(now(), el.value, el.selectionEnd));
-                        aim(el);
-                      }}
-                      onKeyDown={onKeyDown}
-                      onKeyUp={(e) => caretMoved(e.currentTarget)}
-                      onClick={(e) => caretMoved(e.currentTarget)}
-                      onBlur={() => setCaret(null)}
-                    />
-                  )}
-                </Field>
-                <Show when={listed()}>
-                  <ul
-                    ref={listRef}
-                    id={listId}
-                    // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role, jsx-a11y/no-noninteractive-element-to-interactive-role
-                    role="listbox"
-                    aria-label="Co-hosts"
-                    class="border-border relative -mt-1 flex max-h-44 flex-col overflow-y-auto overscroll-contain rounded-sm border p-1"
-                  >
-                    <For each={people()}>
-                      {(seat, index) => {
-                        const on = () => lit() === index();
-                        return (
-                          <li
-                            id={optionId(index())}
-                            // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role, jsx-a11y/no-noninteractive-element-to-interactive-role
-                            role="option"
-                            aria-selected={on() ? "true" : "false"}
-                            onMouseDown={(e) => e.preventDefault()}
-                            onPointerMove={() => setActive(index())}
-                            onClick={() => pick(seat)}
-                            class={[
-                              "font-body transition-ui-colors relative flex shrink-0 cursor-pointer items-center gap-3 rounded-sm px-3 py-1.5 duration-(--dur-fast) ease-(--ease-out) before:absolute before:inset-y-2 before:start-0 before:w-0.75 before:rounded-full",
-                              { "bg-gold/10 before:bg-focus": on() },
-                            ]}
-                          >
-                            <PersonAvatar fallback="blank" url={seat.avatarUrl} class="size-8" />
-                            <span class="flex min-w-0 flex-1 flex-col">
-                              <span
-                                data-name
-                                class={[
-                                  "text-ui-sm truncate",
-                                  { "text-gold-ink": on(), "text-text": !on() },
-                                ]}
-                              >
-                                {seatName(seat)}
-                              </span>
-                              <span class="text-text-muted text-ui-xs truncate">
-                                {[
+            <Show
+              when={draft()}
+              fallback={
+                <output class="font-body text-text-muted text-ui-sm block min-h-24">
+                  Finding your co-hosts…
+                </output>
+              }
+            >
+              {(now) => (
+                <>
+                  <Field label="Notes" labelHidden>
+                    {(wired) => (
+                      <Textarea
+                        size="form"
+                        {...wired}
+                        ref={field}
+                        aria-describedby={`${id}-hint`}
+                        aria-autocomplete="list"
+                        aria-haspopup="listbox"
+                        aria-controls={listed() ? listId : undefined}
+                        aria-activedescendant={activeId()}
+                        readonly={saving()}
+                        class="field-sizing-content max-h-60 min-h-24 w-full"
+                        value={now().text}
+                        onInput={(e) => {
+                          const el = e.currentTarget;
+                          change(editDraft(now(), el.value, el.selectionEnd));
+                          aim(el);
+                        }}
+                        onKeyDown={onKeyDown}
+                        onKeyUp={(e) => caretMoved(e.currentTarget)}
+                        onClick={(e) => caretMoved(e.currentTarget)}
+                        onBlur={() => setCaret(null)}
+                      />
+                    )}
+                  </Field>
+                  <Show when={listed()}>
+                    <Popover open>
+                      <PopoverContent
+                        role="presentation"
+                        anchor={listAnchor}
+                        side="top"
+                        align="start"
+                        sideOffset={LIST_GAP}
+                        initialFocus="none"
+                        finalFocus="none"
+                        focusRing={false}
+                        motion=""
+                        padding="none"
+                        variant="accent"
+                        container={null}
+                        class="w-(--anchor-width)"
+                      >
+                        <ul
+                          ref={list}
+                          id={listId}
+                          // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role, jsx-a11y/no-noninteractive-element-to-interactive-role
+                          role="listbox"
+                          aria-label="Co-hosts"
+                          onMouseDown={(e) => e.preventDefault()}
+                          // oxlint-disable-next-line shadcn/no-arbitrary-values -- the assign list's height, or the room there is
+                          class="relative flex max-h-[min(14.75rem,var(--list-room))] flex-col overflow-y-auto overscroll-contain p-1"
+                        >
+                          <For each={people()}>
+                            {(seat, index) => (
+                              <PersonOption
+                                id={optionId(index())}
+                                seat={seat}
+                                meta={[
                                   seat.hostId === props.viewerHostId ? "You" : null,
                                   seat.displayName && seat.handle ? `@${seat.handle}` : null,
                                   ROLE_COPY[seat.role].label,
                                 ]
                                   .filter(Boolean)
                                   .join(" · ")}
-                              </span>
-                            </span>
-                          </li>
-                        );
-                      }}
-                    </For>
-                  </ul>
-                </Show>
-                <output class="sr-only">
-                  {listed()
-                    ? `${people().length} ${people().length === 1 ? "person matches" : "people match"}`
-                    : ""}
-                </output>
-                <p
-                  id={`${id}-hint`}
-                  aria-live="polite"
-                  class="font-body text-text-muted text-ui-xs leading-ui-snug"
-                >
-                  {hint()}
-                </p>
-              </>
-            )}
-          </Show>
+                                selected={lit() === index()}
+                                lit={lit() === index()}
+                                fades={row.pointed()}
+                                onPoint={() => row.byPointer(index())}
+                                onPick={() => pick(seat)}
+                              />
+                            )}
+                          </For>
+                        </ul>
+                      </PopoverContent>
+                    </Popover>
+                  </Show>
+                  <output class="sr-only">
+                    {listed()
+                      ? `${people().length} ${people().length === 1 ? "person matches" : "people match"}`
+                      : ""}
+                  </output>
+                  <p
+                    id={`${id}-hint`}
+                    aria-live="polite"
+                    class="font-body text-text-muted text-ui-xs leading-ui-snug wrap-break-word"
+                  >
+                    {hint()}
+                  </p>
+                </>
+              )}
+            </Show>
+          </div>
 
-          <Show when={error()}>
-            {(message) => (
-              <Notice tone="danger" alert>
-                {message()}
-              </Notice>
-            )}
-          </Show>
+          <div class="flex shrink-0 flex-col gap-3 p-4">
+            <Show when={error()}>
+              {(message) => (
+                <Notice tone="danger" alert>
+                  {message()}
+                </Notice>
+              )}
+            </Show>
 
-          <div class="flex items-center justify-end gap-3 pt-1">
-            <Button variant="subtle" onClick={discard}>
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              variant="primary"
-              size="sm"
-              aria-disabled={saving() || draft() === null ? "true" : undefined}
-            >
-              {saving() ? "Saving…" : "Save"}
-            </Button>
+            <div class="flex items-center justify-end gap-3">
+              <Button variant="subtle" onClick={discard}>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                variant="primary"
+                size="sm"
+                aria-disabled={saving() || draft() === null ? "true" : undefined}
+              >
+                {saving() ? "Saving…" : "Save"}
+              </Button>
+            </div>
           </div>
         </form>
       </PopoverContent>

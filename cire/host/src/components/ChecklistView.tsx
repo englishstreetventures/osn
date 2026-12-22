@@ -545,7 +545,7 @@ export default function ChecklistView(props: ChecklistViewProps) {
                                       </Show>
                                       <Checkbox
                                         box="native"
-                                        class={task().notes ? "mt-1" : ""}
+                                        class={task().notes ? "mt-1" : undefined}
                                         aria-label={task().title}
                                         checked={task().status === "done"}
                                         disabled={!props.canEdit}
@@ -565,7 +565,7 @@ export default function ChecklistView(props: ChecklistViewProps) {
                                         >
                                           {task().title}
                                           <Show when={task().dueAt}>
-                                            <span class="text-text-muted text-ui-xs ml-2">
+                                            <span class="text-text-muted text-ui-xs ml-2 whitespace-nowrap">
                                               · due {task().dueAt}
                                             </span>
                                           </Show>
@@ -591,6 +591,7 @@ export default function ChecklistView(props: ChecklistViewProps) {
                                               task={task()}
                                               seats={seats()}
                                               seatsFailed={seatsFailed()}
+                                              seatOf={(hostId) => seatById().get(hostId)}
                                               viewerHostId={viewerHostId()}
                                               drafts={noteDrafts}
                                               onOpen={openPeople}

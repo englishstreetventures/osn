@@ -165,7 +165,7 @@ async function photosSettled() {
 async function openPopover(title: string) {
   fireEvent.click(screen.getByRole("button", { name: `Assign people to ${title}` }));
   const dialog = await screen.findByRole("dialog", { name: "Assign people" });
-  const listbox = within(dialog).getByRole("listbox", { name: "People" });
+  const listbox = within(dialog).getByRole("listbox", { name: "Co-hosts" });
   await waitFor(() => expect(within(listbox).queryAllByRole("option").length).toBeGreaterThan(0));
   await Promise.all(dialog.getAnimations({ subtree: true }).map((a) => a.finished));
   await photosSettled();
@@ -793,7 +793,7 @@ describe("the popover's status line, in Chrome", () => {
     let release: () => void = () => {};
     seats = () => new Promise<Response>((resolve) => (release = () => resolve(hostsAnswer(SEATS))));
     ({ dialog, status } = await open());
-    expect(status.textContent).toBe("Finding the people on this wedding…");
+    expect(status.textContent).toBe("Finding your co-hosts…");
     expect(box(status).height).toBeGreaterThan(30);
     expect(getComputedStyle(status).paddingTop).toBe("12px");
     expect(["start", "left"]).toContain(getComputedStyle(status).textAlign);
