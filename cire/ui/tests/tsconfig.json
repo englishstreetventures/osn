@@ -2,7 +2,12 @@
   // The tests, browser tier included. Vitest's browser provider pulls in
   // `@types/node`, whose library references (`Float16Array`, the disposable
   // built-ins) are newer than the floor, so they stay out of
-  // `../tsconfig.json`, which covers only the shipped source.
+  // `../tsconfig.json`, which covers only the shipped source. They run under
+  // Node and a current Chromium, so they get ES2023.
   "extends": "../tsconfig.json",
-  "include": ["./**/*"]
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"]
+  },
+  // `../src/raw.d.ts` declares `*?raw` for the source and the tests alike.
+  "include": ["./**/*", "../src/raw.d.ts"]
 }

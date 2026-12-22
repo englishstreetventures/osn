@@ -79,6 +79,8 @@ const FIRST_RUN = [
   `@shared/ui:test:browser: ${ESC}[31m     ${ESC}[31m×${ESC}[31m opens the menu${ESC}[39m 12ms`,
   `@shared/ui:test:browser: ${ESC}[41m${ESC}[1m FAIL ${ESC}[22m${ESC}[49m tests/menu.browser.test.tsx > opens the menu`,
   "@shared/ui:test:browser:    ✓ draws 3×3 tiles 400ms",
+  "@cire/host:test:browser:  ✓  browser (chromium)  tests/floor.browser.test.tsx > keeps a 4 × 120 m room in its box 90ms",
+  "@cire/host:test:browser:  ✓  browser (chromium)  tests/upload.browser.test.tsx > reads FAIL on a refused upload 40ms",
   " 1 fail",
   "",
 ].join("\n");
@@ -121,7 +123,15 @@ describe("test-with-retry.sh", () => {
     expect(warning).toContain(
       "%0A@shared/ui:test:browser: FAIL tests/menu.browser.test.tsx > opens the menu",
     );
-    for (const not of ["3×3", "(pass)", "%0A1 fail", "only the second run", ESC]) {
+    for (const not of [
+      "3×3",
+      "4 × 120",
+      "reads FAIL",
+      "(pass)",
+      "%0A1 fail",
+      "only the second run",
+      ESC,
+    ]) {
       expect(warning).not.toContain(not);
     }
     expect(summary).toContain("### Browser tests (rest) passed on run 2 of 2");
@@ -129,6 +139,8 @@ describe("test-with-retry.sh", () => {
     expect(summary).toContain("(fail) grid > fills 100% of the row [5001.23ms]");
     expect(summary).toContain("@shared/ui:test:browser: × opens the menu 12ms");
     expect(summary).not.toContain("3×3");
+    expect(summary).not.toContain("4 × 120");
+    expect(summary).not.toContain("reads FAIL");
     expect(summary).not.toContain("only the second run");
     expect(output).not.toContain("::error::");
   });
@@ -177,7 +189,11 @@ describe("test-with-retry.sh", () => {
       "Scripts",
       ...tier(at, [
         { exit: 3, prints: "(fail) first run only\n" },
-        { exit: 4, prints: "(fail) grid > fills the row [2.00ms]\n" },
+        {
+          exit: 4,
+          prints:
+            "(fail) grid > fills the row [2.00ms]\n@cire/host:test:browser:  ✓  browser (chromium)  tests/floor.browser.test.tsx > keeps a 4 × 120 m room in its box 90ms\n",
+        },
       ]),
     ]);
     expect({ exitCode, runs: runsIn(at) }, output).toEqual({ exitCode: 4, runs: 2 });
@@ -185,6 +201,7 @@ describe("test-with-retry.sh", () => {
     expect(output).toContain("::error::");
     expect(summary).toContain("### Scripts: both runs failed");
     expect(summary).toContain("(fail) grid > fills the row [2.00ms]");
+    expect(summary).not.toContain("4 × 120");
   });
 
   test("a run cut at its limit fails with timeout's 124, through both runs", async () => {

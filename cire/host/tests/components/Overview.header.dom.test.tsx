@@ -129,6 +129,13 @@ describe("Overview header", () => {
     expect(namesOutsideNav("Overview")).toHaveLength(1);
   });
 
+  it("sends one settings read with the rail when the wedding opens on the Overview", async () => {
+    routeEmpty();
+    await renderShell("overview");
+    const reads = authFetchMock.mock.calls.filter(([url]) => String(url).endsWith("/settings"));
+    expect(reads).toHaveLength(1);
+  });
+
   it("names every module in its shell header, with no hint under the name", async () => {
     for (const mod of MODULE_NAV) {
       routeEmpty();

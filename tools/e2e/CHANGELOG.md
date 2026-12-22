@@ -1,5 +1,23 @@
 # @tools/e2e
 
+## 0.3.16
+
+### Patch Changes
+
+- 4a6eccf: Cire's new brand replaces the star and the word "Cire". The host and vendor top bars draw the monogram with the "CIRE / WEDDINGS" lettering beside it, and the monogram alone on a phone. The landing nav draws both, and its link is named "Cire Weddings". The favicons on the landing and invite sites are the monogram's C and W. The artwork is three SVG files in `cire/ui/src/brand`, traced from the brand sheet until the vector files replace them. The host and landing pages preload only the font files their first screens draw. The upgrade dialog shows its price in the portal's working face with tabular numerals.
+
+## 0.3.15
+
+### Patch Changes
+
+- 27bf490: The end-to-end suite builds Cire's marketing site and serves the build, rather than running its dev server, so its flows test what ships.
+
+## 0.3.14
+
+### Patch Changes
+
+- 80a92ef: The host portal's module rail opens with a wedding card on every page but the Overview: the days to go, the wedding date, and how many invitations have a reply, as a bar and its count. A wedding with no date shows an owner "Set a date", which opens Settings, and anyone else "No date yet". Collapsed, the rail keeps the day count, with the rest in its tooltip. The phone's bar does not carry it. A host who opens the portal on a page other than the Overview now reads the wedding's settings once.
+
 ## 0.3.13
 
 ### Patch Changes

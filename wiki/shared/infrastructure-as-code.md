@@ -542,6 +542,8 @@ The CI lint, OpenAPI-freshness, E2E and migration-workflow jobs and the `sites` 
 
 A job that caches bun's store keys the cache on its install form: `<os>-bun-noinfra-<bun.lock hash>` for `--filter '!@*/infra'`, `<os>-bun-shared-infra-<bun.lock hash>` for `--filter @shared/infra`, and `<os>-bun-<bun.lock hash>` for a full install. GitHub saves a key once, from the first job that misses it, so a filtered install that saved the full install's key would leave every full install fetching the Alchemy tree. `scripts/tests/deploy-workflows.test.ts` holds every workflow's bun cache key to the install its job runs. In `production-release.yml`, a job that holds a credential and installs a narrower tree than the `sites` job (`alchemy-plan` and the stack jobs) restores no cache at all: jobs that hold no secret write the same cache, and nothing shows Bun checks a cached package against the lockfile's hash again, so a planted entry could reach code that runs with the token.
 
+A job that reads a secret downloads Bun's release on every run: `no-cache: true` on its `setup-bun` step, and `cache: "false"` on `.github/actions/e2e-setup`. `scripts/tests/deploy-workflows.test.ts` holds every workflow to it.
+
 *Measured 2026-10-19 on Bun 1.4.2, darwin-arm64, in scratch copies of the tree with the four stacks — `bun install --frozen-lockfile --filter '!@*/infra'` leaves 962 entries in `node_modules/.bun` against 1064 for the full install and for `--filter '!@shared/infra'`, installs no `alchemy`, leaves `bun.lock` unchanged, and `bash scripts/guard-lint-warnings.sh --count` reports the same 870 warnings as on the full install*
 
 ## Testing

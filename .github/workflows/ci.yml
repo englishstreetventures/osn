@@ -1101,15 +1101,26 @@ jobs:
       # a failed package runs again, in a new Chromium page: never the failed
       # test again inside the page it failed in, which starts from what the
       # first run left there. A pass on the second run is a flake: the step
-      # passes with a warning and a summary naming what failed. The slowest leg
-      # takes about 2.5 minutes (165 s at most in 18 runs, 2026-11-13); each
-      # run is cut at ten.
+      # passes with a warning and a summary naming what failed. The slowest
+      # leg, cire-host, takes 4 to 5.5 minutes on a four-CPU runner (240-330 s
+      # in 40 runs to 2026-12-21); each run is cut at ten.
+      #
+      # turbo streams its output as it comes (`--log-order=stream`), and
+      # Vitest's verbose reporter prints each test as it finishes. In GitHub
+      # Actions turbo otherwise holds a task's output until the task ends, so a
+      # run cut at the limit printed nothing and looked hung. Console output
+      # is printed for failed tests only (`--silent=passed-only`): cire-host's
+      # pages log about 110,000 Solid dev warnings a run. Vitest sizes its
+      # browser pages from the runner's CPUs, one page fewer than the count: on
+      # a two-CPU runner (a private repository's) the cire-host suite runs one
+      # file at a time, about 13 minutes, and every run is cut (CI run
+      # 50768394555, #2956).
       - name: Browser tests
         shell: bash
         timeout-minutes: 21
         run: |
           # shellcheck disable=SC2086 # FILTERS holds several flags.
-          bash scripts/test-with-retry.sh 2 600 "Browser tests ($LEG)" bunx --no-install turbo run test:browser $FILTERS --continue --concurrency=1 --cache-dir=.turbo/browser --summarize
+          bash scripts/test-with-retry.sh 2 600 "Browser tests ($LEG)" bunx --no-install turbo run test:browser $FILTERS --continue --concurrency=1 --cache-dir=.turbo/browser --summarize --log-order=stream -- --reporter=verbose --silent=passed-only
 
       - name: Prune stale turbo cache entries
         if: github.event_name != 'merge_group'

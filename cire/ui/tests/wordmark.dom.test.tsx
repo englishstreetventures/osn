@@ -12,12 +12,6 @@ function classesOf(el: Element | null): string[] {
   return (el?.getAttribute("class") ?? "").split(/\s+/).filter(Boolean);
 }
 
-const SIZE = /(^|:)text-ui-(xs|sm|base|md|lg|xl|2xl)$/;
-
-function inks(el: Element | null): string[] {
-  return classesOf(el).filter((c) => /(^|:)text-/.test(c) && !SIZE.test(c));
-}
-
 function renderButton(onClick = () => {}) {
   render(() => <Wordmark label="Cire — all weddings" onClick={onClick} />);
   return screen.getByRole("button");
@@ -29,7 +23,7 @@ function renderPlaceholder() {
 }
 
 describe("Wordmark", () => {
-  it("refuses a label that does not open with the word on screen", () => {
+  it("refuses a label that does not open with the brand's first word", () => {
     // @ts-expect-error -- "Home" does not open with "Cire — ".
     render(() => <Wordmark label="Home" onClick={() => {}} />);
     expect(screen.getByRole("button", { name: "Home" })).toBeTruthy();
@@ -54,11 +48,6 @@ describe("Wordmark", () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
-  it("draws the star in readable gold, at rest and under the pointer", () => {
-    const star = renderButton().firstElementChild;
-    expect(inks(star)).toEqual(["base:text-ui-accent-ink"]);
-  });
-
   it("pulls its box left only, so its ring clears what follows it", () => {
     const margins = classesOf(renderButton()).filter((c) => /(^|:)-?m[xlr]?-/.test(c));
     expect(margins).toEqual(["base:-ml-1"]);
@@ -80,13 +69,13 @@ describe("WordmarkPlaceholder", () => {
     expect(copy.querySelector("button, a, [tabindex], [role]")).toBeNull();
   });
 
-  it("draws the button's box and glyphs, so the swap moves nothing", () => {
+  it("draws the button's box and marks, so the swap moves nothing", () => {
     const copy = renderPlaceholder();
     const copyBox = classesOf(copy);
-    const copyGlyphs = copy.innerHTML;
+    const copyMarks = copy.innerHTML;
     cleanup();
     const button = renderButton();
     expect(copyBox).toEqual(classesOf(button).filter((c) => !BUTTON_ONLY.test(c)));
-    expect(copyGlyphs).toBe(button.innerHTML);
+    expect(copyMarks).toBe(button.innerHTML);
   });
 });

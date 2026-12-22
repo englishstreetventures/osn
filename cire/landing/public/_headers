@@ -28,3 +28,8 @@
 # day, not forever: a replaced image reaches every browser within a day.
 /images/*
   Cache-Control: public, max-age=86400
+
+# The favicon's name stays the same when `bun run --cwd cire/invites favicon`
+# redraws it, so it is cached for a day too.
+/favicon.svg
+  Cache-Control: public, max-age=86400

@@ -530,6 +530,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
+          no-cache: true
 
       # The production stacks' trees and the API Workers they bundle, no
       # other workspace's, and no cache: the cache is shared with jobs that
@@ -821,6 +822,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
+          no-cache: true
 
       # The musubi stack's tree and the API Workers it bundles and migrates,
       # and no cache: the cache is shared with jobs that hold no secret.
@@ -1126,6 +1128,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
+          no-cache: true
 
       # The cire stack's tree and the API Workers it bundles and migrates,
       # and no cache: the cache is shared with jobs that hold no secret.
@@ -1498,6 +1501,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
+          no-cache: true
 
       # The zap stack's tree and the API Worker it bundles and migrates,
       # and no cache: the cache is shared with jobs that hold no secret.
