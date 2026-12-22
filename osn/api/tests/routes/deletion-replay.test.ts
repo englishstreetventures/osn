@@ -38,7 +38,7 @@ import { createProfileService } from "../../src/services/profile";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { createTestLayerWithSqlite } from "../helpers/db";
 import { holdQueries } from "../helpers/held-query";
-import { createAccountErasureRoutes, createProfileRoutes } from "../helpers/routes";
+import { createAccountErasureRoutes } from "../helpers/routes";
 import { mintStepUpToken } from "../helpers/step-up-session";
 
 let config: Awaited<ReturnType<typeof makeTestAuthConfig>>;
@@ -109,15 +109,6 @@ async function world() {
     undefined,
     store,
   );
-  const profileRoutes = createProfileRoutes(
-    config,
-    layer,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    store,
-  );
   const stepUp = (purpose: "account_delete" | "account_restore") =>
     runOn(layer, mintStepUpToken(auth, eraser.profile.accountId, "otp", purpose));
   const post = (
@@ -158,8 +149,12 @@ async function world() {
       expect(await res.json()).toEqual({ cancelled: true });
     },
     deleteProfile: async (profileId: string) => {
-      const res = await post(profileRoutes, "/profiles/delete", "POST", { profile_id: profileId });
-      expect(res.status).toBe(200);
+      const { accountId } = eraser.profile;
+      const at = clockNow().epochMilliseconds;
+      await Effect.runPromise(
+        store.write({ v: 1, kind: "profile_deleted", at, accountId, profileId }),
+      );
+      await runOn(layer, profiles.deleteProfile(accountId, profileId));
     },
     addProfile: (handle: string) =>
       runOn(layer, profiles.createProfile(eraser.profile.accountId, handle)),
@@ -193,6 +188,7 @@ function restore(
   } = {},
 ) {
   const sqlite = Database.deserialize(snapshot.bytes);
+  sqlite.run("PRAGMA foreign_keys = ON");
   const statements: string[] = [];
   const db = drizzle({ client: sqlite, logger: { logQuery: (sql) => statements.push(sql) } });
   const held = holdQueries(db);
@@ -714,7 +710,7 @@ describe("what the records cannot settle goes to the operator", () => {
       w.auth.registerProfile("third@example.com", "third", "third"),
     );
     const thirdExtra = [];
-    for (const handle of ["thirda", "thirdb", "thirdc", "thirdd"]) {
+    for (const handle of ["thirda", "thirdb", "thirdc"]) {
       // oxlint-disable-next-line no-await-in-loop -- in order
       thirdExtra.push(await runOn(w.layer, w.profiles.createProfile(third.accountId, handle)));
     }
@@ -761,14 +757,14 @@ describe("what the records cannot settle goes to the operator", () => {
     const { answers } = await r.replay(snap.at);
 
     expect(answers.map((a) => a.body.done)).toEqual([false, false, true]);
-    expect(answers[0]?.body.counts).toEqual(counts({ profile_deleted: { applied: 3 } }));
+    expect(answers[0]?.body.counts).toEqual(counts({ profile_deleted: { applied: 2 } }));
     expect(answers[1]?.body.counts).toEqual(
       counts({
         account_deletion_requested: { needs_operator: 1 },
-        profile_deleted: { applied: 3 },
+        profile_deleted: { applied: 2 },
       }),
     );
-    expect(answers[2]?.body.counts).toEqual(counts({ profile_deleted: { applied: 1 } }));
+    expect(answers[2]?.body.counts).toEqual(counts({ profile_deleted: { applied: 2 } }));
     expect(answers.map((a) => a.body.unreadable)).toEqual([1, 0, 0]);
     expect(
       r.row<{ deleted_at: number | null }>(

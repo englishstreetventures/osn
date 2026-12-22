@@ -39,7 +39,6 @@ describe("AuthRateLimitedEndpoint", () => {
       profile_list: true,
       profile_create: true,
       profile_delete: true,
-      profile_set_default: true,
       profile_update: true,
       recovery_generate: true,
       recovery_status: true,
@@ -92,7 +91,7 @@ describe("AuthRateLimitedEndpoint", () => {
       totp_disable: true,
       totp_status: true,
     } as const satisfies Record<AuthRateLimitedEndpoint, true>;
-    expect(Object.keys(members)).toHaveLength(69);
+    expect(Object.keys(members)).toHaveLength(68);
     expect(Object.keys(members)).not.toContain("otp_begin");
     expect(Object.keys(members)).not.toContain("otp_complete");
     expect(Object.keys(members)).not.toContain("magic_begin");

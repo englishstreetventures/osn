@@ -13,8 +13,8 @@ import { buildAppDeps } from "../../src/build-deps";
 import { handler, type Env } from "../../src/index";
 import { createInMemoryCoordination } from "../../src/lib/coordination/memory";
 import { createAuthService } from "../../src/services/auth";
-import { createProfileService } from "../../src/services/profile";
 import { createFakeNamespace } from "../helpers/coordination-namespace";
+import { mintStepUpToken } from "../helpers/step-up-session";
 
 setDefaultTimeout(30_000);
 
@@ -55,7 +55,7 @@ afterAll(async () => {
 });
 
 describe("the Worker entry's deletion records", () => {
-  it("records a profile deletion in the bucket bound as DELETION_RECORDS", async () => {
+  it("records an account deletion in the bucket bound as DELETION_RECORDS", async () => {
     const layer = Layer.merge(makeDbD1Live(env.DB as D1Database), makeLogEmailLive().layer);
     const built = await buildAppDeps(env as Record<string, string | undefined>, {
       coordination: () => createInMemoryCoordination(),
@@ -68,15 +68,13 @@ describe("the Worker entry's deletion records", () => {
     const profile = await run(
       auth.registerProfile("entry@example.com", "entry").pipe(Effect.provide(layer)),
     );
-    const alt = await run(
-      createProfileService(auth)
-        .createProfile(profile.accountId, "entry_alt")
-        .pipe(Effect.provide(layer)),
-    );
     const { accessToken } = await run(
       auth
         .issueTokens(profile.id, profile.accountId, profile.email, profile.handle, null)
         .pipe(Effect.provide(layer)),
+    );
+    const stepUp = await run(
+      mintStepUpToken(auth, profile.accountId, "otp", "account_delete").pipe(Effect.provide(layer)),
     );
 
     const ctx = {
@@ -85,30 +83,28 @@ describe("the Worker entry's deletion records", () => {
       props: {},
     } as unknown as ExecutionContext;
     const res = await handler.fetch(
-      new Request("http://localhost/profiles/delete", {
-        method: "POST",
+      new Request("http://localhost/account", {
+        method: "DELETE",
         headers: {
           authorization: `Bearer ${accessToken}`,
           "content-type": "application/json",
           "x-forwarded-for": "203.0.113.9",
           origin: ORIGIN,
         },
-        body: JSON.stringify({ profile_id: alt.id }),
+        body: JSON.stringify({ confirm_handle: "entry", step_up_token: stepUp }),
       }),
       env,
       ctx,
     );
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(202);
 
     const listed = await bucket.list({ prefix: "records/" });
     expect(listed.objects).toHaveLength(1);
     const stored = await bucket.get(listed.objects[0]!.key);
-    expect(JSON.parse((await stored?.text()) ?? "null")).toEqual({
+    expect(JSON.parse((await stored?.text()) ?? "null")).toMatchObject({
       v: 1,
-      kind: "profile_deleted",
-      at: expect.any(Number),
+      kind: "account_deletion_requested",
       accountId: profile.accountId,
-      profileId: alt.id,
     });
   });
 });
