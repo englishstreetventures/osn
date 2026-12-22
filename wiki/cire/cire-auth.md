@@ -556,7 +556,8 @@ Tests: `cire/api/tests/routes/organiser-account.test.ts`,
 `cire/api/tests/db/d1-integration.test.ts`, the query plans in
 `cire/api/tests/db/guest-account-links-index.test.ts`,
 `cire/host/tests/components/RemoveCireData.dom.test.tsx`; end to end,
-`tools/e2e/tests/flows/cire-guest-remove-data.flow.ts`.
+`tools/e2e/tests/flows/cire-guest-remove-data.flow.ts`, which removes the
+guest links and then the host data on one confirmation.
 
 ## No overlap
 

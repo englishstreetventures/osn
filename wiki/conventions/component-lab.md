@@ -8,7 +8,7 @@ related:
   - "[[frontend-patterns]]"
   - "[[commands]]"
   - "[[devloop-urls]]"
-last-reviewed: 2026-12-21
+last-reviewed: 2026-12-22
 ---
 
 # Component Lab
@@ -108,6 +108,7 @@ And in `tools/lab/src/stories/cire-ui/`:
 | `cire/ui/SegmentedTabs` | `segmented-tabs.story.tsx` | Each meaning in cire's dark and light mapping, with the host portal's glide, lip, lift and glass edge set on the panel: `TwoItems` (`current`, the vendor's views), `FiveItems` (`tabs`, a hidden section's eye), `Icons` (with icons, and icon-only), `Radio` (one choice refused), `Counts` (counts and a "New" mark, scrolling sideways in a narrow box), `Marks` (an RSVP reply filter as radios with counts, then as a phone draws it: the replies as their dots, "All" keeping its word); each strip works, so the glass can be watched gliding |
 | `cire/ui/PersonAvatar` | `person-avatar.story.tsx` | `Photo` (a drawn fixture in `tools/lab/public/fixtures/`, shown when the lab is served over https), `FailedBlank`, `FailedInitial` (captioned with each letter's painted size and weight), `Ring` (three faces and a count), `Trigger` (live: point at it and Tab to it), each in cire's dark and light mapping |
 | `cire/ui/Prose link` | `prose-link.story.tsx` | `proseLinkClass` in each tone inside a sentence, captioned with the painted colour and underline; each tone wrapping in a 10rem paragraph; the accent tone inside a warn and an accent `Notice`; the focus ring by Tab |
+| `cire/ui/SessionOutage` | `session-outage.story.tsx` | One story per reason: `Network` and `Server` (danger) and `RateLimit` (warn). "Try again" shows "Checking…" for 1.2 s and nothing moves; the stub then fails again |
 | `cire/ui/SignInPanel` | `sign-in-panel.story.tsx` | The sign-in page's body in its card on both ramps, with a stub sign-in that never leaves the page: `Idle`, `Connecting` (press it to see "Connecting to musubi…" hold), `Declined`, `Failed`, `Unavailable` and `UnknownMarker` |
 | `cire/ui/Skeleton` | `skeleton.story.tsx` | `Card`, `Row`, `Field` and `Pill`, each in cire's dark and light mapping with the apps' `--motion-scale` and `--ease-in-out` on the panel, captioned with the painted corner and fill; `InPlace`, the RSVP page's view bar (divider, then the pill), its filter row and its rows, and a grid of cards; `Playground` (`standsFor`, a height from a fixed list of `h-*` classes, the pulse at 1× or 4× slower) |
 | `cire/ui/SkeletonOutline` | `skeleton-outline.story.tsx` | Each beside the same markup loaded, in cire's dark and light mapping with the apps' motion tokens: `Bars` (a legend line, a sentence that wraps), `TableInPlace` (a framed table's rows: blocks for a pill and a status disc, a sortable head drawn as words and a glyph), `PhoneInPlace` (a stacked row with a switch's track as one block); `Playground` (theme, width, the pulse at 1× or 4× slower, loaded or loading) |
