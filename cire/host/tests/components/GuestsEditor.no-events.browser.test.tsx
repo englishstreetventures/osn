@@ -81,6 +81,7 @@ describe("a guest invited to no event, among 300 households", () => {
           expect(document.activeElement?.closest("[data-guest-key]")).toBeTruthy(),
         );
         await whenStill();
+        expect(document.activeElement!.matches(":focus-visible")).toBe(true);
         const row = document.activeElement!.closest("tr")!;
         const mark = marks().find((m) => m.dataset.noEvent === row.dataset.guestKey)!;
         const shown = mark.querySelector<HTMLElement>("[data-status-label]")!;
@@ -101,6 +102,25 @@ describe("a guest invited to no event, among 300 households", () => {
           width === 390 ? `No event· ${who.firstName} ${who.lastName}` : "No event",
         );
       }
+
+      const sentence = () =>
+        [...document.querySelectorAll("p")]
+          .map((p) => p.textContent)
+          .filter((words) => /invited to (no|an) event\.$/.test(words ?? ""));
+      const phone = (words: string) => (width === 390 ? [words] : []);
+      expect(sentence()).toEqual(phone("2 guests are invited to no event."));
+      await userEvent.click(document.activeElement!);
+      await vi.waitFor(() => expect(sentence()).toEqual(phone("1 guest is invited to no event.")));
+      await userEvent.click(counter());
+      await vi.waitFor(() =>
+        expect(document.activeElement?.closest("tr")?.dataset.guestKey).toBe(
+          marks()[0]?.dataset.noEvent,
+        ),
+      );
+      await whenStill();
+      await userEvent.click(document.activeElement!);
+      await vi.waitFor(() => expect(counter().query()).toBeNull());
+      expect(sentence()).toEqual(phone("Every guest is invited to an event."));
     });
   }
 });
