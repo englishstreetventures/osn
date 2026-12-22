@@ -1,4 +1,4 @@
-import { families, guestAccountLinks, guests, organiserSessions, rsvps } from "@cire/db";
+import { families, guestAccountLinks, guests, organiserSessions } from "@cire/db";
 import { parseGuestEmail } from "@cire/guest-email";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
 import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
@@ -12,6 +12,7 @@ import { type GuestNames, namesGuest } from "../lib/guest-name-match";
 import type { AccountLinkMatchResult } from "../metrics";
 import { hashGuestEmail } from "./email-suppression";
 import { resetAsksStatement } from "./guest-comms-log";
+import { clearViaLinkFor } from "./linked-account-email";
 import { organiserSessionService } from "./organiser-session";
 import type { ValidatedOrganiserSession } from "./organiser-session";
 import type { OsnAccountResolver, OsnProfileDisplayResolver } from "./osn-bridge";
@@ -143,31 +144,6 @@ interface AccountLinkByAccount {
  */
 export const accountLinksWhere = (accountId: string, profileIds: ReadonlyArray<string>): SQL =>
   sql`(${eq(guestAccountLinks.osnAccountId, accountId)} OR ${inArray(guestAccountLinks.osnProfileId, jsonEachIn(profileIds))})`;
-
-/**
- * The replies a seat linked by `linkWhere` sent with the "signed in" mark
- * (`rsvps.submitted_via_link`) on: the rows {@link clearViaLinkFor} changes,
- * and what a dry run of a deletion-record replay counts.
- */
-export const viaLinkRepliesWhere = (db: Db, linkWhere: SQL): SQL =>
-  sql`${and(
-    eq(rsvps.submittedViaLink, true),
-    inArray(
-      rsvps.submittedByGuestId,
-      db.select({ guestId: guestAccountLinks.guestId }).from(guestAccountLinks).where(linkWhere),
-    ),
-  )}`;
-
-/**
- * Clears the "signed in" mark (`rsvps.submitted_via_link`) on every reply a
- * seat linked by `linkWhere` sent. It reads the links, so it goes in the same
- * batch as their delete, ahead of it: after the batch no reply claims a
- * sign-in that has no link behind it. Only marked replies change, so the
- * statement's count is the replies it cleared. A mark on a reply whose seat
- * has no link it does not touch.
- */
-export const clearViaLinkFor = (db: Db, linkWhere: SQL) =>
-  db.update(rsvps).set({ submittedViaLink: false }).where(viaLinkRepliesWhere(db, linkWhere));
 
 /** What a guest's removal of their links did, counts only. */
 export interface RemovedLinks {

@@ -32,7 +32,8 @@ import { epochSeconds } from "../db/live-wedding";
 import { countsOnProfileOf } from "../lib/notice-budget";
 import { metricAccountDeletionWedding } from "../metrics";
 import { archivePageOf, linkOrigin } from "./account-export";
-import { accountLinksWhere, clearViaLinkFor, viaLinkRepliesWhere } from "./account-link";
+import { accountLinksWhere } from "./account-link";
+import { clearViaLinkFor, viaLinkRepliesWhere } from "./linked-account-email";
 import { noOwnerLeft, purgeHeld } from "./maintenance-sweeps";
 import { holdsPayoutAccountSql } from "./payout-holder";
 
