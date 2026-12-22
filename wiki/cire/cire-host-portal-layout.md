@@ -597,7 +597,10 @@ visit. The RSVP replies are kept live instead: while a wedding is open,
 every minute (`REPLIES_REFRESH_MS`) unless a view read them in the last half
 of that, and when the tab comes back to the front once they are ten seconds
 old (`REPLIES_FOCUS_FRESH_MS`); never while the tab is hidden, and a read
-already out is joined (`refresh` on the cache). So a guest's reply on the
+already out is joined (`refresh` on the cache). An answer equal to the cached
+replies writes nothing, so no reader wakes and the RSVP table's badged read
+stays badged; a refresh that fails keeps the replies shown, unless it was
+answered 401, 403 or 404, which empties them as a refused read does. So a guest's reply on the
 invitation reaches the rail's Guests count within about a minute. `GET …/rsvps`
 has its own per-user limit, sixty a minute, apart from the export allowance
 ([[cire-development#CSV exports]]). `setFresh` (a server's whole answer) restarts the age; `setCached` (a
