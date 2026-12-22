@@ -1,10 +1,10 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { commands } from "vitest/browser";
 
-import "../../src/styles/page.css";
 import { unlockRevealSequence as atelierReveal } from "../../src/frames/atelier/UnlockReveal.motion";
 import { unlockRevealSequence as classicReveal } from "../../src/frames/classic/UnlockReveal.motion";
 import { unlockRevealSequence as galaReveal } from "../../src/frames/gala/UnlockReveal.motion";
+import { wearFrame } from "../test-support/frame-sheet";
 
 const emulate = (options: { reducedMotion?: "reduce" | "no-preference" }) =>
   (commands as unknown as { emulateMedia: (o: typeof options) => Promise<void> }).emulateMedia(
@@ -201,6 +201,7 @@ afterEach(async () => {
 
 describe.each(PACKS)("the %s unlock reveal", (pack, reveal) => {
   const model = MODELS[pack];
+  beforeAll(() => wearFrame(pack));
 
   it("plays every frame on the pack's timing model", async () => {
     const m = mount();

@@ -27,7 +27,7 @@ const CRITICAL = import.meta.glob<string>("../../src/*/*/critical.css", {
   query: "?inline",
   import: "default",
 });
-const PAGE = import.meta.glob<string>("../../src/styles/page.css", {
+const PAGE = import.meta.glob<string>("../../src/*/*/page.css", {
   eager: true,
   query: "?inline",
   import: "default",
@@ -37,7 +37,6 @@ const packs = Object.keys(HEADERS).map((path) => {
   const dir = path.slice(0, path.lastIndexOf("/"));
   return { name: dir.slice(dir.lastIndexOf("/") + 1), dir, Header: HEADERS[path]!.default };
 });
-const pageCss = () => Object.values(PAGE)[0] ?? "";
 
 const PHOTO = "/photo.svg";
 const CROP = { x: 0.05, y: 0.05, w: 0.9, h: 0.9 };
@@ -215,6 +214,7 @@ it("finds every frame the catalog names", () => {
 
 describe.each(packs)("$name first paint", ({ dir, Header }) => {
   const critical = () => CRITICAL[`${dir}/critical.css`] ?? "";
+  const pageCss = () => PAGE[`${dir}/page.css`] ?? "";
 
   it("carries only part of the page's stylesheet", () => {
     expect(critical().length).toBeGreaterThan(0);

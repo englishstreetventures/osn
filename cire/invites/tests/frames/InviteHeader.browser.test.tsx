@@ -1,9 +1,9 @@
+import type { FrameId } from "@cire/invite-frames";
 import { cleanup, isInaccessible, render, within } from "@tools/solid-testing";
 import type { Component } from "solid-js";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { commands, page } from "vitest/browser";
 
-import "../../src/styles/page.css";
 import { ConsentBanner } from "../../src/components/consent/ConsentBanner";
 import {
   HERO_FALLBACK_TITLE,
@@ -15,10 +15,11 @@ import ClassicInviteHeader from "../../src/frames/classic/InviteHeader";
 import GalaInviteHeader from "../../src/frames/gala/InviteHeader";
 import type { InviteCustomisation } from "../../src/frames/types";
 import { resetConsentForTest } from "../test-support/consent";
+import { wearFrame } from "../test-support/frame-sheet";
 
 type Header = Component<{ apiUrl: string; slug: string; initial?: InviteCustomisation | null }>;
 
-const PACKS: readonly (readonly [string, Header, "center" | "end"])[] = [
+const PACKS: readonly (readonly [FrameId, Header, "center" | "end"])[] = [
   ["classic", ClassicInviteHeader, "center"],
   ["gala", GalaInviteHeader, "end"],
   ["atelier", AtelierInviteHeader, "center"],
@@ -139,7 +140,9 @@ afterEach(async () => {
   await page.viewport(...DEFAULT);
 });
 
-describe.each(PACKS)("%s hero scroll cue", (_pack, InviteHeader, align) => {
+describe.each(PACKS)("%s hero scroll cue", (pack, InviteHeader, align) => {
+  beforeAll(() => wearFrame(pack));
+
   describe.each(VIEWPORTS)("at $name width", ({ size }) => {
     it("is painted at the top of the page, on screen and inside the hero", async () => {
       await page.viewport(...size);
@@ -305,7 +308,9 @@ it("reports a layout shift in this frame when a painted box moves", async () => 
 
 describe.each(PACKS)(
   "%s hero title when a returning household's session restores",
-  (_pack, InviteHeader, align) => {
+  (pack, InviteHeader, align) => {
+    beforeAll(() => wearFrame(pack));
+
     describe.each([
       { name: "320x568 phone", size: NARROWEST },
       { name: "1440x900 desktop", size: DESKTOP },
@@ -371,7 +376,9 @@ describe.each(PACKS)(
   },
 );
 
-describe.each(PACKS)("%s hero under the consent prompt", (_pack, InviteHeader) => {
+describe.each(PACKS)("%s hero under the consent prompt", (pack, InviteHeader) => {
+  beforeAll(() => wearFrame(pack));
+
   const twoNames = () => invite({ title: "Alexandra Konstantinou & Maximilian Featherstone" });
 
   const overlaps = (a: DOMRect, b: DOMRect) =>

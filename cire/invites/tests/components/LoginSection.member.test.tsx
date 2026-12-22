@@ -16,7 +16,7 @@ vi.mock("../../src/components/PulseAccountLink", () => ({
   ),
 }));
 
-import { LoginSection } from "../../src/components/LoginSection";
+import { LoginSection } from "../test-support/login-section";
 
 const member = (firstName: string, extra: Partial<FamilyMember> = {}): FamilyMember => ({
   guestId: `g-${firstName}`,

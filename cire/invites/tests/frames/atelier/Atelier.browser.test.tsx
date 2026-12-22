@@ -2,7 +2,6 @@ import { cleanup, render } from "@tools/solid-testing";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
-import "../../../src/styles/page.css";
 import { noteClaimed } from "../../../src/components/claim-session";
 import { applyPaletteToRoot } from "../../../src/components/invite-theme";
 import type { ClaimResult } from "../../../src/components/types";
@@ -10,6 +9,7 @@ import AtelierInviteHeader from "../../../src/frames/atelier/InviteHeader";
 import AtelierInvitePage from "../../../src/frames/atelier/InvitePage";
 import type { InviteCustomisation } from "../../../src/frames/types";
 import { withSession } from "../../test-support/claim-fetch";
+import { wearFrame } from "../../test-support/frame-sheet";
 
 const SHOTS = "../../../../../e2e-artifacts/cire-invites/atelier";
 
@@ -108,6 +108,7 @@ afterEach(() => {
 
 describe("atelier frame rendered layout", () => {
   beforeAll(async () => {
+    wearFrame("atelier");
     await import("../../../src/frames/atelier/FaqSection");
   });
   for (const preset of ["evergreen", "fog"] as const) {

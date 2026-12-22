@@ -1,11 +1,11 @@
 import { cleanup, render, within } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import "../../src/styles/page.css";
-import { LoginSection, type LoginSectionLayout } from "../../src/components/LoginSection";
 import type { ClaimResult } from "../../src/components/types";
+import { wearFrame } from "../test-support/frame-sheet";
+import { LOGIN_PANELS, LoginSection } from "../test-support/login-section";
 
 const household: ClaimResult = {
   publicId: "FEATHERSTONEHAUGH-JOY-RK97",
@@ -47,9 +47,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe.each<LoginSectionLayout>(["band", "panel"])(
+describe.each(["classic", "gala"] as const)(
   "LoginSection (%s) — the account link at phone width",
-  (layout) => {
+  (frameId) => {
+    beforeAll(() => wearFrame(frameId));
+
     it("keeps the account and its controls inside the panel", async () => {
       await page.viewport(375, 900);
       vi.stubGlobal(
@@ -64,7 +66,7 @@ describe.each<LoginSectionLayout>(["band", "panel"])(
           onClaimed={() => {}}
           onSignOut={() => {}}
           onMemberChange={() => {}}
-          layout={layout}
+          layout={LOGIN_PANELS[frameId]}
         />
       ));
 
@@ -125,7 +127,7 @@ describe.each<LoginSectionLayout>(["band", "panel"])(
           result={result()}
           onClaimed={() => {}}
           onMemberChange={(update) => setResult(update(result()))}
-          layout={layout}
+          layout={LOGIN_PANELS[frameId]}
         />
       ));
 
@@ -203,7 +205,8 @@ const ERROR_LINES = [
 ] as const;
 
 describe.each(ERROR_LINES)("LoginSection — $name error line keeps the column's alignment", (c) => {
-  async function errorLine(layout: LoginSectionLayout) {
+  async function errorLine(frameId: "classic" | "gala") {
+    wearFrame(frameId);
     await page.viewport(1024, 900);
     vi.stubGlobal(
       "fetch",
@@ -216,7 +219,7 @@ describe.each(ERROR_LINES)("LoginSection — $name error line keeps the column's
         onClaimed={() => {}}
         onSignOut={() => {}}
         onMemberChange={() => {}}
-        layout={layout}
+        layout={LOGIN_PANELS[frameId]}
       />
     ));
     await c.trigger(view);
@@ -230,16 +233,16 @@ describe.each(ERROR_LINES)("LoginSection — $name error line keeps the column's
     };
   }
 
-  it("centres the error line's icon and words together on the band", async () => {
-    const { text, line, row, middle: mid } = await errorLine("band");
+  it("centres the error line's icon and words together in Classic", async () => {
+    const { text, line, row, middle: mid } = await errorLine("classic");
     expect(text).toBe(`Error: ${c.message}`);
     expect(line.width).toBeGreaterThan(0);
     expect(row.width).toBeGreaterThan(line.width + 40);
     expect(Math.abs(mid - (row.left + row.right) / 2)).toBeLessThan(2);
   });
 
-  it("starts the error line at the column's edge in the panel", async () => {
-    const { text, line, row, icon } = await errorLine("panel");
+  it("starts the error line at the column's edge in Gala", async () => {
+    const { text, line, row, icon } = await errorLine("gala");
     expect(text).toBe(`Error: ${c.message}`);
     expect(line.width).toBeGreaterThan(0);
     expect(icon.left - row.left).toBeLessThan(2);
@@ -247,7 +250,8 @@ describe.each(ERROR_LINES)("LoginSection — $name error line keeps the column's
 });
 
 describe("LoginSection — a claim error too long for one line", () => {
-  it("runs from the form's start on the band, its words beside the icon", async () => {
+  it("runs from the form's start in Classic, its words beside the icon", async () => {
+    wearFrame("classic");
     await page.viewport(1024, 900);
     vi.stubGlobal(
       "fetch",
@@ -260,7 +264,7 @@ describe("LoginSection — a claim error too long for one line", () => {
         onClaimed={() => {}}
         onSignOut={() => {}}
         onMemberChange={() => {}}
-        layout="band"
+        layout={LOGIN_PANELS.classic}
       />
     ));
     await userEvent.fill(view.getByLabelText("Invitation code"), "WRONG-CODE");

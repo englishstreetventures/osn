@@ -1,0 +1,20 @@
+/* The Gala invite's whole stylesheet: what every page shares, then the
+   classes this folder names. One sheet, not two, because Tailwind settles which
+   class wins by its order within a sheet. */
+@import "../../styles/page.css";
+@source "../gala";
+
+/* The unlock reveal's times (`styles/page.css`, "The unlock reveal"). */
+[data-unlock-pack="gala"] {
+  --unlock-welcome-time: calc(400ms * var(--motion-scale));
+  --unlock-welcome-y: 10px;
+  --unlock-shimmer-time: calc(1s * var(--motion-scale));
+  --unlock-shimmer-from: 0.5;
+  --unlock-shimmer-dip: 0.9;
+  --unlock-section-time: calc(400ms * var(--motion-scale));
+  --unlock-section-y: 20px;
+  --unlock-card-time: calc(350ms * var(--motion-scale));
+  --unlock-card-y: 16px;
+  --unlock-card-start: calc(100ms * var(--motion-scale));
+  --unlock-card-step: calc(80ms * var(--motion-scale));
+}

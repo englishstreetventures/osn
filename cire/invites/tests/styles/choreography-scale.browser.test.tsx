@@ -67,7 +67,7 @@ function celebratingCard() {
 
 function scrollCue() {
   const { container } = render(() => (
-    <section class="relative h-96">
+    <section class="relative" style={{ height: "24rem" }}>
       <HeroScrollCue />
     </section>
   ));

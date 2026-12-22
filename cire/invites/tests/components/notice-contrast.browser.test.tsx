@@ -5,11 +5,9 @@ import { cleanup, render, screen, within } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
-import "../../src/styles/page.css";
 import { EventSheet } from "../../src/components/EventSheet";
 import { GiftRegistryPage } from "../../src/components/gift-registry/GiftRegistryPage";
 import { applyPaletteToRoot } from "../../src/components/invite-theme";
-import { LoginSection, type LoginSectionLayout } from "../../src/components/LoginSection";
 import type {
   ClaimResult,
   EventSummary,
@@ -18,7 +16,11 @@ import type {
 } from "../../src/components/types";
 import type { GiftRegistryHousehold } from "../../src/lib/gift-registry";
 import type { GiftRegistry } from "../../src/lib/gift-registry-read";
+import { wearFrame } from "../test-support/frame-sheet";
+import { LOGIN_PANELS, LoginSection } from "../test-support/login-section";
 import { composite, wordsRatio } from "../test-support/paint";
+
+wearFrame("classic");
 
 const TONES = ["info"] as const satisfies readonly NoticeTone[];
 const GROUNDS = {
@@ -26,7 +28,7 @@ const GROUNDS = {
   surface: "bg-surface",
   "raised surface": "bg-surface-raised",
 } as const;
-const LAYOUTS = ["band", "panel"] as const satisfies readonly LoginSectionLayout[];
+const FRAMES = ["classic", "gala"] as const;
 
 const LAZY = { timeout: 5_000 };
 
@@ -279,32 +281,34 @@ describe.each(PALETTE_PRESET_KEYS)("the %s scheme", (palettePreset) => {
     expect(short).toEqual([]);
   });
 
-  it("holds the welcome's preview note to 4.5:1 on every tone, in both layouts", () => {
+  it("holds the welcome's preview note to 4.5:1 on every tone, in both frames", () => {
     apply();
     const short: string[] = [];
-    for (const layout of LAYOUTS) {
+    for (const frame of FRAMES) {
+      wearFrame(frame);
       for (const tone of SECTION_TONES) {
         const { unmount } = render(() => (
           <LoginSection
             apiUrl="https://api.test"
             result={preview}
             onClaimed={() => {}}
-            layout={layout}
+            layout={LOGIN_PANELS[frame]}
             themeVars={sectionToneVars(tone)}
           />
         ));
         const ratio = wordsRatio(noticeHolding(/^Preview mode\. Every event is shown/));
-        if (ratio < WCAG_TEXT_MIN) short.push(`${layout} on ${tone}: ${ratio.toFixed(2)}`);
+        if (ratio < WCAG_TEXT_MIN) short.push(`${frame} on ${tone}: ${ratio.toFixed(2)}`);
         unmount();
       }
     }
     expect(short).toEqual([]);
   });
 
-  it("holds the household's boxes' gold words to 4.5:1 on every tone, in both layouts", async () => {
+  it("holds the household's boxes' gold words to 4.5:1 on every tone, in both frames", async () => {
     apply();
     const short: string[] = [];
-    for (const layout of LAYOUTS) {
+    for (const frame of FRAMES) {
+      wearFrame(frame);
       for (const tone of SECTION_TONES) {
         const { unmount } = render(() => (
           <LoginSection
@@ -313,11 +317,11 @@ describe.each(PALETTE_PRESET_KEYS)("the %s scheme", (palettePreset) => {
             onClaimed={() => {}}
             onMemberChange={() => {}}
             onPlusOneChange={() => {}}
-            layout={layout}
+            layout={LOGIN_PANELS[frame]}
             themeVars={sectionToneVars(tone)}
           />
         ));
-        const where = `${layout} on ${tone}`;
+        const where = `${frame} on ${tone}`;
         const box = async (heading: string) =>
           (await screen.findByText(heading, {}, LAZY)).closest("section");
         const rule = { rule: true };

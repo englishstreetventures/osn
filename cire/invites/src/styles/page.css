@@ -1,14 +1,22 @@
-/* The guest site's whole stylesheet. Every page links it by `?url`; an invite
-   links it in the body, under its hero, and paints that hero from its pack's
-   own `critical.css` first. A rule belongs in `global.css` when the hero or the
-   story reads it, and here when only what comes after them does. */
+/* What every page of the guest site shares. The not-found and legal pages link
+   it as it stands; an invite and its gift list link their frame's own sheet
+   (`frames/<id>/page.css`), which is this one and that frame's classes. A rule
+   belongs in `global.css` when the hero or the story reads it, and here when
+   only what comes after them does. A rule or a class for one frame goes in that
+   frame's folder, so no other frame's guest downloads it. */
 @import "./faces-latin-ext.css";
 /* The toast package's own styles. It reads the `--toast-*` custom properties
    the palette block in `global.css` emits, so an invite's toasts are the organiser's
    colours with contrast already enforced against the surface they sit on. */
 @import "@shared/toast/toast.css";
 
-@import "./global.css";
+/* Tailwind reads the folders named here and no other: not the frames, which
+   each sheet of theirs adds for itself, nor the tests and Markdown beside
+   `src/`. A new folder that holds classes needs a line. */
+@import "./global.css" source("../components");
+@source "../layouts";
+@source "../lib";
+@source "../pages";
 
 @keyframes tick-draw {
   from {
@@ -73,53 +81,13 @@
  * - the beat before the events is a time script waits out (each pack's
  *   `UnlockReveal.motion.ts`), so it lives there, not here.
  * Each scales with `--motion-scale`, the beat too: the sequence reads the
- * scale off the root. Every rise, in both packs, is something
- * arriving, so it runs on `--ease-out`.
+ * scale off the root. Every rise, in every pack, is something
+ * arriving, so it runs on `--ease-out`. Each pack sets the times and distances
+ * (`--unlock-*`) in its own `frames/<id>/page.css`, under
+ * `[data-unlock-pack="<id>"]`; the steps and their keyframes are here.
  *
  * Reduced motion: the sequence sets no mark and lands on the end state at
  * once, and the clamp in `global.css` would end any of these regardless. */
-[data-unlock-pack="classic"] {
-  --unlock-welcome-time: calc(500ms * var(--motion-scale));
-  --unlock-welcome-y: 16px;
-  --unlock-shimmer-time: calc(1.2s * var(--motion-scale));
-  --unlock-shimmer-from: 0.4;
-  --unlock-shimmer-dip: 0.85;
-  --unlock-section-time: calc(500ms * var(--motion-scale));
-  --unlock-section-y: 32px;
-  --unlock-card-time: calc(450ms * var(--motion-scale));
-  --unlock-card-y: 24px;
-  --unlock-card-start: calc(150ms * var(--motion-scale));
-  --unlock-card-step: calc(120ms * var(--motion-scale));
-}
-
-[data-unlock-pack="gala"] {
-  --unlock-welcome-time: calc(400ms * var(--motion-scale));
-  --unlock-welcome-y: 10px;
-  --unlock-shimmer-time: calc(1s * var(--motion-scale));
-  --unlock-shimmer-from: 0.5;
-  --unlock-shimmer-dip: 0.9;
-  --unlock-section-time: calc(400ms * var(--motion-scale));
-  --unlock-section-y: 20px;
-  --unlock-card-time: calc(350ms * var(--motion-scale));
-  --unlock-card-y: 16px;
-  --unlock-card-start: calc(100ms * var(--motion-scale));
-  --unlock-card-step: calc(80ms * var(--motion-scale));
-}
-
-[data-unlock-pack="atelier"] {
-  --unlock-welcome-time: calc(460ms * var(--motion-scale));
-  --unlock-welcome-y: 14px;
-  --unlock-shimmer-time: calc(1.1s * var(--motion-scale));
-  --unlock-shimmer-from: 0.45;
-  --unlock-shimmer-dip: 0.88;
-  --unlock-section-time: calc(460ms * var(--motion-scale));
-  --unlock-section-y: 26px;
-  --unlock-card-time: calc(400ms * var(--motion-scale));
-  --unlock-card-y: 20px;
-  --unlock-card-start: calc(120ms * var(--motion-scale));
-  --unlock-card-step: calc(100ms * var(--motion-scale));
-}
-
 [data-unlock="welcome"] {
   --unlock-y: var(--unlock-welcome-y);
   animation: unlock-rise var(--unlock-welcome-time) var(--ease-out) both;

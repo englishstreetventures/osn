@@ -19,7 +19,8 @@
 // island's to fetch — see `GiftRegistryPage`.
 import { eyebrowClass } from '@cire/ui/eyebrow'
 
-import pageStylesheet from '../../styles/page.css?url'
+import { resolveFrameId } from '../../frames/resolve'
+import { frameSheets } from '../../frames/sheets'
 import { apiPreconnectHref } from '../../lib/api-origin'
 import { giftPageTitle } from '../../lib/gift-registry'
 import { giftRegistryEyebrow, giftRegistryHeading, giftRegistryPath } from '../../lib/gift-registry-display'
@@ -44,6 +45,10 @@ interface Props {
 }
 
 const { apiUrl, slug, invite } = Astro.props
+
+// The sheet this wedding's invite links, so a guest who came from it has the
+// file already. The page looks the same with any frame's.
+const pageStylesheet = frameSheets[resolveFrameId(invite?.frameId)]
 
 // The masthead's own copy, from the invite payload — public, and the same words
 // the band on the invitation carries. The registry module's own `headline` /
