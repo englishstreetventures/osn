@@ -143,7 +143,7 @@ Seed from the starter template (`cire/api/src/lib/checklist-starter.ts`, registe
 budget_items: id, wedding_id FK↘, category (service-category enum), name,
               estimate_minor (nullable), quoted_minor (nullable), actual_minor (nullable),
               unit_price_minor (nullable; per-head line), per_head_event_ids (nullable JSON),
-              vendor_id (nullable FK, Phase 2), notes, created_at, updated_at
+              vendor_id (FK → vendors, SET NULL), notes, created_at, updated_at
 payments:     id, budget_item_id FK↘, label ('deposit'|'balance'|free text), amount_minor,
               due_at, paid_at (nullable), created_at
 ```
@@ -173,7 +173,7 @@ vendors: id, wedding_id FK↘, name, category (enum §4.3), contact_name, email,
          notes, booked_at (nullable), created_at, updated_at
 ```
 
-- Kanban-ish board by `status`, filter by category. Booking a vendor can create/attach a `budget_items` row (quoted → committed) and tick matching checklist tasks.
+- Kanban-ish board by `status`, filter by category. A vendor can be put in the budget or linked to a line already there ([[cire-budget#A line's vendor]]), and booking one offers the checklist tasks it may finish ([[cire-checklist-tasks#Booking a vendor]]).
 - `events.venue_vendor_id` (nullable FK) attaches a booked venue vendor to a Schedule event — address/maps fields can then derive from the vendor record.
 - Vendor contact details are personal data (sole traders) → data-map/retention rows (§10).
 

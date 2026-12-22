@@ -519,7 +519,8 @@ heights, chosen by what the field does (the owner's choice):
   email, the event drawer, the run-time popover and the colour picker's hex
   value. The compact box is the guest editor's household name and cells, the
   registry's inline editor, a vendor's and a task's edit form, the
-  budget's payment fields and price per head, the colour's hex value, a
+  budget's payment fields and price per head, a budget line's vendor, the
+  vendor's budget line and its name, the colour's hex value, a
   co-host's role and run-sheet scope selects, a vendor's status select and the
   registry picture's shop link. `@shared/ui`'s `ProfileHandleInput` hands its
   `size` to its box, which holds the "@" and the input, so a co-host's handle
@@ -1230,8 +1231,9 @@ rows below move down with it rather than jump; it closes at once, because it
 holds fields. Where the portal draws it: a budget line's "per head" and
 "payments (n)" panels, a message's time on a phone (§7, `MessageThread`),
 the name offered for a gift from its link (§7), the form that edits a vendor or
-a task (§7, Changing a row in place), and the form that lists a vendor in the
-directory.
+a task (§7, Changing a row in place), a vendor's budget panel, a budget line's
+vendor and the tasks a booking may finish (§7, A vendor's budget), and the form
+that lists a vendor in the directory.
 The owner chose `--dur-base` for the budget panels on 2026-11-11: one rung
 above `--dur-fast` (200ms on touch, 150ms at a desk), a little slower than the
 comparison page's fast defaults. `Reveal` opens on `--dur-base` unless its
@@ -2632,6 +2634,50 @@ own box:
 at 390px, a date half typed, Category in a narrow pane, and a wrapped title's
 focus ring; its pictures go to
 `e2e-artifacts/cire-host/row-editor/`.
+
+### A vendor's budget
+
+A budget line and a vendor can be linked from either side
+([cire-budget](../../wiki/cire/cire-budget.md) §A line's vendor). Each side says
+what the other holds, in the same figures:
+
+- **On the vendor's row**, one line of `text-ui-sm` in `--text-muted` for each
+  budget line: "In the budget: Flowers · quote $4,800.00 · $1,000.00 paid of
+  $3,000.00". A vendor with none says nothing.
+- **On the budget line**, "With Bower & Bloom" in the same type.
+- **Two quotes that differ are both said**: "Their quote is $5,000.00. This
+  line's is $4,200.00." and a `link` button, "Use $5,000.00". The figure is on
+  the button, because the press overwrites the line's own. Several lines are
+  compared by their total, with no button. It is a fact and not a fault, so it
+  takes no colour and no `Notice`.
+- **The row's Budget button and the line's "vendor" button** open a panel set in
+  by a hairline (`ROW_FORM_CLASS`), through `Reveal`. The line's four bare
+  buttons, payments, per head, vendor and ✕, wrap as one group, so the ✕ is
+  never alone on a row.
+- **The panel offers the shortest honest thing.** With no line this vendor could
+  have, "Add to budget" is there at once. With an unlinked line in their
+  category, a `Select` asks which line is theirs and starts on "Choose…"; "A new
+  line" is one of its answers. A further line needs a name, and its hint says "It
+  starts with no quote." Lines and vendors of the same category come first,
+  under the category's name, and none is ever chosen for the couple.
+- **An add or a link closes the panel** and hands focus to the button that opened
+  it; an add also says "Added to budget at $4,800.00" in a toast. Unlink keeps
+  the panel open, with focus on the "Budget line" select, since linking another
+  is the likely next press.
+- **In an enquiry**, Add to budget gives way to "In your budget at $4,800.00",
+  which takes the focus. When it has to ask about an older line the question
+  stands in the button's place, with focus on its select.
+- **Booking a vendor asks about the checklist.** Under the row, "Booked. Tick a
+  task on your checklist if this finishes it." and a native checkbox for each
+  open task, none ticked. A ticked task stays in the list, so it can be unticked,
+  and "Not now" becomes "Done". An `sr-only` status line says the offer is there,
+  since focus stays on the status select.
+- **A budget that cannot be read** is a `warn` `Notice` above the vendors, and no
+  row claims to have no line.
+
+`vendor-budget.browser.test.tsx` holds the panels inside their row at 320, 390,
+768, 1024 and 1280px in both ramps; its pictures go to
+`e2e-artifacts/cire-host/vendor-budget/`.
 
 ### The whole wedding as one download: Settings → Export
 
