@@ -11,7 +11,7 @@ related:
   - "[[drag-and-drop]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-entitlements]]"
-last-reviewed: 2026-12-17
+last-reviewed: 2026-12-22
 ---
 # Cire invite builder
 
@@ -1114,9 +1114,12 @@ header. It and `public/favicon.ico` are static files, so the asset layer answers
 `tests/public/static-assets.node.test.ts` fails if `robots.txt` gains a rule, if
 either of those two files goes, if `link-preview.png` stops being a PNG of the
 size its tags state or grows past 300 KB, or if `wrangler.jsonc` makes the Worker run ahead of static
-assets. `bun run --cwd cire/invites favicon` writes the `.ico` from
-`public/favicon.svg`. Run it after any change to the SVG and commit both files;
-the build does not run it.
+assets. `bun run --cwd cire/invites favicon` draws `@cire/ui`'s
+`brand/monogram-small.svg` in gold on the page's ground and writes it to
+`public/favicon.svg` here and in `cire/landing`, then to `public/favicon.ico` at
+16, 32 and 48px. Run it after any change to that drawing and commit all three
+files; the build does not run it. `static-assets.node.test.ts` fails when the SVG
+is stale, and `tests/public/favicon.browser.test.ts` when the `.ico` is.
 
 **History (changed 2026-08-02).** `/` used to resolve a "primary wedding" via a
 public `GET /api/primary-wedding` and redirect to `/<slug>` — returning the sole

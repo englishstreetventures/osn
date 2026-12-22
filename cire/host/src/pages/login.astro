@@ -18,10 +18,11 @@ import { THEME_BOOT_SCRIPT } from '../lib/preference-keys'
          night. It must not paint a frame of the wrong theme. -->
     <script is:inline set:html={THEME_BOOT_SCRIPT}></script>
     <!-- A bare `preload` ignores each face's `unicode-range` and fetches
-         every subset unconditionally — naming the subset keeps the preload
-         to what the page can actually use. -->
+         every subset and style unconditionally. Naming the subset and the
+         roman keeps it to what the page draws: the heading is Cormorant, and
+         no page of the portal sets it in italic. -->
     <Font cssVariable="--font-ui" preload={[{ subset: "latin" }]} />
-    <Font cssVariable="--font-flair" preload={[{ subset: "latin" }]} />
+    <Font cssVariable="--font-flair" preload={[{ subset: "latin", style: "normal" }]} />
   </head>
   <!-- The page's body is `@cire/ui`'s `SignInCard`, the same as the vendor
        portal's but for the portal's name. Its heading is sized from the page's

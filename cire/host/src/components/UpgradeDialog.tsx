@@ -162,7 +162,7 @@ export default function UpgradeDialog(props: UpgradeDialogProps) {
           </Match>
           <Match when={entry()}>
             {(priced) => (
-              <p class="font-display text-text text-ui-xl font-light">
+              <p class="font-body text-text text-ui-xl font-light tabular-nums">
                 {formatMinor(priced().amountMinor, priced().currency)}
                 <span class="text-text-muted tracking-ui-widest text-ui-xs ml-2 uppercase">
                   one-off

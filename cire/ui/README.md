@@ -45,6 +45,11 @@ The two share the words `row` and `card` but not the default or the corner
 of a row; `wiki/shared/component-library.md` §`Skeleton` sets them side by
 side.
 
+`src/brand/` holds the brand's three SVG drawings, the monogram, its lettering
+and the small mark the favicons draw, and its own README, with the steps for
+replacing them. `Wordmark` draws the first two in the portals' top bars and
+cire/landing's nav draws them itself.
+
 ## It is written against the token contract
 
 Every class here is a `ui-*` utility, `base:`-prefixed. **"House-specific"

@@ -63,8 +63,8 @@ controls and scrollbars match the one dark palette, and `scroll-padding-top:
 screen is a finished invitation, and the page sells the product by showing it
 from both sides: what a guest holds, and what the couple run it from. Display
 headings are **roman** (`.display` in `global.css`): italic stays on the
-wordmark logotype, the seal's monogram and inside running body copy only. The
-whole page uses one eyebrow, the hero's: "Digital wedding invitations" is the
+footer's "Cire" sign-off, the seal's monogram and inside running body copy only.
+The whole page uses one eyebrow, the hero's: "Digital wedding invitations" is the
 first screen's only line saying what Cire makes, since the heading and the lede
 never say "wedding". "See it live" carries none, because its lede and the demo's
 frame already say the invitation is live (`cire/host/DESIGN.md` §3, "An eyebrow
@@ -149,16 +149,32 @@ an invitation" in the footer. The footer's section links go to `/#journey`,
 
 The footer (`MarketingFooter.astro`, filling `@cire/ui`'s `site-footer.astro`,
 the one the guest site ends on too) is one centred stack: the italic "Cire"
-logotype and "Invitations worthy of the moment.", a gold rule, the section
+sign-off and "Invitations worthy of the moment.", a gold rule, the section
 links, the legal row (`/privacy/`, `/terms/`, `/refunds/`; the legal pages are
 review drafts), "© 2026 Cire. Made with care." and the build's version — the
 first seven characters of `PUBLIC_BUILD_SHA`, which the deploy workflows set to
 the commit, or "local" for a build without it. Every link keeps the word's size
 and takes a 44px hit area laid over it.
 
-A minimal fixed masthead (`SiteNav.astro`) — wordmark + the one primary CTA —
-sits over the hero and gains a hairline + blurred wash once scrolled (toggled by
-an `IntersectionObserver` sentinel, no per-frame scroll handler).
+A minimal fixed masthead (`SiteNav.astro`) — the brand's monogram and lettering,
+in the site's gold, and the one primary CTA — sits over the hero and gains a
+hairline + blurred wash once scrolled (toggled by an `IntersectionObserver`
+sentinel, no per-frame scroll handler). The monogram is 2.75rem high and the
+lettering 1.625rem, 0.3125rem apart, the brand sheet's own spacing. Both show at
+every screen wider than 288px; a row of 15rem or less, as a phone with its text at
+200% has, draws the monogram alone, so the action stays on the screen. The drawings are `@cire/ui`'s brand files, set inline with
+`set:html` and `aria-hidden`; their link is named "Cire Weddings", the words they
+draw. The `cire-landing-home` flow holds the marks' heights and gold, and the
+row at 390 and 320px. `public/favicon.svg` is written by
+`bun run --cwd cire/invites favicon`, never by hand, and `public/_headers` caches
+it for a day. How to replace the artwork is in [[component-library]], under
+cire's `Wordmark`.
+
+`BaseLayout.astro` preloads the three font files the first screen draws: roman
+Cormorant for the heading, and Lato at 300 and 400. Italic Cormorant, whose one
+reader there is the seal's "A&S", and Lato 700 load when the page asks for them.
+`LegalPage.astro`, under the terms, the refunds and the privacy pages, preloads
+roman Cormorant and Lato at 400 and 700, the weights their first screens draw.
 
 ### Chips and tabs without script
 

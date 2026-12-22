@@ -11,6 +11,9 @@
   "type": "module",
   "exports": {
     "./avatar-trigger-class": "./src/avatar-trigger-class.ts",
+    "./brand/lockup.svg": "./src/brand/lockup.svg",
+    "./brand/monogram-small.svg": "./src/brand/monogram-small.svg",
+    "./brand/monogram.svg": "./src/brand/monogram.svg",
     "./button": "./src/button.tsx",
     "./card": "./src/card.tsx",
     "./consent-categories": "./src/consent-categories.ts",
