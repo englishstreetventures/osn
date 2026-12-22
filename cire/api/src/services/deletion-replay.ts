@@ -54,6 +54,7 @@ import {
   type ReplaySeat,
   type ReplayStage,
   revokeMarksBefore,
+  secondsUpTo,
   sessionKind,
 } from "./account-erasure";
 import { clearViaLinkFor } from "./account-link";
@@ -289,9 +290,7 @@ type CireReplayError =
 
 const sec = (ms: number): number => Math.floor(ms / 1_000);
 
-const secUp = (ms: number): number => Math.ceil(ms / 1_000);
-
-const secondAfter = (atMs: number): Date => new Date(secUp(atMs) * 1_000);
+const secondAfter = (atMs: number): Date => new Date(secondsUpTo(atMs) * 1_000);
 
 const SUBJECT = {
   account: "account:",
@@ -987,7 +986,7 @@ const applyUnsubscribe = (subject: ReplaySubject<UnsubscribeRecord>, step: Subje
 
 const RESTORE_POINT_SPAN_MS = 60_000;
 
-const digestStopStep = <A>(query: () => A | Promise<A>) =>
+const digestQuery = <A>(query: () => A | Promise<A>) =>
   Effect.tryPromise({
     try: () => Promise.resolve(query()),
     catch: () => new CireReplayDbError({ step: "digest_stop" }),
@@ -1000,14 +999,14 @@ const applyDigestStop = (subject: ReplaySubject<DigestStopRecord>, step: Subject
     const { weddingId, profileId, at } = subject.records[subject.records.length - 1]!.record;
     const seat = { weddingId, osnProfileId: profileId };
     const bounds = {
-      keepFromS: secUp(at),
-      keepToS: secUp(Math.min(step.sinceMs + RESTORE_POINT_SPAN_MS, step.untilMs)),
+      keepFromS: secondsUpTo(at),
+      keepToS: secondsUpTo(Math.min(step.sinceMs + RESTORE_POINT_SPAN_MS, step.untilMs)),
     };
     const db = yield* DbService;
     const changed = step.dryRun
-      ? (yield* digestStopStep(() => digestStopQuery(db, seat, bounds).all())).length > 0
+      ? (yield* digestQuery(() => digestStopQuery(db, seat, bounds).all())).length > 0
       : rowsChanged(
-          yield* digestStopStep(() => stopDigestStatement(db, seat, new Date(at), bounds).run()),
+          yield* digestQuery(() => stopDigestStatement(db, seat, new Date(at), bounds).run()),
         ) > 0;
     for (const { key, record } of subject.records) {
       step.record(applied(key, record.kind, changed));

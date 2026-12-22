@@ -5,7 +5,7 @@ import {
 } from "@shared/db-utils/deletion-replay";
 import { Effect } from "effect";
 
-/** What the purge's stop read needs. */
+/** What a read of the restore's stop needs, the purge's or a send's. */
 export interface PurgeStopOptions {
   /** The deletion-record bucket, or none where the Worker binds none. */
   readonly bucket: Pick<DeletionRecordBucket, "head"> | undefined;

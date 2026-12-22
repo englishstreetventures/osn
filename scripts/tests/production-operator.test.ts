@@ -2321,7 +2321,7 @@ describe("check-replay and replay-deletions", () => {
     expect(text).toContain("rsvp_digest_stopped: applied 2, unchanged 0");
     expect(text).toContain("guest_unlinked: applied 4, unchanged 2");
     expect(text).toContain("Holds placed: 2. Weddings held now: 1.");
-    expect(text).toContain("Wedding purge stopped: yes.");
+    expect(text).toContain("Wedding purge, guest emails and RSVP digest stopped: yes.");
     expect(text).toContain(
       `bunx wrangler r2 object get cire-deletion-records/operator/${String(Date.parse(SINCE)).padStart(13, "0")}-${String(NOW * 1_000).padStart(13, "0")}.json --remote --pipe`,
     );

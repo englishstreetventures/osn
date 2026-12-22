@@ -1316,7 +1316,7 @@ export const REPLAY = {
         "guest_unlinked",
       ],
       held: "wedding",
-      stopped: "Wedding purge",
+      stopped: "Wedding purge, guest emails and RSVP digest",
       perRun: true,
       signsOut: true,
     },

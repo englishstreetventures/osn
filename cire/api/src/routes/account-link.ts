@@ -104,14 +104,13 @@ export const createAccountLinkRoutes = (
             });
             if (unlinked !== null) {
               const { weddingId } = unlinked;
-              const at = Date.now();
               yield* Effect.promise(() =>
                 recordAfterWrite(
                   deletionRecords,
                   {
                     v: 1,
                     kind: "guest_unlinked",
-                    at,
+                    at: Date.now(),
                     weddingId,
                     guestId,
                     osnAccountId: linkedAccountId,

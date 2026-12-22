@@ -66,9 +66,9 @@ export const recordAfterWrite = (
  * progress it kept (`services/account-erasure.ts`): the weddings it deleted,
  * every seat of the account it removed (its weddings' batches and its
  * clean-up's), the batch it had sent when it stopped, and when it ended: call
- * it once the call's last batch has answered. A replay deletes only the
- * weddings listed as deleted, takes only the seats listed, however the
- * restored rows stand, and leaves rows written after the call ended.
+ * it once the call's last batch has answered. However the restored rows stand,
+ * a replay deletes only the weddings listed as deleted, takes only the seats
+ * listed, and leaves rows written after the call ended.
  */
 export const erasureOutcome = (progress: ErasureProgress, finished: boolean): ErasureOutcome => {
   const writing = progress.writing;

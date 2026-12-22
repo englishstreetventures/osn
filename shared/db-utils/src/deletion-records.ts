@@ -189,8 +189,9 @@ export class DeletionRecordWriteError extends Data.TaggedError("DeletionRecordWr
    * The put of a withdrawal, a guest's unsubscribe or unlink, or a host's
    * stopped RSVP digest that did not answer in time and may still land. Each
    * goes ahead without its record (`neverBlocking` for a withdrawal), so a
-   * record that lands is kept while the request stands; `withDeletionRecord` deletes a withdrawal's once it
-   * lands if the database refused the withdrawal.
+   * record that lands is kept while the request stands; `withDeletionRecord`
+   * deletes a withdrawal's once it lands if the database refused the
+   * withdrawal.
    */
   readonly landing?: Promise<unknown>;
 }> {}
@@ -264,9 +265,9 @@ const KEPT_WHEN_LATE: ReadonlySet<DeletionRecordKind> = new Set([
  * write error. A put that has not answered in time may still land, after its
  * request was refused, so its key is deleted once it settles. The put of a
  * request that goes ahead without its record is not: a withdrawal's, a guest's
- * unsubscribe's or unlink's, and a stopped RSVP digest's. Its error carries the put (`landing`), and
- * `withDeletionRecord` deletes the key once it lands only if a withdrawal was
- * refused.
+ * unsubscribe's or unlink's, and a stopped RSVP digest's. Its error carries
+ * the put (`landing`), and `withDeletionRecord` deletes the key once it lands
+ * only if a withdrawal was refused.
  */
 export function r2DeletionRecordStore(
   bucket: R2BucketLike,

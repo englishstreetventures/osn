@@ -1137,7 +1137,8 @@ const countOf = (table: SQLiteTable, where: SQL): SQL =>
 const countIn = <K extends string>(rows: ReadonlyArray<Record<K, number>>, key: K): number =>
   rows.reduce((sum, row) => sum + Number(row[key]), 0);
 
-const secondsUpTo = (beforeMs: number): number => Math.ceil(beforeMs / 1_000);
+/** The whole second of Unix time that `beforeMs`, in milliseconds, rounds up to. */
+export const secondsUpTo = (beforeMs: number): number => Math.ceil(beforeMs / 1_000);
 
 /**
  * One replay stage's statements, not yet sent, and how its answer reads from
