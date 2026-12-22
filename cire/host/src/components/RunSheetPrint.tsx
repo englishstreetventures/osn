@@ -63,10 +63,10 @@ export default function RunSheetPrint(props: { sheet: RunSheet; weddingName: str
     const { viewerHostId } = props.sheet;
     return (viewerHostId === null ? null : nameOf(viewerHostId)) ?? "one co-host";
   };
-  const clock = () => {
+  const clock = createMemo(() => {
     const zone = sharedZone(days());
     return zone !== null && isReadableZone(zone) ? zone : browserTimeZone();
-  };
+  });
 
   const foot = () => {
     const { readAt, scope } = props.sheet;
@@ -175,8 +175,9 @@ function Times(props: { row: Row; showZone: boolean }) {
 }
 
 function EventCell(props: { event: RunSheetEventItem }) {
-  const runOfShow = () =>
-    guestOrder(props.event.runOfShow, props.event.startAt, props.event.timezone);
+  const runOfShow = createMemo(() =>
+    guestOrder(props.event.runOfShow, props.event.startAt, props.event.timezone),
+  );
   return (
     <td colspan={2}>
       <svg aria-hidden="true" viewBox="0 0 12 12" fill="currentColor">

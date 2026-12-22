@@ -179,6 +179,23 @@ describe("the printed run sheet: when it exists", () => {
     expect([sheet(), marked()]).toEqual([null, false]);
   });
 
+  it("is there the moment beforeprint returns, when the browser takes the page, and gone as afterprint does", async () => {
+    await shown();
+    window.dispatchEvent(new Event("beforeprint"));
+    const during = sheet() !== null;
+    window.dispatchEvent(new Event("afterprint"));
+    expect([during, sheet()]).toEqual([true, null]);
+  });
+
+  it("prints no sheet once a later read has failed and the day is off the screen", async () => {
+    const { tasksChanged } = await shown();
+    authFetchMock.mockImplementation(async () => json({ error: "payment_required" }, 402));
+    tasksChanged();
+    await screen.findByText("The run sheet isn't available for this wedding.");
+    beforePrint();
+    expect([sheet(), marked()]).toEqual([null, false]);
+  });
+
   it("prints no sheet for an empty day or below Gold, and offers neither button", async () => {
     authFetchMock.mockImplementation(async () => json({ ...DAY, items: [], people: [] }));
     const empty = view();
@@ -337,6 +354,84 @@ describe("the printed run sheet: what it says", () => {
     await shown({ ...DAY, scope: "own", people: [{ hostId: "whost_me" }] }, HELPER);
     beforePrint();
     expect(words(sheet())).toContain("Only the tasks given to one co-host and their events");
+  });
+});
+
+describe("the printed run sheet: each page's foot", () => {
+  const foot = () => document.documentElement.style.getPropertyValue("--run-sheet-foot");
+
+  it("names the wedding and when the sheet was read, while the page prints only", async () => {
+    await shown();
+    expect(foot()).toBe("");
+    beforePrint();
+    expect(foot()).toBe('"Sam & Alex · Run sheet as it stood at 10:05 am AEST on Sat 20 Jun 2099"');
+    afterPrint();
+    expect(foot()).toBe("");
+  });
+
+  it("says an own-scope page is not the whole day, and when it was printed if no read time is known", async () => {
+    await shown({ ...DAY, scope: "own", readAt: undefined }, HELPER);
+    beforePrint();
+    expect(foot()).toBe(
+      '"Sam & Alex · Run sheet printed at 2:00 pm AEST on Sat 20 Jun 2099 · not the whole day"',
+    );
+  });
+
+  it("keeps a wedding's name one string, whatever is typed in it", async () => {
+    await shown(DAY, { weddingName: 'Sam "S"\n  \\ Alex; } body { display: none' });
+    beforePrint();
+    expect(foot()).toBe(
+      String.raw`"Sam \"S\" \\ Alex; } body { display: none · Run sheet as it stood at 10:05 am AEST on Sat 20 Jun 2099"`,
+    );
+  });
+});
+
+describe("the printed run sheet: cell by cell", () => {
+  const cells = (id: string) => [...row(id)!.querySelectorAll("td")].map(words);
+
+  it("prints nothing a row does not have", async () => {
+    await shown({
+      ...DAY,
+      items: [
+        event({ id: "bare", name: "Toast" }),
+        task({ id: "both", title: "Fold it", status: "done", eventRemoved: true }),
+        task({ id: "held", title: "Carry it", assigneeHostIds: ["whost_me", "whost_gus"] }),
+        task({ id: "any", title: "Pack it", runAt: null, runTimezone: null }),
+      ],
+    });
+    beforePrint();
+    expect(cells("bare")).toEqual(["2:30 pm", "Toast"]);
+    expect(row("bare")!.querySelector("ol")).toBeNull();
+    expect(cells("both")).toEqual(["1:30 pm", "Fold itDone · Event removed", ""]);
+    expect(cells("held")).toEqual(["1:30 pm", "Carry it", "Me Myself, @gus"]);
+    expect(cells("any")).toEqual(["", "Pack it", "Nobody yet"]);
+  });
+
+  it("says once which clock a day is on, and nothing over the untimed tasks", async () => {
+    await shown();
+    beforePrint();
+    const [day, any] = [...sheet()!.querySelectorAll("section")];
+    expect(words(day!).match(/AEST/g)).toEqual(["AEST"]);
+    expect(words(day!)).toContain("Times in AEST");
+    expect(words(any!)).not.toMatch(/Times in|own clock/);
+  });
+
+  it("names the day an event ends on when it is not the day it starts", async () => {
+    await shown({ ...DAY, items: [event({ id: "late", endAt: "2099-06-21T00:30:00+10:00" })] });
+    beforePrint();
+    expect(cells("late")[0]).toBe("2:30 pm to 12:30 am Sun");
+  });
+
+  it("counts the clocks of timed rows alone, an event's among them", async () => {
+    await shown({
+      ...DAY,
+      items: [
+        event({ id: "a", startAt: "2099-06-20T12:00:00+05:30", timezone: "Asia/Kolkata" }),
+        task({ id: "b", runAt: null, runTimezone: null }),
+      ],
+    });
+    beforePrint();
+    expect(words(sheet())).toMatch(/As it stood at 5:35 am \S+ on Sat 20 Jun 2099/);
   });
 });
 
