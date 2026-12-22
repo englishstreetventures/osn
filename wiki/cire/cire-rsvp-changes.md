@@ -12,7 +12,8 @@ related:
   - "[[cire-plus-ones]]"
   - "[[cire-rsvp-table]]"
   - "[[cire-rsvp-questions]]"
-last-reviewed: 2026-12-16
+  - "[[backup-dr]]"
+last-reviewed: 2026-12-22
 ---
 # RSVP changes
 
@@ -95,7 +96,7 @@ An organiser's **status-only save** — `PUT …/guests/:guestId/rsvps/:eventId`
 | `GET /api/organiser/weddings/:weddingId/rsvp-changes` | `weddingMember(db, { rsvpDigest: true })` | The card's summary: `households` (distinct households in the newest 5,001 unseen rows), `truncated` (more than 5,000 unseen, so the count is a floor), the five households with the newest change and their kinds, and `digest: { available, enabled }`. No rows and no marker. `no-store` |
 | `GET …/rsvp-changes/rows` | `weddingMember` | The table's badges: the oldest 5,001 unseen rows grouped by guest×event, at most 500 pairs in the order each first changed, and `markSeq`, the marker that covers exactly those pairs. `no-store` |
 | `POST …/rsvp-changes/seen` `{ seq }` | `weddingMember` | Moves the caller's `seen_seq` to `seq`, clamped to the wedding's newest change and never backwards |
-| `PUT …/rsvp-changes/digest` `{ enabled }` | `weddingEditor` | The caller's own digest switch. Turning it back on moves `digest_seq` to the newest change, so the next email covers what happens from then |
+| `PUT …/rsvp-changes/digest` `{ enabled }` | `weddingEditor` | The caller's own digest switch. Turning it back on moves `digest_seq` to the newest change, so the next email covers what happens from then. Turning off one that was on is recorded outside the database (below) |
 
 `digest.available` is `decideCapability(role, "editor")` — the portal shows the switch without deciding anything from a role itself. `digest.enabled` comes from the card's gate: `rsvpDigest: true` LEFT JOINs the caller's `host_rsvp_notices` row (its primary key) into the query that finds their seat, so past sign-in (the session read, when the request carries the cookie) the card costs two statements, the gate's and the unseen households'. The card's route sits in a group of its own for that gate; `/rows` and the seen POST sit behind the plain `weddingMember` in a sibling group, and neither gate runs in front of the other group's routes. The seen POST sits behind the read gate because it writes only the caller's own row. The read and write routes are sibling Elysia instances so the read and write gates never share a chain.
 
@@ -111,6 +112,8 @@ The table shows one event at a time ([[cire-rsvp-table]]), but the `seen` post c
 
 Runs in the 04:00 UTC cron (`scheduled` in `cire/api/src/index.ts`), only when osn-api can be asked for addresses (the ARC key) and Resend is configured — the same rule as the gift summary, because a log stand-in would move markers past changes nobody was told about. From `hello@cireweddings.com`, template `rsvp-change-digest` ([[email]]).
 
+The run reads the restore's stop first, `sweep/stop` in `cire-deletion-records` ([[backup-dr#cire-api, after a restore of cire-db]]). While it stands or cannot be read the run mails no one, moves no marker and logs `rsvp digest paused by the restore stop`. The next run covers the days between, back to the 7-day look-back below; older changes leave the email and still show in the portal.
+
 1. Weddings with a household change in the last 7 days, with each one's newest `seq` and time. A wedding with only organiser status saves is no candidate, so none of its markers move. The query groups on `+wedding_id` so SQLite ranges over `rsvp_changes_household_created_at_idx` instead of walking the whole 90-day log through the wedding index (pinned by an `EXPLAIN QUERY PLAN` test); that range holds the household's rows of the 7 days and no organiser's.
 2. The seats on those weddings — owners hold seats like everyone else — and their notice rows. A recipient is anyone whose role has the `editor` capability, whose digest is on, and whose `digest_seq` is behind. Someone with no notice row yet is owed only what changed after their seat was created, so a seat removed and added again does not start over with the whole window.
 3. Up to 100 recipients are chosen **one wedding at a time, round the weddings** — weddings in order of their longest-waiting recipient, each wedding's recipients oldest marker first. No wedding can fill a run while another waits. The rest are `deferred` and go first next run.
@@ -123,6 +126,7 @@ Runs in the 04:00 UTC cron (`scheduled` in `cire/api/src/index.ts`), only when o
 
 - The token (`cire/api/src/lib/digest-stop.ts`) is the wedding id and the recipient's profile id with an HMAC-SHA256 over them. Its key is derived by HKDF from `CIRE_OIDC_CLIENT_SECRET` under its own `info`: once per cron run, and only when the run has someone to mail; once per isolate on the route, on its first stop request. It does not expire; rotating the client secret voids every link already sent.
 - `GET` only shows a page asking to confirm, because mail scanners fetch every link. Its button, and a mail client's one-click call, `POST` to the same URL, which turns that person's digest off (`rsvpChangeService.setDigest`) — only while they hold a seat with the `editor` capability, so a link from before a seat was removed writes nothing. The page reads the same either way.
+- **A stop outlives a restore.** Turning off a digest that was on, by the link or by the portal's switch, writes one `rsvp_digest_stopped` record to `cire-deletion-records` once the row is written, after the answer where the Worker can wait for it. One that cannot be written is logged, and the stop stands. After a restore of `cire-db` the operator's replay turns the digest off again ([[backup-dr#Deletion records outside the databases]]); both use one statement (`stopDigestStatement` in [`rsvp-changes.ts`](../../cire/api/src/services/rsvp-changes.ts)), which writes only for someone with a seat on the wedding.
 - Mounted before the origin guard (a one-click POST has no `Origin`), behind its own per-IP limiter (30/min). Pages are fixed HTML with `no-store`, `no-referrer` and a CSP that allows no script.
 - Anyone who holds the token can do exactly one thing: turn that one digest off. It sits in the email at Resend, and in Workers request logs (7 days) once used. Each use logs `rsvp digest stop` with `outcome` (`stopped`, `no_seat`, `invalid`) and never the token.
 
