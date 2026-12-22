@@ -49,7 +49,8 @@ class RunTimeOutOfRange extends Data.TaggedError("RunTimeOutOfRange") {}
 export type TaskStatus = "open" | "done";
 
 /** Where a task's due date comes from: `template` follows the wedding's
- *  anchor ({@link weddingAnchorDay}), `manual` is whatever the couple set. */
+ *  anchor ({@link weddingAnchorDay}), `manual` is whatever the couple set, no
+ *  date included: a starter task they add with none stays without one. */
 export type TaskDueSource = "manual" | "template";
 
 export interface TaskDto extends DerivedRunTime {

@@ -1983,6 +1983,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
           weddingId: BOOTSTRAP_WEDDING_ID,
           templateId: "starter",
           keys: ["plan-outfits"],
+          undated: ["plan-outfits"],
         }),
       );
       expect(picked.added).toBe(1);
@@ -1999,6 +2000,11 @@ describe("cire/api over real D1 (Miniflare)", () => {
           .from(tasks)
           .where(eq(tasks.templateItem, "agree-budget"));
       expect(await budgetTask()).toEqual([{ item: "agree-budget", dueAt: "2026-09-01" }]);
+      const outfitsTask = await db
+        .select({ dueAt: tasks.dueAt, dueSource: tasks.dueSource })
+        .from(tasks)
+        .where(eq(tasks.templateItem, "plan-outfits"));
+      expect(outfitsTask).toEqual([{ dueAt: null, dueSource: "manual" }]);
 
       for (const [id, startAt] of [
         [EVENT_A, "2027-08-15T11:00:00+10:00"],

@@ -296,7 +296,7 @@ describe("the starter's preview", () => {
     const dialog = await openPreview();
     const status = dialog.getByRole("status");
     expect(status).toHaveTextContent("Loading…");
-    expect(dialog.getByText(/Until you add one, dates count from the 1st\./)).toBeInTheDocument();
+    expect(dialog.getByText(/Until you add one, they count from the 1st\./)).toBeInTheDocument();
     const list = status.closest("[aria-busy]")!;
     expect(list).toHaveAttribute("aria-busy", "true");
     expect(dialog.getByRole("button", { name: "Add 0 tasks" })).toBeDisabled();
@@ -463,7 +463,7 @@ describe("the starter with a day to count from", () => {
     expect(dialog.queryByRole("checkbox", { name: /agree on an overall budget/i })).toBeNull();
     expect(dialog.getByText("1 already on your checklist.")).toBeInTheDocument();
     expect(dialog.queryByText(/wedding month in settings/i)).not.toBeInTheDocument();
-    expect(dialog.getByRole("heading", { name: "12+ months out" })).toBeInTheDocument();
+    expect(dialog.getByRole("heading", { name: "3 months out" })).toBeInTheDocument();
     expect(dialog.queryByRole("heading", { name: "9 months out" })).not.toBeInTheDocument();
 
     fireEvent.click(dialog.getByRole("button", { name: "Add 2 tasks" }));

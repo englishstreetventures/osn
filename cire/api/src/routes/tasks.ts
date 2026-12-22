@@ -282,7 +282,12 @@ export const createTaskWriteRoutes = (
             return runCire(
               Effect.gen(function* () {
                 const body = yield* Schema.decodeUnknownEffect(ApplyTemplateBody)(raw);
-                if (!body.items.every((key) => known.has(key))) {
+                const undated = body.undated ?? [];
+                const picked = new Set(body.items);
+                if (
+                  !body.items.every((key) => known.has(key)) ||
+                  !undated.every((key) => picked.has(key))
+                ) {
                   set.status = 400;
                   return { error: "Missing or invalid fields" };
                 }
@@ -290,6 +295,7 @@ export const createTaskWriteRoutes = (
                   weddingId,
                   templateId,
                   keys: body.items,
+                  undated,
                 });
                 if (applied.added > 0) yield* signals.tasksChanged(weddingId, request);
                 return applied;

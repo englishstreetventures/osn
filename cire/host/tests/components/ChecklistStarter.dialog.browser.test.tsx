@@ -25,7 +25,7 @@ import { __resetEventsCache } from "../../src/lib/events-store";
 import { __resetTasksCache } from "../../src/lib/tasks-store";
 import { __resetVendorsCache } from "../../src/lib/vendors-store";
 import { renderOrganiserPage, routeFetch } from "../test-support/organiser-page";
-import { pictureEach } from "../test-support/picture-each";
+import { pictureEach, pictureViewport, settle } from "../test-support/picture-each";
 import { resetViewCaches } from "../test-support/view-caches";
 
 const ITEMS = [
@@ -35,17 +35,36 @@ const ITEMS = [
   ["confirm-numbers", "Confirm final guest numbers with suppliers", "1m", "2099-05-20"],
 ] as const;
 
-async function openStarter(countsFrom: string | null, weddingMonth: string | null) {
+const LATE_ITEMS = [
+  ["agree-budget", "Agree on an overall budget", "12m", "2020-03-20"],
+  ["book-venues", "Visit and book your venues", "12m", "2020-03-20"],
+  ["book-key-suppliers", "Book the suppliers you most want", "9m", "2020-06-23", "removed"],
+  [
+    "guest-travel-stay",
+    "Look into travel and places to stay for guests coming from afar",
+    "9m",
+    "2020-06-23",
+  ],
+  ["send-invitations", "Send your invitations", "3m", "2099-03-21"],
+  ["confirm-numbers", "Confirm final guest numbers with suppliers", "1m", "2099-05-20"],
+  ["confirm-timings", "Confirm timings with every supplier", "2w", "2099-06-05", "removed"],
+] as const;
+
+async function openStarter(
+  countsFrom: string | null,
+  weddingMonth: string | null,
+  offered: readonly (readonly [string, string, string, string, "removed"?])[] = ITEMS,
+) {
   routeFetch(authFetch, { settings: { wedding: { weddingMonth, weddingDate: null } } });
   const routed = authFetch.getMockImplementation()!;
   authFetch.mockImplementation(async (input: unknown) => {
     if (!String(input).endsWith("/tasks/templates/starter")) return routed(input);
-    const items = ITEMS.map(([key, title, timeframeBucket, dueAt]) => ({
+    const items = offered.map(([key, title, timeframeBucket, dueAt, state = "new"]) => ({
       key,
       title,
       timeframeBucket,
       dueAt: countsFrom && dueAt,
-      state: "new",
+      state,
     }));
     return new Response(
       JSON.stringify({
@@ -115,3 +134,24 @@ for (const [name, countsFrom, month, dates, says] of [
     });
   });
 }
+
+it("leads with the tasks whose date has passed, inside the screen at every width", async () => {
+  const dialog = await openStarter("2099-06-19", "2099-06", LATE_ITEMS);
+  const first = within(dialog).getAllByRole("heading", { level: 3 })[0]!;
+  expect(first.textContent).toBe("Check these first");
+  expect(within(first.closest("section")!).getAllByRole("checkbox")).toHaveLength(4);
+  for (const width of [320, 390, 768, 1024, 1280]) {
+    await page.viewport(width, 844);
+    const at = dialog.getBoundingClientRect();
+    expect(at.left, `${width}px left`).toBeGreaterThanOrEqual(0);
+    expect(at.right, `${width}px right`).toBeLessThanOrEqual(width);
+    for (const box of [dialog, dialog.querySelector("[aria-busy]")!]) {
+      expect(box.scrollWidth, `${width}px cut`).toBeLessThanOrEqual(box.clientWidth);
+    }
+    for (const theme of ["light", "dark"] as const) {
+      document.documentElement.dataset.theme = theme;
+      await settle();
+      await pictureViewport(`../../../../test-artifacts/late-starter/late-${width}-${theme}.png`);
+    }
+  }
+});
