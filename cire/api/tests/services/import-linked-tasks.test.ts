@@ -513,3 +513,72 @@ describe("applying it", () => {
     ).toEqual([]);
   });
 });
+
+describe("a schedule change too long for one batch", () => {
+  const ADDED = 50;
+  const FIRST_DAY = "2099-06-19";
+
+  function planAdding(db: TestDb): Promise<ImportPlan> {
+    return Effect.runPromise(
+      Effect.gen(function* () {
+        const current = yield* currentEventsAsParsed(W);
+        const kept = current.filter((e) => !e.name.startsWith("Added "));
+        const added = Array.from({ length: ADDED }, (_, i) => ({
+          ...kept[0]!,
+          id: undefined,
+          name: `Added ${i}`,
+          startAt: `${FIRST_DAY}T15:00:00+10:00`,
+          sortOrder: 10 + i,
+        }));
+        return yield* diffAgainstDb([...kept, ...added], [], W, {
+          scope: "events",
+          matchByName: true,
+        });
+      }).pipe(Effect.provide(layer(db))),
+    );
+  }
+
+  it("stores the last event only with the re-date, so a retry after a failed batch still re-dates", async () => {
+    const db = build();
+    db.update(tasks)
+      .set({
+        templateId: "starter",
+        templateItem: "loose",
+        dueSource: "template",
+        dueOffsetDays: 0,
+        dueAt: "2099-06-20",
+      })
+      .where(eq(tasks.id, "t_loose"))
+      .run();
+    const due = () =>
+      db.select({ dueAt: tasks.dueAt }).from(tasks).where(eq(tasks.id, "t_loose")).get()?.dueAt;
+    const stored = () =>
+      db
+        .select({ name: events.name })
+        .from(events)
+        .all()
+        .filter((e) => e.name.startsWith("Added ")).length;
+
+    let sent = 0;
+    let failAt: number | null = 2;
+    (db as unknown as { batch: (stmts: unknown[]) => Promise<unknown> }).batch = async (stmts) => {
+      sent += 1;
+      if (sent === failAt) throw new Error("injected batch failure");
+      const out: unknown[] = [];
+      for (const s of stmts) out.push(await (s as Promise<unknown>));
+      return out;
+    };
+
+    const first = await planAdding(db);
+    expect(first.eventCreates).toHaveLength(ADDED);
+    await expect(apply(db, { ...first, eventUpdates: [] })).rejects.toThrow();
+    expect(sent).toBe(2);
+    expect({ stored: stored(), due: due() }).toEqual({ stored: ADDED - 1, due: "2099-06-20" });
+
+    failAt = null;
+    const again = await planAdding(db);
+    expect(again.eventCreates).toHaveLength(1);
+    await apply(db, { ...again, eventUpdates: [] });
+    expect({ stored: stored(), due: due() }).toEqual({ stored: ADDED, due: FIRST_DAY });
+  });
+});

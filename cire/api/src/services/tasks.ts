@@ -362,8 +362,8 @@ export const anchoredDueAt = (weddingId: string, offset: SQL): SQL =>
  * touched. A task already on the right date is not written, so a change that
  * does not move the day they count from writes no task row. Returned unrun, so
  * a settings save commits it in the same batch as the month it reads, and an
- * event change after the last event it writes; it answers the id of each task
- * it re-dated.
+ * event change in the same batch as the last event it writes; it answers the id
+ * of each task it re-dated.
  */
 export const reanchorTemplateDueDates = (db: Db, weddingId: string) => {
   const anchored = anchoredDueAt(weddingId, sql`${tasks.dueOffsetDays}`);
