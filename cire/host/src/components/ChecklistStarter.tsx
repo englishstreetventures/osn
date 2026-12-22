@@ -60,20 +60,22 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
   const [applyError, setApplyError] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
   const [picked, setPicked] = createSignal<ReadonlySet<string>>(new Set());
-  const [passed, setPassed] = createSignal<ReadonlySet<string>>(new Set());
+  const [past, setPast] = createSignal<ReadonlySet<string>>(new Set());
 
   const path = () => apiUrl(weddingPath(props.weddingId, `/tasks/templates/${TEMPLATE}`));
 
-  const isPast = (item: PreviewItem) => passed().has(item.key);
+  const isPast = (item: PreviewItem) => past().has(item.key);
 
   function choose(loaded: Preview) {
     const today = toLocalDateKey(Date.now())!;
-    const gone = new Set(
+    const pastKeys = new Set(
       loaded.items.filter((i) => i.dueAt !== null && i.dueAt < today).map((i) => i.key),
     );
-    setPassed(gone);
+    setPast(pastKeys);
     setPicked(
-      new Set(loaded.items.filter((i) => i.state === "new" && !gone.has(i.key)).map((i) => i.key)),
+      new Set(
+        loaded.items.filter((i) => i.state === "new" && !pastKeys.has(i.key)).map((i) => i.key),
+      ),
     );
     setPreview(loaded);
   }
@@ -141,8 +143,11 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
 
   const items = () => preview()?.items ?? [];
   const late = createMemo(() => {
-    const gone = items().filter(isPast);
-    return [...gone.filter((i) => i.state === "new"), ...gone.filter((i) => i.state === "removed")];
+    const pastItems = items().filter(isPast);
+    return [
+      ...pastItems.filter((i) => i.state === "new"),
+      ...pastItems.filter((i) => i.state === "removed"),
+    ];
   });
   const upcoming = (state: PreviewItem["state"]) =>
     items().filter((i) => i.state === state && !isPast(i));

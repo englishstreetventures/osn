@@ -32,8 +32,9 @@ interface TemplatePreviewItem {
   key: string;
   title: string;
   timeframeBucket: string;
-  /** The due date the item would get (`YYYY-MM-DD`), or null while the wedding
-   *  has neither a month nor an event to count from. */
+  /** The item's date before the wedding (`YYYY-MM-DD`), which it is due on
+   *  unless it is added undated, or null while the wedding has neither a month
+   *  nor an event to count from. */
   dueAt: string | null;
   state: TemplateItemState;
 }

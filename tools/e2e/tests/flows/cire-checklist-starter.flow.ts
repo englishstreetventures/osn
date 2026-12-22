@@ -282,18 +282,18 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     await expect(page.getByRole("button", { name: "Preview the starter checklist" })).toBeVisible();
   });
 
-  let noneLate = -1;
+  let lateGroups = -1;
   const offered = await flow.step("preview the starter checklist", async () => {
     await page.getByRole("button", { name: "Preview the starter checklist" }).click();
     const dialog = page.getByRole("dialog", { name: "Starter checklist" });
     const add = dialog.getByRole("button", { name: /^Add \d+ tasks$/ });
     await expect(add).toBeEnabled();
     await expect(dialog.getByRole("checkbox", { name: firstItem.title })).toBeChecked();
-    noneLate = await dialog.getByRole("heading", { name: "Check these first" }).count();
+    lateGroups = await dialog.getByRole("heading", { name: "Check these first" }).count();
     return Number((await add.textContent())?.match(/\d+/)?.[0] ?? 0);
   });
   flow.check("the dialog ticks a task to add", true, offered > 0);
-  flow.check("no date has passed, so no group to check first", 0, noneLate);
+  flow.check("no date has passed, so no group to check first", 0, lateGroups);
 
   const applied = await flow.step("add the ticked tasks", async () => {
     const response = page.waitForResponse(
@@ -1299,6 +1299,7 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     const groups = await starterDialog.locator("section").evaluateAll((sections) =>
       sections.map((section) => ({
         heading: section.querySelector("h3")?.textContent ?? "",
+        says: section.querySelector("p")?.textContent ?? "",
         rows: [...section.querySelectorAll("label")].map((label) => ({
           title:
             [...label.querySelectorAll("span")].find(
@@ -1321,6 +1322,11 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     "late: it holds every task whose date has passed",
     LATE.passed.join(" · "),
     (checkFirst?.rows ?? []).map((row) => row.title).join(" · "),
+  );
+  flow.check(
+    "late: it says they are added with no due date",
+    true,
+    (checkFirst?.says ?? "").endsWith("they are added with no due date."),
   );
   flow.check(
     "late: none of them is ticked",

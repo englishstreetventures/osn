@@ -512,8 +512,8 @@ bucket by bucket.
 
 An unknown template answers 404 `template_not_found`; a key the template does
 not have, a key in `undated` that is not in `items`, or more than 100 keys in
-either, 400. A body with no `undated` dates every item, so a portal from before
-that key keeps working.
+either, 400. With no `undated` every item follows the wedding's anchor, so a
+portal from before that key keeps working.
 
 `state` is `new` (not on the checklist), `added` (on it) or `removed` (the
 couple deleted it). `countsFrom` is the anchor, `YYYY-MM-DD`, and null while the
@@ -610,8 +610,8 @@ and `PUT …/settings` takes a `weddingDate` alone as its month; with both keys,
 
 `ChecklistStarter.tsx`, rendered by `ChecklistView` for an owner or editor: a
 card on an empty checklist, a quiet "Starter checklist" button otherwise. The
-dialog lists the items not on the checklist by bucket, each with its due date,
-and ticks every one whose date is still ahead (or that has none yet). It says
+dialog lists each new item whose date is still ahead (or that has none yet)
+under its bucket, with its due date, and ticks it. It says
 what the due dates count from, taking the month from the settings the rail has
 read (`settings-store.ts`): with a month, the first event in or after it, or the
 1st until there is one; with an event and no month, the first event of any kind,
@@ -670,6 +670,10 @@ task's new due date on the checklist; adds an event on 20 November in the events
 editor and finds the task due a year before it, with the rail's card and the
 Overview counting down to the event by name; then removes the event and finds
 the task back on the month's 1st.
+Last, it opens the starter for a wedding five months out: the first group holds
+the nine tasks whose date has passed, none ticked; one is added and its `due_at`
+is NULL, What's next on the Overview leaves it out, and it stays undated when
+Settings moves the wedding three months later.
 
 ## Live refresh
 
