@@ -14,7 +14,7 @@ export type ControlSize = "sm" | "md" | "form" | "form-compact" | "touch";
 /**
  * - `ground` — the default: the page's ground for a fill and the strong
  *   hairline for an edge, with a ring for focus, which a Windows contrast theme
- *   drops with every box shadow: `outline-hidden` is an outline only it paints.
+ *   drops with every box shadow: `outline-hidden` is an outline only such a theme paints.
  * - `ink` — edge and fill drawn from the text colour at an alpha, so the field
  *   reads on whatever surface it sits on: a page, a card, or a guest site's
  *   section in the couple's own colour, where a ground fill could vanish or

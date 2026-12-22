@@ -713,5 +713,6 @@ describe("the ground fill in a contrast theme", () => {
     expect(document.activeElement).toBe(target);
     const style = getComputedStyle(target);
     expect([style.outlineStyle, style.outlineWidth]).toEqual(["solid", "2px"]);
+    expect(style.outlineColor).not.toBe("rgba(0, 0, 0, 0)");
   });
 });
