@@ -288,15 +288,16 @@ export default function ModuleShell(props: ModuleShellProps) {
     setRepliesFailed(true);
     onReadError(err);
   };
-  if (untrack(() => module() !== "guests" || active() !== "rsvps")) {
-    ensureReplies(props.weddingId, authFetch).catch(onRepliesError);
-  }
   watchReplies(props.weddingId, authFetch, onRepliesError);
   const settings = settingsAccessor(props.weddingId);
+  const replies = rsvpsAccessor(props.weddingId);
   const [settingsFailed, setSettingsFailed] = createSignal(false);
   createEffect(
     () => `${module()}:${active()}`,
     (view) => {
+      if (view !== "guests:rsvps" && untrack(replies) === null) {
+        untrack(() => ensureReplies(props.weddingId, authFetch)).catch(onRepliesError);
+      }
       if (view === "settings:wedding" || untrack(settings) != null) return;
       ensureSettings(props.weddingId, authFetch).catch((err: unknown) => {
         setSettingsFailed(true);
@@ -315,7 +316,6 @@ export default function ModuleShell(props: ModuleShellProps) {
       }
     },
   );
-  const replies = rsvpsAccessor(props.weddingId);
   const tasks = tasksAccessor(props.weddingId);
   const vendors = vendorsAccessor(props.weddingId);
   const today = createDayClock();

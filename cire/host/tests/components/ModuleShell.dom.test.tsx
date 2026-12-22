@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { isModule, isSubOf, type Module } from "../../src/lib/dashboard-route";
 import { MODULE_NAV } from "../../src/lib/module-nav";
-import { __resetRsvpsCache } from "../../src/lib/rsvps-store";
+import { __resetRsvpsCache, ensureReplies } from "../../src/lib/rsvps-store";
 import {
   __resetSettingsCache,
   ensureSettingsLoaded,
@@ -618,6 +618,28 @@ describe("ModuleShell", () => {
       document.dispatchEvent(new Event("visibilitychange"));
       await waitFor(() => expect(card()).toContain("12 days to go"));
       expect(card()).not.toContain("replied");
+    });
+
+    it("reads the replies on a move off the RSVP page whose read failed, and shows the card", async () => {
+      let failing = true;
+      answer("/rsvps", () =>
+        failing ? new Response("{}", { status: 500 }) : json({ events: [REPLY_EVENT] }),
+      );
+      const { setModule } = renderShell({ module: "guests", sub: "rsvps" });
+      await waitFor(() => expect(readsOf("/settings")).toBe(1));
+      await expect(ensureReplies("wed_1", authFetch)).rejects.toThrow("/rsvps 500");
+      await settle();
+      expect(card()).toBeUndefined();
+      expect(readsOf("/rsvps")).toBe(1);
+      failing = false;
+      setModule("events");
+      await waitFor(() => expect(card()).toContain("1 of 4 replied"));
+      expect(card()).toContain("12 days to go");
+      expect(readsOf("/rsvps")).toBe(2);
+      setModule("checklist");
+      await settle();
+      expect(readsOf("/rsvps")).toBe(2);
+      expect(readsOf("/settings")).toBe(1);
     });
 
     it("leaves the settings to the Profile page when the wedding opens there", async () => {
