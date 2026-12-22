@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { page } from "vitest/browser";
 
-import "../../src/styles/global.css";
+import "../../src/styles/page.css";
 import { LinkMenu, type LinkMenuItem } from "../../src/components/LinkMenu";
 
 const ITEMS: LinkMenuItem[] = [

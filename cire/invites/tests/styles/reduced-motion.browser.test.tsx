@@ -4,7 +4,7 @@ import { render } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 import { commands } from "vitest/browser";
 
-import "../../src/styles/global.css";
+import "../../src/styles/page.css";
 
 const emulate = (options: { reducedMotion?: "reduce" | "no-preference" }) =>
   (commands as unknown as { emulateMedia: (o: typeof options) => Promise<void> }).emulateMedia(

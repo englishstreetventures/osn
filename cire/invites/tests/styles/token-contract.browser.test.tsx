@@ -2,7 +2,7 @@ import Button from "@cire/ui/button";
 import { render } from "@tools/solid-testing";
 import { beforeAll, describe, expect, it } from "vitest";
 
-import "../../src/styles/global.css";
+import "../../src/styles/page.css";
 
 function paint(value: string): string {
   const probe = document.createElement("div");

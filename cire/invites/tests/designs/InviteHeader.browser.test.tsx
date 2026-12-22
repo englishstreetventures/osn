@@ -3,7 +3,7 @@ import type { Component } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { commands, page } from "vitest/browser";
 
-import "../../src/styles/global.css";
+import "../../src/styles/page.css";
 import { ConsentBanner } from "../../src/components/consent/ConsentBanner";
 import {
   HERO_FALLBACK_TITLE,

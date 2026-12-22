@@ -3,11 +3,11 @@ import { resolve } from "node:path";
 
 import type { Page, Route } from "@playwright/test";
 
-import { CIRE_HOUSEHOLD, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
+import { CIRE_ORGANISER, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
 import { expect, test } from "../support/fixtures";
 
 const SHOTS = resolve(SCREENSHOT_DIR, "cire-invite-first-paint");
-const INVITE = `${ORIGINS.cireInvites}/cire/invite?slug=${CIRE_HOUSEHOLD.slug}`;
+const INVITE = `${ORIGINS.cireInvites}/cire/invite?slug=${CIRE_ORGANISER.envelope.noneSlug}`;
 const HERO = "section[data-edge-hero]";
 
 function sheetsIn(html: string): string[] {
@@ -49,15 +49,24 @@ test("cire-invite-first-paint", async ({ page, flow }) => {
     release = done;
   });
   let held = 0;
-  const sheetPath = new URL(sheets[0] ?? "", ORIGINS.cireInvites).pathname;
+  const sheet = new URL(sheets[0] ?? "", ORIGINS.cireInvites).href;
   await page.route(
-    (url) => url.origin === new URL(ORIGINS.cireInvites).origin && url.pathname === sheetPath,
+    (url) => url.href === sheet,
     async (route: Route) => {
       held += 1;
       await released;
       await route.continue();
     },
   );
+
+  await page.addInitScript(() => {
+    const paints: PerformanceEntry[] = [];
+    new PerformanceObserver((list) => paints.push(...list.getEntries())).observe({
+      type: "paint",
+      buffered: true,
+    });
+    performance.getEntriesByName = (name) => paints.filter((entry) => entry.name === name);
+  });
 
   await flow.step("open the invitation with its page stylesheet held back", async () => {
     await page.goto(INVITE, { waitUntil: "commit" });

@@ -182,7 +182,7 @@ interface Settle {
  * changes nothing a guest can act on:
  *
  * - The new panel slides the last 1.5rem in from its own side as it fades in
- *   (`animate-panel-from-*` in `global.css`). A CSS animation restarts each
+ *   (`animate-panel-from-*`; its keyframes are in `page.css`). A CSS animation restarts each
  *   time its element goes from `display: none` to shown, so no script times
  *   it. The panel the sheet opens on gets no class until the first switch, or
  *   it would play on top of the sheet's own entry.

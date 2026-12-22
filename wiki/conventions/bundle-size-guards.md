@@ -1,6 +1,6 @@
 ---
 title: Guards with a threshold
-description: The two rules any committed threshold obeys, and the guards that hold them — scripts/guard-bundle-size.sh, which warns when an Astro app's deployed bundle passes its budget and refuses a source map in its public output, the src/pages test-route check beside it, scripts/guard-d1-migration-cost.ts over what a from-zero D1 rebuild spends against the free-tier ceiling, and scripts/guard-lint-warnings.sh over how many warning-severity oxlint diagnostics the whole monorepo may carry
+description: The two rules any committed threshold obeys, and the guards that hold them — scripts/guard-bundle-size.sh, which warns when an Astro app's deployed bundle passes its budget and refuses a source map in its public output, scripts/guard-first-load.ts, which fails when a wedding invite downloads too much before it paints or can be used, the src/pages test-route check beside it, scripts/guard-d1-migration-cost.ts over what a from-zero D1 rebuild spends against the free-tier ceiling, and scripts/guard-lint-warnings.sh over how many warning-severity oxlint diagnostics the whole monorepo may carry
 tags: [convention, build, astro, performance, ops, d1, lint]
 related:
   - "[[cire-development]]"
@@ -9,7 +9,7 @@ related:
   - "[[review-findings]]"
   - "[[free-tier-limits]]"
   - "[[dev-environment]]"
-last-reviewed: 2026-12-21
+last-reviewed: 2026-12-22
 ---
 
 # Guards with a threshold
@@ -22,6 +22,10 @@ happen in any of the repo's six Astro apps, and both are checked on every one
 of them.
 
 Two separate scripts, because the two mistakes are different shapes.
+
+Neither says what a visitor downloads. `scripts/guard-first-load.ts` does, page
+by page, and a wedding invite over its limits fails CI: see
+[[#`scripts/guard-first-load.ts` — what a page downloads first]].
 
 A third guard on this page measures nothing to do with bundles. `scripts/guard-d1-migration-cost.ts`
 gates what a from-zero D1 rebuild spends against a free-tier quota, and it is
@@ -167,8 +171,8 @@ touching a threshold. In short:
   It never sizes `dist/client`, the scripts a guest's browser downloads.
   Lazy-loading an island or splitting a client chunk leaves this number where
   it was, except for what the change also takes out of the server build, so a
-  client-side saving is not room under this budget. Measure it from
-  `dist/client/_astro` and report it as that.
+  client-side saving is not room under this budget. What a guest downloads is
+  the first-load guard's to measure.
 - **`static`** — `cire/host`, `cire/landing`, `cire/vendor`, `musubi/landing`,
   `pulse/landing`. All five are `output: "static"`: no server code, no
   `dist/server`, no `dist/client` split — each deploys `dist` wholesale as static
@@ -188,10 +192,8 @@ touching a threshold. In short:
 > see bytes that never land in the directory it reads. Measured on
 > musubi/landing: 5 inline style blocks + 4 inline script blocks in
 > `dist/index.html` alone, about 3116 bytes gzip-equivalent — real budget the
-> guard cannot see. There are two ways to close this (parse the HTML too, or
-> force `inlineStylesheets: "never"` so everything lands in `dist/_astro`
-> where the guard already looks); this is a product decision, not something
-> fixed in this script.
+> guard cannot see. The first-load guard counts them, as the `inline` part of
+> each page's figure; this script's total still leaves them out.
 >
 > *Unverified — no command on record. Written into this page 2026-09-07;
 > recount the inline `<style>`/`<script>` blocks in
@@ -236,7 +238,7 @@ the guard's warning regardless of how large or small the app's own baseline is:
 
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
-| cire/invites | worker | 245976 B | 246000 B *(raised for Solid 2, then for guest email, the shared dialogs, the RSVP form's questions, the link-preview tags, `@shared/temporal/now` and `@cire/ui`'s toggle Button — see below)* |
+| cire/invites | worker | 260820 B | 260900 B *(raised for Solid 2, then for guest email, the shared dialogs, the RSVP form's questions, the link-preview tags, `@shared/temporal/now`, `@cire/ui`'s toggle Button, the session probing in `@shared/rp-auth` and the invite's inlined first-paint CSS — see below)* |
 | cire/host | static | 627558 B | 627558 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK and with Kobalte gone, then 73 B for `@shared/temporal/now`, then raised for chairs on the seating chart, the handle field's "@", the seating floor view, arranging the room, its review round and seating guests on the floor — see below)* |
 | cire/vendor | static | 192118 B | 192118 B *(raised for Solid 2, then two shared fixes, then for the menus on UI SDK, then lowered with Kobalte gone, then raised for `@shared/temporal/now` and `@cire/ui`'s toggle Button — see below)* |
 | cire/landing | static | 74047 B | 74047 B *(raised for Solid 2, the shared dialogs and `@cire/ui`'s toggle Button — see below)* |
@@ -1272,6 +1274,110 @@ cire/vendor build` on `feat/cire-vendor-billing-screen` at `1c37f227e`, reading
 the total the guard prints; the base figure is the same build with
 `cire/vendor/src` taken from `623e1a812`; chunk sizes are `gzip -9` of each
 file in `dist/_astro`.*
+
+### `cire/invites` went up for the invite's first paint
+
+Each design pack's critical CSS is a string in its Worker code, written into
+the HTML of every invite. Two packs hold about 21.7 KB of CSS each, and the
+Worker total grows from 246359 to 260820 bytes. No guest downloads the Worker;
+what a guest does download is the next section's.
+
+*Measured 2026-12-22 — `bun run --cwd cire/invites build` on main at 8c158cfbc
+and on the branch, in one worktree: the guard's own `dist/server gzip total`
+line*
+
+## `scripts/guard-first-load.ts` — what a page downloads first
+
+```
+bun run scripts/guard-first-load.ts <package-dir>   # one app, already built
+bun run scripts/guard-first-load.ts --all           # every app, what ci.yml calls
+```
+
+It opens each page an app built and adds up what a browser fetches before the
+page can be used. Two sizes, in gzip bytes at level 6:
+
+- **First load**: the JS and CSS the page starts with, plus its inline scripts
+  and styles. The guard takes the page's own islands, scripts and stylesheets
+  as roots and follows static imports through the client manifest
+  (`.vite/manifest.json`). An island counts whenever it hydrates. Chunks behind
+  a dynamic `import()` are lazy: each is named with its size and not added.
+- **First paint**: the HTML with its inline CSS, plus any stylesheet linked in
+  `<head>`, since that one blocks painting.
+
+### The limits
+
+`scripts/first-load-budgets.txt` holds them, and only this guard reads it. The
+most specific row wins, and only that row applies.
+
+| Page | Size | Limit | Over it |
+|---|---|---:|---|
+| cire/invites, basic invite | first load | 150000 B | fails CI |
+| cire/invites, basic invite | first paint | 14000 B | fails CI |
+| cire/invites, premium invite | first load | 285000 B | fails CI |
+| every other page of every app | first load | 150000 B | `::warning::` naming the page and its size |
+
+The basic invite's two are the owner's (englishstreetventures/osn#2786), so a
+page over one gets smaller; the row never goes up. A new connection's first
+round trip carries about 14 KB, which is why the first screen has to fit in it.
+
+A **premium invite** is one whose wedding has an envelope. Its opening plays the
+3D scene before the page can be used, so the guard adds that chunk though the
+page imports it lazily. The limit is the measured size plus about 9.5 KB.
+
+| Page | First load | First paint |
+|---|---:|---:|
+| basic invite, classic / gala | 125870 / 126067 B | 13326 / 13470 B |
+| premium invite, classic / gala | 275278 / 275470 B | 14390 / 14533 B |
+
+*Measured 2026-12-22 — `bun run --cwd cire/invites build`, then `bun run
+scripts/guard-first-load.ts cire/invites`*
+
+cire/host's `/` is the one page of the other apps over 150 KB, at 353084 bytes.
+
+*Measured 2026-12-22 — `bun run scripts/guard-first-load.ts --all` on builds of
+main at 8c158cfbc*
+
+### How an invite is measured
+
+An invite has no HTML file: the Worker renders it per request. The guard
+imports the built Worker (`dist/server/entry.mjs`), answers its one API call
+from a fixture in the script, and reads the page that comes back. No port, no
+network and no clock, so one build always gives one number; the guard renders
+twice and fails if the bytes differ. It finds the design packs in the manifest
+(`src/<dir>/<pack>/InviteHeader.tsx`) and prints a line for each.
+
+It also fails when the measurement would be false or the page would look broken:
+a pack whose critical CSS is missing or whose stylesheet is not under its hero
+([[cire-invite-designs#First paint]]), an API call the fixture does not answer,
+a page that shows the built-in defaults instead of the fixture, a file the
+manifest does not hold, or a missing build.
+
+### What it does not hold
+
+- **A long story.** The fixture is the seeded wedding, with a story of about 230
+  characters. The API allows 4000, and the story is in the HTML twice: as text
+  and as its island's props. An invite passes 14000 bytes once its story is
+  longer than about 1300 characters in gala, or 1550 in classic. Such a page
+  works as any other; its first screen may take a second round trip.
+- **Idle prefetches.** Once an invite is idle it fetches `EventSheet`,
+  `EventCard` and its pack's `UnlockReveal.motion`, about 33 KB, so the unlock
+  does not wait on them. They come after the page can be used, so they are on
+  the lazy list and not in the first load.
+- **How it paints.** The guard reads bytes. The `cire-invite-first-paint` flow
+  holds the stylesheet back and checks what is on screen, on the dev server; no
+  recurring check opens the built page in a browser.
+
+*Measured 2026-12-22 — the built Worker rendered in-process with English prose
+of rising length as the story, gzip level 6. The idle figure is what the three
+chunks add to the JS closure on main at 8c158cfbc.*
+
+### Where it runs
+
+In `ci.yml`'s `build-test` job, right after the size guard, on the `dist/` the
+Build step made. It is not part of an app's `build` script and no deploy runs
+it: it gates a pull request, and a deploy builds the commit that passed.
+`scripts/tests/guard-first-load.cli.test.ts` breaks a fixture build each way the
+guard can miss and holds the CI step.
 
 ## `scripts/check-astro-test-routes.ts` — the `src/pages` check
 

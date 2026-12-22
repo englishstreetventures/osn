@@ -3,7 +3,7 @@ import { cleanup, render, within } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import "../../../src/styles/global.css";
+import "../../../src/styles/page.css";
 import { ConsentBanner } from "../../../src/components/consent/ConsentBanner";
 import { readConsentFromDocument } from "../../../src/lib/consent/cookie";
 import { resetConsentForTest } from "../../test-support/consent";

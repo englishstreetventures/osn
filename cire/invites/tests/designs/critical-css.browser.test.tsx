@@ -47,6 +47,10 @@ const PLAIN: InviteCustomisation = {
 const SHAPES: readonly (readonly [string, InviteCustomisation])[] = [
   ["a title and nothing else", PLAIN],
   [
+    "a subtitle and no title of its own",
+    { ...PLAIN, hero: { title: null, subtitle: "25 November 2026", imageUrl: null } },
+  ],
+  [
     "a cropped photo, a title panel, a subtitle and a story",
     {
       ...PLAIN,
@@ -59,6 +63,18 @@ const SHAPES: readonly (readonly [string, InviteCustomisation])[] = [
       },
       story: STORY,
       heroDisplay: { blur: 5, titleBackdrop: { opacity: 22, blur: 6 } },
+    },
+  ],
+  [
+    "a photo cropped for phones alone",
+    {
+      ...PLAIN,
+      hero: {
+        title: "Ada & Kit",
+        subtitle: null,
+        imageUrl: PHOTO,
+        imageCropMobile: { x: 0.22, y: 0, w: 0.56, h: 1 },
+      },
     },
   ],
   [

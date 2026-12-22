@@ -1,7 +1,7 @@
 import { cleanup, render } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
 
-import "../../src/styles/global.css";
+import "../../src/styles/page.css";
 import documentSource from "../../src/components/gift-registry/GiftRegistryDocument.astro?raw";
 
 afterEach(cleanup);
