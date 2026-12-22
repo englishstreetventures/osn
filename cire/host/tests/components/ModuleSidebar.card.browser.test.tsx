@@ -257,7 +257,7 @@ function ringInside(el: HTMLElement) {
   }
 }
 
-const measured: Record<string, unknown> = {};
+const figures: Record<string, unknown> = {};
 const round = (n: number) => Math.round(n * 10) / 10;
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -318,7 +318,7 @@ afterEach(async () => {
 afterAll(async () => {
   await commands.writeFile(
     ".vitest/rail-card/measurements.json",
-    `${JSON.stringify(measured, null, 2)}\n`,
+    `${JSON.stringify(figures, null, 2)}\n`,
   );
 });
 
@@ -621,7 +621,7 @@ describe("the rail's wedding card", () => {
           const over = box(await panelBeside(card()!));
           const tabs = box(screen.getByRole("tablist"));
           const at = box(card()!);
-          measured[`${state} ${w}x${h} ${kind}`] = {
+          figures[`${state} ${w}x${h} ${kind}`] = {
             card: [round(at.top), round(at.bottom)],
             tabs: [round(tabs.top), round(tabs.bottom)],
             tip: [round(over.left), round(over.top), round(over.right), round(over.bottom)],
@@ -810,7 +810,7 @@ describe("the rail's wedding card", () => {
       await still();
       expect(ground()).not.toBe(rest);
       const icon = ratio(link.querySelector("svg")!);
-      measured[`hovered set-a-month icon, ${theme}`] = round(icon);
+      figures[`hovered set-a-month icon, ${theme}`] = round(icon);
       expect(icon).toBeGreaterThanOrEqual(WCAG_UI_MIN);
       await pictureViewport(`${PICTURES}/rail-set-a-month-collapsed-hovered-1280-${theme}.png`);
     });
@@ -834,7 +834,7 @@ describe("the rail's wedding card", () => {
         const { outlineWidth, outlineColor } = getComputedStyle(block);
         expect(parseFloat(outlineWidth)).toBeGreaterThanOrEqual(2);
         const ring = ratio(block, outlineColor);
-        measured[`focus ring, ${state}, ${look}`] = round(ring);
+        figures[`focus ring, ${state}, ${look}`] = round(ring);
         expect(ring).toBeGreaterThanOrEqual(WCAG_UI_MIN);
         await panelBeside(card()!);
         await pictureViewport(`${PICTURES}/rail-event-${state}-focused-1280-${look}.png`);
