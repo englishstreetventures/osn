@@ -174,6 +174,16 @@ touching a threshold. In short:
   it was, except for what the change also takes out of the server build, so a
   client-side saving is not room under this budget. What a guest downloads is
   the first-load guard's to measure.
+
+  A row with a fourth field, the **per-frame limit**, has the Worker counted in
+  parts. A frame is a `src/frames/<id>/` with a `Document.astro`; its chunks are
+  the ones whose source map names files of that frame and of no other. Each
+  frame is held to the per-frame limit, and the rest to the threshold plus 300 B
+  a frame (`FRAME_SHARED_BYTES`), so a new frame edits no number. Over either is
+  a warning. A frame with no chunk holding its own `Document.astro` is a failure:
+  the build has folded it into shared code, so every request would run it. The
+  3 MiB check still counts the whole upload, and a last line says how much of it
+  is left.
 - **`static`** — `cire/host`, `cire/landing`, `cire/vendor`, `musubi/landing`,
   `pulse/landing`. All five are `output: "static"`: no server code, no
   `dist/server`, no `dist/client` split — each deploys `dist` wholesale as static
@@ -239,7 +249,7 @@ the guard's warning regardless of how large or small the app's own baseline is:
 
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
-| cire/invites | worker | 260969 B | 261000 B *(raised for Solid 2, then for guest email, the shared dialogs, the RSVP form's questions, the link-preview tags, `@shared/temporal/now`, `@cire/ui`'s toggle Button, the session probing in `@shared/rp-auth` and the invite's inlined first-paint CSS — see below)* |
+| cire/invites | worker | shared 238013 B; largest frame 14465 B | shared 237613 B plus 300 B a frame; one frame 15900 B *(see [[#`cire/invites` is counted by frame]])* |
 | cire/host | static | 669994 B | 669994 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK and with Kobalte gone, then 73 B for `@shared/temporal/now`, then raised for chairs on the seating chart, the handle field's "@", the seating floor view, arranging the room, its review round, seating guests on the floor, the brand's marks, vendor availability, co-host mentions in task notes, printing and downloading the run sheet, quotes in the wedding's own currency, and a gift's name offered from its link — see below, and the budgets file for what came between)* |
 | cire/vendor | static | 218822 B | 218822 B *(raised for Solid 2, then two shared fixes, then for the menus on UI SDK, then lowered with Kobalte gone, then raised for `@shared/temporal/now`, `@cire/ui`'s toggle Button, the brand's marks, vendor availability and quotes in the wedding's own currency — see below, and the budgets file for what came between)* |
 | cire/landing | static | 75016 B | 75016 B *(raised for Solid 2, the shared dialogs, `@cire/ui`'s toggle Button, the shared field and button classes and the brand's marks — see below)* |
@@ -1350,6 +1360,33 @@ what a guest does download is the next section's.
 and on the branch, in one worktree: the guard's own `dist/server gzip total`
 line*
 
+### `cire/invites` is counted by frame
+
+The Worker loads a frame's code when a page asks for it, each frame in chunks of
+its own, and the row holds the shared code and one frame apart. One line over
+the whole Worker would have to rise with every new frame, and could not then
+tell a frame from a library that slipped in.
+
+| Part | Gzip |
+|---|---:|
+| shared by every frame | 238013 B |
+| atelier | 14465 B |
+| gala | 13988 B |
+| classic | 13792 B |
+| the whole Worker, 50 files | 280258 B |
+| its source maps | 1097827 B |
+
+The shared line is that reading, less 300 B a frame, plus 500 B; the frame line
+is the largest frame plus 10%, rounded down to 100 B. A copy of classic added as
+a fourth frame put 297 B into the shared code. A frame uploads about 35 KB with
+its maps, and 1767643 B of the 3 MiB is left.
+
+The total is 6051 B over the 274207 B that `main` measured the same day: chunks
+compress apart, and each names the shared chunks it imports.
+
+*Measured 2026-12-23 — `bun run --cwd cire/invites build` on main at b4c488a19 and
+on the branch, in one worktree: the guard's own lines*
+
 ### The three landing sites set to what main builds
 
 No library is in this growth. cire/landing's demo form draws `@shared/ui`'s
@@ -1413,17 +1450,17 @@ A **premium invite** is one whose wedding has an envelope. Its opening plays the
 3D scene before the page can be used, so the guard adds that chunk though the
 page imports it lazily. Its first-load limit is the measured size plus about
 9.5 KB. That room is under half of what an animation library adds, and it is the
-row that catches one: the basic limit has about 23.9 KB of room. Raise it only
+row that catches one: the basic limit has about 24.3 KB of room. Raise it only
 for a change to the envelope or the invite that was measured. Its first paint is
 over 14 KB, because the envelope's inline style and script add about 1.1 KB, and
 its row is the measured size rounded up.
 
 | Page | First load | First paint |
 |---|---:|---:|
-| basic invite, classic / gala | 125870 / 126067 B | 13422 / 13567 B |
-| premium invite, classic / gala | 275278 / 275470 B | 14485 / 14628 B |
+| basic invite, classic / gala / atelier | 124641 / 124973 / 125652 B | 13413 / 13559 / 13800 B |
+| premium invite, classic / gala / atelier | 274048 / 274376 / 275070 B | 14477 / 14620 / 14865 B |
 
-*Measured 2026-12-22 — `bun run --cwd cire/invites build`, then `bun run
+*Measured 2026-12-23 — `bun run --cwd cire/invites build`, then `bun run
 scripts/guard-first-load.ts cire/invites`*
 
 cire/host's `/` is the one page of the other apps over 150 KB, at 358896 bytes.
@@ -1439,13 +1476,17 @@ fixture in the script, and reads the page that comes back. No port, no network
 and no clock, so one build always gives one number: the guard renders three
 times, drops the first, and fails if the other two differ. It finds the design
 packs in the manifest (`src/<dir>/<pack>/InviteHeader.tsx`) and prints a line
-for each.
+for each. It renders the gift list once for each pack, and once with the invite
+read failing, where the page falls back to classic.
 
 It also fails when the measurement would be false or the page would look broken:
 a pack whose critical CSS is not in its head, whose stylesheet is not right
 under its hero with a script that waits for it, or which has no inline picture
 ahead of that stylesheet for Safari to paint with
-([[cire-invite-designs#First paint]]), an inline style that imports another
+([[cire-invite-designs#First paint]]), an invite that can load a file from
+another pack's folder, now or behind an `import()`, a page whose stylesheet
+holds another pack's `[data-unlock-pack]` rules or lacks its own
+([[cire-invite-designs#One frame's files]]), an inline style that imports another
 sheet, an API call the fixture does not answer, a page that shows the built-in
 defaults instead of the fixture, a file the manifest does not hold, or a missing
 build.
@@ -1482,7 +1523,11 @@ In `ci.yml`'s `build-test` job, right after the size guard, on the `dist/` the
 Build step made. It is not part of an app's `build` script and no deploy runs
 it: it gates a pull request, and a deploy builds the commit that passed.
 `scripts/tests/guard-first-load.cli.test.ts` breaks a fixture build each way the
-guard can miss and holds the CI step.
+guard can miss and holds the CI step; `guard-first-load-frames.cli.test.ts`
+beside it plants one pack's files in another's page. That check goes by the
+manifest's keys, which name entries and lazy chunks, not a module folded into
+one: `cire/invites/tests/frames/frame-imports.node.test.ts` holds those, from the
+source.
 
 ## `scripts/check-astro-test-routes.ts` — the `src/pages` check
 

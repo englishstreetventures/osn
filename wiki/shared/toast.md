@@ -13,7 +13,7 @@ related:
   - "[[cire-upgrades]]"
   - "[[cire-checklist-tasks]]"
   - "[[cire-budget]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-23
 ---
 # Toasts — `@shared/toast` and the `--toast-*` contract
 
@@ -166,7 +166,7 @@ its vocabulary onto them once:
 `--toast-*` with a neutral fallback, so the package compiles no utilities and a
 consumer needs no Tailwind config for it — one line,
 `@import "@shared/toast/toast.css";`, in its global CSS (the guest site's is in
-`page.css`, which loads after the first paint), plus the mapping.
+`styles/page.css`, which each frame's sheet holds and loads after the first paint), plus the mapping.
 Utilities would instead put the package's classes inside every consumer's
 content scan, across two token vocabularies; that is the problem the `ui-*`
 contract solves for the shared packages that do spell them, and
