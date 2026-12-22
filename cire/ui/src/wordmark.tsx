@@ -2,7 +2,7 @@ import lockup from "./brand/lockup.svg?raw";
 import monogram from "./brand/monogram.svg?raw";
 
 const BOX =
-  "base:-ml-1 base:flex base:shrink-0 base:items-center base:gap-2 base:rounded-ui-sm " +
+  "base:-ml-1 base:flex base:shrink-0 base:items-center base:gap-1.25 base:rounded-ui-sm " +
   "base:px-1.5 base:py-0.5";
 
 const CONTROL =
@@ -13,7 +13,7 @@ const CONTROL =
 
 const MARK = "base:text-ui-ink base:shrink-0 base:*:w-auto base:*:overflow-visible";
 
-function Glyphs() {
+function Marks() {
   return (
     <>
       <span aria-hidden="true" class={`${MARK} base:*:h-10`} innerHTML={monogram} />
@@ -37,7 +37,7 @@ export default function Wordmark(props: { label: WordmarkLabel; onClick: () => v
       onClick={() => props.onClick()}
       class={`${BOX} ${CONTROL}`}
     >
-      <Glyphs />
+      <Marks />
     </button>
   );
 }
@@ -45,7 +45,7 @@ export default function Wordmark(props: { label: WordmarkLabel; onClick: () => v
 export function WordmarkPlaceholder() {
   return (
     <span aria-hidden="true" class={BOX}>
-      <Glyphs />
+      <Marks />
     </span>
   );
 }

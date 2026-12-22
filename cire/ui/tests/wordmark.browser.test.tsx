@@ -122,7 +122,7 @@ describe("Wordmark", () => {
     }
     expect(mark.width).toBeCloseTo(40 * ratioOf(monogram), 1);
     expect(words.width).toBeCloseTo(24 * ratioOf(lockup), 1);
-    expect(words.left - mark.right).toBeCloseTo(8, 1);
+    expect(words.left - mark.right).toBeCloseTo(5, 1);
     expect(words.top + words.height / 2).toBeCloseTo(mark.top + mark.height / 2, 1);
   });
 
@@ -136,7 +136,7 @@ describe("Wordmark", () => {
     expect(renderBar("dark", WIDE).lockup.checkVisibility()).toBe(true);
   });
 
-  it("keeps its ring inside the 56px bar, which sits at the top of the screen", async () => {
+  it("is 44px high and keeps its ring inside the 56px bar, which sits at the top of the screen", async () => {
     const { button } = renderBar("dark", NARROW);
     await userEvent.tab();
     const row = button.parentElement!.getBoundingClientRect();
@@ -144,6 +144,7 @@ describe("Wordmark", () => {
     const style = getComputedStyle(button);
     const reach = parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth);
     expect(row.height).toBe(56);
+    expect(box.height).toBe(44);
     expect(box.top - reach).toBeGreaterThanOrEqual(row.top);
     expect(box.bottom + reach).toBeLessThanOrEqual(row.bottom);
   });

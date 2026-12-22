@@ -69,13 +69,13 @@ describe("WordmarkPlaceholder", () => {
     expect(copy.querySelector("button, a, [tabindex], [role]")).toBeNull();
   });
 
-  it("draws the button's box and glyphs, so the swap moves nothing", () => {
+  it("draws the button's box and marks, so the swap moves nothing", () => {
     const copy = renderPlaceholder();
     const copyBox = classesOf(copy);
-    const copyGlyphs = copy.innerHTML;
+    const copyMarks = copy.innerHTML;
     cleanup();
     const button = renderButton();
     expect(copyBox).toEqual(classesOf(button).filter((c) => !BUTTON_ONLY.test(c)));
-    expect(copyGlyphs).toBe(button.innerHTML);
+    expect(copyMarks).toBe(button.innerHTML);
   });
 });

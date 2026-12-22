@@ -2513,15 +2513,16 @@ heights, each label's 4.5:1 on both ramps, the ring and the scrolling strip.
 
 ### cire's `Wordmark` — the way home, and its still copy
 
-Both portals' top bars open with the same mark (`cire/ui/src/wordmark.tsx`):
-the brand's monogram, 40px high, and beside it the "CIRE / WEDDINGS" lettering,
-24px high, both in `--ui-ink`, in a 6px box (`rounded-ui-sm`, `px-1.5 py-0.5`)
-that takes the surface at 60% under the pointer — the nav-row highlight the
-portal menus and the module rail draw. The lettering shows from
-`@2xl/frame` (42rem) up, the width at which both bars go from 56px to 64px, so
-the page that draws a `Wordmark` needs a `@container/frame` round it; below that
-width, or with no such container, the monogram stands alone. The box is 44px
-high, so its focus ring stays inside the 56px bar.
+Both portals' top bars open with the same mark (`cire/ui/src/wordmark.tsx`): the
+brand's monogram, 40px high, and 5px beside it, as the brand sheet spaces them,
+the "CIRE / WEDDINGS" lettering, 24px high, both in `--ui-ink`, in a 6px box
+(`rounded-ui-sm`, `px-1.5 py-0.5`) that takes the surface at 60% under the
+pointer — the nav-row highlight the portal menus and the module rail draw. The
+lettering shows from `@2xl/frame` (42rem) up, the width at which both bars go
+from 56px to 64px, so the page that draws a `Wordmark` needs a
+`@container/frame` round it; below that width, or with no such container, the
+monogram stands alone. The box is 44px high, so its focus ring stays inside the
+56px bar.
 
 It is a button named by `label` alone ("Cire — all weddings", "Cire — your
 listings"), which its type holds to open with "Cire — ", the first word of the
@@ -2537,7 +2538,7 @@ vendor's tabs) 8px along the bar's `gap-2` row, and left only it clears them by
 `WordmarkPlaceholder` is the same box and drawings with no role, no tab stop, no
 hover and `aria-hidden`, for the static bar a portal's `index.astro` paints
 until the island mounts, rendered to HTML with no client directive. The two
-share one box string and one glyphs component, so the swap moves nothing. An SVG
+share one box string and one marks component, so the swap moves nothing. An SVG
 counts as a first contentful paint and never as a largest one, so the island's
 own text is the page's LCP.
 
@@ -2565,9 +2566,9 @@ does this in its own gold ([[cire-landing]]).
 `cire/ui/tests/wordmark.dom.test.tsx` holds the click, the form, the
 placeholder's inertness, the left-only pull and the ring's classes;
 `wordmark.browser.test.tsx` both drawings in `--ui-ink` at 4.5:1 on the bar and
-on the wash in both ramps, their heights and ratios, the breakpoint, the ring
-inside the bar and its gap to the divider, and the copy's drawings landing where
-the button's do.
+on the wash in both ramps, their heights, ratios and spacing, the breakpoint,
+the 44px box, the ring inside the bar and its gap to the divider, and the copy's
+drawings landing where the button's do.
 
 ### cire's `SignInPanel` and `SignInCard` — one sign-in for both portals
 
