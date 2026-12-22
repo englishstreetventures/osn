@@ -1,4 +1,5 @@
 import { contrastRatio, WCAG_TEXT_MIN, WCAG_UI_MIN } from "@cire/theme";
+import { WordmarkPlaceholder } from "@cire/ui/wordmark";
 import { cleanup, render, screen, within } from "@tools/solid-testing";
 import { createSignal, flush } from "solid-js";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -59,7 +60,7 @@ function renderPage(guests = 12, tier: Tier = "gold") {
           class="border-border bg-bg/95 sticky top-0 z-30 border-b backdrop-blur-md"
         >
           <div class="page-frame flex h-[calc(var(--chrome-h)-1px)] items-center gap-2">
-            <span class="font-display text-text text-ui-md leading-none font-light">Cire</span>
+            <WordmarkPlaceholder />
           </div>
         </header>
         <main class="page-frame @container/page flex flex-col gap-8 py-8 @2xl/frame:py-10">
