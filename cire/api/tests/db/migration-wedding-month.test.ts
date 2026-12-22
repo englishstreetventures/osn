@@ -6,7 +6,17 @@ import { join } from "node:path";
 import { listMigrations, migrationStatements } from "../../../../scripts/migration-files";
 
 const MIGRATIONS_DIR = join(import.meta.dir, "..", "..", "..", "db", "migrations");
-const MIG = "20261222110412_wedding_month_and_setup.sql";
+const MIG = migrationNamed("wedding_month_and_setup");
+
+function migrationNamed(name: string): string {
+  const found = listMigrations(MIGRATIONS_DIR).filter((file) => file.endsWith(`_${name}.sql`));
+  if (found.length !== 1) {
+    throw new Error(
+      `expected one migration named ${name}, found ${found.length}: ${found.join(", ")}`,
+    );
+  }
+  return found[0]!;
+}
 
 function apply(db: Database, file: string): void {
   for (const statement of migrationStatements(readFileSync(join(MIGRATIONS_DIR, file), "utf8"))) {
@@ -124,7 +134,7 @@ const CASES: ReadonlyArray<{
   { id: "no_such_month", date: "2027-13-01", month: null, due: null },
 ];
 
-describe("migration 20261222110412_wedding_month_and_setup", () => {
+describe("migration wedding_month_and_setup", () => {
   it("gives each wedding its date's month, counts open starter tasks from the anchor, and starts no setup", () => {
     const db = databaseBefore();
     for (const { id, date, starts } of CASES) {

@@ -18,7 +18,7 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[zap]]"
   - "[[arc-token-debugging]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-23
 ---
 
 # Production Deploy Runbook — osn + cire
@@ -1781,7 +1781,7 @@ the portal side has to reach production in a release that does not carry the API
 
 A contract change in which every pairing of old and new Worker, portal and database
 works may ship in one release. The wedding month does
-(`20261222110412_wedding_month_and_setup.sql`): each side reads either shape and sends
+(`20261222215205_wedding_month_and_setup.sql`): each side reads either shape and sends
 both, and two triggers keep the old and new columns in step for a Worker from before
 the migration.
 
