@@ -31,7 +31,7 @@ interface TaskEditorProps {
 /**
  * A task's title and due date, edited under its row. Each is sent only when it
  * changed: a date sent with a new title would stop the task following the
- * wedding date.
+ * wedding's month and events.
  */
 export default function TaskEditor(props: TaskEditorProps) {
   const { authFetch } = useAuth();

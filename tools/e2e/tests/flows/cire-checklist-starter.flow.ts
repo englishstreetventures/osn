@@ -760,7 +760,7 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   );
   flow.check("edit: the new title is sent alone", JSON.stringify({ title: newTitle }), retitled);
   flow.check(
-    "edit: the task still follows the wedding date",
+    "edit: the task's due date still follows the wedding",
     `${newTitle}, ${seededDue}, template`,
     heldBy(takenBack.id),
   );
