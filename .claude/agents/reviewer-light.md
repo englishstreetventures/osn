@@ -1,6 +1,6 @@
 ---
 name: reviewer-light
-description: Reviews a low-complexity branch (light tier, trivial-tests, or docs-only review-docs) through the lenses its brief names and reports findings. Never fixes what it finds. Dispatched by prep-pr on the light tier and on trivial-tests; full-tier reviews go to reviewer.
+description: Reviews a low-complexity branch (light tier, trivial-tests, or docs-only review-docs), or one task of a large phase, through the lenses its brief names and reports findings. Never fixes what it finds. Dispatched by prep-pr on the light tier and on trivial-tests, and per task by the agent running a large phase; full-tier reviews go to reviewer.
 model: sonnet
 effort: high
 tools: Read, Grep, Glob, Bash, Write, Skill, LSP, ToolSearch, mcp__claude-in-chrome__*

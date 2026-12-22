@@ -13,7 +13,7 @@ brief hands you an open pull request to review and fix.
 **Before you design anything, invoke the `design-system` skill and follow it.**
 It names the `DESIGN.md` or wiki page that governs the surface you are changing,
 who chooses when that document and a design skill differ, which skill
-fits the task and which must never touch a surface with a design system, and how
+fits the task and what in it an agent must not follow, and how
 to show the result rendered. If the skill is not available in this session, read
 `.claude/skills/design-system/SKILL.md` and follow it as written.
 

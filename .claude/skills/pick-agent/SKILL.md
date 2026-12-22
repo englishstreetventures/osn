@@ -31,7 +31,7 @@ than assuming either, and name both in your sentence.
 | `design-mechanic` | A small visual change the surface's `DESIGN.md` already settles: a token swap, spacing or a type step on the existing scale, a missing dark-mode value, a variant that already exists. Same `design-system` skill; hands back anything that needs a choice. |
 | `mechanic` | Non-visual work on Sonnet (`high` effort): all `complexity: 1–2` tasks by default (patch and minor dependency sweeps, renames, changesets, known-cause fixes, skill-text, docs or test edits) and `complexity: 3` single-package tasks that follow an existing repository pattern (a route, test, script, or helper mirroring a reference implementation). Hands back novel architecture, unknown causes, auth/security design, or major bumps to `implementer`. |
 | `reviewer` | Full-tier reviews (`complexity > 3`, unrated, or security-sensitive diffs) through one lens — `review-tests`, `review-security` (`xhigh`), `review-performance`, `review-state`, `review-design`, `review-docs`, or a whole branch against its plan. Reports findings; fixes nothing. Reviewing *and fixing* an open pull request is whole-task work: `implementer`, or `designer` when the pull request changes how a screen looks. A design audit is a review: name the `review-design` skill in the brief, with `--full <surface path>` for a whole surface; it finds the surface's `DESIGN.md` through the `design-system` skill's map. `reviewer` has no `WebFetch`, so `web-design-guidelines` is not for it, and fetching its rules another way is not either. |
-| `reviewer-light` | Light-tier combined reviews (`prep-pr` Step 4 when `complexity <= 3` and non-security), `trivial-tests`, and `review-docs` on Sonnet (`high` effort). Same read-only rules and `tools:` as `reviewer`; flags any diff that warrants escalation to `reviewer`. |
+| `reviewer-light` | Light-tier combined reviews (`prep-pr` Step 4 when `complexity <= 3` and non-security), `trivial-tests`, `review-docs`, and the review of one task inside a large phase (`orchestrate` `references/task-by-task.md`), on Sonnet (`high` effort). Same read-only rules and `tools:` as `reviewer`; flags any diff that warrants escalation to `reviewer`. |
 | `explorer` | Read-only orientation. Returns `file:line`, proposes nothing. |
 | `shepherd` | Reading a pull request's red CI and returning the decisive line, or polling it to a terminal state. |
 | `attacker` | Attacking a plan, cold, in a fresh context. |
@@ -73,14 +73,9 @@ Review, plan-attack and whole-task work always go to their definition;
 `general-purpose` is right only for one-off research, a probe of the harness,
 or a skill's own eval run — work no definition describes.
 
-A plugin skill's dispatch template is not a licence either.
-`superpowers:subagent-driven-development` hard-codes `general-purpose` and picks
-a model per task. Send an implementer prompt it would put on its cheapest tier —
-the plan holds the complete code — to `mechanic`, every other implementer prompt
-to `implementer`, and its final whole-branch review to `reviewer`, none with a
-`model`. Its per-task reviews and re-reviews are the one exception: they keep
-the plugin's own `general-purpose` dispatch and model choice, because routing
-each of them to `reviewer` would run every small review at `high`.
+A plugin skill's dispatch template is not a licence either: send its builder
+prompts to `mechanic`, `implementer` or one of the design agents by the rubric
+above, and its reviews to `reviewer-light` or `reviewer`, none with a `model`.
 
 ## A session older than the definition
 
@@ -172,6 +167,7 @@ other dispatch sites are fixed by role and name their definition directly:
 | `orchestrate` Step 5 reading a red check | `shepherd` |
 | `prep-pr` Steps 4 and 6 | `reviewer-light` (light tier, `trivial-tests`, `review-docs`), `reviewer` (full tier) |
 | `review-pr` reviews | `reviewer` |
+| `orchestrate` `references/task-by-task.md` | builders by the rubric above; each task's review `reviewer-light`, or `reviewer` for the areas `stress-plan` Step 0 never skips; the whole-branch review `reviewer` |
 | `stress-plan` Step 2 | `attacker` |
 | `new-feat` Step 2 | the built-in `Plan` agent |
 
