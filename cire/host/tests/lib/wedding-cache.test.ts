@@ -309,6 +309,14 @@ describe("createWeddingCache", () => {
       expect(failed()).toBe(true);
     });
 
+    it("says nothing for a reader that refused after the wedding was left", () => {
+      closeWeddingScope("wed_1");
+      cache.drop("wed_1");
+      cache.refuse("wed_1");
+      openWeddingScope("wed_1");
+      expect(failed()).toBe(false);
+    });
+
     it.each([
       ["an invalidate", () => cache.invalidate("wed_1")],
       ["a dropped wedding", () => cache.drop("wed_1")],

@@ -72,16 +72,18 @@ export function eventsAccessor(weddingId: string): Accessor<EventRow[] | null> {
   return entryFor(weddingId).events;
 }
 
-/** Whether the last read of a wedding's events failed, whichever view made it.
- *  Rows clear it; a read dropped before it failed never sets it. */
+/** Whether the last try to read a wedding's events failed, whichever view made
+ *  it: a read that failed, or {@link noteEventsUnread}. Rows clear it; a read
+ *  dropped before it failed never sets it. */
 export function eventsFailedAccessor(weddingId: string): Accessor<boolean> {
   return entryFor(weddingId).failed;
 }
 
 /** A view that reads something else before the events could not read that, so
- *  the events were never asked for: {@link eventsFailedAccessor} says so. */
+ *  the events were never asked for: {@link eventsFailedAccessor} says so. A
+ *  read of the events already out says for itself how it ends. */
 export function noteEventsUnread(weddingId: string): void {
-  if (isWeddingClosed(weddingId)) return;
+  if (isWeddingClosed(weddingId) || inflight.has(weddingId)) return;
   entryFor(weddingId).setFailed(true);
 }
 

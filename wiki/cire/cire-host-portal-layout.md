@@ -282,7 +282,7 @@ component was previously reading a container it did not live in.
   whichever view made it (`settingsFailedAccessor`, `rsvpsFailedAccessor`,
   `eventsFailedAccessor`), and the shell reads that to know a read is over. An
   editor whose read of the change head fails asks for no events, so it says so
-  itself (`noteEventsUnread`). A value clears the mark, and a read dropped
+  itself (`noteEventsUnread`), unless a read of the events is already out. A value clears the mark, and a read dropped
   before it failed never sets it.
   `cire/host/DESIGN.md` §5 The rail's wedding card holds the look.
 - **Phone bottom bar** (`ModuleSidebar`) — below `@2xl/shell`, Overview, Guests,

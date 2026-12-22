@@ -44,8 +44,9 @@ export interface WeddingCache<T> {
    *  load, and drop any load in flight. */
   invalidate(weddingId: string): void;
   /** A read the caller made on its own was refused or failed: the value it
-   *  had shown stops being shown, as a refused `ensureLoaded` does, and a load
-   *  in flight drops what it fetches. */
+   *  had shown stops being shown and {@link WeddingCache.failed} says so, as
+   *  after a refused `ensureLoaded`, and a load in flight drops what it
+   *  fetches. Mints the entry, unless the wedding is closed. */
   refuse(weddingId: string): void;
   /** Load the value unless a fresh one is cached; one load in flight per
    *  wedding. Resolves `true` once it is cached, `false` when the load was
@@ -172,6 +173,7 @@ export function createWeddingCache<T>(options: { maxAgeMs: number }): WeddingCac
       bump(weddingId);
     },
     refuse(weddingId) {
+      if (isWeddingClosed(weddingId)) return;
       const entry = entryFor(weddingId);
       entry.setValue(null);
       entry.setFailed(true);

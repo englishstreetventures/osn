@@ -9,8 +9,14 @@ import {
   eventsFailedAccessor,
   hasCachedEvents,
   invalidateEvents,
+  noteEventsUnread,
   setCachedEvents,
 } from "../../src/lib/events-store";
+import {
+  __resetWeddingScope,
+  closeWeddingScope,
+  openWeddingScope,
+} from "../../src/lib/wedding-scope";
 
 const ROW = { id: "evt_1", name: "Reception" } as unknown as EventRow;
 
@@ -188,5 +194,38 @@ describe("eventsFailedAccessor", () => {
     await expect(refusedRead()).rejects.toThrow("500");
     dropEvents("wed_1");
     expect(held()).toBe(false);
+  });
+});
+
+describe("noteEventsUnread", () => {
+  afterEach(() => {
+    __resetEventsCache();
+    __resetWeddingScope();
+  });
+
+  it("marks a wedding whose events were never asked for", () => {
+    noteEventsUnread("wed_1");
+    expect(eventsFailedAccessor("wed_1")()).toBe(true);
+  });
+
+  it("leaves a read already out to set the mark itself", async () => {
+    let fail!: (err: Error) => void;
+    const read = new Promise<EventRow[]>((_resolve, reject) => {
+      fail = reject;
+    });
+    const loading = ensureEventsLoaded("wed_1", () => read);
+    noteEventsUnread("wed_1");
+    expect(eventsFailedAccessor("wed_1")()).toBe(false);
+    fail(new Error("500"));
+    await expect(loading).rejects.toThrow("500");
+    expect(eventsFailedAccessor("wed_1")()).toBe(true);
+  });
+
+  it("says nothing of a wedding that was left, so its next opening starts unmarked", () => {
+    closeWeddingScope("wed_1");
+    dropEvents("wed_1");
+    noteEventsUnread("wed_1");
+    openWeddingScope("wed_1");
+    expect(eventsFailedAccessor("wed_1")()).toBe(false);
   });
 });
