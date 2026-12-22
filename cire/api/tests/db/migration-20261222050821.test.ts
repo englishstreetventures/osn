@@ -3,6 +3,8 @@ import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { weddings } from "@cire/db";
+
 import { listMigrations, migrationStatements } from "../../../../scripts/migration-files";
 
 const MIGRATIONS_DIR = join(import.meta.dir, "..", "..", "..", "db", "migrations");
@@ -88,6 +90,13 @@ const CASES: ReadonlyArray<{
     id: "engagement_alone",
     date: "2027-06-20",
     starts: ["2026-09-12T18:00:00+10:00"],
+    month: "2027-06",
+    due: "2027-06-01",
+  },
+  {
+    id: "event_on_the_first",
+    date: "2027-06-20",
+    starts: ["2027-06-01T10:00", "2027-06-20T10:00"],
     month: "2027-06",
     due: "2027-06-01",
   },
@@ -194,7 +203,7 @@ describe("migration 20261222050821_wedding_month_and_setup", () => {
     expect(() =>
       db.exec("UPDATE weddings SET onboarding_completed_at = 1 WHERE id = 'wed'"),
     ).toThrow("weddings_onboarding_completed_ck");
-    for (const step of ["partner", "month", "size", "plan"]) {
+    for (const step of weddings.onboardingStep.enumValues) {
       newWedding(`new_${step}`, "onboarding_step", `'${step}'`);
       db.exec(`UPDATE weddings SET onboarding_step = '${step}' WHERE id = 'wed'`);
     }
@@ -209,6 +218,16 @@ describe("migration 20261222050821_wedding_month_and_setup", () => {
     expect(dayOf(db, "wed")).toEqual({ date: "2027-09-25", month: "2027-09" });
     db.exec("UPDATE weddings SET wedding_date = NULL WHERE id = 'wed'");
     expect(dayOf(db, "wed")).toEqual({ date: null, month: null });
+  });
+
+  it("takes a date that is not one without throwing, and leaves the month empty", () => {
+    const db = migratedWedding("2027-06-20");
+    expect(() =>
+      db.exec("UPDATE weddings SET wedding_date = 'soon' WHERE id = 'wed'"),
+    ).not.toThrow();
+    expect(db.query("SELECT wedding_month FROM weddings WHERE id = 'wed'").get()).toEqual({
+      wedding_month: null,
+    });
   });
 
   it("carries a month into the date as its 1st, and keeps the exact day when the month is saved again", () => {

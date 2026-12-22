@@ -1,3 +1,13 @@
+-- The month a wedding is in, in place of its date, and how far its couple is
+-- through setup. Each month comes from the date, and stays empty where the date
+-- is not one. Open starter tasks are re-dated once, from the wedding's first
+-- event in or after its month, or else from the month's 1st.
+--
+-- Every new column is nullable and wedding_date stays, kept in step by the two
+-- triggers at the end, so a Worker before this file reads and writes as it did.
+--
+-- The step list is a trigger pair, not a CHECK, so a later file can widen it
+-- without rebuilding weddings.
 ALTER TABLE `weddings` ADD `wedding_month` text CONSTRAINT `weddings_wedding_month_ck` CHECK(wedding_month IS NULL OR wedding_month GLOB '[0-9][0-9][0-9][0-9]-0[1-9]' OR wedding_month GLOB '[0-9][0-9][0-9][0-9]-1[0-2]');
 --> statement-breakpoint
 ALTER TABLE `weddings` ADD `onboarding_step` text;
@@ -27,7 +37,8 @@ BEGIN
 END;
 --> statement-breakpoint
 -- For one release a Worker before this file may still serve, or serve again
--- after a rollback. These two keep the old date and the month in step.
+-- after a rollback. These two keep the old date and the month in step, until
+-- englishstreetventures/osn#2979 drops them with the date.
 CREATE TRIGGER `weddings_date_sets_month` AFTER UPDATE OF `wedding_date` ON `weddings`
 WHEN NEW.`wedding_date` IS NOT OLD.`wedding_date` AND substr(NEW.`wedding_date`, 1, 7) IS NOT NEW.`wedding_month`
 BEGIN
