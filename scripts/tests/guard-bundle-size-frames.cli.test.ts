@@ -39,7 +39,13 @@ const SPLIT: Record<string, Chunk> = {
   "chunks/d.mjs": { bytes: 200, sources: frame("gala", "FaqSection.tsx") },
 };
 
-function build(row: string, chunks: Record<string, Chunk>): { root: string; pkg: string } {
+const FRAMES = ["classic", "gala", "atelier"];
+
+function build(
+  row: string,
+  chunks: Record<string, Chunk>,
+  frames: readonly string[],
+): { root: string; pkg: string } {
   const root = mkdtempSync(join(tmpdir(), "guard-bundle-size-frames-"));
   roots.push(root);
   const pkg = join(root, "fixture-app/pkg");
@@ -49,7 +55,7 @@ function build(row: string, chunks: Record<string, Chunk>): { root: string; pkg:
     writeFileSync(full, text);
   };
   writeFileSync(join(root, "budgets.txt"), `${row}\n`);
-  for (const id of ["classic", "gala", "atelier"]) put(`src/frames/${id}/Document.astro`, "");
+  for (const id of frames) put(`src/frames/${id}/Document.astro`, "");
   put("src/frames/registry.ts", "");
   for (const [name, { bytes, sources, mappings = "AAAA" }] of Object.entries(chunks)) {
     put(`dist/server/${name}`, noise(bytes));
@@ -59,25 +65,33 @@ function build(row: string, chunks: Record<string, Chunk>): { root: string; pkg:
   return { root, pkg };
 }
 
-async function guard(row: string, chunks: Record<string, Chunk> = SPLIT) {
-  const { root, pkg } = build(row, chunks);
-  const proc = Bun.spawn(["/bin/bash", SCRIPT, pkg], {
+async function run(root: string, target: string) {
+  const proc = Bun.spawn(["/bin/bash", SCRIPT, target], {
     stdout: "pipe",
     stderr: "pipe",
-    env: { ...Bun.env, BUNDLE_SIZE_BUDGETS_FILE: join(root, "budgets.txt") },
+    env: {
+      ...Bun.env,
+      BUNDLE_SIZE_BUDGETS_ROOT: root,
+      BUNDLE_SIZE_BUDGETS_FILE: join(root, "budgets.txt"),
+    },
   });
   const [stdout, stderr, exitCode] = await Promise.all([
     new Response(proc.stdout).text(),
     new Response(proc.stderr).text(),
     proc.exited,
   ]);
+  return { out: stdout + stderr, exitCode };
+}
+
+async function guard(row: string, chunks: Record<string, Chunk> = SPLIT, frames = FRAMES) {
+  const { root, pkg } = build(row, chunks, frames);
   const size = (...names: readonly string[]) =>
     names.reduce(
       (total, name) =>
         total + Bun.spawnSync(["gzip", "-nc", join(pkg, "dist/server", name)]).stdout.byteLength,
       0,
     );
-  return { out: stdout + stderr, exitCode, size };
+  return { ...(await run(root, pkg)), root, pkg, size };
 }
 
 test("counts each frame apart, and holds only the rest to the threshold", async () => {
@@ -149,6 +163,32 @@ test.each(REFUSALS)("refuses when %s", async (_name, chunks, reason) => {
   const { out, exitCode } = await guard("fixture-app/pkg worker 99999 99999", chunks);
   expect(out).toMatch(reason);
   expect(exitCode).toBe(1);
+});
+
+test("refuses a per-frame limit where no frame is found to hold to it", async () => {
+  const { out, exitCode } = await guard("fixture-app/pkg worker 99999 99999", SPLIT, []);
+  expect(out).toContain("has a per-frame limit and no src/frames/<id>/Document.astro");
+  expect(exitCode).toBe(1);
+});
+
+test("holds the per-frame limit under --all, the form CI calls", async () => {
+  const { root } = build("fixture-app/pkg worker 99999 99999", withoutAtelier, FRAMES);
+  const { out, exitCode } = await run(root, "--all");
+  expect(out).toMatch(/::error::.*frame atelier has no chunk of its own/);
+  expect(exitCode).toBe(1);
+});
+
+test("allows a frame and the shared code exactly their limits, and not a byte more", async () => {
+  const { root, pkg, size } = await guard("fixture-app/pkg worker 99999 99999");
+  const largest = size("chunks/b.mjs", "chunks/d.mjs");
+  const shared = size("entry.mjs", "chunks/registry.mjs") - 3 * FRAME_SHARED_BYTES;
+  const withLimits = (threshold: number, perFrame: number) => {
+    writeFileSync(join(root, "budgets.txt"), `fixture-app/pkg worker ${threshold} ${perFrame}\n`);
+    return run(root, pkg);
+  };
+  expect((await withLimits(shared, largest)).out).not.toContain("::warning::");
+  expect((await withLimits(shared - 1, largest)).out).toContain("bytes outside its frames");
+  expect((await withLimits(shared, largest - 1)).out).toContain("frame gala gzips to");
 });
 
 test("counts a chunk that two frames share as shared, and names it", async () => {

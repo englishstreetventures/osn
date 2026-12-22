@@ -1,3 +1,4 @@
+import { FRAMES } from "@cire/invite-frames";
 import { cleanup, fireEvent, render } from "@tools/solid-testing";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
@@ -66,7 +67,7 @@ function expectInside(section: HTMLElement) {
   expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
 }
 
-describe.each(["classic", "gala"] as const)(
+describe.each(FRAMES.map(({ id }) => id))(
   "LoginSection (%s) — the plus-one prompt at phone width",
   (frameId) => {
     beforeAll(() => wearFrame(frameId));

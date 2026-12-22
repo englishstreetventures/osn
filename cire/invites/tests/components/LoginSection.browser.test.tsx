@@ -1,3 +1,4 @@
+import { FRAMES } from "@cire/invite-frames";
 import { cleanup, render, within } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -47,7 +48,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe.each(["classic", "gala"] as const)(
+describe.each(FRAMES.map(({ id }) => id))(
   "LoginSection (%s) — the account link at phone width",
   (frameId) => {
     beforeAll(() => wearFrame(frameId));

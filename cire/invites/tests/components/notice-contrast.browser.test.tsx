@@ -3,7 +3,7 @@ import { PALETTE_PRESET_KEYS, SECTION_TONES, sectionToneVars, WCAG_TEXT_MIN } fr
 import legalLayout from "@cire/ui/legal-layout.astro?raw";
 import { Notice, type NoticeTone } from "@shared/ui/ui/notice";
 import { cleanup, render, screen, within } from "@tools/solid-testing";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { EventSheet } from "../../src/components/EventSheet";
@@ -20,8 +20,6 @@ import type { GiftRegistry } from "../../src/lib/gift-registry-read";
 import { wearFrame } from "../test-support/frame-sheet";
 import { LOGIN_PANELS, LoginSection } from "../test-support/login-section";
 import { composite, wordsRatio } from "../test-support/paint";
-
-wearFrame("classic");
 
 const TONES = ["info"] as const satisfies readonly NoticeTone[];
 const GROUNDS = {
@@ -259,6 +257,8 @@ async function renderGiftPage(state: keyof typeof GIFT_STATES, themeVars: Record
 }
 
 describe.each(PALETTE_PRESET_KEYS)("the %s scheme", (palettePreset) => {
+  beforeEach(() => wearFrame("classic"));
+
   const apply = () => applyPaletteToRoot({ palettePreset, headingFont: null, bodyFont: null });
 
   it("holds the closed note's words to 4.5:1 on every ground", () => {

@@ -7,6 +7,7 @@ import {
   HTML,
   line,
   PACK_SHEETS,
+  put,
   removeRoots,
   run,
 } from "./fixtures/first-load-build";
@@ -62,6 +63,30 @@ describe("an invite reaches its own frame's files and no other's", () => {
     expect(exitCode).toBe(1);
     expect(errors.join("\n")).toMatch(/basic-invite \[classic\] can load another frame's .*gala/);
     expect(errors.join("\n")).not.toContain("[gala]");
+  });
+
+  test("refuses another frame's lazy file behind a chunk every page imports", async () => {
+    const manifest = {
+      ...GUEST_MANIFEST,
+      _shared: { ...GUEST_MANIFEST._shared!, dynamicImports: [GALA_LAZY] },
+      [GALA_LAZY]: galaLazy,
+    };
+    const { exitCode, errors } = await errorsOf({ manifest });
+    expect(exitCode).toBe(1);
+    expect(errors.join("\n")).toMatch(/basic-invite \[classic\] can load another frame's .*gala/);
+  });
+});
+
+describe("a page built ahead of any request belongs to no frame", () => {
+  test("refuses a frame's stylesheet on it", async () => {
+    const root = guest();
+    const html = `<html><head>${HTML.sheet.replace("%PACK%", "gala")}</head></html>`;
+    put(root, "guest/dist/client/privacy/index.html", html);
+    const { out, exitCode } = await run(root, "guest");
+    expect(exitCode).toBe(1);
+    expect(out).toMatch(
+      /::error::.*\/privacy\/ links a stylesheet for gala, and belongs to no frame/,
+    );
   });
 });
 
