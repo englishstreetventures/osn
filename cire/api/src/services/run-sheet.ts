@@ -149,8 +149,12 @@ export const runSheetService = {
         viewerHostId,
         items: orderRunSheet(shownEvents, visible),
         people: [
-          ...holders.map((seat) => ({ ...seat, holds: true })),
-          ...onlyMentioned.map((seat) => ({ ...seat, holds: false })),
+          ...holders.map(({ hostId, osnProfileId }) => ({ hostId, osnProfileId, holds: true })),
+          ...onlyMentioned.map(({ hostId, osnProfileId }) => ({
+            hostId,
+            osnProfileId,
+            holds: false,
+          })),
         ],
       };
     }).pipe(
