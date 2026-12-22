@@ -262,6 +262,65 @@ describe("POST /internal/revoke-organiser-sessions", () => {
     );
   });
 
+  it.each([
+    ["the deleted profile first", ["gone", "account"]],
+    ["the account first", ["account", "gone"]],
+  ] as const)(
+    "leaves the same state for the two requests of one deletion, %s",
+    async (_, order) => {
+      const [GONE, OTHER, BYSTANDER] = ["usr_gone", "usr_other", "usr_bystander"] as const;
+      const ADDRESS = "kept@example.test";
+      const db = createDb(":memory:");
+      seedDb(db);
+      for (const [name, osnProfileId, osnAccountId] of [
+        ["Ada", GONE, "acc_target"],
+        ["Bo", OTHER, "acc_target"],
+        ["Cleo", BYSTANDER, "acc_bystander"],
+      ] as const) {
+        const [guest] = db
+          .select({ id: guests.id })
+          .from(guests)
+          .where(eq(guests.firstName, name))
+          .all();
+        insertGuestAccountLink(db, { guestId: guest!.id, osnAccountId, osnProfileId });
+      }
+      const sessions = [
+        await seedOrganiserSession(db, GONE),
+        await seedOrganiserSession(db, OTHER),
+        await seedOrganiserSession(db, BYSTANDER),
+      ];
+      db.run(sql`UPDATE guest_account_links SET account_email = ${ADDRESS}`);
+      const app = createApp(db, { internalRevokeSecret: SECRET });
+      const bodies = {
+        gone: { osnProfileId: GONE, links: "delete", requestId: crypto.randomUUID() },
+        account: {
+          osnProfileId: OTHER,
+          osnAccountId: "acc_target",
+          requestId: crypto.randomUUID(),
+        },
+      };
+
+      for (const which of order) {
+        // oxlint-disable-next-line no-await-in-loop -- the order is the case
+        expect((await post(app, SECRET, bodies[which])).status).toBe(200);
+      }
+
+      const links = db
+        .select({ profile: guestAccountLinks.osnProfileId, email: guestAccountLinks.accountEmail })
+        .from(guestAccountLinks)
+        .all();
+      expect(Object.fromEntries(links.map((link) => [link.profile, link.email]))).toEqual({
+        [OTHER]: null,
+        [BYSTANDER]: ADDRESS,
+      });
+      expect(await Promise.all(sessions.map((session) => isLive(db, session)))).toEqual([
+        false,
+        false,
+        true,
+      ]);
+    },
+  );
+
   describe("a request with an id", () => {
     const REQUEST = "0f0e0d0c-0b0a-4908-8706-050403020100";
     const body = { osnProfileId: "usr_target", requestId: REQUEST };

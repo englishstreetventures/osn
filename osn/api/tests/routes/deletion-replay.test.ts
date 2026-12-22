@@ -826,9 +826,14 @@ describe("a profile deletion", () => {
     };
     return { asked, replay };
   }
-  const ask = (osnProfileId: string, links: "delete" | "keep") => ({
+  const askToDelete = (osnProfileId: string) => ({
     osnProfileId,
-    links,
+    links: "delete",
+    requestId: expect.stringMatching(UUID),
+  });
+  const askForAccount = (osnProfileId: string, osnAccountId: string) => ({
+    osnProfileId,
+    osnAccountId,
     requestId: expect.stringMatching(UUID),
   });
   const expectAsked = (asked: readonly unknown[], expected: readonly unknown[]) => {
@@ -846,12 +851,12 @@ describe("a profile deletion", () => {
     expect(await replay({ dryRun: true })).toMatchObject({ applied: 1 });
     expect(asked).toEqual([]);
     expect(await replay()).toMatchObject({ applied: 1 });
-    expect(asked).toEqual([ask(second.id, "delete")]);
+    expect(asked).toEqual([askToDelete(second.id)]);
     expect(await replay()).toMatchObject({ unchanged: 1 });
     expect(asked).toHaveLength(1);
   });
 
-  it("tells cire to keep the links of each other profile of the account when cire's consent named the deleted one", async () => {
+  it("revokes the whole account at cire for each other profile when cire's consent named the deleted one", async () => {
     const w = await world();
     const second = await w.addProfile("erasertwo");
     const third = await w.addProfile("erasertri");
@@ -864,9 +869,9 @@ describe("a profile deletion", () => {
     expect(await replay()).toMatchObject({ applied: 1 });
 
     expectAsked(asked, [
-      ask(second.id, "delete"),
-      ask(w.eraser.profile.id, "keep"),
-      ask(third.id, "keep"),
+      askToDelete(second.id),
+      askForAccount(w.eraser.profile.id, w.eraser.profile.accountId),
+      askForAccount(third.id, w.eraser.profile.accountId),
     ]);
     expect(r.rows("SELECT id FROM oauth_consents")).toEqual([]);
   });
@@ -883,7 +888,7 @@ describe("a profile deletion", () => {
 
     expect(await replay()).toMatchObject({ applied: 1 });
 
-    expect(asked).toEqual([ask(second.id, "delete")]);
+    expect(asked).toEqual([askToDelete(second.id)]);
     expect(r.rows("SELECT id FROM oauth_consents")).toEqual([{ id: `ocs_${CIRE.clientId}` }]);
   });
 
@@ -929,10 +934,10 @@ describe("a profile deletion", () => {
     expect(await replay()).toMatchObject({ applied: 2 });
 
     expectAsked(asked, [
-      ask(second.id, "delete"),
-      ask(w.eraser.profile.id, "keep"),
-      ask(third.id, "keep"),
-      ask(third.id, "delete"),
+      askToDelete(second.id),
+      askForAccount(w.eraser.profile.id, w.eraser.profile.accountId),
+      askForAccount(third.id, w.eraser.profile.accountId),
+      askToDelete(third.id),
     ]);
   });
 
@@ -955,7 +960,7 @@ describe("a profile deletion", () => {
 
     expect(await replay()).toMatchObject({ applied: 1 });
 
-    expect(asked).toEqual([ask(w.eraser.profile.id, "delete")]);
+    expect(asked).toEqual([askToDelete(w.eraser.profile.id)]);
     expect(
       r.rows(
         "SELECT id, is_default FROM users WHERE account_id = ? ORDER BY created_at",

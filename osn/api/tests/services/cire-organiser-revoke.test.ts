@@ -13,6 +13,7 @@ const CONFIGURED: CireOrganiserRevokeConfig = {
   secret: "r".repeat(32),
   clientId: "cid_cire",
 };
+const ACCOUNT = "acc_person";
 const [GONE, FIRST, SECOND] = ["usr_gone", "usr_first", "usr_second"] as const;
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
@@ -20,7 +21,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-type Written = Parameters<typeof revokeCireSessionsOfProfile>[2];
+type Written = Parameters<typeof revokeCireSessionsOfProfile>[3];
 
 async function tell(written: Written, config: CireOrganiserRevokeConfig = CONFIGURED) {
   const bodies: Record<string, unknown>[] = [];
@@ -36,7 +37,7 @@ async function tell(written: Written, config: CireOrganiserRevokeConfig = CONFIG
     }),
   ]);
   await Effect.runPromise(
-    revokeCireSessionsOfProfile(config, GONE, written, "profile_deleted").pipe(
+    revokeCireSessionsOfProfile(config, ACCOUNT, GONE, written, "profile_deleted").pipe(
       Effect.provide(logs),
     ),
   );
@@ -48,7 +49,7 @@ describe("what cire is told of a deleted profile", () => {
     ["deleted", "delete"],
     ["unknown", "keep"],
   ] as const)(
-    "a profile that is %s has its links to %s, and the account's others keep theirs, when cire's consent named it",
+    "a profile that is %s has its links to %s, and each other one is revoked for the whole account, when cire's consent named it",
     async (outcome, links) => {
       const { bodies, counted } = await tell({
         outcome,
@@ -60,8 +61,8 @@ describe("what cire is told of a deleted profile", () => {
       expect(bodies).toEqual(
         expect.arrayContaining([
           { osnProfileId: GONE, links, requestId: expect.stringMatching(UUID) },
-          { osnProfileId: FIRST, links: "keep", requestId: expect.stringMatching(UUID) },
-          { osnProfileId: SECOND, links: "keep", requestId: expect.stringMatching(UUID) },
+          { osnProfileId: FIRST, osnAccountId: ACCOUNT, requestId: expect.stringMatching(UUID) },
+          { osnProfileId: SECOND, osnAccountId: ACCOUNT, requestId: expect.stringMatching(UUID) },
         ]),
       );
       expect(new Set(bodies.map((body) => body.requestId)).size).toBe(3);
