@@ -325,6 +325,7 @@ describe("one link, one request, for the name and the pictures", () => {
     giveLink();
     findPictures();
     await settled();
+    expect(screen.getByLabelText("Shop link")).toBeDisabled();
     reply(titled(TITLE));
     expect(await screen.findByRole("radio", { name: /^Picture 1 of 1/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: OFFER })).toBeInTheDocument();

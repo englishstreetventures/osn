@@ -2799,10 +2799,11 @@ muted ink, upright.
 
 `GiftNameField` (`src/components/GiftNameField.tsx`) draws the name of a gift to
 reserve in the gift list's add form, and any gift's or fund's in the inline
-editor. While the name is empty and the gift's link leads to a page whose title is known, the title is offered under the name:
-a `sm` `tile`, "Use the page's title" in the muted ink over the title in the body
-ink. The field stays empty until the tile is pressed, because a page's title is
-often wrong as a gift's name and an empty field shows what is missing.
+editor. While the name is empty and the gift's link leads to a page whose title
+is known, the title is offered under the name: a `sm` `tile`, "Use the page's
+title" in the muted ink over the title in the body ink. The field stays empty
+until the tile is pressed, because a page's title is often wrong as a gift's
+name and an empty field shows what is missing.
 
 - **The whole title, wrapped anywhere, never cut.** What is read on the tile is
   what the press puts in the field, 200 characters at most.
