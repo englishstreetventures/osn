@@ -25,6 +25,7 @@ import {
   previewDetails,
 } from "../lib/enquiry-draft";
 import { haptic } from "../lib/touch-feedback";
+import { invalidateVendors } from "../lib/vendors-store";
 import EnquireDetails from "./EnquireDetails";
 
 interface EnquireDialogProps {
@@ -133,6 +134,7 @@ export default function EnquireDialog(props: EnquireDialogProps) {
         details: offered && chosenDetails(offered, draft()),
       });
       upsertCachedEnquiry(props.weddingId, item);
+      invalidateVendors(props.weddingId);
       if (moving && item.routing === "email") {
         haptic("reject");
         toast.error("Nothing was sent: this vendor still replies by email.");
