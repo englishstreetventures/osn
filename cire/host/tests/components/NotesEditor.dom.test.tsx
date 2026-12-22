@@ -26,7 +26,7 @@ import {
   type TaskRow,
 } from "../../src/lib/tasks-store";
 import { __resetWeddingScope } from "../../src/lib/wedding-scope";
-import { authFetchMock, resetOrganiserMocks } from "../test-support/mocks";
+import { authFetchMock, redirectSpy, resetOrganiserMocks } from "../test-support/mocks";
 
 const noAnimations = document.createElement("style");
 noAnimations.textContent = "* { animation-name: none; }";
@@ -198,6 +198,59 @@ describe("picking a co-host", () => {
   });
 });
 
+describe("the list by the keys and the caret", () => {
+  it("lists the reader first, and marks them under the field", async () => {
+    api({ hosts: () => json({ hosts: [SAM, ANA, JO], total: 3, peopleLimit: null }) });
+    checklist();
+    const field = await open();
+    type(field, "@");
+    expect(listed()).toEqual(["Ana Okafor", "Sam Lee", "@jo"]);
+    type(field, "ana");
+    fireEvent.keyDown(field, { key: "Enter" });
+    flush();
+    expect((await panel()).textContent).toContain("Mentions Ana Okafor (you).");
+  });
+
+  it("goes to the last person on an ArrowUp, then up one at a time", async () => {
+    api();
+    checklist();
+    const field = await open();
+    type(field, "@");
+    const lit = () =>
+      document
+        .getElementById(field.getAttribute("aria-activedescendant")!)
+        ?.querySelector("[data-name]")?.textContent;
+    for (const name of ["@jo", "Sam Lee", "Ana Okafor", "@jo"]) {
+      fireEvent.keyDown(field, { key: "ArrowUp" });
+      flush();
+      expect(lit()).toBe(name);
+    }
+  });
+
+  it("follows a caret moved with no typing, to an @ and away from it", async () => {
+    api();
+    checklist();
+    const field = await open();
+    type(field, "@s then");
+    expect(people()).toBeNull();
+    field.setSelectionRange(2, 2);
+    fireEvent.keyUp(field, { key: "ArrowLeft" });
+    flush();
+    expect(listed()).toEqual(["Sam Lee"]);
+    caretToEnd(field);
+    expect(people()).toBeNull();
+  });
+});
+
+describe("a reader who cannot edit", () => {
+  it("reads the notes, and is offered no editor", async () => {
+    api();
+    checklist({ notes: "Ask @[whost_sam]" }, false);
+    expect((await screen.findByText("Sam Lee")).closest("li")!.textContent).toContain("Ask");
+    expect(screen.queryByRole("button", { name: /notes (to|for) Book/ })).toBeNull();
+  });
+});
+
 describe("the seats the draft is named from", () => {
   it("waits for them before it shows a draft, and sends nothing meanwhile", async () => {
     let answer: (res: Response) => void = () => {};
@@ -314,6 +367,26 @@ describe("leaving the editor", () => {
     expect(sent()).toEqual([]);
   });
 
+  it("keeps the words after an Escape, and lets them go on Cancel", async () => {
+    api();
+    checklist({ notes: "Call first" });
+    const field = await open();
+    caretToEnd(field);
+    type(field, " thing");
+    fireEvent.keyDown(field, { key: "Escape" });
+    await closed();
+
+    const kept = await open();
+    expect(kept.value).toBe("Call first thing");
+    expect((await panel()).textContent).toContain("You have unsaved changes.");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await closed();
+
+    expect((await open()).value).toBe("Call first");
+    expect((await panel()).textContent).not.toContain("You have unsaved changes.");
+    expect(sent()).toEqual([]);
+  });
+
   it("closes the list alone on an Escape while it is open", async () => {
     api();
     checklist();
@@ -354,6 +427,73 @@ describe("saving", () => {
     expect(field.isConnected).toBe(true);
     expect(field.value).toBe("Ring the bell");
     expect(trigger().getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("lets the list be read again once the save has ended", async () => {
+    api({
+      tasks: () => json({ tasks: [row({ title: "Book the hall" })], viewerHostId: "whost_ana" }),
+    });
+    const { tasksChanged } = checklist();
+    type(await open(), "Ring the bell");
+    save();
+    await closed();
+    tasksChanged();
+    expect(await screen.findByRole("checkbox", { name: "Book the hall" })).toBeTruthy();
+  });
+
+  it("sends one save when the form is sent twice", async () => {
+    let answer: (res: Response) => void = () => {};
+    api({ patch: () => new Promise<Response>((resolve) => (answer = resolve)) });
+    checklist();
+    type(await open(), "Ring the bell");
+    const form = screen.getByRole("button", { name: "Save" }).closest("form")!;
+    fireEvent.submit(form);
+    flush();
+    fireEvent.submit(form);
+    flush();
+    expect(sent()).toHaveLength(1);
+    answer(json({ task: row({ notes: "Ring the bell" }) }));
+    await closed();
+    expect(sent()).toHaveLength(1);
+  });
+
+  it.each<[string, Answer]>([
+    ["is refused as signed out", () => new Response(null, { status: 401 })],
+    ["finds the session expired", () => Promise.reject(new Error("AuthExpiredError"))],
+  ])("goes to sign in when the save %s", async (_, patch) => {
+    api({ patch });
+    checklist();
+    type(await open(), "Ring the bell");
+    save();
+    await waitFor(() => expect(redirectSpy).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("sends nothing when nothing changed", async () => {
+    api();
+    checklist({ notes: "Call first" });
+    await open();
+    save();
+    await closed();
+    expect(sent()).toEqual([]);
+  });
+
+  it("stores no notes when they are emptied", async () => {
+    api();
+    checklist({ notes: "Call first" });
+    const field = await open();
+    field.setSelectionRange(0, field.value.length);
+    type(field, " ");
+    save();
+    await waitFor(() => expect(sent()).toEqual([{ notes: null }]));
+  });
+
+  it("saves notes of exactly 2000 characters", async () => {
+    api();
+    checklist();
+    type(await open(), "x".repeat(2000));
+    save();
+    await waitFor(() => expect(sent()).toEqual([{ notes: "x".repeat(2000) }]));
   });
 
   it("refuses notes whose stored form is over 2000 characters, though the field shows fewer", async () => {

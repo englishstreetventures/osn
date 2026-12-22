@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 
 import type { Locator, Page } from "@playwright/test";
+import { unzipSync } from "fflate";
 
 import { CIRE_ORGANISER, CLOCK_T0, DB_FILES, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
 import {
@@ -469,6 +470,31 @@ test("cire-helper-scope", async ({ page, flow }) => {
     return read;
   });
   flow.check("run sheet: the same mentions", reads, mentionsOnSheet);
+
+  const files = await flow.step("download the tasks and the whole wedding", () =>
+    page.evaluate(async (api) => {
+      const csv = await fetch(`${api}/tasks.csv`, { credentials: "include" });
+      const archive = await fetch(`${api}/archive`, { method: "POST", credentials: "include" });
+      return {
+        csvStatus: csv.status,
+        csv: await csv.text(),
+        archiveStatus: archive.status,
+        archive: [...new Uint8Array(await archive.arrayBuffer())],
+      };
+    }, weddingApi(RS.weddingId)),
+  );
+  flow.check("tasks.csv downloaded", 200, files.csvStatus);
+  flow.check("archive downloaded", 200, files.archiveStatus);
+  const archived = Object.entries(unzipSync(Uint8Array.from(files.archive))).find(([name]) =>
+    name.endsWith("/tasks.csv"),
+  );
+  const named = `${CIRE_ORGANISER.name} has them, then a co-host does`;
+  flow.check("tasks.csv: the mentions by name", true, files.csv.includes(named));
+  flow.check(
+    "archive: the mentions by name",
+    true,
+    new TextDecoder().decode(archived?.[1]).includes(named),
+  );
 
   const seat = await flow.step("open the wedding the dev profile helps on", async () => {
     await page.setViewportSize({ width: 390, height: 844 });

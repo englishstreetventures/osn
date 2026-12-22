@@ -41,9 +41,10 @@ export const runSheetService = {
    * tasks they hold, those tasks' holders and events). The seats are read
    * whole for either scope: a wedding has few, and matching each against the
    * notes in SQL would read every held task once per seat. The Worker's
-   * narrowing below decides what is answered. The tasks are read unsorted: `orderRunSheet` puts the whole day in order. A database
-   * failure is logged with the wedding and the scope alone: a task's text, a
-   * person and an event's address never reach a log.
+   * narrowing below decides what is answered. The tasks are read unsorted:
+   * `orderRunSheet` puts the whole day in order. A database failure is logged
+   * with the wedding and the scope alone: a task's text, a person and an
+   * event's address never reach a log.
    */
   read(input: {
     weddingId: string;

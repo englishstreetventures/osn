@@ -8,7 +8,7 @@ import { createApp } from "../../src/app";
 import { createDb } from "../../src/db/setup";
 import { CIRE_METRICS } from "../../src/metrics";
 import type { OsnProfileDisplay } from "../../src/services/osn-bridge";
-import { appRequest, setTier } from "../test-helpers";
+import { appRequest, failStatements, setTier } from "../test-helpers";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
@@ -217,6 +217,22 @@ describe("GET /run-sheet: people mentioned in a task's notes", () => {
     expect(sheet.items[0]?.notes).toBe(mention("ann"));
   });
 
+  it("gives no name for a placeholder handle, to a holder or someone mentioned", async () => {
+    const { db, task, hold } = build();
+    task("keys", "day_of", mention("ann"));
+    hold("keys", "helper");
+    const { raw, sheet } = await read(
+      db,
+      "helper",
+      async (ids) =>
+        new Map(
+          ids.map((id) => [id, { handle: "deleted_0a1b2c", displayName: null, avatarUrl: null }]),
+        ),
+    );
+    expect(sheet.people).toEqual([{ hostId: seatOf("helper") }, { hostId: seatOf("ann") }]);
+    expect(raw).not.toContain("deleted_");
+  });
+
   it("still answers when no name can be looked up", async () => {
     const { db, task, hold } = build();
     task("keys", "day_of", mention("ann"));
@@ -237,22 +253,6 @@ describe("PATCH /tasks/:taskId: notes with a mention", () => {
     expect(db.select().from(tasks).where(eq(tasks.id, "keys")).get()?.notes).toBe(notes);
   });
 
-  it("gives no name for a placeholder handle, to a holder or someone mentioned", async () => {
-    const { db, task, hold } = build();
-    task("keys", "day_of", mention("ann"));
-    hold("keys", "helper");
-    const { raw, sheet } = await read(
-      db,
-      "helper",
-      async (ids) =>
-        new Map(
-          ids.map((id) => [id, { handle: "deleted_0a1b2c", displayName: null, avatarUrl: null }]),
-        ),
-    );
-    expect(sheet.people).toEqual([{ hostId: seatOf("helper") }, { hostId: seatOf("ann") }]);
-    expect(raw).not.toContain("deleted_");
-  });
-
   it("counts a notes write by whether it mentions anyone, and by how it ended", async () => {
     const { db, task } = build();
     task("keys", "day_of", null);
@@ -268,5 +268,19 @@ describe("PATCH /tasks/:taskId: notes with a mention", () => {
       await call(db, "ann", `/tasks/${id}`, { notes });
       expect(await count(mentions, result), `${mentions} ${result}`).toBe(before + 1);
     }
+  });
+
+  it("answers 500, counts the failure and keeps the notes when the database fails the write", async () => {
+    const { db, task } = build();
+    task("keys", "day_of", "as before");
+    const count = () =>
+      counterValue(CIRE_METRICS.taskNotesChanged, { mentions: "some", result: "error" });
+    const before = await count();
+    const failure = failStatements(db, (text) => text.startsWith('update "tasks"'));
+    const res = await call(db, "ann", "/tasks/keys", { notes: mention("ann") });
+    failure.restore();
+    expect(res.status).toBe(500);
+    expect(await count()).toBe(before + 1);
+    expect(db.select().from(tasks).where(eq(tasks.id, "keys")).get()?.notes).toBe("as before");
   });
 });

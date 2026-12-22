@@ -9,9 +9,9 @@ export const NOBODY = -1;
 
 /**
  * Which row of a people list is lit, and what lit it: the keyboard (typing
- * included) or the pointer. Only the pointer fades
- * the light from row to row (`DESIGN.md` §4, The small steps): under the keys
- * it is on the row Enter picks at the moment the key goes down.
+ * included) or the pointer. Only the pointer fades the light from row to row
+ * (`DESIGN.md` §4, The small steps): under the keys it is on the row Enter
+ * picks at the moment the key goes down.
  */
 export function createLitRow() {
   const [active, setActive] = createSignal(NOBODY);

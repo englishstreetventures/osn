@@ -103,6 +103,10 @@ describe("editing a draft", () => {
     expect(fromDraft(typed(draftOf(token(SAM)), "@sam".length, "s"))).toBe(`${token(SAM)}s`);
   });
 
+  it("keeps a mention its own last letter is typed straight after", () => {
+    expect(fromDraft(typed(draftOf(token(SAM)), "@sam".length, "m"))).toBe(`${token(SAM)}m`);
+  });
+
   it("turns a mention edited inside into plain text, and keeps the others", () => {
     const draft = draftOf(`${token(SAM)} ${token(LEE)}`);
     expect(fromDraft(typed(draft, 2, "x"))).toBe(`@sxam ${token(LEE)}`);
@@ -117,6 +121,13 @@ describe("picking a person", () => {
     expect(picked.draft.text).toBe("Ask @sam @sam_lee");
     expect(picked.caret).toBe("Ask @sam ".length);
     expect(fromDraft(picked.draft)).toBe(`Ask ${token(SAM)} ${token(LEE)}`);
+  });
+
+  it("puts a space between the mention and a word right after it", () => {
+    const picked = insertMention(draftOf("@smore"), 0, 2, SAM, "sam");
+    expect(picked.draft.text).toBe("@sam more");
+    expect(picked.caret).toBe("@sam ".length);
+    expect(fromDraft(picked.draft)).toBe(`${token(SAM)} more`);
   });
 
   it("gives someone with no handle a number nobody in the draft has", () => {

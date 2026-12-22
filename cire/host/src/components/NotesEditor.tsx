@@ -114,6 +114,10 @@ export default function NotesEditor(props: NotesEditorProps) {
 
   const [open, setOpen] = createSignal(false);
   const droplet = createDroplet();
+  function panelRef(el: HTMLElement) {
+    panel = el;
+    droplet.panel(el);
+  }
   const [saving, setSaving] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const [draft, setDraft] = createSignal<Draft | null>(null);
@@ -334,10 +338,7 @@ export default function NotesEditor(props: NotesEditorProps) {
         padding="none"
         variant="accent"
         container={null}
-        ref={(el: HTMLElement) => {
-          panel = el;
-          droplet.panel(el);
-        }}
+        ref={panelRef}
         {...droplet.attrs()}
         class="flex max-h-(--available-height) w-80 max-w-[calc(100vw-2rem)] flex-col overflow-hidden"
         onKeyDown={(e: KeyboardEvent) => {
