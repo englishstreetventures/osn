@@ -7,6 +7,7 @@ import ModuleSidebar from "../../src/components/ModuleSidebar";
 import type { Module } from "../../src/lib/dashboard-route";
 import { MODULE_NAV } from "../../src/lib/module-nav";
 import { __resetModuleRowsStore, moduleRowsAccessor } from "../../src/lib/module-rows-store";
+import { RAIL_PREFERENCE_KEY } from "../../src/lib/rail-preference";
 import type { Tier } from "../../src/lib/tiers";
 
 let moduleRows: () => Response;
@@ -755,7 +756,7 @@ describe("ModuleSidebar", () => {
         const locked = within(rail())
           .getAllByRole("button")
           .filter((b) => (b.getAttribute("aria-label") ?? "").includes("locked"))
-          .map((b) => b.textContent);
+          .map((b) => b.querySelector("[data-rail-label]")?.textContent);
         unmount();
         return locked;
       };
@@ -769,6 +770,109 @@ describe("ModuleSidebar", () => {
       ]);
       expect(lockedOn("gold")).toEqual(["Vendors"]);
       expect(lockedOn("crimson")).toEqual([]);
+    });
+
+    it("names the plan on each locked row of the expanded rail, and only there", async () => {
+      localStorage.removeItem(RAIL_PREFERENCE_KEY);
+      render(() => (
+        <ModuleSidebar
+          weddingId="wed_test"
+          weddingSlug="test-wedding"
+          canManage={false}
+          active="overview"
+          tier="ivory"
+          onSelect={vi.fn()}
+        />
+      ));
+      const pills = () =>
+        within(rail())
+          .getAllByRole("button")
+          .filter((b) => (b.getAttribute("aria-label") ?? "").includes("locked"))
+          .map((b) => b.querySelector("[data-rail-plan-pill]")?.textContent ?? null);
+      expect(pills()).toEqual(["Gold", "Gold", "Gold", "Crimson", "Gold", "Gold"]);
+      expect(
+        within(rail())
+          .getByRole("button", { name: /^Vendors/ })
+          .getAttribute("aria-label"),
+      ).toBe("Vendors — locked. Included with Crimson.");
+      fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+      flush();
+      expect(pills().every((pill) => pill === null)).toBe(true);
+      fireEvent.click(screen.getByRole("button", { name: "Expand sidebar" }));
+      flush();
+
+      fireEvent.click(screen.getByRole("button", { name: /open wedding navigation/ }));
+      const sheet = await screen.findByRole("dialog");
+      const vendorsTile = within(sheet).getByRole("button", { name: /^Vendors/ });
+      expect(vendorsTile.querySelector("[data-rail-plan-pill]")).toBeNull();
+      expect(vendorsTile.querySelector("svg.absolute")).not.toBeNull();
+    });
+
+    describe("the counts on Guests, Checklist and Vendors", () => {
+      beforeEach(() => localStorage.removeItem(RAIL_PREFERENCE_KEY));
+      const COUNTS = {
+        guests: { shown: "84/120", spoken: "84 of 120 replied" },
+        checklist: { shown: "6 due", spoken: "6 tasks due within 14 days" },
+        vendors: { shown: "3 to book", spoken: "3 vendors to book" },
+      };
+      const withCounts = (tier: Tier, shown: typeof COUNTS | Record<string, never> = COUNTS) =>
+        render(() => (
+          <ModuleSidebar
+            weddingId="wed_test"
+            weddingSlug="test-wedding"
+            canManage={false}
+            active="overview"
+            tier={tier}
+            counts={shown}
+            onSelect={vi.fn()}
+          />
+        ));
+      const names = () =>
+        within(rail())
+          .getAllByRole("button")
+          .map((b) => b.textContent ?? "");
+
+      it("says the count in the row's name, expanded and collapsed", () => {
+        withCounts("crimson");
+        const counted = [
+          "Guests, 84 of 120 replied",
+          "Checklist, 6 tasks due within 14 days",
+          "Vendors, 3 vendors to book",
+        ];
+        for (const name of counted) {
+          expect(within(rail()).getByRole("button", { name })).toBeTruthy();
+        }
+        fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+        flush();
+        for (const name of counted) {
+          expect(within(rail()).getByRole("button", { name })).toBeTruthy();
+        }
+      });
+
+      it("shows the count on the expanded rail, and a dot in its place collapsed", () => {
+        withCounts("crimson");
+        const guests = within(rail()).getByRole("button", { name: /^Guests/ });
+        expect(guests.querySelector("[data-rail-count]")?.textContent).toBe("84/120");
+        expect(guests.querySelector("[data-rail-dot]")).toBeNull();
+        fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+        flush();
+        expect(guests.querySelector("[data-rail-count]")).toBeNull();
+        expect(guests.querySelector("[data-rail-dot]")).not.toBeNull();
+      });
+
+      it("shows nothing on a row with no count", () => {
+        withCounts("crimson", {});
+        expect(within(rail()).getByRole("button", { name: "Guests" })).toBeTruthy();
+        expect(rail().querySelector("[data-rail-count], [data-rail-dot]")).toBeNull();
+      });
+
+      it("shows no count on a locked row", () => {
+        withCounts("ivory");
+        const vendors = within(rail()).getByRole("button", { name: /^Vendors/ });
+        expect(vendors.getAttribute("aria-label")).toBe("Vendors — locked. Included with Crimson.");
+        expect(vendors.querySelector("[data-rail-count], [data-rail-dot]")).toBeNull();
+        expect(names().some((name) => name.includes("6 due"))).toBe(false);
+      });
     });
 
     describe("the rows the couple entered before it locked", () => {

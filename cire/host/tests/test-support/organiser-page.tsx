@@ -38,6 +38,10 @@ export interface PageRoutes {
   customisation?: Body;
   /** `GET …/changes/head`. */
   head?: string;
+  /** `GET …/tasks`, which the shell reads for the rail's count on Gold and up. */
+  tasks?: Body;
+  /** `GET …/vendors`, which the shell reads for the rail's count on Crimson. */
+  vendors?: Body;
 }
 
 const json = (body: unknown) =>
@@ -63,6 +67,8 @@ export function routeFetch(authFetch: Mock, routes: PageRoutes): void {
     if (path.endsWith("/households")) return answer(routes.households ?? []);
     if (path.endsWith("/invite")) return answer(routes.invite ?? { inviteMessage: null });
     if (path.endsWith("/changes/head")) return json({ revision: routes.head ?? "rev_1" });
+    if (path.endsWith("/tasks")) return answer(routes.tasks ?? { tasks: [] });
+    if (path.endsWith("/vendors")) return answer(routes.vendors ?? { vendors: [] });
     return json({});
   });
 }

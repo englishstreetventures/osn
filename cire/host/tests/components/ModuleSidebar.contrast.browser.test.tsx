@@ -1,7 +1,8 @@
-import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
+import { contrastRatio, WCAG_TEXT_MIN, WCAG_UI_MIN } from "@cire/theme";
 import { cleanup, render } from "@tools/solid-testing";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { commands } from "vitest/browser";
+import { flush } from "solid-js";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { commands, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
 
@@ -9,6 +10,7 @@ vi.mock("../../src/lib/touch-feedback", () => ({ haptic: () => {} }));
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch: vi.fn() }) }));
 
 import ModuleSidebar from "../../src/components/ModuleSidebar";
+import { RAIL_PREFERENCE_KEY } from "../../src/lib/rail-preference";
 
 function composite(layers: readonly string[]): string {
   const canvas = document.createElement("canvas");
@@ -66,7 +68,7 @@ describe("ModuleSidebar — the selected label, as painted", () => {
       await commands.emulateMedia({ colorScheme: scheme });
       const { container } = mountAt(1200);
       const row = container.querySelector("nav button[aria-current='page']")!;
-      const label = row.querySelector("span")!;
+      const label = row.querySelector("[data-rail-label]")!;
       const pill = row.parentElement!.querySelector("span[aria-hidden='true']")!;
       const measured = ratio(label, [getComputedStyle(pill).backgroundColor]);
       expect(measured, `rail label measured ${measured.toFixed(2)}:1`).toBeGreaterThanOrEqual(
@@ -91,6 +93,82 @@ describe("ModuleSidebar — the selected label, as painted", () => {
       expect(measured, `menu label measured ${measured.toFixed(2)}:1`).toBeGreaterThanOrEqual(
         WCAG_TEXT_MIN,
       );
+    });
+  }
+});
+
+describe("ModuleSidebar — a row's count, its plan and its dot, as painted", () => {
+  beforeEach(() => localStorage.removeItem(RAIL_PREFERENCE_KEY));
+  afterEach(() => localStorage.removeItem(RAIL_PREFERENCE_KEY));
+  const COUNTS = {
+    guests: { shown: "84/120", spoken: "84 of 120 replied" },
+    overview: { shown: "1/2", spoken: "1 of 2 replied" },
+  };
+  const mount = () =>
+    render(() => (
+      <div class="@container/shell" style={{ width: "1200px" }}>
+        <ModuleSidebar
+          weddingId="wed_test"
+          weddingSlug="test-wedding"
+          canManage={false}
+          active="overview"
+          tier="ivory"
+          counts={COUNTS}
+          onSelect={() => {}}
+        />
+      </div>
+    ));
+  const rowNamed = (container: HTMLElement, name: RegExp) =>
+    [...container.querySelectorAll<HTMLElement>("nav button")].find((b) =>
+      name.test(b.getAttribute("aria-label") ?? b.textContent ?? ""),
+    )!;
+  const pillGround = (row: Element) =>
+    getComputedStyle(row.parentElement!.querySelector("span[aria-hidden='true']")!).backgroundColor;
+
+  for (const scheme of ["light", "dark"] as const) {
+    it(`reads a count at 4.5:1 at rest, under the pointer and on the open row's pill, ${scheme}`, async () => {
+      await commands.emulateMedia({ colorScheme: scheme });
+      const { container } = mount();
+      const guests = rowNamed(container, /^Guests/);
+      const count = guests.querySelector("[data-rail-count]")!;
+      const rest = ratio(count);
+      await userEvent.hover(guests);
+      await Promise.all(guests.getAnimations().map((animation) => animation.finished));
+      const hovered = ratio(count);
+      const active = rowNamed(container, /^Overview/);
+      const onPill = ratio(active.querySelector("[data-rail-count]")!, [pillGround(active)]);
+      for (const [where, measured] of [
+        ["at rest", rest],
+        ["under the pointer", hovered],
+        ["on the pill", onPill],
+      ] as const) {
+        expect(measured, `count ${where} ${measured.toFixed(2)}:1`).toBeGreaterThanOrEqual(
+          WCAG_TEXT_MIN,
+        );
+      }
+    });
+
+    it(`reads a locked row's name and its plan at 4.5:1, ${scheme}`, async () => {
+      await commands.emulateMedia({ colorScheme: scheme });
+      const { container } = mount();
+      for (const name of [/^Checklist/, /^Vendors/]) {
+        const row = rowNamed(container, name);
+        const label = ratio(row.querySelector("[data-rail-label]")!);
+        const plan = ratio(row.querySelector("[data-rail-plan-pill]")!);
+        expect(label, `${name} label ${label.toFixed(2)}:1`).toBeGreaterThanOrEqual(WCAG_TEXT_MIN);
+        expect(plan, `${name} plan ${plan.toFixed(2)}:1`).toBeGreaterThanOrEqual(WCAG_TEXT_MIN);
+      }
+    });
+
+    it(`draws the collapsed dot at 3:1 on the rail's ground, ${scheme}`, async () => {
+      await commands.emulateMedia({ colorScheme: scheme });
+      const { container } = mount();
+      container.querySelector<HTMLButtonElement>("button[aria-label='Collapse sidebar']")!.click();
+      flush();
+      const dot = rowNamed(container, /^Guests/).querySelector("[data-rail-dot]")!;
+      const ground = composite(ancestorLayers(dot.parentElement!));
+      const measured = contrastRatio(getComputedStyle(dot).backgroundColor, ground)!;
+      expect(measured, `dot ${measured.toFixed(2)}:1`).toBeGreaterThanOrEqual(WCAG_UI_MIN);
     });
   }
 });

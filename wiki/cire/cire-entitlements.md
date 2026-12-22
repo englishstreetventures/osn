@@ -18,7 +18,7 @@ related:
   - "[[cire-invite-builder]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-seating]]"
-last-reviewed: 2026-12-21
+last-reviewed: 2026-12-22
 ---
 # Plan tiers — what a wedding has paid for
 
@@ -385,7 +385,9 @@ predicate every surface uses: each `MODULE_NAV` entry with a `lock` names its
   nothing the couple paid for. The fallback goes with englishstreetventures/osn#1315.
 - **`ModuleShell`** coerces a locked module to Overview: a deep link or a stale
   hash lands on a real view, and a locked module's panel never mounts.
-- **The rail and the sheet** keep a locked row visible but faded. Its accessible
+- **The rail and the sheet** keep a locked row visible but dimmed, its icon
+  faded; on the expanded rail a pill at its right names the plan that opens it
+  ("Gold", "Crimson"), and a phone's tile carries a lock. Its accessible
   name and its card name the tier that includes it ("Included with Gold");
   the card's **Upgrade to Gold** button opens the purchase dialog
   ([[cire-upgrades]]), and a press on the row (Enter included) moves focus

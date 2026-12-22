@@ -1,6 +1,7 @@
 import Button, { proseLinkClass } from "@cire/ui/button";
 import Eyebrow from "@cire/ui/eyebrow";
 import { createSlidingPill } from "@cire/ui/sliding-pill";
+import { Chip } from "@shared/ui/ui/chip";
 import {
   Popover,
   PopoverContent,
@@ -13,6 +14,7 @@ import { Portal, type JSX } from "@solidjs/web";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/solid/tooltip";
 import {
   createEffect,
+  createMemo,
   createSignal,
   createUniqueId,
   flush,
@@ -23,6 +25,7 @@ import {
   onCleanup,
   onSettled,
   Show,
+  untrack,
 } from "solid-js";
 
 import type { Module } from "../lib/dashboard-route";
@@ -36,6 +39,7 @@ import {
   type ModuleSection,
 } from "../lib/module-nav";
 import { createPointerDwell } from "../lib/pointer-dwell";
+import type { RailCounts } from "../lib/rail-counts";
 import { readRailCollapsed, writeRailCollapsed } from "../lib/rail-preference";
 import { isPaidTier, type PaidTier, type Tier, TIER_LABEL, TIERS } from "../lib/tiers";
 import { haptic } from "../lib/touch-feedback";
@@ -57,6 +61,8 @@ const rowIdle = "text-text-muted hover:text-text hover:bg-surface/50";
 const railActive = "text-gold-ink";
 
 const rowLocked = "text-text-faint cursor-default";
+
+const railCountClass = "text-text-muted text-ui-xs ml-auto shrink-0 whitespace-nowrap tabular-nums";
 
 const PHONE_TABS = ["overview", "guests", "events", "invite"] as const satisfies readonly Module[];
 
@@ -201,6 +207,59 @@ function RailHeading(props: { label: string; collapsed: boolean; fade: boolean }
         class={`bg-border absolute top-1/2 left-3 h-px w-4.5 ${props.collapsed ? "" : "hidden"}`}
       />
     </div>
+  );
+}
+
+interface CountFrame {
+  text: string;
+  parts: { ch: string; old?: string; moved: boolean }[];
+  dir: 1 | -1;
+  version: number;
+}
+
+const leadingNumber = (text: string) => Number.parseInt(text, 10) || 0;
+
+function RailCount(props: { text: string; arrive: boolean }) {
+  const frame = createMemo<CountFrame>((prev) => {
+    const text = props.text;
+    if (prev === undefined) {
+      const moved = untrack(() => props.arrive);
+      return { text, parts: [...text].map((ch) => ({ ch, moved })), dir: 1, version: 0 };
+    }
+    if (prev.text === text) return prev;
+    const same = prev.text.length === text.length;
+    return {
+      text,
+      parts: [...text].map((ch, i) =>
+        same && prev.text[i] === ch
+          ? { ch, moved: false }
+          : { ch, old: same ? prev.text[i] : undefined, moved: true },
+      ),
+      dir: leadingNumber(text) >= leadingNumber(prev.text) ? 1 : -1,
+      version: prev.version + 1,
+    };
+  });
+  const [ended, setEnded] = createSignal(-1);
+  const moving = () => ended() !== frame().version;
+  return (
+    <span
+      aria-hidden="true"
+      data-rail-count=""
+      onAnimationEnd={() => setEnded(frame().version)}
+      style={{ "--count-dir": String(frame().dir) }}
+      class={railCountClass}
+    >
+      <For each={frame().parts}>
+        {(part) => (
+          <Show when={part.moved && moving()} fallback={part.ch}>
+            <span class="relative inline-block">
+              <Show when={part.old}>{(old) => <span class="rail-count-old">{old()}</span>}</Show>
+              <span class="rail-count-new">{part.ch}</span>
+            </span>
+          </Show>
+        )}
+      </For>
+    </span>
   );
 }
 
@@ -395,8 +454,15 @@ export default function ModuleSidebar(props: {
    *  footer's Upgrade and a locked card's "Upgrade to <Tier>" — and only an
    *  owner's locked cards offer a download: every export is owner-only. */
   canManage: boolean;
+  /** Counts for the Guests, Checklist and Vendors rows (`lib/rail-counts.ts`);
+   *  a module with no entry shows none, and a locked row never does. */
+  counts?: RailCounts;
   onSelect: (module: Module) => void;
 }) {
+  const [settled, setSettled] = createSignal(false);
+  onSettled(() => {
+    setSettled(true);
+  });
   const [sheetOpen, setSheetOpen] = createSignal(false);
   const [narrow, setNarrow] = createSignal(true);
   const [probed, setProbed] = createSignal(typeof ResizeObserver === "undefined");
@@ -466,14 +532,25 @@ export default function ModuleSidebar(props: {
   const railRow = (mod: ModuleDef, note?: () => string) => {
     const isActive = () => props.active === mod.id;
     const locked = () => isModuleLocked(mod.id, props.tier);
+    const count = () => (locked() ? undefined : props.counts?.[mod.id]);
     const hintId = createUniqueId();
     const Body = () => (
       <>
-        <ModuleIcon
-          icon={mod.icon}
-          class={collapsed() ? "" : isActive() ? "text-gold opacity-80" : "opacity-80"}
-        />
+        <span class="relative flex shrink-0">
+          <ModuleIcon
+            icon={mod.icon}
+            class={collapsed() ? "" : isActive() ? "text-gold opacity-80" : "opacity-80"}
+          />
+          <Show when={collapsed() && count()}>
+            <span
+              aria-hidden="true"
+              data-rail-dot=""
+              class="bg-text absolute -top-0.5 -right-0.5 size-1.5 rounded-full"
+            />
+          </Show>
+        </span>
         <span
+          data-rail-label=""
           class={
             collapsed()
               ? "w-0 overflow-hidden whitespace-nowrap"
@@ -482,6 +559,22 @@ export default function ModuleSidebar(props: {
         >
           {mod.label}
         </span>
+        <Show when={!collapsed() && count()}>
+          {(c) => (
+            <span class={`ml-auto flex shrink-0 ${moved() ? "rail-label" : ""}`}>
+              <RailCount text={c().shown} arrive={settled() && !sliding()} />
+            </span>
+          )}
+        </Show>
+        <Show when={!collapsed() && locked() && mod.lock}>
+          {(lock) => (
+            <span class={`-my-0.5 ml-auto flex shrink-0 ${moved() ? "rail-label" : ""}`}>
+              <Chip variant="outline" data-rail-plan-pill="" class="whitespace-nowrap">
+                {TIER_LABEL[lock().tier]}
+              </Chip>
+            </span>
+          )}
+        </Show>
       </>
     );
     const rowClass = () => `${rowBase} ${collapsed() ? "" : "gap-3"} relative px-3 py-2 text-ui-sm`;
@@ -496,12 +589,14 @@ export default function ModuleSidebar(props: {
               <>
                 <span class={tipDetail}>{mod.hint}</span>
                 <Show when={note}>{(text) => <span class={tipDetail}>{text()()}</span>}</Show>
+                <Show when={count()}>{(c) => <span class={tipDetail}>{c().spoken}</span>}</Show>
               </>
             }
           >
             <TooltipTrigger
               ref={(mod.section === "footer" ? footerPill : pill).item(mod.id)}
               aria-current={isActive() ? "page" : undefined}
+              aria-label={count() ? `${mod.label}, ${count()!.spoken}` : undefined}
               title={collapsed() ? undefined : mod.hint}
               onClick={() => props.onSelect(mod.id)}
               class={`${rowClass()} ${isActive() ? railActive : rowIdle}`}
@@ -553,7 +648,9 @@ export default function ModuleSidebar(props: {
           icon={mod.icon}
           class={isActive() ? "text-gold" : locked() ? "" : "text-gold-dim"}
         />
-        <span class={locked() ? "text-text-muted" : ""}>{mod.label}</span>
+        <span data-rail-label="" class={locked() ? "text-text-muted" : ""}>
+          {mod.label}
+        </span>
       </>
     );
     return (
@@ -672,6 +769,7 @@ export default function ModuleSidebar(props: {
                 >
                   <ModuleIcon icon={Gem} class={collapsed() ? "" : "opacity-80"} />
                   <span
+                    data-rail-label=""
                     class={
                       collapsed()
                         ? "w-0 overflow-hidden whitespace-nowrap"

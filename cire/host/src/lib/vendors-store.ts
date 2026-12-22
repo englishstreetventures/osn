@@ -1,5 +1,6 @@
 import { type Accessor, type Setter } from "solid-js";
 
+import { apiUrl, redirectToLogin, weddingPath } from "./api";
 import { createSharedSignal } from "./shared-signal";
 import { isWeddingClosed } from "./wedding-scope";
 
@@ -139,6 +140,22 @@ export function ensureVendorsLoaded(
     inflight.set(weddingId, pending);
   }
   return pending;
+}
+
+type AuthFetch = (input: string, init?: RequestInit) => Promise<Response>;
+
+/** The wedding's vendors, read once and shared, as {@link ensureVendorsLoaded}
+ *  with the one fetcher the rail and the Overview use. */
+export function ensureVendors(weddingId: string, authFetch: AuthFetch): Promise<boolean> {
+  return ensureVendorsLoaded(weddingId, async () => {
+    const res = await authFetch(apiUrl(weddingPath(weddingId, "/vendors")));
+    if (res.status === 401) {
+      redirectToLogin();
+      throw new Error("unauthenticated");
+    }
+    if (!res.ok) throw new Error(`/vendors ${res.status}`);
+    return ((await res.json()) as { vendors: VendorRow[] }).vendors;
+  });
 }
 
 /**

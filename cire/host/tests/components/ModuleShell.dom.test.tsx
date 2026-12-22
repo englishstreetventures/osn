@@ -4,8 +4,86 @@ import { createEffect, createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { isModule, isSubOf, type Module } from "../../src/lib/dashboard-route";
+import { __resetRsvpsCache } from "../../src/lib/rsvps-store";
+import { __resetTasksCache, setCachedTasks, type TaskRow } from "../../src/lib/tasks-store";
 import type { Tier } from "../../src/lib/tiers";
+import { __resetVendorsCache, setCachedVendors, type VendorRow } from "../../src/lib/vendors-store";
 import type { WeddingRole } from "../../src/lib/wedding-roles";
+
+const soon = () => {
+  const d = new Date();
+  d.setDate(d.getDate() + 3);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
+const TASK: Omit<TaskRow, "dueAt"> = {
+  id: "tsk_1",
+  weddingId: "wed_1",
+  title: "Book the florist",
+  notes: null,
+  timeframeBucket: "3m",
+  status: "open",
+  sortOrder: 0,
+  createdAt: 0,
+  completedAt: null,
+  assigneeHostIds: [],
+};
+
+const VENDOR: VendorRow = {
+  id: "ven_1",
+  weddingId: "wed_1",
+  directoryVendorId: null,
+  name: "Petal & Stem",
+  category: "florist",
+  status: "quoted",
+  contactName: null,
+  email: null,
+  phone: null,
+  notes: null,
+  quotedMinor: null,
+  sortOrder: 0,
+  createdAt: 0,
+  updatedAt: 0,
+};
+
+const REPLY_EVENT = {
+  id: "evt_1",
+  name: "Ceremony",
+  invited: 4,
+  attending: 1,
+  declined: 0,
+  maybe: 0,
+  responded: 1,
+  noResponse: 3,
+  guests: [],
+  unresponded: [],
+};
+
+const { authFetch } = vi.hoisted(() => ({ authFetch: vi.fn() }));
+vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
+
+const json = (body: unknown) =>
+  new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { "Content-Type": "application/json" },
+  });
+
+beforeEach(() => {
+  __resetRsvpsCache();
+  __resetTasksCache();
+  __resetVendorsCache();
+  authFetch.mockReset();
+  authFetch.mockImplementation(async (input: unknown) => {
+    const path = String(input).split("?")[0]!;
+    if (path.endsWith("/tasks")) return json({ tasks: [{ ...TASK, dueAt: soon() }] });
+    if (path.endsWith("/vendors")) return json({ vendors: [VENDOR] });
+    if (path.endsWith("/rsvps")) return json({ events: [REPLY_EVENT] });
+    return json({});
+  });
+});
+
+const readsOf = (path: string) =>
+  authFetch.mock.calls.filter(([url]) => String(url).split("?")[0]!.endsWith(path)).length;
 
 vi.mock("../../src/components/LockedExport", () => ({
   default: (p: { weddingSlug: string; spec: { path: string } }) => (
@@ -333,6 +411,43 @@ function renderShell(opts: {
 
 describe("ModuleShell", () => {
   afterEach(() => cleanup());
+
+  describe("the rail's counts", () => {
+    const named = (name: string) => within(rail()).queryByRole("button", { name });
+
+    it("reads each count once as the wedding opens, and never again on a module switch", async () => {
+      const { setModule } = renderShell({ tier: "crimson" });
+      await waitFor(() => expect(named("Guests, 1 of 4 replied")).toBeTruthy());
+      await waitFor(() => expect(named("Checklist, 1 task due within 14 days")).toBeTruthy());
+      await waitFor(() => expect(named("Vendors, 1 vendor to book")).toBeTruthy());
+      for (const module of ["events", "invite", "settings", "overview"] as const) setModule(module);
+      expect([readsOf("/rsvps"), readsOf("/tasks"), readsOf("/vendors")]).toEqual([1, 1, 1]);
+    });
+
+    it("follows a ticked task and a booked vendor without reading again", async () => {
+      renderShell({ tier: "crimson" });
+      await waitFor(() => expect(named("Vendors, 1 vendor to book")).toBeTruthy());
+      await waitFor(() => expect(named("Checklist, 1 task due within 14 days")).toBeTruthy());
+      setCachedTasks("wed_1", [{ ...TASK, dueAt: soon(), status: "done" }]);
+      setCachedVendors("wed_1", [{ ...VENDOR, status: "booked" }]);
+      flush();
+      expect(named("Checklist")).toBeTruthy();
+      expect(named("Vendors")).toBeTruthy();
+      expect([readsOf("/tasks"), readsOf("/vendors")]).toEqual([1, 1]);
+    });
+
+    it("leaves the replies to the RSVP page when the wedding opens there", async () => {
+      renderShell({ tier: "crimson", module: "guests", sub: "rsvps" });
+      await waitFor(() => expect(readsOf("/tasks")).toBe(1));
+      expect(readsOf("/rsvps")).toBe(0);
+    });
+
+    it("reads nothing for a module the plan locks", async () => {
+      renderShell({ tier: "ivory" });
+      await waitFor(() => expect(named("Guests, 1 of 4 replied")).toBeTruthy());
+      expect([readsOf("/tasks"), readsOf("/vendors")]).toEqual([0, 0]);
+    });
+  });
 
   const rail = () => screen.getByRole("navigation", { name: /Wedding modules/i });
 

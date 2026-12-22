@@ -271,6 +271,7 @@
   --dur-fast: calc(120ms * var(--motion-scale));
   --dur-base: calc(200ms * var(--motion-scale));
   --dur-slow: calc(320ms * var(--motion-scale));
+  --dur-count: calc(455ms * var(--motion-scale));
 }
 
 @media (pointer: fine) {
@@ -278,6 +279,7 @@
     --dur-fast: calc(90ms * var(--motion-scale));
     --dur-base: calc(150ms * var(--motion-scale));
     --dur-slow: calc(200ms * var(--motion-scale));
+    --dur-count: calc(340ms * var(--motion-scale));
     --ui-modal-enter: var(--dur-slow);
     --ui-modal-exit: var(--dur-base);
   }
@@ -989,6 +991,48 @@
 
 @utility rail-label {
   animation: rail-label-in var(--dur-base) var(--ease-out);
+}
+
+/* ── A rail row's count, changing ──────────────────────────────────────────
+ * transitions.dev's "number subtle change" in this file's tokens: only the
+ * characters that changed cross-fade in place, the new one rising 0.14em into
+ * its slot and the old one leaving the other way (`--count-dir`, -1 when the
+ * number fell), with a 0.042em blur, on `--dur-count` and `--ease-out`.
+ * `RailCount` in `ModuleSidebar.tsx` wraps each changed character. Under
+ * reduced motion the switch above zeroes both, and the old character is
+ * never drawn.
+ */
+@keyframes rail-count-in {
+  from {
+    opacity: 0;
+    transform: translateY(calc(0.14em * var(--count-dir, 1)));
+    filter: blur(0.042em);
+  }
+}
+
+@keyframes rail-count-out {
+  to {
+    opacity: 0;
+    transform: translateY(calc(-0.14em * var(--count-dir, 1)));
+    filter: blur(0.042em);
+  }
+}
+
+@utility rail-count-new {
+  display: inline-block;
+  animation: rail-count-in var(--dur-count) var(--ease-out) both;
+}
+
+@utility rail-count-old {
+  position: absolute;
+  inset: 0;
+  text-align: center;
+  pointer-events: none;
+  animation: rail-count-out var(--dur-count) var(--ease-out) both;
+
+  @media (prefers-reduced-motion: reduce) {
+    display: none;
+  }
 }
 
 /* ── Attention glow ─────────────────────────────────────────────────────────

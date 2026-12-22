@@ -56,6 +56,7 @@ function buildApp(opts: { withoutEffect?: boolean } = {}) {
     osnTestKey: auth.key,
     weddingCreateLimiter: createRateLimiter({ maxRequests: 1_000, windowMs: 60_000 }),
     exportLimiter: createRateLimiter({ maxRequests: 1_000, windowMs: 60_000 }),
+    rsvpsReadLimiter: createRateLimiter({ maxRequests: 1_000, windowMs: 60_000 }),
     giftExportLimiter: createRateLimiter({ maxRequests: 1_000, windowMs: 60_000 }),
     previewLimiter: createRateLimiter({ maxRequests: 1_000, windowMs: 60_000 }),
     remintLimiter: createRateLimiter({ maxRequests: 1_000, windowMs: 60_000 }),
@@ -2370,6 +2371,76 @@ describe("CSV export per-user rate limit", () => {
     expect((await get(app, ownerPath, BOOTSTRAP_OWNER)).status).toBe(200);
     expect((await get(app, ownerPath, BOOTSTRAP_OWNER)).status).toBe(429);
     expect((await get(app, otherPath, OTHER_OWNER)).status).toBe(200);
+  });
+});
+
+describe("the dashboard's RSVP read and its own per-user limit", () => {
+  const base = `/api/organiser/weddings/${BOOTSTRAP_WEDDING_ID}`;
+
+  function limitedApp(limits: { exportMax: number; rsvpsMax: number }) {
+    const db = createDb(":memory:");
+    seedDb(db);
+    seedOtherWedding(db);
+    return createApp(db, {
+      effectDb: effectDbFor(localD1Binding(db.$client), "fetch"),
+      osnTestKey: auth.key,
+      exportLimiter: createRateLimiter({ maxRequests: limits.exportMax, windowMs: 60_000 }),
+      rsvpsReadLimiter: createRateLimiter({ maxRequests: limits.rsvpsMax, windowMs: 60_000 }),
+    });
+  }
+
+  it("429s /rsvps once its own allowance is spent", async () => {
+    const app = limitedApp({ exportMax: 1_000, rsvpsMax: 2 });
+    expect((await get(app, `${base}/rsvps`, BOOTSTRAP_OWNER)).status).toBe(200);
+    expect((await get(app, `${base}/rsvps`, BOOTSTRAP_OWNER)).status).toBe(200);
+    const refused = await get(app, `${base}/rsvps`, BOOTSTRAP_OWNER);
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get("retry-after")).toBe("60");
+    expect(await jsonBody(refused)).toEqual({ error: "Too many requests" });
+  });
+
+  it("spends none of the export allowance on /rsvps", async () => {
+    const app = limitedApp({ exportMax: 1, rsvpsMax: 1_000 });
+    for (let i = 0; i < 3; i++) {
+      expect((await get(app, `${base}/rsvps`, BOOTSTRAP_OWNER)).status).toBe(200);
+    }
+    expect((await get(app, `${base}/rsvps.csv`, BOOTSTRAP_OWNER)).status).toBe(200);
+    expect((await get(app, `${base}/rsvps.csv`, BOOTSTRAP_OWNER)).status).toBe(429);
+  });
+
+  it("keeps reading /rsvps once the export allowance is spent", async () => {
+    const app = limitedApp({ exportMax: 1, rsvpsMax: 1_000 });
+    expect((await get(app, `${base}/module-rows`, BOOTSTRAP_OWNER)).status).toBe(200);
+    expect((await get(app, `${base}/budget.csv`, BOOTSTRAP_OWNER)).status).toBe(429);
+    expect((await get(app, `${base}/rsvps`, BOOTSTRAP_OWNER)).status).toBe(200);
+  });
+
+  it("keys the allowance on the caller", async () => {
+    const app = limitedApp({ exportMax: 1_000, rsvpsMax: 1 });
+    expect((await get(app, `${base}/rsvps`, BOOTSTRAP_OWNER)).status).toBe(200);
+    expect((await get(app, `${base}/rsvps`, BOOTSTRAP_OWNER)).status).toBe(429);
+    const other = `/api/organiser/weddings/${OTHER_WEDDING_ID}/rsvps`;
+    expect((await get(app, other, OTHER_OWNER)).status).toBe(200);
+  });
+
+  it("admits sixty reads a minute by default", async () => {
+    const owner = "usr_rsvps_default_limit";
+    const weddingId = "wed_rsvps_default_limit";
+    const db = createDb(":memory:");
+    seedDb(db);
+    insertWedding(db, {
+      id: weddingId,
+      slug: "rsvps-default-limit",
+      displayName: "RSVPs Default Limit",
+      owners: [owner],
+    });
+    const app = createApp(db, {
+      effectDb: effectDbFor(localD1Binding(db.$client), "fetch"),
+      osnTestKey: auth.key,
+    });
+    const path = `/api/organiser/weddings/${weddingId}/rsvps`;
+    for (let i = 0; i < 60; i++) expect((await get(app, path, owner)).status).toBe(200);
+    expect((await get(app, path, owner)).status).toBe(429);
   });
 });
 

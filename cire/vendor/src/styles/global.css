@@ -278,6 +278,7 @@
   --dur-fast: calc(120ms * var(--motion-scale));
   --dur-base: calc(200ms * var(--motion-scale));
   --dur-slow: calc(320ms * var(--motion-scale));
+  --dur-count: calc(455ms * var(--motion-scale));
 }
 
 @media (pointer: fine) {
@@ -285,6 +286,7 @@
     --dur-fast: calc(90ms * var(--motion-scale));
     --dur-base: calc(150ms * var(--motion-scale));
     --dur-slow: calc(200ms * var(--motion-scale));
+    --dur-count: calc(340ms * var(--motion-scale));
   }
 }
 

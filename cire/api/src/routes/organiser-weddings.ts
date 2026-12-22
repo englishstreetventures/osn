@@ -299,7 +299,9 @@ export const createOrganiserWeddingsRoutes = (db: Db, osnAuthOptions: OsnAuthOpt
  * an owner's call, and editors and viewers read it on screen instead. The row
  * counts behind the budget, checklist, gift and seating downloads
  * (`/module-rows`) sit with them. The dashboard's RSVP view (`/rsvps`) is a screen read, so it stays
- * `weddingMember()`.
+ * `weddingMember()`, and it answers to a per-user read limiter of its own
+ * (`rsvpsLimiter`), not the export one: the portal reads it again while the
+ * host watches replies arrive, and that must not spend their downloads.
  *
  * The gift-log download is not here: it has an instance of its own
  * ({@link createOrganiserGiftExportRoutes}), where a tighter limiter answers
@@ -315,6 +317,7 @@ export const createOrganiserExportRoutes = (
   osnAuthOptions: OsnAuthOptions,
   limiter: RateLimiterBackend,
   effectDb: EffectD1Db | undefined,
+  rsvpsLimiter: RateLimiterBackend,
 ) =>
   new Elysia({ prefix: "/api/organiser" })
     .use(osnAuth(osnAuthOptions))
@@ -504,7 +507,7 @@ export const createOrganiserExportRoutes = (
     .group("/weddings/:weddingId", (group) =>
       group
         .use(weddingMember(db))
-        .use(rateLimitMiddlewareByUser(limiter))
+        .use(rateLimitMiddlewareByUser(rsvpsLimiter))
         .get("/rsvps", ({ weddingId, set }) => {
           if (!weddingId) {
             set.status = 500;

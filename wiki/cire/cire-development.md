@@ -23,7 +23,7 @@ related:
   - "[[commands]]"
   - "[[bundle-size-guards]]"
   - "[[cire-registry]]"
-last-reviewed: 2026-12-18
+last-reviewed: 2026-12-22
 ---
 
 # Cire development guide
@@ -225,7 +225,12 @@ heaviest, sits in its own instance (`createOrganiserGiftExportRoutes`), where a
 tighter limiter (`giftExportLimiter`, 3 a minute) answers before the shared
 one: a gift download it refuses spends nothing from the shared allowance, and
 one it admits spends one of each, so an owner's exports stay at 10 a minute in
-all. `GET …/rsvps` and `GET …/module-rows` spend the shared allowance too. Both count in memory, per Worker isolate. A new export joins the shared
+all. `GET …/module-rows` spends the shared allowance too. `GET …/rsvps`, the
+dashboard's reply view, answers to a per-user read limiter of its own
+(`rsvpsReadLimiter`, 60 a minute, the size of `rsvpQuestionReadLimiter`): the
+portal reads it again while a host is watching replies arrive
+([[cire-host-portal-layout#View caches: one factory, one minute]]), and that
+must not spend their downloads. Every one of these counts in memory, per Worker isolate. A new export joins the shared
 limiter; one that reads far more than the others adds a tighter limiter in
 front of it, the same way. A new one
 also needs a **row ceiling enforced in the read**, not after it: order in SQL

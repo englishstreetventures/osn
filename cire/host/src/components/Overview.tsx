@@ -4,7 +4,7 @@ import SkeletonOutline from "@cire/ui/skeleton-outline";
 import { useAuth } from "@shared/rp-auth/solid";
 import { Meter } from "@shared/ui/ui/meter";
 import { Stat } from "@shared/ui/ui/stat";
-import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Show, untrack } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import {
@@ -15,6 +15,7 @@ import {
   upcomingPayments,
 } from "../lib/budget-store";
 import type { Module } from "../lib/dashboard-route";
+import { createDayClock } from "../lib/day-clock";
 import {
   ensureEventsLoaded,
   type EventRow,
@@ -32,11 +33,12 @@ import { formatMinor } from "../lib/money";
 import { buildAgenda, type AgendaItem, toLocalDateKey } from "../lib/overview-agenda";
 import { fetchRsvpChanges, type RsvpChanges } from "../lib/rsvp-changes";
 import {
+  ensureReplies,
   ensureRsvpChangesLoaded,
-  ensureRsvpsLoaded,
-  type RsvpEvent,
   rsvpChangesAccessor,
   rsvpsAccessor,
+  type RsvpTotals,
+  rsvpTotals,
   setCachedRsvpChanges,
 } from "../lib/rsvps-store";
 import {
@@ -46,15 +48,14 @@ import {
 } from "../lib/settings-store";
 import { useTasksChanged } from "../lib/tasks-changed";
 import {
-  ensureTasksLoaded,
+  ensureTasks,
+  fetchTasks,
   peekCachedTasks,
-  readTaskList,
   rereadTasks,
-  type TaskList,
   taskCounts,
 } from "../lib/tasks-store";
 import type { Tier } from "../lib/tiers";
-import { ensureVendorsLoaded, vendorCount, type VendorRow } from "../lib/vendors-store";
+import { ensureVendors, vendorCount } from "../lib/vendors-store";
 import GettingStarted from "./GettingStarted";
 import ModuleIcon from "./ModuleIcon";
 import RsvpChangesCard from "./RsvpChangesCard";
@@ -68,16 +69,6 @@ interface RsvpEventBreakdown {
   id: string;
   name: string;
   attending: number;
-}
-
-interface RsvpTotals {
-  invited: number;
-  attending: number;
-  declined: number;
-  maybe: number;
-  responded: number;
-  noResponse: number;
-  eventCount: number;
 }
 
 interface OverviewData {
@@ -199,15 +190,7 @@ export default function Overview(props: {
   const rsvpChanges = rsvpChangesAccessor(props.weddingId);
   const setRsvpChanges = (next: RsvpChanges) => setCachedRsvpChanges(props.weddingId, next);
 
-  const loadTasks = async () => {
-    const res = await authFetch(apiUrl(weddingPath(props.weddingId, "/tasks")));
-    if (res.status === 401) {
-      redirectToLogin();
-      return [];
-    }
-    if (!res.ok) throw new Error(`tasks ${res.status}`);
-    return readTaskList(props.weddingId, (await res.json()) as TaskList);
-  };
+  const loadTasks = () => fetchTasks(props.weddingId, authFetch);
 
   createEffect(
     useTasksChanged(),
@@ -245,13 +228,10 @@ export default function Overview(props: {
       ensureSettingsLoaded(props.weddingId, async () => {
         return (await read<{ wedding: WeddingSettings }>("/settings")).wedding;
       }),
-      ensureRsvpsLoaded(props.weddingId, async () => ({
-        events: (await read<{ events: RsvpEvent[] }>("/rsvps")).events,
-        withBadges: false,
-      })),
+      ensureReplies(props.weddingId, authFetch),
       ensureEventsLoaded(props.weddingId, () => read<EventRow[]>("/events")),
       ensureGuestsLoaded(props.weddingId, () => read<OrganiserGuestRow[]>("/guests")),
-      checklistLocked() ? Promise.resolve() : ensureTasksLoaded(props.weddingId, loadTasks),
+      checklistLocked() ? Promise.resolve() : ensureTasks(props.weddingId, authFetch),
       budgetLocked()
         ? Promise.resolve()
         : ensureBudgetLoaded(props.weddingId, async () => {
@@ -265,11 +245,7 @@ export default function Overview(props: {
             }
             return (await res.json()) as BudgetSnapshot;
           }),
-      vendorsLocked()
-        ? Promise.resolve()
-        : ensureVendorsLoaded(props.weddingId, async () => {
-            return (await read<{ vendors: VendorRow[] }>("/vendors")).vendors;
-          }),
+      vendorsLocked() ? Promise.resolve() : ensureVendors(props.weddingId, authFetch),
     ]);
     for (const result of results) {
       if (result.status === "rejected" && isAuthExpired(result.reason)) redirectToLogin();
@@ -296,28 +272,7 @@ export default function Overview(props: {
       name: e.name,
       attending: e.attending,
     }));
-    const rsvps = body
-      ? body.events.reduce<RsvpTotals>(
-          (acc, e) => ({
-            invited: acc.invited + e.invited,
-            attending: acc.attending + e.attending,
-            declined: acc.declined + e.declined,
-            maybe: acc.maybe + e.maybe,
-            responded: acc.responded + e.responded,
-            noResponse: acc.noResponse + e.noResponse,
-            eventCount: acc.eventCount + 1,
-          }),
-          {
-            invited: 0,
-            attending: 0,
-            declined: 0,
-            maybe: 0,
-            responded: 0,
-            noResponse: 0,
-            eventCount: 0,
-          },
-        )
-      : null;
+    const rsvps = body ? rsvpTotals(body.events) : null;
     return { rsvps, rsvpEvents };
   });
   const data = (): OverviewData => ({
@@ -341,32 +296,7 @@ export default function Overview(props: {
   const budgetCurrency = () =>
     peekCachedBudget(props.weddingId)?.currency ?? data()?.profile?.currency ?? "AUD";
 
-  const [nowMs, setNowMs] = createSignal(Date.now());
-  if (typeof window !== "undefined") {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const scheduleMidnight = () => {
-      const now = new Date();
-      const next = new Date(
-        now.getFullYear(),
-        now.getMonth(),
-        now.getDate() + 1,
-        0,
-        0,
-        5,
-      ).getTime();
-      timer = setTimeout(
-        () => {
-          setNowMs(Date.now());
-          scheduleMidnight();
-        },
-        Math.max(1000, next - now.getTime()),
-      );
-    };
-    scheduleMidnight();
-    onCleanup(() => {
-      if (timer !== undefined) clearTimeout(timer);
-    });
-  }
+  const nowMs = createDayClock();
 
   const countdown = createMemo(() => {
     const iso = weddingDate();

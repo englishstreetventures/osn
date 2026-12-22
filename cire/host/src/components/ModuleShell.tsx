@@ -1,5 +1,6 @@
 import { createAutoSize } from "@cire/ui/lib/auto-size";
 import SegmentedTabs from "@cire/ui/segmented-tabs";
+import { useAuth } from "@shared/rp-auth/solid";
 import {
   type Component,
   createEffect,
@@ -11,8 +12,10 @@ import {
   onCleanup,
   onSettled,
   Show,
+  untrack,
 } from "solid-js";
 
+import { isAuthExpired, redirectToLogin } from "../lib/api";
 import { peekCachedBudget } from "../lib/budget-store";
 import {
   DEFAULT_MODULE,
@@ -22,10 +25,15 @@ import {
   type Module,
   serializeRoute,
 } from "../lib/dashboard-route";
+import { createDayClock } from "../lib/day-clock";
 import type { InAppLink } from "../lib/link-click";
 import { isModuleLocked, moduleDef } from "../lib/module-nav";
+import { railCounts } from "../lib/rail-counts";
+import { ensureReplies, rsvpsAccessor, watchReplies } from "../lib/rsvps-store";
 import { scrollDelta } from "../lib/scroll-to-results";
+import { ensureTasks, tasksAccessor } from "../lib/tasks-store";
 import type { PaidTier, Tier } from "../lib/tiers";
+import { ensureVendors, vendorsAccessor } from "../lib/vendors-store";
 import type { WeddingRole } from "../lib/wedding-roles";
 import { TipLayer } from "./ActionTip";
 import BudgetView from "./BudgetView";
@@ -268,6 +276,39 @@ export default function ModuleShell(props: ModuleShellProps) {
   };
 
   const active = () => resolveSub();
+
+  const { authFetch } = useAuth();
+  const onReadError = (err: unknown) => {
+    if (isAuthExpired(err)) redirectToLogin();
+  };
+  if (untrack(() => module() !== "guests" || active() !== "rsvps")) {
+    ensureReplies(props.weddingId, authFetch).catch(onReadError);
+  }
+  watchReplies(props.weddingId, authFetch, onReadError);
+  createEffect(
+    () => props.tier,
+    (tier) => {
+      if (!isModuleLocked("checklist", tier)) {
+        ensureTasks(props.weddingId, authFetch).catch(onReadError);
+      }
+      if (!isModuleLocked("vendors", tier)) {
+        ensureVendors(props.weddingId, authFetch).catch(onReadError);
+      }
+    },
+  );
+  const replies = rsvpsAccessor(props.weddingId);
+  const tasks = tasksAccessor(props.weddingId);
+  const vendors = vendorsAccessor(props.weddingId);
+  const today = createDayClock();
+  const counts = createMemo(() =>
+    railCounts({
+      tier: props.tier,
+      replies: replies()?.events ?? null,
+      tasks: tasks(),
+      vendors: vendors() ?? null,
+      now: today(),
+    }),
+  );
 
   let heading: HTMLHeadingElement | undefined;
   let shellEl: HTMLDivElement | undefined;
@@ -515,6 +556,7 @@ export default function ModuleShell(props: ModuleShellProps) {
           weddingSlug={props.weddingSlug}
           tier={props.tier}
           canManage={props.canManage}
+          counts={counts()}
           onSelect={props.onModule}
         />
 

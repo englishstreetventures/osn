@@ -1,5 +1,6 @@
 import { type Accessor, type Setter } from "solid-js";
 
+import { apiUrl, redirectToLogin, weddingPath } from "./api";
 import { createRereadCache } from "./reread-cache";
 import { createSharedSignal } from "./shared-signal";
 import { invalidateStarterPreview } from "./starter-store";
@@ -222,6 +223,26 @@ export function ensureTasksLoaded(
   fetcher: () => Promise<TaskRow[]>,
 ): Promise<boolean> {
   return cache.ensureLoaded(weddingId, fetcher);
+}
+
+type AuthFetch = (input: string, init?: RequestInit) => Promise<Response>;
+
+/** `GET …/tasks`, read through {@link readTaskList}. A 401 sends the organiser
+ *  to sign in and reads as no tasks. */
+export async function fetchTasks(weddingId: string, authFetch: AuthFetch): Promise<TaskRow[]> {
+  const res = await authFetch(apiUrl(weddingPath(weddingId, "/tasks")));
+  if (res.status === 401) {
+    redirectToLogin();
+    return [];
+  }
+  if (!res.ok) throw new Error(`tasks ${res.status}`);
+  return readTaskList(weddingId, (await res.json()) as TaskList);
+}
+
+/** The wedding's tasks, read once and shared, as {@link ensureTasksLoaded}
+ *  with the one fetcher the rail and the Overview use. */
+export function ensureTasks(weddingId: string, authFetch: AuthFetch): Promise<boolean> {
+  return ensureTasksLoaded(weddingId, () => fetchTasks(weddingId, authFetch));
 }
 
 /**

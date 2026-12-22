@@ -1,3 +1,6 @@
+import { onCleanup } from "solid-js";
+
+import { apiUrl, redirectToLogin, weddingPath } from "./api";
 import type { RsvpChanges } from "./rsvp-changes";
 import type { RsvpFilterEvent } from "./rsvp-filter";
 import { CACHE_MAX_AGE_MS, createWeddingCache } from "./wedding-cache";
@@ -30,6 +33,96 @@ export const hasTableRsvps = (weddingId: string) =>
 export const peekCachedRsvps = (weddingId: string) => replies.peek(weddingId);
 export const ensureRsvpsLoaded = (weddingId: string, fetcher: () => Promise<RsvpReplies>) =>
   replies.ensureLoaded(weddingId, fetcher);
+
+type AuthFetch = (input: string, init?: RequestInit) => Promise<Response>;
+
+/**
+ * The wedding's replies, read once and shared: a fresh value answers at once
+ * with no request, and every caller that arrives while a read is out joins
+ * that read. The rail's Guests count and the Overview read through here; the
+ * RSVP table writes what it reads into the same cache. `GET …/rsvps` sits
+ * behind the export limiter, so a read here spends one of the organiser's
+ * export allowance.
+ */
+export function ensureReplies(weddingId: string, authFetch: AuthFetch): Promise<boolean> {
+  return ensureRsvpsLoaded(weddingId, repliesFetcher(weddingId, authFetch));
+}
+
+const repliesFetcher =
+  (weddingId: string, authFetch: AuthFetch) => async (): Promise<RsvpReplies> => {
+    const res = await authFetch(apiUrl(weddingPath(weddingId, "/rsvps")));
+    if (res.status === 401) {
+      redirectToLogin();
+      throw new Error("unauthenticated");
+    }
+    if (!res.ok) throw new Error(`/rsvps ${res.status}`);
+    return { events: ((await res.json()) as { events: RsvpEvent[] }).events, withBadges: false };
+  };
+
+/** How often the replies are read again while the tab is in front: guests
+ *  reply on the invitation with no push to the portal, so the host sees them
+ *  arrive within about this long. Sized to `GET …/rsvps`'s own per-user
+ *  limit in cire-api (60 a minute), with room for several tabs. */
+export const REPLIES_REFRESH_MS = 60_000;
+
+/** A tab coming back to the front reads the replies again once they are
+ *  older than this, so switching tabs and straight back sends nothing. */
+export const REPLIES_FOCUS_FRESH_MS = 10_000;
+
+/**
+ * Keep the wedding's replies live while the tab is in front: read again every
+ * {@link REPLIES_REFRESH_MS} (unless a reader read them in the last half of
+ * that) and when the tab comes back to the front, never while it is hidden. A read already out is joined, never doubled, and a
+ * fresh value sends nothing; every reader of the cache sees the answer. Call
+ * inside a component; the timer and the listener stop with its owner.
+ * `onError` gets a read that failed.
+ */
+export function watchReplies(
+  weddingId: string,
+  authFetch: AuthFetch,
+  onError: (err: unknown) => void,
+): void {
+  if (typeof document === "undefined") return;
+  const read = (olderThanMs: number) => {
+    if (document.visibilityState !== "visible") return;
+    replies.refresh(weddingId, repliesFetcher(weddingId, authFetch), olderThanMs).catch(onError);
+  };
+  const timer = setInterval(() => read(REPLIES_REFRESH_MS / 2), REPLIES_REFRESH_MS);
+  const onVisible = () => read(REPLIES_FOCUS_FRESH_MS);
+  document.addEventListener("visibilitychange", onVisible);
+  onCleanup(() => {
+    clearInterval(timer);
+    document.removeEventListener("visibilitychange", onVisible);
+  });
+}
+
+/** The replies and invitations summed over every event, as the Overview's
+ *  RSVP card and the rail's Guests count both show them. */
+export interface RsvpTotals {
+  invited: number;
+  attending: number;
+  declined: number;
+  maybe: number;
+  responded: number;
+  noResponse: number;
+  eventCount: number;
+}
+
+/** Sum each event's tally into one {@link RsvpTotals}. */
+export function rsvpTotals(events: readonly RsvpEvent[]): RsvpTotals {
+  return events.reduce<RsvpTotals>(
+    (acc, e) => ({
+      invited: acc.invited + e.invited,
+      attending: acc.attending + e.attending,
+      declined: acc.declined + e.declined,
+      maybe: acc.maybe + e.maybe,
+      responded: acc.responded + e.responded,
+      noResponse: acc.noResponse + e.noResponse,
+      eventCount: acc.eventCount + 1,
+    }),
+    { invited: 0, attending: 0, declined: 0, maybe: 0, responded: 0, noResponse: 0, eventCount: 0 },
+  );
+}
 
 /** Replace the events after a reply the table recorded: a new array, never the
  *  table's own store objects. */

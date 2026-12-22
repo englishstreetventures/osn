@@ -695,6 +695,7 @@ this package by design**.
 --dur-slow: calc(
   320ms * var(--motion-scale)
 ); /* a sheet, a modal, a disclosure opening, a strip's glass */
+--dur-count: calc(455ms * var(--motion-scale)); /* a count changing in place */
 --ease-out: cubic-bezier(0.23, 1, 0.32, 1); /* something arriving */
 --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1); /* something moving between two places */
 --ease-spring: linear(0, 0.055, …, 1.083, …, 1); /* something landing with a little give */
@@ -769,6 +770,19 @@ mid-move starts from where the glass is on screen, never from where it was
 going; a CSS transition carries the place over but not the speed, so the glass
 starts the new move at the curve's own pace. `@cire/ui`'s
 `tests/lib/sliding-pill.browser.test.tsx` samples it frame by frame.
+
+**A count changing in place** — the rail's counts — takes transitions.dev's
+"number subtle change", the owner's standing choice for an effect that list
+names (`design-system` §3): only the characters that changed cross-fade, the
+new one rising 0.14em into place with a 0.042em blur and the old one leaving
+the other way, falling instead when the number fell, on `--dur-count` (455ms
+on touch, 340ms at a desk) and `--ease-out` (`rail-count-in`, `rail-count-out`
+in `global.css`). A count that arrives once the rail is drawn fades in the same
+way; one already there when the rail first draws does not move, and a count
+that returns with an expanding rail fades with its label (`rail-label`).
+Under reduced motion the base layer's switch stops both and the old character
+is never drawn. `--dur-count` sits in all four cire stylesheets beside the
+ladder, as every cire duration does.
 
 **The ladder follows the input, not the screen.** With a fine pointer — a mouse
 or a trackpad, at a desk — an organiser waits on every popover and panel before
@@ -1509,6 +1523,54 @@ and gone at the end, no band and no scrollbar at 1280×800, and shoots each
 state; `ModuleSidebar.keyboard.browser.test.tsx` checks that a locked card
 opened from the scrolled rail scrolls nothing and lines up with its row.
 
+### The rail's right edge: a plan, or a count
+
+A row's right edge says what the row holds before it is opened
+(englishstreetventures/osn#2941, #2942). Each choice, and what it was weighed
+against:
+
+- **A locked row names its plan.** On the expanded rail a pill at the row's
+  right says which plan opens it: "Gold", or "Crimson" on Vendors
+  (`TIER_LABEL`). It is a badge, so it is `@shared/ui`'s `Chip` in small caps,
+  outlined, `neutral` (§3, the badges, and §7 `Chip`): gold stays the mark of
+  the open module, and six gold pills on an Ivory rail would outshout it. Its
+  word is not in the row's name, which already says "— locked. Included with
+  Gold."; the dwell card and the upgrade behave as before. The pill would make
+  the row 1.6px taller than its label's line, so it sits in `-my-0.5` and
+  every row keeps one height. Collapsed, the pill goes and the tooltip still
+  names the plan; a phone's tile keeps its lock and no pill.
+- **A locked row keeps its inks.** Its name is `--text-muted`, as an open
+  row's is, 4.5:1 since it is a word on a control; its icon stays
+  `--text-faint`, 3:1, so the row still reads dimmer than an open one and has
+  no hover. With the pill there is no fainter word left to lift.
+- **Guests, Checklist and Vendors carry a count** at the same edge, in
+  `text-ui-xs`, `--text-muted`, tabular figures: Guests the replies over the
+  invitations summed across events ("84/120", the Overview's RSVP meter),
+  once anyone is invited, "0/120" included (the owner's choice, #2941);
+  Checklist the open tasks due within 14 days, overdue ones included
+  ("6 due"); Vendors the ones not booked or declined ("3 to book"). Checklist
+  and Vendors show nothing at zero; a locked row never shows a count. The
+  count stays muted on the open row: the gold-ink name is the mark, the count
+  a fact. The name truncates before the count does.
+- **The count is in the row's name**: "Guests, 84 of 120 replied",
+  "Checklist, 6 tasks due within 14 days", "Vendors, 3 vendors to book", an
+  `aria-label` that starts with the word on screen (WCAG 2.5.3), in both rail
+  states. The drawn count is `aria-hidden`.
+- **Collapsed, a dot.** A counted row shows a 6px `--text` dot on its icon's
+  top-right corner, 2px outside it, and its tooltip's last line is the count's
+  words. Not gold, for the same reason as the pill. The dot is
+  `aria-hidden`; the name already says the count.
+- **The rail never waits for a count**, and a count follows its data live
+  (`wiki/cire/cire-host-portal-layout.md` §Layout switches worth knowing,
+  Module rail).
+
+`ModuleSidebar.dom.test.tsx` checks the names, the pills and where none
+shows; `ModuleSidebar.collapse.browser.test.tsx` the count's and the pill's
+place, one row height, the dot and the tooltip, and the count's motion, and
+shoots each in both themes; `ModuleSidebar.contrast.browser.test.tsx` the
+count at rest, under the pointer and on the open row's pill, a locked name and
+its pill at 4.5:1, and the dot at 3:1, in both themes.
+
 ### The rail, collapsed
 
 The module rail collapses to its icons from a toggle at its top, and back.
@@ -1555,7 +1617,8 @@ Each choice, and what it was weighed against:
   collapsed").
 - **Labels move into a tooltip.** On the collapsed rail a row shows a UI SDK
   tooltip 8px to the right of the rail: the label, then the module's hint in
-  `--text-muted`, or for a locked row "Included with <Tier>" in `--gold-ink`.
+  `--text-muted`, or for a locked row "Included with <Tier>" in `--gold-ink`,
+  and for a counted row the count's words last, in `--text-muted`.
   It is `--surface-raised` with a `--border` hairline, radius `md`,
   `shadow-md`, and `z-50`, which keeps it over the top bar in a browser with no
   top layer. It opens after 300ms of hover, so a pointer crossing the rail

@@ -40,6 +40,9 @@ export interface WeddingCache<T> {
    *  dropped or the wedding is closed, and rejects (blanking the value) when
    *  it fails. */
   ensureLoaded(weddingId: string, fetcher: () => Promise<T>): Promise<boolean>;
+  /** Read again unless a read is already out (then join it) or the value is
+   *  younger than `olderThanMs`. Settles as {@link ensureLoaded} does. */
+  refresh(weddingId: string, fetcher: () => Promise<T>, olderThanMs: number): Promise<boolean>;
   /** Forget the wedding: release its value and any load in flight. */
   drop(weddingId: string): void;
   /** Test-only: forget every wedding. */
@@ -141,6 +144,14 @@ export function createWeddingCache<T>(options: { maxAgeMs: number }): WeddingCac
       bump(weddingId);
     },
     ensureLoaded,
+    refresh(weddingId, fetcher, olderThanMs) {
+      const pending = inflight.get(weddingId);
+      if (pending) return pending;
+      const age = Date.now() - (readAt.get(weddingId) ?? 0);
+      if (has(weddingId) && age < olderThanMs) return Promise.resolve(true);
+      stale.add(weddingId);
+      return ensureLoaded(weddingId, fetcher);
+    },
     drop(weddingId) {
       cache.get(weddingId)?.setValue(null);
       cache.delete(weddingId);

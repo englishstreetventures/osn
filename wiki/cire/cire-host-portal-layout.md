@@ -9,7 +9,7 @@ related:
   - "[[cire-entitlements]]"
   - "[[cire-rsvp-table]]"
   - "[[browser-tests]]"
-last-reviewed: 2026-12-21
+last-reviewed: 2026-12-22
 ---
 # Host Portal Layout System
 
@@ -185,7 +185,11 @@ component was previously reading a container it did not live in.
   row included. `cire/host/DESIGN.md` §5 The
   rail, collapsed holds the design and its trade-offs.
   A row for a module the wedding's tier does not include stays on both the rail
-  and the phone's module menu, faded to `text-text-faint` and inert: it navigates nowhere, and
+  and the phone's module menu, its icon faded to `text-text-faint` and its name
+  in `text-text-muted`, and inert. On the expanded rail a small pill at its
+  right names the plan that opens it ("Gold", "Crimson": `@shared/ui`'s
+  `Chip`, outlined, neutral, small caps), and a phone's tile keeps its lock
+  instead. It navigates nowhere, and
   a press — click, tap, Enter or Space — opens a card (`@shared/ui`'s `Popover`)
   naming the tier that includes it — "Included with Gold", in `gold-ink` because
   it is small text that has to be read — with an **Upgrade to Gold** button.
@@ -231,6 +235,24 @@ component was previously reading a container it did not live in.
   is pinned in real Chromium by
   [`ModuleSidebar.keyboard.browser.test.tsx`](../../cire/host/tests/components/ModuleSidebar.keyboard.browser.test.tsx).
   See [[cire-entitlements]] and [[cire-upgrades]].
+  The Guests, Checklist and Vendors rows carry a count at the same right
+  edge, in muted text: Guests the replies over the invitations summed across
+  events ("84/120", the Overview's RSVP meter, `rsvpTotals` in
+  `src/lib/rsvps-store.ts`), shown once anyone is invited; Checklist the open
+  tasks due within 14 days, overdue ones included ("6 due"); Vendors those not
+  booked or declined ("3 to book"). Those two show nothing at zero, and a
+  locked row shows no count. Collapsed, a counted row shows a dot on its icon
+  and the count as its tooltip's last line. The row's name carries it
+  ("Guests, 84 of 120 replied"). `ModuleShell` builds the counts
+  (`src/lib/rail-counts.ts`) from the replies, tasks and vendors caches, and
+  asks each cache for its value as the wedding opens (`ensureReplies`,
+  `ensureTasks`, `ensureVendors`): a cache already holding a fresh value sends
+  nothing, and every reader joins a read already out, so the rail and the
+  Overview share one read of each. The rail never waits for them; a count
+  appears when its value does. It skips the replies when the wedding opens on
+  the RSVPs tab, whose own read fills the cache. A count follows every write
+  to its cache: a reply the RSVP table records, a ticked task, a vendor's new
+  status. `cire/host/DESIGN.md` §5 The rail's right edge holds the look.
 - **Phone bottom bar** (`ModuleSidebar`) — below `@2xl/shell`, Overview, Guests,
   Events, Invite and More sit in a bar fixed to the foot of the screen; More
   opens every module as a grid of tiles in a sheet that rises from the bar, on
@@ -569,8 +591,16 @@ its read is refused or fails, so nothing draws that value again. A value read mo
 `CACHE_MAX_AGE_MS` (one minute) ago counts as stale: the view draws it and reads
 again behind it. Guests, co-hosts and other organisers change this data, and
 only task and seat changes reach the portal as a push
-([[realtime]]), so a reply or a co-host's edit shows within a minute of the next
-visit. `setFresh` (a server's whole answer) restarts the age; `setCached` (a
+([[realtime]]), so a co-host's edit shows within a minute of the next
+visit. The RSVP replies are kept live instead: while a wedding is open,
+`watchReplies` (`rsvps-store.ts`, started by `ModuleShell`) reads them again
+every minute (`REPLIES_REFRESH_MS`) unless a view read them in the last half
+of that, and when the tab comes back to the front once they are ten seconds
+old (`REPLIES_FOCUS_FRESH_MS`); never while the tab is hidden, and a read
+already out is joined (`refresh` on the cache). So a guest's reply on the
+invitation reaches the rail's Guests count within about a minute. `GET …/rsvps`
+has its own per-user limit, sixty a minute, apart from the export allowance
+([[cire-development#CSV exports]]). `setFresh` (a server's whole answer) restarts the age; `setCached` (a
 patch) keeps it.
 
 **A patch drops the load sent before it.** `setFresh`, `invalidate`, `refuse`
@@ -597,7 +627,7 @@ hold into the cache, for the Overview, the guest list and Getting started.
 | Cache | File | Read | Readers | Kept right by |
 |---|---|---|---|---|
 | Settings | `settings-store.ts` | `GET …/settings` | Overview (Settings › Profile reads on every visit and writes in) | the profile's read and save write their answers; the budget total patches it |
-| RSVP replies | `rsvps-store.ts` | `GET …/rsvps` | Overview tallies, the RSVP table | `guestListChanged`; a reply the table records is written in |
+| RSVP replies | `rsvps-store.ts` | `GET …/rsvps` | the rail's Guests count, Overview tallies, the RSVP table | `guestListChanged`; a reply the table records is written in; `watchReplies` reads again every minute and on the tab's return |
 | RSVP changes card | `rsvps-store.ts` | `GET …/rsvp-changes` | Overview card | the digest switch writes in; once the table's `seen` POST is saved, `noteRsvpChangesSeen` writes the card as nothing unseen (when the badge rows were under the API's 500-pair cap) and marks it stale |
 | Invite | `invite-store.ts` | `GET …/invite` | guest list (message), Getting started (the builder reads on every visit and writes in) | the builder writes every body it holds, read or saved, with its FAQs; any tier change marks it stale (`WeddingCacheScope`) |
 | Starter preview | `starter-store.ts` | `GET …/tasks/templates/starter` | the starter checklist dialog | every change `tasks-store.ts` learns of drops it |
