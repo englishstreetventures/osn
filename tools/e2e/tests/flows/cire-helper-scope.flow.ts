@@ -155,6 +155,11 @@ function shot(page: Page, name: string) {
 
 const PAPER = "body > [data-print-sheet]";
 
+const pageFoot = (page: Page) =>
+  page.evaluate(() =>
+    getComputedStyle(document.documentElement).getPropertyValue("--run-sheet-foot").trim(),
+  );
+
 async function printedSheet(page: Page, name: string) {
   await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
   await page.emulateMedia({ media: "print" });
@@ -168,12 +173,13 @@ async function printedSheet(page: Page, name: string) {
         .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-print-row")))
     ).join(" "),
     portal: await page.locator("[data-run-sheet]").isVisible(),
+    foot: await pageFoot(page),
   };
   await shot(page, name);
   await page.emulateMedia({ media: null });
   await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
   await expect(paper).toHaveCount(0);
-  return read;
+  return { ...read, footAfter: (await pageFoot(page)) || "none" };
 }
 
 async function pdfOutline(page: Page, name: string): Promise<string> {
@@ -211,6 +217,8 @@ async function runSheetFile(page: Page) {
 }
 
 const MADE_AT = /^2026-10-01 10:\d\d,,Australia\/Sydney \(UTC\+10:00\),Snapshot,/;
+const FOOT_READ_AT = "Run sheet as it stood at 10:NN am AEST on Thu 1 Oct 2026";
+const footShape = (foot: string) => foot.replace(/10:\d\d am/, "10:NN am");
 const READ_AND_PRINTED =
   /As it stood at 10:\d\d am AEST on Thu 1 Oct 2026\. Printed at 10:05 am AEST on Thu 1 Oct 2026\./;
 
@@ -432,9 +440,16 @@ test("cire-helper-scope", async ({ page, flow }) => {
       CIRE_ORGANISER.name,
       "a co-host",
       "Nobody yet",
+      "Times in AEST",
     ]
       .filter((words) => !paper.text.includes(words))
       .join(", ") || "none",
+  );
+
+  flow.check(
+    "owner: each page's foot names the wedding and when it was read, and goes after printing",
+    `"Run Sheet Wedding · ${FOOT_READ_AT}" / none`,
+    `${footShape(paper.foot)} / ${paper.footAfter}`,
   );
 
   const file = await flow.step("download the run sheet as its owner", () => runSheetFile(page));
@@ -679,6 +694,16 @@ test("cire-helper-scope", async ({ page, flow }) => {
       const printed = await printedSheet(page, "run-sheet-print-helper");
       return { printed, file: await runSheetFile(page) };
     },
+  );
+  flow.check(
+    "helper: the page is headed, and the file named, for the wedding they help on",
+    "true cire-run-sheet-helper-wedding.csv",
+    `${helperPaper.printed.text.startsWith("Helper Wedding")} ${helperPaper.file.name}`,
+  );
+  flow.check(
+    "helper: each page's foot says it is not the whole day",
+    `"Helper Wedding · ${FOOT_READ_AT} · not the whole day" / none`,
+    `${footShape(helperPaper.printed.foot)} / ${helperPaper.printed.footAfter}`,
   );
   const partial = `the tasks given to ${CIRE_ORGANISER.name} and their events, not the whole day.`;
   flow.check(
