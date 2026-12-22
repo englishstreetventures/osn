@@ -391,7 +391,7 @@ describe("the rail's wedding card", () => {
   const panelBeside = async (of: HTMLElement) => {
     const panel = await vi.waitFor(() => {
       const shown = tip();
-      if (!shown) throw new Error("no tooltip");
+      if (!shown?.textContent?.includes(inFull(142))) throw new Error("no tooltip for the event");
       return shown;
     });
     await Promise.all(panel.getAnimations().map((animation) => animation.finished));
@@ -406,8 +406,10 @@ describe("the rail's wedding card", () => {
   it("gives a cut name whole, with its day, beside the card and clear of the toggle", async () => {
     await page.viewport(1280, 800);
     mount({ name: LONG_NAME });
+    await userEvent.hover(screen.getAllByRole("heading", { level: 2 })[0]!);
     const el = await drawn();
     await still();
+    await vi.waitFor(() => expect(tip()).toBeNull());
     const name = within(el).getByText(LONG_NAME);
     expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
     await userEvent.hover(name);

@@ -52,7 +52,7 @@ const GUEST = {
 const block = () => screen.getByText("Countdown").parentElement!;
 const rect = (el: Element) => el.getBoundingClientRect();
 
-async function openOverview(events: unknown[], weddingMonth: string | null = "2099-06") {
+async function openOverview(events: unknown[], weddingMonth: string | null | "unread" = "2099-06") {
   routeFetch(authFetch, {
     settings: { wedding: { weddingMonth, currency: "AUD", budgetTotalMinor: null } },
     events,
@@ -73,14 +73,17 @@ async function openOverview(events: unknown[], weddingMonth: string | null = "20
     },
   });
   const routed = authFetch.getMockImplementation()!;
-  authFetch.mockImplementation(async (input: unknown) =>
-    String(input).endsWith("/budget")
+  authFetch.mockImplementation(async (input: unknown) => {
+    if (weddingMonth === "unread" && String(input).endsWith("/settings")) {
+      return new Response("{}", { status: 500 });
+    }
+    return String(input).endsWith("/budget")
       ? new Response(
           JSON.stringify({ items: [], payments: [], budgetTotalMinor: null, currency: "AUD" }),
           { headers: { "Content-Type": "application/json" } },
         )
-      : routed(input),
-  );
+      : routed(input);
+  });
   renderOrganiserPage({ module: "overview", sub: "" });
   await screen.findByText(/attending across/);
   await vi.waitFor(() => expect(document.querySelector("[data-skeleton-outline]")).toBeNull());
@@ -111,6 +114,7 @@ describe("the Overview's countdown", () => {
     ["unbroken-name", [eventIn(12, UNBROKEN_NAME)], "2099-06", /12days to go/],
     ["month", [eventIn(-12, "Engagement party")], "2099-06", /June 2099$/],
     ["no-month", [], null, /No month yetSet your wedding month/],
+    ["month-unread", [], "unread", /Couldn't load your wedding month\. Refresh to try again\.$/],
   ] as const) {
     it(`keeps its words whole and inside its column, on a phone and a computer: ${name}`, async () => {
       await openOverview([...events], month);
