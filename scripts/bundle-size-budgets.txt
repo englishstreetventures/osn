@@ -259,7 +259,10 @@ cire/invites   worker  274200   # measured 274180
 # cire/host is then raised by 1518 B for the mark and the count on guests invited to no event
 # (englishstreetventures/osn#3021, 2026-12-23): the line under a guest's row, the count in the bar and above the
 # list, and the jump to the next. It adds no dependency. The threshold is the measured total.
-cire/host      static  668332   # measured 668332
+# cire/host is then raised by 803 B for quotes in the wedding's own currency (englishstreetventures/osn#1269,
+# 2026-12-23): the settings check before a quoted vendor is added, the notices for a currency or a list that did not
+# load, and the empty lists' shared component. It adds no dependency. The threshold is the measured total.
+cire/host      static  669135   # measured 669135
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
@@ -300,7 +303,10 @@ cire/host      static  668332   # measured 668332
 # Availability view with UI SDK's calendar and @shared/ui's Fieldset, in a lazy chunk of its own, and in the dashboard
 # the organisation's shared calendar read, the words a save answers with, and the Listing view's prompt. The threshold
 # is the measured total.
-cire/vendor    static  218177   # measured 218177
+# cire/vendor is then raised by 645 B for quotes in the wedding's own currency (englishstreetventures/osn#1269,
+# 2026-12-23): the money module that reads and prints a currency's own decimals, the answer to a changed currency,
+# and the note for a member who cannot reply. It adds no dependency. The threshold is the measured total.
+cire/vendor    static  218822   # measured 218822
 # cire/landing is raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
 # (@solidjs/signals, @solidjs/web, solid-js), +23492 B on main's 48227. No headroom: the threshold is the
 # measured total.
