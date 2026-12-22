@@ -28,7 +28,7 @@
 | `osn/db/drizzle/<stamp>_users_main_is_oldest.sql` (new) | making each account's oldest profile the main one |
 | `osn/db/tests/main-profile-migration.test.ts` (new) | proving it |
 | `osn/db/src/seed.ts` | the seeded main profile is its account's oldest |
-| `osn/api/src/services/profile.ts` | `deleteProfile` deletes consents and codes, reports what went, loses `beforeWrite`; `setDefaultProfile` goes; `createProfile` dates a new profile after the account's others |
+| `osn/api/src/services/profile.ts` | `deleteProfile` deletes consents and codes, reports what went, loses `beforeWrite`; `setDefaultProfile` goes; `createProfile` dates a new profile after the account's others, and its insert holds the profile cap |
 | `osn/api/src/services/auth/oidc.ts` | a consent row that goes under a sign-in is written again; `/authorize` answers when a linked profile goes before its code is written |
 | `osn/api/src/routes/profile.ts` | the refusal; the default route goes; the `deletionRecords` and `cireOrganiserRevoke` parameters go |
 | `osn/api/src/app.ts` | the call at line 374 without those two arguments |
@@ -79,7 +79,8 @@
 | Cire told `links: "keep"` | that profile's sessions go, its links and their address stand | `cire/api/tests/routes/internal-revoke.test.ts` |
 | the osn-api of the release before asks with `linksProfileId` | another profile there means `"delete"`, the profile itself means `"keep"` | the same |
 | Cire is sent `osnAccountId` with `links` or `linksProfileId` | 400 `invalid_request`, nothing changes | `cire/api/tests/routes/internal-revoke.test.ts` |
-| a new profile, whatever the clocks say | strictly younger than every profile the account holds | `services/profile.test.ts` |
+| a new profile, whatever the clocks say | strictly younger than every profile the account holds, and `updated_at` is its `created_at` | `services/profile.test.ts`, `services/profile-create.test.ts`, and on D1 `d1/profile-create.test.ts` |
+| two creates sent together at one below the cap | one profile is made, the other create gets `profile_limit_reached` | `services/profile-create.test.ts`, and on D1 `d1/profile-create.test.ts` |
 | a consent row goes while a sign-in merges into it | it is written again, and the sign-in counts as a new link | `services/auth/oidc-consent.test.ts` |
 | a linked profile goes before `/authorize` writes its code | the account's consent is read once more: a code for the profile it names now or, with none, what an app with no consent gets | `services/auth/oidc-linked-profile-gone.test.ts`, and on D1 `d1/authorize-linked-profile-gone.test.ts` |
 | an account-wide revoke older than the delete commits after it | the account's other links still lose their address | `cire/api/tests/services/organiser-session.test.ts` |
