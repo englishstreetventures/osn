@@ -1,5 +1,11 @@
 # @cire/theme
 
+## 0.3.15
+
+### Patch Changes
+
+- 4795c74: Rename Cire invitation designs to frames across the catalog, database, API, guest site, host portal, landing page and E2E flows, and add the free Atelier frame alongside Classic and Gala.
+
 ## 0.3.14
 
 ### Patch Changes

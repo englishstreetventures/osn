@@ -1,5 +1,12 @@
 # @cire/vendor
 
+## 0.6.3
+
+### Patch Changes
+
+- Updated dependencies [4795c74]
+  - @cire/theme@0.3.15
+
 ## 0.6.2
 
 ### Patch Changes
