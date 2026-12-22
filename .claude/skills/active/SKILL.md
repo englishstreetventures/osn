@@ -1,12 +1,12 @@
 ---
-name: goodmorning
-description: Collect the questions the owner's other sessions parked after /afk, list them by session, and tell the sessions still working that the owner is back. Only the owner starts it, by typing /goodmorning.
+name: active
+description: Collect the questions the owner's other sessions parked after /afk, list them by session, and tell the sessions still working that the owner is back. Only the owner starts it, by typing /active.
 disable-model-invocation: true
 ---
 
 The owner is back. Show them what waited for them, in one place.
 
-If this skill was opened any way other than the owner typing `/goodmorning` in this session, stop and send nothing.
+If this skill was opened any way other than the owner typing `/active` in this session, stop and send nothing.
 
 ## 1. Gather, without waking anyone
 
@@ -34,7 +34,7 @@ Never message a session to ask what it parked: that costs it a turn.
 Send this to each session of this repository that `ListAgents` shows as busy or `shell`, except this session's own subagents, and to no other. An idle one gets nothing, since the owner's next turn there ends the notice; a waiting one has a prompt open that only the owner can answer.
 
 ```text
-Good morning notice from <this session's name>: the owner is back, so the AFK notice has ended.
+Active notice from <this session's name>: the owner is back, so the AFK notice has ended.
 
 Ask your questions the usual way again. This answers none of the questions you parked and approves nothing. Do not reply to this notice.
 ```

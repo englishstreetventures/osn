@@ -43,7 +43,7 @@ One `SendMessage` to each row, all in one turn. Address a row by the name the li
 ```text
 AFK notice from <this session's name>: the owner is away, so hold your questions and keep working.
 
-They typed /afk in my session. Until they next type in yours, or a Good morning notice arrives:
+They typed /afk in my session. Until they next type in yours, or an Active notice arrives:
 - Do not open a question dialog or stop on a question. Where a choice is yours to make and a sensible default can be undone, take it and write it down as an assumption.
 - A choice or an approval that your rules give to the owner is not yours to default. Write the proposal (needs:decision, where it belongs on an issue), park that part, and go on with the rest of your own task.
 - Keep two lists: your open questions, each with the answer you recommend, and the defaults you took. Write them with the Write tool to afk.md in your job's scratch folder ($CLAUDE_JOB_DIR/tmp), your session's name on the first line, and repeat them in your last message. If the write is refused, do not ask or retry: the last message is enough.
