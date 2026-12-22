@@ -21,7 +21,7 @@ import would make Tailwind scan the other package's source for classes, which
 costs a build and couples the two scanners.
 
 Copies drift, so the copy is asserted:
-`tests/styles/tokens.test.ts` reads the host portal's stylesheet beside this
+`tests/styles/tokens.node.test.ts` reads the host portal's stylesheet beside this
 one and fails if any token in either ramp differs. A deliberate divergence goes
 there as an exception with a reason, not as a silently different colour.
 

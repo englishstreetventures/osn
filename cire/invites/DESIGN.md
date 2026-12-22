@@ -110,7 +110,7 @@ The corner roles are the portals': `control` a pill, `field` 14px, `lg` 16px,
 `md` 10px, `sm` 6px, `hair` 2px. One role is this site's alone:
 `--ui-radius-sheet`, 1.75rem, the top corners of a bottom sheet, rounder than a
 card because a thumb reads them as the place to drag.
-`cire/vendor/tests/styles/tokens.test.ts` fails if a shared role or step
+`cire/vendor/tests/styles/tokens.node.test.ts` fails if a shared role or step
 differs from the host's. What each corner paints here, and the fields, boxes
 and checkboxes: `wiki/cire/cire-invite-designs.md` §Corners, labels and motion.
 

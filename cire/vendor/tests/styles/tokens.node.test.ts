@@ -63,7 +63,7 @@ function ratio(tokens: Map<string, Oklch>, fg: string, bg: string): number {
 describe.each([
   ["dark", DARK],
   ["light", LIGHT],
-] as const)("%s ramp — the brand green", (_name, tokens) => {
+] as const)("%s ramp — the brand family", (_name, tokens) => {
   it.each([
     ["brand-ink", "bg"],
     ["brand-ink", "surface"],

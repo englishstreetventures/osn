@@ -326,6 +326,25 @@ describe("Seat guests: names, banner and lit tables in Chromium", () => {
     );
   });
 
+  it("edges a lit table wider than a selected one, so colour is not all that tells them apart", async () => {
+    await page.viewport(1280, 1200);
+    renderSeating(authFetch, PARTY);
+    await screen.findByRole("button", { name: /^Seat 3 together/ });
+    const edge = (group: Element, at: number) =>
+      parseFloat(
+        getComputedStyle(group.querySelectorAll(":scope > rect, :scope > circle")[at]!).strokeWidth,
+      );
+    const table = tableButton("Spare");
+    await userEvent.click(table.querySelector("[data-table-name]")!.parentElement!);
+    await waitFor(() => expect(edge(tableButton("Spare"), 1)).toBe(2));
+    await userEvent.click(screen.getByRole("button", { name: /^Seat 3 together/ }));
+    await waitFor(() => expect(document.querySelector("[data-pick-banner]")).not.toBeNull());
+    const group = tableButton("Spare");
+    await userEvent.hover(group.querySelector("[data-table-name]")!.parentElement!);
+    await waitFor(() => expect(group.hasAttribute("data-lit")).toBe(true));
+    expect(edge(group, 2)).toBe(3);
+  });
+
   it("names Undo's and Redo's keys in their tooltips, the buttons still named by the verb alone", async () => {
     await page.viewport(1280, 1000);
     renderSeating(authFetch, PARTY);

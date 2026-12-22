@@ -1,6 +1,6 @@
 /* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5
  * genre: editorial · theme: cire house, two ramps · scope: app shell
- * contrast: asserted in tokens.test.ts · motion: cut (CSS only) · nav: rail + sheet
+ * contrast: asserted in tokens.node.test.ts · motion: cut (CSS only) · nav: rail + sheet
  */
 @import "@ui-sdk/core/layer.css";
 @import "tailwindcss";
@@ -35,7 +35,7 @@
  * Authored in OKLCH because the ramps are built by moving lightness at a fixed
  * hue; in sRGB hex the same moves shift hue and the greens drift blue.
  *
- * `styles/tokens.test.ts` asserts the contrast contract stated in each comment
+ * `styles/tokens.node.test.ts` asserts the contrast contract stated in each comment
  * below — including compositing the translucent tokens over their ground, which
  * a naive ratio would overstate.
  */
@@ -127,7 +127,7 @@
   /* The chosen glass's outer ring. On the light ramp glass and track are
      both pale, and the gold word needs a pale glass to read at 4.5:1, so the
      ring carries the 3:1 a chosen state owes its track (WCAG 1.4.11):
-     readable gold at 80% and 1px, the owner's choice, about 3.6:1; 1px since
+     readable gold at 80% and 1px, the owner's choice, about 3.9:1; 1px since
      a thinner ring paints at part coverage on a 1x screen. The dark ramp keeps the hairline at 0.5px, the owner's choice:
      there the gold-tinted glass stands about 1.4:1 off its track and the
      hairline 1.25:1, both short of 3:1, and the chosen word's medium weight
@@ -543,7 +543,7 @@
  * follows, and for the same reason: `data-theme` re-points the ramp, and every
  * `--ui-*` name follows it with no rebuild and no second mapping for light.
  *
- * ## The accent is gold, not the brand green
+ * ## The accent is gold, not the brand family
  *
  * cire carries two accent families and the contract has one role. Counted
  * across both portals' components, gold appears in 422 colour utilities and
