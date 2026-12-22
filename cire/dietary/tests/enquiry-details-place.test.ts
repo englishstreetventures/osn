@@ -1,0 +1,157 @@
+import { describe, expect, it } from "bun:test";
+
+import {
+  cleanLine,
+  detailRows,
+  eventNameToSend,
+  formatEventDay,
+  isRealDay,
+  namesPlace,
+  placeFinder,
+} from "../src/enquiry-details";
+
+const at = (venueName: string | null, address: string | null = null) => [
+  { venueName, address, mapsUrl: null },
+];
+
+describe("the wedding's own street address is refused", () => {
+  it.each([
+    ["8 Kangaloon Road, Bowral NSW 2576", "8 Kangaloon Rd, Bowral"],
+    ["488 George Street, Sydney NSW 2000", "Dinner at 488 George St"],
+    ["Level 1 Hilton Hotel, 488 George Street, Sydney NSW 2000", "488 George Street"],
+    ["Shop 4 Grand Arcade, 12 Main Street, Bowral", "12 Main Street"],
+    ["8-10 Kangaloon Road, Bowral", "8 Kangaloon Road"],
+    ["8–10 Kangaloon Road, Bowral", "near 10 kangaloon rd"],
+    ["Hauptstraße 5, 10115 Berlin", "Hauptstrasse 5"],
+    ["Rue de Rivoli 14b, Paris", "Rivoli 14B"],
+    ["No. 45, MG Road, Bengaluru", "45 MG Rd"],
+    ["Calle Mayor, 5, Madrid", "Mayor 5"],
+    ["8a Kangaloon Road, Bowral", "8A Kangaloon"],
+    ["8 Broadway", "8 Broadway"],
+    ["12/3 The Esplanade, Manly", "3 Esplanade"],
+    ["5 1st Avenue", "5 1st Ave"],
+    ["Unit 4\r12 Garden Lane; Bowral", "12 Garden Lane"],
+    ["8 Kanga\u00ADloon Road", "8 Kangaloon Road"],
+  ])("%s: %s", (address, text) => {
+    expect(namesPlace(text, at(null, address))).toBe(true);
+  });
+
+  it.each([
+    ["8 Kangaloon Road, Bowral NSW 2576", "Bowral NSW 2576"],
+    ["8 Kangaloon Road, Bowral NSW 2576, Australia", "Bowral, Australia"],
+    ["8 Kangaloon Road, Bowral", "18 Kangaloon Road"],
+    ["8 Kangaloon Road, Bowral", "Kangaloon"],
+    ["Moss Vale Park, NSW", "Moss Vale Park"],
+    ["Bowral, NSW, 2576, Australia", "Bowral 2576"],
+    ["Bowral, NSW, 2576, Australia", "2576 Australia"],
+    ["", "Bowral"],
+  ])("but not a town or another number: %s, %s", (address, text) => {
+    expect(namesPlace(text, at(null, address))).toBe(false);
+  });
+});
+
+describe("a venue's name is refused however it is spelled", () => {
+  it.each([
+    ["St John's Church", "Nuptials at St Johns Church"],
+    ["St Johns Church", "St John’s Church"],
+    ["Château Wyuna", "Chateau Wyuna"],
+    ["Chateau Wyuna", "CHÂTEAU WYUNA"],
+    ["Smith & Co", "Smith and Co"],
+    ["The Grounds of Alexandria", "Grounds of Alexandria"],
+    ["Grounds of Alexandria", "Grounds of the Alexandria"],
+    ["Bendooley Estate, Berrima", "Bendooley Estate"],
+    ["Bendooley Estate (Berrima)", "bendooley estate"],
+    ["The Old Mill, Berrima", "Old Mill"],
+    ["(The Mill)", "at the mill"],
+    ["The -- Mill", "The Mill"],
+    ["Centen\u00ADnial House", "Centennial House"],
+    ["Centennial House", "Ceremony at Centen\u00ADnial\u200B House"],
+    ["Centennial House", "Centen\u200Dnial House"],
+    ["ຫໍພະແກ້ວ", "ງານຫໍພະແກ້ວນີ້"],
+    ["Bendooley Estate", `${"\u200B".repeat(600)}Bendooley Estate`],
+  ])("%s: %s", (venue, text) => {
+    expect(namesPlace(text, at(venue))).toBe(true);
+  });
+
+  it.each([
+    ["Bowral, NSW", "Bowral"],
+    ["The Mill", "Mill Park"],
+    ["Bendooley Estate, Berrima", "Berrima"],
+    ["", "Bowral"],
+    [" , ", "Bowral"],
+  ])("but not a town in it: %s, %s", (venue, text) => {
+    expect(namesPlace(text, at(venue))).toBe(false);
+  });
+});
+
+describe("a link is refused with or without its scheme", () => {
+  it.each([
+    "maps.apple/p/abc",
+    "g.page/venue",
+    "google.de/maps",
+    "maps.google.fr/x",
+    "waze.to/x",
+    "bit.ly/abc",
+    "example\u2024com",
+    "RSVP example\u200B.com",
+    "ftp://x",
+    "WWW.x",
+    "123.com",
+  ])("%s", (text) => {
+    expect(namesPlace(text, [])).toBe(true);
+  });
+
+  it.each(["St. Kilda/Elwood", "Doors 6.30pm/late", "N.S.W/A.C.T", "Bowral and/or Berrima"])(
+    "but not %s",
+    (text) => {
+      expect(namesPlace(text, [])).toBe(false);
+    },
+  );
+});
+
+it("reads the map link's own words as a place", () => {
+  const events = [{ venueName: null, address: null, mapsUrl: "secret pin" }];
+  expect(namesPlace("the secret pin", events)).toBe(true);
+});
+
+it("answers for many texts from one read of the events", () => {
+  let reads = 0;
+  const saysWhere = placeFinder([
+    {
+      get venueName() {
+        reads += 1;
+        return "Bendooley Estate";
+      },
+      address: null,
+      mapsUrl: null,
+    },
+  ]);
+  expect(["Bendooley Estate", "Berrima", "x"].map(saysWhere)).toEqual([true, false, false]);
+  expect(reads).toBe(1);
+});
+
+describe("isRealDay and formatEventDay", () => {
+  it.each([
+    ["x2027-03-06", false],
+    ["2027-03-00", false],
+    ["2000-02-29", true],
+  ])("%s is %s", (day, real) => {
+    expect(isRealDay(day)).toBe(real);
+  });
+
+  it("prints what is not a day as it came", () => {
+    expect(formatEventDay("soon")).toBe("soon");
+  });
+});
+
+it("cuts a long name without leaving a space before the mark", () => {
+  expect(eventNameToSend(`${"x".repeat(118)} ${"y".repeat(40)}`)).toBe(`${"x".repeat(118)}…`);
+});
+
+it("joins an accent to its letter when a hidden character stood between them", () => {
+  expect(cleanLine("Cafe\u200B\u0301")).toBe("Caf\u00E9");
+});
+
+it("groups the thousands in a guest number", () => {
+  expect(detailRows({ guestCount: 1200 })).toEqual([{ label: "Guests", values: ["About 1,200"] }]);
+});

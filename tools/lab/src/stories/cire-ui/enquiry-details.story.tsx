@@ -36,7 +36,7 @@ const ALWAYS = "Your message, your wedding's name, its currency and the service 
 export const NothingChosen = () => (
   <BothRamps>
     {() => (
-      <EnquiryDetailsBox title="What this vendor will get" details={{}}>
+      <EnquiryDetailsBox title="What this vendor will get" details={{}} nested>
         <p class="text-ui-xs text-ui-ink-secondary">{ALWAYS}</p>
       </EnquiryDetailsBox>
     )}
@@ -47,12 +47,16 @@ export const NothingChosen = () => (
 export const DateAlone = () => (
   <BothRamps>
     {() => (
-      <EnquiryDetailsBox title="From the couple" details={{ events: [{ date: "2027-03-06" }] }} />
+      <EnquiryDetailsBox
+        title="From the couple"
+        details={{ events: [{ date: "2027-03-06" }] }}
+        nested
+      />
     )}
   </BothRamps>
 );
 
-/** Every detail, with an event's name that has no space to break at. */
+/** Every detail on a bare page, with an event's name that has no space to break at. */
 export const Everything = () => (
   <BothRamps>
     {() => (
@@ -65,7 +69,7 @@ export const Everything = () => (
             { date: "2027-03-08" },
           ],
           area: "Southern Highlands",
-          guestCount: 140,
+          guestCount: 1200,
         }}
       />
     )}

@@ -59,13 +59,29 @@ export async function enquiryDetailsSteps(flow: Flow, page: Page): Promise<void>
     await dialog.getByRole("checkbox", { name: "Send the event name too" }).check();
     await area.fill(AREA);
     await area.blur();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await couple.getByRole("button", { name: `Enquire with ${listing.name}` }).click();
+    await expect(area).toHaveValue("");
+    const reopened = await previewed();
+    await dialog.getByLabel("Your message", { exact: true }).fill(MESSAGE);
+    await dialog.getByRole("checkbox", { name: ceremony.name }).check();
+    await dialog.getByRole("checkbox", { name: "Send the event name too" }).check();
+    await area.fill(AREA);
+    await area.blur();
     const chosen = await previewed();
+    const always = await preview.getByText(/always go\.$/).innerText();
     await preview.scrollIntoViewIfNeeded();
     await shoot(couple, FLOW, "enquire-details.png");
-    return { atFirst, dateAlone, chosen };
+    return { atFirst, dateAlone, reopened, chosen, always };
   });
   flow.check("nothing is chosen for the couple", "nothing", reads.atFirst);
   flow.check("a ticked event sends its date alone", "Sat, 6 Mar 2027", reads.dateAlone);
+  flow.check("a cancelled enquiry's choices are gone", "nothing", reads.reopened);
+  flow.check(
+    "and what goes whatever they choose",
+    "Your message, your wedding's name, its currency and the service always go.",
+    reads.always,
+  );
   flow.check("the couple reads all of it before Send", `${NAMED_DAY} | ${AREA}`, reads.chosen);
 
   const sent = await flow.step("send it", async () => {

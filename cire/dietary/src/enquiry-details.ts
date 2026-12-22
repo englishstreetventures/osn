@@ -230,18 +230,19 @@ function streetsIn(address: string): string[] {
       ? [`${parts[i - 1] ?? ""} ${part}`, `${part} ${parts[i + 1] ?? ""}`]
       : [part],
   );
-  return lines.flatMap((line) => {
+  const numberFirst = lines
+    .flatMap((line) => [...line.matchAll(NUMBER_THEN_STREET)])
+    .flatMap(([, numbers, street]) =>
+      numbers!
+        .trim()
+        .split(" ")
+        .map((number) => `${number} ${street}`),
+    );
+  const numberLast = lines.flatMap((line) => {
     const last = STREET_THEN_NUMBER.exec(line);
-    return [
-      ...[...line.matchAll(NUMBER_THEN_STREET)].flatMap(([, numbers, street]) =>
-        numbers!
-          .trim()
-          .split(" ")
-          .map((number) => `${number} ${street}`),
-      ),
-      ...(last ? [`${last[1]} ${last[2]}`] : []),
-    ];
+    return last ? [`${last[1]} ${last[2]}`] : [];
   });
+  return [...numberFirst, ...numberLast];
 }
 
 /**

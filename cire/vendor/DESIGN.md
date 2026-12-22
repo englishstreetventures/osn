@@ -243,7 +243,7 @@ corner. The thread's messages and reply box are `MessageThread`'s, drawn as host
 haptics switch — are `rounded-full`.
 
 **Cards here** take a step of `cardClass` (host §7): an enquiry in the inbox is
-the interactive card at `sm`, with what the couple chose to send as one line of
+the interactive card at `sm`, with what the couple chose to send as one run of
 secondary ink at the small step under the wedding's name, parted by middle dots
 and cut after six lines, and the sign-in card is `@cire/ui`'s
 `signInCardClass`, `xl` on the opaque surface with the lit top edge, the same
