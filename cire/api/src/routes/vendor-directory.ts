@@ -103,13 +103,12 @@ export const createVendorDirectoryReadRoutes = (
         .get("/directory/:directoryVendorId/availability", async ({ weddingId, params, set }) => {
           if (!weddingId) return internalSync(set);
           return runCire(
-            coupleCalendar(weddingId, params.directoryVendorId).pipe(
+            Effect.gen(function* () {
+              const availability = yield* coupleCalendar(weddingId, params.directoryVendorId);
+              if (!availability) return yield* notFound(set);
+              return { availability };
+            }).pipe(
               Effect.provideService(DbService, db),
-              Effect.map((availability) => {
-                if (availability) return { availability };
-                set.status = 404;
-                return { error: "listing_not_found" };
-              }),
               Effect.catchDefect(() =>
                 Effect.logError("vendor availability failed", { action: "couple_read" }).pipe(
                   Effect.andThen(internal(set)),

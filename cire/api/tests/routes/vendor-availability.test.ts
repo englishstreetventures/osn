@@ -13,6 +13,7 @@ import { eq } from "drizzle-orm";
 import { createApp } from "../../src/app";
 import { createDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
+import { CIRE_METRICS } from "../../src/metrics";
 import {
   appRequest,
   beforeStatement,
@@ -22,8 +23,11 @@ import {
   refusal,
   setTier,
 } from "../test-helpers";
+import { counterValue } from "../test-helpers/metrics-harness";
+import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
+import { countedStream, streamedInit } from "../test-helpers/streamed-body";
 import { insertWedding } from "../test-helpers/wedding";
 
 const ADMIN = "usr_admin";
@@ -120,6 +124,13 @@ function build({ listing = true }: { listing?: boolean } = {}) {
     });
   return {
     db,
+    request: (path: string, init: RequestInit) => appRequest(app, path, init),
+    patchRaw: async (init: RequestInit) =>
+      appRequest(app, `/api/vendor/orgs/${ORG}/availability`, {
+        ...init,
+        method: "PATCH",
+        headers: { ...init.headers, Authorization: `Bearer ${await auth.sign(ADMIN)}` },
+      }),
     read: (profileId?: string, orgId = ORG) =>
       send("GET", `/api/vendor/orgs/${orgId}/availability`, profileId),
     save: (changes: unknown, profileId: string | undefined = ADMIN, orgId = ORG) =>
@@ -167,6 +178,35 @@ describe("who may use a vendor's calendar", () => {
     ]);
     expect(stored(db, "dv_theirs")).toEqual([{ date: day(5), status: "booked" }]);
   });
+
+  const paths: [string, string, string, RequestInit][] = [
+    ["the vendor's read", ADMIN, `/api/vendor/orgs/${ORG}/availability`, {}],
+    [
+      "a save",
+      ADMIN,
+      `/api/vendor/orgs/${ORG}/availability`,
+      { method: "PATCH", body: JSON.stringify({ changes: [{ date: day(5), status: "booked" }] }) },
+    ],
+    [
+      "the couple's read",
+      OWNER,
+      `/api/organiser/weddings/${WEDDING}/directory/${LISTING}/availability`,
+      {},
+    ],
+  ];
+  for (const [name, profileId, path, init] of paths) {
+    it(`takes a live session cookie for ${name}, and refuses a dead one or another key's token`, async () => {
+      const { db, request } = build();
+      const as = async (headers: Record<string, string>) =>
+        (await request(path, { ...init, headers })).status;
+      expect(await as({ cookie: "cire_org_session=not-a-live-session-token" })).toBe(401);
+      const foreign = await makeOsnTestAuth();
+      expect(await as({ Authorization: `Bearer ${await foreign.sign(profileId)}` })).toBe(401);
+      expect(stored(db)).toEqual([]);
+      const token = await seedOrganiserSession(db, profileId);
+      expect(await as({ cookie: `cire_org_session=${token}` })).toBe(200);
+    });
+  }
 });
 
 describe("a calendar with nothing to write to", () => {
@@ -220,6 +260,65 @@ describe("a calendar with nothing to write to", () => {
   });
 });
 
+describe("a database that fails", () => {
+  const change = [{ date: day(5), status: "booked" }];
+  const calls: [string, (api: ReturnType<typeof build>) => Promise<Response>][] = [
+    ["the vendor's read", (api) => api.read(ADMIN)],
+    ["a save", (api) => api.save(change)],
+    ["the couple's read", (api) => api.calendar()],
+  ];
+  for (const [name, call] of calls) {
+    it(`500 for ${name}, never an empty answer`, async () => {
+      const api = build();
+      const failure = failStatements(api.db, (sql) => sql.includes("vendor_availability"));
+      const res = await call(api);
+      expect(res.status).toBe(500);
+      expect(await jsonBody(res)).toEqual({ error: "Internal error" });
+      failure.restore();
+      expect(stored(api.db)).toEqual([]);
+    });
+  }
+});
+
+describe("the count of saves", () => {
+  const change = [{ date: day(5), status: "booked" }];
+  const outcomes: [string, () => ReturnType<typeof build>][] = [
+    ["ok", () => build()],
+    ["no_listing", () => build({ listing: false })],
+    [
+      "awaiting_confirmation",
+      () => {
+        const api = build({ listing: false });
+        addListing(api.db, LISTING, { reviewOrgId: ORG });
+        return api;
+      },
+    ],
+    [
+      "error",
+      () => {
+        const api = build();
+        failStatements(api.db, (sql) => sql.includes("vendor_availability"));
+        return api;
+      },
+    ],
+  ];
+  const all = () =>
+    Promise.all(
+      outcomes.map(([outcome]) => counterValue(CIRE_METRICS.vendorAvailabilitySaves, { outcome })),
+    );
+  for (const [index, [outcome, setUp]] of outcomes.entries()) {
+    it(`counts one ${outcome}, and nothing else`, async () => {
+      const { save } = setUp();
+      const before = await all();
+      await save(change);
+      const after = await all();
+      expect(after.map((count, i) => count - before[i]!)).toEqual(
+        outcomes.map((_, i) => (i === index ? 1 : 0)),
+      );
+    });
+  }
+});
+
 describe("a save the API refuses", () => {
   const many = Array.from({ length: 201 }, (_, i) => ({ date: day(i + 1), status: "available" }));
   const cases: [string, unknown][] = [
@@ -252,6 +351,25 @@ describe("a save the API refuses", () => {
       expect(stored(db)).toEqual([]);
     });
   }
+
+  it("400 for a body that is not JSON", async () => {
+    const { patchRaw } = build();
+    expect((await patchRaw({ body: "{" })).status).toBe(400);
+  });
+
+  it("413 for a body over the bound, without reading it whole", async () => {
+    const { db, patchRaw } = build();
+    const change = JSON.stringify({ changes: [{ date: day(5), status: "booked" }] });
+    const declared = await patchRaw({ body: change.padEnd(16 * 1024 + 1) });
+    expect(declared.status).toBe(413);
+    expect(await jsonBody(declared)).toEqual({ error: "Payload too large" });
+
+    const { body, seen } = countedStream(new TextEncoder().encode(change.padEnd(1024)), 1024);
+    expect((await patchRaw(streamedInit(body, {}))).status).toBe(413);
+    expect(seen.cancelled).toBe(true);
+    expect(seen.pulled).toBeLessThan(32);
+    expect(stored(db)).toEqual([]);
+  });
 });
 
 describe("a saved calendar", () => {
@@ -318,6 +436,16 @@ describe("a saved calendar", () => {
     expect((await save(changes)).status).toBe(200);
     expect((await save(changes.map(({ date, status }) => ({ date, status })))).status).toBe(200);
     expect(stored(db)).toHaveLength(200);
+  });
+
+  it("leaves a passed day out of the vendor's read", async () => {
+    const { db, read } = build();
+    mark(db, day(-3), "booked");
+    mark(db, day(5), "booked");
+    const { availability } = (await jsonBody(await read(ADMIN))) as {
+      availability: { days: unknown };
+    };
+    expect(availability.days).toEqual([{ date: day(5), status: "booked" }]);
   });
 
   it("holds no status but its four, whoever writes it", () => {
@@ -421,6 +549,21 @@ describe("what the directory tells a couple", () => {
     ]);
   });
 
+  it("lists two events of one day in the couple's own order", async () => {
+    const { db, browse, calendar } = build();
+    addEvent(db, "evt_a_dinner", `${day(40)}T18:00:00+10:00`, 2);
+    addEvent(db, "evt_b_vows", `${day(40)}T15:00:00+10:00`, 1);
+    mark(db, day(40), "available");
+    const { listings } = (await jsonBody(await browse())) as Browsed;
+    const ids = (answers: unknown[]) =>
+      (answers as { eventId: string }[]).map((answer) => answer.eventId);
+    expect(ids(listings[0]!.availability)).toEqual(["evt_b_vows", "evt_a_dinner"]);
+    const { availability } = (await jsonBody(await calendar())) as {
+      availability: { events: unknown[] };
+    };
+    expect(ids(availability.events)).toEqual(["evt_b_vows", "evt_a_dinner"]);
+  });
+
   it("goes by the day written on the event, not its day in UTC", async () => {
     const { db, browse } = build();
     addEvent(db, "evt_morning", `${day(40)}T08:00:00+11:00`);
@@ -442,6 +585,10 @@ describe("what the directory tells a couple", () => {
     addEvent(db, "evt_moved", `${day(40)}T18:00:00+10:00`);
     mark(db, day(40), "booked");
     mark(db, day(47), "available");
+    const first = (await jsonBody(await browse())) as Browsed;
+    expect(first.listings[0]!.availability).toEqual([
+      { eventId: "evt_moved", eventName: "Name of evt_moved", day: day(40), status: "unavailable" },
+    ]);
     db.update(events)
       .set({ startAt: `${day(47)}T18:00:00+10:00` })
       .where(eq(events.id, "evt_moved"))
@@ -520,5 +667,8 @@ describe("who may open a listing's calendar", () => {
     mark(db, day(5), "booked", "dv_draft");
     expect((await calendar(OWNER, "dv_draft")).status).toBe(404);
     expect((await calendar(OWNER, "dv_none")).status).toBe(404);
+    expect(await jsonBody(await calendar(OWNER, "dv_draft"))).toEqual({
+      error: "listing_not_found",
+    });
   });
 });

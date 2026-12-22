@@ -4,6 +4,7 @@ import { Elysia } from "elysia";
 
 import { DbService } from "../db";
 import type { Db } from "../db";
+import { PAYLOAD_TOO_LARGE, readBoundedJson } from "../lib/bounded-json";
 import { osnAuth } from "../middleware/osn-auth";
 import type { OsnAuthOptions } from "../middleware/osn-auth";
 import { rateLimitMiddleware } from "../middleware/rate-limit";
@@ -45,14 +46,16 @@ const listingNotFound = (set: { status?: number | string }) =>
     return { error: "listing_not_found" };
   });
 
-const availabilityFailed = (set: { status?: number | string }, action: "read" | "save") =>
-  Effect.logError("vendor availability failed", { action }).pipe(Effect.andThen(internal(set)));
-
 const internal = (set: { status?: number | string }) =>
   Effect.sync(() => {
     set.status = 500;
     return { error: "Internal error" };
   });
+
+const availabilityFailed = (set: { status?: number | string }, action: "read" | "save") =>
+  Effect.logError("vendor availability failed", { action }).pipe(Effect.andThen(internal(set)));
+
+const MAX_AVAILABILITY_BYTES = 16 * 1024;
 
 function unauthorisedSync(set: { status?: number | string }) {
   set.status = 401;
@@ -231,11 +234,15 @@ export function createVendorPortalRoutes(
         const role = await orgMembership(params.orgId, profileId);
         if (!role) return forbiddenNotMember(set);
 
-        const raw: unknown = await request.json().catch(() => null);
+        const raw = await readBoundedJson(request, MAX_AVAILABILITY_BYTES);
+        if (raw === null) {
+          set.status = 413;
+          return PAYLOAD_TOO_LARGE;
+        }
 
         return runCire(
           Effect.gen(function* () {
-            const { changes } = yield* Schema.decodeUnknownEffect(SetAvailabilityBody)(raw);
+            const { changes } = yield* Schema.decodeUnknownEffect(SetAvailabilityBody)(raw.value);
             return { availability: yield* saveVendorCalendar(params.orgId, changes) };
           }).pipe(
             Effect.provideService(DbService, db),
