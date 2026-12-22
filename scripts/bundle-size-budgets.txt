@@ -256,7 +256,10 @@ cire/invites   worker  274200   # measured 274180
 # (englishstreetventures/osn#2974, 2026-12-22): FramePicker's Atelier SVG thumbnail, frame-layout's arch/framed
 # entries, and the miniature arch hero and double-bordered welcome preview in previews.tsx. Measured 666814 B on
 # this machine; the threshold is the measured total.
-cire/host      static  666814   # measured 666814
+# cire/host is then raised by 1518 B for the mark and the count on guests invited to no event
+# (englishstreetventures/osn#3021, 2026-12-23): the line under a guest's row, the count in the bar and above the
+# list, and the jump to the next. It adds no dependency. The threshold is the measured total.
+cire/host      static  668332   # measured 668332
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
