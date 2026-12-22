@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-22-musubi-ai-worker-design.md` (approved 2026-12-23). **Issue:** englishstreetventures/osn#2771 (complexity 5). **Base:** origin/main; facts read at 44e82bfe8.
 
-**Status:** the owner has approved the spec, not yet this plan. They went to sleep on 2026-12-23 and asked for the work to go on, with decisions left for them. So this is built now, and its pull request stays a draft until they approve it.
+**Status:** the owner approved this plan on 2026-12-23.
 
 ## Where this plan differs from the spec
 
@@ -296,6 +296,5 @@ export interface Feature<I, O> {
 
 ## Owner actions
 
-- Approve this plan.
 - Before phase 2's real call: make an Anthropic API key for dev with a spending limit, and add it to the `dev` GitHub Environment as `MUSUBI_AI_ANTHROPIC_KEY`.
 - Delete the repository secret `ANTHROPIC_API_KEY` (set 2025-12-23) if nothing outside this repository's workflows needs it; none of them reads it.
