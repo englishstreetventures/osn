@@ -6,6 +6,7 @@
 "@cire/invite-frames": minor
 "@cire/invites": minor
 "@cire/landing": patch
+"@cire/theme": patch
 "@tools/e2e": patch
 ---
 
