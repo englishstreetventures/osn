@@ -1130,6 +1130,19 @@ describe("revertImport — scoped edge cases", () => {
     expect(db.select().from(events).all()).toHaveLength(3);
   });
 
+  it("an events revert leaves a start in a repeated hour on the pass it was stored with", async () => {
+    const { db, layer } = scopedLayer();
+    await applyChange(layer, "c0", SEED, 1_000);
+    const stored = { startAt: "2027-04-04T02:30:00+10:00", endAt: "2027-04-04T02:45:00+10:00" };
+    db.update(events).set(stored).where(eq(events.name, "Mehndi")).run();
+    await applyChange(layer, "c1", { eventsCsv: EVENTS_V1 }, 2_000);
+
+    await revert(layer, "c1");
+
+    const after = db.select().from(events).where(eq(events.name, "Mehndi")).all()[0]!;
+    expect({ startAt: after.startAt, endAt: after.endAt }).toEqual(stored);
+  });
+
   it("a both-halves revert restores a cell longer than the upload cap", async () => {
     const { db, layer } = scopedLayer();
     await applyChange(layer, "c0", SEED, 1_000);

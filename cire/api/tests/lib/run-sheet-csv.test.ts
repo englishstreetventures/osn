@@ -1,10 +1,12 @@
 import { describe, expect, it } from "bun:test";
 
+import { Temporal } from "@shared/temporal";
+
 import type { RunSheetEventItem, RunSheetItem, RunSheetTaskItem } from "../../src/lib/run-sheet";
 import { RUN_SHEET_CSV_HEADER, runSheetCsvRows } from "../../src/lib/run-sheet-csv";
 
 const SYDNEY = "Australia/Sydney";
-const MADE = new Date("2099-06-20T00:05:00Z");
+const MADE = Temporal.Instant.from("2099-06-20T00:05:00Z");
 
 const event = (over: Partial<RunSheetEventItem> = {}): RunSheetEventItem => ({
   kind: "event",

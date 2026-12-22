@@ -983,6 +983,16 @@ describe("parseEventsCsv — { snapshot: true } (checkpoint before-image)", () =
     expect(older).not.toHaveProperty("venueName");
   });
 
+  it("keeps the pass of a repeated hour the before-image recorded", async () => {
+    const csv = [
+      HEADER,
+      "Late supper,2027-04-04T02:15:00+11:00,Australia/Sydney,2027-04-04T02:30:00+10:00,,,evt_1",
+    ].join("\n");
+    const [event] = await Effect.runPromise(parseEventsCsv(csv, { snapshot: true }));
+    expect(event!.startAt).toBe("2027-04-04T02:15:00+11:00");
+    expect(event!.endAt).toBe("2027-04-04T02:30:00+10:00");
+  });
+
   it("re-stamps the offset from a zone that resolves", async () => {
     const csv = [HEADER, "Mehndi,2026-11-14T15:00:00+10:00,Australia/Sydney,,,,evt_1"].join("\n");
     const [event] = await Effect.runPromise(parseEventsCsv(csv, { snapshot: true }));

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
+import { Temporal } from "@shared/temporal";
+
 import { formatInstantInZone } from "../../src/lib/event-time";
 import {
   anchoredRunAt,
@@ -15,25 +17,27 @@ const SYDNEY = "Australia/Sydney";
 const BEFORE_GAP = "2099-10-04T01:30:00+10:00";
 const BEFORE_REPEAT = "2099-04-05T01:30:00+11:00";
 
+const at = (text: string) => Temporal.Instant.from(text);
+
 describe("formatInstantInZone", () => {
   it("reads an instant on the zone's clock, with the offset that instant has", () => {
-    expect(formatInstantInZone(Date.parse("2099-06-20T05:00:00Z"), SYDNEY)).toBe(
+    expect(formatInstantInZone(at("2099-06-20T05:00:00Z"), SYDNEY)).toBe(
       "2099-06-20T15:00:00+10:00",
     );
-    expect(formatInstantInZone(Date.parse("2099-12-20T04:00:00Z"), SYDNEY)).toBe(
+    expect(formatInstantInZone(at("2099-12-20T04:00:00Z"), SYDNEY)).toBe(
       "2099-12-20T15:00:00+11:00",
     );
-    expect(formatInstantInZone(Date.parse("2099-06-20T09:30:00Z"), "Asia/Kolkata")).toBe(
+    expect(formatInstantInZone(at("2099-06-20T09:30:00Z"), "Asia/Kolkata")).toBe(
       "2099-06-20T15:00:00+05:30",
     );
-    expect(formatInstantInZone(Date.parse("2099-06-20T09:30:00Z"), "Europe/London")).toBe(
+    expect(formatInstantInZone(at("2099-06-20T09:30:00Z"), "Europe/London")).toBe(
       "2099-06-20T10:30:00+01:00",
     );
   });
 
   it("answers null for a zone that is not a real IANA zone", () => {
-    expect(formatInstantInZone(0, "Mars/Base")).toBeNull();
-    expect(formatInstantInZone(0, "+10:00")).toBeNull();
+    expect(formatInstantInZone(at("2099-06-20T05:00:00Z"), "Mars/Base")).toBeNull();
+    expect(formatInstantInZone(at("2099-06-20T05:00:00Z"), "+10:00")).toBeNull();
   });
 });
 
@@ -76,8 +80,14 @@ describe("clockOffsetMinutes: a clock time typed against an event", () => {
     expect(clockOffsetMinutes(BEFORE_GAP, SYDNEY, "2099-10-04T02:30")).toBe(60);
   });
 
-  it("reads a clock reading inside the repeated hour as its second occurrence", () => {
-    expect(clockOffsetMinutes(BEFORE_REPEAT, SYDNEY, "2099-04-05T02:30")).toBe(120);
+  it("reads a clock reading inside the repeated hour as its first pass", () => {
+    expect(clockOffsetMinutes(BEFORE_REPEAT, SYDNEY, "2099-04-05T02:30")).toBe(60);
+  });
+
+  it("rounds a half minute up, before the start as after it", () => {
+    const start = "2099-06-20T15:00:30+10:00";
+    expect(clockOffsetMinutes(start, SYDNEY, "2099-06-20T14:30")).toBe(-30);
+    expect(clockOffsetMinutes(start, SYDNEY, "2099-06-20T15:30")).toBe(30);
   });
 
   it("ignores an offset typed into the clock reading", () => {

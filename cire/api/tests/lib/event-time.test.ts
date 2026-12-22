@@ -1,10 +1,15 @@
 import { describe, it, expect, spyOn } from "bun:test";
 
+import { Temporal } from "@shared/temporal";
+
 import {
+  formatInstantInZone,
   formatWallTime,
   isKnownTimeZone,
   parseWallTime,
+  restoreEventOffset,
   stampEventOffset,
+  storedInstant,
   zoneOffsetAt,
 } from "../../src/lib/event-time";
 
@@ -49,6 +54,19 @@ describe("parseWallTime", () => {
       time: "10:00",
       seconds: "00",
     });
+  });
+
+  it("takes midnight written as 24:00, and no other clock past 23:59", () => {
+    expect(parseWallTime("2026-11-14T24:00")?.time).toBe("24:00");
+    for (const bad of ["T24:01", "T24:00:01", "T25:00", "T10:60", "T10:00:60"]) {
+      expect(parseWallTime(`2026-11-14${bad}`), bad).toBeNull();
+    }
+  });
+
+  it("refuses a month or a day no calendar counts", () => {
+    for (const bad of ["2026-00-10", "2026-13-01", "2026-01-00", "2026-01-32"]) {
+      expect(parseWallTime(`${bad}T10:00`), bad).toBeNull();
+    }
   });
 });
 
@@ -117,9 +135,105 @@ describe("zoneOffsetAt", () => {
     }
   });
 
-  it("resolves a DST transition the way Temporal's `compatible` mode does", () => {
-    expect(zoneOffsetAt("Australia/Sydney", "2026-10-04", "02:30")).toBe("+10:00");
-    expect(zoneOffsetAt("Australia/Sydney", "2027-04-04", "02:30")).toBe("+10:00");
+  it.each([
+    ["Australia/Sydney", "2027-04-04", "02:30", "+11:00"],
+    ["Europe/London", "2027-10-31", "01:30", "+01:00"],
+    ["America/New_York", "2027-11-07", "01:30", "-04:00"],
+    ["Australia/Lord_Howe", "2027-04-04", "01:45", "+11:00"],
+  ])("reads an hour the clocks repeat as its first pass, in %s", (zone, date, time, offset) => {
+    expect(zoneOffsetAt(zone, date, time)).toBe(offset);
+  });
+
+  it.each([
+    ["Australia/Sydney", "2027-10-03", "02:30", "+10:00", "2027-10-03T03:30:00+11:00"],
+    ["Europe/London", "2027-03-28", "01:30", "+00:00", "2027-03-28T02:30:00+01:00"],
+    ["America/New_York", "2027-03-14", "02:30", "-05:00", "2027-03-14T03:30:00-04:00"],
+  ])(
+    "puts an hour the clocks skip on the far side of the gap, in %s",
+    (zone, date, time, offset, reads) => {
+      expect(zoneOffsetAt(zone, date, time)).toBe(offset);
+      const at = storedInstant(stampEventOffset(`${date}T${time}`, zone));
+      expect(formatInstantInZone(at!, zone)).toBe(reads);
+    },
+  );
+
+  it("answers null where the zone's clocks were not whole minutes from UTC", () => {
+    expect(zoneOffsetAt("Australia/Sydney", "1026-11-14", "15:00")).toBeNull();
+    expect(zoneOffsetAt("Europe/London", "0226-11-14", "15:00")).toBeNull();
+  });
+});
+
+describe("storedInstant", () => {
+  it.each([
+    ["2026-11-14T15:00:00+11:00", "2026-11-14T04:00:00Z"],
+    ["2026-11-14T15:00+11:00", "2026-11-14T04:00:00Z"],
+    ["2026-11-14T15:00:00+1100", "2026-11-14T04:00:00Z"],
+    ["2026-11-14T15:00:30-03:30", "2026-11-14T18:30:30Z"],
+    ["2026-11-14T15:00:00Z", "2026-11-14T15:00:00Z"],
+    ["2026-11-14 15:00:00+11:00", "2026-11-14T04:00:00Z"],
+    ["2026-11-14T15:00:00.5+11:00", "2026-11-14T04:00:00.5Z"],
+    ["2026-11-14T15:00:00.1234567891+11:00", "2026-11-14T04:00:00.123Z"],
+    ["2026-11-14T24:00:00+11:00", "2026-11-14T13:00:00Z"],
+    ["2026-02-31T10:00:00+11:00", "2026-03-02T23:00:00Z"],
+    ["1969-12-31T23:59:59.250Z", "1969-12-31T23:59:59.25Z"],
+  ])("reads %s as the moment it names", (text, moment) => {
+    expect(storedInstant(text)?.toString()).toBe(moment);
+  });
+
+  it("reads a time with no offset, and a date alone, in UTC", () => {
+    expect(storedInstant("2026-11-14T15:00")?.toString()).toBe("2026-11-14T15:00:00Z");
+    expect(storedInstant("2026-11-14")?.toString()).toBe("2026-11-14T00:00:00Z");
+  });
+
+  it("answers null, and never throws, for text that names no time", () => {
+    for (const bad of [
+      "",
+      "TBD",
+      "1 Nov 2026",
+      "2026-13-01T10:00:00Z",
+      "2026-11-32",
+      "2026-11-14T10:00:60Z",
+      "2026-11-14T24:01:00Z",
+      "2026-11-14T15:00.5+11:00",
+      "2026-11-14T15:00:00+11",
+      "2026-11-14T15:00:00+24:00",
+      "2026-11-14T15:00:00+11:60",
+      "2026-11-14T15:00 GMT",
+      " 2026-11-14T15:00:00Z",
+      "2026-11-14Z",
+    ]) {
+      expect(storedInstant(bad), bad).toBeNull();
+    }
+  });
+});
+
+describe("restoreEventOffset: a time read back from a before-image", () => {
+  it("keeps either pass of a repeated hour as it was stored", () => {
+    for (const stored of ["2027-04-04T02:30:00+10:00", "2027-04-04T02:30:00+11:00"]) {
+      expect(restoreEventOffset(stored, "Australia/Sydney")).toBe(stored);
+    }
+  });
+
+  it("corrects an offset the zone was never on at that clock", () => {
+    expect(restoreEventOffset("2026-11-14T15:00:00+10:00", "Australia/Sydney")).toBe(
+      "2026-11-14T15:00:00+11:00",
+    );
+  });
+
+  it("stamps a time stored with no offset, and passes a blank through", () => {
+    expect(restoreEventOffset("2026-11-14T15:00", "Australia/Sydney")).toBe(
+      "2026-11-14T15:00:00+11:00",
+    );
+    expect(restoreEventOffset("", "Australia/Sydney")).toBe("");
+  });
+
+  it("does not take a UTC reading of a time with no offset for a stored one", () => {
+    expect(restoreEventOffset("2026-07-14T15:00", "Europe/London")).toBe(
+      "2026-07-14T15:00:00+01:00",
+    );
+    expect(restoreEventOffset("2026-11-14T15:00", "Europe/London")).toBe(
+      "2026-11-14T15:00:00+00:00",
+    );
   });
 });
 
@@ -148,6 +262,12 @@ describe("stampEventOffset", () => {
   it("passes a blank through as the '' no-stated-end sentinel", () => {
     expect(stampEventOffset("", "Australia/Sydney")).toBe("");
     expect(stampEventOffset("   ", "Australia/Sydney")).toBe("");
+  });
+
+  it("leaves a year before standard time as typed, never with a broken offset", () => {
+    expect(stampEventOffset("1026-11-14T15:00", "Australia/Sydney")).toBe("1026-11-14T15:00");
+    const at = Temporal.Instant.from("1026-11-14T04:00:00Z");
+    expect(formatInstantInZone(at, "Australia/Sydney")).toBeNull();
   });
 
   it("leaves a value it can't stamp exactly as it found it", () => {
