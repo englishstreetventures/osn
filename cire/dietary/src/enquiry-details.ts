@@ -188,8 +188,7 @@ const HIDDEN = /\p{Default_Ignorable_Code_Point}/gu;
 const APOSTROPHES = /['’‘‛ʼʻ`´′]/gu;
 const LATIN_ACCENTS = /[\u0300-\u036f]/gu;
 const NUMBER_THEN_STREET = /(?:^| )((?:\d+\p{L}? )+)(\d*\p{L}[\p{L}\p{M}\p{N}]*)/gu;
-const STREET_THEN_NUMBER =
-  /^(?:[\p{L}\p{M}]+ )*([\p{L}\p{M}]+)((?: \d{1,3}\p{L}?)+)(?: \d{4,}(?: .*)?)?$/u;
+const STREET_THEN_NUMBER = /^(?:[\p{L}\p{M}]+ )*([\p{L}\p{M}]+)((?: \d{1,3}\p{L}?)+)(?= |$)/u;
 const NUMBER_ALONE = /^(?:no )?(\d{1,3}\p{L}?)$/u;
 const NOT_A_STREET =
   /^(?:apartment|apt|block|district|flat|floor|gate|level|lot|no|phase|quan|room|sector|shop|suite|tower|unit|ward|zone)$/u;
@@ -218,11 +217,7 @@ const withoutThe = (words: string): string =>
     .filter((word) => word !== "the")
     .join(" ");
 
-const partsOfPlace = (place: string): string[] =>
-  place
-    .split(/[,;\r\n]/)
-    .map(wordsOf)
-    .filter(Boolean);
+const partsOfPlace = (place: string): string[] => place.split(/[,;\r\n]/).map(wordsOf);
 
 function venueNames(venueName: string, address: string): string[] {
   const whole = wordsOf(venueName);

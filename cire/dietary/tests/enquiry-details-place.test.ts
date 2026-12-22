@@ -36,6 +36,10 @@ describe("the wedding's own street address is refused", () => {
     ["Bahnhofstrasse 1-3, 8001 Zürich", "Bahnhofstr. 3"],
     ["Hauptstraße 5 10115 Berlin", "Hauptstr. 5"],
     ["Karlova 1, Praha 1", "Karlova 1"],
+    ["Hauptstraße 5 Berlin", "Hauptstraße 5"],
+    ["Blockweg 5, Berlin", "Blockweg 5"],
+    ["Kronward 5, Berlin", "Kronward 5"],
+    ["12,, Garden Lane", "12 Garden Lane"],
     ["Level 2, Hauptstraße 5, Berlin", "Hauptstraße 5"],
     ["Hall 2, 3020 Old Hume Highway, Berrima", "3020 Old Hume Hwy"],
     ["上海市黄浦区中山路12号", "中山路12号"],
@@ -61,6 +65,10 @@ describe("the wedding's own street address is refused", () => {
     ["District 1, Ho Chi Minh City", "District 1"],
     ["SCO 5, Sector 17, Chandigarh", "Sector 17"],
     ["Moss Vale, Bowral", "Moss Vale 2577"],
+    ["中山路12号", "南京路12号"],
+    ["中山路12号", "中山路15号"],
+    ["Shop B12, 8 Main Street", "Table B12"],
+    ["", "🎉"],
   ])("but not a town or another number: %s, %s", (address, text) => {
     expect(namesPlace(text, at(null, address))).toBe(false);
   });
@@ -132,6 +140,8 @@ describe("a link is refused with or without its scheme", () => {
     "St. Kilda/Elwood",
     "St.Kilda/Elwood",
     "Mt.Eliza/Frankston",
+    "Mr.Smith/Jones",
+    "Dinner .late/early",
     "Doors 6.30pm/late",
     "N.S.W/A.C.T",
     "Bowral and/or Berrima",
