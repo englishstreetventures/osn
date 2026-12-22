@@ -53,7 +53,7 @@ async function allText(page: Page): Promise<string> {
   return page.evaluate(() => {
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
       acceptNode: (node) =>
-        node.parentElement?.closest("script, style, template, astro-dev-toolbar")
+        node.parentElement?.closest("script, style, template")
           ? NodeFilter.FILTER_REJECT
           : NodeFilter.FILTER_ACCEPT,
     });
@@ -100,7 +100,6 @@ async function overflowsSideways(page: Page): Promise<boolean> {
 }
 
 async function readyForScreenshot(page: Page): Promise<void> {
-  await page.addStyleTag({ content: "astro-dev-toolbar { display: none !important; }" });
   await page.evaluate(() => {
     for (const el of document.querySelectorAll("[data-reveal]"))
       el.setAttribute("data-revealed", "");
@@ -116,6 +115,11 @@ test("cire-landing-home", async ({ page, browser, flow }) => {
     await expect(
       page.getByRole("heading", { name: "Invitations worthy of the moment", level: 1 }),
     ).toBeVisible();
+    flow.check(
+      "the page is the built site, not the dev server's",
+      0,
+      await page.locator('script[src*="/@vite/"]').count(),
+    );
     flow.check(
       "the page's sections, in order",
       SECTIONS.join(" "),
