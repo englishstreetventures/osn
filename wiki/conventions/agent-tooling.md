@@ -8,7 +8,7 @@ related:
   - "[[contributing]]"
   - "[[wiki-search]]"
   - "[[review-findings]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-23
 ---
 
 # Agent tooling
@@ -179,6 +179,8 @@ Sessions on one Claude account and one machine can reach each other. `ListAgents
 *Measured 2026-12-22 — two `ListAgents` calls some minutes apart in one background session (11 peers listed; the session's name changed, its ref `6323c0` did not), and one `SendMessage` to an idle background peer, which replied in about two minutes and said the message "arrived as a turn in my conversation".*
 
 When a session sends a message, to whom and what it may say are in `next-batch` §Message the holder; the rule itself is in `AGENTS.md` §How work runs. A message only informs: the owner's word still decides a rebase or a restack ([[stacked-prs#Rebasing a stack]]).
+
+One message goes to every session at once. The owner types `/goodnight` ([SKILL.md](../../.claude/skills/goodnight/SKILL.md)), and that session tells the owner's others that they are away until the morning: hold questions, take defaults that can be undone, keep the open questions in one list. It too only informs, and approves nothing. The skill is marked `disable-model-invocation`, so no agent can start it. It reaches idle sessions on this machine, finished ones included, because a session that stopped on a question also shows as idle.
 
 ## Code search
 

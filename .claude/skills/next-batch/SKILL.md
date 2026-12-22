@@ -238,6 +238,8 @@ Sessions on one Claude account and one machine can reach each other: `ListAgents
 
 **A message only informs.** It never changes who holds a pull request, never answers a question the rules put to the owner, never takes the place of a report a rule requires, and never makes a session change its work or stop it; a question is answered, and that is all. A session that has no one to message goes on exactly as the rules said before this section.
 
+**The `/goodnight` message** is the owner's to start, never a session's: they type the command, and one session tells the others that they are away until the morning. It informs too. What it says is that nobody will answer tonight, so a session that gets it holds its questions, takes defaults that can be undone, and leaves everything that needs the owner's word waiting.
+
 ### Find the holder of a pull request
 
 1. Read the held cards now, never from a file an earlier step left in `/tmp`, which every session on the machine shares:
