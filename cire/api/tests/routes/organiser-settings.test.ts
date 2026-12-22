@@ -449,6 +449,7 @@ describe("PUT /api/organiser/weddings/:weddingId/settings", () => {
       { weddingMonth: "2027-00" },
       { weddingMonth: "2027-6" },
       { weddingMonth: "2027-06-01" },
+      { weddingMonth: "12027-06" },
       { weddingDate: "20-03-2027" },
       { weddingDate: "2027-02-31" },
       { currency: "dollars" },

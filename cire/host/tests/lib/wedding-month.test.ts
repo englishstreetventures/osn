@@ -66,6 +66,15 @@ describe("firstUpcomingEvent", () => {
     });
   });
 
+  it("is the one that starts first of two on a day, and the first listed of two at one time", () => {
+    const today = at(2026, 12, 22);
+    const first = { name: "Ceremony", date: "2027-06-19" };
+    expect(firstUpcomingEvent([ceremony, reception], today)).toEqual(first);
+    expect(firstUpcomingEvent([reception, ceremony], today)).toEqual(first);
+    const lunch = { name: "Lunch", startAt: ceremony.startAt };
+    expect(firstUpcomingEvent([ceremony, lunch], today)).toEqual(first);
+  });
+
   it("holds an event for the whole of its day, and lets it go the next", () => {
     const today = { name: "Ceremony", date: "2027-06-19" };
     expect(firstUpcomingEvent([ceremony], at(2027, 6, 19, 0))).toEqual(today);

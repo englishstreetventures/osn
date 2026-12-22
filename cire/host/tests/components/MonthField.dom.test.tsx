@@ -61,6 +61,12 @@ describe("MonthField", () => {
     expect(reported.mock.calls).toEqual([["2026-12"]]);
   });
 
+  it("gives the month just gone next year's", () => {
+    const { reported } = draw(null);
+    pick(month(), "11");
+    expect(reported.mock.calls).toEqual([["2027-11"]]);
+  });
+
   it("changes the year under the same month, and the month under the same year", () => {
     const { reported } = draw("2027-06");
     pick(year(), "2028");
