@@ -1,4 +1,5 @@
 import { AuthExpiredError } from "@osn/client";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { toast } from "@shared/toast";
 import { cleanup, screen, waitFor } from "@tools/solid-testing";
 import { renderAt } from "@tools/solid-testing/router";
@@ -44,7 +45,10 @@ vi.mock("@osn/client/solid", async () => {
   const claims = btoa(JSON.stringify({ sub: "usr_alice", handle: "alice" }));
   const signedIn = {
     sessionError: () => undefined,
-    session: resource({ accessToken: `e30.${claims}.sig`, expiresAt: Date.now() + 300_000 }),
+    session: resource({
+      accessToken: `e30.${claims}.sig`,
+      expiresAt: epochMilliseconds() + 300_000,
+    }),
     profiles: resource(profiles),
     maxProfiles: () => 5,
     activeProfileId: active,

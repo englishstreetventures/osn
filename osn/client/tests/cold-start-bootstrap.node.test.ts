@@ -1,4 +1,5 @@
 import { it, expect } from "@effect/vitest";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { Effect, Layer } from "effect";
 import { afterEach, vi } from "vitest";
 
@@ -19,7 +20,7 @@ function createTestLayer() {
 
 function fakeJwt(sub: string): string {
   const header = btoa(JSON.stringify({ alg: "ES256", typ: "JWT" }));
-  const payload = btoa(JSON.stringify({ sub, iat: Date.now() }));
+  const payload = btoa(JSON.stringify({ sub, iat: epochMilliseconds() }));
   return `${header}.${payload}.fake_signature`;
 }
 
@@ -108,7 +109,7 @@ it.effect("loadSession rehydrates from the cookie when the stored access token h
     yield* auth.setSession({
       accessToken: fakeJwt(profileId),
       idToken: null,
-      expiresAt: Date.now() - 1_000,
+      expiresAt: epochMilliseconds() - 1_000,
       scopes: ["openid", "profile"],
     });
 
@@ -136,7 +137,7 @@ it.effect("loadSession does NOT call /token when the stored access token is stil
     yield* auth.setSession({
       accessToken: fakeJwt("usr_stillvalid01"),
       idToken: null,
-      expiresAt: Date.now() + 120_000,
+      expiresAt: epochMilliseconds() + 120_000,
       scopes: ["openid", "profile"],
     });
 
@@ -237,7 +238,7 @@ it.effect("loadSession bootstrap racing refreshSession fires exactly ONE /token"
     yield* auth.setSession({
       accessToken: fakeJwt(profileId),
       idToken: null,
-      expiresAt: Date.now() - 1000,
+      expiresAt: epochMilliseconds() - 1000,
       scopes: ["openid", "profile"],
     });
 
@@ -328,7 +329,7 @@ it.effect("a CORS/network TypeError is attempted twice, not three times", () =>
 
 function fakeJwtFor(sub: string, aud: string): string {
   const header = btoa(JSON.stringify({ alg: "ES256", typ: "JWT" }));
-  const payload = btoa(JSON.stringify({ sub, aud, iat: Date.now() }));
+  const payload = btoa(JSON.stringify({ sub, aud, iat: epochMilliseconds() }));
   return `${header}.${payload}.fake_signature`;
 }
 
@@ -395,7 +396,7 @@ it.effect("a reload whose cookie now renews restricted forgets the stored accoun
     yield* auth.setSession({
       accessToken: fakeJwt("usr_a"),
       idToken: null,
-      expiresAt: Date.now() - 1_000,
+      expiresAt: epochMilliseconds() - 1_000,
       scopes: ["openid", "profile"],
     });
     expect(yield* storage.get(ACCOUNT_SESSION_KEY)).not.toBeNull();
@@ -411,7 +412,9 @@ it.effect("a reload whose cookie now renews restricted forgets the stored accoun
 it.effect("loadSession treats a restricted audience listed in an array as restricted", () =>
   Effect.gen(function* () {
     const header = btoa(JSON.stringify({ alg: "ES256", typ: "JWT" }));
-    const payload = btoa(JSON.stringify({ sub: "usr_b", aud: ["osn-recovery"], iat: Date.now() }));
+    const payload = btoa(
+      JSON.stringify({ sub: "usr_b", aud: ["osn-recovery"], iat: epochMilliseconds() }),
+    );
     vi.stubGlobal("fetch", tokenAnswering(`${header}.${payload}.fake_signature`));
 
     const auth = yield* OsnAuth;

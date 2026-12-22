@@ -1,3 +1,5 @@
+import { Temporal } from "@shared/temporal";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { render, cleanup, screen, fireEvent, waitFor } from "@tools/solid-testing";
 import { flush } from "solid-js";
 import { vi, describe, it, expect, beforeEach, afterEach, onTestFinished } from "vitest";
@@ -70,7 +72,7 @@ function begun(n = 1) {
     claimSecret: String(n).repeat(64),
     retireSecret: `${"f".repeat(63)}${n}`,
     pairingCode: `4${n}`,
-    expiresAt: Math.floor(Date.now() / 1000) + 600,
+    expiresAt: Math.floor(epochMilliseconds() / 1000) + 600,
   };
 }
 
@@ -103,7 +105,7 @@ let stub: ClientStub;
 const sampleSession = {
   accessToken: "acc_x",
   idToken: null,
-  expiresAt: Date.now() + 60_000,
+  expiresAt: epochMilliseconds() + 60_000,
   scopes: [],
 };
 
@@ -115,7 +117,7 @@ function jwtFor(sub: string, aud: string): string {
 const renewedSession = {
   accessToken: jwtFor("usr_abc", "osn-access"),
   idToken: null,
-  expiresAt: Date.now() + 300_000,
+  expiresAt: epochMilliseconds() + 300_000,
   scopes: [],
 };
 
@@ -304,9 +306,7 @@ describe("Register component", () => {
       ));
       fillEmail("alice@example.com");
       fillHandle("alice");
-      const tenYearsAgo = new Date();
-      tenYearsAgo.setUTCFullYear(tenYearsAgo.getUTCFullYear() - 10);
-      fillBirthdate(tenYearsAgo.toISOString().slice(0, 10));
+      fillBirthdate(Temporal.Now.plainDateISO("UTC").subtract({ years: 10 }).toString());
       await vi.advanceTimersByTimeAsync(350);
       await waitFor(() => {
         expect(screen.getByText(/13 and older/)).toBeTruthy();
@@ -884,7 +884,7 @@ describe("Register component", () => {
         "osn.signup.pending",
         JSON.stringify({
           ...begun(),
-          expiresAt: Math.floor(Date.now() / 1000) - 1,
+          expiresAt: Math.floor(epochMilliseconds() / 1000) - 1,
           email: "alice@example.com",
           handle: "alice",
         }),
@@ -955,7 +955,7 @@ describe("Register component", () => {
       return renderRegister();
     }
 
-    function seedLive(n: number, expiresAt = Math.floor(Date.now() / 1000) + 600) {
+    function seedLive(n: number, expiresAt = Math.floor(epochMilliseconds() / 1000) + 600) {
       localStorage.setItem(
         LIVE,
         JSON.stringify({
@@ -1019,7 +1019,7 @@ describe("Register component", () => {
     });
 
     it("removes an expired or malformed entry when the view opens, and never sends it", async () => {
-      seedLive(1, Math.floor(Date.now() / 1000) - 1);
+      seedLive(1, Math.floor(epochMilliseconds() / 1000) - 1);
       const expired = renderRegister();
       expect(localStorage.getItem(LIVE)).toBeNull();
       expired.unmount();
@@ -1156,7 +1156,7 @@ describe("Register component", () => {
     });
 
     it("is removed by hasPendingSignUp once it has expired", () => {
-      seedLive(1, Math.floor(Date.now() / 1000) - 1);
+      seedLive(1, Math.floor(epochMilliseconds() / 1000) - 1);
       expect(hasPendingSignUp()).toBe(false);
       expect(localStorage.getItem(LIVE)).toBeNull();
     });
@@ -1165,13 +1165,21 @@ describe("Register component", () => {
       const ENROLLING = "osn.signup.enrolling";
       localStorage.setItem(
         ENROLLING,
-        JSON.stringify({ profileId: "usr_abc", handle: "alice", expiresAt: Date.now() + 60_000 }),
+        JSON.stringify({
+          profileId: "usr_abc",
+          handle: "alice",
+          expiresAt: epochMilliseconds() + 60_000,
+        }),
       );
       expect(hasPendingSignUp()).toBe(true);
 
       localStorage.setItem(
         ENROLLING,
-        JSON.stringify({ profileId: "usr_abc", handle: "alice", expiresAt: Date.now() - 1 }),
+        JSON.stringify({
+          profileId: "usr_abc",
+          handle: "alice",
+          expiresAt: epochMilliseconds() - 1,
+        }),
       );
       expect(hasPendingSignUp()).toBe(false);
       expect(localStorage.getItem(ENROLLING)).toBeNull();
@@ -1260,7 +1268,11 @@ describe("Register component", () => {
     it("a ran-out sign-up sends the person to the host's Cancel when no sign-in is given", async () => {
       localStorage.setItem(
         "osn.signup.enrolling",
-        JSON.stringify({ profileId: "usr_abc", handle: "alice", expiresAt: Date.now() + 60_000 }),
+        JSON.stringify({
+          profileId: "usr_abc",
+          handle: "alice",
+          expiresAt: epochMilliseconds() + 60_000,
+        }),
       );
       hoisted.refreshHeldSession.mockRejectedValue(
         Object.assign(new Error("refused"), { refused: true }),
@@ -1407,7 +1419,7 @@ describe("Register component", () => {
             phase: "check_email",
             requestId: "stepup_0123456789ab",
             claimSecret: "a".repeat(64),
-            expiresAt: Math.floor(Date.now() / 1000) + 300,
+            expiresAt: Math.floor(epochMilliseconds() / 1000) + 300,
           }),
         );
       }
@@ -1453,7 +1465,11 @@ describe("Register component", () => {
     });
 
     describe("another account's marker", () => {
-      const other = { profileId: "usr_other", handle: "bob", expiresAt: Date.now() + 600_000 };
+      const other = {
+        profileId: "usr_other",
+        handle: "bob",
+        expiresAt: epochMilliseconds() + 600_000,
+      };
       const markerOwner = () =>
         (
           JSON.parse(localStorage.getItem("osn.signup.enrolling") ?? "null") as {
@@ -1604,9 +1620,7 @@ describe("Register component", () => {
       expect(field.getAttribute("aria-describedby")?.split(" ")).toContain(hint.id);
       expect(field.getAttribute("aria-invalid")).toBeNull();
 
-      const tenYearsAgo = new Date();
-      tenYearsAgo.setUTCFullYear(tenYearsAgo.getUTCFullYear() - 10);
-      fillBirthdate(tenYearsAgo.toISOString().slice(0, 10));
+      fillBirthdate(Temporal.Now.plainDateISO("UTC").subtract({ years: 10 }).toString());
       const alert = await screen.findByRole("alert");
       expect(alert.textContent).toContain("Musubi is for users 13 and older");
       expect(field.getAttribute("aria-describedby")?.split(" ")).toContain(alert.id);

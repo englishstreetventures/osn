@@ -32,7 +32,8 @@ vi.mock("@osn/auth-ui/SignIn", () => ({
     return <div data-testid="signin" />;
   },
 }));
-vi.mock("@osn/auth-ui/pending-sign-up", () => ({
+vi.mock("@osn/auth-ui/pending-sign-up", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@osn/auth-ui/pending-sign-up")>()),
   hasPendingSignUp: () => false,
   forgetDraft: () => {},
   forgetEnrolling: () => {},
@@ -149,8 +150,9 @@ describe("Turnstile sitekey and product name reach every ceremony call site", ()
     expect(captured.register).toEqual([]);
   });
 
-  it("passes both to <Register /> on the consent screen (register mode)", () => {
+  it("passes both to <Register /> on the consent screen (register mode)", async () => {
     render(() => <AuthorizeSignIn initialMode="register" onSuccess={() => {}} />);
+    await waitFor(() => expect(captured.register).toHaveLength(1));
     expect(captured.register).toEqual([
       { turnstileSiteKey: SITEKEY, turnstileTheme: THEME, productName: PRODUCT_NAME },
     ]);

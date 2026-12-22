@@ -1,4 +1,5 @@
 import type { RecoveryClient, StepUpClient } from "@osn/client";
+import { epochMilliseconds } from "@shared/temporal/now";
 import type { AuthenticationResponseJSON } from "@simplewebauthn/browser";
 import { render, cleanup, screen, fireEvent, waitFor, within } from "@tools/solid-testing";
 import { Loading } from "solid-js";
@@ -38,9 +39,10 @@ function makeClientStub(): ClientStub {
 function makeStepUpStub(): StepUpStub {
   return {
     passkeyBegin: vi.fn().mockResolvedValue({ options: { challenge: "c" } }),
-    passkeyComplete: vi
-      .fn()
-      .mockResolvedValue({ token: "su_tok", expiresAt: Math.floor(Date.now() / 1000) + 300 }),
+    passkeyComplete: vi.fn().mockResolvedValue({
+      token: "su_tok",
+      expiresAt: Math.floor(epochMilliseconds() / 1000) + 300,
+    }),
     emailBegin: vi.fn(),
     emailStatus: vi.fn(),
     emailResend: vi.fn(),

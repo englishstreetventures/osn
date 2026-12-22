@@ -1,3 +1,4 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { render, cleanup, screen, fireEvent, waitFor, within } from "@tools/solid-testing";
 import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 
@@ -57,7 +58,7 @@ const asRecovery = (s: RecoveryStub): RecoveryClient => s as unknown as Recovery
 const sampleSession = {
   accessToken: "acc_x",
   idToken: null,
-  expiresAt: Date.now() + 60_000,
+  expiresAt: epochMilliseconds() + 60_000,
   scopes: [],
 };
 
@@ -191,7 +192,11 @@ describe("SignIn component", () => {
       );
       localStorage.setItem(
         ENROLLING,
-        JSON.stringify({ profileId: "usr_ada", handle: "ada", expiresAt: Date.now() + 600_000 }),
+        JSON.stringify({
+          profileId: "usr_ada",
+          handle: "ada",
+          expiresAt: epochMilliseconds() + 600_000,
+        }),
       );
       sessionStorage.setItem(
         "osn.step_up.pending",
@@ -199,7 +204,7 @@ describe("SignIn component", () => {
           purpose: "passkey_register",
           requestId: "stepup_0123456789ab",
           claimSecret: "a".repeat(64),
-          expiresAt: Math.floor(Date.now() / 1000) + 300,
+          expiresAt: Math.floor(epochMilliseconds() / 1000) + 300,
         }),
       );
       sessionStorage.setItem(
@@ -208,7 +213,7 @@ describe("SignIn component", () => {
           email: "next@example.com",
           requestId: "email_0123456789ab",
           claimSecret: "b".repeat(64),
-          expiresAt: Math.floor(Date.now() / 1000) + 300,
+          expiresAt: Math.floor(epochMilliseconds() / 1000) + 300,
           phase: "check_email",
         }),
       );
@@ -909,7 +914,7 @@ describe("SignIn component", () => {
             requestId: "recovery_0123456789ab",
             claimSecret: "c".repeat(64),
             pairingCode: "42",
-            expiresAt: Math.floor(Date.now() / 1000) + 600,
+            expiresAt: Math.floor(epochMilliseconds() / 1000) + 600,
           }),
           emailRecoveryStatus: vi.fn().mockResolvedValue({ status: "pending" }),
         };
@@ -962,7 +967,7 @@ describe("SignIn component", () => {
       const withTotp = {
         ...recovery,
         totpRecoveryComplete: vi.fn().mockResolvedValue({
-          session: { ...sampleSession, expiresAt: Date.now() + 300_000 },
+          session: { ...sampleSession, expiresAt: epochMilliseconds() + 300_000 },
           profile: sampleUser,
         }),
       };

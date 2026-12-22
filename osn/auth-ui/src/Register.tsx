@@ -9,6 +9,8 @@ import {
   type RegistrationStatus,
 } from "@osn/client";
 import { useAuth } from "@osn/client/solid";
+import { localTimeZone, Temporal } from "@shared/temporal";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { toast } from "@shared/toast";
 import { Button, buttonVariants } from "@shared/ui/ui/button";
 import { Field } from "@shared/ui/ui/field";
@@ -101,11 +103,6 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const BIRTHDATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MIN_AGE_YEARS = 13;
 
-function localDate(date: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
-
 function statusOf(err: unknown): number | undefined {
   const status = (err as { status?: unknown } | null)?.status;
   return typeof status === "number" ? status : undefined;
@@ -117,13 +114,13 @@ function refused(err: unknown): boolean {
 }
 
 function ageInYears(birthdate: string): number {
-  const b = new Date(`${birthdate}T00:00:00.000Z`);
-  if (Number.isNaN(b.getTime())) return Number.NaN;
-  const now = new Date();
-  let age = now.getUTCFullYear() - b.getUTCFullYear();
-  const monthDelta = now.getUTCMonth() - b.getUTCMonth();
-  if (monthDelta < 0 || (monthDelta === 0 && now.getUTCDate() < b.getUTCDate())) age -= 1;
-  return age;
+  try {
+    return Temporal.PlainDate.from(birthdate).until(Temporal.Now.plainDateISO("UTC"), {
+      largestUnit: "years",
+    }).years;
+  } catch {
+    return Number.NaN;
+  }
 }
 
 interface RegisterBaseProps {
@@ -284,11 +281,9 @@ export function Register(props: RegisterProps) {
     }, 300);
   }
 
-  const today = new Date();
-  const latestBirthdate = localDate(today);
-  const earliestBirthdate = localDate(
-    new Date(today.getFullYear() - OLDEST_YEARS, today.getMonth(), today.getDate()),
-  );
+  const today = Temporal.Now.plainDateISO(localTimeZone());
+  const latestBirthdate = today.toString();
+  const earliestBirthdate = today.subtract({ years: OLDEST_YEARS }).toString();
   const birthdateProblem = (): "future" | "early" | "under-age" | null => {
     const value = birthdate();
     if (!BIRTHDATE_RE.test(value)) return null;
@@ -314,13 +309,13 @@ export function Register(props: RegisterProps) {
     sendTimer = undefined;
   }
   function tickSendWait() {
-    const left = Math.max(0, Math.ceil((sendDeadline - Date.now()) / 1000));
+    const left = Math.max(0, Math.ceil((sendDeadline - epochMilliseconds()) / 1000));
     setSendWait(left);
     if (left === 0) stopSendWait();
   }
   function startSendWait() {
     stopSendWait();
-    sendDeadline = Date.now() + SEND_WAIT_MS;
+    sendDeadline = epochMilliseconds() + SEND_WAIT_MS;
     tickSendWait();
     sendTimer = setInterval(tickSendWait, 1000);
   }
@@ -469,7 +464,7 @@ export function Register(props: RegisterProps) {
         liveTimerFor = undefined;
         clearLive(request.requestId);
       },
-      Math.max(0, request.expiresAt * 1000 - Date.now()),
+      Math.max(0, request.expiresAt * 1000 - epochMilliseconds()),
     );
   }
 
@@ -664,7 +659,7 @@ export function Register(props: RegisterProps) {
     keepEnrolling({
       profileId: done.profileId,
       handle: done.handle,
-      expiresAt: Date.now() + ENROLMENT_WINDOW_MS,
+      expiresAt: epochMilliseconds() + ENROLMENT_WINDOW_MS,
     });
   }
 

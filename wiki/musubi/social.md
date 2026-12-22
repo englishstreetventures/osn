@@ -67,8 +67,11 @@ dialogs are mounted once above the shell switch
 (`ShellDialogs.tsx`, which loads both as one lazy chunk,
 `ShellDialogSet.tsx`). A shell waits for its own chunk alone: the dialogs'
 chunk is fetched once the session has settled with none, so a signed-in
-reader never downloads it, and every Sign in and Create account that opens
-one — the rail's, the top bar's and a signed-out page's (`SignedOutNote`) —
+reader never downloads it. The create-account form is a second chunk
+(`SignUp.tsx`, loaded through `src/lib/sign-up.ts`), fetched when Create
+account is pointed at, focused or pressed, since it alone of the two needs the
+Temporal polyfill ([[dates-and-times]]). Every Sign in and Create account that
+opens one — the rail's, the top bar's and a signed-out page's (`SignedOutNote`) —
 reads `useShellDialogs().ready()` and stays `invisible` until the dialogs
 have mounted, so it holds its place and offers no dialog that cannot open.
 If the chunk fails, `ShellNotices` says to reload above the page; a later
@@ -121,7 +124,7 @@ no recovery codes.
 > `/authorize` — which renders the bare layout and never reaches this code —
 > pays nothing. Putting the stack in an eagerly-evaluated prop, a `fallback`
 > among them, would fetch it for everyone and show nothing for it.
-> `musubi/social/tests/webauthn-chunks.test.ts` pins the gate's static imports
+> `musubi/social/tests/webauthn-chunks.node.test.ts` pins the gate's static imports
 > to an allowlist for that reason.
 
 The prompt's dismissal is a `localStorage` key per profile id,

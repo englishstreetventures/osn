@@ -1,4 +1,5 @@
 import { AuthContext } from "@osn/client/solid";
+import { Temporal } from "@shared/temporal";
 import { resetToasts, Toaster } from "@shared/toast";
 import { cleanup, screen, waitFor, within } from "@tools/solid-testing";
 import { renderAt } from "@tools/solid-testing/router";
@@ -13,10 +14,13 @@ const GROUPED = "JBSW Y3DP EHPK 3PXP JBSW Y3DP EHPK 3PXP";
 const KEY_LABEL = "Or enter this setup key by hand";
 const INTRO = /^A six-digit code from an app on your phone/;
 
-const ADDED = Math.floor(new Date(2026, 9, 21, 12).getTime() / 1000);
-const today = new Date();
+const ADDED = Math.floor(
+  Temporal.PlainDateTime.from("2026-10-21T12:00").toZonedDateTime(Temporal.Now.timeZoneId())
+    .epochMilliseconds / 1000,
+);
 const THREE_DAYS_AGO = Math.floor(
-  new Date(today.getFullYear(), today.getMonth(), today.getDate() - 3, 12).getTime() / 1000,
+  Temporal.Now.zonedDateTimeISO().subtract({ days: 3 }).withPlainTime("12:00").epochMilliseconds /
+    1000,
 );
 
 const NONE = { enrolled: false, label: null, createdAt: null, lastUsedAt: null };
@@ -410,11 +414,11 @@ describe.each(SCREENS)("Settings → Authenticator app at %ipx, %s", (width, the
     await security(SET_UP, width, theme);
     const name = await waitFor(() => screen.getByText("iPhone"));
     const words = name.parentElement!.textContent ?? "";
-    const day = new Date(ADDED * 1000).toLocaleDateString(undefined, {
+    const day = new Intl.DateTimeFormat(undefined, {
       year: "numeric",
       month: "short",
       day: "numeric",
-    });
+    }).format(ADDED * 1000);
     expect(words).toContain(`Added ${day}`);
     expect(words).toContain("Last used 3 days ago");
     expect(words).not.toMatch(/\d{1,2}:\d{2}/);

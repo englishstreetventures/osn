@@ -1,3 +1,4 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { describe, expect, it } from "vitest";
 
 import { parseTokenResponse } from "../src/tokens";
@@ -24,7 +25,7 @@ describe("parseTokenResponse", () => {
       expect(session.accessToken).toBe("at_abc123");
       expect("refreshToken" in session).toBe(false);
       expect(session.idToken).toBe("id_tok_456");
-      expect(session.expiresAt).toBeGreaterThan(Date.now());
+      expect(session.expiresAt).toBeGreaterThan(epochMilliseconds());
       expect(session.scopes).toEqual(["openid", "profile", "email"]);
     });
 
@@ -36,9 +37,9 @@ describe("parseTokenResponse", () => {
     });
 
     it("calculates expiresAt from expires_in", () => {
-      const before = Date.now();
+      const before = epochMilliseconds();
       const session = parseTokenResponse(validMinimal);
-      const after = Date.now();
+      const after = epochMilliseconds();
       expect(session.expiresAt).toBeGreaterThanOrEqual(before + 3600 * 1000);
       expect(session.expiresAt).toBeLessThanOrEqual(after + 3600 * 1000);
     });

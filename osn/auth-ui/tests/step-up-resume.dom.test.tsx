@@ -5,6 +5,7 @@ import type {
   StepUpClient,
   TotpClient,
 } from "@osn/client";
+import { epochMilliseconds } from "@shared/temporal/now";
 import type { JSX } from "@solidjs/web";
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -145,7 +146,7 @@ beforeEach(() => {
     requestId: "stepup_0123456789ab",
     claimSecret: "c".repeat(64),
     pairingCode: "47",
-    expiresAt: Math.floor(Date.now() / 1000) + 600,
+    expiresAt: Math.floor(epochMilliseconds() / 1000) + 600,
   });
   stepUp.emailStatus.mockResolvedValue({ status: "pending", pairingCode: "47" });
   for (const act of [registerBegin, enrollBegin, disable, generateRecoveryCodes, acknowledgeAll]) {

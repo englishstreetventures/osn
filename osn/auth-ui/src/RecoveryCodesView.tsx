@@ -21,6 +21,7 @@ import { LoadFailed } from "./LoadFailed";
 import { hasPendingStepUp } from "./pending-step-up";
 import { ownRead, writeEnd, type SettingsRead, type WriteEnd } from "./settings-read";
 import { StepUpDialog, type RunPasskeyCeremony } from "./StepUpDialog";
+import { dayDate } from "./time-labels";
 import { stepAction, ViewStep } from "./ViewParts";
 
 /**
@@ -143,14 +144,6 @@ export function recoveryCodesFileName(productName: string): string {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
   return slug ? `${slug}-recovery-codes.txt` : "recovery-codes.txt";
-}
-
-function formatDate(unixSeconds: number): string {
-  return new Date(unixSeconds * 1000).toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
 }
 
 export function RecoveryCodesView(props: RecoveryCodesViewProps) {
@@ -389,7 +382,7 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
                       <p class="text-ui-sm leading-ui-snug text-ui-ink-secondary">
                         {s().active} of {s().total} codes unused
                         <Show when={s().generatedAt}>
-                          {(ts) => <> · created {formatDate(ts())}</>}
+                          {(ts) => <> · created {dayDate(ts())}</>}
                         </Show>
                       </p>
                       <Show when={s().active <= LOW_CODES}>

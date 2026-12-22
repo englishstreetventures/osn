@@ -182,6 +182,8 @@ describe.each([390, 1440])("an organisation's owner at %ipx", (width) => {
     expect(height.landed).toBeCloseTo(height.held, 0);
     expect(screen.queryByRole("button", { name: "Hand over to @bob" })).toBeNull();
     expect(screen.getByRole("heading", { name: "Offer sent to @bob" })).toBeTruthy();
+    const day = new Intl.DateTimeFormat(undefined, { dateStyle: "long" }).format(1_799_452_800_000);
+    expect(screen.getByText(new RegExp(`if they accept by ${day}\\.`))).toBeTruthy();
   });
 });
 

@@ -1,4 +1,3 @@
-import { Register } from "@osn/auth-ui/Register";
 import { SignIn } from "@osn/auth-ui/SignIn";
 import { AuthProvider } from "@osn/client/solid";
 import { Button } from "@shared/ui/ui/button";
@@ -6,8 +5,10 @@ import { createRenderEffect, createSignal, onCleanup, Show } from "solid-js";
 
 import { osnAuth, PRODUCT_NAME, TURNSTILE_SITEKEY } from "../lib/auth";
 import { loginClient, recoveryClient, registrationClient } from "../lib/authClients";
+import { warmSignUp } from "../lib/sign-up";
 import { resolvedTheme } from "../lib/theme";
 import { runPasskeyRegistrationDeferred } from "../lib/webauthn-registration-deferred";
+import { SignUp } from "./SignUp";
 
 /**
  * The sign-in half of the consent screen, kept behind a `lazy()` boundary.
@@ -79,6 +80,8 @@ export function AuthorizeSignIn(props: {
                   variant="link"
                   size="inline"
                   type="button"
+                  onPointerEnter={warmSignUp}
+                  onFocus={warmSignUp}
                   onClick={() => setMode("register")}
                 >
                   Create one
@@ -88,7 +91,7 @@ export function AuthorizeSignIn(props: {
           </>
         }
       >
-        <Register
+        <SignUp
           host="page"
           client={registrationClient}
           turnstileSiteKey={TURNSTILE_SITEKEY}

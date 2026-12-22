@@ -1,3 +1,5 @@
+import { epochMilliseconds } from "@shared/temporal/now";
+
 const PREFIX = "/verify/";
 
 const STORAGE_KEY = "osn.verify.link";
@@ -32,7 +34,7 @@ function readStoredLink(): StoredLink | null {
       typeof parsed.capturedAt !== "number" ||
       !parsed.requestId ||
       !HEX_64.test(parsed.secret) ||
-      Date.now() - parsed.capturedAt > MAX_AGE_MS
+      epochMilliseconds() - parsed.capturedAt > MAX_AGE_MS
     ) {
       window.sessionStorage.removeItem(STORAGE_KEY);
       return null;
@@ -84,7 +86,7 @@ export function captureEmailLinkSecret(): void {
       clearEmailLinkSecret();
       return;
     }
-    captured = { requestId, secret, capturedAt: Date.now() };
+    captured = { requestId, secret, capturedAt: epochMilliseconds() };
     writeStoredLink(captured);
     return;
   }
@@ -99,7 +101,7 @@ export function captureEmailLinkSecret(): void {
 /** The secret captured for `requestId`, or null when this tab holds none for it. */
 export function emailLinkSecret(requestId: string): string | null {
   if (captured?.requestId === requestId) {
-    if (Date.now() - captured.capturedAt <= MAX_AGE_MS) return captured.secret;
+    if (epochMilliseconds() - captured.capturedAt <= MAX_AGE_MS) return captured.secret;
     clearEmailLinkSecret(requestId);
     return null;
   }

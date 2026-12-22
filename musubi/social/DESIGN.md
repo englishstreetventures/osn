@@ -731,7 +731,8 @@ its three motions that are not a colour or opacity change.
   deploy since the page loaded) leaves its frame in place with the
   failed-load line (§Empty states and failed loads): "Musubi could not finish
   loading. Reload and try again." The page beside it keeps working.
-- **The shell dialogs' chunk** (sign in and create account) loads beside the
+- **The shell dialogs' chunk** (sign in, and the create-account dialog around its
+  form) loads beside the
   shell, never in front of it: a shell draws on its own chunk, and its Sign
   in and Create account are `invisible` until the dialogs they open have
   loaded, holding their place, as a page's `SignedOutNote` does. The chunk is
@@ -741,6 +742,16 @@ its three motions that are not a colour or opacity change.
   that succeeds (the other shell's, after a crossing) shows the buttons and
   takes the line away. `tests/App.dialogs-load-failure.browser.test.tsx`
   holds it.
+- **The create-account form is a chunk of its own** (`SignUp`), so someone who
+  only signs in never downloads it. It is fetched when a Create account, or
+  `/authorize`'s "Create one", is pointed at or focused, and at the latest
+  when the form opens. Until it is in, the dialog stands open on the form's
+  title, its four fields as blocks and a Cancel that works, at the form's own
+  height before the human check draws. A sign-up picked up again (an email
+  wait, a passkey still to add) opens past the fields, so two line blocks stand
+  there instead, and the shell fetches the form beside the dialogs. If it fails, the failed-load line stands in the fields' place.
+  `/authorize` does the same with "Sign in instead" as the way out.
+  `tests/components/SignUp.browser.test.tsx` holds both.
 - Content column centered at `max-w-2xl`, `px-4 py-6 md:px-8 md:py-8` — every
   page's `main`, and the account banners above it at the same width and side
   padding. The legal pages use `max-w-2xl px-6 py-12`.
@@ -1634,7 +1645,7 @@ apart by its underline or by standing alone at 500.
   window screen and `/confirm/:requestId`, and the flow's "Sign in again".
   `PageErrorBoundary` can draw it because `@shared/ui/ui/notice` is already
   in the entry chunk, which names nothing from `@osn/auth-ui`
-  (`tests/webauthn-chunks.test.ts`). `link` would paint it the accent ink,
+  (`tests/webauthn-chunks.node.test.ts`). `link` would paint it the accent ink,
   and a call site may not recolour a `Button` (`shadcn/no-restyle`).
 
 ## Busy buttons
@@ -1856,7 +1867,7 @@ outline (§Focus). Every text field in the views is `@shared/ui`'s `Input` or
 
 | View | Where | Host file |
 | --- | --- | --- |
-| `SignIn`, `Register` | The sign-in and create-account dialogs: a sheet as wide as the screen below `md`, a centred card capped at 384px above | `components/AuthDialogs.tsx`, mounted once above the shell switch by `ShellDialogs.tsx` |
+| `SignIn`, `Register` | The sign-in and create-account dialogs (`Register` through `components/SignUp.tsx`, §Layout): a sheet as wide as the screen below `md`, a centred card capped at 384px above | `components/AuthDialogs.tsx`, mounted once above the shell switch by `ShellDialogs.tsx` |
 | `SignIn`, `Register` | `/authorize`, unframed (`host="page"`), 24px under the client card, at the column's width with no side padding, the screen's notice slot above it (§Layout); "No account yet? Create one" sits 24px under `SignIn` and swaps to `Register`, whose Cancel reads "Sign in instead". The page's own Cancel, which declines, sits 24px under the panel on `SignIn`'s half. While a recovery session is held, "Create one", the title row's Cancel and the page's Cancel are hidden, since leaving the view would lose it. `AuthorizeSignIn` reports the half on screen and the hold to the page. While the panel's code loads, its placeholder takes the same shape (`SignInLoading`) | `components/AuthorizeSignIn.tsx`, in `pages/AuthorizePage.tsx` |
 | `CheckEmailView` | Inside `Register` once its link is sent, inside `RecoveryLoginForm` once a recovery link is, and inside `ChangeEmailForm` once the link to the new address is | — |
 | `ConfirmLinkPage` | `/verify/:requestId`, a bare route with no app shell: the wordmark above the card, in `AuthorizePage`'s `<main>` column. A sign-up link's page offers the numbers to pick; a recovery link's asks for the number typed (`typeNumber`). Its expired card also answers a link whose id names no flow | `pages/VerifyEmailLinkPage.tsx` |

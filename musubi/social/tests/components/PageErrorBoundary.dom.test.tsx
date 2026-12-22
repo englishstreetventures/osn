@@ -1,5 +1,6 @@
 import { GraphClientError } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, fireEvent, screen, waitFor } from "@tools/solid-testing";
 import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -21,7 +22,12 @@ import { PageErrorBoundary } from "../../src/components/PageErrorBoundary";
 import { bindScope } from "../../src/lib/page-cache";
 import { ConnectionsPage } from "../../src/pages/ConnectionsPage";
 
-const session = { accessToken: "tkn", idToken: null, expiresAt: Date.now() + 60_000, scopes: [] };
+const session = {
+  accessToken: "tkn",
+  idToken: null,
+  expiresAt: epochMilliseconds() + 60_000,
+  scopes: [],
+};
 
 function signedIn() {
   const ready = <T,>(value: T) =>

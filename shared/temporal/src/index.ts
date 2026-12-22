@@ -86,3 +86,13 @@ export const DateTimeFormat: typeof SpecIntl.DateTimeFormat = Format;
 
 /** A {@link DateTimeFormat} instance. */
 export type DateTimeFormat = SpecIntl.DateTimeFormat;
+
+/**
+ * The reader's IANA zone, for a call that takes one. A browser that cannot
+ * tell its zone names it `Etc/Unknown`, which temporal-polyfill refuses with
+ * a `RangeError`; that reads as UTC here, the zone `Date` falls back to.
+ */
+export function localTimeZone(): string {
+  const zone = Temporal.Now.timeZoneId();
+  return zone === "Etc/Unknown" ? "UTC" : zone;
+}

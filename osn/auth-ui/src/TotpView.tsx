@@ -18,7 +18,7 @@ import { QrCode } from "@shared/ui/ui/qr-code";
 import { createSignal, createUniqueId, Show } from "solid-js";
 
 import { createCopy } from "./clipboard";
-import { dayDate, lastUsedLine } from "./dates";
+import { lastUsedLine } from "./dates";
 import { describedBy, fieldError, plainError, type FieldError } from "./error-lines";
 import { LoadFailed } from "./LoadFailed";
 import { hasPendingStepUp } from "./pending-step-up";
@@ -26,6 +26,7 @@ import { RowPlaceholder } from "./RowPlaceholder";
 import { ownRead, writeEnd, type SettingsRead, type WriteEnd } from "./settings-read";
 import { SettingsRow } from "./SettingsRow";
 import { StepUpDialog, type RunPasskeyCeremony } from "./StepUpDialog";
+import { dayDate } from "./time-labels";
 
 /**
  * Settings-panel surface for the account's authenticator app. Sits beside

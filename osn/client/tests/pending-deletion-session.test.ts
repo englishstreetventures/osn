@@ -1,3 +1,4 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { Effect } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -17,7 +18,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const nowSec = () => Math.floor(Date.now() / 1000);
+const nowSec = () => Math.floor(epochMilliseconds() / 1000);
 
 let minted = 0;
 function jwt(aud: string): string {
@@ -55,7 +56,7 @@ async function page(held: string, renewed: string, api: (bearerAud: string) => R
       auth.setSession({
         accessToken: jwt(held),
         idToken: null,
-        expiresAt: Date.now() + 120_000,
+        expiresAt: epochMilliseconds() + 120_000,
         scopes: [],
       }),
     ),

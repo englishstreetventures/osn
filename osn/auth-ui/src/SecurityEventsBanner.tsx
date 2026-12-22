@@ -12,6 +12,7 @@ import { createEffect, createSignal, For, Show } from "solid-js";
 
 import { hasPendingStepUp } from "./pending-step-up";
 import { StepUpDialog, type RunPasskeyCeremony } from "./StepUpDialog";
+import { dateTime } from "./time-labels";
 
 /**
  * Banner for out-of-band security events. Its host decides where it mounts —
@@ -88,10 +89,6 @@ export interface SecurityEventsBannerProps {
    * the banner behaves exactly as it does without it.
    */
   onVisibleCountChange?: (count: number) => void;
-}
-
-function formatTs(ts: number): string {
-  return new Date(ts * 1000).toLocaleString();
 }
 
 const HEADLINES = {
@@ -190,7 +187,7 @@ export function SecurityEventsBanner(props: SecurityEventsBannerProps) {
                     {headlineFor(event.kind, props.productName)}
                   </span>
                   <span class="text-ui-xs text-ui-ink-secondary">
-                    {formatTs(event.createdAt)}
+                    {dateTime(event.createdAt)}
                     <Show when={event.uaLabel}> · {event.uaLabel}</Show>
                   </span>
                 </div>

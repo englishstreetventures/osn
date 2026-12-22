@@ -1,3 +1,4 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { Dialog, DialogHeader, DialogTitle } from "@shared/ui/ui/dialog";
 import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
 import { createSignal, Show } from "solid-js";
@@ -107,9 +108,9 @@ async function dragDown(sheet: HTMLElement, dy: number) {
   const title = within(sheet).getByRole("heading").getBoundingClientRect();
   const x = title.left + title.width / 2;
   const y = title.top + title.height / 2;
-  let t = Date.now() / 1000 + 0.02;
+  let t = epochMilliseconds() / 1000 + 0.02;
   const send = async (type: "touchStart" | "touchMove" | "touchEnd", at?: number) => {
-    const ahead = t * 1000 - Date.now();
+    const ahead = t * 1000 - epochMilliseconds();
     if (ahead > 0) await new Promise((r) => setTimeout(r, ahead));
     await cdp().send("Input.dispatchTouchEvent", {
       type,

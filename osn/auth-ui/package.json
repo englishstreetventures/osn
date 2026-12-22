@@ -45,6 +45,7 @@
   },
   "dependencies": {
     "@osn/client": "workspace:*",
+    "@shared/temporal": "workspace:*",
     "@shared/toast": "workspace:*",
     "@shared/ui": "workspace:*",
     "@simplewebauthn/browser": "^14.0.0"

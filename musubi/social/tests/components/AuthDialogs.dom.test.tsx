@@ -24,7 +24,8 @@ const pendingSignUp = vi.hoisted(() => ({
   forgetEnrolling: vi.fn(),
 }));
 
-vi.mock("@osn/auth-ui/pending-sign-up", () => ({
+vi.mock("@osn/auth-ui/pending-sign-up", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@osn/auth-ui/pending-sign-up")>()),
   hasPendingSignUp: () => pendingSignUp.value,
   forgetDraft: pendingSignUp.forgetDraft,
   forgetEnrolling: pendingSignUp.forgetEnrolling,
@@ -115,14 +116,14 @@ describe("<AuthDialogs /> — close-on-session invariant", () => {
     expect(screen.queryByTestId("register")).toBeNull();
   });
 
-  it("closes the register dialog when registration reports success", () => {
+  it("closes the register dialog when registration reports success", async () => {
     const onShowRegisterChange = vi.fn();
     renderDialogs(
       makeAuth(() => null),
       { register: true },
       { onShowRegisterChange },
     );
-    fireEvent.click(screen.getByTestId("register-finished"));
+    fireEvent.click(await screen.findByTestId("register-finished"));
     expect(onShowRegisterChange).toHaveBeenCalledWith(false);
   });
 

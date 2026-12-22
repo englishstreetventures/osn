@@ -6,7 +6,7 @@ related:
   - "[[contributing]]"
   - "[[testing-patterns]]"
   - "[[devloop-urls]]"
-last-reviewed: 2026-12-18
+last-reviewed: 2026-12-22
 ---
 
 # CLI Commands Reference
@@ -64,6 +64,8 @@ bun run fmt              # Format code with bun fmt
 bun run fmt:check        # Check formatting (used in CI)
 bun scripts/check-wikilinks.ts  # Every wikilink in wiki/ resolves; exit 1 lists the ones that do not
 ```
+
+To format some files by hand, pass source files only (`bunx --bun oxfmt musubi/social/src`). Never pass a folder that holds Markdown, JSON or CSS, `wiki/` above all: `bun run fmt` leaves those out with a glob, and a direct `oxfmt` rewrites every one.
 
 Pre-commit hooks (via lefthook) automatically run oxlint + bun fmt on staged files, and an advisory secret scan (`scripts/secret-scan.sh staged`). Pre-push hooks run the type checker.
 

@@ -1,4 +1,12 @@
 import type { BegunRegistration, PreviousRegistration } from "@osn/client";
+import { epochMilliseconds } from "@shared/temporal/now";
+
+import {
+  SIGN_UP_ENROLLING_KEY as ENROLLING_KEY,
+  SIGN_UP_PENDING_KEY as PENDING_KEY,
+} from "./pending-waits";
+
+export { ENROLLING_KEY, PENDING_KEY };
 
 /**
  * A sign-up this tab is waiting on: the request, and the address and handle
@@ -12,14 +20,6 @@ export interface Waiting extends Omit<BegunRegistration, "pairingCode" | "retire
   readonly handle: string;
 }
 
-/**
- * The sign-up this tab waits on, kept in `sessionStorage` so a reload — or a
- * phone discarding the tab while the person reads their mail — resumes the
- * wait rather than losing it. Per tab, never sent anywhere, never shared with
- * another site. No birthdate and no pairing number are kept here; the
- * birthdate the person typed is the draft's (`DRAFT_KEY`).
- */
-export const PENDING_KEY = "osn.signup.pending";
 /**
  * A sign-up this tab began and left (Cancel, a different email): its request,
  * retire secret and the address it was for. The next begin for that address
@@ -44,19 +44,6 @@ export const LIVE_KEY = "osn.signup.live";
  * Per tab, never sent anywhere; removed once the account is made.
  */
 export const DRAFT_KEY = "osn.signup.draft";
-/**
- * A new account whose first passkey is still to be added, in `localStorage`:
- * its profile id, the handle the server made it under, and when the session
- * the sign-up holds for it ends (milliseconds). No token: the restricted
- * session is the browser's HttpOnly cookie, which every tab shares, so this
- * is the browser's too, and the view asks the cookie for a token when the
- * person presses "Add a passkey" (and checks the token is this account's).
- * Kept so a reload, a closed dialog or a closed tab reopens on the passkey
- * step rather than at a details form whose address already has an account.
- * Removed once the passkey is in, once the session behind it has ended, or
- * once the cookie answers for anyone else.
- */
-export const ENROLLING_KEY = "osn.signup.enrolling";
 
 /** The fields of the details step, as `DRAFT_KEY` keeps them. */
 export interface SignUpDraft {
@@ -116,7 +103,7 @@ export function storedWaiting(): Waiting | null {
     if (stored) writeStored(PENDING_KEY, null);
     return null;
   }
-  if (stored.expiresAt * 1000 <= Date.now()) {
+  if (stored.expiresAt * 1000 <= epochMilliseconds()) {
     writeStored(PENDING_KEY, null);
     return null;
   }
@@ -197,7 +184,7 @@ export function readLive(): LiveSignUp | null {
   }
   const previous = asPrevious(parsed);
   const expiresAt = parsed?.expiresAt;
-  if (!previous || typeof expiresAt !== "number" || expiresAt * 1000 <= Date.now()) {
+  if (!previous || typeof expiresAt !== "number" || expiresAt * 1000 <= epochMilliseconds()) {
     removeLive();
     return null;
   }
@@ -324,7 +311,7 @@ export function storedEnrolling(): Enrolling | null {
     typeof handle !== "string" ||
     !handle ||
     typeof expiresAt !== "number" ||
-    expiresAt <= Date.now()
+    expiresAt <= epochMilliseconds()
   ) {
     forgetEnrolling();
     return null;

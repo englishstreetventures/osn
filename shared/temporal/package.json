@@ -11,6 +11,7 @@
   },
   "exports": {
     ".": "./src/index.ts",
+    "./iso": "./src/iso.ts",
     "./now": {
       "workerd": "./src/now/workerd.ts",
       "default": "./src/now/default.ts"

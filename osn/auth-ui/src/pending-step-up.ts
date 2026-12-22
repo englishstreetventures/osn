@@ -1,4 +1,5 @@
 import type { StepUpEmailRequest, StepUpPurpose } from "@osn/client";
+import { epochMilliseconds } from "@shared/temporal/now";
 
 import { STEP_UP_PENDING_KEY } from "./pending-waits";
 
@@ -58,7 +59,7 @@ export function storedStepUpWait(purpose: StepUpPurpose, profileId?: string): Pe
     typeof stored.purpose !== "string" ||
     typeof stored.expiresAt !== "number" ||
     (stored.profileId !== undefined && typeof stored.profileId !== "string") ||
-    stored.expiresAt * 1000 <= Date.now()
+    stored.expiresAt * 1000 <= epochMilliseconds()
   ) {
     writeStoredStepUpWait(null);
     return null;

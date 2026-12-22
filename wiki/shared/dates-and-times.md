@@ -18,7 +18,7 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[testing-patterns]]"
   - "[[monorepo-structure]]"
-last-reviewed: 2026-12-18
+last-reviewed: 2026-12-22
 ---
 
 # Dates and times
@@ -83,13 +83,25 @@ A length read on every request becomes its number once, where it is built, and t
 
 Format a Temporal value with the package's `DateTimeFormat`, never `Intl.DateTimeFormat`. Where `Temporal` is the polyfill, `DateTimeFormat` is the polyfill's `Intl.DateTimeFormat`; native `Intl.DateTimeFormat` refuses a polyfill object with `TypeError: Cannot use valueOf`. Where `Temporal` is native, `DateTimeFormat` is the runtime's own. Under the `development` entry, `x instanceof DateTimeFormat` holds only for the polyfill's instances; nothing should test it.
 
+**A label made from a number takes native `Intl.DateTimeFormat`.** Browser code that holds epoch milliseconds and only shows them passes the number to `new Intl.DateTimeFormat(…)`. The words are the same and the screen loads no polyfill ([[#What a bundle costs]]). `new Intl.DateTimeFormat(…).format(Number.NaN)` throws a `RangeError` where a `Date` label read "Invalid Date", so a label for a time an API sent checks it first (`osn/auth-ui/src/time-labels.ts`).
+
+Prefer the number even where the code holds an `Instant`: the polyfill formats an `Instant` with `month: "short"` differently from the browser in Japanese and Chinese ("2023/11/15", not "2023年11月15日").
+
+_Measured 2026-12-22 — Bun 1.4 (native) and Node 24 (polyfill), 32 locales, 7 option sets and 4 moments: the number matched `Date`'s text in 896 of 896 cases on both; the `Instant` in 896 on Bun and 884 on Node, the 12 misses in `ja`, `zh-CN` and `zh-TW`._
+
+## The reader's zone
+
+`localTimeZone()` from `@shared/temporal` names the reader's zone for `toZonedDateTimeISO` and `Temporal.Now.plainDateISO`. A browser that cannot tell its zone calls it `Etc/Unknown`, and the polyfill throws a `RangeError` on that name, so a bare `Temporal.Now.plainDateISO()` can stop a screen from drawing. `localTimeZone()` answers `UTC` there, the zone `Date` falls back to.
+
+`Temporal.Instant.fromEpochMilliseconds` also throws on a fraction, where `new Date` cut it: `Math.trunc` a value that was multiplied up from seconds.
+
 ## Values that cross a `structuredClone` boundary
 
 Pass a Temporal value as its ISO string across `postMessage`, `history.state` and IndexedDB, and parse it on the other side. A native Temporal object refuses to clone; a polyfill object clones to `{}` without an error and arrives empty.
 
 ## How the package picks an implementation
 
-`@shared/temporal` has two entries: the main one, `src/index.ts`, and `@shared/temporal/now`, which reads the clock and nothing else ([[#Reading the clock in browser code]]). The main entry imports `#implementation`, and the package's `imports` field routes that by export condition, in this order (`tests/index.test.ts` holds the order):
+`@shared/temporal` has three entries: the main one, `src/index.ts`; `@shared/temporal/now`, which reads the clock and nothing else ([[#Reading the clock in browser code]]); and `@shared/temporal/iso`, which turns ISO text into epoch milliseconds and back ([[#ISO text in browser code]]). The main entry imports `#implementation`, and the package's `imports` field routes that by export condition, in this order (`tests/index.test.ts` holds the order):
 
 | Condition     | Who resolves it                                       | Module                              | Behaviour                                                                                                                                                                                                                                        |
 | ------------- | ----------------------------------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -97,7 +109,7 @@ Pass a Temporal value as its ISO string across `postMessage`, `history.state` an
 | `development` | Vitest, Vite's dev server                             | `src/implementation/development.ts` | reads `globalThis.Temporal` on every access, else the polyfill, so Vitest's fake timers are followed ([[#Fake timers]])                                                                                                                          |
 | `default`     | browser builds, Bun, Node, `tsc` and `bun check`      | `src/implementation/default.ts`     | the global when the module loads, else the polyfill, exported as plain values with no lookup per access; that choice is kept for the life of the module                                                                                          |
 
-The main entry's conditions sit in `imports`, not `exports`, because the type namespace (`export declare namespace Temporal`) merges with the value only inside one module. Three `exports` entries would need three copies of every type alias. `./now` exports one function and no types, so its two conditions sit in `exports`.
+The main entry's conditions sit in `imports`, not `exports`, because the type namespace (`export declare namespace Temporal`) merges with the value only inside one module. Three `exports` entries would need three copies of every type alias. `./now` exports one function and no types, so its two conditions sit in `exports`. `./iso` is one module for every runtime.
 
 The package takes `globalThis.Temporal` only when its `Now.instant` is a function; any other value gets the polyfill. A page script that defines a partial `globalThis.Temporal` with a callable `Now.instant` before `@shared/temporal` loads would be used. That is accepted.
 
@@ -128,7 +140,22 @@ Four apps read the clock through `@shared/rp-auth` and, in `cire/host`, `@shared
 
 _Measured 2026-12-18 — `bun run build` in each app, then the sum of `gzip -nc <file> | wc -c` over the files named; before is `shared/` at `33cb7706a`, before either package read Temporal, after is both packages on `@shared/temporal/now`. The same builds with the two packages on the main entry grew each browser total by 19,229–19,625 B, the polyfill._
 
-The budgets in `scripts/bundle-size-budgets.txt` record the same builds ([[bundle-size-guards]]).
+`musubi/social` uses Temporal itself, for calendar days. Its polyfill is one lazy chunk, and only the code that counts days loads it: the sign-up form (`Register`'s date-picker bounds and age check), which `src/lib/sign-up.ts` keeps in a chunk apart from sign-in, the security settings ("3 days ago") and the account deletion window. `musubi/social/tests/temporal-chunks.node.test.ts` fails when sign-in, another page or the shell imports the main entry.
+
+| `musubi/social`, gzip                                 | Before    | After     |
+| ----------------------------------------------------- | --------- | --------- |
+| every `dist/**/*.js`                                  | 332,159 B | 356,904 B |
+| the polyfill's chunk                                  | none      | 19,355 B  |
+| `ShellDialogSet` and all it imports (signed-out home) | 183,627 B | 176,251 B |
+| `AuthorizeSignIn` and all it imports (`/authorize`)   | 183,263 B | 175,884 B |
+| `Register` and all it imports (sign-up)               | none      | 191,087 B |
+| `ConnectionsPage` and all it imports                  | 160,705 B | 161,920 B |
+
+_Measured 2026-12-22 — `bun run build` in `musubi/social` at `c9feaecbb` and with its three packages on Temporal; gzip at level 6 over each chunk, summed over a chunk's static imports for the last four rows._
+
+Sign-up is a second dynamic import beside the shell's dialogs, which [[frontend-patterns]] otherwise groups into one. It costs a page that signs nobody up about 1 KB, and saves sign-in the polyfill and the form.
+
+The budgets in `scripts/bundle-size-budgets.txt` record the other apps' builds ([[bundle-size-guards]]).
 
 ### Reading the clock in browser code
 
@@ -140,7 +167,7 @@ import { epochMilliseconds } from "@shared/temporal/now";
 const until = epochMilliseconds() + 60_000;
 ```
 
-The main entry's `default` module imports temporal-polyfill whole, so one `Temporal.Now.instant()` in a browser package costs every app that bundles it about 19 KB gzip, Chrome and Firefox users included, for the integer `Date.now()` already gives. `epochMilliseconds()` returns the runtime's own `Temporal.Now.instant().epochMilliseconds` where there is a Temporal namespace, and `Date.now()` elsewhere, the clock the polyfill reads too. It imports no polyfill under any condition, and it looks the global up on every call, so Vitest's fake timers are followed whether they are installed before it loads or after. Workers take its `workerd` module, which loads the main entry's `workerd` check first, so a Worker without the flag still fails to load. `tests/now.test.ts` holds each of these. Playwright's `page.clock` replaces the global too, so it should be followed the same way ([[#Fake timers]]).
+The main entry's `default` module imports temporal-polyfill whole, so one `Temporal.Now.instant()` in a browser package costs every app that bundles it about 19 KB gzip, Chrome and Firefox users included, for the integer `Date.now()` already gives. `epochMilliseconds()` returns the runtime's own `Temporal.Now.instant().epochMilliseconds` where there is a Temporal namespace, and `Date.now()` elsewhere, the clock the polyfill reads too. It imports no polyfill under any condition, and it looks the global up on every call, so Vitest's fake timers are followed whether they are installed before it loads or after. Workers take its `workerd` module, which loads the main entry's `workerd` check first, so a Worker without the flag still fails to load. `tests/now.test.ts` holds each of these. Playwright's `page.clock` replaces the global too, and is followed the same way ([[#Fake timers]]).
 
 | Bundle of one `epochMilliseconds()` call           | Minified | gzip  |
 | -------------------------------------------------- | -------- | ----- |
@@ -149,7 +176,11 @@ The main entry's `default` module imports temporal-polyfill whole, so one `Tempo
 
 _Measured 2026-12-18 — `Bun.build` with `target: "browser"`, `minify: true` and the conditions shown, over an entry that imports `epochMilliseconds` from `@shared/temporal/now` and logs one call; gzip at level 9._
 
-Code that does Temporal arithmetic or formatting takes the main entry, and its bundle carries the polyfill.
+Code that does Temporal arithmetic or formats a Temporal value takes the main entry, and its bundle carries the polyfill.
+
+### ISO text in browser code
+
+A screen that shows or compares a time an API sent as ISO text, and does no other date work, reads it with `isoToEpochMilliseconds` from `@shared/temporal/iso`; `epochMillisecondsToIso` writes a `<time datetime>` from a number. Both call `Date` inside and load no polyfill, so the calling package needs no `house/no-date` directive. `isoToEpochMilliseconds` answers `NaN` for text that names no time. A Worker, and browser code that already uses Temporal, takes `Temporal.Instant.from`.
 
 ## Types
 
@@ -203,11 +234,13 @@ vi.useFakeTimers({ toFake: ["Date", "Temporal"], now: 1_767_225_600_000 });
 
 **Two reads, two times.** A frozen clock gives every read the same moment, so it cannot model the clock crossing a deadline between two reads in one call. Spy on `Temporal.Now.instant` (from `@shared/temporal`) and queue the values: `mockReturnValueOnce(before)`, then `mockReturnValue(after)` ("the TOCTOU floor" in `osn/api/tests/services/recovery-session.test.ts`).
 
-**In a browser.** Playwright's `page.clock` moves native `Temporal.Now` and the polyfill's alike: after `pauseAt`, `runFor` and `fastForward`, both equal `Date.now()` to the millisecond. The `development` entry follows it whenever it is installed. The `default` entry follows it only when `page.clock.install` runs before the page loads `@shared/temporal`, since it keeps the `Temporal` it found at load; the E2E fixtures install the clock before they navigate (`tools/e2e/tests/support/fixtures.ts`). `@shared/temporal/now` looks the global up on every call, as the `development` entry does, so it should follow the clock in either order; no browser run has checked it.
+**In a browser.** Playwright's `page.clock` moves native `Temporal.Now` and the polyfill's alike: after `pauseAt`, `runFor` and `fastForward`, both equal `Date.now()` to the millisecond. The `development` entry follows it whenever it is installed. The `default` entry follows it only when `page.clock.install` runs before the page loads `@shared/temporal`, since it keeps the `Temporal` it found at load; the E2E fixtures install the clock before they navigate (`tools/e2e/tests/support/fixtures.ts`). `@shared/temporal/now` looks the global up on every call, as the `development` entry does, so it follows the clock in either order, with native `Temporal` and without.
 
-_Measured 2026-12-18 — Playwright 1.64.1 and Chromium 156.0.8078.4: `page.clock.install({ time })`, then `pauseAt`, `runFor(60_000)` and `fastForward("02:00:00")`, reading `Date.now()` and `Now.instant()` and `Now.zonedDateTimeISO("UTC")` from native `Temporal`, from browser bundles of the `development` and `default` modules and from `temporal-polyfill/implementation`, with the clock installed before the bundles loaded and after._
+_Measured 2026-12-18 — Playwright 1.64.1 and Chromium 156.0.8078.4: `page.clock.install({ time })`, then `pauseAt`, `runFor(60_000)` and `fastForward("02:00:00")`, reading `Date.now()` and `Now.instant()` and `Now.zonedDateTimeISO("UTC")` from native `Temporal`, from browser bundles of the `development` and `default` modules and from `temporal-polyfill/implementation`, with the clock installed before the bundles loaded and after. 2026-12-22 — the same versions and calls over a browser bundle of `@shared/temporal/now`, clock installed before the bundle and after, native `Temporal` kept and deleted: equal to `Date.now()` in all 12 reads._
 
 **In the E2E suite's servers.** `tools/e2e/src/clock.mjs` shifts `Temporal.Now` beside `Date` in Bun, whose `Temporal` is native: it replaces `Now.instant`, `zonedDateTimeISO`, `plainDateISO`, `plainDateTimeISO` and `plainTimeISO` in place with ones read off the shifted `Date.now()`, and leaves `timeZoneId` and the classes alone. Node 24 has no `Temporal`, and the polyfill reads `Date.now()` on every call, so it follows the shifted `Date` with no help. The launcher checks both runtimes before a run ([[testing-patterns#What one run does]]).
+
+**A sandboxed run may not be on Bun.** Claude Code's macOS sandbox hides Bun's `node` shim, so Vitest falls back to Node 24, which has no `Temporal`. The suites that run each case on native Temporal and on the polyfill then fail with "this runtime has no Temporal of its own". Run them outside the sandbox; a pass on the polyfill alone says nothing about the native half.
 
 ## Lint
 

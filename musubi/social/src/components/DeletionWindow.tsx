@@ -7,8 +7,9 @@ import { Notice, NoticeAction } from "@shared/ui/ui/notice";
 import type { JSX } from "@solidjs/web";
 import { createEffect, createSignal, Match, onSettled, Show, Switch } from "solid-js";
 
-import { localDay, statusOf } from "../lib/account-deletion";
+import { statusOf } from "../lib/account-deletion";
 import { accountClient } from "../lib/authClients";
+import { localDay } from "../lib/local-day";
 import { createStepUp } from "../lib/step-up";
 import { createAccountData } from "./AccountDataActions";
 import { BackError, BackLabel } from "./DeletionWindowBack";

@@ -2,6 +2,7 @@ import { AuthHeader } from "@osn/auth-ui/AuthHeader";
 import { DialogActions } from "@osn/auth-ui/DialogActions";
 import { describeAuthError, OrgClientError, type OrgCaller, type OrgMember } from "@osn/client";
 import { useAuth } from "@osn/client/solid";
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { toast } from "@shared/toast";
 import { Button } from "@shared/ui/ui/button";
 import { Card } from "@shared/ui/ui/card";
@@ -209,7 +210,7 @@ export function OrgDetailPage() {
   const offerDecline = () => declineStanding.state() === "ready" && !declineRefused();
   const declineUntil = () =>
     declineStanding.state() === "ready"
-      ? formatDay(Date.parse(declineStanding()!.declineUntil) / 1_000)
+      ? formatDay(isoToEpochMilliseconds(declineStanding()!.declineUntil) / 1_000)
       : "";
   const [declining, setDeclining] = createSignal(false);
   const [declineRefused, setDeclineRefused] = createSignal(false);
@@ -560,7 +561,8 @@ export function OrgDetailPage() {
                     </h2>
                     <p class="text-muted-foreground text-body">
                       They become owner if they accept by{" "}
-                      {formatDay(Date.parse(offer().expiresAt) / 1_000)}. You stay an admin.
+                      {formatDay(isoToEpochMilliseconds(offer().expiresAt) / 1_000)}. You stay an
+                      admin.
                     </p>
                     <Show when={withdrawError()}>
                       {(line) => (

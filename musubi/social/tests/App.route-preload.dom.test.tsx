@@ -1,3 +1,4 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, render } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -22,7 +23,10 @@ vi.mock("@osn/client/solid", async () => {
         value={
           {
             sessionError: () => undefined,
-            session: resource({ accessToken: "not-a-jwt", expiresAt: Date.now() + 60_000 }),
+            session: resource({
+              accessToken: "not-a-jwt",
+              expiresAt: epochMilliseconds() + 60_000,
+            }),
             profiles: resource(null),
             profilesError: () => undefined,
             activeProfileId: () => "usr_alice",
