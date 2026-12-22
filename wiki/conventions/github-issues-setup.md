@@ -5,7 +5,7 @@ related:
   - "[[review-findings]]"
   - "[[agent-tooling]]"
   - "[[index]]"
-last-reviewed: 2026-11-26
+last-reviewed: 2026-12-22
 ---
 
 # GitHub Issues setup (repos, labels, Project)
@@ -195,13 +195,18 @@ In Progress sets both:
 
 | Field | Id | Type | Value |
 |---|---|---|---|
-| Held by | `449016881` | text | `<account> · <machine> · <worktree> · <YYYY-MM-DD>`, for example `aniket · laptop · cire-retire-api · 2026-11-24` |
+| Held by | `449016881` | text | `<account> · <machine> · <worktree> · <YYYY-MM-DD> · <session ref>`, for example `aniket · laptop · cire-retire-api · 2026-11-24 · 6323c0` |
 | Last touched | `449016914` | date | the day of the claim, and of the move to In Review |
 
 The account is `CLAUDE_ACCOUNT` from the `env` block of that account's
 `settings.json` (`admin`, `aniket` or `personal`), `unknown` when it is unset;
 the machine is `hostname -s`; the worktree is the directory the work will run
-in, or `cloud` for a remote session. Putting a card back clears Held by and sets
+in, or `cloud` for a remote session; the session ref is the hex in brackets on
+the first line of `ListAgents`' output, left off by a session that has no such
+tool. The ref is how another session on the same account and machine finds the
+holder to message it ([[agent-tooling#Messages between sessions]]). The claim
+writes Held by, the session that opens the pull request writes it again, and so
+does a session that carries the work on from a handoff. Putting a card back clears Held by and sets
 Last touched. `next-batch` Step 3 reads both: an In Progress card with no open
 pull request, no worktree and no open task, untouched for three days, is stale.
 A card with no Held by has an unknown holder, which on its own makes it neither

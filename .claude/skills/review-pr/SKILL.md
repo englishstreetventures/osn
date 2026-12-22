@@ -78,9 +78,13 @@ gh api repos/englishstreetventures/osn/pulls/<n>/commits \
 
 **The claim.** The open pull request already holds its issue in
 `next-batch` §Claim's terms, and the request to review it is what lets you take
-it over. Leave the card in, or move it to, In Review. If the issue is In
-Progress and you did not put it there, another session may be working on it:
-ask before touching the branch.
+it over. Leave the card in, or move it to, In Review, and leave its Held by as
+it is. If Held by carries another session's ref, that session may still be
+fixing or queueing the pull request: send it the question in `next-batch`
+§Message the holder before Step 1 touches the worktree, and put a reply that
+shows work in progress to the owner. If the issue is In Progress and you did
+not put it there, another session may be working on it: ask the owner before
+touching the branch, with that session's reply in the question.
 
 ## Step 1 — Use the branch's worktree; never make a second
 
@@ -369,12 +373,16 @@ leaves the card's `<details>` block in a file for you: append that block to
 then carries the card, and CI runs once on it.
 
 ```bash
-git push --force-with-lease origin <branch>   # after a rebase; plain `git push origin <branch>` otherwise
+git push --force-with-lease=<branch>:<remote head before the rebase> --force-if-includes origin <branch>   # after a rebase; plain `git push origin <branch>` otherwise
 gh api -X PATCH repos/englishstreetventures/osn/pulls/<n> -F body=@PR-BODY.md --jq .html_url
 ```
 
-The explicit `origin <branch>` makes the lease compare against the
-`origin/<branch>` Step 1 fetched, and works in a worktree with no upstream.
+The lease is pinned to the remote head by value: the `origin/<branch>` commit
+Step 1 fetched, which is the head Step 3 recorded before the rebase when
+nothing had been pushed in between. Never a bare `--force-with-lease`: every
+worktree shares one set of remote-tracking refs, so another session's fetch
+moves `origin/<branch>` and a bare lease then passes over a commit this run
+never saw (`wiki/conventions/stacked-prs.md` §Rebasing a stack).
 Then run `write-pr` Step 6's check that the closes registered.
 
 Set the draft state by `prep-pr` Step 9. A pull request that waits on the owner

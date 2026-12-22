@@ -755,7 +755,9 @@ or a close and reopen, confirm auto-merge is still set with
 `gh pr view <n> --json autoMergeRequest`, and run `--auto` again when it is
 `null`. A watch that reads only the merged state leaves the owner to
 find the red check first; the owner's words: "These mistakes cost us
-productivity." A session that another dispatched — under `orchestrate`, or with
+productivity." Once it has merged, send the notice in `next-batch` §Message the
+holder to each session whose open pull request the merge added a conflict to.
+A session that another dispatched — under `orchestrate`, or with
 a brief that says not to merge — leaves all of this to the session that
 dispatched it.
 

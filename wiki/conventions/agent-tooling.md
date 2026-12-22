@@ -1,6 +1,6 @@
 ---
 title: Agent tooling
-description: How this repository configures coding agents — where sessions start, code search with LSP and git grep, polling GitHub within its API quota, skills and their evals, third-party skills, subagent definitions, committed settings, deny rules, the guard hook, the Stop check, the mods in .claude/mods, and the vendored trees agents must not edit
+description: How this repository configures coding agents — where sessions start, messages between sessions, code search with LSP and git grep, polling GitHub within its API quota, skills and their evals, third-party skills, subagent definitions, committed settings, deny rules, the guard hook, the Stop check, the mods in .claude/mods, and the vendored trees agents must not edit
 tags: [convention, agents, tooling]
 related:
   - "[[house-lint-rules]]"
@@ -167,6 +167,18 @@ Two standalone Bun scripts under `scripts/` collapse sequential shell probes int
 - [`scripts/validate-pr-body.ts`](../../scripts/validate-pr-body.ts) — enforces the six permitted `##` headings in order, non-blank sections and non-`None` `## Impact`, private finding-ID redaction (`[spc][-‐‑–][a-z][0-9]+`) across title, branch, commits and body, tracker before-and-after wording across body, `.changeset`, `wiki` and commits (ignoring fenced blocks such as Mermaid diagrams and HTML comments), screenshot `width=` attributes, draft `**Do not merge until**` placement and privacy, and duplicate issue references across `## Issues` and `**Out of scope**`. Supports `--title`, `--branch`, `--base`, `--draft`, `--tracker`, and `--no-git`.
 
 Both are covered by `bun run test:scripts` ([`prep-pr-preflight.test.ts`](../../scripts/tests/prep-pr-preflight.test.ts), [`validate-pr-body.test.ts`](../../scripts/tests/validate-pr-body.test.ts), and [`pr-body-skeleton.test.ts`](../../scripts/tests/pr-body-skeleton.test.ts)).
+
+## Messages between sessions
+
+Sessions on one Claude account and one machine can reach each other. `ListAgents` prints this session's own name and ref on its first line, then one row for each peer: `<name> [<ref>] · bg · idle|busy|shell · started …`. `SendMessage`, a deferred tool loaded with `ToolSearch` `select:SendMessage`, delivers a message to a row. Sessions under another of the owner's accounts, on another machine or in the cloud are not listed while Remote Control is off.
+
+- **A session's name changes after it starts; its ref did not.** A session starts out named by its prompt text and is renamed minutes later. So the board's Held by carries the ref ([[github-issues-setup]]), and a sender matches that ref to a row of a listing it has just read. Whether a ref outlives a resumed or restarted session has not been measured, and a ref that matches no row means there is no one to message.
+- **A message wakes an idle session and costs it a turn.** It arrives there as a turn in its conversation, marked as coming from another session.
+- **Delivery is not reading.** A session in another permission mode holds the message for its owner, and a busy one reads it at its next tool round. No reply is not agreement.
+
+*Measured 2026-12-22 — two `ListAgents` calls some minutes apart in one background session (11 peers listed; the session's name changed, its ref `6323c0` did not), and one `SendMessage` to an idle background peer, which replied in about two minutes and said the message "arrived as a turn in my conversation".*
+
+When a session sends a message, to whom and what it may say are in `next-batch` §Message the holder; the rule itself is in `AGENTS.md` §How work runs. A message only informs: the owner's word still decides a rebase or a restack ([[stacked-prs#Rebasing a stack]]).
 
 ## Code search
 
