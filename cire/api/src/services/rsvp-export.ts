@@ -6,7 +6,7 @@ import { Effect } from "effect";
 
 import { EffectDbService } from "../db/effect-handle";
 import { sanitiseCsvCell, serialiseCsv } from "../lib/csv";
-import { compareEventsByStart } from "../lib/event-order";
+import { eventsByStart } from "../lib/event-order";
 import { withPlusOnesAfterInviters } from "./claim";
 import type { ConsentSource } from "./rsvp";
 import { invitedCountsByEvent } from "./table-export";
@@ -283,7 +283,7 @@ export const rsvpExportService = {
         { concurrency: 4 },
       );
 
-      const orderedEvents = eventRows.toSorted(compareEventsByStart);
+      const orderedEvents = eventsByStart(eventRows);
 
       const inviterName = (row: {
         inviterFirstName: string | null;
@@ -471,7 +471,7 @@ export const rsvpExportService = {
         { concurrency: 3 },
       );
 
-      const orderedEvents = eventRows.toSorted(compareEventsByStart);
+      const orderedEvents = eventsByStart(eventRows);
 
       interface GuestAcc {
         guestId: string;

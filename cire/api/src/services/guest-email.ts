@@ -1,5 +1,6 @@
 import { emailSuppressions, families, guestAccountLinks, guests, weddings } from "@cire/db";
 import { GUEST_EMAIL_CONSENT } from "@cire/guest-email";
+import { Temporal } from "@shared/temporal";
 import { and, eq, isNotNull, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { Data, Effect } from "effect";
@@ -191,7 +192,7 @@ function resolveSeat(
       guestId: row.guestId,
       weddingId: row.weddingId,
       email: row.email,
-      rsvpClosed: isRsvpClosed(row.rsvpDeadline, row.rsvpDeadlineTimezone, new Date()),
+      rsvpClosed: isRsvpClosed(row.rsvpDeadline, row.rsvpDeadlineTimezone, Temporal.Now.instant()),
     };
     return request.countOptOuts === true ? { ...seat, optOuts: row.optOuts ?? 0 } : seat;
   });

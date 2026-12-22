@@ -137,6 +137,8 @@ function formatOffsetMinutes(minutes: number): string {
   return `${sign}${hh}:${mm}`;
 }
 
+const DAY_MS = 86_400_000;
+
 /**
  * The UTC offset (`+HH:MM` / `-HH:MM`) that `zone` is on for the WALL-CLOCK
  * `date` (`YYYY-MM-DD`) + `time` (`HH:MM`) given — the answer to "the ceremony
@@ -147,19 +149,15 @@ function formatOffsetMinutes(minutes: number): string {
  * offset picker's removal was meant to end. The caller keeps whatever offset
  * the stored value already had in that case.
  *
- * Two passes, because the input is a wall-clock time and the zone's offset is
- * what we're trying to find: read the offset at the naive UTC reading of that
- * wall time, subtract it to get a much better instant, then read the offset
- * THERE. The second reading is the correct one on every day except the couple
- * of hours around a DST transition, where the wall time is ambiguous or
- * non-existent and any answer is a choice. Both choices here match what
- * `Temporal`'s `compatible` disambiguation picks:
- *  - a REPEATED hour resolves to its second occurrence (the later offset);
- *  - a NON-EXISTENT hour is shifted forward — the offset returned is the
- *    pre-transition one, which is what makes the wall clock the organiser typed
- *    denote a real instant on the far side of the gap, rather than being
- *    rejected or landing an hour out.
- * Both are pinned in `timezones.test.ts`.
+ * On the two nights a year the clocks change, the wall clock can name two
+ * moments or none. The answer is the one the server gives (`zoneOffsetAt` in
+ * `cire/api/src/lib/event-time.ts`), which is Temporal's `compatible`:
+ *  - an hour the clocks REPEAT is its first pass;
+ *  - an hour they SKIP moves forward by the length of the gap, so the offset is
+ *    the one before the change.
+ * So the offset a day earlier is tried first, then the one a day later, and
+ * the earlier stands when the zone was on neither at that wall clock. No
+ * Temporal here: it would put a polyfill in the browser's bundle.
  */
 export function zoneOffset(zone: string, date: string, time: string): string | null {
   const canonical = canonicalTimeZone(zone);
@@ -169,10 +167,12 @@ export function zoneOffset(zone: string, date: string, time: string): string | n
   if (!d || !t) return null;
   const naive = Date.UTC(Number(d[1]), Number(d[2]) - 1, Number(d[3]), Number(t[1]), Number(t[2]));
   if (Number.isNaN(naive)) return null;
-  const first = offsetMinutesAt(canonical, new Date(naive));
-  if (first === null) return null;
-  const second = offsetMinutesAt(canonical, new Date(naive - first * 60_000));
-  return formatOffsetMinutes(second ?? first);
+  const isOn = (offset: number) =>
+    offsetMinutesAt(canonical, new Date(naive - offset * 60_000)) === offset;
+  const before = offsetMinutesAt(canonical, new Date(naive - DAY_MS));
+  const after = offsetMinutesAt(canonical, new Date(naive + DAY_MS));
+  if (before === null || after === null) return null;
+  return formatOffsetMinutes(!isOn(before) && isOn(after) ? after : before);
 }
 
 const FALLBACK_ZONES = [

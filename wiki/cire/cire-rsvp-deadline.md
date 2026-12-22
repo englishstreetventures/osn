@@ -8,7 +8,8 @@ related:
   - "[[cire-budget]]"
   - "[[cire-invite-designs]]"
   - "[[cire-rsvp-questions]]"
-last-reviewed: 2026-12-15
+  - "[[dates-and-times]]"
+last-reviewed: 2026-12-23
 ---
 # RSVP deadline
 
@@ -49,11 +50,9 @@ isRsvpClosed(date, timezone, now)  // → boolean
 
 Everything — the guest write gate, the claim payload, the guest banner — goes through it, so the server's 403 and the invite's "closed" copy can never disagree about when the door shut. One read-side caller uses it too: the budget snapshot's `rsvpsClosed`, which switches a per-head budget line from pricing expected guests to confirmed ones at the same instant the invite locks (see [[cire-budget#Per-head lines]]).
 
-Offsets come from `Intl.DateTimeFormat` (no tz library on a Worker): format the instant into the zone, read the wall-clock fields back, and subtract. It runs **two passes** — the first offset is sampled at the UTC-interpreted instant, which is up to a day away from the real one and so can land on the wrong side of a DST transition; re-sampling at the corrected instant settles it. That is what makes "the end of 5 April in Sydney" resolve at `+10` (the day *ends* on AEST) rather than the `+11` in force when it began.
+The moment is the start of the next day in the zone, less a millisecond, worked out with Temporal ([[dates-and-times#In Cire's API]]). That holds on every night the clocks change: "the end of 5 April in Sydney" is at `+10`, the offset the day ends on, not the `+11` it began on; in Santiago the hour before midnight comes twice in April, and the deadline is the end of the second. A clock finer than a millisecond does not close RSVPs early, because the two are compared in whole milliseconds.
 
-Formatters are **cached per zone** and reused across both passes. Construction is the expensive half of ICU date handling (~226 µs/call vs ~16 µs cached) and this runs on every claim and every RSVP submit, against a 10 ms Workers CPU budget. Only *successful* lookups are cached, which is what bounds the map: a miss stores nothing, so junk input can't grow it, and canonicalisation on write (below) means only canonical identifiers ever reach it. With `hour12: false` some ICU builds print midnight as hour 24, so the code reads that as 0.
-
-`cire/api/src/lib/event-time.ts` keys its formatter and zone caches the same way: on the canonical zone, or on an ASCII-lowercased spelling that resolved. It never calls `toLowerCase()`, which turns the Kelvin sign (U+212A) into `k` and would let a spelling `Intl` refuses read a real zone's entry.
+`cire/api/src/lib/event-time.ts` keeps a cache of zone names, keyed on an ASCII-lowercased spelling that resolved. It never calls `toLowerCase()`, which turns the Kelvin sign (U+212A) into `k` and would let a spelling `Intl` refuses read a real zone's entry.
 
 ### Zones are canonicalised on write
 
@@ -115,7 +114,7 @@ The date a guest has to act on should not read the same a month out as it does i
 `null` is the fourth answer and means **this wedding set no deadline** — nothing renders. It is never returned for a real deadline, including one whose `closesAt` will not parse: that case asks `isRsvpClosed`, which falls back to the server's own verdict, and an unparseable instant the server calls open reads `open`. Nearness cannot be measured from a broken instant, and a notice that vanished while the buttons stayed locked is the failure that shape prevents.
 
 > [!note] The seven days are measured on the instant, not on calendar days.
-> `closesAt` is already the last millisecond of the deadline's day in the wedding's zone. Counting calendar days instead would mean re-deriving that zone's offset on the client — the same two-pass DST problem the API solves above — and an hour of drift at the edge of a seven-day band is invisible to a guest.
+> `closesAt` is already the last millisecond of the deadline's day in the wedding's zone. Counting calendar days instead would mean working out that zone's midnight on the client, and an hour of drift at the edge of a seven-day band is invisible to a guest.
 
 **Urgency is never carried by colour alone** (WCAG 1.4.1). Each state says something different in words as well as in shape, so a guest who cannot separate the two golds still reads the difference.
 

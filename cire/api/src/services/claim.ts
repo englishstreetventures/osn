@@ -11,6 +11,7 @@ import {
 import { parsePresets } from "@cire/dietary";
 import { isSafeCssColor } from "@cire/theme";
 import { jsonEachIn } from "@shared/db-utils";
+import { Temporal } from "@shared/temporal";
 import { eq, and, asc, count, getTableColumns, inArray, ne, isNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { Effect, Data, type Types } from "effect";
@@ -510,7 +511,7 @@ function buildInvite(family: FamilyRow): Effect.Effect<
       rsvpDeadline: resolveRsvpDeadline(
         wedding?.rsvpDeadline,
         wedding?.rsvpDeadlineTimezone,
-        new Date(),
+        Temporal.Now.instant(),
       ),
       closing: {
         visible: closingVisible,

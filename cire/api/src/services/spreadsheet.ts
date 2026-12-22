@@ -2,7 +2,12 @@ import { parseGuestEmail } from "@cire/guest-email";
 import { Effect, Data, Option, Schema, type Types } from "effect";
 
 import { unguardCsvCell } from "../lib/csv";
-import { isKnownTimeZone, parseWallTime, stampEventOffset } from "../lib/event-time";
+import {
+  isKnownTimeZone,
+  parseWallTime,
+  restoreEventOffset,
+  stampEventOffset,
+} from "../lib/event-time";
 import {
   EVENT_ID_HEADER,
   EVENT_SHEET_REQUIRED_HEADERS,
@@ -476,11 +481,12 @@ interface ParseEventsOptions {
    * upload may not carry, so the reader restores what was stored:
    *  - no row or cell cap and no formula scan (the snapshot is written without
    *    the `'` guard);
-   *  - Start, End and Timezone are taken as stored. A zone that resolves
-   *    re-stamps the offset as an upload does; one that does not keeps the
-   *    stored value, offset and all. A zone that does not resolve on a value
-   *    with no offset (a before-image written before snapshots kept offsets)
-   *    is still refused, since there is no instant to restore;
+   *  - Start, End and Timezone are taken as stored. An offset stands when the
+   *    zone was on it at that wall clock; any other is stamped as an upload's
+   *    is. A zone that does not resolve keeps the stored value, offset and
+   *    all, and on a value with no offset (a before-image written before
+   *    snapshots kept offsets) it is refused, since there is no instant to
+   *    restore;
    *  - a URL that is not http(s) reads as blank.
    *
    * Event Name stays required, and `MAX_EVENTS` still applies.
@@ -493,6 +499,7 @@ export function parseEventsCsv(
   options: ParseEventsOptions = {},
 ): Effect.Effect<ParsedEvent[], SpreadsheetParseError> {
   const snapshot = options.snapshot === true;
+  const stamp = snapshot ? restoreEventOffset : stampEventOffset;
   return Effect.gen(function* () {
     const result: CsvParseResult = snapshot
       ? { ok: true, rows: parseCsv(content) }
@@ -593,8 +600,8 @@ export function parseEventsCsv(
           idxEventId === -1 ? undefined : (nullableString(row[idxEventId] ?? "") ?? undefined);
         const event: Types.Mutable<ParsedEvent> = {
           name,
-          startAt: zoneKnown ? stampEventOffset(startAt, timezone) : startAt,
-          endAt: zoneKnown ? stampEventOffset(endAt, timezone) : endAt,
+          startAt: zoneKnown ? stamp(startAt, timezone) : startAt,
+          endAt: zoneKnown ? stamp(endAt, timezone) : endAt,
           timezone,
           ...sheetText(row, idxDescription, idxVenueName),
           ...details.value,

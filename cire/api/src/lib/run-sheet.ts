@@ -1,3 +1,4 @@
+import { storedInstant } from "./event-time";
 import type { DerivedRunTime } from "./run-time";
 
 /** One item of an event's run of show: an `HH:MM` on the event's own clock
@@ -98,8 +99,8 @@ interface Placed {
 
 function place(time: string | null, kind: 0 | 1, sortOrder: number, item: RunSheetItem): Placed {
   if (time === null) return { band: 2, at: 0, kind, sortOrder, id: item.id, item };
-  const at = Date.parse(time);
-  if (Number.isNaN(at)) return { band: 1, at: 0, kind, sortOrder: 0, id: item.id, item };
+  const at = storedInstant(time)?.epochMilliseconds;
+  if (at === undefined) return { band: 1, at: 0, kind, sortOrder: 0, id: item.id, item };
   return { band: 0, at, kind, sortOrder, id: item.id, item };
 }
 

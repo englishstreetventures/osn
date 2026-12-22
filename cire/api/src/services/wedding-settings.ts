@@ -1,4 +1,5 @@
 import { registrySettings, weddings } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { and, eq, sql } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
@@ -169,7 +170,11 @@ export const weddingSettingsService = {
         next.rsvpDeadline !== current.rsvpDeadline ||
         next.rsvpDeadlineTimezone !== current.rsvpDeadlineTimezone;
       if (touchesDeadline && movesDeadline && next.rsvpDeadline !== null) {
-        const closed = isRsvpClosed(next.rsvpDeadline, next.rsvpDeadlineTimezone, new Date());
+        const closed = isRsvpClosed(
+          next.rsvpDeadline,
+          next.rsvpDeadlineTimezone,
+          Temporal.Now.instant(),
+        );
         if (closed) {
           return yield* new RsvpDeadlineInPast({
             date: next.rsvpDeadline,

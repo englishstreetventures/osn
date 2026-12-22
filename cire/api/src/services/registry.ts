@@ -9,6 +9,7 @@ import {
   weddingHosts,
   weddings,
 } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import {
   and,
   asc,
@@ -38,6 +39,7 @@ import {
   unionColumn,
 } from "../db";
 import { weddingIsLive } from "../db/live-wedding";
+import { utcDay } from "../lib/calendar-day";
 import { REGISTRY_IMAGE_NAME } from "./invite-assets";
 import { payoutHolderAbsentSql } from "./payout-holder";
 import type { GiftSummary, GiftSummaryGift, GiftSummaryTotal } from "./retention";
@@ -4075,7 +4077,7 @@ export interface HouseholdRegistryDto {
   preview?: true;
 }
 
-const todayIso = (): string => new Date().toISOString().slice(0, 10);
+const todayIso = (): string => utcDay(Temporal.Now.instant());
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 

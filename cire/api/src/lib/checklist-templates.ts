@@ -1,3 +1,4 @@
+import { countedDay } from "./calendar-day";
 import type { TimeframeBucket } from "./checklist-buckets";
 import { STARTER_ITEMS, STARTER_OFFSET_DAYS } from "./checklist-starter";
 
@@ -27,13 +28,8 @@ export function isChecklistTemplateId(value: string): value is ChecklistTemplate
 /**
  * `date` (`YYYY-MM-DD`) moved by `days`, as `YYYY-MM-DD` — the same answer
  * SQLite's `date(date, '<days> days')` gives, which is what stores a seeded
- * task's due date. Worked in UTC so no local offset or daylight-saving change
- * moves the day, and through `setUTCFullYear` because `Date.UTC` reads a year
- * below 100 as 19xx.
+ * task's due date. Null when `date` is no day.
  */
-export function addDays(date: string, days: number): string {
-  const [year, month, day] = date.split("-").map(Number) as [number, number, number];
-  const at = new Date(0);
-  at.setUTCFullYear(year, month - 1, day + days);
-  return at.toISOString().slice(0, 10);
+export function addDays(date: string, days: number): string | null {
+  return countedDay(date)?.add({ days }).toString() ?? null;
 }

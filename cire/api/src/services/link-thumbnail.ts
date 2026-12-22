@@ -1,8 +1,10 @@
 import { linkThumbTransforms } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { and, eq, gt, sql } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
 import { DbService, dbQuery } from "../db";
+import { utcDay } from "../lib/calendar-day";
 import { getWaitUntil } from "../lib/execution-ctx";
 import { metricRegistryLinkThumb } from "../metrics";
 import type { RegistryLinkThumbResult } from "../metrics";
@@ -256,7 +258,7 @@ function logFailure(error: LinkThumbError): Effect.Effect<void> {
 }
 
 function currentPeriod(): string {
-  return new Date().toISOString().slice(0, 7);
+  return utcDay(Temporal.Now.instant()).slice(0, 7);
 }
 
 function budgetLeft(cap: number): Effect.Effect<boolean, never, DbService> {

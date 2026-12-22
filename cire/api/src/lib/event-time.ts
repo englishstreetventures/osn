@@ -1,3 +1,6 @@
+import { Temporal } from "@shared/temporal";
+
+import { countedDay } from "./calendar-day";
 import { canonicalTimeZone } from "./rsvp-deadline";
 
 const WALL_TIME_RE =
@@ -13,6 +16,18 @@ interface WallTime {
   seconds: string;
 }
 
+const CLOCK_RE = /^(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d|24:00:00)$/;
+
+function wallClock({ date, time, seconds }: WallTime): Temporal.PlainDateTime | null {
+  const day = countedDay(date);
+  if (day === null || !CLOCK_RE.test(`${time}:${seconds}`)) return null;
+  return day.toPlainDateTime().add({
+    hours: Number(time.slice(0, 2)),
+    minutes: Number(time.slice(3)),
+    seconds: Number(seconds),
+  });
+}
+
 /**
  * Split a Start/End cell into the local date + time it names, or null when it
  * isn't a timestamp at all.
@@ -25,17 +40,17 @@ interface WallTime {
  * quietly move the ceremony to 4pm, which is exactly the class of bug the
  * wall-clock model exists to end.
  *
- * Stricter than a `Date.parse` round-trip on purpose: everything downstream
- * (the retention sweep's lexical `YYYY-MM-DD` comparison, the offset stamp
- * below) assumes the zero-padded shape, so a value `Date` happens to accept but
- * this cannot re-emit is rejected at the front door instead of stored.
+ * Only the zero-padded shape is read, because everything downstream (the
+ * retention sweep's lexical `YYYY-MM-DD` comparison, the offset stamp below)
+ * assumes it. A day past its month's end counts on into the next, and `24:00`
+ * is the next midnight; both are kept as typed.
  */
 export function parseWallTime(value: string): WallTime | null {
   const m = WALL_TIME_RE.exec(value.trim());
   if (!m) return null;
   const [, date, time, seconds = "00"] = m;
-  if (Number.isNaN(Date.parse(`${date}T${time}:${seconds}Z`))) return null;
-  return { date: date!, time: time!, seconds };
+  const wall = { date: date!, time: time!, seconds };
+  return wallClock(wall) === null ? null : wall;
 }
 
 const INSTANT_OFFSET_RE = /(?:Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)$/;
@@ -59,41 +74,32 @@ export function isEventInstant(value: string): boolean {
   return value === value.trim() && parseWallTime(value) !== null && INSTANT_OFFSET_RE.test(value);
 }
 
-const offsetFormatters = new Map<string, Intl.DateTimeFormat>();
-
-function offsetFormatter(canonical: string): Intl.DateTimeFormat | null {
-  const cached = offsetFormatters.get(canonical);
-  if (cached) return cached;
-  try {
-    const formatter = new Intl.DateTimeFormat("en-GB", {
-      timeZone: canonical,
-      timeZoneName: "longOffset",
-    });
-    offsetFormatters.set(canonical, formatter);
-    return formatter;
-  } catch {
-    return null;
-  }
-}
-
-function offsetMinutesAt(canonical: string, at: Date): number | null {
-  const name = offsetFormatter(canonical)
-    ?.formatToParts(at)
-    .find((p) => p.type === "timeZoneName")?.value;
-  if (!name) return null;
-  if (name === "GMT" || name === "UTC") return 0;
-  const m = /^(?:GMT|UTC)([+-])(\d{1,2})(?::?(\d{2}))?$/.exec(name);
-  if (!m) return null;
-  const minutes = Number(m[2]) * 60 + Number(m[3] ?? 0);
-  return m[1] === "-" ? -minutes : minutes;
-}
-
 function formatOffsetMinutes(minutes: number): string {
   const sign = minutes < 0 ? "-" : "+";
   const abs = Math.abs(minutes);
   const hh = String(Math.floor(abs / 60)).padStart(2, "0");
   const mm = String(abs % 60).padStart(2, "0");
   return `${sign}${hh}:${mm}`;
+}
+
+const STORED_RE =
+  /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2})(?::(\d{2})(?:\.(\d+))?)?(Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)?)?$/i;
+
+/**
+ * The moment a stored Start, End or task time names, or null when it names
+ * none. It never throws: a row may hold any text an older door let in.
+ *
+ * It reads every ISO shape such a row can hold: an offset with or without its
+ * colon, a space for the `T`, any number of fraction digits (three are kept),
+ * `24:00`, and a day past its month's end. A time with no offset, and a date
+ * alone, are read in UTC.
+ */
+export function storedInstant(text: string): Temporal.Instant | null {
+  const m = STORED_RE.exec(text);
+  if (!m) return null;
+  const [, date, time = "00:00", seconds = "00", fraction = "0", offset = "Z"] = m;
+  const wall = wallClock({ date: date!, time, seconds });
+  return wall && Temporal.Instant.from(`${wall.toString()}.${fraction.slice(0, 3)}${offset}`);
 }
 
 const canonicalZoneCache = new Map<string, string>();
@@ -126,30 +132,24 @@ export function isKnownTimeZone(zone: string): boolean {
  * `"+10:00"`, which would answer with a DST-blind constant and reinstate the bug
  * this whole model exists to end).
  *
- * Two passes, because the input is a wall clock and the zone's offset is what
- * we're trying to find: read the offset at the naive UTC reading of that wall
- * time, subtract it to get a much better instant, then read the offset THERE.
- * The second reading is correct on every day except the couple of hours around a
- * DST transition, where the wall time is ambiguous or non-existent and any
- * answer is a choice. Both choices here match `Temporal`'s `compatible`
- * disambiguation:
- *  - a REPEATED hour resolves to its second occurrence (the later offset);
- *  - a NON-EXISTENT hour is shifted forward, so the wall clock the organiser
- *    typed denotes a real instant on the far side of the gap rather than being
- *    rejected or landing an hour out.
+ * On the two nights a year the clocks change, the wall clock can name two
+ * moments or none. Both answers are Temporal's `compatible`, in every zone:
+ *  - an hour the clocks REPEAT is its first pass;
+ *  - an hour they SKIP moves forward by the length of the gap, so the offset is
+ *    the one before the change and the clock the organiser typed is kept.
+ *
+ * Null too where the zone was not whole minutes from UTC, as before standard
+ * time: a year mistyped as 1026 has no offset this shape can write.
  */
 export function zoneOffsetAt(zone: string, date: string, time: string): string | null {
   const canonical = resolveTimeZone(zone);
   if (canonical === null) return null;
-  const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date.trim());
-  const t = /^(\d{2}):(\d{2})/.exec(time.trim());
-  if (!d || !t) return null;
-  const naive = Date.UTC(Number(d[1]), Number(d[2]) - 1, Number(d[3]), Number(t[1]), Number(t[2]));
-  if (Number.isNaN(naive)) return null;
-  const first = offsetMinutesAt(canonical, new Date(naive));
-  if (first === null) return null;
-  const second = offsetMinutesAt(canonical, new Date(naive - first * 60_000));
-  return formatOffsetMinutes(second ?? first);
+  const wall = wallClock({ date: date.trim(), time: time.trim().slice(0, 5), seconds: "00" });
+  if (wall === null) return null;
+  const moment = wall.toZonedDateTime(canonical, { disambiguation: "compatible" });
+  const minutes =
+    (wall.toZonedDateTime("UTC").epochMilliseconds - moment.epochMilliseconds) / 60_000;
+  return Number.isInteger(minutes) ? formatOffsetMinutes(minutes) : null;
 }
 
 /**
@@ -157,15 +157,14 @@ export function zoneOffsetAt(zone: string, date: string, time: string): string |
  * `YYYY-MM-DDTHH:MM:SS±HH:MM`, the offset being the one the zone is on at that
  * instant. The other direction from {@link zoneOffsetAt}: no ambiguity to
  * resolve, because an instant has exactly one reading on any clock. Null when
- * `zone` is not a real IANA zone or the runtime names no offset.
+ * `zone` is not a real IANA zone, or was not whole minutes from UTC then.
  */
-export function formatInstantInZone(ms: number, zone: string): string | null {
+export function formatInstantInZone(at: Temporal.Instant, zone: string): string | null {
   const canonical = resolveTimeZone(zone);
-  if (canonical === null || !Number.isFinite(ms)) return null;
-  const offset = offsetMinutesAt(canonical, new Date(ms));
-  if (offset === null) return null;
-  const wall = new Date(ms + offset * 60_000).toISOString();
-  return `${wall.slice(0, 19)}${formatOffsetMinutes(offset)}`;
+  if (canonical === null) return null;
+  const local = at.toZonedDateTimeISO(canonical);
+  if (!Number.isInteger(local.offsetNanoseconds / 60e9)) return null;
+  return `${local.toPlainDateTime().toString({ smallestUnit: "second" })}${local.offset}`;
 }
 
 /**
@@ -190,6 +189,20 @@ export function stampEventOffset(value: string, zone: string): string {
   const offset = zoneOffsetAt(zone, wall.date, wall.time);
   if (offset === null) return trimmed;
   return `${wall.date}T${wall.time}:${wall.seconds}${offset}`;
+}
+
+/**
+ * {@link stampEventOffset} for a Start/End read back from a before-image. Its
+ * offset stands when the zone was on it at that wall clock, which is how a time
+ * in an hour the clocks repeat keeps the pass it was stored with. One the zone
+ * was not on, or a time stored with none, is stamped.
+ */
+export function restoreEventOffset(value: string, zone: string): string {
+  const stamped = stampEventOffset(value, zone);
+  const text = value.trim();
+  const at = INSTANT_OFFSET_RE.test(text) ? storedInstant(text) : null;
+  const stored = at && formatInstantInZone(at, zone);
+  return stored && formatWallTime(stored) === formatWallTime(stamped) ? stored : stamped;
 }
 
 /**
