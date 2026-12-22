@@ -146,7 +146,6 @@ export function createProfileRoutes(
           409: errorResponse,
           429: errorResponse,
           500: errorResponse,
-          503: errorResponse,
         },
         detail: { operationId: "deleteProfile", security: [{ bearerAuth: [] }] },
       },
