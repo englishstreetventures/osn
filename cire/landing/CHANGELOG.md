@@ -1,5 +1,11 @@
 # @cire/landing
 
+## 0.4.6
+
+### Patch Changes
+
+- 46ac923: The phones on the cireweddings.com home page draw their invitations in Chrome with JavaScript off, whichever of the page's stylesheets arrives first.
+
 ## 0.4.5
 
 ### Patch Changes
