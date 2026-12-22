@@ -6,6 +6,7 @@ import type { HTTPHeaders } from "elysia";
 import { DbService } from "../db";
 import type { Db } from "../db";
 import { EffectDbService, type EffectD1Db } from "../db/effect-handle";
+import { csvAttachment, exportDefect } from "../lib/csv-attachment";
 import { osnAuth } from "../middleware/osn-auth";
 import type { OsnAuthOptions } from "../middleware/osn-auth";
 import { rateLimitMiddleware, rateLimitMiddlewareByUser } from "../middleware/rate-limit";
@@ -20,6 +21,7 @@ import { familyDeactivateService } from "../services/family-deactivate";
 import { giftExportService } from "../services/gift-export";
 import { hostCodeService } from "../services/host-code";
 import { markSharedService } from "../services/mark-shared";
+import type { OsnProfileDisplayResolver } from "../services/osn-bridge";
 import { planningExportService } from "../services/planning-export";
 import { regenerateCodeService } from "../services/regenerate-code";
 import { remintCodesService } from "../services/remint-codes";
@@ -33,23 +35,6 @@ import { legacyEntitlementKeys, tierService } from "../services/tiers";
 import { weddingsService } from "../services/weddings";
 
 const manualParse = { parse: () => ({}) };
-
-const csvAttachment = (csv: string, filename: string) =>
-  new Response(csv, {
-    headers: {
-      "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="${filename}"`,
-      "Cache-Control": "no-store",
-      "X-Content-Type-Options": "nosniff",
-    },
-  });
-
-const exportDefect = (set: { status?: number | string }, exportName: string, weddingId: string) =>
-  Effect.gen(function* () {
-    yield* Effect.logError("csv export failed", { export: exportName, weddingId });
-    set.status = 500;
-    return { error: "Internal error" };
-  });
 
 const onEffectDb = <A>(
   effectDb: EffectD1Db | undefined,
@@ -296,14 +281,16 @@ export const createOrganiserWeddingsRoutes = (db: Db, osnAuthOptions: OsnAuthOpt
  * (`rsvpsReadLimiter`, 60 a minute by default). Same sibling-instance pattern
  * as the preview + remint routes.
  *
- * Two gates. Every CSV download is `weddingOwner()`: a file leaves the portal
- * and goes wherever its holder sends it, so taking the wedding's data away is
- * an owner's call, and editors and viewers read it on screen instead. The row
- * counts behind the budget, checklist, gift and seating downloads
- * (`/module-rows`) sit with them. The dashboard's RSVP view (`/rsvps`) is a screen read, so it stays
- * `weddingMember()`, and it answers to a per-user read limiter of its own
- * (`rsvpsReadLimiter`), not the export one: the portal reads it again while the
- * host watches replies arrive, and that must not spend their downloads.
+ * Two gates. Every CSV download here is `weddingOwner()`: a file leaves the
+ * portal and goes wherever its holder sends it, so taking the wedding's data
+ * away is an owner's call, and editors and viewers read it on screen instead.
+ * The one file every reader may take is the run sheet's
+ * (`routes/run-sheet.ts`). The row counts behind the budget, checklist, gift
+ * and seating downloads (`/module-rows`) sit with them. The dashboard's RSVP
+ * view (`/rsvps`) is a screen read, so it stays `weddingMember()`, and it
+ * answers to a per-user read limiter of its own (`rsvpsReadLimiter`), not the
+ * export one: the portal reads it again while the host watches replies arrive,
+ * and that must not spend their downloads.
  *
  * The gift-log download is not here: it has an instance of its own
  * ({@link createOrganiserGiftExportRoutes}), where a tighter limiter answers
@@ -320,6 +307,7 @@ export const createOrganiserExportRoutes = (
   limiter: RateLimiterBackend,
   rsvpsReadLimiter: RateLimiterBackend,
   effectDb: EffectD1Db | undefined,
+  resolveDisplays?: OsnProfileDisplayResolver,
 ) =>
   new Elysia({ prefix: "/api/organiser" })
     .use(osnAuth(osnAuthOptions))
@@ -385,7 +373,7 @@ export const createOrganiserExportRoutes = (
           }
           return runCire(
             Effect.gen(function* () {
-              const csv = yield* planningExportService.tasksCsv(weddingId);
+              const csv = yield* planningExportService.tasksCsv(weddingId, resolveDisplays);
               return csvAttachment(csv, `cire-tasks-${weddingSlug ?? weddingId}.csv`);
             }).pipe(
               Effect.provideService(DbService, db),
@@ -535,7 +523,7 @@ export const createOrganiserExportRoutes = (
  * from the shared allowance; one it admits spends one of each. An owner's
  * exports therefore stay within the shared limit in all, and at most the gift
  * limit of them are gift downloads. Same gates in the same order as the other
- * CSV downloads: `osnAuth()`, then `weddingOwner()`, then the per-user limiters,
+ * owner's downloads: `osnAuth()`, then `weddingOwner()`, then the per-user limiters,
  * both keyed on `osnProfileId`.
  */
 export const createOrganiserGiftExportRoutes = (

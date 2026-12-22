@@ -1662,10 +1662,12 @@ function seedE2eOrganiser(db: TestDb): void {
     timeframeBucket: string,
     link: { eventId: string; runOffsetMinutes: number } | null,
     sortOrder: number,
+    notes: string | null = null,
   ): typeof schema.tasks.$inferInsert => ({
     id,
     weddingId,
     title,
+    notes,
     timeframeBucket,
     status: "open",
     sortOrder,
@@ -1786,6 +1788,14 @@ function seedE2eOrganiser(db: TestDb): void {
         runSheetScope: "own",
         createdAt: now,
       },
+      {
+        id: "whost_e2e_rsh_keeper",
+        weddingId: "wed_e2e_rs_helper",
+        osnProfileId: "usr_e2e_keeper",
+        addedByOsnProfileId: "usr_e2e_gus",
+        role: "editor",
+        createdAt: now,
+      },
     ])
     .run();
   db.insert(schema.events)
@@ -1824,6 +1834,7 @@ function seedE2eOrganiser(db: TestDb): void {
         "day_of",
         { eventId: "evt_e2e_rsh_arrival", runOffsetMinutes: -30 },
         0,
+        "Collect them from @[whost_e2e_rsh_keeper]",
       ),
       task(
         "tsk_e2e_rsh_cue",

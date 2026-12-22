@@ -52,6 +52,10 @@ function shortDay(date: string): string {
   return `${weekdays.format(at)} ${at.getUTCDate()} ${MONTHS[at.getUTCMonth()]}`;
 }
 
+/** Can this runtime read `zone`'s clock? A stored zone may be a word it does
+ *  not know, `AEST` among them. */
+export const isReadableZone = (zone: string): boolean => formatterFor(zone) !== null;
+
 /**
  * `iso` on `zone`'s clock, or null when it names no moment. A zone this
  * runtime cannot resolve falls back to the wall clock the stored value already

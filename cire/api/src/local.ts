@@ -37,6 +37,7 @@ import { createAssetsStub } from "./services/invite-assets";
 import {
   createOrganiserEmailLookupFromEnv,
   createOrgMembershipResolverFromEnv,
+  createProfileDisplayResolverFromEnv,
   createProfileOrgsResolverFromEnv,
   createRemovalBridgeFromEnv,
 } from "./services/osn-bridge";
@@ -156,6 +157,14 @@ const removalBridge = await createRemovalBridgeFromEnv({
   arcKeyId: process.env.CIRE_API_ARC_KEY_ID,
 });
 if (removalBridge) appOptions.accountRemovalBridge = removalBridge;
+
+const resolveDisplays = await createProfileDisplayResolverFromEnv({
+  osnApiUrl: process.env.OSN_API_URL,
+  osnIssuerUrl: process.env.OSN_ISSUER_URL,
+  arcPrivateKeyJwk: process.env.CIRE_API_ARC_PRIVATE_KEY,
+  arcKeyId: process.env.CIRE_API_ARC_KEY_ID,
+});
+if (resolveDisplays) appOptions.resolveOsnProfileDisplays = resolveDisplays;
 
 const orgReads = {
   osnApiUrl: process.env.OSN_API_URL,

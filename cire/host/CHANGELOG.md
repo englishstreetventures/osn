@@ -1,5 +1,20 @@
 # @cire/host
 
+## 0.75.0
+
+### Minor Changes
+
+- b86b34c: Everyone who can read a run sheet can print it and download it as a CSV file. The page and the file hold only what that person sees on screen, say when they were made and that they are a snapshot, and give every time on its own clock. The wedding archive holds the run sheet as `run-sheet.csv` too. The hosts' privacy notice says that a teammate can keep a copy.
+- 92ca632: Owners and editors can edit a checklist task's notes from its row, and type @ to mention someone on the wedding. The checklist and the run sheet show the mention as that person's name and mark the reader's own with "(you)". `tasks.csv` and the wedding archive print the name too. A helper who sees only their own tasks is given the names of people mentioned in those tasks' notes.
+
+## 0.74.1
+
+### Patch Changes
+
+- Updated dependencies [a79ea92]
+  - @cire/theme@0.3.14
+  - @cire/ui@0.11.1
+
 ## 0.74.0
 
 ### Minor Changes

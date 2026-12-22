@@ -1,5 +1,5 @@
 import { contrastRatio, WCAG_TEXT_MIN, WCAG_UI_MIN } from "@cire/theme";
-import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, page } from "vitest/browser";
 
@@ -208,6 +208,7 @@ const VIEWPORTS = [
 ] as const;
 const THEMES = ["light", "dark"] as const;
 
+const ARTIFACTS = "../../.vitest/attachments/run-sheet-screen";
 const shot = (name: string) => `__screenshots__/RunSheetView.browser.test.tsx/${name}.png`;
 
 const json = (body: unknown, status = 200) =>
@@ -290,17 +291,25 @@ async function photosSettled() {
   );
 }
 
-async function show(sheet: RunSheet, props: { canEdit: boolean; helper: boolean }) {
-  authFetch.mockImplementation(async (url: string) => {
-    if (url.endsWith("/run-sheet")) return json(sheet);
+interface Reader {
+  canEdit: boolean;
+  callerRole: "owner" | "viewer" | "helper";
+}
+
+async function show(sheet: RunSheet, props: Reader) {
+  authFetch.mockImplementation((url: string) => {
+    if (url.endsWith("/run-sheet")) return Promise.resolve(json(sheet));
+    if (url.endsWith("/run-sheet.csv")) return new Promise(() => {});
     throw new Error(`unexpected ${url}`);
   });
   render(() => (
     <div style={{ padding: "16px" }}>
       <RunSheetView
         weddingId="wed_1"
+        weddingName="Sam & Alex"
+        weddingSlug="sam-and-alex"
         tier="gold"
-        callerRole={props.helper ? "helper" : "owner"}
+        callerRole={props.callerRole}
         canEdit={props.canEdit}
         onOpenChecklist={props.canEdit ? () => {} : undefined}
       />
@@ -370,6 +379,28 @@ function expectLaidOut(width: number) {
   }
 }
 
+const READERS = [
+  { reader: "owner", sheet: OWNER, canEdit: true, callerRole: "owner", lead: /^Change times/ },
+  { reader: "helper", sheet: HELPER, canEdit: false, callerRole: "helper", lead: /^Your tasks/ },
+  { reader: "viewer", sheet: OWNER, canEdit: false, callerRole: "viewer", lead: null },
+] as const;
+
+function takeAway(lead: RegExp | null) {
+  const print = screen.getByRole("button", { name: "Print" }).getBoundingClientRect();
+  const file = screen.getByRole("button", { name: /run sheet/ }).getBoundingClientRect();
+  const view = document.querySelector<HTMLElement>("[data-run-sheet]")!.getBoundingClientRect();
+  const first = lead && screen.getByText(lead).getBoundingClientRect();
+  expect(print.left).toBeGreaterThanOrEqual(view.left - 0.5);
+  expect(file.right).toBeLessThanOrEqual(view.right + 0.5);
+  expect(file.top).toBeCloseTo(print.top, 0);
+  expect(file.left - print.right).toBeCloseTo(8, 0);
+  return {
+    atStart: Math.abs(print.left - view.left) < 1,
+    atEnd: Math.abs(file.right - view.right) < 1,
+    under: first !== null && print.top >= first.bottom,
+  };
+}
+
 function expectReadable() {
   const sheet = document.querySelector("[data-run-sheet]")!;
   for (const el of wordsIn(sheet)) {
@@ -409,7 +440,7 @@ describe("the run sheet, painted", () => {
       it(`lays out an owner's whole day — ${viewport.name}px, ${theme}`, async () => {
         await page.viewport(viewport.width, viewport.height);
         document.documentElement.dataset.theme = theme;
-        await show(OWNER, { canEdit: true, helper: false });
+        await show(OWNER, { canEdit: true, callerRole: "owner" });
 
         expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
           "Saturday 20 June",
@@ -474,7 +505,7 @@ describe("the run sheet, painted", () => {
       it(`lays out an own-scope helper's day — ${viewport.name}px, ${theme}`, async () => {
         await page.viewport(viewport.width, viewport.height);
         document.documentElement.dataset.theme = theme;
-        await show(HELPER, { canEdit: false, helper: true });
+        await show(HELPER, { canEdit: false, callerRole: "helper" });
 
         expect(screen.getByText("Your tasks for the day")).toBeTruthy();
         expect(screen.queryByRole("button", { name: /checklist/i })).toBeNull();
@@ -495,7 +526,14 @@ describe("the run sheet, painted", () => {
         document.documentElement.dataset.theme = theme;
         render(() => (
           <div style={{ padding: "16px" }}>
-            <RunSheetView weddingId="wed_1" tier="ivory" callerRole="helper" canEdit={false} />
+            <RunSheetView
+              weddingId="wed_1"
+              weddingName="Sam & Alex"
+              weddingSlug="sam-and-alex"
+              tier="ivory"
+              callerRole="helper"
+              canEdit={false}
+            />
           </div>
         ));
         const words = screen.getByText("The run sheet isn't available for this wedding.");
@@ -506,4 +544,36 @@ describe("the run sheet, painted", () => {
       });
     }
   }
+
+  it.each(READERS)(
+    "ends the row above an $reader's day with Print and the download, on a line of their own on a phone",
+    async ({ reader, sheet, lead, ...props }) => {
+      const picture = (width: number) =>
+        page
+          .elementLocator(document.querySelector("[data-run-sheet] > div")!)
+          .screenshot({ path: `${ARTIFACTS}/row-${reader}-${width}.png` });
+      await page.viewport(390, 900);
+      await show(sheet, props);
+      expect(takeAway(lead)).toEqual({ atStart: true, atEnd: false, under: lead !== null });
+      await picture(390);
+
+      await page.viewport(1280, 900);
+      expect(takeAway(lead)).toEqual({ atStart: false, atEnd: true, under: false });
+      await picture(1280);
+
+      fireEvent.click(screen.getByRole("button", { name: "Download run sheet CSV" }));
+      await screen.findByRole("button", { name: "Exporting run sheet…" });
+      const sheetBox = document.querySelector<HTMLElement>("[data-run-sheet]")!;
+      for (const view of [358, 480, 511, 512, 560, 1248]) {
+        sheetBox.style.width = `${view}px`;
+        const { atStart, atEnd } = takeAway(lead);
+        const alone = lead === null;
+        expect({
+          view,
+          placed: view < 512 ? atStart || atEnd : atEnd,
+          aloneAtStart: alone && atStart,
+        }).toEqual({ view, placed: true, aloneAtStart: alone && view < 512 });
+      }
+    },
+  );
 });

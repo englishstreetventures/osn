@@ -11,6 +11,7 @@ import type { OsnAuthOptions } from "../middleware/osn-auth";
 import { rateLimitMiddlewareByUser } from "../middleware/rate-limit";
 import { weddingOwner } from "../middleware/wedding-owner";
 import { runCire } from "../observability";
+import type { OsnProfileDisplayResolver } from "../services/osn-bridge";
 import { weddingArchiveService } from "../services/wedding-archive";
 import type { ArchiveSources } from "../services/wedding-archive";
 
@@ -20,6 +21,8 @@ export interface WeddingArchiveRouteOptions extends ArchiveSources {
   /** The CSV downloads' shared per-user limit, which an archive spends too. */
   readonly exportLimiter: RateLimiterBackend;
   readonly effectDb: EffectD1Db | undefined;
+  /** Names the co-hosts mentioned in the checklist's notes. */
+  readonly resolveDisplays?: OsnProfileDisplayResolver;
 }
 
 /**
@@ -27,11 +30,11 @@ export interface WeddingArchiveRouteOptions extends ArchiveSources {
  * ZIP, for an owner (`services/wedding-archive.ts` says what it holds and the
  * limits it keeps).
  *
- * Gates in order: `osnAuth`, `weddingOwner()` (the multi-owner design: every
- * export is an owner's, and a soft-deleted wedding answers 404 here as
- * everywhere but its restore), the archive's own per-user limit, then the
- * shared export one, so an archive it refuses spends nothing else. No tier
- * gate: the archive is how an owner takes the wedding's data away, at any
+ * Gates in order: `osnAuth`, `weddingOwner()` (the multi-owner design: the
+ * wedding's data is an owner's to take away, and a soft-deleted wedding answers
+ * 404 here as everywhere but its restore), the archive's own per-user limit,
+ * then the shared export one, so an archive it refuses spends nothing else. No
+ * tier gate: the archive is how an owner takes the wedding's data away, at any
  * tier.
  *
  * A POST, mounted after the origin guard, though it changes nothing: as a GET,
@@ -67,7 +70,7 @@ export const createWeddingArchiveRoutes = (
             (effectDb === undefined
               ? Effect.die(new Error("wedding archive: no EffectDbService was provided"))
               : weddingArchiveService
-                  .read(weddingId)
+                  .read(weddingId, undefined, options.resolveDisplays)
                   .pipe(
                     Effect.provideService(DbService, db),
                     Effect.provideService(EffectDbService, effectDb),

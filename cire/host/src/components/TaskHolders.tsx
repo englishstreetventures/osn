@@ -8,7 +8,9 @@ import { createEffect, createMemo, createSignal, createUniqueId, For, Show } fro
 
 import { createDroplet } from "../lib/droplet";
 import { type HostSeat, type SeatFace, seatName } from "../lib/hosts-store";
+import { listOfNames } from "../lib/list-of-names";
 import { ROLE_COPY } from "../lib/wedding-roles";
+import PersonOption, { createLitRow, NOBODY, showOption } from "./PersonOption";
 
 /** One holder of a task, in stack order. `seat` is absent while the wedding's
  *  seats have not loaded, and there is no name or photo to give yet. A face
@@ -21,10 +23,6 @@ export interface Holder {
 
 const FACES = 3;
 const SEARCH_ABOVE = 5;
-
-let conjunction: Intl.ListFormat | undefined;
-const listOf = (names: string[]) =>
-  (conjunction ??= new Intl.ListFormat("en-AU", { type: "conjunction" })).format(names);
 
 interface TaskHoldersProps {
   /** The task's title, for the trigger's name. */
@@ -77,7 +75,7 @@ export default function TaskHolders(props: TaskHoldersProps) {
     if (holders.some((h) => !h.seat)) {
       return `Held by ${holders.length} ${holders.length === 1 ? "person" : "people"}`;
     }
-    return `Held by ${listOf(holders.map((h) => nameOf(h)!))}`;
+    return `Held by ${listOfNames(holders.map((h) => nameOf(h)!))}`;
   };
 
   const stack = (beforePlus: boolean): JSX.Element => (
@@ -204,7 +202,7 @@ function AssignPopover(props: TaskHoldersProps & { stack: (beforePlus: boolean) 
         container={null}
         ref={droplet.panel}
         {...droplet.attrs()}
-        class="flex w-72 max-w-[calc(100vw-2rem)] flex-col overflow-hidden"
+        class="flex max-h-(--available-height) w-72 max-w-[calc(100vw-2rem)] flex-col overflow-hidden"
         onKeyDown={(e: KeyboardEvent) => {
           if (e.target === e.currentTarget && !(e.key === "Tab" && e.shiftKey)) {
             fromPanel?.(e);
@@ -225,7 +223,6 @@ function AssignPopover(props: TaskHoldersProps & { stack: (beforePlus: boolean) 
   );
 }
 
-const NOBODY = -1;
 const LIST_KEYS: ReadonlySet<string> = new Set([
   "ArrowDown",
   "ArrowUp",
@@ -244,7 +241,7 @@ function PeopleList(
   const listId = `${baseId}-people`;
   const optionId = (index: number) => `${baseId}-person-${index}`;
   const [query, setQuery] = createSignal("");
-  const [active, setActive] = createSignal(NOBODY);
+  const row = createLitRow();
   let listRef: HTMLUListElement | undefined;
   let searchRef: HTMLInputElement | undefined;
 
@@ -267,7 +264,7 @@ function PeopleList(
   });
 
   const toggleActive = () => {
-    const id = results()[active()];
+    const id = results()[row.active()];
     if (id !== undefined) props.onToggle(id);
   };
 
@@ -276,19 +273,19 @@ function PeopleList(
     switch (e.key) {
       case "ArrowDown":
         e.preventDefault();
-        setActive((i) => (i + 1) % Math.max(count, 1));
+        row.byKeys((i) => (i + 1) % Math.max(count, 1));
         break;
       case "ArrowUp":
         e.preventDefault();
-        setActive((i) => (i === NOBODY ? count - 1 : (i - 1 + count) % Math.max(count, 1)));
+        row.byKeys((i) => (i === NOBODY ? count - 1 : (i - 1 + count) % Math.max(count, 1)));
         break;
       case "Home":
         e.preventDefault();
-        setActive(0);
+        row.byKeys(0);
         break;
       case "End":
         e.preventDefault();
-        setActive(Math.max(0, count - 1));
+        row.byKeys(Math.max(0, count - 1));
         break;
       case "Enter":
         e.preventDefault();
@@ -305,10 +302,10 @@ function PeopleList(
   createEffect(
     () => {
       const count = results().length;
-      return active() >= count ? count - 1 : null;
+      return row.active() >= count ? count - 1 : null;
     },
     (inRange) => {
-      if (inRange !== null) setActive(inRange);
+      if (inRange !== null) row.byKeys(inRange);
     },
   );
 
@@ -329,17 +326,6 @@ function PeopleList(
     }
   });
 
-  createEffect(active, (index) => {
-    const option = listRef?.querySelector<HTMLElement>(`[id="${optionId(index)}"]`);
-    if (!listRef || !option) return;
-    const top = option.offsetTop;
-    const bottom = top + option.offsetHeight;
-    if (top < listRef.scrollTop) listRef.scrollTop = top;
-    else if (bottom > listRef.scrollTop + listRef.clientHeight) {
-      listRef.scrollTop = bottom - listRef.clientHeight;
-    }
-  });
-
   createEffect(searchable, (canSearch) => {
     if (canSearch && listRef && document.activeElement === listRef) {
       searchRef?.focus({ preventScroll: true });
@@ -347,10 +333,11 @@ function PeopleList(
   });
 
   const activeId = () =>
-    active() !== NOBODY && active() < results().length ? optionId(active()) : undefined;
+    row.active() !== NOBODY && row.active() < results().length ? optionId(row.active()) : undefined;
+  createEffect(activeId, (option) => showOption(listRef, option));
 
   const status = () => {
-    if (props.seats === null) return props.seatsFailed ? "" : "Finding the people on this wedding…";
+    if (props.seats === null) return props.seatsFailed ? "" : "Finding your co-hosts…";
     if (!searchable() || !query().trim()) return "";
     const count = results().length;
     if (count === 0) return `Nobody matches “${query()}”.`;
@@ -362,7 +349,7 @@ function PeopleList(
       <Show when={props.seatsFailed && props.seats === null}>
         <div class="px-3 pb-2">
           <Notice tone="danger" alert>
-            Couldn't load the people on this wedding. Close this and try again.
+            Couldn't load your co-hosts. Close this and open it again.
           </Notice>
         </div>
       </Show>
@@ -396,7 +383,7 @@ function PeopleList(
             value={query()}
             onInput={(e) => {
               setQuery(e.currentTarget.value);
-              setActive(e.currentTarget.value.trim() ? 0 : NOBODY);
+              row.byKeys(e.currentTarget.value.trim() ? 0 : NOBODY);
             }}
             onKeyDown={(e) => onKeyDown(e, false)}
             class="font-body text-text placeholder:text-text-muted text-ui-sm min-w-0 flex-1 bg-transparent py-2 outline-none"
@@ -408,16 +395,16 @@ function PeopleList(
         id={listId}
         // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role, jsx-a11y/no-noninteractive-element-to-interactive-role
         role="listbox"
-        aria-label="People"
+        aria-label="Co-hosts"
         aria-multiselectable="true"
         aria-busy={props.busy ? "true" : undefined}
         aria-activedescendant={searchable() ? undefined : activeId()}
         tabindex={searchable() ? -1 : 0}
         onKeyDown={(e) => onKeyDown(e, true)}
         class={[
-          "relative flex min-h-0 flex-col overscroll-contain p-1 focus-visible:-outline-offset-2",
+          "relative flex min-h-0 flex-col overflow-y-auto overscroll-contain p-1 focus-visible:-outline-offset-2",
           // oxlint-disable-next-line shadcn/no-arbitrary-values -- no size token is this list's height
-          { "max-h-[14.75rem] overflow-y-auto": searchable() },
+          { "max-h-[14.75rem]": searchable() },
         ]}
       >
         <For each={results()}>
@@ -425,23 +412,21 @@ function PeopleList(
             const seat = () => seatById().get(hostId)!;
             const on = () => props.holds(hostId);
             const you = () => hostId === props.viewerHostId;
-            const lit = () => active() === index();
             return (
-              <li
+              <PersonOption
                 id={optionId(index())}
-                // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role, jsx-a11y/no-noninteractive-element-to-interactive-role
-                role="option"
-                aria-selected={on() ? "true" : "false"}
-                onMouseDown={(e) => e.preventDefault()}
-                onPointerMove={() => setActive(index())}
-                onClick={() => {
-                  setActive(index());
+                seat={seat()}
+                meta={
+                  you() ? `You · ${ROLE_COPY[seat().role].label}` : ROLE_COPY[seat().role].label
+                }
+                selected={on()}
+                lit={row.active() === index()}
+                fades={row.pointed()}
+                onPoint={() => row.byPointer(index())}
+                onPick={() => {
+                  row.byPointer(index());
                   props.onToggle(hostId);
                 }}
-                class={[
-                  "font-body transition-ui-colors relative flex cursor-pointer items-center gap-3 rounded-sm px-3 py-2 duration-(--dur-fast) ease-(--ease-out) before:absolute before:inset-y-2 before:start-0 before:w-0.75 before:rounded-full",
-                  { "bg-gold/10 before:bg-focus": lit() },
-                ]}
               >
                 <span
                   data-toggle
@@ -470,19 +455,7 @@ function PeopleList(
                     </svg>
                   </Show>
                 </span>
-                <PersonAvatar fallback="blank" url={seat().avatarUrl} class="size-8" />
-                <span class="flex min-w-0 flex-1 flex-col">
-                  <span
-                    data-name
-                    class={["text-ui-sm truncate", { "text-gold-ink": lit(), "text-text": !lit() }]}
-                  >
-                    {seatName(seat())}
-                  </span>
-                  <span class="text-text-muted text-ui-xs truncate">
-                    {you() ? `You · ${ROLE_COPY[seat().role].label}` : ROLE_COPY[seat().role].label}
-                  </span>
-                </span>
-              </li>
+              </PersonOption>
             );
           }}
         </For>

@@ -1664,10 +1664,16 @@
  * every other child of <body> — the shell, the rail, the module chrome — is
  * hidden. The sheet stays hidden on screen for the moment it exists there.
  * Keyed on <html> rather than `body:has(...)`, which the Firefox floor in
- * `.browserslistrc` does not support. The seating chart is the one user.
+ * `.browserslistrc` does not support. `lib/print-sheet.ts` is the switch; the
+ * seating chart and the run sheet use it.
  *
  * Paper is light whatever the screen theme is: black ink on white, in the
- * portal's working face, with each table kept whole on a page where it fits.
+ * portal's working face. The root and its scheme turn light too: with background
+ * graphics on, a browser paints them wherever the sheet does not reach. A sheet's
+ * name, the line under it and its groups' heads are set once here, for every
+ * sheet. Nothing on paper rests on a fill or a grey: a browser drops fills unless
+ * asked, and a photocopier drops greys. Type, rules and the space above and
+ * below a row's words are in points, every other length in millimetres.
  */
 /* The sheet, never <html>, which carries the same attribute as its switch. */
 body > [data-print-sheet] {
@@ -1679,6 +1685,12 @@ body > [data-print-sheet] {
     display: none !important;
   }
 
+  /* The page's margins are painted in the scheme's own ground, not the root's. */
+  :root[data-print-sheet] {
+    color-scheme: light;
+  }
+
+  :root[data-print-sheet],
   :root[data-print-sheet] body {
     background: #fff;
   }
@@ -1689,26 +1701,26 @@ body > [data-print-sheet] {
     font-family: var(--font-ui), sans-serif;
   }
 
-  .seating-print-sheet h1 {
+  :where(body > [data-print-sheet]) h1 {
     margin: 0;
     font-size: 18pt;
     font-weight: 600;
   }
 
-  .seating-print-sheet h1 + p {
-    margin: 0 0 1rem;
+  :where(body > [data-print-sheet]) h1 + p {
+    margin: 0 0 4.23mm;
     font-size: 10pt;
+  }
+
+  :where(body > [data-print-sheet]) h2 {
+    margin: 0 0 1.06mm;
+    font-size: 12pt;
+    font-weight: 600;
   }
 
   .seating-print-sheet section {
     break-inside: avoid;
-    margin: 0 0 0.9rem;
-  }
-
-  .seating-print-sheet h2 {
-    margin: 0 0 0.25rem;
-    font-size: 12pt;
-    font-weight: 600;
+    margin: 0 0 3.81mm;
   }
 
   .seating-print-sheet h2 span {
@@ -1721,5 +1733,172 @@ body > [data-print-sheet] {
     list-style: none;
     font-size: 11pt;
     line-height: 1.4;
+  }
+
+  /* The run sheet: a table a day, read on a clipboard and ticked with a pen.
+     An event is told from a task by its heavy rule, its larger name and its
+     diamond; a task has a box to tick, ticked when it is done. */
+  .run-sheet-print {
+    /* Where a row's mark starts, and its words after it. */
+    --mark-start: 3mm;
+    --words-start: calc(var(--mark-start) + 5.5mm);
+    --mark-size: 11pt;
+    --title-size: 11pt;
+    --row-pad: 5pt;
+    --leading: 1.35;
+
+    page: run-sheet;
+    font-size: 10pt;
+    line-height: var(--leading);
+
+    h1 + p {
+      margin-block-end: 2mm;
+    }
+
+    section {
+      margin-block-start: 5mm;
+    }
+
+    /* Aligned digits are for the times: they space out a sentence's commas.
+       Borders are separate so that a row keeps its whole rule at the foot of a
+       page: a collapsed one is shared with the row after the break. */
+    table {
+      font-variant-numeric: normal;
+      inline-size: 100%;
+      table-layout: fixed;
+      border-collapse: separate;
+      border-spacing: 0;
+    }
+
+    .run-sheet-print-time {
+      inline-size: 26mm;
+    }
+
+    .run-sheet-print-who {
+      inline-size: 27%;
+    }
+
+    /* The day is in the table's head, so each page the table runs to names it.
+       A head never ends a page: its first row is on the same one. */
+    thead {
+      break-inside: avoid;
+      break-after: avoid;
+    }
+
+    h2 {
+      margin: 0;
+      font-size: 14pt;
+      break-after: avoid;
+    }
+
+    th {
+      padding: 1.5mm 0 3pt;
+      border-block-end: 1.5pt solid #000;
+      font-size: 9pt;
+      font-weight: 600;
+      text-align: start;
+
+      &:nth-child(2) {
+        padding-inline-start: var(--words-start);
+      }
+    }
+
+    tr {
+      break-inside: avoid;
+    }
+
+    /* A row draws the rule under it alone; the head's is over the first. */
+    tbody td {
+      padding-block: var(--row-pad);
+      border-block-end: 0.5pt solid #000;
+      vertical-align: baseline;
+      overflow-wrap: anywhere;
+
+      &:first-child {
+        font-variant-numeric: tabular-nums;
+      }
+
+      &:nth-child(2) {
+        position: relative;
+        padding-inline: var(--words-start) 5mm;
+      }
+
+      > svg {
+        position: absolute;
+        inset-inline-start: var(--mark-start);
+        /* The middle of the title's first line. */
+        inset-block-start: calc(
+          var(--row-pad) + (var(--leading) * var(--title-size) - var(--mark-size)) / 2
+        );
+        inline-size: var(--mark-size);
+        block-size: var(--mark-size);
+      }
+    }
+
+    [data-kind="event"] {
+      --title-size: 13pt;
+      --row-pad: 7pt;
+    }
+
+    [data-kind="event"] > td,
+    [data-before-event] > td {
+      border-block-end-width: 1.5pt;
+    }
+
+    .run-sheet-print-title {
+      font-size: var(--title-size);
+      font-weight: 600;
+    }
+
+    [data-done] .run-sheet-print-title {
+      font-weight: 400;
+    }
+
+    .run-sheet-print-strong {
+      font-weight: 600;
+    }
+
+    .run-sheet-print-notes {
+      white-space: pre-line;
+    }
+
+    ol {
+      margin-block-start: 3pt;
+      padding-inline-start: 3mm;
+      border-inline-start: 0.5pt solid #000;
+    }
+
+    li {
+      display: grid;
+      grid-template-columns: 19mm minmax(0, 1fr);
+      break-inside: avoid;
+
+      > :first-child {
+        font-variant-numeric: tabular-nums;
+      }
+    }
+  }
+}
+
+/* Room for a clipboard's clip and a hole punch. The foot is for a page that has
+   come loose: whose day it is, how old, and which page of how many. The page
+   reads `--run-sheet-foot` from <html>, the one element it inherits from, where
+   `RunSheetPrint` puts it. A browser that draws no margin boxes prints none. */
+@page run-sheet {
+  margin: 14mm 12mm 16mm;
+
+  @bottom-left {
+    content: var(--run-sheet-foot);
+    color: #000;
+    font-size: 8pt;
+    text-align: left;
+  }
+
+  @bottom-right {
+    content: "Page " counter(page) " of " counter(pages);
+    color: #000;
+    font-size: 8pt;
+    text-align: right;
+    white-space: nowrap;
   }
 }

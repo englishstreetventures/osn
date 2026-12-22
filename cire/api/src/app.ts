@@ -1047,6 +1047,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         exportLimiter,
         rsvpsReadLimiter,
         options.effectDb,
+        resolveOsnProfileDisplays,
       ),
     )
     .use(
@@ -1063,6 +1064,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         archiveLimiter,
         exportLimiter,
         effectDb: options.effectDb,
+        resolveDisplays: resolveOsnProfileDisplays,
         assets,
         sheets: r2,
       }),
@@ -1098,7 +1100,14 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     .use(createOrganiserPlusOneRoutes(db, osnAuthOptions))
     .use(createTaskReadRoutes(db, osnAuthOptions))
     .use(createTaskWriteRoutes(db, osnAuthOptions, taskWriteLimiter, weddingSignals))
-    .use(createRunSheetRoutes(db, osnAuthOptions, runSheetReadLimiter, runSheetDisplays))
+    .use(
+      createRunSheetRoutes(
+        db,
+        osnAuthOptions,
+        { read: runSheetReadLimiter, export: exportLimiter },
+        runSheetDisplays,
+      ),
+    )
     .use(createBudgetReadRoutes(db, osnAuthOptions))
     .use(createBudgetWriteRoutes(db, osnAuthOptions))
     .use(

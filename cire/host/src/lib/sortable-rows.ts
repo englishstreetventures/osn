@@ -9,8 +9,7 @@
  * a new object, which rebuilds it exactly as an edit always has.
  *
  * `also` names more fields the row reads live by id rather than from its own
- * object — a checklist task's holders, whose stack would otherwise be rebuilt,
- * and any popover open on it closed, by every change of who holds it.
+ * object, so a change to one of them keeps the row, and any popover open on it.
  *
  * `undefined` (a row missing from the map) equals only `undefined`.
  */

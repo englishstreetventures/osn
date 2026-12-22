@@ -18,7 +18,8 @@ who does what. A Gold
 module. Owners, editors and viewers read the whole day; a `helper` — someone
 handed a job on the day — reads only as much as their seat's scope allows
 ([[cire-auth#The run-sheet scope]]). It is read-only for every role: a task's
-time is set on its checklist row.
+time is set on its checklist row. Everyone who reads it can print what they read
+and download it as a CSV file ([[#Print and export]]).
 
 A task is on the run sheet when it has a time — a fixed one, or a link to an
 event — or sits in the `day_of` bucket. Done tasks stay, marked done.
@@ -109,6 +110,7 @@ over ARC, and every publish sends each open run sheet to read again.
 {
   scope: "own" | "full",
   viewerHostId: string,
+  readAt: string,
   items: (
     | { kind: "event"; id; name; startAt; endAt; timezone; venueName; address;
         runOfShow: { time; label }[] }
@@ -119,11 +121,15 @@ over ARC, and every publish sends each open run sheet to read again.
 }
 ```
 
+`readAt` is the API's clock, an ISO instant in UTC taken just before the read, so
+a printed page can say how old it is.
+
 **Narrowed on the server, and nowhere else** (`runSheetService.read`,
 `cire/api/src/services/run-sheet.ts`). For `own`: only the tasks the reader's
 seat holds (`runSheetVisibleTo`), only the events those tasks link to, only
-the people holding them. For `full`: every listed task, every event, every
-holder. Every reader gets an event's name, times, zone, venue name, address
+the people holding them or mentioned in their notes
+([[cire-checklist-tasks#Notes and mentions]]). For `full`: every listed task,
+every event, every holder and everyone those tasks mention. Every reader gets an event's name, times, zone, venue name, address
 and run of show, and no other field. The run of show rides on its event, so an
 `own` reader gets the items of the events they are given and of no other. It is
 answered in the organiser's order (`sort_order`), each item's `time` an `HH:MM`
@@ -131,7 +137,12 @@ on the event's own clock, as `GET …/events` answers it
 ([[cire-guest-event-editor]]); the portal orders it. No count or total rides
 alongside. A person is their seat id — what a task's `assigneeHostIds` name —
 and the handle, display name and photo URL OSN gives them: no role, and no OSN
-profile id. Names are looked up for those people alone, fail-soft: an
+profile id. Someone only mentioned, holding none of the answered tasks, comes
+after the holders and without the photo URL. A placeholder handle osn-api
+reserves (`deleted_…`) is no name, and is left out (`shownHandle` in
+`cire/api/src/services/osn-bridge.ts`). A mention puts no task on anyone's
+sheet: an `own` helper mentioned in a task they do not hold never learns of it.
+Names are looked up for those people alone, fail-soft: an
 unreachable lookup leaves each their seat id alone. The lookup goes through a
 per-isolate cache (`cacheProfileDisplayResolver` in
 `cire/api/src/services/osn-bridge.ts`: five minutes, 500 profiles, oldest out
@@ -144,10 +155,11 @@ lookup.
 One batch of four reads (listed tasks, holders, events — each carrying its run
 of show as one JSON column, `runOfShowColumn` in
 `cire/api/src/services/run-of-show.ts` — and seats), then the narrowing in the
-Worker. For `own` each read already keeps to the reader's tasks in SQL — the
-tasks their seat holds, those tasks' holders and events, the seats holding them
-— so a helper's read does not grow with the rest of the wedding; the Worker's
-narrowing still decides what is answered. The tasks are read unsorted:
+Worker. For `own` the first three already keep to the reader's tasks in SQL: the
+tasks their seat holds, and those tasks' holders and events. The seats are read
+whole for either scope, since a wedding has few and matching each against the
+notes in SQL would read every held task once per seat. The Worker's narrowing
+decides what is answered. The tasks are read unsorted:
 `orderRunSheet` puts the whole day in order.
 
 **Order** (`orderRunSheet`, `cire/api/src/lib/run-sheet.ts`): by instant, not by
@@ -157,6 +169,41 @@ linked to one event that lands on another's start reads after that event —
 two events go by schedule order and two tasks by checklist order, then id. An
 item whose time cannot be read goes after every timed one; untimed tasks ("any
 time on the day") last.
+
+## `GET /run-sheet.csv`
+
+`GET /api/organiser/weddings/:weddingId/run-sheet.csv` is the same narrowed read
+as a file, `cire-run-sheet-<slug>.csv`, through the same two gates —
+`weddingRunSheet()`, then Gold — and then the export limiter every CSV download
+shares ([[cire-development#CSV exports]]). It is the one CSV download that is not
+an owner's alone: the owner chose (2026-12-22) that whoever may read the run
+sheet may download it, since printing already lets them take the same words
+away. An `own` helper's file holds their tasks and those tasks' events.
+
+`runSheetExportService.csv` (`cire/api/src/services/run-sheet-export.ts`) calls
+`runSheetService.read`, so the file and the screen cannot disagree about who sees
+what; `runSheetCsvRows` (`cire/api/src/lib/run-sheet-csv.ts`) turns the answer
+into rows. The columns are Starts, Ends, Time Zone, Kind, Item, Event, Venue,
+Address, Held By, Status and Notes.
+
+| Kind | Row |
+|---|---|
+| `Snapshot` | always first: when the file was made, that later changes are not in it, for an `own` reader whose tasks it holds, and, when it was cut, at how many rows. Its clock is the one every timed row shares, or UTC when they differ |
+| `Event` | its start and end on its own clock, venue and address |
+| `Run of show` | one row an item, after its event, from the event's start. An item earlier on the clock than the start is dated the next day |
+| `Task` | its start or "Any time on the day", its event, who holds it, `Open` or `Done` with "(event removed)", and its notes |
+
+Rows keep the live view's order. Each time prints on its own row's clock with the
+zone and its offset beside it (`Australia/Sydney (UTC+10:00)`), so a row still
+reads alone after a spreadsheet sorts the file. People print by name, else
+`@handle`, else "a co-host"; a photo never goes in. The notes print each mention
+the same way. Every cell goes through `serialiseCsv`, which puts a quote mark
+before one a spreadsheet would run.
+
+The file stops at `MAX_RUN_SHEET_EXPORT_ROWS` rows, the checklist file's 1,000,
+the snapshot row not counted. The read stops one task past it in D1 and the rows
+one past it in the Worker; a cut file says so in its first row and logs a
+warning. The whole-wedding archive holds the same file, whole, at any tier.
 
 ## When a schedule change removes an event
 
@@ -231,7 +278,10 @@ and why, is `cire/host/DESIGN.md` §7; where they sit in the layout is
   nobody holding them. A task still links only to an event's start.
 - **Tasks** show their time, title, notes and holders (the read-only avatar
   stack, the reader first). A holder OSN gave no name is a face alone, and the
-  holders' text counts them ("Held by 2 people") rather than naming anyone. A linked task says where it sits against its
+  holders' text counts them ("Held by 2 people") rather than naming anyone. A
+  mention in the notes reads as the person's name, the reader's own as
+  "Sam Lee (you)" on a tint, and one with no name to show as "a co-host"
+  (`MentionText.tsx`). A linked task says where it sits against its
   event: "30 min before Ceremony", "At the start of Ceremony", "3 hr 30 min
   after Reception".
 - **Flags**, each a word and a glyph: "You" on the reader's tasks
@@ -243,9 +293,11 @@ and why, is `cire/host/DESIGN.md` §7; where they sit in the layout is
   `nextComingUpChange` in `cire/host/src/lib/run-sheet.ts`): a timer is set for
   the next change and re-armed when it fires, and the clock is read again when
   the tab becomes visible. Neither sends a request.
-- **Owners and editors** get "Change times on the checklist", which opens the
-  Checklist. The run sheet itself is read-only for every role.
-- **An `own` helper** sees "Your tasks for the day" above their rows.
+- **The row above the day** starts with "Change times on the checklist" for an
+  owner or editor, which opens the Checklist, or "Your tasks for the day" for an
+  `own` helper; a viewer and a `full` helper have nothing there. It ends with
+  Print and "Download run sheet CSV", for every role. An empty run sheet has
+  neither button.
 
 | State | What it shows | Request |
 |---|---|---|
@@ -256,6 +308,37 @@ and why, is `cire/host/DESIGN.md` §7; where they sit in the layout is
 | Loading | `PanelLoading` | — |
 | Empty, `full` | "Nothing is timed for the day yet.", and for an owner or editor "Set times on the checklist" | — |
 | Empty, `own` | "Nothing on the run sheet is yours yet." | — |
+
+### Print and export
+
+- **Print** opens the browser's print dialog, and the browser's own print command
+  does the same. Either prints `RunSheetPrint.tsx` in place of the portal: the
+  run sheet on screen, with no new read. `createPrintSheet`
+  (`cire/host/src/lib/print-sheet.ts`), which the seating chart uses too, puts it
+  into the document from `beforeprint` to `afterprint` alone. With nothing to
+  print — an empty, failed or locked run sheet — the page prints as it looks.
+- **What the page says of itself.** The wedding's name; for an `own` helper
+  "Only the tasks given to Sam Lee and their events, not the whole day."; when
+  the sheet was read, by the API's `readAt`; when it was printed; and "This is a
+  snapshot: later changes are not on it." Both times are on the clock every timed
+  row shares, or the browser's when rows are on several. The foot of every page
+  names the wedding, the time it was read, a partial page as one, and the page
+  number, through the `@page` margin boxes a browser may leave out. A day's date
+  and its zone line are in its table's head, which a browser repeats on every page
+  the day runs to; Safari does not repeat it.
+- **What it leaves out or words differently.** Nobody is "You", since a page is
+  handed on: the reader is named like anyone else. "Coming up" is left out. An
+  open task nobody holds says "Nobody yet", and holders with no name are counted
+  as they are in the file ("a co-host", "2 co-hosts"). A done task keeps its slot,
+  its box ticked, and says "Done"; one nobody held says nothing under Who. The
+  mark on an event is named "Event" and the box on an open task "To do", which a
+  tagged PDF carries as each picture's alternative text.
+- **Download run sheet CSV** saves [[#`GET /run-sheet.csv`]] through
+  `CsvExportButton`, the one kind of its files that is not an owner's alone.
+
+The day's grouping, place line and linked phrase are one module for the screen and
+the page (`cire/host/src/lib/run-sheet-days.ts`). How the page looks is
+`cire/host/DESIGN.md` §The run sheet on paper.
 
 ### Live refresh
 
@@ -301,9 +384,12 @@ Anyone else sees the time as text, and nothing on an untimed task.
 
 | Signal | What |
 |---|---|
-| Span `cire.run_sheet.read` | the read; a defect logs `run sheet read failed` with `weddingId` and `scope` only |
-| `cire.run_sheet.read.completed` (`{request}`) | `scope: own \| full`, `result: ok \| error` |
+| Span `cire.run_sheet.read` | the read; a defect logs `run sheet read failed` with `weddingId`, `scope` and `output` only |
+| Span `cire.run_sheet.export` | the file, its read inside it |
+| `cire.run_sheet.read.completed` (`{request}`) | `scope: own \| full`, `output: view \| csv \| archive`, `result: ok \| error` |
+| `[run-sheet-export] export exceeds the export ceiling` (warning) | a cut file; `weddingId`, `scope` and the ceiling only |
 | `cire.tasks.run_time.changed` (`{request}`) | `kind: fixed \| offset \| clock \| clear`, `result: ok \| event_not_in_wedding \| out_of_range \| task_not_found \| error` |
+| `cire.tasks.notes.changed` (`{request}`) | `mentions: none \| some`, `result: ok \| task_not_found \| error` |
 | `run sheet names unresolved` (warning) | the name lookup failed; `weddingId` only |
 | `import applied: …` (info) | gains `linkedTasksKept` / `linkedTasksRemoved`, counts only |
 
@@ -318,6 +404,10 @@ titles and notes are sensitive).
 | New portal | API older than run times | `GET /run-sheet` is 404, which the view shows as a quiet error; a time saved is "not saved" |
 | Old portal | New API | its apply sends no `removeLinkedTasks`, so every linked task is kept, frozen; it does not read `runOfShow` |
 | New portal | API without the run of show on the run sheet | the store reads an absent `runOfShow` as none: the bands show no items |
+| New portal | API that names only holders | a mention of anyone else reads "a co-host" |
+| New portal | API without `readAt` | the page leaves out when it was read, and says when it was printed |
+| New portal | API without `run-sheet.csv` | the download is a 404, which the button reports; the page prints |
+| Old portal | New API, notes holding a mention | the notes show the raw `@[whost_…]` until the tab loads the new portal |
 
 ## Tests
 
@@ -334,6 +424,18 @@ titles and notes are sensitive).
   event fields and a person's (no profile id), gates (the session cookie live
   and dead, the whole 402), limiter, names asked once in five minutes, what
   each read fetches for `own` and `full`, failure.
+- `cire/api/tests/routes/run-sheet-mentions.test.ts` — who a mention names for
+  `own` and `full`, no photo for someone only mentioned, the raw-text absence of
+  anyone mentioned in a task the helper is not given, another wedding's seat, a
+  seat that has gone, a rename, a failed lookup.
+- `cire/api/tests/lib/run-sheet-csv.test.ts` — the rows: every zone and offset,
+  a run of show past midnight and across a clock change, the snapshot row's
+  clock and words, names, status, the ceiling.
+- `cire/api/tests/services/run-sheet-export.test.ts` and
+  `tests/routes/run-sheet-export.test.ts` — what the read fetches and where it
+  stops, the warning; and over HTTP the role and scope matrix, the raw-text
+  absence of everything an `own` helper must not get, the gates in order, the
+  shared export limiter, a failed name lookup, the formula guard.
 - `cire/api/tests/services/import-linked-tasks.test.ts` and
   `tests/routes/organiser-changes.test.ts` — the preview list, keep and remove,
   races, dismissals, every removed event and its tasks in one group of single
@@ -364,10 +466,20 @@ titles and notes are sensitive).
   across midnight inside its band; an event moved in the Events editor and
   its task moving with it; an event removed keeping its task and one removed
   with it; and a helper seeing their own tasks, whose `GET …/run-sheet` holds
-  only their task, its event and that event's run of show. It then ends on the
+  only their task, its event and that event's run of show. Both print and
+  download: the owner's page holds the day in the screen's order and the file
+  every row of it, the helper's page and file hold their task and its event and
+  say they are partial. A PDF Chromium prints, with the page's
+  own `beforeprint`, is read back for the sheet's headings and tables, and sits
+  beside the screenshots. It then ends on the
   portal's session: an outage and its retry, a sign-out and the account
   screen, and a request answered 401. Screenshots in
   `e2e-artifacts/screenshots/cire-helper-scope--*.png`.
+- `cire/host/tests/components/RunSheetView.print.dom.test.tsx` and
+  `RunSheetView.print.browser.test.tsx` — what the page says for each role, scope
+  and state, when it is drawn and taken away, and the page in print media:
+  the portal hidden, black on white in both themes, inside A4's and Letter's
+  margins, an event's rules whole.
 - `cire/host/tests/components/RunSheetView.browser.test.tsx` and
   `RunTimeEditor.browser.test.tsx` — painted in Chromium at 390 and 1280px in
   both ramps: markers on the thread, the holders' column, a run of show inside

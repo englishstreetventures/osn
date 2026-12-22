@@ -7,7 +7,7 @@ import {
   weddings,
 } from "@cire/db";
 import { rowsChanged } from "@shared/db-utils";
-import { and, asc, eq, exists, inArray, isNotNull, ne, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, exists, isNotNull, ne, type SQL, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import type { SQLiteUpdateSetSource } from "drizzle-orm/sqlite-core";
 import { Data, Effect } from "effect";
@@ -16,12 +16,18 @@ import { bound, commitBatchResults, commitGroupedBatchResults, DbService, dbQuer
 import type { Db } from "../db";
 import type { TimeframeBucket } from "../lib/checklist-buckets";
 import { stampEventOffset } from "../lib/event-time";
+import { mentionedSeats } from "../lib/mentions";
 import { clockOffsetMinutes, deriveRunTime, isRunOffsetInRange } from "../lib/run-time";
 import type { DerivedRunTime, EventTime } from "../lib/run-time";
-import { metricTaskAssignmentChanged, metricTaskRunTimeChanged } from "../metrics";
+import {
+  metricTaskAssignmentChanged,
+  metricTaskNotesChanged,
+  metricTaskRunTimeChanged,
+} from "../metrics";
 import type {
   TaskAssignmentAction,
   TaskAssignmentResult,
+  TaskNotesResult,
   TaskRunTimeKind,
   TaskRunTimeResult,
 } from "../metrics";
@@ -206,28 +212,15 @@ export interface AssigneeRow {
 
 const ASSIGNMENT_ORDER = [asc(taskAssignees.assignedAt), asc(sql`rowid`)];
 
-const tasksHeldBy = (db: Db, weddingId: string, hostId: string) =>
-  db
-    .select({ taskId: taskAssignees.taskId })
-    .from(taskAssignees)
-    .where(and(eq(taskAssignees.hostId, hostId), eq(taskAssignees.weddingId, weddingId)));
-
-/** Every holder of every task of `weddingId` — or, given `heldBy`, of the
- *  tasks that seat holds — task by task, each task's in the order they were
- *  added: the order of `task_assignees_wedding_task_idx`, so the read needs no
- *  sort. Returned unrun, so it rides in the batch that reads the tasks. */
-export const weddingAssignees = (db: Db, weddingId: string, heldBy?: string) =>
+/** Every holder of every task of `weddingId`, or of the tasks `only` keeps,
+ *  task by task, each task's in the order they were added: the order of
+ *  `task_assignees_wedding_task_idx`, so the read needs no sort. Returned
+ *  unrun, so it rides in the batch that reads the tasks. */
+export const weddingAssignees = (db: Db, weddingId: string, only?: SQL) =>
   db
     .select({ taskId: taskAssignees.taskId, hostId: taskAssignees.hostId })
     .from(taskAssignees)
-    .where(
-      and(
-        eq(taskAssignees.weddingId, weddingId),
-        heldBy === undefined
-          ? undefined
-          : inArray(taskAssignees.taskId, tasksHeldBy(db, weddingId, heldBy)),
-      ),
-    )
+    .where(and(eq(taskAssignees.weddingId, weddingId), only))
     .orderBy(asc(taskAssignees.taskId), ...ASSIGNMENT_ORDER);
 
 /** The holders of one task of `weddingId`, in the order they were added.
@@ -453,6 +446,12 @@ export const tasksService = {
   }): Effect.Effect<TaskDto, TaskNotInWedding | EventNotInWedding | RunTimeOutOfRange, DbService> {
     const { weddingId, taskId, patch } = input;
     const runTime = patch.runTime;
+    const notes = patch.notes;
+    const mentions = mentionedSeats(notes ?? null).length > 0 ? "some" : "none";
+    const countNotes = (result: TaskNotesResult) =>
+      Effect.sync(() => {
+        if (notes !== undefined) metricTaskNotesChanged(mentions, result);
+      });
     const write = Effect.gen(function* () {
       const db = yield* DbService;
       const ours = and(eq(tasks.id, taskId), eq(tasks.weddingId, weddingId));
@@ -540,7 +539,13 @@ export const tasksService = {
         return yield* Effect.fail(taskThere ? new EventNotInWedding() : new TaskNotInWedding());
       }
       return toDto(updated, hostIdsOf(results[1]), eventTimesOf(results[2]));
-    });
+    }).pipe(
+      Effect.tap(() => countNotes("ok")),
+      Effect.tapError((e) =>
+        e._tag === "TaskNotInWedding" ? countNotes("task_not_found") : Effect.void,
+      ),
+      Effect.tapDefect(() => countNotes("error")),
+    );
 
     if (runTime === undefined) return write.pipe(Effect.withSpan("cire.tasks.update"));
     const kind: TaskRunTimeKind = runTime === null ? "clear" : runTime.kind;

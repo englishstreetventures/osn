@@ -62,7 +62,8 @@ export async function generateCireArcKey(): Promise<CireArcKey> {
   };
 }
 
-const CIRE_API_ARC_SCOPES = "account:email-read,step-up:verify,graph:resolve-account,org:read";
+const CIRE_API_ARC_SCOPES =
+  "account:email-read,step-up:verify,graph:resolve-account,graph:read,org:read";
 
 function freshDatabase(path: string): Database {
   if (existsSync(path)) {
