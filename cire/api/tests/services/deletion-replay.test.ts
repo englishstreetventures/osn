@@ -1985,6 +1985,78 @@ describe("the records of one account", () => {
     expect(weddingRow(finished, "w_d")?.deletedByOsnProfileId).toBeNull();
   });
 
+  it.each([
+    ["made before the call ended goes to the operator", 19, ["deleter_kept"]],
+    ["made after it is no one's to settle", 21, []],
+  ])(
+    "a deleter naming the account, once an unfinished removal's clean-up ran, on a wedding %s",
+    async (_name, madeAt, reasons) => {
+      const db = makeDb();
+      wedding(db, "w_d", new Date(at(30)), P);
+      db.update(weddings)
+        .set({ createdAt: new Date(at(madeAt)) })
+        .where(eq(weddings.id, "w_d"))
+        .run();
+      wedding(db, "w_x");
+      seat(db, "w_x", Q, "owner");
+      seat(db, "w_x", P2, "editor");
+      const { bucket } = await bucketWith([
+        erasure("organiser_data_removed", at(10), outcome({ cleanUp: "done", doneAt: at(20) })),
+      ]);
+
+      await replayAll(db, bucket);
+
+      expect(weddingRow(db, "w_d")?.deletedByOsnProfileId).toBe(P);
+      expect((await operatorEntries(bucket)).map((entry) => entry.reason)).toEqual([...reasons]);
+    },
+  );
+
+  it("a seat two records list goes up to the later bound, though the newer record ended first", async () => {
+    const db = makeDb();
+    wedding(db, "w");
+    seat(db, "w", Q, "owner");
+    seat(db, "w", P, "editor");
+    db.update(weddingHosts)
+      .set({ createdAt: new Date(at(60)) })
+      .where(eq(weddingHosts.osnProfileId, P))
+      .run();
+    const removedSeats = [{ weddingId: "w", profileId: P }];
+    const { bucket } = await bucketWith([
+      erasure("organiser_data_removed", at(10), outcome({ removedSeats })),
+      erasure("organiser_data_removed", at(20), outcome({ removedSeats, doneAt: at(21) })),
+    ]);
+
+    await replayAll(db, bucket);
+
+    expect(seatsOf(db, "w")).toEqual([{ profile: Q, role: "owner" }]);
+  });
+
+  it("a revoke mark made after the record that ends the sessions stays, though a later unfinished removal ended after it, live or dry", async () => {
+    const db = makeDb();
+    db.insert(organiserSessions)
+      .values({
+        id: `osr_${P}`,
+        token: `revoked_${P}`,
+        osnProfileId: P,
+        osnSub: "",
+        expiresAt: new Date(NOW_MS + DAY),
+        createdAt: new Date(at(20)),
+      })
+      .run();
+    const { bucket } = await bucketWith([
+      erasure("cire_data_erased", at(10), outcome({ finished: true, doneAt: at(11) })),
+      erasure("organiser_data_removed", at(30), outcome({ doneAt: at(40) })),
+    ]);
+    const unchanged = {
+      cire_data_erased: { unchanged: 1 },
+      organiser_data_removed: { unchanged: 1 },
+    };
+
+    expect(tallyAll(await replayAll(db, bucket, { dryRun: true }))).toEqual(unchanged);
+    expect(tallyAll(await replayAll(db, bucket))).toEqual(unchanged);
+    expect(sessionsOf(db)).toEqual([P]);
+  });
+
   it("an account's records that delete weddings send one delete for all of them, so twenty fit a call", async () => {
     const ids = Array.from({ length: 20 }, (_, i) => `w_many_${i}`);
     const db = makeDb();
