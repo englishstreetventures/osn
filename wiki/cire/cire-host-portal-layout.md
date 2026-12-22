@@ -465,7 +465,10 @@ component was previously reading a container it did not live in.
   rows are grids on three lengths (`--rs-pad`, `--rs-time`, `--rs-gap`, in the
   `run-sheet-*` utilities of `global.css`), so every row's marker sits on the
   day's thread. At 36rem the time column widens from 4.5rem to 5.5rem and a
-  task's holders move from a line under its words to a third column. The look
+  task's holders move from a line under its words to a third column. At 32rem
+  Print and the CSV button move from a line of their own to the end of the row
+  above the day. Printing swaps the whole portal for the run sheet's paper form
+  (`lib/print-sheet.ts`, [[cire-run-sheet#Print and export]]). The look
   is in `cire/host/DESIGN.md` §7, the behaviour in [[cire-run-sheet#In the portal]].
 - **Checklist row** (`ChecklistView`) — the task's time on the day sits between
   the title and the holders' stack: an empty dotted slot or a pill for an owner

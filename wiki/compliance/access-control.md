@@ -17,7 +17,7 @@ related:
   - "[[cire-billing]]"
   - "[[account-deletion]]"
   - "[[cire-vendor-billing]]"
-last-reviewed: 2026-12-18
+last-reviewed: 2026-12-22
 ---
 
 # Production Access Control Matrix (SOC 2 CC6)
@@ -265,7 +265,8 @@ grant in the matrix above. Expectations:
   owners may seat other OSN accounts (`wedding_hosts.role`: another `owner`, an
   `editor` for module writes, a `viewer` for read-only, or a `helper`, refused
   every gate on the guest data and given only the day's run sheet, behind
-  `weddingRunSheet()` and Gold — `GET …/run-sheet`, narrowed on the server to
+  `weddingRunSheet()` and Gold — `GET …/run-sheet`, and the same read as a file,
+  `GET …/run-sheet.csv`, both narrowed on the server to
   their scope ([[cire-run-sheet]])), change a role or
   revoke someone else's seat; any co-host, a `helper` included, may give up
   their own (`DELETE /hosts/me`, which takes no profile id and so reaches no

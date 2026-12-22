@@ -219,7 +219,10 @@ webhooks deliberately settle into a deleted wedding — see [[cire-auth]].
 
 Every organiser CSV export (`createOrganiserExportRoutes` in
 `cire/api/src/routes/organiser-weddings.ts`) is owner-only, rate-limited per
-user, and built with `serialiseCsv` (`cire/api/src/lib/csv.ts`). The exports
+user, and built with `serialiseCsv` (`cire/api/src/lib/csv.ts`). One file is not:
+`run-sheet.csv` (`cire/api/src/routes/run-sheet.ts`) goes to everyone who can
+read the run sheet, narrowed to what each of them reads, and spends the same
+limiter ([[cire-run-sheet#`GET /run-sheet.csv`]]). The exports
 share one per-user limiter (`exportLimiter`, 10 a minute). `gifts.csv`, the
 heaviest, sits in its own instance (`createOrganiserGiftExportRoutes`), where a
 tighter limiter (`giftExportLimiter`, 3 a minute) answers before the shared
@@ -241,8 +244,9 @@ order that is not the stored key's text order goes into the `ORDER BY` with
 `displayRank` (`cire/api/src/lib/display-rank.ts`). `giftsCsv`
 (`services/gift-export.ts`), `budgetCsv`/`tasksCsv`
 (`services/planning-export.ts`), `seatingCsv` (`services/seating-export.ts`),
-`answersCsv` (`services/rsvp-answers-view.ts`) and `cateringCsv`
-(`services/catering-export.ts`) are the patterns, and their tests read the statements back to pin the row
+`answersCsv` (`services/rsvp-answers-view.ts`), `cateringCsv`
+(`services/catering-export.ts`) and `runSheetExportService.csv`
+(`services/run-sheet-export.ts`) are the patterns, and their tests read the statements back to pin the row
 count each read returns. A file a locked module's card offers also needs its
 count in `GET …/module-rows` and an entry in the portal's `LOCKED_EXPORTS`.
 
@@ -257,14 +261,14 @@ start one. Its own limiter answers first (`archiveLimiter`, 10 a day per
 owner, in memory), then the shared one, which it spends too. What it keeps to:
 
 - **Every D1 read before the first byte.** `read()` runs each exporter and the
-  file list (32 statements for a wedding with every module filled, the gates
+  file list (36 statements for a wedding with every module filled, the gates
   included, under D1's 50 a request on Workers Free, and one more when the RSVP
-  answers or the catering file reached its ceiling, to count what it holds
-  uncut, and one more when a task's notes mention a co-host, to read the seats); a failure is the route's 500. R2 objects are read while the archive streams, one per pull
+  answers, the catering file or the run sheet reached its ceiling, to count what
+  it holds uncut, and one more when a task's notes mention a co-host, to read the seats); a failure is the route's 500. R2 objects are read while the archive streams, one per pull
   (`highWaterMark: 0`), each whole before its entry is written; one that is
   missing or fails is left out and named in the manifest.
 
-  *Measured 2026-12-15 — `recordStatements` (`cire/api/tests/test-helpers.ts`) over one `POST …/archive` for a `fullWeddingStatements` wedding, signed in with an organiser-session cookie, on bun:sqlite*
+  *Measured 2026-12-22 — `recordStatements` (`cire/api/tests/test-helpers.ts`) over one `POST …/archive` for a `fullWeddingStatements` wedding, signed in with an organiser-session cookie, on bun:sqlite*
 
 - **R2 limits.** At most 900 objects (each read is one of the 1,000 calls to
   Cloudflare services an invocation may make) and 256 MiB of them (the portal
