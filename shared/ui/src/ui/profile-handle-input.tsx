@@ -1,7 +1,12 @@
 import { clsx } from "clsx";
 import { omit } from "solid-js";
 
-import { controlBoxClass, controlInnerClass, type ControlFill } from "./control";
+import {
+  controlBoxClass,
+  controlInnerClass,
+  controlSearchClearClass,
+  type ControlFill,
+} from "./control";
 import { FACE_ATTRIBUTES, type InputProps } from "./input";
 
 const MUTED = {
@@ -61,7 +66,10 @@ export function ProfileHandleInput(props: ProfileHandleInputProps) {
       </span>
       <input
         {...FACE_ATTRIBUTES[props.face ?? "text"]}
-        class={controlInnerClass(props.fill, props.face)}
+        class={clsx(
+          controlInnerClass(props.fill, props.face),
+          props.type === "search" && controlSearchClearClass(props.fill),
+        )}
         placeholder={props.placeholder || " "}
         {...rest}
       />
