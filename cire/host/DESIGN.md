@@ -478,9 +478,9 @@ heights, chosen by what the field does (the owner's choice):
   date picker's read-only box and the invite link's are a `readOnly` `Input`
   at `form`, in full ink; the date picker's trigger takes
   `controlClass("form", …)` and `CONTROL_HEIGHT.form`, so its edge, fill and
-  focus are a form field's, and so is the colour picker's. The colour
-  picker's trigger also draws the house outline (2px, 2px off) under forced
-  colours, where `controlClass`'s ring, a box shadow, is dropped. The dietary picker's trigger is `Button`'s
+  focus are a form field's, and so is the colour picker's. Under forced
+  colours, where `controlClass`'s ring, a box shadow, is dropped, both
+  triggers draw a 2px outline, 2px off. The dietary picker's trigger is `Button`'s
   `field` at `form`, 34px. A
   `Textarea` takes the size's sides and type, and no height: `base:min-h-15`
   holds it at its rows. `tests/styles/form-field.test.ts` reads every `Input`
@@ -1374,7 +1374,10 @@ holds the class to the switch's life.
 never animated, never removed — the shell is keyboard-driven. It deliberately
 sets no `border-radius`: the outline already follows whatever radius the element
 has, and setting one would square off pill-shaped controls for as long as they
-hold focus. A region that takes focus from a script and spans the window —
+hold focus. A `@shared/ui` field's ring is a box shadow of the same size and
+colour, which a contrast theme drops; there it draws a 2px outline in a system
+colour. A
+region that takes focus from a script and spans the window —
 the invite builder's narrow preview, once it has taken over — draws the same
 ring inside its edge (`focus-visible:-outline-offset-2`), as the holders list
 does, since the window would clip it outside. A badge inside `@shared/ui`'s
