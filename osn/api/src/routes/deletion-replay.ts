@@ -184,7 +184,7 @@ export function createDeletionReplayRoutes(
             holdRequestsBefore: before ?? null,
             heldHandleDigest: auth.heldHandleDigest,
             deleteProfile: (accountId, profileId) =>
-              profiles.deleteProfile(accountId, profileId, undefined, (outcome) =>
+              profiles.deleteProfile(accountId, profileId, ({ outcome }) =>
                 forkBackground(
                   revokeCireSessionsOfProfile(
                     config.cireOrganiserRevoke,
