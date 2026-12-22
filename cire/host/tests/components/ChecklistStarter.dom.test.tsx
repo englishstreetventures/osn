@@ -19,6 +19,7 @@ vi.mock("../../src/lib/api", async () => {
 
 import ChecklistView from "../../src/components/ChecklistView";
 import { scheduleChanged } from "../../src/lib/schedule-changed";
+import { setFreshSettings } from "../../src/lib/settings-store";
 import {
   __resetTasksCache,
   hasCachedTasks,
@@ -77,6 +78,21 @@ const BUDGET: Item = {
   dueAt: null,
   state: "new",
 };
+
+function settingsHeld(weddingMonth: string | null) {
+  setFreshSettings("wed_1", {
+    id: "wed_1",
+    slug: "rosa-and-viktor",
+    displayName: "Rosa & Viktor",
+    weddingMonth,
+    weddingDate: weddingMonth && `${weddingMonth}-01`,
+    guestCountEstimate: null,
+    currency: "AUD",
+    budgetTotalMinor: null,
+    rsvpDeadline: null,
+    rsvpDeadlineTimezone: null,
+  });
+}
 
 function renderChecklist(opts: { canEdit?: boolean; canManage?: boolean } = {}) {
   render(() => (
@@ -190,11 +206,66 @@ describe("the starter's preview", () => {
     const dialog = await openPreview();
     await dialog.findByRole("checkbox", { name: /agree on an overall budget/i });
     expect(dialog.queryByText(/until then they are added without one/i) !== null).toBe(asks);
-    const intro = dialog.getByText(
-      /^Each task is due a set time before the first event in your wedding month\./,
+  });
+
+  const UNTICK = "Untick what does not fit; you can change or delete any task later.";
+  const COUNTS_FROM_MONTH =
+    "Each task is due a set time before the first event in or after your wedding month. Until you add one, dates count from the 1st.";
+
+  it.each([
+    ["a month, to an owner", "2099-06", "2099-06-19", true, COUNTS_FROM_MONTH],
+    ["a month, to an editor", "2099-06", "2099-06-19", false, COUNTS_FROM_MONTH],
+    [
+      "an event and no month, to an owner",
+      null,
+      "2099-06-19",
+      true,
+      "Each task is due a set time before your first event. Choose your wedding month in Settings to count from the first event in or after it instead.",
+    ],
+    [
+      "an event and no month, to an editor",
+      null,
+      "2099-06-19",
+      false,
+      "Each task is due a set time before your first event. Once an owner chooses the wedding month, dates count from the first event in or after it.",
+    ],
+    [
+      "neither, to an owner",
+      null,
+      null,
+      true,
+      "Each task is due a set time before the first event in or after your wedding month.",
+    ],
+    [
+      "neither, to an editor",
+      null,
+      null,
+      false,
+      "Each task is due a set time before the first event in or after your wedding month.",
+    ],
+  ])("says what the due dates count from: %s", async (_state, month, countsFrom, owner, says) => {
+    settingsHeld(month);
+    setCachedTasks("wed_1", []);
+    authFetchMock.mockResolvedValueOnce(preview(countsFrom, [BUDGET]));
+    renderChecklist({ canManage: owner });
+    const dialog = await openPreview();
+    await dialog.findByRole("checkbox", { name: /agree on an overall budget/i });
+    expect(dialog.getByText(/^Each task is due/)).toHaveTextContent(`${says} ${UNTICK}`);
+  });
+
+  it.each([
+    ["an owner", true],
+    ["an editor", false],
+  ])("gives %s no rule for the due dates while the settings are unread", async (_who, owner) => {
+    setCachedTasks("wed_1", []);
+    authFetchMock.mockResolvedValueOnce(preview("2099-06-19", [BUDGET]));
+    renderChecklist({ canManage: owner });
+    const dialog = await openPreview();
+    await dialog.findByRole("checkbox", { name: /agree on an overall budget/i });
+    expect(dialog.getByText(/^Each task is due/)).toHaveTextContent(
+      `Each task is due a set time before your wedding. ${UNTICK}`,
     );
-    expect(/until you add one, dates count from the 1st\./i.test(intro.textContent!)).toBe(!asks);
-    expect(intro).toHaveTextContent(/Untick what does not fit/);
+    expect(authFetchMock.mock.calls.map(([url]) => url)).toEqual([PREVIEW_URL]);
   });
 
   it("is read again after the events change, not drawn from what it showed before", async () => {
@@ -217,6 +288,7 @@ describe("the starter's preview", () => {
   });
 
   it("says it is loading until the preview arrives", async () => {
+    settingsHeld("2099-06");
     setCachedTasks("wed_1", []);
     let answer!: (res: Response) => void;
     authFetchMock.mockReturnValueOnce(new Promise<Response>((r) => (answer = r)));

@@ -35,8 +35,8 @@ const ITEMS = [
   ["confirm-numbers", "Confirm final guest numbers with suppliers", "1m", "2099-05-20"],
 ] as const;
 
-async function openStarter(countsFrom: string | null) {
-  routeFetch(authFetch, {});
+async function openStarter(countsFrom: string | null, weddingMonth: string | null) {
+  routeFetch(authFetch, { settings: { wedding: { weddingMonth, weddingDate: null } } });
   const routed = authFetch.getMockImplementation()!;
   authFetch.mockImplementation(async (input: unknown) => {
     if (!String(input).endsWith("/tasks/templates/starter")) return routed(input);
@@ -81,12 +81,32 @@ afterEach(() => {
   delete document.documentElement.dataset.theme;
 });
 
-for (const [name, countsFrom, dates] of [
-  ["counting", "2099-06-19", 4],
-  ["nothing-to-count-from", null, 0],
+for (const [name, countsFrom, month, dates, says] of [
+  [
+    "counting",
+    "2099-06-19",
+    "2099-06",
+    4,
+    /before the first event in or after your wedding month\./,
+  ],
+  [
+    "counting-from-an-event",
+    "2099-06-19",
+    null,
+    4,
+    /before your first event\. Choose your wedding/,
+  ],
+  [
+    "nothing-to-count-from",
+    null,
+    null,
+    0,
+    /before the first event in or after your wedding month\./,
+  ],
 ] as const) {
   it(`says what its dates count from inside the screen, on a phone and a computer: ${name}`, async () => {
-    const dialog = await openStarter(countsFrom);
+    const dialog = await openStarter(countsFrom, month);
+    expect(within(dialog).getByText(/^Each task is due/).textContent).toMatch(says);
     expect(within(dialog).queryAllByText(/^due 20/)).toHaveLength(dates);
     expect(within(dialog).queryAllByText(/^Add your wedding month in Settings/)).toHaveLength(
       countsFrom === null ? 1 : 0,

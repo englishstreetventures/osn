@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { countdownWords, daysUntil, formatEventDay } from "../../src/lib/wedding-date";
+import { countdownWords, daysUntil, formatEventDay } from "../../src/lib/event-day";
 
 const at = (y: number, mo: number, d: number, h = 9) => new Date(y, mo - 1, d, h).getTime();
 
