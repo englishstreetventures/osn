@@ -278,8 +278,12 @@ component was previously reading a container it did not live in.
   the new due dates over a sentence about the old month, until the page
   reloads or the Overview or Settings › Profile reads the settings again. The
   card leaves Settings › Profile, the RSVPs tab and the Events and Guests editors to their own reads,
-  which fill the caches; a failure of one is not reported to the shell, so the
-  card waits for a move to another page (or, for the replies, the next refresh).
+  which fill the caches. Each cache also keeps whether its last read failed,
+  whichever view made it (`settingsFailedAccessor`, `rsvpsFailedAccessor`,
+  `eventsFailedAccessor`), and the shell reads that to know a read is over. An
+  editor whose read of the change head fails asks for no events, so it says so
+  itself (`noteEventsUnread`). A value clears the mark, and a read dropped
+  before it failed never sets it.
   `cire/host/DESIGN.md` §5 The rail's wedding card holds the look.
 - **Phone bottom bar** (`ModuleSidebar`) — below `@2xl/shell`, Overview, Guests,
   Events, Invite and More sit in a bar fixed to the foot of the screen; More

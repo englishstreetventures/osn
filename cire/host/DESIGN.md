@@ -1592,12 +1592,12 @@ weighed against:
   could not be read leave the bar and its count out. Events that could not be
   read count as none, so the month shows. Settings that could not be read leave
   the countdown to an event, and with no event ahead leave it out, so "Set a
-  month" shows only for a wedding known to have no month. That holds for a read
-  the rail started. Four pages read for themselves, and the rail asks for
+  month" shows only for a wedding known to have no month. That holds whichever
+  view made the read. Four pages read for themselves, and the rail asks for
   nothing they read: the RSVP table the replies, Settings › Profile the
-  settings, and the Events and Guests editors the events. When a page's own
-  read fails, the card waits for the next move to another page, or, for the
-  replies, for their next refresh. With no countdown and no replies the room
+  settings, and the Events and Guests editors the events. The cache each of
+  them fills also keeps whether its last read failed, and the card draws from
+  that. With no countdown and no replies the room
   stays blank. With nobody invited the bar and its count are left out and the
   rest sits in the middle of the card.
 - **The rows glide, never jump, between the Overview and the rest.** The room

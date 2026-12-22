@@ -22,6 +22,10 @@ export interface WeddingCache<T> {
   /** The wedding's value, `null` until loaded. Mints the entry, so a view
    *  subscribes even from a cold cache. */
   accessor(weddingId: string): Accessor<T | null>;
+  /** Whether the last read of the wedding's value failed, whichever view made
+   *  it. A value clears it; a read dropped before it failed never sets it.
+   *  Mints the entry, as {@link WeddingCache.accessor} does. */
+  failed(weddingId: string): Accessor<boolean>;
   /** A value is cached, not marked stale and younger than the max age.
    *  Subscribes only when the entry already exists — never use it for a value
    *  a view must track. */
@@ -72,6 +76,8 @@ export function createWeddingCache<T>(options: { maxAgeMs: number }): WeddingCac
   interface CacheEntry {
     value: Accessor<T | null>;
     setValue: Setter<T | null>;
+    failed: Accessor<boolean>;
+    setFailed: Setter<boolean>;
   }
 
   const cache = new Map<string, CacheEntry>();
@@ -86,10 +92,17 @@ export function createWeddingCache<T>(options: { maxAgeMs: number }): WeddingCac
     let entry = cache.get(weddingId);
     if (!entry) {
       const [value, setValue] = createSharedSignal<T | null>(null);
-      entry = { value, setValue };
+      const [failed, setFailed] = createSharedSignal(false);
+      entry = { value, setValue, failed, setFailed };
       cache.set(weddingId, entry);
     }
     return entry;
+  }
+
+  function write(weddingId: string, value: T): void {
+    const entry = entryFor(weddingId);
+    entry.setValue(() => value);
+    entry.setFailed(false);
   }
 
   function has(weddingId: string): boolean {
@@ -107,14 +120,16 @@ export function createWeddingCache<T>(options: { maxAgeMs: number }): WeddingCac
         .then(
           (value) => {
             if (generationOf(weddingId) !== startedAt || isWeddingClosed(weddingId)) return false;
-            entryFor(weddingId).setValue(() => value);
+            write(weddingId, value);
             readAt.set(weddingId, Date.now());
             stale.delete(weddingId);
             return true;
           },
           (err: unknown) => {
             if (generationOf(weddingId) === startedAt) {
-              cache.get(weddingId)?.setValue(null);
+              const entry = entryFor(weddingId);
+              entry.setValue(null);
+              entry.setFailed(true);
               stale.delete(weddingId);
             }
             throw err;
@@ -131,6 +146,7 @@ export function createWeddingCache<T>(options: { maxAgeMs: number }): WeddingCac
 
   return {
     accessor: (weddingId) => entryFor(weddingId).value,
+    failed: (weddingId) => entryFor(weddingId).failed,
     has,
     peek: (weddingId) => cache.get(weddingId)?.value() ?? null,
     setCached(weddingId, value) {
@@ -140,13 +156,13 @@ export function createWeddingCache<T>(options: { maxAgeMs: number }): WeddingCac
         inflight.delete(weddingId);
         stale.add(weddingId);
       }
-      entryFor(weddingId).setValue(() => value);
+      write(weddingId, value);
     },
     setFresh(weddingId, value) {
       if (isWeddingClosed(weddingId)) return;
       bump(weddingId);
       inflight.delete(weddingId);
-      entryFor(weddingId).setValue(() => value);
+      write(weddingId, value);
       readAt.set(weddingId, Date.now());
       stale.delete(weddingId);
     },
@@ -156,7 +172,9 @@ export function createWeddingCache<T>(options: { maxAgeMs: number }): WeddingCac
       bump(weddingId);
     },
     refuse(weddingId) {
-      cache.get(weddingId)?.setValue(null);
+      const entry = entryFor(weddingId);
+      entry.setValue(null);
+      entry.setFailed(true);
       readAt.delete(weddingId);
       stale.delete(weddingId);
       inflight.delete(weddingId);
@@ -178,17 +196,19 @@ export function createWeddingCache<T>(options: { maxAgeMs: number }): WeddingCac
           (next) => {
             if (generationOf(weddingId) !== startedAt || isWeddingClosed(weddingId)) return false;
             const held = cache.get(weddingId)?.value();
-            if (held == null || !rules.same?.(held, next)) {
-              entryFor(weddingId).setValue(() => next);
-            }
+            write(weddingId, held != null && rules.same?.(held, next) ? held : next);
             readAt.set(weddingId, Date.now());
             stale.delete(weddingId);
             return true;
           },
           (err: unknown) => {
-            if (generationOf(weddingId) === startedAt && rules.clearsOnError?.(err)) {
-              cache.get(weddingId)?.setValue(null);
-              stale.delete(weddingId);
+            if (generationOf(weddingId) === startedAt) {
+              const entry = entryFor(weddingId);
+              entry.setFailed(true);
+              if (rules.clearsOnError?.(err)) {
+                entry.setValue(null);
+                stale.delete(weddingId);
+              }
             }
             throw err;
           },
@@ -201,6 +221,7 @@ export function createWeddingCache<T>(options: { maxAgeMs: number }): WeddingCac
     },
     drop(weddingId) {
       cache.get(weddingId)?.setValue(null);
+      cache.get(weddingId)?.setFailed(false);
       cache.delete(weddingId);
       readAt.delete(weddingId);
       inflight.delete(weddingId);

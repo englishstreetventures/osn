@@ -1,13 +1,18 @@
 import type { JSX } from "@solidjs/web";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
-import { createEffect, createSignal, flush } from "solid-js";
+import { createEffect, createSignal, flush, onSettled } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { __resetBudgetCache, setCachedBudget } from "../../src/lib/budget-store";
 import { isModule, isSubOf, type Module } from "../../src/lib/dashboard-route";
-import { __resetEventsCache, invalidateEvents, setCachedEvents } from "../../src/lib/events-store";
+import {
+  __resetEventsCache,
+  ensureEventsLoaded,
+  invalidateEvents,
+  setCachedEvents,
+} from "../../src/lib/events-store";
 import { MODULE_NAV } from "../../src/lib/module-nav";
-import { __resetRsvpsCache, ensureReplies } from "../../src/lib/rsvps-store";
+import { __resetRsvpsCache, ensureRsvpsLoaded } from "../../src/lib/rsvps-store";
 import {
   __resetSettingsCache,
   ensureSettingsLoaded,
@@ -107,7 +112,17 @@ const json = (body: unknown) =>
     headers: { "Content-Type": "application/json" },
   });
 
+let pageRead: ((weddingId: string) => Promise<unknown>) | undefined;
+function PageRead(props: { weddingId: string }) {
+  onSettled(() => {
+    pageRead?.(props.weddingId).catch(() => {});
+  });
+  return null;
+}
+const readFails = () => Promise.reject(new Error("down"));
+
 beforeEach(() => {
+  pageRead = undefined;
   auth.redirect.mockReset();
   __resetEventsCache();
   __resetRsvpsCache();
@@ -151,10 +166,20 @@ vi.mock("../../src/components/EventTable", () => ({
   default: (p: { weddingId: string }) => <div data-testid="events">{p.weddingId}</div>,
 }));
 vi.mock("../../src/components/EventsEditor", () => ({
-  default: (p: { weddingId: string }) => <div data-testid="events-editor">{p.weddingId}</div>,
+  default: (p: { weddingId: string }) => (
+    <div data-testid="events-editor">
+      {p.weddingId}
+      <PageRead weddingId={p.weddingId} />
+    </div>
+  ),
 }));
 vi.mock("../../src/components/GuestsEditor", () => ({
-  default: (p: { weddingId: string }) => <div data-testid="guests-editor">{p.weddingId}</div>,
+  default: (p: { weddingId: string }) => (
+    <div data-testid="guests-editor">
+      {p.weddingId}
+      <PageRead weddingId={p.weddingId} />
+    </div>
+  ),
 }));
 vi.mock("../../src/components/GuestTable", () => ({
   default: (p: {
@@ -196,6 +221,7 @@ vi.mock("../../src/components/RsvpView", () => ({
     >
       {p.weddingId}
       <button onClick={() => p.onEvent?.("evt_9")}>rsvp-pick-event</button>
+      <PageRead weddingId={p.weddingId} />
     </div>
   ),
 }));
@@ -293,6 +319,7 @@ vi.mock("../../src/components/SettingsPanel", () => ({
     >
       {p.weddingId}
       <button onClick={() => p.exportPage?.onOpen()}>settings-open-export</button>
+      <PageRead weddingId={p.weddingId} />
     </div>
   ),
 }));
@@ -660,27 +687,40 @@ describe("ModuleShell", () => {
       expect(card()).not.toContain("replied");
     });
 
-    it("reads the replies on a move off the RSVP page whose read failed, and shows the card", async () => {
-      let failing = true;
-      answer("/rsvps", () =>
-        failing ? new Response("{}", { status: 500 }) : json({ events: [REPLY_EVENT] }),
-      );
+    it("shows the countdown alone when the RSVP page's own read fails, and reads the replies on a move off it", async () => {
+      pageRead = (id) => ensureRsvpsLoaded(id, readFails);
       const { setModule } = renderShell({ module: "guests", sub: "rsvps" });
-      await waitFor(() => expect(readsOf("/settings")).toBe(1));
-      await expect(ensureReplies("wed_1", authFetch)).rejects.toThrow("/rsvps 500");
-      await settle();
-      expect(card()).toBeUndefined();
-      expect(readsOf("/rsvps")).toBe(1);
-      failing = false;
+      await waitFor(() => expect(card()).toContain("12 days to go"));
+      expect(card()).not.toContain("replied");
+      expect(readsOf("/rsvps")).toBe(0);
       setModule("events");
       await waitFor(() => expect(card()).toContain("1 of 4 replied"));
       expect(card()).toContain("12 days to go");
-      expect(readsOf("/rsvps")).toBe(2);
       setModule("checklist");
       await settle();
-      expect(readsOf("/rsvps")).toBe(2);
+      expect(readsOf("/rsvps")).toBe(1);
       expect(readsOf("/settings")).toBe(1);
     });
+
+    it("still counts to the event when the Profile page's own settings read fails", async () => {
+      pageRead = (id) => ensureSettingsLoaded(id, readFails);
+      renderShell({ module: "settings", sub: "wedding" });
+      await waitFor(() => expect(card()).toContain("12 days to go"));
+      expect(card()).toContain("1 of 4 replied");
+      expect(readsOf("/settings")).toBe(0);
+      expect(auth.redirect).not.toHaveBeenCalled();
+    });
+
+    it.each(["events", "guests"] as const)(
+      "shows the month and the replies when the %s editor's own events read fails",
+      async (module) => {
+        pageRead = (id) => ensureEventsLoaded(id, readFails);
+        renderShell({ module, sub: "edit" });
+        await waitFor(() => expect(card()).toBe("June 20991 of 4 replied"));
+        expect(readsOf("/events")).toBe(0);
+        expect(auth.redirect).not.toHaveBeenCalled();
+      },
+    );
 
     it("leaves the settings to the Profile page when the wedding opens there", async () => {
       const { setSub } = renderShell({ module: "settings", sub: "wedding" });
@@ -782,7 +822,7 @@ describe("ModuleShell", () => {
     });
 
     it.each(["events", "guests"] as const)(
-      "leaves the events to the %s editor, which reads them itself, and reads them on a move off it",
+      "asks for no events on the %s editor, and reads them on a move off it",
       async (module) => {
         const { setSub } = renderShell({ module, sub: "edit" });
         await waitFor(() => expect(readsOf("/settings")).toBe(1));

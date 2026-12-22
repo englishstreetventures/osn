@@ -272,6 +272,74 @@ describe("createWeddingCache", () => {
     expect(cache.accessor("wed_1")()).toBe("patched");
   });
 
+  describe("whether the last read failed", () => {
+    const failed = () => cache.failed("wed_1")();
+    const refusedRead = () => cache.ensureLoaded("wed_1", () => Promise.reject(new Error("500")));
+
+    it("says so once a load rejects, until a value answers", async () => {
+      expect(failed()).toBe(false);
+      await expect(refusedRead()).rejects.toThrow("500");
+      expect(failed()).toBe(true);
+      await cache.ensureLoaded("wed_1", async () => "rows");
+      expect(failed()).toBe(false);
+    });
+
+    it.each([
+      ["a value a save answered", () => cache.setFresh("wed_1", "saved")],
+      ["a patched value", () => cache.setCached("wed_1", "patched")],
+    ])("is cleared by %s", async (_name, write) => {
+      await expect(refusedRead()).rejects.toThrow("500");
+      write();
+      expect(failed()).toBe(false);
+    });
+
+    it("follows a refresh that fails over a held value, and the same answer after it", async () => {
+      await cache.ensureLoaded("wed_1", async () => "rows");
+      await expect(
+        cache.refresh("wed_1", () => Promise.reject(new Error("500")), 0),
+      ).rejects.toThrow("500");
+      expect(cache.peek("wed_1")).toBe("rows");
+      expect(failed()).toBe(true);
+      await cache.refresh("wed_1", async () => "rows", 0, { same: (a, b) => a === b });
+      expect(failed()).toBe(false);
+    });
+
+    it("says so for a reader that refused its own read", () => {
+      cache.refuse("wed_1");
+      expect(failed()).toBe(true);
+    });
+
+    it.each([
+      ["an invalidate", () => cache.invalidate("wed_1")],
+      ["a dropped wedding", () => cache.drop("wed_1")],
+    ])("is not set by a load from before %s", async (_name, supersede) => {
+      const inFlight = deferred<string>();
+      const load = cache.ensureLoaded("wed_1", () => inFlight.promise);
+      supersede();
+      inFlight.reject(new Error("late"));
+      await expect(load).rejects.toThrow("late");
+      expect(failed()).toBe(false);
+    });
+
+    it("is not set by a refresh from before an invalidate", async () => {
+      await cache.ensureLoaded("wed_1", async () => "rows");
+      const inFlight = deferred<string>();
+      const read = cache.refresh("wed_1", () => inFlight.promise, 0);
+      cache.invalidate("wed_1");
+      inFlight.reject(new Error("late"));
+      await expect(read).rejects.toThrow("late");
+      expect(failed()).toBe(false);
+    });
+
+    it("is forgotten with the wedding, by a view that still holds the old accessor", async () => {
+      const held = cache.failed("wed_1");
+      await expect(refusedRead()).rejects.toThrow("500");
+      cache.drop("wed_1");
+      expect(held()).toBe(false);
+      expect(failed()).toBe(false);
+    });
+  });
+
   describe("refresh", () => {
     const loaded = async () => {
       await cache.ensureLoaded("wed_1", async () => "rows");

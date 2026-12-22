@@ -34,6 +34,7 @@ import {
   ensureSettingsLoaded,
   patchBudgetTotal,
   settingsAccessor,
+  settingsFailedAccessor,
 } from "../../src/lib/settings-store";
 import {
   __resetTasksCache,
@@ -245,6 +246,7 @@ describe("SettingsPanel", () => {
       ));
       expect(await screen.findByText("Could not load the wedding profile (403).")).toBeTruthy();
       expect(settingsAccessor("wed_1")()).toBeNull();
+      expect(settingsFailedAccessor("wed_1")()).toBe(true);
     });
 
     it("stops the Overview drawing a cached profile once the panel's read is refused", async () => {

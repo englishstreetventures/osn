@@ -26,14 +26,24 @@ import {
   serializeRoute,
 } from "../lib/dashboard-route";
 import { createDayClock } from "../lib/day-clock";
-import { ensureEvents, eventsAccessor } from "../lib/events-store";
+import { ensureEvents, eventsAccessor, eventsFailedAccessor } from "../lib/events-store";
 import type { InAppLink } from "../lib/link-click";
 import { isModuleLocked, moduleDef } from "../lib/module-nav";
 import { railCard } from "../lib/rail-card";
 import { railCounts } from "../lib/rail-counts";
-import { ensureReplies, rsvpsAccessor, watchReplies } from "../lib/rsvps-store";
+import {
+  ensureReplies,
+  rsvpsAccessor,
+  rsvpsFailedAccessor,
+  watchReplies,
+} from "../lib/rsvps-store";
 import { scrollDelta } from "../lib/scroll-to-results";
-import { ensureSettings, refreshSettings, settingsAccessor } from "../lib/settings-store";
+import {
+  ensureSettings,
+  refreshSettings,
+  settingsAccessor,
+  settingsFailedAccessor,
+} from "../lib/settings-store";
 import { ensureTasks, tasksAccessor } from "../lib/tasks-store";
 import type { PaidTier, Tier } from "../lib/tiers";
 import { ensureVendors, vendorsAccessor } from "../lib/vendors-store";
@@ -286,28 +296,21 @@ export default function ModuleShell(props: ModuleShellProps) {
   const onReadError = (err: unknown) => {
     if (isAuthExpired(err)) redirectToLogin();
   };
-  const [repliesFailed, setRepliesFailed] = createSignal(false);
-  const onRepliesError = (err: unknown) => {
-    setRepliesFailed(true);
-    onReadError(err);
-  };
-  watchReplies(props.weddingId, authFetch, onRepliesError);
+  watchReplies(props.weddingId, authFetch, onReadError);
   const settings = settingsAccessor(props.weddingId);
   const replies = rsvpsAccessor(props.weddingId);
   const events = eventsAccessor(props.weddingId);
-  const [settingsFailed, setSettingsFailed] = createSignal(false);
-  const [eventsFailed, setEventsFailed] = createSignal(false);
+  const settingsFailed = settingsFailedAccessor(props.weddingId);
+  const repliesFailed = rsvpsFailedAccessor(props.weddingId);
+  const eventsFailed = eventsFailedAccessor(props.weddingId);
   createEffect(
     () => `${module()}:${active()}`,
     (view) => {
       if (view !== "guests:rsvps" && untrack(replies) === null) {
-        untrack(() => ensureReplies(props.weddingId, authFetch)).catch(onRepliesError);
+        untrack(() => ensureReplies(props.weddingId, authFetch)).catch(onReadError);
       }
       if (!EVENTS_EDITORS.has(view) && untrack(events) === null) {
-        untrack(() => ensureEvents(props.weddingId, authFetch)).catch((err: unknown) => {
-          setEventsFailed(true);
-          onReadError(err);
-        });
+        untrack(() => ensureEvents(props.weddingId, authFetch)).catch(onReadError);
       }
       if (view === "settings:wedding") return;
       if (untrack(settings) != null) {
@@ -316,10 +319,7 @@ export default function ModuleShell(props: ModuleShellProps) {
         }
         return;
       }
-      ensureSettings(props.weddingId, authFetch).catch((err: unknown) => {
-        setSettingsFailed(true);
-        onReadError(err);
-      });
+      ensureSettings(props.weddingId, authFetch).catch(onReadError);
     },
   );
   createEffect(
