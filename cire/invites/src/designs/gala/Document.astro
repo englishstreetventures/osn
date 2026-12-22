@@ -15,6 +15,7 @@ import { ENVELOPE_BOOT_SCRIPT, envelopeStyle } from '@cire/envelope/boot'
 import { envelopeKeyFor } from '../../components/envelope-key'
 import { Z_CLASS, Z_LAYER } from '../../lib/z-index'
 import { GiftRegistryTeaserIsland } from '../../components/gift-registry/GiftRegistryTeaserIsland'
+import FirstPaintPicture from '../../components/FirstPaintPicture.astro'
 import GuestFooter from '../../components/GuestFooter.astro'
 import { ConsentBanner } from '../../components/consent/ConsentBanner'
 import type { InviteDesignProps } from '../types'
@@ -126,6 +127,7 @@ const registryVars = filterThemeVars(sectionVars(initialInvite?.theme ?? null, '
     <style is:inline data-critical set:html={criticalStyles}></style>
   </head>
   <body class="invite-page">
+    <FirstPaintPicture />
     <div class={`${EDGE_STRIP_CLASS} edge-top ${Z_CLASS.EDGE}`} aria-hidden="true"></div>
     <InviteHeader client:load apiUrl={apiUrl} slug={slug} initial={initialInvite} imageCrossOrigin={heroCrossOrigin} />
     {/* The whole stylesheet, after the hero so it does not hold up its paint.

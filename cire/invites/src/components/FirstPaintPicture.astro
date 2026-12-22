@@ -1,0 +1,14 @@
+---
+/* WebKit holds a page's first paint until one of these: a picture of more than
+   32 by 32 px has loaded, some 200 letters are laid out, or every stylesheet
+   and font is in. A title with no photo has neither of the first two, and a
+   hero photo is late on a slow line. This picture is clear, hidden and in the
+   HTML, so the hero's words paint at once. The same picture as a CSS
+   background or in `content` does not count until the page's next layout. */
+---
+<img
+  src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='33' height='33'/%3E"
+  alt=""
+  aria-hidden="true"
+  style="position:absolute;visibility:hidden"
+/>

@@ -102,10 +102,16 @@ holding up the paint. The gift list, the not-found page and the legal pages link
   sources' comments and props hold them: `visible`, `fixed`, `inline`, `table`,
   `outline`, `blur` and `backdrop-filter`. Take one out of the list to use it as
   a class.
-- **Safari waits on a bare invite.** WebKit holds its first paint until a page
-  shows a picture or about 200 characters of text, or until every stylesheet has
-  loaded. An invite with a hero photo or a full story paints before `page.css`;
-  one with a title and a short story paints as `page.css` arrives.
+- **Safari needs a picture.** WebKit holds a page's first paint until one of
+  these is true: a picture of more than 32 by 32 px has loaded, more than 200
+  letters are laid out, or the page is read to its end with no stylesheet or
+  font still on its way. A title and a short story are too few letters, and a
+  hero photo is late on a slow line. So each `Document.astro` puts
+  `<FirstPaintPicture />` first in `<body>`: a clear 33 by 33 px picture, written
+  in the HTML and hidden from sight and from screen readers. It has to be an
+  `<img>`. The same picture as a CSS background or in `content` does not count
+  until the page's next layout, which is when the stylesheet lands. The
+  first-load guard refuses a pack without it.
 - **A letter outside latin** in the couple's names paints in the fallback until
   `page.css` brings the latin-ext faces, and the title may rewrap once as they
   load.
@@ -113,9 +119,18 @@ holding up the paint. The gift list, the not-found page and the legal pages link
   `<html>`) when the hero is shown, so the hero does not shift as the rest of
   the page arrives. With the hero off the page may be short, and none is kept.
 
-*Measured 2026-12-22 — the built page served locally with `page.css` held for
-2.5 s, `first-contentful-paint` in Playwright's WebKit: 21 to 30 ms with a photo
-or a 230-character story, 2524 ms with neither*
+First paint of the classic design on slow 4G, in milliseconds:
+
+| Invite | WebKit without the picture | WebKit | Chromium |
+|---|---:|---:|---:|
+| a title and a short story, no photo | 1548 | 223 | 240 |
+| a hero photo and a short story | 879 | 220 | 236 |
+| a 225-character story, no photo | 222 | 224 | 228 |
+
+*Measured 2026-12-22 — median of 5 `first-contentful-paint` entries at 390x844
+in Playwright's WebKit 2370 and Chromium 1248, which are not an iPhone; the
+built Worker and its files served from one local HTTP/1.1 server that shares
+1600 kbit/s among its responses and waits 150 ms before each*
 
 ## The claim and welcome panel
 
@@ -1202,9 +1217,10 @@ edge, in the colour of the page there (issue #1700).
    `InviteHeader.ssr.test.tsx` and `InviteHeader.browser.test.tsx`. Its shell
    also renders the edge strips and puts `data-edge-hero` on the hero root (see
    [Edges in mobile Safari](#edges-in-mobile-safari)). It needs a `critical.css`
-   of its own, inlined in the head, and the `page.css` link right after its
-   header (see [First paint](#first-paint)); the first-load guard refuses a pack
-   without them.
+   of its own, inlined in the head, `<FirstPaintPicture />` first in its body,
+   and the `page.css` link right after its header (see
+   [First paint](#first-paint)); the first-load guard refuses a pack without
+   them.
 3. Row in `cire/host/src/components/invite/design-layout.ts` describing how
    the pack is SHAPED, so the builder's preview stops previewing it as Classic.
    Not optional — `design-layout.test.ts` asserts every catalog id has its own

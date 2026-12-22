@@ -109,14 +109,21 @@ const GUEST_MANIFEST: Record<string, Chunk> = {
   },
 };
 
+function picture(side: number, attributes = ""): string {
+  const svg = `%3Csvg xmlns='http://www.w3.org/2000/svg' width='${side}' height='${side}'/%3E`;
+  return `<img src="data:image/svg+xml,${svg}" alt=""${attributes}>`;
+}
+
 const HTML = {
   critical: "<style data-critical>.hero{color:red}</style>",
   sheet: '<link rel="stylesheet" href="/_astro/sheet.css">',
+  picture: picture(33),
   script: "<script>/*visible*/start()</script>",
 } as const;
 
 interface PageParts {
   readonly head?: string;
+  readonly picture?: string;
   readonly beforeHero?: string;
   readonly afterHero?: string;
   readonly tail?: string;
@@ -156,7 +163,7 @@ export default {
     const island = (name) => '<astro-island component-url="/_astro/' + name + '.js" renderer-url="/_astro/runtime.js"></astro-island>';
     return new Response(
       '<!DOCTYPE html><html' + key + '><head>' + ${JSON.stringify(head)} + '</head><body>' +
-        ${JSON.stringify(parts.beforeHero ?? "")} + island(pack) + (invite?.hero.title ?? "Someone") + (invite?.story.body ?? "") +
+        ${JSON.stringify((parts.picture ?? HTML.picture) + (parts.beforeHero ?? ""))} + island(pack) + (invite?.hero.title ?? "Someone") + (invite?.story.body ?? "") +
         ${JSON.stringify(afterHero)} + island("page") + ${JSON.stringify(parts.tail ?? "")} + '</body></html>',
       { status: ${parts.status ?? 200} },
     );
@@ -382,6 +389,25 @@ const REFUSALS: readonly (readonly [string, GuestOptions, RegExp])[] = [
     "a module script in place of the script that waits",
     { afterHero: `${HTML.sheet}<script type="module">start()</script>` },
     /inline script right after/,
+  ],
+  ["no picture for Safari to paint with", { picture: "" }, /picture/],
+  ["a picture of 32 by 32 px, which Safari does not count", { picture: picture(32) }, /picture/],
+  [
+    "a picture after the stylesheet",
+    { picture: "", afterHero: HTML.sheet + HTML.script + HTML.picture },
+    /picture/,
+  ],
+  ["a picture that waits to load", { picture: picture(33, ' loading="lazy"') }, /picture/],
+  ["a picture that is not laid out", { picture: picture(33, " hidden") }, /picture/],
+  [
+    "a picture that its style takes out of the layout",
+    { picture: picture(33, ' style="display: none"') },
+    /picture/,
+  ],
+  [
+    "a picture the browser has to fetch",
+    { picture: '<img src="/clear.svg" width="33" height="33" alt="">' },
+    /picture/,
   ],
   [
     "a stylesheet on another origin",

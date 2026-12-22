@@ -155,6 +155,8 @@ interface Outline {
 const SILENT_TAGS = new Set(["astro-island", "link", "script", "style", "template"]);
 const CLASSIC_SCRIPT = /^(?:|text\/javascript|application\/javascript)$/i;
 const STATIC_IMPORT = /(?:\bfrom|\bimport)\s*["']([^"']+)["']/g;
+const PICTURE_SIZE = /^data:image\/svg\+xml,.*?\bwidth='(\d+)' height='(\d+)'/;
+const UNCOUNTED_PIXELS = 32 * 32;
 const IMPORT_CALL = /\bimport\s*\(\s*["']([^"']+)["']/g;
 
 function outlineOf(html: string): Outline {
@@ -180,6 +182,16 @@ function outlineOf(html: string): Outline {
     .on("body *", {
       element(element) {
         if (!SILENT_TAGS.has(element.tagName)) outline.order.push("markup");
+      },
+    })
+    .on("body img", {
+      element(element) {
+        const size = PICTURE_SIZE.exec(element.getAttribute("src") ?? "");
+        const laidOut =
+          !element.hasAttribute("hidden") &&
+          !/display:\s*none/.test(element.getAttribute("style") ?? "");
+        if (!size || !laidOut || element.getAttribute("loading") === "lazy") return;
+        if (Number(size[1]) * Number(size[2]) > UNCOUNTED_PIXELS) outline.order.push("picture");
       },
     })
     .on("head", {
@@ -326,6 +338,12 @@ function packProblems(html: string, header: string, keyed: boolean): string[] {
       "has no inline script right after its stylesheet, with nothing between, so a browser may paint what is below unstyled",
     );
   }
+  const picture = order.indexOf("picture");
+  if (picture === -1 || (sheet !== -1 && picture > sheet)) {
+    problems.push(
+      "has no inline picture of over 32 by 32 px ahead of its stylesheet, so Safari holds its first paint",
+    );
+  }
   if (/<html[^>]*\sdata-envelope-key=/.test(html) !== keyed) {
     problems.push(keyed ? "has no envelope key" : "has an envelope key");
   }
@@ -445,7 +463,8 @@ async function workerPages(appDir: string, build: Build): Promise<Page[]> {
   let answer: () => Response = () => new Response(null, { status: 404 });
   let calls: string[] = [];
   const stub = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
-    const request = new Request(input, init);
+    const request =
+      input instanceof Request ? new Request(input, init) : new Request(input.toString(), init);
     const { pathname } = new URL(request.url);
     calls.push(`${request.method} ${pathname}`);
     if (request.method !== "POST" || pathname !== "/api/invite/resolve") {

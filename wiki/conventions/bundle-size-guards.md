@@ -239,7 +239,7 @@ the guard's warning regardless of how large or small the app's own baseline is:
 
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
-| cire/invites | worker | 260820 B | 260900 B *(raised for Solid 2, then for guest email, the shared dialogs, the RSVP form's questions, the link-preview tags, `@shared/temporal/now`, `@cire/ui`'s toggle Button, the session probing in `@shared/rp-auth` and the invite's inlined first-paint CSS — see below)* |
+| cire/invites | worker | 260972 B | 261000 B *(raised for Solid 2, then for guest email, the shared dialogs, the RSVP form's questions, the link-preview tags, `@shared/temporal/now`, `@cire/ui`'s toggle Button, the session probing in `@shared/rp-auth` and the invite's inlined first-paint CSS — see below)* |
 | cire/host | static | 636207 B | 636207 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK and with Kobalte gone, then 73 B for `@shared/temporal/now`, then raised for chairs on the seating chart, the handle field's "@", the seating floor view, arranging the room, its review round and seating guests on the floor, and set again by each host change since — see below and the comments over its row)* |
 | cire/vendor | static | 194104 B | 194104 B *(raised for Solid 2, then two shared fixes, then for the menus on UI SDK, then lowered with Kobalte gone, then raised for `@shared/temporal/now`, `@cire/ui`'s toggle Button and `@shared/rp-auth`'s session probing — see below)* |
 | cire/landing | static | 74938 B | 74938 B *(raised for Solid 2, the shared dialogs, `@cire/ui`'s toggle Button and the shared field and button classes — see below)* |
@@ -1280,7 +1280,7 @@ file in `dist/_astro`.*
 
 Each design pack's critical CSS is a string in its Worker code, written into
 the HTML of every invite. Two packs hold about 21.7 KB of CSS each, and the
-Worker total grows from 246359 to 260833 bytes. No guest downloads the Worker;
+Worker total grows from 246359 to 260972 bytes. No guest downloads the Worker;
 what a guest does download is the next section's.
 
 *Measured 2026-12-22 — `bun run --cwd cire/invites build` on main at 8c158cfbc
@@ -1355,8 +1355,8 @@ its row is the measured size rounded up.
 
 | Page | First load | First paint |
 |---|---:|---:|
-| basic invite, classic / gala | 125870 / 126067 B | 13347 / 13491 B |
-| premium invite, classic / gala | 275278 / 275470 B | 14411 / 14554 B |
+| basic invite, classic / gala | 125870 / 126067 B | 13424 / 13570 B |
+| premium invite, classic / gala | 275278 / 275470 B | 14488 / 14630 B |
 
 *Measured 2026-12-22 — `bun run --cwd cire/invites build`, then `bun run
 scripts/guard-first-load.ts cire/invites`*
@@ -1377,8 +1377,9 @@ packs in the manifest (`src/<dir>/<pack>/InviteHeader.tsx`) and prints a line
 for each.
 
 It also fails when the measurement would be false or the page would look broken:
-a pack whose critical CSS is not in its head, or whose stylesheet is not right
-under its hero with a script that waits for it
+a pack whose critical CSS is not in its head, whose stylesheet is not right
+under its hero with a script that waits for it, or which has no inline picture
+ahead of that stylesheet for Safari to paint with
 ([[cire-invite-designs#First paint]]), an inline style that imports another
 sheet, an API call the fixture does not answer, a page that shows the built-in
 defaults instead of the fixture, a file the manifest does not hold, or a missing
@@ -1400,7 +1401,9 @@ build.
   about 90 bytes and first load by about 610.
 - **How it paints.** The guard reads bytes. The `cire-invite-first-paint` flow
   holds the stylesheet back and checks what is on screen, on the dev server; no
-  recurring check opens the built page in a browser.
+  recurring check opens the built page in a browser. None opens any page in
+  WebKit either: CI installs Chromium alone, so for Safari the guard checks that
+  the picture it needs is in the HTML, not that Safari paints.
 
 *Measured 2026-12-22 — the built Worker rendered in-process with four pieces of
 English prose of rising length as the story, gzip level 6. The idle figure is

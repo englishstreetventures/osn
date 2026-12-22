@@ -22,7 +22,7 @@
 # which 148468 is the envelope's 3D scene, plus about 9500. That is under half
 # of the ~21.3 KB an animation library adds, so one cannot arrive unseen. The basic
 # row has more room than that (about 23.9 KB), so this row is what catches one.
-# Its first paint is measured too: 14554 (gala; classic 14411), rounded up.
+# Its first paint is measured too: 14630 (gala; classic 14488), rounded up.
 cire/invites  basic-invite    first-load   fail  150000
 cire/invites  basic-invite    first-paint  fail  14000
 cire/invites  premium-invite  first-load   fail  285000
