@@ -160,9 +160,12 @@ describe("PUT …/onboarding with completed", () => {
 });
 
 describe("PUT …/onboarding and other weddings", () => {
-  it.each([[{ step: "plan" }], [{ completed: true }]])(
-    "saves %j to the wedding in the path alone",
-    async (body) => {
+  it.each([
+    [{ step: "plan" }, { step: "plan" }],
+    [{ completed: true }, null],
+  ] as const)(
+    "saves %j to the wedding in the path alone, and answers from it",
+    async (body, setup) => {
       const { app, db, row } = buildApp({ step: "partner" });
       insertWedding(db, {
         id: "wed_other",
@@ -174,7 +177,7 @@ describe("PUT …/onboarding and other weddings", () => {
       const other = () => db.select().from(weddings).where(eq(weddings.id, "wed_other")).get()!;
       const before = { ours: row(), other: other() };
 
-      expect((await save(app, body)).status).toBe(200);
+      await expectSaved(app, body, setup);
       expect(row()).not.toEqual(before.ours);
       expect(other()).toEqual(before.other);
     },
