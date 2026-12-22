@@ -386,15 +386,20 @@ describe("counting and logging a save", () => {
     },
   );
 
-  it("answers a bare 500 when the save breaks in a way it does not name", async () => {
+  it("answers a bare 500 and logs the wedding when the save breaks in a way it does not name", async () => {
     const { app, db } = buildApp({ step: "partner" });
     Object.defineProperty(db, "update", {
       value: () => {
         throw new Error("unforeseen");
       },
     });
-    const res = await save(app, { step: "month" });
-    expect(res.status).toBe(500);
-    expect(await jsonBody(res)).toEqual({ error: "internal" });
+    let res: Response | undefined;
+    const logs = await captureLogs(async () => {
+      res = await save(app, { step: "month" });
+    });
+    expect(res!.status).toBe(500);
+    expect(await jsonBody(res!)).toEqual({ error: "internal" });
+    expect(logs).toContain("onboarding handler defect");
+    expect(logs).toContain(WID);
   });
 });

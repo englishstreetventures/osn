@@ -41,6 +41,11 @@ export const createOnboardingRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =
                 set.status = 500;
                 return Effect.succeed({ error: "internal" });
               }),
+              Effect.tapDefect((cause) =>
+                Effect.logError("onboarding handler defect", cause).pipe(
+                  Effect.annotateLogs({ weddingId }),
+                ),
+              ),
               Effect.catchDefect(() => {
                 set.status = 500;
                 return Effect.succeed({ error: "internal" });
