@@ -25,7 +25,7 @@ export class OrganiserSessionInvalid extends Data.TaggedError("OrganiserSessionI
 class OrganiserSessionRevoked extends Data.TaggedError("OrganiserSessionRevoked")<{}> {}
 
 export class OrganiserSessionWriteError extends Data.TaggedError("OrganiserSessionWriteError")<{
-  op: "insert" | "delete" | "deleteAllForProfile" | "sweep" | "refreshProfile";
+  op: "insert" | "delete" | "revokeAllForProfile" | "sweep" | "refreshProfile";
   reason: string;
 }> {}
 
@@ -300,7 +300,8 @@ export const organiserSessionService = {
   },
 
   /**
-   * Sign out everywhere for one OSN profile. Called on `?all=1` sign-out, and
+   * Sign out everywhere for one OSN profile and, with `links: "delete"`, delete
+   * the guest links it made. Called on `?all=1` sign-out, and
    * the hook an OSN-side account deletion should reach for: cire holds no other
    * live credential for an organiser. The same batch forgets the address kept
    * for every guest seat the profile's account linked, found by `osnAccountId`
@@ -387,10 +388,10 @@ export const organiserSessionService = {
               }),
           ]),
         catch: (e) =>
-          new OrganiserSessionWriteError({ op: "deleteAllForProfile", reason: String(e) }),
+          new OrganiserSessionWriteError({ op: "revokeAllForProfile", reason: String(e) }),
       }).pipe(
         Effect.tapError((err) =>
-          Effect.logError("organiser session deleteAllForProfile failed", { reason: err.reason }),
+          Effect.logError("organiser session revokeAllForProfile failed", { reason: err.reason }),
         ),
       );
     }).pipe(Effect.withSpan("cire.organiserSession.revokeAllForProfile"));
