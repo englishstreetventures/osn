@@ -18,7 +18,7 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[testing-patterns]]"
   - "[[monorepo-structure]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-23
 ---
 
 # Dates and times
@@ -79,6 +79,13 @@ A length's constant drops its unit from the name (`ROTATION_GRACE`, `RECOVERY_CO
 
 A length read on every request becomes its number once, where it is built, and the `Duration` stays beside it as the source: `MAX_AGE_SEC` next to `MAX_AGE` in `lib/cookie-session.ts`, and the access and step-up token lifetimes in seconds in `createAuthContext`. A timer subtracts two `now().epochMilliseconds` and divides, rather than building a `Duration` to read one number (`measureSeconds` in `metrics.ts`).
 
+### In shared billing
+
+`shared/billing` and `shared/billing-worker` hold every moment as a `Temporal.Instant` and every length as a plain number whose name says its unit (`leaseMs`, `graceDays`), since Effect's timeouts take numbers. The helpers are in [shared/billing/src/clock.ts](../../shared/billing/src/clock.ts): `now()` and `toEpochSeconds` as above, `after(at, ms)` and `msSince(at, from)`, and two that answer `null` for a number that is no moment, `instantOrNull(ms)` and `fromEpochSeconds(s)`.
+
+- **The column does the converting.** The package owns its drizzle schema, so a time column there is a `customType` that holds an `Instant` and stores the integer milliseconds (`instant` in [sqlite-schema.ts](../../shared/billing/src/storage/sqlite-schema.ts)). No query converts by hand and no line needs the `house/no-date` directive. It needs `codec: "integer"`: without it drizzle hands `fromDriver` a `bigint` on `bun:sqlite` and a `number` on D1. The generated DDL is that of `integer(…, { mode: "timestamp_ms" })`. Prefer it to `toDbDate` in a package that owns its schema.
+- **A number that is no moment gives no access.** `fromEpochMilliseconds` throws on `NaN`, a fraction or a number out of range, so each edge answers for one. A length from the policy or a time from Stripe becomes `null`, and an access end that is `null` gives no access. A stored value becomes the epoch, a time long past: `null` in `expires_at` is a grant that never expires. A fraction is cut to the millisecond at every edge.
+
 ## Formatting
 
 Format a Temporal value with the package's `DateTimeFormat`, never `Intl.DateTimeFormat`. Where `Temporal` is the polyfill, `DateTimeFormat` is the polyfill's `Intl.DateTimeFormat`; native `Intl.DateTimeFormat` refuses a polyfill object with `TypeError: Cannot use valueOf`. Where `Temporal` is native, `DateTimeFormat` is the runtime's own. Under the `development` entry, `x instanceof DateTimeFormat` holds only for the polyfill's instances; nothing should test it.
@@ -98,6 +105,8 @@ _Measured 2026-12-22 — Bun 1.4 (native) and Node 24 (polyfill), 32 locales, 7 
 ## Values that cross a `structuredClone` boundary
 
 Pass a Temporal value as its ISO string across `postMessage`, `history.state` and IndexedDB, and parse it on the other side. A native Temporal object refuses to clone; a polyfill object clones to `{}` without an error and arrives empty.
+
+A call over a service binding clones its arguments and its answer too. The billing Worker's `status` therefore sends each time as ISO text with milliseconds, the bytes a `Date` in the same place became in cire-api's JSON ([[billing-worker#The calls]]).
 
 ## How the package picks an implementation
 
@@ -241,6 +250,12 @@ _Measured 2026-12-18 — Playwright 1.64.1 and Chromium 156.0.8078.4: `page.cloc
 **In the E2E suite's servers.** `tools/e2e/src/clock.mjs` shifts `Temporal.Now` beside `Date` in Bun, whose `Temporal` is native: it replaces `Now.instant`, `zonedDateTimeISO`, `plainDateISO`, `plainDateTimeISO` and `plainTimeISO` in place with ones read off the shifted `Date.now()`, and leaves `timeZoneId` and the classes alone. Node 24 has no `Temporal`, and the polyfill reads `Date.now()` on every call, so it follows the shifted `Date` with no help. The launcher checks both runtimes before a run ([[testing-patterns#What one run does]]).
 
 **A sandboxed run may not be on Bun.** Claude Code's macOS sandbox hides Bun's `node` shim, so Vitest falls back to Node 24, which has no `Temporal`. The suites that run each case on native Temporal and on the polyfill then fail with "this runtime has no Temporal of its own". Run them outside the sandbox; a pass on the polyfill alone says nothing about the native half.
+
+## Comparing Instants in a test
+
+**`toMatchObject` calls any two Instants equal**, nested or not, in Vitest and in `bun:test`: it compares an object's own properties, and an `Instant` has none. Put a time in `toEqual`, which compares the moment, as `toStrictEqual`, `toContainEqual`, `toHaveBeenCalledWith`, `expect.objectContaining` and `expect.arrayContaining` do.
+
+_Measured 2026-12-23 — Vitest 5.1.2 through `bunx --bun` and `bun:test` 1.4.5: each matcher given two Instants a millisecond apart (`bun:test`: `toEqual`, `toStrictEqual` and `toMatchObject` alone)._
 
 ## Lint
 

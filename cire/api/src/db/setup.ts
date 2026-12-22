@@ -10,7 +10,7 @@ import {
 } from "@cire/db/seed";
 import type { EnvelopeId } from "@cire/envelope";
 import { GUEST_EMAIL_CONSENT, ORGANISER_EMAIL_ATTESTATION } from "@cire/guest-email";
-import type { DesignId } from "@cire/invite-designs";
+import type { FrameId } from "@cire/invite-frames";
 import { hashRecoveryCode } from "@shared/crypto/recovery";
 import { LOCAL_SQLITE_BUSY_TIMEOUT_MS } from "@shared/db-utils";
 import { and, eq, ne } from "drizzle-orm";
@@ -342,7 +342,7 @@ CREATE TABLE IF NOT EXISTS wedding_invite_customisations (
   details_tone TEXT,
   welcome_tone TEXT,
   invite_message TEXT,
-  design_id TEXT NOT NULL DEFAULT 'classic',
+  frame_id TEXT NOT NULL DEFAULT 'classic',
   envelope_id TEXT,
   updated_at INTEGER NOT NULL,
   images_updated_at INTEGER,
@@ -2406,11 +2406,17 @@ function seedE2eVendorBilling(db: TestDb, now: Date): void {
 
 function seedE2eVendorAvailability(db: TestDb, now: Date): void {
   const weddings = [
-    { id: "wed_e2e_availability", slug: "two-day-wedding", name: "Two Day Wedding" },
+    {
+      id: "wed_e2e_availability",
+      slug: "two-day-wedding",
+      name: "Two Day Wedding",
+      currency: "AUD",
+    },
     {
       id: "wed_e2e_availability_undated",
       slug: "no-events-yet-wedding",
       name: "No Events Yet Wedding",
+      currency: "JPY",
     },
   ];
   for (const wedding of weddings) {
@@ -2419,6 +2425,7 @@ function seedE2eVendorAvailability(db: TestDb, now: Date): void {
         id: wedding.id,
         slug: wedding.slug,
         displayName: wedding.name,
+        currency: wedding.currency,
         tier: "crimson",
         tierSource: "comp",
         tierGrantedBy: "script:e2e-seed",
@@ -2473,6 +2480,32 @@ function seedE2eVendorAvailability(db: TestDb, now: Date): void {
     .run();
   db.insert(schema.directoryVendorCategories)
     .values({ directoryVendorId: "dir_e2e_bower_marquees", category: "venue" })
+    .run();
+  db.insert(schema.vendors)
+    .values({
+      id: "vnd_e2e_bower",
+      weddingId: "wed_e2e_availability_undated",
+      directoryVendorId: "dir_e2e_bower_marquees",
+      name: "Bower Marquees",
+      category: "venue",
+      status: "contacted",
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run();
+  db.insert(schema.vendorEnquiries)
+    .values({
+      id: "enq_e2e_bower",
+      weddingId: "wed_e2e_availability_undated",
+      directoryVendorId: "dir_e2e_bower_marquees",
+      vendorId: "vnd_e2e_bower",
+      zapChatId: "chat_e2e_bower",
+      status: "open",
+      createdBy: "usr_e2e_yuki",
+      lastMessageAt: now,
+      createdAt: now,
+      updatedAt: now,
+    })
     .run();
 }
 
@@ -2572,7 +2605,7 @@ function seedE2eEnvelope(db: TestDb, now: Date): void {
     slug: string,
     title: string,
     envelope: boolean,
-    designId: DesignId = "classic",
+    frameId: FrameId = "classic",
   ) => {
     db.insert(schema.weddings)
       .values({
@@ -2590,7 +2623,7 @@ function seedE2eEnvelope(db: TestDb, now: Date): void {
       .values({
         weddingId,
         heroTitle: title,
-        designId,
+        frameId,
         envelopeId: envelope ? ("wax-seal" satisfies EnvelopeId) : null,
         updatedAt: now,
       })

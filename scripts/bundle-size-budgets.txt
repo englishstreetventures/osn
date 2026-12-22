@@ -88,7 +88,11 @@
 # design pack's Worker code now holds its own critical CSS, about 21.7 KB raw, to write into the HTML. Main at
 # 8c158cfbc measured 246359 B in this worktree and the branch 260969 B. Rounded up to the next 100 B, as above.
 # What a guest downloads is a separate check, with its limits in scripts/first-load-budgets.txt.
-cire/invites   worker  261000   # measured 260969
+# cire/invites is then raised for the Atelier frame and the designs-to-frames rename (englishstreetventures/osn#2974,
+# 2026-12-22): the third frame pack (src/frames/atelier/, including its inlined critical.css) and LoginSection's
+# framed layout join the Worker, +13211 B on main's 260969 (measured 274180 B on this machine). Rounded up to the
+# next 100 B, as above.
+cire/invites   worker  274200   # measured 274180
 # cire/host is set for the phone menu's shared bottom sheet (englishstreetventures/osn#2584), a lazy
 # chunk only a phone fetches, on top of the invite builder's two preview waves (englishstreetventures/osn#2415),
 # lazy chunks fetched only when the narrow preview opens. Measured 429585 in a build that could not fetch
@@ -248,7 +252,20 @@ cire/invites   worker  261000   # measured 260969
 # 2026-12-22): the printed page, its print rules, the run sheet's kind of CSV button and the two buttons above the
 # day. It adds no dependency. Measured on the branch with main at 8c158cfbc, and again with main at c9feaecbb, where
 # it is 3233 B over the branch below. The threshold is the measured total.
-cire/host      static  666329   # measured 666329
+# cire/host is then raised by 485 B for the Atelier frame and the designs-to-frames rename
+# (englishstreetventures/osn#2974, 2026-12-22): FramePicker's Atelier SVG thumbnail, frame-layout's arch/framed
+# entries, and the miniature arch hero and double-bordered welcome preview in previews.tsx. Measured 666814 B on
+# this machine; the threshold is the measured total.
+# cire/host is then raised by 1518 B for the mark and the count on guests invited to no event
+# (englishstreetventures/osn#3021, 2026-12-23): the line under a guest's row, the count in the bar and above the
+# list, and the jump to the next. It adds no dependency. The threshold is the measured total.
+# cire/host is then raised by 803 B for quotes in the wedding's own currency (englishstreetventures/osn#1269,
+# 2026-12-23): the settings check before a quoted vendor is added, the notices for a currency or a list that did not
+# load, and the empty lists' shared component. It adds no dependency. The threshold is the measured total.
+# cire/host is then raised by 859 B for a gift's name offered from its link (englishstreetventures/osn#3023,
+# 2026-12-23): the name field that shows the linked page's title, and the record of links it shares with the picture
+# field. It adds no dependency. The threshold is the measured total.
+cire/host      static  669994   # measured 669994
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
@@ -289,7 +306,10 @@ cire/host      static  666329   # measured 666329
 # Availability view with UI SDK's calendar and @shared/ui's Fieldset, in a lazy chunk of its own, and in the dashboard
 # the organisation's shared calendar read, the words a save answers with, and the Listing view's prompt. The threshold
 # is the measured total.
-cire/vendor    static  218177   # measured 218177
+# cire/vendor is then raised by 645 B for quotes in the wedding's own currency (englishstreetventures/osn#1269,
+# 2026-12-23): the money module that reads and prints a currency's own decimals, the answer to a changed currency,
+# and the note for a member who cannot reply. It adds no dependency. The threshold is the measured total.
+cire/vendor    static  218822   # measured 218822
 # cire/landing is raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
 # (@solidjs/signals, @solidjs/web, solid-js), +23492 B on main's 48227. No headroom: the threshold is the
 # measured total.
@@ -312,7 +332,10 @@ cire/vendor    static  218177   # measured 218177
 # cire/landing is then raised for the brand's marks in the nav (englishstreetventures/osn#2938, 2026-12-22), which
 # add 78 B of styles; the drawings are in the HTML, which this guard does not measure. Its base, main at 80a92ef66,
 # measured 74938 B, as above, and the branch 75016 B. The threshold is the measured total.
-cire/landing   static  75016    # measured 75016
+# cire/landing is then raised by 16 B for the Atelier frame and the designs-to-frames rename
+# (englishstreetventures/osn#2974, 2026-12-22): Journey.astro's three-column frame preview with the Atelier arch
+# card and plans.ts's updated copy (measured 75032 B on this machine). The threshold is the measured total.
+cire/landing   static  75032    # measured 75032
 # musubi/landing and pulse/landing are raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-10): Solid 2's
 # client runtime (@solidjs/signals, @solidjs/web, solid-js) and the Astro Solid renderer's island props store,
 # +19938 B and +21391 B on the Task 1 tree's 15387 and 17057. No headroom: the threshold is the measured total.

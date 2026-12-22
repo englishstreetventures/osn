@@ -1,6 +1,6 @@
 /** Distinct formatter shapes the organiser asks for. */
 interface MoneyFormatOptions {
-  /** Drop the cents (the thread's compact quote line). Default: keep them. */
+  /** Drop the cents (the Overview's payment rows). Default: keep them. */
   wholeUnits?: boolean;
 }
 

@@ -1,5 +1,6 @@
 import { inspect } from "node:util";
 
+import { Temporal } from "@shared/temporal";
 import { Effect, Logger, References } from "effect";
 import { describe, expect, it } from "vitest";
 
@@ -253,6 +254,14 @@ describe("purchase refusals", () => {
 });
 
 describe("purchase", () => {
+  it("stores the whole second it sent Stripe as the page's end", async () => {
+    const h = await sellingHarness();
+    h.advance(789);
+    await run(h.cire.purchase(buy()));
+    const row = (await find(h))!;
+    expect(String(row.expiresAt.epochMilliseconds / 1000)).toBe(creates(h)[0]!.form.expires_at);
+  });
+
   it("opens a card-only payment page with exactly the purchase's parameters and key", async () => {
     const h = await sellingHarness();
     const counted = await counterDelta(BILLING_METRICS.purchaseStarted, { outcome: "created" });
@@ -287,12 +296,12 @@ describe("purchase", () => {
       sessionId: row.providerSessionId,
       url: `https://checkout.stripe.test/${row.providerSessionId}`,
       reused: false,
-      expiresAt: new Date(expiresAt * 1000),
+      expiresAt: Temporal.Instant.fromEpochMilliseconds(expiresAt * 1000),
     });
     expect([row.status, row.expiresAt, row.nextCheckAt, row.priceId, row.automaticTax]).toEqual([
       "open",
-      new Date(expiresAt * 1000),
-      new Date(expiresAt * 1000),
+      Temporal.Instant.fromEpochMilliseconds(expiresAt * 1000),
+      Temporal.Instant.fromEpochMilliseconds(expiresAt * 1000),
       "price_gold",
       true,
     ]);
@@ -547,12 +556,27 @@ describe("purchase", () => {
     expect(creates(h)).toHaveLength(0);
   });
 
+  it("opens a page for a purchase with none and exactly 31 minutes left, and closes it a millisecond later", async () => {
+    for (const [late, outcome] of [
+      [0, "Success"],
+      [1, "ReferenceUsed"],
+    ] as const) {
+      const h = await sellingHarness();
+      failFirstCreate(h);
+      await flip(h.cire.purchase(buy()));
+      const row = (await find(h))!;
+      h.setNow(row.expiresAt.add({ milliseconds: late - 31 * 60_000 }));
+      const result = await run(Effect.result(h.cire.purchase(buy())));
+      expect(result._tag === "Success" ? result._tag : result.failure._tag).toBe(outcome);
+    }
+  });
+
   it("closes a purchase with no page and under 31 minutes left, with no call", async () => {
     const h = await sellingHarness();
     failFirstCreate(h);
     await flip(h.cire.purchase(buy()));
     const row = (await find(h))!;
-    h.setNow(new Date(row.expiresAt.getTime() - 30 * 60_000));
+    h.setNow(row.expiresAt.subtract({ milliseconds: 30 * 60_000 }));
     const calls = h.stripe.calls.length;
     const error = await flip(h.cire.purchase(buy()));
     expect(error._tag).toBe("ReferenceUsed");
@@ -817,7 +841,7 @@ describe("purchaseStatus", () => {
   it("answers open one millisecond before the page closes", async () => {
     const h = await sellingHarness();
     const started = await run(h.cire.purchase(buy()));
-    h.setNow(new Date(started.expiresAt.getTime() - 1));
+    h.setNow(started.expiresAt.subtract({ milliseconds: 1 }));
     const view = await run(h.cire.purchaseStatus({ reference: "upg_1" }));
     expect(view.status).toBe("open");
   });
@@ -932,7 +956,7 @@ describe("refundPurchase", () => {
     const row = (await find(h))!;
     expect([row.status, row.nextCheckAt, row.refundAttempts, h.changes]).toEqual([
       "refunding",
-      new Date(h.now().getTime() + HOUR),
+      h.now().add({ milliseconds: HOUR }),
       1,
       [],
     ]);
@@ -994,7 +1018,7 @@ describe("acknowledgePurchase", () => {
   const resendable = (h: Harness) =>
     run(
       h.purchases.claimPurchasesToResend({
-        now: new Date(h.now().getTime() + 24 * HOUR),
+        now: h.now().add({ milliseconds: 24 * HOUR }),
         limit: 10,
         earlyWindowMs: 2 * HOUR,
         earlyGapMs: HOUR / 4,

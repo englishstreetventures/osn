@@ -21,7 +21,7 @@
         "$TURBO_ROOT$/cire/dietary/src/**",
         "$TURBO_ROOT$/cire/envelope/src/**",
         "$TURBO_ROOT$/cire/guest-email/src/**",
-        "$TURBO_ROOT$/cire/invite-designs/src/**",
+        "$TURBO_ROOT$/cire/invite-frames/src/**",
         "$TURBO_ROOT$/cire/theme/src/**",
         "$TURBO_ROOT$/cire/db/migrations/**",
         "$TURBO_ROOT$/cire/db/migrations-archive/**",
@@ -54,7 +54,7 @@
         "$TURBO_ROOT$/cire/dietary/src/**",
         "$TURBO_ROOT$/cire/envelope/src/**",
         "$TURBO_ROOT$/cire/guest-email/src/**",
-        "$TURBO_ROOT$/cire/invite-designs/src/**",
+        "$TURBO_ROOT$/cire/invite-frames/src/**",
         "$TURBO_ROOT$/cire/theme/src/**",
         "$TURBO_ROOT$/patches/**",
         "$TURBO_ROOT$/bun.lock"

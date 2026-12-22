@@ -1,5 +1,44 @@
 # @cire/vendor
 
+## 0.7.1
+
+### Patch Changes
+
+- Updated dependencies [6a0b785]
+  - @shared/ui@0.31.3
+  - @cire/ui@0.11.4
+
+## 0.7.0
+
+### Minor Changes
+
+- 7722c87: Cire host and vendor portals: the new brand's colours. Dark mode takes the brand sheet's near-black green and its gold. Light mode takes its ivory, with near-black green ink, and gold replaces the greens that acted as accents: attending chairs, picked households, pressed buttons, holder ticks, the run sheet's own-row bar and the focus ring.
+
+### Patch Changes
+
+- Updated dependencies [7722c87]
+  - @cire/ui@0.11.3
+  - @shared/ui@0.31.2
+
+## 0.6.5
+
+### Patch Changes
+
+- 3d7f92b: Vendor quotes are read and shown in the wedding currency's own minor unit in the organiser and vendor portals: a quote of 50,000 yen is stored as 50,000, not 5,000,000. A vendor's quote names its currency, and cire-api refuses one the couple has since changed. Neither portal takes or prints a quote until it knows the currency. The hosts' and vendors' privacy notices say the vendor sees the wedding's currency.
+
+## 0.6.4
+
+### Patch Changes
+
+- 0f4c2f2: Make StepUpDialog's pairing-code sessionStorage assertion check parsed values rather than raw JSON substrings (which collided with matching digits in `expiresAt`), and give VendorApp's cold-import `beforeAll` hook a 30s timeout on busy CI runners.
+
+## 0.6.3
+
+### Patch Changes
+
+- Updated dependencies [4795c74]
+  - @cire/theme@0.3.15
+
 ## 0.6.2
 
 ### Patch Changes

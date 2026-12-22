@@ -8,11 +8,11 @@
 //
 // The `?code=<host code>` auto-claim deep-link rides alongside `slug`:
 // LoginSection reads it client-side and strips only `code` from the address bar.
-import { isDesignId } from '@cire/invite-designs'
+import { isFrameId } from '@cire/invite-frames'
 
 import NotFoundDocument from '../../components/NotFoundDocument.astro'
-import { registry } from '../../designs/registry'
-import { resolveDesignId } from '../../designs/resolve'
+import { registry } from '../../frames/registry'
+import { resolveFrameId } from '../../frames/resolve'
 import { API_URL, fetchInviteForQueryRoute } from '../../lib/invite'
 
 const slug = Astro.url.searchParams.get('slug')
@@ -29,11 +29,11 @@ if (result.kind === 'not-found') {
 
 const siteUrl = import.meta.env.PUBLIC_SITE_URL
 
-// `?design=<id>` is the organiser's preview override, as on `[slug].astro`.
-const designOverride = Astro.url.searchParams.get('design')
+// `?frame=<id>` is the organiser's preview override, as on `[slug].astro`.
+const frameOverride = Astro.url.searchParams.get('frame')
 const invite = result.kind === 'ok' ? result.invite : null
-const designId = isDesignId(designOverride) ? designOverride : resolveDesignId(invite?.designId)
-const { Document } = registry[designId]
+const frameId = isFrameId(frameOverride) ? frameOverride : resolveFrameId(invite?.frameId)
+const { Document } = registry[frameId]
 ---
 {result.kind === 'not-found' ? (
   <NotFoundDocument />

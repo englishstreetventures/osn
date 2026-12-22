@@ -27,8 +27,6 @@ const membership: OsnOrgMembershipResolver = async (orgId, profileId) => {
   return null;
 };
 
-const at = (iso: string) => new Date(iso);
-
 const statusAnswer: BillingBinding["status"] = async (ref) => ({
   ok: true,
   customerRef: ref,
@@ -40,14 +38,14 @@ const statusAnswer: BillingBinding["status"] = async (ref) => ({
       status: "active",
       interval: "month",
       currency: "AUD",
-      currentPeriod: { start: at("2026-12-01T00:00:00Z"), end: at("2027-01-01T00:00:00Z") },
+      currentPeriod: { start: "2026-12-01T00:00:00.000Z", end: "2027-01-01T00:00:00.000Z" },
       trialEnd: null,
       cancelAtPeriodEnd: false,
       pastDueSince: null,
       paidPeriod: {
         id: "sub_secret_1:1764547200",
-        start: at("2026-12-01T00:00:00Z"),
-        end: at("2027-01-01T00:00:00Z"),
+        start: "2026-12-01T00:00:00.000Z",
+        end: "2027-01-01T00:00:00.000Z",
       },
       currentPeriodPaid: true,
     },
@@ -60,7 +58,7 @@ const statusAnswer: BillingBinding["status"] = async (ref) => ({
       allowed: true,
       reason: "subscription",
       status: "active",
-      until: at("2027-01-01T00:00:00Z"),
+      until: "2027-01-01T00:00:00.000Z",
     },
   },
 });
@@ -394,8 +392,8 @@ describe("GET /api/vendor/orgs/:orgId/billing", () => {
   });
 
   it("answers exactly the read the vendor portal's fixture holds", async () => {
-    const trialStart = at("2026-12-01T00:00:00Z");
-    const trialEnd = at("2026-12-15T00:00:00Z");
+    const trialStart = "2026-12-01T00:00:00.000Z";
+    const trialEnd = "2026-12-15T00:00:00.000Z";
     const { binding } = answering({
       status: async (ref) => ({
         ok: true,
@@ -422,7 +420,7 @@ describe("GET /api/vendor/orgs/:orgId/billing", () => {
             allowed: true,
             reason: "trial",
             status: "trialing",
-            until: at("2026-12-17T00:00:00Z"),
+            until: "2026-12-17T00:00:00.000Z",
           },
         },
       }),

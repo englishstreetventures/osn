@@ -1,4 +1,4 @@
-import { contrastRatio, WCAG_UI_MIN } from "@cire/theme";
+import { contrastRatio, WCAG_TEXT_MIN, WCAG_UI_MIN } from "@cire/theme";
 import { Modal } from "@shared/ui/ui/modal";
 import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -89,6 +89,18 @@ describe("DatePicker, a day cell with keyboard focus", () => {
       });
       expect(getComputedStyle(paged).opacity).toBe("1");
       await page.screenshot({ path: `${SHOTS}/day-focus-paged-${scheme}.png`, element: popover });
+    });
+  }
+
+  for (const scheme of ["light", "dark"] as const) {
+    it(`writes the chosen day at 4.5:1 on its gold in the ${scheme} theme`, async () => {
+      await commands.emulateMedia({ colorScheme: scheme });
+      await openOnTheTwentieth();
+      const day = screen.getByRole("gridcell", { name: /\b20 March 2027/ });
+      const ground = backdrop(day);
+      expect(
+        contrastRatio(over(getComputedStyle(day).color, ground), ground)!,
+      ).toBeGreaterThanOrEqual(WCAG_TEXT_MIN);
     });
   }
 

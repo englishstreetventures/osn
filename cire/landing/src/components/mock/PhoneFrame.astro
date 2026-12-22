@@ -9,9 +9,11 @@
 //
 // Width comes from the parent through `--phone-w`: under Astro's attribute
 // scoping a parent's class cannot style this root, so a parent positions a
-// wrapper of its own and sets the width there. The screen is a size
-// container, so what is slotted in sizes its type in `cqi` and scales with the
-// phone at every breakpoint.
+// wrapper of its own and sets the width there. `--screen-u` is a hundredth of
+// the screen's width: the phone, less its padding and two 1px borders. What is
+// slotted in sizes itself in it and scales with the phone at every breakpoint.
+// The screen takes its own width from the unit too, since a border is wider
+// than 1px when the page is zoomed out.
 interface Props {
   variant?: 'screen' | 'placeholder'
 }
@@ -41,7 +43,9 @@ const { variant = 'screen' } = Astro.props
     flex-shrink: 0;
   }
 
+  /* WARNING: never a size container: Chrome with JavaScript off can leave a container's contents undrawn (englishstreetventures/osn#2997). */
   .phone--screen {
+    --screen-u: calc((var(--phone-w, 14rem) * 0.93 - 2px) / 100);
     padding: calc(var(--phone-w, 14rem) * 0.035);
     background: linear-gradient(160deg, var(--color-surface-raised), var(--color-surface));
     border: 1px solid var(--color-border-strong);
@@ -52,9 +56,10 @@ const { variant = 'screen' } = Astro.props
 
   .phone__screen {
     position: relative;
+    width: calc(100 * var(--screen-u));
     height: 100%;
+    margin-inline: calc(50% - 50 * var(--screen-u));
     overflow: clip;
-    container-type: inline-size;
     border-radius: calc(var(--phone-w, 14rem) * 0.12);
     background:
       radial-gradient(120% 60% at 50% 0%, color-mix(in oklch, var(--color-gold) 10%, transparent), transparent 70%),
@@ -65,10 +70,10 @@ const { variant = 'screen' } = Astro.props
   .phone__screen::before {
     content: '';
     position: absolute;
-    top: 3.2cqi;
+    top: calc(3.2 * var(--screen-u));
     left: 50%;
-    width: 26cqi;
-    height: 6cqi;
+    width: calc(26 * var(--screen-u));
+    height: calc(6 * var(--screen-u));
     translate: -50% 0;
     border-radius: var(--ui-radius-pill);
     background: var(--color-surface);

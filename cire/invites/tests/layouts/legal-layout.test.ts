@@ -27,8 +27,9 @@ describe("GuestFooter.astro", () => {
 });
 
 describe.each([
-  "designs/classic/Document.astro",
-  "designs/gala/Document.astro",
+  "frames/classic/Document.astro",
+  "frames/gala/Document.astro",
+  "frames/atelier/Document.astro",
   "components/gift-registry/GiftRegistryDocument.astro",
   "components/NotFoundDocument.astro",
 ])("%s", (path) => {

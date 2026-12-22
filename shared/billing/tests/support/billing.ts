@@ -1,3 +1,4 @@
+import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 
 import {
@@ -92,10 +93,10 @@ export const badge = defineProduct({
 });
 
 export const PRODUCTS = [gold, crimson, badge] as const;
-export const T0 = new Date("2030-06-01T00:00:00.000Z");
+export const T0 = Temporal.Instant.from("2030-06-01T00:00:00.000Z");
 export const HOUR = 3_600_000;
 export const DAY = 24 * HOUR;
-export const unix = (date: Date) => Math.floor(date.getTime() / 1000);
+export const unix = (at: Temporal.Instant) => Math.floor(at.epochMilliseconds / 1000);
 
 /** The one-time prices `syncPlans` would create for {@link PRODUCTS}. */
 export const PRODUCT_PRICES = {
@@ -195,11 +196,11 @@ export async function createHarness(options: HarnessOptions = {}) {
     schema,
     decisions,
     now: () => clock,
-    setNow: (date: Date) => {
-      clock = date;
+    setNow: (at: Temporal.Instant) => {
+      clock = at;
     },
     advance: (ms: number) => {
-      clock = new Date(clock.getTime() + ms);
+      clock = clock.add({ milliseconds: ms });
     },
   };
 }

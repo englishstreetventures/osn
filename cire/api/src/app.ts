@@ -1,4 +1,4 @@
-import type { DesignMeta } from "@cire/invite-designs";
+import type { FrameMeta } from "@cire/invite-frames";
 import { cors } from "@elysia/cors";
 import { arcKidMacSecret } from "@shared/crypto/arc-kid";
 import type { DeletionRecordStore } from "@shared/db-utils/deletion-records";
@@ -265,8 +265,8 @@ export interface AppOptions {
   realtimeFallbackLimiter?: RateLimiterBackend;
   /** Override the invite-builder write rate limiter (useful for testing). */
   inviteLimiter?: RateLimiterBackend;
-  /** Test seam: override the invite design catalog (e.g. to add a premium fixture). */
-  inviteDesigns?: readonly DesignMeta[];
+  /** Test seam: override the invite frame catalog (e.g. to add a premium fixture). */
+  inviteFrames?: readonly FrameMeta[];
   /** Override the host preview-code rate limiter (useful for testing). */
   previewLimiter?: RateLimiterBackend;
   /** Override the wedding-create rate limiter (useful for testing). */
@@ -705,7 +705,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     giftExportLimiter = defaultGiftExportLimiter,
     archiveLimiter = defaultArchiveLimiter,
     inviteLimiter = defaultInviteLimiter,
-    inviteDesigns,
+    inviteFrames,
     previewLimiter = defaultPreviewLimiter,
     weddingCreateLimiter = defaultWeddingCreateLimiter,
     remintLimiter = defaultRemintLimiter,
@@ -1177,7 +1177,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
       }),
     )
     .use(createInvitePublicRoutes(db, assets, images, secureCookies))
-    .use(createInviteOrganiserRoutes(db, assets, osnAuthOptions, inviteLimiter, inviteDesigns))
+    .use(createInviteOrganiserRoutes(db, assets, osnAuthOptions, inviteLimiter, inviteFrames))
     .use(createInviteFaqRoutes(db, osnAuthOptions, inviteLimiter))
     .use(createAccountLinkRoutes(db, accountLinkLimiter, accountLinking, secureCookies))
     .use(

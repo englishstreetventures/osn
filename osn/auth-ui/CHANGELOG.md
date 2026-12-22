@@ -1,5 +1,25 @@
 # @osn/ui
 
+## 7.8.20
+
+### Patch Changes
+
+- Updated dependencies [6a0b785]
+  - @shared/ui@0.31.3
+
+## 7.8.19
+
+### Patch Changes
+
+- Updated dependencies [7722c87]
+  - @shared/ui@0.31.2
+
+## 7.8.18
+
+### Patch Changes
+
+- 0f4c2f2: Make StepUpDialog's pairing-code sessionStorage assertion check parsed values rather than raw JSON substrings (which collided with matching digits in `expiresAt`), and give VendorApp's cold-import `beforeAll` hook a 30s timeout on busy CI runners.
+
 ## 7.8.17
 
 ### Patch Changes

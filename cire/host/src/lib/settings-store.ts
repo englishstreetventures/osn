@@ -18,18 +18,20 @@ export interface WeddingSettings {
 
 const cache = createWeddingCache<WeddingSettings>({ maxAgeMs: CACHE_MAX_AGE_MS });
 
+const settingsFetcher = (weddingId: string, authFetch: AuthFetch) => async () =>
+  (await readWeddingJson<{ wedding: WeddingSettings }>(authFetch, weddingId, "/settings")).wedding;
+
 export const settingsAccessor = (weddingId: string) => cache.accessor(weddingId);
 export const ensureSettingsLoaded = (weddingId: string, fetcher: () => Promise<WeddingSettings>) =>
   cache.ensureLoaded(weddingId, fetcher);
 /** The wedding's profile, read once and shared, as {@link ensureSettingsLoaded}
  *  with the one fetcher the rail and the Overview use. */
 export const ensureSettings = (weddingId: string, authFetch: AuthFetch) =>
-  ensureSettingsLoaded(
-    weddingId,
-    async () =>
-      (await readWeddingJson<{ wedding: WeddingSettings }>(authFetch, weddingId, "/settings"))
-        .wedding,
-  );
+  ensureSettingsLoaded(weddingId, settingsFetcher(weddingId, authFetch));
+/** Read a held profile again once it is a minute old, for a reader a co-host's
+ *  change would mislead. A failed read keeps the held one and rejects. */
+export const refreshSettings = (weddingId: string, authFetch: AuthFetch) =>
+  cache.refresh(weddingId, settingsFetcher(weddingId, authFetch), CACHE_MAX_AGE_MS);
 /** Settings › Profile opened: the next load reads, whatever the cache holds. */
 export const invalidateSettings = (weddingId: string) => cache.invalidate(weddingId);
 /** The profile the save answered with: the newest there is. */

@@ -81,13 +81,15 @@ describe("Notice and Note contrast on cire's grounds", () => {
     }
   }
 
-  it("still finds the gold note under the floor on the receded ground, which is why none is set there", () => {
+  it("holds the gold note at 4.5:1 on the receded ground in light", () => {
     document.documentElement.dataset.theme = "light";
     const { container } = render(() => (
       <div class="bg-bg-deep">
         <Note>Words</Note>
       </div>
     ));
-    expect(ratioOf(container.firstElementChild!.firstElementChild!)).toBeLessThan(WCAG_TEXT_MIN);
+    expect(ratioOf(container.firstElementChild!.firstElementChild!)).toBeGreaterThanOrEqual(
+      WCAG_TEXT_MIN,
+    );
   });
 });

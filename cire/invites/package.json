@@ -1,6 +1,6 @@
 {
   "name": "@cire/invites",
-  "version": "0.41.1",
+  "version": "0.42.2",
   "private": true,
   "license": "UNLICENSED",
   "author": "English Street Ventures Pty Ltd",
@@ -27,7 +27,7 @@
     "@cire/dietary": "workspace:*",
     "@cire/envelope": "workspace:*",
     "@cire/guest-email": "workspace:*",
-    "@cire/invite-designs": "workspace:*",
+    "@cire/invite-frames": "workspace:*",
     "@cire/theme": "workspace:*",
     "@cire/ui": "workspace:*",
     "@cloudflare/vite-plugin": "1.70.1",

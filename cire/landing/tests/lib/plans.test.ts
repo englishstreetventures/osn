@@ -43,16 +43,16 @@ describe("the published plans", () => {
     expect(PLANS.map((plan) => plan.id)).toEqual(readTiers(TIERS_SOURCE));
   });
 
-  it("list premium designs among what Crimson adds whenever one exists", () => {
+  it("list premium frames among what Crimson adds whenever one exists", () => {
     const catalogue = readFileSync(
-      join(import.meta.dirname, "../../../invite-designs/src/index.ts"),
+      join(import.meta.dirname, "../../../invite-frames/src/index.ts"),
       "utf8",
     );
     const tiers = [...catalogue.matchAll(/tier: "(free|premium)"/g)].map((m) => m[1]);
-    if (tiers.length === 0) throw new Error("invite-designs no longer lists `tier:` per design");
+    if (tiers.length === 0) throw new Error("invite-frames no longer lists `tier:` per frame");
     const crimson = PLANS.find((plan) => plan.id === "crimson");
-    const mentionsDesigns = crimson?.inclusions.some((line) => /design/i.test(line)) ?? false;
-    expect(mentionsDesigns).toBe(tiers.includes("premium"));
+    const mentionsFrames = crimson?.inclusions.some((line) => /frame/i.test(line)) ?? false;
+    expect(mentionsFrames).toBe(tiers.includes("premium"));
   });
 
   it("list the envelope among what Crimson adds", () => {

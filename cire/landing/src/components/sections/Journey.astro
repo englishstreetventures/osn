@@ -132,15 +132,19 @@ const STEPS: readonly Step[] = [
                         <span>Sample wedding</span>
                       </div>
                       <div class="board__body">
-                        <p class="board__label">Design</p>
-                        <div class="designs">
-                          <span class="design is-on">
-                            <span class="design__card">A&amp;S</span>
+                        <p class="board__label">Frame</p>
+                        <div class="frames">
+                          <span class="frame is-on">
+                            <span class="frame__card">A&amp;S</span>
                             Classic
                           </span>
-                          <span class="design design--gala">
-                            <span class="design__card">A&amp;S</span>
+                          <span class="frame frame--gala">
+                            <span class="frame__card">A&amp;S</span>
                             Gala
+                          </span>
+                          <span class="frame frame--atelier">
+                            <span class="frame__card">A&amp;S</span>
+                            Atelier
                           </span>
                         </div>
                         <p class="board__label">Colours</p>
@@ -623,29 +627,29 @@ const STEPS: readonly Step[] = [
     gap: 0.5rem;
   }
 
-  .designs {
+  .frames {
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 0.75rem;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.6rem;
   }
 
-  .design {
+  .frame {
     display: flex;
     flex-direction: column;
     gap: 0.5rem;
-    padding: 0.6rem;
+    padding: 0.55rem;
     border: 1px solid var(--color-border);
     border-radius: var(--ui-radius-sm);
     color: var(--color-text-muted);
     font-size: 0.72rem;
   }
 
-  .design.is-on {
+  .frame.is-on {
     border-color: var(--color-gold);
     color: var(--color-gold);
   }
 
-  .design__card {
+  .frame__card {
     display: grid;
     place-items: center;
     aspect-ratio: 3 / 2;
@@ -653,13 +657,19 @@ const STEPS: readonly Step[] = [
     background: var(--color-bg);
     color: var(--color-text);
     font-family: var(--font-display);
-    font-size: 1.15rem;
+    font-size: 1.05rem;
     font-style: italic;
   }
 
-  .design--gala .design__card {
+  .frame--gala .frame__card {
     background: linear-gradient(160deg, var(--color-surface-raised), var(--color-bg));
     box-shadow: inset 0 0 0 3px var(--color-bg), inset 0 0 0 4px var(--color-gold-dim);
+  }
+
+  .frame--atelier .frame__card {
+    border: 1px solid var(--color-gold-dim);
+    border-radius: 999px 999px var(--ui-radius-hair) var(--ui-radius-hair);
+    background: var(--color-bg);
   }
 
   .swatches {

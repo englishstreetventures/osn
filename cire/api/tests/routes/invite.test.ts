@@ -9,8 +9,8 @@ import {
 } from "@cire/db";
 import { events as eventsData } from "@cire/db/seed";
 import { ENVELOPES } from "@cire/envelope";
-import { DESIGNS } from "@cire/invite-designs";
-import type { DesignMeta } from "@cire/invite-designs";
+import { FRAMES } from "@cire/invite-frames";
+import type { FrameMeta } from "@cire/invite-frames";
 import { createRateLimiter } from "@shared/rate-limit";
 import type { RateLimiterBackend } from "@shared/rate-limit";
 
@@ -49,7 +49,7 @@ beforeAll(async () => {
 function buildApp(opts?: {
   inviteLimiter?: RateLimiterBackend;
   images?: ImagesBindingLike;
-  inviteDesigns?: readonly DesignMeta[];
+  inviteFrames?: readonly FrameMeta[];
 }) {
   const db = createDb(":memory:");
   seedDb(db);
@@ -61,7 +61,7 @@ function buildApp(opts?: {
     inviteLimiter:
       opts?.inviteLimiter ?? createRateLimiter({ maxRequests: 1000, windowMs: 60_000 }),
     claimLimiter: createRateLimiter({ maxRequests: 1000, windowMs: 60_000 }),
-    inviteDesigns: opts?.inviteDesigns,
+    inviteFrames: opts?.inviteFrames,
   });
   return { db, app, assets };
 }
@@ -2242,13 +2242,13 @@ describe("hero display sliders", () => {
     });
   });
 
-  describe("invite designId", () => {
+  describe("invite frameId", () => {
     it("defaults to classic on the public invite", async () => {
       const { app } = buildApp();
       const res = await appRequest(app, `/api/invite/${SLUG}`);
       expect(res.status).toBe(200);
-      const body = (await res.json()) as { designId: string };
-      expect(body.designId).toBe("classic");
+      const body = (await res.json()) as { frameId: string };
+      expect(body.frameId).toBe("classic");
     });
 
     it("defaults to classic on the organiser GET", async () => {
@@ -2257,25 +2257,27 @@ describe("hero display sliders", () => {
         headers: await authHeaders(BOOTSTRAP_OWNER),
       });
       expect(res.status).toBe(200);
-      const body = (await res.json()) as { designId: string };
-      expect(body.designId).toBe("classic");
+      const body = (await res.json()) as { frameId: string };
+      expect(body.frameId).toBe("classic");
     });
 
-    it("accepts gala from the real catalog and surfaces it on the public invite", async () => {
+    it("accepts gala and atelier from the real catalog and surfaces them on the public invite", async () => {
       const { app } = buildApp();
-      const res = await appRequest(app, `${orgBase}/design`, {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          ...(await authHeaders(BOOTSTRAP_OWNER)),
-        },
-        body: JSON.stringify({ designId: "gala" }),
-      });
-      expect(res.status).toBe(200);
-      expect(((await res.json()) as { designId: string }).designId).toBe("gala");
+      for (const frameId of ["gala", "atelier"] as const) {
+        const res = await appRequest(app, `${orgBase}/frame`, {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            ...(await authHeaders(BOOTSTRAP_OWNER)),
+          },
+          body: JSON.stringify({ frameId }),
+        });
+        expect(res.status).toBe(200);
+        expect(((await res.json()) as { frameId: string }).frameId).toBe(frameId);
 
-      const publicRes = await appRequest(app, `/api/invite/${SLUG}`);
-      expect(((await publicRes.json()) as { designId: string }).designId).toBe("gala");
+        const publicRes = await appRequest(app, `/api/invite/${SLUG}`);
+        expect(((await publicRes.json()) as { frameId: string }).frameId).toBe(frameId);
+      }
     });
   });
 
@@ -2641,28 +2643,28 @@ describe("image crop", () => {
 });
 
 const TEST_CATALOG = [
-  ...DESIGNS,
+  ...FRAMES,
   { id: "test-free", name: "Test Free", tier: "free" },
   { id: "test-premium", name: "Test Premium", tier: "premium" },
-] as const satisfies readonly DesignMeta[];
+] as const satisfies readonly FrameMeta[];
 
-describe("PUT /invite/design (organiser)", () => {
-  const putDesign = (body: unknown) => ({
+describe("PUT /invite/frame (organiser)", () => {
+  const putFrame = (body: unknown) => ({
     method: "PUT" as const,
     headers: { "Content-Type": "application/json" },
     body: typeof body === "string" ? body : JSON.stringify(body),
   });
 
   it("401 without a token", async () => {
-    const { app } = buildApp({ inviteDesigns: TEST_CATALOG });
-    const res = await appRequest(app, `${orgBase}/design`, putDesign({ designId: "classic" }));
+    const { app } = buildApp({ inviteFrames: TEST_CATALOG });
+    const res = await appRequest(app, `${orgBase}/frame`, putFrame({ frameId: "classic" }));
     expect(res.status).toBe(401);
   });
 
   it("403 for a non-member", async () => {
-    const { app } = buildApp({ inviteDesigns: TEST_CATALOG });
-    const res = await appRequest(app, `${orgBase}/design`, {
-      ...putDesign({ designId: "classic" }),
+    const { app } = buildApp({ inviteFrames: TEST_CATALOG });
+    const res = await appRequest(app, `${orgBase}/frame`, {
+      ...putFrame({ frameId: "classic" }),
       headers: {
         "Content-Type": "application/json",
         ...(await authHeaders("usr_someone_else")),
@@ -2672,9 +2674,9 @@ describe("PUT /invite/design (organiser)", () => {
   });
 
   it("400 for a malformed body", async () => {
-    const { app } = buildApp({ inviteDesigns: TEST_CATALOG });
-    const res = await appRequest(app, `${orgBase}/design`, {
-      ...putDesign("{"),
+    const { app } = buildApp({ inviteFrames: TEST_CATALOG });
+    const res = await appRequest(app, `${orgBase}/frame`, {
+      ...putFrame("{"),
       headers: {
         "Content-Type": "application/json",
         ...(await authHeaders(BOOTSTRAP_OWNER)),
@@ -2683,10 +2685,10 @@ describe("PUT /invite/design (organiser)", () => {
     expect(res.status).toBe(400);
   });
 
-  it("422 for an unknown design id", async () => {
-    const { app } = buildApp({ inviteDesigns: TEST_CATALOG });
-    const res = await appRequest(app, `${orgBase}/design`, {
-      ...putDesign({ designId: "not-a-design" }),
+  it("422 for an unknown frame id", async () => {
+    const { app } = buildApp({ inviteFrames: TEST_CATALOG });
+    const res = await appRequest(app, `${orgBase}/frame`, {
+      ...putFrame({ frameId: "not-a-frame" }),
       headers: {
         "Content-Type": "application/json",
         ...(await authHeaders(BOOTSTRAP_OWNER)),
@@ -2695,12 +2697,12 @@ describe("PUT /invite/design (organiser)", () => {
     expect(res.status).toBe(422);
   });
 
-  it("403 for a premium design without the entitlement, on Gold as on Ivory", async () => {
-    const { app, db } = buildApp({ inviteDesigns: TEST_CATALOG });
+  it("403 for a premium frame without the entitlement, on Gold as on Ivory", async () => {
+    const { app, db } = buildApp({ inviteFrames: TEST_CATALOG });
     for (const tier of ["ivory", "gold"] as const) {
       setTier(db, BOOTSTRAP_WEDDING_ID, tier);
-      const res = await appRequest(app, `${orgBase}/design`, {
-        ...putDesign({ designId: "test-premium" }),
+      const res = await appRequest(app, `${orgBase}/frame`, {
+        ...putFrame({ frameId: "test-premium" }),
         headers: {
           "Content-Type": "application/json",
           ...(await authHeaders(BOOTSTRAP_OWNER)),
@@ -2708,34 +2710,34 @@ describe("PUT /invite/design (organiser)", () => {
       });
       expect(res.status, tier).toBe(403);
       const body = (await res.json()) as { error: string };
-      expect(body.error).toBe("premium_design");
+      expect(body.error).toBe("premium_frame");
     }
   });
 
-  it("saves a premium design on Crimson, which includes them, with no entitlement row", async () => {
-    const { app, db } = buildApp({ inviteDesigns: TEST_CATALOG });
+  it("saves a premium frame on Crimson, which includes them, with no entitlement row", async () => {
+    const { app, db } = buildApp({ inviteFrames: TEST_CATALOG });
     setTier(db, BOOTSTRAP_WEDDING_ID, "crimson");
-    const res = await appRequest(app, `${orgBase}/design`, {
-      ...putDesign({ designId: "test-premium" }),
+    const res = await appRequest(app, `${orgBase}/frame`, {
+      ...putFrame({ frameId: "test-premium" }),
       headers: {
         "Content-Type": "application/json",
         ...(await authHeaders(BOOTSTRAP_OWNER)),
       },
     });
     expect(res.status).toBe(200);
-    expect(((await res.json()) as { designId: string }).designId).toBe("test-premium");
+    expect(((await res.json()) as { frameId: string }).frameId).toBe("test-premium");
   });
 
   it("answers a Crimson wedding's premium save from the tier the role gate read", async () => {
-    const { app, db } = buildApp({ inviteDesigns: TEST_CATALOG });
+    const { app, db } = buildApp({ inviteFrames: TEST_CATALOG });
     setTier(db, BOOTSTRAP_WEDDING_ID, "crimson");
     const headers = {
       "Content-Type": "application/json",
       ...(await authHeaders(BOOTSTRAP_OWNER)),
     };
     const statements = recordStatements(db);
-    const res = await appRequest(app, `${orgBase}/design`, {
-      ...putDesign({ designId: "test-premium" }),
+    const res = await appRequest(app, `${orgBase}/frame`, {
+      ...putFrame({ frameId: "test-premium" }),
       headers,
     });
     expect(res.status).toBe(200);
@@ -2747,15 +2749,15 @@ describe("PUT /invite/design (organiser)", () => {
   });
 
   it("probes only the entitlement row below Crimson, not the wedding row again", async () => {
-    const { app, db } = buildApp({ inviteDesigns: TEST_CATALOG });
+    const { app, db } = buildApp({ inviteFrames: TEST_CATALOG });
     setTier(db, BOOTSTRAP_WEDDING_ID, "gold");
     const headers = {
       "Content-Type": "application/json",
       ...(await authHeaders(BOOTSTRAP_OWNER)),
     };
     const statements = recordStatements(db);
-    const res = await appRequest(app, `${orgBase}/design`, {
-      ...putDesign({ designId: "test-premium" }),
+    const res = await appRequest(app, `${orgBase}/frame`, {
+      ...putFrame({ frameId: "test-premium" }),
       headers,
     });
     expect(res.status).toBe(403);
@@ -2764,8 +2766,8 @@ describe("PUT /invite/design (organiser)", () => {
     expect(probes[0]?.sql).not.toContain('from "weddings"');
   });
 
-  it("saves a premium design below Crimson when the wedding holds premium_templates", async () => {
-    const { app, db } = buildApp({ inviteDesigns: TEST_CATALOG });
+  it("saves a premium frame below Crimson when the wedding holds premium_templates", async () => {
+    const { app, db } = buildApp({ inviteFrames: TEST_CATALOG });
     db.insert(weddingEntitlements)
       .values({
         weddingId: BOOTSTRAP_WEDDING_ID,
@@ -2775,37 +2777,37 @@ describe("PUT /invite/design (organiser)", () => {
         grantedBy: "test-harness",
       })
       .run();
-    const res = await appRequest(app, `${orgBase}/design`, {
-      ...putDesign({ designId: "test-premium" }),
+    const res = await appRequest(app, `${orgBase}/frame`, {
+      ...putFrame({ frameId: "test-premium" }),
       headers: {
         "Content-Type": "application/json",
         ...(await authHeaders(BOOTSTRAP_OWNER)),
       },
     });
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { designId: string };
-    expect(body.designId).toBe("test-premium");
+    const body = (await res.json()) as { frameId: string };
+    expect(body.frameId).toBe("test-premium");
   });
 
-  it("persists a free design and surfaces it on both GETs", async () => {
-    const { app } = buildApp({ inviteDesigns: TEST_CATALOG });
-    const res = await appRequest(app, `${orgBase}/design`, {
-      ...putDesign({ designId: "test-free" }),
+  it("persists a free frame and surfaces it on both GETs", async () => {
+    const { app } = buildApp({ inviteFrames: TEST_CATALOG });
+    const res = await appRequest(app, `${orgBase}/frame`, {
+      ...putFrame({ frameId: "test-free" }),
       headers: {
         "Content-Type": "application/json",
         ...(await authHeaders(BOOTSTRAP_OWNER)),
       },
     });
     expect(res.status).toBe(200);
-    expect(((await res.json()) as { designId: string }).designId).toBe("test-free");
+    expect(((await res.json()) as { frameId: string }).frameId).toBe("test-free");
 
     const organiserRes = await appRequest(app, orgBase, {
       headers: await authHeaders(BOOTSTRAP_OWNER),
     });
-    expect(((await organiserRes.json()) as { designId: string }).designId).toBe("test-free");
+    expect(((await organiserRes.json()) as { frameId: string }).frameId).toBe("test-free");
 
     const publicRes = await appRequest(app, `/api/invite/${SLUG}`);
-    expect(((await publicRes.json()) as { designId: string }).designId).toBe("test-free");
+    expect(((await publicRes.json()) as { frameId: string }).frameId).toBe("test-free");
   });
 });
 
@@ -3468,7 +3470,7 @@ describe("invite writes answer from the row they wrote", () => {
     titleBackdropOpacity: 40,
     titleBackdropBlur: 6,
   };
-  const FREE_DESIGN = DESIGNS.find((d) => d.tier === "free")!.id;
+  const FREE_FRAME = FRAMES.find((f) => f.tier === "free")!.id;
 
   const weddingReads = (statements: readonly RecordedStatement[]) =>
     statements.filter((s) => /\bfrom "weddings"/.test(s.sql)).length;
@@ -3559,12 +3561,12 @@ describe("invite writes answer from the row they wrote", () => {
     expect(answer.theme.headingFont).toBe("cormorant");
   });
 
-  it("PUT /design", async () => {
+  it("PUT /frame", async () => {
     const built = buildApp();
-    const answer = (await expectAnswerFromWrite(built, "PUT", `${orgBase}/design`, {
-      designId: FREE_DESIGN,
-    })) as { designId: string };
-    expect(answer.designId).toBe(FREE_DESIGN);
+    const answer = (await expectAnswerFromWrite(built, "PUT", `${orgBase}/frame`, {
+      frameId: FREE_FRAME,
+    })) as { frameId: string };
+    expect(answer.frameId).toBe(FREE_FRAME);
   });
 
   it("PUT /envelope", async () => {

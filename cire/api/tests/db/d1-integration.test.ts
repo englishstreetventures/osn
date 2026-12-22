@@ -6606,6 +6606,72 @@ describe("cire/api over real D1 (Miniflare)", () => {
       throw new Error("walk did not end");
     }
 
+    it("stores a quote only in the currency the wedding still has, in both rows or neither", async () => {
+      const now = new Date();
+      await db.insert(directoryVendors).values({
+        id: "dv_quote",
+        ownerOrgId: "org_quote",
+        name: "Quoting listing",
+        createdAt: now,
+        updatedAt: now,
+      });
+      await enquiry("enq_quote", "dv_quote", "wed_quote", 700);
+      await db.update(weddings).set({ currency: "JPY" }).where(eq(weddings.id, "wed_quote"));
+      await db
+        .update(vendorEnquiries)
+        .set({ zapChatId: "chat_quote" })
+        .where(eq(vendorEnquiries.id, "enq_quote"));
+      const [row] = await db
+        .select()
+        .from(vendorEnquiries)
+        .where(eq(vendorEnquiries.id, "enq_quote"));
+      const said: string[] = [];
+      const quoting = createEnquiryService({
+        zap: {
+          provisionC2bChat: async () => ({ chatId: "chat_quote" }),
+          sendC2bMessage: async (_chat, message) => {
+            said.push(message.body);
+            return { messageId: "msg_quote", createdAt: 0 };
+          },
+          listC2bMessages: async () => ({ messages: [] }),
+        },
+        sendEmail: () => Effect.succeed(true),
+        threadBaseUrl: "https://host.test/enquiries",
+      });
+      const quote = (amountMinor: number, currency: string) =>
+        run(
+          quoting
+            .quote({
+              enquiry: row!,
+              senderProfileId: "usr_test",
+              amountMinor,
+              coupleEmail: null,
+              vendorName: "Quoting listing",
+              currency,
+            })
+            .pipe(
+              Effect.map((dto) => dto.status as string),
+              Effect.catchTag("QuoteCurrencyChanged", (e) => Effect.succeed(e.currency)),
+            ),
+        );
+      const stored = async () => {
+        const [e] = await db
+          .select()
+          .from(vendorEnquiries)
+          .where(eq(vendorEnquiries.id, "enq_quote"));
+        const [v] = await db.select().from(vendors).where(eq(vendors.id, "ven_enq_quote"));
+        return [e!.quotedMinor, e!.status, v!.quotedMinor];
+      };
+
+      expect(await quote(5_000_000, "AUD")).toBe("JPY");
+      expect(await stored()).toEqual([null, "open", null]);
+      expect(said).toEqual([]);
+
+      expect(await quote(50_000, "JPY")).toBe("quoted");
+      expect(await stored()).toEqual([50_000, "quoted", 50_000]);
+      expect(said).toHaveLength(1);
+    });
+
     it(
       "walks six listings' inbox page by page, each enquiry once, across ties in one second",
       async () => {

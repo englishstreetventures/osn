@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { inspect } from "node:util";
 
+import { Temporal } from "@shared/temporal";
 import { eq, sql } from "drizzle-orm";
 import { Effect, Logger } from "effect";
 import { describe, expect, it } from "vitest";
@@ -24,7 +25,7 @@ describe("the purchase claims' query plans", () => {
     const { db, storage } = await createTestStorage();
     const client = (db as unknown as { $client: Database }).$client;
     const recorded = recordStatements(db);
-    const now = new Date("2030-06-01T00:00:00.000Z");
+    const now = Temporal.Instant.from("2030-06-01T00:00:00.000Z");
     await Effect.runPromise(
       storage.purchases!.claimPurchasesToResend({
         now,
@@ -76,8 +77,8 @@ describe("forgetCustomer under a lease lost mid-call", () => {
   it("answers false and leaves every row when the lease is taken as its deletes are built", async () => {
     const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
     const { db, schema, storage } = await createTestStorage();
-    const now = new Date("2030-06-01T00:00:00.000Z");
-    const later = (ms: number) => new Date(now.getTime() + ms);
+    const now = Temporal.Instant.from("2030-06-01T00:00:00.000Z");
+    const later = (ms: number) => now.add({ milliseconds: ms });
     await run(storage.ensureCustomer("org_1", now));
     await run(storage.upsertSubscription(subscriptionWrite(), now));
     await run(storage.acquireAccess({ customerRef: "org_1", now, until: later(60_000) }));
@@ -121,7 +122,7 @@ describe("the reconcile selection's query plan", () => {
       seen.push(text);
       return query(text);
     }) as typeof client.query;
-    const now = new Date("2030-06-01T00:00:00.000Z");
+    const now = Temporal.Instant.from("2030-06-01T00:00:00.000Z");
     await Effect.runPromise(
       storage.listSubscriptionsToReconcile({
         now,
@@ -188,7 +189,7 @@ describe("a failed storage call", () => {
             grantedBy: "ops",
             expiresAt: null,
           },
-          new Date(),
+          Temporal.Now.instant(),
         ),
       ),
     );

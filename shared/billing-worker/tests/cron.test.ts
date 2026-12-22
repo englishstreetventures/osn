@@ -1,4 +1,5 @@
 import { BillingStorageError } from "@shared/billing";
+import { Temporal } from "@shared/temporal";
 import { Data, Effect, Logger, References } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -46,7 +47,7 @@ function recordingBilling(
   return { billing, calls };
 }
 
-const NOW = new Date("2026-12-05T04:00:00.000Z");
+const NOW = Temporal.Instant.from("2026-12-05T04:00:00.000Z");
 
 describe("runCron", () => {
   it("reconciles, then sweeps, then prunes, each with its limit", async () => {
@@ -57,7 +58,7 @@ describe("runCron", () => {
       { step: "sweepAccess", input: { limit: 3 } },
       {
         step: "pruneWebhookEvents",
-        input: { before: new Date("2026-11-05T04:00:00.000Z"), limit: 100 },
+        input: { before: Temporal.Instant.from("2026-11-05T04:00:00.000Z"), limit: 100 },
       },
     ]);
   });
@@ -144,22 +145,22 @@ describe("T6: the tick", () => {
 
 describe("one cron invocation on the Worker's database", () => {
   const DAY_MS = 24 * 60 * 60 * 1000;
-  const seconds = (date: Date) => Math.floor(date.getTime() / 1000);
+  const seconds = (at: Temporal.Instant) => Math.floor(at.epochMilliseconds / 1000);
   const POLL =
     /^select .* from "billing_customers" where "billing_customers"\."customer_ref" = \?/i;
 
   async function filled(options: { readonly busy?: number } = {}) {
     const h = await harness();
-    const now = new Date();
-    const periodStart = new Date(now.getTime() - DAY_MS);
-    const periodEnd = new Date(now.getTime() + 29 * DAY_MS);
+    const now = Temporal.Now.instant();
+    const periodStart = now.subtract({ milliseconds: DAY_MS });
+    const periodEnd = now.add({ milliseconds: 29 * DAY_MS });
     for (let i = 0; i <= CRON_LIMITS.reconcile; i += 1) {
       await h.db.insert(billingCustomers).values({
         id: `bcus_r${i}`,
         customerRef: customerRef(ISSUER, `org_r${i}`),
         providerCustomerId: `cus_r${i}`,
         createdAt: periodStart,
-        accessLockUntil: i < (options.busy ?? 0) ? new Date(now.getTime() + 60_000) : null,
+        accessLockUntil: i < (options.busy ?? 0) ? now.add({ milliseconds: 60_000 }) : null,
       });
       await h.db.insert(billingSubscriptions).values({
         providerSubscriptionId: `sub_r${i}`,
@@ -193,7 +194,7 @@ describe("one cron invocation on the Worker's database", () => {
         id: `bcus_s${i}`,
         customerRef: customerRef(ISSUER, `org_s${i}`),
         createdAt: periodStart,
-        nextAccessBoundaryAt: new Date(now.getTime() - 60_000),
+        nextAccessBoundaryAt: now.subtract({ milliseconds: 60_000 }),
       });
     }
     for (let i = 0; i <= CRON_LIMITS.prune; i += 1) {
@@ -201,13 +202,13 @@ describe("one cron invocation on the Worker's database", () => {
         eventId: `evt_${i}`,
         type: "invoice.paid",
         outcome: "processed",
-        receivedAt: new Date(now.getTime() - 31 * DAY_MS),
+        receivedAt: now.subtract({ milliseconds: 31 * DAY_MS }),
       });
     }
     return { ...h, now };
   }
 
-  async function runOnFakeClock(billing: CronBilling, now: Date) {
+  async function runOnFakeClock(billing: CronBilling, now: Temporal.Instant) {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
     try {
       const run = Effect.runPromise(runCron(billing, now));

@@ -154,7 +154,7 @@ export default {
       invite = await res.json();
     } catch {}
     renders++;
-    const pack = ${parts.packOf ?? '(invite?.designId ?? "classic")'};
+    const pack = ${parts.packOf ?? '(invite?.frameId ?? "classic")'};
     const keyed = ${JSON.stringify(parts.keyed ?? true)};
     const key = keyed === "always" || (keyed && invite?.envelopeId) ? ' data-envelope-key="k"' : "";
     if (url.pathname === "/cire/registry") {

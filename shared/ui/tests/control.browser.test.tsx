@@ -428,10 +428,10 @@ describe("the select's chevron", () => {
     const ramps = [
       {
         theme: "dark",
-        ground: "oklch(16.8% 0.026 148)",
-        secondary: "oklch(94.6% 0.011 90 / 0.58)",
+        ground: "oklch(16.9% 0.025 142)",
+        secondary: "oklch(94.4% 0.014 85 / 0.68)",
       },
-      { theme: "light", ground: "oklch(88.6% 0.011 92)", secondary: "oklch(44% 0.022 340)" },
+      { theme: "light", ground: "oklch(90.2% 0.02 85)", secondary: "oklch(41% 0.03 140)" },
     ];
     render(() => (
       <>
@@ -682,4 +682,37 @@ describe("a search field's clear button", () => {
       expect(contrast(rgb(button.style["background-color"]!), well)).toBeGreaterThanOrEqual(3);
     },
   );
+});
+
+describe("the ground fill in a contrast theme", () => {
+  const fields = [
+    ["Input", () => <Input aria-label="Target" />],
+    [
+      "Select",
+      () => (
+        <Select aria-label="Target">
+          <option>Catering</option>
+        </Select>
+      ),
+    ],
+    ["Textarea", () => <Textarea aria-label="Target" />],
+  ] satisfies [string, () => JSX.Element][];
+
+  it.each(fields)("outlines keyboard focus on %s", async (_, field) => {
+    await emulateMedia({ forcedColors: "active" });
+    render(() => (
+      <div>
+        <button type="button">Before</button>
+        {field()}
+      </div>
+    ));
+    const target = screen.getByLabelText("Target");
+    screen.getByRole("button", { name: "Before" }).focus();
+    await userEvent.keyboard("{Tab}");
+    expect(matchMedia("(forced-colors: active)").matches).toBe(true);
+    expect(document.activeElement).toBe(target);
+    const style = getComputedStyle(target);
+    expect([style.outlineStyle, style.outlineWidth]).toEqual(["solid", "2px"]);
+    expect(style.outlineColor).not.toBe("rgba(0, 0, 0, 0)");
+  });
 });
