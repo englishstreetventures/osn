@@ -20,7 +20,7 @@ import type { RateLimiterBackend } from "@shared/rate-limit";
 import { Temporal } from "@shared/temporal";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { Effect, Layer, Logger } from "effect";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { withBackgroundSink } from "../../src/lib/background";
 import { now as clockNow, toEpochSeconds } from "../../src/lib/clock";
@@ -47,6 +47,10 @@ beforeAll(async () => {
   config = await makeTestAuthConfig();
 });
 
+beforeEach(() => {
+  vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ ok: true }));
+});
+
 afterEach(() => {
   vi.restoreAllMocks();
 });
@@ -61,6 +65,7 @@ const AHEAD_MS = 60_000;
 const HOLD_STATEMENTS = 3;
 const IP = { "x-forwarded-for": "1.2.3.4" };
 const DAY_MS = 86_400_000;
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 const allowAll = (): AccountErasureRateLimiters => {
   const backend = { check: async () => true } as RateLimiterBackend;
@@ -218,16 +223,20 @@ function restore(
     body: Record<string, unknown>,
     authorization: string | null = `Bearer ${SECRET}`,
   ): Promise<Answer> => {
-    const res = await route.handle(
-      new Request("http://localhost/internal/deletion-records/replay", {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          ...(authorization === null ? {} : { authorization }),
-        },
-        body: JSON.stringify(body),
-      }),
+    const handed: Promise<unknown>[] = [];
+    const res = await withBackgroundSink({ waitUntil: (p) => handed.push(p) }, async () =>
+      route.handle(
+        new Request("http://localhost/internal/deletion-records/replay", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            ...(authorization === null ? {} : { authorization }),
+          },
+          body: JSON.stringify(body),
+        }),
+      ),
     );
+    await Promise.all(handed);
     return { status: res.status, body: (await res.json()) as Record<string, unknown> };
   };
   const row = <T>(sql: string, ...params: Array<string | number>) =>
@@ -808,22 +817,14 @@ describe("a profile deletion", () => {
     expect(r.accountRows(w.bystander.profile.accountId)).toBe(bystanderBefore);
   });
 
-  const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
-
   function tellingCire(r: ReturnType<typeof restore>, since: number) {
     const asked: unknown[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (_, init) => {
       asked.push(JSON.parse(String(init?.body)));
       return Response.json({ ok: true });
     });
-    const replay = async (extra?: Record<string, unknown>) => {
-      const handed: Promise<unknown>[] = [];
-      const result = await withBackgroundSink({ waitUntil: (p) => handed.push(p) }, () =>
-        r.replay(since, extra),
-      );
-      await Promise.all(handed);
-      return result.counts.profile_deleted;
-    };
+    const replay = async (extra?: Record<string, unknown>) =>
+      (await r.replay(since, extra)).counts.profile_deleted;
     return { asked, replay };
   }
   const askToDelete = (osnProfileId: string) => ({
