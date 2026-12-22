@@ -116,6 +116,15 @@ test("cire-landing-home", async ({ page, browser, flow }) => {
     await expect(
       page.getByRole("heading", { name: "Invitations worthy of the moment", level: 1 }),
     ).toBeVisible();
+    const brand = page
+      .locator("[data-site-nav]")
+      .getByRole("link", { name: "Cire Weddings", exact: true });
+    flow.check("the nav's brand link goes home", "/", (await brand.getAttribute("href")) ?? "");
+    flow.check(
+      "the nav's brand link draws the monogram and the lettering",
+      2,
+      await brand.locator("svg:visible").count(),
+    );
     flow.check(
       "the page's sections, in order",
       SECTIONS.join(" "),

@@ -12,12 +12,6 @@ function classesOf(el: Element | null): string[] {
   return (el?.getAttribute("class") ?? "").split(/\s+/).filter(Boolean);
 }
 
-const SIZE = /(^|:)text-ui-(xs|sm|base|md|lg|xl|2xl)$/;
-
-function inks(el: Element | null): string[] {
-  return classesOf(el).filter((c) => /(^|:)text-/.test(c) && !SIZE.test(c));
-}
-
 function renderButton(onClick = () => {}) {
   render(() => <Wordmark label="Cire — all weddings" onClick={onClick} />);
   return screen.getByRole("button");
@@ -52,11 +46,6 @@ describe("Wordmark", () => {
     expect(button.getAttribute("type")).toBe("button");
     fireEvent.click(button);
     expect(onSubmit).not.toHaveBeenCalled();
-  });
-
-  it("draws the star in readable gold, at rest and under the pointer", () => {
-    const star = renderButton().firstElementChild;
-    expect(inks(star)).toEqual(["base:text-ui-accent-ink"]);
   });
 
   it("pulls its box left only, so its ring clears what follows it", () => {

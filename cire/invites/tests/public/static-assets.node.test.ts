@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { inflateSync } from "node:zlib";
 
+import smallMonogram from "@cire/ui/brand/monogram-small.svg?raw";
 import { API } from "typescript/sync";
 import { describe, expect, it } from "vitest";
 
@@ -129,11 +130,19 @@ function oklchBgHex(css: string): string {
     .join("")}`;
 }
 
+const drawingIn = (svg: string) => /<svg\b[^>]*>(.*)<\/svg>/s.exec(svg)?.[1]?.trim() ?? "";
+
 describe("public/favicon.svg", () => {
   it("fills the guest site's page background, --color-bg", () => {
     const css = readFileSync(join(appRoot, "src/styles/global.css"), "utf8");
     const svg = readFileSync(join(publicDir, "favicon.svg"), "utf8");
     expect(svgGround(svg)).toBe(oklchBgHex(css));
+  });
+
+  it("draws @cire/ui's small monogram, as `bun run --cwd cire/invites favicon` writes it", () => {
+    const mark = drawingIn(smallMonogram);
+    expect(mark).toContain("<path");
+    expect(readFileSync(join(publicDir, "favicon.svg"), "utf8")).toContain(mark);
   });
 });
 

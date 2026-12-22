@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import smallMonogram from "@cire/ui/brand/monogram-small.svg?raw";
 import { describe, expect, it } from "vitest";
 
 const ROOT = join(import.meta.dirname, "../..");
@@ -33,6 +34,8 @@ function oklchBgHex(css: string): string {
     .join("")}`;
 }
 
+const drawingIn = (svg: string) => /<svg\b[^>]*>(.*)<\/svg>/s.exec(svg)?.[1]?.trim() ?? "";
+
 describe("the page background colour, --color-bg", () => {
   const ground = oklchBgHex(read("src/styles/global.css"));
 
@@ -46,5 +49,13 @@ describe("the page background colour, --color-bg", () => {
       read("src/layouts/BaseLayout.astro"),
     )?.[1];
     expect(content?.toLowerCase()).toBe(ground);
+  });
+});
+
+describe("public/favicon.svg", () => {
+  it("draws @cire/ui's small monogram, as `bun run --cwd cire/invites favicon` writes it", () => {
+    const mark = drawingIn(smallMonogram);
+    expect(mark).toContain("<path");
+    expect(read("public/favicon.svg")).toContain(mark);
   });
 });
