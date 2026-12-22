@@ -859,11 +859,11 @@ describe("PR3: ci.yml runs the scripts and browser tiers once, and the whole tie
     );
   });
 
-  test("each browser leg runs its turbo `test:browser` through test-with-retry.sh, at most two runs of ten minutes, with no `--force`", () => {
+  test("each browser leg runs its turbo `test:browser` through test-with-retry.sh, at most two runs of ten minutes, with no `--force`, streaming each test and the logs of failed tests only", () => {
     throughTheWrapper(
       "browser",
       /\bturbo run test:browser\b(?!.*--dry)/,
-      'bash scripts/test-with-retry.sh 2 600 "Browser tests ($LEG)" bunx --no-install turbo run test:browser $FILTERS --continue --concurrency=1 --cache-dir=.turbo/browser --summarize',
+      'bash scripts/test-with-retry.sh 2 600 "Browser tests ($LEG)" bunx --no-install turbo run test:browser $FILTERS --continue --concurrency=1 --cache-dir=.turbo/browser --summarize --log-order=stream -- --reporter=verbose --silent=passed-only',
     );
   });
 
@@ -1771,6 +1771,23 @@ describe("ci.yml's browser legs run every package with a `test:browser` script, 
       .toSorted();
     expect(withScript.length).toBeGreaterThan(0);
     expect(legs.flatMap(named).toSorted()).toEqual(withScript);
+  });
+
+  test("every package's `test:browser` script runs `vitest run`, which takes the Vitest flags the legs pass through turbo", () => {
+    const readJson = <T>(path: string) => JSON.parse(readFileSync(join(root, path), "utf8")) as T;
+    const scripts = readJson<{ workspaces: string[] }>("package.json")
+      .workspaces.flatMap((pattern) =>
+        Array.from(new Bun.Glob(`${pattern}/package.json`).scanSync({ cwd: root })),
+      )
+      .map((path) => readJson<{ name: string; scripts?: Record<string, string> }>(path))
+      .flatMap((pkg) => {
+        const script = pkg.scripts?.["test:browser"];
+        return script === undefined ? [] : [[pkg.name, script] as const];
+      });
+    expect(scripts.length).toBeGreaterThan(0);
+    for (const [name, script] of scripts) {
+      expect({ [name]: /(^|\s)vitest run(\s|$)/.test(script) }).toEqual({ [name]: true });
+    }
   });
 
   test("each leg's `expect` is the number of packages its filters name", () => {
