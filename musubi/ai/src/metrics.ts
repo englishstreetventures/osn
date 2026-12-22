@@ -32,13 +32,14 @@ const spend = createCounter<{ feature: FeatureName; model: ModelId; paid_by: Pai
   unit: "{micro_usd}",
 });
 
+/** Counts one call, refused or not. */
 export const metricCall = (
   feature: FeatureLabel,
   outcome: "ok" | AiError,
   paidBy: PayerLabel,
 ): void => calls.inc({ feature, outcome, paid_by: paidBy });
 
-/** `charged` is in millionths of a US dollar. */
+/** Counts what one call was charged, in millionths of a US dollar. */
 export const metricSpend = (
   feature: FeatureName,
   model: ModelId,

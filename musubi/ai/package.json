@@ -13,7 +13,10 @@
     "./accounts": "./src/accounts.ts",
     "./contract": "./src/contract.ts",
     "./env": "./src/env.ts",
+    "./features": "./src/features.ts",
     "./ledger": "./src/ledger.ts",
+    "./metrics": "./src/metrics.ts",
+    "./provider": "./src/provider.ts",
     "./run": "./src/run.ts",
     "./runtime": "./src/runtime.ts"
   },

@@ -3,16 +3,21 @@ import { createWorkersRateLimiter } from "@shared/rate-limit";
 import { Effect, Schema } from "effect";
 
 import { answering, decoding, Id, refused, whileOn, withDatabase } from "./answer";
-import type { PaidBy, Product, Refused, RunAnswer, RunInput, SettleInput } from "./contract";
+import {
+  CIRE,
+  type PaidBy,
+  type Refused,
+  type RunAnswer,
+  type RunInput,
+  type SettleInput,
+} from "./contract";
 import type { Env } from "./env";
 import { featureOf, type AnyFeature } from "./features";
 import { hold, settle, type HoldAnswer, type HoldInput } from "./ledger";
 import { metricCall, metricSpend, type FeatureLabel, type PayerLabel } from "./metrics";
 import { costOf, highestCost, type ModelId } from "./price";
-import { ask, bytesOf, requestOf, type Billed, type ProviderAnswer } from "./provider";
+import { ask, bytesOf, requestOf, type Billed, type ProviderRequest } from "./provider";
 import type { StorageFailed } from "./storage";
-
-const CIRE: Product = "cire";
 
 const Run = Schema.Struct({
   callId: Id,
@@ -66,23 +71,32 @@ const chargeFor = (
   return { charged: cost, counted: cost, usage: billed };
 };
 
-const charging = (
+/** A call whose money is held: what to ask, and who pays. */
+export interface HeldCall {
+  readonly feature: AnyFeature;
+  readonly request: ProviderRequest;
+  readonly held: HoldInput;
+  readonly paidBy: PaidBy;
+}
+
+/** Asks the model once for a call already held, and settles it at what the provider bills. */
+export const askHeld = (
   db: Db,
-  feature: AnyFeature,
-  held: HoldInput,
-  paidBy: PaidBy,
-  { outcome, billed }: ProviderAnswer,
-): Effect.Effect<void> =>
+  key: string,
+  { feature, request, held, paidBy }: HeldCall,
+): Effect.Effect<RunAnswer> =>
   Effect.gen(function* () {
-    const charge = chargeFor(held.model, billed, held.cost);
+    const answer = yield* ask(key, feature, request);
+    const { charged, counted, usage } = chargeFor(held.model, answer.billed, held.cost);
     const settled = yield* settle(db, {
       product: held.product,
       callId: held.callId,
       attempt: held.attempt,
-      outcome,
-      ...charge,
+      outcome: answer.outcome,
+      charged,
+      counted,
+      usage,
     });
-    const { charged } = charge;
     if (settled.ok && charged > 0) metricSpend(feature.name, feature.model, paidBy, charged);
     if (charged > held.cost) {
       yield* Effect.logError("musubi_ai: a call cost more than its hold").pipe(
@@ -94,6 +108,9 @@ const charging = (
         }),
       );
     }
+    return answer.outcome === "ok"
+      ? { ok: true, output: answer.output, paidBy }
+      : refused(answer.outcome);
   });
 
 const calling = (
@@ -126,11 +143,7 @@ const calling = (
     const payer = yield* holding(db, held);
     if (!payer.ok) return payer;
     labels.paidBy = payer.paidBy;
-    const answer = yield* ask(key, feature, request);
-    yield* charging(db, feature, held, payer.paidBy, answer);
-    return answer.outcome === "ok"
-      ? { ok: true, output: answer.output, paidBy: payer.paidBy }
-      : refused(answer.outcome);
+    return yield* askHeld(db, key, { feature, request, held, paidBy: payer.paidBy });
   });
 
 /**

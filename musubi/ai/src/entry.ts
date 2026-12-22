@@ -6,6 +6,7 @@ import { Effect } from "effect";
 import * as accounts from "./accounts";
 import { answering, withDatabase } from "./answer";
 import {
+  CIRE,
   UNAVAILABLE,
   type AiAccountCalls,
   type ApproveInput,
@@ -15,7 +16,6 @@ import {
   type ForgetGroupInput,
   type ForgetProfileInput,
   type LendInput,
-  type Product,
   type Refused,
   type RunInput,
   type SetIncludedInput,
@@ -29,8 +29,6 @@ import { runAi } from "./runtime";
 import type { StorageFailed } from "./storage";
 
 type Method = Exclude<keyof CireAiCalls | keyof AiAccountCalls, "run">;
-
-const CIRE: Product = "cire";
 
 const answer = <A extends { readonly ok: true } | Refused>(
   env: Env,

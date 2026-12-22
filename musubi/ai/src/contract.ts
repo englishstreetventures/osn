@@ -6,6 +6,9 @@ export const PRODUCTS = ["cire"] as const;
 /** A product that may bring calls here. */
 export type Product = (typeof PRODUCTS)[number];
 
+/** The product `CireAi` answers for. */
+export const CIRE: Product = "cire";
+
 /** Why a call was refused, or ended with no answer. */
 export type AiError =
   | "no_payer"

@@ -105,16 +105,17 @@ const send = (apiKey: string, request: ProviderRequest): Effect.Effect<Message, 
     catch: failureOf,
   }).pipe(
     Effect.flatMap((sent) => {
-      const read = Schema.decodeUnknownOption(Message)(sent);
-      return Option.isSome(read)
-        ? Effect.succeed(read.value)
+      const message = Schema.decodeUnknownOption(Message)(sent);
+      return Option.isSome(message)
+        ? Effect.succeed(message.value)
         : Effect.fail(new ProviderFailed({ status: null, type: "unreadable" }));
     }),
   );
 
 const declined = ({ content, stop_details }: Message, usage: Usage): ProviderAnswer => {
-  const free = content.length === 0 && NOT_BILLED_BEFORE_OUTPUT.has(stop_details?.category ?? null);
-  return { outcome: "declined", billed: free ? "nothing" : usage };
+  const unbilled =
+    content.length === 0 && NOT_BILLED_BEFORE_OUTPUT.has(stop_details?.category ?? null);
+  return { outcome: "declined", billed: unbilled ? "nothing" : usage };
 };
 
 const outputOf = (feature: AnyFeature, { content }: Message): Option.Option<unknown> =>
