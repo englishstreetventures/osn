@@ -5,6 +5,7 @@ import { Input } from "@shared/ui/ui/input";
 import { Label } from "@shared/ui/ui/label";
 import { Notice } from "@shared/ui/ui/notice";
 import { OtpInput, type OtpStatus } from "@shared/ui/ui/otp-input";
+import { ProfileHandleInput } from "@shared/ui/ui/profile-handle-input";
 import { RadioGroup, RadioGroupItem } from "@shared/ui/ui/radio-group";
 import { Select } from "@shared/ui/ui/select";
 import { Switch } from "@shared/ui/ui/switch";
@@ -90,7 +91,7 @@ const INK_GROUNDS = [
   { name: "garden · coloured", ground: "oklch(93.5% 0.021 25)", ink: "oklch(30% 0.052 350)" },
 ] as const;
 
-const USERNAME_FRAMES = [
+const HANDLE_FRAMES = [
   { name: "ground · rounded", fill: "ground", style: {} },
   { name: "ground · pill", fill: "ground", style: { "--ui-radius-field": "9999px" } },
   {
@@ -136,7 +137,7 @@ export const Username: Story<UsernameArgs> = {
   },
   render: (args) => (
     <div class="flex flex-wrap items-start gap-6">
-      {USERNAME_FRAMES.map((frame) => {
+      {HANDLE_FRAMES.map((frame) => {
         const [empty, setEmpty] = createSignal("");
         const [filled, setFilled] = createSignal("flora212");
         return (
@@ -165,6 +166,76 @@ export const Username: Story<UsernameArgs> = {
     </div>
   ),
 };
+
+/**
+ * The bare handle field — the "@" inside the box, with raw input props and no
+ * status — in each state a caller drives: empty beside its placeholder, filled,
+ * invalid (the danger edge), disabled (the box at half strength) and as a
+ * combobox, the role and `aria-*` on the input, as a search field takes it.
+ * Each frame is one fill and one corner: the ground and ink fills, each at the
+ * default field corner and as a pill. Type into a field to watch the "@" turn;
+ * press the "@" to focus it.
+ */
+export const ProfileHandle = () => (
+  <div class="flex flex-wrap items-start gap-6">
+    {HANDLE_FRAMES.map((frame, i) => {
+      const [value, setValue] = createSignal("flora212");
+      const [query, setQuery] = createSignal("");
+      return (
+        <div
+          class="rounded-ui-lg flex min-w-0 flex-1 basis-64 flex-col gap-3 p-5"
+          style={frame.style}
+        >
+          <span class="text-meta tracking-wide uppercase">{frame.name}</span>
+          <ProfileHandleInput
+            fill={frame.fill}
+            placeholder="alice"
+            aria-label={`Handle, empty, ${frame.name}`}
+          />
+          <ProfileHandleInput
+            fill={frame.fill}
+            aria-label={`Handle, filled, ${frame.name}`}
+            value={value()}
+            onInput={(e) => setValue(e.currentTarget.value)}
+          />
+          <ProfileHandleInput
+            fill={frame.fill}
+            aria-invalid="true"
+            aria-label={`Handle, invalid, ${frame.name}`}
+            value="flora 212"
+          />
+          <ProfileHandleInput
+            fill={frame.fill}
+            disabled
+            aria-label={`Handle, disabled, ${frame.name}`}
+            value="flora212"
+          />
+          <ProfileHandleInput
+            fill={frame.fill}
+            type="search"
+            autocomplete="off"
+            // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the input is the combobox: ARIA 1.2 puts the role on it
+            role="combobox"
+            aria-expanded="false"
+            aria-autocomplete="list"
+            aria-controls={`lab-handle-suggestions-${i}`}
+            aria-label={`Search people, ${frame.name}`}
+            placeholder="name or handle"
+            value={query()}
+            onInput={(e) => setQuery(e.currentTarget.value)}
+          />
+          <ul
+            id={`lab-handle-suggestions-${i}`}
+            // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role, jsx-a11y/no-noninteractive-element-to-interactive-role -- a `<select>` cannot be a combobox's popup; this is the ARIA listbox pattern
+            role="listbox"
+            aria-label="Suggestions"
+            hidden
+          />
+        </div>
+      );
+    })}
+  </div>
+);
 
 interface OtpArgs extends StoryArgs {
   status: OtpStatus;
