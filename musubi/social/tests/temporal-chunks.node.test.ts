@@ -1,5 +1,5 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -43,33 +43,34 @@ function staticImports(entry: string): Set<string> {
   return packages;
 }
 
-describe("where Musubi loads temporal-polyfill", () => {
-  it.each([
-    "index.tsx",
-    "components/Sidebar.tsx",
-    "components/MobileChrome.tsx",
-    "components/ShellNotices.tsx",
-    "components/AccountBannerStack.tsx",
-    "components/StepUpSheet.tsx",
-    "pages/ConnectionsPage.tsx",
-    "pages/DiscoverPage.tsx",
-    "pages/SearchPage.tsx",
-    "pages/OrganisationsPage.tsx",
-    "pages/OrgDetailPage.tsx",
-    "pages/SettingsPage.tsx",
-    "pages/DeleteAccountPage.tsx",
-    "pages/ConfirmRequestPage.tsx",
-    "pages/AuthorizePage.tsx",
-  ])("%s does not, since nothing it shows needs Temporal", (entry) => {
-    const packages = staticImports(entry);
-    expect(packages, "the walk follows imports").toContain("solid-js");
-    expect(packages).not.toContain("@shared/temporal");
-  });
+const LAZY_IMPORT = /\bimport\(\s*"([^"]+)"\s*\)/g;
 
-  it.each(["components/AuthDialogs.tsx", "components/DeletionWindow.tsx"])(
-    "%s does, so the walk can see it",
-    (entry) => {
-      expect(staticImports(entry)).toContain("@shared/temporal");
-    },
-  );
+function chunks(): string[] {
+  const found = new Set(["index.tsx"]);
+  for (const name of readdirSync(SRC, { recursive: true, encoding: "utf8" })) {
+    if (!/\.tsx?$/.test(name)) continue;
+    const file = join(SRC, name);
+    const code = readFileSync(file, "utf8").replaceAll(/typeof import\("[^"]+"\)/g, "");
+    for (const match of code.matchAll(LAZY_IMPORT)) {
+      const target = locate(file, match[1] ?? "");
+      if (target === null)
+        throw new Error(`${name} loads a package on demand: name its chunk here`);
+      found.add(relative(SRC, target));
+    }
+  }
+  return [...found].toSorted();
+}
+
+describe("where Musubi loads temporal-polyfill", () => {
+  it("is in the chunks that count calendar days, and in no other", () => {
+    const all = chunks();
+    expect(all, "the walk finds the pages").toContain("pages/VerifyEmailLinkPage.tsx");
+    expect(all, "and the dialogs").toContain("components/ShellDialogSet.tsx");
+    expect(all.filter((chunk) => staticImports(chunk).has("@shared/temporal"))).toEqual([
+      "../../../osn/auth-ui/src/Register.tsx",
+      "components/AuthorizeDeletionWindow.tsx",
+      "components/DeletionWindow.tsx",
+      "components/SecuritySection.tsx",
+    ]);
+  });
 });

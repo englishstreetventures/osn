@@ -1,6 +1,5 @@
 import { AuthExpiredError, GraphClientError } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
-import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { epochMilliseconds } from "@shared/temporal/now";
 import { toast } from "@shared/toast";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
@@ -160,21 +159,24 @@ describe("<ConnectionsPage /> — sent requests", () => {
     expect(mocks.removeConnection).toHaveBeenCalledWith("carol");
   });
 
-  it("says the day a request was sent, and keeps the row when its time is malformed", async () => {
-    await renderConnectionsPage();
-    mocks.listSentRequests.mockResolvedValue({
-      sent: [
+  it.each(["Pending", "Sent"])(
+    "says the day of a request under %s, and keeps the row when its time is malformed",
+    async (tab) => {
+      await renderConnectionsPage();
+      const rows = [
         { handle: "carol", displayName: "Carol Smith", requestedAt: REQUESTED_AT },
         { handle: "dan", displayName: "Dan Lee", requestedAt: "soon" },
-      ],
-    });
-    fireEvent.click(screen.getByText("Sent"));
-    await screen.findByText("Carol Smith");
-    const day = new Intl.DateTimeFormat().format(isoToEpochMilliseconds(REQUESTED_AT));
-    expect(screen.getByText(`Requested ${day}`)).toBeTruthy();
-    expect(screen.getByText("Requested Invalid Date")).toBeTruthy();
-    expect(screen.getByText("Dan Lee")).toBeTruthy();
-  });
+      ];
+      if (tab === "Pending") mocks.listPendingRequests.mockResolvedValue({ pending: rows });
+      else mocks.listSentRequests.mockResolvedValue({ sent: rows });
+      fireEvent.click(screen.getByText(tab));
+      await screen.findByText("Carol Smith");
+      const day = new Intl.DateTimeFormat().format(1_796_904_000_000);
+      expect(screen.getByText(`Requested ${day}`)).toBeTruthy();
+      expect(screen.getByText("Requested Invalid Date")).toBeTruthy();
+      expect(screen.getByText("Dan Lee")).toBeTruthy();
+    },
+  );
 
   it("shows an empty state when there are no outgoing requests", async () => {
     await renderConnectionsPage();

@@ -45,12 +45,12 @@ import { AuthorizeSignIn } from "../../src/components/AuthorizeSignIn";
 afterEach(() => cleanup());
 
 describe("<AuthorizeSignIn />", () => {
-  it("reports success from whichever half ran", () => {
+  it("reports success from whichever half ran", async () => {
     const onSuccess = vi.fn();
     const { unmount } = render(() => (
       <AuthorizeSignIn initialMode="register" onSuccess={onSuccess} />
     ));
-    fireEvent.click(screen.getByRole("button", { name: /complete registration/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /complete registration/i }));
     expect(onSuccess).toHaveBeenCalledTimes(1);
     unmount();
 

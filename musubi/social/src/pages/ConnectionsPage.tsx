@@ -47,9 +47,11 @@ export function preloadConnections(): void {
   connectionsList.preload();
 }
 
+const requestDay = new Intl.DateTimeFormat();
+
 function requestedOn(iso: string): string {
   const at = isoToEpochMilliseconds(iso);
-  return Number.isNaN(at) ? "Invalid Date" : new Intl.DateTimeFormat().format(at);
+  return Number.isNaN(at) ? "Invalid Date" : requestDay.format(at);
 }
 
 export function ConnectionsPage() {

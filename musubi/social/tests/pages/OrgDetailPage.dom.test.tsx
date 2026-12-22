@@ -1,6 +1,5 @@
 import { OrgClientError } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
-import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { epochMilliseconds } from "@shared/temporal/now";
 import { toast } from "@shared/toast";
 import { cleanup, fireEvent, screen, waitFor, within } from "@tools/solid-testing";
@@ -113,9 +112,7 @@ describe("<OrgDetailPage /> decline", () => {
     renderOrg("/organisations/acme?decline=1");
     await screen.findByRole("button", { name: "Decline" });
     expect(mocks.declineOwnershipStatus).toHaveBeenCalledWith("acme");
-    const day = new Intl.DateTimeFormat(undefined, { dateStyle: "long" }).format(
-      isoToEpochMilliseconds("2026-12-16T12:00:00.000Z"),
-    );
+    const day = new Intl.DateTimeFormat(undefined, { dateStyle: "long" }).format(1_797_422_400_000);
     expect(screen.getByText(new RegExp(`You can decline it before ${day}\\.`))).toBeTruthy();
   });
 

@@ -267,10 +267,12 @@ function RequestCard(props: {
 }
 
 function HoldEnd(props: { at: number }) {
-  const when = () => props.at * 1_000;
+  const milliseconds = () => props.at * 1_000;
   return (
-    <time datetime={epochMillisecondsToIso(when())}>
-      {new Intl.DateTimeFormat(undefined, { dateStyle: "full", timeStyle: "short" }).format(when())}
+    <time datetime={epochMillisecondsToIso(milliseconds())}>
+      {new Intl.DateTimeFormat(undefined, { dateStyle: "full", timeStyle: "short" }).format(
+        milliseconds(),
+      )}
     </time>
   );
 }

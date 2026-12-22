@@ -1,4 +1,5 @@
 import type { RegistrationClient } from "@osn/client";
+import { Temporal } from "@shared/temporal";
 import { cleanup, render, screen } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -14,6 +15,7 @@ vi.mock("@simplewebauthn/browser", () => ({
 import { DRAFT_KEY } from "../src/pending-sign-up";
 import { Register } from "../src/Register";
 
+const RealFormat = Intl.DateTimeFormat;
 const GLOBAL = Object.getOwnPropertyDescriptor(globalThis, "Temporal");
 const client = {
   checkHandle: () => Promise.resolve({ available: true }),
@@ -38,6 +40,7 @@ function open(birthdate = "") {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.useRealTimers();
   sessionStorage.clear();
   if (GLOBAL !== undefined) Object.defineProperty(globalThis, "Temporal", GLOBAL);
@@ -48,6 +51,7 @@ describe.each(["native", "polyfill"])("the date of birth on the %s Temporal", (i
   beforeEach(() => {
     vi.useFakeTimers({ now: 1_797_501_600_000 });
     if (implementation === "polyfill") Reflect.deleteProperty(globalThis, "Temporal");
+    else if (GLOBAL === undefined) throw new Error("this runtime has no Temporal of its own");
   });
 
   it.each([
@@ -63,11 +67,21 @@ describe.each(["native", "polyfill"])("the date of birth on the %s Temporal", (i
   it.each([
     ["2013-12-17", false],
     ["2013-12-18", true],
-  ])("counts 13 on the UTC day: %s refused is %s", async (birthdate, refused) => {
+  ])("counts 13 on the UTC day: born %s, refused: %s", async (birthdate, refused) => {
     vi.stubEnv("TZ", "Pacific/Kiritimati");
     open(birthdate);
     await vi.advanceTimersByTimeAsync(350);
     expect(screen.queryAllByText(/for users 13 and older/)).toHaveLength(refused ? 1 : 0);
+  });
+
+  it("draws where the browser cannot name its zone, on the UTC day", () => {
+    const options = RealFormat().resolvedOptions();
+    vi.spyOn(RealFormat.prototype, "resolvedOptions").mockReturnValue({
+      ...options,
+      timeZone: "Etc/Unknown",
+    });
+    vi.spyOn(Temporal.Now, "timeZoneId").mockReturnValue("Etc/Unknown");
+    expect(open().max).toBe("2026-12-17");
   });
 
   it("opens with a stored date that does not exist, and refuses it", async () => {

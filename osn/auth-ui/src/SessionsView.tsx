@@ -6,7 +6,7 @@ import { Notice } from "@shared/ui/ui/notice";
 import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
 
 import { AuthHeader } from "./AuthHeader";
-import { daysAgoAt } from "./dates";
+import { daysAgoAt, readerNow } from "./dates";
 import { LoadFailed } from "./LoadFailed";
 import { RowPlaceholder } from "./RowPlaceholder";
 import { ownRead, writeEnd, type SettingsRead, type WriteEnd } from "./settings-read";
@@ -63,9 +63,14 @@ export interface SessionsViewProps {
 
 const deviceName = (s: SessionSummary) => s.uaLabel ?? "Unknown device";
 
-function dateLines(s: SessionSummary): readonly [string] | readonly [string, string] {
-  const used = s.lastUsedAt === null ? "Never used" : `Last used ${daysAgoAt(s.lastUsedAt)}`;
-  return typeof s.signedInAt === "number" ? [`Signed in ${daysAgoAt(s.signedInAt)}`, used] : [used];
+function dateLines(
+  s: SessionSummary,
+  now: ReturnType<typeof readerNow>,
+): readonly [string] | readonly [string, string] {
+  const used = s.lastUsedAt === null ? "Never used" : `Last used ${daysAgoAt(s.lastUsedAt, now)}`;
+  return typeof s.signedInAt === "number"
+    ? [`Signed in ${daysAgoAt(s.signedInAt, now)}`, used]
+    : [used];
 }
 
 function currentFirst(rows: readonly SessionSummary[]): SessionSummary[] {
@@ -77,6 +82,10 @@ export function SessionsView(props: SessionsViewProps) {
   const list = createMemo(() => {
     const rows = sessions.value();
     return rows === undefined ? undefined : currentFirst(rows);
+  });
+  const now = createMemo(() => {
+    list();
+    return readerNow();
   });
   const ids = createMemo(() => list()?.map((row) => row.id) ?? []);
   const placeholderKinds = () => sessions.rowKinds?.();
@@ -200,7 +209,7 @@ export function SessionsView(props: SessionsViewProps) {
                     <li>
                       <SettingsRow
                         name={deviceName(s())}
-                        meta={dateLines(s())}
+                        meta={dateLines(s(), now())}
                         actions={
                           <Show
                             when={!s().isCurrent}

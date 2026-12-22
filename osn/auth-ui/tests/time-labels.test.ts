@@ -15,6 +15,7 @@ describe("time labels", () => {
     ["clockTime", clockTime],
   ])("%s says so when a time is missing or malformed, and does not throw", (_name, label) => {
     expect(label(Number.NaN)).toBe("Invalid Date");
+    expect(label(8.65e12)).toBe("Invalid Date");
     expect(label(undefined as unknown as number)).toBe("Invalid Date");
   });
 

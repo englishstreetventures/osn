@@ -3,6 +3,7 @@ import { clsx } from "@shared/ui/lib/utils";
 import { Button } from "@shared/ui/ui/button";
 import { createMemo, Show } from "solid-js";
 
+import { warmSignUp } from "../lib/sign-up";
 import { getTokenClaims } from "../lib/utils";
 import { AccountMenu } from "./AccountMenu";
 import { ProfileAvatar } from "./Avatars";
@@ -48,6 +49,8 @@ export function MobileTopBar() {
                   size="sm"
                   class="h-10"
                   data-dialog-return="register"
+                  onPointerEnter={warmSignUp}
+                  onFocus={warmSignUp}
                   onClick={() => dialogs.open("register")}
                 >
                   Create account

@@ -24,16 +24,16 @@ describe("daysAgo", () => {
     [365, "1 year ago"],
     [800, "2 years ago"],
   ])("%i days before reads %s", (days, words) => {
-    expect(daysAgo(daysBefore(days), NOW.toInstant())).toBe(words);
+    expect(daysAgo(daysBefore(days), NOW)).toBe(words);
   });
 
   it("counts calendar days, so late last night is yesterday an hour later", () => {
-    const justAfterMidnight = local("2026-11-30T00:30").toInstant();
+    const justAfterMidnight = local("2026-11-30T00:30");
     const lateLastNight = local("2026-11-29T23:30").epochMilliseconds / 1000;
     expect(daysAgo(lateLastNight, justAfterMidnight)).toBe("yesterday");
   });
 
   it("reads a time ahead of the clock as today", () => {
-    expect(daysAgo(daysBefore(-2), NOW.toInstant())).toBe("today");
+    expect(daysAgo(daysBefore(-2), NOW)).toBe("today");
   });
 });

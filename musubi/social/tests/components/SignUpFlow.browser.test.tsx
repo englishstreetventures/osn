@@ -131,7 +131,12 @@ function mount(initial: "register" | "signIn" | null, session?: () => unknown) {
 const REGISTER = "Create your Musubi account";
 const SIGN_IN = "Sign in to Musubi";
 
-const sheet = (name: string) => waitFor(() => screen.getByRole("dialog", { name }));
+const sheet = (name: string) =>
+  waitFor(() => {
+    const dialog = screen.getByRole("dialog", { name });
+    expect(dialog.querySelector("[aria-busy]"), "the form's code is in").toBeNull();
+    return dialog;
+  });
 
 function advance(ms: number) {
   vi.advanceTimersByTime(ms);

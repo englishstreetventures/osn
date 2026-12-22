@@ -1748,7 +1748,9 @@ As built:
   boundaries on both sides (6 and 7 days, 29 and 30, 359 and 360, 365),
   calendar days across midnight, and a time ahead of the clock as today.
   `dates-polyfill.test.ts` holds the same count in three time zones, on native
-  Temporal and on the polyfill.
+  Temporal and on the polyfill. `time-labels.test.ts` holds "Invalid Date" for
+  a time that is missing or out of range, and `Register.polyfill.dom.test.tsx`
+  the sign-up form's date bounds and age check on the polyfill.
   `SessionsView.dom.test.tsx` holds a session row's words: "Signed in" and "Last
   used" in days with the time while the days name one day ("6 days ago at
   …"), the days alone from a week back ("1 week ago"), "Never used", never

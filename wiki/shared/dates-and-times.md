@@ -140,15 +140,16 @@ Four apps read the clock through `@shared/rp-auth` and, in `cire/host`, `@shared
 
 _Measured 2026-12-18 — `bun run build` in each app, then the sum of `gzip -nc <file> | wc -c` over the files named; before is `shared/` at `33cb7706a`, before either package read Temporal, after is both packages on `@shared/temporal/now`. The same builds with the two packages on the main entry grew each browser total by 19,229–19,625 B, the polyfill._
 
-`musubi/social` uses Temporal itself, for calendar days. Its polyfill is one lazy chunk, and only the code that counts days loads it: the sign-up and sign-in dialogs (`Register`'s date-picker bounds and age check), the security settings ("3 days ago") and the account deletion window. `musubi/social/tests/temporal-chunks.node.test.ts` fails when another page or the shell imports the main entry.
+`musubi/social` uses Temporal itself, for calendar days. Its polyfill is one lazy chunk, and only the code that counts days loads it: the sign-up form (`Register`'s date-picker bounds and age check), which `src/lib/sign-up.ts` keeps in a chunk apart from sign-in, the security settings ("3 days ago") and the account deletion window. `musubi/social/tests/temporal-chunks.node.test.ts` fails when sign-in, another page or the shell imports the main entry.
 
 | `musubi/social`, gzip                                 | Before    | After     |
 | ----------------------------------------------------- | --------- | --------- |
-| every `dist/**/*.js`                                  | 332,159 B | 351,864 B |
+| every `dist/**/*.js`                                  | 332,159 B | 357,314 B |
 | the polyfill's chunk                                  | none      | 19,355 B  |
-| `ShellDialogSet` and all it imports (signed-out home) | 183,627 B | 203,061 B |
-| `AuthorizeSignIn` and all it imports (`/authorize`)   | 183,263 B | 202,695 B |
-| `ConnectionsPage` and all it imports                  | 160,705 B | 160,870 B |
+| `ShellDialogSet` and all it imports (signed-out home) | 183,627 B | 176,559 B |
+| `AuthorizeSignIn` and all it imports (`/authorize`)   | 183,263 B | 176,200 B |
+| `Register` and all it imports (sign-up)               | none      | 190,901 B |
+| `ConnectionsPage` and all it imports                  | 160,705 B | 161,740 B |
 
 _Measured 2026-12-22 — `bun run build` in `musubi/social` at `c9feaecbb` and with its three packages on Temporal; gzip at level 6 over each chunk, summed over a chunk's static imports for the last three rows._
 

@@ -25,6 +25,7 @@ vi.mock("@simplewebauthn/browser", () => ({
 import type { RecoveryClient, RegistrationClient } from "@osn/client";
 import { Dialog, DialogContent } from "@shared/ui/ui/dialog";
 
+import { hasPendingRecovery } from "../src/pending-recovery";
 import { RecoveryLoginForm } from "../src/RecoveryLoginForm";
 import { enterCode, expectTied } from "./helpers/code";
 import {
@@ -704,6 +705,24 @@ describe("RecoveryLoginForm — email recovery", () => {
       expect(sessionStorage.getItem(key)).not.toContain('"42"');
       expect(sessionStorage.getItem(key)).not.toContain("pairingCode");
     }
+    sessionStorage.clear();
+  });
+
+  it.each([
+    ["a minute left", 60, true],
+    ["run out", 0, false],
+  ])("a stored wait with %s (%i s) after a reload: kept is %s", (_name, left, kept) => {
+    sessionStorage.setItem(
+      "osn.recovery.pending",
+      JSON.stringify({
+        requestId: begun.requestId,
+        claimSecret: begun.claimSecret,
+        email: "alice@example.com",
+        expiresAt: Math.floor(epochMilliseconds() / 1000) + left,
+      }),
+    );
+    expect(hasPendingRecovery()).toBe(kept);
+    expect(sessionStorage.getItem("osn.recovery.pending") !== null).toBe(kept);
     sessionStorage.clear();
   });
 

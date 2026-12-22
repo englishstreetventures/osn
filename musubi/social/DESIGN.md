@@ -741,6 +741,14 @@ its three motions that are not a colour or opacity change.
   that succeeds (the other shell's, after a crossing) shows the buttons and
   takes the line away. `tests/App.dialogs-load-failure.browser.test.tsx`
   holds it.
+- **The create-account form is a chunk of its own** (`SignUp`), so someone who
+  only signs in never downloads it. It is fetched when a Create account, or
+  `/authorize`'s "Create one", is pointed at or focused, and at the latest
+  when the form opens. Until it is in, the dialog stands open on the form's
+  title, its four fields as blocks and a Cancel that works, at the form's own
+  height; if it fails, the failed-load line stands in the fields' place.
+  `/authorize` does the same with "Sign in instead" as the way out.
+  `tests/components/SignUp.browser.test.tsx` holds both.
 - Content column centered at `max-w-2xl`, `px-4 py-6 md:px-8 md:py-8` — every
   page's `main`, and the account banners above it at the same width and side
   padding. The legal pages use `max-w-2xl px-6 py-12`.
@@ -1856,7 +1864,7 @@ outline (§Focus). Every text field in the views is `@shared/ui`'s `Input` or
 
 | View | Where | Host file |
 | --- | --- | --- |
-| `SignIn`, `Register` | The sign-in and create-account dialogs: a sheet as wide as the screen below `md`, a centred card capped at 384px above | `components/AuthDialogs.tsx`, mounted once above the shell switch by `ShellDialogs.tsx` |
+| `SignIn`, `Register` | The sign-in and create-account dialogs (`Register` through `components/SignUp.tsx`, §Layout): a sheet as wide as the screen below `md`, a centred card capped at 384px above | `components/AuthDialogs.tsx`, mounted once above the shell switch by `ShellDialogs.tsx` |
 | `SignIn`, `Register` | `/authorize`, unframed (`host="page"`), 24px under the client card, at the column's width with no side padding, the screen's notice slot above it (§Layout); "No account yet? Create one" sits 24px under `SignIn` and swaps to `Register`, whose Cancel reads "Sign in instead". The page's own Cancel, which declines, sits 24px under the panel on `SignIn`'s half. While a recovery session is held, "Create one", the title row's Cancel and the page's Cancel are hidden, since leaving the view would lose it. `AuthorizeSignIn` reports the half on screen and the hold to the page. While the panel's code loads, its placeholder takes the same shape (`SignInLoading`) | `components/AuthorizeSignIn.tsx`, in `pages/AuthorizePage.tsx` |
 | `CheckEmailView` | Inside `Register` once its link is sent, inside `RecoveryLoginForm` once a recovery link is, and inside `ChangeEmailForm` once the link to the new address is | — |
 | `ConfirmLinkPage` | `/verify/:requestId`, a bare route with no app shell: the wordmark above the card, in `AuthorizePage`'s `<main>` column. A sign-up link's page offers the numbers to pick; a recovery link's asks for the number typed (`typeNumber`). Its expired card also answers a link whose id names no flow | `pages/VerifyEmailLinkPage.tsx` |

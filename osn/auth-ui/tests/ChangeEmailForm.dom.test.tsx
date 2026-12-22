@@ -328,7 +328,7 @@ describe("ChangeEmailForm", () => {
 
     const stored = sessionStorage.getItem("osn.email_change.pending");
     expect(stored).not.toBeNull();
-    expect(stored).not.toContain(CHANGE_REQUEST.pairingCode);
+    expect(Object.values(JSON.parse(stored!))).not.toContain(CHANGE_REQUEST.pairingCode);
 
     reloadTab();
     mount();

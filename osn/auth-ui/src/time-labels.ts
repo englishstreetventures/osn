@@ -1,5 +1,8 @@
+const LAST_DATE_MS = 8.64e15;
+const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+
 const label = (format: Intl.DateTimeFormat, unixSeconds: number): string =>
-  Number.isFinite(unixSeconds) ? format.format(unixSeconds * 1000) : "Invalid Date";
+  Math.abs(unixSeconds * 1000) <= LAST_DATE_MS ? format.format(unixSeconds * 1000) : "Invalid Date";
 
 /** "Nov 14, 2023", in the reader's own order ("14 Nov 2023" in en-GB). */
 export function dayDate(unixSeconds: number): string {
@@ -26,8 +29,5 @@ export function dateTime(unixSeconds: number): string {
 
 /** "3:04 PM", in the reader's own clock. */
 export function clockTime(unixSeconds: number): string {
-  return label(
-    new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }),
-    unixSeconds,
-  );
+  return label(clock, unixSeconds);
 }
