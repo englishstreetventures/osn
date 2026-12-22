@@ -26,6 +26,11 @@ import { buttonClass } from "./button";
 export interface AvailabilityChange<S extends AvailabilityStatus = AvailabilityStatus> {
   date: string;
   status: S | null;
+  /**
+   * What the day showed, on a change from a weekday heading. The reader pressed
+   * no single day, so the change is only for a day that still holds that.
+   */
+  from?: S | null | undefined;
 }
 
 /** What the reader has on a day, by name. */
@@ -99,7 +104,7 @@ const HEAD_BUTTON =
 
 const ROW_HEIGHT = "base:[&_td]:h-12 @4xl/calendar:base:[&_td]:h-16";
 
-const names = new Intl.ListFormat(LOCALE, { type: "conjunction" });
+const nameList = new Intl.ListFormat(LOCALE, { type: "conjunction" });
 
 function pressedDay(before: readonly string[], after: CalendarValue): string | undefined {
   if (!Array.isArray(after)) return undefined;
@@ -115,11 +120,12 @@ function headingChanges<S extends AvailabilityStatus>(
 ): AvailabilityChange<S>[] {
   if (status !== null) {
     const unmarked = dates.filter((date) => !days.has(date));
-    if (unmarked.length > 0) return unmarked.map((date) => ({ date, status }));
+    if (unmarked.length > 0) return unmarked.map((date) => ({ date, status, from: null }));
   }
-  return dates
-    .filter((date) => (status === null ? days.has(date) : days.get(date) === status))
-    .map((date) => ({ date, status: null }));
+  return dates.flatMap((date) => {
+    const from = days.get(date);
+    return from && (status === null || from === status) ? [{ date, status: null, from }] : [];
+  });
 }
 
 /**
@@ -135,10 +141,11 @@ function headingChanges<S extends AvailabilityStatus>(
  * - **Marking** (`paint`). A press on a day gives it the picked status, or
  *   clears it when it holds that status. A press on a weekday heading marks
  *   the shown month's days with no mark under it, never one that holds another
- *   status, so it cannot overwrite a booking; when none is unmarked it clears
- *   the ones that hold the picked status. With `null` picked, both clear. The
- *   headings are one tab stop with arrows between them, and each says what it
- *   would do.
+ *   status; when none is unmarked it clears the ones that hold the picked
+ *   status. With `null` picked, both clear. Each change from a heading carries
+ *   `from`, what the day showed, so whoever saves it can leave a day alone that
+ *   has been given another mark since. The headings are one tab stop with
+ *   arrows between them, and each says what it would do.
  *
  * The caller owns the marks: the component reports the days a press changes and
  * draws what it is given back. `days` holds a mark for each
@@ -164,7 +171,10 @@ export default function AvailabilityCalendar<S extends AvailabilityStatus = Avai
     return byDay;
   });
   const chosen = createMemo(() => {
-    const dates = [...(props.paint ? props.days : eventsOn()).keys()].filter(inRange);
+    const month = props.month ?? turned();
+    const dates = [...(props.paint ? props.days : eventsOn()).keys()].filter(
+      (date) => date.startsWith(month) && inRange(date),
+    );
     dates.sort();
     return dates;
   });
@@ -177,7 +187,7 @@ export default function AvailabilityCalendar<S extends AvailabilityStatus = Avai
     ];
     if (props.paint?.unsaved.has(date)) said.push("not saved");
     const events = eventsOn().get(date);
-    if (events) said.push(`your ${names.format(events)}`);
+    if (events) said.push(`your ${nameList.format(events)}`);
     return said.join(", ");
   };
 

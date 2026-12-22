@@ -25,6 +25,8 @@ export interface VendorCalendar {
 
 const MAX_DAYS_A_REQUEST = 200;
 
+type Mark = Omit<DayChange, "date">;
+
 export interface OrgAvailability {
   /** The last read that answered: `null` for no listing, `undefined` before the first. */
   readonly read: Accessor<VendorCalendar | null | undefined>;
@@ -38,11 +40,13 @@ export interface OrgAvailability {
   readonly saving: Accessor<boolean>;
   /** What the last save left behind, or `null`. */
   readonly saveProblem: Accessor<string | null>;
+  /** Mark days. A change with `from` is sent with the day's saved mark in its place, and gives way to another member's. */
   readonly change: (changes: readonly DayChange[]) => void;
+  /** Drop the unsaved days. One whose save was never answered goes once a read says what is stored. */
   readonly discard: () => void;
   /** Send the unsaved days. True once every one is saved. */
   readonly save: () => Promise<boolean>;
-  /** Read again, keeping the unsaved days. */
+  /** Read again, keeping the unsaved days the answer still has room for. */
   readonly refresh: () => void;
 }
 
@@ -97,55 +101,80 @@ function saveProblemWords(saved: number, left: number, status: number | null): s
  *
  * A save sends the unsaved days in requests of at most 200, one after another,
  * and stops at the first that fails: the days already saved are settled and
- * the rest keep their marks. A day marked again while its save is on its way
- * stays unsaved. A save outlives the view that asked for it, so leaving the
- * organisation does not cut one short.
+ * the rest keep their marks. A save outlives the view that asked for it, so
+ * leaving the organisation does not cut one short.
+ *
+ * A mark is settled only by an answer that covers its own request. Until then
+ * the day keeps whatever it is marked, back to its saved status included, since
+ * the request may yet store the older mark. A save with no answer, or a 5xx,
+ * may have been stored too: the calendar is read again, and its days wait for
+ * that read.
+ *
+ * A mark made from a weekday heading, for days the vendor did not press one by
+ * one, holds only over the saved mark it was made on. Another member's mark on
+ * the day wins, whether a read brings it first or the API finds it.
  */
 export function createOrgAvailability(authFetch: AuthFetch, orgId: string): OrgAvailability {
   const url = apiUrl(`/api/vendor/orgs/${encodeURIComponent(orgId)}/availability`);
   const [read, setRead] = createSignal<VendorCalendar | null>();
   const [loading, setLoading] = createSignal(true);
   const [problem, setProblem] = createSignal<string | null>(null);
-  const [marks, setMarks] = createSignal<ReadonlyMap<string, DayStatus | null>>(new Map());
+  const [marks, setMarks] = createSignal<ReadonlyMap<string, Mark>>(new Map());
   const [saving, setSaving] = createSignal(false);
   const [saveProblem, setSaveProblem] = createSignal<string | null>(null);
 
   const abort = new AbortController();
   onCleanup(() => abort.abort());
 
-  let held = new Map<string, DayStatus | null>();
+  let held = new Map<string, Mark>();
   let saved = new Map<string, DayStatus>();
+  let awaiting = new Map<string, DayStatus | null>();
+  const discarded = new WeakSet<Mark>();
   let turn = 0;
   let sending = false;
 
-  const hold = (next: Map<string, DayStatus | null>) => {
-    held = next;
-    setMarks(next);
-  };
+  const savedOn = (date: string) => saved.get(date) ?? null;
+  const settled = (date: string, mark: Mark) =>
+    mark.status === savedOn(date) || (mark.from !== undefined && mark.from !== savedOn(date));
 
-  function take(calendar: VendorCalendar | null) {
+  const hold = (next: Iterable<[string, Mark]>) => {
+    held = new Map(next);
+    setMarks(held);
+  };
+  const holdUnsettled = () =>
+    hold([...held].filter(([date, mark]) => awaiting.has(date) || !settled(date, mark)));
+
+  function answer(date: string) {
+    const mark = held.get(date);
+    const ours = awaiting.get(date) === savedOn(date);
+    awaiting.delete(date);
+    if (!mark) return;
+    if (discarded.has(mark)) held.delete(date);
+    else if (ours && mark.from !== undefined) held.set(date, { ...mark, from: savedOn(date) });
+  }
+
+  function take(calendar: VendorCalendar | null, dates: Iterable<string>) {
     turn++;
     saved = new Map(calendar?.days.map((day) => [day.date, day.status]));
     setRead(calendar);
     setProblem(null);
-    hold(
-      new Map(
-        [...held].filter(
-          ([date, status]) =>
-            calendar !== null &&
-            date >= calendar.first &&
-            date <= calendar.last &&
-            (saved.get(date) ?? null) !== status,
-        ),
+    held = new Map(
+      [...held].filter(
+        ([date]) => calendar !== null && date >= calendar.first && date <= calendar.last,
       ),
     );
+    for (const date of dates) answer(date);
+    holdUnsettled();
+    if (held.size === 0) setSaveProblem(null);
   }
 
   async function load() {
     const mine = ++turn;
     try {
       const calendar = await answered(await authFetch(url, { signal: abort.signal }));
-      if (mine === turn && !abort.signal.aborted) take(calendar);
+      if (mine === turn && !abort.signal.aborted) {
+        take(calendar, sending ? [] : [...awaiting.keys()]);
+      }
     } catch (err) {
       if (abort.signal.aborted || mine !== turn) return;
       const status = statusOf(err);
@@ -161,7 +190,8 @@ export function createOrgAvailability(authFetch: AuthFetch, orgId: string): OrgA
     void load();
   }
 
-  async function send(changes: DayChange[]) {
+  async function send(part: [string, Mark][]) {
+    const changes = part.map(([date, mark]): DayChange => ({ date, ...mark }));
     const calendar = await answered(
       await authFetch(url, {
         method: "PATCH",
@@ -169,10 +199,11 @@ export function createOrgAvailability(authFetch: AuthFetch, orgId: string): OrgA
         body: JSON.stringify({ changes }),
       }),
     );
-    const rest = new Map(held);
-    for (const { date, status } of changes) if (rest.get(date) === status) rest.delete(date);
-    held = rest;
-    take(calendar);
+    for (const [date, mark] of part) if (held.get(date) === mark) held.delete(date);
+    take(
+      calendar,
+      part.map(([date]) => date),
+    );
   }
 
   async function save(): Promise<boolean> {
@@ -180,7 +211,8 @@ export function createOrgAvailability(authFetch: AuthFetch, orgId: string): OrgA
     sending = true;
     setSaving(true);
     setSaveProblem(null);
-    const all = [...held].map(([date, status]) => ({ date, status }));
+    const all = [...held];
+    awaiting = new Map(all.map(([date, mark]) => [date, mark.status]));
     let done = 0;
     try {
       for (; done < all.length; done += MAX_DAYS_A_REQUEST) {
@@ -190,28 +222,46 @@ export function createOrgAvailability(authFetch: AuthFetch, orgId: string): OrgA
       return true;
     } catch (err) {
       const status = statusOf(err);
-      if (status === 401 && !abort.signal.aborted) redirectToLogin();
+      const refused = status !== null && status >= 400 && status < 500;
+      awaiting = new Map(
+        refused
+          ? []
+          : all
+              .slice(done, done + MAX_DAYS_A_REQUEST)
+              .map(([date, mark]) => [date, mark.status] as const),
+      );
       setSaveProblem(saveProblemWords(done, all.length - done, status));
-      if ((status === 404 || status === 409) && !abort.signal.aborted) refresh();
+      if (abort.signal.aborted) return false;
+      if (status === 401) redirectToLogin();
+      if (!refused || status === 404 || status === 409) refresh();
       return false;
     } finally {
       sending = false;
+      holdUnsettled();
       setSaving(false);
     }
   }
 
   function change(changes: readonly DayChange[]) {
     const next = new Map(held);
-    for (const { date, status } of changes) {
-      if (!sending && (saved.get(date) ?? null) === status) next.delete(date);
-      else next.set(date, status);
+    for (const { date, status, from } of changes) {
+      if (!awaiting.has(date) && status === savedOn(date)) next.delete(date);
+      else next.set(date, from === undefined ? { status } : { status, from: savedOn(date) });
     }
     hold(next);
   }
 
+  function discard() {
+    const unknown = [...held].filter(([date]) => awaiting.has(date));
+    for (const [, mark] of unknown) discarded.add(mark);
+    hold(unknown);
+    if (unknown.length === 0) setSaveProblem(null);
+    else refresh();
+  }
+
   const days = createMemo(() => {
     const now = new Map(read()?.days.map((day) => [day.date, day.status]));
-    for (const [date, status] of marks()) {
+    for (const [date, { status }] of marks()) {
       if (status === null) now.delete(date);
       else now.set(date, status);
     }
@@ -230,10 +280,7 @@ export function createOrgAvailability(authFetch: AuthFetch, orgId: string): OrgA
     saving,
     saveProblem,
     change,
-    discard: () => {
-      hold(new Map());
-      setSaveProblem(null);
-    },
+    discard,
     save,
     refresh,
   };

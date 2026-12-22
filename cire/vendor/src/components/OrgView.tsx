@@ -73,7 +73,8 @@ function BillingBanner(props: { billing: OrgBilling; onOpen: () => void }) {
  * The listing editor and the calendar stay mounted, hidden, while another view
  * shows, so a switch never drops an unsaved edit, the picked status or the
  * month; each mounts the first time its view shows. A saved listing reads the
- * calendar again, since the first save is what makes one.
+ * calendar again unless it was live already: a first save makes one, and any
+ * save takes a draft live.
  * After the first switch each view fades up as it shows (`panel-in`),
  * as a swap in the dashboard's frame does, while the frame animates to its
  * height; the view the organisation opens on does not fade twice.
@@ -137,7 +138,9 @@ export default function OrgView(props: {
           <ListingEditor
             orgId={props.org.id}
             orgName={props.org.name}
-            onSaved={props.availability.refresh}
+            onSaved={() => {
+              if (props.availability.read()?.listed !== "live") props.availability.refresh();
+            }}
           />
         </div>
       </Show>
