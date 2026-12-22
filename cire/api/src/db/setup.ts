@@ -2494,12 +2494,18 @@ function seedE2eVendorAvailability(db: TestDb, now: Date): void {
       name: "Garden Ceremony",
       start: "2027-03-06T08:00:00",
       end: "2027-03-06T10:00:00",
+      venue: "Centennial House",
+      address: "8 Kangaloon Road, Bowral NSW 2576",
+      map: "https://maps.example/centennial-house",
     },
     {
       id: "evt_e2e_availability_lunch",
       name: "Long Lunch",
       start: "2027-04-10T12:00:00",
       end: "2027-04-10T16:00:00",
+      venue: null,
+      address: null,
+      map: null,
     },
   ];
   for (const [index, event] of events.entries()) {
@@ -2513,6 +2519,9 @@ function seedE2eVendorAvailability(db: TestDb, now: Date): void {
         startAt: `${event.start}${offset}`,
         endAt: `${event.end}${offset}`,
         timezone: "Australia/Sydney",
+        venueName: event.venue,
+        address: event.address,
+        mapsUrl: event.map,
         sortOrder: index,
       })
       .run();

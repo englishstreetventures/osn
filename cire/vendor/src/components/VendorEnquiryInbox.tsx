@@ -99,7 +99,7 @@ export default function VendorEnquiryInbox(props: VendorEnquiryInboxProps) {
 
                   <Show when={item.details}>
                     {(details) => (
-                      <span class="font-body text-text-muted text-ui-sm line-clamp-2 wrap-anywhere">
+                      <span class="font-body text-text-muted text-ui-sm line-clamp-6 wrap-anywhere">
                         {detailLine(details())}
                       </span>
                     )}

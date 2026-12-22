@@ -4,6 +4,7 @@ import type { Page } from "@playwright/test";
 
 import { CIRE_ORGANISER, DB_FILES, ORIGINS } from "../../src/config";
 import { SEEDED_CHAT } from "../../src/zap";
+import { enquiryDetailsSteps } from "../support/cire-enquiry-details";
 import { giveToANewFund } from "../support/cire-fund-gift";
 import {
   handOverSteps,
@@ -744,6 +745,7 @@ test("cire-registry-money", async ({ page, browser, flow }) => {
   await vendorBillingSteps(flow, planning);
   await vendorAvailabilitySteps(flow, planning);
   await vendorQuoteSteps(flow, planning);
+  await enquiryDetailsSteps(flow, planning);
   await giveToANewFund(flow, planning, browser);
   await replaceAbsentHolderSteps(flow, page.context(), lastStripeCall);
 

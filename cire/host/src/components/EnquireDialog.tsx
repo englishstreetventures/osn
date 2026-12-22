@@ -178,7 +178,7 @@ export default function EnquireDialog(props: EnquireDialogProps) {
       open={props.open}
       onClose={dismiss}
       labelledBy={titleId}
-      class="flex w-full max-w-lg flex-col gap-4"
+      class="mt-[7.5vh] flex w-full max-w-lg flex-col gap-4"
     >
       <header class="flex flex-col gap-1">
         <h3 id={titleId} class="font-display text-text text-ui-lg font-light">
