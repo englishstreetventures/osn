@@ -8,7 +8,7 @@ the component contracts. Read that first; this file records only where this
 portal differs, and why.
 
 The two are two doors into one product, and a vendor who also hosts a wedding
-moves between them in one session. A green that is a shade off between the two
+moves between them in one session. A colour that is a shade off between the two
 reads as a bug in whichever one they opened second.
 
 ---
@@ -21,9 +21,9 @@ import would make Tailwind scan the other package's source for classes, which
 costs a build and couples the two scanners.
 
 Copies drift, so the copy is asserted:
-`tests/styles/tokens.test.ts` reads the host portal's stylesheet beside this
+`tests/styles/tokens.node.test.ts` reads the host portal's stylesheet beside this
 one and fails if any token in either ramp differs. A deliberate divergence goes
-there as an exception with a reason, not as a silently different green.
+there as an exception with a reason, not as a silently different colour.
 
 The same file also carries the host portal's own contract — every text pair over
 4.5:1, every UI pair over 3:1, translucent tokens composited over their real

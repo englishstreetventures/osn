@@ -24,7 +24,7 @@ const PORTAL = {
   light: {
     "--ease-glide": "cubic-bezier(0.36, 1.3, 0.3, 1)",
     "--inner-lip": "inset 0 1px 0 oklch(100% 0 0 / 0.6)",
-    "--elev-1": "0 1px 2px oklch(30% 0.02 340 / 0.12)",
+    "--elev-1": "0 1px 2px oklch(22.1% 0.053 144 / 0.12)",
     "--glass-edge": "oklch(100% 0 0 / 0.7)",
     "--glass-ring": "0 0 0 1px color-mix(in srgb, var(--ui-accent-ink) 80%, transparent)",
   },

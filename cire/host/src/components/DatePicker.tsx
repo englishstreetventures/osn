@@ -328,7 +328,7 @@ export default function DatePicker(props: {
                           class={[
                             "text-ui-sm transition-ui-colors flex h-8 w-8 items-center justify-center rounded-sm tabular-nums duration-(--dur-fast) ease-(--ease-out)",
                             {
-                              "bg-gold text-bg font-medium": isSelected(),
+                              "bg-gold text-on-gold font-medium": isSelected(),
                               "text-text hover:bg-gold/15": !isSelected() && inMonth(),
                               "text-text-muted opacity-40 hover:opacity-70":
                                 !isSelected() && !inMonth(),
