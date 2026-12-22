@@ -79,8 +79,9 @@ import ChangePreview, {
   type ChangePlan,
   type ClearedHalves,
 } from "./ChangePreview";
-import { Plus } from "./icons";
+import { Minus, Plus } from "./icons";
 import SectionIntro from "./SectionIntro";
+import { StatusDot, StatusMark } from "./StatusMark";
 import { createCompact, holdUntilReady, ViewBar } from "./ViewBar";
 
 const NARROW_BAR_REM = 36;
@@ -113,6 +114,7 @@ type FocusPick = (card: HTMLElement) => HTMLElement | null;
 interface PendingFocus {
   key: string;
   pick: FocusPick;
+  centre: boolean;
   stop: AbortController;
 }
 interface PreviewResponse {
@@ -133,6 +135,11 @@ interface PreviewResponse {
  * discard for free); Save posts the whole draft as DesiredState JSON to
  * `changes/preview`, shows the shared {@link ChangePreview} (diff + confirm-gated
  * impact warnings), then `changes/apply` on confirm, refetches, and toasts.
+ *
+ * A guest with no event ticked is marked under their row, and the view bar
+ * counts them and goes from one to the next. It is information, never an
+ * error: a guest may be invited to nothing on purpose, so nothing is ticked for
+ * the host and Save stays open. A wedding with no events shows neither.
  *
  * Field-invalid drafts can't be submitted — the Save button disables and errors
  * render inline next to the offending row.
@@ -160,14 +167,23 @@ export default function GuestsEditor(props: {
       }
     | undefined;
 
-  function focusCard(key: string, pick: FocusPick) {
+  function takeFocus(el: HTMLElement | null, centre: boolean) {
+    if (!centre) {
+      el?.focus();
+      return;
+    }
+    el?.focus({ focusVisible: true, preventScroll: true });
+    el?.scrollIntoView({ block: "center", inline: compact() ? "center" : "nearest" });
+  }
+
+  function focusCard(key: string, pick: FocusPick, centre = false) {
     const drawn = cards?.drawn(key);
     if (drawn) {
       setPendingFocus(null);
-      pick(drawn)?.focus();
+      takeFocus(pick(drawn), centre);
       return;
     }
-    const want = { key, pick, stop: new AbortController() };
+    const want = { key, pick, centre, stop: new AbortController() };
     setPendingFocus(want);
     void takeUp(want);
   }
@@ -176,7 +192,7 @@ export default function GuestsEditor(props: {
     const card = await cards?.reveal(want.key, want.stop.signal);
     if (pendingFocus() !== want) return;
     setPendingFocus(null);
-    if (card?.isConnected) want.pick(card)?.focus();
+    if (card?.isConnected) takeFocus(want.pick(card), want.centre);
   }
 
   createEffect(pendingFocus, (want) => {
@@ -500,6 +516,36 @@ export default function GuestsEditor(props: {
     }
   }
 
+  const withNoEvent = createMemo(() =>
+    store.draft.events.length === 0
+      ? 0
+      : store.draft.families.reduce(
+          (n, family) => n + family.guests.filter((g) => g.eventKeys.length === 0).length,
+          0,
+        ),
+  );
+  const anyoneToInvite = () =>
+    store.draft.events.length > 0 && store.draft.families.some((f) => f.guests.length > 0);
+  let lastShown: string | undefined;
+  function showNextWithNoEvent() {
+    const list = store.draft.families.flatMap((family) =>
+      family.guests.map((guest) => ({ family, guest })),
+    );
+    const after = list.findIndex(({ guest }) => guest.key === lastShown) + 1;
+    const next = [...list.slice(after), ...list.slice(0, after)].find(
+      ({ guest }) => guest.eventKeys.length === 0,
+    );
+    if (!next) return;
+    const guestKey = next.guest.key;
+    lastShown = guestKey;
+    focusCard(
+      cardKey(next.family),
+      (card) =>
+        card.querySelector<HTMLElement>(`tr[data-guest-key="${guestKey}"] input[type=checkbox]`),
+      true,
+    );
+  }
+
   function WindowedCards() {
     const windowed = createWindowList<DraftFamily>({
       items: () => store.draft.families,
@@ -696,6 +742,20 @@ export default function GuestsEditor(props: {
 
       <Show when={store.loaded()}>
         <ViewBar slot="end">
+          <Show when={withNoEvent() > 0}>
+            <Button
+              variant="quiet"
+              size="sm"
+              type="button"
+              class="shrink-0"
+              aria-label={`${withNoEvent()} with no event, go to the next one`}
+              data-tip="Go to the next guest with no event"
+              onClick={showNextWithNoEvent}
+            >
+              <StatusDot tone="maybe" glyph={Minus} />
+              {compact() ? withNoEvent() : `${withNoEvent()} with no event`}
+            </Button>
+          </Show>
           <Show
             when={compact()}
             fallback={
@@ -716,6 +776,16 @@ export default function GuestsEditor(props: {
         <Notice tone="danger" alert>
           {loadError()}
         </Notice>
+      </Show>
+
+      <Show when={compact() && anyoneToInvite()}>
+        <p class="font-body text-text-muted text-ui-sm">
+          {withNoEvent() === 0
+            ? "Every guest is invited to an event."
+            : withNoEvent() === 1
+              ? "1 guest is invited to no event."
+              : `${withNoEvent()} guests are invited to no event.`}
+        </p>
       </Show>
 
       <Show when={replayNotes().length > 0}>
@@ -1129,6 +1199,7 @@ function FamilyCard(props: {
                 events={props.events}
                 errors={props.errorsByKey.get(guest.key) ?? []}
                 store={props.store}
+                compact={props.compact}
               />
             )}
           </For>
@@ -1223,11 +1294,20 @@ function GuestRow(props: {
   events: { key: string; name: string }[];
   errors: string[];
   store: ReturnType<typeof createGuestEventDraft>;
+  compact: Accessor<boolean>;
 }) {
   const errorsId = createUniqueId();
+  const noEventId = createUniqueId();
+  const noEvent = () => props.events.length > 0 && props.guest.eventKeys.length === 0;
+  const name = () => `${props.guest.firstName} ${props.guest.lastName}`.trim();
   return (
     <>
-      <tr data-guest-key={props.guest.key} class="hover:[&>td]:bg-surface/50">
+      <tr
+        data-guest-key={props.guest.key}
+        class={`hover:[&>td]:bg-surface/50 focus-within:[&>td]:bg-surface/50 [&:is(:hover,:focus-within)+[data-no-event]>td]:bg-surface/50 ${
+          noEvent() ? "[&>td]:border-b-0" : ""
+        }`}
+      >
         <Td>
           <Input
             size="form-compact"
@@ -1279,6 +1359,9 @@ function GuestRow(props: {
                 class="items-center"
                 checked={props.guest.eventKeys.includes(evt.key)}
                 aria-label={`${props.guest.firstName || "Guest"} attends ${evt.name || "event"}`}
+                aria-describedby={
+                  noEvent() && evt.key === props.events[0]?.key ? noEventId : undefined
+                }
                 onChange={() => props.store.toggleAttendance(props.guest.key, evt.key)}
               />
             </Td>
@@ -1300,6 +1383,23 @@ function GuestRow(props: {
         <tr>
           <td id={errorsId} colspan={4 + props.events.length + 1} class="px-2 pb-2">
             <For each={props.errors}>{(msg) => <p class="text-error text-ui-sm">{msg}</p>}</For>
+          </td>
+        </tr>
+      </Show>
+      <Show when={noEvent()}>
+        <tr data-no-event={props.guest.key}>
+          <td
+            colspan={4 + props.events.length + 1}
+            class="border-ui-hairline/40 border-b px-4 pb-3"
+          >
+            <div class="sticky left-4 inline-flex max-w-64 items-center gap-1.5">
+              <span id={noEventId} class="inline-flex shrink-0">
+                <StatusMark tone="maybe" glyph={Minus} label="No event" />
+              </span>
+              <Show when={props.compact() && name()}>
+                <span class="text-text-muted text-ui-xs truncate">· {name()}</span>
+              </Show>
+            </div>
           </td>
         </tr>
       </Show>

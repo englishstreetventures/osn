@@ -22,6 +22,7 @@ import {
   onSuiteClock,
   queryOne,
   signInToCireHost,
+  suiteNow,
   test,
   type Flow,
   writeRow,
@@ -332,6 +333,152 @@ async function guestEmailSteps(flow: Flow, page: Page): Promise<void> {
 
   await revertSteps(flow, page, { apply: applyImport, attestation });
   await unsubscribeSteps(flow, page, { upload, apply: applyImport, attestation });
+  await noEventSteps(flow, page);
+}
+
+async function noEventSteps(flow: Flow, page: Page): Promise<void> {
+  const { event, kept, sheet } = CIRE_ORGANISER.emails.noEvent;
+  const counter = page.getByRole("button", { name: /with no event/ });
+  const marks = page.locator("[data-no-event]");
+  const openEditor = async () => {
+    await page.goto("about:blank");
+    await page.goto(`${ORIGINS.cireHost}/#/w/${emailsWeddingId}/guests/edit`);
+    await expect(page.getByRole("region", { name: `Guests in ${household}` })).toBeVisible({
+      timeout: 60_000,
+    });
+  };
+  const change = (op: "preview" | "apply") =>
+    page.waitForResponse(
+      (r) => r.url() === `${EMAILS_CHANGES_API}/${op}` && r.request().method() === "POST",
+    );
+  const box = (firstName: string) =>
+    page.getByRole("checkbox", { name: `${firstName} attends ${event.name}` });
+  const shoot = (name: string) =>
+    page.screenshot({
+      path: resolve(SCREENSHOT_DIR, `cire-seating--${name}.png`),
+      animations: "disabled",
+    });
+  const invited = () =>
+    queryOne<{ names: string | null }>(
+      DB_FILES.cire,
+      `SELECT group_concat(first_name) AS names FROM (
+         SELECT g.first_name FROM guest_events ge JOIN guests g ON g.id = ge.guest_id
+          WHERE ge.event_id = ? ORDER BY g.first_name)`,
+      event.id,
+    )?.names ?? "none";
+
+  await flow.step("open the guest editor of a wedding with no events", openEditor);
+  flow.check(
+    "no events: no guest is marked and nothing is counted",
+    "0 0",
+    `${await marks.count()} ${await counter.count()}`,
+  );
+
+  await flow.step(`give the wedding an event, ${event.name}, and open the editor`, async () => {
+    const now = Math.floor(suiteNow() / 1000);
+    writeRow(
+      DB_FILES.cire,
+      `INSERT INTO events (id, wedding_id, slug, name, description, start_at, end_at, timezone, sort_order, created_at, updated_at)
+       VALUES (?, ?, ?, ?, '', ?, '', 'Australia/Sydney', 0, ?, ?)`,
+      event.id,
+      emailsWeddingId,
+      event.slug,
+      event.name,
+      event.startAt,
+      now,
+      now,
+    );
+    await openEditor();
+    await expect(counter).toBeVisible();
+  });
+  flow.check("the editor counts both guests", "2 with no event", await counter.innerText());
+  await flow.step("shoot the marked guests", () => shoot("no-event-editor"));
+
+  await flow.step("the count goes to the first of them", async () => {
+    await counter.click();
+    await expect(box(noAddress)).toBeFocused();
+  });
+  await flow.step(`tick ${event.name} for ${noAddress}`, async () => {
+    await box(noAddress).check();
+    await expect(marks).toHaveCount(1);
+  });
+  flow.check("the count follows", "1 with no event", await counter.innerText());
+
+  const review = page.getByRole("dialog", { name: "Review changes before applying" });
+  const saved = await flow.step(`add ${kept}, invited to nothing, and save`, async () => {
+    await page.getByRole("button", { name: "Add guest" }).click();
+    await page.getByRole("textbox", { name: "First name" }).last().fill(kept);
+    await expect(marks).toHaveCount(2);
+    const previewed = change("preview");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    expect((await previewed).status(), "preview").toBe(200);
+    const line = review.getByRole("listitem").filter({ hasText: "invited to no event" });
+    await expect(line).toBeVisible();
+    await shoot("no-event-save");
+    const says = await line.innerText();
+    const applied = change("apply");
+    await review.getByRole("button", { name: "Confirm & save" }).click();
+    const status = (await applied).status();
+    await expect(review).toBeHidden();
+    return { says, status };
+  });
+  flow.check(
+    "the save's preview names the guests invited to nothing",
+    `Once applied, 2 guests on the list are invited to no event, whether or not this change touched them: ${guestsOwn.firstName} ${household} and ${kept}.`,
+    saved.says,
+  );
+  flow.check("the save applies with them in the list", 200, saved.status);
+  flow.check(`only ${noAddress} is invited`, noAddress, invited());
+
+  const imported = await flow.step("import a sheet that leaves event cells blank", async () => {
+    writeRow(
+      DB_FILES.cire,
+      "INSERT INTO guest_events (guest_id, event_id) SELECT id, ? FROM guests WHERE first_name = ? AND source = 'manual' AND family_id IN (SELECT id FROM families WHERE wedding_id = ?)",
+      event.id,
+      kept,
+      emailsWeddingId,
+    );
+    await page.getByRole("radio", { name: /Spreadsheet import/ }).click();
+    await page.getByLabel("guests.csv").setInputFiles({
+      name: "guests.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from(
+        [
+          `Family ID,Family Name,Guest First Name,Guest Last Name,${event.name}`,
+          `1,${household},${noAddress},${household},yes`,
+          `1,${household},${guestsOwn.firstName},${household},`,
+          ...sheet.guests.map((name) => `2,${sheet.household},${name},${sheet.household},`),
+        ].join("\n"),
+      ),
+    });
+    const previewed = change("preview");
+    await page.getByRole("button", { name: "Preview", exact: true }).click();
+    expect((await previewed).status(), "preview").toBe(200);
+    const line = page.getByRole("listitem").filter({ hasText: "invited to no event" });
+    await line.scrollIntoViewIfNeeded();
+    await shoot("no-event-import");
+    const says = await line.innerText();
+    const applied = change("apply");
+    const reloaded = page.waitForEvent("load");
+    await page.getByRole("button", { name: "Apply import" }).click();
+    const status = (await applied).status();
+    await reloaded;
+    return { says, status };
+  });
+  flow.check(
+    "the import's preview names five and counts the rest",
+    `Once applied, 7 guests on the list are invited to no event, whether or not this change touched them: ${[
+      `${guestsOwn.firstName} ${household}`,
+      ...sheet.guests.slice(0, 4).map((name) => `${name} ${sheet.household}`),
+    ].join(", ")} and 2 more.`,
+    imported.says,
+  );
+  flow.check("the import applies", 200, imported.status);
+  flow.check(
+    `the import ticks nobody, and ${kept}, added by hand and not in the sheet, stays invited`,
+    `${noAddress},${kept}`,
+    invited(),
+  );
 }
 
 async function unsubscribeSteps(

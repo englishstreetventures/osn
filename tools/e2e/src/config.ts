@@ -558,6 +558,21 @@ export const CIRE_ORGANISER = {
     sheetAddresses: { first: "gus.first@e2e.test", second: "gus.second@e2e.test" },
     /** The household a later sheet adds and Change history's Revert takes away. */
     reverted: { household: "Ito", firstName: "Kai" },
+    /**
+     * The wedding has no events until the flow writes this one, last. `kept` is
+     * added in the editor with nothing ticked; the sheet's household leaves
+     * every event cell blank.
+     */
+    noEvent: {
+      event: {
+        id: "evt_e2e_emails_dinner",
+        slug: "dinner",
+        name: "Dinner",
+        startAt: "2099-06-20T18:00:00+10:00",
+      },
+      kept: "Noa",
+      sheet: { household: "Lind", guests: ["Ada", "Bo", "Cy", "Di", "Ed", "Flo"] },
+    },
   },
   /**
    * Two households, Nguyen (whose code has been sent) and Patel, and two live

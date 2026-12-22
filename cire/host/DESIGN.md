@@ -2874,7 +2874,7 @@ circle with a glyph, then its word in tiny caps — `text-ui-xs`, medium,
 | ------- | ----------------------------------- | -------------------- | -------------- | ---------------------------------------- |
 | `yes`   | solid `--status-yes` (gold)         | `--on-gold`          | `--gold-ink`   | Attending; a household's Opened (`eye`)  |
 | `no`    | deep muted red `--status-no`        | `--status-no-ink`    | `--error`      | Declined (`x`); Deactivated (`ban`)      |
-| `maybe` | gold tint `--status-maybe`          | `--status-maybe-ink` | `--text-muted` | Maybe (`?`); a household's Sent (`send`) |
+| `maybe` | gold tint `--status-maybe`          | `--status-maybe-ink` | `--text-muted` | Maybe (`?`); a household's Sent (`send`); a guest invited to no event, in the editor (`minus`) |
 | `none`  | an empty 2px ring in `--text-faint` | —                    | `--text-muted` | No reply                                 |
 
 Contrast, measured from the ramps (`GuestsMarks.browser.test.tsx` holds each
@@ -3549,9 +3549,11 @@ owner's download in the first row; the slim search, the reply filter and the
 reply key in the second; on a phone the search, the sort select, the key and
 the download in the second and the reply filter in a third.
 Households: the count and the search in the first row, and on a phone the
-search alone. Edit: Add household, a divider and the mode switch, icons alone
-below 36rem. Add household comes first in the document as on screen, so Tab
-meets it where the eye does; choosing Spreadsheet import takes it away, and the
+search alone. Edit: the count of guests with no event, when there are any, then
+Add household, a divider and the mode switch, icons alone below 36rem, where
+the count is its circle and number. The count and Add household come first in
+the document as on screen, so Tab meets them where the eye does. The count is
+leftmost, so nothing else moves when it goes; choosing Spreadsheet import takes it away, and the
 right-aligned switch stays where it was rather than sliding over by its width.
 "Showing n of m" and the tallies stay in the panel, under the bar.
 Measured with the third phone row, the phone RSVP stack is 185px of its 200.
@@ -3605,6 +3607,22 @@ otherwise the guest's first field marked invalid. The field lands on screen
 below its card's header and above the bar, not the card's top, when the card
 is taller than the window. When every error is on an event, which the editor
 does not show, the line is words alone.
+
+A guest with no event ticked carries the status mark "No event" (tone `maybe`,
+the `minus` glyph) on a line of its own under their row, inside the same
+hairline and the same hover ground. It holds at the panel's left edge while the
+table scrolls sideways, and below 36rem the guest's name follows it, since the
+name has scrolled away by the time the ticks show. It is information: never the
+danger ink, never `aria-invalid`, and Save stays open. The guest's first tick
+box is described by it. The mark goes with the first tick. The view bar's count
+is a `quiet` `sm` button holding the same circle: each press takes focus to the
+first tick box of the next such guest in list order, past the last one it
+showed and round to the top, in the middle of the window, with the focus ring
+drawn after a mouse press too. Below 36rem a line at the head of the panel says
+the count in words, and says "Every guest is invited to an event." at none, so
+the list does not jump up when the last guest is ticked. A wedding with no
+events shows none of this. Nothing here moves: ticking is too frequent, and a
+focus jump is never animated.
 
 **Moving within the stack.** A search, a reply filter, a sort or an event change
 made deep in a list brings the list's top back to the stack's foot (on RSVPs,

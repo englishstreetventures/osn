@@ -15,7 +15,19 @@ import {
 import { formatDietaryCell, parsePresets } from "@cire/dietary";
 import { isValidGuestEmail, normaliseGuestEmail } from "@cire/guest-email";
 import { jsonEachIn } from "@shared/db-utils";
-import { and, asc, eq, exists, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  exists,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  notExists,
+  notInArray,
+  sql,
+} from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Effect, Data, type Types } from "effect";
@@ -263,11 +275,11 @@ export interface DiffOptions {
    */
   readonly createSource?: Provenance;
   /**
-   * Whether to read what only the preview shows: the RSVPs a removed guest
-   * would lose and the seats and tables the change clears. `true` (default)
-   * for the preview, which reads the two together. The apply and every revert
-   * pass `false`: they never read `plan.warnings`, so those reads would be
-   * thrown away.
+   * Whether to work out what only the preview shows: the RSVPs a removed guest
+   * would lose, the seats and tables the change clears, and the guests it
+   * leaves invited to no event. `true` (default) for the preview. The apply
+   * and every revert pass `false`: they never read `plan.warnings`, so those
+   * reads would be thrown away.
    */
   readonly warnings?: boolean;
   /**
@@ -550,6 +562,55 @@ function withoutUnchangedRunOfShow(
   if (parsed.runOfShow === undefined || !sameRunOfShow(parsed.runOfShow, stored)) return parsed;
   const { runOfShow: _unchanged, ...rest } = parsed;
   return rest;
+}
+
+type GuestName = Pick<typeof guests.$inferSelect, "firstName" | "lastName">;
+
+function guestsLeftWithNoEvent(
+  weddingId: string,
+  removedEventIds: readonly string[],
+): Effect.Effect<GuestName[], never, DbService> {
+  return Effect.gen(function* () {
+    const db = yield* DbService;
+    return yield* dbQuery(() =>
+      db
+        .select({ firstName: guests.firstName, lastName: guests.lastName })
+        .from(guests)
+        .innerJoin(families, eq(guests.familyId, families.id))
+        .where(
+          and(
+            eq(families.weddingId, weddingId),
+            ne(families.kind, "host"),
+            isNull(guests.plusOneOfGuestId),
+            notExists(
+              db
+                .select({ one: sql`1` })
+                .from(guestEvents)
+                .where(
+                  and(
+                    eq(guestEvents.guestId, guests.id),
+                    notInArray(guestEvents.eventId, jsonEachIn(removedEventIds)),
+                  ),
+                ),
+            ),
+          ),
+        )
+        .orderBy(asc(families.familyName), asc(families.id), asc(guests.sortOrder), asc(guests.id))
+        .all(),
+    );
+  });
+}
+
+const NO_EVENT_NAMES = 5;
+
+function noEventWarning(uninvited: readonly GuestName[]): string | null {
+  const total = uninvited.length;
+  if (total === 0) return null;
+  const names = uninvited
+    .slice(0, NO_EVENT_NAMES)
+    .map((g) => `${g.firstName} ${g.lastName}`.trim());
+  if (total > NO_EVENT_NAMES) names.push(`${total - NO_EVENT_NAMES} more`);
+  return `Once applied, ${count(total, "guest on the list is", "guests on the list are")} invited to no event, whether or not this change touched them: ${listed(names)}.`;
 }
 
 export function diffAgainstDb(
@@ -994,6 +1055,20 @@ export function diffAgainstDb(
       });
     });
 
+    const listedGuestIds = new Set(guestIdByParsedIndex.flat());
+    const keptGuests = existingGuests.filter(
+      (g) => !listedGuestIds.has(g.id) && !removingGuestIds.has(g.id),
+    );
+    const keptGuestIds = new Set(keptGuests.map((g) => g.id));
+    const removedEventIds = new Set(eventRemoves.map((e) => e.id));
+    for (const link of existingLinks) {
+      if (!keptGuestIds.has(link.guestId) || removedEventIds.has(link.eventId)) continue;
+      desiredLinks.add(`${link.guestId}::${link.eventId}`);
+      const list = desiredEventsByGuest.get(link.guestId);
+      if (list) list.push(link.eventId);
+      else desiredEventsByGuest.set(link.guestId, [link.eventId]);
+    }
+
     for (const plusOne of existingPlusOnes) {
       if (removingGuestIds.has(plusOne.id)) continue;
       for (const eventId of desiredEventsByGuest.get(plusOne.plusOneOf) ?? []) {
@@ -1007,7 +1082,6 @@ export function diffAgainstDb(
     }
 
     const removedGuestIds = new Set(guestRemoves.map((g) => g.id));
-    const removedEventIds = new Set(eventRemoves.map((e) => e.id));
     for (const link of existingLinks) {
       if (removedGuestIds.has(link.guestId)) continue;
       if (removedEventIds.has(link.eventId)) continue;
@@ -1100,6 +1174,25 @@ export function diffAgainstDb(
       if (seatingWarning) warnings.push(seatingWarning);
       const answersWarning = answersLossWarning(lostAnswers);
       if (answersWarning) warnings.push(answersWarning);
+
+      let uninvited: readonly GuestName[] = [];
+      if (manageGuests && eventIdByNorm.size > 0) {
+        const onList = guestFamilies.flatMap((family, familyIndex) =>
+          family.guests.map((guest, i) => ({
+            id: guestIdByParsedIndex[familyIndex]![i]!,
+            firstName: guest.firstName,
+            lastName: guest.lastName,
+          })),
+        );
+        uninvited = [...onList, ...keptGuests].filter((g) => !desiredEventsByGuest.has(g.id));
+      } else if (!manageGuests && eventIdByNorm.size > 0 && eventRemoves.length > 0) {
+        uninvited = yield* guestsLeftWithNoEvent(
+          weddingId,
+          eventRemoves.map((e) => e.id),
+        );
+      }
+      const uninvitedWarning = noEventWarning(uninvited);
+      if (uninvitedWarning) warnings.push(uninvitedWarning);
     }
 
     let derivedCap: number | undefined;
