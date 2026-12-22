@@ -130,19 +130,26 @@ describe("Settings, the wedding month", () => {
     expect(document.activeElement).toBe(month());
   });
 
-  it("is text for an editor, and held while a save is out", async () => {
+  it("stands level with the field beside it, and as tall, as an editor's text and while a save is out", async () => {
+    const beside = (el: Element, state: string) => {
+      const name = rect(screen.getByRole("textbox", { name: "Wedding name" }));
+      expect(rect(el).left, `${state}, a column beside the name`).toBeGreaterThan(name.right);
+      expect(rect(el).top, `${state}, level`).toBeCloseTo(name.top, 0);
+      expect(rect(el).height, `${state}, as tall`).toBe(name.height);
+    };
+    await page.viewport(1280, 900);
     await openSettings(PROFILE, false);
-    const text = screen.getByRole<HTMLInputElement>("textbox", { name: "Wedding month" });
-    expect(text.value).toBe("June 2099");
-    expect(screen.queryByRole("combobox", { name: "Month" })).toBeNull();
+    beside(screen.getByRole("textbox", { name: "Wedding month" }), "read-only");
     await pictures("settings-editor");
     cleanup();
     resetViewCaches();
 
+    await page.viewport(1280, 900);
     await openSettings(PROFILE);
     await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
-    await waitFor(() => expect([month().disabled, year().disabled]).toEqual([true, true]));
-    expect([month().value, year().value]).toEqual(["06", "2099"]);
+    await screen.findByRole("button", { name: "Saving…" });
+    beside(month(), "held month");
+    beside(year(), "held year");
     await pictures("settings-saving");
   });
 });
