@@ -273,7 +273,7 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
                       : "When the wedding month or a first event is added, these tasks get due dates. Until then they are added without one."}
                   </Notice>
                 </Show>
-                <Show when={late().length + groups().length + removed().length === 0}>
+                <Show when={items().every((i) => i.state === "added")}>
                   <p class="text-text-muted text-ui-sm">
                     Everything in the starter checklist is already on yours.
                   </p>

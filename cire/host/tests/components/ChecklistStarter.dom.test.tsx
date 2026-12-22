@@ -462,6 +462,7 @@ describe("the starter with a day to count from", () => {
     expect(dialog.getByText("You removed these earlier")).toBeInTheDocument();
     expect(dialog.queryByRole("checkbox", { name: /agree on an overall budget/i })).toBeNull();
     expect(dialog.getByText("1 already on your checklist.")).toBeInTheDocument();
+    expect(dialog.queryByText(/already on yours/)).not.toBeInTheDocument();
     expect(dialog.queryByText(/wedding month in settings/i)).not.toBeInTheDocument();
     expect(dialog.getByRole("heading", { name: "3 months out" })).toBeInTheDocument();
     expect(dialog.queryByRole("heading", { name: "9 months out" })).not.toBeInTheDocument();
