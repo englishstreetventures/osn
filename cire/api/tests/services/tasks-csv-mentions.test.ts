@@ -96,6 +96,15 @@ describe("tasks.csv: mentions", () => {
     expect(file).not.toContain("deleted_");
   });
 
+  it("asks for the names of the people mentioned, and of nobody else", async () => {
+    const asked: string[] = [];
+    await csv(build("Ask @[whost_ann]"), async (ids) => {
+      asked.push(...ids);
+      return names(ids);
+    });
+    expect(asked).toEqual(["usr_ann"]);
+  });
+
   it("reads no seats and asks for no names when nobody is mentioned", async () => {
     const db = build("Ask @ann");
     let asked = 0;
