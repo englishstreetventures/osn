@@ -1543,8 +1543,9 @@ weighed against:
   That holds for a read the rail started. Two pages read for themselves: when
   the RSVP table's read fails, the card waits for a move to another page or for
   the next refresh of the replies, and when Settings › Profile's fails, for the
-  next move. With both halves failed the room stays blank. With nobody invited the bar and its
-  count are left out and the rest sits in the middle of the card.
+  next move. With both halves failed the room stays blank. With nobody invited
+  the bar and its count are left out and the rest sits in the middle of the
+  card.
 - **The rows glide, never jump, between the Overview and the rest.** The room
   opens and closes on `--dur-base` with `--ease-out`, as the panel's height
   moves beside it (§1), and a second move part way turns it round from where
@@ -1586,8 +1587,7 @@ weighed against:
 `ModuleSidebar.card.browser.test.tsx` checks the ink, the fit on the narrow
 rail, the tile, the held room, the glide, the mark on its row at 1280×800 and
 1280×600, the focus ring, the collapsed tile's tooltip from the keyboard, and
-its absence at 390px, and shoots each state in
-both themes; `ModuleSidebar.dom.test.tsx` the words and names;
+its absence at 390px, and shoots each state in both themes; `ModuleSidebar.dom.test.tsx` the words and names;
 `ModuleShell.dom.test.tsx` the reads and what each failure shows.
 
 ### The rail's right edge: a plan, or a count
