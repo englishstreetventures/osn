@@ -73,14 +73,9 @@ Review, plan-attack and whole-task work always go to their definition;
 `general-purpose` is right only for one-off research, a probe of the harness,
 or a skill's own eval run — work no definition describes.
 
-A plugin skill's dispatch template is not a licence either.
-`superpowers:subagent-driven-development` hard-codes `general-purpose` and picks
-a model per task. Send an implementer prompt it would put on its cheapest tier —
-the plan holds the complete code — to `mechanic`, every other implementer prompt
-to `implementer`, and its final whole-branch review to `reviewer`, none with a
-`model`. Its per-task reviews and re-reviews are the one exception: they keep
-the plugin's own `general-purpose` dispatch and model choice, because routing
-each of them to `reviewer` would run every small review at `high`.
+A plugin skill's dispatch template is not a licence either: send its builder
+prompts to `mechanic` or `implementer` by the rubric above, and its reviews to
+`reviewer-light` or `reviewer`, none with a `model`.
 
 ## A session older than the definition
 

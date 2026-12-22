@@ -153,7 +153,7 @@ code against the plan; nothing else checks the plan against the repo.
 
 ## Step 4 — Implement
 
-While implementing, invoke the skill that already encodes the sub-task — UI, Cloudflare, TDD, debugging, brainstorming when scope is open, `write-wiki` for any wiki edit. The routing table is `references/skills-routing.md`; when unsure whether one fits, invoke it — a wrong fit costs little.
+While implementing, invoke the skill that already encodes the sub-task — UI, Cloudflare, `write-wiki` for any wiki edit. The routing table is `references/skills-routing.md`, which also says how to approach logic, a bug and open scope; when unsure whether one fits, invoke it — a wrong fit costs little.
 
 Tests the plan writes before the code are locked once they fail for the right reason: commit them, then add `Locked tests: <sha>` and their paths under `## Locked tests` in `NEW-FEAT.md` (`wiki/conventions/testing-patterns.md` §Locked tests). The Stop check then fails while an assertion line in them is removed, changed or reflowed.
 
