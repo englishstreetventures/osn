@@ -36,7 +36,7 @@ jobs:
       group: e2e-perf
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
@@ -52,7 +52,7 @@ jobs:
       # the final screenshot and the servers' logs; on failure too.
       - name: Upload E2E artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: e2e-perf-artifacts
           path: e2e-artifacts/

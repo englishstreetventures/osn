@@ -57,7 +57,7 @@ jobs:
       bend: ${{ steps.classify.outputs.bend }}
       bend-pins: ${{ steps.classify.outputs.bend-pins }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 2
           persist-credentials: false
@@ -81,7 +81,7 @@ jobs:
           if [ -n "$base" ] &&
             git show "$base:scripts/docs-only.sh" > "$RUNNER_TEMP/docs-only.sh" 2>/dev/null &&
             changed=$(git diff --no-renames --name-only "$base" HEAD); then
-            printf '%s\n' "$changed"
+            printf '%s\n' "$changed" | sed 's/^/  - /'
             docs_only=$(printf '%s\n' "$changed" | bash "$RUNNER_TEMP/docs-only.sh")
             # The Bend proofs read only the law sets (<workspace>/laws/<topic>/),
             # the toolchain in tools/bend/ and this workflow.
@@ -122,9 +122,10 @@ jobs:
       # Depth 2 so a pull request's merge commit arrives with both parents:
       # the lint-warning guard below compares it with HEAD^1, the base it
       # was merged against.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 2
+          persist-credentials: false
 
       # This is the job that runs `bun run lint` below, which executes the
       # vendored anti-slop plugin (oxlintrc.json's jsPlugins). `script-tests`
@@ -135,21 +136,22 @@ jobs:
       - name: Verify vendored anti-slop matches its checksums
         run: bash scripts/verify-vendored.sh tools/oxlint/anti-slop
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
 
       # oxlint runs its jsPlugins on Node, and @interfere/landmines needs
       # 22.18 or later. Pinned so lint runs on a known Node rather than
       # whatever the runner image ships.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
 
       # Its own key: this job installs without the infra packages, so the
       # key a full install restores is never one this job saved.
-      - name: Cache bun dependencies
-        uses: actions/cache@v4
+      - name: Restore bun dependencies
+        id: bun-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-noinfra-${{ hashFiles('bun.lock') }}
@@ -162,6 +164,13 @@ jobs:
       # without them.
       - name: Install dependencies except the infra packages
         run: bun install --frozen-lockfile --filter '!@*/infra'
+
+      - name: Save bun dependencies
+        if: github.event_name != 'merge_group' && steps.bun-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ steps.bun-cache.outputs.cache-primary-key }}
 
       - name: Lint
         run: bun run lint
@@ -236,23 +245,30 @@ jobs:
     name: Type Check
     needs: changes
     if: needs.changes.outputs.docs-only != 'true'
+    concurrency:
+      group: ${{ format('ci-{0}-typecheck', github.event_name == 'pull_request' && github.ref || github.run_id) }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
 
       # The Astro sites' `typecheck` runs `tsc --runExternalCode`, which starts
       # `@astrojs/ts-content-mapper` as `node dist/server.js`. Pinned here so the
       # mapper runs on a known Node rather than whatever the runner image ships.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
 
-      - name: Cache bun dependencies
-        uses: actions/cache@v4
+      - name: Restore bun dependencies
+        id: bun-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
@@ -268,11 +284,10 @@ jobs:
       # run and the prefix restore-key still pulls the most recent one, so the
       # cache follows the branch instead of the dependency list.
       #
-      # The Chromium cache below is left on `bun.lock` deliberately — the
-      # browser version IS a function of the lockfile, so an exact hit there
-      # genuinely has nothing new to write.
-      - name: Cache turbo
-        uses: actions/cache@v4
+      # Restored here and saved below so merge-queue runs skip the save
+      # (their ephemeral `gh-readonly-queue/*` scope can never be restored).
+      - name: Restore turbo cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .turbo
           key: ${{ runner.os }}-turbo-check-${{ github.sha }}
@@ -282,11 +297,18 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      - name: Save bun dependencies
+        if: github.event_name != 'merge_group' && steps.bun-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ steps.bun-cache.outputs.cache-primary-key }}
+
       # When Bun stops checking a file (out of stack, or code nested too
       # deeply), the wrapper puts Bun's line for it in an annotation and in the
       # job summary, so the step never fails on turbo's bare "exited (1)".
       - name: Type check
-        run: bash scripts/surface-out-of-stack.sh "Type check" bun run typecheck
+        run: bash scripts/surface-out-of-stack.sh "Type check" bun run typecheck --summarize
 
       # `scripts/` is in no workspace, so `turbo typecheck` never reaches it and a
       # type error there ships.
@@ -297,6 +319,17 @@ jobs:
       # on the missing type package rather than on the code.
       - name: Type check the scripts
         run: bash scripts/surface-out-of-stack.sh "Type check the scripts" bun check --no-script -p scripts/tsconfig.json
+
+      - name: Prune stale turbo cache entries
+        if: github.event_name != 'merge_group'
+        run: bun run scripts/prune-turbo-cache.ts .turbo/cache .turbo/runs
+
+      - name: Save turbo cache
+        if: github.event_name != 'merge_group'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .turbo
+          key: ${{ runner.os }}-turbo-check-${{ github.sha }}
 
   build-test:
     name: Build & Test
@@ -311,18 +344,21 @@ jobs:
     # to hold up a day of review.
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
 
-      - name: Cache bun dependencies
-        uses: actions/cache@v4
+      - name: Restore bun dependencies
+        id: bun-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
@@ -331,48 +367,56 @@ jobs:
 
       # Restored here and saved by the last step, so a merge-queue run can skip
       # the save: each queue group runs on a `gh-readonly-queue/*` ref that no
-      # later run can restore from, and the entry is over 800 MB.
+      # later run can restore from.
       - name: Restore turbo cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .turbo
           key: ${{ runner.os }}-turbo-build-${{ github.sha }}
           restore-keys: |
             ${{ runner.os }}-turbo-build-
 
-      # `@cire/vendor`, `@cire/host` and `@cire/landing` declare
-      # `provider: fontProviders.google()`, which makes `astro build` fetch
-      # `https://fonts.google.com/metadata/fonts` — Astro's own font
-      # metadata cache for that fetch lives at each package's default
-      # `cacheDir`, `node_modules/.astro`. None of
-      # this job's other caches cover it: the bun cache above only holds
-      # installed packages, and the turbo cache is keyed per-commit on
-      # purpose (see the `typecheck` job's comment on why) so it can't be
-      # the thing that survives across runs here. What decides whether this
-      # cache is still correct is which font families each config asks for,
-      # not the lockfile or the commit — so, following the same reasoning
-      # the other caches in this file use (key on whatever the cache's
-      # correctness actually depends on), this one is keyed on the three
-      # `astro.config.mjs` files. Restoring it turns most CI runs' font
-      # fetch into a cache hit, which is directly the fix for #128: a build
-      # that never has to call `fonts.google.com` can't be broken by that
-      # endpoint 403ing.
-      - name: Cache Astro font metadata
-        uses: actions/cache@v4
+      # Every Astro app declaring `provider: fontProviders.google()` caches its
+      # Google Fonts metadata under `node_modules/.astro`. Scoped under
+      # `astro-fonts-all-` so single-stack caches never collide on restore-keys.
+      - name: Restore Astro font metadata
+        id: astro-fonts
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             cire/vendor/node_modules/.astro
             cire/host/node_modules/.astro
             cire/landing/node_modules/.astro
-          key: ${{ runner.os }}-astro-fonts-${{ hashFiles('bun.lock', 'cire/vendor/astro.config.mjs', 'cire/host/astro.config.mjs', 'cire/landing/astro.config.mjs') }}
+            musubi/landing/node_modules/.astro
+            pulse/landing/node_modules/.astro
+          key: ${{ runner.os }}-astro-fonts-all-${{ hashFiles('bun.lock', 'cire/vendor/astro.config.mjs', 'cire/host/astro.config.mjs', 'cire/landing/astro.config.mjs', 'musubi/landing/astro.config.mjs', 'pulse/landing/astro.config.mjs') }}
           restore-keys: |
-            ${{ runner.os }}-astro-fonts-
+            ${{ runner.os }}-astro-fonts-all-
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      - name: Save bun dependencies
+        if: github.event_name != 'merge_group' && steps.bun-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ steps.bun-cache.outputs.cache-primary-key }}
+
       - name: Build
-        run: bun run build
+        run: bun run build --summarize
+
+      - name: Save Astro font metadata
+        if: github.event_name != 'merge_group' && steps.astro-fonts.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            cire/vendor/node_modules/.astro
+            cire/host/node_modules/.astro
+            cire/landing/node_modules/.astro
+            musubi/landing/node_modules/.astro
+            pulse/landing/node_modules/.astro
+          key: ${{ steps.astro-fonts.outputs.cache-primary-key }}
 
       # Every package's unit tests but `@cire/api`'s and `@cire/invites`',
       # which run in jobs of their own below: `@cire/api`'s are the longest
@@ -380,7 +424,18 @@ jobs:
       # package's, `@cire/invites`' RsvpPanel tests ran past Vitest's 5000 ms
       # timeout.
       - name: Test
-        run: bun run test --filter='!@cire/api' --filter='!@cire/invites'
+        run: bun run test --filter='!@cire/api' --filter='!@cire/invites' --summarize
+
+      # 200-trial randomized model test of refresh-token rotation CAS.
+      # Failure output stays out of the public CI log (tear prints replies and
+      # host output on failure); reproduce locally when this step fails.
+      - name: Test osn/api refresh-token rotation model
+        timeout-minutes: 5
+        run: |
+          if ! bun run --cwd osn/api test:tear -- --json --out "${RUNNER_TEMP}/tear-refresh-rotation.json" >/dev/null 2>&1; then
+            echo "osn/api refresh-token rotation model test failed; reproduce locally with: bun run --cwd osn/api test:tear"
+            exit 1
+          fi
 
       # A bundle can grow by a whole library with nobody noticing: the
       # cire/invites SSR Worker bundle once reached 470 KB gzip, with an
@@ -443,7 +498,7 @@ jobs:
       # test passed or not.
       - name: Keep the reference test's request logs
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: guest-route-parity-wrangler
           path: test-artifacts/
@@ -465,15 +520,19 @@ jobs:
       # the test passed or not.
       - name: Keep the Workers observability test's spans and logs
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: observability-workers
           path: test-artifacts/observability-workers.json
           if-no-files-found: warn
 
+      - name: Prune stale turbo cache entries
+        if: github.event_name != 'merge_group'
+        run: bun run scripts/prune-turbo-cache.ts .turbo/cache .turbo/runs
+
       - name: Save turbo cache
         if: github.event_name != 'merge_group'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .turbo
           key: ${{ runner.os }}-turbo-build-${{ github.sha }}
@@ -496,18 +555,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
 
       - name: Restore bun dependencies
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-noinfra-${{ hashFiles('bun.lock') }}
@@ -518,7 +579,7 @@ jobs:
         run: bun install --frozen-lockfile --filter '!@*/infra'
 
       - name: Restore turbo cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .turbo/cire-api
           key: ${{ runner.os }}-turbo-cire-api-${{ github.sha }}
@@ -526,11 +587,15 @@ jobs:
             ${{ runner.os }}-turbo-cire-api-
 
       - name: Test
-        run: bun run test --filter=@cire/api --cache-dir=.turbo/cire-api -- --parallel
+        run: bun run test --filter=@cire/api --cache-dir=.turbo/cire-api --summarize -- --parallel
+
+      - name: Prune stale turbo cache entries
+        if: github.event_name != 'merge_group'
+        run: bun run scripts/prune-turbo-cache.ts .turbo/cire-api .turbo/runs
 
       - name: Save turbo cache
         if: github.event_name != 'merge_group'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .turbo/cire-api
           key: ${{ runner.os }}-turbo-cire-api-${{ github.sha }}
@@ -551,19 +616,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       # `@cire/invites` runs vitest on Node 22 or later.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
 
       - name: Restore bun dependencies
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-noinfra-${{ hashFiles('bun.lock') }}
@@ -574,7 +641,7 @@ jobs:
         run: bun install --frozen-lockfile --filter '!@*/infra'
 
       - name: Restore turbo cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .turbo/cire-invites
           key: ${{ runner.os }}-turbo-cire-invites-${{ github.sha }}
@@ -582,11 +649,15 @@ jobs:
             ${{ runner.os }}-turbo-cire-invites-
 
       - name: Test
-        run: bun run test --filter=@cire/invites --cache-dir=.turbo/cire-invites
+        run: bun run test --filter=@cire/invites --cache-dir=.turbo/cire-invites --summarize
+
+      - name: Prune stale turbo cache entries
+        if: github.event_name != 'merge_group'
+        run: bun run scripts/prune-turbo-cache.ts .turbo/cire-invites .turbo/runs
 
       - name: Save turbo cache
         if: github.event_name != 'merge_group'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .turbo/cire-invites
           key: ${{ runner.os }}-turbo-cire-invites-${{ github.sha }}
@@ -607,29 +678,48 @@ jobs:
   # rather than after them; no package in this lane depends on a workspace
   # package with a build step, so it needs no Build.
   d1:
-    name: D1 integration tests
+    name: D1 integration tests (${{ matrix.leg }})
     needs: changes
     if: needs.changes.outputs.docs-only != 'true'
     concurrency:
-      group: ${{ format('ci-{0}-d1', github.event_name == 'pull_request' && github.ref || github.run_id) }}
+      group: ${{ format('ci-{0}-d1-{1}', github.event_name == 'pull_request' && github.ref || github.run_id, matrix.leg) }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - leg: shared-infra
+            filters: --filter=@shared/infra
+            expect: 1
+          - leg: cire-api
+            filters: --filter=@cire/api
+            expect: 1
+          - leg: rest
+            filters: --filter=@cire/infra --filter=@musubi/infra --filter=@osn/api --filter=@pulse/api --filter=@pulse/infra --filter=@shared/billing --filter=@shared/billing-worker --filter=@shared/coordination --filter=@shared/realtime --filter=@tools/local-billing --filter=@zap/api --filter=@zap/infra
+            expect: 12
+    env:
+      LEG: ${{ matrix.leg }}
+      FILTERS: ${{ matrix.filters }}
+      EXPECT: ${{ matrix.expect }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       # osn-api's worker E2E test bundles the Worker with wrangler, which needs
       # Node 22 or later.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
 
       - name: Restore bun dependencies
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
@@ -642,16 +732,28 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      # A filter that matches nothing makes turbo run nothing and pass.
+      - name: Check the leg's filters find its packages
+        shell: bash
+        run: |
+          # shellcheck disable=SC2086 # FILTERS holds several flags.
+          found=$(bunx --no-install turbo run test:d1 $FILTERS --dry=json | jq '[.tasks[] | select(.task == "test:d1")] | length')
+          echo "leg $LEG: turbo found $found test:d1 tasks, expected $EXPECT"
+          test "$found" = "$EXPECT"
+
       - name: Restore turbo cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .turbo/d1
-          key: ${{ runner.os }}-turbo-d1-${{ github.sha }}
+          key: ${{ runner.os }}-turbo-d1-${{ matrix.leg }}-${{ github.sha }}
           restore-keys: |
-            ${{ runner.os }}-turbo-d1-
+            ${{ runner.os }}-turbo-d1-${{ matrix.leg }}-
 
       - name: D1 integration tests
-        run: bun run test:d1 --cache-dir=.turbo/d1
+        shell: bash
+        run: |
+          # shellcheck disable=SC2086 # FILTERS holds several flags.
+          bunx --no-install turbo run test:d1 $FILTERS --continue --concurrency=1 --cache-dir=.turbo/d1 --summarize
 
       # osn-api's Worker on workerd, end to end, from that step
       # (osn/api/tests/d1/worker-e2e.test.ts): each request's method, path and
@@ -659,8 +761,8 @@ jobs:
       # too: a red run is when a reviewer needs it. A cached run restores the
       # file (osn/api/turbo.json declares it as the task's output).
       - name: Upload osn-api workerd E2E results
-        if: always()
-        uses: actions/upload-artifact@v4
+        if: always() && matrix.leg == 'rest'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: osn-api-workerd-e2e
           path: e2e-artifacts/osn-api-workerd/
@@ -674,8 +776,8 @@ jobs:
       # each ARC call. On failure too; a cached run restores the file
       # (pulse/api/turbo.json declares it as the task's output).
       - name: Upload pulse-api workerd E2E results
-        if: always()
-        uses: actions/upload-artifact@v4
+        if: always() && matrix.leg == 'rest'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: pulse-api-workerd-e2e
           path: e2e-artifacts/pulse-api-workerd/
@@ -687,8 +789,8 @@ jobs:
       # and a bad request, and the bundle's size. On failure too; a cached run
       # restores the file (zap/infra/turbo.json declares it as the task's output).
       - name: Upload zap-api workerd route results
-        if: always()
-        uses: actions/upload-artifact@v4
+        if: always() && matrix.leg == 'rest'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: zap-api-workerd-routes
           path: zap/infra/e2e-artifacts/k11.json
@@ -701,8 +803,8 @@ jobs:
       # bundle's size. On failure too; a cached run restores the file
       # (musubi/infra/turbo.json declares it as the task's output).
       - name: Upload osn-api workerd route results
-        if: always()
-        uses: actions/upload-artifact@v4
+        if: always() && matrix.leg == 'rest'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: osn-api-workerd-routes
           path: musubi/infra/e2e-artifacts/k11.json
@@ -716,8 +818,8 @@ jobs:
       # bundle's size. On failure too; a cached run restores the file
       # (cire/infra/turbo.json declares it as the task's output).
       - name: Upload cire-api workerd route results
-        if: always()
-        uses: actions/upload-artifact@v4
+        if: always() && matrix.leg == 'rest'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: cire-api-workerd-routes
           path: cire/infra/e2e-artifacts/k11.json
@@ -733,8 +835,8 @@ jobs:
       # cached run restores them (tools/local-billing/turbo.json declares them
       # as the task's output).
       - name: Upload the local billing Worker's purchase results
-        if: always()
-        uses: actions/upload-artifact@v4
+        if: always() && matrix.leg == 'rest'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: billing-local
           path: e2e-artifacts/billing-local/
@@ -748,8 +850,8 @@ jobs:
       # fails too; a cached run restores it (cire/api/turbo.json declares it as
       # the task's output), and a rerun writes the same bytes.
       - name: Upload cire-api's upgrade settle results
-        if: always()
-        uses: actions/upload-artifact@v4
+        if: always() && matrix.leg == 'cire-api'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: cire-settle
           path: e2e-artifacts/cire-settle/
@@ -762,20 +864,24 @@ jobs:
       # On failure too; a cached run restores the file (shared/infra/turbo.json
       # declares it as the task's output), and a rerun writes the same bytes.
       - name: Upload the production ledger conversion record
-        if: always()
-        uses: actions/upload-artifact@v4
+        if: always() && matrix.leg == 'shared-infra'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ledger-conversion
           path: shared/infra/d1-artifacts/
           if-no-files-found: warn
           retention-days: 14
 
+      - name: Prune stale turbo cache entries
+        if: github.event_name != 'merge_group'
+        run: bun run scripts/prune-turbo-cache.ts .turbo/d1 .turbo/runs
+
       - name: Save turbo cache
         if: github.event_name != 'merge_group'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .turbo/d1
-          key: ${{ runner.os }}-turbo-d1-${{ github.sha }}
+          key: ${{ runner.os }}-turbo-d1-${{ matrix.leg }}-${{ github.sha }}
 
   # The browser tier (`*.browser.test.tsx`) runs in a real Chromium, because
   # jsdom computes no CSS and no layout — so stacking order, sticky
@@ -819,19 +925,21 @@ jobs:
       FILTERS: ${{ matrix.filters }}
       EXPECT: ${{ matrix.expect }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       # `@cire/invites` runs vitest on Node 22 or later.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
 
       - name: Restore bun dependencies
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-noinfra-${{ hashFiles('bun.lock') }}
@@ -868,7 +976,7 @@ jobs:
       # restores. Only chromium is installed — the tier pins a single instance.
       - name: Restore Chromium
         id: chromium
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ hashFiles('bun.lock') }}
@@ -909,7 +1017,7 @@ jobs:
 
       - name: Restore Chromium's system packages
         id: chromium-apt
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/chromium-apt
           key: ${{ steps.chromium-apt-key.outputs.key }}
@@ -947,7 +1055,7 @@ jobs:
         if: github.event_name == 'push' && strategy.job-index == 0 && steps.chromium-apt.outputs.cache-hit != 'true'
         timeout-minutes: 5
         continue-on-error: true
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/chromium-apt
           key: ${{ steps.chromium-apt.outputs.cache-primary-key }}
@@ -961,13 +1069,13 @@ jobs:
         if: github.event_name == 'push' && strategy.job-index == 0 && steps.chromium.outputs.cache-hit != 'true'
         timeout-minutes: 5
         continue-on-error: true
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/ms-playwright
           key: ${{ steps.chromium.outputs.cache-primary-key }}
 
       - name: Restore turbo cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .turbo/browser
           key: ${{ runner.os }}-turbo-browser-${{ matrix.leg }}-${{ github.sha }}
@@ -989,11 +1097,15 @@ jobs:
         timeout-minutes: 21
         run: |
           # shellcheck disable=SC2086 # FILTERS holds several flags.
-          bash scripts/test-with-retry.sh 2 600 "Browser tests ($LEG)" bunx --no-install turbo run test:browser $FILTERS --continue --concurrency=1 --cache-dir=.turbo/browser
+          bash scripts/test-with-retry.sh 2 600 "Browser tests ($LEG)" bunx --no-install turbo run test:browser $FILTERS --continue --concurrency=1 --cache-dir=.turbo/browser --summarize
+
+      - name: Prune stale turbo cache entries
+        if: github.event_name != 'merge_group'
+        run: bun run scripts/prune-turbo-cache.ts .turbo/browser .turbo/runs
 
       - name: Save turbo cache
         if: github.event_name != 'merge_group'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .turbo/browser
           key: ${{ runner.os }}-turbo-browser-${{ matrix.leg }}-${{ github.sha }}
@@ -1012,11 +1124,12 @@ jobs:
     steps:
       # Two commits deep so a pull request's merge commit has its base,
       # `HEAD^1`, for the migration order check below.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 2
+          persist-credentials: false
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
 
@@ -1264,18 +1377,24 @@ jobs:
     name: OpenAPI Freshness
     needs: changes
     if: needs.changes.outputs.docs-only != 'true'
+    concurrency:
+      group: ${{ format('ci-{0}-openapi-freshness', github.event_name == 'pull_request' && github.ref || github.run_id) }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
 
       # Its own key: this job installs without the infra packages, so the
       # key a full install restores is never one this job saved.
-      - name: Cache bun dependencies
-        uses: actions/cache@v4
+      - name: Restore bun dependencies
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-noinfra-${{ hashFiles('bun.lock') }}
@@ -1326,7 +1445,9 @@ jobs:
     # Room for the setup and two whole runs of the flows at their limit.
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - uses: ./.github/actions/e2e-setup
 
@@ -1343,7 +1464,7 @@ jobs:
       # logs, when the suite ran a second time. Nothing to upload otherwise.
       - name: Upload the failed first run's E2E artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: e2e-artifacts-attempt-1
           path: e2e-artifacts-attempt-1/
@@ -1354,7 +1475,7 @@ jobs:
       # on failure too: a red run is exactly when a reviewer needs them.
       - name: Upload E2E artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: e2e-artifacts
           path: e2e-artifacts/
@@ -1379,16 +1500,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
 
       # Its own key: this job installs without the infra packages, so the
       # key a full install restores is never one this job saved.
-      - name: Cache bun dependencies
-        uses: actions/cache@v4
+      - name: Restore bun dependencies
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-noinfra-${{ hashFiles('bun.lock') }}
@@ -1408,7 +1531,7 @@ jobs:
 
       - name: Upload migration artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: migration-artifacts
           path: e2e-artifacts/migrations/
@@ -1443,7 +1566,7 @@ jobs:
     # about a minute.
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
@@ -1469,7 +1592,7 @@ jobs:
       # `main`, and only runs on `main` save `main`'s).
       - name: Restore Bend
         id: bend-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/bend
           key: bend-${{ env.BEND_VERSION }}-${{ env.BEND_TARGET }}-${{ env.BEND_SHA256 }}
@@ -1486,7 +1609,7 @@ jobs:
       # group saves nothing: no later run can restore from its ref.
       - name: Save Bend
         if: github.event_name != 'merge_group' && steps.bend-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/bend
           key: ${{ steps.bend-cache.outputs.cache-primary-key }}
@@ -1572,16 +1695,17 @@ jobs:
     steps:
       # Full history, so the base commit of a pull request is present and the
       # policy file on origin/main can be read.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       # The release tarball, kept under its version and SHA-256, so most runs
       # download nothing: on 2026-11-09 GitHub's release download answered 504
       # twice, and one of those ejected a merge-queue group.
       - name: Restore gitleaks
         id: gitleaks-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/gitleaks
           key: gitleaks-${{ env.GITLEAKS_VERSION }}-linux_x64-${{ env.GITLEAKS_SHA256 }}
@@ -1599,7 +1723,7 @@ jobs:
       # group saves nothing: no later run can restore from its ref.
       - name: Save gitleaks
         if: github.event_name != 'merge_group' && steps.gitleaks-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/gitleaks
           key: ${{ steps.gitleaks-cache.outputs.cache-primary-key }}
@@ -1636,7 +1760,7 @@ jobs:
 
       - name: Upload the redacted report
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: secret-scan-report
           path: ${{ runner.temp }}/secret-scan.json
@@ -1660,6 +1784,7 @@ jobs:
     if: always()
     needs: [changes, lint, typecheck, build-test, cire-api-tests, cire-invites-tests, d1, browser, script-tests, openapi-freshness, migration-flow, e2e, bend-proofs, secrets]
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Check results
         run: |

@@ -1,4 +1,4 @@
-import type { JSX } from "@solidjs/web";
+import { Dynamic, type JSX } from "@solidjs/web";
 import { type Component, Show } from "solid-js";
 
 import { QUESTION_GLYPH } from "../lib/reply-glyph-paths";
@@ -81,10 +81,7 @@ export function StatusDot(props: { tone: MarkTone; glyph?: Glyph }) {
       class={`inline-flex size-3.5 shrink-0 items-center justify-center rounded-full ${DOT[props.tone]}`}
     >
       <Show when={glyph()}>
-        {(Icon) => {
-          const G = Icon();
-          return <G aria-hidden="true" strokeWidth={3} class="size-2" />;
-        }}
+        {(Icon) => <Dynamic component={Icon()} aria-hidden="true" strokeWidth={3} class="size-2" />}
       </Show>
     </span>
   );
@@ -120,12 +117,14 @@ export function StatusMark(props: {
         } ${DOT[props.tone]}`}
       >
         <Show when={glyph()}>
-          {(Icon) => {
-            const G = Icon();
-            return (
-              <G aria-hidden="true" strokeWidth={3} class={props.stacked ? "size-3" : "size-2.5"} />
-            );
-          }}
+          {(Icon) => (
+            <Dynamic
+              component={Icon()}
+              aria-hidden="true"
+              strokeWidth={3}
+              class={props.stacked ? "size-3" : "size-2.5"}
+            />
+          )}
         </Show>
       </span>
       <span

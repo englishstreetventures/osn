@@ -39,4 +39,12 @@ else
 fi
 
 git commit --no-verify -m "$message"
-git push --no-verify
+if [ -n "${RELEASE_TOKEN:-}" ]; then
+  auth=$(printf 'x-access-token:%s' "$RELEASE_TOKEN" | base64 | tr -d '\n')
+  GIT_CONFIG_COUNT=1 \
+    GIT_CONFIG_KEY_0=http.https://github.com/.extraheader \
+    GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
+    git push --no-verify
+else
+  git push --no-verify
+fi

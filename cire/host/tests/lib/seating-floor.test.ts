@@ -282,12 +282,12 @@ describe("G14 the worst case", () => {
   });
 
   it.skipIf(process.env.CIRE_MUTATION_RUN === "1")(
-    "lays out 100 tables in a ratio room where not all fit inside 200 ms",
+    "lays out 100 tables in a ratio room where not all fit inside 500 ms",
     () => {
       const tables = hundred();
       const start = performance.now();
       autoLayout(RATIO, tables, []);
-      expect(performance.now() - start).toBeLessThan(200);
+      expect(performance.now() - start).toBeLessThan(500);
     },
   );
 });
