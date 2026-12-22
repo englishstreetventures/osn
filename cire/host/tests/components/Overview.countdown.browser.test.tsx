@@ -54,6 +54,8 @@ const GUEST = {
 
 const block = () => screen.getByText(/^(Countdown|Wedding month)$/).parentElement!;
 const rect = (el: Element) => el.getBoundingClientRect();
+// WARNING: hidden classic scrollbars leave the root's gutter in `clientWidth` and `innerWidth`; only the root's box is the page.
+const pageWidth = () => rect(document.documentElement).width;
 
 async function openOverview(
   events: unknown[],
@@ -141,7 +143,9 @@ describe("the Overview's countdown", () => {
       expect(block().textContent).toMatch(words);
       for (const width of [390, 1280]) {
         await page.viewport(width, 844);
-        expect(document.documentElement.scrollWidth, `${width}px no sideways scroll`).toBe(width);
+        expect(document.documentElement.scrollWidth, `${width}px no sideways scroll`).toBe(
+          pageWidth(),
+        );
         const edge = rect(block());
         for (const line of block().querySelectorAll<HTMLElement>("p")) {
           expect(line.scrollWidth, `${width}px "${line.textContent}"`).toBeLessThanOrEqual(

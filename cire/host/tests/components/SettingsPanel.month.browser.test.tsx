@@ -44,6 +44,8 @@ const month = () => screen.getByRole<HTMLSelectElement>("combobox", { name: "Mon
 const year = () => screen.getByRole<HTMLSelectElement>("combobox", { name: "Year" });
 const pair = () => screen.getByRole("group", { name: "Wedding month" });
 const rect = (el: Element) => el.getBoundingClientRect();
+// WARNING: hidden classic scrollbars leave the root's gutter in `clientWidth` and `innerWidth`; only the root's box is the page.
+const pageWidth = () => rect(document.documentElement).width;
 
 async function openSettings(profile: typeof PROFILE, canManage = true) {
   routeFetch(authFetch, {});
@@ -109,7 +111,9 @@ describe("Settings, the wedding month", () => {
       expect(rect(year()).top, `${width}px one line`).toBe(rect(month()).top);
       expect(rect(year()).left, `${width}px apart`).toBeGreaterThan(rect(month()).right);
       expect(rect(year()).right, `${width}px right edge`).toBeCloseTo(rect(pair()).right, 0);
-      expect(document.documentElement.scrollWidth, `${width}px no sideways scroll`).toBe(width);
+      expect(document.documentElement.scrollWidth, `${width}px no sideways scroll`).toBe(
+        pageWidth(),
+      );
     }
     const name = screen.getByRole("textbox", { name: "Wedding name" });
     const label = screen.getByText("Wedding name");
@@ -158,6 +162,9 @@ describe("Settings, the wedding month", () => {
       expect(width, `${at}, a year`).toBeLessThanOrEqual(room);
     };
     await page.viewport(320, 844);
+    const gutter = 320 - pageWidth();
+    await page.viewport(320 + gutter, 844);
+    expect(pageWidth()).toBe(320);
     expect(document.documentElement.scrollWidth).toBe(320);
     fits("320px");
     await page.viewport(1280, 900);
