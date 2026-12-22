@@ -1,10 +1,12 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 
-import { BOOTSTRAP_WEDDING_ID, guests, rsvpChanges, weddingHosts } from "@cire/db";
+import { BOOTSTRAP_WEDDING_ID, guests, hostRsvpNotices, rsvpChanges, weddingHosts } from "@cire/db";
 import { events as eventsData } from "@cire/db/seed";
+import { memoryDeletionRecordStore } from "@shared/db-utils/deletion-records";
+import { createRateLimiter } from "@shared/rate-limit";
 import { eq, sql } from "drizzle-orm";
 
-import { createApp } from "../../src/app";
+import { type AppOptions, createApp } from "../../src/app";
 import { createDb, seedDb } from "../../src/db/setup";
 import { appRequest, jsonBody, recordStatements } from "../test-helpers";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
@@ -25,7 +27,7 @@ beforeAll(async () => {
   auth = await makeOsnTestAuth();
 });
 
-function buildApp() {
+function buildApp(options: AppOptions = {}) {
   const db = createDb(":memory:");
   seedDb(db);
   const now = new Date();
@@ -68,7 +70,11 @@ function buildApp() {
       createdAt: new Date("2026-09-26T08:00:00Z"),
     })
     .run();
-  const app = createApp(db, { osnTestKey: auth.key });
+  const app = createApp(db, {
+    osnTestKey: auth.key,
+    rsvpDigestLimiter: createRateLimiter({ maxRequests: 1_000, windowMs: 60_000 }),
+    ...options,
+  });
   return { db, app, ada };
 }
 type App = ReturnType<typeof buildApp>["app"];
@@ -229,6 +235,38 @@ describe("PUT /rsvp-changes/digest", () => {
     for (const body of [{ enabled: "no" }, {}, "nope"]) {
       expect((await req(app, "PUT", `${base}/digest`, OWNER, body)).status).toBe(400);
     }
+  });
+});
+
+describe("PUT /rsvp-changes/digest over its limit", () => {
+  it("answers 429 and writes no row and no record, and leaves another host their own budget", async () => {
+    const deletionRecords = memoryDeletionRecordStore();
+    const { db, app } = buildApp({
+      deletionRecords,
+      rsvpDigestLimiter: createRateLimiter({ maxRequests: 1, windowMs: 60_000 }),
+    });
+    expect((await req(app, "PUT", `${base}/digest`, EDITOR, "nope")).status).toBe(400);
+
+    const refused = await req(app, "PUT", `${base}/digest`, EDITOR, { enabled: false });
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get("retry-after")).toBe("60");
+    expect(await jsonBody(refused)).toEqual({ error: "Too many requests" });
+    expect(db.select().from(hostRsvpNotices).all()).toEqual([]);
+    expect(deletionRecords.records()).toEqual([]);
+
+    expect((await req(app, "PUT", `${base}/digest`, OWNER, { enabled: false })).status).toBe(200);
+    expect((await feed(app, EDITOR)).digest.enabled).toBe(true);
+  });
+
+  it("is 10 requests a minute for a person by default", async () => {
+    const { app } = buildApp({ rsvpDigestLimiter: undefined });
+    const statuses: number[] = [];
+    for (let n = 0; n < 11; n += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one request at a time
+      const res = await req(app, "PUT", `${base}/digest`, EDITOR, { enabled: n % 2 === 0 });
+      statuses.push(res.status);
+    }
+    expect(statuses).toEqual([...Array.from({ length: 10 }, () => 200), 429]);
   });
 });
 

@@ -160,6 +160,7 @@ const defaultGiftExportLimiter = createRateLimiter({ maxRequests: 3, windowMs: 6
 const defaultArchiveLimiter = createRateLimiter({ maxRequests: 10, windowMs: 86_400_000 });
 const defaultHostLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_000 });
 const defaultOrganiserRsvpLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 });
+const defaultRsvpDigestLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
 const defaultTaskWriteLimiter = createRateLimiter({ maxRequests: 120, windowMs: 60_000 });
 const defaultRunSheetReadLimiter = createRateLimiter({ maxRequests: 120, windowMs: 60_000 });
 const defaultSeatingPlanLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
@@ -282,6 +283,8 @@ export interface AppOptions {
   accountRemovalLimiter?: RateLimiterBackend;
   /** Override the organiser recorded-RSVP rate limiter (useful for testing). */
   organiserRsvpLimiter?: RateLimiterBackend;
+  /** Override the daily RSVP digest switch's rate limiter (useful for testing). */
+  rsvpDigestLimiter?: RateLimiterBackend | undefined;
   /** Override the checklist write rate limiter (useful for testing). */
   taskWriteLimiter?: RateLimiterBackend;
   /** Override the run-sheet read rate limiter (useful for testing). */
@@ -716,6 +719,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     weddingLifecycleLimiter = defaultWeddingLifecycleLimiter,
     accountRemovalLimiter = defaultAccountRemovalLimiter,
     organiserRsvpLimiter = defaultOrganiserRsvpLimiter,
+    rsvpDigestLimiter = defaultRsvpDigestLimiter,
     taskWriteLimiter = defaultTaskWriteLimiter,
     runSheetReadLimiter = defaultRunSheetReadLimiter,
     seatingPlanLimiter = defaultSeatingPlanLimiter,
@@ -1101,7 +1105,9 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     .use(createOrganiserSettingsRoutes(db, osnAuthOptions, weddingSignals))
     .use(createOrganiserRsvpRoutes(db, osnAuthOptions, organiserRsvpLimiter))
     .use(createOrganiserRsvpChangeReadRoutes(db, osnAuthOptions))
-    .use(createOrganiserRsvpChangeWriteRoutes(db, osnAuthOptions, deletionRecords))
+    .use(
+      createOrganiserRsvpChangeWriteRoutes(db, osnAuthOptions, rsvpDigestLimiter, deletionRecords),
+    )
     .use(createOrganiserPlusOneRoutes(db, osnAuthOptions))
     .use(createTaskReadRoutes(db, osnAuthOptions))
     .use(createTaskWriteRoutes(db, osnAuthOptions, taskWriteLimiter, weddingSignals))
