@@ -5,6 +5,7 @@ import {
   imports,
   payments,
   registryItems,
+  runOfShowItems,
   seatingAssignments,
   seatingPlans,
   tasks,
@@ -43,6 +44,8 @@ import {
   shownAnswerCount,
 } from "./rsvp-answers-view";
 import { rsvpExportService, toCsv } from "./rsvp-export";
+import { listedOnRunSheet } from "./run-sheet";
+import { MAX_RUN_SHEET_EXPORT_ROWS, runSheetExportService } from "./run-sheet-export";
 import { allPlansRowCount, MAX_SEATING_EXPORT_ROWS, seatingExportService } from "./seating-export";
 import {
   inviteCsvOf,
@@ -214,17 +217,29 @@ function readCounts(weddingId: string) {
   });
 }
 
-function readCutCounts(weddingId: string, cut: { rsvpAnswers: boolean; catering: boolean }) {
+function readCutCounts(
+  weddingId: string,
+  cut: { rsvpAnswers: boolean; catering: boolean; runSheet: boolean },
+) {
   return Effect.gen(function* () {
-    const uncounted = { rsvpAnswers: 0, catering: 0 };
-    if (!cut.rsvpAnswers && !cut.catering) return uncounted;
+    const uncounted = { rsvpAnswers: 0, catering: 0, runSheet: 0 };
+    if (!cut.rsvpAnswers && !cut.catering && !cut.runSheet) return uncounted;
     const db = yield* DbService;
     const none = sql<number>`0`.mapWith(Number);
+    const eventIds = db
+      .select({ id: events.id })
+      .from(events)
+      .where(eq(events.weddingId, weddingId));
     const [row] = yield* dbQuery(() =>
       db
         .select({
           rsvpAnswers: cut.rsvpAnswers ? shownAnswerCount(weddingId) : none,
           catering: cut.catering ? cateringRowCount(db, weddingId) : none,
+          runSheet: cut.runSheet
+            ? sql<number>`(${db.$count(events, eq(events.weddingId, weddingId))} + ${db.$count(runOfShowItems, inArray(runOfShowItems.eventId, eventIds))} + ${db.$count(tasks, listedOnRunSheet(weddingId))})`.mapWith(
+                Number,
+              )
+            : none,
         })
         .from(weddings)
         .where(eq(weddings.id, weddingId))
@@ -362,6 +377,7 @@ const README = (name: string, createdAt: Date): string =>
     "gifts.csv                  what guests gave",
     "budget.csv                 the budget and its payments",
     "tasks.csv                  the checklist",
+    "run-sheet.csv              the day itself: when each event and task starts, and who has it",
     "vendors.csv                the vendor list",
     "invite.csv                 the invitation's words and look",
     "questions.csv              the invitation's questions and answers",
@@ -377,9 +393,9 @@ const README = (name: string, createdAt: Date): string =>
 export const weddingArchiveService = {
   /**
    * Every database read the archive needs: each file's CSV, the counts that
-   * say whether a ceiling cut one, and the R2 objects to fetch. The answers and
-   * catering files say themselves whether they were cut, and only a cut one is
-   * counted, since that count reads every row the file did. A failed read
+   * say whether a ceiling cut one, and the R2 objects to fetch. The answers,
+   * catering and run sheet files say themselves whether they were cut, and only
+   * a cut one is counted, since that count reads every row the file did. A failed read
    * dies, and the route answers 500 before any byte of the archive.
    */
   read(
@@ -404,6 +420,7 @@ export const weddingArchiveService = {
         giftsCsv,
         budgetCsv,
         tasksCsv,
+        runSheet,
         vendorsCsv,
         questionsCsv,
         importEventsCsv,
@@ -425,6 +442,10 @@ export const weddingArchiveService = {
           giftExportService.giftsCsv(weddingId),
           planningExportService.budgetCsv(weddingId),
           planningExportService.tasksCsv(weddingId, resolveDisplays),
+          runSheetExportService.csv(
+            { weddingId, scope: "full", viewerHostId: "", output: "archive" },
+            resolveDisplays,
+          ),
           vendorExportService.vendorsCsv(weddingId),
           settingsExportService.questionsCsv(weddingId),
           stateExportService.downloadEventsCsv(weddingId, "import"),
@@ -435,6 +456,7 @@ export const weddingArchiveService = {
       const cutCounts = yield* readCutCounts(weddingId, {
         rsvpAnswers: rsvpAnswers.cut,
         catering: catering.cut,
+        runSheet: runSheet.cut,
       });
       const data = [
         dataFile("wedding.csv", weddingCsvOf(counts.settings)),
@@ -472,6 +494,10 @@ export const weddingArchiveService = {
           ceiling: MAX_PLANNING_EXPORT_ROWS,
         }),
         dataFile("tasks.csv", tasksCsv, { count: counts.tasks, ceiling: MAX_PLANNING_EXPORT_ROWS }),
+        dataFile("run-sheet.csv", runSheet.csv, {
+          count: cutCounts.runSheet,
+          ceiling: MAX_RUN_SHEET_EXPORT_ROWS,
+        }),
         dataFile("vendors.csv", vendorsCsv, {
           count: counts.vendors,
           ceiling: MAX_VENDOR_EXPORT_ROWS,

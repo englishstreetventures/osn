@@ -204,6 +204,8 @@ function RunSheetSeat(props: {
         <LoadingBoundary fallback={<PanelLoading />}>
           <RunSheetView
             weddingId={props.weddingId}
+            weddingName={props.wedding.displayName}
+            weddingSlug={props.wedding.slug}
             tier={tierOf(props.wedding)}
             callerRole={props.wedding.role}
             canEdit={false}

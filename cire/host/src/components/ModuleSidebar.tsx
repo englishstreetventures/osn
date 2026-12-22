@@ -655,7 +655,7 @@ export default function ModuleSidebar(props: {
   tier: Tier;
   /** An owner of this wedding? Only an owner is offered a purchase — the
    *  footer's Upgrade and a locked card's "Upgrade to <Tier>" — and only an
-   *  owner's locked cards offer a download: every export is owner-only. */
+   *  owner's locked cards offer a download: those files are an owner's. */
   canManage: boolean;
   /** Counts for the Guests, Checklist and Vendors rows (`lib/rail-counts.ts`);
    *  a module with no entry shows none, and a locked row never does. */

@@ -680,6 +680,8 @@ export default function ModuleShell(props: ModuleShellProps) {
                     <div>
                       <RunSheetView
                         weddingId={props.weddingId}
+                        weddingName={props.weddingName}
+                        weddingSlug={props.weddingSlug}
                         tier={props.tier}
                         callerRole={props.callerRole}
                         canEdit={props.canEdit}

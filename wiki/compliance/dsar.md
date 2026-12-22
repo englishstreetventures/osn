@@ -579,8 +579,9 @@ owners, each with an `owner` seat. Two consequences:
   seat id is a random key, the row that tied it to a profile is gone, and every
   reader of the portal sees "a co-host". So an erasure needs no separate step in
   our storage. A `tasks.csv` or a wedding archive an owner downloaded earlier
-  still prints the name: that copy is the owner's, as with every download
-  ([[retention]]), so say so in the reply. A name
+  still prints the name, and so does a `run-sheet.csv` or a printed run sheet,
+  which any co-host or helper may hold: that copy is theirs, as with every
+  download ([[retention]]), so say so in the reply. A name
   someone typed as plain text is not a mention, and is found and edited by hand.
   See [[cire-checklist-tasks#Notes and mentions]].
 

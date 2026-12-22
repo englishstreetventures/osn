@@ -1517,6 +1517,7 @@ describe("organiser CSV exports read the wedding row once", () => {
     ["events.csv", "cire-events-cire-wedding.csv"],
     ["gifts.csv", "cire-gifts-cire-wedding.csv"],
     ["tasks.csv", "cire-tasks-cire-wedding.csv"],
+    ["run-sheet.csv", "cire-run-sheet-cire-wedding.csv"],
     ["rsvp-answers.csv", "cire-rsvp-answers-cire-wedding.csv"],
     ["catering.csv", "cire-catering-cire-wedding.csv"],
     ["catering-totals.csv", "cire-catering-totals-cire-wedding.csv"],
@@ -1527,6 +1528,7 @@ describe("organiser CSV exports read the wedding row once", () => {
   for (const [route, filename] of exportsByFilename) {
     it(`${route} names the file from the gate's read`, async () => {
       const { db, app } = buildApp();
+      setTier(db, BOOTSTRAP_WEDDING_ID, "gold");
       const statements = recordStatements(db);
       const res = await get(
         app,

@@ -191,7 +191,9 @@ Two kinds of subscribe come on top of a tab's first. The hub closes, at the next
 
 Pings are not counted (below), so a helper who keeps a phone open on the day costs about one request a connection, plus one for each reconnect. A helper's screen is the run sheet ([[cire-run-sheet]]), and every `tasks-changed` or `members-changed` sends each open one to read `GET …/run-sheet` again: one cire-api request with three D1 round trips — the session lookup, the seat lookup (which carries the tier) and one batch of four statements, six statements in all — bounded per organiser at 120 a minute by its limiter. A read whose answer names anyone also asks osn-api over ARC for the names the Worker isolate has not cached in the last five minutes: that is a second Worker request on the same account, with osn-api's own D1 reads. Within five minutes of a first read, a burst of publishes costs no ARC call in that isolate.
 
-*Counted from the code on 2026-10-21 (`osnAuth`, `weddingRunSheet`, `runSheetService.read`, `createRunSheetRoutes` and `cacheProfileDisplayResolver`), not measured.*
+Downloading `run-sheet.csv` costs the same six statements and the same name lookup once per press, never on a publish, and spends the 10 a minute every CSV download shares.
+
+*Counted from the code on 2026-10-21, and the file's read on 2026-12-22 (`osnAuth`, `weddingRunSheet`, `runSheetService.read`, `runSheetExportService.csv`, `createRunSheetRoutes` and `cacheProfileDisplayResolver`), not measured.*
 
 | Limit | Free value, the dev account (re-verify) | Workers Paid, the production account (re-verify) |
 |---|---|---|

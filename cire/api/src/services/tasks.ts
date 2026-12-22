@@ -7,7 +7,7 @@ import {
   weddings,
 } from "@cire/db";
 import { rowsChanged } from "@shared/db-utils";
-import { and, asc, eq, exists, inArray, isNotNull, ne, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, exists, isNotNull, ne, type SQL, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import type { SQLiteUpdateSetSource } from "drizzle-orm/sqlite-core";
 import { Data, Effect } from "effect";
@@ -212,28 +212,15 @@ export interface AssigneeRow {
 
 const ASSIGNMENT_ORDER = [asc(taskAssignees.assignedAt), asc(sql`rowid`)];
 
-const tasksHeldBy = (db: Db, weddingId: string, hostId: string) =>
-  db
-    .select({ taskId: taskAssignees.taskId })
-    .from(taskAssignees)
-    .where(and(eq(taskAssignees.hostId, hostId), eq(taskAssignees.weddingId, weddingId)));
-
-/** Every holder of every task of `weddingId` — or, given `heldBy`, of the
- *  tasks that seat holds — task by task, each task's in the order they were
- *  added: the order of `task_assignees_wedding_task_idx`, so the read needs no
- *  sort. Returned unrun, so it rides in the batch that reads the tasks. */
-export const weddingAssignees = (db: Db, weddingId: string, heldBy?: string) =>
+/** Every holder of every task of `weddingId`, or of the tasks `only` keeps,
+ *  task by task, each task's in the order they were added: the order of
+ *  `task_assignees_wedding_task_idx`, so the read needs no sort. Returned
+ *  unrun, so it rides in the batch that reads the tasks. */
+export const weddingAssignees = (db: Db, weddingId: string, only?: SQL) =>
   db
     .select({ taskId: taskAssignees.taskId, hostId: taskAssignees.hostId })
     .from(taskAssignees)
-    .where(
-      and(
-        eq(taskAssignees.weddingId, weddingId),
-        heldBy === undefined
-          ? undefined
-          : inArray(taskAssignees.taskId, tasksHeldBy(db, weddingId, heldBy)),
-      ),
-    )
+    .where(and(eq(taskAssignees.weddingId, weddingId), only))
     .orderBy(asc(taskAssignees.taskId), ...ASSIGNMENT_ORDER);
 
 /** The holders of one task of `weddingId`, in the order they were added.

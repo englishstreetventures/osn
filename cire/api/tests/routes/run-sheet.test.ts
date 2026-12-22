@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "bun:test";
+import { beforeAll, describe, expect, it, setSystemTime } from "bun:test";
 
 import { events, runOfShowItems, taskAssignees, tasks, weddingHosts, weddings } from "@cire/db";
 import { createRateLimiter } from "@shared/rate-limit";
@@ -190,6 +190,7 @@ async function get(app: ReturnType<typeof buildApp>, who: string | undefined, pa
 type Sheet = {
   scope: "own" | "full";
   viewerHostId: string;
+  readAt: string;
   items: Array<{ kind: "event" | "task"; id: string } & Record<string, unknown>>;
   people: Array<{ hostId: string } & Record<string, unknown>>;
 };
@@ -367,8 +368,47 @@ describe("GET /run-sheet: what each reader is given", () => {
       return new Map();
     };
     const sheet = await sheetFor(IDLE, build(), resolver);
-    expect(sheet).toEqual({ scope: "own", viewerHostId: SEAT.idle, items: [], people: [] });
+    expect(sheet).toEqual({
+      scope: "own",
+      viewerHostId: SEAT.idle,
+      readAt: expect.any(String),
+      items: [],
+      people: [],
+    });
     expect(asked).toEqual([]);
+  });
+
+  it("says when it was read, by the server's clock, before the read", async () => {
+    const before = Date.now();
+    const { readAt } = await sheetFor(OWNER);
+    expect(new Date(readAt).toISOString()).toBe(readAt);
+    expect(Date.parse(readAt)).toBeGreaterThanOrEqual(before);
+    expect(Date.parse(readAt)).toBeLessThanOrEqual(Date.now());
+  });
+
+  it("does not claim a change made while it was being read", async () => {
+    const db = build();
+    const app = buildApp(db);
+    const began = new Date();
+    const later = new Date(began.getTime() + 3_600_000);
+    let reads = 0;
+    const watch = failStatements(db, (sql) => {
+      if (sql.startsWith('select "id", "wedding_id", "title"')) {
+        reads += 1;
+        setSystemTime(later);
+      }
+      return false;
+    });
+    try {
+      setSystemTime(began);
+      const { readAt } = (await (await get(app, OWNER)).json()) as Sheet;
+      expect(reads).toBe(1);
+      expect(Date.now()).toBeGreaterThanOrEqual(later.getTime());
+      expect(Date.parse(readAt)).toBeLessThan(began.getTime() + 60_000);
+    } finally {
+      setSystemTime();
+      watch.restore();
+    }
   });
 
   it("lists a done task in its slot", async () => {
@@ -526,7 +566,7 @@ describe("GET /run-sheet: gates", () => {
 
 describe("GET /run-sheet: failure and counting", () => {
   const counted = (scope: string, result: string) =>
-    counterValue(CIRE_METRICS.runSheetReadCompleted, { scope, result });
+    counterValue(CIRE_METRICS.runSheetReadCompleted, { scope, result, output: "view" });
 
   it("counts each read by the scope it served", async () => {
     const app = buildApp(build());

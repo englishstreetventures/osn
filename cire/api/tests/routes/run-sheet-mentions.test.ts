@@ -242,6 +242,18 @@ describe("GET /run-sheet: people mentioned in a task's notes", () => {
   });
 });
 
+describe("GET /tasks.csv: people mentioned in a task's notes", () => {
+  it("prints the mentioned person's name, looked up by the route, and no seat id", async () => {
+    const { db, task } = build();
+    task("keys", "day_of", `Ask ${mention("ann")}, not ${mention("foreign")}`);
+    const res = await call(db, "owner", "/tasks.csv");
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).toContain("Ask usr_rsm_ann name, not a co-host");
+    expect(text).not.toContain("whost_");
+  });
+});
+
 describe("PATCH /tasks/:taskId: notes with a mention", () => {
   it("stores the notes byte for byte, a seat it does not know included", async () => {
     const { db, task } = build();

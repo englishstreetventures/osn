@@ -238,6 +238,18 @@ Changeset checks behave the same way, and `.github/workflows/changeset-check.yml
 
 The consequence for authors: **each stacked PR needs a changeset in its own diff**, not just somewhere in the stack. The check sees only what that PR adds on top of its parent, which is the point — it is gating this PR, not the whole chain.
 
+### A conflict below stops the checks above
+
+In a registered stack, while one pull request conflicts with its base, a push to a pull request above it starts no checks. GitHub leaves the upper one's `mergeable` at `null` and builds no test merge for it, and every `pull_request` workflow runs on that merge. Closing and reopening it starts nothing either. `null` for a few seconds after a push is normal; `null` that stays means this:
+
+```bash
+gh api repos/englishstreetventures/osn/pulls/<number> --jq .mergeable
+```
+
+So push a stack bottom first, and push the next one up once the one below reads `true`. When the lower one has to wait for the owner's window ([[#Rebasing a stack]]) and the upper one needs its checks now, `gh stack unstack <stack-number>`, close and reopen the upper one, and link the stack again once its runs have started.
+
+*Seen 2026-12-22 — the upper of two linked pull requests, its parent `CONFLICTING`: `null` and no runs for 50 minutes, one close and reopen included. After `gh stack unstack` it read `true` in under 30 seconds, and a close and reopen started every run.*
+
 ## When to stack, and when not to
 
 Stack when the pieces share one goal and later pieces read the earlier ones' code. The components of one frontend feature that get pull requests of their own share its goal even when they do not read each other: the feature reads them all ([[#Frontend: when a component gets its own pull request]]). Do not stack for unrelated work: two independent PRs off `main` merge in either order and never block each other.

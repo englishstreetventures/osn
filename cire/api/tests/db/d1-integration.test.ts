@@ -150,6 +150,7 @@ import { pairKey, rsvpChangeService } from "../../src/services/rsvp-changes";
 import { rsvpDigestService } from "../../src/services/rsvp-digest";
 import { rsvpExportService } from "../../src/services/rsvp-export";
 import { runSheetService } from "../../src/services/run-sheet";
+import { runSheetExportService } from "../../src/services/run-sheet-export";
 import {
   SeatingPlanLimit,
   SeatingPlanNotFound,
@@ -166,6 +167,7 @@ import {
   sheetReconcileService,
   type SheetsBucket,
 } from "../../src/services/sheet-reconcile";
+import { parseCsv } from "../../src/services/spreadsheet";
 import { tableExportService } from "../../src/services/table-export";
 import { taskTemplatesService } from "../../src/services/task-templates";
 import { tasksService } from "../../src/services/tasks";
@@ -5568,6 +5570,26 @@ describe("cire/api over real D1 (Miniflare)", () => {
       expect(withMention.people).toEqual([
         { hostId: "whost_rs_helper", osnProfileId: "usr_rs_helper", holds: true },
         { hostId: "whost_rs_mentioned", osnProfileId: "usr_rs_mentioned", holds: false },
+      ]);
+
+      const file = await run(
+        runSheetExportService.csv({
+          weddingId: BOOTSTRAP_WEDDING_ID,
+          scope: "own",
+          viewerHostId: "whost_rs_helper",
+          output: "csv",
+        }),
+      );
+      expect(file.cut).toBe(false);
+      expect(
+        parseCsv(file.csv)
+          .slice(2)
+          .map((row) => `${row[0]} ${row[4]}`),
+      ).toEqual([
+        "2099-06-20 14:30 Bring the rings",
+        "2099-06-20 15:00 RS Ceremony",
+        "2099-06-20 15:05 Processional",
+        "2099-06-20 15:20 Vows",
       ]);
 
       const checklist = await run(tasksService.list(BOOTSTRAP_WEDDING_ID));

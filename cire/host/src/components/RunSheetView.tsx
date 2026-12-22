@@ -5,7 +5,7 @@ import { Chip, type ChipTone, type ChipVariant } from "@shared/ui/ui/chip";
 import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Notice } from "@shared/ui/ui/notice";
 import { Tooltip } from "@shared/ui/ui/tooltip";
-import type { JSX } from "@solidjs/web";
+import { type JSX, Portal } from "@solidjs/web";
 import {
   createEffect,
   createMemo,
@@ -23,8 +23,19 @@ import { isAuthExpired, redirectToLogin } from "../lib/api";
 import { clockLabel, type GuestOrderLine, guestOrder } from "../lib/event-guest-details";
 import { readerFirst } from "../lib/holder-writes";
 import { useMembersChanged } from "../lib/members-changed";
+import { createPrintSheet } from "../lib/print-sheet";
 import { isComingUp, isOwnTask, nextComingUpChange } from "../lib/run-sheet";
-import { dayHeading, offsetPhrase, type ZonedTime, zonedTime } from "../lib/run-sheet-display";
+import {
+  type Day,
+  daysOf,
+  endDay,
+  eventNamesOf,
+  linkedPhrase,
+  placeOf,
+  type Row,
+  zoneLine,
+} from "../lib/run-sheet-days";
+import type { ZonedTime } from "../lib/run-sheet-display";
 import {
   ensureRunSheetLoaded,
   fetchRunSheet,
@@ -32,7 +43,6 @@ import {
   type RunSheet,
   RunSheetError,
   type RunSheetEventItem,
-  type RunSheetItem,
   type RunSheetPerson,
   type RunSheetTaskItem,
   runSheetAccessor,
@@ -40,9 +50,11 @@ import {
 import { useTasksChanged } from "../lib/tasks-changed";
 import { type Tier, tierAtLeast } from "../lib/tiers";
 import type { WeddingRole } from "../lib/wedding-roles";
+import { CsvExportButton } from "./CsvExportButton";
 import MentionText from "./MentionText";
 import PanelLoading from "./PanelLoading";
 import { ClockGlyph, LinkGlyph, TickGlyph, UnlinkGlyph } from "./RunGlyphs";
+import RunSheetPrint from "./RunSheetPrint";
 import TaskHolders, { type Holder } from "./TaskHolders";
 
 /**
@@ -52,6 +64,10 @@ import TaskHolders, { type Holder } from "./TaskHolders";
 export interface RunSheetViewProps {
   /** The wedding, fixed for the view's life. */
   weddingId: string;
+  /** The wedding's name, which heads the printed page. */
+  weddingName: string;
+  /** The wedding's slug, which names the downloaded file. */
+  weddingSlug: string;
   /** The wedding's plan tier: below Gold the run sheet is not offered, and no
    *  request is sent. */
   tier: Tier;
@@ -68,55 +84,6 @@ const LONGEST_WAIT_MS = 2 ** 31 - 1;
 
 const NOT_AVAILABLE = "The run sheet isn't available for this wedding.";
 
-interface Row {
-  item: RunSheetItem;
-  when: ZonedTime | null;
-  until: ZonedTime | null;
-}
-
-interface Day {
-  key: string;
-  heading: string;
-  zones: string[];
-  rows: Row[];
-}
-
-function rowOf(item: RunSheetItem): Row {
-  if (item.kind === "event") {
-    return {
-      item,
-      when: zonedTime(item.startAt, item.timezone),
-      until: item.endAt ? zonedTime(item.endAt, item.timezone) : null,
-    };
-  }
-  return { item, when: item.runAt ? zonedTime(item.runAt, item.runTimezone) : null, until: null };
-}
-
-function daysOf(items: readonly RunSheetItem[]): Day[] {
-  const byDate = new Map<string, Row[]>();
-  const anyTime: Row[] = [];
-  for (const item of items) {
-    const row = rowOf(item);
-    if (row.when === null) {
-      anyTime.push(row);
-      continue;
-    }
-    const rows = byDate.get(row.when.date);
-    if (rows) rows.push(row);
-    else byDate.set(row.when.date, [row]);
-  }
-  const days: Day[] = [...byDate].map(([date, rows]) => ({
-    key: date,
-    heading: dayHeading(date),
-    zones: [...new Set(rows.map((row) => row.when!.zone))],
-    rows,
-  }));
-  if (anyTime.length > 0) {
-    days.push({ key: "any", heading: "Any time on the day", zones: [], rows: anyTime });
-  }
-  return days;
-}
-
 /**
  * The day of the wedding, hour by hour: its events and the checklist tasks
  * timed on it, each on its own clock, with who holds each task. Read-only for
@@ -127,6 +94,11 @@ function daysOf(items: readonly RunSheetItem[]): Day[] {
  * and a tab coming back from the background looks again. The reader's own
  * tasks say "You", and a mention of them in any task's notes says "(you)".
  * Done tasks stay where they were, struck through.
+ *
+ * Every role can print it and download it as CSV while there is something on
+ * it. Printing, from the button or the browser's own menu, prints
+ * {@link RunSheetPrint} in place of the page: the sheet on screen, without a
+ * new read.
  */
 export default function RunSheetView(props: RunSheetViewProps) {
   const { authFetch } = useAuth();
@@ -160,45 +132,68 @@ export default function RunSheetView(props: RunSheetViewProps) {
     { defer: true },
   );
 
+  const printing = createPrintSheet(
+    () => offered() && failure() === null && (sheet()?.items.length ?? 0) > 0,
+  );
+
   return (
-    <Switch>
-      <Match when={!offered() || failure() === 402}>
-        <Notice>{NOT_AVAILABLE}</Notice>
-      </Match>
-      <Match when={failure() !== null}>
-        <div class="flex flex-col items-start gap-3">
-          <Notice tone="warn" class="self-stretch">
-            Couldn't load the run sheet.
-          </Notice>
-          <Button
-            variant="quiet"
-            size="sm"
-            onClick={() => {
-              setFailure(null);
-              load();
-            }}
-          >
-            Try again
-          </Button>
-        </div>
-      </Match>
-      <Match when={sheet()}>
+    <>
+      <Switch>
+        <Match when={!offered() || failure() === 402}>
+          <Notice>{NOT_AVAILABLE}</Notice>
+        </Match>
+        <Match when={failure() !== null}>
+          <div class="flex flex-col items-start gap-3">
+            <Notice tone="warn" class="self-stretch">
+              Couldn't load the run sheet.
+            </Notice>
+            <Button
+              variant="quiet"
+              size="sm"
+              onClick={() => {
+                setFailure(null);
+                load();
+              }}
+            >
+              Try again
+            </Button>
+          </div>
+        </Match>
+        <Match when={sheet()}>
+          {(day) => (
+            <Sheet
+              sheet={day()}
+              weddingId={props.weddingId}
+              weddingSlug={props.weddingSlug}
+              canEdit={props.canEdit}
+              onOpenChecklist={props.canEdit ? props.onOpenChecklist : undefined}
+            />
+          )}
+        </Match>
+        <Match when={true}>
+          <PanelLoading />
+        </Match>
+      </Switch>
+      <Show when={printing() ? sheet() : null}>
         {(day) => (
-          <Sheet
-            sheet={day()}
-            canEdit={props.canEdit}
-            onOpenChecklist={props.canEdit ? props.onOpenChecklist : undefined}
-          />
+          <Portal>
+            <div data-print-sheet="">
+              <RunSheetPrint sheet={day()} weddingName={props.weddingName} />
+            </div>
+          </Portal>
         )}
-      </Match>
-      <Match when={true}>
-        <PanelLoading />
-      </Match>
-    </Switch>
+      </Show>
+    </>
   );
 }
 
-function Sheet(props: { sheet: RunSheet; canEdit: boolean; onOpenChecklist?: () => void }) {
+function Sheet(props: {
+  sheet: RunSheet;
+  weddingId: string;
+  weddingSlug: string;
+  canEdit: boolean;
+  onOpenChecklist?: () => void;
+}) {
   const [now, setNow] = createSignal(Date.now(), { equals: false });
   createEffect(
     () => nextComingUpChange(props.sheet.items, now()),
@@ -216,14 +211,7 @@ function Sheet(props: { sheet: RunSheet; canEdit: boolean; onOpenChecklist?: () 
   onCleanup(() => document.removeEventListener("visibilitychange", onVisible));
 
   const days = createMemo(() => daysOf(props.sheet.items));
-  const eventNames = createMemo(
-    () =>
-      new Map(
-        props.sheet.items
-          .filter((item): item is RunSheetEventItem => item.kind === "event")
-          .map((event) => [event.id, event.name]),
-      ),
-  );
+  const eventNames = createMemo(() => eventNamesOf(props.sheet.items));
   const people = createMemo(
     () => new Map(props.sheet.people.map((person) => [person.hostId, person])),
   );
@@ -255,23 +243,26 @@ function Sheet(props: { sheet: RunSheet; canEdit: boolean; onOpenChecklist?: () 
       }
     >
       <div data-run-sheet class="@container/run-sheet flex flex-col gap-8">
-        <Show when={own() || props.onOpenChecklist}>
-          <div class="flex flex-wrap items-center justify-between gap-3">
-            <Show when={own()}>
-              <p class="font-body text-text text-ui-base">Your tasks for the day</p>
-            </Show>
-            <Show when={props.onOpenChecklist}>
-              <Button
-                variant="quiet"
-                size="sm"
-                class="ms-auto"
-                onClick={() => props.onOpenChecklist?.()}
-              >
-                Change times on the checklist
-              </Button>
-            </Show>
+        <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+          <Show when={own()}>
+            <p class="font-body text-text text-ui-base">Your tasks for the day</p>
+          </Show>
+          <Show when={props.onOpenChecklist}>
+            <Button variant="quiet" size="sm" onClick={() => props.onOpenChecklist?.()}>
+              Change times on the checklist
+            </Button>
+          </Show>
+          <div class="flex flex-wrap gap-2 @lg/run-sheet:ms-auto">
+            <Button variant="outline" size="sm" onClick={() => window.print()}>
+              Print
+            </Button>
+            <CsvExportButton
+              weddingId={props.weddingId}
+              weddingSlug={props.weddingSlug}
+              kind="run-sheet"
+            />
           </div>
-        </Show>
+        </div>
 
         <For each={days()}>
           {(day) => (
@@ -306,10 +297,8 @@ function DaySection(props: DayProps) {
         <Eyebrow as="h3" id={headingId} tone="muted">
           {props.day.heading}
         </Eyebrow>
-        <Show when={props.day.zones.length > 0}>
-          <p class="font-body text-text-muted text-ui-xs">
-            {mixed() ? "Each time on its own clock" : `Times in ${props.day.zones[0]}`}
-          </p>
+        <Show when={zoneLine(props.day)}>
+          {(line) => <p class="font-body text-text-muted text-ui-xs">{line()}</p>}
         </Show>
       </div>
       <ol class="run-sheet-day flex flex-col gap-1">
@@ -340,6 +329,7 @@ function When(props: {
   iso: string | null;
   until?: ZonedTime | null;
   untilIso?: string;
+  untilDay?: string | null;
   showZone: boolean;
   muted?: boolean;
 }) {
@@ -360,7 +350,7 @@ function When(props: {
         {(until) => (
           <span class="text-text-muted text-ui-xs tabular-nums">
             to <time datetime={props.untilIso}>{until().time}</time>
-            <Show when={until().date !== props.when?.date}>{` ${until().day.split(" ")[0]}`}</Show>
+            <Show when={props.untilDay}>{` ${props.untilDay}`}</Show>
           </span>
         )}
       </Show>
@@ -372,8 +362,7 @@ function When(props: {
 }
 
 function EventRow(props: { event: RunSheetEventItem; row: Row; showZone: boolean }) {
-  const place = () =>
-    [props.event.venueName, props.event.address].filter((part) => part !== null).join(" · ");
+  const place = () => placeOf(props.event);
   const runOfShow = createMemo(() =>
     guestOrder(props.event.runOfShow, props.event.startAt, props.event.timezone),
   );
@@ -389,6 +378,7 @@ function EventRow(props: { event: RunSheetEventItem; row: Row; showZone: boolean
         iso={props.event.startAt}
         until={props.row.until}
         untilIso={props.event.endAt}
+        untilDay={endDay(props.row)}
         showZone={props.showZone}
       />
       <div class="flex min-w-0 flex-col gap-0.5">
@@ -450,12 +440,7 @@ function TaskRow(props: TaskRowProps) {
   const done = () => props.task.status === "done";
   const soon = () => isComingUp(props.task, props.now);
   const mine = () => isOwnTask(props.task, props.viewerHostId);
-  const linked = () => {
-    const { eventId, runOffsetMinutes } = props.task;
-    if (!props.task.anchored || eventId === null || runOffsetMinutes === null) return null;
-    const name = props.eventNames.get(eventId);
-    return name === undefined ? null : offsetPhrase(runOffsetMinutes, name);
-  };
+  const linked = () => linkedPhrase(props.task, props.eventNames);
   const holders = createMemo((): Holder[] =>
     readerFirst(props.task.assigneeHostIds, props.viewerHostId).flatMap((hostId) => {
       const person = props.people.get(hostId);

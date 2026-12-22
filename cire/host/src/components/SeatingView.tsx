@@ -47,6 +47,7 @@ import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api"
 import { ensureEventsLoaded, type EventRow, eventsAccessor } from "../lib/events-store";
 import { FIELD_BAR_CLASS } from "../lib/form-field";
 import { downloadLockedExport, SEATING_VENUE_FILE } from "../lib/locked-exports";
+import { createPrintSheet } from "../lib/print-sheet";
 import {
   LAYOUT_BUDGET_WORDS,
   byChair,
@@ -840,27 +841,7 @@ export default function SeatingView(props: SeatingViewProps) {
     },
   });
 
-  const [printing, setPrinting] = createSignal(false);
-  onSettled(() => {
-    const before = () => {
-      if (!chart()) return;
-      document.documentElement.setAttribute("data-print-sheet", "");
-      setPrinting(true);
-      flush();
-    };
-    const after = () => {
-      setPrinting(false);
-      flush();
-      document.documentElement.removeAttribute("data-print-sheet");
-    };
-    window.addEventListener("beforeprint", before);
-    window.addEventListener("afterprint", after);
-    return () => {
-      window.removeEventListener("beforeprint", before);
-      window.removeEventListener("afterprint", after);
-      after();
-    };
-  });
+  const printing = createPrintSheet(() => chart() !== null);
 
   const venueFileId = createUniqueId();
   const [downloading, setDownloading] = createSignal(false);

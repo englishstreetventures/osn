@@ -353,6 +353,18 @@ final sign-off now turns only on the residual retention gaps below.
     mentioned), and every event of the wedding with the same fields,
     addresses and runs of show included.
 
+  **Everyone who reads the run sheet may keep a copy of it.** The owner chose
+  (2026-12-22) that an owner, editor, viewer or helper can print the run sheet
+  and download it as `run-sheet.csv`, each holding only what the same person's
+  screen does, and that both carry the tasks' notes. So the free text assessed
+  above, a guest's dietary or health detail an organiser typed into it
+  included, can leave cire on paper or in a file that outlives the wedding's
+  own deletion ([[retention]]). Accepted: whoever reads the screen can already
+  copy or photograph it; the day has to run where the portal cannot be opened;
+  the server narrows the file exactly as it narrows the screen; and neither
+  copy carries a photo or a profile id. Both say when they were made, that they
+  are a snapshot, and, for an `own` helper, that they are not the whole day.
+
   Never the guest list, an RSVP, a dietary answer or a claim code, and no
   event field beyond those named (no description, dress code, getting-there
   notes, guest policy or image).

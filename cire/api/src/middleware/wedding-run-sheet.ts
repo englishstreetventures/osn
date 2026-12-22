@@ -18,6 +18,7 @@ interface GateError {
 
 const fail = (status: number, error: string) => ({
   weddingId: undefined as string | undefined,
+  weddingSlug: undefined as string | undefined,
   weddingIsOwner: false,
   weddingRole: undefined as WeddingRole | undefined,
   weddingHostId: undefined as string | undefined,
@@ -28,12 +29,14 @@ const fail = (status: number, error: string) => ({
 
 const pass = (
   weddingId: string,
+  slug: string,
   role: WeddingRole,
   hostId: string | null,
   scope: RunSheetScope,
   tier: Tier,
 ) => ({
   weddingId: weddingId as string | undefined,
+  weddingSlug: slug as string | undefined,
   weddingIsOwner: role === "owner",
   weddingRole: role as WeddingRole | undefined,
   weddingHostId: (hostId ?? undefined) as string | undefined,
@@ -63,6 +66,7 @@ const pass = (
  *   helper scoped `own` hands it over whatever the page then renders.
  * - `weddingTier` — the wedding's plan tier, for a `weddingTier(db, min)`
  *   mounted directly after this gate.
+ * - `weddingSlug` — the wedding's slug, which names a download.
  *
  * Runs as a `resolve`, in `.use` order after `osnAuth()`: osnAuth's 401
  * answers before this reads anything, and a per-IP limiter mounted ahead of
@@ -90,6 +94,7 @@ export function weddingRunSheet(db: Db) {
       if (!decision.allowed) return fail(403, decision.error);
       return pass(
         weddingId,
+        result.weddingSlug,
         result.role,
         result.hostId,
         runSheetScopeFor(result.role, result.runSheetScope),
