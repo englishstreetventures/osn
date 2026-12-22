@@ -26,7 +26,7 @@ Each is this plan's call, for the owner to correct.
 8. **The provider gets 25 seconds,** because Cloudflare stops a Worker 30 seconds after its caller leaves. A feature that needs longer settles how in its own spec.
 9. **The key is named `MUSUBI_AI_ANTHROPIC_KEY`.** The repository already holds a secret called `ANTHROPIC_API_KEY`, set 2025-12-23 and read by no workflow. Under that name the first deploy would put it on this Worker before the owner had added one with a spending limit.
 
-10. **After 90 days a call can still be traced to a wedding or a wallet through its fund.** The call loses its profile and group ids, as the spec says, but the balance is summed by `fund_id`. The link goes when the wedding or the account does. The other way is for `tidy` to fold old charges into a settled amount on the fund, which would keep a second number the spec rules out for balances.
+10. **After 90 days a call can still be traced to a wedding or a wallet through its fund.** The call loses its profile and group ids, as the spec says, but the balance is summed by `fund_id`. The link goes when the wedding or the account does. The other way is for `tidy` to fold old charges into a settled amount on the fund, which would keep a second number the spec rules out for balances. **The owner accepted this on 2026-12-23**: a call may be traced through its fund until the wedding or the account is deleted.
 
 ## Global Constraints
 
@@ -286,7 +286,7 @@ export interface Feature<I, O> {
 - Spec §Decisions, items 1 to 12: the owner, 2026-12-22 and 2026-12-23.
 - The ten differences above: this plan.
 - Balances are summed on each hold rather than kept: the spec. A fund's sum grows with every call it ever paid for, and T3 records the rows read at 10,000. The page states the number.
-- Stress-planned twice on 2026-12-23: 26 findings, then 14 on the changed hold, all in `2026-12-23-musubi-ai-1-worker-review.md`. None was rejected. 39 are fixed above. The other is difference 10, which is stated and left to the owner. The second pass also ran the kept totals through 3,000 random orders of every method that writes them, with no mismatch. Run in a scratch directory the same day: the hold statement and the kept totals on Miniflare's D1, and the SDK, bundled with the billing Worker's settings, on workerd.
+- Stress-planned twice on 2026-12-23: 26 findings, then 14 on the changed hold, all in `2026-12-23-musubi-ai-1-worker-review.md`. None was rejected. 39 are fixed above. The other is difference 10, which the owner accepted on 2026-12-23. The second pass also ran the kept totals through 3,000 random orders of every method that writes them, with no mismatch. Run in a scratch directory the same day: the hold statement and the kept totals on Miniflare's D1, and the SDK, bundled with the billing Worker's settings, on workerd.
 
 ## Done when
 
