@@ -6,7 +6,7 @@
 // spans, so the page never offers a press that does nothing.
 //
 // The words follow the guest site's own where it has them ("Open Invitation",
-// "Send RSVP"). Type is sized in `cqi`, against the phone's screen.
+// "Send RSVP"). Type is sized in `--screen-u`, a hundredth of the phone's screen.
 import SealMark from './SealMark.astro'
 
 type InviteScreenName = 'sealed' | 'opened' | 'rsvp' | 'replied' | 'on-the-day' | 'gifts'
@@ -163,9 +163,9 @@ const { screen } = Astro.props
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 3.6cqi;
+    gap: calc(3.6 * var(--screen-u));
     height: 100%;
-    padding: 17cqi 7cqi 8cqi;
+    padding: calc(17 * var(--screen-u)) calc(7 * var(--screen-u)) calc(8 * var(--screen-u));
     text-align: center;
     font-family: var(--font-body);
     color: var(--color-text);
@@ -176,7 +176,7 @@ const { screen } = Astro.props
   }
 
   .inv__kicker {
-    font-size: 3.9cqi;
+    font-size: calc(3.9 * var(--screen-u));
     letter-spacing: 0.16em;
     text-transform: uppercase;
     color: var(--color-gold);
@@ -185,7 +185,7 @@ const { screen } = Astro.props
   .inv__names {
     font-family: var(--font-display);
     font-weight: 300;
-    font-size: 13.4cqi;
+    font-size: calc(13.4 * var(--screen-u));
     white-space: nowrap;
     line-height: 1.05;
   }
@@ -193,12 +193,12 @@ const { screen } = Astro.props
   .inv__title {
     font-family: var(--font-display);
     font-weight: 400;
-    font-size: 9.2cqi;
+    font-size: calc(9.2 * var(--screen-u));
     line-height: 1.1;
   }
 
   .inv__date {
-    font-size: 4.6cqi;
+    font-size: calc(4.6 * var(--screen-u));
     letter-spacing: 0.14em;
     text-transform: uppercase;
     color: var(--color-gold);
@@ -206,7 +206,7 @@ const { screen } = Astro.props
 
   .inv__line,
   .inv__meta {
-    font-size: 4.6cqi;
+    font-size: calc(4.6 * var(--screen-u));
     font-weight: 300;
     line-height: 1.35;
     color: var(--color-text-muted);
@@ -223,13 +223,13 @@ const { screen } = Astro.props
      child component's root under Astro's attribute strategy, a custom
      property does. */
   .inv__seal {
-    --seal-size: 40cqi;
+    --seal-size: calc(40 * var(--screen-u));
     display: block;
-    margin-block: 3cqi 2cqi;
+    margin-block: calc(3 * var(--screen-u)) calc(2 * var(--screen-u));
   }
 
   .inv__seal--small {
-    --seal-size: 24cqi;
+    --seal-size: calc(24 * var(--screen-u));
     margin-block: 0;
   }
 
@@ -237,24 +237,24 @@ const { screen } = Astro.props
   .inv__stack {
     display: flex;
     flex-direction: column;
-    gap: 2.4cqi;
+    gap: calc(2.4 * var(--screen-u));
     width: 100%;
-    margin-top: 8cqi;
+    margin-top: calc(8 * var(--screen-u));
   }
 
   .inv__label {
-    font-size: 4.1cqi;
+    font-size: calc(4.1 * var(--screen-u));
     letter-spacing: 0.16em;
     text-transform: uppercase;
     color: var(--color-text-muted);
   }
 
   .inv__field {
-    padding: 3.4cqi 0;
+    padding: calc(3.4 * var(--screen-u)) 0;
     border: 1px solid color-mix(in oklch, var(--color-text) 55%, transparent);
-    border-radius: 1.4cqi;
+    border-radius: calc(1.4 * var(--screen-u));
     background: color-mix(in oklch, var(--color-text) 4.5%, transparent);
-    font-size: 5.9cqi;
+    font-size: calc(5.9 * var(--screen-u));
     letter-spacing: 0.14em;
   }
 
@@ -262,11 +262,11 @@ const { screen } = Astro.props
     display: block;
     width: 100%;
     margin-top: auto;
-    padding: 3.6cqi 0;
-    border-radius: 1.4cqi;
+    padding: calc(3.6 * var(--screen-u)) 0;
+    border-radius: calc(1.4 * var(--screen-u));
     background: var(--color-gold);
     color: var(--color-bg);
-    font-size: 4.6cqi;
+    font-size: calc(4.6 * var(--screen-u));
     letter-spacing: 0.16em;
     text-transform: uppercase;
   }
@@ -277,20 +277,20 @@ const { screen } = Astro.props
 
   .inv__ghost {
     margin-top: auto;
-    padding: 3cqi 6cqi;
+    padding: calc(3 * var(--screen-u)) calc(6 * var(--screen-u));
     border: 1px solid var(--color-border-strong);
     border-radius: var(--ui-radius-pill);
-    font-size: 4.4cqi;
+    font-size: calc(4.4 * var(--screen-u));
     letter-spacing: 0.14em;
     text-transform: uppercase;
     color: var(--color-text);
   }
 
   .inv__pill {
-    padding: 1.6cqi 3.6cqi;
+    padding: calc(1.6 * var(--screen-u)) calc(3.6 * var(--screen-u));
     border: 1px solid var(--color-gold-dim);
     border-radius: var(--ui-radius-pill);
-    font-size: 3.5cqi;
+    font-size: calc(3.5 * var(--screen-u));
     letter-spacing: 0.14em;
     text-transform: uppercase;
     color: var(--color-gold);
@@ -302,9 +302,9 @@ const { screen } = Astro.props
   .inv__times {
     display: flex;
     flex-direction: column;
-    gap: 2.6cqi;
+    gap: calc(2.6 * var(--screen-u));
     width: 100%;
-    margin: 1cqi 0 0;
+    margin: var(--screen-u) 0 0;
     padding: 0;
     list-style: none;
     text-align: left;
@@ -314,10 +314,10 @@ const { screen } = Astro.props
     display: grid;
     grid-template-columns: 1fr auto;
     align-items: center;
-    column-gap: 2cqi;
-    padding: 3.4cqi 4cqi;
+    column-gap: calc(2 * var(--screen-u));
+    padding: calc(3.4 * var(--screen-u)) calc(4 * var(--screen-u));
     border: 1px solid var(--color-border);
-    border-radius: 1.4cqi;
+    border-radius: calc(1.4 * var(--screen-u));
     background: var(--color-surface);
   }
 
@@ -333,33 +333,33 @@ const { screen } = Astro.props
   .inv__event,
   .inv__who {
     font-family: var(--font-display);
-    font-size: 6cqi;
+    font-size: calc(6 * var(--screen-u));
     line-height: 1.15;
   }
 
   .inv__person {
     display: flex;
     flex-direction: column;
-    gap: 2cqi;
+    gap: calc(2 * var(--screen-u));
     width: 100%;
-    padding: 3.4cqi 4cqi;
+    padding: calc(3.4 * var(--screen-u)) calc(4 * var(--screen-u));
     border: 1px solid var(--color-border);
-    border-radius: 1.4cqi;
+    border-radius: calc(1.4 * var(--screen-u));
     text-align: left;
   }
 
   .inv__choice {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 2cqi;
+    gap: calc(2 * var(--screen-u));
   }
 
   .inv__choice > span,
   .inv__tags > span {
-    padding: 2cqi 1cqi;
+    padding: calc(2 * var(--screen-u)) var(--screen-u);
     border: 1px solid var(--color-border);
-    border-radius: 1cqi;
-    font-size: 3.7cqi;
+    border-radius: var(--screen-u);
+    font-size: calc(3.7 * var(--screen-u));
     letter-spacing: 0.08em;
     text-align: center;
     text-transform: uppercase;
@@ -369,11 +369,11 @@ const { screen } = Astro.props
   .inv__tags {
     display: flex;
     flex-wrap: wrap;
-    gap: 1.6cqi;
+    gap: calc(1.6 * var(--screen-u));
   }
 
   .inv__tags > span {
-    padding-inline: 2.6cqi;
+    padding-inline: calc(2.6 * var(--screen-u));
     border-radius: var(--ui-radius-pill);
     text-transform: none;
     letter-spacing: 0.02em;
@@ -391,27 +391,27 @@ const { screen } = Astro.props
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 2cqi;
-    padding-block: 2.6cqi;
+    gap: calc(2 * var(--screen-u));
+    padding-block: calc(2.6 * var(--screen-u));
     border-top: 1px solid var(--color-border);
   }
 
   .inv__summary li {
     flex-direction: column;
     align-items: flex-start;
-    gap: 0.6cqi;
+    gap: calc(0.6 * var(--screen-u));
   }
 
   .inv__meta.is-on {
     color: var(--color-gold);
-    font-size: 4.4cqi;
+    font-size: calc(4.4 * var(--screen-u));
   }
 
   .inv__times li {
     display: grid;
-    grid-template-columns: 20cqi 1fr;
-    gap: 3cqi;
-    font-size: 4.7cqi;
+    grid-template-columns: calc(20 * var(--screen-u)) 1fr;
+    gap: calc(3 * var(--screen-u));
+    font-size: calc(4.7 * var(--screen-u));
     line-height: 1.3;
   }
 
@@ -421,6 +421,6 @@ const { screen } = Astro.props
   }
 
   .inv--on-the-day .inv__meta {
-    margin-top: 2cqi;
+    margin-top: calc(2 * var(--screen-u));
   }
 </style>
