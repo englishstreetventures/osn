@@ -166,13 +166,13 @@ jobs:
 
       # Full history: the planner diffs against whichever commit each surface
       # last deployed, which can be any distance back.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
           persist-credentials: false
 
       # No install: the planner imports only Bun and Node built-ins.
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
 
@@ -192,21 +192,22 @@ jobs:
     needs: [plan]
     if: needs.plan.outputs.any == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
 
       - name: Cache bun dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
@@ -214,32 +215,33 @@ jobs:
             ${{ runner.os }}-bun-
 
       - name: Cache turbo
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .turbo
-          key: ${{ runner.os }}-turbo-build-${{ hashFiles('bun.lock') }}-${{ github.sha }}
+          key: ${{ runner.os }}-turbo-deploy-build-${{ hashFiles('bun.lock') }}-${{ github.sha }}
           restore-keys: |
-            ${{ runner.os }}-turbo-build-${{ hashFiles('bun.lock') }}-
-            ${{ runner.os }}-turbo-build-
+            ${{ runner.os }}-turbo-deploy-build-${{ hashFiles('bun.lock') }}-
+            ${{ runner.os }}-turbo-deploy-build-
 
-      # See ci.yml's `build-test` job for why this is keyed on the three
-      # astro.config.mjs files rather than bun.lock or github.sha.
+      # Same five Google-Font Astro apps and key as ci.yml's `build-test` job.
       - name: Cache Astro font metadata
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             cire/vendor/node_modules/.astro
             cire/host/node_modules/.astro
             cire/landing/node_modules/.astro
-          key: ${{ runner.os }}-astro-fonts-${{ hashFiles('bun.lock', 'cire/vendor/astro.config.mjs', 'cire/host/astro.config.mjs', 'cire/landing/astro.config.mjs') }}
+            musubi/landing/node_modules/.astro
+            pulse/landing/node_modules/.astro
+          key: ${{ runner.os }}-astro-fonts-all-${{ hashFiles('bun.lock', 'cire/vendor/astro.config.mjs', 'cire/host/astro.config.mjs', 'cire/landing/astro.config.mjs', 'musubi/landing/astro.config.mjs', 'pulse/landing/astro.config.mjs') }}
           restore-keys: |
-            ${{ runner.os }}-astro-fonts-
+            ${{ runner.os }}-astro-fonts-all-
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
       - name: Build
-        run: bun run build
+        run: bun run build --summarize
 
       # Every package's unit tests but `@cire/invites`' and `@cire/api`',
       # which run alone in the steps below: on this runner's four cores,
@@ -247,21 +249,24 @@ jobs:
       # ran past Vitest's 5000 ms timeout, and `@cire/api`'s cron cases past
       # bun's. ci.yml gives each a job of its own for the same reason.
       - name: Test
-        run: bun run test --filter='!@cire/invites' --filter='!@cire/api'
+        run: bun run test --filter='!@cire/invites' --filter='!@cire/api' --summarize
 
       - name: Test @cire/invites
-        run: bun run test --filter=@cire/invites
+        run: bun run test --filter=@cire/invites --summarize
 
       # `--parallel` spreads `@cire/api`'s files over one bun process per
       # core, as ci.yml's cire-api-tests job runs them.
       - name: Test @cire/api
-        run: bun run test --filter=@cire/api -- --parallel
+        run: bun run test --filter=@cire/api --summarize -- --parallel
 
       # The async-D1-driver lane sits outside the vitest include glob, so
       # `bun run test` does not reach it, and D1 is what this deploys against.
       # Serial: concurrent Miniflare workerd instances contend.
       - name: D1 integration tests
-        run: bun run test:d1
+        run: bun run test:d1 --summarize
+
+      - name: Prune stale turbo cache entries
+        run: bun run scripts/prune-turbo-cache.ts .turbo/cache .turbo/runs
 
   # ── The production sites, built once ─────────────────────────────────────
   # Each site a shipping stack deploys, and the guest site's Worker, built
@@ -274,23 +279,23 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
       # `astro build` runs on Node, and astro 7.4 requires Node >= 22.23.4.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
 
       # Its own key: this job installs without the infra packages, so the
       # key a full install restores is never one this job saved.
       - name: Cache bun dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-noinfra-${{ hashFiles('bun.lock') }}
@@ -303,16 +308,16 @@ jobs:
       # Restoring the font metadata keeps that from fetching
       # fonts.google.com again; see ci.yml's `build-test` job for the key.
       - name: Cache Astro font metadata
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             cire/host/node_modules/.astro
             cire/vendor/node_modules/.astro
             cire/landing/node_modules/.astro
             musubi/landing/node_modules/.astro
-          key: ${{ runner.os }}-astro-fonts-${{ hashFiles('bun.lock', 'cire/host/astro.config.mjs', 'cire/vendor/astro.config.mjs', 'cire/landing/astro.config.mjs', 'musubi/landing/astro.config.mjs') }}
+          key: ${{ runner.os }}-astro-fonts-sites-${{ hashFiles('bun.lock', 'cire/host/astro.config.mjs', 'cire/vendor/astro.config.mjs', 'cire/landing/astro.config.mjs', 'musubi/landing/astro.config.mjs') }}
           restore-keys: |
-            ${{ runner.os }}-astro-fonts-
+            ${{ runner.os }}-astro-fonts-sites-
 
       - name: Install dependencies except the infra packages
         run: bun install --frozen-lockfile --filter '!@*/infra'
@@ -488,7 +493,7 @@ jobs:
       # is what iOS reads to offer the app's passkeys, and a dot-directory is
       # left out otherwise.
       - name: Keep the built sites
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: production-sites
           path: |
@@ -518,11 +523,11 @@ jobs:
     timeout-minutes: 30
     environment: production
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
 
@@ -535,7 +540,7 @@ jobs:
       # The stacks check each site's build for the production origins it
       # bakes in before they declare it.
       - name: Fetch the built sites
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: production-sites
           path: ${{ runner.temp }}/production-sites
@@ -771,7 +776,7 @@ jobs:
           SCHEDULED: ${{ github.event_name == 'schedule' && 'yes' || '' }}
 
       - name: Keep the approved plans
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: alchemy-plan
           path: ${{ runner.temp }}/alchemy-plan/
@@ -809,11 +814,11 @@ jobs:
       osn_social_healthy: ${{ steps.smoke_osn_social.outcome == 'success' }}
       musubi_landing_healthy: ${{ steps.smoke_musubi_landing.outcome == 'success' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
 
@@ -823,7 +828,7 @@ jobs:
         run: bun install --frozen-lockfile --filter @musubi/infra --filter @osn/api --filter @osn/db
 
       - name: Fetch the built sites
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: production-sites
           path: ${{ runner.temp }}/production-sites
@@ -836,7 +841,7 @@ jobs:
         run: bun run scripts/production-sites-artifact.ts "$RUNNER_TEMP/production-sites"
 
       - name: Fetch the approved plans
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: alchemy-plan
           path: ${{ runner.temp }}/approved
@@ -1114,11 +1119,11 @@ jobs:
       cire_vendor_healthy: ${{ steps.smoke_cire_vendor.outcome == 'success' }}
       cire_landing_healthy: ${{ steps.smoke_cire_landing.outcome == 'success' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
 
@@ -1128,7 +1133,7 @@ jobs:
         run: bun install --frozen-lockfile --filter @cire/infra --filter @cire/api --filter @cire/billing --filter @shared/billing-worker
 
       - name: Fetch the built sites
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: production-sites
           path: ${{ runner.temp }}/production-sites
@@ -1141,7 +1146,7 @@ jobs:
         run: bun run scripts/production-sites-artifact.ts "$RUNNER_TEMP/production-sites"
 
       - name: Fetch the approved plans
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: alchemy-plan
           path: ${{ runner.temp }}/approved
@@ -1486,11 +1491,11 @@ jobs:
       deployed: ${{ steps.deploy.outcome == 'success' && steps.deployments.outcome == 'success' && steps.kept.outcome == 'success' }}
       zap_api_healthy: ${{ steps.smoke_zap_api.outcome == 'success' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
 
@@ -1500,7 +1505,7 @@ jobs:
         run: bun install --frozen-lockfile --filter @zap/infra --filter @zap/api
 
       - name: Fetch the approved plans
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: alchemy-plan
           path: ${{ runner.temp }}/approved

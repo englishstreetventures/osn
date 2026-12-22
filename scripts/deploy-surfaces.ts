@@ -3,6 +3,7 @@
 import { appendFileSync } from "node:fs";
 
 import { PRODUCTION_SITE_MODES, type SiteSurface } from "../shared/infra/src/production-sites";
+import { contentDiff } from "./version-bump";
 
 export type Tier = "dev" | "production";
 
@@ -444,7 +445,7 @@ export function devStackDecisions(
 
 /**
  * `<key>=true|false` per dev surface, then `stack_<key>=true|false` per stack,
- * one per line, in the form $GITHUB_OUTPUT takes.
+ * then `any_stack=true|false`, one per line, in the form $GITHUB_OUTPUT takes.
  */
 export function outputLines(
   decisions: readonly Decision[],
@@ -453,6 +454,7 @@ export function outputLines(
   return [
     ...decisions.map((d) => `${d.key}=${d.deploy}\n`),
     ...stacks.map((s) => `stack_${s.key}=${s.deploy}\n`),
+    `any_stack=${stacks.some((s) => s.deploy)}\n`,
   ].join("");
 }
 
@@ -470,7 +472,7 @@ if (import.meta.main) {
   const args = process.argv.slice(2);
   const event = flag(args, "event");
   const base = event === "push" ? flag(args, "base") : "";
-  const files = event === "push" ? changedFiles(base, "HEAD", process.cwd()) : [];
+  const files = event === "push" ? contentDiff("HEAD", process.cwd())(base) : [];
   if (event === "push" && files === undefined) {
     process.stdout.write(`cannot diff against '${forLog(base)}' — deploying every dev surface\n`);
   } else if (files !== undefined && files.length > 0) {

@@ -105,6 +105,10 @@ const stepsOf = (job: Job | undefined): readonly Step[] =>
 const checkoutsOf = (job: Job | undefined) =>
   stepsOf(job).filter((step) => step.uses?.startsWith("actions/checkout@") === true);
 
+const actionOf = (uses: string | undefined): string | undefined =>
+  uses?.startsWith("./") ? uses : uses?.replace(/@[0-9a-f]{40}$/, "");
+const isAction = (step: Step | undefined, name: string): boolean => actionOf(step?.uses) === name;
+
 const environmentOf = (job: Job) =>
   typeof job.environment === "string" ? job.environment : job.environment?.name;
 const needsOf = (job: Job) =>
@@ -354,11 +358,20 @@ describe("deploy.yml deploys dev only", () => {
     );
   });
 
-  test("the changes job outputs every dev surface and every stack", () => {
+  test("the changes job outputs every dev surface, every stack, and any_stack", () => {
     const outputs = dev.jobs.changes?.outputs ?? {};
-    const keys = [...SURFACES.map((s) => s.key), ...STACKS.map((s) => `stack_${s.key}`)];
+    const keys = [
+      ...SURFACES.map((s) => s.key),
+      ...STACKS.map((s) => `stack_${s.key}`),
+      "any_stack",
+    ];
     expect(Object.keys(outputs).toSorted()).toEqual(keys.toSorted());
     for (const key of keys) expect(outputs[key]).toBe(`\${{ steps.filter.outputs.${key} }}`);
+  });
+
+  test("the build job runs only when at least one stack deploys", () => {
+    expect(needsOf(dev.jobs.build!)).toEqual(["changes"]);
+    expect(dev.jobs.build?.if).toBe("needs.changes.outputs.any_stack == 'true'");
   });
 
   test("the changes job diffs the push with the surface map, over full history", () => {
@@ -501,7 +514,7 @@ describe("each stack job builds, deploys and checks its whole stack", () => {
       expect(turbo).toHaveLength(1);
       const [cache] = turbo;
       const lock = "${{ hashFiles('bun.lock') }}";
-      expect(cache?.uses).toBe("actions/cache@v4");
+      expect(actionOf(cache?.uses)).toBe("actions/cache");
       expect(cache?.with).toEqual({
         path: ".turbo",
         key: `\${{ runner.os }}-turbo-dev-${key}-${lock}-\${{ github.sha }}`,
@@ -783,7 +796,7 @@ describe("PR1: the cire stack job compares the guest site's routes with Wrangler
 
   test("keeps the report as an artifact whenever the comparison ran, failed or not", () => {
     const upload = steps[stepIndex(job, "parity_cire_invites") + 1];
-    expect(upload?.uses).toBe("actions/upload-artifact@v4");
+    expect(actionOf(upload?.uses)).toBe("actions/upload-artifact");
     expect(upload?.if).toBe(
       "${{ !cancelled() && steps.parity_cire_invites.outcome != 'skipped' }}",
     );
@@ -850,7 +863,7 @@ describe("PR3: ci.yml runs the scripts and browser tiers once, and the whole tie
     throughTheWrapper(
       "browser",
       /\bturbo run test:browser\b(?!.*--dry)/,
-      'bash scripts/test-with-retry.sh 2 600 "Browser tests ($LEG)" bunx --no-install turbo run test:browser $FILTERS --continue --concurrency=1 --cache-dir=.turbo/browser',
+      'bash scripts/test-with-retry.sh 2 600 "Browser tests ($LEG)" bunx --no-install turbo run test:browser $FILTERS --continue --concurrency=1 --cache-dir=.turbo/browser --summarize',
     );
   });
 
@@ -894,7 +907,7 @@ describe("PR2: ci.yml's Build & Test job runs the guest route comparison's refer
 
   test("the step after it keeps test-artifacts/ whether the test passed or not", () => {
     const upload = steps[at + 1];
-    expect(upload?.uses).toBe("actions/upload-artifact@v4");
+    expect(actionOf(upload?.uses)).toBe("actions/upload-artifact");
     expect(upload?.if).toBe("${{ !cancelled() }}");
     expect(upload?.with?.path).toBe("test-artifacts/");
   });
@@ -914,8 +927,9 @@ describe("ci.yml's Build & Test job checks the cire sites' links to their direct
   const at = steps.findIndex((step) => step.run === RUN);
 
   test("a step of its own runs the check after the build, and fails the job when it fails", () => {
-    expect(at).toBeGreaterThan(steps.findIndex((one) => one.run === "bun run build"));
-    expect(steps.findIndex((one) => one.run === "bun run build")).toBeGreaterThan(-1);
+    const buildAt = steps.findIndex((one) => /^bun run build(\s|$)/.test(one.run ?? ""));
+    expect(buildAt).toBeGreaterThan(-1);
+    expect(at).toBeGreaterThan(buildAt);
     expect(steps[at]?.if).toBeUndefined();
     expect(steps[at]?.["continue-on-error"]).toBeUndefined();
   });
@@ -971,7 +985,7 @@ describe("ci.yml's `CI` gate, the one required check, covers every job beside Bu
         id,
         "continue-on-error": undefined,
       });
-      for (const step of stepsOf(job).filter((one) => one.uses !== "actions/cache/save@v4")) {
+      for (const step of stepsOf(job).filter((one) => !isAction(one, "actions/cache/save"))) {
         const name = step.name ?? step.uses;
         expect({ id, name, "continue-on-error": step["continue-on-error"] }).toEqual({
           id,
@@ -998,9 +1012,9 @@ describe("ci.yml's `CI` gate, the one required check, covers every job beside Bu
         .map((one) => `--filter='!${workspaceName(one)}'`)
         .join(" ");
       const runsOf = (id: string) => stepsOf(ci.jobs[id]).map((step) => step.run ?? "");
-      expect(runsOf("build-test")).toContain(`bun run test ${excluded}`);
+      expect(runsOf("build-test")).toContain(`bun run test ${excluded} --summarize`);
       expect(runsOf(job)).toContain(
-        `bun run test --filter=${name} --cache-dir=.turbo/${own}${extra}`,
+        `bun run test --filter=${name} --cache-dir=.turbo/${own} --summarize${extra}`,
       );
       const running = Object.entries(ci.jobs).flatMap(([id, one]) =>
         stepsOf(one)
@@ -1030,7 +1044,7 @@ describe("ci.yml's `CI` gate, the one required check, covers every job beside Bu
   test("no actions/cache/save step runs on a merge-queue run", () => {
     const saves = Object.values(ci.jobs)
       .flatMap((job) => stepsOf(job))
-      .filter((step) => step.uses === "actions/cache/save@v4");
+      .filter((step) => isAction(step, "actions/cache/save"));
     expect(saves.length).toBeGreaterThan(0);
     for (const step of saves) {
       expect({ path: step.with?.path, if: step.if }).toEqual({
@@ -1049,9 +1063,9 @@ describe("ci.yml's `CI` gate, the one required check, covers every job beside Bu
       ["~/.cache/chromium-apt", "chromium-apt", "Install Chromium's system libraries"],
     ] as const) {
       const restore = at(
-        (step) => step.uses === "actions/cache/restore@v4" && step.with?.path === path,
+        (step) => isAction(step, "actions/cache/restore") && step.with?.path === path,
       );
-      const save = at((step) => step.uses === "actions/cache/save@v4" && step.with?.path === path);
+      const save = at((step) => isAction(step, "actions/cache/save") && step.with?.path === path);
       const installed = at((step) => step.name === install);
       expect({
         path,
@@ -1080,7 +1094,7 @@ describe("ci.yml's `CI` gate, the one required check, covers every job beside Bu
         .filter((step) => step.with?.path === "~/.cache/chromium-apt")
         .map((step) => ({
           id,
-          uses: step.uses,
+          uses: actionOf(step.uses),
           key: step.with?.key,
           fallback: step.with?.["restore-keys"],
         })),
@@ -1088,25 +1102,25 @@ describe("ci.yml's `CI` gate, the one required check, covers every job beside Bu
     expect(onCache).toEqual([
       {
         id: "browser",
-        uses: "actions/cache/restore@v4",
+        uses: "actions/cache/restore",
         key: "${{ steps.chromium-apt-key.outputs.key }}",
         fallback: "${{ steps.chromium-apt-key.outputs.prefix }}",
       },
       {
         id: "browser",
-        uses: "actions/cache/save@v4",
+        uses: "actions/cache/save",
         key: "${{ steps.chromium-apt.outputs.cache-primary-key }}",
         fallback: undefined,
       },
       {
         id: "e2e",
-        uses: "actions/cache/restore@v4",
+        uses: "actions/cache/restore",
         key: "${{ steps.chromium-apt-key.outputs.key }}",
         fallback: "${{ steps.chromium-apt-key.outputs.prefix }}",
       },
       {
         id: "e2e",
-        uses: "actions/cache/save@v4",
+        uses: "actions/cache/save",
         key: "${{ steps.chromium-apt.outputs.cache-primary-key }}",
         fallback: undefined,
       },
@@ -1201,16 +1215,16 @@ describe("ci.yml's `CI` gate, the one required check, covers every job beside Bu
       step.run?.includes('bash scripts/install-gitleaks.sh "$HOME/.cache/gitleaks" "$RUNNER_TEMP"'),
     );
     const save = steps.findIndex(
-      (step) => step.uses === "actions/cache/save@v4" && step.with?.path === "~/.cache/gitleaks",
+      (step) => isAction(step, "actions/cache/save") && step.with?.path === "~/.cache/gitleaks",
     );
     expect({
-      restore: steps[restore]?.uses,
+      restore: actionOf(steps[restore]?.uses),
       path: steps[restore]?.with?.path,
       key: steps[restore]?.with?.key,
       fallback: steps[restore]?.with?.["restore-keys"],
       saveKey: steps[save]?.with?.key,
     }).toEqual({
-      restore: "actions/cache/restore@v4",
+      restore: "actions/cache/restore",
       path: "~/.cache/gitleaks",
       key: "gitleaks-${{ env.GITLEAKS_VERSION }}-linux_x64-${{ env.GITLEAKS_SHA256 }}",
       fallback: undefined,
@@ -1239,10 +1253,13 @@ describe("ci.yml's `CI` gate, the one required check, covers every job beside Bu
         "d1",
         "e2e",
         "migration-flow",
+        "openapi-freshness",
+        "typecheck",
       ].toSorted(),
     );
     for (const [id, job] of grouped) {
-      const [key, extra] = id === "browser" ? [`${id}-{1}`, ", matrix.leg"] : [id, ""];
+      const [key, extra] =
+        id === "browser" || id === "d1" ? [`${id}-{1}`, ", matrix.leg"] : [id, ""];
       expect({ id, concurrency: job.concurrency }).toEqual({
         id,
         concurrency: {
@@ -1311,9 +1328,9 @@ describe("deploy.yml's and production-release.yml's Build & Test jobs test `@cir
     expect([invites, api]).toEqual(["@cire/invites", "@cire/api"]);
     const steps = stepsOf(workflow.jobs.build);
     const runs = steps.map((step) => step.run ?? "");
-    const rest = runs.indexOf(`bun run test --filter='!${invites}' --filter='!${api}'`);
-    const invitesAlone = runs.indexOf(`bun run test --filter=${invites}`);
-    const apiAlone = runs.indexOf(`bun run test --filter=${api} -- --parallel`);
+    const rest = runs.indexOf(`bun run test --filter='!${invites}' --filter='!${api}' --summarize`);
+    const invitesAlone = runs.indexOf(`bun run test --filter=${invites} --summarize`);
+    const apiAlone = runs.indexOf(`bun run test --filter=${api} --summarize -- --parallel`);
     expect(rest).toBeGreaterThanOrEqual(0);
     expect(invitesAlone).toBeGreaterThan(rest);
     expect(apiAlone).toBeGreaterThan(rest);
@@ -1359,7 +1376,7 @@ describe("bendtt-release.yml publishes the BendTT kernel only from main, by hand
     expect(runs).not.toMatch(
       /install-bend|install-lean|bend\.sh (kernel|verdict|check|prove|build|hook)/,
     );
-    const download = steps.find((step) => step.uses === "actions/download-artifact@v4");
+    const download = steps.find((step) => isAction(step, "actions/download-artifact"));
     expect(download?.with).toEqual({ name: "bendtt", path: "${{ runner.temp }}/bendtt-artifact" });
     expect(runs).toContain('if [ "$(ls -A "$artifact")" != "bendtt" ]; then');
     expect(runs).toContain("sha256sum -c -");
@@ -1369,8 +1386,8 @@ describe("bendtt-release.yml publishes the BendTT kernel only from main, by hand
     expect(runs).toMatch(/^\s*2\) gh release create /m);
     expect(text).not.toContain("--clobber");
     expect(text).not.toMatch(/gh release (delete|edit)/);
-    const upload = stepsOf(release.jobs.build).find(
-      (step) => step.uses === "actions/upload-artifact@v4",
+    const upload = stepsOf(release.jobs.build).find((step) =>
+      isAction(step, "actions/upload-artifact"),
     );
     expect(upload?.with?.path).toBe("${{ runner.temp }}/bendtt/bendtt");
   });
@@ -1609,7 +1626,7 @@ describe("CI's E2E job runs the suite once and retries the whole run only when i
     expect(stepMinutes * 60).toBeGreaterThan(attempts * (seconds + 30 + 10));
     expect(e2e?.["timeout-minutes"] ?? 0).toBeGreaterThan(stepMinutes);
     const uploads = steps
-      .filter((one) => one.uses === "actions/upload-artifact@v4")
+      .filter((one) => isAction(one, "actions/upload-artifact"))
       .map((one) => ({ if: one.if, name: one.with?.name, path: one.with?.path }));
     expect(uploads).toEqual([
       ...Array.from({ length: attempts - 1 }, (_, i) => ({
@@ -1657,8 +1674,8 @@ describe("CI's E2E job runs the suite once and retries the whole run only when i
 
   test("both jobs set up through the one shared action, straight after the checkout", () => {
     for (const job of [e2e, repro.jobs.repro]) {
-      expect((job?.steps ?? []).slice(0, 2).map((step) => step.uses)).toEqual([
-        "actions/checkout@v4",
+      expect((job?.steps ?? []).slice(0, 2).map((step) => actionOf(step.uses))).toEqual([
+        "actions/checkout",
         SETUP,
       ]);
     }
@@ -1700,13 +1717,13 @@ describe("the Stripe test-mode job runs nightly and by hand, and holds its key i
     const after = steps.slice(at + 1);
     expect(after.length).toBeGreaterThan(0);
     for (const step of after) {
-      if (step.uses === "actions/upload-artifact@v4") {
+      if (isAction(step, "actions/upload-artifact")) {
         expect(step.if).toBe(`always() && ${PREFLIGHT_SAID_RUN}`);
       } else {
         expect(step.if, step.name ?? step.uses).toBe(PREFLIGHT_SAID_RUN);
       }
     }
-    expect(after.filter((step) => step.uses === "actions/upload-artifact@v4")).toHaveLength(1);
+    expect(after.filter((step) => isAction(step, "actions/upload-artifact"))).toHaveLength(1);
   });
 
   test("installs without the shared bun and Chromium caches, and bounds the Stripe CLI download", () => {
@@ -2087,7 +2104,7 @@ describe("PW4: the sites job builds each production site, and the guest site's W
   test("builds nothing else, and keeps every build with its hidden files", () => {
     expect(buildsOf(sitesJob)).toHaveLength(builds.length);
     const steps = stepsOf(sitesJob);
-    const upload = steps.find((step) => step.uses === "actions/upload-artifact@v4");
+    const upload = steps.find((step) => isAction(step, "actions/upload-artifact"));
     expect(upload?.with).toEqual({
       name: "production-sites",
       path: ["production-sites.txt", ...builds.map(([, , directory]) => directory), ""].join("\n"),
@@ -2183,7 +2200,7 @@ describe("PW2: alchemy-plan, the first approval, plans each shipping stack and g
       expect(order).toEqual(order.toSorted((a, b) => a - b));
     }
     const upload = steps.at(-1);
-    expect(upload?.uses).toBe("actions/upload-artifact@v4");
+    expect(actionOf(upload?.uses)).toBe("actions/upload-artifact");
     expect(upload?.with).toEqual({
       name: "alchemy-plan",
       path: "${{ runner.temp }}/alchemy-plan/",
@@ -2422,7 +2439,7 @@ describe("PW-A: a job that holds a credential lets in only the site builds of th
   const PLACE = 'bun run scripts/production-sites-artifact.ts "$RUNNER_TEMP/production-sites"';
   const downloads = Object.entries(production.jobs).flatMap(([id, job]) =>
     stepsOf(job).flatMap((step, at) =>
-      step.uses === "actions/download-artifact@v4" && step.with?.name === "production-sites"
+      isAction(step, "actions/download-artifact") && step.with?.name === "production-sites"
         ? [{ id, job, at }]
         : [],
     ),
@@ -2646,16 +2663,21 @@ describe("installs", () => {
     );
     expect(cached.length).toBeGreaterThan(0);
     for (const { job, caches, installs } of cached) {
-      expect({ job, caches: caches.length, installs: installs.length }).toEqual({
+      const restoreCaches = caches.filter((step) => !isAction(step, "actions/cache/save"));
+      const saveCaches = caches.filter((step) => isAction(step, "actions/cache/save"));
+      expect({ job, restoreCaches: restoreCaches.length, installs: installs.length }).toEqual({
         job,
-        caches: 1,
+        restoreCaches: 1,
         installs: 1,
       });
+      expect(saveCaches.length).toBeLessThanOrEqual(1);
       const filter = /--filter (.+)$/.exec(installs[0] ?? "")?.[1] ?? "";
       const prefix = PREFIX[filter];
       expect({ job, filter, known: prefix !== undefined }).toEqual({ job, filter, known: true });
-      expect(["actions/cache@v4", "actions/cache/restore@v4"]).toContain(caches[0]?.uses ?? "");
-      expect({ job, with: caches[0]?.with }).toEqual({
+      expect(["actions/cache", "actions/cache/restore"]).toContain(
+        actionOf(restoreCaches[0]?.uses) ?? "",
+      );
+      expect({ job, with: restoreCaches[0]?.with }).toEqual({
         job,
         with: {
           path: "~/.bun/install/cache",
@@ -2829,5 +2851,100 @@ describe("ci-swift.yml's change filter", () => {
     expect(ios).toBe("true");
     expect(log).toContain("  - ::warning::forged\n");
     expect(log.split("\n").filter((line) => line.trimStart().startsWith("::"))).toEqual([]);
+  });
+});
+
+describe("ci.yml's D1 legs run every package with a `test:d1` script, once", () => {
+  const legs = load(".github/workflows/ci.yml").jobs.d1?.strategy?.matrix?.include ?? [];
+  const named = (leg: Record<string, string | number>) =>
+    [...String(leg.filters ?? "").matchAll(/--filter=(\S+)/g)].map((match) => match[1] ?? "");
+
+  test("the legs' filters name exactly the workspace packages that have the script", () => {
+    const readJson = <T>(path: string) => JSON.parse(readFileSync(join(root, path), "utf8")) as T;
+    const withScript = readJson<{ workspaces: string[] }>("package.json")
+      .workspaces.flatMap((pattern) =>
+        Array.from(new Bun.Glob(`${pattern}/package.json`).scanSync({ cwd: root })),
+      )
+      .map((path) => readJson<{ name: string; scripts?: Record<string, string> }>(path))
+      .filter((pkg) => pkg.scripts?.["test:d1"] !== undefined)
+      .map((pkg) => pkg.name)
+      .toSorted();
+    expect(withScript.length).toBeGreaterThan(0);
+    expect(legs.flatMap(named).toSorted()).toEqual(withScript);
+  });
+
+  test("each leg's `expect` is the number of packages its filters name", () => {
+    expect(legs.length).toBeGreaterThan(0);
+    for (const leg of legs) {
+      expect({ leg: leg.leg, expect: Number(leg.expect) }).toEqual({
+        leg: leg.leg,
+        expect: named(leg).length,
+      });
+    }
+  });
+});
+
+describe("workflow supply-chain and timeout invariants", () => {
+  const workflowFiles = readdirSync(join(root, ".github/workflows"))
+    .filter((file) => /\.ya?ml$/.test(file))
+    .toSorted();
+
+  test("every external action reference in every workflow and composite action is pinned to a 40-char commit SHA", () => {
+    const unpinned: string[] = [];
+    for (const file of workflowFiles) {
+      const wf = load(`.github/workflows/${file}`);
+      for (const [id, job] of Object.entries(wf.jobs)) {
+        for (const step of stepsOf(job)) {
+          if (step.uses === undefined || step.uses.startsWith("./")) continue;
+          if (!/@[0-9a-f]{40}$/.test(step.uses)) unpinned.push(`${file} ${id}: ${step.uses}`);
+        }
+      }
+    }
+    expect(unpinned).toEqual([]);
+  });
+
+  test("every job across all workflows declares timeout-minutes", () => {
+    const unbounded: string[] = [];
+    for (const file of workflowFiles) {
+      const wf = load(`.github/workflows/${file}`);
+      for (const [id, job] of Object.entries(wf.jobs)) {
+        if (job["timeout-minutes"] === undefined) unbounded.push(`${file} ${id}`);
+      }
+    }
+    expect(unbounded).toEqual([]);
+  });
+
+  test("every checkout across all workflows sets persist-credentials: false", () => {
+    const persisting: string[] = [];
+    for (const file of workflowFiles) {
+      const wf = load(`.github/workflows/${file}`);
+      for (const [id, job] of Object.entries(wf.jobs)) {
+        for (const step of checkoutsOf(job)) {
+          if (step.with?.["persist-credentials"] !== false) persisting.push(`${file} ${id}`);
+        }
+      }
+    }
+    expect(persisting).toEqual([]);
+  });
+
+  test("release.yml installs frozen without scripts and passes RELEASE_TOKEN only to the commit/push step", () => {
+    const release = load(".github/workflows/release.yml");
+    const steps = stepsOf(release.jobs.release);
+    const installs = steps.filter((step) => /\bbun install\b/.test(step.run ?? ""));
+    expect(installs.map((step) => step.run)).toEqual([
+      "bun install --frozen-lockfile --ignore-scripts",
+    ]);
+    const tokenSteps = steps
+      .filter((step) => JSON.stringify(step).includes("RELEASE_TOKEN"))
+      .map((step) => step.name);
+    expect(tokenSteps).toEqual(["Commit and push if changed"]);
+  });
+
+  test("ci.yml runs test:tear without printing failure details to the public log", () => {
+    const ci = load(".github/workflows/ci.yml");
+    const step = stepsOf(ci.jobs["build-test"]).find((s) => (s.run ?? "").includes("test:tear"));
+    expect(step).toBeDefined();
+    expect(step?.run).toContain("--json --out");
+    expect(step?.run).toContain(">/dev/null 2>&1");
   });
 });

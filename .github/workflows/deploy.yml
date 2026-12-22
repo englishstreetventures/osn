@@ -112,6 +112,7 @@ jobs:
   changes:
     name: Detect changed surfaces
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       cire_api: ${{ steps.filter.outputs.cire_api }}
       cire_invites: ${{ steps.filter.outputs.cire_invites }}
@@ -128,13 +129,15 @@ jobs:
       stack_cire: ${{ steps.filter.outputs.stack_cire }}
       stack_zap: ${{ steps.filter.outputs.stack_zap }}
       stack_pulse: ${{ steps.filter.outputs.stack_pulse }}
+      any_stack: ${{ steps.filter.outputs.any_stack }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       # No install: the script imports only Bun and Node built-ins.
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
 
@@ -145,24 +148,30 @@ jobs:
         run: bun run scripts/deploy-surfaces.ts --event "$EVENT_NAME" --base "$BEFORE_SHA"
 
   # ── Gate ─────────────────────────────────────────────────────────────────
-  # Re-run install + build + test before any deploy. If this fails, every
-  # stack job below is skipped (they `needs: build`), and so every record job.
+  # Re-run install + build + test before any deploy, only when at least one
+  # stack is deploying. If this fails, every stack job below is skipped (they
+  # `needs: build`), and so every record job.
   build:
     name: Build & Test
+    needs: [changes]
+    if: needs.changes.outputs.any_stack == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
 
       - name: Cache bun dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
@@ -170,35 +179,33 @@ jobs:
             ${{ runner.os }}-bun-
 
       - name: Cache turbo
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .turbo
-          key: ${{ runner.os }}-turbo-build-${{ hashFiles('bun.lock') }}-${{ github.sha }}
+          key: ${{ runner.os }}-turbo-deploy-build-${{ hashFiles('bun.lock') }}-${{ github.sha }}
           restore-keys: |
-            ${{ runner.os }}-turbo-build-${{ hashFiles('bun.lock') }}-
-            ${{ runner.os }}-turbo-build-
+            ${{ runner.os }}-turbo-deploy-build-${{ hashFiles('bun.lock') }}-
+            ${{ runner.os }}-turbo-deploy-build-
 
-      # See ci.yml's `build-test` job for why this is keyed on the three
-      # astro.config.mjs files rather than bun.lock or github.sha — Astro's
-      # font-metadata cache is a function of which families each config
-      # asks for, and restoring it here turns this workflow's own `bun run
-      # build` into a cache hit against fonts.google.com too.
+      # Same five Google-Font Astro apps and key as ci.yml's `build-test` job.
       - name: Cache Astro font metadata
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             cire/vendor/node_modules/.astro
             cire/host/node_modules/.astro
             cire/landing/node_modules/.astro
-          key: ${{ runner.os }}-astro-fonts-${{ hashFiles('bun.lock', 'cire/vendor/astro.config.mjs', 'cire/host/astro.config.mjs', 'cire/landing/astro.config.mjs') }}
+            musubi/landing/node_modules/.astro
+            pulse/landing/node_modules/.astro
+          key: ${{ runner.os }}-astro-fonts-all-${{ hashFiles('bun.lock', 'cire/vendor/astro.config.mjs', 'cire/host/astro.config.mjs', 'cire/landing/astro.config.mjs', 'musubi/landing/astro.config.mjs', 'pulse/landing/astro.config.mjs') }}
           restore-keys: |
-            ${{ runner.os }}-astro-fonts-
+            ${{ runner.os }}-astro-fonts-all-
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
       - name: Build
-        run: bun run build
+        run: bun run build --summarize
 
       # Every package's unit tests but `@cire/invites`' and `@cire/api`',
       # which run alone in the steps below: on this runner's four cores,
@@ -206,22 +213,25 @@ jobs:
       # ran past Vitest's 5000 ms timeout, and `@cire/api`'s cron cases past
       # bun's. ci.yml gives each a job of its own for the same reason.
       - name: Test
-        run: bun run test --filter='!@cire/invites' --filter='!@cire/api'
+        run: bun run test --filter='!@cire/invites' --filter='!@cire/api' --summarize
 
       - name: Test @cire/invites
-        run: bun run test --filter=@cire/invites
+        run: bun run test --filter=@cire/invites --summarize
 
       # `--parallel` spreads `@cire/api`'s files over one bun process per
       # core, as ci.yml's cire-api-tests job runs them.
       - name: Test @cire/api
-        run: bun run test --filter=@cire/api -- --parallel
+        run: bun run test --filter=@cire/api --summarize -- --parallel
 
       # Gate the deploy on the async-D1-driver lane too — these tests sit
       # outside the vitest include glob, so `bun run test` doesn't reach them,
       # and D1 is exactly what this workflow is about to deploy against.
       # Serial: concurrent Miniflare workerd instances contend.
       - name: D1 integration tests
-        run: bun run test:d1
+        run: bun run test:d1 --summarize
+
+      - name: Prune stale turbo cache entries
+        run: bun run scripts/prune-turbo-cache.ts .turbo/cache .turbo/runs
 
   # ═══ musubi stack: osn-api, musubi social, musubi landing ══════════════════
   # osn-api is the identity issuer, with its own D1 database, seeded with the
@@ -265,22 +275,22 @@ jobs:
       # Full history, from which the order check tells an older commit from a
       # newer one. No later step fetches or pushes, so the job token, which
       # can read deployments and Actions runs here, stays off the disk.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
           persist-credentials: false
 
       # `astro build` runs on Node, and astro 7.4 requires Node >= 22.23.4.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
 
       - name: Cache bun dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
@@ -294,7 +304,7 @@ jobs:
       # saves, falling back to this stack's newest only, so it never carries
       # the `build` job's whole cache forward.
       - name: Cache turbo
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .turbo
           key: ${{ runner.os }}-turbo-dev-musubi-${{ hashFiles('bun.lock') }}-${{ github.sha }}
@@ -305,12 +315,12 @@ jobs:
       # musubi landing fetches its font metadata at build time; keyed, as
       # ci.yml's cache is, on the config that names the families.
       - name: Cache Astro font metadata
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: musubi/landing/node_modules/.astro
-          key: ${{ runner.os }}-astro-fonts-${{ hashFiles('bun.lock', 'musubi/landing/astro.config.mjs') }}
+          key: ${{ runner.os }}-astro-fonts-musubi-${{ hashFiles('bun.lock', 'musubi/landing/astro.config.mjs') }}
           restore-keys: |
-            ${{ runner.os }}-astro-fonts-
+            ${{ runner.os }}-astro-fonts-musubi-
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -607,22 +617,22 @@ jobs:
       # Full history, from which the order check tells an older commit from a
       # newer one. No later step fetches or pushes, so the job token, which
       # can read deployments and Actions runs here, stays off the disk.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
           persist-credentials: false
 
       # `astro build` runs on Node, and astro 7.4 requires Node >= 22.23.4.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
 
       - name: Cache bun dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
@@ -638,7 +648,7 @@ jobs:
       # Keyed on the commit so each run saves, falling back to this stack's
       # newest only, so it never carries the `build` job's whole cache forward.
       - name: Cache turbo
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .turbo
           key: ${{ runner.os }}-turbo-dev-cire-${{ hashFiles('bun.lock') }}-${{ github.sha }}
@@ -646,19 +656,18 @@ jobs:
             ${{ runner.os }}-turbo-dev-cire-${{ hashFiles('bun.lock') }}-
             ${{ runner.os }}-turbo-dev-cire-
 
-      # The same key and paths as the `build` job's, so this restores the font
-      # metadata that job fetched and the three Astro builds below never call
-      # fonts.google.com (see ci.yml's `build-test` job for the key).
+      # Scoped to cire's three Google-Font sites so restore-keys never collide
+      # with other stacks' subsets.
       - name: Cache Astro font metadata
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             cire/vendor/node_modules/.astro
             cire/host/node_modules/.astro
             cire/landing/node_modules/.astro
-          key: ${{ runner.os }}-astro-fonts-${{ hashFiles('bun.lock', 'cire/vendor/astro.config.mjs', 'cire/host/astro.config.mjs', 'cire/landing/astro.config.mjs') }}
+          key: ${{ runner.os }}-astro-fonts-cire-${{ hashFiles('bun.lock', 'cire/vendor/astro.config.mjs', 'cire/host/astro.config.mjs', 'cire/landing/astro.config.mjs') }}
           restore-keys: |
-            ${{ runner.os }}-astro-fonts-
+            ${{ runner.os }}-astro-fonts-cire-
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -984,7 +993,7 @@ jobs:
 
       - name: Keep the guest route comparison
         if: ${{ !cancelled() && steps.parity_cire_invites.outcome != 'skipped' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: cire-invites-route-parity
           path: ${{ runner.temp }}/route-parity/
@@ -1099,17 +1108,17 @@ jobs:
       # Full history, from which the order check tells an older commit from a
       # newer one. No later step fetches or pushes, so the job token, which
       # can read deployments and Actions runs here, stays off the disk.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
 
       - name: Cache bun dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
@@ -1281,22 +1290,22 @@ jobs:
       # Full history, from which the order check tells an older commit from a
       # newer one. No later step fetches or pushes, so the job token, which
       # can read deployments and Actions runs here, stays off the disk.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
           persist-credentials: false
 
       # `astro build` runs on Node, and astro 7.4 requires Node >= 22.23.4.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
 
       - name: Cache bun dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
@@ -1310,7 +1319,7 @@ jobs:
       # saves, falling back to this stack's newest only, so it never carries
       # the `build` job's whole cache forward.
       - name: Cache turbo
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .turbo
           key: ${{ runner.os }}-turbo-dev-pulse-${{ hashFiles('bun.lock') }}-${{ github.sha }}
@@ -1321,12 +1330,12 @@ jobs:
       # Pulse landing fetches its font metadata at build time; keyed, as
       # ci.yml's cache is, on the config that names the families.
       - name: Cache Astro font metadata
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: pulse/landing/node_modules/.astro
-          key: ${{ runner.os }}-astro-fonts-${{ hashFiles('bun.lock', 'pulse/landing/astro.config.mjs') }}
+          key: ${{ runner.os }}-astro-fonts-pulse-${{ hashFiles('bun.lock', 'pulse/landing/astro.config.mjs') }}
           restore-keys: |
-            ${{ runner.os }}-astro-fonts-
+            ${{ runner.os }}-astro-fonts-pulse-
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
