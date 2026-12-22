@@ -242,7 +242,8 @@ export function createVendorPortalRoutes(
 
         return runCire(
           Effect.gen(function* () {
-            const { changes } = yield* Schema.decodeUnknownEffect(SetAvailabilityBody)(raw.value);
+            const body = yield* Schema.decodeUnknownEffect(SetAvailabilityBody)(raw.value);
+            const { changes } = body;
             return { availability: yield* saveVendorCalendar(params.orgId, changes) };
           }).pipe(
             Effect.provideService(DbService, db),

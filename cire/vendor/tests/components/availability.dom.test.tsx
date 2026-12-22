@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { resetToasts, toasts } from "@shared/toast";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@shared/rp-auth/solid", async () => {
   const { SESSION } = await import("../test-support/dashboard");
@@ -24,6 +24,7 @@ vi.mock("../../src/lib/api", async (importOriginal) => ({
   signOutToLogin: async () => {},
 }));
 
+import { loadAvailabilityPanel } from "../../src/components/OrgView";
 import VendorApp from "../../src/components/VendorApp";
 import {
   api,
@@ -38,6 +39,10 @@ import { LISTING, ORGS } from "../test-support/dashboard";
 
 const [ORG, OTHER] = [ORGS[0]!, ORGS[1]!];
 const PANE = `/#/orgs/${ORG.id}/availability`;
+
+beforeAll(async () => {
+  await loadAvailabilityPanel();
+}, 30_000);
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
