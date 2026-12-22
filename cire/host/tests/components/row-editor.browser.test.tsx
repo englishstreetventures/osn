@@ -89,7 +89,9 @@ const mountVendors = (vendors: VendorRow[]) => {
 };
 const openForm = async () => {
   await userEvent.click(screen.getAllByRole("button", { name: /^Edit / })[0]!);
-  return screen.findByRole("form", { name: /^Edit / });
+  const form = await screen.findByRole("form", { name: /^Edit / });
+  await Promise.all(document.getAnimations().map((a) => a.finished));
+  return form;
 };
 const toMonth = async (due: HTMLInputElement) => {
   const probe = Object.assign(document.createElement("input"), {

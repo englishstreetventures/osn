@@ -96,7 +96,7 @@ export default function VendorFields(props: VendorFieldsProps) {
       </Field>
       <Field
         label={optionalLabel(props.currency ? `Quote (${props.currency})` : "Quote")}
-        class="min-w-36 flex-1"
+        class="min-w-38 flex-1"
       >
         {(field) => (
           <Input
