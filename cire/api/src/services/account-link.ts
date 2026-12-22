@@ -331,8 +331,9 @@ export const accountLinkService = {
 
   /**
    * How this request's musubi sign-in compares with `memberGuestId`'s link —
-   * what the RSVP write stamps as `submitted_via_link`. Never fails: any
-   * failure reads as `mismatch`, which claims no link.
+   * on a match, the RSVP write stamps `submitted_via_link` while the account's
+   * link still stands. Never fails: any failure reads as `mismatch`, which
+   * claims no link.
    */
   memberMatch(
     memberGuestId: string,

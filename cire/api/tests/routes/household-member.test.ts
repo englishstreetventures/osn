@@ -26,7 +26,7 @@ import { CIRE_METRICS } from "../../src/metrics";
 import { organiserSessionService } from "../../src/services/organiser-session";
 import type { OsnAccountResolver, OsnProfileDisplayResolver } from "../../src/services/osn-bridge";
 import { rsvpService } from "../../src/services/rsvp";
-import { jsonBody } from "../test-helpers";
+import { beforeStatement, jsonBody } from "../test-helpers";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { seedPlusOne } from "../test-helpers/plus-one";
 
@@ -630,6 +630,40 @@ describe("POST /api/rsvp and the member step", () => {
     expect(res.status).toBe(200);
     expect(db.select().from(rsvps).get()?.submittedViaLink).toBe(true);
   });
+
+  it.each([
+    ["is removed", (db: TestDb) => db.delete(guestAccountLinks).run()],
+    [
+      "moves to another account",
+      (db: TestDb) => db.update(guestAccountLinks).set({ osnAccountId: "acc_usr_other" }).run(),
+    ],
+  ])(
+    "does not mark a reply whose member's link %s before it is written, a second reply included",
+    async (_n, change) => {
+      const { db, app } = buildApp();
+      const { cookie } = await claim(app, SAMPLETON);
+      const bo = guestId(db, "Bo");
+      await call(app, "POST", "/api/claim/member", cookie, { guestId: bo });
+      const org = await signIn(db, "usr_alice");
+      const send = () =>
+        call(app, "POST", "/api/rsvp", `${cookie}; ${org}`, reply(bo, firstEventOf(db, bo)));
+      const mark = () => db.select().from(rsvps).get()?.submittedViaLink;
+
+      linkRow(db, bo, "usr_alice");
+      beforeStatement(db, /^insert into "rsvps"/i, () => change(db));
+      expect((await send()).status).toBe(200);
+      expect(mark()).toBe(false);
+
+      db.delete(guestAccountLinks).run();
+      linkRow(db, bo, "usr_alice");
+      expect((await send()).status).toBe(200);
+      expect(mark()).toBe(true);
+
+      beforeStatement(db, /^insert into "rsvps"/i, () => change(db));
+      expect((await send()).status).toBe(200);
+      expect(mark()).toBe(false);
+    },
+  );
 
   it("asks osn-api afresh for the stamp, so an erased profile stops matching at once", async () => {
     let known = true;

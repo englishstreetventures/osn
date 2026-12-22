@@ -158,16 +158,16 @@ export const createRsvpRoutes = (
 
           const matchRead =
             memberGuestId === null || !linkingOn
-              ? Effect.succeed(false)
+              ? Effect.succeed(null)
               : accountLinkService
                   .memberMatch(
                     memberGuestId,
                     parseOrganiserSessionToken(request.headers.get("cookie"), secureCookies),
                     accountLinking?.resolveAccountIdFresh,
                   )
-                  .pipe(Effect.map((m) => m.result === "match"));
+                  .pipe(Effect.map((m) => (m.result === "match" ? m.linkedAccountId : null)));
           const answerRequests = body.answers ?? [];
-          const [[family], familyGuestEvents, submittedViaLink] = yield* Effect.all(
+          const [[family], familyGuestEvents, submittedViaAccountId] = yield* Effect.all(
             [
               dbQuery(() =>
                 dbService
@@ -473,7 +473,7 @@ export const createRsvpRoutes = (
                 : undefined,
               answersConsent: covered ? "stamp" : "keep",
               submittedByGuestId,
-              submittedViaLink,
+              submittedViaAccountId,
               attestedName: plusOneNames.get(rsvp.guestId),
               onFile: partsLeftAlone(
                 rsvp.unchanged,
