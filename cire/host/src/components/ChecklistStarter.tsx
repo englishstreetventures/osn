@@ -215,9 +215,11 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
             Starter checklist
           </h2>
           <p class="text-text-muted text-ui-sm leading-ui-snug">
-            Each task is due a set time before the first event in your wedding month. Until you add
-            one, dates count from the 1st. Untick what does not fit; you can change or delete any
-            task later.
+            Each task is due a set time before the first event in your wedding month.{" "}
+            <Show when={preview()?.countsFrom !== null}>
+              Until you add one, dates count from the 1st.{" "}
+            </Show>
+            Untick what does not fit; you can change or delete any task later.
           </p>
         </div>
         <div

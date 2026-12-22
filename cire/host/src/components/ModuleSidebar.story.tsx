@@ -180,7 +180,8 @@ export const Tiers = {
  * The wedding card in each of its states, off the Overview. Open Overview on
  * any rail: the card goes and the rows glide up into its room; open another
  * module and they glide back. Collapse a rail: the card becomes the day count,
- * or the month over its year, at the same height, so no icon moves, and says the rest in its tooltip.
+ * or the month over its year, at the same height, so no icon moves, and says
+ * the rest in its tooltip.
  */
 export const WeddingCard = {
   render: () => {

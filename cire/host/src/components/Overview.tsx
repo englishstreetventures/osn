@@ -4,7 +4,16 @@ import SkeletonOutline from "@cire/ui/skeleton-outline";
 import { useAuth } from "@shared/rp-auth/solid";
 import { Meter } from "@shared/ui/ui/meter";
 import { Stat } from "@shared/ui/ui/stat";
-import { createEffect, createMemo, createSignal, For, Show, untrack } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Show,
+  untrack,
+  Match,
+  Switch,
+} from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import {
@@ -336,7 +345,7 @@ export default function Overview(props: {
   const countdownBlock = (counted: () => WeddingCountdown | null) => {
     const event = () => {
       const now = counted();
-      return now?.kind === "event" ? now : undefined;
+      return now?.kind === "event" ? { ...now, ...countdownWords(now.days) } : undefined;
     };
     const month = () => {
       const now = counted();
@@ -345,50 +354,44 @@ export default function Overview(props: {
     return (
       <div class="flex flex-col gap-3">
         <Eyebrow>Countdown</Eyebrow>
-        <Show
-          when={event()}
+        <Switch
           fallback={
-            <Show
-              when={month()}
-              fallback={
-                <>
-                  <p class="font-body text-text text-ui-xl leading-ui-tight font-light">
-                    No month yet
-                  </p>
-                  <CardCtaButton onClick={() => props.onNavigate("settings", "wedding")}>
-                    Set your wedding month
-                  </CardCtaButton>
-                </>
-              }
-            >
-              {(chosen) => (
-                <p class="font-body text-text text-ui-xl leading-ui-tight font-light">
-                  {formatMonth(chosen())}
-                </p>
-              )}
-            </Show>
+            <p class="font-body text-text-muted text-ui-sm leading-ui-normal">
+              Couldn't load your wedding month. Refresh to try again.
+            </p>
           }
         >
-          {(next) => (
-            <>
-              <Show
-                when={next().days > 1}
-                fallback={
-                  <p class="font-body text-gold-ink text-ui-2xl leading-ui-none font-light">
-                    {next().days === 0 ? "Today!" : "Tomorrow!"}
-                  </p>
-                }
-              >
-                <Stat
-                  size="lg"
-                  value={countdownWords(next().days).figure}
-                  label={countdownWords(next().days).unit}
-                />
-              </Show>
-              <p class="font-body text-text-muted text-ui-sm wrap-anywhere">{next().name}</p>
-            </>
-          )}
-        </Show>
+          <Match when={event()}>
+            {(next) => (
+              <>
+                <Show
+                  when={next().days > 1}
+                  fallback={
+                    <p class="font-body text-gold-ink text-ui-2xl leading-ui-none font-light">
+                      {next().days === 0 ? "Today!" : "Tomorrow!"}
+                    </p>
+                  }
+                >
+                  <Stat size="lg" value={next().figure} label={next().unit} />
+                </Show>
+                <p class="font-body text-text-muted text-ui-sm wrap-anywhere">{next().name}</p>
+              </>
+            )}
+          </Match>
+          <Match when={month()}>
+            {(chosen) => (
+              <p class="font-body text-text text-ui-xl leading-ui-tight font-light">
+                {formatMonth(chosen())}
+              </p>
+            )}
+          </Match>
+          <Match when={counted()?.kind === "none"}>
+            <p class="font-body text-text text-ui-xl leading-ui-tight font-light">No month yet</p>
+            <CardCtaButton onClick={() => props.onNavigate("settings", "wedding")}>
+              Set your wedding month
+            </CardCtaButton>
+          </Match>
+        </Switch>
       </div>
     );
   };

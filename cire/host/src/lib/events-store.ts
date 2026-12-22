@@ -163,8 +163,8 @@ export function ensureEventsLoaded(
   return pending;
 }
 
-/** The wedding's events, read once and shared, as {@link ensureEventsLoaded}
- *  with the one fetcher the rail and the Overview use. */
+/** {@link ensureEventsLoaded} with the fetcher the rail and the Overview
+ *  share. Other callers of that function still pass their own. */
 export const ensureEvents = (weddingId: string, authFetch: AuthFetch) =>
   ensureEventsLoaded(weddingId, () => readWeddingJson<EventRow[]>(authFetch, weddingId, "/events"));
 

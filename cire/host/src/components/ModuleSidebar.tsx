@@ -47,7 +47,7 @@ import { type RailCounts, repliesWords } from "../lib/rail-counts";
 import { readRailCollapsed, writeRailCollapsed } from "../lib/rail-preference";
 import { isPaidTier, type PaidTier, type Tier, TIER_LABEL, TIERS } from "../lib/tiers";
 import { haptic } from "../lib/touch-feedback";
-import { countdownWords, formatWeddingDate } from "../lib/wedding-date";
+import { countdownWords, formatEventDay } from "../lib/wedding-date";
 import { formatMonth } from "../lib/wedding-month";
 import {
   CalendarOff,
@@ -159,13 +159,19 @@ const CARD_CONTROLS = "button:not(:disabled), a[href]";
 
 const TIP_DELAY_MS = 300;
 
+const TIP_GAP = 8;
+
+const CARD_INSET = 13;
+
 const unreferenced = <T extends JSX.HTMLAttributes<HTMLElement>>(attrs: T) =>
   omit(attrs, "aria-describedby");
 
 function RailTip(props: {
   enabled: boolean;
-  label: string;
+  label?: string;
   detail?: JSX.Element;
+  inset?: number;
+  toggleable?: boolean;
   trigger?: () => HTMLElement | undefined;
   children: JSX.Element;
 }) {
@@ -185,22 +191,27 @@ function RailTip(props: {
       open={shown()}
       onOpenChange={(next) => setOpen(next && props.enabled)}
       disabled={!props.enabled}
+      toggleable={props.toggleable}
       delay={TIP_DELAY_MS}
       closeDelay={TIP_DELAY_MS}
     >
       {props.children}
       <TooltipContent
         side="right"
-        sideOffset={8}
+        sideOffset={(props.inset ?? 0) + TIP_GAP}
         aria-hidden="true"
         data-rail-tip={shown() ? "" : undefined}
-        class="rail-tip border-border bg-surface-raised z-50 flex max-w-64 flex-col gap-0.5 rounded-md border px-3 py-2 shadow-md"
+        class="rail-tip border-border bg-surface-raised z-50 max-w-64 rounded-md border px-3 py-2 shadow-md"
       >
         <Show when={shown()}>
-          <span class="font-body text-text text-ui-xs tracking-ui-wider uppercase">
-            {props.label}
+          <span aria-hidden="true" class="flex flex-col gap-0.5">
+            <Show when={props.label}>
+              <span class="font-body text-text text-ui-xs tracking-ui-wider uppercase">
+                {props.label}
+              </span>
+            </Show>
+            {props.detail}
           </span>
-          {props.detail}
         </Show>
       </TooltipContent>
     </Tooltip>
@@ -301,7 +312,7 @@ function RailWeddingCard(props: {
     const { countdown } = props.card;
     if (countdown?.kind !== "event") return undefined;
     const { name, date, days } = countdown;
-    return { name, day: formatWeddingDate(date), days, ...countdownWords(days) };
+    return { name, day: formatEventDay(date), days, ...countdownWords(days) };
   };
   const month = () =>
     props.card.countdown?.kind === "month" ? props.card.countdown.month : undefined;
@@ -317,10 +328,7 @@ function RailWeddingCard(props: {
   const whole = () =>
     [headline(), coming()?.name, coming()?.day, replied()].filter(Boolean).join(". ");
 
-  const tip = () => {
-    const next = coming();
-    return next && `${next.name} · ${next.day}`;
-  };
+  const countId = createUniqueId();
 
   const Bar = (bar: { label: string }) => (
     <Meter
@@ -392,54 +400,71 @@ function RailWeddingCard(props: {
               class={`flex h-full flex-col justify-center px-3 ${props.fade ? "rail-label" : ""}`}
             >
               <Show when={props.card.countdown !== null}>
-                <div data-tip={tip()}>
-                  <p
-                    class={`font-body text-text text-ui-sm leading-ui-snug truncate ${link() ? "-m-1 p-1" : ""}`}
-                  >
-                    <Show
-                      when={coming()}
-                      fallback={
-                        <Show
-                          when={link()}
-                          fallback={
-                            <span class={month() ? "text-ui-md" : undefined}>{headline()}</span>
-                          }
-                        >
-                          {(to) => (
-                            <a
-                              href={to().href}
-                              onClick={(event) => followInApp(to())(event)}
-                              class={proseLinkClass()}
-                            >
-                              {headline()}
-                            </a>
-                          )}
-                        </Show>
+                <Show
+                  when={coming()}
+                  fallback={
+                    <p
+                      class={`font-body text-text text-ui-sm leading-ui-snug truncate ${link() ? "-m-1 p-1" : ""}`}
+                    >
+                      <Show
+                        when={link()}
+                        fallback={
+                          <span class={month() ? "text-ui-md" : undefined}>{headline()}</span>
+                        }
+                      >
+                        {(to) => (
+                          <a
+                            href={to().href}
+                            onClick={(event) => followInApp(to())(event)}
+                            class={proseLinkClass()}
+                          >
+                            {headline()}
+                          </a>
+                        )}
+                      </Show>
+                    </p>
+                  }
+                >
+                  {(next) => (
+                    <RailTip
+                      enabled={props.tips}
+                      inset={CARD_INSET}
+                      toggleable
+                      detail={
+                        <>
+                          <span class="font-body text-text text-ui-xs leading-ui-snug wrap-anywhere">
+                            {next().name}
+                          </span>
+                          <span class={tipDetail}>{next().day}</span>
+                        </>
                       }
                     >
-                      {(next) => (
-                        <>
-                          <span
-                            class={`text-ui-md ${next().days === 0 ? "" : "font-ui-mono tabular-nums"}`}
-                          >
-                            {next().figure}
-                          </span>{" "}
-                          <span class="text-text-muted">{next().unit}</span>
-                        </>
-                      )}
-                    </Show>
-                  </p>
-                  <Show when={coming()}>
-                    {(next) => (
-                      <>
-                        <p class="font-body text-text-muted text-ui-xs leading-ui-snug truncate">
-                          {next().name}
-                        </p>
-                        <span class="sr-only">{next().day}</span>
-                      </>
-                    )}
-                  </Show>
-                </div>
+                      <TooltipTrigger
+                        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<img>`: the count, the name and the day are text, named as one thing
+                        role="img"
+                        tabindex={0}
+                        aria-labelledby={countId}
+                        class="cursor-default rounded-sm"
+                        render={(attrs) => <div {...unreferenced(attrs)} />}
+                      >
+                        <div id={countId}>
+                          <p class="font-body text-text text-ui-sm leading-ui-snug truncate">
+                            <span
+                              class={`text-ui-md ${next().days === 0 ? "" : "font-ui-mono tabular-nums"}`}
+                            >
+                              {next().figure}
+                            </span>{" "}
+                            <span class="text-text-muted">{next().unit}</span>
+                          </p>
+                          <p class="font-body text-text-muted text-ui-xs leading-ui-snug truncate">
+                            {next().name}
+                          </p>
+                          <span class="sr-only">{next().day}</span>
+                        </div>
+                      </TooltipTrigger>
+                    </RailTip>
+                  )}
+                </Show>
               </Show>
               <Show when={replied()}>
                 {(words) => (
@@ -455,6 +480,7 @@ function RailWeddingCard(props: {
           <RailTip
             enabled={props.tips}
             label={headline()}
+            toggleable={!link()}
             detail={
               <>
                 <Show when={coming()}>
@@ -1003,7 +1029,7 @@ export default function ModuleSidebar(props: {
                     card={card()}
                     collapsed={collapsed()}
                     fade={moved()}
-                    tips={railTips()}
+                    tips={!cardOpen()}
                     setMonthLink={props.setMonthLink}
                   />
                 )}
