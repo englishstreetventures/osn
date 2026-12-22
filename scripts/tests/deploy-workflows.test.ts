@@ -1733,13 +1733,15 @@ describe("the Stripe test-mode job runs nightly and by hand, and holds its key i
       readFileSync(join(root, ".github/actions/e2e-setup/action.yml"), "utf8"),
     ) as CompositeAction;
     const onCaches = (action.runs.steps ?? []).filter(
-      (step) =>
-        ["~/.bun/install/cache", "~/.cache/ms-playwright", "~/.cache/chromium-apt"].includes(
-          String(step.with?.path),
-        ) || step.id === "chromium-apt-key",
+      (step) => step.uses?.startsWith("actions/cache") || step.id === "chromium-apt-key",
     );
+    const fonts = load(".github/workflows/ci.yml").jobs["build-test"]?.steps?.find(
+      (step) => step.name === "Restore Astro font metadata",
+    );
+    expect(fonts?.with?.path).toContain("cire/landing/node_modules/.astro");
     expect(onCaches.map((step) => step.with?.path ?? step.id)).toEqual([
       "~/.bun/install/cache",
+      fonts?.with?.path,
       "~/.cache/ms-playwright",
       "chromium-apt-key",
       "~/.cache/chromium-apt",

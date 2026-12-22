@@ -351,9 +351,18 @@ export function appSpecs(cireArc?: CireArcKey, stripeTestMode?: StripeTestModeSe
     {
       name: "cireLanding",
       dir: "cire/landing",
-      command: ["bun", "run", "dev:app", "--ignore-lock"],
+      build: ["bunx", "--bun", "astro", "build"],
+      command: [
+        "bunx",
+        "--bun",
+        "astro",
+        "preview",
+        "--port",
+        String(PORTS.cireLanding),
+        "--ignore-lock",
+      ],
       readyUrl: `${ORIGINS.cireLanding}/privacy`,
-      env: { PORT: String(PORTS.cireLanding) },
+      env: {},
     },
   ];
 }

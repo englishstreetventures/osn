@@ -117,6 +117,11 @@ test("cire-landing-home", async ({ page, browser, flow }) => {
       page.getByRole("heading", { name: "Invitations worthy of the moment", level: 1 }),
     ).toBeVisible();
     flow.check(
+      "the page is the built site, not the dev server's",
+      0,
+      await page.locator('script[src*="/@vite/"]').count(),
+    );
+    flow.check(
       "the page's sections, in order",
       SECTIONS.join(" "),
       (

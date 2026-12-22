@@ -17,7 +17,7 @@ related:
   - "[[cire-entitlements]]"
   - "[[cire-upgrades]]"
   - "[[cire-organiser]]"
-last-reviewed: 2026-12-17
+last-reviewed: 2026-12-22
 ---
 
 # Cire Landing
@@ -52,7 +52,7 @@ site Worker. **Motion is CSS alone**: transitions and one
 keyframe animation on cire's motion ladder ([[#Corners, labels and motion]]),
 no motion library. `motion` and `three` are not
 dependencies, and the bundle guard's threshold (`scripts/bundle-size-budgets.txt`)
-sits at the measured build plus the usual headroom, so adding either trips the
+sits at a measured total with no headroom, so adding either trips the
 guard's over-budget warning ([[bundle-size-guards]]). The reduced-motion block in `src/styles/global.css` snaps every
 transition and animation off; the demo sheet's `Modal` (`@shared/ui`) checks the
 same media query itself. `html` sets `color-scheme: dark`, so the browser's own
@@ -408,7 +408,7 @@ fonts are self-hosted for the same reason (`astro.config.mjs`).
   service. The credit, "Photo: Jonathan Borba / Unsplash", shows on hover.
 - **CSP.** `img-src 'self' data:` in `public/_headers`;
   `tests/self-hosted-images.test.ts` fails if another origin is added.
-  `astro dev`, which the E2E stack runs, applies no `_headers`, so the
+  `astro preview`, which the E2E stack runs, applies no `_headers`, so the
   `cire-landing-home` flow checks the photo loads from the landing's own origin.
 - **Cache.** `/images/*` is `public, max-age=86400`: the file names carry no
   content hash, so a replaced image reaches every browser within a day.
@@ -521,6 +521,10 @@ platform is a product decision, not a migration — see [[cire]].
   the flow serves at the portal's address. The portal's half is
   `cire-checklist-starter`'s ([[cire-organiser#Arriving from the marketing site]]).
   Screenshots land in `e2e-artifacts/screenshots/cire-landing-home/`.
+- **The E2E suite runs the built site**, `astro build` then `astro preview`, not
+  `astro dev` ([[testing-patterns#The end-to-end suite]]). An island that fails to
+  hydrate in a build prints nothing, so the flow's reply to the demo invitation is
+  what notices.
 - **The `repo` project.** `tests/lib/plans.test.ts`, `tests/lib/slug-preview.test.ts`
   and `tests/styles/design-token-contract.test.ts` read files in other packages.
   They run as the vitest `repo` project (`test:repo`), which
