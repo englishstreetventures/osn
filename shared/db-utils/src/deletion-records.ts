@@ -72,7 +72,13 @@ const ErasureOutcome = Schema.Struct({
   unsettledWeddings: Schema.Array(Id).check(Schema.isMaxLength(100)),
   cleanUp: Schema.Literals(["done", "unsettled", "not_run"]),
   finished: Schema.Boolean,
+  doneAt: Schema.optionalKey(Millis),
 });
+/**
+ * What one erasure call did. `doneAt` is when its last batch had answered: a
+ * replay takes no row written after it, which the call did not take either. An
+ * outcome without one is an older record's, or never got its settle.
+ */
 export type ErasureOutcome = typeof ErasureOutcome.Type;
 
 const OrganiserDataRemoved = Schema.Struct({
@@ -90,6 +96,7 @@ const GuestLinksRemoved = Schema.Struct({
   kind: Schema.Literal("guest_links_removed"),
   accountId: Id,
   profileIds: ProfileIds,
+  doneAt: Schema.optionalKey(Millis),
 });
 
 const CireDataErased = Schema.Struct({
@@ -131,6 +138,21 @@ const GuestUnsubscribed = Schema.Struct({
   osnAccountId: Schema.NullOr(Id),
 });
 
+const RsvpDigestStopped = Schema.Struct({
+  ...head,
+  kind: Schema.Literal("rsvp_digest_stopped"),
+  weddingId: Id,
+  profileId: Id,
+});
+
+const GuestUnlinked = Schema.Struct({
+  ...head,
+  kind: Schema.Literal("guest_unlinked"),
+  weddingId: Id,
+  guestId: Id,
+  osnAccountId: Id,
+});
+
 const AccountErased = Schema.Struct({
   ...head,
   kind: Schema.Literal("account_erased"),
@@ -150,6 +172,8 @@ export const DeletionRecord = Schema.Union([
   WeddingRestored,
   GuestEmailRemoved,
   GuestUnsubscribed,
+  RsvpDigestStopped,
+  GuestUnlinked,
   AccountErased,
 ]);
 export type DeletionRecord = typeof DeletionRecord.Type;
@@ -162,10 +186,10 @@ export class DeletionRecordWriteError extends Data.TaggedError("DeletionRecordWr
   /** The record's key, which names no one: an operator removes a stray record by it. */
   readonly key?: string;
   /**
-   * The put of a withdrawal or a guest's unsubscribe that did not answer in
-   * time and may still land. Either request goes ahead without its record
-   * (`neverBlocking` for a withdrawal), so a record that lands is kept while
-   * the request stands; `withDeletionRecord` deletes a withdrawal's once it
+   * The put of a withdrawal, a guest's unsubscribe or unlink, or a host's
+   * stopped RSVP digest that did not answer in time and may still land. Each
+   * goes ahead without its record (`neverBlocking` for a withdrawal), so a
+   * record that lands is kept while the request stands; `withDeletionRecord` deletes a withdrawal's once it
    * lands if the database refused the withdrawal.
    */
   readonly landing?: Promise<unknown>;
@@ -181,8 +205,8 @@ export class DeletionRecordRefused extends Data.TaggedError("DeletionRecordRefus
 
 /**
  * Where a record is kept: `records/<at, 13 digits>-<kind>-<32 hex>.json`.
- * Lexicographic order is time order. No id is in the key. A record's `at` is
- * taken before its put and its database write, which can take up to
+ * Lexicographic order is time order. No id is in the key. The `at` of a record
+ * put before its database write is taken before both, which can take up to
  * {@link DELETION_RECORD_TIMEOUT_MS} and a batch longer, so whoever lists from
  * a restore point starts a minute before it.
  */
@@ -231,14 +255,16 @@ const KEPT_WHEN_LATE: ReadonlySet<DeletionRecordKind> = new Set([
   "account_deletion_withdrawn",
   "wedding_restored",
   "guest_unsubscribed",
+  "rsvp_digest_stopped",
+  "guest_unlinked",
 ]);
 
 /**
  * The product's R2 bucket. A put that fails or does not answer in time is a
  * write error. A put that has not answered in time may still land, after its
  * request was refused, so its key is deleted once it settles. The put of a
- * request that goes ahead without its record is not: a withdrawal's, and a
- * guest's unsubscribe's. Its error carries the put (`landing`), and
+ * request that goes ahead without its record is not: a withdrawal's, a guest's
+ * unsubscribe's or unlink's, and a stopped RSVP digest's. Its error carries the put (`landing`), and
  * `withDeletionRecord` deletes the key once it lands only if a withdrawal was
  * refused.
  */
