@@ -843,6 +843,161 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
     });
   });
 
+  it("gives restored households new codes once, and reads one guest's thousand repeats as one, inside the call's statements", async () => {
+    const since = (Math.floor(Date.now() / S) - 7_200) * S;
+    const restoredAt = since + HOUR;
+    const run = since + 90 * MIN;
+    const at = (minutes: number): number => since + minutes * MIN;
+    const REPEATS = 1_050;
+    const reminted = Array.from({ length: 120 }, (_, i) => `fam_codes${i}_seed9`);
+    const [first] = reminted;
+    const PREVIEW = "fam_preview_seed9";
+    const ALONE = "fam_alone_seed9";
+    const BESIDE = "fam_beside_seed9";
+
+    await db.insert(weddings).values(
+      [W_GUESTS, W_KEPT].map((id) => ({
+        id,
+        slug: `slug-${id}`,
+        displayName: `Wedding ${id}`,
+        createdAt: SEEDED,
+        updatedAt: SEEDED,
+      })),
+    );
+    const household = (id: string, weddingId: string, kind: "guest" | "host" = "guest") => ({
+      id,
+      weddingId,
+      kind,
+      publicId: `OLD-${id}`,
+      familyName: "Lovelace",
+      codeSharedAt: SEEDED,
+      firstOpenedAt: SEEDED,
+      createdAt: SEEDED,
+      updatedAt: SEEDED,
+    });
+    const rows = [
+      ...reminted.map((id) => household(id, W_GUESTS)),
+      household(PREVIEW, W_GUESTS, "host"),
+      household(ALONE, W_KEPT),
+      household(BESIDE, W_KEPT),
+    ];
+    for (let i = 0; i < rows.length; i += 8) {
+      // oxlint-disable-next-line no-await-in-loop -- inside D1's bound parameters
+      await db.insert(families).values(rows.slice(i, i + 8));
+    }
+    await db.insert(guests).values({
+      id: G_HELD,
+      familyId: first!,
+      firstName: "Ada",
+      email: G_ADDRESS,
+      emailHash: await hashGuestEmail(W_GUESTS, G_ADDRESS),
+      emailSource: "guest",
+      emailConsentAt: SEEDED,
+      createdAt: SEEDED,
+      updatedAt: SEEDED,
+    });
+
+    const doneAt = at(10) + 2 * S;
+    await writeRecords([
+      {
+        v: 1,
+        kind: "household_codes_reminted",
+        at: at(10),
+        weddingId: W_GUESTS,
+        codeStyle: "simple",
+        doneAt,
+      },
+      {
+        v: 1,
+        kind: "household_code_replaced",
+        at: at(15),
+        weddingId: W_KEPT,
+        familyId: ALONE,
+      },
+    ]);
+    const store = r2DeletionRecordStore(bucket);
+    for (let i = 0; i < REPEATS; i += 50) {
+      // oxlint-disable-next-line no-await-in-loop -- fifty at a time
+      await Promise.all(
+        Array.from({ length: 50 }, (_, n) =>
+          Effect.runPromise(
+            store.write({
+              v: 1,
+              kind: "guest_email_removed",
+              at: at(20) + (i + n) * S,
+              weddingId: W_GUESTS,
+              guestId: G_HELD,
+            }),
+          ),
+        ),
+      );
+    }
+    await bucket.put(SWEEP_STOP_KEY, "restore");
+
+    const body = { since, restoredAt, run, dryRun: true };
+    const counts = {
+      household_codes_reminted: { applied: 1, unchanged: 0, refused: 0, needs_operator: 0 },
+      household_code_replaced: { applied: 1, unchanged: 0, refused: 0, needs_operator: 0 },
+      guest_email_removed: { applied: REPEATS, unchanged: 0, refused: 0, needs_operator: 0 },
+    };
+    const before = await rowsBesideHolds();
+    const dry = await replay(body);
+    expect(dry.status).toBe(200);
+    expect(dry.body).toMatchObject({ done: true, records: REPEATS + 2, counts });
+    expect(await rowsBesideHolds()).toEqual(before);
+
+    const live = await replay({ ...body, dryRun: false });
+    expect(live.status).toBe(200);
+    expect(live.body).toMatchObject({ done: true, records: REPEATS + 2, operatorList: 0, counts });
+    expect(live.statements).toBeLessThanOrEqual(CALL_LIMIT);
+
+    const codes = await db
+      .select({
+        id: families.id,
+        code: families.publicId,
+        changedAt: families.codeChangedAt,
+        sharedAt: families.codeSharedAt,
+        openedAt: families.firstOpenedAt,
+      })
+      .from(families);
+    const byId = new Map(codes.map((row) => [row.id, row]));
+    for (const id of [...reminted, ALONE]) {
+      expect(byId.get(id)).toEqual({
+        id,
+        code: expect.stringMatching(/^LOVELACE-/),
+        changedAt: new Date(id === ALONE ? at(15) : doneAt),
+        sharedAt: null,
+        openedAt: null,
+      });
+    }
+    expect(new Set(codes.map(({ code }) => code)).size).toBe(rows.length);
+    const seeded = new Date(Math.floor(SEEDED.getTime() / S) * S);
+    for (const id of [PREVIEW, BESIDE]) {
+      expect(byId.get(id)).toEqual({
+        id,
+        code: `OLD-${id}`,
+        changedAt: null,
+        sharedAt: seeded,
+        openedAt: seeded,
+      });
+    }
+    expect(
+      await db.select({ style: weddings.codeStyle }).from(weddings).orderBy(asc(weddings.id)),
+    ).toEqual([{ style: "simple" }, { style: "secure" }]);
+    expect(await db.select({ email: guests.email }).from(guests)).toEqual([{ email: null }]);
+
+    const settled = await rowsBesideHolds();
+    const again = await replay({ ...body, run: run + MIN, dryRun: false });
+    expect(again.body).toMatchObject({
+      done: true,
+      counts: {
+        household_codes_reminted: { applied: 0, unchanged: 1 },
+        household_code_replaced: { applied: 0, unchanged: 1 },
+      },
+    });
+    expect(await rowsBesideHolds()).toEqual(settled);
+  });
+
   it("reads a window at the cap and stops inside the call's statements", async () => {
     expect(CALL_LIMIT).toBe(48);
     const since = Date.now() - 5 * HOUR;

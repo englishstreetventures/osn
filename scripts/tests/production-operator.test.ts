@@ -1993,6 +1993,8 @@ describe("check-replay and replay-deletions", () => {
     guest_unsubscribed: cell(0),
     rsvp_digest_stopped: cell(1),
     guest_unlinked: cell(2, 1),
+    household_code_replaced: cell(0),
+    household_codes_reminted: cell(0),
   });
   const answer = (extra: Record<string, unknown>) =>
     json(200, {

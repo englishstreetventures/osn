@@ -2195,7 +2195,8 @@ export const metricDeletionReplayRecord = (
   kind: DeletionRecordKind | "unknown",
   outcome: ReplayOutcome | "unreadable",
   dryRun: boolean,
-): void => deletionReplayRecords.inc({ kind, outcome, dry_run: dryRun });
+  count: number,
+): void => deletionReplayRecords.add(count, { kind, outcome, dry_run: dryRun });
 
 const deletionReplayHolds = createCounter<{ action: "placed" | "released"; dry_run: boolean }>({
   name: CIRE_METRICS.deletionReplayHolds,

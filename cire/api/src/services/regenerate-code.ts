@@ -12,17 +12,21 @@ class FamilyNotInWedding extends Data.TaggedError("FamilyNotInWedding") {}
 
 class RegenerateWriteError extends Data.TaggedError("RegenerateWriteError")<{
   reason: string;
+  changedAt: number;
 }> {}
 
 interface RegeneratedCode {
   familyId: string;
   publicId: string;
+  changedAt: number;
 }
 
 export const regenerateCodeService = {
   /**
    * Rotate `familyId`'s claim code and revoke its sessions, atomically. Fails
    * `FamilyNotInWedding` if the family doesn't exist under `weddingId`.
+   * `changedAt` is the time the write gave the row, in unix milliseconds; a
+   * failed write carries it too, since it may have landed.
    */
   regenerate(
     weddingId: string,
@@ -44,22 +48,27 @@ export const regenerateCodeService = {
       }
       const style: CodeStyle = row.codeStyle;
       const newCode = generateFamilyCode(row.familyName, style);
+      const now = new Date();
+      const changedAt = now.getTime();
 
       const statements: BatchItem<"sqlite">[] = [
-        db.update(families).set({ publicId: newCode }).where(eq(families.id, familyId)),
+        db
+          .update(families)
+          .set({ publicId: newCode, codeChangedAt: now })
+          .where(eq(families.id, familyId)),
         db.delete(sessions).where(eq(sessions.familyId, familyId)),
       ];
 
       yield* Effect.tryPromise({
         try: () => commitBatch(db, statements),
-        catch: (cause) => new RegenerateWriteError({ reason: String(cause) }),
+        catch: (cause) => new RegenerateWriteError({ reason: String(cause), changedAt }),
       }).pipe(
         Effect.tapError((err) =>
           Effect.logError("family-code regenerate failed", { reason: err.reason }),
         ),
       );
 
-      return { familyId, publicId: newCode };
+      return { familyId, publicId: newCode, changedAt };
     }).pipe(
       Effect.tap(() => Effect.sync(() => metricFamilyCodeRegenerated("ok"))),
       Effect.tapError((e) =>

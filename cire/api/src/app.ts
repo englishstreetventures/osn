@@ -75,6 +75,7 @@ import {
   createOrganiserExportRoutes,
   createOrganiserGiftExportRoutes,
   createOrganiserPreviewRoutes,
+  createOrganiserRegenerateCodeRoute,
   createOrganiserRemintRoutes,
   createOrganiserWeddingCreateRoute,
   createOrganiserWeddingsRoutes,
@@ -275,6 +276,11 @@ export interface AppOptions {
   weddingCreateLimiter?: RateLimiterBackend;
   /** Override the remint + mark-shared rate limiter (useful for testing). */
   remintLimiter?: RateLimiterBackend;
+  /**
+   * Override the rate limiter on one household's new code (useful for
+   * testing). Absent, each app has its own: 10 a minute for each person.
+   */
+  regenerateCodeLimiter?: RateLimiterBackend;
   /** Override the co-host add/remove rate limiter (useful for testing). */
   hostLimiter?: RateLimiterBackend;
   /** Override the wedding delete + restore rate limiter (useful for testing). */
@@ -715,6 +721,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     previewLimiter = defaultPreviewLimiter,
     weddingCreateLimiter = defaultWeddingCreateLimiter,
     remintLimiter = defaultRemintLimiter,
+    regenerateCodeLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 }),
     hostLimiter = defaultHostLimiter,
     weddingLifecycleLimiter = defaultWeddingLifecycleLimiter,
     accountRemovalLimiter = defaultAccountRemovalLimiter,
@@ -1080,7 +1087,15 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     )
     .use(createOrganiserWeddingCreateRoute(db, osnAuthOptions, weddingCreateLimiter))
     .use(createOrganiserPreviewRoutes(db, osnAuthOptions, previewLimiter))
-    .use(createOrganiserRemintRoutes(db, osnAuthOptions, remintLimiter))
+    .use(createOrganiserRemintRoutes(db, osnAuthOptions, remintLimiter, deletionRecords))
+    .use(
+      createOrganiserRegenerateCodeRoute(
+        db,
+        osnAuthOptions,
+        regenerateCodeLimiter,
+        deletionRecords,
+      ),
+    )
     .use(createOrganiserHostsReadRoutes(db, osnAuthOptions, resolveOsnProfileDisplays))
     .use(
       createOrganiserHostsWriteRoutes(

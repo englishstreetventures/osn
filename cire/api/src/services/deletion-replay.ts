@@ -1,4 +1,5 @@
 import {
+  families,
   guestAccountLinks,
   guests,
   organiserSessions,
@@ -73,6 +74,7 @@ import {
   suppressCurrentStatement,
   unsubscribeStatements,
 } from "./email-suppression";
+import { type CodeStyle, generateFamilyCode } from "./family-code";
 import { clearViaLinkFor } from "./linked-account-email";
 import { digestStopQuery, stopDigestStatement } from "./rsvp-changes";
 
@@ -88,6 +90,8 @@ export const CIRE_REPLAY_KINDS = [
   "guest_unsubscribed",
   "rsvp_digest_stopped",
   "guest_unlinked",
+  "household_code_replaced",
+  "household_codes_reminted",
 ] as const;
 export type CireReplayKind = (typeof CIRE_REPLAY_KINDS)[number];
 type CireRecord = Extract<DeletionRecord, { readonly kind: CireReplayKind }>;
@@ -101,6 +105,8 @@ type GuestRecord = Extract<CireRecord, { readonly kind: "guest_email_removed" }>
 type UnsubscribeRecord = Extract<CireRecord, { readonly kind: "guest_unsubscribed" }>;
 type DigestStopRecord = Extract<CireRecord, { readonly kind: "rsvp_digest_stopped" }>;
 type UnlinkRecord = Extract<CireRecord, { readonly kind: "guest_unlinked" }>;
+type RemintRecord = Extract<CireRecord, { readonly kind: "household_codes_reminted" }>;
+type CodeRecord = RemintRecord | Extract<CireRecord, { readonly kind: "household_code_replaced" }>;
 
 /**
  * D1 statements one call's subjects may spend, every statement counted singly.
@@ -145,12 +151,14 @@ export const CIRE_REPLAY_COST = {
   digestStop: 1,
   /** The "signed in" mark on the replies sent through the link, then the link. */
   unlink: 2,
+  /** The read of a wedding's households and code style, then the style and the new codes. */
+  codes: 3,
 } as const;
 
 /**
  * What a dry call charges a subject: the reads it sends. A wedding, a guest, a
- * digest stop and an unlink each read their row once, and an unsubscribe its
- * wedding's; an account reads once for each stage it has, and places no hold.
+ * digest stop, an unlink and a wedding's codes each read their rows once, and
+ * an unsubscribe its wedding's; an account reads once for each stage it has, and places no hold.
  * An account's sessions stage reads only its profiles' revoke marks (`osr_`):
  * the run's sign-out ends every other session first, and a dry run cannot see
  * a sign-in made later.
@@ -162,6 +170,7 @@ export const CIRE_REPLAY_DRY_COST = {
   unsubscribe: 1,
   digestStop: 1,
   unlink: 1,
+  codes: 1,
 } as const;
 
 /**
@@ -177,6 +186,7 @@ export const CIRE_REPLAY_BUDGET_FLOOR = Math.max(
   CIRE_REPLAY_COST.unsubscribe.address,
   CIRE_REPLAY_COST.digestStop,
   CIRE_REPLAY_COST.unlink,
+  CIRE_REPLAY_COST.codes,
 );
 
 /**
@@ -203,6 +213,9 @@ export const CIRE_REPLAY_BUDGET_FLOOR = Math.max(
  * - `refused`: a wedding's delete or restore, or a guest's removal, the
  *   restored rows refuse.
  * - `raced`: the wedding's row changed between the replay's read and write.
+ * - `household_missing`: a household whose code was replaced that its wedding
+ *   does not have on the restored rows, which may hold the same people, and
+ *   the old code, under another id.
  * - `unreadable`: a record no one can read.
  */
 export const CIRE_REPLAY_REASONS = [
@@ -215,6 +228,7 @@ export const CIRE_REPLAY_REASONS = [
   "too_large",
   "refused",
   "raced",
+  "household_missing",
   "unreadable",
 ] as const;
 export type CireReplayReason = (typeof CIRE_REPLAY_REASONS)[number];
@@ -234,6 +248,7 @@ export class CireReplayDbError extends Data.TaggedError("CireReplayDbError")<{
     | "unsubscribe"
     | "digest_stop"
     | "unlink"
+    | "codes"
     | "seats_left"
     | "sign_out";
 }> {}
@@ -299,6 +314,7 @@ const SUBJECT = {
   unsubscribe: "unsubscribe:",
   digest: "digest:",
   unlink: "unlink:",
+  codes: "codes:",
 } as const;
 
 const subjectOf = (record: CireRecord): string => {
@@ -314,6 +330,9 @@ const subjectOf = (record: CireRecord): string => {
       return `${SUBJECT.digest}${record.weddingId}:${record.profileId}`;
     case "guest_unlinked":
       return `${SUBJECT.unlink}${record.weddingId}:${record.guestId}:${record.osnAccountId}`;
+    case "household_code_replaced":
+    case "household_codes_reminted":
+      return `${SUBJECT.codes}${record.weddingId}`;
     default:
       return `${SUBJECT.account}${record.accountId}`;
   }
@@ -1061,6 +1080,196 @@ const applyUnlink = (subject: ReplaySubject<UnlinkRecord>, step: SubjectStep) =>
     }),
   );
 
+interface HouseholdCode {
+  readonly id: string;
+  readonly familyName: string;
+  readonly kind: "guest" | "host";
+  readonly publicId: string;
+  readonly changedAtS: number | null;
+  readonly createdAtS: number;
+}
+
+interface NewCode {
+  readonly household: HouseholdCode;
+  readonly changedAtS: number;
+}
+
+const codeOlderThan = (
+  { changedAtS, createdAtS }: HouseholdCode,
+  atS: number,
+  ownStampS?: number,
+): boolean =>
+  changedAtS === null ? createdAtS <= atS : changedAtS < atS && changedAtS !== ownStampS;
+
+const replacedBy = (record: RemintRecord, household: HouseholdCode): boolean =>
+  household.kind !== "host" && codeOlderThan(household, sec(record.doneAt), sec(record.at));
+
+interface CodesPlan {
+  readonly newCodes: ReadonlyArray<NewCode>;
+  readonly movesTo: CodeStyle | null;
+  readonly decides: (record: RemintRecord) => RemintRecord;
+}
+
+function planCodes(
+  records: ReadonlyArray<ReadRecord<CodeRecord>>,
+  households: ReadonlyArray<HouseholdCode>,
+): CodesPlan {
+  const ownAtS = new Map<string, number>();
+  const newestIn = new Map<CodeStyle, RemintRecord>();
+  let newest: RemintRecord | undefined;
+  let newestStyled: RemintRecord | undefined;
+  for (const { record } of records) {
+    if (record.kind === "household_code_replaced") {
+      ownAtS.set(record.familyId, sec(record.at));
+      continue;
+    }
+    newest = record;
+    if (record.codeStyle === null) continue;
+    newestStyled = record;
+    newestIn.set(record.codeStyle, record);
+  }
+  const remint = newest;
+  const styled = newestStyled;
+  const newCodes = households.flatMap((household): NewCode[] => {
+    const own = ownAtS.get(household.id);
+    const byOwn = own !== undefined && codeOlderThan(household, own);
+    const byRemint = remint !== undefined && replacedBy(remint, household);
+    if (!byOwn && !byRemint) return [];
+    const finished = remint === undefined || household.kind === "host" ? 0 : sec(remint.doneAt);
+    return [{ household, changedAtS: Math.max(own ?? 0, finished) }];
+  });
+  return {
+    newCodes,
+    movesTo:
+      styled !== undefined && households.some((household) => replacedBy(styled, household))
+        ? styled.codeStyle
+        : null,
+    decides: (record) =>
+      (record.codeStyle === null ? undefined : newestIn.get(record.codeStyle)) ?? record,
+  };
+}
+
+const codesQuery = <A>(query: () => A | Promise<A>) =>
+  Effect.tryPromise({
+    try: () => Promise.resolve(query()),
+    catch: () => new CireReplayDbError({ step: "codes" }),
+  });
+
+const newCodesStatement = (
+  db: Db,
+  weddingId: string,
+  newCodes: ReadonlyArray<NewCode>,
+  style: CodeStyle,
+  taken: ReadonlySet<string>,
+) => {
+  const used = new Set(taken);
+  const rows = newCodes.map(({ household, changedAtS }) => {
+    let code = generateFamilyCode(household.familyName, style);
+    while (used.has(code)) code = generateFamilyCode(household.familyName, style);
+    used.add(code);
+    return [household.id, code, changedAtS, household.changedAtS];
+  });
+  return db
+    .update(families)
+    .set({
+      publicId: sql`json_extract(value, '$[1]')`,
+      codeChangedAt: sql`json_extract(value, '$[2]')`,
+      codeSharedAt: null,
+      firstOpenedAt: null,
+      updatedAt: sql`max(${families.updatedAt}, json_extract(value, '$[2]'))`,
+    })
+    .from(sql`json_each(${JSON.stringify(rows)})`)
+    .where(
+      and(
+        eq(families.id, sql`json_extract(value, '$[0]')`),
+        eq(families.weddingId, weddingId),
+        sql`${families.codeChangedAt} is json_extract(value, '$[3]')`,
+      ),
+    )
+    .returning({ id: families.id });
+};
+
+const applyCodes = (subject: ReplaySubject<CodeRecord>, step: SubjectStep) =>
+  Effect.gen(function* () {
+    const charge = step.dryRun ? CIRE_REPLAY_DRY_COST.codes : CIRE_REPLAY_COST.codes;
+    if (charge > step.budgetLeft) return { spent: 0, stoppedAt: subject.records[0]!.key };
+    const weddingId = idOf(subject.id);
+    const db = yield* DbService;
+    const rows = yield* codesQuery(() =>
+      db
+        .select({
+          codeStyle: weddings.codeStyle,
+          household: {
+            id: families.id,
+            familyName: families.familyName,
+            kind: families.kind,
+            publicId: families.publicId,
+            codeChangedAt: families.codeChangedAt,
+            createdAt: families.createdAt,
+          },
+        })
+        .from(weddings)
+        .leftJoin(families, eq(families.weddingId, weddings.id))
+        .where(eq(weddings.id, weddingId))
+        .all(),
+    );
+    const households = new Map(
+      rows.flatMap(({ household }): Array<[string, HouseholdCode]> => {
+        if (household === null) return [];
+        const { codeChangedAt, createdAt, ...rest } = household;
+        return [
+          [
+            household.id,
+            {
+              ...rest,
+              changedAtS: codeChangedAt === null ? null : sec(codeChangedAt.getTime()),
+              createdAtS: sec(createdAt.getTime()),
+            },
+          ],
+        ];
+      }),
+    );
+    const plan = planCodes(subject.records, [...households.values()]);
+    const style = rows[0]?.codeStyle;
+    let given: ReadonlySet<string> = new Set(plan.newCodes.map(({ household }) => household.id));
+    if (!step.dryRun && style !== undefined && given.size > 0) {
+      const { newCodes, movesTo } = plan;
+      const taken = new Set([...households.values()].map(({ publicId }) => publicId));
+      const codes = newCodesStatement(db, weddingId, newCodes, movesTo ?? style, taken);
+      const moveStyle =
+        movesTo === null || movesTo === style
+          ? []
+          : [
+              db
+                .update(weddings)
+                .set({ codeStyle: movesTo })
+                .where(and(eq(weddings.id, weddingId), eq(weddings.codeStyle, style))),
+            ];
+      const results = yield* codesQuery(() => commitBatchResults(db, [...moveStyle, codes]));
+      given = new Set(
+        (results.at(-1) as ReadonlyArray<{ readonly id: string }>).map(({ id }) => id),
+      );
+    }
+    for (const { key, record } of subject.records) {
+      if (record.kind === "household_codes_reminted") {
+        const decides = plan.decides(record);
+        const changed = plan.newCodes.some(
+          ({ household }) => given.has(household.id) && replacedBy(decides, household),
+        );
+        step.record(applied(key, record.kind, changed));
+      } else if (style !== undefined && !households.has(record.familyId)) {
+        step.record(operatorCase(key, record.kind, "needs_operator", "household_missing"));
+      } else {
+        step.record(applied(key, record.kind, given.has(record.familyId)));
+      }
+    }
+    return { spent: charge, stoppedAt: null };
+  }).pipe(
+    Effect.withSpan("cire.deletion_replay.codes", {
+      attributes: { dry_run: step.dryRun, records: subject.records.length },
+    }),
+  );
+
 interface SignedOut {
   readonly sessionsEnded: number;
   readonly householdSessionsEnded: number;
@@ -1156,7 +1365,8 @@ const cireReplay = (
     subjectOf,
     operatorSubject,
     budget,
-    metric: (kind, outcome, dryRun) => metricDeletionReplayRecord(kindOf(kind), outcome, dryRun),
+    metric: (kind, outcome, dryRun, records) =>
+      metricDeletionReplayRecord(kindOf(kind), outcome, dryRun, records),
     before: ({ firstCall, dryRun }) =>
       Effect.gen(function* () {
         const stop = yield* readSweepStop(input.bucket);
@@ -1207,6 +1417,9 @@ const cireReplay = (
       if (subject.id.startsWith(SUBJECT.unlink)) {
         return applyUnlink(subject as ReplaySubject<UnlinkRecord>, step);
       }
+      if (subject.id.startsWith(SUBJECT.codes)) {
+        return applyCodes(subject as ReplaySubject<CodeRecord>, step);
+      }
       return applyAccount(subject as ReplaySubject<AccountRecord>, step);
     },
   };
@@ -1218,6 +1431,11 @@ const cireReplay = (
  * reads a record. Then it reads the window, takes the subjects from the
  * cursor on, and applies (or, in a dry run, counts) each whole while the
  * call's budget covers it. Answers counts and the cursor to go on from.
+ *
+ * A household code last changed before the newest record of it, or before the
+ * newest re-mint finished and not by that re-mint, is replaced by a new one.
+ * Its time becomes the latest of the records that name its household, so a
+ * second run finds it no older than any of them.
  */
 export const replayCireRecords = (
   input: CireReplayInput,

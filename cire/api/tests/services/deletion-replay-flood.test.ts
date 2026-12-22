@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { guests } from "@cire/db";
+import { families, guests } from "@cire/db";
 import { type DeletionRecord, recordKey } from "@shared/db-utils/deletion-records";
 import {
   type DeletionRecordBucket,
@@ -193,6 +193,23 @@ describe("one guest who repeats what a guest can do", () => {
     ["new codes of one household", () => restored(), (t) => codeReplaced(W, F, t)],
     ["new codes of a household that is gone", () => restored(), (t) => codeReplaced(W, "fam_x", t)],
     ["re-mints in one style", () => restored(), (t) => codesReminted(W, "simple", t)],
+    [
+      "re-mints in one style, the last not done until later",
+      () => restored(),
+      (t) => codesReminted(W, "simple", t, t + 1_000),
+    ],
+    [
+      "re-mints in one style, a household given a code between two",
+      () => {
+        const db = restored();
+        db.update(families)
+          .set({ codeChangedAt: new Date(between) })
+          .where(eq(families.id, F))
+          .run();
+        return db;
+      },
+      (t) => codesReminted(W, "simple", t),
+    ],
   ];
 
   it.each(cases)("W2: %s: the same rows and counts as when each is read", async (_n, seed, of) => {

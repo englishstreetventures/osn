@@ -25,6 +25,8 @@ export interface UnreadableEntry {
   readonly key: string;
   readonly kind: string;
   readonly at: number;
+  /** The records of its subject before it that were not read. */
+  readonly older: number;
 }
 
 /**
@@ -63,9 +65,10 @@ export interface ApplyInput<R extends DeletionRecord, K extends string, Ctx> {
   readonly budgetLeft: number;
   readonly ctx: Ctx;
   /**
-   * Counts the record, emits its metric, and lists it for the operator when
-   * refused or needs_operator, at once: a later failure in the same subject
-   * keeps the metrics already emitted.
+   * Counts the record and those before it that were not read, emits their
+   * metric, and lists it for the operator when refused or needs_operator, at
+   * once: a later failure in the same subject keeps the metrics already
+   * emitted.
    */
   readonly record: (evaluated: Evaluated<K>) => void;
   /**
@@ -105,8 +108,17 @@ export type ReplayProduct<
   readonly operatorSubject?: (subjectId: string) => string | null;
   /** Statements one call may spend. */
   readonly budget: number;
-  /** Called for each unreadable record on a run's first call, and for each record recorded. */
-  readonly metric: (kind: string, outcome: ReplayOutcome | "unreadable", dryRun: boolean) => void;
+  /**
+   * Called for each unreadable record on a run's first call, and for each
+   * record recorded; `count` is that record and those before it that were not
+   * read.
+   */
+  readonly metric: (
+    kind: string,
+    outcome: ReplayOutcome | "unreadable",
+    dryRun: boolean,
+    count: number,
+  ) => void;
   /** Runs on a live call after the operator list update; never on a dry run. */
   readonly after?: (input: {
     readonly before: B;
@@ -217,14 +229,20 @@ export const runReplayCall = <
       sinceMs: input.sinceMs,
       untilMs: input.untilMs,
     });
-    yield* Effect.annotateCurrentSpan({ records: window.length });
+    const counted = (entries: ReadonlyArray<{ readonly older: number }>): number =>
+      entries.reduce((sum, { older }) => sum + 1 + older, 0);
+    const records = counted(window);
+    yield* Effect.annotateCurrentSpan({ records, read: window.length });
     const readable: ReadRecord<R>[] = [];
     const unreadable: UnreadableEntry[] = [];
+    const countOf = new Map<string, number>();
     for (const entry of window) {
+      countOf.set(entry.key, 1 + entry.older);
       if (entry.record !== null && product.isRecord(entry.record)) {
         readable.push({ key: entry.key, record: entry.record });
       } else {
-        unreadable.push({ key: entry.key, kind: entry.kind, at: entry.at });
+        const { key, kind, at, older } = entry;
+        unreadable.push({ key, kind, at, older });
       }
     }
     const pending = subjectsFrom(groupSubjects(readable, product.subjectOf), input.cursor);
@@ -239,7 +257,7 @@ export const runReplayCall = <
     if (firstCall) {
       for (const u of unreadable) {
         listEntry({ key: u.key, kind: u.kind, reason: "unreadable", subject: null });
-        product.metric(u.kind, "unreadable", dryRun);
+        product.metric(u.kind, "unreadable", dryRun, 1 + u.older);
       }
     }
 
@@ -258,10 +276,11 @@ export const runReplayCall = <
         budgetLeft: product.budget - spent,
         ctx,
         record: (decided) => {
+          const count = countOf.get(decided.key) ?? 1;
           recorded += 1;
-          counts[decided.kind][decided.outcome] += 1;
+          counts[decided.kind][decided.outcome] += count;
           evaluated.push(decided.key);
-          product.metric(decided.kind, decided.outcome, dryRun);
+          product.metric(decided.kind, decided.outcome, dryRun, count);
           if (decided.outcome === "refused" || decided.outcome === "needs_operator") {
             listEntry({
               key: decided.key,
@@ -312,8 +331,8 @@ export const runReplayCall = <
     return {
       done: stoppedAt === null,
       cursor: stoppedAt,
-      records: window.length,
-      unreadable: firstCall ? unreadable.length : 0,
+      records,
+      unreadable: firstCall ? counted(unreadable) : 0,
       counts,
       operatorList,
       before,

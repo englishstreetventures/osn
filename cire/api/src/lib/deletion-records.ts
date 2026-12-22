@@ -3,6 +3,7 @@ import {
   type DeletionRecordStore,
   type ErasureOutcome,
   instrumentDeletionRecords as instrument,
+  supersede,
 } from "@shared/db-utils/deletion-records";
 import { Effect } from "effect";
 
@@ -11,7 +12,7 @@ import { runCire } from "../observability";
 import type { ErasureProgress } from "../services/account-erasure";
 import { getWaitUntil } from "./execution-ctx";
 
-export { neverBlocking, settleDeletionRecord } from "@shared/db-utils/deletion-records";
+export { neverBlocking, settleDeletionRecord, supersede } from "@shared/db-utils/deletion-records";
 
 /**
  * cire-api's deletion-record store (`cire-deletion-records`), each write
@@ -36,30 +37,42 @@ export const afterWrite = (request: Request, work: Effect.Effect<void>): Promise
 };
 
 /**
+ * Runs `work`, which answers the request, to its end even when the caller
+ * hangs up: a record written before its database write must not be left with
+ * the write never sent.
+ */
+export const runToTheEnd = <A>(request: Request, work: Effect.Effect<A>): Promise<A> => {
+  const running = runCire(work);
+  getWaitUntil(request)?.(running.catch(() => undefined));
+  return running;
+};
+
+/**
  * Writes the record of a change the database has already taken, which stands
  * whether or not the record can be written: one try, through
  * {@link afterWrite}, that never fails. A failure is logged and counted, with
- * the record's kind and no id. With no store, nothing is recorded.
+ * the record's kind and no id. Once it is written, the older records of the
+ * same subject go, for the kinds whose newest alone decides. With no store,
+ * nothing is recorded.
  */
 export const recordAfterWrite = (
   store: DeletionRecordStore | undefined,
   record: DeletionRecord,
   request: Request,
-): Promise<void> =>
-  store === undefined
-    ? Promise.resolve()
-    : afterWrite(
-        request,
-        instrumentDeletionRecords(store)
-          .write(record)
-          .pipe(
-            Effect.asVoid,
-            Effect.catch(() => Effect.void),
-            Effect.catchDefect(() =>
-              Effect.logError("deletion record write failed", { kind: record.kind }),
-            ),
-          ),
-      );
+): Promise<void> => {
+  if (store === undefined) return Promise.resolve();
+  const records = instrumentDeletionRecords(store);
+  return afterWrite(
+    request,
+    records.write(record).pipe(
+      Effect.flatMap((written) => supersede(records, written)),
+      Effect.catch(() => Effect.void),
+      Effect.catchDefect(() =>
+        Effect.logError("deletion record write failed", { kind: record.kind }),
+      ),
+    ),
+  );
+};
 
 /**
  * What one call of the account erasure did, for its record, read from the

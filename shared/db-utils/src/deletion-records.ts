@@ -153,6 +153,21 @@ const GuestUnlinked = Schema.Struct({
   osnAccountId: Id,
 });
 
+const HouseholdCodeReplaced = Schema.Struct({
+  ...head,
+  kind: Schema.Literal("household_code_replaced"),
+  weddingId: Id,
+  familyId: Id,
+});
+
+const HouseholdCodesReminted = Schema.Struct({
+  ...head,
+  kind: Schema.Literal("household_codes_reminted"),
+  weddingId: Id,
+  codeStyle: Schema.NullOr(Schema.Literals(["simple", "secure"])),
+  doneAt: Millis,
+});
+
 const AccountErased = Schema.Struct({
   ...head,
   kind: Schema.Literal("account_erased"),
@@ -174,6 +189,8 @@ export const DeletionRecord = Schema.Union([
   GuestUnsubscribed,
   RsvpDigestStopped,
   GuestUnlinked,
+  HouseholdCodeReplaced,
+  HouseholdCodesReminted,
   AccountErased,
 ]);
 export type DeletionRecord = typeof DeletionRecord.Type;
@@ -186,12 +203,12 @@ export class DeletionRecordWriteError extends Data.TaggedError("DeletionRecordWr
   /** The record's key, which names no one: an operator removes a stray record by it. */
   readonly key?: string;
   /**
-   * The put of a withdrawal, a guest's unsubscribe or unlink, or a host's
-   * stopped RSVP digest that did not answer in time and may still land. Each
-   * goes ahead without its record (`neverBlocking` for a withdrawal), so a
-   * record that lands is kept while the request stands; `withDeletionRecord`
-   * deletes a withdrawal's once it lands if the database refused the
-   * withdrawal.
+   * The put of a withdrawal, a guest's unsubscribe or unlink, a host's
+   * stopped RSVP digest or a household's new code that did not answer in time
+   * and may still land. Each goes ahead without its record (`neverBlocking`
+   * for a withdrawal), so a record that lands is kept while the request
+   * stands; `withDeletionRecord` deletes a withdrawal's once it lands if the
+   * database refused the withdrawal.
    */
   readonly landing?: Promise<unknown>;
 }> {}
@@ -206,13 +223,75 @@ export class DeletionRecordRefused extends Data.TaggedError("DeletionRecordRefus
 
 /**
  * Where a record is kept: `records/<at, 13 digits>-<kind>-<32 hex>.json`.
- * Lexicographic order is time order. No id is in the key. The `at` of a record
- * put before its database write is taken before both, which can take up to
- * {@link DELETION_RECORD_TIMEOUT_MS} and a batch longer, so whoever lists from
- * a restore point starts a minute before it.
+ * Lexicographic order is time order. No id is in the key. The hex is random,
+ * or `tag`, the 24 hex every record of one subject shares, and 8 random. The
+ * `at` of a record put before its database write is taken before both, which
+ * can take up to {@link DELETION_RECORD_TIMEOUT_MS} and a batch longer, so
+ * whoever lists from a restore point starts a minute before it.
  */
-export const recordKey = (record: DeletionRecord): string =>
-  `records/${String(record.at).padStart(13, "0")}-${record.kind}-${crypto.randomUUID().replaceAll("-", "")}.json`;
+export const recordKey = (record: DeletionRecord, tag = ""): string =>
+  `records/${String(record.at).padStart(13, "0")}-${record.kind}-${`${tag}${crypto.randomUUID().replaceAll("-", "")}`.slice(0, 32)}.json`;
+
+const subjectIds = (record: DeletionRecord): ReadonlyArray<string> | null => {
+  switch (record.kind) {
+    case "guest_email_removed":
+      return [record.weddingId, record.guestId];
+    case "guest_unsubscribed":
+      return [record.weddingId, record.mailbox, record.osnAccountId ?? ""];
+    case "rsvp_digest_stopped":
+      return [record.weddingId, record.profileId];
+    case "guest_unlinked":
+      return [record.weddingId, record.guestId, record.osnAccountId];
+    case "guest_links_removed":
+      return [record.accountId, ...record.profileIds.toSorted()];
+    case "household_code_replaced":
+      return [record.weddingId, record.familyId];
+    case "household_codes_reminted":
+      return record.codeStyle === null ? null : [record.weddingId, record.codeStyle];
+    default:
+      return null;
+  }
+};
+
+const TAGGED_KINDS: ReadonlySet<string> = new Set<DeletionRecordKind>([
+  "guest_email_removed",
+  "guest_unsubscribed",
+  "rsvp_digest_stopped",
+  "guest_unlinked",
+  "guest_links_removed",
+  "household_code_replaced",
+  "household_codes_reminted",
+]);
+
+const TAG_HEX = 24;
+
+const tagFor = (record: DeletionRecord): Effect.Effect<string | undefined> => {
+  const ids = subjectIds(record);
+  if (ids === null) return Effect.succeed(undefined);
+  const named = new TextEncoder().encode(JSON.stringify([record.kind, ...ids]));
+  return Effect.promise(() => crypto.subtle.digest("SHA-256", named)).pipe(
+    Effect.map((digest) =>
+      Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0"))
+        .join("")
+        .slice(0, TAG_HEX),
+    ),
+  );
+};
+
+/**
+ * What a key says of its record's subject: two records of one subject answer
+ * the same, for the kinds whose newest record alone decides what a replay
+ * does; null for any other kind. A re-mint's subject is its wedding and its
+ * style, since the newest of each style is read. A re-mint that failed, which
+ * is read whatever comes after it, and a record written before keys had a tag
+ * each answer a value of their own.
+ */
+export const recordSubjectTag = (key: string): string | null => {
+  const parts = /^records\/\d{13}-([a-z_]+)-([0-9a-f]{32})\.json$/.exec(key);
+  return parts !== null && TAGGED_KINDS.has(parts[1]!)
+    ? `${parts[1]!}-${parts[2]!.slice(0, TAG_HEX)}`
+    : null;
+};
 
 const encode = (record: DeletionRecord): Effect.Effect<string, DeletionRecordRefused> =>
   Schema.decodeUnknownEffect(DeletionRecord, { onExcessProperty: "error" })(record).pipe(
@@ -237,6 +316,12 @@ export interface DeletionRecordStore {
     written: Written,
     record: DeletionRecord,
   ) => Effect.Effect<void, DeletionRecordWriteError | DeletionRecordRefused>;
+  /**
+   * Called once the request behind a record is accepted: deletes the older
+   * records of the same subject this store wrote, for the kinds whose newest
+   * record alone decides. Never fails: what stays, a replay leaves unread.
+   */
+  readonly accepted?: (written: Written) => Effect.Effect<void>;
 }
 
 /** What the R2 store needs of a bucket binding. */
@@ -258,22 +343,51 @@ const KEPT_WHEN_LATE: ReadonlySet<DeletionRecordKind> = new Set([
   "guest_unsubscribed",
   "rsvp_digest_stopped",
   "guest_unlinked",
+  "household_code_replaced",
+  "household_codes_reminted",
 ]);
+
+const MAX_SUBJECTS_REMEMBERED = 10_000;
+
+interface SubjectKeys {
+  accepted: string;
+  readonly keys: Set<string>;
+}
 
 /**
  * The product's R2 bucket. A put that fails or does not answer in time is a
  * write error. A put that has not answered in time may still land, after its
  * request was refused, so its key is deleted once it settles. The put of a
  * request that goes ahead without its record is not: a withdrawal's, a guest's
- * unsubscribe's or unlink's, and a stopped RSVP digest's. Its error carries
- * the put (`landing`), and `withDeletionRecord` deletes the key once it lands
- * only if a withdrawal was refused.
+ * unsubscribe's or unlink's, a stopped RSVP digest's, and a household's new
+ * code's. Its error carries the put (`landing`), and `withDeletionRecord`
+ * deletes the key once it lands only if a withdrawal was refused.
+ *
+ * It remembers the keys it wrote by subject, so that a repeat accepted takes
+ * the records before it away (`accepted`). Build it once for a Worker
+ * instance: a store built for each request remembers nothing.
  */
 export function r2DeletionRecordStore(
   bucket: R2BucketLike,
   options: { readonly timeoutMs?: number } = {},
 ): DeletionRecordStore {
   const timeoutMs = options.timeoutMs ?? DELETION_RECORD_TIMEOUT_MS;
+  const subjects = new Map<string, SubjectKeys>();
+  const remember = (tag: string, key: string): SubjectKeys => {
+    const held = subjects.get(tag) ?? { accepted: "", keys: new Set<string>() };
+    held.keys.add(key);
+    subjects.delete(tag);
+    subjects.set(tag, held);
+    if (subjects.size > MAX_SUBJECTS_REMEMBERED) {
+      const [oldest] = subjects.keys();
+      if (oldest !== undefined) subjects.delete(oldest);
+    }
+    return held;
+  };
+  const forget = (key: string): void => {
+    const tag = recordSubjectTag(key);
+    if (tag !== null) subjects.get(tag)?.keys.delete(key);
+  };
   const call = <A>(
     kind: DeletionRecordKind,
     key: string,
@@ -313,7 +427,7 @@ export function r2DeletionRecordStore(
     write: (record) =>
       Effect.gen(function* () {
         const body = yield* encode(record);
-        const key = recordKey(record);
+        const key = recordKey(record, yield* tagFor(record));
         const kept = KEPT_WHEN_LATE.has(record.kind);
         yield* call(
           record.kind,
@@ -322,15 +436,40 @@ export function r2DeletionRecordStore(
           kept ? undefined : () => void bucket.delete(key).catch(() => undefined),
           kept,
         );
+        const tag = recordSubjectTag(key);
+        if (tag !== null) remember(tag, key);
         return { key, kind: record.kind };
       }),
     discard: (written) =>
-      call(written.kind, written.key, () => bucket.delete(written.key)).pipe(Effect.asVoid),
+      call(written.kind, written.key, () => bucket.delete(written.key)).pipe(
+        Effect.map(() => forget(written.key)),
+      ),
     rewrite: (written, record) =>
       Effect.gen(function* () {
         const body = yield* encode(record);
         yield* call(record.kind, written.key, () =>
           bucket.put(written.key, body, { httpMetadata: { contentType: "application/json" } }),
+        );
+      }),
+    accepted: (written) =>
+      Effect.suspend(() => {
+        const tag = recordSubjectTag(written.key);
+        if (tag === null) return Effect.void;
+        const held = remember(tag, written.key);
+        if (written.key > held.accepted) held.accepted = written.key;
+        const older = [...held.keys].filter((key) => key < held.accepted);
+        for (const key of older) held.keys.delete(key);
+        return Effect.forEach(
+          older,
+          (key) =>
+            call(written.kind, key, async () => bucket.delete(key)).pipe(
+              Effect.catch(({ kind, reason }) =>
+                Effect.logWarning("deletion record left behind").pipe(
+                  Effect.annotateLogs({ kind, reason }),
+                ),
+              ),
+            ),
+          { concurrency: 6, discard: true },
         );
       }),
   };
@@ -393,7 +532,8 @@ function failureAnnotations(
   kind: DeletionRecordKind,
   error: DeletionRecordWriteError | DeletionRecordRefused,
 ): FailureAnnotations {
-  return error._tag === "DeletionRecordWriteError" && error.key !== undefined
+  const checkable = TAGGED_KINDS.has(kind) && KEPT_WHEN_LATE.has(kind);
+  return error._tag === "DeletionRecordWriteError" && error.key !== undefined && !checkable
     ? { kind, tag: error._tag, key: error.key }
     : { kind, tag: error._tag };
 }
@@ -402,7 +542,8 @@ function failureAnnotations(
  * `store` with each write traced and counted, and a failed one logged as
  * `deletion record write failed` with its kind, the error's tag and, when the
  * store failed, the record's key: never an id, so neither the log line nor the
- * counter names a person.
+ * counter names a person. The key is left out for a kind whose tag someone who
+ * knows the ids could work out and whose stray record no operator deletes.
  */
 export const instrumentDeletionRecords = (
   store: DeletionRecordStore,
@@ -428,7 +569,12 @@ export const instrumentDeletionRecords = (
     ),
   discard: store.discard,
   rewrite: store.rewrite,
+  accepted: (written) => supersede(store, written),
 });
+
+/** Tells `store` the request behind `written` is accepted, if it takes older records away. */
+export const supersede = (store: DeletionRecordStore, written: Written): Effect.Effect<void> =>
+  store.accepted === undefined ? Effect.void : store.accepted(written);
 
 /**
  * Settles a record once its request has returned: writes its outcome over it,
@@ -469,7 +615,8 @@ export type WriteDeletionRecord<I> = (
  * discarded. Any other failure (a database error, a defect, an interruption)
  * leaves the record: the write may have landed, and a deletion the database
  * took must stay on record. A discard that fails is logged and changes nothing
- * else.
+ * else. Once the request is accepted, the store is told, so that it can take
+ * the older records of the same subject away (`accepted`).
  */
 export function withDeletionRecord<I, A, E, R>(
   store: DeletionRecordStore,
@@ -530,13 +677,13 @@ export function withDeletionRecord<I, A, E, R>(
       const error = Cause.findErrorOption(exit.cause);
       return Option.isSome(error) && options.refused(error.value);
     };
-    return options
-      .perform(write)
-      .pipe(
-        Effect.onExit((exit) =>
-          isRefusal(exit) ? discard.pipe(Effect.andThen(discardLanding)) : Effect.void,
-        ),
-      );
+    const settle = (exit: Exit.Exit<A, E>): Effect.Effect<void> => {
+      if (isRefusal(exit)) return discard.pipe(Effect.andThen(discardLanding));
+      return Exit.isSuccess(exit) && written !== undefined
+        ? supersede(store, written)
+        : Effect.void;
+    };
+    return options.perform(write).pipe(Effect.onExit(settle));
   });
 }
 

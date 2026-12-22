@@ -76,6 +76,7 @@ CREATE TABLE IF NOT EXISTS families (
   family_name TEXT NOT NULL,
   kind TEXT NOT NULL DEFAULT 'guest',
   code_shared_at INTEGER,
+  code_changed_at INTEGER,
   first_opened_at INTEGER,
   deactivated_at INTEGER,
   source TEXT NOT NULL DEFAULT 'import',

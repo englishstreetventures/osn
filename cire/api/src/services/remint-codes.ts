@@ -12,6 +12,7 @@ class WeddingNotFound extends Data.TaggedError("WeddingNotFound") {}
 
 class RemintWriteError extends Data.TaggedError("RemintWriteError")<{
   reason: string;
+  changedAt: number;
 }> {}
 
 interface RemintResult {
@@ -19,6 +20,7 @@ interface RemintResult {
   codeStyle: CodeStyle;
   /** How many guest families had their code rotated. */
   reminted: number;
+  changedAt: number;
 }
 
 export const remintCodesService = {
@@ -26,6 +28,8 @@ export const remintCodesService = {
    * Flip `weddingId` onto `codeStyle` and rotate every guest family's code onto
    * it, clearing each family's `code_shared_at` and revoking its sessions —
    * atomically. Fails `WeddingNotFound` when the wedding doesn't exist.
+   * `changedAt` is the time the write gave each row, in unix milliseconds; a
+   * failed write carries it too, since some rows may have landed.
    */
   remint(
     weddingId: string,
@@ -72,6 +76,7 @@ export const remintCodesService = {
         ],
       ];
       const now = new Date();
+      const changedAt = now.getTime();
       for (const fam of guestFamilies) {
         let code = generateFamilyCode(fam.familyName, codeStyle);
         while (used.has(code)) code = generateFamilyCode(fam.familyName, codeStyle);
@@ -79,7 +84,13 @@ export const remintCodesService = {
         groups.push([
           db
             .update(families)
-            .set({ publicId: code, codeSharedAt: null, firstOpenedAt: null, updatedAt: now })
+            .set({
+              publicId: code,
+              codeChangedAt: now,
+              codeSharedAt: null,
+              firstOpenedAt: null,
+              updatedAt: now,
+            })
             .where(eq(families.id, fam.id)),
           db.delete(sessions).where(eq(sessions.familyId, fam.id)),
         ]);
@@ -87,7 +98,7 @@ export const remintCodesService = {
 
       yield* Effect.tryPromise({
         try: () => commitGroupedBatches(db, groups),
-        catch: (cause) => new RemintWriteError({ reason: String(cause) }),
+        catch: (cause) => new RemintWriteError({ reason: String(cause), changedAt }),
       }).pipe(
         Effect.tapError((err) =>
           Effect.logError("wedding-code remint failed", { reason: err.reason }),
@@ -100,7 +111,7 @@ export const remintCodesService = {
         reminted: guestFamilies.length,
       });
 
-      return { codeStyle, reminted: guestFamilies.length };
+      return { codeStyle, reminted: guestFamilies.length, changedAt };
     }).pipe(
       Effect.tap((r) => Effect.sync(() => metricWeddingReminted("ok", r.codeStyle))),
       Effect.tapError((e) =>

@@ -22,6 +22,7 @@ import {
   erasureOutcome,
   instrumentDeletionRecords,
   settleDeletionRecord,
+  supersede,
 } from "../lib/deletion-records";
 import { dispatchNotice } from "../lib/owner-notice-email";
 import type { OwnerNotices } from "../lib/owner-notice-email";
@@ -536,6 +537,7 @@ export const createOrganiserAccountRoutes = (
               afterWrite(
                 request,
                 settleDeletionRecord(records, recorded, settled).pipe(
+                  Effect.andThen(supersede(records, recorded)),
                   Effect.catchDefect(() =>
                     Effect.logError("deletion record settle failed", { kind: settled.kind }),
                   ),

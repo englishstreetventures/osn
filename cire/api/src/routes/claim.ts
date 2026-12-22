@@ -21,7 +21,7 @@ import {
   parseOrganiserSessionToken,
   parseSessionToken,
 } from "../lib/cookie";
-import { instrumentDeletionRecords } from "../lib/deletion-records";
+import { instrumentDeletionRecords, runToTheEnd } from "../lib/deletion-records";
 import { getWaitUntil } from "../lib/execution-ctx";
 import {
   metricGuestEmailBlocked,
@@ -641,7 +641,8 @@ export const createClaimMemberRoutes = (
         }
         const memberStepOff = memberStepOffFor(accountLinking, familyId, request);
         const raw: unknown = await request.json().catch(() => null);
-        return runCire(
+        return runToTheEnd(
+          request,
           Effect.gen(function* () {
             const body = yield* Schema.decodeUnknownEffect(GuestEmailRemoveBody)(raw);
             const seat = yield* guestEmailService.resolveSeat({

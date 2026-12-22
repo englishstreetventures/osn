@@ -103,6 +103,28 @@ describe("a repeat of one person's request", () => {
     expect(await held(bucket)).toEqual(["guest_email_removed@0"]);
   });
 
+  it("P2: whose record went with the refusal is deleted once, not again by a later request", async () => {
+    const bucket = memoryDeletionRecordBucket();
+    const tried: string[] = [];
+    const store = r2DeletionRecordStore({
+      ...bucket,
+      delete: (key) => {
+        tried.push(key);
+        return bucket.delete(key);
+      },
+    });
+    for (let i = 0; i < 5; i += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one request after another
+      await Effect.runPromiseExit(request(store, removed(AT + i), Effect.fail(new Refused())));
+    }
+    await run(request(store, removed(AT + 5)));
+    expect({ tried: tried.length, distinct: new Set(tried).size }).toEqual({
+      tried: 5,
+      distinct: 5,
+    });
+    expect(await held(bucket)).toEqual(["guest_email_removed@5"]);
+  });
+
   it("P3: takes no record of another person, another kind, a kind with no tag, or another instance", async () => {
     const bucket = memoryDeletionRecordBucket();
     await run(request(r2DeletionRecordStore(bucket), removed(AT)));

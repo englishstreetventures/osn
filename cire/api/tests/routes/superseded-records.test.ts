@@ -32,7 +32,7 @@ import type { OsnTestAuth } from "../test-helpers/osn-token";
 
 const W = BOOTSTRAP_WEDDING_ID;
 const ORIGIN = "http://localhost:4321";
-const SECRET = "test-guest-link-secret";
+const SECRET = "s".repeat(32);
 const OWNER = "usr_dev_bootstrap_owner";
 const EDITOR = "usr_again_editor";
 const PROFILE = "usr_again_guest";

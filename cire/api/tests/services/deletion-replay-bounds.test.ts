@@ -102,7 +102,10 @@ describe("a link the account made once its records' calls had finished", () => {
 
   it.each([
     ["a removal of links with no finish time", [linksRemoved(STARTED)]],
-    ["one of two with no finish time", [linksRemoved(STARTED), linksRemoved(STARTED + 1, DONE)]],
+    [
+      "one of two that name other profiles, with no finish time",
+      [{ ...linksRemoved(STARTED), profileIds: ["usr_former"] }, linksRemoved(STARTED + 1, DONE)],
+    ],
     ["an erasure with no finish time", [erasure("cire_data_erased", STARTED, outcome())]],
     [
       "an account erased, whenever it finished",

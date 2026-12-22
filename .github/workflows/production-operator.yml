@@ -427,7 +427,8 @@ jobs:
     needs: check
     if: inputs.action == 'replay-deletions'
     runs-on: ubuntu-latest
-    # A 700-record window takes about 230 calls; each well under a second.
+    # The largest window a call reads takes about 230 calls; the script waits
+    # up to 30 seconds for each.
     timeout-minutes: 60
     environment: production
     # One run at a time: two would write the same holds and lists.
