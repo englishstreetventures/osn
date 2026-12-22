@@ -12,7 +12,7 @@ related:
   - "[[d1-limits]]"
   - "[[toast]]"
   - "[[realtime]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-23
 ---
 # Checklist / Tasks
 
@@ -20,7 +20,7 @@ Phase 1 planning module ([[cire-platform-plan]] §4.1). Organisers maintain a
 freeform per-wedding task list, file each task under a lead-time **bucket**
 (12 months out → day-of), optionally set a due date, check tasks off, and
 reorder tasks within a bucket. A couple can also seed the list from the
-**starter checklist**, whose due dates follow the wedding date
+**starter checklist**, whose due dates follow the wedding's month and events
 ([[#Starter checklist]]), and hand any task to as many people seated on the
 wedding as they like ([[#Assignees]]).
 
@@ -48,8 +48,8 @@ run-time columns and `tasks_event_idx`, again in place ([[cire-run-sheet]]).
 | `completed_at` | `integer` | nullable unix seconds; set when `status` flips to `'done'` and kept when a done task is marked done again, cleared on reopen |
 | `template_id` | `text` | the template that seeded the task (`'starter'`); NULL on a task the couple typed |
 | `template_item` | `text` | the item's stable key in that template; NULL on a typed task |
-| `due_offset_days` | `integer` | days from the wedding date the item was seeded with, negative before the day; NULL on a typed task |
-| `due_source` | `text` NOT NULL | `'template'`: `due_at` follows the wedding date. `'manual'` (default, and every typed task): `due_at` is whatever the couple set |
+| `due_offset_days` | `integer` | days from the wedding's anchor ([[#Due dates that follow the wedding]]) the item was seeded with, negative before it; NULL on a typed task |
+| `due_source` | `text` NOT NULL | `'template'`: `due_at` follows the wedding's anchor. `'manual'` (default, and every typed task): `due_at` is whatever the couple set |
 | `run_at` | `text` | a fixed time on the day, `YYYY-MM-DDTHH:MM:SS±HH:MM`, or the time a task kept when its event was removed; NULL on an untimed or linked task |
 | `run_timezone` | `text` | the IANA zone of `run_at`, as the organiser chose it |
 | `event_id` | `text` | FK → `events(id)` ON DELETE SET NULL; the event a linked task's time is counted from |
@@ -478,14 +478,16 @@ chooses the wedding's envelope in the invite builder
 ## Starter checklist
 
 A short, neutral list of planning tasks a couple can seed their checklist from,
-each due a fixed number of days before the wedding date. Seeded tasks are
-ordinary tasks: the couple can tick, reorder, edit or delete any of them.
+each due a fixed number of days before the wedding's **anchor**: its first event
+in or after the month the couple chose, or that month's 1st
+([[#Due dates that follow the wedding]]). Seeded tasks are ordinary tasks: the
+couple can tick, reorder, edit or delete any of them.
 
 ### Content: one file
 
 `cire/api/src/lib/checklist-starter.ts` holds every item (`key`, `bucket`,
 `title`) and one offset per bucket: 12 months out is 365 days before the
-wedding date, 9 months 270, 6 months 180, 3 months 90, 1 month 30, 2 weeks 14,
+anchor, 9 months 270, 6 months 180, 3 months 90, 1 month 30, 2 weeks 14,
 week of 7, day of 0. `cire/api/src/lib/checklist-templates.ts` registers it as
 the template `starter`.
 
@@ -505,19 +507,22 @@ bucket by bucket.
 
 | Route | Body | Answer |
 |---|---|---|
-| `GET …/tasks/templates/:templateId` | — | `{ preview: { templateId, weddingDate, items } }`; each item `{ key, title, timeframeBucket, dueAt, state }` |
+| `GET …/tasks/templates/:templateId` | — | `{ preview: { templateId, countsFrom, weddingDate, items } }`; each item `{ key, title, timeframeBucket, dueAt, state }` |
 | `POST …/tasks/templates/:templateId` | `{ items: string[] }`, the keys the couple ticked | `{ added, tasks }`, the whole checklist after the apply |
 
 An unknown template answers 404 `template_not_found`; a key the template does
 not have, or more than 100 keys, 400.
 
 `state` is `new` (not on the checklist), `added` (on it) or `removed` (the
-couple deleted it). `dueAt` is null while the wedding has no date: nothing is
-guessed, and the portal asks for the date instead. The preview is one SELECT
-from `weddings` with two `json_group_array` subqueries. Each binds the wedding
-id rather than reading `weddings.id`, because drizzle writes a column in a
-selected `sql` field without its table, and inside a subquery over `tasks` a
-bare `id` is the task's.
+couple deleted it). `countsFrom` is the anchor, `YYYY-MM-DD`, and null while the
+wedding has neither a month nor an event with a readable day. Every `dueAt` is
+null then: nothing is guessed, and the portal asks for a month or an event
+instead. `weddingDate` carries the same value as `countsFrom` for a portal from
+before the month, until englishstreetventures/osn#2979. The preview is one
+SELECT from `weddings`: the anchor, and two `json_group_array` subqueries. Each
+binds the wedding id rather than reading `weddings.id`, because drizzle writes a
+column in a selected `sql` field without its table, and inside a subquery over
+`tasks` a bare `id` is the task's.
 
 The apply is one batch with no read before it
 (`cire/api/src/services/task-templates.ts`):
@@ -529,7 +534,7 @@ The apply is one batch with no read before it
    constraint). The picked items ride as one bound JSON array, so
    the statement binds the same handful of parameters whatever the template's
    length ([[d1-limits]]). The unique index skips an item already there. Each
-   task's `due_at` is computed in SQL from the stored wedding date, and its
+   task's `due_at` is computed in SQL from the stored month and events, and its
    `sort_order` puts it after the tasks already in its bucket: SQLite runs the
    whole SELECT before inserting a row when it reads the table it inserts into.
 3. Read the checklist back.
@@ -552,50 +557,94 @@ record. A typed task records nothing.
 
 Primary key `(wedding_id, template_id, template_item)`.
 
-### Due dates that follow the wedding date
+### Due dates that follow the wedding
 
-`anchoredDueAt` (`cire/api/src/services/tasks.ts`) is the one expression:
-`date(<stored wedding_date>, <offset> || ' days')`, NULL when the wedding has no
-date. The preview computes the same date in JS (`addDays`), and
-`tests/routes/task-templates.test.ts` holds the two equal across a leap day.
+A wedding holds a month, `weddings.wedding_month`, `YYYY-MM` or NULL for "not
+decided". It holds no day. A seeded task counts from the wedding's **anchor**,
+`weddingAnchorDay` in `cire/api/src/services/tasks.ts`:
+
+| The wedding has | The anchor is |
+|---|---|
+| a month, and an event on or after its 1st | the earliest such event's day |
+| a month, and no such event | the month's 1st |
+| no month, and an event | the earliest event's day, whatever kind of event it is |
+| neither | NULL, so no due date |
+
+An event before the month, an engagement party say, does not move the checklist
+of a wedding whose month is chosen. An event's day is the first ten characters
+of its `start_at`, the day the couple typed. An event whose `start_at` does not
+begin with a real date is passed over; the test is `date(day) = day`, since
+SQLite reads `2027-02-30` as 2 March rather than refusing it.
+
+`anchoredDueAt` is the one expression for a due date:
+`date(<anchor>, <offset> || ' days')`. The preview reads the same anchor and
+moves it in JS (`addDays`), and `tests/routes/task-templates.test.ts` holds the
+two equal across a leap day.
 
 | Event | What happens to `due_at` |
 |---|---|
-| Apply | The wedding date moved by the item's offset; NULL without a date |
-| A settings save that carries `weddingDate` | Every open task with `due_source = 'template'` whose date differs from the stored date's is re-dated, in the same batch as the date write; one already right is not written, so a save that does not move the date writes no task row. A done task keeps its date, a date the couple set is never touched, a refused save moves nothing, and clearing the date clears these due dates |
+| Apply | The anchor moved by the item's offset; NULL without an anchor |
+| A settings save that carries `weddingMonth`, or a `weddingDate` alone | `reanchorTemplateDueDates` re-dates every open task with `due_source = 'template'` whose date is not the one its anchor gives, in the same batch as the month's write; one already right is not written, so a save that does not move the anchor writes no task row. A done task keeps its date, a date the couple set is never touched, and a refused save stores no month, so the anchor stays where it was. Clearing the month leaves the first event of any kind as the anchor, and with no event clears these due dates |
+| An event is added, changed or removed | The same statement, once, in one group with the last statement that writes `events` in `applyImport` (`cire/api/src/services/import.ts`), so the two commit in one batch and a change too long for one batch cannot store its last event without the new dates. The events editor, the spreadsheet import and a revert all write through it, and nothing else writes an event's day. A change to the guests alone writes no task |
 | The couple sends a `dueAt` | The task's `due_source` becomes `'manual'`, unless the date sent is the one already there (an edit form sends it back with every change) |
-| Reopening (`status: "open"` with no `dueAt`) | A seeded task done before the date moved catches up with the current date |
+| Reopening (`status: "open"` with no `dueAt`) | A seeded task done before the anchor moved catches up with it |
 
-Settings has no tier gate, so a date change re-dates the tasks of a wedding
-below Gold too; they are correct when it comes back to Gold.
+Neither Settings nor a schedule change has a tier gate, so both re-date the
+tasks of a wedding below Gold too; they are correct when it comes back to Gold.
+
+**The old date, until englishstreetventures/osn#2979.** `weddings.wedding_date`
+is still in the table and no code reads or writes it. Two triggers from
+`20261222215205_wedding_month_and_setup.sql` keep it in step for a Worker from
+before that migration, should one serve again: `weddings_date_sets_month`
+carries a date in another month into `wedding_month`, and
+`weddings_month_sets_date` carries a month the date is not in into
+`wedding_date`, as its 1st. A date already in the month stays as it is.
+`GET …/settings` answers `weddingDate` as the month's 1st beside `weddingMonth`,
+and `PUT …/settings` takes a `weddingDate` alone as its month; with both keys,
+`weddingMonth` wins. The portal sends both.
 
 ### In the portal
 
 `ChecklistStarter.tsx`, rendered by `ChecklistView` for an owner or editor: a
 card on an empty checklist, a quiet "Starter checklist" button otherwise. The
 dialog lists the items not on the checklist by bucket, each with its due date,
-and ticks every one whose date is still ahead (or that has none yet). An item
-whose date has passed starts unticked and says so, so a late start does not
-fill the Overview with overdue tasks; the removed items start unticked under
-"You removed these earlier". Without a wedding date an owner is asked to add it
-in Settings, and an editor is told an owner can. Each opening starts from the
-preview's own ticks, never from an earlier opening's picks, and with nothing
-ticked while a preview is still being read. The preview is cached per wedding
-(`starter-store.ts`, [[cire-host-portal-layout#View caches: one factory, one minute]]),
-so a dialog opened again draws at once with no request; every change to the
-tasks the tasks cache learns of, and a minute's age, make it read again. After an apply the answer's list goes into the cache through
-`setFreshTasks`, so a list read already in flight is discarded. Every close —
-Escape and the backdrop included, even mid-apply — clears the dialog's open
-state; an apply that fails after the dialog closed says so in a toast.
-`SettingsPanel` marks the cache stale after a save that moved the wedding date.
+and ticks every one whose date is still ahead (or that has none yet). It says
+what the due dates count from, taking the month from the settings the rail has
+read (`settings-store.ts`): with a month, the first event in or after it, or the
+1st until there is one; with an event and no month, the first event of any kind,
+and that choosing a month would change that; with the settings unread, only that
+each task is due a set time before the wedding. An item whose date has passed
+starts unticked and says so, so a late start does not fill the Overview with
+overdue tasks; the removed items start unticked under "You removed these
+earlier". With nothing to count from (`countsFrom` null) an owner is asked to
+set the wedding month in Settings, or add a first event, and an editor is told the
+tasks get due dates when either is added.
+Each opening starts from the preview's own ticks, never from an earlier
+opening's picks, and with nothing ticked while a preview is still being read.
+The preview is cached per wedding (`starter-store.ts`,
+[[cire-host-portal-layout#View caches: one factory, one minute]]), so a dialog
+opened again draws at once with no request; every change to the tasks the tasks
+cache learns of, and a minute's age, make it read again. After an apply the
+answer's list goes into the cache through `setFreshTasks`, so a list read
+already in flight is discarded. Every close — Escape and the backdrop included,
+even mid-apply — clears the dialog's open state; an apply that fails after the
+dialog closed says so in a toast. `SettingsPanel` marks the tasks cache stale
+after a save that sent the wedding month, whether or not it moved, and `scheduleChanged`
+(`schedule-changed.ts`) does after a schedule change; either makes the preview
+read again too.
 
 The portal has no due-date editor, so a couple cannot yet move a seeded task's
 date by hand there: englishstreetventures/osn#1590.
 
 `tools/e2e/tests/flows/cire-checklist-starter.flow.ts` previews and applies the
-starter on a Gold wedding dated 2099-06-20, in the portal against the real
-cire-api, and checks the `tasks` rows it wrote: one per ticked item, seeded from
-the template, the first due a year before the wedding date.
+starter on a Gold wedding in June 2099 with no events, in the portal against the
+real cire-api, and checks the `tasks` rows it wrote: one per ticked item, seeded
+from the template, the first due on 2098-06-01, a year before the month's 1st.
+Later in the same flow it chooses November 2027 in Settings and reads the first
+task's new due date on the checklist; adds an event on 20 November in the events
+editor and finds the task due a year before it, with the rail's card and the
+Overview counting down to the event by name; then removes the event and finds
+the task back on the month's 1st.
 
 ## Live refresh
 
@@ -615,7 +664,7 @@ through the gated API, which filters as it always does.
 | `POST /tasks/templates/:templateId` | the apply added at least one task (`added > 0`) |
 | `PUT` / `DELETE /tasks/:taskId/assignees/:hostId` | a seat was put on or taken off; one already so publishes nothing |
 | `PUT /settings` | the save re-dated at least one seeded task (`weddingSettingsService.save` answers `tasksRedated`, from the re-dating's `RETURNING`) |
-| `POST /changes/apply`, `POST /changes/revert` | the change created, updated or removed an event, which moves the derived time of every task linked to it, or freezes or removes them; also after one that failed part way. A change to the guests alone publishes nothing ([[cire-run-sheet#When a schedule change removes an event]]) |
+| `POST /changes/apply`, `POST /changes/revert` | the change created, updated or removed an event, which moves the derived time of every task linked to it, or freezes or removes them, and re-dates the seeded tasks whose anchor it moved; also after one that failed part way. A change to the guests alone publishes nothing ([[cire-run-sheet#When a schedule change removes an event]]) |
 
 A refused write — 400, 402, 403, 404, 422, 500 — publishes nothing. A seat
 that goes takes its holds by cascade and publishes `members-changed`, not
@@ -644,7 +693,7 @@ The run sheet (`run-sheet-store.ts`) follows the same writes and the same
 signals ([[cire-run-sheet#In the portal]]).
 
 The tests are `cire/api/tests/routes/tasks.test.ts` ("task writes publish
-tasks-changed"), `organiser-settings.test.ts` ("a date move tells open
+tasks-changed"), `organiser-settings.test.ts` ("a month move tells open
 checklists"), `organiser-changes.test.ts` ("a schedule change and the checklist
 tasks linked to its events"), `cire/host/tests/lib/tasks-store.test.ts` ("the portal's own
 writes", "a signal's re-read"), `cire/host/tests/components/ChecklistView.dom.test.tsx`

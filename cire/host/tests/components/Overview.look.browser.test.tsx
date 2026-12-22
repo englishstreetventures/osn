@@ -63,7 +63,7 @@ function route() {
           id: "wed_1",
           slug: "rosa-and-viktor",
           displayName: "Rosa & Viktor",
-          weddingDate: dayKey(120),
+          weddingMonth: dayKey(120).slice(0, 7),
           guestCountEstimate: 220,
           currency: "AUD",
           budgetTotalMinor: 5_000_000,
@@ -158,7 +158,11 @@ for (const viewport of VIEWPORTS) {
     route();
     renderOrganiserPage({ module: "overview", sub: "" });
 
-    const byEventCard = cardOf(await screen.findByText(EVENTS[0].name));
+    const byEventCard = cardOf(
+      within(await screen.findByRole("list", { name: "Attending by event" })).getByText(
+        EVENTS[0].name,
+      ),
+    );
     const budgetCard = cardOf(await screen.findByText(/Next: Balance/));
     await new Promise((done) => setTimeout(done, 400));
 

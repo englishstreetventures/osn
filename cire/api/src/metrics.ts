@@ -102,6 +102,7 @@ export const CIRE_METRICS = {
   registryStripeRetire: "cire.registry.stripe.retire",
   registryStripeHandBack: "cire.registry.stripe.hand_back",
   weddingSettingsSaved: "cire.wedding.settings.saved",
+  onboardingStateSaved: "cire.onboarding.state_saved",
   settingsOwnerOnlyRefused: "cire.wedding.settings.owner_only_refused",
   hostAdded: "cire.host.added",
   hostRemoved: "cire.host.removed",
@@ -330,6 +331,13 @@ export type StripeOAuthOutcome =
 /** Outcome of a wedding-profile (Settings) save. Validation rejections are the
  *  schema's 400 upstream; `error` is a write failure. */
 type WeddingSettingsSavedResult = "ok" | "error";
+
+/** Outcome of saving a wedding's setup state. `ok` includes a save that changed
+ *  nothing, such as a page already passed; `error` is a write failure. */
+type OnboardingStateSavedResult = "ok" | "error";
+
+/** What the save carried: the page reached, or that setup is finished. */
+type OnboardingStateKind = "step" | "completed";
 
 /** Outcome of adding a co-host by handle. Mirrors the route's response branches. */
 type HostAddResult =
@@ -898,6 +906,10 @@ type StripeOAuthAttrs = { outcome: StripeOAuthOutcome };
 type StripeRetireAttrs = { outcome: StripeRetireOutcome };
 type StripeHandBackAttrs = { result: StripeHandBackResult };
 type WeddingSettingsSavedAttrs = { result: WeddingSettingsSavedResult };
+type OnboardingStateSavedAttrs = {
+  result: OnboardingStateSavedResult;
+  kind: OnboardingStateKind;
+};
 type HostAddedAttrs = { result: HostAddResult; role: HostMetricRole };
 type HostRemovedAttrs = { result: HostRemoveResult; actor: HostRemoveActor };
 type HostRoleChangedAttrs = { result: HostRoleChangeResult; role: HostMetricRole };
@@ -1557,6 +1569,12 @@ const weddingSettingsSaved = createCounter<WeddingSettingsSavedAttrs>({
   unit: "{save}",
 });
 
+const onboardingStateSaved = createCounter<OnboardingStateSavedAttrs>({
+  name: CIRE_METRICS.onboardingStateSaved,
+  description: "Saves of a wedding's setup state, by outcome and by what was saved",
+  unit: "{save}",
+});
+
 const settingsOwnerOnlyRefused = createCounter<Record<string, never>>({
   name: CIRE_METRICS.settingsOwnerOnlyRefused,
   description: "Settings writes refused by the field-level owner check",
@@ -2031,6 +2049,11 @@ export const metricRegistryStripeHandBack = (result: StripeHandBackResult, count
 
 export const metricWeddingSettingsSaved = (result: WeddingSettingsSavedResult): void =>
   weddingSettingsSaved.inc({ result });
+
+export const metricOnboardingStateSaved = (
+  result: OnboardingStateSavedResult,
+  kind: OnboardingStateKind,
+): void => onboardingStateSaved.inc({ result, kind });
 
 /** A settings save refused by the field-level owner check — a non-owner patch
  *  that reached past the RSVP-by deadline. Deliberately ATTRIBUTE-FREE: the

@@ -20,7 +20,7 @@ const authFetch = vi.fn(async (url: string) => {
   if (String(url).includes("/settings"))
     return json({
       wedding: {
-        weddingDate: null,
+        weddingMonth: null,
         guestCountEstimate: null,
         currency: "AUD",
         budgetTotalMinor: null,
@@ -76,7 +76,7 @@ describe("Overview budget widget", () => {
       budgetTotalMinor: 4000000,
       currency: "AUD",
     });
-    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={() => {}} />);
+    render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={() => {}} />);
     expect(await screen.findByText(/over budget/i)).toBeInTheDocument();
   });
 
@@ -102,7 +102,7 @@ describe("Overview budget widget", () => {
         ],
       }),
     );
-    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={() => {}} />);
+    render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={() => {}} />);
     expect(await screen.findByText(/45,000/)).toBeInTheDocument();
   });
 
@@ -129,7 +129,7 @@ describe("Overview budget widget", () => {
         ],
       }),
     );
-    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={() => {}} />);
+    render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={() => {}} />);
     expect(await screen.findByText(/450,000/)).toBeInTheDocument();
     expect(screen.getByText(/170,000/)).toBeInTheDocument();
   });
@@ -157,7 +157,7 @@ describe("Overview budget widget", () => {
         ],
       }),
     );
-    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={() => {}} />);
+    render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={() => {}} />);
     expect(await screen.findByText(/170,000 tracked — set a total/)).toBeInTheDocument();
   });
 
@@ -184,7 +184,7 @@ describe("Overview budget widget", () => {
         ],
       }),
     );
-    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={() => {}} />);
+    render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={() => {}} />);
 
     const agendaRow = (await screen.findByText("Balance")).closest("button")!;
     const agendaDate = agendaRow.querySelector("span")!.textContent!;

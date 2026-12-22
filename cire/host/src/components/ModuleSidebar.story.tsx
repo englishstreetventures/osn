@@ -82,11 +82,13 @@ const COUNTS: RailCounts = {
 };
 
 const CARD: RailCard = {
-  date: { days: 142, text: "Saturday 20 March 2027" },
+  countdown: { kind: "event", days: 142, name: "Ceremony", date: "2027-03-20" },
   replies: { responded: 84, invited: 120 },
 };
 
-const SET_DATE = { href: "#set-a-date", onOpen: () => {} };
+const NO_COUNTDOWN: RailCard = { ...CARD, countdown: { kind: "none" } };
+
+const SET_MONTH = { href: "#set-a-month", onOpen: () => {} };
 
 /**
  * The wide surface. Every gated row starts locked, which is what a wedding on
@@ -177,18 +179,40 @@ export const Tiers = {
 /**
  * The wedding card in each of its states, off the Overview. Open Overview on
  * any rail: the card goes and the rows glide up into its room; open another
- * module and they glide back. Collapse a rail: the card becomes the day count
- * at the same height, so no icon moves, and says the rest in its tooltip.
+ * module and they glide back. Collapse a rail: the card becomes the day count,
+ * or the month over its year, at the same height, so no icon moves, and says
+ * the rest in its tooltip.
  */
 export const WeddingCard = {
   render: () => {
     const states: { name: string; card: RailCard | null; owner?: boolean }[] = [
-      { name: "Dated", card: CARD },
+      { name: "An event ahead", card: CARD },
+      {
+        name: "A long event name",
+        card: {
+          ...CARD,
+          countdown: {
+            kind: "event",
+            days: 142,
+            name: "Ceremony and blessing at the old boathouse down by the river",
+            date: "2027-03-20",
+          },
+        },
+      },
       { name: "Nobody invited", card: { ...CARD, replies: null } },
-      { name: "Today", card: { ...CARD, date: { days: 0, text: "Saturday 20 March 2027" } } },
-      { name: "Past", card: { ...CARD, date: { days: -1, text: "Saturday 20 March 2027" } } },
-      { name: "No date, an owner", card: { ...CARD, date: "unset" }, owner: true },
-      { name: "No date, a co-host", card: { ...CARD, date: "unset" } },
+      {
+        name: "Today",
+        card: {
+          ...CARD,
+          countdown: { kind: "event", days: 0, name: "Ceremony", date: "2027-03-20" },
+        },
+      },
+      {
+        name: "The month alone",
+        card: { ...CARD, countdown: { kind: "month", month: "2027-06" } },
+      },
+      { name: "No month, an owner", card: NO_COUNTDOWN, owner: true },
+      { name: "No month, a co-host", card: NO_COUNTDOWN },
       { name: "Reads still out", card: null },
     ];
     return (
@@ -207,7 +231,7 @@ export const WeddingCard = {
                   tier="gold"
                   counts={COUNTS}
                   card={state.card}
-                  setDateLink={state.owner ? SET_DATE : undefined}
+                  setMonthLink={state.owner ? SET_MONTH : undefined}
                   onSelect={setActive}
                 />
               </Shell>

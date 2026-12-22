@@ -15,9 +15,9 @@ export function daysUntil(isoDate: string, nowMs: number): number | null {
   return Math.round((target.getTime() - today.getTime()) / MS_PER_DAY);
 }
 
-/** A wedding date in full, as the Overview and the rail's card print it; a
- *  value that is not a date comes back as it is. */
-export function formatWeddingDate(isoDate: string): string {
+/** An event's day in full, "Saturday 19 June 2027", as the rail's wedding card
+ *  gives it in its tooltip; a value that is not a date comes back as it is. */
+export function formatEventDay(isoDate: string): string {
   const date = localDay(isoDate);
   if (!date) return isoDate;
   return new Intl.DateTimeFormat("en-AU", {
@@ -28,7 +28,7 @@ export function formatWeddingDate(isoDate: string): string {
   }).format(date);
 }
 
-/** A day count in words: "142" and "days to go", "1" and "day ago", or
+/** The days left in words: "142" and "days to go", "1" and "day to go", or
  *  "Today" with no unit. */
 export interface CountdownWords {
   figure: string;
@@ -37,9 +37,5 @@ export interface CountdownWords {
 
 export function countdownWords(days: number): CountdownWords {
   if (days === 0) return { figure: "Today", unit: "" };
-  const count = Math.abs(days);
-  return {
-    figure: String(count),
-    unit: `${count === 1 ? "day" : "days"} ${days > 0 ? "to go" : "ago"}`,
-  };
+  return { figure: String(days), unit: days === 1 ? "day to go" : "days to go" };
 }

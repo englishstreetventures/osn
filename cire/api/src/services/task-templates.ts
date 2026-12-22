@@ -17,6 +17,7 @@ import {
   type TaskDto,
   tasksAndEventTimes,
   tasksWithEventTimes,
+  weddingAnchorDay,
   weddingAssignees,
   withAssignees,
 } from "./tasks";
@@ -29,14 +30,18 @@ interface TemplatePreviewItem {
   key: string;
   title: string;
   timeframeBucket: string;
-  /** The due date the item would get (`YYYY-MM-DD`), or null without a
-   *  wedding date or for an item with no date of its own. */
+  /** The due date the item would get (`YYYY-MM-DD`), or null while the wedding
+   *  has neither a month nor an event to count from. */
   dueAt: string | null;
   state: TemplateItemState;
 }
 
 export interface TemplatePreview {
   templateId: ChecklistTemplateId;
+  /** The day the due dates count from (`YYYY-MM-DD`), or null while the
+   *  wedding has neither a month nor an event with a readable day. */
+  countsFrom: string | null;
+  // DEFER: weddingDate is sent beside countsFrom, with its value, until englishstreetventures/osn#2979 lands.
   weddingDate: string | null;
   items: TemplatePreviewItem[];
 }
@@ -65,7 +70,7 @@ export const taskTemplatesService = {
       const [row] = yield* dbQuery(() =>
         db
           .select({
-            weddingDate: weddings.weddingDate,
+            countsFrom: weddingAnchorDay(weddingId),
             added: sql<string>`(SELECT json_group_array(${tasks.templateItem}) FROM ${tasks} WHERE ${tasks.weddingId} = ${weddingId} AND ${tasks.templateId} = ${templateId})`,
             removed: sql<string>`(SELECT json_group_array(${taskTemplateDismissals.templateItem}) FROM ${taskTemplateDismissals} WHERE ${taskTemplateDismissals.weddingId} = ${weddingId} AND ${taskTemplateDismissals.templateId} = ${templateId})`,
           })
@@ -74,17 +79,18 @@ export const taskTemplatesService = {
           .limit(1)
           .all(),
       );
-      const weddingDate = row?.weddingDate ?? null;
+      const countsFrom = row?.countsFrom ?? null;
       const added = parseKeys(row?.added);
       const removed = parseKeys(row?.removed);
       const items = CHECKLIST_TEMPLATES[templateId].map((item): TemplatePreviewItem => ({
         key: item.key,
         title: item.title,
         timeframeBucket: item.timeframeBucket,
-        dueAt: weddingDate === null ? null : addDays(weddingDate, item.offsetDays),
+        dueAt: countsFrom === null ? null : addDays(countsFrom, item.offsetDays),
         state: added.has(item.key) ? "added" : removed.has(item.key) ? "removed" : "new",
       }));
-      return { templateId, weddingDate, items };
+      // DEFER: weddingDate is sent beside countsFrom until englishstreetventures/osn#2979 lands.
+      return { templateId, countsFrom, weddingDate: countsFrom, items };
     }).pipe(Effect.withSpan("cire.tasks.template_preview"));
   },
 

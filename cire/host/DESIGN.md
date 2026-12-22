@@ -213,18 +213,52 @@ household, and an account's initial. The invite preview draws the couple's own
 faces. A portal is read as data — guest tables, budget columns, RSVP counts — so
 the working face is a grotesque with real tabular numerals, not the invite's
 stationery serif. A small caps label that heads a group is `Eyebrow`, in the
-working face.
+working face. This is a deliberate divergence from `cire/invites` and
+`cire/landing`, which are Cormorant + Lato throughout; the portal has no Lato.
 
 **A figure is never Cormorant.** Its numerals are old-style: a 0 sits at
 x-height and reads as the letter O, and a 3 drops below the line. The
 overview's briefing figures — the days to go and the guests attending — are
 `@shared/ui`'s `Stat` at its `lg` step: the working face at `text-ui-2xl`,
-light, in tabular numerals. The words around them — "No date yet", the wedding
-date, "Today!" and "Tomorrow!" — are the working face too, so the briefing
-card reads in one face (the owner's choice, englishstreetventures/osn#2584).
+light, in tabular numerals. The words around them — the event's name, a month,
+"No month yet", "Today!" and "Tomorrow!" — are the working face too, so the
+briefing card reads in one face (the owner's choice, englishstreetventures/osn#2584).
 
-This is a deliberate divergence from `cire/invites` and `cire/landing`, which are
-Cormorant + Lato throughout. Lato is gone from the portal.
+**The Overview counts to whatever comes next** (the owner's choice,
+englishstreetventures/osn#1305): the first event of any kind that has not
+passed, an engagement party included. `weddingCountdown`
+(`src/lib/wedding-month.ts`) decides what shows, here and on the rail's card
+(§5, The rail's wedding card):
+
+- **An event ahead:** the figure, or "Tomorrow!" or "Today!", with the event's
+  name under it in `text-ui-sm`, `leading-ui-snug`, `--text-muted`. The name
+  wraps and is never cut.
+- **No event ahead:** the wedding's month, "June 2027", at `text-ui-xl`, light,
+  and no number.
+- **Neither:** "No month yet" in the same type. An owner has the button "Set your
+  wedding month" under it, which opens Settings › Profile; the month is the
+  owner's alone to save, so anyone else has the words and no button. "No month
+  yet" shows only when the settings were read, so a failed read never says the
+  couple has no month.
+- **Settings that could not be read, and no event ahead:** "Couldn't load your
+  wedding month. Refresh to try again." in a `danger` `Notice` at `sm`, the look
+  of Getting started's failed read. It has no button, and no `alert`, since the
+  line is there when the page first draws.
+
+The eyebrow over the block is "Countdown" when a count stands under it, and
+"Wedding month" over the rest.
+
+**An event's name reads from its own side.** A couple writes it, so it takes
+`dir="auto"` wherever the Overview or the rail's card draws it: a name in Arabic
+or Hebrew then loses its end to an ellipsis, not its first words, and keeps its
+closing mark at its end. On the page and in the card it stays at the left
+(`text-left`), under the count or in its column; in the card's tooltips it
+stands at its own side. A new line that shows a couple's own words does
+the same.
+
+`tests/components/Overview.countdown.browser.test.tsx` holds a long name and the
+words inside their column at 390px and 1280px, and the first word of an Arabic
+name in What's next and Attending by event.
 
 Two rules in `@layer base`:
 
@@ -1567,9 +1601,11 @@ opened from the scrolled rail scrolls nothing and lines up with its row.
 
 ### The rail's wedding card
 
-Off the Overview, a card stands above the rail's first row: the days to go,
-the wedding date, and how many invitations are answered, as a bar and its
-count (englishstreetventures/osn#2939). It names no wedding and shows no
+Off the Overview, a card stands above the rail's first row: the days to the
+next event and its name, and how many invitations are answered, as a bar and its
+count (englishstreetventures/osn#2939). It counts by the Overview's rule (§3, The
+Overview counts to whatever comes next), so the two always agree; with no event
+ahead it shows the wedding's month and no number. It names no wedding and shows no
 photo: the top bar's switcher already does. Each choice, and what it was
 weighed against:
 
@@ -1578,16 +1614,20 @@ weighed against:
   a 92px card and the 8px under it, on every module but the Overview, whatever
   the wedding holds, so no row moves when the reads land. While they are out
   the room is blank: no spinner, no outline. The card draws once, when the
-  settings and the replies have each answered or failed, and fades in where it
-  stands (`rail-card-arrive`, `--dur-base`, `--ease-out`); drawn a half at a
-  time, the first half would move as the second came. A half whose read failed
-  is left out, so "Set a date" shows only for a wedding known to have no date.
-  That holds for a read the rail started. Two pages read for themselves: when
-  the RSVP table's read fails, the card waits for a move to another page or for
-  the next refresh of the replies, and when Settings › Profile's fails, for the
-  next move. With both halves failed the room stays blank. With nobody invited
-  the bar and its count are left out and the rest sits in the middle of the
-  card.
+  settings, the replies and the events have each answered or failed, and fades
+  in where it stands (`rail-card-arrive`, `--dur-base`, `--ease-out`); drawn a
+  half at a time, the first half would move as the second came. Replies that
+  could not be read leave the bar and its count out. Events that could not be
+  read count as none, so the month shows. Settings that could not be read leave
+  the countdown to an event, and with no event ahead leave it out, so "Set a
+  month" shows only for a wedding known to have no month. That holds whichever
+  view made the read. Four pages read for themselves, and the rail asks for
+  nothing they read: the RSVP table the replies, Settings › Profile the
+  settings, and the Events and Guests editors the events. The cache each of
+  them fills also keeps whether its last read failed, and the card draws from
+  that. With no countdown and no replies the room
+  stays blank. With nobody invited the bar and its count are left out and the
+  rest sits in the middle of the card.
 - **The rows glide, never jump, between the Overview and the rest.** The room
   opens and closes on `--dur-base` with `--ease-out`, as the panel's height
   moves beside it (§1), and a second move part way turns it round from where
@@ -1604,33 +1644,55 @@ weighed against:
 - **The look.** `cardBoxClass()`: the 16px corner, the hairline, the surface at
   30%. The day count is `text-ui-md` in the mono face, `--text`; its words
   `text-ui-sm`, `--text-muted`; "Today" is a word, so it is the working face.
-  The date is written in full, as the Overview writes it. The bar is `Meter`,
-  gold as the Overview's is, and the one gold in the rail besides the open
-  row and a link. The count under it is the Guests row's own, in the same mono
-  `text-ui-xs`, from the same sum, and changes with the same cross-fade.
-  "1 day to go" and "1 day ago" are singular.
-- **"Set a date" is for whoever can set one.** An owner's undated wedding shows
-  the link, in `proseLinkClass`, to Settings › Profile. The date there is the
-  owner's alone, so anyone else reads "No date yet", the Overview's words, and
-  is offered nothing to press.
+  The event's name is `text-ui-xs`, `--text-muted`, on one line cut by an
+  ellipsis. The bar is `Meter`, gold as the Overview's is, and the one gold in
+  the rail besides the open row and a link. The count under it is the Guests
+  row's own, in the same mono `text-ui-xs`, from the same sum, and changes with
+  the same cross-fade. "1 day to go" is singular. A month, and "No month
+  yet", are the working face at `text-ui-md`, `--text`.
+- **The full name and the day are in a tooltip**, "Saturday 19 June 2027" under
+  the name, 8px beside the card. The name is `--text`, open or collapsed, and
+  the lines under it `--text-muted`. It is beside the card, not above, so it is
+  clear of the toggle. A pointer opens it after 300ms, keyboard focus at once,
+  and a tap too, since a cut name has no other way to be read on a touch screen. Pressing
+  the count opens and closes it. The count, the name and the day are one image
+  to a screen reader, named once by all three, so an open card that counts to
+  an event is one tab stop before Overview.
+- **The card's tooltips hold the pointer, clear of the sub-tabs.** A pointer can
+  move from the card onto the panel and rest there, as on the rail's other
+  tooltips, so a long name can be read at leisure. The panel's top is 54px
+  under the card's (`CARD_TIP_DROP`), past the page's sub-tabs and the hairline
+  under them, so both tabs stay free to press, with the card's last 38px still
+  beside it. It is placed from the card, not from the count inside it, whose
+  place turns on whether anyone is invited; where the rail has scrolled on a
+  short window, from the part of the card still in view.
+- **"Set a month" is for whoever can set one.** With no event ahead and no month
+  chosen, an owner's card shows the link, in `proseLinkClass`, to Settings ›
+  Profile. The month there is the owner's alone, so anyone else reads "No month
+  yet", the Overview's words, and is offered nothing to press.
 - **Collapsed, it is a tile of the same height**, so no icon below it moves
-  (§The rail, collapsed). It shows the count over "days", "day" or "ago";
-  "Today" alone; or, with no date, a `calendar-plus` in `--gold-ink` that is the
-  same link, or a `calendar-off` in `--text-muted` for anyone else. Four digits
-  fit at `text-ui-sm`; five take `text-ui-xs`. The rest is in the rail's
-  tooltip, bar and count included. A tile that is no link, dated or "No date
-  yet", still takes a tab stop, so keyboard focus opens the tooltip as the
-  pointer does: it is an image named with the whole card, and pressing it does
-  nothing. A screen reader hears the whole card either way. With only the
-  replies known there is no tile: the Guests row already carries them.
+  (§The rail, collapsed). It shows the count over "days" or "day"; "Today"
+  alone; the month over its year, "Jun" in `text-ui-sm`, `--text`, over "2027"
+  in `text-ui-xs`, `--text-muted`; or, with neither, a `calendar-plus` in
+  `--gold-ink` that is the same link, or a `calendar-off` in `--text-muted` for
+  anyone else. Four digits fit at `text-ui-sm`; five take `text-ui-xs`. The
+  rest is in its tooltip: the event's name and day, the bar and its count. A
+  tile that is no link still takes a tab stop, so keyboard focus opens the
+  tooltip as the pointer does: it is an image named with the whole card, and
+  pressing it opens and closes the tooltip. A press on the link follows it. A
+  screen reader hears the whole card either way. With only the replies known
+  there is no tile: the Guests row already carries them.
 - **The phone has none.** Its bar holds five tabs and its menu one screen of
   tiles; the Overview is one tap away.
 
 `ModuleSidebar.card.browser.test.tsx` checks the ink, the fit on the narrow
 rail, the tile, the held room, the glide, the mark on its row at 1280×800 and
-1280×600, the focus ring, the collapsed tile's tooltip from the keyboard, and
-its absence at 390px, and shoots each state in both themes; `ModuleSidebar.dom.test.tsx` the words and names;
-`ModuleShell.dom.test.tsx` the reads and what each failure shows.
+1280×600, the focus ring, both tooltips by pointer, keyboard and tap, the
+tooltip's place beside the card and under the tabs at 1280×800, 1280×600 and
+1440×900, a pointer moved onto it and resting there, and its
+absence at 390px, and shoots each state in both themes;
+`ModuleSidebar.dom.test.tsx` the words and names; `ModuleShell.dom.test.tsx`
+the reads and what each failure shows.
 
 ### The rail's right edge: a plan, or a count
 
@@ -1721,8 +1783,8 @@ Each choice, and what it was weighed against:
   controls in — the control that changes the list, then the list. The cost is
   one Tab stop before Overview on every keyboard pass through the rail; a
   keyboard user who never collapses it pays that stop and nothing more. The
-  wedding card adds a second before Overview where it has one: an owner's "Set
-  a date" link, or, collapsed, its tile.
+  wedding card adds a second before Overview where it has one: an event's count,
+  an owner's "Set a month" link, or, collapsed, its tile.
 - **Its name changes with the state, and it keeps `aria-expanded`.** "Collapse
   sidebar" and "Expand sidebar" are also the words its tooltip shows, so voice
   control can say what it sees; `aria-expanded` is there because a screen
@@ -1737,7 +1799,8 @@ Each choice, and what it was weighed against:
   `shadow-md`, and `z-50`, which keeps it over the top bar in a browser with no
   top layer. It opens after 300ms of hover, so a pointer crossing the rail
   opens nothing, and at once on keyboard focus, Escape's return to a locked
-  row included; never on touch. It is for the eye only:
+  row included; never on touch, the wedding card's apart (§The rail's wedding
+  card). It is for the eye only:
   `aria-hidden`, and nothing points at it. A collapsed row's name is still its
   label and its description still its hint — a hidden copy it points at, where
   the expanded row uses `title` — so a screen reader hears the same in both
@@ -2792,6 +2855,34 @@ end-to-end flow shoots the `warn` banner, for each reason, at 390 and 1280px in
 both ramps and the `danger` one at 1280px, and clears the banner by saving a
 fix.
 
+### A month: `MonthField`
+
+A month and a year for a day nobody has to know yet (`MonthField.tsx`): the
+wedding's month in Settings › Profile.
+
+- **A `Fieldset` with the visible label as its legend**, holding two `Select`s at
+  `size="form"`, 34px, on one line at every width, 3 to 2 with an 8px gap. No
+  `<input type="month">`: Firefox and Safari on a computer draw it as a plain
+  text box.
+- **The selects show no labels of their own.** A screen reader hears "Month" and
+  "Year" inside the group the legend names, and the hint as the month's
+  description.
+- **"Not decided" is an answer, not a placeholder.** It is the month's first
+  option, in full ink, and is never an error.
+- **No half answer.** With no month the year is disabled and shows "Year". A
+  month chosen then takes the year it next comes round in, or the year last
+  shown. "Not decided" empties the year.
+- **The years** run from this one to ten ahead. A stored year outside them is on
+  offer in its place.
+- **Read-only it is one `readOnly` `Input`**, "June 2027" or "Not decided", with
+  no hint.
+- **The hint** is `text-ui-sm`, `--text-muted`, under the pair.
+- **Nothing moves** when a month is chosen or cleared.
+
+`MonthField.dom.test.tsx` holds the answers and the names;
+`SettingsPanel.month.browser.test.tsx` the line and the heights at 390px and
+1280px, the keyboard, and the read-only and saving states, with pictures.
+
 ### An optional field, and an empty list
 
 **An optional field says so in lower case.** A field's label is spaced small
@@ -3701,8 +3792,8 @@ and on keyboard focus (`ActionTip.tsx`). The tooltip is for the eye only, and
 there is one for the whole page: each control carries its words as `data-tip`,
 and the shell's `TipLayer` draws a single panel beside whichever one the
 pointer rests on (after 300ms, at once within 300ms of the last) or the
-keyboard reaches (at once). It stays open while the pointer moves onto the
-panel and rests there. A touch, a press, Escape, activating the control or
+keyboard reaches (at once). A word longer than the panel breaks inside it. It
+stays open while the pointer moves onto the panel and rests there. A touch, a press, Escape, activating the control or
 its leaving the page closes it. A list of 300 households, four icons each,
 mounts no tooltip machinery until someone hovers.
 

@@ -8,7 +8,13 @@ import { createApp } from "../../src/app";
 import { createDb, seedDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { CHECKLIST_TEMPLATES } from "../../src/lib/checklist-templates";
-import { appRequest, failStatements, setTier } from "../test-helpers";
+import {
+  appRequest,
+  beforeStatement,
+  failStatements,
+  recordStatements,
+  setTier,
+} from "../test-helpers";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
@@ -132,6 +138,7 @@ describe("GET /api/organiser/weddings/:weddingId/settings", () => {
       id: BOOTSTRAP_WEDDING_ID,
       slug: "cire-wedding",
       displayName: "Cire Wedding",
+      weddingMonth: null,
       weddingDate: null,
       guestCountEstimate: null,
       currency: "AUD",
@@ -179,11 +186,23 @@ describe("PUT /api/organiser/weddings/:weddingId/settings", () => {
 
   it("refuses a co-host CLEARING an owner-only field", async () => {
     const { app, db } = buildApp();
-    await req(app, "PUT", SETTINGS_PATH, OWNER, { weddingDate: "2027-03-20" });
-    const res = await req(app, "PUT", SETTINGS_PATH, CO_HOST, { weddingDate: null });
+    await req(app, "PUT", SETTINGS_PATH, OWNER, { weddingMonth: "2027-03" });
+    const res = await req(app, "PUT", SETTINGS_PATH, CO_HOST, { weddingMonth: null });
     expect(res.status).toBe(403);
-    expect(((await res.json()) as { fields: string[] }).fields).toEqual(["weddingDate"]);
-    expect(getWedding(db).weddingDate).toBe("2027-03-20");
+    expect(((await res.json()) as { fields: string[] }).fields).toEqual(["weddingMonth"]);
+    expect(getWedding(db).weddingMonth).toBe("2027-03");
+  });
+
+  it.each([
+    ["weddingMonth", "2027-04"],
+    ["weddingDate", "2027-04-20"],
+  ])("refuses a co-host writing %s", async (field, value) => {
+    const { app, db } = buildApp();
+    await req(app, "PUT", SETTINGS_PATH, OWNER, { weddingMonth: "2027-03" });
+    const res = await req(app, "PUT", SETTINGS_PATH, CO_HOST, { [field]: value });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "owner_only_fields", fields: [field] });
+    expect(getWedding(db).weddingMonth).toBe("2027-03");
   });
 
   it("lets an EDITOR co-host set the RSVP deadline", async () => {
@@ -196,6 +215,31 @@ describe("PUT /api/organiser/weddings/:weddingId/settings", () => {
     const row = getWedding(db);
     expect(row.rsvpDeadline).toBe("2027-02-20");
     expect(row.rsvpDeadlineTimezone).toBe("Australia/Sydney");
+  });
+
+  it("answers the month another owner saves while a deadline is on its way in", async () => {
+    const { app, db } = buildApp();
+    db.update(weddings)
+      .set({ weddingMonth: "2027-06" })
+      .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
+      .run();
+    beforeStatement(db, /^update "weddings"/, () => {
+      db.update(weddings)
+        .set({ weddingMonth: "2027-09", displayName: "Renamed meanwhile" })
+        .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
+        .run();
+    });
+    const res = await req(app, "PUT", SETTINGS_PATH, CO_HOST, { rsvpDeadline: "2027-02-20" });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      wedding: {
+        displayName: "Renamed meanwhile",
+        weddingMonth: "2027-09",
+        weddingDate: "2027-09-01",
+        rsvpDeadline: "2027-02-20",
+      },
+    });
+    expect(getWedding(db)).toMatchObject({ weddingMonth: "2027-09", rsvpDeadline: "2027-02-20" });
   });
 
   it("lets an EDITOR co-host clear the deadline (zone goes with it)", async () => {
@@ -263,6 +307,23 @@ describe("PUT /api/organiser/weddings/:weddingId/settings", () => {
       });
       expect(res.status).toBe(200);
       expect(getWedding(db).rsvpDeadline).toBe(today);
+    });
+
+    it("400s a new zone alone when the day there is already over", async () => {
+      const { app, db } = buildApp();
+      const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Pacific/Pago_Pago" }).format(
+        new Date(),
+      );
+      db.update(weddings)
+        .set({ rsvpDeadline: today, rsvpDeadlineTimezone: "Pacific/Pago_Pago" })
+        .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
+        .run();
+      const res = await req(app, "PUT", SETTINGS_PATH, OWNER, {
+        rsvpDeadlineTimezone: "Pacific/Kiritimati",
+      });
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { error: string }).error).toBe("rsvp_deadline_in_past");
+      expect(getWedding(db).rsvpDeadlineTimezone).toBe("Pacific/Pago_Pago");
     });
 
     it("leaves an already-past deadline alone when the patch doesn't name it", async () => {
@@ -344,40 +405,68 @@ describe("PUT /api/organiser/weddings/:weddingId/settings", () => {
     const { app, db } = buildApp();
     const res = await req(app, "PUT", SETTINGS_PATH, OWNER, {
       displayName: "  Aisha & Ben  ",
-      weddingDate: "2027-03-20",
+      weddingMonth: "2027-03",
       guestCountEstimate: 120,
       currency: "AUD",
       budgetTotalMinor: 4_500_000,
     });
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { wedding: { displayName: string; weddingDate: string } };
+    const body = (await res.json()) as { wedding: { displayName: string; weddingMonth: string } };
     expect(body.wedding.displayName).toBe("Aisha & Ben");
-    expect(body.wedding.weddingDate).toBe("2027-03-20");
+    expect(body.wedding.weddingMonth).toBe("2027-03");
 
     const row = getWedding(db);
-    expect(row.weddingDate).toBe("2027-03-20");
+    expect(row.weddingMonth).toBe("2027-03");
     expect(row.guestCountEstimate).toBe(120);
     expect(row.budgetTotalMinor).toBe(4_500_000);
   });
 
   it("patches only the provided fields", async () => {
     const { app, db } = buildApp();
-    await req(app, "PUT", SETTINGS_PATH, OWNER, { weddingDate: "2027-03-20" });
+    await req(app, "PUT", SETTINGS_PATH, OWNER, { weddingMonth: "2027-03" });
     const res = await req(app, "PUT", SETTINGS_PATH, OWNER, { guestCountEstimate: 80 });
     expect(res.status).toBe(200);
     const row = getWedding(db);
-    expect(row.weddingDate).toBe("2027-03-20");
+    expect(row.weddingMonth).toBe("2027-03");
     expect(row.guestCountEstimate).toBe(80);
     expect(row.displayName).toBe("Cire Wedding");
   });
 
   it("clears a nullable field with an explicit null", async () => {
     const { app, db } = buildApp();
-    await req(app, "PUT", SETTINGS_PATH, OWNER, { weddingDate: "2027-03-20" });
-    const res = await req(app, "PUT", SETTINGS_PATH, OWNER, { weddingDate: null });
+    await req(app, "PUT", SETTINGS_PATH, OWNER, { weddingMonth: "2027-03" });
+    const res = await req(app, "PUT", SETTINGS_PATH, OWNER, { weddingMonth: null });
     expect(res.status).toBe(200);
-    expect(getWedding(db).weddingDate).toBeNull();
+    expect(getWedding(db).weddingMonth).toBeNull();
   });
+
+  it.each([
+    ["the date alone", { weddingDate: "2027-09-14" }, "2027-09"],
+    ["the date alone, cleared", { weddingDate: null }, null],
+    ["both, disagreeing", { weddingDate: "2027-09-14", weddingMonth: "2027-10" }, "2027-10"],
+    ["both, with no month", { weddingDate: "2027-09-14", weddingMonth: null }, null],
+    ["both, with no date", { weddingDate: null, weddingMonth: "2027-10" }, "2027-10"],
+    ["neither", { displayName: "Renamed" }, "2027-03"],
+  ])(
+    "answers the month and its 1st as the date, for a save sending %s",
+    async (_sent, body, month) => {
+      const { app, db } = buildApp();
+      await req(app, "PUT", SETTINGS_PATH, OWNER, { weddingMonth: "2027-03" });
+      const saved = await req(app, "PUT", SETTINGS_PATH, OWNER, body);
+      expect(saved.status).toBe(200);
+      const read = await req(app, "GET", SETTINGS_PATH, OWNER);
+      for (const res of [saved, read]) {
+        const { wedding } = (await res.json()) as {
+          wedding: { weddingMonth: string | null; weddingDate: string | null };
+        };
+        expect([wedding.weddingMonth, wedding.weddingDate]).toEqual([
+          month,
+          month === null ? null : `${month}-01`,
+        ]);
+      }
+      expect(getWedding(db).weddingMonth).toBe(month);
+    },
+  );
 
   it("never writes the slug — a slug in the body is ignored", async () => {
     const { app, db } = buildApp();
@@ -391,7 +480,7 @@ describe("PUT /api/organiser/weddings/:weddingId/settings", () => {
     expect(row.displayName).toBe("Renamed");
   });
 
-  it("400s malformed JSON, bad shapes, and impossible dates", async () => {
+  it("400s malformed JSON, bad shapes, and impossible months and dates", async () => {
     const { app } = buildApp();
     const rawRes = await appRequest(app, SETTINGS_PATH, {
       method: "PUT",
@@ -404,6 +493,11 @@ describe("PUT /api/organiser/weddings/:weddingId/settings", () => {
     expect(rawRes.status).toBe(400);
 
     for (const bad of [
+      { weddingMonth: "2027-13" },
+      { weddingMonth: "2027-00" },
+      { weddingMonth: "2027-6" },
+      { weddingMonth: "2027-06-01" },
+      { weddingMonth: "12027-06" },
       { weddingDate: "20-03-2027" },
       { weddingDate: "2027-02-31" },
       { currency: "dollars" },
@@ -579,11 +673,12 @@ function getWedding(db: TestDb) {
   return row;
 }
 
-describe("a date move tells open checklists", () => {
+describe("a month move tells open checklists", () => {
   type Published = { name: string; kind: unknown };
 
   function buildWithHub() {
     const { db } = buildApp();
+    db.delete(events).where(eq(events.weddingId, BOOTSTRAP_WEDDING_ID)).run();
     setTier(db, BOOTSTRAP_WEDDING_ID, "gold");
     const publishes: Published[] = [];
     const hub: HubNamespace = {
@@ -616,36 +711,77 @@ describe("a date move tells open checklists", () => {
 
   it("publishes tasks-changed when the save re-dates a seeded task, and only then", async () => {
     const { app, publishes } = buildWithHub();
-    expect((await save(app, { weddingDate: "2099-06-20" })).status).toBe(200);
+    expect((await save(app, { weddingMonth: "2099-06" })).status).toBe(200);
     expect(publishes).toStrictEqual([]);
 
     await seedStarterTask(app);
     publishes.length = 0;
 
-    expect((await save(app, { weddingDate: "2099-07-20" })).status).toBe(200);
+    expect((await save(app, { weddingMonth: "2099-07" })).status).toBe(200);
     expect(publishes).toStrictEqual([redated]);
-    expect((await save(app, { weddingDate: "2099-07-20" })).status).toBe(200);
+    expect((await save(app, { weddingMonth: "2099-07" })).status).toBe(200);
     expect((await save(app, { displayName: "Renamed" })).status).toBe(200);
     expect(publishes).toStrictEqual([redated]);
   });
 
-  it("publishes nothing for a save carrying a date that is refused", async () => {
-    const { app, db, publishes } = buildWithHub();
+  it("writes the checklist only for a save that carries the month", async () => {
+    const { app, db } = buildWithHub();
     await seedStarterTask(app);
-    expect((await save(app, { weddingDate: "2099-07-20" })).status).toBe(200);
+    const recorded = recordStatements(db);
+    const taskWrites = async (as: string, body: unknown) => {
+      recorded.length = 0;
+      expect((await req(app, "PUT", SETTINGS_PATH, as, body)).status).toBe(200);
+      return recorded.filter((r) => r.sql.startsWith('update "tasks"')).length;
+    };
+    expect(await taskWrites(OWNER, { displayName: "Renamed" })).toBe(0);
+    expect(await taskWrites(CO_HOST, { rsvpDeadline: "2099-02-20" })).toBe(0);
+    expect(await taskWrites(OWNER, { weddingMonth: "2099-07" })).toBe(1);
+  });
+
+  it("publishes tasks-changed when the month moves the tasks to another event, and only then", async () => {
+    const { app, db, publishes } = buildWithHub();
+    for (const [i, day] of ["2099-05-15", "2099-06-19"].entries()) {
+      db.insert(events)
+        .values({
+          id: `evt_${i}`,
+          weddingId: BOOTSTRAP_WEDDING_ID,
+          slug: `event-${i}`,
+          name: `Event ${i}`,
+          description: "",
+          startAt: `${day}T15:00:00+10:00`,
+          endAt: `${day}T22:00:00+10:00`,
+          timezone: "Australia/Sydney",
+          sortOrder: i,
+        })
+        .run();
+    }
+    expect((await save(app, { weddingMonth: "2099-05" })).status).toBe(200);
+    await seedStarterTask(app);
     publishes.length = 0;
 
-    const editor = await req(app, "PUT", SETTINGS_PATH, CO_HOST, { weddingDate: "2099-08-20" });
+    expect((await save(app, { weddingMonth: "2099-04" })).status).toBe(200);
+    expect(publishes).toStrictEqual([]);
+    expect((await save(app, { weddingMonth: "2099-06" })).status).toBe(200);
+    expect(publishes).toStrictEqual([redated]);
+  });
+
+  it("publishes nothing for a save carrying a month that is refused", async () => {
+    const { app, db, publishes } = buildWithHub();
+    await seedStarterTask(app);
+    expect((await save(app, { weddingMonth: "2099-07" })).status).toBe(200);
+    publishes.length = 0;
+
+    const editor = await req(app, "PUT", SETTINGS_PATH, CO_HOST, { weddingMonth: "2099-08" });
     expect(editor.status).toBe(403);
     expect(((await editor.json()) as { error: string }).error).toBe("owner_only_fields");
-    expect((await save(app, { weddingDate: "not a date" })).status).toBe(400);
+    expect((await save(app, { weddingMonth: "not a month" })).status).toBe(400);
     const failure = failStatements(db, (text) => text.startsWith('update "weddings"'));
-    expect((await save(app, { weddingDate: "2099-09-20" })).status).toBe(500);
+    expect((await save(app, { weddingMonth: "2099-09" })).status).toBe(500);
     expect(failure.failed()).toBeGreaterThan(0);
     failure.restore();
     expect(publishes).toStrictEqual([]);
 
-    expect((await save(app, { weddingDate: "2099-10-20" })).status).toBe(200);
+    expect((await save(app, { weddingMonth: "2099-10" })).status).toBe(200);
     expect(publishes).toStrictEqual([redated]);
   });
 });

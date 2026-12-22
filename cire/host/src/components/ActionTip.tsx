@@ -5,7 +5,7 @@ import { Popover, PopoverContent } from "@ui-sdk/solid/popover";
 import { createSignal, createUniqueId, onSettled, Show, omit } from "solid-js";
 
 const PANEL =
-  "bg-surface-raised text-text border-border tip-pop z-50 max-w-xs rounded-md border px-2 py-1 text-ui-xs leading-ui-snug shadow-md";
+  "bg-surface-raised text-text border-border tip-pop z-50 max-w-xs wrap-anywhere rounded-md border px-2 py-1 text-ui-xs leading-ui-snug shadow-md";
 
 type Tip = { el: HTMLElement; text: string; delayed: boolean };
 

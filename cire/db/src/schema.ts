@@ -22,6 +22,7 @@ export const weddings = sqliteTable(
     codeStyle: text("code_style", { enum: ["simple", "secure"] })
       .notNull()
       .default("secure"),
+    // DEFER: weddingDate and the two triggers that keep it in step with weddingMonth stay until englishstreetventures/osn#2979 lands.
     weddingDate: text("wedding_date"),
     guestCountEstimate: integer("guest_count_estimate"),
     currency: text("currency").notNull().default("AUD"),
@@ -41,12 +42,23 @@ export const weddings = sqliteTable(
     updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
     deletedAt: integer("deleted_at", { mode: "timestamp" }),
     deletedByOsnProfileId: text("deleted_by_osn_profile_id"),
+    weddingMonth: text("wedding_month"),
+    onboardingStep: text("onboarding_step", { enum: ["partner", "month", "size", "plan"] }),
+    onboardingCompletedAt: integer("onboarding_completed_at", { mode: "timestamp" }),
   },
   (t) => [
     index("weddings_created_at_idx").on(t.createdAt),
     index("weddings_deleted_at_idx")
       .on(t.deletedAt)
       .where(sql`deleted_at IS NOT NULL`),
+    check(
+      "weddings_wedding_month_ck",
+      sql`wedding_month IS NULL OR wedding_month GLOB '[0-9][0-9][0-9][0-9]-0[1-9]' OR wedding_month GLOB '[0-9][0-9][0-9][0-9]-1[0-2]'`,
+    ),
+    check(
+      "weddings_onboarding_completed_ck",
+      sql`onboarding_completed_at IS NULL OR onboarding_step IS NOT NULL`,
+    ),
   ],
 );
 

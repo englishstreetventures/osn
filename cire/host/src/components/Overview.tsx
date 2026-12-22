@@ -3,8 +3,18 @@ import Eyebrow from "@cire/ui/eyebrow";
 import SkeletonOutline from "@cire/ui/skeleton-outline";
 import { useAuth } from "@shared/rp-auth/solid";
 import { Meter } from "@shared/ui/ui/meter";
+import { Notice } from "@shared/ui/ui/notice";
 import { Stat } from "@shared/ui/ui/stat";
-import { createEffect, createMemo, createSignal, For, Show, untrack } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  Show,
+  Switch,
+  untrack,
+} from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import {
@@ -16,12 +26,8 @@ import {
 } from "../lib/budget-store";
 import type { Module } from "../lib/dashboard-route";
 import { createDayClock } from "../lib/day-clock";
-import {
-  ensureEventsLoaded,
-  type EventRow,
-  eventsAccessor,
-  hasCachedEvents,
-} from "../lib/events-store";
+import { countdownWords } from "../lib/event-day";
+import { ensureEvents, type EventRow, eventsAccessor, hasCachedEvents } from "../lib/events-store";
 import {
   ensureGuestsLoaded,
   guestsAccessor,
@@ -52,15 +58,12 @@ import {
 } from "../lib/tasks-store";
 import type { Tier } from "../lib/tiers";
 import { ensureVendors, vendorCount } from "../lib/vendors-store";
-import { countdownWords, daysUntil, formatWeddingDate } from "../lib/wedding-date";
+import { formatMonth, weddingCountdown, type WeddingCountdown } from "../lib/wedding-month";
 import GettingStarted from "./GettingStarted";
 import ModuleIcon from "./ModuleIcon";
 import RsvpChangesCard from "./RsvpChangesCard";
 
-type WeddingProfile = Pick<
-  WeddingSettings,
-  "weddingDate" | "guestCountEstimate" | "currency" | "budgetTotalMinor"
->;
+type WeddingProfile = Pick<WeddingSettings, "guestCountEstimate" | "currency" | "budgetTotalMinor">;
 
 interface RsvpEventBreakdown {
   id: string;
@@ -114,7 +117,12 @@ const SAMPLE_AGENDA: readonly AgendaItem[] = [
   sampleAgendaItem("task", "2027-02-19", "Choose the menu"),
 ];
 
-const SAMPLE_COUNTDOWN = { date: "2027-03-20", days: 135 } as const;
+const SAMPLE_COUNTDOWN = {
+  kind: "event",
+  days: 135,
+  name: "Ceremony",
+  date: "2027-03-20",
+} as const satisfies WeddingCountdown;
 
 const SAMPLE_RSVPS: Pick<OverviewData, "rsvps" | "rsvpEvents"> = {
   rsvps: {
@@ -145,6 +153,8 @@ export default function Overview(props: {
    *  locked module back to Overview, so a card linking to one would be a click
    *  that visibly does nothing. */
   tier: Tier;
+  /** An owner, the one seat that can save the wedding's month. */
+  canManage: boolean;
   /** The day clock the shell already runs, so one midnight timer serves the
    *  rail and the Overview; the Overview starts its own when rendered alone. */
   today?: () => number;
@@ -201,7 +211,7 @@ export default function Overview(props: {
       }),
       ensureSettings(props.weddingId, authFetch),
       ensureReplies(props.weddingId, authFetch),
-      ensureEventsLoaded(props.weddingId, () => read<EventRow[]>("/events")),
+      ensureEvents(props.weddingId, authFetch),
       ensureGuestsLoaded(props.weddingId, () => read<OrganiserGuestRow[]>("/guests")),
       checklistLocked() ? Promise.resolve() : ensureTasks(props.weddingId, authFetch),
       budgetLocked()
@@ -263,17 +273,14 @@ export default function Overview(props: {
 
   const isFresh = createMemo(() => eventCount() === 0 && householdCount() === 0);
 
-  const weddingDate = createMemo(() => data()?.profile?.weddingDate ?? null);
-
   const budgetCurrency = () =>
     peekCachedBudget(props.weddingId)?.currency ?? data()?.profile?.currency ?? "AUD";
 
   const nowMs = props.today ?? createDayClock();
 
-  const countdown = createMemo(() => {
-    const iso = weddingDate();
-    return iso ? daysUntil(iso, nowMs()) : null;
-  });
+  const countdown = createMemo(() =>
+    weddingCountdown({ settings: settings(), events: eventRows(), now: nowMs() }),
+  );
 
   const agenda = createMemo(() =>
     buildAgenda({
@@ -307,7 +314,7 @@ export default function Overview(props: {
         <ul class="grid gap-x-8 @3xl/agenda:grid-cols-2">
           <For each={items()}>
             {(item) => (
-              <li class="border-border/40 border-t">
+              <li class="border-border/40 min-w-0 border-t">
                 <button
                   type="button"
                   data-skeleton="text"
@@ -318,7 +325,9 @@ export default function Overview(props: {
                     {fmtAgendaDate(item.date)}
                   </span>
                   <ModuleIcon icon={moduleDef(AGENDA_MODULE[item.kind]).icon} />
-                  <span class="text-text text-ui-base grow truncate">{item.label}</span>
+                  <span dir="auto" class="text-text text-ui-base grow truncate text-left">
+                    {item.label}
+                  </span>
                   <Show when={item.overdue}>
                     <span class="font-body text-error text-ui-xs tracking-ui-wider shrink-0 uppercase">
                       overdue
@@ -338,49 +347,66 @@ export default function Overview(props: {
     </Card>
   );
 
-  const countdownBlock = (date: () => string | null, daysLeft: () => number | null) => (
-    <div class="flex flex-col gap-3">
-      <Eyebrow>Countdown</Eyebrow>
-      <Show
-        when={date()}
-        fallback={
-          <>
-            <p class="font-body text-text text-ui-xl leading-ui-tight font-light">No date yet</p>
-            <CardCtaButton onClick={() => props.onNavigate("settings", "wedding")}>
-              Set your wedding date
-            </CardCtaButton>
-          </>
-        }
-      >
-        {(iso) => (
-          <>
-            <Show
-              when={daysLeft() !== null}
-              fallback={
-                <p class="font-body text-text text-ui-xl leading-ui-tight font-light">
-                  {formatWeddingDate(iso())}
-                </p>
-              }
-            >
-              {(() => {
-                const days = daysLeft()!;
-                if (days === 0 || days === 1) {
-                  return (
+  const countdownBlock = (counted: () => WeddingCountdown | null) => {
+    const event = () => {
+      const now = counted();
+      return now?.kind === "event" ? { ...now, ...countdownWords(now.days) } : undefined;
+    };
+    const month = () => {
+      const now = counted();
+      return now?.kind === "month" ? now.month : undefined;
+    };
+    return (
+      <div class="flex flex-col gap-3">
+        <Eyebrow>{event() ? "Countdown" : "Wedding month"}</Eyebrow>
+        <Switch
+          fallback={
+            <Notice tone="danger" size="sm">
+              Couldn't load your wedding month. Refresh to try again.
+            </Notice>
+          }
+        >
+          <Match when={event()}>
+            {(next) => (
+              <>
+                <Show
+                  when={next().days > 1}
+                  fallback={
                     <p class="font-body text-gold-ink text-ui-2xl leading-ui-none font-light">
-                      {days === 0 ? "Today!" : "Tomorrow!"}
+                      {next().days === 0 ? "Today!" : "Tomorrow!"}
                     </p>
-                  );
-                }
-                const { figure, unit } = countdownWords(days);
-                return <Stat size="lg" value={figure} label={unit} />;
-              })()}
+                  }
+                >
+                  <Stat size="lg" value={next().figure} label={next().unit} />
+                </Show>
+                <p
+                  dir="auto"
+                  class="font-body text-text-muted text-ui-sm leading-ui-snug text-left wrap-anywhere"
+                >
+                  {next().name}
+                </p>
+              </>
+            )}
+          </Match>
+          <Match when={month()}>
+            {(chosen) => (
+              <p class="font-body text-text text-ui-xl leading-ui-tight font-light">
+                {formatMonth(chosen())}
+              </p>
+            )}
+          </Match>
+          <Match when={counted()?.kind === "none"}>
+            <p class="font-body text-text text-ui-xl leading-ui-tight font-light">No month yet</p>
+            <Show when={props.canManage}>
+              <CardCtaButton onClick={() => props.onNavigate("settings", "wedding")}>
+                Set your wedding month
+              </CardCtaButton>
             </Show>
-            <p class="font-body text-text-muted text-ui-sm">{formatWeddingDate(iso())}</p>
-          </>
-        )}
-      </Show>
-    </div>
-  );
+          </Match>
+        </Switch>
+      </div>
+    );
+  };
 
   const repliesBlock = (summary: () => Pick<OverviewData, "rsvps" | "rsvpEvents"> | undefined) => (
     <div class="@container/replies flex flex-col gap-3">
@@ -432,13 +458,12 @@ export default function Overview(props: {
   );
 
   const briefing = (
-    date: () => string | null,
-    daysLeft: () => number | null,
+    counted: () => WeddingCountdown | null,
     summary: () => Pick<OverviewData, "rsvps" | "rsvpEvents"> | undefined,
   ) => (
     <Card tone="accent" padding="lg">
       <div class="grid gap-6 @3xl/panel:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] @3xl/panel:gap-0">
-        <div class="@3xl/panel:pr-8">{countdownBlock(date, daysLeft)}</div>
+        <div class="@3xl/panel:pr-8">{countdownBlock(counted)}</div>
         <div class="border-border border-t pt-6 @3xl/panel:border-t-0 @3xl/panel:border-l @3xl/panel:pt-0 @3xl/panel:pl-8">
           {repliesBlock(summary)}
         </div>
@@ -457,7 +482,9 @@ export default function Overview(props: {
           <For each={summary()!.rsvpEvents.slice(0, 5)}>
             {(e) => (
               <li class="border-border/40 flex items-baseline justify-between gap-3 border-t py-1.5 first:border-t-0 first:pt-0">
-                <span class="min-w-0 truncate">{e.name}</span>
+                <span dir="auto" class="min-w-0 truncate text-left">
+                  {e.name}
+                </span>
                 <span class="text-text font-ui-mono shrink-0 whitespace-nowrap tabular-nums">
                   {e.attending}
                 </span>
@@ -507,8 +534,7 @@ export default function Overview(props: {
         <SkeletonOutline>
           <div class="flex flex-col gap-4">
             {briefing(
-              () => SAMPLE_COUNTDOWN.date,
-              () => SAMPLE_COUNTDOWN.days,
+              () => SAMPLE_COUNTDOWN,
               () => SAMPLE_RSVPS,
             )}
             <div class={BODY}>
@@ -540,7 +566,7 @@ export default function Overview(props: {
 
         <Show when={!isFresh()}>
           <div class="flex flex-col gap-4">
-            {briefing(weddingDate, countdown, replySummary)}
+            {briefing(countdown, replySummary)}
 
             <div class={BODY}>
               {whatsNext(agenda)}

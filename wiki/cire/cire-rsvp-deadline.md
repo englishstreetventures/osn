@@ -8,7 +8,7 @@ related:
   - "[[cire-budget]]"
   - "[[cire-invite-designs]]"
   - "[[cire-rsvp-questions]]"
-last-reviewed: 2026-12-15
+last-reviewed: 2026-12-22
 ---
 # RSVP deadline
 
@@ -35,7 +35,7 @@ The zone is never picked by hand. The organiser portal stamps the organiser's ow
 
 ### Why on `weddings`, not `wedding_invite_customisations`
 
-The customisations table is documented as *strictly presentational*: every column there changes how the invite looks. This pair gates a **write**. Putting it on `weddings` keeps that table's contract honest and puts the deadline next to `wedding_date`, the other planning fact it belongs with.
+The customisations table is documented as *strictly presentational*: every column there changes how the invite looks. This pair gates a **write**. Putting it on `weddings` keeps that table's contract honest and puts the deadline next to `wedding_month`, the other planning fact it belongs with.
 
 ### The single source of the instant
 

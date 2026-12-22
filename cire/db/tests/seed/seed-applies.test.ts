@@ -27,6 +27,16 @@ function migrate(db: Database, files: readonly string[], dir: URL = MIGRATIONS):
   }
 }
 
+function withWeddingDate(seed: string): string {
+  const column = "  wedding_month, guest_count_estimate,";
+  const value = "  '2026-11', 560,";
+  expect(seed).toContain(column);
+  expect(seed).toContain(value);
+  return seed
+    .replace(column, "  wedding_date, guest_count_estimate,")
+    .replace(value, "  '2026-11-25', 560,");
+}
+
 function seededDatabase(): Database {
   const db = new Database(":memory:");
   db.exec("PRAGMA foreign_keys = ON");
@@ -86,7 +96,7 @@ describe("dev-seed.sql over a chart the seating-plans migration moved", () => {
     const cut = files.indexOf(PLANS_MIGRATION);
     expect(cut, `${PLANS_MIGRATION} is not in the long-lived chain`).toBeGreaterThan(0);
     migrate(db, files.slice(0, cut), LONG_LIVED);
-    db.exec(seedWithoutSeating());
+    db.exec(withWeddingDate(seedWithoutSeating()));
     const now = Math.floor(Date.now() / 1000);
     for (const t of chartTables) {
       db.query(
@@ -203,9 +213,11 @@ describe("dev-seed.sql's seating floor", () => {
     const title = lines.findIndex((line) => line.startsWith("-- Seating chart"));
     const next = lines.findIndex((line, i) => i > title + 1 && line.startsWith("-- ────"));
     db.exec(
-      [...lines.slice(0, title - 1), ...lines.slice(next)]
-        .join("\n")
-        .replace("invite_message, frame_id,", "invite_message, design_id,"),
+      withWeddingDate(
+        [...lines.slice(0, title - 1), ...lines.slice(next)]
+          .join("\n")
+          .replace("invite_message, frame_id,", "invite_message, design_id,"),
+      ),
     );
     const inUse = seatingPlans.find((plan) => plan.selected)!;
     const [first, second] = seatingTables.filter((t) => t.planId === inUse.id);
