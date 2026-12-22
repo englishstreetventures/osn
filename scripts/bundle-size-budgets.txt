@@ -214,9 +214,11 @@ cire/invites   worker  246000   # measured 245976
 # englishstreetventures/osn#2942, 2026-12-22). Its base, a368735ec, measured 596635 B. The growth is the branch's
 # and adds no dependency: Chip on locked rows and the count's character cross-fade, the shared tasks, vendors and
 # replies reads with their one fetcher and its error type, the replies refresh and its tab-visibility timer, the
-# day clock moved out of the Overview, and the counts themselves. The branch measured 598638 B on this machine.
-# The threshold is the measured total.
-cire/host      static  631283   # measured 631283
+# day clock moved out of the Overview, and the counts themselves. The branch measured 598638 B on this machine,
+# and 599782 B once rebased onto main at 383ea6999, which carries main's own growth since a368735ec. Rebased onto
+# main at 038daa5f5, after the two seating lines above, the branch measured 633218 B. The threshold is the measured
+# total.
+cire/host      static  633218   # measured 633218
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
