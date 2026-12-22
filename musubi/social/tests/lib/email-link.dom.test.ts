@@ -121,6 +121,23 @@ describe("email-link secret capture and reload survival", () => {
     expect(sessionStorage.getItem("osn.verify.link")).toBeNull();
   });
 
+  it("holds a secret in an open tab for 15 minutes, and no longer", () => {
+    vi.useFakeTimers({ toFake: ["Date", "Temporal"], now: 1_700_000_000_000 });
+    try {
+      const id = "signup_0123456789ab";
+      window.history.replaceState(null, "", `/verify/${id}#${"9".repeat(64)}`);
+      captureEmailLinkSecret();
+
+      vi.setSystemTime(Date.now() + 15 * 60_000);
+      expect(emailLinkSecret(id)).toBe("9".repeat(64));
+      vi.setSystemTime(Date.now() + 1);
+      expect(emailLinkSecret(id)).toBeNull();
+      expect(sessionStorage.getItem("osn.verify.link")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("does not clear a different request id's secret", () => {
     const idA = "signup_0123456789ab";
     const idB = "signup_fedcba987654";

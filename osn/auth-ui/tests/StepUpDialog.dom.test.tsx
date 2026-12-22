@@ -868,6 +868,7 @@ describe("StepUpDialog — the sheet", () => {
       stub.emailStatus.mockReturnValue(new Promise(() => {}));
       stub.emailResend.mockReturnValueOnce(resend.promise);
       await openEmailWait();
+      expect(sessionStorage.getItem("osn.step_up.pending")).not.toBeNull();
       vi.advanceTimersByTime(121_000);
       flushSync();
       fireEvent.click(await screen.findByRole("button", { name: "Resend link" }));
@@ -949,6 +950,7 @@ describe("StepUpDialog — the sheet", () => {
       await pressResend();
       expect(await screen.findByRole("button", { name: "Send a new link" })).toBeTruthy();
       expect(screen.queryByRole("alert")).toBeNull();
+      expect(sessionStorage.getItem("osn.step_up.pending")).toBeNull();
     });
 
     it("when sent, keeps the same request and polls it again two seconds on", async () => {
@@ -977,9 +979,12 @@ describe("StepUpDialog — the sheet", () => {
       .mockResolvedValueOnce({ status: "expired" })
       .mockReturnValue(new Promise(() => {}));
     await openEmailWait();
+    expect(sessionStorage.getItem("osn.step_up.pending")).not.toBeNull();
     window.dispatchEvent(new Event("focus"));
     flushSync();
-    fireEvent.click(await screen.findByRole("button", { name: "Send a new link" }));
+    const again = await screen.findByRole("button", { name: "Send a new link" });
+    expect(sessionStorage.getItem("osn.step_up.pending")).toBeNull();
+    fireEvent.click(again);
     expect(await screen.findByText("83")).toBeTruthy();
     window.dispatchEvent(new Event("focus"));
     flushSync();

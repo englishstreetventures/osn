@@ -434,6 +434,47 @@ describe("AuthProvider", () => {
   });
 });
 
+describe("an outage after a sign-out", () => {
+  afterEach(() => {
+    cleanup();
+    sessionStorage.clear();
+    clearAccountSelection();
+  });
+
+  it("stays signed out when the probe after logout cannot be answered", async () => {
+    let healthy = true;
+    const stub = routedFetch({
+      "/api/auth/session": () => (healthy ? json(SIGNED_IN) : json({ error: "down" }, 503)),
+      "/api/auth/signout": () => {
+        healthy = false;
+        return json({ ok: true });
+      },
+    });
+    let auth!: ReturnType<typeof useAuth>;
+    function Reader() {
+      auth = useAuth();
+      return (
+        <div>
+          <Probe />
+          <span data-testid="err">{auth.sessionError() ?? "none"}</span>
+        </div>
+      );
+    }
+    const { getByTestId } = render(() => (
+      <AuthProvider config={{ apiBase: API_BASE, fetch: stub.fetch }}>
+        <Reader />
+      </AuthProvider>
+    ));
+    await waitFor(() => expect(getByTestId("state").textContent).toBe("in"));
+
+    await auth.logout();
+
+    await waitFor(() => expect(getByTestId("err").textContent).toBe("server"));
+    expect(getByTestId("state").textContent).toBe("out");
+    expect(auth.session()).toBeNull();
+  });
+});
+
 describe("useAuth", () => {
   it("refuses to run outside a provider rather than returning a hollow session", () => {
     let refusal: unknown;

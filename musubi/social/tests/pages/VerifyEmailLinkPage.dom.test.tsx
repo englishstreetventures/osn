@@ -68,6 +68,30 @@ describe("VerifyEmailLinkPage secret lifecycle", () => {
     expect(sessionStorage.getItem("osn.verify.link")).toBeNull();
   });
 
+  it("keeps the secret when a confirm gets no answer, and Try again sends it with the number picked", async () => {
+    window.history.replaceState(null, "", `/verify/${REQUEST_ID}#${SECRET}`);
+    captureEmailLinkSecret();
+    emailLinkClientMock.candidates.mockResolvedValue({
+      status: "ready",
+      candidates: ["12", "47", "89"],
+    });
+    emailLinkClientMock.confirm
+      .mockRejectedValueOnce(new TypeError("network"))
+      .mockResolvedValueOnce("confirmed");
+    renderVerify();
+
+    fireEvent.click(await screen.findByRole("button", { name: "47" }));
+    await screen.findByRole("alert");
+    expect(emailLinkSecret(REQUEST_ID)).toBe(SECRET);
+    expect(sessionStorage.getItem("osn.verify.link")).not.toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByRole("heading", { name: "Confirmed" });
+    const sent = [REQUEST_ID, { linkSecret: SECRET, pick: "47" }];
+    expect(emailLinkClientMock.confirm.mock.calls).toEqual([sent, sent]);
+    expect(sessionStorage.getItem("osn.verify.link")).toBeNull();
+  });
+
   it("clears the secret immediately when candidates returns a terminal status or on unmount", async () => {
     window.history.replaceState(null, "", `/verify/${REQUEST_ID}#${SECRET}`);
     captureEmailLinkSecret();

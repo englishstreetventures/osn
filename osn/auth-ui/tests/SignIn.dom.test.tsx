@@ -209,7 +209,7 @@ describe("SignIn component", () => {
           requestId: "email_0123456789ab",
           claimSecret: "b".repeat(64),
           expiresAt: Math.floor(Date.now() / 1000) + 300,
-          phase: "wait",
+          phase: "check_email",
         }),
       );
     });
@@ -546,6 +546,34 @@ describe("SignIn component", () => {
       expect(hoisted.startAuthentication).toHaveBeenCalledWith({
         optionsJSON: { challenge: "ch-typed" },
       });
+    });
+
+    it("completes nothing for a passkey picked after the person went to recovery", async () => {
+      autofillReady();
+      let pick!: (value: unknown) => void;
+      hoisted.startAuthentication.mockReturnValue(new Promise((resolve) => (pick = resolve)));
+      mountPage();
+      await waitFor(() => expect(hoisted.startAuthentication).toHaveBeenCalledTimes(1));
+
+      fireEvent.click(screen.getByRole("button", { name: "Lost your passkey?" }));
+      await screen.findByRole("button", { name: /Use a recovery code/i });
+      pick({ id: "cred-disc", rawId: "raw-disc" });
+      for (let i = 0; i < 20; i += 1) await Promise.resolve();
+
+      expect(login.passkeyComplete).not.toHaveBeenCalled();
+      expect(hoisted.adoptSession).not.toHaveBeenCalled();
+    });
+
+    it("holds the way to recovery while osn-api checks a picked passkey", async () => {
+      autofillReady();
+      login.passkeyComplete.mockReturnValue(new Promise(() => {}));
+      mountPage();
+      await waitFor(() => expect(login.passkeyComplete).toHaveBeenCalledTimes(1));
+
+      const lost = screen.getByRole("button", { name: "Lost your passkey?" });
+      await waitFor(() => expect((lost as HTMLButtonElement).disabled).toBe(true));
+      fireEvent.click(lost);
+      expect(screen.queryByRole("button", { name: /Use a recovery code/i })).toBeNull();
     });
 
     it("asks for no autofill challenge once the person has pressed Continue", async () => {

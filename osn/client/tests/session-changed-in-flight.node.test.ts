@@ -38,6 +38,11 @@ const minted = (sub: string) =>
     scope: "openid profile",
   });
 const refused = () => json(401, { error: "invalid_grant" });
+const restricted = () => {
+  const enc = (o: object) => btoa(JSON.stringify(o)).replace(/=+$/, "");
+  const token = `${enc({ alg: "none" })}.${enc({ sub: A, aud: "osn-recovery" })}.sig`;
+  return json(200, { access_token: token, token_type: "Bearer", expires_in: 300 });
+};
 
 function gate() {
   let open!: () => void;
@@ -862,7 +867,7 @@ it.effect(
     const shared = createEphemeralStorage();
     return Effect.gen(function* () {
       const g = gate();
-      serve({
+      const net = serve({
         "/token": [after(g, refused), () => minted(A)],
         "/thing": [() => json(200, { ok: true })],
       });
@@ -884,6 +889,7 @@ it.effect(
 
       const recovered = yield* Effect.result(auth.authFetch(`${ISSUER}/thing`));
       expect(recovered._tag).toBe("Success");
+      expect(net.count("/token")).toBe(2);
       expect(changes).toEqual([]);
     }).pipe(Effect.provide(layer(shared)));
   },
@@ -974,16 +980,32 @@ it.effect(
     const shared = createEphemeralStorage();
     return Effect.gen(function* () {
       const g = gate();
-      const enc = (o: object) => btoa(JSON.stringify(o)).replace(/=+$/, "");
-      const restricted = `${enc({ alg: "none" })}.${enc({ sub: A, aud: "osn-recovery" })}.sig`;
-      const net = serve({
-        "/token": [
-          after(g, () =>
-            json(200, { access_token: restricted, token_type: "Bearer", expires_in: 300 }),
-          ),
-          () => minted(A),
-        ],
-      });
+      const net = serve({ "/token": [after(g, restricted), () => minted(A)] });
+      const auth = yield* OsnAuth;
+      const tab2 = yield* otherTab(shared);
+      yield* tab2.setSession(liveA());
+
+      const loading = yield* Effect.forkChild(auth.loadSession());
+      yield* g.reached;
+      yield* tab2.setSession(liveA());
+      const afterReauth = yield* stored();
+      g.open();
+
+      const loaded = yield* Fiber.join(loading);
+      expect(loaded && extractJwtSub(loaded.accessToken)).toBe(A);
+      expect(net.count("/token")).toBe(2);
+      expect(yield* stored()).toEqual(afterReauth);
+    }).pipe(Effect.provide(layer(shared)));
+  },
+);
+
+it.effect(
+  "T27d: a load answered with restricted tokens twice while another tab re-authenticated keeps nothing to renew",
+  () => {
+    const shared = createEphemeralStorage();
+    return Effect.gen(function* () {
+      const g = gate();
+      const net = serve({ "/token": [after(g, restricted), restricted] });
       const auth = yield* OsnAuth;
       const tab2 = yield* otherTab(shared);
       yield* tab2.setSession(liveA());
@@ -993,9 +1015,36 @@ it.effect(
       yield* tab2.setSession(liveA());
       g.open();
 
+      expect(yield* Fiber.join(loading)).toBeNull();
+      expect(net.count("/token")).toBe(2);
+      expect(yield* stored()).toBeNull();
+    }).pipe(Effect.provide(layer(shared)));
+  },
+);
+
+it.effect(
+  "T27e: a load granted while another tab re-authenticated asks once, and stores that tab's epoch",
+  () => {
+    const shared = createEphemeralStorage();
+    return Effect.gen(function* () {
+      const g = gate();
+      const net = serve({ "/token": [after(g, () => minted(A))] });
+      const auth = yield* OsnAuth;
+      const tab2 = yield* otherTab(shared);
+      yield* tab2.setSession(liveA());
+      const before = yield* stored();
+
+      const loading = yield* Effect.forkChild(auth.loadSession());
+      yield* g.reached;
+      yield* tab2.setSession(liveA());
+      const afterReauth = yield* stored();
+      g.open();
+
       const loaded = yield* Fiber.join(loading);
       expect(loaded && extractJwtSub(loaded.accessToken)).toBe(A);
-      expect(net.count("/token")).toBe(2);
+      expect(net.count("/token")).toBe(1);
+      expect(afterReauth?.sessionEpoch).not.toBe(before?.sessionEpoch);
+      expect(yield* stored()).toEqual(afterReauth);
     }).pipe(Effect.provide(layer(shared)));
   },
 );

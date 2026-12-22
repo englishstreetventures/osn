@@ -124,6 +124,50 @@ describe("ChangeEmailForm", () => {
     expect(account.changeEmailBegin).toHaveBeenCalledWith({ newEmail: "next@example.com" });
     expect(stepUp.emailBegin).toHaveBeenCalledWith({ purpose: "email_change" });
     await waitFor(() => expect(onChanged).toHaveBeenCalledWith("next@example.com"));
+    expect(sessionStorage.getItem("osn.email_change.pending")).toBeNull();
+  });
+
+  describe("a link that has expired", () => {
+    const WAIT_KEY = "osn.email_change.pending";
+
+    async function waitOnLink() {
+      account.changeEmailBegin.mockResolvedValue({
+        ...CHANGE_REQUEST,
+        expiresAt: Math.floor(Date.now() / 1000) + 600,
+      });
+      mount();
+      fireEvent.input(screen.getByLabelText("New email"), {
+        target: { value: "next@example.com" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: /Send a link/ }));
+      await screen.findByRole("heading", { name: "Check your email" });
+      expect(sessionStorage.getItem(WAIT_KEY)).not.toBeNull();
+    }
+
+    it("leaves nothing to come back to when a poll says so", async () => {
+      account.changeEmailStatus.mockResolvedValue({ status: "expired" });
+      await waitOnLink();
+      window.dispatchEvent(new Event("focus"));
+      flush();
+      expect(await screen.findByRole("button", { name: "Send a new link" })).toBeTruthy();
+      expect(sessionStorage.getItem(WAIT_KEY)).toBeNull();
+    });
+
+    it("leaves nothing to come back to when Resend says so", async () => {
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date", "Temporal"] });
+      try {
+        account.changeEmailStatus.mockReturnValue(new Promise(() => {}));
+        account.changeEmailResend.mockResolvedValue({ status: "expired" });
+        await waitOnLink();
+        vi.advanceTimersByTime(121_000);
+        flush();
+        fireEvent.click(await screen.findByRole("button", { name: "Resend link" }));
+        expect(await screen.findByRole("button", { name: "Send a new link" })).toBeTruthy();
+        expect(sessionStorage.getItem(WAIT_KEY)).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
   it.each([

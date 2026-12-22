@@ -1395,6 +1395,31 @@ describe("Register component", () => {
       expect(stub.passkeyRegisterComplete).toHaveBeenCalled();
     });
 
+    it("begins the new account with nothing left of another's emailed-link waits", async () => {
+      const waits = ["osn.step_up.pending", "osn.email_change.pending"];
+      await reachPasskey();
+      for (const key of waits) {
+        sessionStorage.setItem(
+          key,
+          JSON.stringify({
+            purpose: "account_delete",
+            email: "next@example.com",
+            phase: "check_email",
+            requestId: "stepup_0123456789ab",
+            claimSecret: "a".repeat(64),
+            expiresAt: Math.floor(Date.now() / 1000) + 300,
+          }),
+        );
+      }
+      stub.passkeyRegisterBegin.mockResolvedValue({ challenge: "ch" });
+      hoisted.startRegistration.mockResolvedValue({ id: "cred", rawId: "raw" });
+      stub.passkeyRegisterComplete.mockResolvedValue({ passkeyId: "pk_1" });
+      fireEvent.click(screen.getByRole("button", { name: /^Add a passkey$/ }));
+
+      await screen.findByText(/You.re all set/);
+      expect(waits.filter((key) => sessionStorage.getItem(key) !== null)).toEqual([]);
+    });
+
     it("does not fire onSuccess and surfaces an error when enrollment fails", async () => {
       const onSuccess = vi.fn();
       await reachPasskey({ onSuccess });
