@@ -1,6 +1,12 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 
-import { BOOTSTRAP_WEDDING_ID, directoryVendors, vendorEnquiries, vendors } from "@cire/db";
+import {
+  BOOTSTRAP_WEDDING_ID,
+  directoryVendors,
+  vendorEnquiries,
+  vendors,
+  weddings,
+} from "@cire/db";
 import { makeLogEmailLive } from "@shared/email";
 import { createRateLimiter } from "@shared/rate-limit";
 import { eq } from "drizzle-orm";
@@ -308,6 +314,30 @@ describe("GET /api/vendor/enquiries", () => {
     expect(item.weddingName.length).toBeGreaterThan(0);
   });
 
+  it("gives each enquiry its own wedding's currency", async () => {
+    const { app, db } = buildApp();
+    const now = new Date();
+    for (const currency of ["JPY", "KWD"]) {
+      const weddingId = `wed_${currency}`;
+      insertWedding(db, {
+        id: weddingId,
+        slug: weddingId.toLowerCase().replace("_", "-"),
+        displayName: `${currency} Wedding`,
+        currency,
+        createdAt: now,
+        updatedAt: now,
+        owners: [COUPLE],
+      });
+      seedProvisionedEnquiry(db, { weddingId, enquiryId: `enq_${currency}` });
+    }
+    const res = await req(app, "GET", "/api/vendor/enquiries", VENDOR);
+    const body = (await res.json()) as { enquiries: { id: string; currency: string }[] };
+    expect(Object.fromEntries(body.enquiries.map((e) => [e.id, e.currency]))).toEqual({
+      enq_JPY: "JPY",
+      enq_KWD: "KWD",
+    });
+  });
+
   it("binds the caller's org ids as one parameter, however many orgs they are in", async () => {
     const { app, db } = buildApp();
     const mine = seedProvisionedEnquiry(db, { directoryVendorId: DV_CLAIMED });
@@ -449,6 +479,7 @@ describe("POST /api/vendor/enquiries/:id/quote", () => {
 
     const res = await req(app, "POST", `/api/vendor/enquiries/${mine.enquiryId}/quote`, VENDOR, {
       amountMinor: 250_000,
+      currency: "AUD",
       note: "Full-day coverage",
     });
     expect(res.status).toBe(201);
@@ -477,6 +508,7 @@ describe("POST /api/vendor/enquiries/:id/quote", () => {
     });
     const res = await req(app, "POST", `/api/vendor/enquiries/${foreign.enquiryId}/quote`, VENDOR, {
       amountMinor: 100,
+      currency: "AUD",
     });
     expect(res.status).toBe(404);
   });
@@ -501,6 +533,7 @@ describe("POST /api/vendor/enquiries/:id/quote", () => {
 
     const res = await req(app, "POST", `/api/vendor/enquiries/${mine.enquiryId}/quote`, VENDOR, {
       amountMinor: 250_000,
+      currency: "USD",
     });
     expect(res.status).toBe(201);
 
@@ -509,6 +542,44 @@ describe("POST /api/vendor/enquiries/:id/quote", () => {
     expect(quoteMsg).toBeDefined();
     expect(quoteMsg!.body).toContain("$2,500.00");
     expect(quoteMsg!.body).not.toContain("A$");
+  });
+
+  const stored = (db: Db, ids: { enquiryId: string; vendorId: string }) => {
+    const enquiry = db
+      .select()
+      .from(vendorEnquiries)
+      .where(eq(vendorEnquiries.id, ids.enquiryId))
+      .get()!;
+    const vendor = db.select().from(vendors).where(eq(vendors.id, ids.vendorId)).get()!;
+    return [enquiry.quotedMinor, enquiry.status, vendor.quotedMinor];
+  };
+
+  it("is 409 with the wedding's currency when the quote names another, and stores nothing", async () => {
+    const { app, db, fakeZap } = buildApp();
+    const mine = seedProvisionedEnquiry(db);
+    db.update(weddings).set({ currency: "JPY" }).where(eq(weddings.id, BOOTSTRAP_WEDDING_ID)).run();
+
+    const url = `/api/vendor/enquiries/${mine.enquiryId}/quote`;
+    const refused = await req(app, "POST", url, VENDOR, { amountMinor: 50_000, currency: "AUD" });
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({ error: "quote_currency_changed", currency: "JPY" });
+    expect(stored(db, mine)).toEqual([null, "open", null]);
+    expect(fakeZap.messagesByChat.get("chat_seeded") ?? []).toEqual([]);
+
+    const sent = await req(app, "POST", url, VENDOR, { amountMinor: 500, currency: "JPY" });
+    expect(sent.status).toBe(201);
+    expect(stored(db, mine)).toEqual([500, "quoted", 500]);
+  });
+
+  it("is 400 for a quote that names no currency, or something that is not a code", async () => {
+    const { app, db } = buildApp();
+    const mine = seedProvisionedEnquiry(db);
+    const url = `/api/vendor/enquiries/${mine.enquiryId}/quote`;
+    for (const currency of [undefined, "", "aud", "AUDS", 36]) {
+      const res = await req(app, "POST", url, VENDOR, { amountMinor: 100, currency });
+      expect({ currency, status: res.status }).toEqual({ currency, status: 400 });
+    }
+    expect(stored(db, mine)).toEqual([null, "open", null]);
   });
 });
 

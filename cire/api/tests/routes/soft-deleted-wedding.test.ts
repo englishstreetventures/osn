@@ -409,7 +409,7 @@ const REQUESTS: Record<string, Row> = {
     request: (f) =>
       send(f, "POST", `/api/vendor/enquiries/${ENQUIRY}/quote`, {
         as: VENDOR_PROFILE,
-        body: { amountMinor: 120_000 },
+        body: { amountMinor: 120_000, currency: "AUD" },
       }),
     live: status(201),
     deleted: status(404),

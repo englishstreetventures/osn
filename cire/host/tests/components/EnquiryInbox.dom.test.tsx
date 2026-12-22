@@ -156,4 +156,9 @@ describe("EnquiryInbox", () => {
     render(() => <EnquiryInbox items={[item()]} currency="AUD" onOpen={() => {}} />);
     expect(screen.queryByRole("button", { name: /load more/i })).not.toBeInTheDocument();
   });
+
+  it("prints no figure until the currency is known", () => {
+    render(() => <EnquiryInbox items={[item()]} currency={null} onOpen={() => {}} />);
+    expect(screen.getByRole("button")).not.toHaveTextContent(/2,?500/);
+  });
 });

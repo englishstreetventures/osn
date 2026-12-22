@@ -210,6 +210,21 @@ describe("EnquiryThread", () => {
     expect(screen.queryByRole("button", { name: /add to budget/i })).not.toBeInTheDocument();
   });
 
+  it("prints the quote in full, in the wedding's own minor unit", () => {
+    const quoted = enquiry({ quotedMinor: 1500 });
+    render(() => <EnquiryThread {...base} currency="KWD" enquiry={quoted} />);
+    expect(screen.getByText(/^KWD\s1\.500$/)).toBeInTheDocument();
+    cleanup();
+    render(() => <EnquiryThread {...base} currency="JPY" enquiry={quoted} />);
+    expect(screen.getByText("¥1,500")).toBeInTheDocument();
+  });
+
+  it("shows no quote, and nothing to add to the budget, until the currency is known", () => {
+    render(() => <EnquiryThread {...base} currency={null} />);
+    expect(screen.queryByText("Quote")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /add to budget/i })).not.toBeInTheDocument();
+  });
+
   it("shows a loading line when loading is true", () => {
     render(() => <EnquiryThread {...base} messages={[]} loading={true} />);
     expect(screen.getByText(/loading/i)).toBeInTheDocument();

@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/soli
 import { createEffect, createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { __resetBudgetCache, setCachedBudget } from "../../src/lib/budget-store";
 import { isModule, isSubOf, type Module } from "../../src/lib/dashboard-route";
 import { MODULE_NAV } from "../../src/lib/module-nav";
 import { __resetRsvpsCache, ensureReplies } from "../../src/lib/rsvps-store";
@@ -309,7 +310,11 @@ vi.mock("../../src/components/WeddingExport", () => ({
   ),
 }));
 vi.mock("../../src/components/VendorsView", () => ({
-  default: (p: { weddingId: string }) => <div data-testid="vendors">{p.weddingId}</div>,
+  default: (p: { weddingId: string; currency: string | null }) => (
+    <div data-testid="vendors" data-currency={p.currency ?? "unknown"}>
+      {p.weddingId}
+    </div>
+  ),
 }));
 vi.mock("../../src/components/RegistryView", () => ({
   default: (p: { weddingId: string; view: string; weddingSlug: string }) => (
@@ -372,7 +377,11 @@ vi.mock("../../src/components/SeatingView", () => ({
   ),
 }));
 vi.mock("../../src/components/EnquiriesView", () => ({
-  default: (p: { weddingId: string }) => <div data-testid="enquiries-view">{p.weddingId}</div>,
+  default: (p: { weddingId: string; currency: string | null }) => (
+    <div data-testid="enquiries-view" data-currency={p.currency ?? "unknown"}>
+      {p.weddingId}
+    </div>
+  ),
 }));
 
 import ModuleShell, { PANEL_LOADER_KEYS } from "../../src/components/ModuleShell";
@@ -1108,6 +1117,86 @@ describe("ModuleShell", () => {
       expect(screen.getByTestId("rsvps").dataset.event).toBe("evt_2");
       fireEvent.click(screen.getByRole("button", { name: "rsvp-pick-event" }));
       expect(onRsvpEvent).toHaveBeenCalledWith("evt_9");
+    });
+  });
+
+  describe("the currency vendor quotes are read in", () => {
+    const UNAVAILABLE = /Couldn't load your wedding's currency/;
+    const answerSettings = (respond: () => Response) => {
+      const rest = authFetch.getMockImplementation()!;
+      authFetch.mockImplementation(async (input: unknown) =>
+        String(input).endsWith("/settings") ? respond() : rest(input),
+      );
+    };
+    const inCurrency = (currency: string) => json({ wedding: { ...SETTINGS, currency } });
+    const down = () => new Response("{}", { status: 500 });
+    const settle = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      flush();
+    };
+    const currencyOf = (view: string) => screen.queryByTestId(view)?.dataset.currency;
+
+    afterEach(() => {
+      __resetBudgetCache();
+      vi.restoreAllMocks();
+    });
+
+    it.each([
+      { sub: "index", view: "vendors" },
+      { sub: "enquiries", view: "enquiries-view" },
+    ])("comes from the settings, never the budget, on $view", async ({ sub, view }) => {
+      setCachedBudget("wed_1", {
+        items: [],
+        payments: [],
+        budgetTotalMinor: null,
+        currency: "AUD",
+      });
+      answerSettings(() => inCurrency("JPY"));
+      renderShell({ module: "vendors", sub, tier: "crimson" });
+      await waitFor(() => expect(currencyOf(view)).toBe("unknown"));
+      await waitFor(() => expect(currencyOf(view)).toBe("JPY"));
+      expect(screen.queryByText(UNAVAILABLE)).toBeNull();
+    });
+
+    it("stays unknown and says so when the settings cannot be read, until a later view reads them", async () => {
+      let respond = down;
+      answerSettings(() => respond());
+      const { setSub } = renderShell({ module: "vendors", sub: "index", tier: "crimson" });
+      expect(await screen.findByText(UNAVAILABLE)).toBeTruthy();
+      expect(currencyOf("vendors")).toBe("unknown");
+
+      setSub("browse");
+      expect(await screen.findByTestId("directory-browse")).toBeTruthy();
+      expect(screen.queryByText(UNAVAILABLE)).toBeNull();
+
+      respond = () => inCurrency("KWD");
+      setSub("enquiries");
+      await waitFor(() => expect(currencyOf("enquiries-view")).toBe("KWD"));
+      expect(screen.queryByText(UNAVAILABLE)).toBeNull();
+    });
+
+    it("is read again on a vendors view once it is a minute old, and a failed read keeps it", async () => {
+      let respond = () => inCurrency("AUD");
+      answerSettings(() => respond());
+      const { setSub } = renderShell({ module: "vendors", sub: "index", tier: "crimson" });
+      await waitFor(() => expect(currencyOf("vendors")).toBe("AUD"));
+      setSub("enquiries");
+      await waitFor(() => expect(currencyOf("enquiries-view")).toBe("AUD"));
+      expect(readsOf("/settings")).toBe(1);
+
+      const start = Date.now();
+      const clock = vi.spyOn(Date, "now").mockReturnValue(start + 2 * 60_000);
+      respond = down;
+      setSub("index");
+      await waitFor(() => expect(readsOf("/settings")).toBe(2));
+      await settle();
+      expect(currencyOf("vendors")).toBe("AUD");
+      expect(screen.queryByText(UNAVAILABLE)).toBeNull();
+
+      respond = () => inCurrency("JPY");
+      clock.mockReturnValue(start + 3 * 60_000);
+      setSub("enquiries");
+      await waitFor(() => expect(currencyOf("enquiries-view")).toBe("JPY"));
     });
   });
 

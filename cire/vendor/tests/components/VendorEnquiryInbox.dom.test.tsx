@@ -14,7 +14,7 @@ const pageOf = (enquiries: VendorEnquiryListItem[], nextCursor: string | null = 
   nextCursor,
 });
 
-function renderInbox(onOpen: (id: string) => void = vi.fn()) {
+function renderInbox(onOpen: (item: VendorEnquiryListItem) => void = vi.fn()) {
   return render(() => {
     const inbox = createEnquiryInbox(mockListEnquiries);
     return <VendorEnquiryInbox inbox={inbox} onOpen={onOpen} />;
@@ -35,6 +35,7 @@ const baseItem: VendorEnquiryListItem = {
   status: "open" as const,
   createdBy: "p1",
   quotedMinor: null,
+  currency: "AUD",
   lastMessageAt: Date.now() - 3600_000,
   createdAt: Date.now() - 86_400_000,
   updatedAt: Date.now() - 3600_000,
@@ -51,13 +52,13 @@ describe("VendorEnquiryInbox", () => {
     expect(screen.getByText("Florals")).toBeInTheDocument();
   });
 
-  it("calls onOpen with the enquiry id when a row is clicked", async () => {
+  it("calls onOpen with the enquiry when a row is clicked", async () => {
     mockListEnquiries.mockResolvedValue(pageOf([baseItem]));
     const onOpen = vi.fn();
     renderInbox(onOpen);
     await waitFor(() => expect(screen.getByText("Alex & Sam")).toBeInTheDocument());
     fireEvent.click(screen.getByRole("button", { name: /Alex & Sam/i }));
-    expect(onOpen).toHaveBeenCalledWith("enq-1");
+    expect(onOpen).toHaveBeenCalledWith(baseItem);
   });
 
   it("shows an empty-state message when there are no enquiries", async () => {
@@ -78,6 +79,26 @@ describe("VendorEnquiryInbox", () => {
     renderInbox();
     await waitFor(() => expect(screen.getByText("Alex & Sam")).toBeInTheDocument());
     expect(screen.getByText(/2[,.]?500/)).toBeInTheDocument();
+  });
+
+  it("prints each quote in its own wedding's currency and minor unit", async () => {
+    mockListEnquiries.mockResolvedValue(
+      pageOf([
+        { ...baseItem, id: "jpy", weddingName: "Yen", currency: "JPY", quotedMinor: 50_000 },
+        { ...baseItem, id: "kwd", weddingName: "Dinar", currency: "KWD", quotedMinor: 1500 },
+      ]),
+    );
+    renderInbox();
+    expect(await screen.findByRole("button", { name: /^Yen/ })).toHaveTextContent("¥50,000");
+    expect(screen.getByRole("button", { name: /^Dinar/ })).toHaveTextContent(/KWD\s1\.500/);
+  });
+
+  it("prints no figure for a quote whose currency the API did not send", async () => {
+    mockListEnquiries.mockResolvedValue(
+      pageOf([{ ...baseItem, currency: undefined, quotedMinor: 50_000 }]),
+    );
+    renderInbox();
+    expect(await screen.findByRole("button", { name: /Alex & Sam/ })).not.toHaveTextContent(/50/);
   });
 
   it("never renders a negative age when the server clock runs ahead", async () => {
