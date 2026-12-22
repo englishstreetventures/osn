@@ -64,9 +64,12 @@ export function buildSeedAccounts(now: Date): NewAccount[] {
  * All other profiles form a realistic social graph around "me".
  *
  * acc_seed_multi owns 3 profiles to exercise multi-account features:
- *   usr_seed_multi_main (default), usr_seed_multi_alt, usr_seed_multi_work
+ *   usr_seed_multi_main (the main profile, so the oldest), usr_seed_multi_alt,
+ *   usr_seed_multi_work
  */
 export function buildSeedUsers(now: Date): NewProfile[] {
+  // oxlint-disable-next-line house/no-date -- drizzle takes a Date
+  const aSecondEarlier = new Date(now.getTime() - 1000);
   const solo = (name: string, displayName: string): NewProfile => ({
     id: `usr_seed_${name}`,
     accountId: `acc_seed_${name}`,
@@ -112,7 +115,7 @@ export function buildSeedUsers(now: Date): NewProfile[] {
       displayName: seedDisplayName("Multi Main"),
       avatarUrl: null,
       isDefault: true,
-      createdAt: now,
+      createdAt: aSecondEarlier,
       updatedAt: now,
     },
     {
