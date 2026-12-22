@@ -180,7 +180,7 @@ Sessions on one Claude account and one machine can reach each other. `ListAgents
 
 When a session sends a message, to whom and what it may say are in `next-batch` §Message the holder; the rule itself is in `AGENTS.md` §How work runs. A message only informs: the owner's word still decides a rebase or a restack ([[stacked-prs#Rebasing a stack]]).
 
-One message goes to every session at once. The owner types `/goodnight` ([SKILL.md](../../.claude/skills/goodnight/SKILL.md)), and that session tells the owner's others that they are away until the morning: hold questions, take defaults that can be undone, keep the open questions in one list. It too only informs, and approves nothing. The skill is marked `disable-model-invocation`, so no agent can start it. It reaches idle sessions on this machine, finished ones included, because a session that stopped on a question also shows as idle.
+One message goes to many sessions at once. The owner types `/goodnight` ([SKILL.md](../../.claude/skills/goodnight/SKILL.md)), and that session tells the others it can reach that they are away until the morning: hold questions, take a default only where the choice is the session's own and can be undone, keep the open questions in one list. It changes how a session asks, never what it may do. The skill is marked `disable-model-invocation`, so the Skill tool will not start it for an agent. It goes to idle sessions on this machine, finished ones included, because a session that stopped on a question also shows as idle.
 
 ## Code search
 
