@@ -254,6 +254,14 @@ describe("purchase refusals", () => {
 });
 
 describe("purchase", () => {
+  it("stores the whole second it sent Stripe as the page's end", async () => {
+    const h = await sellingHarness();
+    h.advance(789);
+    await run(h.cire.purchase(buy()));
+    const row = (await find(h))!;
+    expect(String(row.expiresAt.epochMilliseconds / 1000)).toBe(creates(h)[0]!.form.expires_at);
+  });
+
   it("opens a card-only payment page with exactly the purchase's parameters and key", async () => {
     const h = await sellingHarness();
     const counted = await counterDelta(BILLING_METRICS.purchaseStarted, { outcome: "created" });

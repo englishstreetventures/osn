@@ -192,6 +192,31 @@ describe("reconcile", () => {
     expect([sub.currentPeriodPaid, sub.paidPeriod]).toEqual([false, null]);
   });
 
+  it("confirms the renewal after a period already confirmed paid", async () => {
+    const h = await createHarness();
+    const first = await renewalAwaitingInvoice(h, "paid");
+    const start = unix(first.currentPeriod!.end);
+    const lines = [{ amount: 4900, start, end: start + 30 * 86_400 }];
+    h.stripe.subscriptions.set(
+      "sub_org_a",
+      subscriptionJson({
+        id: "sub_org_a",
+        customer: "cus_org_a",
+        periodStart: start,
+        periodEnd: start + 30 * 86_400,
+        latestInvoice: "in_2",
+      }),
+    );
+    h.stripe.invoices.set("in_2", invoiceJson({ id: "in_2", subscription: "sub_org_a", lines }));
+    h.advance(30 * DAY);
+    await run(h.billing.reconcile({ limit: 10 }));
+    const [renewed] = (await run(h.billing.status("org_a"))).subscriptions;
+    expect([renewed!.currentPeriodPaid, renewed!.paidPeriod!.start]).toEqual([
+      true,
+      first.currentPeriod!.end,
+    ]);
+  });
+
   it("reads no invoice again for a period already confirmed paid", async () => {
     const h = await createHarness();
     const sub = await renewalAwaitingInvoice(h, "paid");

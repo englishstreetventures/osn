@@ -438,12 +438,13 @@ describe("the Checkout session a purchase answers", () => {
 
 describe("T12: the purchase answers", () => {
   it("carry their dates as epoch milliseconds, which survive a structured clone unchanged", async () => {
-    const { deps } = await harness({ selling: true });
+    const { db, deps } = await harness({ selling: true });
     const started = await purchase(deps, purchaseInput());
     const viewed = await purchaseStatus(deps, { reference: "upg_1" });
+    const [row] = await db.select().from(billingPurchases);
     for (const answer of [started, viewed]) {
       if (!answer.ok) throw new Error(`refused: ${answer.error}`);
-      expect(typeof answer.expiresAt).toBe("number");
+      expect(answer.expiresAt).toBe(row!.expiresAt.epochMilliseconds);
       expect(structuredClone(answer)).toEqual(answer);
     }
     expect(viewed).toEqual({
