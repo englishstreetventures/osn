@@ -86,7 +86,7 @@ describe("dev-seed.sql over a chart the seating-plans migration moved", () => {
     const cut = files.indexOf(PLANS_MIGRATION);
     expect(cut, `${PLANS_MIGRATION} is not in the long-lived chain`).toBeGreaterThan(0);
     migrate(db, files.slice(0, cut), LONG_LIVED);
-    db.exec(seedWithoutSeating());
+    db.exec(seedWithoutSeating().replace("wedding_month", "wedding_date"));
     const now = Math.floor(Date.now() / 1000);
     for (const t of chartTables) {
       db.query(

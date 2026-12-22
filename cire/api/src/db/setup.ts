@@ -46,7 +46,10 @@ CREATE TABLE IF NOT EXISTS weddings (
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   deleted_at INTEGER,
-  deleted_by_osn_profile_id TEXT
+  deleted_by_osn_profile_id TEXT,
+  wedding_month TEXT CONSTRAINT weddings_wedding_month_ck CHECK (wedding_month IS NULL OR wedding_month GLOB '[0-9][0-9][0-9][0-9]-0[1-9]' OR wedding_month GLOB '[0-9][0-9][0-9][0-9]-1[0-2]'),
+  onboarding_step TEXT,
+  onboarding_completed_at INTEGER CONSTRAINT weddings_onboarding_completed_ck CHECK (onboarding_completed_at IS NULL OR onboarding_step IS NOT NULL)
 );
 CREATE INDEX IF NOT EXISTS weddings_created_at_idx ON weddings(created_at);
 CREATE INDEX IF NOT EXISTS weddings_deleted_at_idx ON weddings(deleted_at) WHERE deleted_at IS NOT NULL;
@@ -1142,6 +1145,26 @@ BEGIN
   WHERE id = NEW.id
     AND EXISTS (SELECT 1 FROM registry_settings s WHERE s.wedding_id = NEW.wedding_id AND s.stripe_account_id IS NOT NULL);
 END;
+CREATE TRIGGER IF NOT EXISTS weddings_onboarding_step_known BEFORE INSERT ON weddings
+WHEN NEW.onboarding_step NOT IN ('partner', 'month', 'size', 'plan')
+BEGIN
+  SELECT RAISE(ABORT, 'wedding onboarding step is not a known step');
+END;
+CREATE TRIGGER IF NOT EXISTS weddings_onboarding_step_known_update BEFORE UPDATE OF onboarding_step ON weddings
+WHEN NEW.onboarding_step IS NOT OLD.onboarding_step AND NEW.onboarding_step NOT IN ('partner', 'month', 'size', 'plan')
+BEGIN
+  SELECT RAISE(ABORT, 'wedding onboarding step is not a known step');
+END;
+CREATE TRIGGER IF NOT EXISTS weddings_date_sets_month AFTER UPDATE OF wedding_date ON weddings
+WHEN NEW.wedding_date IS NOT OLD.wedding_date AND substr(NEW.wedding_date, 1, 7) IS NOT NEW.wedding_month
+BEGIN
+  UPDATE weddings SET wedding_month = iif(date(substr(NEW.wedding_date, 1, 7) || '-01') = substr(NEW.wedding_date, 1, 7) || '-01', substr(NEW.wedding_date, 1, 7), NULL) WHERE id = NEW.id;
+END;
+CREATE TRIGGER IF NOT EXISTS weddings_month_sets_date AFTER UPDATE OF wedding_month ON weddings
+WHEN NEW.wedding_month IS NOT OLD.wedding_month AND substr(NEW.wedding_date, 1, 7) IS NOT NEW.wedding_month
+BEGIN
+  UPDATE weddings SET wedding_date = NEW.wedding_month || '-01' WHERE id = NEW.id;
+END;
 `;
 
 export function createDb(path: string = ":memory:") {
@@ -1488,7 +1511,7 @@ function seedE2eOrganiser(db: TestDb): void {
     id: string,
     slug: string,
     displayName: string,
-    weddingDate?: string,
+    weddingMonth?: string,
     tier: "ivory" | "gold" = "gold",
   ) =>
     db
@@ -1500,13 +1523,13 @@ function seedE2eOrganiser(db: TestDb): void {
         tier,
         tierSource: tier === "ivory" ? null : "comp",
         tierGrantedBy: tier === "ivory" ? null : "script:e2e-seed",
-        weddingDate: weddingDate ?? null,
+        weddingMonth: weddingMonth ?? null,
         createdAt: now,
         updatedAt: now,
       })
       .run();
 
-  wedding("wed_e2e_checklist", "checklist-wedding", "Checklist Wedding", "2099-06-20");
+  wedding("wed_e2e_checklist", "checklist-wedding", "Checklist Wedding", "2099-06");
   seatDevOwner(db, "wed_e2e_checklist", "whost_e2e_checklist_owner", now);
 
   wedding("wed_e2e_leaver", "leaver-wedding", "Leaver Wedding");
@@ -2673,7 +2696,7 @@ function seedE2eCache(db: TestDb, now: Date): void {
       slug: "cache-wedding",
       displayName: "Cache Wedding",
       tier: "gold",
-      weddingDate: "2099-06-20",
+      weddingMonth: "2099-06",
       createdAt: now,
       updatedAt: now,
     })
