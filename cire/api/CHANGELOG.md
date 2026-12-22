@@ -1,5 +1,16 @@
 # @cire/api
 
+## 0.82.0
+
+### Minor Changes
+
+- d806f5a: Vendors mark the days they are available, tentative, booked or blocked on a calendar in the vendor portal, and couples see in the directory whether each vendor is free for each of their events. Opening a listing shows the vendor's calendar with the couple's event days marked. Booked and blocked days both reach a couple as Unavailable.
+
+### Patch Changes
+
+- Updated dependencies [d806f5a]
+  - @cire/db@0.53.0
+
 ## 0.81.1
 
 ### Patch Changes

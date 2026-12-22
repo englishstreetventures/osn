@@ -1,5 +1,11 @@
 # @tools/e2e
 
+## 0.3.17
+
+### Patch Changes
+
+- d806f5a: Vendors mark the days they are available, tentative, booked or blocked on a calendar in the vendor portal, and couples see in the directory whether each vendor is free for each of their events. Opening a listing shows the vendor's calendar with the couple's event days marked. Booked and blocked days both reach a couple as Unavailable.
+
 ## 0.3.16
 
 ### Patch Changes
