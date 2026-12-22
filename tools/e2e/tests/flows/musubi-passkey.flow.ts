@@ -349,8 +349,15 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   flow.check("the new waiting screen shows a two-digit number", true, /^\d{2}$/.test(secondCode));
 
   await flow.step("register: a reload returns to the same wait", async () => {
+    const dialogs = /\/ShellDialogSet-[\w-]+\.js$/;
+    const form = page.waitForRequest(/\/Register-[\w-]+\.js$/);
+    await page.route(dialogs, async (route) => {
+      await form;
+      await route.continue();
+    });
     await page.reload();
     await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
+    await page.unroute(dialogs);
   });
   flow.check(
     "the reloaded waiting screen shows the same number",

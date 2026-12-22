@@ -731,7 +731,8 @@ its three motions that are not a colour or opacity change.
   deploy since the page loaded) leaves its frame in place with the
   failed-load line (§Empty states and failed loads): "Musubi could not finish
   loading. Reload and try again." The page beside it keeps working.
-- **The shell dialogs' chunk** (sign in and create account) loads beside the
+- **The shell dialogs' chunk** (sign in, and the create-account dialog around its
+  form) loads beside the
   shell, never in front of it: a shell draws on its own chunk, and its Sign
   in and Create account are `invisible` until the dialogs they open have
   loaded, holding their place, as a page's `SignedOutNote` does. The chunk is
@@ -746,7 +747,9 @@ its three motions that are not a colour or opacity change.
   `/authorize`'s "Create one", is pointed at or focused, and at the latest
   when the form opens. Until it is in, the dialog stands open on the form's
   title, its four fields as blocks and a Cancel that works, at the form's own
-  height; if it fails, the failed-load line stands in the fields' place.
+  height before the human check draws. A sign-up picked up again (an email
+  wait, a passkey still to add) opens past the fields, so two line blocks stand
+  there instead, and the shell fetches the form beside the dialogs. If it fails, the failed-load line stands in the fields' place.
   `/authorize` does the same with "Sign in instead" as the way out.
   `tests/components/SignUp.browser.test.tsx` holds both.
 - Content column centered at `max-w-2xl`, `px-4 py-6 md:px-8 md:py-8` — every

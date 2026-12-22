@@ -3,7 +3,8 @@ import type { ShellDialog } from "./ShellDialogs";
 
 /**
  * The shell's dialogs as one unit, and one lazy chunk: sign in and create
- * account. `ShellDialogs` holds which one is open.
+ * account. `ShellDialogs` holds which one is open. The create-account form
+ * alone is a chunk of its own (`lib/sign-up.ts`), for the polyfill it carries.
  *
  * One chunk, not one per dialog. Two separate dynamic imports make the bundler
  * split the entry chunk in two and keep client code it otherwise drops, which

@@ -24,7 +24,8 @@ const pendingSignUp = vi.hoisted(() => ({
   forgetEnrolling: vi.fn(),
 }));
 
-vi.mock("@osn/auth-ui/pending-sign-up", () => ({
+vi.mock("@osn/auth-ui/pending-sign-up", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@osn/auth-ui/pending-sign-up")>()),
   hasPendingSignUp: () => pendingSignUp.value,
   forgetDraft: pendingSignUp.forgetDraft,
   forgetEnrolling: pendingSignUp.forgetEnrolling,

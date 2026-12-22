@@ -6,8 +6,8 @@ const relativeDays = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
 const relativeCount = new Intl.RelativeTimeFormat("en", { numeric: "always" });
 
 /**
- * Now, in the reader's time zone. A list reads it once and passes it to every
- * row: the polyfill builds an `Intl` formatter each time it reads the zone.
+ * Now, in the reader's time zone. The sessions list reads it once and passes it
+ * to every row: the polyfill builds an `Intl` formatter each time it reads the zone.
  */
 export function readerNow(): Temporal.ZonedDateTime {
   return Temporal.Now.zonedDateTimeISO(localTimeZone());

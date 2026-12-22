@@ -144,14 +144,16 @@ _Measured 2026-12-18 — `bun run build` in each app, then the sum of `gzip -nc 
 
 | `musubi/social`, gzip                                 | Before    | After     |
 | ----------------------------------------------------- | --------- | --------- |
-| every `dist/**/*.js`                                  | 332,159 B | 357,314 B |
+| every `dist/**/*.js`                                  | 332,159 B | 356,904 B |
 | the polyfill's chunk                                  | none      | 19,355 B  |
-| `ShellDialogSet` and all it imports (signed-out home) | 183,627 B | 176,559 B |
-| `AuthorizeSignIn` and all it imports (`/authorize`)   | 183,263 B | 176,200 B |
-| `Register` and all it imports (sign-up)               | none      | 190,901 B |
-| `ConnectionsPage` and all it imports                  | 160,705 B | 161,740 B |
+| `ShellDialogSet` and all it imports (signed-out home) | 183,627 B | 176,251 B |
+| `AuthorizeSignIn` and all it imports (`/authorize`)   | 183,263 B | 175,884 B |
+| `Register` and all it imports (sign-up)               | none      | 191,087 B |
+| `ConnectionsPage` and all it imports                  | 160,705 B | 161,920 B |
 
-_Measured 2026-12-22 — `bun run build` in `musubi/social` at `c9feaecbb` and with its three packages on Temporal; gzip at level 6 over each chunk, summed over a chunk's static imports for the last three rows._
+_Measured 2026-12-22 — `bun run build` in `musubi/social` at `c9feaecbb` and with its three packages on Temporal; gzip at level 6 over each chunk, summed over a chunk's static imports for the last four rows._
+
+Sign-up is a second dynamic import beside the shell's dialogs, which [[frontend-patterns]] otherwise groups into one. It costs a page that signs nobody up about 1 KB, and saves sign-in the polyfill and the form.
 
 The budgets in `scripts/bundle-size-budgets.txt` record the other apps' builds ([[bundle-size-guards]]).
 

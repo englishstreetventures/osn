@@ -3,7 +3,7 @@ import { AuthContext } from "@osn/client/solid";
 import { Dialog } from "@shared/ui/ui/dialog";
 import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { commands, page, userEvent } from "vitest/browser";
 
 import "../../src/App.css";
 
@@ -46,19 +46,29 @@ const shared = {
   onCancel,
 };
 
-function open(host: RegisterProps["host"]) {
+function open(host: RegisterProps["host"], turnstileSiteKey?: string) {
   render(() => (
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
     <AuthContext value={auth as any}>
       {host === "dialog" ? (
         <Dialog open>
           <ResponsiveDialogContent initialFocus="content">
-            <SignUp host="dialog" {...shared} onSignIn={() => {}} />
+            <SignUp
+              host="dialog"
+              {...shared}
+              turnstileSiteKey={turnstileSiteKey}
+              onSignIn={() => {}}
+            />
           </ResponsiveDialogContent>
         </Dialog>
       ) : (
         <main class="mx-auto max-w-sm">
-          <SignUp host="page" {...shared} cancelLabel="Sign in instead" />
+          <SignUp
+            host="page"
+            {...shared}
+            turnstileSiteKey={turnstileSiteKey}
+            cancelLabel="Sign in instead"
+          />
         </main>
       )}
     </AuthContext>
@@ -78,7 +88,10 @@ beforeEach(() => {
   sessionStorage.clear();
   onCancel.mockClear();
 });
-afterEach(() => cleanup());
+afterEach(async () => {
+  cleanup();
+  await commands.restoreRequests();
+});
 
 describe.each(["dialog", "page"] as const)(
   "the sign-up form in a %s, while its code loads",
@@ -100,6 +113,41 @@ describe.each(["dialog", "page"] as const)(
       await page.screenshot({ path: `${SHOTS}/${host}-${width}-form.png` });
     });
 
+    it("holds the form's height with the human check on and a birthdate typed", async () => {
+      sessionStorage.setItem("osn.signup.draft", JSON.stringify({ birthdate: "1990-01-01" }));
+      await commands.failRequests("/turnstile/v0/api.js");
+      await page.viewport(390, 1200);
+      open(host, "1x00000000000000000000AA");
+      const heading = await waitFor(() => screen.getByRole("heading", { name: TITLE }));
+      await settle();
+      const box = (host === "dialog" ? screen.getByRole("dialog") : heading.closest("main"))!;
+      expect(box.textContent).not.toContain("13 or older");
+      const held = box.getBoundingClientRect().height;
+      chunk.settle.in();
+      await waitFor(() => expect(screen.getByLabelText("Email")).toBeDefined());
+      expect(box.getBoundingClientRect().height).toBeCloseTo(held, 0);
+    });
+
+    it("draws no field while a sign-up picked up again loads", async () => {
+      localStorage.setItem(
+        "osn.signup.enrolling",
+        JSON.stringify({ profileId: "usr_1", handle: "ada", expiresAt: 4102444800000 }),
+      );
+      await page.viewport(390, 844);
+      open(host);
+      const heading = await waitFor(() => screen.getByRole("heading", { name: TITLE }));
+      await settle();
+      const box = (host === "dialog" ? screen.getByRole("dialog") : heading.closest("main"))!;
+      expect(box.querySelector("[aria-busy]")).not.toBeNull();
+      expect(box.textContent).not.toContain("13 or older");
+      expect(box.textContent).not.toContain("By creating an account");
+      await page.screenshot({ path: `${SHOTS}/${host}-resume-loading.png` });
+      chunk.settle.in();
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Add a passkey" })).toBeDefined(),
+      );
+    });
+
     it("says so when the code does not load, and still lets the person leave", async () => {
       await page.viewport(390, 844);
       open(host);
@@ -117,3 +165,13 @@ describe.each(["dialog", "page"] as const)(
     });
   },
 );
+
+it("keeps focus on the way back to sign-in as the form lands on a page", async () => {
+  await page.viewport(390, 844);
+  open("page");
+  const held = await waitFor(() => screen.getByRole("button", { name: "Sign in instead" }));
+  held.focus();
+  chunk.settle.in();
+  await waitFor(() => expect(held.isConnected).toBe(false));
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Sign in instead" }));
+});
