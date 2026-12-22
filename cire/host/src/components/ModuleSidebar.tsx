@@ -163,7 +163,16 @@ const TIP_DELAY_MS = 300;
 
 const TIP_GAP = 8;
 
-const CARD_INSET = 13;
+const CARD_TIP_DROP = 54;
+
+function shownPart(card: HTMLElement): DOMRect {
+  const { left, top, width, bottom } = card.getBoundingClientRect();
+  const box = card.closest("[data-rail-scroll]");
+  if (!box) return new DOMRect(left, top, width, bottom - top);
+  const edge = box.getBoundingClientRect().top + parseFloat(getComputedStyle(box).paddingTop);
+  const from = Math.min(Math.max(top, edge), bottom);
+  return new DOMRect(left, from, width, bottom - from);
+}
 
 const unreferenced = <T extends JSX.HTMLAttributes<HTMLElement>>(attrs: T) =>
   omit(attrs, "aria-describedby");
@@ -172,9 +181,8 @@ function RailTip(props: {
   enabled: boolean;
   label?: string;
   detail?: JSX.Element;
-  inset?: number;
+  card?: () => HTMLElement | undefined;
   toggleable?: boolean;
-  clickThrough?: boolean;
   trigger?: () => HTMLElement | undefined;
   children: JSX.Element;
 }) {
@@ -189,6 +197,20 @@ function RailTip(props: {
     el.addEventListener("focusin", enter);
     return () => el.removeEventListener("focusin", enter);
   });
+  const beside = () => {
+    const card = props.card;
+    if (!card) return {};
+    return {
+      align: "start" as const,
+      alignOffset: CARD_TIP_DROP,
+      anchor: {
+        getBoundingClientRect: () => {
+          const el = card();
+          return el ? shownPart(el) : new DOMRect();
+        },
+      },
+    };
+  };
   return (
     <Tooltip
       open={shown()}
@@ -201,10 +223,11 @@ function RailTip(props: {
       {props.children}
       <TooltipContent
         side="right"
-        sideOffset={(props.inset ?? 0) + TIP_GAP}
+        sideOffset={TIP_GAP}
+        {...beside()}
         aria-hidden="true"
         data-rail-tip={shown() ? "" : undefined}
-        class={`rail-tip border-border bg-surface-raised z-50 max-w-64 rounded-md border px-3 py-2 shadow-md ${props.clickThrough ? "pointer-events-none" : ""}`}
+        class="rail-tip border-border bg-surface-raised z-50 max-w-64 rounded-md border px-3 py-2 shadow-md"
       >
         <Show when={shown()}>
           <span aria-hidden="true" class="flex flex-col gap-0.5">
@@ -332,6 +355,7 @@ function RailWeddingCard(props: {
     [headline(), coming()?.name, coming()?.day, replied()].filter(Boolean).join(". ");
 
   const countId = createUniqueId();
+  let cardEl: HTMLDivElement | undefined;
 
   const Bar = (bar: { label: string }) => (
     <Meter
@@ -394,6 +418,9 @@ function RailWeddingCard(props: {
         role="group"
         aria-label="Countdown and replies"
         data-rail-card=""
+        ref={(el) => {
+          cardEl = el;
+        }}
         class={`${cardBoxClass()} rail-card-arrive h-23`}
       >
         <Show
@@ -426,9 +453,8 @@ function RailWeddingCard(props: {
                   {(next) => (
                     <RailTip
                       enabled={props.tips}
-                      inset={CARD_INSET}
+                      card={() => cardEl}
                       toggleable
-                      clickThrough
                       detail={
                         <>
                           <span dir="auto" class={tipName}>
@@ -482,8 +508,8 @@ function RailWeddingCard(props: {
           <RailTip
             enabled={props.tips}
             label={headline()}
+            card={() => cardEl}
             toggleable={!link()}
-            clickThrough
             detail={
               <>
                 <Show when={coming()}>

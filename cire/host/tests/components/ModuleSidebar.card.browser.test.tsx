@@ -1,7 +1,7 @@
 import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
 import { cleanup, render, screen, within } from "@tools/solid-testing";
 import { createSignal, flush } from "solid-js";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
@@ -37,6 +37,8 @@ import { resetViewCaches } from "../test-support/view-caches";
 
 const COLLAPSED = 42;
 const CARD_HEIGHT = 92;
+const CLOSE_DELAY_MS = 300;
+const POINTER_STEPS = 12;
 
 const PICTURES = "../../../../test-artifacts/wedding-month";
 
@@ -255,6 +257,34 @@ function ringInside(el: HTMLElement) {
   }
 }
 
+const measured: Record<string, unknown> = {};
+const round = (n: number) => Math.round(n * 10) / 10;
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+interface Point {
+  x: number;
+  y: number;
+}
+
+const centre = (el: Element): Point => {
+  const { left, top, right, bottom } = box(el);
+  return { x: (left + right) / 2, y: (top + bottom) / 2 };
+};
+
+async function movePointer(from: Point, to: Point) {
+  const origin = box(document.body);
+  for (let step = 1; step <= POINTER_STEPS; step++) {
+    const along = step / POINTER_STEPS;
+    await userEvent.hover(document.body, {
+      position: {
+        x: from.x + (to.x - from.x) * along - origin.left,
+        y: from.y + (to.y - from.y) * along - origin.top,
+      },
+    });
+  }
+}
+
 const words = (root: Element) =>
   [...root.querySelectorAll("*")].filter(
     (el) =>
@@ -283,6 +313,13 @@ afterEach(async () => {
   delete document.documentElement.dataset.theme;
   localStorage.removeItem(RAIL_PREFERENCE_KEY);
   await commands.emulateMedia({ reducedMotion: "no-preference" });
+});
+
+afterAll(async () => {
+  await commands.writeFile(
+    ".vitest/rail-card/measurements.json",
+    `${JSON.stringify(measured, null, 2)}\n`,
+  );
 });
 
 describe("the rail's wedding card", () => {
@@ -530,23 +567,90 @@ describe("the rail's wedding card", () => {
       await expect.poll(() => box(rail()).width).toBe(state === "open" ? COLLAPSED : 224);
     });
 
-    it(`lets a click through its tooltip to the tab under it, ${state}`, async () => {
-      await page.viewport(1280, 600);
-      mount();
+    it(`holds the pointer on its tooltip, with both tabs free beside it, ${state}`, async () => {
+      await page.viewport(1280, 800);
+      mount({ name: LONG_NAME });
       await drawn();
       await still();
       if (state === "collapsed") await collapse();
-      await userEvent.hover(within(card()!).getByRole("img"));
-      const over = box(await panelBeside(card()!));
-      const tab = box(screen.getByText("Edit", { exact: true }));
-      const at = { x: (tab.left + tab.right) / 2, y: (tab.top + tab.bottom) / 2 };
-      expect(at.x > over.left && at.x < over.right, "the panel covers the tab across").toBe(true);
-      expect(at.y > over.top && at.y < over.bottom, "the panel covers the tab down").toBe(true);
-      const origin = box(document.body);
-      const position = { x: at.x - origin.left, y: at.y - origin.top };
-      await userEvent.hover(document.body, { position });
-      await userEvent.click(document.body, { position });
+      const trigger = within(card()!).getByRole("img");
+      await userEvent.hover(trigger);
+      const panel = await panelBeside(card()!);
+      await movePointer(centre(trigger), centre(panel));
+      await wait(2 * CLOSE_DELAY_MS);
+      expect(tip()).toBe(panel);
+      expect(panel.matches(":hover")).toBe(true);
+      const tabs = screen.getAllByRole("tab");
+      expect(tabs.map((tab) => tab.textContent)).toEqual(["List", "Edit"]);
+      for (const tab of tabs) {
+        const { left, top, right, bottom } = box(tab);
+        const { x: across, y: down } = centre(tab);
+        for (const [x, y] of [
+          [left + 2, down],
+          [right - 2, down],
+          [across, top + 2],
+          [across, bottom - 2],
+        ] as const) {
+          expect(
+            tab.contains(document.elementFromPoint(x, y)),
+            `${tab.textContent} at ${x},${y}`,
+          ).toBe(true);
+        }
+      }
+      await userEvent.click(tabs[1]!);
       expect(onSub.mock.calls).toEqual([["edit"]]);
+      await vi.waitFor(() => expect(tip()).toBeNull());
+    });
+
+    for (const [w, h] of [
+      [1280, 800],
+      [1280, 600],
+      [1440, 900],
+    ] as const) {
+      it(`opens its tooltip under the tabs and inside the window, ${state}, at ${w}×${h}`, async () => {
+        await page.viewport(w, h);
+        for (const [kind, replies] of [
+          ["replies", { invited: 120, responded: 84 }],
+          ["no-replies", { invited: 0, responded: 0 }],
+        ] as const) {
+          mount({ name: LONG_NAME, replies });
+          await drawn();
+          await still();
+          if (state === "collapsed") await collapse();
+          await userEvent.hover(within(card()!).getByRole("img"));
+          const over = box(await panelBeside(card()!));
+          const tabs = box(screen.getByRole("tablist"));
+          const at = box(card()!);
+          measured[`${state} ${w}x${h} ${kind}`] = {
+            card: [round(at.top), round(at.bottom)],
+            tabs: [round(tabs.top), round(tabs.bottom)],
+            tip: [round(over.left), round(over.top), round(over.right), round(over.bottom)],
+          };
+          expect(over.top, `${kind}, under the tabs`).toBeGreaterThanOrEqual(tabs.bottom);
+          expect(over.top, `${kind}, still beside the card`).toBeLessThan(at.bottom - 24);
+          expect(over.bottom, `${kind}, inside the window`).toBeLessThanOrEqual(h);
+          expect(over.right, `${kind}, inside the window`).toBeLessThanOrEqual(w);
+          await pictureViewport(`${PICTURES}/rail-tip-${kind}-${state}-${w}x${h}-light.png`);
+          cleanup();
+          resetViewCaches();
+          __resetEventsCache();
+          localStorage.removeItem(RAIL_PREFERENCE_KEY);
+        }
+      });
+    }
+
+    it(`keeps its tooltip under the tabs with the rail scrolled, ${state}`, async () => {
+      await page.viewport(1280, 600);
+      mount({ name: LONG_NAME });
+      await drawn();
+      await still();
+      if (state === "collapsed") await collapse();
+      scroller().scrollTop = 36;
+      await nextFrame();
+      expect(box(card()!).top).toBeLessThan(box(scroller()).top);
+      await userEvent.hover(within(card()!).getByRole("img"));
+      const panel = await panelBeside(card()!);
+      expect(box(panel).top).toBeGreaterThanOrEqual(box(screen.getByRole("tablist")).bottom);
     });
 
     it(`keeps a long name with no break inside its tooltip, ${state}`, async () => {

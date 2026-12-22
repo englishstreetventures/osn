@@ -1638,15 +1638,20 @@ weighed against:
   yet", are the working face at `text-ui-md`, `--text`.
 - **The full name and the day are in a tooltip**, "Saturday 19 June 2027" under
   the name, 8px beside the card. The name is `--text`, open or collapsed, and
-  the lines under it `--text-muted`. Beside it, not above, so it is clear of the
+  the lines under it `--text-muted`. It is beside the card, not above, so it is clear of the
   toggle. A pointer opens it after 300ms, keyboard focus at once, and a tap
   too, since a cut name has no other way to be read on a touch screen. Pressing
   the count opens and closes it. The count, the name and the day are one image
   to a screen reader, named once by all three, so an open card that counts to
   an event is one tab stop before Overview.
-- **The pointer goes through the card's tooltips** to the page under them. They
-  open over the page's sub-tabs, where a tooltip that held the pointer would
-  take a press meant for a tab. The rail's other tooltips hold the pointer.
+- **The card's tooltips hold the pointer, clear of the sub-tabs.** A pointer can
+  move from the card onto the panel and rest there, as on the rail's other
+  tooltips, so a long name can be read at leisure. The panel's top is 54px
+  under the card's (`CARD_TIP_DROP`), past the page's sub-tabs and the hairline
+  under them, so both tabs stay free to press, with the card's last 38px still
+  beside it. It is placed from the card, not from the count inside it, whose
+  place turns on whether anyone is invited; where the rail has scrolled on a
+  short window, from the part of the card still in view.
 - **"Set a month" is for whoever can set one.** With no event ahead and no month
   chosen, an owner's card shows the link, in `proseLinkClass`, to Settings ›
   Profile. The month there is the owner's alone, so anyone else reads "No month
@@ -1669,7 +1674,8 @@ weighed against:
 `ModuleSidebar.card.browser.test.tsx` checks the ink, the fit on the narrow
 rail, the tile, the held room, the glide, the mark on its row at 1280×800 and
 1280×600, the focus ring, both tooltips by pointer, keyboard and tap, the
-tooltip's place beside the card and the click that goes through it, and its
+tooltip's place beside the card and under the tabs at 1280×800, 1280×600 and
+1440×900, a pointer moved onto it and resting there, and its
 absence at 390px, and shoots each state in both themes;
 `ModuleSidebar.dom.test.tsx` the words and names; `ModuleShell.dom.test.tsx`
 the reads and what each failure shows.
