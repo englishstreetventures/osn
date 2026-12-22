@@ -17,6 +17,19 @@ export class SeatingLayoutBudget extends Data.TaggedError("SeatingLayoutBudget")
 export const INDEXED_ROW_COST = 4;
 /** What the charge's own write to `seating_layout_budget` bills. */
 export const BUDGET_ROW_COST = 1;
+/** A table made, or put back: the row, its three index entries, and the
+ *  charge. */
+export const TABLE_CREATE_COST = INDEXED_ROW_COST + BUDGET_ROW_COST;
+/** What one guest in a seats batch, a table put back, or a chair-count
+ *  change can bill: their seat's row and its three index entries, and the
+ *  chair cleared before it is set. */
+export const SEAT_ENTRY_COST = 5;
+/** One seat write: the guest's row and its index entries, and the charge. */
+export const SEAT_COST = INDEXED_ROW_COST + BUDGET_ROW_COST;
+/** A table's rename, and the first batch of a chair-count change: the row,
+ *  and the charge. A table `PATCH` with nothing to change costs
+ *  {@link BUDGET_ROW_COST}. */
+export const TABLE_RENAME_COST = 1 + BUDGET_ROW_COST;
 
 /** One request's charge against its wedding's daily layout budget: the UTC
  *  day it counts on and the random token its writes run under. */

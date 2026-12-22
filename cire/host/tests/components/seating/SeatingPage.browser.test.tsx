@@ -82,6 +82,7 @@ const guest = (id: string, firstName: string, fields: Record<string, unknown> = 
   withdrawn: false,
   tableId: null,
   seat: null,
+  householdId: null,
   ...fields,
 });
 

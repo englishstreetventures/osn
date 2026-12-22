@@ -1,3 +1,4 @@
+import Button from "@cire/ui/button";
 import { cardClass } from "@cire/ui/card";
 import { createSelected } from "@cire/ui/lib/selected";
 import SegmentedTabs from "@cire/ui/segmented-tabs";
@@ -17,11 +18,13 @@ import {
   untrack,
 } from "solid-js";
 
-import type {
-  SeatingFeature,
-  SeatingGuest,
-  SeatingRoom,
-  SeatingTable,
+import {
+  guestName,
+  type SeatingChart,
+  type SeatingFeature,
+  type SeatingGuest,
+  type SeatingRoom,
+  type SeatingTable,
 } from "../../lib/seating-api";
 import {
   DRAG_START_PX,
@@ -38,6 +41,7 @@ import {
   undoKey,
 } from "../../lib/seating-arrange";
 import type { ArrangeController } from "../../lib/seating-arrange-controller";
+import { arrangeableDevice, FINE_POINTER, NARROW_PANEL_PX } from "../../lib/seating-device";
 import {
   autoLayout,
   chairsOf,
@@ -57,13 +61,14 @@ import {
   type Local,
   MARGIN_CM,
   NAME_LABEL_CM,
-  NARROW_PANEL_PX,
   nameReach,
   roomSize,
   shorten,
   spacingFlags,
 } from "../../lib/seating-floor";
+import { fitsWords, householdName } from "../../lib/seating-seats";
 import ArrangeBar, { type AddKind } from "./ArrangeBar";
+import ChairMenu, { type ChairMenuAt } from "./ChairMenu";
 import FloorFeature from "./FloorFeature";
 import FloorInspector, { type InspectorSelection } from "./FloorInspector";
 import FloorPanel from "./FloorPanel";
@@ -74,7 +79,10 @@ import FloorTable, {
   chairState,
   FloorNames,
   HATCH_FILL,
+  type PressKind,
+  type TableSeat,
 } from "./FloorTable";
+import type { SeatFloor } from "./seat-floor";
 
 import "./floor-arrange.css";
 
@@ -94,6 +102,15 @@ export interface FloorArrange {
   renameFeature: (feature: SeatingFeature, name: string) => void;
   /** Says a sentence in Seating's status line. */
   say: (text: string) => void;
+  /** Hands Seating what to finish before its Undo or Redo runs: a nudge
+   *  still waiting to save, a settle still sliding. */
+  holdSteps: (finish: (() => void) | null) => void;
+}
+
+/** What Seat guests needs from Seating: offered only to an editor, on a plan. */
+export interface FloorSeating {
+  floor: SeatFloor;
+  chart: SeatingChart;
 }
 
 interface FloorViewProps {
@@ -107,6 +124,8 @@ interface FloorViewProps {
   features: readonly SeatingFeature[];
   /** Set for an editor on a plan: the floor offers Arrange room. */
   arrange?: FloorArrange;
+  /** Set for an editor on a plan: guests are seated on the floor. */
+  seating?: FloorSeating;
 }
 
 interface Moving {
@@ -146,6 +165,7 @@ const LEGEND: ReadonlyArray<[ChairState, string]> = [
   ["maybe", "Maybe"],
   ["declined", "Declined"],
   ["withdrawn", "Invite withdrawn"],
+  ["preview", "Where they would sit"],
 ];
 
 const MODES: ReadonlyArray<{ value: FloorMode; label: string }> = [
@@ -197,14 +217,6 @@ function transitionMs(el: Element | null | undefined): number {
       .filter(Number.isFinite),
   );
 }
-
-function arrangeableDevice(): boolean {
-  if (typeof matchMedia !== "function") return true;
-  if (matchMedia(FINE_POINTER).matches) return true;
-  return Math.min(screen.width, screen.height) >= NARROW_PANEL_PX;
-}
-
-const FINE_POINTER = "(any-pointer: fine)";
 
 function heightCap(box: HTMLElement): number {
   const max = Number.parseFloat(getComputedStyle(box).maxHeight);
@@ -454,11 +466,15 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
   const box = () => (arranging() ? arrangeBox() : floor());
   const scale = createMemo(() => floorScale(width(), cap(), box(), drawing().room));
   const hatchStep = () => 9 / (scale() ?? 1);
-  const named = createMemo(() =>
-    arranging()
-      ? []
-      : props.tables.filter((table) => table.id === selected() || table.id === hovered()),
-  );
+  const seatOn = () => (props.seating && !arranging() ? props.seating : null);
+  const previewNow = createMemo(() => seatOn()?.floor.preview() ?? null);
+  const named = createMemo(() => {
+    if (arranging()) return [];
+    const incoming = previewNow()?.tableId;
+    return props.tables.filter(
+      (table) => table.id === selected() || table.id === hovered() || table.id === incoming,
+    );
+  });
   const selectedTable = createMemo(() => {
     const id = selected();
     return id === null ? null : (tableById().get(id) ?? null);
@@ -524,14 +540,20 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
     };
   };
 
-  const shown = createMemo(() => {
+  const seatedStates = createMemo(() => {
     const states = new Set<ChairState>();
     for (const table of props.tables) {
       for (const guest of chairsOf(table.capacity, guestsOf(table.id))) {
         states.add(chairState(guest));
       }
     }
-    return LEGEND.filter(([state]) => states.has(state));
+    return states;
+  });
+  const previewing = createMemo(() => previewNow() !== null);
+  const shown = createMemo(() => {
+    const states = seatedStates();
+    const preview = previewing();
+    return LEGEND.filter(([state]) => states.has(state) || (preview && state === "preview"));
   });
 
   const roomLine = () => {
@@ -544,6 +566,104 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
   const noSpot = () => drawing().layout.noSpot.length;
 
   const toggle = (id: string) => setSelected((now) => (now === id ? null : id));
+
+  const [menu, setMenu] = createSignal<ChairMenuAt | null>(null);
+  const [activeChair, setActiveChair] = createSignal(0);
+  createEffect(selected, () => {
+    setActiveChair(0);
+  });
+  const planKey = createMemo(() => props.planKey);
+  createEffect(planKey, () => {
+    setMenu(null);
+    props.seating?.floor.clear();
+  });
+  createEffect(arranging, (on) => {
+    if (!on) return;
+    setMenu(null);
+    props.seating?.floor.cancelPick();
+  });
+
+  const chairEl = (tableId: string, seat: number) =>
+    svg?.querySelector<SVGGElement>(
+      `[data-chairs="${CSS.escape(tableId)}"] [data-seat="${seat}"]`,
+    ) ?? null;
+
+  const focusChair = (tableId: string, seat: number) => {
+    setActiveChair(seat);
+    flush();
+    chairEl(tableId, seat)?.focus({ preventScroll: true });
+  };
+
+  createEffect(
+    () => props.seating?.floor.ask() ?? null,
+    (asked) => {
+      if (!asked || menu()) return;
+      const el = chairEl(asked.tableId, asked.seat);
+      if (el) setMenu({ tableId: asked.tableId, seat: asked.seat, anchor: el });
+    },
+  );
+
+  function chairPressed(tableId: string, seat: number, how: PressKind, el: Element) {
+    const seating = seatOn();
+    if (!seating) return;
+    if (seating.floor.picked()) {
+      void seating.floor.place({ tableId, seat }, how);
+      return;
+    }
+    if (selected() !== tableId) setSelected(tableId);
+    setActiveChair(seat);
+    setMenu({ tableId, seat, anchor: el });
+  }
+
+  function tablePressed(id: string, how: PressKind) {
+    const seating = seatOn();
+    if (seating?.floor.picked() && how !== "keyboard") {
+      void seating.floor.place({ tableId: id, seat: null }, how);
+      return;
+    }
+    toggle(id);
+    flush();
+    if (how === "keyboard" && seating && untrack(selected) === id) focusChair(id, 0);
+  }
+
+  const aimAt = (tableId: string, seat: number | null | undefined) => {
+    const seating = seatOn();
+    if (!seating?.floor.picked()) return;
+    if (seat === undefined) seating.floor.aim(null);
+    else seating.floor.aim({ tableId, seat });
+  };
+
+  const isLit = createSelected(() => seatOn()?.floor.lit() ?? null);
+  const isPreviewed = createSelected(() => previewNow()?.tableId ?? null);
+  const isOpen = createSelected(() => menu()?.tableId ?? null);
+  const isFocusable = createSelected(selected);
+  const looks = new Map<string, TableSeat>();
+  const lookOf = (id: string): TableSeat => {
+    const known = looks.get(id);
+    if (known) return known;
+    const made: TableSeat = {
+      preview: () => (isPreviewed(id) ? (previewNow()?.seats ?? null) : null),
+      lit: () => isLit(id),
+      fit: () => seatOn()?.floor.fitOf(id),
+      partySize: () => seatOn()?.floor.party()?.size ?? 0,
+      focusable: () => isFocusable(id),
+      active: () => (isFocusable(id) ? activeChair() : 0),
+      open: () => (isOpen(id) ? (menu()?.seat ?? null) : null),
+      onChair: (seat, how, el) => chairPressed(id, seat, how, el),
+      onAim: (seat) => aimAt(id, seat),
+      onChairFocus: (seat) => setActiveChair(seat),
+      onLeaveChairs: () => focusItem(id),
+    };
+    looks.set(id, made);
+    return made;
+  };
+  const seatLook = (id: string): TableSeat | undefined => (seatOn() ? lookOf(id) : undefined);
+
+  const closeMenu = () => {
+    const open = menu();
+    setMenu(null);
+    if (open) focusChair(open.tableId, open.seat);
+  };
 
   const focusItem = (id: string) =>
     svg
@@ -810,7 +930,17 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
     setSelected((now) => (now !== null && untrack(featureById).has(now) ? null : now));
   });
 
+  createEffect(
+    () => props.arrange,
+    (arrange) =>
+      arrange?.holdSteps(() => {
+        flushKeys();
+        unsettle();
+      }),
+  );
+
   onCleanup(() => {
+    untrack(() => props.arrange)?.holdSteps(null);
     flushKeys();
     clearTimeout(settleTimer);
     cancelAnimationFrame(frameAsk);
@@ -903,7 +1033,19 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
   };
 
   const onKeyDown: JSX.EventHandler<HTMLDivElement, KeyboardEvent> = (event) => {
-    if (event.key === "Escape" && selected() !== null && !event.defaultPrevented) {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    const seat = seatOn()?.floor;
+    if (seat?.picked()) {
+      event.preventDefault();
+      seat.cancelPick();
+      return;
+    }
+    if (seat?.offer()) {
+      event.preventDefault();
+      seat.dismissOffer();
+      return;
+    }
+    if (selected() !== null) {
       event.preventDefault();
       setSelected(null);
     }
@@ -918,7 +1060,13 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
         ? "No tables yet. Choose Arrange room to add some."
         : "No tables yet. Add tables in List, and they show here in the room.";
     }
-    return selected() === null ? "Choose a table to see who sits where." : "";
+    if (seatOn()?.floor.picked()) return "";
+    if (selected() === null) {
+      return seatOn()
+        ? "Choose a table to see who sits where, or drag a guest onto a chair."
+        : "Choose a table to see who sits where.";
+    }
+    return seatOn() ? "Enter moves into its chairs; arrow keys go round the table." : "";
   };
 
   return (
@@ -935,26 +1083,12 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
           />
         )}
       </Show>
-      <div class={cardClass({ padding: "sm" })}>
+      <div class={`${cardClass({ padding: "sm" })} relative`}>
         <Show when={arranging() && props.arrange}>
-          {(arrange) => (
-            <ArrangeBar
-              controller={arrange().controller}
-              tableCount={props.tables.length}
-              onAdd={add}
-              onAddMany={addMany}
-              onUndo={() => {
-                flushKeys();
-                unsettle();
-                void arrange().controller.undo();
-              }}
-              onRedo={() => {
-                flushKeys();
-                unsettle();
-                void arrange().controller.redo();
-              }}
-            />
-          )}
+          <ArrangeBar tableCount={props.tables.length} onAdd={add} onAddMany={addMany} />
+        </Show>
+        <Show when={seatOn()?.floor.picked() ? seatOn() : null}>
+          {(seating) => <PickBanner floor={seating().floor} chart={seating().chart} />}
         </Show>
         <p class="font-body text-text-muted text-ui-sm" data-room-line>
           {roomLine()}
@@ -1101,7 +1235,8 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
                               font={font}
                               measure={measure}
                               arrange={look(id)}
-                              onToggle={() => toggle(id)}
+                              seat={seatLook(id)}
+                              onToggle={(how) => tablePressed(id, how)}
                               onHover={(on) => {
                                 if (arranging()) return;
                                 setHovered((now) => (on ? id : now === id ? null : now));
@@ -1119,6 +1254,8 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
                         at={placeOf(table.id)}
                         guests={guestsOf(table.id)}
                         font={font}
+                        sitters={table.id === selected() || table.id === hovered()}
+                        preview={previewNow()?.tableId === table.id ? previewNow()?.seats : null}
                       />
                     )}
                   </For>
@@ -1223,6 +1360,168 @@ export default function FloorView(props: FloorViewProps): JSX.Element {
             onRoom={changeRoom}
           />
         )}
+      </Show>
+
+      <Show when={props.seating}>
+        {(seating) => (
+          <ChairMenu
+            at={menu()}
+            chart={seating().chart}
+            sheet={!device() || (width() > 0 && width() < NARROW_PANEL_PX)}
+            asking={(() => {
+              const asked = seating().floor.ask();
+              const open = menu();
+              return asked && open && asked.tableId === open.tableId && asked.seat === open.seat
+                ? asked.guestId
+                : null;
+            })()}
+            onClose={closeMenu}
+            onMove={(guestId) => {
+              seating().floor.pick({ guestId });
+              closeMenu();
+            }}
+            onTakeOff={(guestId) => {
+              closeMenu();
+              void seating().floor.unseat(guestId);
+            }}
+            onSeat={(guestId) => {
+              const open = menu();
+              closeMenu();
+              if (open) void seating().floor.seatAt(guestId, open.tableId, open.seat);
+            }}
+            onReplace={(guestId) => {
+              const open = menu();
+              if (open) seating().floor.askReplace(guestId, open.tableId, open.seat);
+            }}
+            onAnswer={(yes) => {
+              closeMenu();
+              void seating().floor.answer(yes);
+            }}
+          />
+        )}
+      </Show>
+    </div>
+  );
+}
+
+function PickBanner(props: { floor: SeatFloor; chart: SeatingChart }): JSX.Element {
+  const suggestedId = createUniqueId();
+  const party = () => props.floor.party();
+  const household = () => {
+    const id = props.floor.pickedParty();
+    return id ? householdName(props.chart, id) : null;
+  };
+  const tableName = (id: string) => props.chart.tables.find((t) => t.id === id)?.name ?? "Table";
+  const armedWords = () => {
+    const armed = props.floor.armed();
+    const preview = props.floor.preview();
+    if (!armed || !preview) return null;
+    const seats = [...preview.seats.keys()].map((s) => s + 1);
+    const names = [...preview.seats.values()];
+    const chairs =
+      seats.length === 1
+        ? `seat ${seats[0]}`
+        : `seats ${seats.slice(0, -1).join(", ")} and ${seats[seats.length - 1]}`;
+    return {
+      where: `${tableName(preview.tableId)}, ${chairs}: `,
+      who:
+        names.length === 1
+          ? names[0]!
+          : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`,
+      button: seats.length === 1 ? "Seat here" : `Seat ${seats.length} here`,
+    };
+  };
+  const pickedGuest = () => {
+    const pick = props.floor.picked();
+    if (!pick || !("guestId" in pick)) return null;
+    const guest = props.chart.guests.find((g) => g.id === pick.guestId);
+    return guest ? guestName(guest) : null;
+  };
+  return (
+    <div
+      class="bg-surface-raised font-body text-text text-ui-sm absolute inset-x-4 top-4 z-10 flex flex-wrap items-center gap-x-2.5 gap-y-2 rounded-md py-1.5 pr-1.5 pl-3 shadow-(--elev-2)"
+      data-pick-banner
+    >
+      <output class="min-w-0 flex-1 wrap-break-word">
+        <Show
+          when={armedWords()}
+          fallback={
+            <Show
+              when={household()}
+              fallback={
+                <>
+                  {"Choose a seat for "}
+                  <b class="text-brand-ink font-semibold">{pickedGuest()}</b>
+                </>
+              }
+            >
+              {(name) => (
+                <>
+                  {"Seating "}
+                  <b class="text-brand-ink font-semibold">{name()}</b>
+                  {": "}
+                  <b class="text-brand-ink font-semibold" data-numeric>
+                    {party()?.size ?? 0}
+                  </b>
+                  {" together. Point at a seat to see where they land."}
+                </>
+              )}
+            </Show>
+          }
+        >
+          {(words) => (
+            <>
+              {words().where}
+              <b class="text-brand-ink font-semibold">{words().who}</b>
+              {"."}
+            </>
+          )}
+        </Show>
+      </output>
+      <Show when={armedWords()}>
+        {(words) => (
+          <Button variant="primary" size="sm" onClick={() => void props.floor.placeArmed()}>
+            {words().button}
+          </Button>
+        )}
+      </Show>
+      <Button variant="outline" size="sm" onClick={() => props.floor.cancelPick()}>
+        Cancel
+      </Button>
+      <Show when={props.floor.suggestions().length > 0}>
+        <div
+          class="flex min-w-0 basis-full flex-wrap items-center gap-1.5 py-0.5"
+          data-suggested-tables
+        >
+          <span class="text-text-muted text-ui-xs" id={suggestedId}>
+            Suggested:
+          </span>
+          <For each={props.floor.suggestions()}>
+            {(choice) => (
+              <Button
+                variant="outline"
+                size="sm"
+                class="max-w-full min-w-0"
+                aria-describedby={suggestedId}
+                onClick={() =>
+                  void props.floor.place({ tableId: choice.table.id, seat: null }, "keyboard")
+                }
+                onPointerEnter={() => props.floor.aim({ tableId: choice.table.id, seat: null })}
+                onPointerLeave={() => props.floor.aim(null)}
+                onFocus={() => props.floor.aim({ tableId: choice.table.id, seat: null })}
+                onBlur={() => props.floor.aim(null)}
+              >
+                <span class="min-w-0 truncate">{choice.table.name}</span>
+                <span
+                  class={`shrink-0 ${choice.together ? "text-brand-ink" : "text-text-muted"}`}
+                  data-numeric
+                >
+                  {fitsWords(choice)}
+                </span>
+              </Button>
+            )}
+          </For>
+        </div>
       </Show>
     </div>
   );

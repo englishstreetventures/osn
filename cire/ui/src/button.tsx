@@ -7,16 +7,16 @@ import { GLASS_CHOICE, GLASS_WORD } from "./lib/glass";
 /**
  * cire's button.
  *
- * Nineteen variants, each named for the job a control does, so a call site
- * names the job rather than writing out its classes. Fourteen draw a box:
+ * Twenty variants, each named for the job a control does, so a call site
+ * names the job rather than writing out its classes. Fifteen draw a box:
  * `primary`, `cta`, `outline`, `quiet`, `bar`, `quietDanger`, `choice`,
- * `glass`, `tile`, `dashed`, `field`, `danger`, `chip` and `round`. Five draw
+ * `toggle`, `glass`, `tile`, `dashed`, `field`, `danger`, `chip` and `round`. Five draw
  * none: `link`, `subtle`, `touchLink`, `bare` and `bareDanger` (see
  * {@link BORDERLESS}).
  *
  * ## Why this is not `@shared/ui`'s Button
  *
- * The vocabulary is the house's, not a general one: nineteen variants named for
+ * The vocabulary is the house's, not a general one: twenty variants named for
  * the jobs cire's screens do — a guest site's outlined call to action, a tile,
  * a field-shaped trigger, a sheet's chrome — and a *gold* primary rather than a
  * neutral one. `@shared/ui`'s Button is the shadcn set, six variants, and an
@@ -33,9 +33,9 @@ import { GLASS_CHOICE, GLASS_WORD } from "./lib/glass";
  * rather than a size step, so each app sets how round its buttons are once, in
  * its stylesheet: see {@link cornerFor}.
  *
- * ## The portals' two tokens
+ * ## The portals' four tokens
  *
- * Two app tokens the host and vendor portals set and the guest site and the
+ * Four app tokens the host and vendor portals set and the guest site and the
  * marketing site leave unset, so one `Button` draws both products:
  *
  * - `--pill-ground`, the ground a non-primary pill sits on: in the portals the
@@ -44,6 +44,10 @@ import { GLASS_CHOICE, GLASS_WORD } from "./lib/glass";
  * - `--pill-sm-height`, the `sm` pill's height: 28px in the portals, the
  *   height of the tracks and filters beside it; unset, the padding's own
  *   height (31px), which the guest site's small buttons keep.
+ * - `--brand-ink` and `--brand-wash`, a pressed `toggle`'s edge and ground:
+ *   in the portals the brand green's readable ink and its wash; unset, the
+ *   accent ink's edge (`--ui-accent-ink`) on no wash, so a pressed toggle
+ *   still reads as pressed by its edge and ink.
  *
  * ## No haptic here
  *
@@ -71,6 +75,7 @@ export type ButtonVariant =
   | "bar"
   | "quietDanger"
   | "choice"
+  | "toggle"
   | "glass"
   | "tile"
   | "dashed"
@@ -109,6 +114,10 @@ const CHOICE_MOTION =
   "base:aria-checked:[transition-duration:var(--dur-base,150ms),var(--dur-base,150ms),var(--dur-base,150ms),var(--dur-base,150ms),var(--dur-fast,100ms)] " +
   "base:aria-checked:[transition-timing-function:var(--ease-in-out),var(--ease-in-out),var(--ease-in-out),var(--ease-in-out),var(--ease-out)]";
 
+const TOGGLE_MOTION =
+  "base:transition-[color,background-color,border-color,box-shadow,scale] " +
+  "base:duration-(--dur-fast,100ms) base:ease-out";
+
 const LOCKED = "base:aria-disabled:opacity-40";
 
 const VARIANT = {
@@ -137,6 +146,11 @@ const VARIANT = {
     "base:aria-pressed:ring-2 base:aria-pressed:ring-ui-accent/60 " +
     "base:aria-checked:border-ui-accent base:aria-checked:text-ui-accent-ink " +
     "base:aria-checked:ring-2 base:aria-checked:ring-ui-accent/60",
+  toggle:
+    "base:border-ui-hairline base:bg-[color:var(--pill-ground,transparent)] base:text-ui-ink-secondary " +
+    "not-aria-pressed:hover:base:border-ui-accent not-aria-pressed:hover:base:text-ui-accent-ink " +
+    "base:aria-pressed:border-[color:var(--brand-ink,var(--ui-accent-ink))] base:aria-pressed:text-ui-ink " +
+    "base:aria-pressed:shadow-[inset_0_0_0_999px_var(--brand-wash,transparent)]",
   glass: GLASS_CHOICE,
   tile: "base:border-ui-hairline base:bg-ui-surface/30 base:text-ui-ink base:hover:border-ui-accent base:hover:bg-ui-surface/60",
   dashed:
@@ -257,7 +271,9 @@ export function buttonClass(options: { variant?: ButtonVariant; size?: ButtonSiz
       ? CHOICE_MOTION
       : variant === "glass"
         ? `${CHOICE_MOTION} ${LOCKED}`
-        : `${MOTION} ${LOCKED}`;
+        : variant === "toggle"
+          ? `${TOGGLE_MOTION} ${LOCKED}`
+          : `${MOTION} ${LOCKED}`;
   return `${BASE} ${motion} ${cornerFor(variant, size)} ${VARIANT[variant]} ${sizingFor(variant, size)}`;
 }
 

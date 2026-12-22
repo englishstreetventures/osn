@@ -91,6 +91,7 @@
         "$TURBO_DEFAULT$",
         "!**/*.md",
         "!tests/db/d1-integration.test.ts",
+        "!tests/db/d1-seating-seats.test.ts",
         "!tests/workerd/**",
         "!laws/**/*.bend",
         "$TURBO_ROOT$/shared/infra/src/hosts.ts",

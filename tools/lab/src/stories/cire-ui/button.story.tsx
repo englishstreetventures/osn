@@ -19,6 +19,17 @@ export const meta = { title: "cire/ui/Button", layout: "padded" as const };
 
 type ThemeChoice = CireTheme | "both";
 
+const BRAND = {
+  dark: {
+    "--brand-ink": "oklch(80% 0.098 143)",
+    "--brand-wash": "oklch(38% 0.072 141 / 0.55)",
+  },
+  light: {
+    "--brand-ink": "oklch(36% 0.07 141)",
+    "--brand-wash": "oklch(38% 0.072 141 / 0.12)",
+  },
+} as const satisfies Record<CireTheme, JSX.CSSProperties>;
+
 const THEME_OPTIONS = ["both", "dark", "light"] as const;
 
 const VARIANTS = [
@@ -29,6 +40,7 @@ const VARIANTS = [
   "bar",
   "quietDanger",
   "choice",
+  "toggle",
   "glass",
   "tile",
   "dashed",
@@ -53,7 +65,7 @@ const GROUPS: readonly { name: string; variants: readonly ButtonVariant[] }[] = 
   { name: "Glyph", variants: ["bare"] },
   { name: "Field", variants: ["field"] },
   { name: "Chrome", variants: ["chip", "round"] },
-  { name: "State and fill", variants: ["choice", "glass", "tile"] },
+  { name: "State and fill", variants: ["choice", "toggle", "glass", "tile"] },
 ];
 
 const LABEL = {
@@ -64,6 +76,7 @@ const LABEL = {
   bar: "Search and jump to",
   quietDanger: "Deactivate",
   choice: "Phone",
+  toggle: "Seat 2 together",
   glass: "Desktop",
   tile: "Open dashboard",
   dashed: "Create a wedding",
@@ -159,9 +172,9 @@ export const Variants: Story<ThemeArgs> = {
       title="cire/ui Button"
       intro={
         <>
-          Eighteen variants, six sizes, inside cire's <Mono>--ui-*</Mono> mapping. Actions are
-          pills; a <Mono>tile</Mono>, a <Mono>field</Mono> and the <Mono>swatch</Mono> size take the
-          14px field corner. Labels are written in sentence case and shown as written. Point at an{" "}
+          Twenty variants, six sizes, inside cire's <Mono>--ui-*</Mono> mapping. Actions are pills;
+          a <Mono>tile</Mono>, a <Mono>field</Mono> and the <Mono>swatch</Mono> size take the 14px
+          field corner. Labels are written in sentence case and shown as written. Point at an{" "}
           <Mono>outline</Mono>: its edge turns full gold and nothing fills. cire's fonts are not
           loaded here, so the type is the lab's: judge the face in the app.
         </>
@@ -312,7 +325,7 @@ export const States: Story<ThemeArgs> = {
       }
     >
       <Panels theme={args.cireTheme}>
-        {() => (
+        {(theme) => (
           <>
             <Section title="Unavailable">
               <div class="flex flex-wrap items-center gap-3">
@@ -339,6 +352,31 @@ export const States: Story<ThemeArgs> = {
                   extra={{ "aria-pressed": "true" }}
                 />
               </fieldset>
+            </Section>
+            <Section title="Pressed, as a toggle (the portals' Seat together)">
+              <div
+                class="flex flex-wrap items-center gap-2"
+                style={
+                  {
+                    "--pill-ground": "color-mix(in oklab, var(--ui-surface) 30%, transparent)",
+                    "--pill-sm-height": "1.75rem",
+                    ...BRAND[theme],
+                  } as JSX.CSSProperties
+                }
+              >
+                <Specimen
+                  variant="toggle"
+                  size="sm"
+                  label="Seat 2 together"
+                  extra={{ "aria-pressed": "false" }}
+                />
+                <Specimen
+                  variant="toggle"
+                  size="sm"
+                  label="Seat 2 together"
+                  extra={{ "aria-pressed": "true" }}
+                />
+              </div>
             </Section>
             <Section title="Chosen, as a radio group">
               <div class="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="Picture">

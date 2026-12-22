@@ -502,10 +502,15 @@ export const CIRE_ORGANISER = {
       dance: "Dance floor",
       doors: "Doors",
       problem: "Under 1 m to walk between Long table and Table 3",
+      /** A one-chair table the flow writes into Hall, too small for a party of two. */
+      nook: "Nook",
     },
     ada: { guestId: "gst_e2e_seating_ada", name: "Ada Alpha" },
     bo: { guestId: "gst_e2e_seating_bo", name: "Bo Alpha" },
     cy: { guestId: "gst_e2e_seating_cy", name: "Cy Charlie" },
+    /** Cy's household's second guest, invited to the Reception: the flow
+     *  writes her in to seat the household in Hall, and deletes her after. */
+    di: { guestId: "gst_e2e_seating_di", name: "Di Charlie", household: "fam_e2e_seating_charlie" },
     /**
      * What the flow asks about the Reception, and the plus-one Ada's household
      * names to answer. The words and versions are `@cire/dietary`'s: the box

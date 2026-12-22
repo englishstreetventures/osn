@@ -13,17 +13,25 @@ export const MAX_TABLES_PER_PLAN = 100;
  *  Free. A full plan for a 1,000-guest event is about 1,100 rows, so a couple
  *  can copy one twice a day, and a smaller plan more often. */
 export const MAX_COPIED_ROWS_PER_DAY = 3000;
-/** Most D1 rows one wedding's room arranging may spend in one UTC day:
- *  layout saves, room features, and table creates and deletes, landed or
- *  refused. A request is charged what D1 bills for the most it can write —
- *  one row a moved table, feature or room, or a rename; four for a table or
- *  feature made or deleted (the row and its three index entries) and for each
- *  seat a plain table delete cascades — plus one for this count's own row.
- *  So one wedding's arranging writes at most about 20,000 billed rows a day,
- *  a fifth of the account's 100,000 on Workers Free. A room change on a full
- *  plan costs 122, so about 160 of them a day; a table add costs 5, so about
- *  4,000. */
+/** Most D1 rows one wedding's seating may spend in one UTC day: layout
+ *  saves, room features, table creates, edits, reorders and deletes, and
+ *  every seat write, landed or refused. A request is charged what D1 bills
+ *  for the most it can write — one row a moved table, feature, room or
+ *  reordered table; two for a rename; four for a table or feature made or
+ *  deleted (the row and its three index entries) and for each seat a plain
+ *  table delete cascades; five for a seat, a guest in a seats batch or a
+ *  table put back, and for each guest a chair-count change renumbers — plus
+ *  one for this count's own row. So one wedding's seating writes at most
+ *  about 20,000 billed rows a day, a fifth of the account's 100,000 on
+ *  Workers Free. A room change on a full plan costs 122, so about 160 of
+ *  them a day; a seat costs 5, so about 4,000; a full seats batch costs 501,
+ *  so about 39. */
 export const MAX_LAYOUT_ROWS_PER_DAY = 20_000;
+/** Most guests one seats batch moves: a swap, a party seated together, or
+ *  the undo of either. */
+export const MAX_SEATS_PER_BATCH = 100;
+/** Highest place in the order a table put back may ask for. */
+export const MAX_TABLE_SORT_ORDER = 1_000_000;
 /** Most tables one bulk create makes, or one bulk delete names: the portal's
  *  "Add N rounds", and its undo. */
 export const MAX_TABLES_PER_BULK = 30;
@@ -178,8 +186,13 @@ export type CreateFeatureBody = Schema.Schema.Type<typeof CreateFeatureBody>;
 export const RenameFeatureBody = Schema.Struct({ name: Name });
 export type RenameFeatureBody = Schema.Schema.Type<typeof RenameFeatureBody>;
 
-/** A table delete's query: `ifEmpty=1` deletes only a table nobody sits at. */
-export const RemoveTableQuery = Schema.Struct({ ifEmpty: Schema.optional(Schema.Literal("1")) });
+/** A table delete's query: `ifEmpty=1` deletes only a table nobody sits at;
+ *  `expect=1` says the request carries a {@link RemoveTableBody}, so a body
+ *  lost on the way is refused rather than read as none. */
+export const RemoveTableQuery = Schema.Struct({
+  ifEmpty: Schema.optional(Schema.Literal("1")),
+  expect: Schema.optional(Schema.Literal("1")),
+});
 export type RemoveTableQuery = Schema.Schema.Type<typeof RemoveTableQuery>;
 
 /** A bulk table delete's query: `ids`, comma-separated, and `ifEmpty=1`,
@@ -209,6 +222,91 @@ const Seat = Schema.Number.check(
   Schema.isInt(),
   Schema.isBetween({ minimum: 0, maximum: MAX_TABLE_CAPACITY - 1 }),
 );
+
+const uniqueBy = <A>(key: (item: A) => string | null) =>
+  Schema.makeFilter((items: ReadonlyArray<A>) => {
+    const keys = items.map(key).filter((k): k is string => k !== null);
+    return new Set(keys).size === keys.length;
+  });
+
+const GuestChair = Schema.Struct({ guestId: Id, seat: Schema.NullOr(Seat) });
+
+/**
+ * A table delete's body: the guests the caller saw at the table and their
+ * chairs. The delete lands only while exactly they sit there, each at that
+ * chair (`null` for none, or one past the capacity), else 409
+ * `seating_changed`. Never with `ifEmpty`.
+ */
+export const RemoveTableBody = Schema.Struct({
+  expect: Schema.Array(GuestChair).check(
+    Schema.isMaxLength(MAX_TABLE_CAPACITY),
+    uniqueBy((row: { guestId: string }) => row.guestId),
+  ),
+});
+export type RemoveTableBody = Schema.Schema.Type<typeof RemoveTableBody>;
+
+/**
+ * A deleted table put back: {@link CreateTableBody} with its long side's
+ * chairs, its place in the order, and the guests to seat at it again, each
+ * at a chair below the capacity or none. A guest who cannot sit there now
+ * (withdrawn, no longer invited, or seated elsewhere in the plan) is left
+ * out and named, not refused.
+ */
+export const RestoreTableBody = Schema.Struct({
+  ...CreateTableBody.fields,
+  seatsA: Schema.optional(between(0, MAX_TABLE_CAPACITY)),
+  sortOrder: Schema.optional(between(0, MAX_TABLE_SORT_ORDER)),
+  seats: Schema.Array(GuestChair).check(
+    Schema.isMaxLength(MAX_TABLE_CAPACITY),
+    uniqueBy((row: { guestId: string }) => row.guestId),
+    uniqueBy((row: { seat: number | null }) => (row.seat === null ? null : String(row.seat))),
+  ),
+}).check(
+  Schema.makeFilter(placedOrNot, { title: "a place needs both x and y" }),
+  Schema.makeFilter(
+    (body) => body.seatsA === undefined || (body.kind === "long" && body.seatsA <= body.capacity),
+    { title: "a side split needs a long table, and no more chairs than it has" },
+  ),
+  Schema.makeFilter(
+    (body) =>
+      body.seats.length <= body.capacity &&
+      body.seats.every((row) => row.seat === null || row.seat < body.capacity),
+    { title: "each guest at a chair the table has" },
+  ),
+);
+export type RestoreTableBody = Schema.Schema.Type<typeof RestoreTableBody>;
+
+const Place = Schema.Struct({ tableId: Schema.NullOr(Id), seat: Schema.NullOr(Seat) }).check(
+  Schema.makeFilter((at) => at.tableId !== null || at.seat === null, {
+    title: "a chair needs a table",
+  }),
+);
+
+/**
+ * Several guests moved in one plan at once: each to a table and chair, to a
+ * table with no chair, or to nowhere (`tableId: null`), with `was`, where the
+ * writer last read them. The write lands whole only while every guest is at
+ * `was` or already at the target, so a stale tab moves nobody, and a retry
+ * is harmless. Each guest once, each chair once.
+ */
+export const SeatsBody = Schema.Struct({
+  seats: Schema.Array(Schema.Struct({ guestId: Id, ...Place.fields, was: Place })).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(MAX_SEATS_PER_BATCH),
+    uniqueBy((row: { guestId: string }) => row.guestId),
+    uniqueBy((row: { tableId: string | null; seat: number | null }) =>
+      row.tableId === null || row.seat === null ? null : `${row.tableId}:${row.seat}`,
+    ),
+    Schema.makeFilter(
+      (rows: ReadonlyArray<{ tableId: string | null; seat: number | null }>) =>
+        rows.every((row) => row.tableId !== null || row.seat === null),
+      { title: "a chair needs a table" },
+    ),
+  ),
+});
+export type SeatsBody = Schema.Schema.Type<typeof SeatsBody>;
+/** One guest's move in a {@link SeatsBody}. */
+export type SeatMove = SeatsBody["seats"][number];
 
 /** Where a guest sits in a plan: a table, or `null` for nowhere, and the
  *  chair at it. With no `seat` the guest keeps their chair at that table, or

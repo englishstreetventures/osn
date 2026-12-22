@@ -9,15 +9,17 @@ related:
   - "[[cire-host-portal-layout]]"
   - "[[cire-guest-event-editor]]"
   - "[[production-deploy]]"
-last-reviewed: 2026-12-21
+last-reviewed: 2026-12-22
 ---
 # Seating chart
 
-Tables at one event, and which guest sits at which table. Phase 4 of
-[[cire-platform-plan]] §7. A host sets out tables for an event, seats guests by
-dragging them or by choosing a table from a menu, sees who declined, said
-maybe, has not replied or was withdrawn, prints the chart and downloads it for
-the venue.
+Tables at one event, and which guest sits at which table and chair. Phase 4
+of [[cire-platform-plan]] §7. A host sets out tables for an event and arranges
+them in a drawing of the room, seats guests by dragging them onto a table or a
+chair, by choosing a table from a menu or a chair on the floor, or a whole
+household at once on neighbouring chairs, takes back any of it with one Undo,
+sees who declined, said maybe, has not replied or was withdrawn, prints the
+chart and downloads it for the venue.
 
 An event's chart comes in **seating plans**: versions of it, each with its own
 tables and seats. A host copies a plan to try an idea, starts a blank one, and
@@ -207,14 +209,15 @@ others reference is rebuilt.
 |---|---|---|
 | `wedding_id` | `text` NOT NULL | references `weddings(id)`, ON DELETE CASCADE |
 | `day` | `text` NOT NULL | `YYYY-MM-DD`, UTC |
-| `spent` | `integer` NOT NULL | default 0; D1 rows the wedding's arranging was charged that day |
+| `spent` | `integer` NOT NULL | default 0; D1 rows the wedding's seating writes were charged that day |
 | `write_token` | `text` | the last request's random token, with `!<reason>` when it was refused |
 
 - **PK `(day, wedding_id)`** and **`seating_layout_budget_wedding_idx
   (wedding_id)`**, as `seating_copy_budget`.
 - Holds no name and no guest: one count and one random token per wedding per
-  day. Every request of the layout group deletes every earlier day's rows, any
-  wedding's, in its own batch.
+  day. Every request of the layout group, which holds every seat and table
+  write, deletes every earlier day's rows, any wedding's, in its own batch.
+  Despite its name it counts every seating write, not only the room's layout.
 
 No index on any of the chart tables but `seating_features` leads with `wedding_id`, and none on
 the seats with `guest_id`. Every statement reaches a plan by its `id` or its event, a
@@ -275,8 +278,10 @@ households:
 ## API
 
 `cire/api/src/routes/seating.ts`, mounted in `createApp`. Four sibling
-instances (read, plans, seats and the layout group), so the read gate, the
-write gate and each limiter never apply to each other's routes.
+instances, so the read gate, the write gate and each limiter never apply to
+each other's routes: the read; making and deleting plans; choosing and
+renaming a plan; and the layout group, which holds every seat and table write
+as well as the room's layout.
 
 | Method | Path under `/api/organiser/weddings/:weddingId` | Gate |
 |---|---|---|
@@ -284,31 +289,33 @@ write gate and each limiter never apply to each other's routes.
 | POST | `/seating/events/:eventId/plans` `{name, copyFrom?}` | `weddingEditor` + Gold + the plan limiter |
 | PUT | `/seating/events/:eventId/selected-plan` `{planId}` | `weddingEditor` + Gold |
 | POST | `/seating/events/:eventId/tables` `{name, capacity, kind?, xCm?, yCm?, rotation?}` | `weddingEditor` + Gold + the layout limiter |
-| PATCH | `/seating/events/:eventId/tables/reorder` `{orderedIds}` | `weddingEditor` + Gold |
-| PUT | `/seating/events/:eventId/guests/:guestId` `{tableId \| null, seat?}` | `weddingEditor` + Gold |
+| PATCH | `/seating/events/:eventId/tables/reorder` `{orderedIds}` | `weddingEditor` + Gold + the layout limiter |
+| PUT | `/seating/events/:eventId/guests/:guestId` `{tableId \| null, seat?}` | `weddingEditor` + Gold + the layout limiter |
 | PATCH | `/seating/plans/:planId` `{name}` | `weddingEditor` + Gold |
 | DELETE | `/seating/plans/:planId` | `weddingEditor` + Gold + the plan limiter |
-| POST | `/seating/plans/:planId/tables` `{name, capacity, kind?, xCm?, yCm?, rotation?}` | `weddingEditor` + Gold + the layout limiter |
+| POST | `/seating/plans/:planId/tables` `{name, capacity, kind?, xCm?, yCm?, rotation?}`, or a table put back with `seats: [{guestId, seat \| null}]`, `seatsA?` and `sortOrder?` | `weddingEditor` + Gold + the layout limiter |
 | POST | `/seating/plans/:planId/tables/bulk` `{tables: [{name, capacity, kind?, xCm?, yCm?, rotation?}]}`, 1 to 30 | `weddingEditor` + Gold + the layout limiter |
 | DELETE | `/seating/plans/:planId/tables?ids=<id,…>&ifEmpty=1`, 1 to 30 ids | `weddingEditor` + Gold + the layout limiter |
 | PATCH | `/seating/plans/:planId/layout` `{room?, tables, features}`, each row with `was` | `weddingEditor` + Gold + the layout limiter |
 | POST | `/seating/plans/:planId/features` `{kind, name, xCm, yCm, rotation, widthCm, lengthCm}` | `weddingEditor` + Gold + the layout limiter |
 | PATCH | `/seating/features/:featureId` `{name}` | `weddingEditor` + Gold + the layout limiter |
 | DELETE | `/seating/features/:featureId` | `weddingEditor` + Gold + the layout limiter |
-| PATCH | `/seating/plans/:planId/tables/reorder` `{orderedIds}` | `weddingEditor` + Gold |
-| PUT | `/seating/plans/:planId/guests/:guestId` `{tableId \| null, seat?}` | `weddingEditor` + Gold |
-| PATCH | `/seating/tables/:tableId` `{name?, capacity?, unseat?}` | `weddingEditor` + Gold |
-| DELETE | `/seating/tables/:tableId[?ifEmpty=1]` | `weddingEditor` + Gold + the layout limiter |
+| PATCH | `/seating/plans/:planId/tables/reorder` `{orderedIds}` | `weddingEditor` + Gold + the layout limiter |
+| PUT | `/seating/plans/:planId/guests/:guestId` `{tableId \| null, seat?}` | `weddingEditor` + Gold + the layout limiter |
+| PUT | `/seating/plans/:planId/seats` `{seats: [{guestId, tableId \| null, seat \| null, was: {tableId \| null, seat \| null}}]}`, 1 to 100 | `weddingEditor` + Gold + the layout limiter |
+| PATCH | `/seating/tables/:tableId` `{name?, capacity?, unseat?}` | `weddingEditor` + Gold + the layout limiter |
+| DELETE | `/seating/tables/:tableId[?ifEmpty=1]`, or with a body `{expect: [{guestId, seat \| null}]}` | `weddingEditor` + Gold + the layout limiter |
 | GET | `/seating.csv[?plans=all]` | `weddingOwner` + the shared export limiter; no tier gate |
 
 Refusals: 404 `event_not_found`, `plan_not_found`, `table_not_found`,
 `feature_not_found`, `guest_not_found`; 409 `plan_limit`, `feature_limit`,
 `table_not_empty` (an `ifEmpty` delete of a table someone sits at), `copy_budget`,
-`layout_budget` (the wedding's arranging has spent the day's rows), `plan_selected`,
+`layout_budget` (the wedding's seating writes have spent the day's rows), `plan_selected`,
 `table_full`, `table_limit`, `capacity_below_seated` (with `wouldUnseat`, the
 guest ids a lower capacity would send back to Not seated), `household_withdrawn`,
 `chair_taken`, `seat_out_of_range`, `seating_changed`;
-429 past the plan or layout limiter; 400 for a malformed body or `plan` query. The chart
+429 past the plan or layout limiter; 400 for a malformed body or `plan` query, and
+for a delete that sends both `ifEmpty` and a body. The chart
 read is `Cache-Control: no-store`.
 
 - **The plan limiter** is per user, 10 a minute (`defaultSeatingPlanLimiter`
@@ -318,38 +325,58 @@ read is `Cache-Control: no-store`.
   ([[free-tier-limits]]). The limiter is each isolate's own, so it bounds one
   person's burst, not a day.
 - **The layout limiter** is per user, 120 a minute
-  (`defaultSeatingLayoutLimiter` in `cire/api/src/app.ts`), on the layout
-  batch, the feature routes, and making and deleting tables. One layout save
-  writes at most 121 rows (the room, 100 tables, 20 features; a room change
-  moves every placed one), so one person's worst minute is 120 × 121 = 14,520
-  rows. The portal sends one save at a time per plan, merges saves that wait,
-  and ignores held-key repeats of undo and redo, so a real session sends far
+  (`defaultSeatingLayoutLimiter` in `cire/api/src/app.ts`), on every route of
+  the layout group: the layout batch, the feature routes, making, editing,
+  reordering and deleting tables, and every seat, one guest or a batch,
+  at both addresses. Choosing and renaming a plan are not limited. The
+  largest requests are charged about 500 rows (below), so the limiter alone
+  would let one person spend 120 × 505 = 60,600 rows a minute. The portal
+  sends one write at a time per plan, merges layout saves that wait, and
+  ignores held-key repeats of undo and redo, so a real session sends far
   fewer. The limiter is each isolate's own; the daily layout budget below
   bounds the day ([[free-tier-limits]]).
-- **The daily layout budget** bounds every route of the layout group: a
-  wedding's arranging spends at most 20,000 D1 rows a UTC day
+- **The daily layout budget** bounds every route of the layout group, so
+  every seating write but choosing and renaming a plan: a wedding's seating
+  writes spend at most 20,000 D1 rows a UTC day
   (`MAX_LAYOUT_ROWS_PER_DAY` in `cire/api/src/schemas/seating.ts`), counted in
   `seating_layout_budget`. Each request is charged what D1 bills for the most
-  it can write: one row a moved table, feature or room, or a rename; four for
-  a table or feature made or deleted, and for each seat a plain table delete
-  cascades; and one for the count's own row. So a one-table move costs 2, a
-  table add 5, a bulk add of 30 tables 121, and a room change on a full plan
-  122. A request is charged whether it lands or is refused 404 or 409, since
-  either reads its rows; a request past the ceiling is refused 409
-  `layout_budget` before anything else is read, and writes and charges
+  it can write (the costs are in `cire/api/src/services/seating-budget.ts`):
+  one row a moved table, feature or room, a rename, or a table named in a
+  reorder; four for a table or feature made or deleted, and for each seat a
+  plain table delete cascades; five for a seat (`SEAT_COST`, which includes
+  the count), and for each guest of a seats batch or of a table put back
+  (`SEAT_ENTRY_COST`: the row, its three index entries and the chair cleared
+  first); and one for the count's own row. So a one-table move costs 2, a
+  seat or an unseat 5, a two-guest swap 11, a seats batch of 100 guests 501,
+  a reorder of 100 tables 101, a table add 5 (`TABLE_CREATE_COST`), a table
+  put back with ten guests 55, a bulk add of 30 tables 121, a room change on a
+  full plan 122, and a table rename 2 (`TABLE_RENAME_COST`). A table `PATCH`
+  with nothing to change costs 1. A chair-count change is charged twice: 2 for
+  its first batch, which reads the table and its guests, then five a guest at
+  the table in the batch that renumbers them, so 52 at a table of ten, and
+  at most 502. A count that would send guests back to Not seated is refused
+  409 `capacity_below_seated` after the first batch and charged 2; the same
+  change sent again with `unseat` is charged 2 again, then the renumber, so
+  the pair pays the first step twice. A request is charged whether it lands
+  or is refused 404 or 409, since either reads its rows; a 400 is refused
+  before the charge and costs nothing; a request past the ceiling is refused
+  409 `layout_budget` before anything else is read, and writes and charges
   nothing. The batch's first statement after the earlier-day delete is the
   charge: an `INSERT … SELECT … ON CONFLICT DO UPDATE` that adds the cost
   while it fits and stamps a fresh random token, bare when the request's
   condition holds (rows at `was` or target, a plan with room, the table
-  there and empty), or with the reason it does not (`!plan`, `!table`,
-  `!feature`, `!changed`, `!limit`, `!gone`, `!busy`, `!event`). Every write
-  after it runs only where the bare token landed, and the charge's
-  `RETURNING` says which answer to give, with no second read. A wedding's
-  arranging so writes at most about 20,000 billed rows a day; the first charge
-  of a day also writes the count's index entries, an event's first table
-  writes "Plan 1" uncharged, and the earlier-day delete is charged to nobody.
-  It covers List's table adds and deletes too, which share these routes.
-  Reorder and seat writes have no daily bound.
+  there and empty, or holding exactly the guests named), or with the reason
+  it does not (`!plan`, `!table`, `!feature`, `!guest`, `!withdrawn`,
+  `!range`, `!full`, `!taken`, `!changed`, `!limit`, `!gone`, `!busy`,
+  `!event`). Every write after it runs only where the bare token landed, and
+  the charge's `RETURNING` says which answer to give, with no second read. A
+  single seat's and a reorder's charge is always bare: their writes carry
+  their own rules in their WHERE, and a refused seat reads again to say why.
+  A wedding's seating writes so write at most about 20,000 billed rows a
+  day; the first charge of a day also writes the count's index entries, an
+  event's first table writes "Plan 1" uncharged, and the earlier-day delete
+  is charged to nobody. It covers List's writes too, which share these
+  routes.
 - **The layout batch** lands whole or not at all. Its charge carries one
   guard: each row it names is still at its `was` or already at its target,
   so a stale tab cannot move what another moved since, and a retry is
@@ -365,6 +392,48 @@ read is `Cache-Control: no-store`.
   kept }`: `kept` are those someone sits at, and an id in neither is not a
   table of the plan. `ifEmpty=1` is required. These are the portal's "Add N
   rounds" and its undo.
+- **Several seats at once.** `PUT …/plans/:planId/seats` moves 1 to 100
+  guests of one plan in one batch, one transaction on D1, all or nothing
+  (`seatMany` in `cire/api/src/services/seating-seats.ts`): a swap, a turn
+  round a table, a household seated together, or the undo of any of them.
+  Each entry names a table and chair, a table with no chair, or no table
+  (unseat), and `was`, where the writer last saw the guest; each guest once,
+  each chair once, and a chair needs a table. The charge judges every rule,
+  in this order, and the first that fails is the answer: the plan is this
+  wedding's (404 `plan_not_found`), each table is a table of it (404
+  `table_not_found`), each guest is invited to its event and not the host
+  household (404 `guest_not_found`), no withdrawn guest takes a seat (409
+  `household_withdrawn`; one may be unseated), each chair is below its
+  table's capacity (409 `seat_out_of_range`), each guest stands at `was` or
+  already at the target (409 `seating_changed`), no table ends with more
+  guests than chairs, chairless guests counted (409 `table_full`), and no
+  guest outside the batch holds a chair it names (409 `chair_taken`). A batch
+  built from a stale chart so answers `seating_changed`, which reloads the
+  portal's chart, not the full table or taken chair that follows from it.
+  Where it lands,
+  the batch unseats, clears every chair that changes, sets each target, seats
+  the guests new to the plan, and reads them back. A guest already at the
+  target is left alone, so a retry of a batch that landed writes nothing and
+  answers 200. It answers `{ seats }`, each guest's table and chair.
+- **A table put back.** `POST …/plans/:planId/tables` with `seats` makes the
+  table as an add does, with its long side's chairs (`seatsA`) and its place
+  in the order (`sortOrder`, 0 to 1,000,000) when given, and seats its guests
+  at the chairs named, in the same batch. A guest who cannot sit there now —
+  withdrawn, not invited to the event now, of another wedding, or seated
+  elsewhere in the plan since — is left out, not refused, and the answer
+  `{ table, notReseated }` names them. It is charged the table and five a
+  guest; `table_limit` and `layout_budget` refuse it whole. This is the
+  portal's undo of a table delete.
+- **A delete that names who sits there.** `DELETE /seating/tables/:tableId`
+  with a body `{ expect: [{guestId, seat}] }` deletes the table only while
+  exactly those guests sit there, each at that chair (`null` matching no
+  chair or one past the capacity), else 409 `seating_changed`, charged,
+  writing nothing. The portal's delete dialog sends the guests it showed. A
+  body with `ifEmpty` is a 400, and so is a body that cannot be read. The
+  portal adds `?expect=1` to say it sent such a body: with that flag and no
+  body, it is a 400, so a body lost on the way never turns a guarded delete
+  into a cascade. A delete with neither body nor flag cascades, as an older
+  portal's does.
 - **The daily copy ceiling** bounds the day: a wedding copies at most 3,000
   tables and seats into new plans per UTC day (`MAX_COPIED_ROWS_PER_DAY` in
   `cire/api/src/schemas/seating.ts`), counted in `seating_copy_budget` and
@@ -386,8 +455,10 @@ read is `Cache-Control: no-store`.
 - **The chart** is one round trip: the event (id and name), its plans (the one
   in use first, then oldest first, each with its room), the plan's tables
   (with kind, place, rotation and `seatsA`), its features, and its guests
-  (name, reply, withdrawn, table and chair in that plan — what the screen and
-  the print sheet show, and no more) as five SELECTs in one batch. A chair a
+  (name, reply, withdrawn, household, table and chair in that plan — what the
+  screen and the print sheet show, and no more), with each of their
+  households once as `households: [{id, name}]` in the guests' order, as
+  five SELECTs in one batch. A chair a
   second guest holds, or one past capacity, reads as no chair; an event with no plan
   has no features. The guests are capped at 1,000
   (`MAX_CHART_GUESTS`; the tier cap keeps every real event under it). The plan
@@ -413,8 +484,9 @@ read is `Cache-Control: no-store`.
   row by row. **Renaming** a plan leaves its `selected` as it was. **Deleting**
   one refuses the plan in use, and takes its tables and seats with it by
   cascade.
-- **A seat or a move** is one batch, one transaction on D1: a conditional
-  UPDATE that moves an existing seat in the plan, a conditional INSERT that
+- **A seat or a move** is one batch, one transaction on D1: the charge (5,
+  landed or refused), a conditional UPDATE that moves an existing seat in
+  the plan, a conditional INSERT that
   seats a guest with none, and the seat after. Every seat takes a chair: the
   one named in `seat`, refused 409 `chair_taken` when another guest holds it
   and `seat_out_of_range` past capacity, or, with none named, the chair the
@@ -427,7 +499,11 @@ read is `Cache-Control: no-store`.
   the guest keeps the seat they had, and two requests for a table's last place
   cannot both land. The writes' `RETURNING` rows say whether it was
   a seat or a move; only a refusal reads again, to say why. An unseat is the
-  plan check and a `DELETE … RETURNING`. No write touches another plan.
+  plan check and a `DELETE … RETURNING`, charged the same. No write touches
+  another plan. The portal sends one guest's seat, move or unseat here:
+  from List, a drop on a table or an empty chair, or Take off seat. A swap, a
+  replace, a household, and the undo and redo of every seat change go to the
+  seats batch, guarded by `was`.
 - **A capacity change** renumbers the table's chairs (`renumber` in
   `cire/api/src/services/seating-chairs.ts`); a rename alone, or the same
   capacity, writes no chair. A save that names a capacity reads the table and
@@ -447,9 +523,9 @@ read is `Cache-Control: no-store`.
   that stamp landed; a statement with nobody to unseat or move is not sent. A table changed in between writes nothing and answers 409
   `seating_changed`, so of two changes read from the same table one lands; a
   table deleted in between answers 404 `table_not_found`.
-- **Reorder** is one statement: each table of the plan reads its new place
-  from one bound JSON object keyed by id, and only a table whose place changed
-  is written, so a keyboard step writes the two tables it swaps and the order
+- **Reorder** is the charge and one statement, in one batch: each table of
+  the plan reads its new place from one bound JSON object keyed by id, and
+  only a table whose place changed is written, so a keyboard step writes the two tables it swaps and the order
   lands whole. Ids are word characters and hyphens (the schema refuses
   anything else), which keeps them safe inside the JSON path.
 - **`seating.csv`** lives with the other CSV exports in
@@ -505,7 +581,14 @@ The module bar holds two views, **List** (`#/w/<id>/seating`) and **Floor**
 `SeatingView` stays mounted across both and takes the view from the route, so
 the event and plan on screen hold when the view changes. The floor's code,
 `components/seating/`, is its own chunk, fetched with `SeatingView` when
-Floor is chosen or the bar senses the intent to choose it. The two views swap
+Floor is chosen or the bar senses the intent to choose it. Seating chosen
+from the sidebar opens on Floor on a device that can arrange (a fine pointer,
+or a screen whose short side is 480 px or more) in a window at least 720 px
+wide (`seatingOpensOnFloor` in `cire/host/src/lib/seating-device.ts`), and on
+List otherwise; an address names its view and keeps it. For an editor the
+write controller (`lib/seating-arrange-controller.ts`), which holds the write
+queue and the one undo history, is its own chunk, fetched when Seating opens
+in either view, since List's writes go through it too. The two views swap
 through a view transition: the parts both show keep their place and the rest
 cross-fades (`cire/host/DESIGN.md` §4, Two views of one module swap through a
 view transition). Every control in the view clears the stuck view bar when it
@@ -537,7 +620,7 @@ takes focus.
   plan, and changes as the host seats and moves guests; it is gone once there
   is nothing to look at. Guests who said maybe or have not replied keep their
   badges and are not listed.
-- **Two ways to seat, move or unseat a guest**, each complete: drag the row onto
+- **Two ways to seat, move or unseat a guest in List**, each complete: drag the row onto
   a table (or back onto "Not seated"), or choose from the row's menu (the house
   `DropdownMenu` of tables, full tables disabled). The menu is the keyboard,
   screen-reader and phone path — a touch drag cannot scroll the page
@@ -554,6 +637,54 @@ takes focus.
   opens the menu as the trigger's click, before and after its first use.
   *Unverified — whether Safari and Firefox send the click the hand-over
   swallows; only Chromium is tested.*
+- **Seat guests on the floor.** In Seat guests an editor seats from the
+  floor itself (`cire/host/src/components/seating/seat-floor.ts`; the look is
+  `cire/host/DESIGN.md` §Seat guests). Not seated groups its guests by
+  household, and a household with two or more still to seat has a "Seat 2
+  together" toggle. A guest's row drags onto a chair or a table; a chair wins
+  over the table it rings, and only tables on screen take a drop. On the
+  selected table each chair is a button: Enter on the table moves to its
+  chairs, the arrows go round, and Enter opens the **chair menu** — for a
+  taken chair Move, Replace with…, Take off seat and Close; for an empty one
+  a picker of the guests not seated. It is a popover beside the chair on a
+  device that can arrange, and a bottom sheet on a touch phone and wherever
+  the floor's frame is narrower than 480 px (`ChairMenu.tsx`). Move, a
+  guest's "Choose a chair on the floor", or a household's toggle starts
+  **pick mode**: a banner over the floor names who is being seated, with
+  Cancel, and for a household up to three Suggested tables, best first
+  (`rankTables` in `cire/host/src/lib/seating-seats.ts`: a run of
+  neighbouring free chairs for all of them, then a table where one of them
+  already sits, then the tightest fit, then the table order). While a
+  household is picked or dragged, each table says "fits N", "N free, apart"
+  or is dimmed, and the chairs they would take are previewed before the
+  click; on a chair a household takes it and the free chairs after it
+  clockwise, and on a table body the best run of neighbouring free chairs
+  there. On touch the first tap previews and a second tap, or the banner's
+  "Seat 2 here", saves. A guest not seated dropped on a taken chair asks
+  first ("Replace Ada Alpha?"), and the holder goes back to Not seated; a
+  seated guest dropped on one swaps with its holder. One guest seated while
+  others of their household are still to seat brings an **aside offer** after
+  the status words, "Seat Di beside Cy", which, if taken, seats them on the
+  free chairs clockwise from that guest's in one write; any later change,
+  Escape or its ✕ takes it away. A single seat, move or unseat is one `PUT
+  …/guests/:guestId`; a swap, a replace, a household, and the undo and redo
+  of each, are one seats batch.
+- **One history.** Every seat, table add, table delete and table reorder,
+  from List or the floor, and every Arrange change, goes through the
+  controller's one write queue per plan and one undo history, so one Undo
+  takes back the last change of any kind. One Undo and Redo pair sits at the
+  right of the status row for editors in both views, and Ctrl or Cmd+Z and
+  Shift+Z work anywhere on the page but in a text field, a dialog, or Arrange
+  room, whose own keys hold them. A rename or a chair count is not undoable;
+  after one, only the steps that name that table drop out. A seat change is
+  never merged with the one before. A refused seat (`table_full`,
+  `chair_taken`, `seat_out_of_range`, `household_withdrawn`, a guest or table
+  not found) puts the guest back, says why and keeps the history and the
+  writes waiting behind it; `seating_changed`, a plan not found, or an undo
+  refused as stale reloads the chart and forgets the history ("Couldn't
+  undo: …"); `layout_budget` or 429 takes the change back and keeps the
+  history; a Worker without the seats route asks for a reload. Before the
+  controller's chunk arrives, a seat waits for it.
 - **Chairs.** Each seated guest's row shows their chair, "Seat 3", and a
   table lists its guests in chair order. A guest seated with no chair gets
   **Give a seat** in their menu. Lowering a table's capacity below the guests
@@ -612,9 +743,8 @@ takes focus.
   on a touch-first phone: the gate is the device (a fine pointer, or a screen
   whose short side is 480 px or more), never the floor's width, so a zoomed
   desktop keeps Arrange and its floor scrolls. It opens on Seat guests after a
-  reload, and its code loads only when the floor first draws for an editor,
-  so List never fetches it. In
-  Arrange an editor drags a table or feature (it settles on a 25 cm grid, its
+  reload; its drawing code is in the floor's chunk, so List never fetches it.
+  In Arrange an editor drags a table or feature (it settles on a 25 cm grid, its
   centre held inside the room), moves the focused one with the arrows (25 cm,
   1 m with Shift) and turns it with R or Shift+R (15°). **Add** puts a round,
   long or top table, a dance floor, stage, bar or doors at the first clear
@@ -625,10 +755,11 @@ takes focus.
   nothing selected, the room (Real size, then width and length, or the ratio).
   Spacing problems are drawn as outlines on the items themselves: a hatched
   outline for an overlap or a wall, a dashed one for under 1 m to walk.
-  Moves, turns, sizes, the room, added tables and features, and feature
-  deletes are undoable (Undo, Redo, Ctrl or Cmd+Z, Shift+Z); renames, chair
-  counts and table deletes are not. A table delete, from List or the floor,
-  asks first in a dialog. The first change in Arrange also saves every table
+  Moves, turns, sizes, the room, added tables and features, and feature and
+  table deletes are undoable, in the page's one history (above); renames and
+  chair counts are not. A table delete, from List or the floor, asks first in
+  a dialog that names how many guests go back to Not seated and says Undo
+  brings the table back with them in their seats. The first change in Arrange also saves every table
   drawn by `autoLayout` where it is drawn, in the same undo step, so nothing
   jumps after it. Every Arrange write goes through one queue per plan
   (`cire/host/src/lib/seating-history.ts`), which merges waiting layout saves
@@ -638,11 +769,24 @@ takes focus.
   `layout_budget` refusal changed nothing, so the floor takes the change back,
   keeps undo and says the daily limit is reached; any other refused or failed
   write, or one whose failure dropped saves waiting behind it, reloads the
-  chart, forgets undo, and says so in the status line. List's Add table and
-  Delete say the same words for `layout_budget`. A table delete, from List or
-  the floor, sends `ifEmpty=1` when the page thinks nobody sits there; a
-  `table_not_empty` answer keeps the table, reloads the chart and says the
-  table has guests now. The rules are
+  chart, forgets undo, and says so in the status line. List's writes say the
+  same words for `layout_budget`. A table delete, from List or the floor,
+  sends the guests the dialog showed, each at their chair (`expect`); a
+  `seating_changed` answer keeps the table, reloads the chart and says
+  something changed elsewhere. Its undo is one request that puts the table
+  back, with its name, kind, chair count and side split, place, turn and
+  place in the order, and seats
+  its guests again (withdrawn guests stay out); the status line names any
+  guest who could not sit there again. Its redo is one delete that names
+  the guests the undo seated, at their chairs (`?expect=1` and the body), so
+  it lands only while exactly they sit there; a table put back with nobody,
+  or by an older API that answers no `notReseated`, is redone with
+  `ifEmpty=1`. A refused redo writes nothing: if someone else sits there
+  now, the table stays, the step drops out of the history, and the status
+  line says "Couldn't redo: Table 4 has guests now, so it stays." or, when
+  the guests there changed, reloads the chart; on the day's limit or too
+  many writes at once, the step stays in the history and the status line
+  gives that refusal's words. The rules are
   `cire/host/src/lib/seating-arrange.ts` and
   `seating-arrange-controller.ts`; the look is `cire/host/DESIGN.md` §The
   floor plan.
@@ -659,8 +803,11 @@ takes focus.
 ## Observability
 
 - Spans: `cire.seating.chart`, `.createPlan`, `.renamePlan`, `.selectPlan`,
-  `.removePlan`, `.createTableAtEvent`, `.createTable`, `.updateTable`,
-  `.removeTable`, `.reorderTables`, `.seat`, `.seatAtEvent`, `.loss`,
+  `.removePlan`, `.createTableAtEvent`, `.createTable`, `.restoreTable` (a
+  table put back, with the count of its guests), `.updateTable`,
+  `.removeTable`,
+  `.reorderTables` (with the count of tables), `.seat`, `.seatAtEvent`,
+  `.seatMany` (with the count of guests), `.loss`,
   `.exportCsv`, `.saveLayout` (with the counts of tables and features, never
   a place), `.createFeature`, `.renameFeature`, `.removeFeature`,
   `.createTables` and `.removeTables` (with the count of tables).
@@ -674,11 +821,14 @@ takes focus.
   `cire.seating.feature.write` {`action`: create, rename, remove};
   `cire.seating.seat.write` {`action`: seat, move, unseat, chair — `chair` is
   a new chair at the same table, and a Renumber counts one `unseat` for each
-  guest it unseats};
+  guest it unseats; a seats batch counts each guest it seats, moves, gives a
+  new chair or unseats, and a table put back one `seat` for each guest seated
+  at it again};
   `cire.seating.write.refused` {`reason`: table_full, table_limit,
   capacity_below_seated, household_withdrawn, plan_limit, plan_selected,
   copy_budget, chair_taken, seat_out_of_range, seating_changed, feature_limit,
-  table_not_empty (once for a bulk delete that kept any), layout_budget}.
+  table_not_empty (once for a bulk delete that kept any), layout_budget — a
+  seats batch's 409 counts once, under the reason its charge names}.
 - A request defect logs `seating request failed` with the wedding id and the
   operation, never a guest, plan or table name.
 
@@ -686,8 +836,11 @@ takes focus.
 
 | What | Where |
 |---|---|
-| The portal on this API: the plan in use read, an event's first table making its plan and a seat in it; copying, changing, renaming, choosing and deleting plans, a table added to a plan not in use, a decline listed for review in both plans, the floor (tables named by their fill, a table chosen from the keyboard, its chairs in words, Floor kept over a reload, a real-size plan's tables at their stored places with its one spacing problem, then arranging it, each step read back from D1: a drag that clears that problem, a turn, its undo (Ctrl+Z) and redo, a wider room that scales the tables, a bar added, renamed, resized, deleted and brought back by Undo, a long table added, two round tables added in one bulk request and taken away by its undo, and that table deleted through the dialog), the venue file following the plan in use and, in the wedding download, each guest's meal, and a wedding below Gold taking every plan back from Settings | `tools/e2e/tests/flows/cire-seating.flow.ts` |
+| The portal on this API: the plan in use read, an event's first table making its plan and a seat in it; copying, changing, renaming, choosing and deleting plans, a table added to a plan not in use, a decline listed for review in both plans, the floor (tables named by their fill, a table chosen from the keyboard, its chairs in words, Floor kept over a reload, a real-size plan's tables at their stored places with its one spacing problem, then arranging it, each step read back from D1: a drag that clears that problem, a turn, its undo (Ctrl+Z) and redo, a wider room that scales the tables, a bar added, renamed, resized, deleted and brought back by Undo, a long table added, two round tables added in one bulk request and taken away by its undo, and that table deleted through the dialog), Seating opening on Floor from the sidebar at 1280 px, seating on the floor, each write counted from the requests and read back from D1 (a guest dragged onto a chair in one seat write with no offer; another, then the aside offer taken in one seats batch, and both undone; a household's "Seat 2 together" with its "fits" tags, a one-chair table dimmed, Suggested tables and the preview, then seated from a chosen chair in one batch, undone and redone; a keyboard swap through the chair menu and its Ctrl+Z; a table with guests deleted and put back by Undo in one request, under a new id at the same place; a reload with the chairs held), the venue file following the plan in use and, in the wedding download, each guest's meal, and a wedding below Gold taking every plan back from Settings | `tools/e2e/tests/flows/cire-seating.flow.ts` |
 | Gates, refusals, the database's one-seat, one-selected and table-in-its-event's-plan rules, plans, the daily copy ceiling, the event's own addresses, the plan and layout limiters, the daily layout budget on every route of the layout group, the layout batch's all-or-nothing guard, features, shaped tables, bulk tables and the `ifEmpty` delete, who a chart holds, both CSVs, the metrics, and what a failure answers and logs | `cire/api/tests/routes/seating.test.ts` |
+| Several seats at once (swaps, turns, a party, refusals in order, a stale `was`, a retry, a table filled past capacity), seat writes in the layout group's limiter and charged to the daily budget (each cost, the ceiling, the answer order), a charged table edit, a table put back with its guests, a delete that names who sits there, and the chart's households | `cire/api/tests/routes/seating-seats.test.ts` |
+| The seats batch, a table put back and a named delete on real D1 | `cire/api/tests/db/d1-seating-seats.test.ts` (`test:d1`) |
+| No full scan in the seats batch, a table put back, a named delete or a charged table edit; the seats batch, a table put back, a chair-count change, a named delete, a reorder and a seat at their largest inside D1's bind and compound-SELECT limits | `cire/api/tests/db/seating-seats-index.test.ts`, `cire/api/tests/db/seating-bind-count.test.ts` |
 | The same rules, the copy (with its day's count), a layout save's charge and its refusal past the day's budget, select and event-address seat batches on real D1, a race for the last place and for an event's first plan, and the plans migration replayed with data from two weddings | `cire/api/tests/db/d1-integration.test.ts` (seating) |
 | The plans migration: backfill across events and weddings, seats kept, the Worker before it replayed, the triggers | `cire/api/tests/db/migration-20261026040620.test.ts` |
 | The chairs migration: backfill in chart order, past capacity left with none, the Worker before it replayed, the value and chair triggers, features | `cire/api/tests/db/migration-20261218011039.test.ts` |
@@ -696,7 +849,7 @@ takes focus.
 | The CSV ceiling | `cire/api/tests/services/seating-export.test.ts` |
 | Import warning across plans and explicit deletes | `cire/api/tests/services/import-seating.test.ts` |
 | Retention deletes seats without the cascade, keeps plans and tables | `cire/api/tests/services/retention.test.ts` |
-| The view's controls, plans, focus, review and both chart shapes against a fake API | `cire/host/tests/components/SeatingView.dom.test.tsx` |
+| The view's controls, plans, focus, review and both chart shapes against a fake API, List's seat and delete requests and words through the controller, and the delete dialog's copy | `cire/host/tests/components/SeatingView.dom.test.tsx` |
 | Real pointer drag, print, phone layout, a plan not in use, screenshots | `cire/host/tests/components/SeatingView.browser.test.tsx` |
 | The floor's geometry: room sizes, chair places, footprints, auto-layout, spacing problems and the drawing's scale, one case per way it can fail, then the cases a mutation run asked for | `cire/host/tests/lib/seating-floor.test.ts` |
 | The floor's marks, table names, selection by click, Enter and Space, Escape, a plan change, a chart from an API before chairs, the caps on problems listed | `cire/host/tests/components/seating/FloorView.dom.test.tsx` |
@@ -704,9 +857,14 @@ takes focus.
 | Undo history (coalescing, drops, id remaps) and the one write queue per plan (order, merges, a failure dropping what waits, reset) | `cire/host/tests/lib/seating-history.test.ts` |
 | The Arrange controller against a fake API: pins on the first change, bulk add stopping at the limit, an undo that keeps a table someone sits at, redo under new ids, and each refusal's reload and words | `cire/host/tests/lib/seating-arrange-controller.test.ts` |
 | The controller's writes: bulk add as one request each way, `layout_budget` taken back without a reload, an empty merge not sent, dropped saves reloading, a room change built at the queue's head, 5xx and unknown refusals, a feature delete and its undo | `cire/host/tests/lib/seating-arrange-writes.test.ts` |
+| Seating on the floor's rules, one case per way they can fail: a party's chairs, who a household still has to seat, what a drop on a chair writes, undo moves, the best run of neighbouring chairs, Suggested tables' order, the aside offer, chair drop zones | `cire/host/tests/lib/seating-seats.test.ts` |
+| Seat writes in the controller's queue and history: a seat behind a floor write, undo and redo through a guarded batch, each refusal's words and what it keeps, a table deleted and put back under a new id, redo never deleting over guests seated since, List's add and reorder undone | `cire/host/tests/lib/seating-seat-controller.test.ts` |
+| Seat steps in the history: ids remapped after a table comes back, an order naming only the tables it moved, seat steps never merged | `cire/host/tests/lib/seating-history-seats.test.ts` |
+| The seat writes on the wire: a chart before households, a single seat's chair, the seats batch, a table put back, a named delete, a table added with no place | `cire/host/tests/lib/seating-api-seats.test.ts` |
+| Where Seating opens: Floor from 720 px with a device that can arrange, List one pixel narrower, on a phone, or with no `matchMedia` | `cire/host/tests/lib/seating-device.test.ts` |
 | History and placement edges: drops that keep an older step or an unrelated redo, a table placed beside one with no spot | `cire/host/tests/lib/seating-arrange-edges.test.ts` |
-| The host's copies of the API's seating limits (table and bulk counts, capacity, room sizes and ratios, feature kinds) match the API's schema | `cire/host/tests/lib/seating-limits.contract.node.test.ts` |
-| The floor as painted: chairs where the geometry puts them, a phone, the height cap, the focus ring and selection, contrast in both themes, glyphs upright and centred, a real drag in Arrange settling on the grid with one save, Escape putting a dragged table back unsaved and Ctrl+Z undoing a drop, the hatched and dashed outlines (a feature's over its face) in both themes, `--floor-flag`'s contrast row and 3:1 on its wash, the Add groups named and a focused row's outline under forced colours, screenshots | `cire/host/tests/components/seating/FloorView.browser.test.tsx` |
+| The host's copies of the API's seating limits (table, bulk and seats-batch counts, capacity, room sizes and ratios, feature kinds) match the API's schema | `cire/host/tests/lib/seating-limits.contract.node.test.ts` |
+| The floor as painted: chairs where the geometry puts them, a phone, the height cap, the focus ring and selection, contrast in both themes, glyphs upright and centred, a real drag in Arrange settling on the grid with one save, Escape putting a dragged table back unsaved and Ctrl+Z undoing a drop, the hatched and dashed outlines (a feature's over its face) in both themes, `--floor-flag`'s contrast row and 3:1 on its wash, the Add groups named and a focused row's outline under forced colours; in Seat guests, the preview chair's ring, plus and incoming name and the "fits" tags at their contrast in both themes with a table too small dimmed, a tag cut to the top it sits in, the chair menu as a bottom sheet wholly on screen in a 400 px window, a Not seated row on one line, and the aside offer at the status words' size with a focus ring; screenshots | `cire/host/tests/components/seating/FloorView.browser.test.tsx` |
 | The module in the real shell: the List ↔ Floor view transition (names, timing, the bars on top, two quick switches, reduced motion, no API), and focus clearing the stuck bar in both views | `cire/host/tests/components/seating/SeatingPage.browser.test.tsx` |
 | The switch's class on `<html>`: on before the transition starts, off when the last one ends | `cire/host/tests/lib/seating-swap.dom.test.ts` |
 

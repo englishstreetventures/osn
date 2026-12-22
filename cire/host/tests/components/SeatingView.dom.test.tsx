@@ -59,6 +59,7 @@ const guest = (
   withdrawn: false,
   tableId: null,
   seat: null,
+  householdId: null,
   ...over,
 });
 
@@ -107,6 +108,7 @@ function charts(): Record<string, SeatingChart> {
         guest("g_gwen", "Gwen", "Gone", { withdrawn: true, tableId: "t1", rsvp: null, seat: 1 }),
       ],
       features: [],
+      households: [],
     },
     e_cer: {
       event: { id: "e_cer", name: "Ceremony" },
@@ -134,6 +136,7 @@ function charts(): Record<string, SeatingChart> {
       ],
       guests: [guest("g_ada", "Ada", "Alpha", { tableId: "t9", seat: 0 })],
       features: [],
+      households: [],
     },
   };
 }
@@ -467,7 +470,7 @@ describe("SeatingView — seating by keyboard", () => {
     expect(api.writes()).toEqual([
       { method: "PUT", url: `${API}/seating/plans/p_rec/guests/g_ada`, body: { tableId: "t2" } },
     ]);
-    await screen.findByText("Ada Alpha seated at Table 2.");
+    await screen.findByText(/^Seated Ada Alpha at Table 2, seat \d+\.$/);
     expect(hapticSpy).toHaveBeenLastCalledWith("commit");
   });
 
@@ -479,7 +482,7 @@ describe("SeatingView — seating by keyboard", () => {
     expect(api.writes()).toEqual([
       { method: "PUT", url: `${API}/seating/plans/p_rec/guests/g_bo`, body: { tableId: null } },
     ]);
-    await screen.findByText("Bo Alpha is no longer seated.");
+    await screen.findByText("Took Bo Alpha off Table 1, seat 1.");
   });
 
   it("offers a full table only to the guests already at it", async () => {
@@ -522,17 +525,17 @@ describe("SeatingView — seating by keyboard", () => {
     await renderView();
     await choose("Seat Ada Alpha", /^Table 2/);
     await screen.findByText(
-      "Could not change where Ada Alpha sits. Refresh to see the chart as saved.",
+      "That change could not be saved; the seating chart is up to date again.",
     );
-    expect(within(pool()).getByText("Ada Alpha")).toBeTruthy();
+    await waitFor(() => expect(within(pool()).getByText("Ada Alpha")).toBeTruthy());
     cleanup();
     fakeApi({ refuse: { method: "PUT", status: 500, error: "Internal error" } });
     await renderView();
     await choose("Move Bo Alpha", "Not seated");
     await screen.findByText(
-      "Could not change where Bo Alpha sits. Refresh to see the chart as saved.",
+      "That change could not be saved; the seating chart is up to date again.",
     );
-    expect(within(table("Table 1")).getByText("Bo Alpha")).toBeTruthy();
+    await waitFor(() => expect(within(table("Table 1")).getByText("Bo Alpha")).toBeTruthy());
   });
 
   it("sends a lapsed session to sign in when a write is refused for it", async () => {
@@ -562,7 +565,7 @@ describe("SeatingView — guest menus", () => {
     expect(screen.getAllByRole("button", { name: /^(Seat|Move) \w+ \w+$/ })).toHaveLength(5);
     expect(menuRoots()).toBe(0);
     await choose("Seat Ada Alpha", /^Table 2/);
-    await screen.findByText("Ada Alpha seated at Table 2.");
+    await screen.findByText(/^Seated Ada Alpha at Table 2, seat \d+\.$/);
     expect(menuRoots()).toBe(0);
     const cy = await waitFor(() => screen.getByRole("button", { name: "Seat Cy Charlie" }));
     fireEvent.pointerDown(cy, { button: 0 });
@@ -874,7 +877,7 @@ describe("SeatingView — tables", () => {
       {
         method: "POST",
         url: `${API}/seating/plans/p_rec/tables`,
-        body: { name: "Table 3", capacity: 6 },
+        body: { name: "Table 3", capacity: 6, kind: "round", rotation: 0 },
       },
     ]);
     expect(within(table("Table 3")).getByText("0 of 6")).toBeTruthy();
@@ -906,7 +909,16 @@ describe("SeatingView — tables", () => {
     await waitFor(() => expect(screen.queryByRole("region", { name: "Table 1" })).toBeNull());
     expect(within(pool()).getByText("Bo Alpha")).toBeTruthy();
     expect(api.writes()).toEqual([
-      { method: "DELETE", url: `${API}/seating/tables/t1`, body: undefined },
+      {
+        method: "DELETE",
+        url: `${API}/seating/tables/t1?expect=1`,
+        body: {
+          expect: [
+            { guestId: "g_bo", seat: 0 },
+            { guestId: "g_gwen", seat: 1 },
+          ],
+        },
+      },
     ]);
   });
 
@@ -952,8 +964,10 @@ describe("SeatingView — table controls", () => {
     expect(name.placeholder).toBe("Table 3");
     fireEvent.input(name, { target: { value: "  Sweetheart table " } });
     fireEvent.click(screen.getByRole("button", { name: "Add table" }));
-    await screen.findByText("Sweetheart table added.");
-    expect(api.writes().map((w) => w.body)).toEqual([{ name: "Sweetheart table", capacity: 10 }]);
+    await screen.findByText(/^Added Sweetheart table\./);
+    expect(api.writes().map((w) => w.body)).toEqual([
+      { name: "Sweetheart table", capacity: 10, kind: "round", rotation: 0 },
+    ]);
     expect(name.value).toBe("");
     expect(name.placeholder).toBe("Table 4");
     expect(hapticSpy).toHaveBeenLastCalledWith("commit");
@@ -973,14 +987,18 @@ describe("SeatingView — table controls", () => {
     fireEvent.input(seats, { target: { value: "1" } });
     fireEvent.submit(form);
     await screen.findByRole("region", { name: "Table 3" });
-    expect(api.writes().map((w) => w.body)).toEqual([{ name: "Table 3", capacity: 1 }]);
+    expect(api.writes().map((w) => w.body)).toEqual([
+      { name: "Table 3", capacity: 1, kind: "round", rotation: 0 },
+    ]);
   });
 
   it("says a table could not be added for any other reason", async () => {
     fakeApi({ refuse: { method: "POST", status: 500, error: "Internal error" } });
     await renderView();
     fireEvent.click(screen.getByRole("button", { name: "Add table" }));
-    await screen.findByText("Could not add that table.");
+    await screen.findByText(
+      "That change could not be saved; the seating chart is up to date again.",
+    );
     expect(hapticSpy).toHaveBeenLastCalledWith("reject");
   });
 
@@ -1040,7 +1058,7 @@ describe("SeatingView — table controls", () => {
     fakeApi();
     await renderView();
     await choose("Seat Ada Alpha", /^Table 2/);
-    await screen.findByText("Ada Alpha seated at Table 2.");
+    await screen.findByText(/^Seated Ada Alpha at Table 2, seat \d+\.$/);
     const ask = async (name: string, words: string) => {
       fireEvent.click(screen.getByRole("button", { name: `Delete ${name}` }));
       const dialog = await screen.findByRole("dialog", { name: `Delete ${name}?` });
@@ -1050,7 +1068,7 @@ describe("SeatingView — table controls", () => {
 
     let dialog = await ask("Table 1", "Its 2 guests go back to Not seated.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
-    await screen.findByText("Table 1 deleted.");
+    await screen.findByText(/^Deleted Table 1\./);
     expect(hapticSpy).toHaveBeenLastCalledWith("commit");
     expect(within(table("Table 2")).getByText("Ada Alpha")).toBeTruthy();
     expect(within(pool()).getByText("Bo Alpha")).toBeTruthy();
@@ -1058,13 +1076,13 @@ describe("SeatingView — table controls", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     dialog = await ask("Table 2", "Its 1 guest goes back to Not seated.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
-    await screen.findByText("Table 2 deleted.");
+    await screen.findByText(/^Deleted Table 2\./);
 
     fireEvent.input(screen.getByLabelText("Table name"), { target: { value: "Spare" } });
     fireEvent.click(screen.getByRole("button", { name: "Add table" }));
     await screen.findByRole("region", { name: "Spare" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    await ask("Spare", "Nobody sits at it. Undo does not bring a table back.");
+    await ask("Spare", "Nobody sits at it. Undo brings it back.");
   });
 });
 
@@ -1110,7 +1128,7 @@ describe("SeatingView — drag", () => {
     expect(api.writes()).toEqual([
       { method: "PUT", url: `${API}/seating/plans/p_rec/guests/g_ada`, body: { tableId: "t2" } },
     ]);
-    await screen.findByText("Ada Alpha seated at Table 2.");
+    await screen.findByText(/^Seated Ada Alpha at Table 2, seat \d+\.$/);
   });
 
   it("does nothing for a drop between tables, or on the table a guest already sits at", async () => {
@@ -1253,7 +1271,7 @@ describe("SeatingView — print", () => {
     expect(marked()).toBe(false);
 
     await choose("Seat Ada Alpha", /^Table 2/);
-    await screen.findByText("Ada Alpha seated at Table 2.");
+    await screen.findByText(/^Seated Ada Alpha at Table 2, seat \d+\.$/);
     fireEvent(window, new Event("beforeprint"));
     expect(sections()).toEqual([
       [
@@ -1422,7 +1440,7 @@ describe("SeatingView — refusals and failures are said", () => {
     fakeApi();
     await renderView();
     await choose("Move Bo Alpha", /^Table 2/);
-    expect(await screen.findByText("Bo Alpha moved to Table 2.")).toBeTruthy();
+    expect(await screen.findByText(/^Moved Bo Alpha to Table 2, seat \d+\.$/)).toBeTruthy();
   });
 
   it("says why a table was not added, and adds no card", async () => {
@@ -1457,8 +1475,10 @@ describe("SeatingView — refusals and failures are said", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete Table 1" }));
     const dialog = await screen.findByRole("dialog", { name: "Delete Table 1?" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
-    await screen.findByText("Could not delete Table 1.");
-    expect(within(table("Table 1")).getByText("Bo Alpha")).toBeTruthy();
+    await screen.findByText(
+      "That change could not be saved; the seating chart is up to date again.",
+    );
+    await waitFor(() => expect(within(table("Table 1")).getByText("Bo Alpha")).toBeTruthy());
     expect(hapticSpy).toHaveBeenLastCalledWith("reject");
   });
 
@@ -1468,22 +1488,22 @@ describe("SeatingView — refusals and failures are said", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete Table 2" }));
     const dialog = await screen.findByRole("dialog", { name: "Delete Table 2?" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
-    await screen.findByText("Table 2 deleted.");
+    await screen.findByText(/^Deleted Table 2\./);
     expect(api.writes()).toEqual([
-      { method: "DELETE", url: `${API}/seating/tables/t2?ifEmpty=1`, body: undefined },
+      { method: "DELETE", url: `${API}/seating/tables/t2?expect=1`, body: { expect: [] } },
     ]);
   });
 
   it("keeps a table someone sat at since the page read it, reads again and says so", async () => {
-    const api = fakeApi({ refuse: { method: "DELETE", status: 409, error: "table_not_empty" } });
+    const api = fakeApi({ refuse: { method: "DELETE", status: 409, error: "seating_changed" } });
     await renderView();
     const reads = () => api.calls.filter((c) => c.method === "GET" && c.url.includes("/events/"));
     const before = reads().length;
     fireEvent.click(screen.getByRole("button", { name: "Delete Table 2" }));
     const dialog = await screen.findByRole("dialog", { name: "Delete Table 2?" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
-    await screen.findByText("Table 2 has guests now, so it stays.");
-    expect(reads().length).toBe(before + 1);
+    await screen.findByText("Something changed elsewhere; the chart is up to date again.");
+    await waitFor(() => expect(reads().length).toBe(before + 1));
     expect(table("Table 2")).toBeTruthy();
   });
 
@@ -1509,7 +1529,9 @@ describe("SeatingView — refusals and failures are said", () => {
     });
     await renderView();
     fireEvent.click(screen.getByRole("button", { name: "Move Table 2 up" }));
-    await screen.findByText("Could not save the order of the tables.");
+    await screen.findByText(
+      "That change could not be saved; the seating chart is up to date again.",
+    );
     await waitFor(() => expect(api.calls.filter((c) => c.method === "GET")).toHaveLength(2));
     expect(screen.queryByText("Table 2 moved to position 1 of 2.")).toBeNull();
     expect(hapticSpy).toHaveBeenLastCalledWith("reject");
@@ -1615,7 +1637,7 @@ describe("SeatingView — plans", () => {
     ]);
     expect(within(table("Table 1")).getByText("Bo Alpha")).toBeTruthy();
     await choose("Seat Ada Alpha", /^Table 2/);
-    await screen.findByText("Ada Alpha seated at Table 2.");
+    await screen.findByText(/^Seated Ada Alpha at Table 2, seat \d+\.$/);
     expect(api.writes().at(-1)).toEqual({
       method: "PUT",
       url: `${API}/seating/plans/p_new_1/guests/g_ada`,
@@ -1636,7 +1658,9 @@ describe("SeatingView — plans", () => {
     fireEvent.click(screen.getByRole("button", { name: "Duplicate" }));
     await screen.findByText(/made from Plan 1/);
     fireEvent.click(screen.getByRole("button", { name: "Move Table 2 up" }));
-    await screen.findByText("Could not save the order of the tables.");
+    await screen.findByText(
+      "That change could not be saved; the seating chart is up to date again.",
+    );
     await waitFor(() =>
       expect(api.calls.findLast((c) => c.method === "GET")?.url).toBe(
         `${API}/seating/events/e_rec?plan=p_new_1`,
@@ -2061,7 +2085,7 @@ describe("SeatingView — chairs", () => {
     await renderView();
     expect(within(table("Table 1")).getByText("Seat 1")).toBeTruthy();
     await choose("Seat Ada Alpha", /^Table 2/);
-    await screen.findByText("Ada Alpha seated at Table 2.");
+    await screen.findByText(/^Seated Ada Alpha at Table 2, seat \d+\.$/);
     expect(within(table("Table 2")).getByText("Seat 1")).toBeTruthy();
   });
 
@@ -2173,7 +2197,7 @@ describe("SeatingView — chairs", () => {
     fireEvent(window, new Event("afterprint"));
     fireEvent.pointerDown(screen.getByRole("button", { name: "Move Bo Alpha" }), { button: 0 });
     fireEvent.click(await screen.findByRole("menuitem", { name: "Give a seat" }));
-    await screen.findByText("Bo Alpha has seat 1 at Table 1.");
+    await screen.findByText("Moved Bo Alpha to Table 1, seat 1.");
     expect(api.writes().map((c) => c.body)).toEqual([{ tableId: "t1" }]);
     expect(within(table("Table 1")).getByText("Seat 1")).toBeTruthy();
   });
@@ -2206,7 +2230,7 @@ describe("SeatingView — chairs", () => {
     await renderView();
     expect(within(table("Table 1")).queryByText("Seat 1")).toBeNull();
     await choose("Seat Ada Alpha", /^Table 2/);
-    await screen.findByText("Ada Alpha seated at Table 2.");
+    await screen.findByText("Seated Ada Alpha at Table 2.");
     expect(within(table("Table 2")).getByText("Ada Alpha")).toBeTruthy();
     expect(within(table("Table 2")).queryByText(/^Seat /)).toBeNull();
     fireEvent.pointerDown(screen.getByRole("button", { name: "Move Bo Alpha" }), { button: 0 });
@@ -2271,11 +2295,13 @@ describe("SeatingView — chairs", () => {
     fakeApi({ hold: { url: /guests\/g_ada$/, until } });
     await renderView();
     await choose("Seat Ada Alpha", /^Table 2/);
-    const waiting = within(table("Table 2")).getByText("Ada Alpha").closest("li")!;
+    const waiting = (await waitFor(() => within(table("Table 2")).getByText("Ada Alpha"))).closest(
+      "li",
+    )!;
     expect(within(waiting).getByText(/^Seat \d+$/)).toBeTruthy();
     expect(within(pool()).queryByText("Ada Alpha")).toBeNull();
     release();
-    await screen.findByText("Ada Alpha seated at Table 2.");
+    await screen.findByText(/^Seated Ada Alpha at Table 2, seat \d+\.$/);
     const ada = within(table("Table 2")).getByText("Ada Alpha").closest("li")!;
     expect(within(ada).getByText(/^Seat \d+$/)).toBeTruthy();
   });
@@ -2322,10 +2348,12 @@ describe("SeatingView — chairs", () => {
     });
     await renderView();
     await choose("Seat Ada Alpha", /^Table 2/);
-    const waiting = within(table("Table 2")).getByText("Ada Alpha").closest("li")!;
+    const waiting = (await waitFor(() => within(table("Table 2")).getByText("Ada Alpha"))).closest(
+      "li",
+    )!;
     expect(within(waiting).getByText("Seat 2")).toBeTruthy();
     release();
-    await screen.findByText("Ada Alpha seated at Table 2.");
+    await screen.findByText(/^Seated Ada Alpha at Table 2, seat \d+\.$/);
   });
 
   it("keeps every chair through a rename, which moves none", async () => {
@@ -2557,7 +2585,9 @@ describe("SeatingView — arrange room", () => {
     const read = gets().length;
     fireEvent.keyDown(screen.getByRole("button", { name: /^Table 2, round/ }), { key: "r" });
     fireEvent.click(undo);
-    await screen.findByText("That change could not be saved; the floor is up to date again.");
+    await screen.findByText(
+      "That change could not be saved; the seating chart is up to date again.",
+    );
     await waitFor(() => expect(gets().length).toBe(read + 1));
     expect((undo as HTMLButtonElement).disabled).toBe(true);
   });
@@ -2637,12 +2667,23 @@ describe("SeatingView — arrange room", () => {
     const item = screen.getByRole("button", { name: /^Table 1, round/ });
     fireEvent.keyDown(item, { key: "Delete" });
     const dialog = await screen.findByRole("dialog", { name: "Delete Table 1?" });
-    expect(dialog.textContent).toContain("Undo does not bring a table back.");
+    expect(dialog.textContent).toContain(
+      "Its 2 guests go back to Not seated. Undo brings the table back, with them in their seats.",
+    );
     expect(api.writes().filter((c) => c.method === "DELETE")).toEqual([]);
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
-    await screen.findByText("Table 1 deleted.");
+    await screen.findByText(/^Deleted Table 1\./);
     expect(api.writes().filter((c) => c.method === "DELETE")).toEqual([
-      { method: "DELETE", url: `${API}/seating/tables/t1`, body: undefined },
+      {
+        method: "DELETE",
+        url: `${API}/seating/tables/t1?expect=1`,
+        body: {
+          expect: [
+            { guestId: "g_bo", seat: 0 },
+            { guestId: "g_gwen", seat: 1 },
+          ],
+        },
+      },
     ]);
   });
 });

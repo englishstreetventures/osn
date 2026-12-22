@@ -132,6 +132,7 @@ describe("Button — corners and case", () => {
       { variant: "quietDanger", corner: "base:rounded-ui-control" },
       { variant: "danger", corner: "base:rounded-ui-control" },
       { variant: "choice", corner: "base:rounded-ui-control" },
+      { variant: "toggle", corner: "base:rounded-ui-control" },
       { variant: "dashed", corner: "base:rounded-ui-control" },
       { variant: "chip", corner: "base:rounded-ui-pill" },
     ];
@@ -298,6 +299,7 @@ const EVERY_VARIANT = Object.keys({
   bar: true,
   quietDanger: true,
   choice: true,
+  toggle: true,
   glass: true,
   tile: true,
   dashed: true,
@@ -360,12 +362,11 @@ describe("Button — motion", () => {
   it("fades only what a hover or a press changes, so the focus ring shows at once", () => {
     const wrong = EVERY_VARIANT.filter((variant) => !CHOOSERS.has(variant)).filter((variant) => {
       const cls = buttonClass({ variant }).split(/\s+/);
-      return (
-        cls.includes("base:transition-colors") ||
-        !cls.includes(
-          "base:transition-[color,background-color,border-color,text-decoration-color,scale]",
-        )
-      );
+      const fades =
+        variant === "toggle"
+          ? "base:transition-[color,background-color,border-color,box-shadow,scale]"
+          : "base:transition-[color,background-color,border-color,text-decoration-color,scale]";
+      return cls.includes("base:transition-colors") || !cls.includes(fades);
     });
     expect(wrong).toEqual([]);
   });

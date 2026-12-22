@@ -5,6 +5,7 @@ import {
   chairLabel,
   lowerQuestion,
   nameList,
+  refusalMessage,
   unseatedMessage,
   readChart,
   type SeatingChartWire,
@@ -23,6 +24,7 @@ const guest = (id: string, over: Partial<SeatingGuest> = {}): SeatingGuest => ({
   withdrawn: false,
   tableId: "t1",
   seat: null,
+  householdId: null,
   ...over,
 });
 
@@ -68,8 +70,9 @@ describe("readChart", () => {
           seatsA: null,
         },
       ],
-      guests: [{ ...OLD_CHART.guests[0], seat: null }],
+      guests: [{ ...OLD_CHART.guests[0], seat: null, householdId: null }],
       features: [],
+      households: [],
     });
   });
 
@@ -231,5 +234,13 @@ describe("chairs as the portal words them", () => {
       guest("c1", { seat: 1 }),
     ]).map((g) => g.id);
     expect(order).toEqual(["c0", "c1", "c2", "n1", "n2"]);
+  });
+});
+
+describe("the owner's words for the daily limit", () => {
+  it("says the wedding made as many seating changes as it can today", () => {
+    expect(refusalMessage("layout_budget", "Ada Alpha", "Table 1")).toBe(
+      "This wedding has made as many seating changes as it can today, so that one was not saved. Try again tomorrow.",
+    );
   });
 });

@@ -65,6 +65,7 @@ const guest = (id: string, seat: number | null): SeatingGuest => ({
   withdrawn: false,
   tableId: "t1",
   seat,
+  householdId: null,
 });
 
 const REAL = roomSize({ ratio: "3:2", widthCm: 2000, lengthCm: 1500 });

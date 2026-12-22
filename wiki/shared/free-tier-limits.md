@@ -315,34 +315,46 @@ checked in the copy's own INSERT, so one wedding's copies write at most about
 12,000 rows a day, whichever isolate serves them; deleting a plan removes only
 rows that were written first ([[cire-seating]]).
 
-**Seating room arranging has a daily ceiling.** Arranging a room saves the
+**Seating writes have a daily ceiling.** Arranging a room saves the
 room, tables and features that moved in one batch: at most the room, 100
 tables and 20 features, 121 rows, and no index covers a position or size
 column, so each is one row written. A room change moves every placed table and
-feature, so it is the batch that reaches that bound. The layout limiter allows
-each person 120 such writes a minute (`defaultSeatingLayoutLimiter` in
-`cire/api/src/app.ts`, which also covers adding and deleting tables and
-features), so one person's worst minute is 120 × 121 = 14,520 rows; but the
-limiter is each isolate's own, so it bounds a burst, not a day. The day is
-bounded per wedding (`MAX_LAYOUT_ROWS_PER_DAY` in
-`cire/api/src/schemas/seating.ts`, counted in D1 in `seating_layout_budget`):
-every request of the layout group is charged what D1 bills for the most it can
-write — one row a moved table, feature or room, four for a table, feature or
-cascaded seat made or deleted (the row and its three index entries, the D1
-pricing page above), one for the count's own row — landed or refused, and
-refused 409 past 20,000, writing nothing. So one wedding's arranging writes at
-most about 20,000 billed rows a day, a fifth of Workers Free's 100,000,
-whichever isolates serve it; the first charge of a day adds the count's two
-index entries, an event's first table writes its plan (4) uncharged, and the
-delete of earlier days' counts (3 a row) is charged to nobody. The ceiling is
-about 160 room changes on a full plan, or about 4,000 table adds. Reads: the
-save reads about four rows a named row: its guard, each row at its old place
-or its new one, once inside the charge, then the writes' own lookups — about
-480 for a full 121-row save. The guard does not run for a wedding past the
-ceiling, whose requests read only their gates and the count's row and are
-bounded by the limiter alone. The
-ceiling covers the layout group only: reordering tables and seating guests
-have no daily bound ([[cire-seating]]).
+feature, so it is the batch that reaches that bound. Seating guests writes
+more a request: a seats batch moves up to 100 guests, a table put back seats
+up to 100, and a chair-count change renumbers every guest at the table. The
+layout limiter allows each person 120 writes a minute
+(`defaultSeatingLayoutLimiter` in `cire/api/src/app.ts`), on every seat and
+table write: the layout batch, features, table adds, edits, reorders and
+deletes, and every seat, one guest or a batch. It is each isolate's own, so it
+bounds a burst, not a day. The day is bounded per wedding
+(`MAX_LAYOUT_ROWS_PER_DAY` in `cire/api/src/schemas/seating.ts`, counted in D1
+in `seating_layout_budget`): every request of the layout group is charged what
+D1 bills for the most it can write (`cire/api/src/services/seating-budget.ts`)
+— one row a moved table, feature or room, or a table named in a reorder; four for a
+table, feature or cascaded seat made or deleted (the row and its three index
+entries, the D1 pricing page above); five for a seat, each guest of a seats
+batch or of a table put back, and each guest a chair-count change renumbers
+(their row, its three index entries, and the chair cleared first); one for the
+count's own row — landed or refused, and refused 409 past 20,000, writing
+nothing. So a seat costs 5, a seats batch of 100 guests 501, a table put back
+with 100 guests 505, a chair-count change at a full 100-chair table 502, and a
+reorder of 100 tables 101. The limiter alone would let one person spend
+120 × 505 = 60,600 a minute, but the ceiling is checked inside each request's
+own batch, so one wedding's seating writes at most about 20,000 billed rows a
+day, a fifth of Workers Free's 100,000, whichever isolates serve it; the first
+charge of a day adds the count's two index entries, an event's first table
+writes its plan (4) uncharged, and the delete of earlier days' counts (3 a
+row) is charged to nobody. The ceiling is about 160 room changes on a full
+plan, 4,000 seats, or 39 full seats batches. A chair-count change that would
+send guests back to Not seated is refused 409 `capacity_below_seated` and
+charged 2; the same change sent again with `unseat` is charged 2 again, then
+five a guest, so the pair pays the first step twice. Reads: the layout save
+reads about four rows a named row: its guard, each row at its old place or its
+new one, once inside the charge, then the writes' own lookups — about 480 for
+a full 121-row save. The guard does not run for a wedding past the ceiling,
+whose requests read only their gates and the count's row and are bounded by
+the limiter alone. Choosing and renaming a plan sit outside both the limiter
+and the ceiling ([[cire-seating]]).
 
 *Unverified — reads computed from the statements, not measured: the guard and the writes each walk the `json_each` lists and seek each row, `2 × (1 + 2N + 2M)` for N tables and M features.*
 

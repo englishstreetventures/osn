@@ -79,6 +79,7 @@ const guest = (
   withdrawn: false,
   tableId: null,
   seat: null,
+  householdId: null,
   ...fields,
 });
 
@@ -159,6 +160,11 @@ const floorSvg = () => screen.getByRole("group", { name: "Floor plan, Plan 1" })
 const tableButton = (name: string) =>
   screen.getByRole("button", { name: new RegExp(`^${name},`) }) as unknown as SVGGElement;
 const frame = () => document.querySelector<HTMLElement>("[data-floor-frame]")!;
+const chairsOf = (top: SVGGElement, below = "") => [
+  ...document.querySelectorAll<SVGGElement>(
+    `[data-chairs="${top.dataset.table}"] > [data-seat] > [data-chair]${below}`,
+  ),
+];
 const centreOf = (el: Element) => {
   const r = el.getBoundingClientRect();
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
@@ -300,6 +306,7 @@ function renderSeatingFloor() {
     tables: TABLES,
     guests: GUESTS,
     features: [DANCE],
+    households: [],
   };
   authFetch.mockImplementation(async () => new Response(JSON.stringify(chart), { status: 200 }));
   render(() => (
@@ -319,7 +326,7 @@ describe("the floor plan in Chromium", () => {
       const group = tableButton(t.name);
       const ctm = group.getScreenCTM()!;
       const expected = chairPositions(t);
-      const drawn = [...group.querySelectorAll(":scope > [data-chair] > circle")];
+      const drawn = [...chairsOf(group, " > circle")];
       expect(drawn).toHaveLength(t.capacity);
       drawn.forEach((circle, i) => {
         const want = new DOMPoint(expected[i]!.x, expected[i]!.y).matrixTransform(ctm);
@@ -442,7 +449,7 @@ describe("the floor plan in Chromium", () => {
       const top = topOf(group);
       const topBox = top.getBoundingClientRect();
       const centre = centreOf(top);
-      const seated = [...group.querySelectorAll<SVGGElement>(":scope > [data-chair]")]
+      const seated = [...chairsOf(group)]
         .filter((chair) => chair.dataset.chair !== "empty")
         .map((chair) => discOf(chair.querySelector("circle")!));
       expect(seated).toHaveLength(labels.length);
@@ -622,7 +629,7 @@ describe("the floor plan in Chromium", () => {
     const ring = group.querySelector(":scope > rect")!;
     expect(getComputedStyle(ring).visibility).toBe("visible");
     const outer = ring.getBoundingClientRect();
-    const chairs = [...group.querySelectorAll(":scope > [data-chair] > circle")];
+    const chairs = [...chairsOf(group, " > circle")];
     const cut = chairs
       .map((circle) => circle.getBoundingClientRect())
       .filter(
@@ -897,6 +904,7 @@ const ARRANGED: SeatingChart = {
   ],
   guests: [],
   features: [{ ...DANCE, xCm: 2100, yCm: 1300 }],
+  households: [],
 };
 
 describe("Arrange room in Chromium", () => {
@@ -1081,5 +1089,215 @@ describe("Arrange room in Chromium", () => {
     await waitFor(() => expect(writes).toHaveLength(2));
     const undone = (writes[1]!.body as { tables: Array<{ xCm: number; yCm: number }> }).tables[0]!;
     expect([undone.xCm, undone.yCm]).toEqual([1400, 300]);
+  });
+});
+
+const PARTY: SeatingChart = {
+  ...ARRANGED,
+  tables: [
+    table("Table 1", { sortOrder: 0, capacity: 4, xCm: 600, yCm: 500 }),
+    table("Spare", { sortOrder: 1, xCm: 1400, yCm: 500 }),
+    table("Apart", { sortOrder: 2, capacity: 16, xCm: 2200, yCm: 500 }),
+  ],
+  guests: [
+    ...["Ada", "Bo", "Cy", "Dot"].map((name, seat) =>
+      guest(`g_one_${seat}`, name, { tableId: "Table 1", seat }),
+    ),
+    ...["Eve", "Fay", "Gil", "Hal", "Ian", "Jo", "Kay", "Lou"].map((name, i) =>
+      guest(`g_apart_${i}`, name, { tableId: "Apart", seat: i * 2 + 1 }),
+    ),
+    ...["Ines", "Jules", "Kit"].map((name, i) =>
+      guest(`g_charlie_${i}`, name, { lastName: "Charlie", householdId: "h_charlie" }),
+    ),
+  ],
+  features: [],
+  households: [{ id: "h_charlie", name: "Charlie" }],
+};
+
+describe("seating guests on the floor in Chromium", () => {
+  it("draws the preview chair, its plus and the fits tag at their contrast, and dims a table too small, both themes", async () => {
+    await page.viewport(1280, 1200);
+    const measured: Record<string, Record<string, number>> = {};
+    for (const name of THEMES) {
+      await theme(name);
+      renderArrange(PARTY);
+      await userEvent.click(await screen.findByRole("button", { name: /^Seat 3 together/ }));
+      const banner = await waitFor(() => document.querySelector("[data-pick-banner]")!);
+      expect(banner.textContent).toContain("Charlie");
+      expect(tableButton("Table 1").hasAttribute("data-dimmed")).toBe(true);
+      expect(tableButton("Table 1").getAttribute("opacity")).toBe("0.5");
+      expect(tableButton("Spare").getAttribute("data-fits")).toBe("3");
+      expect(tableButton("Apart").hasAttribute("data-dimmed")).toBe(false);
+      const tag = (t: string) => tableButton(t).querySelector("[data-fits-tag]")!;
+      expect(tag("Spare").textContent).toBe("fits 3");
+      expect(tag("Apart").textContent).toMatch(/^3 free/);
+      expect(tableButton("Apart").getAttribute("aria-label")).toContain("3 free, apart");
+
+      const top = (t: string) => cssColour(topOf(tableButton(t)), "fill");
+      const ink = (t: string) => over(getComputedStyle(tag(t)).fill, top(t));
+      const fits = contrastRatio(ink("Spare"), top("Spare"))!;
+      const apart = contrastRatio(ink("Apart"), top("Apart"))!;
+
+      await userEvent.hover(chairsOf(tableButton("Spare"))[0]!);
+      await waitFor(() =>
+        expect(document.querySelectorAll('[data-chairs="Spare"] > [data-preview]')).toHaveLength(3),
+      );
+      const floor = cssColour(floorSvg().querySelector("[data-room]")!, "fill");
+      const preview = floorSvg().querySelector('[data-chair="preview"]')!;
+      const circle = preview.querySelector("circle")!;
+      expect(preview.querySelector("[data-glyph]")?.getAttribute("data-glyph")).toBe("plus");
+      const ring = contrastRatio(cssColour(circle, "stroke"), floor)!;
+      const wash = over(getComputedStyle(circle).fill, floor);
+      const plus = contrastRatio(cssColour(preview.querySelector("[data-glyph]")!, "color"), wash)!;
+      const incoming = floorSvg().querySelector('[data-name-label="incoming"]')!;
+      expect(incoming.textContent).toBe("Ines");
+      const nameOnFloor = contrastRatio(cssColour(incoming, "fill"), floor)!;
+      measured[name] = { ring, plus, fits, apart, nameOnFloor };
+      expect(ring).toBeGreaterThanOrEqual(WCAG_UI_MIN);
+      expect(plus).toBeGreaterThanOrEqual(WCAG_UI_MIN);
+      expect(fits).toBeGreaterThanOrEqual(WCAG_TEXT_MIN);
+      expect(apart).toBeGreaterThanOrEqual(WCAG_TEXT_MIN);
+      expect(nameOnFloor).toBeGreaterThanOrEqual(WCAG_TEXT_MIN);
+      await page.screenshot({ path: `${ARTIFACTS}/seat-party-preview-${name}.png` });
+      cleanup();
+    }
+    await commands.writeFile(
+      ".vitest/attachments/seating/seat-party-contrast.json",
+      JSON.stringify(measured, null, 2),
+    );
+  });
+
+  it("tags a small table with only the words its top holds, whole characters and an ellipsis, inside the top, both themes", async () => {
+    await page.viewport(400, 900);
+    const chart: SeatingChart = {
+      ...PARTY,
+      tables: [
+        table("Table 1", { sortOrder: 0, capacity: 4, xCm: 600, yCm: 500 }),
+        table("Spare", { sortOrder: 1, xCm: 1400, yCm: 500 }),
+        table("Apart", { sortOrder: 2, capacity: 6, xCm: 2200, yCm: 500 }),
+      ],
+    };
+    for (const name of THEMES) {
+      await theme(name);
+      renderArrange(chart);
+      await userEvent.click(await screen.findByRole("button", { name: /^Seat 3 together/ }));
+      await waitFor(() => expect(document.querySelector("[data-pick-banner]")).toBeTruthy());
+      await document.fonts.ready;
+      frame().scrollIntoView({ block: "center" });
+      tableButton("Spare").scrollIntoView({ block: "center", inline: "center" });
+      const outside: object[] = [];
+      const shown: string[] = [];
+      for (const t of ["Spare", "Apart"]) {
+        const group = tableButton(t);
+        const tag = group.querySelector<SVGTextElement>("[data-fits-tag]");
+        if (!tag) continue;
+        shown.push(`${t}: ${tag.textContent}`);
+        const box = tag.getBoundingClientRect();
+        const top = topOf(group).getBoundingClientRect();
+        if (
+          box.left < top.left - 0.5 ||
+          box.right > top.right + 0.5 ||
+          box.top < top.top - 0.5 ||
+          box.bottom > top.bottom + 0.5
+        ) {
+          outside.push({ name, table: t, words: tag.textContent });
+        }
+      }
+      expect(outside).toEqual([]);
+      expect(shown.length).toBeGreaterThan(0);
+      await page.screenshot({ path: `${ARTIFACTS}/fits-tag-narrow-${name}-fix.png` });
+      cleanup();
+    }
+  });
+
+  it("opens a chair's menu as the bottom sheet, wholly on screen, in a 400px window with a fine pointer, both themes", async () => {
+    await page.viewport(400, 900);
+    const chart: SeatingChart = {
+      ...PARTY,
+      tables: [table("Table 1", { sortOrder: 0, capacity: 4, xCm: 600, yCm: 500 })],
+      guests: [guest("g_ada", "Ada", { tableId: "Table 1", seat: 1 })],
+      households: [],
+    };
+    for (const name of THEMES) {
+      await theme(name);
+      renderArrange(chart);
+      await pick("Table 1");
+      const chair = document.querySelector<SVGGElement>(
+        '[data-chairs="Table 1"] > [data-seat="1"]',
+      )!;
+      chair.focus();
+      await userEvent.keyboard("{Enter}");
+      const sheet = await screen.findByRole("dialog");
+      await waitFor(() => {
+        const box = sheet.getBoundingClientRect();
+        expect(box.left).toBeGreaterThanOrEqual(0);
+        expect(box.right).toBeLessThanOrEqual(innerWidth);
+        expect(box.top).toBeGreaterThanOrEqual(0);
+        expect(box.bottom).toBeLessThanOrEqual(innerHeight + 0.5);
+        expect(box.height).toBeGreaterThan(0);
+      });
+      expect(sheet.getBoundingClientRect().bottom).toBeGreaterThan(innerHeight - 2);
+      await page.screenshot({ path: `${ARTIFACTS}/chair-sheet-narrow-${name}-fix.png` });
+      cleanup();
+    }
+  });
+
+  it("keeps a Not seated row on one line with its reply badge, and sets the aside offer at the status words' size with a focus ring, both themes", async () => {
+    await page.viewport(1280, 1000);
+    const chart: SeatingChart = {
+      ...PARTY,
+      tables: [table("Table 1", { sortOrder: 0, capacity: 6, xCm: 600, yCm: 500 })],
+      guests: [
+        guest("g_cy", "Cy", { lastName: "Charlie", householdId: "h_charlie" }),
+        guest("g_di", "Di", { lastName: "Charlie", householdId: "h_charlie", rsvp: null }),
+      ],
+      households: [{ id: "h_charlie", name: "Charlie" }],
+    };
+    for (const name of THEMES) {
+      await theme(name);
+      renderArrange(chart);
+      const read = authFetch.getMockImplementation()!;
+      authFetch.mockImplementation(async (url: string, init: RequestInit = {}) => {
+        if (init.method === "PUT" && /\/guests\/[^/]+$/.test(url)) {
+          const sent = JSON.parse(String(init.body)) as { tableId: string; seat?: number };
+          return new Response(
+            JSON.stringify({ guestId: "g_cy", tableId: sent.tableId, seat: sent.seat ?? 0 }),
+            {
+              status: 200,
+            },
+          );
+        }
+        return read(url, init);
+      });
+      const di = await screen.findByText("Di Charlie");
+      const row = di.closest("li")!;
+      const rowBox = row.getBoundingClientRect();
+      const badge = row.querySelector("[data-rsvp-badge]")!.getBoundingClientRect();
+      const seat = screen.getByRole("button", { name: "Seat Di Charlie" }).getBoundingClientRect();
+      expect(badge.bottom).toBeLessThanOrEqual(rowBox.bottom);
+      expect(seat.bottom).toBeLessThanOrEqual(rowBox.bottom);
+      expect(Math.abs(seat.top + seat.height / 2 - (badge.top + badge.height / 2))).toBeLessThan(6);
+      expect(rowBox.height).toBeLessThan(48);
+
+      await pick("Table 1");
+      const chair = document.querySelector<SVGGElement>(
+        '[data-chairs="Table 1"] > [data-seat="0"]',
+      )!;
+      chair.focus();
+      await userEvent.keyboard("{Enter}");
+      await userEvent.click(await screen.findByRole("button", { name: /^Cy Charlie/ }));
+      await waitFor(() => expect(document.querySelector("[data-aside-offer]")).toBeTruthy());
+      const offer = document.querySelector<HTMLElement>("[data-aside-offer] button")!;
+      const words = document.querySelector<HTMLElement>('[data-seating-part="status"]')!;
+      expect(getComputedStyle(offer).fontSize).toBe(getComputedStyle(words).fontSize);
+      offer.focus();
+      await userEvent.keyboard("{Tab}{Shift>}{Tab}{/Shift}");
+      expect(document.activeElement).toBe(offer);
+      expect(getComputedStyle(offer).outlineStyle).toBe("solid");
+      expect(parseFloat(getComputedStyle(offer).outlineWidth)).toBeGreaterThanOrEqual(2);
+      document.querySelector("[data-aside-offer]")!.scrollIntoView({ block: "center" });
+      await page.screenshot({ path: `${ARTIFACTS}/aside-offer-${name}-fix.png` });
+      cleanup();
+    }
   });
 });

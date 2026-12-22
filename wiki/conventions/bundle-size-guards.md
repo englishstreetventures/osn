@@ -236,10 +236,10 @@ the guard's warning regardless of how large or small the app's own baseline is:
 
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
-| cire/invites | worker | 245214 B | 245300 B *(raised for Solid 2, then for guest email, the shared dialogs, the RSVP form's questions and the link-preview tags — see below)* |
-| cire/host | static | 613910 B | 613910 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK and with Kobalte gone, then 73 B for `@shared/temporal/now`, then raised for chairs on the seating chart, the handle field's "@", the seating floor view, arranging the room and its review round — see below)* |
-| cire/vendor | static | 191295 B | 191295 B *(raised for Solid 2, then two shared fixes, then for the menus on UI SDK, then lowered with Kobalte gone — see below)* |
-| cire/landing | static | 71719 B | 71719 B *(raised for Solid 2 — see below)* |
+| cire/invites | worker | 245976 B | 246000 B *(raised for Solid 2, then for guest email, the shared dialogs, the RSVP form's questions, the link-preview tags, `@shared/temporal/now` and `@cire/ui`'s toggle Button — see below)* |
+| cire/host | static | 627558 B | 627558 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK and with Kobalte gone, then 73 B for `@shared/temporal/now`, then raised for chairs on the seating chart, the handle field's "@", the seating floor view, arranging the room, its review round and seating guests on the floor — see below)* |
+| cire/vendor | static | 192118 B | 192118 B *(raised for Solid 2, then two shared fixes, then for the menus on UI SDK, then lowered with Kobalte gone, then raised for `@shared/temporal/now` and `@cire/ui`'s toggle Button — see below)* |
+| cire/landing | static | 74047 B | 74047 B *(raised for Solid 2, the shared dialogs and `@cire/ui`'s toggle Button — see below)* |
 | musubi/landing | static | 35325 B | 35325 B *(raised for Solid 2 — see below)* |
 | pulse/landing | static | 38448 B | 38448 B *(raised for Solid 2 — see below)* |
 
@@ -1131,6 +1131,37 @@ total.
 `scripts/guard-bundle-size.sh cire/host`, on `feat/cire-seating-floor-view-3`
 at `b8f5eacb0`; the chunk sizes from `ls -la cire/host/dist/_astro` before and
 after.*
+
+### `cire/host` raised for seating guests on the floor
+
+Seating guests on the floor (englishstreetventures/osn#2906) makes each chair
+of the selected table a button with its own menu or bottom sheet, adds picking
+a guest or a household with a preview, "fits" tags and Suggested tables, the
+aside offer, Not seated grouped by household with `@cire/ui`'s toggle Button,
+the seats batch, and a deleted table put back by Undo. List's writes now go
+through the Arrange controller, so its chunk loads for every editor in either
+view. The controller's chunk grows from 12175 B to 20299 B raw, `SeatingView`'s
+from 33683 B to 45103 B, and the seating rules take a chunk of their own
+(`seating-seats`, 23432 B). The total grows by 13648 B over the threshold above,
+to 627558 B across 122 files, and the threshold is that total.
+
+*Measured 2026-12-21 — `CLAUDECODE= bun run --cwd cire/host build`, then
+`scripts/guard-bundle-size.sh cire/host`, on `feat/cire-seating-floor-view-4`
+at `c2a475aa5`; the chunk sizes from `ls -la cire/host/dist/_astro`.*
+
+### `@cire/ui`'s toggle Button in the other cire apps
+
+The same branch adds a `toggle` variant to `@cire/ui`'s Button. Its classes ride
+in the Button every cire app imports, so each grows a little: cire/vendor by
+145 B, cire/landing by 140 B and cire/invites' Worker by 61 B. Each app was
+already over its threshold on the branch's base, from changes on `main` and
+earlier in the stack, so each threshold is the branch's measured total:
+192118 B, 74047 B, and for cire/invites 245976 B rounded up to 246000 B.
+
+*Measured 2026-12-21 — `bun run --cwd <app> build` on
+`feat/cire-seating-floor-view-4` at `c2a475aa5`, then again with
+`cire/ui/src/button.tsx` as at `74feba183`, the branch's base; each figure is
+the guard's own gzip total line.*
 
 ### `cire/invites` re-baselined after the zod override
 

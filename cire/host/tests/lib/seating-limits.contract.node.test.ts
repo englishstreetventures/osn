@@ -14,6 +14,7 @@ import {
   MIN_ROOM_CM,
   ROOM_RATIOS,
 } from "../../src/lib/seating-arrange";
+import { MAX_SEATS_PER_BATCH } from "../../src/lib/seating-seats";
 
 const FILE = "cire/api/src/schemas/seating.ts";
 let source: string | undefined;
@@ -44,6 +45,7 @@ describe("the portal's arranging limits match the API's", () => {
     ["MIN_ROOM_CM", MIN_ROOM_CM],
     ["MAX_ROOM_CM", MAX_ROOM_CM],
     ["MIN_FEATURE_CM", MIN_FEATURE_CM],
+    ["MAX_SEATS_PER_BATCH", MAX_SEATS_PER_BATCH],
   ])("holds %s where the API does", (name, host) => {
     expect(host).toBe(numberIn(name));
   });
