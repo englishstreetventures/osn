@@ -91,6 +91,9 @@ async function visibleJourneyStep(page: Page): Promise<string> {
   return (await shown.getAttribute("data-step")) ?? "";
 }
 
+const linkedStylesheetsIn = (page: Page): Promise<number> =>
+  page.evaluate(() => [...document.styleSheets].filter((sheet) => sheet.href !== null).length);
+
 async function claimPreview(page: Page): Promise<string> {
   return ((await page.locator("[data-claim-preview]").textContent()) ?? "").replace(/\s+/g, "");
 }
@@ -570,6 +573,38 @@ test("cire-landing-home", async ({ page, browser, flow }) => {
       (await noScript.locator("[data-claim-cta]").getAttribute("href")) ?? "",
     );
     await context.close();
+  });
+
+  await flow.step("read the page with JavaScript off, each stylesheet last in turn", async () => {
+    const stylesheets = await page
+      .locator('link[rel="stylesheet"]')
+      .evaluateAll((links: HTMLLinkElement[]) => links.map((link) => link.href));
+    flow.check("the page links stylesheets", true, stylesheets.length > 0);
+    for (const [index, last] of stylesheets.entries()) {
+      const when = `with JavaScript off and stylesheet ${index + 1} last`;
+      const context = await browser.newContext({
+        javaScriptEnabled: false,
+        viewport: { width: 1280, height: 900 },
+      });
+      const noScript = await context.newPage();
+      const held = Promise.withResolvers<void>();
+      await noScript.route(last, async (route) => {
+        await held.promise;
+        await route.continue();
+      });
+      await noScript.goto(HOME, { waitUntil: "domcontentloaded" });
+      await expect.poll(() => linkedStylesheetsIn(noScript)).toBe(stylesheets.length - 1);
+      await noScript.locator("body").boundingBox();
+      held.resolve();
+      await noScript.waitForLoadState("load");
+      flow.check(`${when} the hero opens sealed`, "sealed", await visibleHeroState(noScript));
+      for (const step of JOURNEY) {
+        await noScript.locator(`#journey label[for="js-${step.id}"]`).click();
+        await expect(noScript.locator(`#journey [data-step="${step.id}"] .inv`)).toBeVisible();
+      }
+      await expect(noScript.locator("#cta [data-thread-link]")).toBeVisible();
+      await context.close();
+    }
   });
 
   await flow.step("ask for reduced motion", async () => {
