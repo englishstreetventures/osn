@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "bun:test";
+import { beforeAll, describe, expect, it, setSystemTime } from "bun:test";
 
 import { events, runOfShowItems, taskAssignees, tasks, weddingHosts, weddings } from "@cire/db";
 import { createRateLimiter } from "@shared/rate-limit";
@@ -384,6 +384,31 @@ describe("GET /run-sheet: what each reader is given", () => {
     expect(new Date(readAt).toISOString()).toBe(readAt);
     expect(Date.parse(readAt)).toBeGreaterThanOrEqual(before);
     expect(Date.parse(readAt)).toBeLessThanOrEqual(Date.now());
+  });
+
+  it("does not claim a change made while it was being read", async () => {
+    const db = build();
+    const app = buildApp(db);
+    const began = new Date();
+    const later = new Date(began.getTime() + 3_600_000);
+    let reads = 0;
+    const watch = failStatements(db, (sql) => {
+      if (sql.startsWith('select "id", "wedding_id", "title"')) {
+        reads += 1;
+        setSystemTime(later);
+      }
+      return false;
+    });
+    try {
+      setSystemTime(began);
+      const { readAt } = (await (await get(app, OWNER)).json()) as Sheet;
+      expect(reads).toBe(1);
+      expect(Date.now()).toBeGreaterThanOrEqual(later.getTime());
+      expect(Date.parse(readAt)).toBeLessThan(began.getTime() + 60_000);
+    } finally {
+      setSystemTime();
+      watch.restore();
+    }
   });
 
   it("lists a done task in its slot", async () => {

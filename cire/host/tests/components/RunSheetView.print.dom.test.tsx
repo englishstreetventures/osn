@@ -10,6 +10,10 @@ vi.mock("../../src/lib/api", async () => {
   const { organiserApiMock } = await import("../test-support/mocks");
   return organiserApiMock();
 });
+vi.mock("@shared/toast", async () => {
+  const { toastMock } = await import("../test-support/mocks");
+  return toastMock();
+});
 const { downloadBlob } = vi.hoisted(() => ({ downloadBlob: vi.fn() }));
 vi.mock("../../src/lib/download", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/lib/download")>()),
@@ -21,7 +25,13 @@ import { __resetRunSheetCache } from "../../src/lib/run-sheet-store";
 import { TasksChangedContext } from "../../src/lib/tasks-changed";
 import { __resetTasksCache } from "../../src/lib/tasks-store";
 import { __resetWeddingScope } from "../../src/lib/wedding-scope";
-import { authFetchMock, redirectSpy, resetOrganiserMocks } from "../test-support/mocks";
+import {
+  authFetchMock,
+  redirectSpy,
+  resetOrganiserMocks,
+  toastError,
+  toastSuccess,
+} from "../test-support/mocks";
 
 const SYDNEY = "Australia/Sydney";
 const READ_AT = "2099-06-20T00:05:00.000Z";
@@ -187,15 +197,6 @@ describe("the printed run sheet: when it exists", () => {
     expect([during, sheet()]).toEqual([true, null]);
   });
 
-  it("prints no sheet once a later read has failed and the day is off the screen", async () => {
-    const { tasksChanged } = await shown();
-    authFetchMock.mockImplementation(async () => json({ error: "payment_required" }, 402));
-    tasksChanged();
-    await screen.findByText("The run sheet isn't available for this wedding.");
-    beforePrint();
-    expect([sheet(), marked()]).toEqual([null, false]);
-  });
-
   it("prints no sheet for an empty day or below Gold, and offers neither button", async () => {
     authFetchMock.mockImplementation(async () => json({ ...DAY, items: [], people: [] }));
     const empty = view();
@@ -210,6 +211,15 @@ describe("the printed run sheet: when it exists", () => {
     beforePrint();
     expect([sheet(), marked()]).toEqual([null, false]);
     expect(screen.queryByRole("button", { name: "Print" })).toBeNull();
+  });
+
+  it("prints no sheet once the wedding is below Gold, with a full day already read", async () => {
+    const { unmount } = await shown();
+    unmount();
+    view({ tier: "ivory" });
+    await screen.findByText("The run sheet isn't available for this wedding.");
+    beforePrint();
+    expect([sheet(), marked()]).toEqual([null, false]);
   });
 
   it("goes with the view when it closes mid-print, and never comes back", async () => {
@@ -435,6 +445,28 @@ describe("the printed run sheet: cell by cell", () => {
     expect(heads[1]).toBe("Any time on the dayTimeWhatWho");
   });
 
+  it("says each time is on its own clock when a day has more than one", async () => {
+    await shown({
+      ...DAY,
+      items: [
+        task({ id: "a" }),
+        task({ id: "b", runAt: "2099-06-20T12:00:00+05:30", runTimezone: "Asia/Kolkata" }),
+      ],
+    });
+    beforePrint();
+    expect(words(sheet())).toContain("Each time on its own clock");
+    expect(words(sheet())).not.toContain("Times in");
+  });
+
+  it("ticks the box of a done task, and leaves an open one empty for the pen", async () => {
+    await shown();
+    beforePrint();
+    const marks = (id: string) =>
+      [...row(id)!.querySelectorAll("svg > *")].map((mark) => mark.tagName.toLowerCase());
+    expect(marks("cars")).toEqual(["rect", "path"]);
+    expect(marks("cake")).toEqual(["rect"]);
+  });
+
   it("names the day an event ends on when it is not the day it starts", async () => {
     await shown({ ...DAY, items: [event({ id: "late", endAt: "2099-06-21T00:30:00+10:00" })] });
     beforePrint();
@@ -476,6 +508,7 @@ describe("the run sheet's buttons", () => {
       /\/weddings\/wed_1\/run-sheet\.csv$/,
     );
     expect(downloadBlob.mock.calls[0]![0]).toBe("cire-run-sheet-sam-and-alex.csv");
+    expect(toastSuccess.mock.calls).toEqual([["Run sheet export downloaded"]]);
   });
 
   it("sends a reader whose session ended to sign in, and saves nothing", async () => {
@@ -483,6 +516,15 @@ describe("the run sheet's buttons", () => {
     authFetchMock.mockImplementation(async () => json({ error: "unauthorised" }, 401));
     fireEvent.click(screen.getByRole("button", { name: "Download run sheet CSV" }));
     await waitFor(() => expect(redirectSpy).toHaveBeenCalled());
+    expect(downloadBlob).not.toHaveBeenCalled();
+  });
+
+  it("says so when the download fails, and saves nothing", async () => {
+    await shown(DAY, HELPER);
+    authFetchMock.mockImplementation(async () => json({ error: "rate_limited" }, 429));
+    fireEvent.click(screen.getByRole("button", { name: "Download run sheet CSV" }));
+    await waitFor(() => expect(toastError).toHaveBeenCalled());
+    expect(toastError.mock.calls).toEqual([["Run sheet export failed. Try again."]]);
     expect(downloadBlob).not.toHaveBeenCalled();
   });
 

@@ -13,6 +13,7 @@ import { parseCsv } from "../../src/services/spreadsheet";
 import { appRequest, failStatements, jsonBody, setTier } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { counterValue } from "../test-helpers/metrics-harness";
+import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 import { insertWedding } from "../test-helpers/wedding";
@@ -260,6 +261,25 @@ describe("GET /run-sheet.csv: who gets what", () => {
     expect(unknown.status).toBe(404);
     db.update(weddings).set({ deletedAt: new Date() }).where(eq(weddings.id, WED)).run();
     expect((await get(app, usr("owner"))).status).toBe(404);
+  });
+
+  it("reads the session cookie, narrowed to that seat, and refuses a dead one", async () => {
+    const db = build();
+    const app = buildApp(db);
+    const read = (cookie: string) => appRequest(app, PATH, { headers: { cookie } });
+
+    const live = await read(`cire_org_session=${await seedOrganiserSession(db, usr("helper"))}`);
+    expect(live.status).toBe(200);
+    const text = await live.text();
+    expect(text).toContain("Title programmes");
+    for (const secret of ["Title cue", "Speeches"]) expect(text, secret).not.toContain(secret);
+
+    const dead = await read("cire_org_session=not-a-live-session-token");
+    expect(dead.status).toBe(401);
+    const refused = await dead.text();
+    for (const secret of ["Title", "Guest arrival", "Hana"]) {
+      expect(refused, secret).not.toContain(secret);
+    }
   });
 
   it("answers 402 below Gold, an owner and a helper alike, with nothing of the day in it", async () => {
