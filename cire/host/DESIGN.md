@@ -598,7 +598,8 @@ one row:
 - **A page's download** is one button wherever it is drawn
   (`DownloadButton`, `src/components/CsvExportButton.tsx`): `outline` at
   `sm`, the 28px pill, led by the `download` glyph at 14px, stroke 1.75, and
-  its words, "Download <what> CSV" — events, guests, RSVPs, gifts, seating, run sheet.
+  its words, "Download <what> CSV" — events, guests, RSVPs, gifts, seating,
+  run sheet.
   Every one is an owner's but the run sheet's, which everyone who can read the
   run sheet may take, holding what they see on it (the owner's choice).
   The owner chose the icon with its words for every download, and the guest
@@ -1423,12 +1424,17 @@ never the bare attribute, which `<html>` also carries.
 
 Paper is black ink on white in the working face whatever the screen theme is —
 the one place the portal writes literal colours rather than tokens, since a ramp
-means nothing on paper. Its sizes are in points and its lengths in millimetres,
-for the same reason. Nothing on paper rests on a fill or a grey: a browser
-leaves fills out unless asked, and a photocopier loses greys. Rules, weight,
-size and shape tell things apart. A sheet's name (18pt), the line under it and
-its groups' heads (12pt) are set once for every sheet; the run sheet sets its
-days' heads at 14pt, over events at 13pt.
+means nothing on paper. `<html>`, its `color-scheme` and `<body>` all turn light
+while a sheet prints: with background graphics on, a browser paints the page's
+margins in the scheme's ground and the end of the last page in the root's. Type,
+rules and the space above and below a table row's words are in points, and every
+other length is in millimetres, so nothing on paper hangs on the screen's rem.
+Nothing on paper rests on a fill or a grey: a browser leaves fills out unless
+asked, and a photocopier loses greys. Rules, weight, size and shape tell things
+apart. A sheet's name (18pt), the line under it (10pt) and its groups' heads
+(12pt) are set once for every sheet. The run sheet has two exceptions: its days'
+heads are 14pt, over events at 13pt, and the line under its name closes up to
+2mm, since how old the sheet is follows it.
 
 - **The seating chart.** Each guest is listed under their table in chair order
   as "Seat 2 · Name", the chair from 1, a guest with no chair last and

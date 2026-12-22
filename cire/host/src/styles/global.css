@@ -1652,9 +1652,12 @@
  * seating chart and the run sheet use it.
  *
  * Paper is light whatever the screen theme is: black ink on white, in the
- * portal's working face. A sheet's name, the line under it and its groups' heads
- * are set once here, for every sheet. Nothing on paper rests on a fill or a
- * grey: a browser drops fills unless asked, and a photocopier drops greys.
+ * portal's working face. The root and its scheme turn light too: with background
+ * graphics on, a browser paints them wherever the sheet does not reach. A sheet's
+ * name, the line under it and its groups' heads are set once here, for every
+ * sheet. Nothing on paper rests on a fill or a grey: a browser drops fills unless
+ * asked, and a photocopier drops greys. Type, rules and the space above and
+ * below a row's words are in points, every other length in millimetres.
  */
 /* The sheet, never <html>, which carries the same attribute as its switch. */
 body > [data-print-sheet] {
@@ -1666,6 +1669,12 @@ body > [data-print-sheet] {
     display: none !important;
   }
 
+  /* The page's margins are painted in the scheme's own ground, not the root's. */
+  :root[data-print-sheet] {
+    color-scheme: light;
+  }
+
+  :root[data-print-sheet],
   :root[data-print-sheet] body {
     background: #fff;
   }
@@ -1683,19 +1692,19 @@ body > [data-print-sheet] {
   }
 
   :where(body > [data-print-sheet]) h1 + p {
-    margin: 0 0 1rem;
+    margin: 0 0 4.23mm;
     font-size: 10pt;
   }
 
   :where(body > [data-print-sheet]) h2 {
-    margin: 0 0 0.25rem;
+    margin: 0 0 1.06mm;
     font-size: 12pt;
     font-weight: 600;
   }
 
   .seating-print-sheet section {
     break-inside: avoid;
-    margin: 0 0 0.9rem;
+    margin: 0 0 3.81mm;
   }
 
   .seating-print-sheet h2 span {
