@@ -9,9 +9,11 @@ import { createApp } from "../../src/app";
 import { DbService } from "../../src/db";
 import type { Db } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
+import { CIRE_METRICS } from "../../src/metrics";
 import { organiserSessionService } from "../../src/services/organiser-session";
 import { appRequest, jsonBody } from "../test-helpers";
 import { accountEmails, insertGuestAccountLink } from "../test-helpers/guest-account-link";
+import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 
 const SECRET = "test-internal-revoke-secret-0123456789abcdef";
@@ -498,6 +500,8 @@ describe("POST /internal/revoke-organiser-sessions", () => {
     const session = await seedOrganiserSession(db, "usr_target");
     const kept = accountEmails(db);
     const app = createApp(db, { internalRevokeSecret: SECRET });
+    const errors = () => counterValue(CIRE_METRICS.organiserSessionRevoked, { result: "error" });
+    const before = await errors();
 
     const res = await post(app, SECRET, {
       osnProfileId: "usr_target",
@@ -507,6 +511,7 @@ describe("POST /internal/revoke-organiser-sessions", () => {
 
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ error: "invalid_request" });
+    expect(await errors()).toBe(before + 1);
     expect(await isLive(db, session)).toBe(true);
     expect(kept[ada!.id]).toBeTruthy();
     expect(accountEmails(db)).toEqual(kept);
