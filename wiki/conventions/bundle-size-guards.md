@@ -9,7 +9,7 @@ related:
   - "[[review-findings]]"
   - "[[free-tier-limits]]"
   - "[[dev-environment]]"
-last-reviewed: 2026-12-21
+last-reviewed: 2026-12-22
 ---
 
 # Guards with a threshold
@@ -237,9 +237,9 @@ the guard's warning regardless of how large or small the app's own baseline is:
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
 | cire/invites | worker | 245976 B | 246000 B *(raised for Solid 2, then for guest email, the shared dialogs, the RSVP form's questions, the link-preview tags, `@shared/temporal/now` and `@cire/ui`'s toggle Button — see below)* |
-| cire/host | static | 627558 B | 627558 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK and with Kobalte gone, then 73 B for `@shared/temporal/now`, then raised for chairs on the seating chart, the handle field's "@", the seating floor view, arranging the room, its review round and seating guests on the floor — see below)* |
-| cire/vendor | static | 192118 B | 192118 B *(raised for Solid 2, then two shared fixes, then for the menus on UI SDK, then lowered with Kobalte gone, then raised for `@shared/temporal/now` and `@cire/ui`'s toggle Button — see below)* |
-| cire/landing | static | 74047 B | 74047 B *(raised for Solid 2, the shared dialogs and `@cire/ui`'s toggle Button — see below)* |
+| cire/host | static | 640151 B | 640151 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK and with Kobalte gone, then 73 B for `@shared/temporal/now`, then raised for chairs on the seating chart, the handle field's "@", the seating floor view, arranging the room, its review round, seating guests on the floor and the brand's marks — see below, and the budgets file for what came between)* |
+| cire/vendor | static | 197641 B | 197641 B *(raised for Solid 2, then two shared fixes, then for the menus on UI SDK, then lowered with Kobalte gone, then raised for `@shared/temporal/now`, `@cire/ui`'s toggle Button and the brand's marks — see below, and the budgets file for what came between)* |
+| cire/landing | static | 75016 B | 75016 B *(raised for Solid 2, the shared dialogs, `@cire/ui`'s toggle Button and the brand's marks — see below)* |
 | musubi/landing | static | 35325 B | 35325 B *(raised for Solid 2 — see below)* |
 | pulse/landing | static | 38448 B | 38448 B *(raised for Solid 2 — see below)* |
 
@@ -1162,6 +1162,30 @@ earlier in the stack, so each threshold is the branch's measured total:
 `feat/cire-seating-floor-view-4` at `c2a475aa5`, then again with
 `cire/ui/src/button.tsx` as at `74feba183`, the branch's base; each figure is
 the guard's own gzip total line.*
+
+### The brand's marks in the cire apps
+
+Both portals' top bars draw the monogram and the lettering from outlined SVGs
+(`cire/ui/src/brand/`), which ride in the bar's code: cire/host grows by 3935 B
+to 640142 B and cire/vendor by 3537 B to 197641 B. The upgrade dialog's price,
+in the working face with tabular numerals, adds 9 B to cire/host, to 640151 B. The boot bar holds a second
+copy in the HTML, which the guard does not measure. An external file would save
+one copy and leave the boot bar blank until it loaded. cire/landing draws them in
+its HTML alone and grows by 78 B of styles, to 75016 B. Its base was already
+891 B over the threshold: `main` measured 74755 B just before
+englishstreetventures/osn#2961 merged that line, and 74922 B with it. No
+dependency was added.
+
+cire/invites' Worker does not move. Its total depends on where the checkout sits,
+because Astro writes each page's and island's absolute source path into
+`dist/server`: the branch and its base both measure 246487 B at one path, and the
+branch 246282 B at a shorter one. Compare two commits at the same path, and give
+both the same `ASTRO_KEY`, since each build otherwise makes its own key and moves
+the total by a byte or two.
+
+*Measured 2026-12-22 — `bun run --cwd <app> build` on `feat/cire-monogram` and on
+its base, `80a92ef66`, and cire/landing also at `03403dbea` and its parent; each
+figure is the guard's own gzip total line.*
 
 ### `cire/invites` re-baselined after the zod override
 

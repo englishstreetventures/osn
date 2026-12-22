@@ -226,10 +226,15 @@ cire/invites   worker  246400   # measured 246363
 # 2026-12-22). Measured with main at 94dbd7433. The threshold is the measured total.
 # cire/host is then raised for the rail's wedding card (englishstreetventures/osn#2939, 2026-12-22): the card, its tile
 # and tooltip, two calendar icons and the shared settings read. No dependency added. The threshold is the measured total.
-# cire/host is then raised by 18394 B for vendor availability (englishstreetventures/osn#476, 2026-12-22): the
+# cire/host is then raised by 3935 B for the brand's monogram and lettering (englishstreetventures/osn#2938,
+# 2026-12-22): two outlined SVGs in the top bar's code where a star and a word were. No dependency added. Its base,
+# main at 80a92ef66, measured 636207 B on this machine. The threshold is the measured total.
+# cire/host is then raised by 9 B for the upgrade dialog's price, set in the working face with tabular numerals
+# (englishstreetventures/osn#2938, 2026-12-22). The threshold is the measured total.
+# cire/host is then raised by 18391 B for vendor availability (englishstreetventures/osn#476, 2026-12-22): the
 # calendar an opened directory listing draws, in a lazy chunk of its own on UI SDK's calendar, with the frame that
 # closes to a shorter answer, and the event lines on each vendor card. The threshold is the measured total.
-cire/host      static  654601   # measured 654601
+cire/host      static  658542   # measured 658542
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
@@ -263,11 +268,14 @@ cire/host      static  654601   # measured 654601
 # cire/vendor is then raised by 1986 B for @shared/rp-auth's session probing, the account choice after a sign-out, the
 # reactive 401 listeners, and @cire/ui's session gate with its outage screen (englishstreetventures/osn#2814,
 # 2026-12-22). Measured with main at 94dbd7433. The threshold is the measured total.
-# cire/vendor is then raised by 20549 B for vendor availability (englishstreetventures/osn#476, 2026-12-22): the
+# cire/vendor is then raised by 3537 B for the brand's monogram and lettering (englishstreetventures/osn#2938,
+# 2026-12-22): two outlined SVGs in the top bar's code where a star and a word were. No dependency added. Its base,
+# main at 80a92ef66, measured 194104 B on this machine. The threshold is the measured total.
+# cire/vendor is then raised by 20536 B for vendor availability (englishstreetventures/osn#476, 2026-12-22): the
 # Availability view with UI SDK's calendar and @shared/ui's Fieldset, in a lazy chunk of its own, and in the dashboard
 # the organisation's shared calendar read, the words a save answers with, and the Listing view's prompt. The threshold
 # is the measured total.
-cire/vendor    static  214653   # measured 214653
+cire/vendor    static  218177   # measured 218177
 # cire/landing is raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
 # (@solidjs/signals, @solidjs/web, solid-js), +23492 B on main's 48227. No headroom: the threshold is the
 # measured total.
@@ -282,7 +290,13 @@ cire/vendor    static  214653   # measured 214653
 # join the Button the site imports, +140 B. Its base, feat/cire-seating-floor-view-3 at 74feba183, measured 73907 B
 # on this machine, over the line above from main's changes since; the branch measured 74047 B. The threshold is the
 # measured total.
-cire/landing   static  74047    # measured 74047
+# cire/landing is then raised for the brand's marks in the nav (englishstreetventures/osn#2938, 2026-12-22), which
+# add 78 B of styles; the drawings are in the HTML, which this guard does not measure. Its base, main at 80a92ef66,
+# measured 74938 B on this machine, 891 B over the line above. That gap is older than the line: main measured
+# 74755 B at 9855965e1, before the toggle Button merged, and 74922 B at 03403dbea with it (105 B of styles and 62 B in
+# the demo reply's script), while the stack that set the line stood on an older main. The branch measured 75016 B.
+# The threshold is the measured total.
+cire/landing   static  75016    # measured 75016
 # musubi/landing and pulse/landing are raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-10): Solid 2's
 # client runtime (@solidjs/signals, @solidjs/web, solid-js) and the Astro Solid renderer's island props store,
 # +19938 B and +21391 B on the Task 1 tree's 15387 and 17057. No headroom: the threshold is the measured total.

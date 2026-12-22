@@ -297,7 +297,7 @@
   /* Display headings are ROMAN by default (italic headers are the single most
      reliable AI tell). Emphasis is carried by weight, the gold accent, or a
      drawn rule — never by tilting the whole heading. Italic survives only on the
-     wordmark logotype and inside running body copy. */
+     footer's "Cire" sign-off and inside running body copy. */
   .display {
     font-family: var(--font-display);
     font-style: normal;

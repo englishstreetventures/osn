@@ -91,9 +91,10 @@ with the host portal.
 ### Type: no italic
 
 The host portal ships Cormorant's italics because its invite preview uses them.
-There is no invite preview here, so only the roman is downloaded. Cormorant is
-rationed to the wordmark, an organisation's name, the name on a claim invite,
-and an account's initial (`PersonAvatar`, host §3).
+There is no invite preview here, so only the roman is downloaded. Cormorant draws
+what it draws there: a page's heading ("Your inbox", "Claim your listing"), an
+empty state's title, an organisation's name, the name on a claim invite and an
+account's initial (`PersonAvatar`, host §3).
 
 Lato is gone. It was the guest site's body face and this is not the guest site —
 the same split `cire/host` made.
@@ -197,7 +198,8 @@ the host portal draws on (host §7).
   link inside the claim page's warning keeps the readable gold, as host §7 says
   of a link inside a tinted `Notice`), `Card`, `cardClass`,
   `cardBoxClass`, `Eyebrow`, `eyebrowClass`, `Wordmark` and
-  `WordmarkPlaceholder` (the top bar's way home and the boot bar's copy),
+  `WordmarkPlaceholder` (the top bar's way home, the brand's monogram with its
+  lettering from a 42rem frame up, and the boot bar's copy: host §7),
   `SignInCard` and `SignInPanel` (the login page), `RequireAuth` and its
   `SessionOutage` (the session check before the portal opens, and its "Try
   again" when the session could not be read: host §7, here in

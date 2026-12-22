@@ -53,7 +53,7 @@ async function allText(page: Page): Promise<string> {
   return page.evaluate(() => {
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
       acceptNode: (node) =>
-        node.parentElement?.closest("script, style, template, astro-dev-toolbar")
+        node.parentElement?.closest("script, style, template")
           ? NodeFilter.FILTER_REJECT
           : NodeFilter.FILTER_ACCEPT,
     });
@@ -99,8 +99,45 @@ async function overflowsSideways(page: Page): Promise<boolean> {
   return page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
 }
 
+const navBrand = (page: Page): Locator =>
+  page.locator("[data-site-nav]").getByRole("link", { name: "Cire Weddings", exact: true });
+
+const visibleMarks = (page: Page): Promise<number> => navBrand(page).locator("svg:visible").count();
+
+async function navMarks(page: Page) {
+  return navBrand(page).evaluate((link) => {
+    const probe = document.createElement("span");
+    probe.style.color = "var(--color-gold)";
+    link.append(probe);
+    const gold = getComputedStyle(probe).color;
+    probe.remove();
+    const shapes = [...link.querySelectorAll("svg path")];
+    return {
+      heights: [...link.querySelectorAll("svg")]
+        .map((mark) => `${Math.round(mark.getBoundingClientRect().height)}px`)
+        .join(" and "),
+      gold: shapes.length > 0 && shapes.every((shape) => getComputedStyle(shape).fill === gold),
+    };
+  });
+}
+
+async function navRowFits(page: Page): Promise<boolean> {
+  const cta = page.locator("[data-site-nav]").getByRole("link", { name: "Create your invitation" });
+  const [brand, action, lines] = await Promise.all([
+    navBrand(page).boundingBox(),
+    cta.boundingBox(),
+    cta.evaluate((link) => {
+      const text = document.createRange();
+      text.selectNodeContents(link);
+      return new Set([...text.getClientRects()].map((line) => Math.round(line.top))).size;
+    }),
+  ]);
+  if (!brand || !action) return false;
+  const end = action.x + action.width;
+  return lines === 1 && brand.x + brand.width < action.x && end <= page.viewportSize()!.width;
+}
+
 async function readyForScreenshot(page: Page): Promise<void> {
-  await page.addStyleTag({ content: "astro-dev-toolbar { display: none !important; }" });
   await page.evaluate(() => {
     for (const el of document.querySelectorAll("[data-reveal]"))
       el.setAttribute("data-revealed", "");
@@ -116,6 +153,21 @@ test("cire-landing-home", async ({ page, browser, flow }) => {
     await expect(
       page.getByRole("heading", { name: "Invitations worthy of the moment", level: 1 }),
     ).toBeVisible();
+    const brand = navBrand(page);
+    flow.check("the nav's brand link goes home", "/", (await brand.getAttribute("href")) ?? "");
+    flow.check(
+      "the nav's brand link draws the monogram and the lettering",
+      2,
+      await visibleMarks(page),
+    );
+    const marks = await navMarks(page);
+    flow.check("the nav's monogram and lettering are this tall", "44px and 26px", marks.heights);
+    flow.check("the nav's marks are painted in the page's gold", true, marks.gold);
+    flow.check(
+      "the page is the built site, not the dev server's",
+      0,
+      await page.locator('script[src*="/@vite/"]').count(),
+    );
     flow.check(
       "the page's sections, in order",
       SECTIONS.join(" "),
@@ -537,6 +589,7 @@ test("cire-landing-home", async ({ page, browser, flow }) => {
       page.getByRole("heading", { name: "Invitations worthy of the moment", level: 1 }),
     ).toBeVisible();
     flow.check("at 390 px nothing pans sideways", false, await overflowsSideways(page));
+    flow.check("at 390 px the nav's marks end before its action", true, await navRowFits(page));
     const middle = await page.locator('#hero [data-fan="centre"]').boundingBox();
     flow.check(
       "at 390 px the invitation phone sits inside the screen",
@@ -571,6 +624,23 @@ test("cire-landing-home", async ({ page, browser, flow }) => {
     );
     await page.setViewportSize({ width: 768, height: 1024 });
     flow.check("at 768 px nothing pans sideways", false, await overflowsSideways(page));
+    await page.setViewportSize({ width: 320, height: 640 });
+    flow.check("at 320 px the nav's marks end before its action", true, await navRowFits(page));
+    flow.check("at 320 px the nav draws both marks", 2, await visibleMarks(page));
+    await page.addStyleTag({ content: "html { font-size: 200%; }" });
+    flow.check("at 320 px with text at 200% the nav draws one mark", 1, await visibleMarks(page));
+    flow.check(
+      "at 320 px with text at 200% the nav's action ends on the screen",
+      true,
+      await page
+        .locator("[data-site-nav] a")
+        .last()
+        .evaluate((link) => {
+          const text = document.createRange();
+          text.selectNodeContents(link);
+          return [...text.getClientRects()].every((line) => line.right <= innerWidth);
+        }),
+    );
   });
 
   await flow.step("screenshot the page, each hero state and each journey tab", async () => {

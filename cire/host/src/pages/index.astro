@@ -17,15 +17,18 @@ import { THEME_BOOT_SCRIPT } from '../lib/preference-keys'
          resolve the host's theme onto `data-theme`. `is:inline` keeps Astro from
          bundling it into a deferred module, which would be a frame too late. -->
     <script is:inline set:html={THEME_BOOT_SCRIPT}></script>
-    <!-- Self-hosted; see the `fonts` block in astro.config.mjs. Both faces are
-         preloaded because both are above the fold — the wordmark is Cormorant
-         and everything beside it is Schibsted. A bare `preload` ignores each
-         face's `unicode-range` and fetches every subset unconditionally —
-         `latin-ext` included, for a page that never renders a codepoint out
-         of `latin`. Naming the subset here keeps the preload to what the
-         page can actually use. -->
+    <!-- Self-hosted; see the `fonts` block in astro.config.mjs. Schibsted draws
+         the island's first words. Cormorant comes with the top bar, once the
+         session read answers: the account's initial, then a wedding's name.
+         Without its preload both paint in a fallback face and change half a
+         second later, on a cold visit over slow 4G.
+
+         A bare `preload` ignores each face's `unicode-range` and fetches every
+         subset and style unconditionally. Naming the subset and the roman
+         leaves out `latin-ext`, and the italic only the invite preview draws;
+         both load on demand. -->
     <Font cssVariable="--font-ui" preload={[{ subset: "latin" }]} />
-    <Font cssVariable="--font-flair" preload={[{ subset: "latin" }]} />
+    <Font cssVariable="--font-flair" preload={[{ subset: "latin", style: "normal" }]} />
   </head>
   <body>
     <!--
@@ -40,8 +43,10 @@ import { THEME_BOOT_SCRIPT } from '../lib/preference-keys'
 
       The bar below is that bar's first frame, not a placeholder for it: same
       height, same hairline, same wordmark in the same place, so the page has
-      something to paint (and a text LCP candidate) before the island's
-      JavaScript has run, and the real bar replaces it without moving anything.
+      something to paint before the island's JavaScript has run, and the real
+      bar replaces it without moving anything. The wordmark is an SVG, which
+      counts as a first contentful paint but never as an LCP candidate: the
+      island's own text is the page's LCP.
       TopBar removes it on mount. It is `aria-hidden` and holds no controls —
       nothing here works until the island is up, and a screen reader should not
       be offered a wordmark that does nothing.

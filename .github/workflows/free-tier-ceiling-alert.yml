@@ -64,6 +64,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
+          no-cache: true
 
       # No `bun install`. The script imports only Bun built-ins and `fetch`,
       # the same rule every other file under scripts/ follows.
@@ -127,6 +128,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
+          no-cache: true
 
       # The same rules as the production job: no install, and any bad response
       # fails the job. `CLOUDFLARE_DEV_ACCOUNT_API_TOKEN_READONLY` holds the

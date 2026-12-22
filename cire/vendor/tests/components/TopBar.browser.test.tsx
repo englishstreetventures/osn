@@ -74,6 +74,7 @@ function painted(token: string): string {
 }
 
 const ORNAMENT_MIN = 3;
+const MARK = "button[aria-label^='Cire — '] > span";
 
 function readings(bar: Element, content: string) {
   const faint = painted("--text-faint");
@@ -83,7 +84,8 @@ function readings(bar: Element, content: string) {
         (node) => node.nodeType === Node.TEXT_NODE && node.textContent!.trim() !== "",
       );
       const box = el.getBoundingClientRect();
-      return own && el.checkVisibility() && box.width > 1 && box.height > 1;
+      const drawn = own || el.matches(MARK);
+      return drawn && el.checkVisibility() && box.width > 1 && box.height > 1;
     })
     .map((el) => {
       const grounds = groundsUnder(el, bar);
@@ -91,7 +93,11 @@ function readings(bar: Element, content: string) {
       const ink = getComputedStyle(el).color;
       const ratio = contrastRatio(composite([under, ink]), under)!;
       const floor = ink === faint ? ORNAMENT_MIN : WCAG_TEXT_MIN;
-      return { line: `${el.textContent!.trim()}: ${ratio.toFixed(2)} (${floor}:1)`, ratio, floor };
+      return {
+        line: `${el.textContent!.trim() || "mark"}: ${ratio.toFixed(2)} (${floor}:1)`,
+        ratio,
+        floor,
+      };
     });
 }
 
@@ -129,7 +135,8 @@ describe("the vendor top bar's words, over what scrolls beneath it", () => {
         document.documentElement.setAttribute("data-theme", theme);
         const { container } = mountBar();
         const measured = readings(container.querySelector("header")!, colour);
-        expect(measured.length, "no words found in the bar").toBeGreaterThan(2);
+        expect(measured.length, "no words found in the bar").toBeGreaterThan(4);
+        expect(measured.filter((r) => r.line.startsWith("mark:"))).toHaveLength(2);
         const all = measured.map((r) => r.line).join(" · ");
         const below = measured.filter((r) => r.ratio < r.floor).map((r) => r.line);
         expect(below, `measured ${all}`).toEqual([]);
