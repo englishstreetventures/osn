@@ -687,6 +687,20 @@ describe("the floor plan in Chromium", () => {
     expect(failures).toEqual([]);
   });
 
+  it("fills an attending chair with the Attending mark's gold in light", async () => {
+    await page.viewport(1280, 900);
+    await theme("light");
+    renderFloor();
+    await waitFor(() => expect(floorSvg()).toBeTruthy());
+    const circle = floorSvg().querySelector('[data-chair="attending"] circle')!;
+    const mark = document.createElement("div");
+    mark.style.color = "var(--status-yes)";
+    document.body.append(mark);
+    const gold = cssColour(mark, "color");
+    mark.remove();
+    expect(cssColour(circle, "fill")).toBe(gold);
+  });
+
   it("keeps each glyph upright and centred in its chair on a table turned 90°", async () => {
     await page.viewport(1280, 900);
     await theme("dark");
