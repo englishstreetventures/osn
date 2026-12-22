@@ -52,7 +52,7 @@ site Worker. **Motion is CSS alone**: transitions and one
 keyframe animation on cire's motion ladder ([[#Corners, labels and motion]]),
 no motion library. `motion` and `three` are not
 dependencies, and the bundle guard's threshold (`scripts/bundle-size-budgets.txt`)
-sits at the measured build plus the usual headroom, so adding either trips the
+is the measured build, with no headroom, so adding either trips the
 guard's over-budget warning ([[bundle-size-guards]]). The reduced-motion block in `src/styles/global.css` snaps every
 transition and animation off; the demo sheet's `Modal` (`@shared/ui`) checks the
 same media query itself. `html` sets `color-scheme: dark`, so the browser's own

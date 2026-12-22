@@ -295,10 +295,10 @@ only for a sealed page, so no other guest downloads `three`. `cire/invites`'s
 `build` runs `scripts/guard-no-scene-in-server.sh` after the bundle-size guard
 and fails if `WebGLRenderer` appears anywhere in `dist/server`.
 
-The scene chunk is **146,689 bytes** gzip (578,150 raw); `dist/server` is
-184,175 bytes gzip against its 200,900 budget.
+The scene chunk is **148,468 bytes** gzip (580,634 raw). What the Worker weighs,
+and its budget, are in [[bundle-size-guards]].
 
-*Measured 2026-11-02 — `bun run --cwd cire/invites build`, then `gzip -c dist/client/_astro/scene.*.js | wc -c`*
+*Measured 2026-12-22 — `bun run --cwd cire/invites build`, then `bun run scripts/guard-first-load.ts cire/invites`, which prints the chunk's gzip size; `wc -c` on `dist/client/_astro/scene.*.js` for the raw one*
 
 `astro dev`'s toolbar audits every `<img>` by fetching its `src`, the card's
 `blob:` included, which logs a report-only `connect-src` line in development

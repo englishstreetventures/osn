@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, within } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { page } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import "../../src/styles/page.css";
 import { EventSheet } from "../../src/components/EventSheet";
@@ -141,6 +141,7 @@ describe("the answer pair, as painted", () => {
   it("marks the pressed answer, and only it, whichever is pressed", async () => {
     await open();
     const { attending, declined } = pair();
+    await userEvent.unhover(attending);
     const accent = paint(
       getComputedStyle(document.documentElement).getPropertyValue("--ui-accent"),
     );

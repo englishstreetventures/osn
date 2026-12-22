@@ -4,6 +4,8 @@
 # Nothing else may hardcode one — not a package.json build script, not a
 # workflow step, not the wiki. scripts/guard-bundle-size.sh <package-dir> looks
 # its record up here; scripts/guard-bundle-size.sh --all walks every record.
+# scripts/guard-first-load.ts takes its apps and their modes from here too, not
+# the thresholds: a record puts an app under both guards.
 #
 # One record per line: <package-dir> <worker|static> <threshold>
 #   <package-dir> is the repo-relative path used everywhere else this app is

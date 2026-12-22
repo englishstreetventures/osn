@@ -96,8 +96,8 @@ const registryVars = filterThemeVars(sectionVars(initialInvite?.theme ?? null, '
     <script is:inline set:html={EDGE_BOOT_SCRIPT}></script>
     {/* The envelope opening: its stylesheet and boot script before first paint,
         so a sealed page is covered from its first frame. An invite with no
-        envelope carries neither. Both are constants; the only per-request input is the
-        `data-envelope-key` attribute above. */}
+        envelope carries neither. Both are constants; the only per-request
+        input is the `data-envelope-key` attribute above. */}
     {envelopeKey && <style is:inline set:html={envelopeStyle(Z_LAYER.ENVELOPE)}></style>}
     {envelopeKey && <script is:inline set:html={ENVELOPE_BOOT_SCRIPT}></script>}
     {/* S-L1: keep the ?code= preview credential out of cross-origin Referer headers. */}
@@ -117,9 +117,12 @@ const registryVars = filterThemeVars(sectionVars(initialInvite?.theme ?? null, '
     {apiPreconnect && <link rel="preconnect" href={apiPreconnect} />}
     {apiPreconnect && heroCrossOrigin && <link rel="preconnect" href={apiPreconnect} crossorigin={heroCrossOrigin} />}
     {preloadHeroHref && <link rel="preload" as="image" href={preloadHeroHref} crossorigin={heroCrossOrigin} />}
+    {/* Asked for here, ahead of the fonts the styles below name, and applied by
+        the link under the hero. A preload does not hold up the first paint. */}
+    <link rel="preload" as="style" href={pageStylesheet} />
     {/* The hero's and the story's styles, in the HTML so the first screen paints
         from the first response. Everything else waits for the stylesheet below
-        the hero. `scripts/guard-first-load.ts` holds the page to 14 KB. */}
+        the hero. `scripts/guard-first-load.ts` holds the page to its size. */}
     <style is:inline data-critical set:html={criticalStyles}></style>
   </head>
   <body class="invite-page">

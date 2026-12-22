@@ -1,13 +1,23 @@
+import { DESIGNS } from "@cire/invite-designs";
 import { cleanup, render } from "@tools/solid-testing";
 import type { Component } from "solid-js";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { commands, page } from "vitest/browser";
 
-import { EDGE_STRIP_CLASS } from "../../src/components/edge-boot";
+import {
+  EDGE_BOTTOM_CLASS,
+  EDGE_STRIP_CLASS,
+  EDGE_TOP_CLASS,
+} from "../../src/components/edge-boot";
 import type { InviteCustomisation } from "../../src/designs/types";
 import { Z_CLASS } from "../../src/lib/z-index";
 
-type Header = Component<{ apiUrl: string; slug: string; initial?: InviteCustomisation | null }>;
+type Header = Component<{
+  apiUrl: string;
+  slug: string;
+  initial?: InviteCustomisation | null;
+  imageCrossOrigin?: "anonymous";
+}>;
 
 const HEADERS = import.meta.glob<{ default: Header }>("../../src/*/*/InviteHeader.tsx", {
   eager: true,
@@ -44,27 +54,34 @@ const PLAIN: InviteCustomisation = {
   theme: { headingFont: null, bodyFont: null, palette: null, tones: null },
 };
 
+const themed = (theme: Partial<InviteCustomisation["theme"]>): InviteCustomisation => ({
+  ...PLAIN,
+  hero: { title: "Ada & Kit", subtitle: "25 November 2026", imageUrl: null },
+  story: STORY,
+  theme: { ...PLAIN.theme, ...theme },
+});
+
+const CROPPED: InviteCustomisation = {
+  ...PLAIN,
+  hero: {
+    title: "Ada & Kit",
+    subtitle: "25 November 2026",
+    imageUrl: PHOTO,
+    imageCrop: { x: 0, y: 0.08, w: 1, h: 0.62 },
+    imageCropMobile: { x: 0.22, y: 0, w: 0.56, h: 1 },
+  },
+  story: STORY,
+  heroDisplay: { blur: 5, titleBackdrop: { opacity: 22, blur: 6 } },
+};
+const NOTCHED: InviteCustomisation = { ...CROPPED };
+
 const SHAPES: readonly (readonly [string, InviteCustomisation])[] = [
   ["a title and nothing else", PLAIN],
   [
     "a subtitle and no title of its own",
     { ...PLAIN, hero: { title: null, subtitle: "25 November 2026", imageUrl: null } },
   ],
-  [
-    "a cropped photo, a title panel, a subtitle and a story",
-    {
-      ...PLAIN,
-      hero: {
-        title: "Ada & Kit",
-        subtitle: "25 November 2026",
-        imageUrl: PHOTO,
-        imageCrop: { x: 0, y: 0.08, w: 1, h: 0.62 },
-        imageCropMobile: { x: 0.22, y: 0, w: 0.56, h: 1 },
-      },
-      story: STORY,
-      heroDisplay: { blur: 5, titleBackdrop: { opacity: 22, blur: 6 } },
-    },
-  ],
+  ["a cropped photo, a title panel, a subtitle and a story", CROPPED],
   [
     "a photo cropped for phones alone",
     {
@@ -93,7 +110,33 @@ const SHAPES: readonly (readonly [string, InviteCustomisation])[] = [
       visibility: { hero: false, story: true },
     } as InviteCustomisation,
   ],
+  [
+    "a photo with no title, and a story with no words of its own",
+    {
+      ...PLAIN,
+      hero: { title: null, subtitle: null, imageUrl: PHOTO },
+      story: { ...STORY, body: null, imageUrl: PHOTO },
+    },
+  ],
+  ["a cropped photo behind an envelope", { ...CROPPED, envelopeId: "wax-seal" }],
+  ["both edge strips, as on a phone with a notch", NOTCHED],
+  ["bold headings", themed({ headingWeight: "bold" })],
+  ["italic headings", themed({ headingStyle: "italic" })],
+  ["bold italic headings", themed({ headingWeight: "bold", headingStyle: "italic" })],
+  ["bold italic body text", themed({ bodyWeight: "bold", bodyStyle: "italic" })],
+  ["the two typefaces swapped", themed({ headingFont: "lato", bodyFont: "cormorant" })],
 ];
+
+const latinFaces = (css: string) =>
+  [...css.matchAll(/@font-face\s*\{([^}]*)\}/g)]
+    .map(([, rule = ""]) => rule)
+    .filter((rule) => /unicode-range:\s*U\+0{1,4}-0{0,2}FF/i.test(rule))
+    .map((rule) =>
+      ["font-family", "font-style", "font-weight"]
+        .map((name) => new RegExp(`${name}:\\s*([^;]+)`).exec(rule)?.[1]?.trim())
+        .join(" "),
+    )
+    .toSorted();
 
 const WIDTHS = [
   [390, 844],
@@ -158,11 +201,16 @@ beforeAll(async () => {
 afterEach(() => {
   cleanup();
   document.body.className = "";
+  document.documentElement.classList.remove(EDGE_TOP_CLASS, EDGE_BOTTOM_CLASS);
   for (const style of added.splice(0)) style.remove();
 });
 
 it("finds the packs", () => {
   expect(packs.length).toBeGreaterThan(1);
+});
+
+it("finds every design the catalog names", () => {
+  expect(packs.map(({ name }) => name).toSorted()).toEqual(DESIGNS.map(({ id }) => id).toSorted());
 });
 
 describe.each(packs)("$name first paint", ({ dir, Header }) => {
@@ -175,17 +223,29 @@ describe.each(packs)("$name first paint", ({ dir, Header }) => {
     expect(critical().length).toBeLessThan(pageCss().length / 2);
   });
 
+  it("declares every latin face the page's stylesheet does", () => {
+    expect(latinFaces(pageCss()).length).toBeGreaterThan(0);
+    expect(latinFaces(critical())).toEqual(latinFaces(pageCss()));
+  });
+
   describe.each(WIDTHS)("at %i by %i", (width, height) => {
     it.each(SHAPES)("needs nothing from the page's stylesheet with %s", async (_name, initial) => {
       expect(critical()).not.toBe("");
       expect(pageCss()).not.toBe("");
       await page.viewport(width, height);
+      document.documentElement.classList.toggle(EDGE_TOP_CLASS, initial === NOTCHED);
+      document.documentElement.classList.toggle(EDGE_BOTTOM_CLASS, initial === NOTCHED);
       addSheet(critical());
       document.body.className = "invite-page";
       const { container } = render(() => (
         <>
           <div class={`${EDGE_STRIP_CLASS} edge-top ${Z_CLASS.EDGE}`} />
-          <Header apiUrl="https://images.test" slug="ada-and-kit" initial={initial} />
+          <Header
+            apiUrl="https://images.test"
+            slug="ada-and-kit"
+            initial={initial}
+            imageCrossOrigin={initial.envelopeId ? "anonymous" : undefined}
+          />
           <div class={`${EDGE_STRIP_CLASS} edge-bottom ${Z_CLASS.EDGE}`} />
         </>
       ));

@@ -53,18 +53,19 @@ round-trips.
 
 ## The envelope above the pack
 
-A wedding may also have an envelope (`wedding_invite_customisations.envelope_id`),
-a choice apart from its design. The envelope opening sits above whichever pack
-renders the page. For an invite with an envelope key, each pack's
-`Document.astro` renders the same head boot script and stylesheet, the
-`data-envelope-key` on `<html>` and the replay button above the footer; without
-one it renders none of the four. It calls `startEnvelope()` from its module script; the scene
-clones the pack's own hero section (`data-edge-hero`), so it needs nothing from
-the pack's styles. Each pack's hero carries `data-hero-backdrop` (its backdrop's
-load state, or `none` with no image), which the opening waits on, and takes the
-`Document`'s `imageCrossOrigin`: on a page with an envelope key the backdrop
-`<img>` gets `crossorigin`, and the crop layers render through `HeroCropLayer`
-as `<img>` elements, so the hero image is downloaded once
+A wedding may also have an envelope
+(`wedding_invite_customisations.envelope_id`), a choice apart from its design.
+The envelope opening sits above whichever pack renders the page. For an invite
+with an envelope key, each pack's `Document.astro` renders the same head boot
+script and stylesheet, the `data-envelope-key` on `<html>` and the replay button
+above the footer; without one it renders none of the four. Every pack calls
+`startEnvelope()` from its module script; the scene clones the pack's own hero
+section (`data-edge-hero`), so it needs nothing from the pack's styles. Each
+pack's hero carries `data-hero-backdrop` (its backdrop's load state, or `none`
+with no image), which the opening waits on, and takes the `Document`'s
+`imageCrossOrigin`: on a page with an envelope key the backdrop `<img>` gets
+`crossorigin`, and the crop layers render through `HeroCropLayer` as `<img>`
+elements, so the hero image is downloaded once
 ([[cire-envelope#The hero image, once]]). Each `Document.astro` also marks
 `<html>` with `data-design`, its pack's id. A new pack does the same. How the
 opening works: [[cire-envelope]].
@@ -81,26 +82,40 @@ arrives. Three sheets make that work:
 | `styles/page.css` | everything: `global.css` with every utility, the toast, the latin-ext faces, the unlock reveal, the form controls | `<link>` in `<body>`, right after the `InviteHeader` island |
 
 The hero fills the window, so what follows it starts below the first screen. The
-browser stops reading the page at the script Astro writes before the next
-island until `page.css` has loaded, so the code form and the footer never show
-unstyled. The gift list, the not-found page and the legal pages link `page.css`
-in `<head>` instead.
+browser stops reading the page at the script Astro writes before the next island
+until `page.css` has loaded, so the code form and the footer never show
+unstyled. A preload in `<head>` asks for the sheet ahead of the fonts, without
+holding up the paint. The gift list, the not-found page and the legal pages link
+`page.css` in `<head>` instead.
 
 - **Where a rule goes.** In `global.css` when the hero or the story reads it, in
-  `page.css` when only what comes after them does. Each byte in `global.css` is
-  in the HTML of every invite, and `scripts/guard-first-load.ts` holds that to
-  14 KB ([[bundle-size-guards]]).
+  `page.css` when only what comes after them does. Each plain rule in
+  `global.css` is in the HTML of every invite; a `@utility` or a `@theme` token
+  is there only when the hero or the story uses it. `scripts/guard-first-load.ts`
+  holds a basic invite to 14 KB, and one with an envelope to a limit of its own
+  ([[bundle-size-guards]]).
 - **A new class in the hero or the story** is picked up from the pack's
   `InviteHeader.tsx`. A class from another file needs an `@source` line in
   `styles/invite-critical.css`. `tests/designs/critical-css.browser.test.tsx` fails
   when one is missing: it compares every computed style with and without
-  `page.css`.
+  `page.css`. Seven words are blocked at the foot of that file, because its
+  sources' comments and props hold them: `visible`, `fixed`, `inline`, `table`,
+  `outline`, `blur` and `backdrop-filter`. Take one out of the list to use it as
+  a class.
+- **Safari waits on a bare invite.** WebKit holds its first paint until a page
+  shows a picture or about 200 characters of text, or until every stylesheet has
+  loaded. An invite with a hero photo or a full story paints before `page.css`;
+  one with a title and a short story paints as `page.css` arrives.
 - **A letter outside latin** in the couple's names paints in the fallback until
   `page.css` brings the latin-ext faces, and the title may rewrap once as they
   load.
 - **The scrollbar's room** is kept from the start (`scrollbar-gutter: stable` on
   `<html>`) when the hero is shown, so the hero does not shift as the rest of
   the page arrives. With the hero off the page may be short, and none is kept.
+
+*Measured 2026-12-22 — the built page served locally with `page.css` held for
+2.5 s, `first-contentful-paint` in Playwright's WebKit: 21 to 30 ms with a photo
+or a 230-character story, 2524 ms with neither*
 
 ## The claim and welcome panel
 
@@ -627,21 +642,20 @@ event and the panel to open on.
   page behind; the browser tier is Chromium only, and the footer's version
   ([[cire-invite-builder#The footer's version]]) is how a report from a phone
   names its build.
-- **Motion.** The arriving panel fades in while sliding the last 1.5rem from
-  its own side — the details from the start, the form from the end, the order
-  of the card's buttons — over `--dur-base` on `--ease-out` (200ms on touch,
-  150ms with a fine pointer; `animate-panel-from-*`, its
-  keyframes in `src/styles/page.css`). The panel the sheet opens on does not slide; it
-  arrives with the sheet, and one that arrived by a swipe does not slide
-  again: it springs from where the finger let go to rest, at the finger's
-  speed, before the switch. The badge's words move in step with both: with
-  the panels through a swipe and its spring, and on the same `--dur-base`
-  after a press. Until the slide ends the arriving panel takes no
-  pointer input, so the second tap of a double tap cannot land on a control it
-  has not shown yet, and the panels' wrapper clips sideways overflow, which
-  the sliding form's full-bleed action bar would otherwise cause. Outside a
-  switch nothing is clipped. Under reduced motion the global clamp makes the
-  switch instant.
+- **Motion.** The arriving panel fades in while sliding the last 1.5rem from its
+  own side — the details from the start, the form from the end, the order of the
+  card's buttons — over `--dur-base` on `--ease-out` (200ms on touch, 150ms with
+  a fine pointer; `animate-panel-from-*`, its keyframes in
+  `src/styles/page.css`). The panel the sheet opens on does not slide; it
+  arrives with the sheet, and one that arrived by a swipe does not slide again:
+  it springs from where the finger let go to rest, at the finger's speed, before
+  the switch. The badge's words move in step with both: with the panels through
+  a swipe and its spring, and on the same `--dur-base` after a press. Until the
+  slide ends the arriving panel takes no pointer input, so the second tap of a
+  double tap cannot land on a control it has not shown yet, and the panels'
+  wrapper clips sideways overflow, which the sliding form's full-bleed action
+  bar would otherwise cause. Outside a switch nothing is clipped. Under reduced
+  motion the global clamp makes the switch instant.
 - **The action bar says why a save was refused.** Cancel and Save sit in a bar
   stuck to the sheet's bottom edge. The refusal, and the lines saying what
   changed on another device, show inside it above the two buttons, so they are

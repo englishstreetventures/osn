@@ -3,11 +3,12 @@ import { resolve } from "node:path";
 
 import type { Page, Route } from "@playwright/test";
 
-import { CIRE_ORGANISER, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
+import { CIRE_HOUSEHOLD, CIRE_ORGANISER, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
 import { expect, test } from "../support/fixtures";
 
 const SHOTS = resolve(SCREENSHOT_DIR, "cire-invite-first-paint");
 const INVITE = `${ORIGINS.cireInvites}/cire/invite?slug=${CIRE_ORGANISER.envelope.noneSlug}`;
+const NO_HERO = `${ORIGINS.cireInvites}/cire/invite?slug=${CIRE_HOUSEHOLD.slug}`;
 const HERO = "section[data-edge-hero]";
 
 function sheetsIn(html: string): string[] {
@@ -45,10 +46,15 @@ test("cire-invite-first-paint", async ({ page, flow }) => {
   flow.check("the head carries the hero's styles", true, /<style data-critical/.test(html));
 
   let release!: () => void;
-  const released = new Promise<void>((done) => {
-    release = done;
-  });
+  let released!: Promise<void>;
   let held = 0;
+  const holdSheet = () => {
+    held = 0;
+    released = new Promise<void>((done) => {
+      release = done;
+    });
+  };
+  holdSheet();
   const sheet = new URL(sheets[0] ?? "", ORIGINS.cireInvites).href;
   await page.route(
     (url) => url.href === sheet,
@@ -111,4 +117,36 @@ test("cire-invite-first-paint", async ({ page, flow }) => {
       .evaluate((field) => Number.parseFloat(getComputedStyle(field).paddingLeft) > 2),
   );
   await page.screenshot({ path: resolve(SHOTS, "02-stylesheet-arrived.png") });
+
+  holdSheet();
+  await flow.step("open it in the gala design, its stylesheet held back again", async () => {
+    await page.goto(`${INVITE}&design=gala`, { waitUntil: "commit" });
+    await expect.poll(() => held).toBe(1);
+    await expect(page.locator(`${HERO} .font-display`)).toBeVisible();
+    await page.evaluate(() => document.fonts.load('300 100px "Cormorant Garamond"'));
+  });
+  const galaBefore = await heroLook(page);
+  await page.screenshot({ path: resolve(SHOTS, "03-gala-stylesheet-held.png") });
+  await flow.step("let the gala page's stylesheet arrive", async () => {
+    release();
+    await expect(page.getByLabel("Invitation code")).toBeVisible();
+    await expect(page.locator("footer")).toBeAttached();
+  });
+  const galaAfter = await heroLook(page);
+  flow.check("the gala hero sets its title elsewhere", true, galaBefore.title !== before.title);
+  flow.check(
+    "the gala hero has not moved or changed its look",
+    true,
+    JSON.stringify(galaBefore) === JSON.stringify(galaAfter),
+  );
+  await page.screenshot({ path: resolve(SHOTS, "04-gala-stylesheet-arrived.png") });
+
+  const gutter = () =>
+    page.evaluate(() => getComputedStyle(document.documentElement).scrollbarGutter);
+  flow.check("a page with a hero keeps room for the scrollbar", "stable", await gutter());
+  await flow.step("open an invitation with no hero", async () => {
+    await page.goto(NO_HERO);
+    await expect(page.getByLabel("Invitation code")).toBeVisible();
+  });
+  flow.check("a page with no hero keeps none", "auto", await gutter());
 });

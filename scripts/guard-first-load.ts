@@ -48,7 +48,7 @@ interface Reading {
   readonly inline: number;
   readonly firstLoad: number;
   readonly firstPaint: number;
-  readonly left: readonly string[];
+  readonly lazy: readonly string[];
 }
 
 class Refusal extends Error {}
@@ -143,19 +143,28 @@ function openBuild(publicDir: string): Build {
 
 interface Outline {
   readonly scripts: Set<string>;
+  readonly blockingScripts: Set<string>;
   readonly headSheets: Set<string>;
   readonly bodySheets: Set<string>;
   readonly inline: string[];
-  readonly critical: string[];
+  readonly importingStyles: string[];
+  readonly critical: { readonly inHead: boolean; readonly content: string }[];
   readonly order: string[];
 }
+
+const SILENT_TAGS = new Set(["astro-island", "link", "script", "style", "template"]);
+const CLASSIC_SCRIPT = /^(?:|text\/javascript|application\/javascript)$/i;
+const STATIC_IMPORT = /(?:\bfrom|\bimport)\s*["']([^"']+)["']/g;
+const IMPORT_CALL = /\bimport\s*\(\s*["']([^"']+)["']/g;
 
 function outlineOf(html: string): Outline {
   const outline: Outline = {
     scripts: new Set(),
+    blockingScripts: new Set(),
     headSheets: new Set(),
     bodySheets: new Set(),
     inline: [],
+    importingStyles: [],
     critical: [],
     order: [],
   };
@@ -164,7 +173,15 @@ function outlineOf(html: string): Outline {
   const addScript = (url: string | null) => {
     if (url) outline.scripts.add(url);
   };
+  const addImports = (content: string, pattern: RegExp) => {
+    for (const [, url] of content.matchAll(pattern)) addScript(url ?? null);
+  };
   new HTMLRewriter()
+    .on("body *", {
+      element(element) {
+        if (!SILENT_TAGS.has(element.tagName)) outline.order.push("markup");
+      },
+    })
     .on("head", {
       element(element) {
         inHead = true;
@@ -197,19 +214,22 @@ function outlineOf(html: string): Outline {
         const src = element.getAttribute("src");
         addScript(src);
         const isScript = element.tagName === "script";
-        const isModule = element.getAttribute("type") === "module";
+        const type = element.getAttribute("type") ?? "";
+        const isModule = type === "module";
+        const runsAtOnce = isScript && CLASSIC_SCRIPT.test(type);
         const isCritical = element.getAttribute("data-critical") !== null;
+        const startsInHead = inHead;
+        const waits = element.hasAttribute("defer") || element.hasAttribute("async");
+        if (src && inHead && runsAtOnce && !waits) outline.blockingScripts.add(src);
         element.onEndTag(() => {
           const content = text.trim();
-          if (isCritical) outline.critical.push(content);
+          if (isCritical) outline.critical.push({ inHead: startsInHead, content });
           if (content === "") return;
           outline.inline.push(content);
-          if (isScript && !isModule) outline.order.push("script");
-          if (isScript && isModule) {
-            for (const [, url] of content.matchAll(/(?:\bfrom|\bimport)\s*["']([^"']+)["']/g)) {
-              addScript(url ?? null);
-            }
-          }
+          if (!isScript && content.includes("@import")) outline.importingStyles.push(content);
+          if (runsAtOnce) outline.order.push("script");
+          if (isModule) addImports(content, STATIC_IMPORT);
+          if (isModule || runsAtOnce) addImports(content, IMPORT_CALL);
         });
       },
       text(chunk) {
@@ -222,6 +242,9 @@ function outlineOf(html: string): Outline {
 
 function sizesOf(build: Build, page: Page): Reading {
   const outline = outlineOf(page.html);
+  if (outline.importingStyles.length > 0) {
+    throw new Refusal("has an inline style with an @import, whose bytes this cannot count");
+  }
   const keyOf = new Map(Object.entries(build.manifest).map(([key, chunk]) => [chunk.file, key]));
   const local = (url: string) => {
     const file = url.replace(/^\//, "").replace(/[?#].*$/, "");
@@ -260,8 +283,8 @@ function sizesOf(build: Build, page: Page): Reading {
   const css = sum(sheets);
   const inline = outline.inline.length === 0 ? 0 : gzipped(outline.inline.join("\n"));
 
-  const lazy = new Set([...loaded].flatMap((key) => chunkAt(key).dynamicImports ?? []));
-  const left = [...lazy]
+  const chunks = new Set([...loaded].flatMap((key) => chunkAt(key).dynamicImports ?? []));
+  const lazy = [...chunks]
     .filter((key) => !loaded.has(key))
     .map((key) => ({
       name: basename(chunkAt(key).file),
@@ -275,15 +298,18 @@ function sizesOf(build: Build, page: Page): Reading {
     css,
     inline,
     firstLoad: js + css + inline,
-    firstPaint: gzipped(page.html) + sum(new Set([...outline.headSheets].map(local))),
-    left,
+    firstPaint:
+      gzipped(page.html) +
+      sum(new Set([...outline.headSheets, ...outline.blockingScripts].map(local))),
+    lazy,
   };
 }
 
 function packProblems(html: string, header: string, keyed: boolean): string[] {
   const { critical, headSheets, bodySheets, order } = outlineOf(html);
   const problems: string[] = [];
-  if (critical.length !== 1 || critical[0] === "") {
+  const [block] = critical;
+  if (critical.length !== 1 || !block?.inHead || block.content === "") {
     problems.push(
       "needs one filled <style data-critical> in its head, or the hero paints unstyled",
     );
@@ -297,7 +323,7 @@ function packProblems(html: string, header: string, keyed: boolean): string[] {
     problems.push("needs one stylesheet link in its body, after the hero's island");
   } else if (order[sheet + 1] !== "script") {
     problems.push(
-      "has no inline script right after its stylesheet, so a browser may paint what is below unstyled",
+      "has no inline script right after its stylesheet, with nothing between, so a browser may paint what is below unstyled",
     );
   }
   if (/<html[^>]*\sdata-envelope-key=/.test(html) !== keyed) {
@@ -513,9 +539,9 @@ function reportPage(app: string, build: Build, page: Page, limits: readonly Limi
   const problems = [...(page.problems ?? [])];
   try {
     const reading = sizesOf(build, page);
-    const left = reading.left.length > 0 ? `; lazy, not counted: ${reading.left.join(", ")}` : "";
+    const lazy = reading.lazy.length > 0 ? `; lazy, not counted: ${reading.lazy.join(", ")}` : "";
     say(
-      `${name} first load ${reading.firstLoad} B (JS ${reading.js} B, CSS ${reading.css} B, inline ${reading.inline} B), first paint ${reading.firstPaint} B${left}`,
+      `${name} first load ${reading.firstLoad} B (JS ${reading.js} B, CSS ${reading.css} B, inline ${reading.inline} B), first paint ${reading.firstPaint} B${lazy}`,
     );
     const sizes = { "first-load": reading.firstLoad, "first-paint": reading.firstPaint };
     for (const kind of MEASURES) {

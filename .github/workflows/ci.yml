@@ -479,6 +479,7 @@ jobs:
       # app's page over 150 KB is a warning. The limits are rows in
       # scripts/first-load-budgets.txt.
       - name: Check what each Astro page downloads first
+        timeout-minutes: 5
         run: bun run scripts/guard-first-load.ts --all
 
       # Every cire page is built as `<dir>/index.html`, and Cloudflare's asset

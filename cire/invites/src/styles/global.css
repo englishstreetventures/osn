@@ -46,6 +46,7 @@
 /* Nor `Modal`'s header, title, close and footer parts: no page here draws
    them. A page that draws one needs this line gone. */
 @source not "../../../../shared/ui/src/ui/modal-parts.tsx";
+
 /* Self-hosted faces (tracker #98) — matches the weight set the guest site used
    to pull from Google Fonts (`ital,wght@0,300;0,400;0,600;0,700;1,300;1,400;1,700`
    for Cormorant Garamond, `ital,wght@0,300;0,400;0,700;1,300;1,400;1,700` for
@@ -78,7 +79,8 @@
    metric-matched fallback below (Georgia / Arial) rather than in Cormorant or
    Lato. To add a subset back, copy its rule out of
    `node_modules/@fontsource/<family>/<weight>.css`, keep the `unicode-range`,
-   and point `src` at the `.woff2` alone. */
+   and point `src` at the `.woff2` alone. Put it in a sheet `page.css` imports,
+   as `faces-latin-ext.css` is: the faces here are in every invite's HTML. */
 
 /* cormorant-garamond-latin-300-normal */
 @font-face {
@@ -404,7 +406,7 @@
      while sliding the last 1.5rem from the side it lives on — the details from
      the start, the RSVP form from the end, the order of their buttons on the
      card. A panel swap, so `--dur-base` on the house curve. A swipe settles on a
-     spring instead, started at the finger's speed (`[data-settling]`, below).
+     spring instead, started at the finger's speed (`[data-settling]`, `page.css`).
 
      Reduced motion needs no special case: the global clamp plays it out in
      0.01ms. */
@@ -483,7 +485,8 @@
    through it like a ticker to the panel on screen, on the panels' own duration
    and curve after a press. Under a finger (`data-dragging` on the badge) the
    sheet writes their place every frame, with no easing; through a swipe's
-   settle (`data-settling`) they ride the settle's spring with the panels, below.
+   settle (`data-settling`) they ride the settle's spring with the panels
+   (`page.css`).
    The reduced-motion clamp below reaches this too. */
 @utility transition-badge-settle {
   transition:

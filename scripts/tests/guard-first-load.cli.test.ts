@@ -120,7 +120,7 @@ interface PageParts {
   readonly beforeHero?: string;
   readonly afterHero?: string;
   readonly tail?: string;
-  readonly keyed?: boolean;
+  readonly keyed?: boolean | "always";
   readonly status?: number;
   readonly prelude?: string;
   readonly packOf?: string;
@@ -148,7 +148,8 @@ export default {
     } catch {}
     renders++;
     const pack = ${parts.packOf ?? '(invite?.designId ?? "classic")'};
-    const key = ${parts.keyed ?? true} && invite?.envelopeId ? ' data-envelope-key="k"' : "";
+    const keyed = ${JSON.stringify(parts.keyed ?? true)};
+    const key = keyed === "always" || (keyed && invite?.envelopeId) ? ' data-envelope-key="k"' : "";
     if (url.pathname === "/cire/registry") {
       return new Response('<html><head>${HTML.sheet}</head><body>' + (invite?.hero.title ?? "") + '</body></html>');
     }
@@ -345,6 +346,53 @@ const REFUSALS: readonly (readonly [string, GuestOptions, RegExp])[] = [
     /stylesheet/,
   ],
   ["nothing that waits for the stylesheet", { afterHero: HTML.sheet }, /inline script/],
+  ["another pack's hero, by name", { packOf: '"classic"' }, /\[gala\].*own pack's/],
+  ["a critical block outside the head", { head: "", tail: HTML.critical }, /critical/],
+  ["two critical blocks", { head: HTML.critical + HTML.critical }, /critical/],
+  ["a basic page with an envelope key", { keyed: "always" }, /basic-invite.*has an envelope key/],
+  [
+    "the page stylesheet in the head as well as the body",
+    { head: HTML.critical + HTML.sheet },
+    /links a stylesheet in its head/,
+  ],
+  [
+    "a page stylesheet and its script before the hero",
+    { beforeHero: HTML.sheet + HTML.script, afterHero: "" },
+    /after the hero's island/,
+  ],
+  [
+    "two page stylesheets",
+    {
+      afterHero: HTML.sheet + HTML.script,
+      tail: '<link rel="stylesheet" href="/_astro/sheet.css?two">',
+    },
+    /needs one stylesheet link/,
+  ],
+  [
+    "markup between the stylesheet and the script that waits for it",
+    { afterHero: `${HTML.sheet}<section>code form</section>${HTML.script}` },
+    /inline script right after/,
+  ],
+  [
+    "a data block in place of the script that waits",
+    { afterHero: `${HTML.sheet}<script type="application/json">{"a":1}</script>` },
+    /inline script right after/,
+  ],
+  [
+    "a module script in place of the script that waits",
+    { afterHero: `${HTML.sheet}<script type="module">start()</script>` },
+    /inline script right after/,
+  ],
+  [
+    "a stylesheet on another origin",
+    { tail: '<link rel="stylesheet" href="https://fonts.example/a.css">' },
+    /another origin/,
+  ],
+  [
+    "an inline style that imports a stylesheet",
+    { head: '<style data-critical>@import url("/_astro/sheet.css");.hero{color:red}</style>' },
+    /@import/,
+  ],
 ];
 
 for (const [name, options, reason] of REFUSALS) {
@@ -380,6 +428,97 @@ test("refuses a page of defaults that never read the invite", async () => {
   const { out, exitCode } = await run(root, "guest");
   expect(exitCode).toBe(1);
   expect(out).toMatch(/::error::.*fixture/);
+});
+
+test("refuses a static app that holds no page", async () => {
+  const root = newRoot();
+  put(root, "sizes.txt", "empty static 1\n");
+  put(root, "first-load.txt", "* * first-load warn 6000\n");
+  put(root, "empty/dist/.vite/manifest.json", "{}");
+  const { out, exitCode } = await run(root, "empty");
+  expect(exitCode).toBe(1);
+  expect(out).toMatch(/::error::.*no page/);
+});
+
+test("counts every way a page asks for a file, and its inline code, in first load", async () => {
+  const root = newRoot();
+  put(root, "sizes.txt", "site static 1\n");
+  put(root, "first-load.txt", "* * first-load warn 90000\n");
+  const files = {
+    "root.js": noise(500, 20),
+    "preloaded.js": noise(600, 21),
+    "imported.js": noise(700, 22),
+    "called.js": noise(800, 23),
+    "hydrator.js": noise(900, 24),
+    "chunk.css": noise(1000, 25),
+    "linked.css": noise(1100, 26),
+  };
+  for (const [name, text] of Object.entries(files)) put(root, `site/dist/_astro/${name}`, text);
+  const manifest = {
+    root: { file: "_astro/root.js", css: ["_astro/chunk.css"] },
+    preloaded: { file: "_astro/preloaded.js" },
+    imported: { file: "_astro/imported.js" },
+    called: { file: "_astro/called.js" },
+    hydrator: { file: "_astro/hydrator.js" },
+  };
+  put(root, "site/dist/.vite/manifest.json", JSON.stringify(manifest));
+  const style = `.a{content:"${noise(300, 27)}"}`;
+  const module = 'import"/_astro/imported.js";import("/_astro/called.js");';
+  const html = `<html><head><link rel="modulepreload" href="/_astro/preloaded.js"><link rel="stylesheet" href="/_astro/linked.css"><style>${style}</style></head><body><script type="module">${module}</script><astro-island component-url="/_astro/root.js" before-hydration-url="/_astro/hydrator.js"></astro-island></body></html>`;
+  put(root, "site/dist/index.html", html);
+  const { out, exitCode } = await run(root, "site");
+  expect(exitCode).toBe(0);
+  const js = ["root.js", "preloaded.js", "imported.js", "called.js", "hydrator.js"] as const;
+  const jsBytes = js.reduce((total, name) => total + gz(files[name]), 0);
+  const cssBytes = gz(files["chunk.css"]) + gz(files["linked.css"]);
+  const inlineBytes = gz(`${style}\n${module}`);
+  expect(line(out, "site /")).toContain(
+    `first load ${jsBytes + cssBytes + inlineBytes} B (JS ${jsBytes} B, CSS ${cssBytes} B, inline ${inlineBytes} B)`,
+  );
+});
+
+test("adds a script that blocks the head to first paint, and not one that waits", async () => {
+  const paint = async (attributes: string) => {
+    const root = newRoot();
+    put(root, "sizes.txt", "site static 1\n");
+    put(root, "first-load.txt", "* * first-load warn 90000\n");
+    put(root, "site/dist/_astro/a.js", noise(3000, 28));
+    put(root, "site/dist/.vite/manifest.json", JSON.stringify({ a: { file: "_astro/a.js" } }));
+    const html = `<html><head><script ${attributes} src="/_astro/a.js"></script></head><body></body></html>`;
+    put(root, "site/dist/index.html", html);
+    const { out } = await run(root, "site");
+    return Number(/first paint (\d+)/.exec(line(out, "site /"))?.[1]) - gz(html);
+  };
+  expect(await paint("")).toBe(gz(noise(3000, 28)));
+  for (const waits of ["defer", "async", 'type="module"']) expect(await paint(waits)).toBe(0);
+});
+
+test("the most specific limit wins, wherever its row is", async () => {
+  const first = await run(
+    guest({
+      limits: `* * first-load warn 1\n${LIMITS.replace(/^\* .*$/m, "")}`.replace("9000", "100"),
+    }),
+    "guest",
+  );
+  expect(first.exitCode).toBe(1);
+  expect(first.out).toMatch(/::error::guest basic-invite \[classic\] first load .* limit of 100 B/);
+  const both = await run(
+    guest({ limits: "* basic-invite first-load fail 1\nguest * first-load warn 2\n" }),
+    "guest",
+  );
+  expect(both.exitCode).toBe(0);
+  expect(both.out).toMatch(/::warning::guest basic-invite \[classic\] first load .* limit of 2 B/);
+});
+
+test("a page exactly at its limit passes, and one byte over fails", async () => {
+  const root = newRoot();
+  put(root, "sizes.txt", "site static 1\n");
+  site(root, "site", noise(4000, 29));
+  const size = gz(noise(4000, 29));
+  put(root, "first-load.txt", `site / first-load fail ${size}\n`);
+  expect((await run(root, "site")).exitCode).toBe(0);
+  put(root, "first-load.txt", `site / first-load fail ${size - 1}\n`);
+  expect((await run(root, "site")).exitCode).toBe(1);
 });
 
 test("refuses a missing dist", async () => {
@@ -428,6 +567,23 @@ test("CI runs the guard on every app after the builds it reads", () => {
   const call = ci.indexOf("run: bun run scripts/guard-first-load.ts --all");
   expect(call).toBeGreaterThan(ci.search(/run: bun run build\b/));
   expect(ci.search(/run: bun run build\b/)).toBeGreaterThan(0);
+});
+
+test("the CI step that runs the guard can fail the job", () => {
+  const ci = Bun.YAML.parse(readFileSync(CI, "utf8")) as {
+    jobs: Record<
+      string,
+      { steps?: { run?: string; if?: string; "continue-on-error"?: boolean }[] }
+    >;
+  };
+  const jobs = Object.values(ci.jobs).map(({ steps = [] }) => steps);
+  const steps =
+    jobs.find((all) => all.some(({ run: r }) => r?.includes("guard-first-load.ts"))) ?? [];
+  const guard = steps.findIndex(({ run: r }) => r?.includes("guard-first-load.ts"));
+  expect(steps[guard]?.run?.trim()).toBe("bun run scripts/guard-first-load.ts --all");
+  expect(steps[guard]?.if).toBeUndefined();
+  expect(steps[guard]?.["continue-on-error"]).toBeUndefined();
+  expect(steps.slice(0, guard).some(({ run: r }) => /^bun run build\b/m.test(r ?? ""))).toBe(true);
 });
 
 test("the committed limits hold a basic invite to the owner's 150 KB and 14 KB", () => {

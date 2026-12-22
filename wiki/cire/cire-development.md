@@ -1018,8 +1018,8 @@ genuinely cire/invites-only: WHY its bundle is shaped the way it is.
 This is the size of the Worker, which no guest downloads. What a guest's phone
 fetches is held by `scripts/guard-first-load.ts`, and a basic invite over 14 KB
 to first paint or 150 KB of first load fails CI
-([[bundle-size-guards]] §What a page downloads first). The two pull apart: an
-invite's first-paint CSS is written into its HTML
+([[bundle-size-guards#`scripts/guard-first-load.ts` — what a page downloads first]]).
+The two pull apart: an invite's first-paint CSS is written into its HTML
 ([[cire-invite-designs#First paint]]), which makes the Worker bigger so the
 guest's first screen can come sooner.
 

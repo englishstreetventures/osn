@@ -1,0 +1,19 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    // tests/typography-fallbacks.test.ts reads the source of two apps for the
+    // typography variables they name. Named here, a change to any of it re-runs
+    // the suite rather than replaying a cached green.
+    "test": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!**/*.md",
+        "$TURBO_ROOT$/cire/invites/src/designs/**",
+        "$TURBO_ROOT$/cire/invites/src/components/**",
+        "$TURBO_ROOT$/cire/invites/src/styles/**",
+        "$TURBO_ROOT$/cire/host/src/components/**"
+      ]
+    }
+  }
+}

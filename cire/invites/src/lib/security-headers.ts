@@ -69,8 +69,9 @@ const REPORTING_ENDPOINT_NAME = "csp-endpoint" as const;
  *
  *  - `style-src` / `style-src-attr` keep `'unsafe-inline'`. The invite renders
  *    many element `style={{...}}` theme variables (governed by `style-src-attr`),
- *    Astro emits an inline `<style>` island reset, and Tailwind/Astro inject
- *    inline styles. Element style attributes needing `'unsafe-inline'` is
+ *    Astro emits an inline `<style>` island reset, each design pack writes the
+ *    hero's styles into its head (`data-critical`, which the first paint needs),
+ *    and Tailwind/Astro inject inline styles. Element style attributes needing `'unsafe-inline'` is
  *    expected and low-risk (they cannot execute script).
  *
  * Locked-down directives: `frame-ancestors 'none'` (clickjacking — note this is

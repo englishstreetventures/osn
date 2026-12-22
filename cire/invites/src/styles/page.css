@@ -77,7 +77,7 @@
  * arriving, so it runs on `--ease-out`.
  *
  * Reduced motion: the sequence sets no mark and lands on the end state at
- * once, and the clamp below would end any of these at once regardless. */
+ * once, and the clamp in `global.css` would end any of these regardless. */
 [data-unlock-pack="classic"] {
   --unlock-welcome-time: calc(500ms * var(--motion-scale));
   --unlock-welcome-y: 16px;
@@ -204,7 +204,8 @@
      cire/host/DESIGN.md §4).
      The box is the native one's size and corner — 13px, a 2px corner, a radio
      round — so ticking changes neither; a size class at the call site sizes
-     both states. Only the edge fades, so the focus ring above lands at once. */
+     both states. Only the edge fades, so the focus ring (`global.css`) lands at
+     once. */
   input[type="checkbox"]:not(:checked, :indeterminate),
   input[type="radio"]:not(:checked) {
     appearance: none;

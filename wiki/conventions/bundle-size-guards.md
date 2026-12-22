@@ -27,12 +27,12 @@ Neither says what a visitor downloads. `scripts/guard-first-load.ts` does, page
 by page, and a wedding invite over its limits fails CI: see
 [[#`scripts/guard-first-load.ts` — what a page downloads first]].
 
-A third guard on this page measures nothing to do with bundles. `scripts/guard-d1-migration-cost.ts`
+Another guard on this page measures nothing to do with bundles. `scripts/guard-d1-migration-cost.ts`
 gates what a from-zero D1 rebuild spends against a free-tier quota, and it is
 here because it obeys the same two rules and was built from this page. The page
 name still says bundles because the file has not moved.
 
-A fourth guard, `scripts/guard-lint-warnings.sh` (englishstreetventures/osn#1008), gates how
+Another, `scripts/guard-lint-warnings.sh` (englishstreetventures/osn#1008), gates how
 many warning-severity `oxlint` diagnostics the whole monorepo may carry —
 again nothing to do with bundles, again built from this page's two rules.
 
@@ -77,9 +77,10 @@ bytes: the SSR build had stubbed the library out already.
 The corollary is a check, not a rule: **you have not verified a guard until you
 have seen it fire.** Break the input and watch what it does: the non-zero exit,
 for a guard that gates — the D1 migration-cost guard, the lint-warning ceiling,
-and every refusal in the size guard — or the `::warning::` line, for the size
-budget, which warns and never exits non-zero. A guard that only ever passes is
-indistinguishable from one that cannot fire.
+the first-load guard's limits on an invite, and every refusal in the size guard
+— or the `::warning::` line, for the size budget, which warns and never exits
+non-zero. A guard that only ever passes is indistinguishable from one that
+cannot fire.
 
 ## `scripts/guard-bundle-size.sh` — the size guard
 
@@ -1279,7 +1280,7 @@ file in `dist/_astro`.*
 
 Each design pack's critical CSS is a string in its Worker code, written into
 the HTML of every invite. Two packs hold about 21.7 KB of CSS each, and the
-Worker total grows from 246359 to 260820 bytes. No guest downloads the Worker;
+Worker total grows from 246359 to 260833 bytes. No guest downloads the Worker;
 what a guest does download is the next section's.
 
 *Measured 2026-12-22 — `bun run --cwd cire/invites build` on main at 8c158cfbc
@@ -1294,8 +1295,8 @@ and its stylesheet, whether the form uses the state or not.
 
 | App | Row was | Now | What grew |
 |---|---:|---:|---|
-| cire/landing | 74047 B | 74938 B | the search field's clear button in the shared Input (#2953) +838 B, the pressed state of the shared Button (#2961) +168 B, its own `global.css` (#2968) +16 B |
-| musubi/landing | 35325 B | 35328 B | its stylesheet, from Tailwind 4.3.3 to 4.3.5 (#2899) |
+| cire/landing | 74047 B | 74938 B | the search field's clear button in the shared Input (englishstreetventures/osn#2953) +838 B, the pressed state of the shared Button (englishstreetventures/osn#2961) +168 B, its own `global.css` (englishstreetventures/osn#2968) +16 B |
+| musubi/landing | 35325 B | 35328 B | its stylesheet, from Tailwind 4.3.3 to 4.3.5 (englishstreetventures/osn#2899) |
 | pulse/landing | 38448 B | 38452 B | the same |
 
 cire/landing's three steps come to more than its row's rise, because the row
@@ -1320,19 +1321,23 @@ page can be used. Two sizes, in gzip bytes at level 6:
   as roots and follows static imports through the client manifest
   (`.vite/manifest.json`). An island counts whenever it hydrates. Chunks behind
   a dynamic `import()` are lazy: each is named with its size and not added.
-- **First paint**: the HTML with its inline CSS, plus any stylesheet linked in
-  `<head>`, since that one blocks painting.
+- **First paint**: the HTML with its inline CSS, plus any stylesheet or blocking
+  script in `<head>`, since those hold up painting.
 
 ### The limits
 
 `scripts/first-load-budgets.txt` holds them, and only this guard reads it. The
-most specific row wins, and only that row applies.
+most specific row wins, and only that row applies. The apps and their modes come
+from `scripts/bundle-size-budgets.txt`, so a row there puts an app under this
+guard too. `worker` mode renders the guest site's own routes: a second Worker app
+needs code here.
 
 | Page | Size | Limit | Over it |
 |---|---|---:|---|
 | cire/invites, basic invite | first load | 150000 B | fails CI |
 | cire/invites, basic invite | first paint | 14000 B | fails CI |
 | cire/invites, premium invite | first load | 285000 B | fails CI |
+| cire/invites, premium invite | first paint | 15000 B | fails CI |
 | every other page of every app | first load | 150000 B | `::warning::` naming the page and its size |
 
 The basic invite's two are the owner's (englishstreetventures/osn#2786), so a
@@ -1341,12 +1346,17 @@ round trip carries about 14 KB, which is why the first screen has to fit in it.
 
 A **premium invite** is one whose wedding has an envelope. Its opening plays the
 3D scene before the page can be used, so the guard adds that chunk though the
-page imports it lazily. The limit is the measured size plus about 9.5 KB.
+page imports it lazily. Its first-load limit is the measured size plus about
+9.5 KB. That room is under half of what an animation library adds, and it is the
+row that catches one: the basic limit has about 23.9 KB of room. Raise it only
+for a change to the envelope or the invite that was measured. Its first paint is
+over 14 KB, because the envelope's inline style and script add about 1.1 KB, and
+its row is the measured size rounded up.
 
 | Page | First load | First paint |
 |---|---:|---:|
-| basic invite, classic / gala | 125870 / 126067 B | 13326 / 13470 B |
-| premium invite, classic / gala | 275278 / 275470 B | 14390 / 14533 B |
+| basic invite, classic / gala | 125870 / 126067 B | 13347 / 13491 B |
+| premium invite, classic / gala | 275278 / 275470 B | 14411 / 14554 B |
 
 *Measured 2026-12-22 — `bun run --cwd cire/invites build`, then `bun run
 scripts/guard-first-load.ts cire/invites`*
@@ -1358,25 +1368,28 @@ main at 8c158cfbc*
 
 ### How an invite is measured
 
-An invite has no HTML file: the Worker renders it per request. The guard
-imports the built Worker (`dist/server/entry.mjs`), answers its one API call
-from a fixture in the script, and reads the page that comes back. No port, no
-network and no clock, so one build always gives one number; the guard renders
-twice and fails if the bytes differ. It finds the design packs in the manifest
-(`src/<dir>/<pack>/InviteHeader.tsx`) and prints a line for each.
+An invite has no HTML file: the Worker renders it per request. The guard imports
+the built Worker (`dist/server/entry.mjs`), answers its one API call from a
+fixture in the script, and reads the page that comes back. No port, no network
+and no clock, so one build always gives one number: the guard renders three
+times, drops the first, and fails if the other two differ. It finds the design
+packs in the manifest (`src/<dir>/<pack>/InviteHeader.tsx`) and prints a line
+for each.
 
 It also fails when the measurement would be false or the page would look broken:
-a pack whose critical CSS is missing or whose stylesheet is not under its hero
-([[cire-invite-designs#First paint]]), an API call the fixture does not answer,
-a page that shows the built-in defaults instead of the fixture, a file the
-manifest does not hold, or a missing build.
+a pack whose critical CSS is not in its head, or whose stylesheet is not right
+under its hero with a script that waits for it
+([[cire-invite-designs#First paint]]), an inline style that imports another
+sheet, an API call the fixture does not answer, a page that shows the built-in
+defaults instead of the fixture, a file the manifest does not hold, or a missing
+build.
 
 ### What it does not hold
 
 - **A long story.** The fixture is the seeded wedding, with a story of about 230
   characters. The API allows 4000, and the story is in the HTML twice: as text
-  and as its island's props. An invite passes 14000 bytes once its story is
-  longer than about 1300 characters in gala, or 1550 in classic. Such a page
+  and as its island's props. An invite passes 14000 bytes somewhere past 1100
+  characters in gala and 1400 in classic, depending on the words. Such a page
   works as any other; its first screen may take a second round trip.
 - **Idle prefetches.** Once an invite is idle it fetches `EventSheet`,
   `EventCard` and its pack's `UnlockReveal.motion`, about 33 KB, so the unlock
@@ -1389,10 +1402,11 @@ manifest does not hold, or a missing build.
   holds the stylesheet back and checks what is on screen, on the dev server; no
   recurring check opens the built page in a browser.
 
-*Measured 2026-12-22 — the built Worker rendered in-process with English prose
-of rising length as the story, gzip level 6. The idle figure is what the three
-chunks add to the JS closure on main at 8c158cfbc. The deploy figure is the
-guard's own, on `bun run --cwd cire/invites build` with those four variables set.*
+*Measured 2026-12-22 — the built Worker rendered in-process with four pieces of
+English prose of rising length as the story, gzip level 6. The idle figure is
+what the three chunks add to the JS closure on main at 8c158cfbc. The deploy
+figure is the guard's own, on `bun run --cwd cire/invites build` with those four
+variables set.*
 
 ### Where it runs
 

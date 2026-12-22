@@ -79,7 +79,9 @@ an already-loaded face or a system stack, so no choice adds a font download.
 - **Self-hosted, latin and latin-ext only, woff2 only** (`global.css`, and
   `faces-latin-ext.css`). A name in another script paints in the fallback.
 - **Metric-matched fallbacks** on Georgia and Arial hold the box the web font
-  will take, so the hero title does not reflow when the font lands.
+  will take, so the hero title does not reflow when the font lands. A title with
+  an extended latin letter (Ł, ğ) is the exception: that letter paints in the
+  fallback until `page.css` brings its face, and the title may rewrap once.
 - **Weights.** Cormorant loads 300, 400, 600 and 700; Lato 300, 400 and 700. A
   boxed label's medium weight draws Lato's 400.
 - **The root is 16px, and 17px from 1024px.** The type is in rem, so the one
@@ -328,6 +330,7 @@ A new pseudo-element animation or a script-driven motion needs a gate of its own
 
 Each pack — `classic`, `gala` — owns its shell (`src/designs/<pack>/Document.astro`),
 its hero, its layout and its unlock reveal's timing, and draws the shared pieces in
-`src/components/`. Every pack imports this one stylesheet and declares no
-colour, corner or motion token of its own. Adding one:
-`wiki/cire/cire-invite-designs.md` §Adding a design.
+`src/components/`. Each pack inlines its own `critical.css` and links
+`src/styles/page.css` under its hero (`wiki/cire/cire-invite-designs.md` §First
+paint); both are built on `global.css`, and a pack declares no colour, corner or
+motion token of its own. Adding one: the same page, §Adding a design.
