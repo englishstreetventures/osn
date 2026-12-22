@@ -23,7 +23,7 @@ function renderPlaceholder() {
 }
 
 describe("Wordmark", () => {
-  it("refuses a label that does not open with the word on screen", () => {
+  it("refuses a label that does not open with the brand's first word", () => {
     // @ts-expect-error -- "Home" does not open with "Cire — ".
     render(() => <Wordmark label="Home" onClick={() => {}} />);
     expect(screen.getByRole("button", { name: "Home" })).toBeTruthy();
