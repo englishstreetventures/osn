@@ -40,7 +40,7 @@ const MODES: {
   },
 ];
 
-const NARROW_BAR_REM = 36;
+const NARROW_BAR_REM = { guests: 44, events: 36 } as const satisfies Record<ImportKind, number>;
 
 /**
  * A module's Edit sub-tab: the same data, two ways in — the on-page editor, or a
@@ -73,7 +73,7 @@ export default function EditWorkspace(props: {
 }) {
   const [mode, setMode] = createSignal<EditMode>("editor");
   const { compact } = createCompact(
-    () => NARROW_BAR_REM,
+    () => NARROW_BAR_REM[props.kind],
     () => props.compact ?? false,
   );
   const baseId = createUniqueId();
