@@ -240,7 +240,11 @@ cire/invites   worker  261000   # measured 260969
 # cire/host is then raised by 18391 B for vendor availability (englishstreetventures/osn#476, 2026-12-22): the
 # calendar an opened directory listing draws, in a lazy chunk of its own on UI SDK's calendar, with the frame that
 # closes to a shorter answer, and the event lines on each vendor card. The threshold is the measured total.
-cire/host      static  658542   # measured 658542
+# cire/host is then raised by 4706 B for co-host mentions in task notes (englishstreetventures/osn#1397, 2026-12-22):
+# the notes popover on a checklist row, its @ list and draft model, notes drawn on the checklist and the run sheet,
+# and one row component for both people lists. It adds no dependency. Measured with main at 8c158cfbc, and again with
+# main at c9feaecbb, where it is 4554 B over main's 658542. The threshold is the measured total.
+cire/host      static  663096   # measured 663096
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own

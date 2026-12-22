@@ -12,7 +12,7 @@ related:
   - "[[d1-limits]]"
   - "[[toast]]"
   - "[[realtime]]"
-last-reviewed: 2026-12-14
+last-reviewed: 2026-12-22
 ---
 # Checklist / Tasks
 
@@ -39,7 +39,7 @@ run-time columns and `tasks_event_idx`, again in place ([[cire-run-sheet]]).
 | `id` | `text` PK | `tsk_<uuid>`, minted by the service |
 | `wedding_id` | `text` NOT NULL | FK → `weddings(id)` ON DELETE CASCADE |
 | `title` | `text` NOT NULL | |
-| `notes` | `text` | nullable |
+| `notes` | `text` | nullable, at most 2,000 characters; may mention people on the wedding ([[#Notes and mentions]]) |
 | `timeframe_bucket` | `text` NOT NULL | one of the eight bucket keys (see below) |
 | `due_at` | `text` | nullable ISO-date string; optional, independent of the bucket |
 | `status` | `text` NOT NULL | `'open'` (default) or `'done'` |
@@ -163,7 +163,11 @@ owner-only, per-user-limited export group, with no tier gate, like `gifts.csv`
 (see [[cire-entitlements]]). `planningExportService.tasksCsv`
 (`cire/api/src/services/planning-export.ts`) prints Timeframe (the bucket's
 label), Task, Status (`Open` or `Done`), Due, Completed At and Notes, in the
-checklist's order: bucket furthest out first, then `sortOrder`. The stored
+checklist's order: bucket furthest out first, then `sortOrder`. A mention in the
+notes prints as the person's name, else their `@handle`, else "a co-host": only
+when some note holds one does the file read the wedding's seats and ask OSN for
+names, and a failed lookup never fails the file. The whole-wedding archive prints
+the same file. The stored
 bucket keys sort as text in a different order, so the read orders by each
 bucket's display position (`displayRank` in `cire/api/src/lib/display-rank.ts`)
 and stops in D1 one row past the ceiling. Every cell goes through `serialiseCsv`, and the file stops
@@ -205,6 +209,51 @@ for screen readers, from `@shared/sortable` through `ReorderControls.tsx`. The
 move is announced in that bucket's live region and focus stays on the moved
 task. A task never moves between buckets by dragging — that would change when
 it is due, not its order. See [[drag-and-drop]].
+
+## Notes and mentions
+
+A task's notes are free text that may mention people seated on the wedding. A
+mention is stored inside `tasks.notes` as `@[whost_…]`, the person's seat id:
+never a handle, so a rename changes what it reads and not what is stored, and no
+table of its own. `@sam` typed by hand and `@[front]` are ordinary text. The
+token is read by `cire/api/src/lib/mentions.ts` and
+`cire/host/src/lib/mentions.ts`, which must agree on it.
+
+- **A mention gives nothing.** It does not put the person on the task, does not
+  put the task on a helper's run sheet, and sends no notification.
+- **It names only the wedding's own people.** Readers resolve a token against
+  the seats of the wedding being read, so another wedding's seat, or one that
+  has gone, reads "a co-host". For that reason the API does not refuse a token
+  it cannot resolve. Someone removed and added again has a new seat, so old
+  mentions of them stay "a co-host".
+- **Who is given the name** on the run sheet is in
+  [[cire-run-sheet#`GET /run-sheet`]]; the checklist's readers already have
+  every seat from `GET /hosts`.
+
+`PATCH /tasks/:taskId` with `notes` saves them, `null` for none, and the last
+save wins when two people edit at once. Editing the same notes together, live, is
+englishstreetventures/osn#2971. Each write that names `notes` counts one
+`cire.tasks.notes.changed`, by whether they mention anyone and how it ended.
+
+**In the portal** each row shows its notes under the title, for every role
+(`MentionText.tsx`). An owner or editor opens them from a button on the row
+(`NotesEditor.tsx`): one field, where typing `@` lists the wedding's people and
+a pick puts in `@handle`. The draft is the field's text and, beside it, which
+runs of that text are mentions (`Draft` in `lib/mentions.ts`), and it knows
+nothing of the field. A line under the field names everyone mentioned, since a
+handle that was typed and not picked looks the same. The draft waits for the seats; if they cannot be read, nobody new
+can be mentioned and every mention already there is saved as it was. Unsaved
+words outlive the popover, and a list that went blank under it, until Cancel or
+a save. Notes that are too long as stored, where a mention counts as its seat
+id, are refused before anything is sent. `lib/notes-write.ts` saves them as one
+of the portal's own task writes.
+
+Tests: `cire/api/tests/lib/mentions.test.ts`,
+`tests/services/tasks-csv-mentions.test.ts`,
+`cire/host/tests/lib/mentions.test.ts`,
+`tests/components/NotesEditor.dom.test.tsx` and `MentionText.*.test.tsx`. The
+E2E flow `cire-helper-scope.flow.ts` writes a note naming two people, reads the
+stored row, the checklist and the run sheet, and checks what a helper is given.
 
 ## Assignees
 
@@ -359,8 +408,8 @@ API before holders: that API sends one `assignedHostId` and no
 ([[production-deploy#5.6 Approval order when a cire release changes what a plan tier opens]]),
 so the portal shows that one seat as the task's holder, or nobody. The seats come from `lib/hosts-store.ts`,
 a cache with the contract in [[cire-host-portal-layout#Organiser client caches: stale-while-revalidate]];
-the checklist reads it only once some task is held, or when an owner or editor
-opens a popover. Until the seats answer, the stack shows an empty avatar per
+the checklist reads it only once some task is held or some note mentions
+someone, or when an owner or editor opens a popover that offers people. Until the seats answer, the stack shows an empty avatar per
 holder and says "Held by 2 people". A seat the loaded list no longer has has
 gone — the server took it off its tasks — and is left off the stack.
 
@@ -387,11 +436,9 @@ gold ink on their name, since the ring itself stays on the search or the list
 it, says the popover is finding the people, how many a search matches, or
 that it matches nobody.
 
-The rows are keyed by task id behind a memo that ignores `assigneeHostIds` and
-the six run-time fields as it ignores `sortOrder` (`sameButOrder` in
-`lib/sortable-rows.ts`, with the fields named in `LIVE_FIELDS`), and the stack
-reads the live task by id. A change of who holds a task, or of when it runs,
-therefore keeps its row, its button and an open popover.
+The rows are keyed by task id, and everything on one reads the live task by id.
+A change to a task, by anyone, therefore keeps its row, its buttons and an open
+popover; only a task that goes takes its row with it.
 
 The writes (`lib/holder-writes.ts`) go one at a time **per task and seat**, so
 two people's toggles go at once and cannot undo each other. A pick shows at
@@ -641,9 +688,7 @@ Public API:
 `completedAt`; `timeframeBucket` string key; `status: "open" | "done"`;
 `assigneeHostIds`, the holders' seat ids in the order they were put on the task,
 empty for nobody; and the six run-time fields, optional, absent from an API
-older than them and then read as untimed — left absent rather than filled in, so
-a row keeps the same keys however it reached the cache, which the checklist's
-row memo compares). The DTO's provenance fields
+older than them and then read as untimed). The DTO's provenance fields
 (`templateId`, `templateItem`, `dueSource`) are left out of it: nothing in the
 portal reads them.
 

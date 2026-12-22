@@ -1,4 +1,4 @@
-import { budgetItems, tasks, weddings } from "@cire/db";
+import { budgetItems, tasks, weddingHosts, weddings } from "@cire/db";
 import { asc, eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -6,11 +6,13 @@ import { DbService, dbQuery } from "../db";
 import { TIMEFRAME_BUCKETS, TIMEFRAME_BUCKET_KEYS } from "../lib/checklist-buckets";
 import { serialiseCsv } from "../lib/csv";
 import { displayRank } from "../lib/display-rank";
+import { mentionedSeats, renderMentions, UNNAMED_MENTION } from "../lib/mentions";
 import { minorToDecimal } from "../lib/money";
 import { SERVICE_CATEGORIES } from "../lib/service-categories";
 import { budgetService, lineEstimate } from "./budget";
 import type { PaymentDto } from "./budget";
 import { giftCountSql } from "./gift-export";
+import { type OsnProfileDisplayResolver, shownHandle } from "./osn-bridge";
 import { allPlansRowCount } from "./seating-export";
 
 /**
@@ -81,6 +83,46 @@ function capRows(
     }),
     Effect.as(rows.slice(0, MAX_PLANNING_EXPORT_ROWS)),
   );
+}
+
+function mentionNames(
+  weddingId: string,
+  notes: readonly (string | null)[],
+  resolveDisplays: OsnProfileDisplayResolver | undefined,
+): Effect.Effect<ReadonlyMap<string, string>, never, DbService> {
+  return Effect.gen(function* () {
+    const names = new Map<string, string>();
+    const mentioned = new Set(notes.flatMap(mentionedSeats));
+    if (mentioned.size === 0 || !resolveDisplays) return names;
+    const db = yield* DbService;
+    const rows = yield* dbQuery(() =>
+      db
+        .select({ hostId: weddingHosts.id, osnProfileId: weddingHosts.osnProfileId })
+        .from(weddingHosts)
+        .where(eq(weddingHosts.weddingId, weddingId))
+        .all(),
+    );
+    const seats = rows.filter((seat) => mentioned.has(seat.hostId));
+    if (seats.length === 0) return names;
+    const displays = yield* Effect.tryPromise(() =>
+      resolveDisplays(seats.map((seat) => seat.osnProfileId)),
+    ).pipe(
+      Effect.catch(() =>
+        Effect.logWarning("[planning-export] mention names unresolved").pipe(
+          Effect.annotateLogs({ weddingId }),
+          Effect.as(null),
+        ),
+      ),
+    );
+    for (const seat of seats) {
+      const display = displays?.get(seat.osnProfileId);
+      if (!display) continue;
+      const handle = shownHandle(display);
+      const name = display.displayName || (handle && `@${handle}`);
+      if (name) names.set(seat.hostId, name);
+    }
+    return names;
+  });
 }
 
 /**
@@ -173,8 +215,14 @@ export const planningExportService = {
    * then the couple's order within it. The stored bucket key sorts as text in
    * a different order ("12m" before "1m" before "6m"), so the read orders by
    * the bucket's display position instead, and stops one row past the ceiling.
+   * A co-host mentioned in the notes prints as their name (`resolveDisplays`),
+   * or as "a co-host" when there is none to give. Notes that mention nobody
+   * cost no read and no lookup, and a failed lookup never fails the file.
    */
-  tasksCsv(weddingId: string): Effect.Effect<string, never, DbService> {
+  tasksCsv(
+    weddingId: string,
+    resolveDisplays?: OsnProfileDisplayResolver,
+  ): Effect.Effect<string, never, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const list = yield* dbQuery(() =>
@@ -198,13 +246,18 @@ export const planningExportService = {
           .limit(READ_AHEAD)
           .all(),
       );
+      const names = yield* mentionNames(
+        weddingId,
+        list.map((task) => task.notes),
+        resolveDisplays,
+      );
       const rows = list.map((task) => [
         bucketLabel.get(task.timeframeBucket) ?? task.timeframeBucket,
         task.title,
         task.status === "done" ? "Done" : "Open",
         task.dueAt ?? "",
         iso(task.completedAt),
-        task.notes ?? "",
+        renderMentions(task.notes ?? "", (hostId) => names.get(hostId) ?? UNNAMED_MENTION),
       ]);
 
       return serialiseCsv(TASKS_HEADER, yield* capRows(rows, weddingId, "tasks.csv"));

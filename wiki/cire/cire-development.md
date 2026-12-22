@@ -260,7 +260,7 @@ owner, in memory), then the shared one, which it spends too. What it keeps to:
   file list (32 statements for a wedding with every module filled, the gates
   included, under D1's 50 a request on Workers Free, and one more when the RSVP
   answers or the catering file reached its ceiling, to count what it holds
-  uncut); a failure is the route's 500. R2 objects are read while the archive streams, one per pull
+  uncut, and one more when a task's notes mention a co-host, to read the seats); a failure is the route's 500. R2 objects are read while the archive streams, one per pull
   (`highWaterMark: 0`), each whole before its entry is written; one that is
   missing or fails is left out and named in the manifest.
 

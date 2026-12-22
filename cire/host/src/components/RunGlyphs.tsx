@@ -1,6 +1,6 @@
 /**
- * The small marks the run sheet and a checklist row's time are drawn with. Each
- * is decorative: a word beside it says the same thing. Stroked in
+ * The small marks the run sheet and a checklist row's time and notes are drawn
+ * with. Each is decorative: a word beside it says the same thing. Stroked in
  * `currentColor`, so a mark takes the ink of the label it sits in.
  */
 
@@ -23,6 +23,26 @@ export function ClockGlyph(props: GlyphProps) {
     >
       <circle cx="8" cy="8" r="6" />
       <path d="M8 4.75V8l2.25 1.5" />
+    </svg>
+  );
+}
+
+/** Notes: a written page with its corner turned. */
+export function NoteGlyph(props: GlyphProps) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 16 16"
+      class={`shrink-0 ${props.class}`}
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.6"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    >
+      <path d="M3 2.75h10v7L9.75 13H3z" />
+      <path d="M13 9.75H9.75V13" />
+      <path d="M5.75 5.75h4.5M5.75 8.25h1.75" />
     </svg>
   );
 }

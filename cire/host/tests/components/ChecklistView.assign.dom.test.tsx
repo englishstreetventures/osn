@@ -161,7 +161,7 @@ const assignButton = (title: string) =>
 async function openPopover(title: string) {
   fireEvent.click(assignButton(title));
   const dialog = await screen.findByRole("dialog", { name: "Assign people" });
-  const listbox = within(dialog).getByRole("listbox", { name: "People" });
+  const listbox = within(dialog).getByRole("listbox", { name: "Co-hosts" });
   await waitFor(() => expect(within(listbox).queryAllByRole("option").length).toBeGreaterThan(0));
   return { dialog, listbox };
 }
@@ -768,7 +768,7 @@ describe("the popover", () => {
     fireEvent.click(assignButton("Book venue"));
     let dialog = await screen.findByRole("dialog", { name: "Assign people" });
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "Couldn't load the people on this wedding",
+      "Couldn't load your co-hosts",
     );
     expect(within(dialog).queryAllByRole("option")).toHaveLength(0);
     expect(within(dialog).getByRole("status").textContent).toBe("");
@@ -816,7 +816,7 @@ describe("the popover", () => {
     fireEvent.click(assignButton("Book venue"));
     dialog = await screen.findByRole("dialog", { name: "Assign people" });
     await waitFor(() => expect(reads).toBe(2));
-    expect(within(dialog).getByText("Finding the people on this wedding…")).toBeVisible();
+    expect(within(dialog).getByText("Finding your co-hosts…")).toBeVisible();
     expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
     retry.answer(hostsAnswer([SAM, JO])());
     await within(dialog).findAllByRole("option");
@@ -835,10 +835,10 @@ describe("what the popover says about its list", () => {
     await screen.findByText("Book venue");
     fireEvent.click(assignButton("Book venue"));
     const dialog = await screen.findByRole("dialog", { name: "Assign people" });
-    const listbox = within(dialog).getByRole("listbox", { name: "People" });
+    const listbox = within(dialog).getByRole("listbox", { name: "Co-hosts" });
 
     const status = within(dialog).getByRole("status");
-    expect(status).toHaveTextContent("Finding the people on this wedding…");
+    expect(status).toHaveTextContent("Finding your co-hosts…");
     expect(status).toBeVisible();
     expect(listbox.contains(status)).toBe(false);
     expect(notOptions(listbox)).toEqual([]);
@@ -1047,18 +1047,16 @@ describe("the popover from the keyboard", () => {
     await screen.findByText("Book venue");
     fireEvent.click(assignButton("Book venue"));
     const dialog = await screen.findByRole("dialog", { name: "Assign people" });
-    const listbox = within(dialog).getByRole("listbox", { name: "People" });
+    const listbox = within(dialog).getByRole("listbox", { name: "Co-hosts" });
     await waitFor(() => expect(document.activeElement).toBe(dialog));
     fireEvent.keyDown(dialog, { key: "Tab" });
     expect(document.activeElement).toBe(listbox);
-    expect(within(dialog).getByText("Finding the people on this wedding…")).toBeVisible();
+    expect(within(dialog).getByText("Finding your co-hosts…")).toBeVisible();
 
     seats.answer(hostsAnswer([SAM, JO, ANON, KIM, ROBIN, ALEX])());
     const search = await within(dialog).findByRole("combobox", { name: "Search people" });
     await waitFor(() => expect(document.activeElement).toBe(search));
-    expect(
-      within(dialog).queryByText("Finding the people on this wedding…"),
-    ).not.toBeInTheDocument();
+    expect(within(dialog).queryByText("Finding your co-hosts…")).not.toBeInTheDocument();
   });
 
   it.each([

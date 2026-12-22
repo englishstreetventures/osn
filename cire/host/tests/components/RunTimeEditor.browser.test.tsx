@@ -268,6 +268,39 @@ async function pointerAway() {
   away.remove();
 }
 
+describe("the time popover on a short screen", () => {
+  for (const [name, width, height] of [
+    ["a phone", 375, 667],
+    ["a phone on its side", 667, 375],
+  ] as const) {
+    it(`stays on ${name}, scrolls its fields and keeps Save in view`, async () => {
+      await page.viewport(width, height);
+      checklist();
+      await screen.findByTestId("tasks-day_of");
+      const trigger = triggerFor("Bring the rings");
+      document.documentElement.scrollTop += trigger.getBoundingClientRect().top - height / 2;
+      const dialog = await openFor("Bring the rings");
+      const panel = dialog.getBoundingClientRect();
+      expect(
+        contains(new DOMRect(0, 0, width, height), panel),
+        `the panel at ${JSON.stringify(panel)}`,
+      ).toBe(true);
+      for (const button of ["Cancel", "Save"]) {
+        expect(
+          contains(
+            panel,
+            within(dialog).getByRole("button", { name: button }).getBoundingClientRect(),
+          ),
+          `${button} inside the panel`,
+        ).toBe(true);
+      }
+      const last = within(dialog).getByLabelText("Time zone");
+      last.scrollIntoView({ block: "nearest" });
+      expect(contains(panel, last.getBoundingClientRect())).toBe(true);
+    });
+  }
+});
+
 describe("a task's time on its row, painted", () => {
   for (const viewport of VIEWPORTS) {
     for (const theme of THEMES) {

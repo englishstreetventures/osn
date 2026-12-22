@@ -20,6 +20,7 @@ import { familyDeactivateService } from "../services/family-deactivate";
 import { giftExportService } from "../services/gift-export";
 import { hostCodeService } from "../services/host-code";
 import { markSharedService } from "../services/mark-shared";
+import type { OsnProfileDisplayResolver } from "../services/osn-bridge";
 import { planningExportService } from "../services/planning-export";
 import { regenerateCodeService } from "../services/regenerate-code";
 import { remintCodesService } from "../services/remint-codes";
@@ -320,6 +321,7 @@ export const createOrganiserExportRoutes = (
   limiter: RateLimiterBackend,
   rsvpsReadLimiter: RateLimiterBackend,
   effectDb: EffectD1Db | undefined,
+  resolveDisplays?: OsnProfileDisplayResolver,
 ) =>
   new Elysia({ prefix: "/api/organiser" })
     .use(osnAuth(osnAuthOptions))
@@ -385,7 +387,7 @@ export const createOrganiserExportRoutes = (
           }
           return runCire(
             Effect.gen(function* () {
-              const csv = yield* planningExportService.tasksCsv(weddingId);
+              const csv = yield* planningExportService.tasksCsv(weddingId, resolveDisplays);
               return csvAttachment(csv, `cire-tasks-${weddingSlug ?? weddingId}.csv`);
             }).pipe(
               Effect.provideService(DbService, db),

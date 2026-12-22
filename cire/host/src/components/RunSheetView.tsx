@@ -40,6 +40,7 @@ import {
 import { useTasksChanged } from "../lib/tasks-changed";
 import { type Tier, tierAtLeast } from "../lib/tiers";
 import type { WeddingRole } from "../lib/wedding-roles";
+import MentionText from "./MentionText";
 import PanelLoading from "./PanelLoading";
 import { ClockGlyph, LinkGlyph, TickGlyph, UnlinkGlyph } from "./RunGlyphs";
 import TaskHolders, { type Holder } from "./TaskHolders";
@@ -124,7 +125,8 @@ function daysOf(items: readonly RunSheetItem[]): Day[] {
  * A task is flagged "Coming up" from half an hour before it starts until it
  * does, against the browser's clock: a timer wakes the view at the next change,
  * and a tab coming back from the background looks again. The reader's own
- * tasks say "You". Done tasks stay where they were, struck through.
+ * tasks say "You", and a mention of them in any task's notes says "(you)".
+ * Done tasks stay where they were, struck through.
  */
 export default function RunSheetView(props: RunSheetViewProps) {
   const { authFetch } = useAuth();
@@ -507,9 +509,13 @@ function TaskRow(props: TaskRowProps) {
           )}
         </Show>
         <Show when={props.task.notes}>
-          <p class="font-body text-text-muted text-ui-sm wrap-break-word whitespace-pre-line">
-            {props.task.notes}
-          </p>
+          {(notes) => (
+            <MentionText
+              notes={notes()}
+              seatOf={(hostId) => props.people.get(hostId)}
+              viewerHostId={props.viewerHostId}
+            />
+          )}
         </Show>
         <Show when={mine() || soon() || done() || props.task.eventRemoved}>
           <div class="flex flex-wrap items-center gap-1.5 pt-0.5">

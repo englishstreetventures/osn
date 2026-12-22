@@ -208,8 +208,8 @@ export const organiserSessionService = {
    * a response that shows them. Never fails.
    *
    * Columns taken from OSN under five minutes ago are returned as they are,
-   * and so are the stored ones when no resolver is configured (local dev and
-   * the E2E stack build none). Older ones are asked for again through
+   * and so are the stored ones when no resolver is configured (local dev
+   * without an ARC key builds none). Older ones are asked for again through
    * `resolveDisplays`, which must be uncached: a cache in front would add its
    * own life to the five minutes. OSN's answer is written to the row and
    * returned. When OSN does not answer — the resolver fails soft, so an error,

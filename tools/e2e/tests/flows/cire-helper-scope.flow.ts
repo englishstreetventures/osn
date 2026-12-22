@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 
 import type { Locator, Page, Route } from "@playwright/test";
+import { unzipSync } from "fflate";
 
 import { CIRE_ORGANISER, CLOCK_T0, DB_FILES, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
 import {
@@ -96,6 +97,19 @@ function taskInDb(id: string) {
     id,
   );
 }
+
+const notesInDb = (id: string) =>
+  queryOne<{ notes: string | null }>(DB_FILES.cire, "SELECT notes FROM tasks WHERE id = ?", id)
+    ?.notes ?? "none";
+
+const mentionsIn = async (row: Locator): Promise<string> =>
+  (
+    await row
+      .locator("[data-mention]")
+      .evaluateAll((marks) =>
+        marks.map((mark) => `${mark.getAttribute("data-mention")}: ${mark.textContent}`),
+      )
+  ).join(" | ");
 
 const eventRow = (page: Page, name: string) =>
   page
@@ -432,6 +446,86 @@ test("cire-helper-scope", async ({ page, flow }) => {
     afterRemovals.cakeText.includes("Event removed"),
   );
 
+  const mentioned = await flow.step("mention two people in the rings' notes", async () => {
+    await freshPortal(page, `#/w/${RS.weddingId}/checklist`);
+    await page.getByRole("button", { name: `Add notes to ${RS.tasks.rings.title}` }).click();
+    const editor = page.getByRole("dialog", { name: "Task notes" });
+    const field = editor.getByRole("textbox", { name: "Notes" });
+    await field.pressSequentially("@");
+    const people = page.getByRole("listbox", { name: "Co-hosts" });
+    const offered = await people.getByRole("option").count();
+    await shot(page, "mentions-editor");
+    await field.pressSequentially("dev");
+    await page.keyboard.press("Enter");
+    await field.pressSequentially("has them, then @");
+    await people.getByRole("option", { name: new RegExp(RS.nameless.profileId) }).click();
+    await field.pressSequentially("does");
+    const typed = await field.inputValue();
+    const saved = responseTo(
+      page,
+      "PATCH",
+      `${weddingApi(RS.weddingId)}/tasks/${RS.tasks.rings.id}`,
+    );
+    await editor.getByRole("button", { name: "Save" }).click();
+    const status = (await saved).status();
+    await expect(editor).toBeHidden();
+    const row = page
+      .getByRole("listitem")
+      .filter({ has: page.getByRole("checkbox", { name: RS.tasks.rings.title }) });
+    await expect(row.locator("[data-mention]")).toHaveCount(2);
+    const onChecklist = await mentionsIn(row);
+    await shot(page, "mentions-checklist");
+    return { offered, typed, status, onChecklist };
+  });
+  flow.check("notes: @ lists everyone on the wedding", 2, mentioned.offered);
+  flow.check(
+    "notes: the field shows handles, never an id",
+    `@${CIRE_ORGANISER.handle} has them, then @co-host 1 does`,
+    mentioned.typed,
+  );
+  flow.check("notes saved", 200, mentioned.status);
+  flow.check(
+    "tasks row: each mention stored as its seat",
+    `@[${RS.ownerSeatId}] has them, then @[${RS.nameless.hostId}] does`,
+    notesInDb(RS.tasks.rings.id),
+  );
+  const reads = `you: ${CIRE_ORGANISER.name} (you) | other: a co-host`;
+  flow.check("checklist: the reader's own mention says so", reads, mentioned.onChecklist);
+
+  const mentionsOnSheet = await flow.step("read the mentions on the run sheet", async () => {
+    await openRunSheet(page, RS.weddingId, RS.tasks.rings.id);
+    await sheetRow(page, RS.tasks.rings.id).scrollIntoViewIfNeeded();
+    const read = await mentionsIn(sheetRow(page, RS.tasks.rings.id));
+    await shot(page, "mentions-run-sheet");
+    return read;
+  });
+  flow.check("run sheet: the same mentions", reads, mentionsOnSheet);
+
+  const files = await flow.step("download the tasks and the whole wedding", () =>
+    page.evaluate(async (api) => {
+      const csv = await fetch(`${api}/tasks.csv`, { credentials: "include" });
+      const archive = await fetch(`${api}/archive`, { method: "POST", credentials: "include" });
+      return {
+        csvStatus: csv.status,
+        csv: await csv.text(),
+        archiveStatus: archive.status,
+        archive: [...new Uint8Array(await archive.arrayBuffer())],
+      };
+    }, weddingApi(RS.weddingId)),
+  );
+  flow.check("tasks.csv downloaded", 200, files.csvStatus);
+  flow.check("archive downloaded", 200, files.archiveStatus);
+  const archived = Object.entries(unzipSync(Uint8Array.from(files.archive))).find(([name]) =>
+    name.endsWith("/tasks.csv"),
+  );
+  const named = `${CIRE_ORGANISER.name} has them, then a co-host does`;
+  flow.check("tasks.csv: the mentions by name", true, files.csv.includes(named));
+  flow.check(
+    "archive: the mentions by name",
+    true,
+    new TextDecoder().decode(archived?.[1]).includes(named),
+  );
+
   const seat = await flow.step("open the wedding the dev profile helps on", async () => {
     await page.setViewportSize({ width: 390, height: 844 });
     const read = responseTo(page, "GET", `${weddingApi(RSH.weddingId)}/run-sheet`);
@@ -447,6 +541,7 @@ test("cire-helper-scope", async ({ page, flow }) => {
       rows: await rowIds(page),
       arrivalRunOfShow: await runOfShowOf(page, RSH.arrival.id),
       programmesOwn: (await sheetRow(page, RSH.programmes.id).getAttribute("data-own")) !== null,
+      programmesMentions: await mentionsIn(sheetRow(page, RSH.programmes.id)),
     };
     await shot(page, "run-sheet-helper");
     return view;
@@ -488,9 +583,23 @@ test("cire-helper-scope", async ({ page, flow }) => {
     (arrival?.runOfShow ?? []).map((i) => `${i.time} ${i.label}`).join(" | "),
   );
   flow.check(
-    "helper: only themselves among the people",
-    RSH.seatId,
+    "helper: only themselves and the co-host their task mentions among the people",
+    `${RSH.seatId} ${RSH.mentioned.hostId}`,
     answer.people.map((p) => p.hostId).join(" "),
+  );
+  flow.check(
+    "helper: the mentioned co-host comes as a name, and nothing more",
+    JSON.stringify({
+      hostId: RSH.mentioned.hostId,
+      handle: RSH.mentioned.handle,
+      displayName: RSH.mentioned.name,
+    }),
+    JSON.stringify(answer.people.find((p) => p.hostId === RSH.mentioned.hostId)),
+  );
+  flow.check(
+    "helper: their task's notes name that co-host",
+    `other: ${RSH.mentioned.name}`,
+    seat.programmesMentions,
   );
   flow.check(
     "helper: a person comes with no OSN profile id",

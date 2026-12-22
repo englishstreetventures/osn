@@ -11,6 +11,7 @@ import type { OsnAuthOptions } from "../middleware/osn-auth";
 import { rateLimitMiddlewareByUser } from "../middleware/rate-limit";
 import { weddingOwner } from "../middleware/wedding-owner";
 import { runCire } from "../observability";
+import type { OsnProfileDisplayResolver } from "../services/osn-bridge";
 import { weddingArchiveService } from "../services/wedding-archive";
 import type { ArchiveSources } from "../services/wedding-archive";
 
@@ -20,6 +21,8 @@ export interface WeddingArchiveRouteOptions extends ArchiveSources {
   /** The CSV downloads' shared per-user limit, which an archive spends too. */
   readonly exportLimiter: RateLimiterBackend;
   readonly effectDb: EffectD1Db | undefined;
+  /** Names the co-hosts mentioned in the checklist's notes. */
+  readonly resolveDisplays?: OsnProfileDisplayResolver;
 }
 
 /**
@@ -67,7 +70,7 @@ export const createWeddingArchiveRoutes = (
             (effectDb === undefined
               ? Effect.die(new Error("wedding archive: no EffectDbService was provided"))
               : weddingArchiveService
-                  .read(weddingId)
+                  .read(weddingId, undefined, options.resolveDisplays)
                   .pipe(
                     Effect.provideService(DbService, db),
                     Effect.provideService(EffectDbService, effectDb),

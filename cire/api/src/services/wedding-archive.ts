@@ -32,6 +32,7 @@ import {
 import { giftCountSql, giftExportService, MAX_GIFT_EXPORT_ROWS } from "./gift-export";
 import { SLOT_COLUMNS } from "./invite";
 import { detectImageType } from "./invite-assets";
+import type { OsnProfileDisplayResolver } from "./osn-bridge";
 import { MAX_PLANNING_EXPORT_ROWS, planningExportService } from "./planning-export";
 import { MAX_REGISTRY_EXPORT_ROWS, registryExportService } from "./registry-export";
 import type { GiftPicture } from "./registry-export";
@@ -384,6 +385,7 @@ export const weddingArchiveService = {
   read(
     weddingId: string,
     now: Date = new Date(),
+    resolveDisplays?: OsnProfileDisplayResolver,
   ): Effect.Effect<ArchivePlan, never, DbService | EffectDbService> {
     return Effect.gen(function* () {
       const [
@@ -422,7 +424,7 @@ export const weddingArchiveService = {
           seatingExportService.allPlansCsv(weddingId),
           giftExportService.giftsCsv(weddingId),
           planningExportService.budgetCsv(weddingId),
-          planningExportService.tasksCsv(weddingId),
+          planningExportService.tasksCsv(weddingId, resolveDisplays),
           vendorExportService.vendorsCsv(weddingId),
           settingsExportService.questionsCsv(weddingId),
           stateExportService.downloadEventsCsv(weddingId, "import"),

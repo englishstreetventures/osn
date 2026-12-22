@@ -5540,7 +5540,35 @@ describe("cire/api over real D1 (Miniflare)", () => {
         }),
       );
       expect(mine.items.map((item) => item.id)).toEqual(["tsk_rs_rings", "evt_rs_ceremony"]);
-      expect(mine.people).toEqual([{ hostId: "whost_rs_helper", osnProfileId: "usr_rs_helper" }]);
+      expect(mine.people).toEqual([
+        { hostId: "whost_rs_helper", osnProfileId: "usr_rs_helper", holds: true },
+      ]);
+
+      await db.insert(weddingHosts).values(
+        ["mentioned", "bystander"].map((name) => ({
+          id: `whost_rs_${name}`,
+          weddingId: BOOTSTRAP_WEDDING_ID,
+          osnProfileId: `usr_rs_${name}`,
+          addedByOsnProfileId: "usr_test",
+          role: "editor" as const,
+          createdAt: now,
+        })),
+      );
+      await db
+        .update(tasks)
+        .set({ notes: "From @[whost_rs_mentioned]" })
+        .where(eq(tasks.id, "tsk_rs_rings"));
+      const withMention = await run(
+        runSheetService.read({
+          weddingId: BOOTSTRAP_WEDDING_ID,
+          scope: "own",
+          viewerHostId: "whost_rs_helper",
+        }),
+      );
+      expect(withMention.people).toEqual([
+        { hostId: "whost_rs_helper", osnProfileId: "usr_rs_helper", holds: true },
+        { hostId: "whost_rs_mentioned", osnProfileId: "usr_rs_mentioned", holds: false },
+      ]);
 
       const checklist = await run(tasksService.list(BOOTSTRAP_WEDDING_ID));
       expect(checklist.find((task) => task.id === "tsk_rs_rings")).toMatchObject({

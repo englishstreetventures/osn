@@ -16,12 +16,18 @@ import { bound, commitBatchResults, commitGroupedBatchResults, DbService, dbQuer
 import type { Db } from "../db";
 import type { TimeframeBucket } from "../lib/checklist-buckets";
 import { stampEventOffset } from "../lib/event-time";
+import { mentionedSeats } from "../lib/mentions";
 import { clockOffsetMinutes, deriveRunTime, isRunOffsetInRange } from "../lib/run-time";
 import type { DerivedRunTime, EventTime } from "../lib/run-time";
-import { metricTaskAssignmentChanged, metricTaskRunTimeChanged } from "../metrics";
+import {
+  metricTaskAssignmentChanged,
+  metricTaskNotesChanged,
+  metricTaskRunTimeChanged,
+} from "../metrics";
 import type {
   TaskAssignmentAction,
   TaskAssignmentResult,
+  TaskNotesResult,
   TaskRunTimeKind,
   TaskRunTimeResult,
 } from "../metrics";
@@ -453,6 +459,12 @@ export const tasksService = {
   }): Effect.Effect<TaskDto, TaskNotInWedding | EventNotInWedding | RunTimeOutOfRange, DbService> {
     const { weddingId, taskId, patch } = input;
     const runTime = patch.runTime;
+    const notes = patch.notes;
+    const mentions = mentionedSeats(notes ?? null).length > 0 ? "some" : "none";
+    const countNotes = (result: TaskNotesResult) =>
+      Effect.sync(() => {
+        if (notes !== undefined) metricTaskNotesChanged(mentions, result);
+      });
     const write = Effect.gen(function* () {
       const db = yield* DbService;
       const ours = and(eq(tasks.id, taskId), eq(tasks.weddingId, weddingId));
@@ -540,7 +552,13 @@ export const tasksService = {
         return yield* Effect.fail(taskThere ? new EventNotInWedding() : new TaskNotInWedding());
       }
       return toDto(updated, hostIdsOf(results[1]), eventTimesOf(results[2]));
-    });
+    }).pipe(
+      Effect.tap(() => countNotes("ok")),
+      Effect.tapError((e) =>
+        e._tag === "TaskNotInWedding" ? countNotes("task_not_found") : Effect.void,
+      ),
+      Effect.tapDefect(() => countNotes("error")),
+    );
 
     if (runTime === undefined) return write.pipe(Effect.withSpan("cire.tasks.update"));
     const kind: TaskRunTimeKind = runTime === null ? "clear" : runTime.kind;

@@ -12,7 +12,7 @@ related:
   - "[[cire]]"
   - "[[cire-auth]]"
   - "[[cire-plus-ones]]"
-last-reviewed: 2026-12-17
+last-reviewed: 2026-12-22
 ---
 
 # DPIA — Cire guest data (special-category dietary)
@@ -330,7 +330,9 @@ final sign-off now turns only on the residual retention gaps below.
   - **`own`** — the tasks their seat holds (title, notes, status, time); for
     each person who holds those tasks with them, their seat id (a random key
     that names nothing outside this wedding) and the handle, display name and
-    photo URL OSN gives them, and never their OSN profile id or role; and the
+    photo URL OSN gives them, and never their OSN profile id or role; for
+    each person on the wedding mentioned in those tasks' notes who holds none
+    of them, the seat id, handle and display name, and no photo; and the
     events those tasks are linked to: name, start, end, time zone, venue
     name, **full address** and **run of show** (each item's time and label).
     The owner chose (2026-10-21) to give an `own` helper the address, since
@@ -339,10 +341,16 @@ final sign-off now turns only on the residual retention gaps below.
     each event's run of show, and that an `own` helper gets it only for the
     events their tasks link to. A run-of-show label is organiser free text
     written for guests, and may name a person ("Speeches by Sam"); it is
-    already read by every invited household of the event. Nothing of any
-    task, event or person not linked to their own tasks.
-  - **`full`** — every task on the run sheet and who holds it (the same fields
-    for each person), and every event of the wedding with the same fields,
+    already read by every invited household of the event. The owner chose
+    (2026-12-22) that an `own` helper is given the name of a co-host an
+    organiser mentions in the notes of the helper's own task, holder or not:
+    the organiser wrote that name for whoever does the task, and "ask a
+    co-host for the keys" helps nobody. A mention names only someone seated on
+    the same wedding, never a guest, and stops naming them when their seat
+    goes. Nothing of any task, event or person not linked to their own tasks.
+  - **`full`** — every task on the run sheet, who holds it and who its notes
+    mention (the same fields for each person, with no photo for one only
+    mentioned), and every event of the wedding with the same fields,
     addresses and runs of show included.
 
   Never the guest list, an RSVP, a dietary answer or a claim code, and no

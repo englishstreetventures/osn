@@ -1047,6 +1047,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         exportLimiter,
         rsvpsReadLimiter,
         options.effectDb,
+        resolveOsnProfileDisplays,
       ),
     )
     .use(
@@ -1063,6 +1064,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         archiveLimiter,
         exportLimiter,
         effectDb: options.effectDb,
+        resolveDisplays: resolveOsnProfileDisplays,
         assets,
         sheets: r2,
       }),
