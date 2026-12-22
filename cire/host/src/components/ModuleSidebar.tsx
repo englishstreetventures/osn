@@ -439,10 +439,13 @@ function RailWeddingCard(props: {
               fallback={
                 <TooltipTrigger
                   class={`${tileClass} cursor-default`}
+                  // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<img>`: the tile is drawn from text and an icon, named as one thing
+                  role="img"
+                  tabindex={0}
+                  aria-label={whole()}
                   render={(attrs) => <div {...unreferenced(attrs)} />}
                 >
                   <Tile />
-                  <span class="sr-only">{whole()}</span>
                 </TooltipTrigger>
               }
             >

@@ -439,6 +439,31 @@ describe("the rail's wedding card", () => {
     await page.screenshot({ path: shot("light-undated-collapsed-focus") });
   });
 
+  it("opens the collapsed card's tooltip from the keyboard, under one name", async () => {
+    await page.viewport(1280, 800);
+    mount();
+    await drawn();
+    await collapse();
+    toggle().focus();
+    await userEvent.tab();
+    const tile = within(card()!).getByRole("img", {
+      name: /^142 days to go\. .+\. 84 of 120 replied$/,
+    });
+    expect(document.activeElement).toBe(tile);
+    expect(tile.hasAttribute("aria-describedby")).toBe(false);
+    expect(tile.hasAttribute("aria-labelledby")).toBe(false);
+    ringInside(tile);
+    await vi.waitFor(() =>
+      expect(tip()?.textContent).toMatch(/^142 days to go.+84 of 120 replied$/),
+    );
+    await page.screenshot({ path: shot("light-dated-collapsed-focus") });
+    await userEvent.keyboard("{Enter}");
+    expect(card()).not.toBeNull();
+    expect(row("Events").getAttribute("aria-current")).toBe("page");
+    await userEvent.tab();
+    expect(document.activeElement).toBe(row("Overview"));
+  });
+
   for (const theme of ["light", "dark"] as const) {
     it(`is not on a phone, in the bar or its menu, ${theme}`, async () => {
       document.documentElement.dataset.theme = theme;

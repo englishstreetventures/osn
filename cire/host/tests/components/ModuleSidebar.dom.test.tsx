@@ -915,7 +915,7 @@ describe("ModuleSidebar", () => {
         collapse();
         const drawn = [...group()!.querySelectorAll("[aria-hidden='true']")];
         expect(drawn.map((el) => el.textContent)).toEqual(["142", "days"]);
-        expect(group()!.querySelector(".sr-only")?.textContent).toBe(
+        expect(within(group()!).getByRole("img").getAttribute("aria-label")).toBe(
           "142 days to go. Saturday, 20 March 2027. 84 of 120 replied",
         );
       });
@@ -947,11 +947,13 @@ describe("ModuleSidebar", () => {
 
       it("tells anyone else there is no date yet, with nothing to press", () => {
         mountCard({ ...DATED, date: "unset" }, false);
-        for (const step of [() => {}, collapse]) {
-          step();
-          expect(group()!.textContent).toContain("No date yet");
-          expect(within(group()!).queryByRole("link")).toBeNull();
-        }
+        expect(group()!.textContent).toContain("No date yet");
+        expect(within(group()!).queryByRole("link")).toBeNull();
+        collapse();
+        expect(
+          within(group()!).getByRole("img", { name: "No date yet. 84 of 120 replied" }),
+        ).toBeTruthy();
+        expect(within(group()!).queryByRole("link")).toBeNull();
       });
 
       it("has no bar while nobody is invited", () => {
@@ -963,7 +965,7 @@ describe("ModuleSidebar", () => {
       it("reads the collapsed tile with nothing for what is missing", () => {
         mountCard({ ...DATED, date: "unset" }, false);
         collapse();
-        const spoken = () => group()!.querySelector(".sr-only")?.textContent;
+        const spoken = () => within(group()!).getByRole("img").getAttribute("aria-label");
         expect(spoken()).toBe("No date yet. 84 of 120 replied");
         cleanup();
         localStorage.removeItem(RAIL_PREFERENCE_KEY);
