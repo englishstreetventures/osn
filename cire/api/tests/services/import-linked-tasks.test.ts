@@ -408,15 +408,19 @@ describe("applying it", () => {
       );
     const deletes = where('delete from "events"');
     expect(deletes).toHaveLength(1);
-    expect(where('update "tasks"')).toHaveLength(1);
+    const unlink = 'update "tasks" set "run_at"';
+    const redate = 'update "tasks" set "due_at"';
+    expect(where('update "tasks"')).toHaveLength(2);
+    expect(where(unlink)).toHaveLength(1);
+    expect(where(redate)).toHaveLength(1);
+    const order = chunks.flat().map((s) => s.sql);
+    expect(order.findIndex((q) => q.startsWith(redate))).toBeGreaterThan(
+      order.findIndex((q) => q.startsWith('delete from "events"')),
+    );
     expect(where('delete from "tasks"')).toHaveLength(1);
     expect(where('insert into "task_template_dismissals"')).toHaveLength(1);
     expect(JSON.stringify(deletes[0]!.params)).toContain(RECEPTION);
-    for (const write of [
-      'update "tasks"',
-      'delete from "tasks"',
-      'insert into "task_template_dismissals"',
-    ]) {
+    for (const write of [unlink, 'delete from "tasks"', 'insert into "task_template_dismissals"']) {
       expect(where(write)[0]!.at, write).toBe(deletes[0]!.at);
     }
     for (let i = 0; i < 12; i += 1) {
@@ -495,16 +499,17 @@ describe("applying it", () => {
     }
   });
 
-  it("writes no task statement and no event delete for a change that removes no event", async () => {
+  it("unlinks no task, writes no task row and deletes no event for a change that removes no event", async () => {
     const db = build();
     const plan = await planKeeping(db, [GAP_MORNING, RECEPTION, BRUNCH]);
     const recorded = recordStatements(db);
     await apply(db, plan);
-    const writes = recorded.map((r) => r.sql.toLowerCase());
+    const taskUpdates = recorded.filter((r) => r.sql.startsWith('update "tasks"'));
+    expect(taskUpdates).toHaveLength(1);
+    expect(taskUpdates[0]!.sql).toStartWith('update "tasks" set "due_at"');
+    expect(taskUpdates[0]!.rowCounts).toEqual([0]);
     expect(
-      writes.filter((q) =>
-        /^(update "tasks"|delete from "(tasks|events|rsvps|guest_events)")/.test(q),
-      ),
+      recorded.filter((r) => /^delete from "(tasks|events|rsvps|guest_events)"/.test(r.sql)),
     ).toEqual([]);
   });
 });
