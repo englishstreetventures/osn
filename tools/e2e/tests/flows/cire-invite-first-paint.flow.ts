@@ -9,6 +9,7 @@ import { expect, test } from "../support/fixtures";
 const SHOTS = resolve(SCREENSHOT_DIR, "cire-invite-first-paint");
 const INVITE = `${ORIGINS.cireInvites}/cire/invite?slug=${CIRE_ORGANISER.envelope.noneSlug}`;
 const NO_HERO = `${ORIGINS.cireInvites}/cire/invite?slug=${CIRE_HOUSEHOLD.slug}`;
+const GIFTS = `${ORIGINS.cireInvites}/cire/registry?slug=${CIRE_ORGANISER.envelope.noneSlug}`;
 const HERO = "section[data-edge-hero]";
 
 function sheetsIn(html: string): string[] {
@@ -64,9 +65,15 @@ test("cire-invite-first-paint", async ({ page, flow }) => {
     });
   };
   holdSheet();
-  const sheet = new URL(sheets[0] ?? "", ORIGINS.cireInvites).href;
+  const galaHtml = await (await page.request.get(`${INVITE}&frame=gala`)).text();
+  const galaSheets = sheetsIn(galaHtml.slice(galaHtml.indexOf("</head>")));
+  flow.check("the gala page links one stylesheet after its head", 1, galaSheets.length);
+  flow.check("the gala page's stylesheet is its own", true, galaSheets[0] !== sheets[0]);
+  const heldSheets = new Set(
+    [...sheets, ...galaSheets].map((href) => new URL(href, ORIGINS.cireInvites).href),
+  );
   await page.route(
-    (url) => url.href === sheet,
+    (url) => heldSheets.has(url.href),
     async (route: Route) => {
       held += 1;
       await released;
@@ -158,4 +165,33 @@ test("cire-invite-first-paint", async ({ page, flow }) => {
     await expect(page.getByLabel("Invitation code")).toBeVisible();
   });
   flow.check("a page with no hero keeps none", "auto", await gutter());
+
+  const asked: string[] = [];
+  page.on("request", (request) => {
+    const frame = /\/src\/frames\/([\w-]+)\//.exec(new URL(request.url()).pathname)?.[1];
+    if (frame) asked.push(frame);
+  });
+  for (const frame of ["classic", "gala", "atelier"]) {
+    await flow.step(`open the ${frame} frame and let it fetch what it prepares`, async () => {
+      await page.goto("about:blank");
+      asked.length = 0;
+      const prepared = page.waitForResponse((response) =>
+        response.url().includes(`/src/frames/${frame}/UnlockReveal.motion.ts`),
+      );
+      await page.goto(`${INVITE}&frame=${frame}`);
+      await expect(page.getByLabel("Invitation code")).toBeVisible();
+      await prepared;
+    });
+    flow.check(
+      `the ${frame} page asks for no other frame's files`,
+      frame,
+      [...new Set(asked)].join(", "),
+    );
+  }
+  const giftHtml = await (await page.request.get(GIFTS)).text();
+  flow.check(
+    "the gift list links its invite's stylesheet",
+    sheets.join(),
+    sheetsIn(giftHtml).join(),
+  );
 });
