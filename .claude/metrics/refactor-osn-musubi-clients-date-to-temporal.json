@@ -4,8 +4,8 @@
     "number": null,
     "branch": "refactor/osn-musubi-clients-date-to-temporal",
     "base_sha": "329df89615f49001ffbbaa017f16b7594feadb65",
-    "head_sha": "24a84f40d9cedd8290309c5dd25dc854bfc09876",
-    "generated_at": "2026-12-22T12:28:19.634Z",
+    "head_sha": "7bcbc1b62279b111cc4a1308ede2678c6a129741",
+    "generated_at": "2026-12-22T12:41:31.505Z",
     "merged_at": null,
     "phase": "at-open"
   },
@@ -25,20 +25,20 @@
   "window": {
     "sessions": 1,
     "first_ts": "2026-12-18T07:29:44.500Z",
-    "last_ts": "2026-12-22T12:28:13.399Z",
-    "span_seconds": 363509,
-    "active_seconds": 3800,
-    "compactions": 0
+    "last_ts": "2026-12-22T12:41:20.570Z",
+    "span_seconds": 364296,
+    "active_seconds": 4587,
+    "compactions": 1
   },
   "spend": {
-    "usd_equivalent": 17.5583932,
+    "usd_equivalent": 23.20649540000001,
     "tokens": {
-      "input": 260,
-      "output": 240805,
-      "thinking": 62935,
-      "cache_write_5m": 1059940,
-      "cache_write_1h": 286542,
-      "cache_read": 25662507
+      "input": 330,
+      "output": 300001,
+      "thinking": 81230,
+      "cache_write_5m": 1275254,
+      "cache_write_1h": 531944,
+      "cache_read": 32783088
     },
     "by_model": {
       "claude-opus-5-5": {
@@ -67,46 +67,46 @@
       },
       "claude-opus-5-6": {
         "tokens": {
-          "input": 258,
-          "output": 240637,
-          "thinking": 62850,
-          "cache_write_5m": 1059940,
-          "cache_write_1h": 285506,
-          "cache_read": 25578928
+          "input": 328,
+          "output": 299833,
+          "thinking": 81145,
+          "cache_write_5m": 1275254,
+          "cache_write_1h": 530908,
+          "cache_read": 32699509
         },
-        "usd_equivalent": 17.513305600000002,
-        "messages": 133
+        "usd_equivalent": 23.16140780000001,
+        "messages": 170
       }
     },
     "by_actor": {
       "main": {
         "tokens": {
-          "input": 98,
-          "output": 83360,
-          "thinking": 15423,
+          "input": 140,
+          "output": 116131,
+          "thinking": 20390,
           "cache_write_5m": 0,
-          "cache_write_1h": 286542,
-          "cache_read": 13578362
+          "cache_write_1h": 531944,
+          "cache_read": 18769426
         },
-        "usd_equivalent": 6.6923162,
-        "messages": 54
+        "usd_equivalent": 10.349333000000005,
+        "messages": 77
       },
       "subagent": {
         "tokens": {
-          "input": 162,
-          "output": 157445,
-          "thinking": 47512,
-          "cache_write_5m": 1059940,
+          "input": 190,
+          "output": 183870,
+          "thinking": 60840,
+          "cache_write_5m": 1275254,
           "cache_write_1h": 0,
-          "cache_read": 12084145
+          "cache_read": 14013662
         },
-        "usd_equivalent": 10.866077,
-        "messages": 81
+        "usd_equivalent": 12.857162399999998,
+        "messages": 95
       }
     },
     "effort": {
-      "medium": 53,
-      "high": 68,
+      "medium": 76,
+      "high": 82,
       "xhigh": 13
     },
     "unpriced_models": []
@@ -114,10 +114,10 @@
   "diff": {
     "files": {
       "generated": 2,
-      "test": 79,
+      "test": 84,
       "docs": 9,
-      "config": 5,
-      "source": 34
+      "config": 6,
+      "source": 37
     },
     "loc": {
       "generated": {
@@ -125,42 +125,43 @@
         "deleted": 0
       },
       "test": {
-        "added": 887,
-        "deleted": 247
+        "added": 1013,
+        "deleted": 250
       },
       "docs": {
-        "added": 70,
-        "deleted": 19
+        "added": 76,
+        "deleted": 20
       },
       "config": {
-        "added": 4,
+        "added": 207,
         "deleted": 3
       },
       "source": {
-        "added": 446,
-        "deleted": 198
+        "added": 552,
+        "deleted": 222
       }
     },
     "packages": [
       "musubi/social",
       "osn/auth-ui",
       "osn/client",
-      "shared/temporal"
+      "shared/temporal",
+      "tools/e2e"
     ],
     "touches_migration": false,
-    "commits": 4
+    "commits": 6
   },
   "interaction": {
-    "user_turns": 2,
+    "user_turns": 3,
     "corrective_turns": 2,
     "tokens_before_first_edit": 642750,
     "sessions_with_observed_edit": 1,
     "tool_calls": {
-      "Bash": 233,
+      "Bash": 291,
+      "Read": 16,
+      "Agent": 6,
+      "SubagentHandback": 6,
       "Skill": 6,
-      "Agent": 5,
-      "SubagentHandback": 5,
-      "Read": 5,
       "EnterWorktree": 2,
       "AskUserQuestion": 2
     },
@@ -178,15 +179,15 @@
     },
     "subagents": {
       "attacker": 1,
-      "reviewer": 4
+      "reviewer": 5
     },
     "requests": {
-      "main": 53,
-      "subagent": 81,
-      "with_tools": 132,
-      "with_one_tool": 61,
-      "context_median": 202187,
-      "context_p90": 312335
+      "main": 76,
+      "subagent": 95,
+      "with_tools": 168,
+      "with_one_tool": 78,
+      "context_median": 202827,
+      "context_p90": 309631
     }
   },
   "review": {
