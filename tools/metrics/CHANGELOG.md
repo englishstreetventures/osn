@@ -1,5 +1,13 @@
 # @tools/metrics
 
+## 0.3.10
+
+### Patch Changes
+
+- Updated dependencies [771bcbd]
+- Updated dependencies [9e24c6c]
+  - @shared/ui@0.31.1
+
 ## 0.3.9
 
 ### Patch Changes

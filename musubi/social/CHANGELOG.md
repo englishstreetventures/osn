@@ -1,5 +1,15 @@
 # @osn/social
 
+## 0.37.15
+
+### Patch Changes
+
+- f1a90ae: The rail's search and the `/search` page draw their field with `@shared/ui`'s `ProfileHandleInput`: the "@" sits inside the box, right against the typed text, muted until a character lands, and the placeholder reads "name or handle". Both fields drop a typed or pasted leading "@" as it lands, so the field never shows two. The create-organisation dialog's Handle draws with `UsernameInput`, so its "@" sits inside the box as on every other handle field. On a phone the "@" steps up to 16px with the text. `DESIGN.md` names the parts, the "@" strip and the clear "×" a search field draws.
+- Updated dependencies [771bcbd]
+- Updated dependencies [9e24c6c]
+  - @shared/ui@0.31.1
+  - @osn/auth-ui@7.8.15
+
 ## 0.37.14
 
 ### Patch Changes

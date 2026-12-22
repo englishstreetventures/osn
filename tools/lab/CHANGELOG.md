@@ -1,5 +1,16 @@
 # @tools/lab
 
+## 0.4.23
+
+### Patch Changes
+
+- 771bcbd: The `cire/ui/UsernameInput` story becomes `cire/ui/Handle field`: the same four states in cire's light and dark mapping, on `@shared/ui`'s `ProfileHandleInput`.
+- Updated dependencies [771bcbd]
+- Updated dependencies [9e24c6c]
+  - @cire/ui@0.8.0
+  - @shared/ui@0.31.1
+  - @osn/auth-ui@7.8.15
+
 ## 0.4.22
 
 ### Patch Changes

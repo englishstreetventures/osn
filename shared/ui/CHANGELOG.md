@@ -1,5 +1,12 @@
 # @shared/ui
 
+## 0.31.1
+
+### Patch Changes
+
+- 771bcbd: `@cire/ui` drops its `UsernameInput` and the `./username-input` export; use `ProfileHandleInput` from `@shared/ui/ui/profile-handle-input`. `@cire/host`'s add-host field renders `ProfileHandleInput`, which looks as before; its suggestion list now draws the portal menu's panel and eyebrow label, and the active suggestion takes the command palette's gold wash at the 6px corner, fading only under the pointer, with a 2px inset focus ring while the arrow keys move it or once the pointer leaves the list. The arrow keys scroll the active suggestion into view. `@shared/ui`'s `ProfileHandleInput` browser tests also check the ink fill's type floor, the claim face's type size and a press on either side of the box firing `onFocus` once each.
+- 9e24c6c: `Input` and `ProfileHandleInput` with `type="search"` draw the browser's clear "×" in the design's own colours: the placeholder colour at rest and the text colour under the pointer, at the field's type size, and the system text colour in a forced-colours theme. The browser still decides when it shows, so a disabled or read-only field shows none. A search field drawn with `controlClass` by hand takes the same look from the new `controlSearchClearClass(fill)`; `controlClass` and `controlInnerClass` return what they did before, so other fields carry none of these classes.
+
 ## 0.31.0
 
 ### Minor Changes
