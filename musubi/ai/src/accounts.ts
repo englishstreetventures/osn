@@ -3,36 +3,37 @@ import { epochMilliseconds } from "@shared/temporal/now";
 import { and, eq, isNotNull, isNull, lt, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 
-import { answering, decoding, refused } from "./answer";
-import type {
-  AddFundsInput,
-  ApproveInput,
-  CallUsage,
-  Done,
-  EndLoansInput,
-  EndPermissionInput,
-  ForgetGroupInput,
-  ForgetProfileInput,
-  FundsAnswer,
-  FundUsage,
-  HealthAnswer,
-  LendInput,
-  PermissionAnswer,
-  PermissionUsage,
-  Product,
-  RemoveFundsInput,
-  SetIncludedInput,
-  UsageAnswer,
-  WalletInput,
+import { answering, decoding, Id, refused } from "./answer";
+import {
+  PRODUCTS,
+  type AddFundsInput,
+  type ApproveInput,
+  type CallUsage,
+  type Done,
+  type EndLoansInput,
+  type EndPermissionInput,
+  type ForgetGroupInput,
+  type ForgetProfileInput,
+  type FundsAnswer,
+  type FundUsage,
+  type HealthAnswer,
+  type LendInput,
+  type PermissionAnswer,
+  type PermissionUsage,
+  type Product,
+  type RemoveFundsInput,
+  type SetIncludedInput,
+  type UsageAnswer,
+  type WalletInput,
 } from "./contract";
 import { calls, freeUse, funds, permissions, wallets } from "./db/schema";
 import { configOf, type Env } from "./env";
-import { spentFromFund, usedThisMonth } from "./ledger";
+import { DAY_MS, spentFromFund, usedThisMonth } from "./ledger";
 import { batch, query, type StorageFailed } from "./storage";
 
 const EXPIRES_AFTER_MS = 3_600_000;
 
-const IDS_KEPT_MS = 90 * 86_400_000;
+const IDS_KEPT_MS = 90 * DAY_MS;
 
 const LAST_CALLS = 100;
 
@@ -40,22 +41,18 @@ const OK = { ok: true } as const;
 
 type Answered<A> = Effect.Effect<A, StorageFailed>;
 
-const Id = Schema.NonEmptyString;
-
-const Amount = Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0));
+const WholeNumber = Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0));
 
 const Change = Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0));
 
-const Time = Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0));
-
 const SetIncluded = Schema.Struct({
   group: Id,
-  amount: Amount,
+  amount: WholeNumber,
   owner: Id,
   free: Schema.Boolean,
 }) satisfies Schema.Codec<SetIncludedInput>;
 
-// WARNING: optionalKey, so an undefined profile is refused and never ends every loan to the group.
+// WARNING: refuse an undefined profile and an unknown key; read as no profile, either ends every loan to the group.
 const EndLoans = Schema.Struct({
   group: Id,
   profile: Schema.optionalKey(Id),
@@ -67,9 +64,9 @@ const Wallet = Schema.Struct({ wallet: Id }) satisfies Schema.Codec<WalletInput>
 
 const Approve = Schema.Struct({
   wallet: Id,
-  product: Schema.Literal("cire"),
+  product: Schema.Literals(PRODUCTS),
   profile: Id,
-  monthlyLimit: Amount,
+  monthlyLimit: WholeNumber,
 }) satisfies Schema.Codec<ApproveInput>;
 
 const Lend = Schema.Struct({
@@ -98,8 +95,8 @@ const PlanPeriod = Schema.Struct({
   kind: Schema.Literal("plan"),
   amount: Change,
   source: Id,
-  startsAt: Time,
-  endsAt: Time,
+  startsAt: WholeNumber,
+  endsAt: WholeNumber,
 }).check(
   Schema.makeFilter(({ startsAt, endsAt }) =>
     startsAt < endsAt ? undefined : "a plan period ends after it starts",
@@ -143,21 +140,25 @@ export const setIncluded = (db: Db, product: Product, input: SetIncludedInput): 
 
 /** Ends the loans to a group: one lender's, or all of them. */
 export const endLoans = (db: Db, product: Product, input: EndLoansInput): Answered<Done> =>
-  decoding(EndLoans, input, ({ group, profile }) =>
-    write(db, [
-      db
-        .update(permissions)
-        .set({ endedAt: epochMilliseconds() })
-        .where(
-          and(
-            eq(permissions.product, product),
-            eq(permissions.groupId, group),
-            sql`${permissions.loan} = 1`,
-            isNull(permissions.endedAt),
-            profile === undefined ? undefined : eq(permissions.profileId, profile),
+  decoding(
+    EndLoans,
+    input,
+    ({ group, profile }) =>
+      write(db, [
+        db
+          .update(permissions)
+          .set({ endedAt: epochMilliseconds() })
+          .where(
+            and(
+              eq(permissions.product, product),
+              eq(permissions.groupId, group),
+              sql`${permissions.loan} = 1`,
+              isNull(permissions.endedAt),
+              profile === undefined ? undefined : eq(permissions.profileId, profile),
+            ),
           ),
-        ),
-    ]),
+      ]),
+    { onExcessProperty: "error" },
   );
 
 /** Removes a deleted group's included AI, ends its loans, and clears its id everywhere. */
@@ -298,9 +299,9 @@ export const forgetProfile = (db: Db, input: ForgetProfileInput): Answered<Done>
       db.update(funds).set({ ownerProfile: null }).where(eq(funds.ownerProfile, profile)),
       db.update(calls).set({ profileId: null }).where(eq(calls.profileId, profile)),
       db.update(calls).set({ freeOwner: null }).where(eq(calls.freeOwner, profile)),
-      db
-        .delete(freeUse)
-        .where(and(sql`${freeUse.product} = 'cire'`, eq(freeUse.profileId, profile))),
+      ...PRODUCTS.map((product) =>
+        db.delete(freeUse).where(and(eq(freeUse.product, product), eq(freeUse.profileId, profile))),
+      ),
     ]),
   );
 
@@ -367,7 +368,7 @@ const fundOf = ([changed]: readonly Changed[]): FundsAnswer =>
 /**
  * Adds a plan period or credits to a wallet, once for each `source`. On
  * neither entrypoint. Refused for a wallet that is not open, and for a
- * `source` already used for anything but this same addition.
+ * `source` already used for anything but this same addition, dates included.
  */
 export const addFunds = (db: Db, input: AddFundsInput): Effect.Effect<FundsAnswer> =>
   answering(
@@ -391,7 +392,8 @@ export const addFunds = (db: Db, input: AddFundsInput): Effect.Effect<FundsAnswe
             SELECT ${source}, f.id, ${amount}, ${at} FROM funds f WHERE ${its} ON CONFLICT DO NOTHING`,
           resum(source),
           sql`SELECT f.id AS fund FROM funds f JOIN fund_changes s ON s.fund_id = f.id
-            WHERE ${its} AND s.source = ${source} AND s.amount = ${amount}`,
+            WHERE ${its} AND s.source = ${source} AND s.amount = ${amount}
+              AND f.starts_at IS ${startsAt} AND f.ends_at IS ${endsAt}`,
         ]);
         return fundOf(changed);
       }),

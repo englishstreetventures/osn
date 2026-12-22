@@ -4,7 +4,7 @@ import { epochMilliseconds } from "@shared/temporal/now";
 import { sql, type SQL } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 
-import { decoding, refused, whileOn } from "./answer";
+import { decoding, Id, refused, whileOn } from "./answer";
 import {
   UNAVAILABLE,
   type AiError,
@@ -21,7 +21,8 @@ import { featureOf } from "./features";
 import { highestCost, type ModelId } from "./price";
 import { batch, query, type StorageFailed } from "./storage";
 
-const DAY_MS = 86_400_000;
+/** A UTC day, in milliseconds. */
+export const DAY_MS = 86_400_000;
 
 const HOLD_MS = 600_000;
 
@@ -184,7 +185,7 @@ const settleStatements = (input: SettleInput): readonly SQL[] => {
   const mine = sql`calls.product = ${product} AND calls.call_id = ${callId} AND calls.attempt = ${attempt} AND calls.outcome = 'open'`;
   return [
     sql`UPDATE day_spend SET spent = day_spend.spent + ${counted} - calls.held, free_spent = day_spend.free_spent + (${counted} - calls.held) * calls.free
-      FROM calls WHERE ${mine} AND day_spend.day = calls.created_at / 86400000`,
+      FROM calls WHERE ${mine} AND day_spend.day = calls.created_at / ${sql.raw(String(DAY_MS))}`,
     sql`UPDATE free_use SET spent = free_use.spent + ${counted} - calls.held
       FROM calls WHERE ${mine} AND calls.free = 1 AND free_use.product = calls.product AND free_use.profile_id = calls.free_owner`,
     sql`UPDATE calls SET charged = ${charged}, input_tokens = ${usage?.inputTokens ?? null}, output_tokens = ${usage?.outputTokens ?? null}, outcome = ${outcome}
@@ -218,8 +219,8 @@ export const settle = (db: Db, input: SettleInput): Effect.Effect<Done> =>
   );
 
 const WhoPays = Schema.Struct({
-  profile: Schema.NonEmptyString,
-  group: Schema.NonEmptyString,
+  profile: Id,
+  group: Id,
   feature: Schema.String,
   asked: Schema.Boolean,
 }) satisfies Schema.Codec<WhoPaysInput>;

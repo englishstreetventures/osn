@@ -4,16 +4,24 @@ import { UNAVAILABLE, type AiError, type Refused } from "./contract";
 import { configOf, type AiConfig, type Env } from "./env";
 import type { StorageFailed } from "./storage";
 
+/** The answer that refuses a call with `error`. */
 export const refused = (error: AiError): Refused => ({ ok: false, error });
 
-/** Decodes `input` for `body`, and refuses with `bad_request` when it does not decode. */
+/** An id a caller sends: a wallet, profile, group, permission, fund, call or purchase. */
+export const Id = Schema.NonEmptyString.check(Schema.isMaxLength(256));
+
+/**
+ * Decodes `input` for `body`, and refuses with `bad_request` when it does not
+ * decode. A key the schema does not name is ignored, unless `options` refuse it.
+ */
 export const decoding = <I, A, E>(
   schema: Schema.Codec<I>,
   input: unknown,
   body: (input: I) => Effect.Effect<A, E>,
+  options: { readonly onExcessProperty: "ignore" | "error" } = { onExcessProperty: "ignore" },
 ): Effect.Effect<A | Refused, E> =>
   Effect.suspend((): Effect.Effect<A | Refused, E> => {
-    const decoded = Schema.decodeUnknownOption(schema)(input);
+    const decoded = Schema.decodeUnknownOption(schema, options)(input);
     return Option.isSome(decoded) ? body(decoded.value) : Effect.succeed(refused("bad_request"));
   });
 

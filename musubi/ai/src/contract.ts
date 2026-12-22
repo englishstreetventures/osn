@@ -1,7 +1,10 @@
 import type { Usage } from "./price";
 
+/** Every product that may bring calls here. */
+export const PRODUCTS = ["cire"] as const;
+
 /** A product that may bring calls here. */
-export type Product = "cire";
+export type Product = (typeof PRODUCTS)[number];
 
 /** Why a call was refused, or ended with no answer. */
 export type AiError =
