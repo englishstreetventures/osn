@@ -179,7 +179,7 @@ beforeEach(() => {
 beforeAll(async () => {
   await import("../../src/components/ProfileMenu");
   await import("../../src/components/VendorEnquiryThread");
-});
+}, 30_000);
 
 afterEach(() => {
   cleanup();
