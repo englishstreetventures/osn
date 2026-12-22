@@ -329,14 +329,14 @@ export const InviteVisibilityBody = Schema.Struct({
 export type InviteVisibilityBody = Schema.Schema.Type<typeof InviteVisibilityBody>;
 
 /**
- * Body for `PUT /invite/design`. Deliberately just "a string" here — catalog
+ * Body for `PUT /invite/frame`. Deliberately just "a string" here — catalog
  * membership (and the premium entitlement) is checked in the route against
- * `@cire/invite-designs`, so an unknown id is a 422, not a 400.
+ * `@cire/invite-frames`, so an unknown id is a 422, not a 400.
  */
-export const InviteDesignBody = Schema.Struct({
-  designId: Schema.String,
+export const InviteFrameBody = Schema.Struct({
+  frameId: Schema.String,
 });
-export type InviteDesignBody = Schema.Schema.Type<typeof InviteDesignBody>;
+export type InviteFrameBody = Schema.Schema.Type<typeof InviteFrameBody>;
 
 /**
  * Body for `PUT /invite/envelope`: an envelope id, or `null` for none. Like the

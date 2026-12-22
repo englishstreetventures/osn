@@ -354,7 +354,7 @@ const SLUG = "cire-wedding";
 const STORY =
   "We met in a queue for terrible coffee, argued about the coffee, and have been arguing happily ever since. Ten years, three cities and one very opinionated cat later, we would love you with us for the week we make it official.";
 
-function fixtureInvite(designId: string, envelopeId: string | null) {
+function fixtureInvite(frameId: string, envelopeId: string | null) {
   const image = `/api/invite/${SLUG}/image`;
   return {
     hero: {
@@ -416,7 +416,7 @@ function fixtureInvite(designId: string, envelopeId: string | null) {
       footer: true,
     },
     inviteMessage: null,
-    designId,
+    frameId,
     envelopeId,
   };
 }

@@ -30,7 +30,7 @@
     "@cire/dietary": "workspace:*",
     "@cire/envelope": "workspace:*",
     "@cire/guest-email": "workspace:*",
-    "@cire/invite-designs": "workspace:*",
+    "@cire/invite-frames": "workspace:*",
     "@cire/theme": "workspace:*",
     "@elysia/cors": "2.0.0-rc.1",
     "@shared/crypto": "workspace:*",

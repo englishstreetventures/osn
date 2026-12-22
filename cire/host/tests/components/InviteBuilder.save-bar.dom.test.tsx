@@ -16,16 +16,16 @@ vi.mock("../../src/lib/api", async () => {
   return organiserApiMock();
 });
 
-vi.mock("@cire/invite-designs", () => ({
-  DESIGNS: [{ id: "classic", name: "Classic", tier: "free" }],
-  DEFAULT_DESIGN_ID: "classic",
+vi.mock("@cire/invite-frames", () => ({
+  FRAMES: [{ id: "classic", name: "Classic", tier: "free" }],
+  DEFAULT_FRAME_ID: "classic",
 }));
 
 import InviteBuilder from "../../src/components/InviteBuilder";
 import { authFetchMock, resetOrganiserMocks } from "../test-support/mocks";
 
 const CUSTOMISATION = {
-  designId: "classic",
+  frameId: "classic",
   hero: { title: null, subtitle: null, imageUrl: null },
   story: { eyebrow: null, heading: null, body: null, imageUrl: null },
   heroDisplay: { blur: 28, titleBackdrop: { opacity: 0, blur: 0 } },

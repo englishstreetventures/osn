@@ -128,8 +128,8 @@ test("cire-invite-first-paint", async ({ page, flow }) => {
   await page.screenshot({ path: resolve(SHOTS, "02-stylesheet-arrived.png") });
 
   holdSheet();
-  await flow.step("open it in the gala design, its stylesheet held back again", async () => {
-    await page.goto(`${INVITE}&design=gala`, { waitUntil: "commit" });
+  await flow.step("open it in the gala frame, its stylesheet held back again", async () => {
+    await page.goto(`${INVITE}&frame=gala`, { waitUntil: "commit" });
     await expect.poll(() => held).toBe(1);
     await expect(page.locator(`${HERO} .font-display`)).toBeVisible();
     await page.evaluate(() => document.fonts.load('300 100px "Cormorant Garamond"'));

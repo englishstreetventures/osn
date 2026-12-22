@@ -63,15 +63,17 @@ function hasPlusOneToOffer(result: ClaimResult): boolean {
 }
 
 /**
- * How the claim and welcome panel sits on the page. The two values are the
- * words the organiser's design preview uses for the same section
- * (`cire/host/src/components/invite/design-layout.ts`).
+ * How the claim and welcome panel sits on the page. The values are the
+ * words the organiser's frame preview uses for the same section
+ * (`cire/host/src/components/invite/frame-layout.ts`).
  *
  * - `band` — a full-bleed section on a centred column (classic).
  * - `panel` — an inset bordered card, centred on phones and flush with the
  *   page's left gutter from `md` up (gala).
+ * - `framed` — a centred double-bordered stationery card on the page ground
+ *   (atelier).
  */
-export type LoginSectionLayout = "band" | "panel";
+export type LoginSectionLayout = "band" | "panel" | "framed";
 
 interface LayoutClasses {
   section: string;
@@ -106,6 +108,17 @@ const LAYOUTS = {
     form: "",
     measure: "",
     line: "",
+    box: "rounded-sm",
+  },
+  framed: {
+    section: "px-6 py-16 md:px-10 md:py-20",
+    column: "max-w-column-lg mx-auto text-center",
+    card: "border-border rounded-ui-lg mx-auto border px-7 py-10 shadow-[inset_0_0_0_5px_var(--invite-section-bg),inset_0_0_0_6px_var(--color-border)] md:px-10 md:py-12",
+    headingSize: "text-[calc(clamp(2rem,5vw,2.75rem)*var(--invite-heading-scale,1))]",
+    greeting: "text-gold-ink",
+    form: "max-w-column-2xs mx-auto",
+    measure: "max-w-column-sm mx-auto",
+    line: "flex justify-center text-left",
     box: "rounded-sm",
   },
 } satisfies Record<LoginSectionLayout, LayoutClasses>;

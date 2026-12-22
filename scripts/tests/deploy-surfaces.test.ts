@@ -143,7 +143,7 @@ describe("which surfaces a change redeploys", () => {
     ],
     ["cire/guest-email/src/index.ts", ["cire_api", "cire_invites", "cire_host"]],
     ["cire/theme/src/index.ts", ["cire_api", "cire_invites", "cire_host", "cire_vendor"]],
-    ["cire/invite-designs/src/index.ts", ["cire_api", "cire_invites", "cire_host"]],
+    ["cire/invite-frames/src/index.ts", ["cire_api", "cire_invites", "cire_host"]],
     ["cire/envelope/src/index.ts", ["cire_api", "cire_invites", "cire_host"]],
     ["cire/envelope/package.json", ["cire_api", "cire_invites", "cire_host"]],
     ["cire/envelope/src/scene.ts", ["cire_invites"]],

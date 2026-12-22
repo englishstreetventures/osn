@@ -1,5 +1,5 @@
 import type { EnvelopeId } from "@cire/envelope";
-import { DEFAULT_DESIGN_ID } from "@cire/invite-designs";
+import { DEFAULT_FRAME_ID } from "@cire/invite-frames";
 import {
   derivePalette,
   fontStack,
@@ -54,8 +54,6 @@ import { registerUnsavedGuard } from "../../lib/unsaved-guard";
 import { ChevronDown } from "../icons";
 import PaletteField, { resolvedSeeds } from "../PaletteField";
 import { createCompact, useViewBar, ViewBar } from "../ViewBar";
-import { designLayout } from "./design-layout";
-import DesignPicker from "./DesignPicker";
 import EnvelopePicker from "./EnvelopePicker";
 import FaqEditor from "./FaqEditor";
 import {
@@ -68,6 +66,8 @@ import {
   TextAreaField,
   TextField,
 } from "./fields";
+import { frameLayout } from "./frame-layout";
+import FramePicker from "./FramePicker";
 import ImageField from "./ImageField";
 import InviteMessageCopy from "./InviteMessageCopy";
 import {
@@ -111,7 +111,7 @@ import { HeroPreview, SectionPreview } from "./previews";
 
 const BUILDER_CLASS = `${cardClass({ padding: "lg" })} @container/builder gap-8`;
 
-export { isDesignLocked } from "./model";
+export { isFrameLocked } from "./model";
 
 interface InviteBuilderProps {
   weddingId: string;
@@ -476,32 +476,32 @@ export default function InviteBuilder(props: InviteBuilderProps) {
     }
   }
 
-  const [savingDesign, setSavingDesign] = createSignal(false);
+  const [savingFrame, setSavingFrame] = createSignal(false);
 
-  const currentDesign = () => data()?.designId ?? DEFAULT_DESIGN_ID;
+  const currentFrame = () => data()?.frameId ?? DEFAULT_FRAME_ID;
 
-  const selectDesign = async (designId: string) => {
-    if (savingDesign() || currentDesign() === designId) return;
-    setSavingDesign(true);
+  const selectFrame = async (frameId: string) => {
+    if (savingFrame() || currentFrame() === frameId) return;
+    setSavingFrame(true);
     try {
-      const res = await authFetch(apiUrl(`${base()}/design`), {
+      const res = await authFetch(apiUrl(`${base()}/frame`), {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ designId }),
+        body: JSON.stringify({ frameId }),
       });
-      if (!res.ok) throw new Error(`Design save failed (${res.status})`);
+      if (!res.ok) throw new Error(`Frame save failed (${res.status})`);
       commit((await res.json()) as InviteCustomisation);
       haptic("commit");
-      toast.success("Design updated");
+      toast.success("Frame updated");
     } catch (err) {
       if (isAuthExpired(err)) {
         redirectToLogin();
         return;
       }
       haptic("reject");
-      toast.error("Could not update the design");
+      toast.error("Could not update the frame");
     } finally {
-      setSavingDesign(false);
+      setSavingFrame(false);
     }
   };
 
@@ -541,10 +541,10 @@ export default function InviteBuilder(props: InviteBuilderProps) {
   const guestBaseUrl = () =>
     `${CIRE_WEB_URL}/cire/invite?slug=${encodeURIComponent(props.weddingSlug)}`;
 
-  function designPreviewHref(designId: string): string {
+  function framePreviewHref(frameId: string): string {
     const url = guestBaseUrl();
     const sep = url.includes("?") ? "&" : "?";
-    return `${url}${sep}design=${encodeURIComponent(designId)}`;
+    return `${url}${sep}frame=${encodeURIComponent(frameId)}`;
   }
 
   async function uploadImage(slot: ImageSlot, file: File) {
@@ -851,13 +851,13 @@ export default function InviteBuilder(props: InviteBuilderProps) {
             <div
               class={`flex min-w-0 flex-1 flex-col gap-8 ${CLEAR_OF_STUCK_STACK} ${CLEAR_OF_SAVE_BAR}`}
             >
-              <SectionCard id="invite-design" legend="Design" hidden={props.view !== "template"}>
-                <DesignPicker
+              <SectionCard id="invite-frame" legend="Frame" hidden={props.view !== "template"}>
+                <FramePicker
                   entitlements={props.entitlements}
-                  currentId={currentDesign()}
-                  saving={savingDesign()}
-                  onSelect={(id) => void selectDesign(id)}
-                  previewHref={designPreviewHref}
+                  currentId={currentFrame()}
+                  saving={savingFrame()}
+                  onSelect={(id) => void selectFrame(id)}
+                  previewHref={framePreviewHref}
                 />
                 <Show when={envelopesOffered()}>
                   <EnvelopePicker
@@ -1002,7 +1002,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                     backdropBlur={draft.titleBackdropBlur}
                     tokens={previewTokens()}
                     surface={toneSurface("hero")}
-                    design={currentDesign()}
+                    frame={currentFrame()}
                   />
                 </Show>
                 <ImageField
@@ -1178,7 +1178,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                     label="Our Story"
                     tokens={previewTokens()}
                     surface={toneSurface("story")}
-                    design={currentDesign()}
+                    frame={currentFrame()}
                     eyebrow={sampleCopy(draft.storyEyebrow, DEFAULTS.storyEyebrow, 40)}
                     heading={sampleCopy(draft.storyHeading, DEFAULTS.storyHeading, 60)}
                     body={sampleCopy(draft.storyBody, DEFAULTS.storyBody)}
@@ -1219,8 +1219,8 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                     label="Code Entry & Welcome"
                     tokens={previewTokens()}
                     surface={toneSurface("welcome")}
-                    design={currentDesign()}
-                    panel={designLayout(currentDesign()).welcome === "panel"}
+                    frame={currentFrame()}
+                    panel={frameLayout(currentFrame()).welcome !== "band"}
                     eyebrow="Your Invitation"
                     heading="Enter your code"
                     body={sampleCopy(draft.welcomeMessage, DEFAULTS.welcomeMessage)}
@@ -1272,8 +1272,8 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                     label="Events Section"
                     tokens={previewTokens()}
                     surface={toneSurface("details")}
-                    design={currentDesign()}
-                    rule={designLayout(currentDesign()).eventsRule}
+                    frame={currentFrame()}
+                    rule={frameLayout(currentFrame()).eventsRule}
                     eyebrow={sampleCopy(draft.detailsEyebrow, DEFAULTS.detailsEyebrow, 40)}
                     heading={sampleCopy(draft.detailsHeading, DEFAULTS.detailsHeading, 60)}
                     body="Event names, dates and the Respond buttons follow these colours."
@@ -1313,7 +1313,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                     label="FAQ"
                     tokens={previewTokens()}
                     surface={toneSurface("details")}
-                    design={currentDesign()}
+                    frame={currentFrame()}
                     eyebrow={DEFAULTS.faqEyebrow}
                     heading={DEFAULTS.faqHeading}
                     body={faqSampleBody((faqs() ?? []).map((e) => e.question))}
@@ -1366,7 +1366,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                     label="Closing Section"
                     tokens={previewTokens()}
                     surface={toneSurface("welcome")}
-                    design={currentDesign()}
+                    frame={currentFrame()}
                     imageUrl={d().footer?.imageUrl ?? null}
                     imageCrop={d().footer?.imageCrop ?? null}
                     body={
@@ -1498,7 +1498,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                                 <PreviewView
                                   tokens={previewTokens()}
                                   toneSurface={toneSurface}
-                                  design={currentDesign()}
+                                  frame={currentFrame()}
                                   hero={heroSlot()}
                                   story={storySlot()}
                                   welcome={welcomeSlot()}
@@ -1523,7 +1523,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                       <PreviewPane
                         tokens={previewTokens()}
                         toneSurface={toneSurface}
-                        design={currentDesign()}
+                        frame={currentFrame()}
                         hero={heroSlot()}
                         story={storySlot()}
                         welcome={welcomeSlot()}
@@ -1541,7 +1541,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                   <PreviewView
                     tokens={previewTokens()}
                     toneSurface={toneSurface}
-                    design={currentDesign()}
+                    frame={currentFrame()}
                     hero={heroSlot()}
                     story={storySlot()}
                     welcome={welcomeSlot()}

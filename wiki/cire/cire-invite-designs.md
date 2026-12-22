@@ -1,5 +1,5 @@
 ---
-title: Cire invite design selector
+title: Cire invite frame selector
 tags: [systems, web, api, cire]
 related:
   - "[[cire-envelope]]"
@@ -16,40 +16,40 @@ related:
   - "[[cire-rsvp-questions]]"
 last-reviewed: 2026-12-22
 ---
-# Cire invite design selector
+# Cire invite frame selector
 
-A wedding's invite renders as one of several full template packs. The design id
-lives on `wedding_invite_customisations.design_id` (0045, default `classic`);
-the guest `[slug].astro` SSR fetch resolves it — same link, zero extra
+A wedding's invite renders as one of several full frame packs (`classic`, `gala`, `atelier`). The frame id
+lives on `wedding_invite_customisations.frame_id` (default `classic`);
+the guest `[slug].astro` and `/cire/invite` SSR fetches resolve it — same link, zero extra
 round-trips.
 
 ## Pieces
 
-- **Catalog** — `@cire/invite-designs`: `DESIGNS` (`{ id, name, tier }`),
-  `DesignId` union, `isDesignId`, `DEFAULT_DESIGN_ID`. Single source of truth
+- **Catalog** — `@cire/invite-frames`: `FRAMES` (`{ id, name, tier }`),
+  `FrameId` union, `isFrameId`, `DEFAULT_FRAME_ID`. Single source of truth
   for api validation, the organiser selector, and the web registry keys.
-- **API** — both invite GETs surface `designId`;
-  `PUT /api/organiser/weddings/:weddingId/invite/design` (weddingEditor)
-  validates against the catalog (unknown → 422) and refuses a `premium` design
-  (403 `premium_design`) unless the wedding is on the Crimson plan tier or
+- **API** — both invite GETs surface `frameId`;
+  `PUT /api/organiser/weddings/:weddingId/invite/frame` (weddingEditor)
+  validates against the catalog (unknown → 422) and refuses a `premium` frame
+  (403 `premium_frame`) unless the wedding is on the Crimson plan tier or
   holds the one-off `premium_templates` entitlement (`hasPremiumTemplates`,
   given the tier `weddingEditor` already read: no statement on Crimson, the
-  entitlement probe alone below it — see [[cire-entitlements]]). `inviteService.setDesign` bumps
+  entitlement probe alone below it — see [[cire-entitlements]]). `inviteService.setFrame` bumps
   `updatedAt` only — never `imagesUpdatedAt`.
-- **Web** — `cire/invites/src/designs/`: `registry.ts` maps `DesignId` →
-  per-design component tree (`classic/` holds the original layout);
-  `resolve.ts` (`resolveDesignId`) falls back to classic on unknown ids so a
+- **Web** — `cire/invites/src/frames/`: `registry.ts` maps `FrameId` →
+  per-frame component tree (`classic/` holds the original layout, `gala/` the asymmetric editorial layout, `atelier/` the architectural arch & double-border stationery frame);
+  `resolve.ts` (`resolveFrameId`) falls back to classic on unknown ids so a
   guest invite never 500s. Registry imports `.astro`, so vitest tests target
   `resolve.ts` only. Truly shared pieces (LoginSection, EventCard, EventSheet
   with its RsvpPanel and DetailsPanel, PulseAccountLink, invite-theme,
   invite-images) stay in `components/`.
-- **Organiser** — Design section in `InviteBuilder`; card per catalog entry,
-  lock badge on a premium design the wedding cannot use, instant save. The lock
+- **Organiser** — Frame section in `InviteBuilder`; card per catalog entry,
+  lock badge on a premium frame the wedding cannot use, instant save. The lock
   reads `premium_templates` from the wedding list's `entitlements`, which the
   API fills for a Crimson wedding as well as for one holding the row. **The live previews
-  follow the pack** (2026-08-06): `invite/design-layout.ts` names each pack's
+  follow the pack**: `invite/frame-layout.ts` names each pack's
   structural signature and `HeroSample`/`SectionSample` render it, so switching
-  designs visibly re-shapes the miniature. See [[cire-invite-builder]] §preview.
+  frames visibly re-shapes the miniature. See [[cire-invite-builder]] §preview.
 
 ## The envelope above the pack
 
@@ -142,6 +142,7 @@ passes its data and a `layout`; it draws none of the panel's markup.
 |---|---|---|---|
 | `band` (default) | classic | full-bleed section, centred column | the whole section |
 | `panel` | gala | 400px bordered card, centred on phones, flush with the page's left gutter from `md` up | the card only |
+| `framed` | atelier | 540px double-bordered stationery card, centred at every width | the card only |
 
 The two words are the ones the organiser preview uses for the same section
 (`welcome` in `design-layout.ts`, see [[cire-invite-builder]]). A layout chooses
@@ -1160,13 +1161,13 @@ Every step runs longer than `--dur-slow`, the cards are a stagger and the beat
 is a time script waits out, the cases [[house-lint-rules]] §Literal motion
 keeps a time for. Every rise runs on `--ease-out`:
 
-| Step | classic | gala |
-|---|---|---|
-| The welcome fades in, rising | 500ms, `--ease-out`, from 16px below | 400ms, `--ease-out`, from 10px below |
-| Its heading shimmers, alongside: opacity through four values on one ease-in-out | 1.2s, 0.4, 1, 0.85, 1 | 1s, 0.5, 1, 0.9, 1 |
-| The beat between the welcome's start and the events' | 200ms | 150ms |
-| The events section fades in, rising | 500ms, `--ease-out`, from 32px below | 400ms, `--ease-out`, from 20px below |
-| Card *n* (from 0) fades in, rising, after a delay | 450ms from 24px below, 150ms + *n* × 120ms | 350ms from 16px below, 100ms + *n* × 80ms |
+| Step | classic | gala | atelier |
+|---|---|---|---|
+| The welcome fades in, rising | 500ms, `--ease-out`, from 16px below | 400ms, `--ease-out`, from 10px below | 460ms, `--ease-out`, from 14px below |
+| Its heading shimmers, alongside: opacity through four values on one ease-in-out | 1.2s, 0.4, 1, 0.85, 1 | 1s, 0.5, 1, 0.9, 1 | 1.1s, 0.45, 1, 0.88, 1 |
+| The beat between the welcome's start and the events' | 200ms | 150ms | 180ms |
+| The events section fades in, rising | 500ms, `--ease-out`, from 32px below | 400ms, `--ease-out`, from 20px below | 460ms, `--ease-out`, from 26px below |
+| Card *n* (from 0) fades in, rising, after a delay | 450ms from 24px below, 150ms + *n* × 120ms | 350ms from 16px below, 100ms + *n* × 80ms | 400ms from 20px below, 120ms + *n* × 100ms |
 
 Under reduced motion the sequence starts no step and lands on the end state at
 once. `tests/designs/UnlockReveal.browser.test.ts` samples every frame of both
@@ -1203,13 +1204,13 @@ edge, in the colour of the page there (issue #1700).
   so it paints over the strips. Behaviour on iOS Safari itself is not yet
   verified on a device.
 
-## Adding a design
+## Adding a frame
 
-1. Catalog entry in `@cire/invite-designs` (type error in the web registry
+1. Catalog entry in `@cire/invite-frames` (type error in the web registry
    until step 2 lands).
-2. New pack folder `cire/invites/src/designs/<id>/` + registry entry. Each pack's
+2. New pack folder `cire/invites/src/frames/<id>/` + registry entry. Each pack's
    `Document.astro` owns its font preloads and islands, so guests never
-   download another design's assets. The pack renders `<LoginSection>` with a
+   download another frame's assets. The pack renders `<LoginSection>` with a
    `layout`; a new panel shape is a new row in its `LAYOUTS` table, never
    markup of the pack's own. Its hero ends with `<HeroScrollCue>` and keeps
    2.5rem of bottom padding under the title (see
@@ -1221,14 +1222,14 @@ edge, in the colour of the page there (issue #1700).
    and the `page.css` link right after its header (see
    [First paint](#first-paint)); the first-load guard refuses a pack without
    them.
-3. Row in `cire/host/src/components/invite/design-layout.ts` describing how
+3. Row in `cire/host/src/components/invite/frame-layout.ts` describing how
    the pack is SHAPED, so the builder's preview stops previewing it as Classic.
-   Not optional — `design-layout.test.ts` asserts every catalog id has its own
+   Not optional — `frame-layout.test.ts` asserts every catalog id has its own
    entry, so step 1 without this fails the organiser suite.
 4. Tier `premium` → gate already enforced; no api change.
 
 ## Testing seams
 
-- `AppOptions.inviteDesigns` / `createInviteOrganiserRoutes` 5th param inject
+- `AppOptions.inviteFrames` / `createInviteOrganiserRoutes` 5th param inject
   a test catalog (the launch catalog is all-free, so premium-gate tests add a
-  fixture design).
+  fixture frame).

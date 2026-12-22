@@ -3382,13 +3382,13 @@ marks scans down the page.
 
 ### A choice the plan does not include
 
-The invite builder's pickers (`invite/DesignPicker.tsx`,
+The invite builder's pickers (`invite/FramePicker.tsx`,
 `invite/EnvelopePicker.tsx`) show every option, including the ones the
 wedding's plan leaves locked, as cards in one radiogroup. Both draw their cards
 from `pickerCardClass` (`invite/picker-card.ts`), so they match: the card at
 `sm` on `none`, chosen and half-chosen as a block pressed to choose (§4), half
 only while the pointer is on a radio a press would choose. The
-envelope group sits inside the Design card under the designs, headed by a
+envelope group sits inside the Frame card under the frames, headed by a
 muted `Eyebrow` (`as="h3"`), the ink of the card's own "Design" legend.
 
 - **A locked card stays in reach.** It is `aria-disabled`, never `disabled`, so
