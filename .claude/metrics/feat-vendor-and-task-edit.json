@@ -1,0 +1,187 @@
+{
+  "schema_version": 4,
+  "pr": {
+    "number": null,
+    "branch": "feat/vendor-and-task-edit",
+    "base_sha": "3883d2aa22863a2be090226725d0fa902934d80b",
+    "head_sha": "fcd981f333027d9f54f6852a8c4ab90568ce4a60",
+    "generated_at": "2026-12-22T23:17:40.360Z",
+    "merged_at": null,
+    "phase": "at-open"
+  },
+  "issue": {
+    "number": 3020,
+    "type": null,
+    "labels": [
+      "product:cire",
+      "complexity:3"
+    ]
+  },
+  "complexity": {
+    "declared": 3,
+    "method": "confirmed",
+    "issues": 1
+  },
+  "window": {
+    "sessions": 2,
+    "first_ts": "2026-12-22T15:37:21.545Z",
+    "last_ts": "2026-12-22T23:17:30.397Z",
+    "span_seconds": 27609,
+    "active_seconds": 6097,
+    "compactions": 2
+  },
+  "spend": {
+    "usd_equivalent": 42.9072972,
+    "tokens": {
+      "input": 678,
+      "output": 579959,
+      "thinking": 223859,
+      "cache_write_5m": 3696361,
+      "cache_write_1h": 0,
+      "cache_read": 64118001
+    },
+    "by_model": {
+      "claude-opus-5-6": {
+        "tokens": {
+          "input": 678,
+          "output": 579959,
+          "thinking": 223859,
+          "cache_write_5m": 3696361,
+          "cache_write_1h": 0,
+          "cache_read": 64118001
+        },
+        "usd_equivalent": 42.9072972,
+        "messages": 328
+      }
+    },
+    "by_actor": {
+      "main": {
+        "tokens": {
+          "input": 0,
+          "output": 0,
+          "thinking": 0,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "cache_read": 0
+        },
+        "usd_equivalent": 0,
+        "messages": 0
+      },
+      "subagent": {
+        "tokens": {
+          "input": 678,
+          "output": 579959,
+          "thinking": 223859,
+          "cache_write_5m": 3696361,
+          "cache_write_1h": 0,
+          "cache_read": 64118001
+        },
+        "usd_equivalent": 42.9072972,
+        "messages": 328
+      }
+    },
+    "effort": {
+      "high": 314,
+      "xhigh": 14
+    },
+    "unpriced_models": []
+  },
+  "diff": {
+    "files": {
+      "generated": 1,
+      "test": 18,
+      "docs": 9,
+      "config": 0,
+      "source": 28
+    },
+    "loc": {
+      "generated": {
+        "added": 12,
+        "deleted": 0
+      },
+      "test": {
+        "added": 2235,
+        "deleted": 17
+      },
+      "docs": {
+        "added": 152,
+        "deleted": 40
+      },
+      "config": {
+        "added": 0,
+        "deleted": 0
+      },
+      "source": {
+        "added": 1514,
+        "deleted": 464
+      }
+    },
+    "packages": [
+      "cire/host",
+      "cire/landing",
+      "shared/rp-auth",
+      "tools/e2e"
+    ],
+    "touches_migration": false,
+    "commits": 11
+  },
+  "interaction": {
+    "user_turns": 0,
+    "corrective_turns": 0,
+    "tokens_before_first_edit": null,
+    "sessions_with_observed_edit": 0,
+    "tool_calls": {
+      "Bash": 588,
+      "Read": 69,
+      "Skill": 21,
+      "Agent": 9,
+      "SubagentHandback": 9,
+      "TaskStop": 4,
+      "ToolSearch": 3,
+      "Write": 1,
+      "WebFetch": 1
+    },
+    "edit_churn": {
+      "files_edited_3plus": 0,
+      "max_edits_one_file": 1
+    },
+    "skills": {
+      "new-feat": 1,
+      "design-system": 2,
+      "find-animation-opportunities": 1,
+      "write-wiki": 2,
+      "review-performance": 2,
+      "review-security": 2,
+      "review-state": 2,
+      "review-design": 2,
+      "review-docs": 2,
+      "web-design-guidelines": 1,
+      "write-pr": 2,
+      "review-tests": 1,
+      "retro-v2": 1
+    },
+    "subagents": {
+      "attacker": 1,
+      "reviewer": 8
+    },
+    "requests": {
+      "main": 0,
+      "subagent": 328,
+      "with_tools": 326,
+      "with_one_tool": 159,
+      "context_median": 213645,
+      "context_p90": 329782
+    }
+  },
+  "review": {
+    "reports": 2,
+    "findings": 19,
+    "located": 19,
+    "acted_on": 13,
+    "paired": 19,
+    "acted_on_paired": 13,
+    "control_changed": 1,
+    "acted_on_by_test": 5,
+    "acted_on_paired_by_test": 5
+  }
+}
