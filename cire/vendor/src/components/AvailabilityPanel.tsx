@@ -6,10 +6,16 @@ import { GLASS_WORD } from "@cire/ui/lib/glass";
 import Loading from "@cire/ui/loading";
 import { toast } from "@shared/toast";
 import { EmptyState } from "@shared/ui/ui/empty-state";
+import { Fieldset } from "@shared/ui/ui/field";
 import { Notice, NoticeAction } from "@shared/ui/ui/notice";
-import { createMemo, createSignal, createUniqueId, For, Match, Show, Switch } from "solid-js";
+import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
 
-import type { DayStatus, OrgAvailability, VendorCalendar } from "../lib/org-availability";
+import {
+  type DayStatus,
+  leftAloneWords,
+  type OrgAvailability,
+  type VendorCalendar,
+} from "../lib/org-availability";
 import { haptic } from "../lib/touch-feedback";
 
 const PICKS: ReadonlyArray<DayStatus | null> = [
@@ -28,7 +34,6 @@ function countWords(count: number): string {
 }
 
 function Marking(props: { availability: OrgAvailability; calendar: VendorCalendar }) {
-  const pickId = createUniqueId();
   const [status, setStatus] = createSignal<DayStatus | null>("available");
 
   const count = () => props.availability.unsaved().size;
@@ -38,7 +43,11 @@ function Marking(props: { availability: OrgAvailability; calendar: VendorCalenda
   async function save() {
     const saved = await props.availability.save();
     haptic(saved ? "commit" : "reject");
-    if (saved) toast.success("Calendar saved");
+    if (!saved) return;
+    const { leftAlone } = saved;
+    toast.success(
+      leftAlone > 0 ? `Calendar saved. ${leftAloneWords(leftAlone)}` : "Calendar saved",
+    );
   }
 
   return (
@@ -58,12 +67,8 @@ function Marking(props: { availability: OrgAvailability; calendar: VendorCalenda
         </Notice>
       </Show>
 
-      <div class="flex flex-col gap-2">
-        <span id={pickId} class="text-text text-ui-sm font-medium">
-          Mark days as
-        </span>
-        {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<fieldset>`: its border and padding would change the layout; this only names the buttons as a set */}
-        <div role="group" aria-labelledby={pickId} class="flex flex-wrap gap-2">
+      <Fieldset legend="Mark days as">
+        <div class="flex flex-wrap gap-2">
           <For each={PICKS}>
             {(pick) => (
               <Button
@@ -83,9 +88,9 @@ function Marking(props: { availability: OrgAvailability; calendar: VendorCalenda
         <p class="text-text-muted text-ui-sm leading-ui-snug">
           {status() === null
             ? "Press a day to clear it, or a weekday's name to clear every one in the month."
-            : "Press a day, or a weekday's name to mark every one in the month that has no mark yet."}
+            : "Press a day to mark it, and again to clear it. A weekday's name marks every unmarked one in the month."}
         </p>
-      </div>
+      </Fieldset>
 
       <AvailabilityCalendar
         label="Your days"
@@ -114,7 +119,7 @@ function Marking(props: { availability: OrgAvailability; calendar: VendorCalenda
           aria-busy={saving() ? "true" : undefined}
           onClick={() => void save()}
         >
-          {saving() ? "Saving…" : "Save"}
+          {saving() ? "Saving…" : "Save calendar"}
         </Button>
         <Button variant="quiet" aria-disabled={idle()} onClick={() => props.availability.discard()}>
           Discard

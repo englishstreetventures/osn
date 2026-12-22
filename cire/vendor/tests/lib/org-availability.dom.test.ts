@@ -84,7 +84,7 @@ describe("a weekday heading's marks, and a day's", () => {
     bookElsewhere(SATURDAY);
     pressHeading(held, SATURDAY, "available", null);
     press(held, DAY, "tentative");
-    expect(await save(held)).toBe(true);
+    expect(await save(held)).toEqual({ leftAlone: 1 });
     expect(api.sent).toEqual([
       [
         { date: SATURDAY, status: "available", from: null },
@@ -213,7 +213,7 @@ describe("a day changed while a save is on its way", () => {
     api.holdSave = answer.shut;
     press(held, DAY, "available");
     void held.save();
-    expect(await save(held)).toBe(false);
+    expect(await save(held)).toBeNull();
     flush();
     expect(held.saving()).toBe(true);
     answer.open();
@@ -236,11 +236,23 @@ describe("a day changed while a save is on its way", () => {
 });
 
 describe("a save that fails", () => {
+  it("counts apart the days it saved, left to another member and did not save", async () => {
+    const { held } = await open();
+    api.answers = [200, 500];
+    bookElsewhere(many[0]!);
+    held.change(many.map((date) => ({ date, status: "available" as const, from: null })));
+    expect(await save(held)).toBeNull();
+    expect(held.saveProblem()).toBe(
+      "Saved 199 days, but not the other 37. 1 day another member had changed was left as it is. Save again to retry.",
+    );
+    expect(unsaved(held)).toHaveLength(37);
+  });
+
   it("shows the day as stored when only the answer was lost", async () => {
     const { held } = await open();
     api.answers = ["lost"];
     press(held, DAY, "booked");
-    expect(await save(held)).toBe(false);
+    expect(await save(held)).toBeNull();
     expect(api.reads).toBe(2);
     expect(unsaved(held)).toEqual([]);
     expect(held.saveProblem()).toBeNull();

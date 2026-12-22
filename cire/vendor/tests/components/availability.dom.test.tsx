@@ -1,4 +1,5 @@
 import "@testing-library/jest-dom/vitest";
+import { resetToasts, toasts } from "@shared/toast";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -47,6 +48,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  resetToasts();
   vi.useRealTimers();
   localStorage.clear();
   sessionStorage.clear();
@@ -125,6 +127,29 @@ describe("marking days", () => {
     await unsaved("Nothing to save");
     expect(day("26 December 2026")).toHaveAccessibleName(/Booked$/);
     expect(storedDays(ORG.id)["2026-12-26"]).toBe("booked");
+  });
+
+  it.each([
+    [["2026-12-26"], "1 day another member had changed was left as it is."],
+    [["2026-12-23", "2026-12-26"], "2 days another member had changed were left as they are."],
+  ])("says how many days a save left to another member: %j", async (elsewhere, said) => {
+    await openPane();
+    fireEvent.click(heading("Wednesdays"));
+    fireEvent.click(heading("Saturdays"));
+    fireEvent.click(day("17 December 2026"));
+    api.calendars.set(
+      ORG.id,
+      calendar({
+        ...MARKED,
+        "2026-12-17": "booked",
+        ...Object.fromEntries(elsewhere.map((date) => [date, "booked" as const])),
+      }),
+    );
+    fireEvent.click(save());
+    await unsaved("Nothing to save");
+    await waitFor(() => expect(toasts()).toHaveLength(1));
+    expect(toasts()[0]!.message).toBe(`Calendar saved. ${said}`);
+    expect(storedDays(ORG.id)["2026-12-17"]).toBe("available");
   });
 
   it("changes nothing from a heading whose days all hold another status", async () => {

@@ -128,6 +128,12 @@ const CASES: Case[] = [
       await unsaved("3 unsaved days");
     },
   },
+  ...(["booked", "blocked"] as const).map((status): Case => ({
+    name: `today-${status}`,
+    shows: /^December 2026$/,
+    grid: true,
+    set: () => void api.calendars.set(ORG.id, calendar({ "2026-12-08": status })),
+  })),
   {
     name: "save-failed",
     shows: /^December 2026$/,
@@ -193,6 +199,10 @@ describe("the vendor availability view, drawn", () => {
             expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(36);
             if (cell.getAttribute("aria-disabled") === "true") continue;
             expect(inkRatio(cell)).toBeGreaterThanOrEqual(WCAG_TEXT_MIN);
+            for (const ink of cell.querySelectorAll<HTMLElement>("span")) {
+              if (!ink.checkVisibility() || !ink.textContent) continue;
+              expect(inkRatio(ink)).toBeGreaterThanOrEqual(WCAG_TEXT_MIN);
+            }
           }
 
           await page.viewport(viewport.width, document.documentElement.scrollHeight);

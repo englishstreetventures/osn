@@ -307,12 +307,13 @@ and each plan card's corner is 6px, and writes each picture to
 organisation the vendor is not in, which must land on the picker.
 
 **The availability view** is one `Card`: the organisation's name, a line on
-what couples see, a row of statuses to pick from, the calendar, and Save. The
+what couples see, a row of statuses to pick from, the calendar, and "Save
+calendar". The
 vendor picks what days are, then presses the days: one choice, many presses,
 one save (the owner's choice).
 
-The statuses are a wrapping row of `glass` `Button`s, `aria-pressed`, under
-"Mark days as": loose pills rather than a strip because five words with their
+The statuses are a wrapping row of `glass` `Button`s, `aria-pressed`, in a
+`Fieldset` whose legend is "Mark days as": loose pills rather than a strip because five words with their
 discs do not fit a phone's width, and a strip would hide the last behind a
 scroll. The row is the calendar's legend too, so each pill carries its disc:
 
@@ -326,15 +327,19 @@ scroll. The row is the calendar's legend too, so each pill carries its disc:
 
 Booked and Blocked differ by shape before colour: a job taken is a filled disc,
 a day off a ring. A blocked day's wash is neutral, the secondary ink at 10%.
+The bookmark is drawn 0.6 units low in its 24-unit box, so its ink, heavy at the
+top, sits in the middle of the disc, as host §Status marks asks.
 The calendar is host §7's (A vendor's days) with three differences:
 
 - A day can be pressed, and takes a gold edge under the pointer. A day not
   saved has a dashed edge, which a contrast theme keeps, and its name ends "not
   saved"; the same dashed square stands before the count beside Save.
 - Each weekday's name is a button, 32px tall and as wide as its column, that
-  marks the month's days under it that have no mark. Its name says what a press
-  would do ("Saturdays: mark as Available", "Saturdays: clear Available"), and
-  it is `aria-disabled` when that is nothing. The seven are one tab stop, with
+  marks the month's days under it that have no mark. It takes `quiet`'s colours
+  (`buttonLook`) on a 6px corner, a column head's (host §4), and its label is in
+  sentence case, as a button's is. Its name says what a press would do
+  ("Saturdays: mark as Available", "Saturdays: clear Available"). When that is
+  nothing it is `aria-disabled` and drawn at 40%, as a locked Save is. The seven are one tab stop, with
   the arrows, Home and End between them.
 - It has no legend of its own.
 
@@ -344,6 +349,10 @@ day moves nothing. With nothing to save both buttons are `aria-disabled`, not
 `role="status"`: "3 unsaved days", "Nothing to save". A save that fails puts a
 small `danger` notice above the row, with how many days it left ("Saved 200
 days, but not the other 37.") and what to do; the days it left keep their marks.
+A save that goes through raises "Calendar saved". When it left a weekday
+heading's days as another member had changed them, it says so with the count:
+"Calendar saved. 1 day another member had changed was left as it is." A day
+pressed itself always takes the vendor's mark, so it never counts.
 
 With no listing the calendar's place holds an `EmptyState`, "There is no
 listing yet", with "Open the listing"; it does not say the reader can make one,
@@ -353,7 +362,8 @@ read a small `danger` notice with "Try again".
 
 `tests/components/availability.browser.test.tsx` draws the view in Chromium in
 each of these states and the Listing view's prompt, at 390 and 1280px, light
-and dark, on a pinned clock, measures every day's number at 4.5:1, and writes
+and dark, on a pinned clock, measures every day's number and mark's word at
+4.5:1 on its wash, today's among them, and writes
 each picture to `e2e-artifacts/cire-availability/vendor/`. It also walks the
 headings by keyboard. `availability.dom.test.tsx` beside it marks, clears,
 saves, fails and splits a save.

@@ -31,7 +31,7 @@ async function save(page: Page): Promise<number> {
   const answered = page.waitForResponse(
     (r) => r.request().method() === "PATCH" && r.url() === VENDOR_CALENDAR,
   );
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("button", { name: "Save calendar", exact: true }).click();
   const status = (await answered).status();
   await expect(page.getByText("Nothing to save")).toBeVisible();
   return status;

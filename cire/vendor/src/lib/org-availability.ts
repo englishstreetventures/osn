@@ -44,8 +44,11 @@ export interface OrgAvailability {
   readonly change: (changes: readonly DayChange[]) => void;
   /** Drop the unsaved days. One whose save was never answered goes once a read says what is stored. */
   readonly discard: () => void;
-  /** Send the unsaved days. True once every one is saved. */
-  readonly save: () => Promise<boolean>;
+  /**
+   * Send the unsaved days. Null when any was not saved; else how many of a
+   * heading's days were left alone, because another member changed them first.
+   */
+  readonly save: () => Promise<{ leftAlone: number } | null>;
   /** Read again, keeping the unsaved days the answer still has room for. */
   readonly refresh: () => void;
 }
@@ -83,14 +86,26 @@ const whySaveFailed = (status: number | null): string => {
   return "Save again to retry.";
 };
 
-function saveProblemWords(saved: number, left: number, status: number | null): string {
+/** What a save says of a heading's days another member changed first. */
+export const leftAloneWords = (count: number): string =>
+  count === 1
+    ? "1 day another member had changed was left as it is."
+    : `${count} days another member had changed were left as they are.`;
+
+function saveProblemWords(
+  saved: number,
+  left: number,
+  leftAlone: number,
+  status: number | null,
+): string {
   const what =
     saved > 0
-      ? `Saved ${saved} days, but not the other ${left}.`
+      ? `Saved ${saved} ${saved === 1 ? "day" : "days"}, but not the other ${left}.`
       : left === 1
         ? "1 day wasn't saved."
         : `${left} days weren't saved.`;
-  return `${what} ${whySaveFailed(status)}`;
+  const alone = leftAlone > 0 ? ` ${leftAloneWords(leftAlone)}` : "";
+  return `${what}${alone} ${whySaveFailed(status)}`;
 }
 
 /**
@@ -190,7 +205,7 @@ export function createOrgAvailability(authFetch: AuthFetch, orgId: string): OrgA
     void load();
   }
 
-  async function send(part: [string, Mark][]) {
+  async function send(part: [string, Mark][]): Promise<number> {
     const changes = part.map(([date, mark]): DayChange => ({ date, ...mark }));
     const calendar = await answered(
       await authFetch(url, {
@@ -204,22 +219,30 @@ export function createOrgAvailability(authFetch: AuthFetch, orgId: string): OrgA
       calendar,
       part.map(([date]) => date),
     );
+    return part.filter(
+      ([date, mark]) =>
+        mark.from !== undefined &&
+        calendar !== null &&
+        date >= calendar.first &&
+        savedOn(date) !== mark.status,
+    ).length;
   }
 
-  async function save(): Promise<boolean> {
-    if (sending || held.size === 0) return false;
+  async function save(): Promise<{ leftAlone: number } | null> {
+    if (sending || held.size === 0) return null;
     sending = true;
     setSaving(true);
     setSaveProblem(null);
     const all = [...held];
     awaiting = new Map(all.map(([date, mark]) => [date, mark.status]));
     let done = 0;
+    let leftAlone = 0;
     try {
       for (; done < all.length; done += MAX_DAYS_A_REQUEST) {
         // oxlint-disable-next-line no-await-in-loop -- one at a time, so the first that fails stops the rest and the days it left are known
-        await send(all.slice(done, done + MAX_DAYS_A_REQUEST));
+        leftAlone += await send(all.slice(done, done + MAX_DAYS_A_REQUEST));
       }
-      return true;
+      return { leftAlone };
     } catch (err) {
       const status = statusOf(err);
       const refused = status !== null && status >= 400 && status < 500;
@@ -230,11 +253,11 @@ export function createOrgAvailability(authFetch: AuthFetch, orgId: string): OrgA
               .slice(done, done + MAX_DAYS_A_REQUEST)
               .map(([date, mark]) => [date, mark.status] as const),
       );
-      setSaveProblem(saveProblemWords(done, all.length - done, status));
-      if (abort.signal.aborted) return false;
+      setSaveProblem(saveProblemWords(done - leftAlone, all.length - done, leftAlone, status));
+      if (abort.signal.aborted) return null;
       if (status === 401) redirectToLogin();
       if (!refused || status === 404 || status === 409) refresh();
-      return false;
+      return null;
     } finally {
       sending = false;
       holdUnsettled();
