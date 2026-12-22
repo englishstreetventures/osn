@@ -1,5 +1,6 @@
 import Button from "@cire/ui/button";
 import Eyebrow from "@cire/ui/eyebrow";
+import Reveal from "@cire/ui/reveal";
 import { useAuth } from "@shared/rp-auth/solid";
 import { Chip } from "@shared/ui/ui/chip";
 import { EmptyState } from "@shared/ui/ui/empty-state";
@@ -7,16 +8,26 @@ import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
 import { Select } from "@shared/ui/ui/select";
-import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
+import { createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js";
 
-import { apiUrl, redirectToLogin, weddingPath } from "../lib/api";
-import { invalidateDirectoryPage } from "../lib/directory-store";
+import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
+import { hideVendor, showVendor } from "../lib/deleted-vendors";
+import { markDirectoryListingLeft } from "../lib/directory-store";
+import { peekCachedEnquiries } from "../lib/enquiries-store";
 import { FIELD_BAR_CLASS } from "../lib/form-field";
-import { belowSmallestUnitError, formatMinor, parseMinor } from "../lib/money";
-import { optionalLabel } from "../lib/optional-label";
-import { categoryLabel, SERVICE_CATEGORIES, type ServiceCategory } from "../lib/service-categories";
-import { refreshSettings, settingsAccessor } from "../lib/settings-store";
+import { formatMinor } from "../lib/money";
+import { createQuoteEntry } from "../lib/quote-entry";
+import { createRowEdit, createRowEdits, editRefusal, type SaveResult } from "../lib/row-edits";
+import { categoryLabel, SERVICE_CATEGORIES } from "../lib/service-categories";
 import { haptic } from "../lib/touch-feedback";
+import { deleteWithUndo, isReturning, returned } from "../lib/undo-delete";
+import {
+  detailsOf,
+  type VendorChanges,
+  type VendorWords,
+  wordsOf,
+  wordsRefusal,
+} from "../lib/vendor-words";
 import {
   ensureVendorsLoaded,
   fetchVendors,
@@ -28,6 +39,9 @@ import {
 } from "../lib/vendors-store";
 import { needsSignIn } from "../lib/wedding-read";
 import EnquireDialog from "./EnquireDialog";
+import VendorEditor, { type VendorEdit } from "./VendorEditor";
+import VendorFields from "./VendorFields";
+
 const VENDOR_STATUSES = [
   { key: "researching", label: "Researching" },
   { key: "contacted", label: "Contacted" },
@@ -37,6 +51,17 @@ const VENDOR_STATUSES = [
 ] as const;
 
 type VendorStatus = (typeof VENDOR_STATUSES)[number]["key"];
+
+const vendorKey = (vendorId: string) => `vendor:${vendorId}`;
+
+const NO_WORDS: VendorWords = {
+  name: "",
+  category: SERVICE_CATEGORIES[0]!.key,
+  contactName: "",
+  email: "",
+  phone: "",
+  notes: "",
+};
 
 interface VendorsViewProps {
   weddingId: string;
@@ -51,18 +76,22 @@ interface VendorsViewProps {
 export default function VendorsView(props: VendorsViewProps) {
   const { authFetch } = useAuth();
   const vendors = vendorsAccessor(props.weddingId);
-  const settings = settingsAccessor(props.weddingId);
   const [error, setError] = createSignal<string | null>(null);
 
-  const [newName, setNewName] = createSignal("");
-  const [newCategory, setNewCategory] = createSignal<ServiceCategory>(SERVICE_CATEGORIES[0]!.key);
+  const quoteFor = (stored: number | null) =>
+    createQuoteEntry({
+      weddingId: props.weddingId,
+      authFetch,
+      currency: () => props.currency,
+      stored,
+    });
+
+  const [newWords, setNewWords] = createSignal<VendorWords>(NO_WORDS);
+  const newQuote = untrack(() => quoteFor(null));
   const [newStatus, setNewStatus] = createSignal<VendorStatus>("researching");
-  const [newContact, setNewContact] = createSignal("");
-  const [newEmail, setNewEmail] = createSignal("");
-  const [newPhone, setNewPhone] = createSignal("");
-  const [newQuoted, setNewQuoted] = createSignal("");
-  const [quotedIn, setQuotedIn] = createSignal<string | null>(null);
   const [adding, setAdding] = createSignal(false);
+
+  const edits = createRowEdits<VendorEdit>();
 
   const [enquireVendor, setEnquireVendor] = createSignal<VendorRow | null>(null);
 
@@ -106,73 +135,38 @@ export default function VendorsView(props: VendorsViewProps) {
     })).filter((g) => g.vendors.length > 0);
   });
 
-  const typeQuote = (text: string) => {
-    if (newQuoted() === "") setQuotedIn(props.currency);
-    setNewQuoted(text);
-  };
-
   const refuse = (message: string) => {
     haptic("reject");
     setError(message);
   };
 
-  const quoteToSend = async (typed: string): Promise<number | null | "refused"> => {
-    if (typed === "") return null;
-    const typedIn = quotedIn();
-    let checked: boolean;
-    try {
-      checked = await refreshSettings(props.weddingId, authFetch);
-    } catch (err) {
-      if (needsSignIn(err)) {
-        redirectToLogin();
-        return "refused";
-      }
-      checked = false;
-    }
-    const currency = checked ? settings()?.currency : undefined;
-    if (!currency) {
-      refuse("Couldn't check your wedding's currency. Try again.");
-      return "refused";
-    }
-    if (currency !== typedIn) {
-      setQuotedIn(currency);
-      refuse(`Your wedding's currency is now ${currency}. Check the quote, then add the vendor.`);
-      return "refused";
-    }
-    const minor = parseMinor(typed, currency);
-    if (minor === null) {
-      refuse(belowSmallestUnitError(typed, currency) ?? "Quote must be a positive amount.");
-      return "refused";
-    }
-    return minor;
-  };
-
   const addVendor = async (e: Event) => {
     e.preventDefault();
-    const name = newName().trim();
-    if (!name || adding()) return;
-    const sent = { name: newName(), contact: newContact(), email: newEmail(), quote: newQuoted() };
-    const details = {
-      name,
-      category: newCategory(),
-      status: newStatus(),
-      contactName: newContact().trim() || null,
-      email: newEmail().trim() || null,
-      phone: newPhone().trim() || null,
-      notes: null,
-    };
+    const typed = newWords();
+    if (!typed.name.trim() || adding()) return;
+    const quoted = newQuote.text();
+    const status = newStatus();
     setError(null);
+    const unsendable = wordsRefusal(typed);
+    if (unsendable) return refuse(unsendable);
     setAdding(true);
-    const quotedMinor = await quoteToSend(sent.quote.trim());
+    const read = await newQuote.read("add the vendor");
     setAdding(false);
-    if (quotedMinor === "refused") return;
-    const body = { ...details, quotedMinor };
-    const unlessRetyped = (was: string) => (now: string) => (now === was ? "" : now);
-    setNewName(unlessRetyped(sent.name));
-    setNewContact(unlessRetyped(sent.contact));
-    setNewEmail(unlessRetyped(sent.email));
-    setNewPhone("");
-    setNewQuoted(unlessRetyped(sent.quote));
+    if ("refused" in read) {
+      if (read.refused) refuse(read.refused);
+      return;
+    }
+    const body = { ...detailsOf(typed), status, quotedMinor: read.minor };
+    const unlessRetyped = (now: string, was: string) => (now === was ? "" : now);
+    setNewWords((now) => ({
+      name: unlessRetyped(now.name, typed.name),
+      category: now.category,
+      contactName: unlessRetyped(now.contactName, typed.contactName),
+      email: unlessRetyped(now.email, typed.email),
+      phone: unlessRetyped(now.phone, typed.phone),
+      notes: unlessRetyped(now.notes, typed.notes),
+    }));
+    newQuote.type(unlessRetyped(newQuote.text(), quoted));
     try {
       const res = await authFetch(vendorsUrl(), {
         method: "POST",
@@ -191,47 +185,90 @@ export default function VendorsView(props: VendorsViewProps) {
     }
   };
 
-  const patchStatus = async (v: VendorRow, status: VendorStatus) => {
-    patchVendors((vs) => vs.map((x) => (x.id === v.id ? { ...x, status } : x)));
-    haptic("commit");
+  const vendorUrl = (vendorId: string) => `${vendorsUrl()}/${encodeURIComponent(vendorId)}`;
+
+  const patchVendor = async (
+    vendorId: string,
+    patch: VendorChanges & { status?: VendorStatus },
+  ): Promise<SaveResult> => {
     try {
-      const res = await authFetch(
-        apiUrl(weddingPath(props.weddingId, `/vendors/${encodeURIComponent(v.id)}`)),
-        {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ status }),
-        },
-      );
-      if (res.status === 401) return redirectToLogin();
-      if (!res.ok) throw new Error(`patch ${res.status}`);
+      const res = await authFetch(vendorUrl(vendorId), {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      if (res.status === 401) {
+        redirectToLogin();
+        return { refused: null };
+      }
+      if (!res.ok) return { refused: editRefusal(res.status, "vendor") };
       const { vendor: updated } = (await res.json()) as { vendor: VendorRow };
       patchVendors((vs) => vs.map((x) => (x.id === updated.id ? updated : x)));
-    } catch {
-      haptic("reject");
-      setError("Couldn't update that vendor.");
-      void reload();
+      return "saved";
+    } catch (err) {
+      if (!isAuthExpired(err)) return { refused: editRefusal(0, "vendor") };
+      redirectToLogin();
+      return { refused: null };
     }
   };
 
-  const deleteVendor = async (v: VendorRow) => {
-    patchVendors((vs) => vs.filter((x) => x.id !== v.id));
+  const statusWrites = new Map<string, Promise<unknown>>();
+
+  const patchStatus = async (v: VendorRow, status: VendorStatus) => {
+    patchVendors((vs) => vs.map((x) => (x.id === v.id ? { ...x, status } : x)));
     haptic("commit");
-    try {
-      const res = await authFetch(
-        apiUrl(weddingPath(props.weddingId, `/vendors/${encodeURIComponent(v.id)}`)),
-        {
-          method: "DELETE",
+    const write = patchVendor(v.id, { status });
+    statusWrites.set(v.id, Promise.all([statusWrites.get(v.id), write]));
+    const result = await write;
+    if (result === "saved" || result.refused === null) return;
+    refuse("Couldn't update that vendor.");
+    void reload();
+  };
+
+  const saveEdit = async (vendorId: string, changes: VendorChanges): Promise<SaveResult> => {
+    await statusWrites.get(vendorId);
+    return patchVendor(vendorId, changes);
+  };
+
+  const toggleEdit = (v: VendorRow) => {
+    if (edits.of(v.id)) return edits.close(v.id);
+    edits.open(v.id, { ...createRowEdit(v, wordsOf(v)), quote: quoteFor(v.quotedMinor) });
+  };
+
+  const deleteVendor = (v: VendorRow, click: MouseEvent) => {
+    const url = vendorUrl(v.id);
+    const { weddingId } = props;
+    const enquired = peekCachedEnquiries(weddingId)?.some((enquiry) => enquiry.vendorId === v.id);
+    deleteWithUndo(
+      {
+        key: vendorKey(v.id),
+        message: enquired
+          ? `Deleted “${v.name}” and its enquiry`
+          : `Deleted “${v.name}”. Any enquiry with them goes too.`,
+        undoName: `Undo deleting “${v.name}”`,
+        restored: `Restored “${v.name}”`,
+        hide: () => hideVendor(v.id),
+        restore: () => {
+          showVendor(v.id);
+          if (peekCachedVendors(weddingId) === null) void reload();
         },
-      );
-      if (res.status === 401) return redirectToLogin();
-      if (!res.ok) throw new Error(`delete ${res.status}`);
-      invalidateDirectoryPage(props.weddingId);
-    } catch {
-      haptic("reject");
-      setError("Couldn't delete that vendor.");
-      void reload();
-    }
+        commit: async ({ keepalive }) => {
+          try {
+            const res = await authFetch(url, { method: "DELETE", keepalive });
+            if (res.status === 401) return redirectToLogin();
+            if (!res.ok) throw new Error(`delete ${res.status}`);
+            edits.close(v.id);
+            markDirectoryListingLeft(weddingId, v.directoryVendorId);
+          } catch (err) {
+            if (isAuthExpired(err)) return redirectToLogin();
+            showVendor(v.id);
+            refuse("Couldn't delete that vendor.");
+            void reload();
+          }
+        },
+      },
+      click,
+    );
   };
 
   const openListing = (v: VendorRow) => {
@@ -270,7 +307,10 @@ export default function VendorsView(props: VendorsViewProps) {
       );
       if (res.status === 401) return redirectToLogin();
       if (!res.ok) throw new Error(`list ${res.status}`);
-      const data = (await res.json()) as { invited: boolean };
+      const data = (await res.json()) as { directoryVendorId?: string; invited: boolean };
+      const { directoryVendorId } = data;
+      if (directoryVendorId)
+        patchVendors((vs) => vs.map((x) => (x.id === v.id ? { ...x, directoryVendorId } : x)));
       setInvite({ email: listEmail().trim(), sent: data.invited === true });
       haptic("commit");
     } catch {
@@ -291,83 +331,29 @@ export default function VendorsView(props: VendorsViewProps) {
 
       <Show when={props.canEdit}>
         <form onSubmit={addVendor} class={FIELD_BAR_CLASS}>
-          <Field label="Vendor name" class="min-w-48 flex-1">
-            {(field) => (
-              <Input
-                size="form"
-                {...field}
-                value={newName()}
-                onInput={(e) => setNewName(e.currentTarget.value)}
-                placeholder="Florist, photographer…"
-              />
-            )}
-          </Field>
-          <Field label="Category">
-            {(field) => (
-              <Select
-                size="form"
-                {...field}
-                value={newCategory()}
-                onChange={(e) => setNewCategory(e.currentTarget.value as ServiceCategory)}
-              >
-                <For each={SERVICE_CATEGORIES}>
-                  {(c) => <option value={c.key}>{c.label}</option>}
-                </For>
-              </Select>
-            )}
-          </Field>
-          <Field label="Status">
-            {(field) => (
-              <Select
-                size="form"
-                {...field}
-                value={newStatus()}
-                onChange={(e) => setNewStatus(e.currentTarget.value as VendorStatus)}
-              >
-                <For each={VENDOR_STATUSES}>{(s) => <option value={s.key}>{s.label}</option>}</For>
-              </Select>
-            )}
-          </Field>
-          <Field label="Contact" class="w-36">
-            {(field) => (
-              <Input
-                size="form"
-                {...field}
-                value={newContact()}
-                onInput={(e) => setNewContact(e.currentTarget.value)}
-                placeholder="Jane Smith"
-              />
-            )}
-          </Field>
-          <Field label="Email" class="w-44">
-            {(field) => (
-              <Input
-                size="form"
-                {...field}
-                type="email"
-                value={newEmail()}
-                onInput={(e) => setNewEmail(e.currentTarget.value)}
-                placeholder="vendor@example.com"
-              />
-            )}
-          </Field>
-          <Field
-            label={optionalLabel(props.currency ? `Quote (${props.currency})` : "Quote")}
-            class="w-40"
-          >
-            {(field) => (
-              <Input
-                size="form"
-                {...field}
-                type="number"
-                min="0"
-                step="any"
-                value={newQuoted()}
-                onInput={(e) => typeQuote(e.currentTarget.value)}
-                disabled={props.currency === null}
-              />
-            )}
-          </Field>
+          <VendorFields
+            size="form"
+            words={newWords()}
+            onType={(change) => setNewWords((now) => ({ ...now, ...change }))}
+            quote={newQuote}
+            currency={props.currency}
+            afterCategory={
+              <Field label="Status">
+                {(field) => (
+                  <Select
+                    size="form"
+                    {...field}
+                    value={newStatus()}
+                    onChange={(e) => setNewStatus(e.currentTarget.value as VendorStatus)}
+                  >
+                    <For each={VENDOR_STATUSES}>
+                      {(s) => <option value={s.key}>{s.label}</option>}
+                    </For>
+                  </Select>
+                )}
+              </Field>
+            }
+          />
           <Button
             type="submit"
             variant="primary"
@@ -391,33 +377,41 @@ export default function VendorsView(props: VendorsViewProps) {
       </Show>
 
       <Show when={(vendors() ?? []).length > 0}>
-        <For each={grouped()}>
+        <For each={grouped()} keyed={(group) => group.status.key}>
           {(group) => (
             <section class="flex flex-col gap-2">
               <Eyebrow as="h3" tone="muted">
-                {group.status.label}
+                {group().status.label}
               </Eyebrow>
               <ul class="flex flex-col gap-1">
-                <For each={group.vendors}>
+                <For each={group().vendors} keyed={(vendor) => vendor.id}>
                   {(v) => (
-                    <li class="border-border bg-surface/10 flex flex-col gap-2 rounded-sm border px-3 py-2">
+                    <li
+                      class={[
+                        "border-border bg-surface/10 rounded-sm border px-3 py-2",
+                        { "row-return": isReturning(vendorKey(v().id)) },
+                      ]}
+                      onAnimationEnd={(e) => {
+                        if (e.target === e.currentTarget) returned(vendorKey(v().id));
+                      }}
+                    >
                       <div class="flex flex-wrap items-center gap-3">
                         <span class="text-text text-ui-base min-w-40 flex-1 font-medium wrap-anywhere">
-                          {v.name}
+                          {v().name}
                         </span>
-                        <Chip treatment="tag">{categoryLabel(v.category)}</Chip>
-                        <Show when={v.contactName ?? v.email ?? v.phone}>
+                        <Chip treatment="tag">{categoryLabel(v().category)}</Chip>
+                        <Show when={v().contactName ?? v().email ?? v().phone}>
                           <span class="text-text-muted text-ui-sm wrap-anywhere">
-                            {v.contactName}
-                            {v.contactName && (v.email || v.phone) ? " · " : ""}
-                            {v.email}
-                            {v.email && v.phone ? " · " : ""}
-                            {v.phone}
+                            {v().contactName}
+                            {v().contactName && (v().email || v().phone) ? " · " : ""}
+                            {v().email}
+                            {v().email && v().phone ? " · " : ""}
+                            {v().phone}
                           </span>
                         </Show>
-                        <Show when={v.quotedMinor != null && props.currency !== null}>
+                        <Show when={v().quotedMinor != null && props.currency !== null}>
                           <span class="text-text text-ui-sm">
-                            {formatMinor(v.quotedMinor!, props.currency!)}
+                            {formatMinor(v().quotedMinor!, props.currency!)}
                           </span>
                         </Show>
 
@@ -426,10 +420,11 @@ export default function VendorsView(props: VendorsViewProps) {
                             <Select
                               size="form-compact"
                               class="w-auto"
-                              aria-label={`Status for ${v.name}`}
-                              value={v.status}
+                              aria-label={`Status for ${v().name}`}
+                              value={v().status}
+                              disabled={edits.of(v().id)?.saving()}
                               onChange={(e) =>
-                                patchStatus(v, e.currentTarget.value as VendorStatus)
+                                patchStatus(v(), e.currentTarget.value as VendorStatus)
                               }
                             >
                               <For each={VENDOR_STATUSES}>
@@ -439,17 +434,27 @@ export default function VendorsView(props: VendorsViewProps) {
                             <Button
                               variant="link"
                               type="button"
-                              aria-label={`List ${v.name} in directory`}
-                              onClick={() => openListing(v)}
+                              aria-label={`Edit ${v().name}`}
+                              aria-expanded={edits.of(v().id) ? "true" : "false"}
+                              data-edit-key={vendorKey(v().id)}
+                              onClick={() => toggleEdit(v())}
+                            >
+                              Edit
+                            </Button>
+                            <Button
+                              variant="link"
+                              type="button"
+                              aria-label={`List ${v().name} in directory`}
+                              onClick={() => openListing(v())}
                             >
                               List in directory
                             </Button>
-                            <Show when={v.directoryVendorId}>
+                            <Show when={v().directoryVendorId}>
                               <Button
                                 variant="link"
                                 type="button"
-                                aria-label={`Enquire with ${v.name}`}
-                                onClick={() => setEnquireVendor(v)}
+                                aria-label={`Enquire with ${v().name}`}
+                                onClick={() => setEnquireVendor(v())}
                               >
                                 Enquire
                               </Button>
@@ -457,8 +462,9 @@ export default function VendorsView(props: VendorsViewProps) {
                             <Button
                               variant="bareDanger"
                               type="button"
-                              aria-label={`Delete ${v.name}`}
-                              onClick={() => deleteVendor(v)}
+                              aria-label={`Delete ${v().name}`}
+                              data-undo-key={vendorKey(v().id)}
+                              onClick={(e) => deleteVendor(v(), e)}
                             >
                               ✕
                             </Button>
@@ -466,13 +472,37 @@ export default function VendorsView(props: VendorsViewProps) {
                         </Show>
                       </div>
 
-                      <Show when={listingId() === v.id}>
-                        <div class="border-border/60 ml-2 flex flex-col gap-3 border-l pl-3">
+                      <Show when={v().notes}>
+                        <p class="text-text-muted text-ui-sm mt-2 max-w-prose wrap-anywhere whitespace-pre-line">
+                          {v().notes}
+                        </p>
+                      </Show>
+
+                      <Show when={props.canEdit}>
+                        <Reveal when={edits.of(v().id) !== undefined}>
+                          <Show when={edits.of(v().id)} keyed>
+                            {(edit) => (
+                              <div class="pt-2">
+                                <VendorEditor
+                                  edit={edit}
+                                  editKey={vendorKey(v().id)}
+                                  currency={props.currency}
+                                  onSave={(changes) => saveEdit(edit.opened.id, changes)}
+                                  onClose={() => edits.close(edit.opened.id)}
+                                />
+                              </div>
+                            )}
+                          </Show>
+                        </Reveal>
+                      </Show>
+
+                      <Show when={listingId() === v().id}>
+                        <div class="border-border/60 mt-2 ml-2 flex flex-col gap-3 border-l pl-3">
                           <Show
                             when={invite()}
                             fallback={
                               <form
-                                onSubmit={(e) => submitListing(e, v)}
+                                onSubmit={(e) => submitListing(e, v())}
                                 class="flex flex-wrap items-end gap-3"
                               >
                                 <Field label="Vendor email (for claim invite)" class="w-56">
@@ -513,7 +543,7 @@ export default function VendorsView(props: VendorsViewProps) {
                                 }
                               >
                                 <output class="text-text text-ui-sm block">
-                                  Listed! We emailed {v.name} a link to claim it at{" "}
+                                  Listed! We emailed {v().name} a link to claim it at{" "}
                                   {invite()?.email}.
                                 </output>
                               </Show>

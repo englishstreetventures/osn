@@ -298,6 +298,7 @@ describe("editing a vendor", () => {
     expect(saving).toHaveAttribute("aria-disabled", "true");
     fireEvent.click(saving);
     expect(field(/^phone/i)).toHaveAttribute("readonly");
+    await waitFor(() => expect(patches()).toHaveLength(1));
     answer(Response.json({ vendor: { ...FLORIST, phone: "0400 999 999" } }));
     await closed();
     expect(patches()).toHaveLength(1);

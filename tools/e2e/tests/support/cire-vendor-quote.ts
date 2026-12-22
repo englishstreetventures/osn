@@ -10,6 +10,7 @@ const FLOW = "cire-registry-money";
 const QUOTE_URL = `${ORIGINS.cireApi}/api/vendor/enquiries/${yen.enquiryId}/quote`;
 const VENDORS_URL = `${ORIGINS.cireApi}/api/organiser/weddings/${yen.weddingId}/vendors`;
 const BY_HAND = "Kyoto Lanterns";
+const UNDO_WINDOW_MS = 5_000;
 
 const storedQuotes = (): string =>
   queryOne<{ quotes: string }>(
@@ -20,11 +21,109 @@ const storedQuotes = (): string =>
     yen.enquiryId,
   )?.quotes ?? "none";
 
+const byHand = (): string =>
+  queryOne<{ held: string }>(
+    DB_FILES.cire,
+    `SELECT quoted_minor || ' ' || coalesce(phone, '-') || ' ' || coalesce(notes, '-') AS held
+       FROM vendors WHERE wedding_id = ? AND name = ?`,
+    yen.weddingId,
+    BY_HAND,
+  )?.held ?? "none";
+
+const vendorUrl = (id: string): string => `${VENDORS_URL}/${encodeURIComponent(id)}`;
+
+async function vendorEditSteps(flow: Flow, page: Page): Promise<void> {
+  const couple = await flow.newPage(page.context());
+  await couple.goto(`${ORIGINS.cireHost}/#/w/${yen.weddingId}/vendors`);
+  const row = (name: string) => couple.getByRole("listitem").filter({ hasText: name });
+  const form = couple.getByRole("form", { name: `Edit ${BY_HAND}`, exact: true });
+  const id =
+    queryOne<{ id: string }>(
+      DB_FILES.cire,
+      "SELECT id FROM vendors WHERE wedding_id = ? AND name = ?",
+      yen.weddingId,
+      BY_HAND,
+    )?.id ?? "none";
+  const save = async (): Promise<unknown> => {
+    const answered = couple.waitForResponse(
+      (r) => r.request().method() === "PATCH" && r.url() === vendorUrl(id),
+    );
+    await form.getByRole("button", { name: "Save", exact: true }).click();
+    const sent = (await answered).request().postDataJSON();
+    await expect(form).toHaveCount(0);
+    return sent;
+  };
+
+  const changed = await flow.step(
+    "My vendors: change a vendor's quote, phone and notes",
+    async () => {
+      await couple
+        .getByRole("button", { name: `Edit ${BY_HAND}`, exact: true })
+        .click({ timeout: 60_000 });
+      await expect(form.getByLabel(/^Quote/)).toHaveValue("30000");
+      await form.getByLabel(/^Quote/).fill("42000");
+      await form.getByLabel(/^Phone/).fill("075 000 0000");
+      await form.getByLabel(/^Notes/).fill("Sixty paper lanterns.");
+      await shoot(couple, FLOW, "host-vendor-edit.png");
+      const sent = await save();
+      await expect(row(BY_HAND).getByText(/^JPY\s42,000$/)).toBeVisible();
+      await expect(row(BY_HAND).getByText("Sixty paper lanterns.")).toBeVisible();
+      return JSON.stringify(sent);
+    },
+  );
+  flow.check(
+    "the edit sends the changed fields alone",
+    '{"phone":"075 000 0000","notes":"Sixty paper lanterns.","quotedMinor":42000}',
+    changed,
+  );
+  flow.check(
+    "the vendor holds them, its quote in yen",
+    "42000 075 000 0000 Sixty paper lanterns.",
+    byHand(),
+  );
+
+  const cleared = await flow.step("My vendors: clear the phone number", async () => {
+    await couple.getByRole("button", { name: `Edit ${BY_HAND}`, exact: true }).click();
+    await form.getByLabel(/^Phone/).fill("");
+    return JSON.stringify(await save());
+  });
+  flow.check("a cleared field is sent as null", '{"phone":null}', cleared);
+  flow.check("the phone number is gone", "42000 - Sixty paper lanterns.", byHand());
+
+  const remove = couple.getByRole("button", { name: `Delete ${listing.name}`, exact: true });
+  const undone = await flow.step("My vendors: delete a vendor and take it back", async () => {
+    await remove.click();
+    await expect(row(listing.name)).toHaveCount(0);
+    await expect(couple.getByText(new RegExp(`^Deleted “${listing.name}”.*enquiry`))).toBeVisible();
+    await shoot(couple, FLOW, "host-vendor-deleted.png");
+    await couple.getByRole("button", { name: `Undo deleting “${listing.name}”` }).click();
+    await expect(row(listing.name)).toHaveCount(1);
+    await couple.mouse.move(0, 0);
+    return storedQuotes();
+  });
+  flow.check("undo: the vendor and its enquiry never left cire-api", "quoted 50000 50000", undone);
+
+  const gone = await flow.step("My vendors: delete it and let the toast run out", async () => {
+    await remove.click();
+    await expect(row(listing.name)).toHaveCount(0);
+    const during = storedQuotes();
+    const answered = couple.waitForResponse((r) => r.request().method() === "DELETE");
+    await couple.clock.runFor(UNDO_WINDOW_MS + 1_000);
+    const status = (await answered).status();
+    await couple.close();
+    return { during, status };
+  });
+  flow.check("toast up: the vendor is still in cire-api", "quoted 50000 50000", gone.during);
+  flow.check("toast gone: cire-api answered the DELETE", 200, gone.status);
+  flow.check("toast gone: the vendor's enquiry went with it", "none", storedQuotes());
+}
+
 /**
  * A vendor quotes a wedding that keeps its money in yen, which has no smaller
  * unit, and the couple read the same figure; then they add a vendor of their
- * own with a quote, on a page that never opened the Budget. Signed in already,
- * as the vendor portal takes the host portal's session.
+ * own with a quote, on a page that never opened the Budget, change that
+ * vendor's details, and delete the one who quoted. Signed in already, as the
+ * vendor portal takes the host portal's session.
  */
 export async function vendorQuoteSteps(flow: Flow, page: Page): Promise<void> {
   const vendor = await flow.newPage(page.context());
@@ -87,4 +186,6 @@ export async function vendorQuoteSteps(flow: Flow, page: Page): Promise<void> {
       BY_HAND,
     )?.quoted ?? -1,
   );
+
+  await vendorEditSteps(flow, page);
 }

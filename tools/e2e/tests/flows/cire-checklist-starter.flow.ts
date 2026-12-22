@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import type { Page, Request } from "@playwright/test";
+import type { Locator, Page, Request } from "@playwright/test";
 
 import {
   ARTIFACT_DIR,
@@ -721,6 +721,54 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     deletesSent.filter((url) => url === taskUrl(takenBack.id)).length,
   );
   flow.check("undo: the task's row never left cire-api", 1, taskRows(takenBack.id));
+
+  const heldBy = (id: string): string =>
+    queryOne<{ held: string }>(
+      DB_FILES.cire,
+      "SELECT title || ', ' || due_at || ', ' || due_source AS held FROM tasks WHERE id = ?",
+      id,
+    )?.held ?? "none";
+  const seededDue = heldBy(takenBack.id).split(", ").at(-2) ?? "none";
+  const newTitle = "Draft the guest list with Sam";
+  const saveTask = async (title: string, change: (editor: Locator) => Promise<void>) => {
+    await page.getByRole("button", { name: `Edit ${title}` }).click();
+    const editor = page.getByRole("form", { name: `Edit ${title}`, exact: true });
+    await change(editor);
+    const answered = page.waitForResponse(
+      (res) => res.request().method() === "PATCH" && res.url() === taskUrl(takenBack.id),
+    );
+    await editor.getByRole("button", { name: "Save", exact: true }).click();
+    const sent = JSON.stringify((await answered).request().postDataJSON());
+    await expect(editor).toHaveCount(0);
+    return sent;
+  };
+  const retitled = await flow.step("change a starter task's title", () =>
+    saveTask(takenBack.title, async (editor) => {
+      await expect(editor.getByLabel(/^Due/)).toHaveValue(seededDue);
+      await editor.getByLabel("Task", { exact: true }).fill(newTitle);
+      await page.screenshot({
+        path: resolve(SCREENSHOT_DIR, "cire-checklist-starter", "task-edit.png"),
+        animations: "disabled",
+      });
+    }),
+  );
+  flow.check("edit: the new title is sent alone", JSON.stringify({ title: newTitle }), retitled);
+  flow.check(
+    "edit: the task still follows the wedding date",
+    `${newTitle}, ${seededDue}, template`,
+    heldBy(takenBack.id),
+  );
+  const redated = await flow.step("change its due date", async () => {
+    const sent = await saveTask(newTitle, (editor) => editor.getByLabel(/^Due/).fill("2098-09-01"));
+    await expect(rowOf(newTitle).getByText("· due 2098-09-01")).toBeVisible();
+    return sent;
+  });
+  flow.check("edit: the new date is sent alone", '{"dueAt":"2098-09-01"}', redated);
+  flow.check(
+    "edit: the date is now the couple's own",
+    `${newTitle}, 2098-09-01, manual`,
+    heldBy(takenBack.id),
+  );
 
   await page.screenshot({
     path: resolve(SCREENSHOT_DIR, "cire-checklist-starter", "rail-expanded.png"),

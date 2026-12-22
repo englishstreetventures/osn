@@ -26,6 +26,7 @@ import {
   type BrowseListing,
   type EventAvailability,
   freshDirectoryPage,
+  hasLeftWedding,
   markDirectoryListingAdded,
   refuseDirectoryPage,
   setFreshDirectoryPage,
@@ -214,6 +215,9 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
     flush();
     void fetchPage(0, false);
   };
+
+  const inWedding = (listing: BrowseListing) =>
+    listing.inWedding && !hasLeftWedding(props.weddingId, listing.id);
 
   const markInWedding = (id: string) => {
     addedHere.add(id);
@@ -408,7 +412,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
 
                   <Show when={props.canEdit}>
                     <Show
-                      when={!item.inWedding}
+                      when={!inWedding(item)}
                       fallback={
                         <Button
                           variant="bare"
@@ -595,7 +599,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
 
                     <Show when={props.canEdit}>
                       <Show
-                        when={!ml().inWedding}
+                        when={!inWedding(ml())}
                         fallback={
                           <Button
                             variant="bare"

@@ -18,8 +18,8 @@ last-reviewed: 2026-12-23
 
 Phase 1 planning module ([[cire-platform-plan]] §4.1). Organisers maintain a
 freeform per-wedding task list, file each task under a lead-time **bucket**
-(12 months out → day-of), optionally set a due date, check tasks off, and
-reorder tasks within a bucket. A couple can also seed the list from the
+(12 months out → day-of), optionally set a due date, change the title or the
+date later, check tasks off, and reorder tasks within a bucket. A couple can also seed the list from the
 **starter checklist**, whose due dates follow the wedding's month and events
 ([[#Starter checklist]]), and hand any task to as many people seated on the
 wedding as they like ([[#Assignees]]).
@@ -247,7 +247,7 @@ handle that was typed and not picked looks the same. The draft waits for the sea
 can be mentioned and every mention already there is saved as it was. Unsaved
 words outlive the popover, and a list that went blank under it, until Cancel or
 a save. Notes that are too long as stored, where a mention counts as its seat
-id, are refused before anything is sent. `lib/notes-write.ts` saves them as one
+id, are refused before anything is sent. `lib/task-patch.ts` saves them as one
 of the portal's own task writes.
 
 Tests: `cire/api/tests/lib/mentions.test.ts`,
@@ -586,7 +586,7 @@ two equal across a leap day.
 | Apply | The anchor moved by the item's offset; NULL without an anchor |
 | A settings save that carries `weddingMonth`, or a `weddingDate` alone | `reanchorTemplateDueDates` re-dates every open task with `due_source = 'template'` whose date is not the one its anchor gives, in the same batch as the month's write; one already right is not written, so a save that does not move the anchor writes no task row. A done task keeps its date, a date the couple set is never touched, and a refused save stores no month, so the anchor stays where it was. Clearing the month leaves the first event of any kind as the anchor, and with no event clears these due dates |
 | An event is added, changed or removed | The same statement, once, in one group with the last statement that writes `events` in `applyImport` (`cire/api/src/services/import.ts`), so the two commit in one batch and a change too long for one batch cannot store its last event without the new dates. The events editor, the spreadsheet import and a revert all write through it, and nothing else writes an event's day. A change to the guests alone writes no task |
-| The couple sends a `dueAt` | The task's `due_source` becomes `'manual'`, unless the date sent is the one already there (an edit form sends it back with every change) |
+| The couple sends a `dueAt` | The task's `due_source` becomes `'manual'`, unless the date sent is the one already there. The portal sends a date only when the couple changed it |
 | Reopening (`status: "open"` with no `dueAt`) | A seeded task done before the anchor moved catches up with it |
 
 Neither Settings nor a schedule change has a tier gate, so both re-date the
@@ -633,13 +633,21 @@ after a save that sent the wedding month, whether or not it moved, and `schedule
 (`schedule-changed.ts`) does after a schedule change; either makes the preview
 read again too.
 
-The portal has no due-date editor, so a couple cannot yet move a seeded task's
-date by hand there: englishstreetventures/osn#1590.
+A task's title is a button for an owner or editor, and opens a form under the
+row for the title and the due date (`TaskEditor.tsx`; the look is
+[`DESIGN.md`](../../cire/host/DESIGN.md) §7, Changing a row in place). It sends
+only what changed: a date sent with a new title would stop a seeded task
+following the wedding's month and events. Clearing the date sends `dueAt: null`. An empty
+title, or one past 200 characters, is refused before anything is sent, and so is
+a date half typed, which the browser reads as empty. The form does not move a
+task to another bucket.
 
 `tools/e2e/tests/flows/cire-checklist-starter.flow.ts` previews and applies the
 starter on a Gold wedding in June 2099 with no events, in the portal against the
 real cire-api, and checks the `tasks` rows it wrote: one per ticked item, seeded
 from the template, the first due on 2098-06-01, a year before the month's 1st.
+It changes one seeded task's title, which leaves its `due_source` at
+`'template'`, and then its date, which makes it `'manual'`.
 Later in the same flow it chooses November 2027 in Settings and reads the first
 task's new due date on the checklist; adds an event on 20 November in the events
 editor and finds the task due a year before it, with the rail's card and the
@@ -696,8 +704,8 @@ The tests are `cire/api/tests/routes/tasks.test.ts` ("task writes publish
 tasks-changed"), `organiser-settings.test.ts` ("a month move tells open
 checklists"), `organiser-changes.test.ts` ("a schedule change and the checklist
 tasks linked to its events"), `cire/host/tests/lib/tasks-store.test.ts` ("the portal's own
-writes", "a signal's re-read"), `cire/host/tests/components/ChecklistView.dom.test.tsx`
-and, for the undo window, `ChecklistView.undo.browser.test.tsx` beside it. No E2E flow
+writes", "a signal's re-read"), `cire/host/tests/components/ChecklistView.dom.test.tsx`,
+`ChecklistView.edit.dom.test.tsx` for the edit form, and, for the undo window, `ChecklistView.undo.browser.test.tsx` beside it. No E2E flow
 reaches the hub ([[realtime#Tests]]).
 
 ## Tasks store (organiser client)
@@ -750,7 +758,6 @@ additively:
 
 | Item | Notes |
 |---|---|
-| Due-date editor | Change a task's due date from the portal (englishstreetventures/osn#1590) |
 | Category taxonomy | Closed enum (e.g. venue / catering / flowers / admin); filter UI |
 | Vendor linkage | `tasks.vendor_id` → `vendors` (Phase 2); booking a vendor ticks matching tasks |
 | `skipped` status | Third status alongside `open`/`done` for tasks that don't apply |

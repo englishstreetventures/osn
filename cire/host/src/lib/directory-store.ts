@@ -1,3 +1,4 @@
+import { createSharedSignal } from "./shared-signal";
 import { CACHE_MAX_AGE_MS, createWeddingCache } from "./wedding-cache";
 
 /** What a couple is told of a vendor's day. */
@@ -61,8 +62,23 @@ export function freshDirectoryPage(weddingId: string): DirectoryPage | null {
 export const setFreshDirectoryPage = (weddingId: string, page: DirectoryPage) =>
   cache.setFresh(weddingId, page);
 
+const [left, setLeft] = createSharedSignal<ReadonlySet<string>>(new Set());
+const placeOf = (weddingId: string, listingId: string) => `${weddingId}:${listingId}`;
+
+/**
+ * Whether the wedding deleted this listing's vendor in this tab. A Browse page
+ * read before the delete still marks the listing as in the wedding. Reactive.
+ */
+export const hasLeftWedding = (weddingId: string, listingId: string): boolean =>
+  left().has(placeOf(weddingId, listingId));
+
 /** The wedding now has this listing's vendor. */
 export function markDirectoryListingAdded(weddingId: string, listingId: string): void {
+  setLeft((places) => {
+    const rest = new Set(places);
+    rest.delete(placeOf(weddingId, listingId));
+    return rest;
+  });
   const page = cache.peek(weddingId);
   if (!page) return;
   cache.setCached(weddingId, {
@@ -73,10 +89,19 @@ export function markDirectoryListingAdded(weddingId: string, listingId: string):
   });
 }
 
-/** A vendor left the wedding: a listing may no longer be in it. */
+/** What the page says of the wedding is out of date. */
 export const invalidateDirectoryPage = (weddingId: string) => cache.invalidate(weddingId);
+
+/** A vendor left the wedding, and with it its listing, when it has one. */
+export function markDirectoryListingLeft(weddingId: string, listingId: string | null): void {
+  if (listingId) setLeft((places) => new Set(places).add(placeOf(weddingId, listingId)));
+  invalidateDirectoryPage(weddingId);
+}
 /** A directory read was refused: the cached page is not drawn again. */
 export const refuseDirectoryPage = (weddingId: string) => cache.refuse(weddingId);
 export const dropDirectoryPage = (weddingId: string) => cache.drop(weddingId);
 /** Test-only. */
-export const __resetDirectoryCache = () => cache.reset();
+export const __resetDirectoryCache = () => {
+  setLeft(new Set<string>());
+  cache.reset();
+};

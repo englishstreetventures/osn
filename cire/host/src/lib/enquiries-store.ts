@@ -1,5 +1,6 @@
 import { type Accessor, type Setter } from "solid-js";
 
+import { withoutDeleted } from "./deleted-vendors";
 import { createSharedSignal } from "./shared-signal";
 import { isWeddingClosed } from "./wedding-scope";
 
@@ -78,8 +79,10 @@ export function enquiriesNextCursor(weddingId: string): Accessor<string | null> 
   return entryFor(weddingId).nextCursor;
 }
 
+/** The inbox, without the enquiry of a vendor that is being deleted. */
 export function enquiriesAccessor(weddingId: string): Accessor<EnquiryListItem[] | null> {
-  return entryFor(weddingId).enquiries;
+  const { enquiries } = entryFor(weddingId);
+  return () => withoutDeleted(enquiries(), (enquiry) => enquiry.vendorId);
 }
 
 /** Subscribes only when the entry already exists — a read from a cold cache

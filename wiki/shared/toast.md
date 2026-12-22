@@ -78,7 +78,7 @@ warning below).
 
 An undo toast is the other case: its life *is* the time in which its action
 means anything, so it keeps a dwell and no close button. The cire portal raises
-one for each one-click delete — a checklist task, a budget line, a gift
+one for each one-click delete — a checklist task, a budget line, a gift, a vendor
 (`cire/host/src/lib/undo-delete.ts`) — with `duration: 5000`,
 `class: "undo-toast"` and an **Undo** action whose `ariaLabel` names the row
 ("Undo deleting “Book the venue”"), since several can be up at once. The row

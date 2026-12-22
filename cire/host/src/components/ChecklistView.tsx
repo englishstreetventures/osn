@@ -1,5 +1,6 @@
 import Button from "@cire/ui/button";
 import Eyebrow from "@cire/ui/eyebrow";
+import Reveal from "@cire/ui/reveal";
 import { useAuth } from "@shared/rp-auth/solid";
 import {
   closestCenter,
@@ -34,6 +35,7 @@ import {
 import { useMembersChanged } from "../lib/members-changed";
 import { type Draft, hasMention } from "../lib/mentions";
 import { optionalLabel } from "../lib/optional-label";
+import { createRowEdit, createRowEdits } from "../lib/row-edits";
 import { useTasksChanged } from "../lib/tasks-changed";
 import {
   beginTaskWrite,
@@ -57,7 +59,9 @@ import ChecklistStarter from "./ChecklistStarter";
 import MentionText from "./MentionText";
 import NotesEditor from "./NotesEditor";
 import ReorderControls from "./ReorderControls";
+import { PencilGlyph } from "./RunGlyphs";
 import RunTimeEditor, { RunTimeChip } from "./RunTimeEditor";
+import TaskEditor, { type TaskEdit } from "./TaskEditor";
 import TaskHolders, { type Holder } from "./TaskHolders";
 const NO_TASKS: TaskRow[] = [];
 
@@ -65,6 +69,22 @@ const sameRows = <T,>(a: readonly T[], b: readonly T[]): boolean =>
   a.length === b.length && a.every((row, k) => row === b[k]);
 
 const taskKey = (taskId: string) => `task:${taskId}`;
+
+function TaskTitle(props: { task: TaskRow }) {
+  return (
+    <span
+      class={`text-ui-base min-w-0 wrap-break-word ${
+        props.task.status === "done" ? "text-text-muted line-through" : "text-text"
+      }`}
+    >
+      {props.task.title}
+      <Show when={props.task.dueAt}>
+        {" "}
+        <span class="text-text-muted text-ui-xs whitespace-nowrap">· due {props.task.dueAt}</span>
+      </Show>
+    </span>
+  );
+}
 
 interface ChecklistViewProps {
   weddingId: string;
@@ -150,6 +170,11 @@ export default function ChecklistView(props: ChecklistViewProps) {
     if (named) void ensureSeats();
   });
   const noteDrafts = new Map<string, Draft>();
+  const edits = createRowEdits<TaskEdit>();
+  const toggleEdit = (task: TaskRow) =>
+    edits.of(task.id)
+      ? edits.close(task.id)
+      : edits.open(task.id, createRowEdit(task, { title: task.title, due: task.dueAt ?? "" }));
 
   const openPeople = () => {
     if (!seatsReadThisVisit) invalidateHosts(props.weddingId);
@@ -339,6 +364,7 @@ export default function ChecklistView(props: ChecklistViewProps) {
               { method: "DELETE", keepalive },
             );
             if (!res.ok) throw new Error(`delete ${res.status}`);
+            edits.close(task.id);
             drop();
           } catch (err) {
             done();
@@ -515,8 +541,7 @@ export default function ChecklistView(props: ChecklistViewProps) {
                                       ref={sortable.ref}
                                       style={maybeTransformStyle(sortable.transform())}
                                       class={[
-                                        "border-border bg-surface/10 relative flex flex-wrap gap-x-3 gap-y-2 rounded-sm border px-3 py-2",
-                                        task().notes ? "items-start" : "items-center",
+                                        "border-border bg-surface/10 relative rounded-sm border px-3 py-2",
                                         {
                                           "border-gold/60 bg-surface/80 z-10 shadow-(--elev-2)":
                                             sortable.isActiveDraggable(),
@@ -532,101 +557,126 @@ export default function ChecklistView(props: ChecklistViewProps) {
                                         arrived(id);
                                       }}
                                     >
-                                      <Show when={props.canEdit}>
-                                        <ReorderControls sortable={sortable} item={item} />
-                                      </Show>
-                                      <Checkbox
-                                        box="native"
-                                        class={task().notes ? "mt-1" : undefined}
-                                        aria-label={task().title}
-                                        checked={task().status === "done"}
-                                        disabled={!props.canEdit}
-                                        onChange={() => props.canEdit && toggleDone(task())}
-                                      />
                                       <div
-                                        class={`flex flex-1 flex-col gap-1 ${
-                                          task().notes ? "min-w-48" : "min-w-32"
-                                        }`}
+                                        class={`flex flex-wrap gap-x-3 gap-y-2 ${task().notes ? "items-start" : "items-center"}`}
                                       >
-                                        <span
-                                          class={`text-ui-base wrap-break-word ${
-                                            task().status === "done"
-                                              ? "text-text-muted line-through"
-                                              : "text-text"
+                                        <Show when={props.canEdit}>
+                                          <ReorderControls sortable={sortable} item={item} />
+                                        </Show>
+                                        <Checkbox
+                                          box="native"
+                                          class={task().notes ? "mt-1" : undefined}
+                                          aria-label={task().title}
+                                          checked={task().status === "done"}
+                                          disabled={!props.canEdit}
+                                          onChange={() => props.canEdit && toggleDone(task())}
+                                        />
+                                        <div
+                                          class={`flex flex-1 flex-col gap-1 ${
+                                            task().notes ? "min-w-48" : "min-w-32"
                                           }`}
                                         >
-                                          {task().title}
-                                          <Show when={task().dueAt}>
-                                            <span class="text-text-muted text-ui-xs ml-2 whitespace-nowrap">
-                                              · due {task().dueAt}
-                                            </span>
-                                          </Show>
-                                        </span>
-                                        <Show when={task().notes}>
-                                          {(notes) => (
-                                            <MentionText
-                                              notes={notes()}
-                                              seatOf={(hostId) => seatById().get(hostId)}
-                                              viewerHostId={viewerHostId()}
-                                            />
-                                          )}
-                                        </Show>
-                                      </div>
-                                      <div class="ms-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-x-3 gap-y-2">
-                                        <Show
-                                          when={props.canEdit}
-                                          fallback={<RunTimeChip task={task()} />}
-                                        >
-                                          <div class="flex items-center gap-1.5">
-                                            <NotesEditor
-                                              weddingId={props.weddingId}
-                                              task={task()}
-                                              seats={seats()}
-                                              seatsFailed={seatsFailed()}
-                                              seatOf={(hostId) => seatById().get(hostId)}
-                                              viewerHostId={viewerHostId()}
-                                              drafts={noteDrafts}
-                                              onOpen={openPeople}
-                                            />
-                                            <RunTimeEditor
-                                              weddingId={props.weddingId}
-                                              task={task()}
-                                              events={events()}
-                                              eventsFailed={eventsFailed()}
-                                              onOpen={openEvents}
-                                            />
-                                          </div>
-                                        </Show>
-                                        <div class="flex items-center gap-3">
-                                          <TaskHolders
-                                            title={task().title}
-                                            open={task().status === "open"}
-                                            holders={holders()}
-                                            canAssign={props.canEdit === true}
-                                            seats={seats()}
-                                            seatsFailed={seatsFailed()}
-                                            viewerHostId={viewerHostId()}
-                                            holds={(hostId) => holding().includes(hostId)}
-                                            busy={holderWrites.busy(id)}
-                                            onOpen={openPeople}
-                                            onToggle={(hostId) => {
-                                              haptic("commit");
-                                              holderWrites.toggle(id, hostId);
-                                            }}
-                                          />
-                                          <Show when={props.canEdit}>
+                                          <Show
+                                            when={props.canEdit}
+                                            fallback={<TaskTitle task={task()} />}
+                                          >
                                             <Button
-                                              variant="bareDanger"
-                                              type="button"
-                                              aria-label="Delete task"
-                                              data-undo-key={taskKey(id)}
-                                              onClick={(e) => deleteTask(task(), e)}
+                                              variant="bare"
+                                              size="lg"
+                                              class="group/title min-h-6 max-w-full justify-start self-start text-start whitespace-normal"
+                                              aria-expanded={edits.of(id) ? "true" : "false"}
+                                              data-edit-key={taskKey(id)}
+                                              onClick={() => toggleEdit(task())}
                                             >
-                                              ✕
+                                              <span class="min-w-0">
+                                                <span class="sr-only">Edit </span>
+                                                <TaskTitle task={task()} />{" "}
+                                                <PencilGlyph class="group-hover/title:text-gold-ink inline-block size-3" />
+                                              </span>
                                             </Button>
                                           </Show>
+                                          <Show when={task().notes}>
+                                            {(notes) => (
+                                              <MentionText
+                                                notes={notes()}
+                                                seatOf={(hostId) => seatById().get(hostId)}
+                                                viewerHostId={viewerHostId()}
+                                              />
+                                            )}
+                                          </Show>
+                                        </div>
+                                        <div class="ms-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-x-3 gap-y-2">
+                                          <Show
+                                            when={props.canEdit}
+                                            fallback={<RunTimeChip task={task()} />}
+                                          >
+                                            <div class="flex items-center gap-1.5">
+                                              <NotesEditor
+                                                weddingId={props.weddingId}
+                                                task={task()}
+                                                seats={seats()}
+                                                seatsFailed={seatsFailed()}
+                                                seatOf={(hostId) => seatById().get(hostId)}
+                                                viewerHostId={viewerHostId()}
+                                                drafts={noteDrafts}
+                                                onOpen={openPeople}
+                                              />
+                                              <RunTimeEditor
+                                                weddingId={props.weddingId}
+                                                task={task()}
+                                                events={events()}
+                                                eventsFailed={eventsFailed()}
+                                                onOpen={openEvents}
+                                              />
+                                            </div>
+                                          </Show>
+                                          <div class="flex items-center gap-3">
+                                            <TaskHolders
+                                              title={task().title}
+                                              open={task().status === "open"}
+                                              holders={holders()}
+                                              canAssign={props.canEdit === true}
+                                              seats={seats()}
+                                              seatsFailed={seatsFailed()}
+                                              viewerHostId={viewerHostId()}
+                                              holds={(hostId) => holding().includes(hostId)}
+                                              busy={holderWrites.busy(id)}
+                                              onOpen={openPeople}
+                                              onToggle={(hostId) => {
+                                                haptic("commit");
+                                                holderWrites.toggle(id, hostId);
+                                              }}
+                                            />
+                                            <Show when={props.canEdit}>
+                                              <Button
+                                                variant="bareDanger"
+                                                type="button"
+                                                aria-label="Delete task"
+                                                data-undo-key={taskKey(id)}
+                                                onClick={(e) => deleteTask(task(), e)}
+                                              >
+                                                ✕
+                                              </Button>
+                                            </Show>
+                                          </div>
                                         </div>
                                       </div>
+                                      <Show when={props.canEdit}>
+                                        <Reveal when={edits.of(id) !== undefined}>
+                                          <Show when={edits.of(id)} keyed>
+                                            {(edit) => (
+                                              <div class="pt-2">
+                                                <TaskEditor
+                                                  weddingId={props.weddingId}
+                                                  edit={edit}
+                                                  editKey={taskKey(id)}
+                                                  onClose={() => edits.close(id)}
+                                                />
+                                              </div>
+                                            )}
+                                          </Show>
+                                        </Reveal>
+                                      </Show>
                                     </li>
                                   );
                                 }}

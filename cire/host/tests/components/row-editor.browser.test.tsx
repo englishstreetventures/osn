@@ -91,6 +91,20 @@ const openForm = async () => {
   await userEvent.click(screen.getAllByRole("button", { name: /^Edit / })[0]!);
   return screen.findByRole("form", { name: /^Edit / });
 };
+const toMonth = async (due: HTMLInputElement) => {
+  const probe = Object.assign(document.createElement("input"), {
+    type: "date",
+    value: "2098-06-20",
+  });
+  document.body.append(probe);
+  probe.focus();
+  await userEvent.keyboard("{ArrowUp}");
+  const monthFirst = probe.value === "2098-07-20";
+  probe.remove();
+  due.blur();
+  due.focus();
+  if (!monthFirst) await userEvent.keyboard("{ArrowRight}");
+};
 const sideways = () => document.documentElement.scrollWidth - document.documentElement.clientWidth;
 const pastTheRow = (form: HTMLElement) => {
   const row = form.closest("li")!;
@@ -107,7 +121,7 @@ describe("a task's due date, half typed", () => {
     const form = await openForm();
     const due = within(form).getByLabelText<HTMLInputElement>(/^due/i);
 
-    due.focus();
+    await toMonth(due);
     await userEvent.keyboard("{Backspace}");
     expect(due.value).toBe("");
     const refused = new Promise((done) => due.addEventListener("invalid", done, { once: true }));
@@ -116,7 +130,7 @@ describe("a task's due date, half typed", () => {
     expect(patches()).toEqual([]);
     expect(form.isConnected).toBe(true);
 
-    due.focus();
+    await toMonth(due);
     await userEvent.keyboard("03");
     expect(due.value).toBe("2098-03-20");
     await userEvent.click(within(form).getByRole("button", { name: "Save" }));
@@ -128,7 +142,7 @@ describe("a row being edited", () => {
   for (const width of [320, 390, 768, 1024, 1280]) {
     for (const theme of ["light", "dark"] as const) {
       it(`keeps a vendor's form inside its row at ${width}px, ${theme}`, async () => {
-        await page.viewport(width, 1100);
+        await page.viewport(width, 1500);
         document.documentElement.dataset.theme = theme;
         mountVendors([
           VENDOR,
@@ -142,7 +156,7 @@ describe("a row being edited", () => {
       });
 
       it(`keeps a task's form inside its row at ${width}px, ${theme}`, async () => {
-        await page.viewport(width, 1100);
+        await page.viewport(width, 1500);
         document.documentElement.dataset.theme = theme;
         mountTasks([
           TASK,

@@ -32,7 +32,7 @@ import {
 } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
-import { FIELD_BAR_CLASS } from "../lib/form-field";
+import { FIELD_BAR_CLASS, ROW_FORM_CLASS } from "../lib/form-field";
 import { createLinkPreviews, isHttpsUrl } from "../lib/link-preview";
 import {
   belowSmallestUnitError,
@@ -1131,7 +1131,7 @@ export default function RegistryView(props: RegistryViewProps) {
                               <Show when={editingId() === item.id}>
                                 <form
                                   onSubmit={(e) => saveEdit(e, item)}
-                                  class="border-border/60 ml-2 flex flex-wrap items-start gap-3 border-l pl-3"
+                                  class={`${ROW_FORM_CLASS} items-start`}
                                 >
                                   <GiftNameField
                                     label={

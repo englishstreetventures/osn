@@ -93,7 +93,7 @@ const press = (name: string) =>
   fireEvent.click(screen.getByRole("button", { name: `Delete ${name}` }), { detail: 1 });
 const undo = () =>
   toasts()
-    .find((t) => t.message.startsWith("Deleted"))!
+    .find((t) => String(t.message).startsWith("Deleted"))!
     .action!.onClick();
 const settled = () => new Promise((done) => setTimeout(done, 20));
 

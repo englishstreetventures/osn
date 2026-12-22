@@ -1,6 +1,7 @@
 import { type Accessor, type Setter } from "solid-js";
 
 import type { AuthFetch } from "./api";
+import { __resetDeletedVendors, withoutDeleted } from "./deleted-vendors";
 import { createSharedSignal } from "./shared-signal";
 import { readWeddingJson } from "./wedding-read";
 import { isWeddingClosed } from "./wedding-scope";
@@ -41,8 +42,12 @@ function entryFor(weddingId: string): CacheEntry {
   return entry;
 }
 
+const idOf = (vendor: VendorRow) => vendor.id;
+
+/** The wedding's vendors, without one that is being deleted. */
 export function vendorsAccessor(weddingId: string): Accessor<VendorRow[] | null> {
-  return entryFor(weddingId).vendors;
+  const { vendors } = entryFor(weddingId);
+  return () => withoutDeleted(vendors(), idOf);
 }
 
 /** Subscribes only when the entry already exists — a read from a cold cache
@@ -79,9 +84,9 @@ export function upsertCachedVendor(weddingId: string, row: VendorRow): void {
   );
 }
 
-/** Subscribes only when the entry already exists — a read from a cold cache
- *  registers no dependency. Never use it for a value a view must track; use
- *  the accessor for that. */
+/** The rows as cached, one being deleted included. Subscribes only when the
+ *  entry already exists — a read from a cold cache registers no dependency.
+ *  Never use it for a value a view must track; use the accessor for that. */
 export function peekCachedVendors(weddingId: string): VendorRow[] | null {
   return cache.get(weddingId)?.vendors() ?? null;
 }
@@ -102,9 +107,7 @@ const stale = new Set<string>();
  *  cache — the entry is per-wedding and bounded by the same key space
  *  `cache`, `generation` and `stale` already occupy. */
 export function vendorCount(weddingId: string): number | null {
-  const rows = entryFor(weddingId).vendors();
-  if (rows == null) return null;
-  return rows.length;
+  return withoutDeleted(entryFor(weddingId).vendors(), idOf)?.length ?? null;
 }
 
 const inflight = new Map<string, Promise<boolean>>();
@@ -176,4 +179,5 @@ export function __resetVendorsCache(): void {
   inflight.clear();
   generation.clear();
   stale.clear();
+  __resetDeletedVendors();
 }
