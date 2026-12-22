@@ -4,6 +4,7 @@ import ico from "../../public/favicon.ico?inline";
 import drawing from "../../public/favicon.svg?raw";
 
 const SIZES = [16, 32, 48] as const;
+const GOLD = "rgb(200, 168, 107)";
 
 async function pixels(url: string, size: number): Promise<Uint8ClampedArray> {
   const image = new Image(size, size);
@@ -29,6 +30,18 @@ async function icoImages(): Promise<Map<number, string>> {
   }
   return images;
 }
+
+describe("public/favicon.svg", () => {
+  it("paints every shape of the mark in the icon's gold", () => {
+    const host = document.createElement("div");
+    host.innerHTML = drawing;
+    document.body.append(host);
+    const shapes = [...host.querySelectorAll("svg svg path")];
+    expect(shapes.length).toBeGreaterThan(0);
+    expect([...new Set(shapes.map((shape) => getComputedStyle(shape).fill))]).toEqual([GOLD]);
+    host.remove();
+  });
+});
 
 describe("public/favicon.ico", () => {
   it("holds favicon.svg drawn at 16, 32 and 48px", async () => {

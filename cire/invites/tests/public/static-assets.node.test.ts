@@ -131,6 +131,7 @@ function oklchBgHex(css: string): string {
 }
 
 const drawingIn = (svg: string) => /<svg\b[^>]*>(.*)<\/svg>/s.exec(svg)?.[1]?.trim() ?? "";
+const cropOf = (svg: string) => /<svg\b[^>]*\sviewBox="([^"]+)"/.exec(svg)?.[1];
 
 describe("public/favicon.svg", () => {
   it("fills the guest site's page background, --color-bg", () => {
@@ -143,6 +144,12 @@ describe("public/favicon.svg", () => {
     const mark = drawingIn(smallMonogram);
     expect(mark).toContain("<path");
     expect(readFileSync(join(publicDir, "favicon.svg"), "utf8")).toContain(mark);
+  });
+
+  it("crops it as that file does", () => {
+    const placed = readFileSync(join(publicDir, "favicon.svg"), "utf8").split("<rect")[1]!;
+    expect(cropOf(smallMonogram)).toMatch(/^0 0 /);
+    expect(cropOf(placed)).toBe(cropOf(smallMonogram));
   });
 });
 

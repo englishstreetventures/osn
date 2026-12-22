@@ -35,6 +35,7 @@ function oklchBgHex(css: string): string {
 }
 
 const drawingIn = (svg: string) => /<svg\b[^>]*>(.*)<\/svg>/s.exec(svg)?.[1]?.trim() ?? "";
+const cropOf = (svg: string) => /<svg\b[^>]*\sviewBox="([^"]+)"/.exec(svg)?.[1];
 
 describe("the page background colour, --color-bg", () => {
   const ground = oklchBgHex(read("src/styles/global.css"));
@@ -57,5 +58,11 @@ describe("public/favicon.svg", () => {
     const mark = drawingIn(smallMonogram);
     expect(mark).toContain("<path");
     expect(read("public/favicon.svg")).toContain(mark);
+  });
+
+  it("crops it as that file does", () => {
+    const placed = read("public/favicon.svg").split("<rect")[1]!;
+    expect(cropOf(smallMonogram)).toMatch(/^0 0 /);
+    expect(cropOf(placed)).toBe(cropOf(smallMonogram));
   });
 });
