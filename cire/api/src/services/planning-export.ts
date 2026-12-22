@@ -49,6 +49,7 @@ const BUDGET_HEADER = [
   "Kind",
   "Category",
   "Item",
+  "Vendor",
   "Estimate",
   "Quoted",
   "Actual",
@@ -165,6 +166,7 @@ export const planningExportService = {
       const rows: string[][] = [];
       for (const item of snapshot.items) {
         const category = categoryLabel.get(item.category) ?? item.category;
+        const vendor = snapshot.vendorNames.get(item.id) ?? "";
         const guests =
           item.headcount === null
             ? ""
@@ -173,6 +175,7 @@ export const planningExportService = {
           "Budget line",
           category,
           item.name,
+          vendor,
           money(lineEstimate(item, rsvpsClosed)),
           money(item.quotedMinor),
           money(item.actualMinor),
@@ -190,6 +193,7 @@ export const planningExportService = {
             "Payment",
             category,
             item.name,
+            vendor,
             "",
             "",
             "",

@@ -13,6 +13,7 @@ import { runCire } from "../observability";
 import {
   CreateBudgetItemBody,
   CreatePaymentBody,
+  LinkVendorBody,
   ReorderBudgetItemsBody,
   SetBudgetTotalBody,
   UpdateBudgetItemBody,
@@ -45,6 +46,18 @@ const paymentNotFound = (set: { status?: number | string }) =>
   Effect.sync(() => {
     set.status = 404;
     return { error: "payment_not_found" };
+  });
+
+const vendorNotFound = (set: { status?: number | string }) =>
+  Effect.sync(() => {
+    set.status = 404;
+    return { error: "vendor_not_found" };
+  });
+
+const anotherVendor = (set: { status?: number | string }) =>
+  Effect.sync(() => {
+    set.status = 409;
+    return { error: "line_has_another_vendor" };
   });
 
 const weddingNotFound = (set: { status?: number | string }) =>
@@ -106,10 +119,13 @@ export const createBudgetReadRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =
  *   POST   /budget/items/:itemId/payments                  (weddingEditor)
  *   PATCH  /budget/items/:itemId/payments/:paymentId       (weddingEditor)
  *   DELETE /budget/items/:itemId/payments/:paymentId       (weddingEditor)
+ *   PUT    /budget/items/:itemId/vendor                    (weddingEditor, Crimson)
  *   PUT    /budget/total                                   (weddingOwner)
  *
  * Gold only, like the read: a wedding below it gets 402 `payment_required`
- * after the role gate's 403.
+ * after the role gate's 403. Linking a line to a vendor needs Crimson, as the
+ * vendors do; on Gold the line keeps the link it has, and everything else about
+ * it still reads and edits.
  *
  * A per-head line naming an event outside the wedding is a 400 `unknown_event`.
  * A viewer gets 403 `read_only_role` on the editor writes; an editor gets 403 on
@@ -265,6 +281,37 @@ export const createBudgetWriteRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) 
               ),
           );
         }),
+    )
+    .group("/weddings/:weddingId", (group) =>
+      group
+        .use(weddingEditor(db))
+        .use(weddingTier(db, "crimson"))
+        .put(
+          "/budget/items/:itemId/vendor",
+          manualParse,
+          async ({ weddingId, params, request, set }) => {
+            if (!weddingId) return internalSync(set);
+            const raw: unknown = await request.json().catch(() => null);
+            return runCire(
+              Effect.gen(function* () {
+                const body = yield* Schema.decodeUnknownEffect(LinkVendorBody)(raw);
+                const item = yield* budgetService.linkVendor({
+                  weddingId,
+                  itemId: params.itemId,
+                  ...body,
+                });
+                return { item };
+              }).pipe(
+                Effect.provideService(DbService, db),
+                Effect.catchTag("SchemaError", () => badRequest(set)),
+                Effect.catchTag("BudgetItemNotInWedding", () => itemNotFound(set)),
+                Effect.catchTag("VendorNotInWedding", () => vendorNotFound(set)),
+                Effect.catchTag("LineHasAnotherVendor", () => anotherVendor(set)),
+                Effect.catchDefect(() => internal(set)),
+              ),
+            );
+          },
+        ),
     )
     .group("/weddings/:weddingId", (group) =>
       group

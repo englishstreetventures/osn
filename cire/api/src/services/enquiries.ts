@@ -15,11 +15,10 @@ import {
   type EnquiryPageRequest,
 } from "../lib/enquiry-page";
 import { formatMinor } from "../lib/money";
-import type { ServiceCategory } from "../lib/service-categories";
 import { metricEnquiryDisclosureRefused, metricEnquiryRouting } from "../metrics";
 import type { EnquiryDetailsBody } from "../schemas/enquiry-details";
 import { askVendorPro, type BillingClient } from "./billing";
-import { budgetService } from "./budget";
+import { budgetService, type VendorLine } from "./budget";
 import type { DirectoryVendorRow, ListingReach } from "./directory";
 import {
   type AreaNamesPlace,
@@ -34,7 +33,7 @@ import {
   type WrittenDetailColumns,
 } from "./enquiry-details";
 import type { OsnOrganiserEmailLookup } from "./osn-bridge";
-import { vendorsService } from "./vendors";
+import { type VendorNotInWedding, vendorsService } from "./vendors";
 import { type ZapChatClient, ZapChatRejected } from "./zap-bridge";
 
 class EnquiryNotFound extends Data.TaggedError("EnquiryNotFound") {}
@@ -397,8 +396,6 @@ export interface QuoteEnquiryInput {
 
 interface AddToBudgetInput {
   enquiry: EnquiryRow;
-  vendorName: string;
-  category: ServiceCategory;
 }
 
 const newestFirst = [desc(vendorEnquiries.lastMessageAt), desc(vendorEnquiries.id)] as const;
@@ -1291,24 +1288,16 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
       }).pipe(Effect.withSpan("cire.enquiries.quote"));
     },
 
-    addToBudget(
-      input: AddToBudgetInput,
-    ): Effect.Effect<{ budgetItemId: string }, EnquiryError, DbService> {
-      return Effect.gen(function* () {
-        const { enquiry } = input;
-        const item = yield* budgetService
-          .createItem({
-            weddingId: enquiry.weddingId,
-            category: input.category,
-            name: input.vendorName,
-            estimateMinor: null,
-            quotedMinor: enquiry.quotedMinor,
-            actualMinor: null,
-            notes: null,
-          })
-          .pipe(Effect.catchTag("EventNotInWedding", (error) => Effect.die(error)));
-        return { budgetItemId: item.id };
-      }).pipe(Effect.withSpan("cire.enquiries.addToBudget"));
+    addToBudget({
+      enquiry,
+    }: AddToBudgetInput): Effect.Effect<VendorLine, VendorNotInWedding, DbService> {
+      return budgetService
+        .addVendorLine({
+          weddingId: enquiry.weddingId,
+          vendorId: enquiry.vendorId,
+          quotedMinor: enquiry.quotedMinor,
+        })
+        .pipe(Effect.withSpan("cire.enquiries.addToBudget"));
     },
   };
 }
