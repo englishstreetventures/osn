@@ -510,6 +510,27 @@ export const directoryVendorCategories = sqliteTable(
   (t) => [primaryKey({ columns: [t.directoryVendorId, t.category] })],
 );
 
+/** What a vendor says of one day on its calendar; a day with no row is unknown. */
+export const VENDOR_AVAILABILITY_STATUSES = [
+  "available",
+  "tentative",
+  "booked",
+  "blocked",
+] as const;
+export type VendorAvailabilityStatus = (typeof VENDOR_AVAILABILITY_STATUSES)[number];
+
+export const vendorAvailability = sqliteTable(
+  "vendor_availability",
+  {
+    directoryVendorId: text("directory_vendor_id")
+      .notNull()
+      .references(() => directoryVendors.id, { onDelete: "cascade" }),
+    date: text("date").notNull(),
+    status: text("status", { enum: VENDOR_AVAILABILITY_STATUSES }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.directoryVendorId, t.date] })],
+);
+
 /** Vendor CRM pipeline stages, in display order. */
 export const VENDOR_STATUSES = [
   "researching",

@@ -488,6 +488,12 @@ CREATE TABLE IF NOT EXISTS directory_vendor_categories (
   category TEXT NOT NULL,
   PRIMARY KEY (directory_vendor_id, category)
 );
+CREATE TABLE IF NOT EXISTS vendor_availability (
+  directory_vendor_id TEXT NOT NULL REFERENCES directory_vendors(id) ON DELETE CASCADE,
+  date TEXT NOT NULL,
+  status TEXT NOT NULL,
+  PRIMARY KEY (directory_vendor_id, date)
+);
 CREATE TABLE IF NOT EXISTS vendors (
   id TEXT PRIMARY KEY,
   wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,
