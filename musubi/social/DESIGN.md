@@ -1634,7 +1634,7 @@ apart by its underline or by standing alone at 500.
   window screen and `/confirm/:requestId`, and the flow's "Sign in again".
   `PageErrorBoundary` can draw it because `@shared/ui/ui/notice` is already
   in the entry chunk, which names nothing from `@osn/auth-ui`
-  (`tests/webauthn-chunks.test.ts`). `link` would paint it the accent ink,
+  (`tests/webauthn-chunks.node.test.ts`). `link` would paint it the accent ink,
   and a call site may not recolour a `Button` (`shadcn/no-restyle`).
 
 ## Busy buttons

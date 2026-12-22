@@ -121,7 +121,7 @@ no recovery codes.
 > `/authorize` — which renders the bare layout and never reaches this code —
 > pays nothing. Putting the stack in an eagerly-evaluated prop, a `fallback`
 > among them, would fetch it for everyone and show nothing for it.
-> `musubi/social/tests/webauthn-chunks.test.ts` pins the gate's static imports
+> `musubi/social/tests/webauthn-chunks.node.test.ts` pins the gate's static imports
 > to an allowlist for that reason.
 
 The prompt's dismissal is a `localStorage` key per profile id,
