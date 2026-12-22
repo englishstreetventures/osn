@@ -83,7 +83,7 @@ packages:
   - "@tools/oxlint-house"
   - "@tools/pr-metrics"
   - "@tools/stryker"
-last-reviewed: 2026-12-17
+last-reviewed: 2026-12-23
 ---
 
 # Monorepo Structure
@@ -139,7 +139,7 @@ cire/
   waves/               # @cire/waves — the two waves that open the invite builder's narrow preview: Gilded (ours) and Distortion (a Solid wrapper round Distortion Waves' core, vendored in `vendor/`, MIT)
   invite-designs/      # @cire/invite-designs — the invite design catalog: ids, names, free or premium (premium opens with Crimson)
   envelope/            # @cire/envelope — the envelope opening: its catalog (`.`, no DOM, read by cire-api; every envelope premium), the head boot script (`./boot`) and the Three.js scene and wax seal (`./scene`)
-  dietary/             # @cire/dietary — the dietary-requirement vocabulary shared by cire-api and @cire/ui; no dependencies
+  dietary/             # @cire/dietary — the dietary-requirement vocabulary (`.`) and what a couple can send with a vendor enquiry (`./enquiry-details`), shared by cire-api, cire's sites and @cire/ui; no dependencies
   guest-email/         # @cire/guest-email — the one rule for a guest's email address and its consent wordings, shared by cire-api, the portal and the invite; no dependencies
   build-tools/         # @cire/build-tools — build code for the Astro apps: the integration that points each build's `_headers` CSP at its own cire-api, and the Chrome origin-trial tokens the apps serve
   landing/             # @cire/landing — Astro + Solid marketing site for the apex (port 4323; prod cireweddings.com)
