@@ -309,6 +309,23 @@ describe("PUT /api/organiser/weddings/:weddingId/settings", () => {
       expect(getWedding(db).rsvpDeadline).toBe(today);
     });
 
+    it("400s a new zone alone when the day there is already over", async () => {
+      const { app, db } = buildApp();
+      const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Pacific/Pago_Pago" }).format(
+        new Date(),
+      );
+      db.update(weddings)
+        .set({ rsvpDeadline: today, rsvpDeadlineTimezone: "Pacific/Pago_Pago" })
+        .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
+        .run();
+      const res = await req(app, "PUT", SETTINGS_PATH, OWNER, {
+        rsvpDeadlineTimezone: "Pacific/Kiritimati",
+      });
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { error: string }).error).toBe("rsvp_deadline_in_past");
+      expect(getWedding(db).rsvpDeadlineTimezone).toBe("Pacific/Pago_Pago");
+    });
+
     it("leaves an already-past deadline alone when the patch doesn't name it", async () => {
       const { app, db } = buildApp();
       db.update(weddings)
