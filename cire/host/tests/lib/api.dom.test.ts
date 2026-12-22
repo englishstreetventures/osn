@@ -1,7 +1,6 @@
 import { AuthExpiredError } from "@shared/rp-auth";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { keepAnswers, keepCode, keptAnswers, keptCode } from "../../src/lib/account-removal";
 import {
   allAuthFirst,
   apiUrl,
@@ -10,6 +9,7 @@ import {
   signOutToLogin,
   weddingPath,
 } from "../../src/lib/api";
+import { keepAnswers, keepCode, keptAnswers, keptCode } from "../../src/lib/removal-storage";
 
 describe("isAuthExpired", () => {
   it("accepts the real error", () => {

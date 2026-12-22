@@ -233,12 +233,3 @@ export async function removeCireData(
   }
   throw new RemovalError(failureOf(res.status, await errorOf(res)));
 }
-
-export {
-  forgetRemoval,
-  keepAnswers,
-  keepCode,
-  keptAnswers,
-  keptCode,
-  type KeptAnswers,
-} from "./removal-storage";

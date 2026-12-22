@@ -22,14 +22,9 @@ import {
 
 import {
   beginRemovalConfirmation,
-  forgetRemoval,
   type GuestPlan,
-  keepAnswers,
-  keptAnswers,
-  keptCode,
   loadGuestPlan,
   loadRemovalPlan,
-  type KeptAnswers,
   type RemovalAction,
   RemovalError,
   type RemovalFailure,
@@ -42,6 +37,13 @@ import {
 import { isAuthExpired, navigateTo, redirectToLogin } from "../lib/api";
 import { serializeRoute } from "../lib/dashboard-route";
 import { followInApp, type InAppLink } from "../lib/link-click";
+import {
+  forgetRemoval,
+  keepAnswers,
+  keptAnswers,
+  keptCode,
+  type KeptAnswers,
+} from "../lib/removal-storage";
 import { haptic } from "../lib/touch-feedback";
 
 type Phase =
@@ -162,7 +164,7 @@ export interface RemoveCireDataProps {
  * Musubi to confirm it is them, and on their return, with the code Musubi
  * sent, lists every profile of their account and removes. The person's
  * answers and the code wait in `sessionStorage` while they are away
- * (`lib/account-removal.ts`), so the trip to Musubi, a reload, or a visit to a
+ * (`lib/removal-storage.ts`), so the trip to Musubi, a reload, or a visit to a
  * wedding's settings to add an owner loses nothing.
  *
  * One state at a time (`Phase`), and one line about the whole screen under

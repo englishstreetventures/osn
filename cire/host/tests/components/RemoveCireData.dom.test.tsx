@@ -26,7 +26,7 @@ import {
   keepCode,
   keptAnswers,
   keptCode,
-} from "../../src/lib/account-removal";
+} from "../../src/lib/removal-storage";
 
 const sole = (weddingId: string, name: string): RemovalWedding => ({
   weddingId,

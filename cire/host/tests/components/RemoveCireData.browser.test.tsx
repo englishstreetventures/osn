@@ -21,7 +21,7 @@ import RemovalDone from "../../src/components/RemovalDone";
 import RemoveCireData from "../../src/components/RemoveCireData";
 import TopBar from "../../src/components/TopBar";
 import type { RemovalAction, RemovalPlan, RemovalWedding } from "../../src/lib/account-removal";
-import { forgetRemoval, keepAnswers } from "../../src/lib/account-removal";
+import { forgetRemoval, keepAnswers } from "../../src/lib/removal-storage";
 
 const SHOTS = "__screenshots__/RemoveCireData.browser.test.tsx";
 const VIEWPORTS = [

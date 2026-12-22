@@ -27,7 +27,7 @@ vi.mock("../../src/lib/api", async (importOriginal) => ({
 }));
 
 import OrganiserApp from "../../src/components/OrganiserApp";
-import { forgetRemoval, keptCode } from "../../src/lib/account-removal";
+import { forgetRemoval, keptCode } from "../../src/lib/removal-storage";
 
 beforeEach(() => {
   redirected.length = 0;

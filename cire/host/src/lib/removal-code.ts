@@ -1,5 +1,5 @@
-import { keepCode } from "./account-removal";
 import { parseRoute, serializeRoute } from "./dashboard-route";
+import { keepCode } from "./removal-storage";
 
 /** Keeps the code the address carries and rewrites the address without it; the code, or undefined. */
 export function takeRemovalCode(): string | undefined {
