@@ -19,6 +19,7 @@ CREATE TABLE `calls` (
 	`created_at` integer NOT NULL,
 	CONSTRAINT `calls_pk` PRIMARY KEY(`product`, `call_id`),
 	CONSTRAINT "calls_paid_by_check" CHECK("paid_by" IN ('included', 'own', 'shared')),
+	CONSTRAINT "calls_free_check" CHECK("free" IN (0, 1)),
 	CONSTRAINT "calls_outcome_check" CHECK("outcome" IN ('open', 'ok', 'declined', 'unavailable', 'expired'))
 );
 --> statement-breakpoint
@@ -57,6 +58,7 @@ CREATE TABLE `funds` (
 	`created_at` integer NOT NULL,
 	CONSTRAINT `fk_funds_wallet_id_wallets_id_fk` FOREIGN KEY (`wallet_id`) REFERENCES `wallets`(`id`) ON DELETE CASCADE,
 	CONSTRAINT "funds_kind_check" CHECK("kind" IN ('plan', 'credits', 'included')),
+	CONSTRAINT "funds_free_check" CHECK("free" IN (0, 1)),
 	CONSTRAINT "funds_holder_check" CHECK(("kind" = 'included' AND "product" IS NOT NULL AND "group_id" IS NOT NULL AND "wallet_id" IS NULL) OR ("kind" <> 'included' AND "product" IS NULL AND "group_id" IS NULL AND "wallet_id" IS NOT NULL))
 );
 --> statement-breakpoint
@@ -87,7 +89,13 @@ CREATE INDEX `calls_named_idx` ON `calls` (`created_at`) WHERE "calls"."profile_
 CREATE INDEX `calls_group_idx` ON `calls` (`group_id`);--> statement-breakpoint
 CREATE INDEX `calls_profile_idx` ON `calls` (`profile_id`);--> statement-breakpoint
 CREATE INDEX `calls_free_owner_idx` ON `calls` (`free_owner`);--> statement-breakpoint
+CREATE INDEX `fund_changes_fund_idx` ON `fund_changes` (`fund_id`);--> statement-breakpoint
 CREATE UNIQUE INDEX `funds_included_idx` ON `funds` (`product`,`group_id`) WHERE "funds"."kind" = 'included';--> statement-breakpoint
 CREATE UNIQUE INDEX `funds_credits_idx` ON `funds` (`wallet_id`) WHERE "funds"."kind" = 'credits';--> statement-breakpoint
+CREATE INDEX `funds_wallet_idx` ON `funds` (`wallet_id`);--> statement-breakpoint
+CREATE INDEX `funds_owner_idx` ON `funds` (`owner_profile`);--> statement-breakpoint
 CREATE UNIQUE INDEX `permissions_own_idx` ON `permissions` (`product`,`profile_id`) WHERE "permissions"."loan" = 0 AND "permissions"."ended_at" IS NULL;--> statement-breakpoint
-CREATE UNIQUE INDEX `permissions_loan_idx` ON `permissions` (`wallet_id`,`product`,`group_id`) WHERE "permissions"."loan" = 1 AND "permissions"."ended_at" IS NULL;
+CREATE UNIQUE INDEX `permissions_loan_idx` ON `permissions` (`wallet_id`,`product`,`group_id`) WHERE "permissions"."loan" = 1 AND "permissions"."ended_at" IS NULL;--> statement-breakpoint
+CREATE INDEX `permissions_wallet_idx` ON `permissions` (`wallet_id`);--> statement-breakpoint
+CREATE INDEX `permissions_group_idx` ON `permissions` (`group_id`);--> statement-breakpoint
+CREATE INDEX `permissions_profile_idx` ON `permissions` (`profile_id`);

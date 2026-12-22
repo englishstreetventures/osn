@@ -33,6 +33,7 @@ export const funds = sqliteTable(
   },
   (t) => [
     check("funds_kind_check", sql`${t.kind} IN ('plan', 'credits', 'included')`),
+    check("funds_free_check", sql`${t.free} IN (0, 1)`),
     check(
       "funds_holder_check",
       sql`(${t.kind} = 'included' AND ${t.product} IS NOT NULL AND ${t.groupId} IS NOT NULL AND ${t.walletId} IS NULL) OR (${t.kind} <> 'included' AND ${t.product} IS NULL AND ${t.groupId} IS NULL AND ${t.walletId} IS NOT NULL)`,
@@ -43,18 +44,24 @@ export const funds = sqliteTable(
     uniqueIndex("funds_credits_idx")
       .on(t.walletId)
       .where(sql`${t.kind} = 'credits'`),
+    index("funds_wallet_idx").on(t.walletId),
+    index("funds_owner_idx").on(t.ownerProfile),
   ],
 );
 
 /** Each addition to or removal from a plan or credits fund, once for each source. */
-export const fundChanges = sqliteTable("fund_changes", {
-  source: text("source").primaryKey(),
-  fundId: text("fund_id")
-    .notNull()
-    .references(() => funds.id, { onDelete: "cascade" }),
-  amount: integer("amount").notNull(),
-  createdAt: integer("created_at").notNull(),
-});
+export const fundChanges = sqliteTable(
+  "fund_changes",
+  {
+    source: text("source").primaryKey(),
+    fundId: text("fund_id")
+      .notNull()
+      .references(() => funds.id, { onDelete: "cascade" }),
+    amount: integer("amount").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [index("fund_changes_fund_idx").on(t.fundId)],
+);
 
 /** A wallet's approval of a product for one profile, or its loan to a group. */
 export const permissions = sqliteTable(
@@ -84,6 +91,9 @@ export const permissions = sqliteTable(
     uniqueIndex("permissions_loan_idx")
       .on(t.walletId, t.product, t.groupId)
       .where(sql`${t.loan} = 1 AND ${t.endedAt} IS NULL`),
+    index("permissions_wallet_idx").on(t.walletId),
+    index("permissions_group_idx").on(t.groupId),
+    index("permissions_profile_idx").on(t.profileId),
   ],
 );
 
@@ -133,6 +143,7 @@ export const calls = sqliteTable(
   (t) => [
     primaryKey({ name: "calls_pk", columns: [t.product, t.callId] }),
     check("calls_paid_by_check", sql`${t.paidBy} IN ('included', 'own', 'shared')`),
+    check("calls_free_check", sql`${t.free} IN (0, 1)`),
     check(
       "calls_outcome_check",
       sql`${t.outcome} IN ('open', 'ok', 'declined', 'unavailable', 'expired')`,
