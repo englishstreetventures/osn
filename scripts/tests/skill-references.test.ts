@@ -77,8 +77,8 @@ describe("modern-web-guidance CLI matches the installed skill", () => {
   });
 });
 
-describe("the goodnight and goodmorning skills", () => {
-  for (const name of ["goodnight", "goodmorning"]) {
+describe("the afk and goodmorning skills", () => {
+  for (const name of ["afk", "goodmorning"]) {
     test(`only the owner can start ${name}`, () => {
       const text = readFileSync(join(ROOT, `.claude/skills/${name}/SKILL.md`), "utf8");
       expect(text.split(/^---$/m)[1] ?? "").toMatch(/^disable-model-invocation: true$/m);
