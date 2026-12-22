@@ -329,6 +329,31 @@ describe("the record a household's new code leaves outside the database", () => 
   });
 });
 
+describe("a caller who hangs up while a household's code is replaced", () => {
+  it.each([
+    ["a new code", async (id: string) => ownerRequest(`/families/${id}/regenerate-code`)],
+    ["a re-mint", async () => ownerRequest("/remint", OWNER, { codeStyle: "simple" })],
+  ] as const)(
+    "L8: the Worker holds %s from before its write is sent to after its record lands",
+    async (_name, make) => {
+      const records = memoryDeletionRecordStore();
+      const { db, app } = build(records);
+      const request = await make(theFamily(db).id);
+      const kept: Promise<unknown>[] = [];
+      setExecutionCtx(request, { waitUntil: (promise) => kept.push(promise) });
+      let heldAtWrite: number | null = null;
+      beforeStatement(db, /update "?families"?/i, () => {
+        heldAtWrite = kept.length;
+      });
+
+      expect((await app.fetch(request)).status).toBe(200);
+      expect(heldAtWrite as number | null).toBe(1);
+      await kept[0];
+      expect(records.records()).toHaveLength(1);
+    },
+  );
+});
+
 describe("how often one person may replace a household's code", () => {
   it("L5: ten times a minute, and another owner's requests are not counted with theirs", async () => {
     const records = memoryDeletionRecordStore();

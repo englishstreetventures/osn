@@ -13,7 +13,7 @@ import {
   isAccountLinkingOn,
 } from "../lib/account-linking";
 import { buildSessionCookies, parseOrganiserSessionToken, parseSessionToken } from "../lib/cookie";
-import { recordAfterWrite } from "../lib/deletion-records";
+import { recordAfterWrite, runToTheEnd } from "../lib/deletion-records";
 import {
   measureAccountLinkResolve,
   metricAccountLinkRequest,
@@ -79,7 +79,8 @@ export const createAccountLinkRoutes = (
         return { error: "not_your_seat" };
       }
       const linkingOn = await isAccountLinkingOn(linking, familyId);
-      return runCire(
+      return runToTheEnd(
+        request,
         Effect.gen(function* () {
           const { result, linkedAccountId } = yield* accountLinkService.memberMatch(
             guestId,

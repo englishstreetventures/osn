@@ -8,7 +8,7 @@ import { DbService } from "../db";
 import type { Db } from "../db";
 import { EffectDbService, type EffectD1Db } from "../db/effect-handle";
 import { csvAttachment, exportDefect } from "../lib/csv-attachment";
-import { recordAfterWrite } from "../lib/deletion-records";
+import { recordAfterWrite, runToTheEnd } from "../lib/deletion-records";
 import { osnAuth } from "../middleware/osn-auth";
 import type { OsnAuthOptions } from "../middleware/osn-auth";
 import { rateLimitMiddleware, rateLimitMiddlewareByUser } from "../middleware/rate-limit";
@@ -275,7 +275,8 @@ export const createOrganiserRegenerateCodeRoute = (
                 request,
               ),
             );
-          return runCire(
+          return runToTheEnd(
+            request,
             regenerateCodeService.regenerate(weddingId, familyId).pipe(
               Effect.provideService(DbService, db),
               Effect.tap(recordChange),
@@ -749,7 +750,8 @@ export const createOrganiserRemintRoutes = (
                 request,
               ),
             );
-          return runCire(
+          return runToTheEnd(
+            request,
             Effect.gen(function* () {
               const body = yield* Schema.decodeUnknownEffect(RemintBody)(raw);
               return yield* remintCodesService.remint(weddingId, body.codeStyle);

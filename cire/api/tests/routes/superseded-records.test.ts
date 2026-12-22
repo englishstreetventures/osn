@@ -290,12 +290,17 @@ describe("the record of something a person does again", () => {
 
   it("P7: on a Worker, an address removal is kept running from before its record lands to after the older one goes", async () => {
     const put: { held: boolean; land?: () => void } = { held: false };
+    let sent: () => void = () => undefined;
+    const putSent = new Promise<void>((resolve) => {
+      sent = resolve;
+    });
     const raw = memoryDeletionRecordBucket();
     const h = build({
       put: async (key, value) => {
         if (put.held) {
           await new Promise<void>((resolve) => {
             put.land = resolve;
+            sent();
           });
         }
         return raw.put(key, value);
@@ -314,10 +319,7 @@ describe("the record of something a person does again", () => {
     const kept: Promise<unknown>[] = [];
     setExecutionCtx(request, { waitUntil: (promise) => kept.push(promise) });
     const answered = answer();
-    for (let i = 0; i < 200 && put.land === undefined; i += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- waits for the put to be sent
-      await new Promise((resolve) => setImmediate(resolve));
-    }
+    await putSent;
     expect({ sent: put.land !== undefined, kept: kept.length }).toEqual({ sent: true, kept: 1 });
     put.land!();
     await Promise.all(kept);

@@ -23,29 +23,46 @@ export { neverBlocking, settleDeletionRecord, supersede } from "@shared/db-utils
 export const instrumentDeletionRecords = (store: DeletionRecordStore): DeletionRecordStore =>
   instrument(store, { spanName: "cire.deletion_record.write", count: metricDeletionRecordWrite });
 
+const heldWork = new WeakMap<Request, Promise<void>[]>();
+
 /**
- * Runs `work` once the request it belongs to has done its write: handed to the
- * Worker's `waitUntil`, so the answer does not wait for it, or awaited where
- * there is none. `work` must handle its own failures.
+ * Answers `request` with what `start` resolves to, and keeps the Worker running
+ * until that and everything {@link afterWrite} started for the request have
+ * ended, even when the caller hangs up: a Worker drops a request its caller
+ * left, and a write sent by then can land with the record of it never sent.
+ */
+export const holdToTheEnd = <A>(request: Request, start: () => Promise<A>): Promise<A> => {
+  const waitUntil = getWaitUntil(request);
+  if (waitUntil === undefined) return start();
+  const after: Promise<void>[] = [];
+  heldWork.set(request, after);
+  const running = Promise.resolve().then(start);
+  waitUntil(running.catch(() => undefined).then(() => Promise.allSettled(after)));
+  return running;
+};
+
+/**
+ * Runs `work` once the request it belongs to has done its write: held by the
+ * request's {@link holdToTheEnd}, or handed to the Worker's `waitUntil`, so the
+ * answer does not wait for it, or awaited where there is none. `work` must
+ * handle its own failures.
  */
 export const afterWrite = (request: Request, work: Effect.Effect<void>): Promise<void> => {
   const running = runCire(work);
+  const held = heldWork.get(request);
+  if (held !== undefined) {
+    held.push(running);
+    return Promise.resolve();
+  }
   const waitUntil = getWaitUntil(request);
   if (waitUntil === undefined) return running;
   waitUntil(running);
   return Promise.resolve();
 };
 
-/**
- * Runs `work`, which answers the request, to its end even when the caller
- * hangs up: a record written before its database write must not be left with
- * the write never sent.
- */
-export const runToTheEnd = <A>(request: Request, work: Effect.Effect<A>): Promise<A> => {
-  const running = runCire(work);
-  getWaitUntil(request)?.(running.catch(() => undefined));
-  return running;
-};
+/** Runs `work`, which answers the request, under {@link holdToTheEnd}. */
+export const runToTheEnd = <A>(request: Request, work: Effect.Effect<A>): Promise<A> =>
+  holdToTheEnd(request, () => runCire(work));
 
 /**
  * Writes the record of a change the database has already taken, which stands

@@ -1882,6 +1882,26 @@ describe("guest comms links", () => {
         }),
       ]);
     });
+
+    it("DR7 on a Worker the unsubscribe is held from before its write is sent to after its record lands", async () => {
+      const records = memoryDeletionRecordStore();
+      const { db, app } = await build({ records });
+      const request = new Request(
+        `http://localhost/api/guest-comms/unsubscribe?t=${encodeURIComponent(await token("unsubscribe"))}`,
+        { method: "POST", headers: { "cf-connecting-ip": TEST_CF_IP } },
+      );
+      const kept: Promise<unknown>[] = [];
+      setExecutionCtx(request, { waitUntil: (promise) => kept.push(promise) });
+      let heldAtWrite: number | null = null;
+      beforeStatement(db, /"email_suppressions"/i, () => {
+        heldAtWrite = kept.length;
+      });
+
+      expect((await app.fetch(request)).status).toBe(200);
+      expect(heldAtWrite as number | null).toBe(1);
+      await kept[0];
+      expect(records.records()).toEqual([expect.objectContaining({ kind: "guest_unsubscribed" })]);
+    });
   });
 
   it("R13 no log line of a link holds its token, address, hash, seat or account", async () => {

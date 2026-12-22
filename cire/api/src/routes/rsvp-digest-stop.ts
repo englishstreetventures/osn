@@ -5,7 +5,7 @@ import { Elysia } from "elysia";
 
 import { DbService } from "../db";
 import type { Db } from "../db";
-import { recordAfterWrite } from "../lib/deletion-records";
+import { holdToTheEnd, recordAfterWrite } from "../lib/deletion-records";
 import { verifyDigestStopToken } from "../lib/digest-stop";
 import { linkPage, linkPageResponse } from "../lib/link-page";
 import { rateLimitMiddleware } from "../middleware/rate-limit";
@@ -103,38 +103,40 @@ export const createRsvpDigestStopRoutes = (
       }
       return linkPageResponse(CONFIRM, 200);
     })
-    .post(PATH, { parse: () => ({}) }, async ({ query, request }) => {
-      if (!key) return linkPageResponse(UNAVAILABLE, 503);
-      const token = typeof query.t === "string" ? query.t : "";
-      const target = await verifyDigestStopToken(await key(), token);
-      if (!target) {
-        await logOutcome("invalid");
-        return linkPageResponse(INVALID, 400);
-      }
-      const done = await runCire(
-        rsvpDigestService.stop(target).pipe(
-          Effect.provideService(DbService, db),
-          Effect.catch(() => Effect.succeed(null)),
-          Effect.catchDefect(() => Effect.succeed(null)),
-        ),
-      );
-      if (done === null) {
-        await runCire(Effect.logError("rsvp digest stop failed"));
-        return linkPageResponse(FAILED, 500);
-      }
-      if (done.changed) {
-        await recordAfterWrite(
-          deletionRecords,
-          {
-            v: 1,
-            kind: "rsvp_digest_stopped",
-            at: Date.now(),
-            weddingId: target.weddingId,
-            profileId: target.osnProfileId,
-          },
-          request,
+    .post(PATH, { parse: () => ({}) }, ({ query, request }) =>
+      holdToTheEnd(request, async () => {
+        if (!key) return linkPageResponse(UNAVAILABLE, 503);
+        const token = typeof query.t === "string" ? query.t : "";
+        const target = await verifyDigestStopToken(await key(), token);
+        if (!target) {
+          await logOutcome("invalid");
+          return linkPageResponse(INVALID, 400);
+        }
+        const done = await runCire(
+          rsvpDigestService.stop(target).pipe(
+            Effect.provideService(DbService, db),
+            Effect.catch(() => Effect.succeed(null)),
+            Effect.catchDefect(() => Effect.succeed(null)),
+          ),
         );
-      }
-      await logOutcome(done.outcome);
-      return linkPageResponse(STOPPED, 200);
-    });
+        if (done === null) {
+          await runCire(Effect.logError("rsvp digest stop failed"));
+          return linkPageResponse(FAILED, 500);
+        }
+        if (done.changed) {
+          await recordAfterWrite(
+            deletionRecords,
+            {
+              v: 1,
+              kind: "rsvp_digest_stopped",
+              at: Date.now(),
+              weddingId: target.weddingId,
+              profileId: target.osnProfileId,
+            },
+            request,
+          );
+        }
+        await logOutcome(done.outcome);
+        return linkPageResponse(STOPPED, 200);
+      }),
+    );

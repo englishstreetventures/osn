@@ -5,7 +5,7 @@ import { Elysia } from "elysia";
 
 import { DbService } from "../db";
 import type { Db } from "../db";
-import { recordAfterWrite } from "../lib/deletion-records";
+import { recordAfterWrite, runToTheEnd } from "../lib/deletion-records";
 import { osnAuth } from "../middleware/osn-auth";
 import type { OsnAuthOptions } from "../middleware/osn-auth";
 import { rateLimitMiddlewareByUser } from "../middleware/rate-limit";
@@ -177,7 +177,8 @@ export const createOrganiserRsvpChangeWriteRoutes = (
               return { error: "Internal error" };
             }
             const raw: unknown = await request.json().catch(() => null);
-            return runCire(
+            return runToTheEnd(
+              request,
               Effect.gen(function* () {
                 const body = yield* Schema.decodeUnknownEffect(RsvpDigestBody)(raw);
                 const { enabled, stopped } = yield* rsvpChangeService.setDigest(

@@ -387,3 +387,48 @@ describe("the record a guest's unlink leaves outside the database", () => {
     expect(landed).toEqual([expect.objectContaining({ kind: "guest_unlinked" })]);
   });
 });
+
+describe("a caller who hangs up while a change is recorded", () => {
+  it.each([
+    [
+      "the stop link",
+      /"host_rsvp_notices"/i,
+      async () => stopRequest(EDITOR),
+      "rsvp_digest_stopped",
+    ],
+    [
+      "the signed-in switch",
+      /"host_rsvp_notices"/i,
+      async () => switchRequest(EDITOR, false),
+      "rsvp_digest_stopped",
+    ],
+    [
+      "an unlink",
+      /delete from "guest_account_links"/i,
+      async (db: TestDb, app: App) => {
+        const unlink = await unlinkRequest(db, app);
+        link(db, unlink.guestId);
+        return unlink.request();
+      },
+      "guest_unlinked",
+    ],
+  ] as const)(
+    "the Worker holds %s from before its write is sent to after its record lands",
+    async (_name, write, make, kind) => {
+      const records = memoryDeletionRecordStore();
+      const { db, app } = build(records);
+      const request = await make(db, app);
+      const kept: Promise<unknown>[] = [];
+      setExecutionCtx(request, { waitUntil: (promise) => kept.push(promise) });
+      let heldAtWrite: number | null = null;
+      beforeStatement(db, write, () => {
+        heldAtWrite = kept.length;
+      });
+
+      expect((await app.fetch(request)).status).toBe(200);
+      expect(heldAtWrite as number | null).toBe(1);
+      await kept[0];
+      expect(records.records()).toEqual([expect.objectContaining({ kind })]);
+    },
+  );
+});
