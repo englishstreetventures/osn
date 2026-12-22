@@ -6,6 +6,10 @@ export interface WeddingSettings {
   id: string;
   slug: string;
   displayName: string;
+  /** The month the wedding starts in (`YYYY-MM`), or null while not decided.
+   *  An older API sends none, so read it with `monthOf`. */
+  weddingMonth?: string | null;
+  // DEFER: weddingDate, the only one an older API sends, is read until englishstreetventures/osn#2979 lands.
   weddingDate: string | null;
   guestCountEstimate: number | null;
   currency: string;
