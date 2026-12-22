@@ -744,8 +744,17 @@ test("cire-checklist-starter", async ({ page, flow }) => {
       await expect(starterDialog).toBeHidden();
     });
 
-  await logged("checklist, first visit", "rsvps · tasks", STARTER_BUTTON, () =>
+  await logged("checklist, first visit", "rsvps · settings · tasks", STARTER_BUTTON, () =>
     page.goto(`${ORIGINS.cireHost}/#/w/${cached.weddingId}/checklist`),
+  );
+  const weddingCard = nav.getByRole("group", { name: "Wedding date and replies" });
+  await expect(weddingCard).toBeVisible();
+  flow.check(
+    "rail: the wedding card says the days, the date and the replies",
+    true,
+    /^\d+ days to go\D+20 June 2099\s*1 of 4 replied$/.test(
+      (await weddingCard.textContent()) ?? "",
+    ),
   );
   await logged("starter checklist, first opening", "tasks/templates/starter", STARTER_ITEM, () =>
     page.getByRole("button", { name: "Preview the starter checklist" }).click(),
@@ -765,10 +774,11 @@ test("cire-checklist-starter", async ({ page, flow }) => {
 
   await logged(
     "overview, first visit",
-    "events · guests · rsvp-changes · settings",
+    "events · guests · rsvp-changes",
     OVERVIEW,
     toModule("Overview"),
   );
+  flow.check("overview: the rail leaves the wedding card out", 0, await weddingCard.count());
   flow.check(
     "overview: the changes card counts the household that replied",
     true,

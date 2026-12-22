@@ -253,6 +253,19 @@ component was previously reading a container it did not live in.
   the RSVPs tab, whose own read fills the cache. A count follows every write
   to its cache: a reply the RSVP table records, a ticked task, a vendor's new
   status. `cire/host/DESIGN.md` §5 The rail's right edge holds the look.
+  On every module but the Overview a wedding card stands above the first row:
+  the days to go, the date and the replies bar. It sits in the rail's
+  scrolling box and outside the box the sliding pill is measured in
+  (`pill.track`): anything that changes height above the rows must stay out of
+  that box, or a window too short for the rows leaves the pill where they
+  were. Its room is one fixed height, open or shut by the module alone, so no
+  read moves a row, and collapsing the rail moves no icon. `ModuleShell` builds
+  it (`src/lib/rail-card.ts`) from the replies above and the wedding's settings,
+  and hands it over once both have answered or failed. It asks for the settings
+  (`ensureSettings`) when their cache is empty, as the wedding opens and again
+  on a move if that read failed, so a move between modules sends nothing once
+  they are held. It leaves Settings › Profile to its own read, which fills the
+  cache. `cire/host/DESIGN.md` §5 The rail's wedding card holds the look.
 - **Phone bottom bar** (`ModuleSidebar`) — below `@2xl/shell`, Overview, Guests,
   Events, Invite and More sit in a bar fixed to the foot of the screen; More
   opens every module as a grid of tiles in a sheet that rises from the bar, on
@@ -629,8 +642,8 @@ hold into the cache, for the Overview, the guest list and Getting started.
 
 | Cache | File | Read | Readers | Kept right by |
 |---|---|---|---|---|
-| Settings | `settings-store.ts` | `GET …/settings` | Overview (Settings › Profile reads on every visit and writes in) | the profile's read and save write their answers; the budget total patches it |
-| RSVP replies | `rsvps-store.ts` | `GET …/rsvps` | the rail's Guests count, Overview tallies, the RSVP table | `guestListChanged`; a reply the table records is written in; `watchReplies` reads again every minute and on the tab's return |
+| Settings | `settings-store.ts` | `GET …/settings` | the rail's wedding card, Overview (Settings › Profile reads on every visit and writes in) | the profile's read and save write their answers; the budget total patches it |
+| RSVP replies | `rsvps-store.ts` | `GET …/rsvps` | the rail's Guests count and wedding card, Overview tallies, the RSVP table | `guestListChanged`; a reply the table records is written in; `watchReplies` reads again every minute and on the tab's return |
 | RSVP changes card | `rsvps-store.ts` | `GET …/rsvp-changes` | Overview card | the digest switch writes in; once the table's `seen` POST is saved, `noteRsvpChangesSeen` writes the card as nothing unseen (when the badge rows were under the API's 500-pair cap) and marks it stale |
 | Invite | `invite-store.ts` | `GET …/invite` | guest list (message), Getting started (the builder reads on every visit and writes in) | the builder writes every body it holds, read or saved, with its FAQs; any tier change marks it stale (`WeddingCacheScope`) |
 | Starter preview | `starter-store.ts` | `GET …/tasks/templates/starter` | the starter checklist dialog | every change `tasks-store.ts` learns of drops it |

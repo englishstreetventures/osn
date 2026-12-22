@@ -28,9 +28,11 @@ import {
 import { createDayClock } from "../lib/day-clock";
 import type { InAppLink } from "../lib/link-click";
 import { isModuleLocked, moduleDef } from "../lib/module-nav";
+import { railCard } from "../lib/rail-card";
 import { railCounts } from "../lib/rail-counts";
 import { ensureReplies, rsvpsAccessor, watchReplies } from "../lib/rsvps-store";
 import { scrollDelta } from "../lib/scroll-to-results";
+import { ensureSettings, settingsAccessor } from "../lib/settings-store";
 import { ensureTasks, tasksAccessor } from "../lib/tasks-store";
 import type { PaidTier, Tier } from "../lib/tiers";
 import { ensureVendors, vendorsAccessor } from "../lib/vendors-store";
@@ -281,10 +283,27 @@ export default function ModuleShell(props: ModuleShellProps) {
   const onReadError = (err: unknown) => {
     if (isAuthExpired(err)) redirectToLogin();
   };
+  const [repliesFailed, setRepliesFailed] = createSignal(false);
+  const onRepliesError = (err: unknown) => {
+    setRepliesFailed(true);
+    onReadError(err);
+  };
   if (untrack(() => module() !== "guests" || active() !== "rsvps")) {
-    ensureReplies(props.weddingId, authFetch).catch(onReadError);
+    ensureReplies(props.weddingId, authFetch).catch(onRepliesError);
   }
-  watchReplies(props.weddingId, authFetch, onReadError);
+  watchReplies(props.weddingId, authFetch, onRepliesError);
+  const settings = settingsAccessor(props.weddingId);
+  const [settingsFailed, setSettingsFailed] = createSignal(false);
+  createEffect(
+    () => `${module()}:${active()}`,
+    (view) => {
+      if (view === "settings:wedding" || untrack(settings) != null) return;
+      ensureSettings(props.weddingId, authFetch).catch((err: unknown) => {
+        setSettingsFailed(true);
+        onReadError(err);
+      });
+    },
+  );
   createEffect(
     () => props.tier,
     (tier) => {
@@ -308,6 +327,20 @@ export default function ModuleShell(props: ModuleShellProps) {
       vendors: vendors() ?? null,
       now: today(),
     }),
+  );
+  const cardReady = createMemo<boolean>(
+    (was) =>
+      was === true ||
+      ((settings() != null || settingsFailed()) && (replies() !== null || repliesFailed())),
+  );
+  const card = createMemo(() =>
+    cardReady()
+      ? railCard({
+          settings: settings() ?? null,
+          replies: replies()?.events ?? null,
+          now: today(),
+        })
+      : null,
   );
 
   let heading: HTMLHeadingElement | undefined;
@@ -557,6 +590,8 @@ export default function ModuleShell(props: ModuleShellProps) {
           tier={props.tier}
           canManage={props.canManage}
           counts={counts()}
+          card={card()}
+          setDateLink={props.canManage ? settingsLink("wedding") : undefined}
           onSelect={props.onModule}
         />
 

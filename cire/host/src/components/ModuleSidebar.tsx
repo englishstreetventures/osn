@@ -1,7 +1,9 @@
 import Button, { proseLinkClass } from "@cire/ui/button";
+import { cardBoxClass } from "@cire/ui/card";
 import Eyebrow from "@cire/ui/eyebrow";
 import { createSlidingPill } from "@cire/ui/sliding-pill";
 import { Chip } from "@shared/ui/ui/chip";
+import { Meter } from "@shared/ui/ui/meter";
 import {
   Popover,
   PopoverContent,
@@ -29,6 +31,7 @@ import {
 } from "solid-js";
 
 import type { Module } from "../lib/dashboard-route";
+import { followInApp, type InAppLink } from "../lib/link-click";
 import { type LockedExport as LockedExportSpec, lockedExportFor } from "../lib/locked-exports";
 import {
   isModuleLocked,
@@ -39,11 +42,21 @@ import {
   type ModuleSection,
 } from "../lib/module-nav";
 import { createPointerDwell } from "../lib/pointer-dwell";
-import type { RailCounts } from "../lib/rail-counts";
+import type { RailCard } from "../lib/rail-card";
+import { type RailCounts, repliesWords } from "../lib/rail-counts";
 import { readRailCollapsed, writeRailCollapsed } from "../lib/rail-preference";
 import { isPaidTier, type PaidTier, type Tier, TIER_LABEL, TIERS } from "../lib/tiers";
 import { haptic } from "../lib/touch-feedback";
-import { Gem, LayoutGrid, Lock, PanelLeftClose, PanelLeftOpen } from "./icons";
+import { countdownWords } from "../lib/wedding-date";
+import {
+  CalendarOff,
+  CalendarPlus,
+  Gem,
+  LayoutGrid,
+  Lock,
+  PanelLeftClose,
+  PanelLeftOpen,
+} from "./icons";
 import LockedExport from "./LockedExport";
 import ModuleIcon from "./ModuleIcon";
 import UpgradeDialog from "./UpgradeDialog";
@@ -276,6 +289,189 @@ function RailPill(props: { style: JSX.CSSProperties }) {
   );
 }
 
+const tileWord = (days: number) => (days < 0 ? "ago" : days === 1 ? "day" : "days");
+
+function RailWeddingCard(props: {
+  card: RailCard;
+  collapsed: boolean;
+  fade: boolean;
+  tips: boolean;
+  setDateLink?: InAppLink;
+}) {
+  const dated = () => {
+    const { date } = props.card;
+    if (date === "unset" || date === null) return undefined;
+    return { ...date, ...countdownWords(date.days) };
+  };
+  const link = () => (props.card.date === "unset" ? props.setDateLink : undefined);
+  const headline = () => {
+    const date = dated();
+    if (!date) return props.setDateLink ? "Set a date" : "No date yet";
+    return date.unit ? `${date.figure} ${date.unit}` : date.figure;
+  };
+  const replied = () => (props.card.replies ? repliesWords(props.card.replies) : undefined);
+  const whole = () => [headline(), dated()?.text, replied()].filter(Boolean).join(". ");
+
+  const Bar = (bar: { label: string }) => (
+    <Meter
+      value={props.card.replies?.responded ?? 0}
+      max={props.card.replies?.invited ?? 0}
+      label={bar.label}
+    />
+  );
+
+  const Tile = () => (
+    <Show
+      when={dated()}
+      fallback={
+        <ModuleIcon
+          icon={props.setDateLink ? CalendarPlus : CalendarOff}
+          class={props.setDateLink ? "text-gold-ink" : "text-text-muted"}
+        />
+      }
+    >
+      {(date) => (
+        <>
+          <span
+            aria-hidden="true"
+            class={`text-text ${date().days === 0 ? "font-body" : "font-ui-mono tabular-nums"} ${date().figure.length > 4 ? "text-ui-xs" : "text-ui-sm"}`}
+          >
+            {date().figure}
+          </span>
+          <Show when={date().days !== 0}>
+            <span aria-hidden="true" class="font-body text-text-muted text-ui-xs">
+              {tileWord(date().days)}
+            </span>
+          </Show>
+        </>
+      )}
+    </Show>
+  );
+
+  const tileClass = "flex h-full w-10 flex-col items-center justify-center rounded-ui-lg";
+
+  return (
+    <Show when={props.card.date !== null || (!props.collapsed && props.card.replies)}>
+      <div
+        role="group"
+        aria-label="Wedding date and replies"
+        data-rail-card=""
+        class={`${cardBoxClass()} rail-card-arrive h-23`}
+      >
+        <Show
+          when={props.collapsed}
+          fallback={
+            <div
+              class={`flex h-full flex-col justify-center px-3 ${props.fade ? "rail-label" : ""}`}
+            >
+              <Show when={props.card.date !== null}>
+                <p class="font-body text-text text-ui-sm leading-ui-snug truncate">
+                  <Show
+                    when={dated()}
+                    fallback={
+                      <Show when={link()} fallback={headline()}>
+                        {(to) => (
+                          <a
+                            href={to().href}
+                            onClick={(event) => followInApp(to())(event)}
+                            class={proseLinkClass()}
+                          >
+                            {headline()}
+                          </a>
+                        )}
+                      </Show>
+                    }
+                  >
+                    {(date) => (
+                      <>
+                        <span
+                          class={`text-ui-md ${date().days === 0 ? "" : "font-ui-mono tabular-nums"}`}
+                        >
+                          {date().figure}
+                        </span>{" "}
+                        <span class="text-text-muted">{date().unit}</span>
+                      </>
+                    )}
+                  </Show>
+                </p>
+              </Show>
+              <Show when={dated()}>
+                {(date) => (
+                  <p class="font-body text-text-muted text-ui-xs leading-ui-snug truncate">
+                    {date().text}
+                  </p>
+                )}
+              </Show>
+              <Show when={replied()}>
+                {(words) => (
+                  <div class={`flex flex-col gap-1 ${props.card.date === null ? "" : "mt-2"}`}>
+                    <Bar label={words()} />
+                    <RailCount text={words()} arrive={false} />
+                  </div>
+                )}
+              </Show>
+            </div>
+          }
+        >
+          <RailTip
+            enabled={props.tips}
+            label={headline()}
+            detail={
+              <>
+                <Show when={dated()}>{(date) => <span class={tipDetail}>{date().text}</span>}</Show>
+                <Show when={replied()}>
+                  {(words) => (
+                    <>
+                      <span class="my-1 flex">
+                        <Bar label={words()} />
+                      </span>
+                      <span class={tipDetail}>{words()}</span>
+                    </>
+                  )}
+                </Show>
+              </>
+            }
+          >
+            <Show
+              when={link()}
+              fallback={
+                <TooltipTrigger
+                  class={`${tileClass} cursor-default`}
+                  render={(attrs) => <div {...unreferenced(attrs)} />}
+                >
+                  <Tile />
+                  <span class="sr-only">{whole()}</span>
+                </TooltipTrigger>
+              }
+            >
+              {(to) => (
+                <TooltipTrigger
+                  aria-label={headline()}
+                  class={`${tileClass} hover:bg-surface/50 transition-ui-colors duration-(--dur-fast) ease-(--ease-out)`}
+                  render={(attrs) => (
+                    <a
+                      {...unreferenced(attrs)}
+                      href={to().href}
+                      onClick={(event) => followInApp(to())(event)}
+                    >
+                      {attrs.children}
+                    </a>
+                  )}
+                >
+                  <Tile />
+                </TooltipTrigger>
+              )}
+            </Show>
+          </RailTip>
+          <Show when={link() && replied()}>
+            {(words) => <span class="sr-only">{words()}</span>}
+          </Show>
+        </Show>
+      </div>
+    </Show>
+  );
+}
+
 function LockTitle(props: SafeProps<"p">) {
   return <p {...props} class="font-display text-text text-ui-md leading-ui-tight font-light" />;
 }
@@ -458,6 +654,13 @@ export default function ModuleSidebar(props: {
   /** Counts for the Guests, Checklist and Vendors rows (`lib/rail-counts.ts`);
    *  a module with no entry shows none, and a locked row never does. */
   counts?: RailCounts;
+  /** The wedding card's facts (`lib/rail-card.ts`), drawn on the rail above
+   *  its rows on every module but the Overview. `null` until its reads have
+   *  answered: the card's room is held, so no row moves when they do. */
+  card?: RailCard | null;
+  /** Where the date is set, for a member who may set it. Without it a wedding
+   *  with no date says so and offers nothing. */
+  setDateLink?: InAppLink;
   onSelect: (module: Module) => void;
 }) {
   const [settled, setSettled] = createSignal(false);
@@ -493,7 +696,9 @@ export default function ModuleSidebar(props: {
     writeRailCollapsed(next);
   };
 
-  const slideEnded = () => setSliding(false);
+  const slideEnded = (event: TransitionEvent & { currentTarget: HTMLElement }) => {
+    if (event.target === event.currentTarget) setSliding(false);
+  };
 
   const offerUpgrade = (offer: UpgradeOffer, opener: HTMLElement | undefined) => {
     upgradeOpener = opener;
@@ -521,6 +726,8 @@ export default function ModuleSidebar(props: {
 
   const lockedExport = (module: Module): LockedExportSpec | undefined =>
     props.canManage ? lockedExportFor(module) : undefined;
+
+  const roomOpen = () => props.active !== "overview";
 
   const pill = createSlidingPill(() => props.active);
   const footerPill = createSlidingPill(() => props.active);
@@ -736,27 +943,44 @@ export default function ModuleSidebar(props: {
         </div>
         <nav id={navId} aria-label="Wedding modules" class="flex min-h-0 flex-col">
           <div
-            ref={pill.track}
             data-rail-scroll=""
-            class="scroll-edge-timeline relative -m-1 flex min-h-0 scroll-pt-1 scroll-pb-[calc(var(--ui-scroll-edge-size,1rem)+0.25rem)] [scrollbar-width:none] flex-col gap-0.5 overflow-y-auto overscroll-contain p-1 [&::-webkit-scrollbar]:hidden"
+            class="scroll-edge-timeline -m-1 min-h-0 scroll-pt-1 scroll-pb-[calc(var(--ui-scroll-edge-size,1rem)+0.25rem)] [scrollbar-width:none] overflow-y-auto overscroll-contain p-1 [&::-webkit-scrollbar]:hidden"
           >
-            <RailPill style={pill.style()} />
-            <For each={RAIL_GROUPS}>
-              {(group) => (
-                <>
-                  <Show when={group.section.heading}>
-                    {(heading) => (
-                      <RailHeading label={heading()} collapsed={collapsed()} fade={moved()} />
-                    )}
-                  </Show>
-                  <For each={group.modules}>{(mod) => railRow(mod)}</For>
-                </>
-              )}
-            </For>
+            <div
+              data-rail-card-room=""
+              class={`-m-1 overflow-clip p-1 transition-[height] duration-(--dur-base) ease-(--ease-out) ${roomOpen() ? "h-27" : "h-2"}`}
+            >
+              <Show when={roomOpen() && props.card}>
+                {(card) => (
+                  <RailWeddingCard
+                    card={card()}
+                    collapsed={collapsed()}
+                    fade={moved()}
+                    tips={railTips()}
+                    setDateLink={props.setDateLink}
+                  />
+                )}
+              </Show>
+            </div>
+            <div ref={pill.track} class="relative flex flex-col gap-0.5">
+              <RailPill style={pill.style()} />
+              <For each={RAIL_GROUPS}>
+                {(group) => (
+                  <>
+                    <Show when={group.section.heading}>
+                      {(heading) => (
+                        <RailHeading label={heading()} collapsed={collapsed()} fade={moved()} />
+                      )}
+                    </Show>
+                    <For each={group.modules}>{(mod) => railRow(mod)}</For>
+                  </>
+                )}
+              </For>
+            </div>
             <div
               aria-hidden="true"
               data-rail-fade=""
-              class="bg-bg supports-[animation-timeline:scroll()]:after:scroll-edge-fade-end pointer-events-none sticky bottom-0 -mt-0.5 h-0 shrink-0"
+              class="bg-bg supports-[animation-timeline:scroll()]:after:scroll-edge-fade-end pointer-events-none sticky bottom-0 h-0"
             />
           </div>
           <div class="border-border mt-2 shrink-0 border-t pt-2">
