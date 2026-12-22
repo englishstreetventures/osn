@@ -2415,12 +2415,37 @@ describe("the dashboard's RSVP read and its own per-user limit", () => {
     expect((await get(app, `${base}/rsvps`, BOOTSTRAP_OWNER)).status).toBe(200);
   });
 
-  it("keys the allowance on the caller", async () => {
-    const app = limitedApp({ exportMax: 1_000, rsvpsMax: 1 });
+  it("gives each caller one allowance across weddings, not one per wedding", async () => {
+    const cohost = "usr_rsvps_cohost";
+    const secondWedding = "wed_rsvps_second";
+    const db = createDb(":memory:");
+    seedDb(db);
+    insertWedding(db, {
+      id: secondWedding,
+      slug: "rsvps-second",
+      displayName: "RSVPs Second",
+      owners: [BOOTSTRAP_OWNER],
+    });
+    db.insert(weddingHosts)
+      .values({
+        id: "whost_rsvps_cohost",
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        osnProfileId: cohost,
+        addedByOsnProfileId: BOOTSTRAP_OWNER,
+        role: "host",
+        createdAt: new Date(),
+      })
+      .run();
+    const app = createApp(db, {
+      effectDb: effectDbFor(localD1Binding(db.$client), "fetch"),
+      osnTestKey: auth.key,
+      rsvpsReadLimiter: createRateLimiter({ maxRequests: 1, windowMs: 60_000 }),
+    });
     expect((await get(app, `${base}/rsvps`, BOOTSTRAP_OWNER)).status).toBe(200);
     expect((await get(app, `${base}/rsvps`, BOOTSTRAP_OWNER)).status).toBe(429);
-    const other = `/api/organiser/weddings/${OTHER_WEDDING_ID}/rsvps`;
-    expect((await get(app, other, OTHER_OWNER)).status).toBe(200);
+    expect((await get(app, `${base}/rsvps`, cohost)).status).toBe(200);
+    const second = `/api/organiser/weddings/${secondWedding}/rsvps`;
+    expect((await get(app, second, BOOTSTRAP_OWNER)).status).toBe(429);
   });
 
   it("admits sixty reads a minute by default", async () => {

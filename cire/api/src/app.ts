@@ -155,7 +155,6 @@ const defaultPreviewLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_
 const defaultWeddingCreateLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
 const defaultRemintLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000 });
 const defaultExportLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
-const defaultRsvpsReadLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 });
 const defaultGiftExportLimiter = createRateLimiter({ maxRequests: 3, windowMs: 60_000 });
 const defaultArchiveLimiter = createRateLimiter({ maxRequests: 10, windowMs: 86_400_000 });
 const defaultHostLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_000 });
@@ -232,10 +231,14 @@ export interface AppOptions {
   claimSessionLimiter?: RateLimiterBackend;
   /** Override the account-link rate limiter (useful for testing). */
   accountLinkLimiter?: RateLimiterBackend;
-  /** Override the CSV export per-user rate limiter (useful for testing). */
+  /** Override the per-user export limiter (useful for testing): every CSV
+   *  download, `GET …/module-rows`, and a share of each gift download and
+   *  archive spend it. */
   exportLimiter?: RateLimiterBackend;
   /** Override the dashboard's RSVP read (`GET …/rsvps`) per-user rate limiter
-   *  (useful for testing). */
+   *  (useful for testing). The default, 60 a minute, is made per app, so each
+   *  app a test builds counts on its own; the Worker builds one app an
+   *  isolate. */
   rsvpsReadLimiter?: RateLimiterBackend;
   /** Override the gift-log download's own per-user rate limiter (useful for testing). */
   giftExportLimiter?: RateLimiterBackend;
@@ -698,7 +701,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     claimSessionLimiter = defaultClaimSessionLimiter,
     accountLinkLimiter = defaultAccountLinkLimiter,
     exportLimiter = defaultExportLimiter,
-    rsvpsReadLimiter = defaultRsvpsReadLimiter,
+    rsvpsReadLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 }),
     giftExportLimiter = defaultGiftExportLimiter,
     archiveLimiter = defaultArchiveLimiter,
     inviteLimiter = defaultInviteLimiter,
@@ -1042,8 +1045,8 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         db,
         osnAuthOptions,
         exportLimiter,
-        options.effectDb,
         rsvpsReadLimiter,
+        options.effectDb,
       ),
     )
     .use(
