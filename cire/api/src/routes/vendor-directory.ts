@@ -13,6 +13,7 @@ import { weddingMember } from "../middleware/wedding-member";
 import { weddingTier } from "../middleware/wedding-tier";
 import { runCire } from "../observability";
 import { AddFromDirectoryBody } from "../schemas/vendors";
+import { coupleCalendar } from "../services/couple-availability";
 import { directoryService } from "../services/directory";
 import { vendorsService } from "../services/vendors";
 
@@ -97,6 +98,24 @@ export const createVendorDirectoryReadRoutes = (
                 Effect.provideService(DbService, db),
                 Effect.catchDefect(() => internal(set)),
               ),
+          );
+        })
+        .get("/directory/:directoryVendorId/availability", async ({ weddingId, params, set }) => {
+          if (!weddingId) return internalSync(set);
+          return runCire(
+            coupleCalendar(weddingId, params.directoryVendorId).pipe(
+              Effect.provideService(DbService, db),
+              Effect.map((availability) => {
+                if (availability) return { availability };
+                set.status = 404;
+                return { error: "listing_not_found" };
+              }),
+              Effect.catchDefect(() =>
+                Effect.logError("vendor availability failed", { action: "couple_read" }).pipe(
+                  Effect.andThen(internal(set)),
+                ),
+              ),
+            ),
           );
         }),
     );

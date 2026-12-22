@@ -1,7 +1,8 @@
-import { VENDOR_STATUSES } from "@cire/db";
+import { VENDOR_AVAILABILITY_STATUSES, VENDOR_STATUSES } from "@cire/db";
 import { Schema } from "effect";
 
 import { SERVICE_CATEGORIES } from "../lib/service-categories";
+import { CalendarDate } from "./settings";
 
 const CategoryKey = Schema.Literals(SERVICE_CATEGORIES.map((c) => c.key));
 const Status = Schema.Literals(VENDOR_STATUSES);
@@ -84,4 +85,24 @@ export const ConsumeClaimBody = Schema.Struct({
 /** Organiser adds a directory listing to their wedding CRM under one category. */
 export const AddFromDirectoryBody = Schema.Struct({
   category: CategoryKey,
+});
+
+const MAX_AVAILABILITY_CHANGES = 200;
+
+/** Vendor marks days on its calendar, or clears them with a null status. */
+export const SetAvailabilityBody = Schema.Struct({
+  changes: Schema.Array(
+    Schema.Struct({
+      date: CalendarDate,
+      status: Schema.Union([Schema.Literals(VENDOR_AVAILABILITY_STATUSES), Schema.Null]),
+    }),
+  ).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(MAX_AVAILABILITY_CHANGES),
+    Schema.makeFilter((changes) =>
+      new Set(changes.map((change) => change.date)).size === changes.length
+        ? undefined
+        : "a day is named twice",
+    ),
+  ),
 });

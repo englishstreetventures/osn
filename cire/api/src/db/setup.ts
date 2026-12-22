@@ -2060,6 +2060,7 @@ function seedE2eOrganiser(db: TestDb): void {
   seedE2ePayoutAccounts(db, now);
   seedE2eEnquiries(db, now);
   seedE2eVendorBilling(db, now);
+  seedE2eVendorAvailability(db, now);
   seedE2eEnvelope(db, now);
   seedE2eLegacyEvent(db, now);
   seedE2eCreationBound(db, now);
@@ -2388,6 +2389,74 @@ function seedE2eVendorBilling(db: TestDb, now: Date): void {
     .run();
   db.insert(schema.directoryVendorCategories)
     .values({ directoryVendorId: "dir_e2e_billing_lumen", category: "photography" })
+    .run();
+}
+
+function seedE2eVendorAvailability(db: TestDb, now: Date): void {
+  const weddings = [
+    { id: "wed_e2e_availability", slug: "two-day-wedding", name: "Two Day Wedding" },
+    { id: "wed_e2e_availability_undated", slug: "undated-wedding", name: "Undated Wedding" },
+  ];
+  for (const wedding of weddings) {
+    db.insert(schema.weddings)
+      .values({
+        id: wedding.id,
+        slug: wedding.slug,
+        displayName: wedding.name,
+        tier: "crimson",
+        tierSource: "comp",
+        tierGrantedBy: "script:e2e-seed",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    seatDevOwner(db, wedding.id, `whost_${wedding.id}_owner`, now);
+  }
+  const events = [
+    {
+      id: "evt_e2e_availability_ceremony",
+      name: "Garden Ceremony",
+      start: "2027-03-06T08:00:00",
+      end: "2027-03-06T10:00:00",
+    },
+    {
+      id: "evt_e2e_availability_lunch",
+      name: "Long Lunch",
+      start: "2027-04-10T12:00:00",
+      end: "2027-04-10T16:00:00",
+    },
+  ];
+  for (const [index, event] of events.entries()) {
+    const offset = index === 0 ? "+11:00" : "+10:00";
+    db.insert(schema.events)
+      .values({
+        id: event.id,
+        weddingId: "wed_e2e_availability",
+        slug: event.id,
+        name: event.name,
+        startAt: `${event.start}${offset}`,
+        endAt: `${event.end}${offset}`,
+        timezone: "Australia/Sydney",
+        sortOrder: index,
+      })
+      .run();
+  }
+  db.insert(schema.directoryVendors)
+    .values({
+      id: "dir_e2e_bower_marquees",
+      ownerOrgId: "org_dev_bootstrap",
+      claimedByProfileId: DEV_OWNER_PROFILE_ID,
+      name: "Bower Marquees",
+      description: "Clear-roofed marquees for gardens and paddocks.",
+      email: "bower@e2e.test",
+      locationText: "Bowral",
+      listed: "live",
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run();
+  db.insert(schema.directoryVendorCategories)
+    .values({ directoryVendorId: "dir_e2e_bower_marquees", category: "venue" })
     .run();
 }
 

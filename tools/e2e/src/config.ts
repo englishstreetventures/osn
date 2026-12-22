@@ -137,6 +137,7 @@ export const PORTS = {
   cireInvites: 4321,
   cireHost: 4322,
   cireLanding: 4323,
+  cireVendor: 4326,
   /** The Resend stand-in osn-api sends OTP mail to. Not a dev app. */
   mail: 4590,
   /** The Stripe stand-in every cire-api Stripe call goes to. Not a dev app. */
@@ -170,9 +171,6 @@ export type AppName = keyof typeof PORTS;
 export const ORIGINS: Record<AppName, string> = Object.fromEntries(
   Object.entries(PORTS).map(([name, port]) => [name, `http://localhost:${port}`]),
 ) as Record<AppName, string>;
-
-/** `@cire/vendor`'s dev origin (`DEV_APPS`). Not booted; cire-api and the billing Worker are told it. */
-export const VENDOR_PORTAL_ORIGIN = "http://localhost:4326";
 
 /**
  * Cloudflare's Turnstile test sitekey that always passes and shows a visible
@@ -304,9 +302,9 @@ export const DEV_LOGIN_SECRET = "e2e-dev-login-secret-not-a-real-secret";
 /**
  * The organiser weddings cire-api adds when the stack sets
  * `CIRE_E2E_ORGANISER=1` (`seedE2eOrganiser` in `cire/api/src/db/setup.ts`,
- * which these values copy). Each is on Gold but `enquiries` and the three
- * `vendorBilling` weddings, on Crimson, and the two `upgrade` weddings and
- * `seatingLocked`, on Ivory, and `envelope`'s three have no seat; `profileId`,
+ * which these values copy). Each is on Gold but `enquiries`, the three
+ * `vendorBilling` weddings and the two `availability` ones, on Crimson, and the
+ * two `upgrade` weddings and `seatingLocked`, on Ivory, and `envelope`'s three have no seat; `profileId`,
  * the profile osn-api's `/dev/login` signs in as, owns every other one and is
  * a helper on `runSheetHelper`. The co-hosts
  * are bare
@@ -615,6 +613,20 @@ export const CIRE_ORGANISER = {
       claimantProfileId: "usr_e2e_lumen",
       email: "lumen@e2e.test",
     },
+  },
+  /**
+   * Two Crimson weddings the dev profile owns alone, one with two events in
+   * different months and one with none, and a live listing owned by the
+   * organisation `/dev/login` makes the dev profile an admin of. The calendar
+   * starts with no day marked. The ceremony starts at 8am in Sydney, which is
+   * still the day before in UTC.
+   */
+  availability: {
+    dated: { weddingId: "wed_e2e_availability", name: "Two Day Wedding" },
+    undated: { weddingId: "wed_e2e_availability_undated", name: "Undated Wedding" },
+    ceremony: { name: "Garden Ceremony", day: "2027-03-06" },
+    lunch: { name: "Long Lunch", day: "2027-04-10" },
+    listing: { id: "dir_e2e_bower_marquees", name: "Bower Marquees", orgId: "org_dev_bootstrap" },
   },
   /**
    * On Crimson with the Wax seal envelope over a hero with a title, a subtitle

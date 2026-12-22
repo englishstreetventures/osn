@@ -300,10 +300,10 @@ describe("a saved calendar", () => {
   });
 });
 
-interface Browsed {
+type Browsed = {
   total: number;
   listings: { id: string; availability: unknown[] }[];
-}
+};
 
 describe("what the directory tells a couple", () => {
   it("answers for each event with a marked day, and says unavailable for booked and blocked", async () => {

@@ -1,5 +1,6 @@
 import { type Accessor, type Setter } from "solid-js";
 
+import { invalidateDirectoryPage } from "./directory-store";
 import type { ChildrenPolicy, PlusOnePolicy } from "./event-guest-details";
 import type { ImageCrop } from "./image-crop";
 import { createSharedSignal } from "./shared-signal";
@@ -95,9 +96,11 @@ export function patchCachedEvent(
   );
 }
 
-/** Drop a wedding's cached events so the next read refetches. Call after a
+/** Drop a wedding's cached events so the next read refetches, and its saved
+ *  directory page, which answers for the days of those events. Call after a
  *  mutation that can change the event list — e.g. an import apply. */
 export function invalidateEvents(weddingId: string): void {
+  invalidateDirectoryPage(weddingId);
   stale.add(weddingId);
   inflight.delete(weddingId);
   generation.set(weddingId, generationOf(weddingId) + 1);
