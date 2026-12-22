@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 
 import { families, weddings } from "@cire/db";
 import type { DeletionRecord } from "@shared/db-utils/deletion-records";
@@ -160,6 +160,51 @@ describe("a household's replaced code, replayed on the restored rows", () => {
     expect(await operatorEntries(bucket)).toEqual([]);
   });
 
+  it("R2: the host's preview takes a new code from its own record, at that record's time, whatever a re-mint says", async () => {
+    const db = restored();
+    const bucket = await bucketWith([replaced(HOST, at(20)), reminted("simple", at(30))]);
+    expect(await replayed(db, bucket)).toEqual({ [ONE]: { applied: 1 }, [ALL]: { applied: 1 } });
+    expect({ kept: kept(db, HOST), changed: row(db, HOST).changed }).toEqual({
+      kept: false,
+      changed: sec(at(20)),
+    });
+  });
+
+  it("R2: two households that draw the same code, or one the wedding has, are given codes of their own", async () => {
+    const db = restored({ [B]: { changedAtMs: at(10) } });
+    for (const id of [A, B]) {
+      db.update(families).set({ familyName: "Same" }).where(eq(families.id, id)).run();
+    }
+    const real = crypto.getRandomValues.bind(crypto);
+    const drawn = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1];
+    const zeros = drawn.map(() => 0);
+    const withDraws = async (draws: number[], record: DeletionRecord) => {
+      const spy = spyOn(crypto, "getRandomValues").mockImplementation((buffer) => {
+        if (!(buffer instanceof Uint16Array)) return real(buffer);
+        const next = draws.shift();
+        if (next === undefined) return real(buffer);
+        buffer[0] = next;
+        return buffer;
+      });
+      try {
+        return await replayed(db, await bucketWith([record]));
+      } finally {
+        spy.mockRestore();
+      }
+    };
+
+    await withDraws([...zeros], replaced(B, at(20)));
+    const taken = codeOf(db, B);
+    expect(taken).toMatch(/^SAME-[A-Z]+-00000-00000$/);
+    await withDraws([...zeros, ...drawn], replaced(A, at(20)));
+    expect(codeOf(db, A)).toMatch(/^SAME-[A-Z]+-11111-11111$/);
+
+    expect(await withDraws([...zeros, ...zeros], reminted("secure", at(30)))).toEqual({
+      [ALL]: { applied: 1 },
+    });
+    expect(new Set([codeOf(db, A), codeOf(db, B), taken]).size).toBe(3);
+  });
+
   const DONE = 3 * S;
   const cases: ReadonlyArray<readonly [string, DeletionRecord, number, boolean]> = [
     ["the second before the record", replaced(A, at(30)), at(30) - S, false],
@@ -303,6 +348,13 @@ describe("a household's replaced code, replayed on the restored rows", () => {
     });
   });
 
+  it("R8: a re-mint every household has moved on from counts unchanged beside a newer code that applies", async () => {
+    const db = restored({ [A]: { changedAtMs: at(25) }, [B]: { changedAtMs: at(25) } });
+    const bucket = await bucketWith([reminted("secure", at(20)), replaced(A, at(30))]);
+    expect(await replayed(db, bucket)).toEqual({ [ONE]: { applied: 1 }, [ALL]: { unchanged: 1 } });
+    expect({ a: kept(db, A), b: kept(db, B) }).toEqual({ a: false, b: true });
+  });
+
   it("R9: a code changed while the replay ran is kept, and its record counts unchanged", async () => {
     const db = restored();
     const live = new Date(UNTIL_MS + MIN);
@@ -326,6 +378,26 @@ describe("a household's replaced code, replayed on the restored rows", () => {
     });
     await replayed(db, await bucketWith([reminted("simple", at(30))]));
     expect(styleOf(db)).toBe("secure");
+  });
+
+  it("R9: a re-mint made while the replay ran keeps its style as well as its codes", async () => {
+    const db = restored();
+    const live = new Date(UNTIL_MS + MIN);
+    beforeStatement(db, /^update /i, () => {
+      for (const id of [A, B]) {
+        db.update(families)
+          .set({ publicId: `LIVE-${id}`, codeChangedAt: live })
+          .where(eq(families.id, id))
+          .run();
+      }
+    });
+    const bucket = await bucketWith([reminted("simple", at(30)), replaced(HOST, at(31))]);
+    expect(await replayed(db, bucket)).toEqual({ [ONE]: { applied: 1 }, [ALL]: { unchanged: 1 } });
+    expect({ style: styleOf(db), a: codeOf(db, A), b: codeOf(db, B) }).toEqual({
+      style: "secure",
+      a: `LIVE-${A}`,
+      b: `LIVE-${B}`,
+    });
   });
 
   it("R10: a dry run counts what the live one then does, and writes nothing", async () => {
@@ -359,6 +431,57 @@ describe("a household's replaced code, replayed on the restored rows", () => {
     });
     expect(await operatorEntries(bucket)).toEqual([{ reason: "household_missing", subject: W }]);
     expect({ a: kept(db, A), b: kept(db, B) }).toEqual({ a: true, b: true });
+  });
+
+  it("R11: a wedding with no household left sends its records to the operator, and the call goes on", async () => {
+    const db = restored();
+    wedding(db, "w_empty");
+    const bucket = await bucketWith([
+      codeReplaced("w_empty", "fam_x", at(20)),
+      codesReminted("w_empty", "simple", at(21)),
+      replaced(A, at(30)),
+    ]);
+    expect(await replayed(db, bucket)).toEqual({
+      [ONE]: { needs_operator: 1, applied: 1 },
+      [ALL]: { unchanged: 1 },
+    });
+    expect(await operatorEntries(bucket)).toEqual([
+      { reason: "household_missing", subject: "w_empty" },
+    ]);
+  });
+
+  it.each([
+    ["the read alone when no code is older", [replaced(A, at(30))], UNTIL_MS, 1],
+    ["no style when the re-mint kept it", [reminted("secure", at(30))], at(10), 2],
+  ] as const)("R12: sends %s", async (_name, records, changedAtMs, extra) => {
+    const sent = async (window: DeletionRecord[]) => {
+      const db = restored({ [A]: { changedAtMs }, [B]: { changedAtMs } });
+      const bucket = await bucketWith(window);
+      const statements = recordStatements(db);
+      await replayed(db, bucket);
+      return statements.length;
+    };
+    expect((await sent([...records])) - (await sent([]))).toBe(extra);
+  });
+
+  it("R12: the last wedding a call can just afford goes in that call", async () => {
+    const db = makeDb();
+    const fits = 4;
+    const records = Array.from({ length: fits }, (_, n) => {
+      wedding(db, `w_${n}`);
+      household(db, `fam_${n}`, { weddingId: `w_${n}` });
+      return codeReplaced(`w_${n}`, `fam_${n}`, at(n));
+    });
+    const only = await run(
+      db,
+      replayCireRecords(
+        replayInput(await bucketWith(records), { budget: fits * CIRE_REPLAY_COST.codes }),
+      ),
+    );
+    expect({ done: only.done, applied: only.counts[ONE].applied }).toEqual({
+      done: true,
+      applied: fits,
+    });
   });
 
   it("R12: sends the statements it is charged, live and dry, for a wedding of any size", async () => {

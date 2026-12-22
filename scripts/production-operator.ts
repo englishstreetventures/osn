@@ -1264,8 +1264,8 @@ async function normaliseDisplayNames(deps: Deps): Promise<void> {
  */
 export const REPLAY = {
   path: "/internal/deletion-records/replay",
-  /** `REPLAY_MAX_AGE_MS`: 31 days, less the lookback minute and this job's 60 minutes. */
-  maxAgeMs: 31 * 86_400_000 - 60_000 - 60 * 60_000,
+  /** `REPLAY_MAX_AGE_MS`: 31 days, less the lookback minute and this job's 120 minutes. */
+  maxAgeMs: 31 * 86_400_000 - 60_000 - 120 * 60_000,
   /** `REPLAY_RELEASE_MAX`: hold keys one release call takes. */
   releaseMax: 200,
   /** `REPLAY_CURSOR_PATTERN`: a record key without its prefix and suffix. */

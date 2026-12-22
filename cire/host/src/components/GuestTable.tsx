@@ -445,7 +445,7 @@ export default function GuestTable(props: GuestTableProps) {
   function markShared(family: FamilyGroup) {
     if (!canEdit()) return;
     setSharedNow((prev) => new Set(prev).add(family.publicId));
-    void markHouseholdShared(authFetch, props.weddingId, family.familyId);
+    void markHouseholdShared(authFetch, props.weddingId, family);
   }
 
   async function toggleDeactivated(family: FamilyGroup, deactivate: boolean) {

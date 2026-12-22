@@ -2108,7 +2108,14 @@ describe("check-replay and replay-deletions", () => {
       [json(401, { error: "Unauthorized", note: CANARY }), "401"],
       [json(404, { note: CANARY }), "predates the replay"],
       [json(409, { error: "sweeps_not_stopped", note: CANARY }), "sweep/stop"],
-      [json(409, { error: "window_too_large", records: 701, note: CANARY }), "701 records"],
+      [
+        json(409, { error: "window_too_large", records: 701, note: CANARY }),
+        "the window holds at least 701 records, more than one call reads",
+      ],
+      [
+        json(409, { error: "window_too_large", note: CANARY }),
+        "the window holds more records than one call reads",
+      ],
       [json(500, { error: "internal", note: CANARY }), "before the hold's migration"],
       [json(501, { error: "no_bucket", note: CANARY }), "no deletion-record bucket"],
       [json(503, { error: "bucket_unavailable", note: CANARY }), "Dispatch again"],
@@ -2522,9 +2529,12 @@ describe("check-replay and replay-deletions", () => {
     const shared = readRepo("shared/db-utils/src/deletion-replay.ts");
     expect(shared).toContain("export const REPLAY_LOOKBACK_MS = 60_000;");
     expect(shared).toContain(
-      "export const REPLAY_MAX_AGE_MS = 31 * 86_400_000 - REPLAY_LOOKBACK_MS - 60 * 60_000;",
+      "export const REPLAY_MAX_AGE_MS = 31 * 86_400_000 - REPLAY_LOOKBACK_MS - 120 * 60_000;",
     );
-    expect(REPLAY.maxAgeMs).toBe(31 * 86_400_000 - 60_000 - 60 * 60_000);
+    expect(REPLAY.maxAgeMs).toBe(31 * 86_400_000 - 60_000 - 120 * 60_000);
+    expect(readRepo(".github/workflows/production-operator.yml")).toMatch(
+      /\n {2}replay-deletions:\n(?: {4}.*\n)*? {4}timeout-minutes: 120\n/,
+    );
     expect(shared).toContain(
       `export const REPLAY_OUTCOMES = ${JSON.stringify(REPLAY.outcomes).replaceAll(",", ", ")} as const;`,
     );

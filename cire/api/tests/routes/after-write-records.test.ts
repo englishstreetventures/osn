@@ -413,7 +413,7 @@ describe("a caller who hangs up while a change is recorded", () => {
       "guest_unlinked",
     ],
   ] as const)(
-    "the Worker holds %s from before its write is sent to after its record lands",
+    "the Worker holds %s from before its write is sent, and its record is written",
     async (_name, write, make, kind) => {
       const records = memoryDeletionRecordStore();
       const { db, app } = build(records);

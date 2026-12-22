@@ -15,6 +15,10 @@ type AuthFetch = (input: string, init?: RequestInit) => Promise<Response>;
  * through here. The route admits an owner or an editor; callers skip it for
  * anyone else rather than send a request that can only be refused.
  *
+ * The code that was copied goes with it: the server marks the household only
+ * while it still has that code, and answers 409 once it has another, which
+ * marks the cached list stale so that its next load shows the new one.
+ *
  * Best-effort: resolves `true` when the server recorded it and `false`
  * otherwise, and never throws — the copy has already happened.
  *
@@ -30,17 +34,22 @@ type AuthFetch = (input: string, init?: RequestInit) => Promise<Response>;
 export async function markHouseholdShared(
   authFetch: AuthFetch,
   weddingId: string,
-  familyId: string,
+  { familyId, publicId }: { readonly familyId: string; readonly publicId: string },
 ): Promise<boolean> {
   let res: Response;
   try {
     res = await authFetch(
       apiUrl(weddingPath(weddingId, `/families/${encodeURIComponent(familyId)}/mark-shared`)),
-      { method: "POST" },
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ publicId }),
+      },
     );
   } catch {
     return false;
   }
+  if (res.status === 409 && hasCachedGuests(weddingId)) invalidateGuests(weddingId);
   if (!res.ok) return false;
 
   const body = (await res.json().catch(() => null)) as { codeSharedAt?: unknown } | null;

@@ -5,7 +5,7 @@ import {
   DeletionRecord,
   type DeletionRecordKind,
   type R2BucketLike,
-  recordSubjectTag,
+  readRecordKey,
 } from "./deletion-records";
 
 /** One page of a listing, as R2 answers it. */
@@ -88,14 +88,13 @@ export const REPLAY_LOOKBACK_MS = 60_000;
 
 /**
  * How old a restore point a replay takes: 31 days, the records' lifecycle,
- * less the lookback minute and the operator workflow's 60-minute run, so no
+ * less the lookback minute and the operator workflow's 120-minute run, so no
  * record in the window reaches its lifecycle while a run reads it.
  */
-export const REPLAY_MAX_AGE_MS = 31 * 86_400_000 - REPLAY_LOOKBACK_MS - 60 * 60_000;
+export const REPLAY_MAX_AGE_MS = 31 * 86_400_000 - REPLAY_LOOKBACK_MS - 120 * 60_000;
 
 const LIST_PAGE = 1_000;
 const RECORDS = "records/";
-const KEY = /^records\/(\d{13})-([a-z_]+)-([0-9a-f]{32})\.json$/;
 
 /**
  * One record in the window: read, or `record: null` when its body could not be
@@ -149,10 +148,9 @@ const readEntry = (
   older: number,
 ): Effect.Effect<WindowEntry, ReplayStoreError> =>
   Effect.gen(function* () {
-    const parts = KEY.exec(key);
-    const at = parts === null ? 0 : Number(parts[1]);
-    const kind = parts?.[2] ?? "";
-    if (parts === null) return { key, at, kind, record: null, older };
+    const named = readRecordKey(key);
+    if (named === null) return { key, at: 0, kind: "", record: null, older };
+    const { at, kind } = named;
     const object = yield* Effect.tryPromise({
       try: () => bucket.get(key),
       catch: () => new ReplayStoreError({ op: "get" }),
@@ -164,11 +162,6 @@ const readEntry = (
     });
     return { key, at, kind, record: readBody(text, at, kind), older };
   });
-
-const keyTime = (key: string): number | null => {
-  const parts = KEY.exec(key);
-  return parts === null ? null : Number(parts[1]);
-};
 
 /**
  * Every record from a minute before `sinceMs` to just before `untilMs` (the
@@ -215,12 +208,12 @@ export const readReplayWindow = (
       });
       lists += 1;
       for (const object of page.objects) {
-        const at = keyTime(object.key);
-        if (at !== null && at >= bounds.untilMs) {
+        const named = readRecordKey(object.key);
+        if (named !== null && named.at >= bounds.untilMs) {
           past = true;
           break;
         }
-        const subject = recordSubjectTag(object.key) ?? object.key;
+        const subject = named?.tag ?? object.key;
         const keys = subjects.get(subject);
         if (keys === undefined) subjects.set(subject, [object.key]);
         else keys.push(object.key);

@@ -7,7 +7,7 @@ import { Elysia } from "elysia";
 import { DbService } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
 import { sessionAuth } from "../../src/middleware/auth";
-import { sessionService } from "../../src/services/session";
+import { mintSession } from "../test-helpers";
 
 function buildApp(secureCookies = false) {
   const db = createDb(":memory:");
@@ -50,7 +50,7 @@ describe("sessionAuth middleware", () => {
     const [first] = db.select({ id: families.id }).from(families).all();
     const familyId = first!.id;
     const { token } = await Effect.runPromise(
-      sessionService.create(familyId, 0).pipe(Effect.provideService(DbService, db)),
+      mintSession(familyId, 0).pipe(Effect.provideService(DbService, db)),
     );
     const res = await app.fetch(
       new Request("http://localhost/private", {

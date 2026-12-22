@@ -69,20 +69,23 @@ export const runToTheEnd = <A>(request: Request, work: Effect.Effect<A>): Promis
  * whether or not the record can be written: one try, through
  * {@link afterWrite}, that never fails. A failure is logged and counted, with
  * the record's kind and no id. Once it is written, the older records of the
- * same subject go, for the kinds whose newest alone decides. With no store,
- * nothing is recorded.
+ * same subject go, for the kinds whose newest alone decides, unless the change
+ * itself `failed` and may not have landed: after a restore, that record's time
+ * is past what a replay reads, and an older one may still have to replay. With
+ * no store, nothing is recorded.
  */
 export const recordAfterWrite = (
   store: DeletionRecordStore | undefined,
   record: DeletionRecord,
   request: Request,
+  { failed = false }: { readonly failed?: boolean } = {},
 ): Promise<void> => {
   if (store === undefined) return Promise.resolve();
   const records = instrumentDeletionRecords(store);
   return afterWrite(
     request,
     records.write(record).pipe(
-      Effect.flatMap((written) => supersede(records, written)),
+      Effect.flatMap((written) => (failed ? Effect.void : supersede(records, written))),
       Effect.catch(() => Effect.void),
       Effect.catchDefect(() =>
         Effect.logError("deletion record write failed", { kind: record.kind }),

@@ -1104,9 +1104,15 @@ const codeOlderThan = (
 const replacedBy = (record: RemintRecord, household: HouseholdCode): boolean =>
   household.kind !== "host" && codeOlderThan(household, sec(record.doneAt), sec(record.at));
 
+interface StyleMove {
+  readonly style: CodeStyle;
+  readonly atS: number;
+  readonly households: ReadonlyArray<HouseholdCode>;
+}
+
 interface CodesPlan {
   readonly newCodes: ReadonlyArray<NewCode>;
-  readonly movesTo: CodeStyle | null;
+  readonly move: StyleMove | null;
   readonly decides: (record: RemintRecord) => RemintRecord;
 }
 
@@ -1138,12 +1144,14 @@ function planCodes(
     const finished = remint === undefined || household.kind === "host" ? 0 : sec(remint.doneAt);
     return [{ household, changedAtS: Math.max(own ?? 0, finished) }];
   });
+  const covered =
+    styled === undefined ? [] : households.filter((household) => replacedBy(styled, household));
   return {
     newCodes,
-    movesTo:
-      styled !== undefined && households.some((household) => replacedBy(styled, household))
-        ? styled.codeStyle
-        : null,
+    move:
+      styled === undefined || styled.codeStyle === null || covered.length === 0
+        ? null
+        : { style: styled.codeStyle, atS: sec(styled.doneAt), households: covered },
     decides: (record) =>
       (record.codeStyle === null ? undefined : newestIn.get(record.codeStyle)) ?? record,
   };
@@ -1182,12 +1190,26 @@ const newCodesStatement = (
     .where(
       and(
         eq(families.id, sql`json_extract(value, '$[0]')`),
-        eq(families.weddingId, weddingId),
+        // WARNING: the + keeps the wedding's index out of the plan; with it, D1 reads the whole list once a household.
+        sql`+${families.weddingId} = ${weddingId}`,
         sql`${families.codeChangedAt} is json_extract(value, '$[3]')`,
       ),
     )
     .returning({ id: families.id });
 };
+
+const moveStyleStatement = (db: Db, weddingId: string, { style, atS, households }: StyleMove) =>
+  db
+    .update(weddings)
+    .set({ codeStyle: style, updatedAt: sql`max(${weddings.updatedAt}, ${atS})` })
+    .where(
+      and(
+        eq(weddings.id, weddingId),
+        sql`exists (select 1 from json_each(${JSON.stringify(
+          households.map(({ id, changedAtS }) => [id, changedAtS]),
+        )}) as read cross join ${families} on ${families.id} = json_extract(read.value, '$[0]') where ${families.codeChangedAt} is json_extract(read.value, '$[1]'))`,
+      ),
+    );
 
 const applyCodes = (subject: ReplaySubject<CodeRecord>, step: SubjectStep) =>
   Effect.gen(function* () {
@@ -1233,18 +1255,11 @@ const applyCodes = (subject: ReplaySubject<CodeRecord>, step: SubjectStep) =>
     const style = rows[0]?.codeStyle;
     let given: ReadonlySet<string> = new Set(plan.newCodes.map(({ household }) => household.id));
     if (!step.dryRun && style !== undefined && given.size > 0) {
-      const { newCodes, movesTo } = plan;
+      const { newCodes, move } = plan;
       const taken = new Set([...households.values()].map(({ publicId }) => publicId));
-      const codes = newCodesStatement(db, weddingId, newCodes, movesTo ?? style, taken);
+      const codes = newCodesStatement(db, weddingId, newCodes, move?.style ?? style, taken);
       const moveStyle =
-        movesTo === null || movesTo === style
-          ? []
-          : [
-              db
-                .update(weddings)
-                .set({ codeStyle: movesTo })
-                .where(and(eq(weddings.id, weddingId), eq(weddings.codeStyle, style))),
-            ];
+        move === null || move.style === style ? [] : [moveStyleStatement(db, weddingId, move)];
       const results = yield* codesQuery(() => commitBatchResults(db, [...moveStyle, codes]));
       given = new Set(
         (results.at(-1) as ReadonlyArray<{ readonly id: string }>).map(({ id }) => id),

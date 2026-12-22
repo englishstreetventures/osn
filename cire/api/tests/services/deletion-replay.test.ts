@@ -3567,6 +3567,19 @@ describe("what leaves the process", () => {
         ],
       },
       {
+        step: "codes",
+        pattern: /^update "families"/,
+        records: [
+          {
+            v: 1,
+            kind: "household_code_replaced",
+            at: at(10),
+            weddingId: "w_fail",
+            familyId: "fam_gst_fail",
+          } satisfies DeletionRecord,
+        ],
+      },
+      {
         step: "sign_out",
         pattern: /^delete from "sessions"/,
         records: [deleted("w_fail", P, at(10))],
@@ -3596,6 +3609,23 @@ describe("what leaves the process", () => {
       expect(JSON.stringify(error)).not.toMatch(ids);
       expect(String(error)).not.toMatch(ids);
     }
+  });
+
+  it("counts every record of a guest whose newest alone is read", async () => {
+    const db = makeDb();
+    await seedGuest(db, "w_count", "gst_count", "count@example.test", "organiser_attested");
+    const { bucket } = await bucketWith(
+      [10, 20, 30].map((minute) => emailRemoved("w_count", "gst_count", at(minute))),
+    );
+    const counted = () =>
+      counterValue(CIRE_METRICS.deletionReplayRecords, {
+        kind: "guest_email_removed",
+        outcome: "applied",
+        dry_run: false,
+      });
+    const before = await counted();
+    await replayAll(db, bucket);
+    expect((await counted()) - before).toBe(3);
   });
 
   it("counts each record on cire.deletion.replay.records by kind, outcome and dry run", async () => {

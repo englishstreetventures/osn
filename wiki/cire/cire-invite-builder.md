@@ -11,7 +11,7 @@ related:
   - "[[drag-and-drop]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-entitlements]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-23
 ---
 # Cire invite builder
 
@@ -1291,10 +1291,13 @@ of a fixed path:
   "Copy message" stays disabled until that read settles: on a remount the cached
   rows paint at once, and a copy before the read lands would send the default
   line. In the builder the line is the saved one the builder already holds.
-  An owner's copy marks the household sent (`POST …/families/:familyId/mark-shared`,
-  owner-only) through `lib/mark-shared.ts`, which also stamps the server's time
-  on the household's cached guest rows when that list is fresh, so Households
-  shows "Sent" after a remount. A co-host's copy marks nothing. A re-mint
+  An owner's or editor's copy marks the household sent
+  (`POST …/families/:familyId/mark-shared`) through `lib/mark-shared.ts`, which
+  also stamps the server's time on the household's cached guest rows when that
+  list is fresh, so Households shows "Sent" after a remount. The request carries
+  the code that was copied: the API answers 409 `code_changed` and marks nothing
+  once the household has another, and the cached rows are then marked stale. A
+  viewer's or helper's copy marks nothing. A re-mint
   invalidates the cached guest and household rows, since every code in them has
   just stopped working.
 
@@ -1376,7 +1379,7 @@ endpoints; `@shared/toast` for feedback, `isAuthExpired` / `redirectToLogin` for
 | `invite/ImageField.tsx` | Upload/crop/remove per slot, inline per-slot errors, remove confirm lives in the builder |
 | `invite/FaqEditor.tsx` | The FAQ list: add/edit/delete (each an immediate API call), drag and keyboard reorder through `@shared/sortable`, the coalesced order save, the pending flag for the unsaved guard |
 | `invite/InviteMessageCopy.tsx` | The invite message's copy action, in Codes: its own `GET /households` read, the household picker, the composed-message preview, the copy and the owner's mark-sent |
-| `lib/mark-shared.ts` | `markHouseholdShared` — the mark-sent POST both copy actions share, and the patch to the cached guest rows |
+| `lib/mark-shared.ts` | `markHouseholdShared` — the mark-sent POST both copy actions share, with the code that was copied, and the patch to the cached guest rows |
 | `lib/unsaved-guard.ts` | Cross-component dirty registry; `OrganiserApp.setRoute` confirms before SPA navigation, unless the guard `keeps` the next route (the builder keeps every Invite view of its wedding) |
 
 **Structure: four views, one builder.** The Invite module's views are

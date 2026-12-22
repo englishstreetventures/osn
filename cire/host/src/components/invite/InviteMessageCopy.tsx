@@ -140,7 +140,7 @@ export default function InviteMessageCopy(props: InviteMessageCopyProps) {
     }
     toast.success(`Copied ${household.familyName}'s invite message`);
     if (!props.canEdit) return;
-    if (await markHouseholdShared(authFetch, props.weddingId, household.familyId)) {
+    if (await markHouseholdShared(authFetch, props.weddingId, household)) {
       setSentNow((prev) => new Set(prev).add(household.familyId));
     }
   }

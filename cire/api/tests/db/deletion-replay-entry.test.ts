@@ -86,6 +86,7 @@ const ctx = {
 
 interface Tally {
   statements: number;
+  batchRowsRead: number;
 }
 
 function countingBinding(base: D1Database, tally: Tally): D1Database {
@@ -106,9 +107,13 @@ function countingBinding(base: D1Database, tally: Tally): D1Database {
   };
   const client = (target: Pick<D1Database, "prepare" | "batch">) => ({
     prepare: (query: string) => wrap(target.prepare(query)),
-    batch: (statements: D1PreparedStatement[]) => {
+    batch: async (statements: D1PreparedStatement[]) => {
       tally.statements += statements.length;
-      return target.batch(statements.map((statement) => real.get(statement) ?? statement));
+      const results = await target.batch(
+        statements.map((statement) => real.get(statement) ?? statement),
+      );
+      for (const { meta } of results) tally.batchRowsRead += meta.rows_read;
+      return results;
     },
   });
   return {
@@ -141,7 +146,7 @@ async function replay(
   extra: Record<string, unknown> = {},
   authorization = `Bearer ${SECRET}`,
 ) {
-  const tally: Tally = { statements: 0 };
+  const tally: Tally = { statements: 0, batchRowsRead: 0 };
   const request = new Request(PATH, {
     method: "POST",
     headers: {
@@ -950,6 +955,8 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
     expect(live.status).toBe(200);
     expect(live.body).toMatchObject({ done: true, records: REPEATS + 2, operatorList: 0, counts });
     expect(live.statements).toBeLessThanOrEqual(CALL_LIMIT);
+    expect(live.batchRowsRead).toBeGreaterThan(reminted.length);
+    expect(live.batchRowsRead).toBeLessThan(10 * reminted.length);
 
     const codes = await db
       .select({

@@ -115,6 +115,100 @@ describe("remintCodesService.remint", () => {
   });
 });
 
+function thirtyHouseholds(db: TestDb): void {
+  const now = new Date();
+  for (let i = guestFamilies(db, BOOTSTRAP_WEDDING_ID).length; i < 30; i += 1) {
+    db.insert(families)
+      .values({
+        id: `fam_overlap_${i}`,
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        publicId: `OVERLAP-OLD-${i}`,
+        familyName: `Overlap ${i}`,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+  }
+}
+
+function beforeBatch(db: TestDb, nth: number, meanwhile: () => Promise<unknown>): void {
+  let calls = 0;
+  (db as unknown as { batch: (stmts: unknown[]) => Promise<unknown[]> }).batch = async (stmts) => {
+    calls += 1;
+    if (calls === nth) await meanwhile();
+    const results: unknown[] = [];
+    // oxlint-disable-next-line no-await-in-loop -- a batch runs in order
+    for (const statement of stmts) results.push(await (statement as PromiseLike<unknown>));
+    return results;
+  };
+}
+
+const styleOf = (db: TestDb) =>
+  db
+    .select({ codeStyle: weddings.codeStyle })
+    .from(weddings)
+    .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
+    .get()!.codeStyle;
+const parts = (db: TestDb) =>
+  new Set(guestFamilies(db, BOOTSTRAP_WEDDING_ID).map((f) => f.publicId.split("-").length));
+
+describe("remintCodesService.remint, beside another change of the same codes", () => {
+  it.each([
+    ["between the first one's batches", 2, 24],
+    ["before the first one's first batch", 1, 0],
+  ])(
+    "leaves every household, and the style, to the re-mint that started later: %s",
+    async (_name, nth, reminted) => {
+      const db = createDb(":memory:");
+      seedDb(db);
+      thirtyHouseholds(db);
+      let later: { reminted: number } | undefined;
+      beforeBatch(db, nth, async () => {
+        const [first] = guestFamilies(db, BOOTSTRAP_WEDDING_ID);
+        if (nth === 1) {
+          db.update(families)
+            .set({ codeChangedAt: new Date(Date.now() + 2_000) })
+            .where(eq(families.id, first!.id))
+            .run();
+        }
+        later = await run(db, remintCodesService.remint(BOOTSTRAP_WEDDING_ID, "simple"));
+      });
+      const earlier = await run(db, remintCodesService.remint(BOOTSTRAP_WEDDING_ID, "secure"));
+
+      expect(styleOf(db)).toBe("simple");
+      expect([...parts(db)]).toEqual([3]);
+      expect(later!.reminted).toBe(30);
+      expect(earlier.reminted).toBe(reminted);
+    },
+  );
+
+  it("moves the style when one household was given a code of its own meanwhile, and keeps that code", async () => {
+    const db = createDb(":memory:");
+    seedDb(db);
+    const [first] = guestFamilies(db, BOOTSTRAP_WEDDING_ID);
+    beforeBatch(db, 1, async () => {
+      db.update(families)
+        .set({ publicId: "OWN-NEW-CODE", codeChangedAt: new Date(Date.now() + 5_000) })
+        .where(eq(families.id, first!.id))
+        .run();
+    });
+    const count = guestFamilies(db, BOOTSTRAP_WEDDING_ID).length;
+    const { reminted } = await run(db, remintCodesService.remint(BOOTSTRAP_WEDDING_ID, "simple"));
+    expect({ reminted, style: styleOf(db) }).toEqual({ reminted: count - 1, style: "simple" });
+    expect(guestFamilies(db, BOOTSTRAP_WEDDING_ID).map((f) => f.publicId)).toContain(
+      "OWN-NEW-CODE",
+    );
+  });
+
+  it("moves the style of a wedding that has no household yet", async () => {
+    const db = createDb(":memory:");
+    seedDb(db);
+    db.delete(families).run();
+    const { reminted } = await run(db, remintCodesService.remint(BOOTSTRAP_WEDDING_ID, "simple"));
+    expect({ reminted, style: styleOf(db) }).toEqual({ reminted: 0, style: "simple" });
+  });
+});
+
 describe("remintCodesService.remint — chunking contract (>24 families)", () => {
   it("chunks under D1's 50-statement cap without ever splitting a family's rotate+revoke pair", async () => {
     const db = createDb(":memory:");
@@ -146,17 +240,19 @@ describe("remintCodesService.remint — chunking contract (>24 families)", () =>
     expect(guestFamilies(db, BOOTSTRAP_WEDDING_ID)).toHaveLength(30);
 
     const batchSizes: number[] = [];
-    (db as unknown as { batch: (stmts: unknown[]) => Promise<void> }).batch = async (
+    (db as unknown as { batch: (stmts: unknown[]) => Promise<unknown[]> }).batch = async (
       stmts: unknown[],
     ) => {
       batchSizes.push(stmts.length);
-      for (const s of stmts) await (s as PromiseLike<unknown>);
+      const results: unknown[] = [];
+      for (const s of stmts) results.push(await (s as PromiseLike<unknown>));
+      return results;
     };
 
     const result = await run(db, remintCodesService.remint(BOOTSTRAP_WEDDING_ID, "secure"));
     expect(result.reminted).toBe(30);
 
-    expect(batchSizes).toEqual([49, 12]);
+    expect(batchSizes).toEqual([49, 13]);
 
     const after = guestFamilies(db, BOOTSTRAP_WEDDING_ID);
     expect(after.every((f) => !f.publicId.startsWith("CHUNK-OLD-"))).toBe(true);

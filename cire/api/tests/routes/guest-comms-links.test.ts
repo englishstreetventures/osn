@@ -1883,7 +1883,7 @@ describe("guest comms links", () => {
       ]);
     });
 
-    it("DR7 on a Worker the unsubscribe is held from before its write is sent to after its record lands", async () => {
+    it("DR7 on a Worker the unsubscribe is held from before its write is sent, and its record is written", async () => {
       const records = memoryDeletionRecordStore();
       const { db, app } = await build({ records });
       const request = new Request(

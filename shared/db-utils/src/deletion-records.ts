@@ -278,20 +278,32 @@ const tagFor = (record: DeletionRecord): Effect.Effect<string | undefined> => {
   );
 };
 
+const RECORD_KEY = /^records\/(\d{13})-([a-z_]+)-([0-9a-f]{32})\.json$/;
+
 /**
- * What a key says of its record's subject: two records of one subject answer
- * the same, for the kinds whose newest record alone decides what a replay
- * does; null for any other kind. A re-mint's subject is its wedding and its
- * style, since the newest of each style is read. A re-mint that failed, which
- * is read whatever comes after it, and a record written before keys had a tag
- * each answer a value of their own.
+ * What a record's key names: its time, its kind and its subject's tag; null for
+ * a key of another form. Two records of one subject have the same tag, for the
+ * kinds whose newest record alone decides what a replay does; it is null for
+ * any other kind. A re-mint's subject is its wedding and its style, since the
+ * newest of each style is read. A re-mint that failed, which is read whatever
+ * comes after it, and a record written before keys had a tag each have a tag of
+ * their own.
  */
-export const recordSubjectTag = (key: string): string | null => {
-  const parts = /^records\/\d{13}-([a-z_]+)-([0-9a-f]{32})\.json$/.exec(key);
-  return parts !== null && TAGGED_KINDS.has(parts[1]!)
-    ? `${parts[1]!}-${parts[2]!.slice(0, TAG_HEX)}`
-    : null;
+export const readRecordKey = (
+  key: string,
+): { readonly at: number; readonly kind: string; readonly tag: string | null } | null => {
+  const parts = RECORD_KEY.exec(key);
+  if (parts === null) return null;
+  const kind = parts[2]!;
+  return {
+    at: Number(parts[1]),
+    kind,
+    tag: TAGGED_KINDS.has(kind) ? `${kind}-${parts[3]!.slice(0, TAG_HEX)}` : null,
+  };
 };
+
+/** The subject's tag in a record's key ({@link readRecordKey}), or null. */
+export const recordSubjectTag = (key: string): string | null => readRecordKey(key)?.tag ?? null;
 
 const encode = (record: DeletionRecord): Effect.Effect<string, DeletionRecordRefused> =>
   Schema.decodeUnknownEffect(DeletionRecord, { onExcessProperty: "error" })(record).pipe(
@@ -348,6 +360,7 @@ const KEPT_WHEN_LATE: ReadonlySet<DeletionRecordKind> = new Set([
 ]);
 
 const MAX_SUBJECTS_REMEMBERED = 10_000;
+const MAX_KEYS_REMEMBERED = 50;
 
 interface SubjectKeys {
   accepted: string;
@@ -363,9 +376,10 @@ interface SubjectKeys {
  * code's. Its error carries the put (`landing`), and `withDeletionRecord`
  * deletes the key once it lands only if a withdrawal was refused.
  *
- * It remembers the keys it wrote by subject, so that a repeat accepted takes
- * the records before it away (`accepted`). Build it once for a Worker
- * instance: a store built for each request remembers nothing.
+ * It remembers the last 50 keys it wrote of a subject, for 10,000 subjects, so
+ * that a repeat accepted takes the records before it away (`accepted`) in at
+ * most that many deletes. Build it once for a Worker instance: a store built
+ * for each request remembers nothing.
  */
 export function r2DeletionRecordStore(
   bucket: R2BucketLike,
@@ -376,6 +390,10 @@ export function r2DeletionRecordStore(
   const remember = (tag: string, key: string): SubjectKeys => {
     const held = subjects.get(tag) ?? { accepted: "", keys: new Set<string>() };
     held.keys.add(key);
+    if (held.keys.size > MAX_KEYS_REMEMBERED) {
+      const [first] = held.keys;
+      if (first !== undefined) held.keys.delete(first);
+    }
     subjects.delete(tag);
     subjects.set(tag, held);
     if (subjects.size > MAX_SUBJECTS_REMEMBERED) {
@@ -616,7 +634,8 @@ export type WriteDeletionRecord<I> = (
  * leaves the record: the write may have landed, and a deletion the database
  * took must stay on record. A discard that fails is logged and changes nothing
  * else. Once the request is accepted, the store is told, so that it can take
- * the older records of the same subject away (`accepted`).
+ * the older records of the same subject away (`accepted`): before the answer,
+ * or as `later` runs it.
  */
 export function withDeletionRecord<I, A, E, R>(
   store: DeletionRecordStore,
@@ -625,6 +644,7 @@ export function withDeletionRecord<I, A, E, R>(
     readonly perform: (write: WriteDeletionRecord<I>) => Effect.Effect<A, E, R>;
     readonly accepted: (result: A) => boolean;
     readonly refused: (error: E) => boolean;
+    readonly later?: (work: Effect.Effect<void>) => Effect.Effect<void>;
   },
 ): Effect.Effect<A, E, R> {
   return Effect.suspend(() => {
@@ -679,9 +699,9 @@ export function withDeletionRecord<I, A, E, R>(
     };
     const settle = (exit: Exit.Exit<A, E>): Effect.Effect<void> => {
       if (isRefusal(exit)) return discard.pipe(Effect.andThen(discardLanding));
-      return Exit.isSuccess(exit) && written !== undefined
-        ? supersede(store, written)
-        : Effect.void;
+      if (Exit.isFailure(exit) || written === undefined) return Effect.void;
+      const work = supersede(store, written);
+      return options.later === undefined ? work : options.later(work);
     };
     return options.perform(write).pipe(Effect.onExit(settle));
   });

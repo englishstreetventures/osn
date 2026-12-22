@@ -564,7 +564,13 @@ export const claimService = {
             db
               .update(families)
               .set({ firstOpenedAt: openedAt, updatedAt: openedAt })
-              .where(and(eq(families.id, family.id), isNull(families.firstOpenedAt)))
+              .where(
+                and(
+                  eq(families.id, family.id),
+                  eq(families.publicId, publicId),
+                  isNull(families.firstOpenedAt),
+                ),
+              )
               .run(),
           ),
         ).pipe(

@@ -276,11 +276,6 @@ export interface AppOptions {
   weddingCreateLimiter?: RateLimiterBackend;
   /** Override the remint + mark-shared rate limiter (useful for testing). */
   remintLimiter?: RateLimiterBackend;
-  /**
-   * Override the rate limiter on one household's new code (useful for
-   * testing). Absent, each app has its own: 10 a minute for each person.
-   */
-  regenerateCodeLimiter?: RateLimiterBackend;
   /** Override the co-host add/remove rate limiter (useful for testing). */
   hostLimiter?: RateLimiterBackend;
   /** Override the wedding delete + restore rate limiter (useful for testing). */
@@ -721,7 +716,6 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     previewLimiter = defaultPreviewLimiter,
     weddingCreateLimiter = defaultWeddingCreateLimiter,
     remintLimiter = defaultRemintLimiter,
-    regenerateCodeLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 }),
     hostLimiter = defaultHostLimiter,
     weddingLifecycleLimiter = defaultWeddingLifecycleLimiter,
     accountRemovalLimiter = defaultAccountRemovalLimiter,
@@ -1092,7 +1086,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
       createOrganiserRegenerateCodeRoute(
         db,
         osnAuthOptions,
-        regenerateCodeLimiter,
+        createRateLimiter({ maxRequests: 10, windowMs: 60_000 }),
         deletionRecords,
       ),
     )

@@ -21,7 +21,7 @@ import {
   parseOrganiserSessionToken,
   parseSessionToken,
 } from "../lib/cookie";
-import { instrumentDeletionRecords, runToTheEnd } from "../lib/deletion-records";
+import { afterWrite, instrumentDeletionRecords, runToTheEnd } from "../lib/deletion-records";
 import { getWaitUntil } from "../lib/execution-ctx";
 import {
   metricGuestEmailBlocked,
@@ -115,7 +115,7 @@ export const createClaimRoutes = (
           );
           const member = result.member?.guestId ?? null;
           const session: { token: string; expiresAt: Date } | undefined = yield* sessionService
-            .create(result.familyId, SESSION_TTL_SECONDS, member)
+            .create(result, SESSION_TTL_SECONDS, member)
             .pipe(Effect.catchTag("SessionWriteError", () => Effect.succeed(undefined)));
           if (session && member !== null) {
             yield* Effect.sync(() => metricHouseholdMemberChosen("auto_single"));
@@ -135,7 +135,7 @@ export const createClaimRoutes = (
               return { error: "Missing or invalid fields" };
             }),
           ),
-          Effect.catchTag("InvalidCredentials", () =>
+          Effect.catchTag(["InvalidCredentials", "SessionInvalid"], () =>
             Effect.sync(() => {
               set.status = 401;
               return { error: "Invalid credentials" };
@@ -665,6 +665,7 @@ export const createClaimMemberRoutes = (
                 ),
               accepted: () => true,
               refused: () => false,
+              later: (work) => Effect.promise(() => afterWrite(request, work)),
             });
             return { email: null };
           }).pipe(

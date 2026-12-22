@@ -328,4 +328,33 @@ describe("the record of something a person does again", () => {
     expect(left[0]).not.toBe(first!);
     expect((await answered).status).toBe(200);
   });
+
+  it("P7: on a Worker, an address removal answers before the older record's delete does", async () => {
+    let land: () => void = () => undefined;
+    const landed = new Promise<void>((resolve) => {
+      land = resolve;
+    });
+    const raw = memoryDeletionRecordBucket();
+    const h = build({
+      put: raw.put,
+      delete: async (key) => {
+        await landed;
+        await raw.delete(key);
+      },
+    });
+    const cookie = await asBo(h);
+    await saveAddress(h, cookie);
+    await ok(removeAddress(h, cookie));
+    setSystemTime(new Date(Date.now() + 2_000));
+    await saveAddress(h, cookie);
+
+    const { request, answer } = await removeAddress(h, cookie);
+    const kept: Promise<unknown>[] = [];
+    setExecutionCtx(request, { waitUntil: (promise) => kept.push(promise) });
+    expect((await answer()).status).toBe(200);
+    expect(await keysIn(raw)).toHaveLength(2);
+    land();
+    await Promise.all(kept);
+    expect(await keysIn(raw)).toHaveLength(1);
+  });
 });

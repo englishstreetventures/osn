@@ -17,6 +17,7 @@ import {
 import { markHouseholdShared } from "../../src/lib/mark-shared";
 
 const URL = "https://api.test/api/organiser/weddings/wed_1/families/fam_a/mark-shared";
+const FAMILY = { familyId: "fam_a", publicId: "CODE-A" };
 
 function row(over: Partial<OrganiserGuestRow>): OrganiserGuestRow {
   return {
@@ -56,17 +57,29 @@ describe("markHouseholdShared", () => {
   it("POSTs the household's mark-shared route and reports success", async () => {
     const authFetch = vi.fn(async () => answer({ familyId: "fam_a", codeSharedAt: 5 }));
 
-    await expect(markHouseholdShared(authFetch, "wed_1", "fam_a")).resolves.toBe(true);
-    expect(authFetch).toHaveBeenCalledWith(URL, { method: "POST" });
+    await expect(markHouseholdShared(authFetch, "wed_1", FAMILY)).resolves.toBe(true);
+    expect(authFetch).toHaveBeenCalledWith(URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ publicId: "CODE-A" }),
+    });
   });
 
   it("reports failure on a refused answer, and touches no cache", async () => {
     await ensureGuestsLoaded("wed_1", async () => ROWS);
     const authFetch = vi.fn(async () => answer({ error: "forbidden" }, 403));
 
-    await expect(markHouseholdShared(authFetch, "wed_1", "fam_a")).resolves.toBe(false);
+    await expect(markHouseholdShared(authFetch, "wed_1", FAMILY)).resolves.toBe(false);
     expect(guestsAccessor("wed_1")()).toBe(ROWS);
     expect(hasCachedGuests("wed_1")).toBe(true);
+  });
+
+  it("marks a fresh list stale when the household has another code by now", async () => {
+    await ensureGuestsLoaded("wed_1", async () => ROWS);
+    const authFetch = vi.fn(async () => answer({ error: "code_changed" }, 409));
+
+    await expect(markHouseholdShared(authFetch, "wed_1", FAMILY)).resolves.toBe(false);
+    expect(hasCachedGuests("wed_1")).toBe(false);
   });
 
   it("never throws: a network failure reports failure", async () => {
@@ -74,14 +87,14 @@ describe("markHouseholdShared", () => {
       throw new TypeError("network down");
     });
 
-    await expect(markHouseholdShared(authFetch, "wed_1", "fam_a")).resolves.toBe(false);
+    await expect(markHouseholdShared(authFetch, "wed_1", FAMILY)).resolves.toBe(false);
   });
 
   it("stamps the server's time on every row of the household in a fresh list", async () => {
     await ensureGuestsLoaded("wed_1", async () => ROWS);
     const authFetch = vi.fn(async () => answer({ familyId: "fam_a", codeSharedAt: 5 }));
 
-    await markHouseholdShared(authFetch, "wed_1", "fam_a");
+    await markHouseholdShared(authFetch, "wed_1", FAMILY);
 
     const rows = guestsAccessor("wed_1")()!;
     expect(rows.map((r) => [r.guestId, r.codeSharedAt])).toEqual([
@@ -103,7 +116,7 @@ describe("markHouseholdShared", () => {
         }),
     );
 
-    const marking = markHouseholdShared(authFetch, "wed_1", "fam_a");
+    const marking = markHouseholdShared(authFetch, "wed_1", FAMILY);
     setCachedGuests(
       "wed_1",
       ROWS.map((r) => (r.guestId === "g3" ? { ...r, plusOneAllowed: true } : r)),
@@ -119,7 +132,7 @@ describe("markHouseholdShared", () => {
   it("leaves a cold list cold, and makes the next load ask the server", async () => {
     const authFetch = vi.fn(async () => answer({ familyId: "fam_a", codeSharedAt: 5 }));
 
-    await expect(markHouseholdShared(authFetch, "wed_1", "fam_a")).resolves.toBe(true);
+    await expect(markHouseholdShared(authFetch, "wed_1", FAMILY)).resolves.toBe(true);
 
     expect(guestsAccessor("wed_1")()).toBeNull();
     const fetcher = vi.fn(async () => ROWS);
@@ -132,7 +145,7 @@ describe("markHouseholdShared", () => {
     invalidateGuests("wed_1");
     const authFetch = vi.fn(async () => answer({ familyId: "fam_a", codeSharedAt: 5 }));
 
-    await expect(markHouseholdShared(authFetch, "wed_1", "fam_a")).resolves.toBe(true);
+    await expect(markHouseholdShared(authFetch, "wed_1", FAMILY)).resolves.toBe(true);
 
     expect(guestsAccessor("wed_1")()).toBe(ROWS);
     expect(hasCachedGuests("wed_1")).toBe(false);
@@ -142,7 +155,7 @@ describe("markHouseholdShared", () => {
     await ensureGuestsLoaded("wed_1", async () => ROWS);
     const authFetch = vi.fn(async () => new Response(null, { status: 204 }));
 
-    await expect(markHouseholdShared(authFetch, "wed_1", "fam_a")).resolves.toBe(true);
+    await expect(markHouseholdShared(authFetch, "wed_1", FAMILY)).resolves.toBe(true);
     expect(hasCachedGuests("wed_1")).toBe(false);
   });
 });

@@ -1,4 +1,4 @@
-import { Data, Effect, Exit } from "effect";
+import { Data, Effect, Exit, Logger, References } from "effect";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -205,4 +205,69 @@ describe("a repeat of one person's request", () => {
       expect(await held(bucket)).toEqual(["guest_email_removed@0", "guest_email_removed@1"]);
     },
   );
+
+  it("P5: an older record that could not be deleted is logged by kind and reason, never by its key", async () => {
+    const lines: Array<Record<string, unknown>> = [];
+    const sink = Logger.make((options) => {
+      lines.push({
+        message: options.message,
+        ...options.fiber.getRef(References.CurrentLogAnnotations),
+      });
+    });
+    const store = r2DeletionRecordStore({
+      ...memoryDeletionRecordBucket(),
+      delete: () => Promise.reject(new Error("down")),
+    });
+    await run(request(store, removed(AT)));
+    await run(request(store, removed(AT + 1)).pipe(Effect.provide(Logger.layer([sink]))));
+    expect(lines).toEqual([
+      { message: ["deletion record left behind"], kind: "guest_email_removed", reason: "failed" },
+    ]);
+  });
+
+  it("P6: is remembered for the 10,000 people the instance last wrote for, and no more", async () => {
+    const bucket = memoryDeletionRecordBucket();
+    const store = r2DeletionRecordStore(bucket);
+    for (let i = 0; i < 10_000; i += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- the order is what is tested
+      await run(request(store, removed(AT, `gst_${i}`)));
+    }
+    for (const [ms, guest] of [
+      [1, "gst_0"],
+      [2, "gst_10000"],
+      [3, "gst_0"],
+      [4, "gst_1"],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- the order is what is tested
+      await run(request(store, removed(AT + ms, guest)));
+    }
+    const objects: Array<{ readonly key: string }> = [];
+    let cursor: string | undefined;
+    do {
+      // oxlint-disable-next-line no-await-in-loop -- one page after another
+      const page = await bucket.list({ prefix: "records/", ...(cursor ? { cursor } : {}) });
+      objects.push(...page.objects);
+      cursor = page.truncated ? page.cursor : undefined;
+    } while (cursor !== undefined);
+    expect(objects).toHaveLength(10_002);
+  });
+
+  it("P6: that keeps failing leaves at most fifty deletes to the one accepted", async () => {
+    const bucket = memoryDeletionRecordBucket();
+    let tried = 0;
+    const store = r2DeletionRecordStore({
+      ...bucket,
+      delete: (key) => {
+        tried += 1;
+        return bucket.delete(key);
+      },
+    });
+    for (let i = 0; i < 60; i += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one request after another
+      await Effect.runPromiseExit(request(store, removed(AT + i), Effect.fail(new Failed())));
+    }
+    await run(request(store, removed(AT + 60)));
+    expect(tried).toBe(49);
+    expect(await held(bucket)).toHaveLength(12);
+  });
 });

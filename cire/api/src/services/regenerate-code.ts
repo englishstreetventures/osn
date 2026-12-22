@@ -1,14 +1,15 @@
 import { families, sessions, weddings as weddingsTable } from "@cire/db";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Data, Effect } from "effect";
 
-import { commitBatch, DbService, dbQuery } from "../db";
+import { commitBatchResults, DbService, dbQuery } from "../db";
 import { metricFamilyCodeRegenerated } from "../metrics";
-import { generateFamilyCode } from "./family-code";
-import type { CodeStyle } from "./family-code";
+import { codeChangeTime, generateFamilyCode } from "./family-code";
 
 class FamilyNotInWedding extends Data.TaggedError("FamilyNotInWedding") {}
+
+class CodeReplaced extends Data.TaggedError("CodeReplaced") {}
 
 class RegenerateWriteError extends Data.TaggedError("RegenerateWriteError")<{
   reason: string;
@@ -23,44 +24,88 @@ interface RegeneratedCode {
 
 export const regenerateCodeService = {
   /**
-   * Rotate `familyId`'s claim code and revoke its sessions, atomically. Fails
-   * `FamilyNotInWedding` if the family doesn't exist under `weddingId`.
-   * `changedAt` is the time the write gave the row, in unix milliseconds; a
-   * failed write carries it too, since it may have landed.
+   * Rotate `familyId`'s claim code and revoke its sessions, atomically; the
+   * new code is neither sent nor opened. Fails `FamilyNotInWedding` if
+   * `weddingId` has no such guest household (the host's preview household has
+   * a code of its own kind, which this leaves alone), and `CodeReplaced` when
+   * the household's code or the wedding's code style changed after it was read:
+   * nothing was written then. `changedAt` is the time the write gave the row
+   * ({@link codeChangeTime}), in unix milliseconds; a failed write carries it
+   * too, since it may have landed.
    */
   regenerate(
     weddingId: string,
     familyId: string,
-  ): Effect.Effect<RegeneratedCode, FamilyNotInWedding | RegenerateWriteError, DbService> {
+  ): Effect.Effect<
+    RegeneratedCode,
+    FamilyNotInWedding | CodeReplaced | RegenerateWriteError,
+    DbService
+  > {
     return Effect.gen(function* () {
       const db = yield* DbService;
 
-      const [row] = yield* dbQuery(() =>
+      const read = dbQuery(() =>
         db
-          .select({ codeStyle: weddingsTable.codeStyle, familyName: families.familyName })
+          .select({
+            codeStyle: weddingsTable.codeStyle,
+            familyName: families.familyName,
+            publicId: families.publicId,
+            codeChangedAt: families.codeChangedAt,
+            createdAt: families.createdAt,
+          })
           .from(families)
           .innerJoin(weddingsTable, eq(families.weddingId, weddingsTable.id))
-          .where(and(eq(families.id, familyId), eq(families.weddingId, weddingId)))
+          .where(
+            and(
+              eq(families.id, familyId),
+              eq(families.weddingId, weddingId),
+              eq(families.kind, "guest"),
+            ),
+          )
           .all(),
       );
+      const [row] = yield* read;
       if (!row) {
         return yield* Effect.fail(new FamilyNotInWedding());
       }
-      const style: CodeStyle = row.codeStyle;
-      const newCode = generateFamilyCode(row.familyName, style);
-      const now = new Date();
+      const newCode = generateFamilyCode(row.familyName, row.codeStyle);
+      const now = codeChangeTime([row]);
       const changedAt = now.getTime();
 
       const statements: BatchItem<"sqlite">[] = [
         db
           .update(families)
-          .set({ publicId: newCode, codeChangedAt: now })
-          .where(eq(families.id, familyId)),
+          .set({
+            publicId: newCode,
+            codeChangedAt: now,
+            codeSharedAt: null,
+            firstOpenedAt: null,
+            updatedAt: now,
+          })
+          .where(
+            and(
+              eq(families.id, familyId),
+              eq(families.publicId, row.publicId),
+              inArray(
+                families.weddingId,
+                db
+                  .select({ id: weddingsTable.id })
+                  .from(weddingsTable)
+                  .where(
+                    and(
+                      eq(weddingsTable.id, weddingId),
+                      eq(weddingsTable.codeStyle, row.codeStyle),
+                    ),
+                  ),
+              ),
+            ),
+          )
+          .returning({ id: families.id }),
         db.delete(sessions).where(eq(sessions.familyId, familyId)),
       ];
 
-      yield* Effect.tryPromise({
-        try: () => commitBatch(db, statements),
+      const [replaced] = yield* Effect.tryPromise({
+        try: () => commitBatchResults(db, statements),
         catch: (cause) => new RegenerateWriteError({ reason: String(cause), changedAt }),
       }).pipe(
         Effect.tapError((err) =>
@@ -68,6 +113,10 @@ export const regenerateCodeService = {
         ),
       );
 
+      if ((replaced as ReadonlyArray<unknown>).length === 0) {
+        const [left] = yield* read;
+        return yield* Effect.fail(left ? new CodeReplaced() : new FamilyNotInWedding());
+      }
       return { familyId, publicId: newCode, changedAt };
     }).pipe(
       Effect.tap(() => Effect.sync(() => metricFamilyCodeRegenerated("ok"))),

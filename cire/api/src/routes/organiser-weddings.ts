@@ -16,7 +16,7 @@ import { weddingEditor } from "../middleware/wedding-editor";
 import { weddingMember } from "../middleware/wedding-member";
 import { weddingOwner } from "../middleware/wedding-owner";
 import { runCire } from "../observability";
-import { CreateWeddingBody, RemintBody } from "../schemas/wedding";
+import { CreateWeddingBody, MarkSharedBody, RemintBody } from "../schemas/wedding";
 import { cateringExportService } from "../services/catering-export";
 import { claimService } from "../services/claim";
 import type { CodeStyle } from "../services/family-code";
@@ -267,21 +267,22 @@ export const createOrganiserRegenerateCodeRoute = (
             return { error: "Internal error" };
           }
           const { familyId } = params;
-          const recordChange = ({ changedAt }: { readonly changedAt: number }) =>
+          const recordChange = ({ changedAt }: { readonly changedAt: number }, failed = false) =>
             Effect.promise(() =>
               recordAfterWrite(
                 deletionRecords,
                 { v: 1, kind: "household_code_replaced", at: changedAt, weddingId, familyId },
                 request,
+                { failed },
               ),
             );
           return runToTheEnd(
             request,
             regenerateCodeService.regenerate(weddingId, familyId).pipe(
               Effect.provideService(DbService, db),
-              Effect.tap(recordChange),
+              Effect.tap((code) => recordChange(code)),
               Effect.tapError((error) =>
-                error._tag === "RegenerateWriteError" ? recordChange(error) : Effect.void,
+                error._tag === "RegenerateWriteError" ? recordChange(error, true) : Effect.void,
               ),
               Effect.map((r) => ({ familyId: r.familyId, publicId: r.publicId })),
               Effect.catchTags({
@@ -289,6 +290,11 @@ export const createOrganiserRegenerateCodeRoute = (
                   Effect.sync(() => {
                     set.status = 404;
                     return { error: "family_not_found" };
+                  }),
+                CodeReplaced: () =>
+                  Effect.sync(() => {
+                    set.status = 409;
+                    return { error: "code_changed" };
                   }),
                 RegenerateWriteError: () =>
                   Effect.sync(() => {
@@ -745,7 +751,7 @@ export const createOrganiserRemintRoutes = (
                   at: changedAt,
                   weddingId,
                   codeStyle,
-                  doneAt: Date.now(),
+                  doneAt: Math.max(Date.now(), changedAt),
                 },
                 request,
               ),
@@ -795,34 +801,54 @@ export const createOrganiserRemintRoutes = (
     .group("/weddings/:weddingId", (group) =>
       group
         .use(weddingEditor(db))
-        .post("/families/:familyId/mark-shared", ({ weddingId, params, set }) => {
-          if (!weddingId) {
-            set.status = 500;
-            return { error: "Internal error" };
-          }
-          return runCire(
-            markSharedService.markShared(weddingId, params.familyId).pipe(
-              Effect.provideService(DbService, db),
-              Effect.map((r) => ({ familyId: r.familyId, codeSharedAt: r.codeSharedAt })),
-              Effect.catchTag("FamilyNotInWedding", () =>
-                Effect.sync(() => {
-                  set.status = 404;
-                  return { error: "family_not_found" };
-                }),
+        .post(
+          "/families/:familyId/mark-shared",
+          manualParse,
+          async ({ weddingId, params, request, set }) => {
+            if (!weddingId) {
+              set.status = 500;
+              return { error: "Internal error" };
+            }
+            const raw: unknown = await request.json().catch(() => null);
+            return runCire(
+              Schema.decodeUnknownEffect(MarkSharedBody)(raw).pipe(
+                Effect.flatMap(({ publicId }) =>
+                  markSharedService.markShared(weddingId, params.familyId, publicId),
+                ),
+                Effect.provideService(DbService, db),
+                Effect.map((r) => ({ familyId: r.familyId, codeSharedAt: r.codeSharedAt })),
+                Effect.catchTag("SchemaError", () =>
+                  Effect.sync(() => {
+                    set.status = 400;
+                    return { error: "Missing or invalid fields" };
+                  }),
+                ),
+                Effect.catchTag("CodeReplaced", () =>
+                  Effect.sync(() => {
+                    set.status = 409;
+                    return { error: "code_changed" };
+                  }),
+                ),
+                Effect.catchTag("FamilyNotInWedding", () =>
+                  Effect.sync(() => {
+                    set.status = 404;
+                    return { error: "family_not_found" };
+                  }),
+                ),
+                Effect.catchTag("MarkSharedWriteError", () =>
+                  Effect.sync(() => {
+                    set.status = 500;
+                    return { error: "Could not mark shared" };
+                  }),
+                ),
+                Effect.catchDefect(() =>
+                  Effect.sync(() => {
+                    set.status = 500;
+                    return { error: "Internal error" };
+                  }),
+                ),
               ),
-              Effect.catchTag("MarkSharedWriteError", () =>
-                Effect.sync(() => {
-                  set.status = 500;
-                  return { error: "Could not mark shared" };
-                }),
-              ),
-              Effect.catchDefect(() =>
-                Effect.sync(() => {
-                  set.status = 500;
-                  return { error: "Internal error" };
-                }),
-              ),
-            ),
-          );
-        }),
+            );
+          },
+        ),
     );

@@ -1,12 +1,13 @@
 import { afterEach, beforeAll, describe, expect, it, setSystemTime } from "bun:test";
 
-import { BOOTSTRAP_WEDDING_ID, families, weddingHosts, weddings } from "@cire/db";
+import { BOOTSTRAP_WEDDING_ID, families, sessions, weddingHosts, weddings } from "@cire/db";
 import {
   type DeletionRecordStore,
   memoryDeletionRecordStore,
   missingDeletionRecordStore,
   r2DeletionRecordStore,
 } from "@shared/db-utils/deletion-records";
+import { memoryDeletionRecordBucket } from "@shared/db-utils/deletion-replay";
 import { createRateLimiter } from "@shared/rate-limit";
 import { and, eq, ne } from "drizzle-orm";
 import { Effect } from "effect";
@@ -17,6 +18,7 @@ import type { TestDb } from "../../src/db/setup";
 import { setExecutionCtx } from "../../src/lib/execution-ctx";
 import { beforeStatement, failStatements, jsonBody, TEST_CF_IP } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
+import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 import { insertWedding } from "../test-helpers/wedding";
@@ -192,6 +194,17 @@ describe("the record a household's new code leaves outside the database", () => 
     expect(db.select().from(families).all()).toEqual(before);
   });
 
+  it("L3: a call that names no household, or no style, tries to write none", async () => {
+    const { app } = build();
+    const statuses: number[] = [];
+    const logs = await captureLogs(async () => {
+      statuses.push((await regenerate(app, "fam_nowhere")).status);
+      statuses.push((await remint(app, "plain")).status);
+    });
+    expect(statuses).toEqual([404, 400]);
+    expect(logs).not.toContain("deletion record");
+  });
+
   it("L3: a new code whose write failed leaves one, since it may have landed", async () => {
     const records = memoryDeletionRecordStore();
     const { db, app } = build(records);
@@ -213,6 +226,30 @@ describe("the record a household's new code leaves outside the database", () => 
         familyId: id,
       },
     ]);
+  });
+
+  it("L3: a new code whose write failed leaves the older record beside its own, until one is written", async () => {
+    const bucket = memoryDeletionRecordBucket();
+    const { db, app } = build(r2DeletionRecordStore(bucket));
+    const { id } = theFamily(db);
+    const keys = async () =>
+      (await bucket.list({ prefix: "records/" })).objects.map(({ key }) => key);
+    const minute = Date.now();
+
+    expect((await regenerate(app, id)).status).toBe(200);
+    const [first] = await keys();
+    let down = true;
+    failStatements(db, (sql) => down && /^update "families"/i.test(sql));
+    setSystemTime(new Date(minute + 2_000));
+    expect((await regenerate(app, id)).status).toBe(500);
+    expect(await keys()).toEqual([first!, expect.any(String)]);
+
+    down = false;
+    setSystemTime(new Date(minute + 4_000));
+    expect((await regenerate(app, id)).status).toBe(200);
+    const left = await keys();
+    expect(left).toHaveLength(1);
+    expect(left[0]! > first!).toBe(true);
   });
 
   it("L3: a re-mint that failed part-way leaves one that names no style", async () => {
@@ -334,7 +371,7 @@ describe("a caller who hangs up while a household's code is replaced", () => {
     ["a new code", async (id: string) => ownerRequest(`/families/${id}/regenerate-code`)],
     ["a re-mint", async () => ownerRequest("/remint", OWNER, { codeStyle: "simple" })],
   ] as const)(
-    "L8: the Worker holds %s from before its write is sent to after its record lands",
+    "L8: the Worker holds %s from before its write is sent, and its record is written",
     async (_name, make) => {
       const records = memoryDeletionRecordStore();
       const { db, app } = build(records);
@@ -354,7 +391,39 @@ describe("a caller who hangs up while a household's code is replaced", () => {
   );
 });
 
+describe("an owner's browser asking for a household's new code", () => {
+  it("L6: is taken by its sign-in cookie, and refused with one that names no live session", async () => {
+    const records = memoryDeletionRecordStore();
+    const { db, app } = build(records);
+    const { id } = theFamily(db);
+    const ask = async (token: string) => {
+      const request = await ownerRequest(`/families/${id}/regenerate-code`, null);
+      request.headers.set("cookie", `cire_org_session=${token}`);
+      return (await app.fetch(request)).status;
+    };
+
+    expect(await ask("not-a-live-session-token")).toBe(401);
+    expect(household(db, id).publicId).toBe(FAMILY_CODE);
+    expect(records.records()).toEqual([]);
+
+    expect(await ask(await seedOrganiserSession(db, OWNER))).toBe(200);
+    expect(household(db, id).publicId).not.toBe(FAMILY_CODE);
+    expect(records.records()).toHaveLength(1);
+  });
+});
+
 describe("how often one person may replace a household's code", () => {
+  it("L7: an editor, whom the owner gate refuses, is refused by the limit after ten", async () => {
+    const { db, app } = build();
+    const { id } = theFamily(db);
+    const statuses: number[] = [];
+    for (let i = 0; i < 11; i += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one request after another
+      statuses.push((await regenerate(app, id, EDITOR)).status);
+    }
+    expect(statuses).toEqual([...Array.from({ length: 10 }, () => 403), 429]);
+  });
+
   it("L5: ten times a minute, and another owner's requests are not counted with theirs", async () => {
     const records = memoryDeletionRecordStore();
     const { db, app } = build(records);
@@ -392,7 +461,9 @@ describe("the time a household's code last changed", () => {
             body: JSON.stringify({ publicId: code }),
           }),
         ),
-        await app.fetch(await ownerRequest(`/families/${id}/mark-shared`)),
+        await app.fetch(
+          await ownerRequest(`/families/${id}/mark-shared`, OWNER, { publicId: code }),
+        ),
         await app.fetch(await ownerRequest(`/families/${id}/deactivate`)),
         await app.fetch(await ownerRequest(`/families/${id}/reactivate`)),
       ].map(({ status }) => status);
@@ -410,5 +481,167 @@ describe("the time a household's code last changed", () => {
     await others(household(db, id).publicId);
     expect(changedAtS(db, id)).toBe(changed);
     expect(db.select().from(weddings).where(eq(weddings.id, W)).get()?.codeStyle).toBe("secure");
+  });
+});
+
+describe("a household's new code beside what else changes the household", () => {
+  const HOST_CODE = "HOST-PREVIEWCODE0000";
+  const setChanged = (db: TestDb, id: string, at: Date) =>
+    db.update(families).set({ codeChangedAt: at }).where(eq(families.id, id)).run();
+
+  it("L9: is neither sent nor opened, and its row is newer", async () => {
+    const { db, app } = build();
+    const { id } = theFamily(db);
+    const old = new Date(Date.now() - 86_400_000);
+    db.update(families)
+      .set({ codeSharedAt: old, firstOpenedAt: old, updatedAt: old })
+      .where(eq(families.id, id))
+      .run();
+    expect((await regenerate(app, id)).status).toBe(200);
+    const { codeSharedAt, firstOpenedAt, updatedAt } = household(db, id);
+    expect({ codeSharedAt, firstOpenedAt }).toEqual({ codeSharedAt: null, firstOpenedAt: null });
+    expect(updatedAt.getTime()).toBeGreaterThan(old.getTime() + 1_000);
+  });
+
+  it.each([
+    [
+      "409 when its code was replaced meanwhile",
+      (db: TestDb, id: string) =>
+        void db.update(families).set({ publicId: "LIVE-CODE" }).where(eq(families.id, id)).run(),
+      { status: 409, body: { error: "code_changed" } },
+      "LIVE-CODE",
+    ],
+    [
+      "409 when the wedding's style was changed meanwhile",
+      (db: TestDb) =>
+        void db.update(weddings).set({ codeStyle: "simple" }).where(eq(weddings.id, W)).run(),
+      { status: 409, body: { error: "code_changed" } },
+      FAMILY_CODE,
+    ],
+    [
+      "404 when the household was removed meanwhile",
+      (db: TestDb, id: string) => void db.delete(families).where(eq(families.id, id)).run(),
+      { status: 404, body: { error: "family_not_found" } },
+      undefined,
+    ],
+  ])("L10: answers %s, and leaves no record", async (_name, meanwhile, answer, left) => {
+    const records = memoryDeletionRecordStore();
+    const { db, app } = build(records);
+    const { id } = theFamily(db);
+    beforeStatement(db, /^update "families"/i, () => meanwhile(db, id));
+    const res = await regenerate(app, id);
+    expect({ status: res.status, body: await jsonBody(res) }).toEqual(answer);
+    expect(db.select().from(families).where(eq(families.id, id)).get()?.publicId).toBe(left!);
+    expect(records.records()).toEqual([]);
+  });
+
+  it("L11: is refused for the host's preview household", async () => {
+    const records = memoryDeletionRecordStore();
+    const { db, app } = build(records);
+    const now = new Date();
+    db.insert(families)
+      .values({
+        id: "fam_preview",
+        weddingId: W,
+        publicId: HOST_CODE,
+        familyName: "Host Preview",
+        kind: "host",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    expect((await regenerate(app, "fam_preview")).status).toBe(404);
+    expect(household(db, "fam_preview").publicId).toBe(HOST_CODE);
+    expect(records.records()).toEqual([]);
+  });
+
+  it.each([
+    ["the code before it", (db: TestDb, id: string, ahead: Date) => void setChanged(db, id, ahead)],
+    [
+      "the household",
+      (db: TestDb, id: string, ahead: Date) =>
+        void db.update(families).set({ createdAt: ahead }).where(eq(families.id, id)).run(),
+    ],
+  ])("L12: is dated after %s, whose instance's clock ran ahead", async (_name, stamp) => {
+    const records = memoryDeletionRecordStore();
+    const { db, app } = build(records);
+    const { id } = theFamily(db);
+    const ahead = new Date(Date.now() + 5_000);
+    stamp(db, id, ahead);
+    expect((await regenerate(app, id)).status).toBe(200);
+    expect(changedAtS(db, id)).toBe(second(ahead.getTime()) + 1);
+    expect(second(records.records()[0]!.at)).toBe(changedAtS(db, id)!);
+  });
+
+  it("L12: a re-mint is dated after its newest household's code, and ends no earlier", async () => {
+    const records = memoryDeletionRecordStore();
+    const { db, app } = build(records);
+    const { id } = theFamily(db);
+    const ahead = new Date(Date.now() + 5_000);
+    setChanged(db, id, ahead);
+    expect((await remint(app, "simple")).status).toBe(200);
+    const stamps = new Set(households(db).map((row) => changedAtS(db, row.id)));
+    expect([...stamps]).toEqual([second(ahead.getTime()) + 1]);
+    const [record] = records.records() as Array<{ at: number; doneAt: number }>;
+    expect(second(record!.at)).toBe(second(ahead.getTime()) + 1);
+    expect(record!.doneAt).toBeGreaterThanOrEqual(record!.at);
+  });
+});
+
+describe("a guest who signs in with a code as it is replaced", () => {
+  const claim = (app: App, code: string) =>
+    app.fetch(
+      new Request("http://localhost/api/claim", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "cf-connecting-ip": TEST_CF_IP,
+          origin: ORIGIN,
+        },
+        body: JSON.stringify({ publicId: code }),
+      }),
+    );
+
+  it.each([
+    [
+      "replaced",
+      (db: TestDb, id: string) =>
+        void db.update(families).set({ publicId: "LIVE-CODE" }).where(eq(families.id, id)).run(),
+    ],
+    [
+      "switched off",
+      (db: TestDb, id: string) =>
+        void db
+          .update(families)
+          .set({ deactivatedAt: new Date() })
+          .where(eq(families.id, id))
+          .run(),
+    ],
+    [
+      "removed with its wedding",
+      (db: TestDb) =>
+        void db.update(weddings).set({ deletedAt: new Date() }).where(eq(weddings.id, W)).run(),
+    ],
+  ])("L13: is not signed in once the code was %s", async (_name, meanwhile) => {
+    const { db, app } = build();
+    const { id } = theFamily(db);
+    beforeStatement(db, /^insert into "sessions"/i, () => meanwhile(db, id));
+    const res = await claim(app, FAMILY_CODE);
+    expect({ status: res.status, body: await jsonBody(res) }).toEqual({
+      status: 401,
+      body: { error: "Invalid credentials" },
+    });
+    expect(res.headers.get("set-cookie")).toBeNull();
+    expect(db.select().from(sessions).all()).toEqual([]);
+  });
+
+  it("L14: does not mark the new code opened", async () => {
+    const { db, app } = build();
+    const { id } = theFamily(db);
+    beforeStatement(db, /^update "families"/i, () => {
+      db.update(families).set({ publicId: "LIVE-CODE" }).where(eq(families.id, id)).run();
+    });
+    await claim(app, FAMILY_CODE);
+    expect(household(db, id).firstOpenedAt).toBeNull();
   });
 });
