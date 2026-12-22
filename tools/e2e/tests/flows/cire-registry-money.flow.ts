@@ -976,8 +976,10 @@ async function enquirySteps(flow: Flow, page: Page): Promise<void> {
     await inboxRow(quoted.name).click();
     const status = (await read).status();
     await expect(page.getByText(SEEDED_CHAT.message)).toBeVisible();
-    await expect(page.getByRole("button", { name: "Add to budget" })).toBeVisible();
-    return { status, card: await page.getByText("$4,800.00", { exact: true }).count() };
+    const add = page.getByRole("button", { name: "Add to budget" });
+    await expect(add).toBeVisible();
+    const card = add.locator("..").getByText("$4,800.00", { exact: true });
+    return { status, card: await card.count() };
   });
   flow.check("its messages come from the vendor chat", 200, quote.status);
   flow.check("the thread shows the quote", 1, quote.card);
