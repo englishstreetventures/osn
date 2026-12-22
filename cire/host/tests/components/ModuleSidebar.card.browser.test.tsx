@@ -123,6 +123,8 @@ function answer({
   });
 }
 
+const onSub = vi.fn();
+
 function mount(wedding: Wedding = {}) {
   answer(wedding);
   const [module, setModule] = createSignal<Module>(wedding.module ?? "events");
@@ -143,7 +145,7 @@ function mount(wedding: Wedding = {}) {
             module={module()}
             sub={defaultSub(module())}
             onModule={setModule}
-            onSub={() => {}}
+            onSub={onSub}
             tier="crimson"
             entitlements={[]}
             guestCap={1000}
@@ -267,6 +269,7 @@ beforeEach(() => {
 afterEach(async () => {
   cleanup();
   authFetch.mockReset();
+  onSub.mockReset();
   resetViewCaches();
   __resetBudgetCache();
   __resetEventsCache();
@@ -475,6 +478,25 @@ describe("the rail's wedding card", () => {
       expect(live.filter((region) => region.textContent?.includes(LONG_NAME))).toHaveLength(0);
       await userEvent.click(toggle());
       await expect.poll(() => box(rail()).width).toBe(state === "open" ? COLLAPSED : 224);
+    });
+
+    it(`lets a click through its tooltip to the tab under it, ${state}`, async () => {
+      await page.viewport(1280, 600);
+      mount();
+      await drawn();
+      await still();
+      if (state === "collapsed") await collapse();
+      await userEvent.hover(within(card()!).getByRole("img"));
+      const over = box(await panelBeside(card()!));
+      const tab = box(screen.getByText("Edit", { exact: true }));
+      const at = { x: (tab.left + tab.right) / 2, y: (tab.top + tab.bottom) / 2 };
+      expect(at.x > over.left && at.x < over.right, "the panel covers the tab across").toBe(true);
+      expect(at.y > over.top && at.y < over.bottom, "the panel covers the tab down").toBe(true);
+      const origin = box(document.body);
+      const position = { x: at.x - origin.left, y: at.y - origin.top };
+      await userEvent.hover(document.body, { position });
+      await userEvent.click(document.body, { position });
+      expect(onSub.mock.calls).toEqual([["edit"]]);
     });
 
     it(`keeps a long name with no break inside its tooltip, ${state}`, async () => {
