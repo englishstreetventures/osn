@@ -1762,9 +1762,11 @@ body > [data-print-sheet] {
       inline-size: 27%;
     }
 
-    /* The day is in the table's head, so each page the table runs to names it. */
+    /* The day is in the table's head, so each page the table runs to names it.
+       A head never ends a page: its first row is on the same one. */
     thead {
       break-inside: avoid;
+      break-after: avoid;
     }
 
     h2 {

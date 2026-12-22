@@ -2220,9 +2220,9 @@ the same code (`lib/run-sheet-days.ts`), under the rules of a print sheet (§5).
 - **An event is a heavy row**: a 1.5pt rule above and below, its name and start
   at 13pt, and the thread's diamond. Each row draws the rule under it, and the
   row before an event draws it heavy, so an event that ends a page keeps its own.
-  It takes the Who column's width too, since
-  nobody holds it. Its run of show is a list under its place, on a 0.5pt rule at
-  its start edge, each time in a 19mm column of its own.
+  It takes the Who column's width too, since nobody holds it. Its run of show is
+  a list under its place, on a 0.5pt rule at its start edge, each time in a 19mm
+  column of its own.
 - **A task has a box to tick**, on a 0.5pt rule. Done, the box is ticked, the
   word "Done" is under the title, and the title and time drop from 600 to 400,
   so what is left to do is what stands out. It is not struck through, as it is
@@ -2245,14 +2245,16 @@ the same code (`lib/run-sheet-days.ts`), under the rules of a print sheet (§5).
 
 Chromium and Firefox draw all of this but the foot, which Firefox leaves out.
 Safari's engine repeats no table head and can break a row between two of its
-lines, whatever the stylesheet asks, so a later page there names no day.
+lines, whatever the stylesheet asks, so a later page there names no day. Its
+margins and foot are not known: the view it was printed from sets margins of its
+own.
 
 _Measured 2026-12-22 — one two-day sheet printed to PDF by Chromium (Playwright
 1.64.1), Firefox 157 and a `WKWebView` on macOS 27.2.1._
 
 `RunSheetView.print.browser.test.tsx` holds it to black on white, the width
-inside A4's and Letter's margins, repeated heads, whole rows and an event's
-rules, from both ramps.
+inside A4's and Letter's margins from both ramps, and to repeated heads, whole
+rows, an event's rules and the foot from one.
 
 ### A task's time on its row
 

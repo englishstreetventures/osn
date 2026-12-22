@@ -293,7 +293,7 @@ async function photosSettled() {
 
 interface Reader {
   canEdit: boolean;
-  helper: boolean;
+  callerRole: "owner" | "viewer" | "helper";
 }
 
 async function show(sheet: RunSheet, props: Reader) {
@@ -309,7 +309,7 @@ async function show(sheet: RunSheet, props: Reader) {
         weddingName="Sam & Alex"
         weddingSlug="sam-and-alex"
         tier="gold"
-        callerRole={props.helper ? "helper" : "owner"}
+        callerRole={props.callerRole}
         canEdit={props.canEdit}
         onOpenChecklist={props.canEdit ? () => {} : undefined}
       />
@@ -380,9 +380,9 @@ function expectLaidOut(width: number) {
 }
 
 const READERS = [
-  { reader: "owner", sheet: OWNER, canEdit: true, helper: false, lead: /^Change times/ },
-  { reader: "helper", sheet: HELPER, canEdit: false, helper: true, lead: /^Your tasks/ },
-  { reader: "viewer", sheet: OWNER, canEdit: false, helper: false, lead: null },
+  { reader: "owner", sheet: OWNER, canEdit: true, callerRole: "owner", lead: /^Change times/ },
+  { reader: "helper", sheet: HELPER, canEdit: false, callerRole: "helper", lead: /^Your tasks/ },
+  { reader: "viewer", sheet: OWNER, canEdit: false, callerRole: "viewer", lead: null },
 ] as const;
 
 function takeAway(lead: RegExp | null) {
@@ -440,7 +440,7 @@ describe("the run sheet, painted", () => {
       it(`lays out an owner's whole day — ${viewport.name}px, ${theme}`, async () => {
         await page.viewport(viewport.width, viewport.height);
         document.documentElement.dataset.theme = theme;
-        await show(OWNER, { canEdit: true, helper: false });
+        await show(OWNER, { canEdit: true, callerRole: "owner" });
 
         expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
           "Saturday 20 June",
@@ -505,7 +505,7 @@ describe("the run sheet, painted", () => {
       it(`lays out an own-scope helper's day — ${viewport.name}px, ${theme}`, async () => {
         await page.viewport(viewport.width, viewport.height);
         document.documentElement.dataset.theme = theme;
-        await show(HELPER, { canEdit: false, helper: true });
+        await show(HELPER, { canEdit: false, callerRole: "helper" });
 
         expect(screen.getByText("Your tasks for the day")).toBeTruthy();
         expect(screen.queryByRole("button", { name: /checklist/i })).toBeNull();
@@ -566,10 +566,12 @@ describe("the run sheet, painted", () => {
       for (const view of [358, 480, 511, 512, 560, 1248]) {
         await page.viewport(view + 32, 900);
         const { atStart, atEnd } = takeAway(lead);
-        expect({ view, placed: view < 512 ? atStart || atEnd : atEnd }).toEqual({
+        const alone = lead === null;
+        expect({
           view,
-          placed: true,
-        });
+          placed: view < 512 ? atStart || atEnd : atEnd,
+          aloneAtStart: alone && atStart,
+        }).toEqual({ view, placed: true, aloneAtStart: alone && view < 512 });
       }
     },
   );

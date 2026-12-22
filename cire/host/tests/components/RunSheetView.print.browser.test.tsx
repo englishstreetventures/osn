@@ -171,6 +171,20 @@ describe("the run sheet on paper", () => {
     for (const row of rows) expect(getComputedStyle(row).breakInside).toBe("avoid");
     expect(getComputedStyle(sheet.querySelector("h2")!).breakAfter).toBe("avoid");
     expect(head.contains(sheet.querySelector("h2"))).toBe(true);
+    expect(getComputedStyle(head).breakAfter).toBe("avoid");
+  });
+
+  it("prints on a page of its own that draws the foot the sheet sets, and the page's number", async () => {
+    const sheet = await printed(PAPER[0].width);
+    const pages = [...document.styleSheets]
+      .flatMap((styles) => Array.from(styles.cssRules))
+      .filter((rule): rule is CSSPageRule => rule instanceof CSSPageRule);
+    const { page: named } = getComputedStyle(sheet.querySelector(".run-sheet-print")!);
+    const own = pages.filter((rule) => rule.selectorText === named);
+    expect(own).toHaveLength(1);
+    const foot = /content: var\((--[\w-]+)\)/.exec(own[0]!.cssText)?.[1] ?? "none";
+    expect(document.documentElement.style.getPropertyValue(foot)).toContain("not the whole day");
+    expect(own[0]!.cssText).toContain('"Page " counter(page) " of " counter(pages)');
   });
 
   it("rules an event off above and below, whole at a page's foot, and a task lightly", async () => {
