@@ -896,8 +896,24 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries/:id/add-to-budget", 
       profileId: BOOTSTRAP_OWNER,
     });
     expect(res.status).toBe(201);
-    const body = (await res.json()) as { budgetItemId: string };
+    const body = (await res.json()) as {
+      budgetItemId: string;
+      created: boolean;
+      item: { id: string; quotedMinor: number; vendorId: string };
+    };
     expect(body.budgetItemId).toMatch(/^bit_/);
+    const [held] = db.select().from(vendorEnquiries).where(eq(vendorEnquiries.id, opened.id)).all();
+    expect(body).toMatchObject({
+      created: true,
+      item: { id: body.budgetItemId, quotedMinor: 250_000, vendorId: held!.vendorId },
+    });
+
+    const again = await req(app, `${enquiriesPath}/${opened.id}/add-to-budget`, {
+      method: "POST",
+      profileId: BOOTSTRAP_OWNER,
+    });
+    expect(again.status).toBe(200);
+    expect(await again.json()).toMatchObject({ budgetItemId: body.budgetItemId, created: false });
   });
 
   it("returns 404 for another wedding's enquiry (cross-tenant)", async () => {

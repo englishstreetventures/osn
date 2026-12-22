@@ -1934,10 +1934,10 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
     );
     expect(res.headers.get("cache-control")).toContain("no-store");
     expect((await res.text()).split("\r\n")).toEqual([
-      "Kind,Category,Item,Estimate,Quoted,Actual,Price Per Guest,Guests,Payment,Amount,Due,Paid At,Currency,Notes",
-      "Budget line,Venue,Town hall,,4500.00,,,,,,,,AUD,",
-      "Payment,Venue,Town hall,,,,,,Deposit,1000.00,2026-12-01,,AUD,",
-      "Budget line,Florals,Peonies,800.00,,,,,,,,,AUD,'=ask the florist",
+      "Kind,Category,Item,Vendor,Estimate,Quoted,Actual,Price Per Guest,Guests,Payment,Amount,Due,Paid At,Currency,Notes",
+      "Budget line,Venue,Town hall,,,4500.00,,,,,,,,AUD,",
+      "Payment,Venue,Town hall,,,,,,,Deposit,1000.00,2026-12-01,,AUD,",
+      "Budget line,Florals,Peonies,,800.00,,,,,,,,,AUD,'=ask the florist",
     ]);
   });
 
@@ -2045,7 +2045,7 @@ describe("the budget and checklist exports for a wedding below Gold", () => {
     const { app } = buildApp();
     const budget = await get(app, `${base}/budget.csv`, BOOTSTRAP_OWNER);
     expect(await budget.text()).toBe(
-      "Kind,Category,Item,Estimate,Quoted,Actual,Price Per Guest,Guests,Payment,Amount,Due,Paid At,Currency,Notes",
+      "Kind,Category,Item,Vendor,Estimate,Quoted,Actual,Price Per Guest,Guests,Payment,Amount,Due,Paid At,Currency,Notes",
     );
     const checklist = await get(app, `${base}/tasks.csv`, BOOTSTRAP_OWNER);
     expect(await checklist.text()).toBe("Timeframe,Task,Status,Due,Completed At,Notes");

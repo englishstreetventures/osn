@@ -764,22 +764,22 @@ describe("enquiryService.addToBudget", () => {
     );
     const enq = readEnquiry(db, opened.value.id);
 
-    const res = await run(
-      db,
-      svc.addToBudget({ enquiry: enq, vendorName: "Bloom & Co", category: "florals" }),
-    );
+    db.update(vendors)
+      .set({ name: "Bloom & Co", category: "florals", quotedMinor: 999 })
+      .where(eq(vendors.id, enq.vendorId))
+      .run();
+
+    const res = await run(db, svc.addToBudget({ enquiry: enq }));
     if (!Exit.isSuccess(res)) throw new Error("addToBudget failed");
 
-    const item = db
-      .select()
-      .from(budgetItems)
-      .where(eq(budgetItems.id, res.value.budgetItemId))
-      .get();
+    expect(res.value.created).toBe(true);
+    const item = db.select().from(budgetItems).where(eq(budgetItems.id, res.value.item.id)).get();
     expect(item).toBeTruthy();
     expect(item!.name).toBe("Bloom & Co");
     expect(item!.category).toBe("florals");
     expect(item!.quotedMinor).toBe(250000);
     expect(item!.estimateMinor).toBeNull();
+    expect(item!.vendorId).toBe(enq.vendorId);
   });
 });
 
