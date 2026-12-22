@@ -16,7 +16,7 @@ related:
   - "[[pulse]]"
   - "[[decisions/README]]"
   - "[[deferred-decisions]]"
-last-reviewed: 2026-12-11
+last-reviewed: 2026-12-22
 ---
 
 # One account per person, with personal and managed profiles in OSN
@@ -111,7 +111,7 @@ The design this extends is [[verified-identity]].
 
 ## Why
 
-- **Joining an app by account, while the account had several profiles, made every app solve a problem most apps do not have.** One profile's leave of Pulse closed the account's enrolment while another profile still used Pulse (englishstreetventures/osn#2726), and OSN tells no app when one profile is deleted (englishstreetventures/osn#2768). Enabling each app per profile, and deleting a profile the way an account is deleted, gives each app one record per profile it holds and a notice when that profile goes.
+- **Joining an app by account, while the account had several profiles, made every app solve a problem most apps do not have.** One profile's leave of Pulse closed the account's enrolment while another profile still used Pulse (englishstreetventures/osn#2726), and when one profile is deleted OSN tells only Cire, best effort, to end that profile's sessions and hand on its guest links ([[sessions]]); Pulse and Zap hear nothing (englishstreetventures/osn#2768). Enabling each app per profile, and deleting a profile the way an account is deleted, gives each app one record per profile it holds and a notice when that profile goes.
 - **Personal profiles belong in one place.** Kept in each app, a second persona would need its own handle, its own deletion in every app that wanted one. Kept in OSN, a person makes a profile once, gives it one handle, and enables it wherever they like.
 - **Public identities need to cross apps,** and organisations already have what a creator needs: a handle in the same namespace as accounts, roles, succession at deletion and billing.
 - **The cost we accept.** An app that offers several of a person's profiles can link them, and keeps records per profile for as long as it does. The main profile keeps the simple case simple: an app that never offers another profile sees one profile per person.
@@ -123,7 +123,7 @@ The design this extends is [[verified-identity]].
 
 | Option                                                                                                            | Why not                                                                                          |
 | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| **Keep today's model** (apps joined by account, any profile signs in)                                             | Each app tracks which of an account's profiles use it, and hears of no single profile's deletion |
+| **Keep today's model** (apps joined by account, any profile signs in)                                             | Each app tracks which of an account's profiles use it, and only Cire hears of a single profile's deletion |
 | **One personal profile per account, alts only in the apps that opt in** (decided 2026-12-09, replaced 2026-12-10) | Each app that wants personas builds them again, with its own handles and deletion                |
 | **One personal profile per app at a time** (picking another replaces it)                                          | No switcher for personal profiles in any app                                                     |
 | **Profiles only in apps** (no managed profiles in OSN)                                                            | A public identity could not cross apps; an organisation would rebuild itself in every app        |
@@ -132,7 +132,7 @@ The design this extends is [[verified-identity]].
 
 Musubi has not launched. First-party apps keep the ids they store. Cire launches before Musubi, so the work that touches Cire comes first:
 
-1. Organisation invites, accepts and leaving (Cire's vendor teams), before organisations become managed profiles.
+1. Organisation invites, accepts and leaving (Cire's vendor teams), before organisations become managed profiles. Built: [[identity-model#Organisation Invites]].
 2. Personal profiles in Musubi, with a main profile and apps enabled per profile (immediately blocking changing or deleting the main profile, and gating or disabling immediate `POST /profiles/delete` for other profiles until Step 3's safe single-profile deletion lands; Cire host reads the signed-in profile's id); then organisations become managed profiles (Cire's vendors become business profiles, ids unchanged).
 3. A session for `@shared/rp-auth` that holds several profiles and consented `(personal, managed)` actors, the acting token for Bearer and native clients and membership notices (Cire's vendor workspace), blocks by profile (Cire's host invitations), the shared profile library (Cire's vendor switcher; its organisation picker links to Musubi's `/organisations`, `cire/vendor/src/components/OrgPicker.tsx`), and deleting one personal profile.
 4. Follows reported to OSN, suggestions, and the Zap address model, which touch no Cire code.
