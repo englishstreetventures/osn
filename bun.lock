@@ -22,7 +22,7 @@
     },
     "cire/api": {
       "name": "@cire/api",
-      "version": "0.79.4",
+      "version": "0.79.5",
       "dependencies": {
         "@cire/db": "workspace:*",
         "@cire/dietary": "workspace:*",
@@ -374,7 +374,7 @@
     },
     "musubi/infra": {
       "name": "@musubi/infra",
-      "version": "0.12.9",
+      "version": "0.12.10",
       "dependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.85",
         "@effect/platform-bun": "4.1.7",
@@ -448,7 +448,7 @@
     },
     "osn/api": {
       "name": "@osn/api",
-      "version": "3.66.13",
+      "version": "3.67.0",
       "dependencies": {
         "@elysia/cors": "2.0.0-rc.1",
         "@elysia/openapi": "2.0.0-rc.2",
@@ -547,7 +547,7 @@
     },
     "pulse/api": {
       "name": "@pulse/api",
-      "version": "0.31.8",
+      "version": "0.31.9",
       "dependencies": {
         "@elysia/cors": "2.0.0-rc.1",
         "@elysia/eden": "2.0.0-rc.2",
@@ -638,7 +638,7 @@
     },
     "pulse/web": {
       "name": "@pulse/web",
-      "version": "0.26.12",
+      "version": "0.26.13",
       "dependencies": {
         "@fontsource/geist-mono": "^5.3.1",
         "@fontsource/geist-sans": "^5.3.1",
@@ -732,7 +732,7 @@
     },
     "shared/crypto": {
       "name": "@shared/crypto",
-      "version": "0.19.2",
+      "version": "0.20.0",
       "dependencies": {
         "@osn/db": "workspace:*",
         "@shared/observability": "workspace:*",
@@ -877,7 +877,7 @@
     },
     "shared/osn-auth-client": {
       "name": "@shared/osn-auth-client",
-      "version": "0.9.5",
+      "version": "0.10.0",
       "dependencies": {
         "@shared/crypto": "workspace:*",
         "@shared/temporal": "workspace:*",
@@ -1186,7 +1186,7 @@
     },
     "zap/api": {
       "name": "@zap/api",
-      "version": "0.15.8",
+      "version": "0.16.0",
       "dependencies": {
         "@elysia/cors": "2.0.0-rc.1",
         "@shared/crypto": "workspace:*",

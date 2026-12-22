@@ -1,5 +1,11 @@
 # @musubi/infra
 
+## 0.12.11
+
+### Patch Changes
+
+- e8f462c: K9 lists `OSN_WEBAUTHN_SUPPORTED_ALGORITHM_IDS` as unset on dev, so `main`'s CI passes again.
+
 ## 0.12.10
 
 ### Patch Changes
