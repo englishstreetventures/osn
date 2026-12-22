@@ -993,6 +993,22 @@
   animation: rail-label-in var(--dur-base) var(--ease-out);
 }
 
+/* ── The rail's wedding card, arriving ──────────────────────────────────────
+ * The card's room is held from the first paint, so its reads landing move
+ * nothing: the card fades in where it stands, on `--dur-base`. The room's own
+ * height is a plain transition on the element (`ModuleSidebar`), between two
+ * fixed heights, so it glides shut with nothing left inside it.
+ */
+@keyframes rail-card-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@utility rail-card-arrive {
+  animation: rail-card-in var(--dur-base) var(--ease-out);
+}
+
 /* ── A rail row's count, changing ──────────────────────────────────────────
  * transitions.dev's "number subtle change" in this file's tokens: only the
  * characters that changed cross-fade in place, the new one rising 0.14em into

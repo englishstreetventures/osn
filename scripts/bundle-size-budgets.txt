@@ -224,10 +224,12 @@ cire/invites   worker  246400   # measured 246363
 # cire/host is then raised by 1284 B for @shared/rp-auth's session probing, the account choice after a sign-out, the
 # reactive 401 listeners, and @cire/ui's session gate with its outage screen (englishstreetventures/osn#2814,
 # 2026-12-22). Measured with main at 94dbd7433. The threshold is the measured total.
-# cire/host is then raised by 18489 B for vendor availability (englishstreetventures/osn#476, 2026-12-22): the
+# cire/host is then raised for the rail's wedding card (englishstreetventures/osn#2939, 2026-12-22): the card, its tile
+# and tooltip, two calendar icons and the shared settings read. No dependency added. The threshold is the measured total.
+# cire/host is then raised by 18394 B for vendor availability (englishstreetventures/osn#476, 2026-12-22): the
 # calendar an opened directory listing draws, in a lazy chunk of its own on UI SDK's calendar, with the frame that
 # closes to a shorter answer, and the event lines on each vendor card. The threshold is the measured total.
-cire/host      static  652991   # measured 652991
+cire/host      static  654601   # measured 654601
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
