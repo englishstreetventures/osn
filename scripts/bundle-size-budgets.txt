@@ -226,10 +226,10 @@ cire/invites   worker  246400   # measured 246363
 # 2026-12-22). Measured with main at 94dbd7433. The threshold is the measured total.
 # cire/host is then raised for the rail's wedding card (englishstreetventures/osn#2939, 2026-12-22): the card, its tile
 # and tooltip, two calendar icons and the shared settings read. No dependency added. The threshold is the measured total.
-# cire/host is then raised by 3927 B for the brand's monogram and lettering (englishstreetventures/osn#2938,
+# cire/host is then raised by 3935 B for the brand's monogram and lettering (englishstreetventures/osn#2938,
 # 2026-12-22): two outlined SVGs in the top bar's code where a star and a word were. No dependency added. Its base,
 # main at 80a92ef66, measured 636207 B on this machine. The threshold is the measured total.
-cire/host      static  640134   # measured 640134
+cire/host      static  640142   # measured 640142
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
@@ -263,10 +263,10 @@ cire/host      static  640134   # measured 640134
 # cire/vendor is then raised by 1986 B for @shared/rp-auth's session probing, the account choice after a sign-out, the
 # reactive 401 listeners, and @cire/ui's session gate with its outage screen (englishstreetventures/osn#2814,
 # 2026-12-22). Measured with main at 94dbd7433. The threshold is the measured total.
-# cire/vendor is then raised by 3534 B for the brand's monogram and lettering (englishstreetventures/osn#2938,
+# cire/vendor is then raised by 3537 B for the brand's monogram and lettering (englishstreetventures/osn#2938,
 # 2026-12-22): two outlined SVGs in the top bar's code where a star and a word were. No dependency added. Its base,
 # main at 80a92ef66, measured 194104 B on this machine. The threshold is the measured total.
-cire/vendor    static  197638   # measured 197638
+cire/vendor    static  197641   # measured 197641
 # cire/landing is raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
 # (@solidjs/signals, @solidjs/web, solid-js), +23492 B on main's 48227. No headroom: the threshold is the
 # measured total.
@@ -282,10 +282,12 @@ cire/vendor    static  197638   # measured 197638
 # on this machine, over the line above from main's changes since; the branch measured 74047 B. The threshold is the
 # measured total.
 # cire/landing is then raised for the brand's marks in the nav (englishstreetventures/osn#2938, 2026-12-22), which
-# add 42 B of styles; the drawings are in the HTML, which this guard does not measure. Its base, main at 80a92ef66,
-# measured 74939 B on this machine, already over the line above from main's changes since; the branch measured
-# 74981 B. The threshold is the measured total.
-cire/landing   static  74981    # measured 74981
+# add 78 B of styles; the drawings are in the HTML, which this guard does not measure. Its base, main at 80a92ef66,
+# measured 74938 B on this machine, 891 B over the line above. That gap is older than the line: main measured
+# 74755 B at 9855965e1, before the toggle Button merged, and 74922 B at 03403dbea with it (105 B of styles and 62 B in
+# the demo reply's script), while the stack that set the line stood on an older main. The branch measured 75016 B.
+# The threshold is the measured total.
+cire/landing   static  75016    # measured 75016
 # musubi/landing and pulse/landing are raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-10): Solid 2's
 # client runtime (@solidjs/signals, @solidjs/web, solid-js) and the Astro Solid renderer's island props store,
 # +19938 B and +21391 B on the Task 1 tree's 15387 and 17057. No headroom: the threshold is the measured total.
