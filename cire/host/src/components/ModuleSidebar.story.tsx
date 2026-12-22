@@ -46,6 +46,7 @@ export const meta = { title: "cire/host/ModuleSidebar", layout: "padded" as cons
 
 const RAIL_IN_LAB = `
   .lab-shell [data-rail] { display: flex; }
+  .lab-shell [data-rail] + span { display: none; }
 `;
 
 function Shell(props: { width: string; wide?: boolean; children: JSX.Element }) {

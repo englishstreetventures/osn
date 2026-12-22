@@ -62,7 +62,7 @@ const railActive = "text-gold-ink";
 
 const rowLocked = "text-text-faint cursor-default";
 
-const railCountClass = "text-text-muted text-ui-xs ml-auto shrink-0 whitespace-nowrap tabular-nums";
+const railCountClass = "font-ui-mono text-text-muted text-ui-xs whitespace-nowrap tabular-nums";
 
 const PHONE_TABS = ["overview", "guests", "events", "invite"] as const satisfies readonly Module[];
 
@@ -212,7 +212,7 @@ function RailHeading(props: { label: string; collapsed: boolean; fade: boolean }
 
 interface CountFrame {
   text: string;
-  parts: { ch: string; old?: string; moved: boolean }[];
+  parts: { ch: string; old?: string; changed: boolean }[];
   dir: 1 | -1;
   version: number;
 }
@@ -220,26 +220,27 @@ interface CountFrame {
 const leadingNumber = (text: string) => Number.parseInt(text, 10) || 0;
 
 function RailCount(props: { text: string; arrive: boolean }) {
+  const [ended, setEnded] = createSignal(-1);
   const frame = createMemo<CountFrame>((prev) => {
     const text = props.text;
     if (prev === undefined) {
-      const moved = untrack(() => props.arrive);
-      return { text, parts: [...text].map((ch) => ({ ch, moved })), dir: 1, version: 0 };
+      const changed = untrack(() => props.arrive);
+      return { text, parts: [...text].map((ch) => ({ ch, changed })), dir: 1, version: 0 };
     }
     if (prev.text === text) return prev;
     const same = prev.text.length === text.length;
+    const midway = prev.parts.some((part) => part.changed) && untrack(ended) !== prev.version;
     return {
       text,
       parts: [...text].map((ch, i) =>
         same && prev.text[i] === ch
-          ? { ch, moved: false }
-          : { ch, old: same ? prev.text[i] : undefined, moved: true },
+          ? { ch, changed: false }
+          : { ch, old: same && !midway ? prev.text[i] : undefined, changed: true },
       ),
       dir: leadingNumber(text) >= leadingNumber(prev.text) ? 1 : -1,
       version: prev.version + 1,
     };
   });
-  const [ended, setEnded] = createSignal(-1);
   const moving = () => ended() !== frame().version;
   return (
     <span
@@ -251,7 +252,7 @@ function RailCount(props: { text: string; arrive: boolean }) {
     >
       <For each={frame().parts}>
         {(part) => (
-          <Show when={part.moved && moving()} fallback={part.ch}>
+          <Show when={part.changed && moving()} fallback={part.ch}>
             <span class="relative inline-block">
               <Show when={part.old}>{(old) => <span class="rail-count-old">{old()}</span>}</Show>
               <span class="rail-count-new">{part.ch}</span>
@@ -569,7 +570,7 @@ export default function ModuleSidebar(props: {
         <Show when={!collapsed() && locked() && mod.lock}>
           {(lock) => (
             <span class={`-my-0.5 ml-auto flex shrink-0 ${moved() ? "rail-label" : ""}`}>
-              <Chip variant="outline" data-rail-plan-pill="" class="whitespace-nowrap">
+              <Chip variant="outline" data-rail-plan-pill="">
                 {TIER_LABEL[lock().tier]}
               </Chip>
             </span>

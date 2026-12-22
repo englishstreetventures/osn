@@ -102,17 +102,17 @@ describe("ModuleSidebar — a row's count, its plan and its dot, as painted", ()
   afterEach(() => localStorage.removeItem(RAIL_PREFERENCE_KEY));
   const COUNTS = {
     guests: { shown: "84/120", spoken: "84 of 120 replied" },
-    overview: { shown: "1/2", spoken: "1 of 2 replied" },
+    checklist: { shown: "6 due", spoken: "6 tasks due within 14 days" },
   };
-  const mount = () =>
+  const mount = (tier: "ivory" | "gold" = "ivory") =>
     render(() => (
       <div class="@container/shell" style={{ width: "1200px" }}>
         <ModuleSidebar
           weddingId="wed_test"
           weddingSlug="test-wedding"
           canManage={false}
-          active="overview"
-          tier="ivory"
+          active="guests"
+          tier={tier}
           counts={COUNTS}
           onSelect={() => {}}
         />
@@ -128,14 +128,14 @@ describe("ModuleSidebar — a row's count, its plan and its dot, as painted", ()
   for (const scheme of ["light", "dark"] as const) {
     it(`reads a count at 4.5:1 at rest, under the pointer and on the open row's pill, ${scheme}`, async () => {
       await commands.emulateMedia({ colorScheme: scheme });
-      const { container } = mount();
-      const guests = rowNamed(container, /^Guests/);
-      const count = guests.querySelector("[data-rail-count]")!;
+      const { container } = mount("gold");
+      const checklist = rowNamed(container, /^Checklist/);
+      const count = checklist.querySelector("[data-rail-count]")!;
       const rest = ratio(count);
-      await userEvent.hover(guests);
-      await Promise.all(guests.getAnimations().map((animation) => animation.finished));
+      await userEvent.hover(checklist);
+      await Promise.all(checklist.getAnimations().map((animation) => animation.finished));
       const hovered = ratio(count);
-      const active = rowNamed(container, /^Overview/);
+      const active = rowNamed(container, /^Guests/);
       const onPill = ratio(active.querySelector("[data-rail-count]")!, [pillGround(active)]);
       for (const [where, measured] of [
         ["at rest", rest],

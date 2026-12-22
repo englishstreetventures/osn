@@ -28,6 +28,7 @@ vi.mock("../../src/lib/rsvp-changes", async (importOriginal) => ({
 import ModuleShell from "../../src/components/ModuleShell";
 import ModuleSidebar from "../../src/components/ModuleSidebar";
 import type { Module } from "../../src/lib/dashboard-route";
+import type { RailCounts } from "../../src/lib/rail-counts";
 import { RAIL_PREFERENCE_KEY } from "../../src/lib/rail-preference";
 import type { Tier } from "../../src/lib/tiers";
 import { rangeTotal } from "../test-support/reveal";
@@ -247,8 +248,7 @@ describe("the right of a row: counts and plans", () => {
   };
 
   function mountRail(tier: Tier = "gold") {
-    const [counts, setCounts] =
-      createSignal<Record<string, { shown: string; spoken: string }>>(COUNTS);
+    const [counts, setCounts] = createSignal<RailCounts>(COUNTS);
     render(() => (
       <div class="@container/shell" style={{ width: "1200px" }}>
         <ModuleSidebar
@@ -262,7 +262,7 @@ describe("the right of a row: counts and plans", () => {
         />
       </div>
     ));
-    return (next: Record<string, { shown: string; spoken: string }>) => {
+    return (next: RailCounts) => {
       setCounts(next);
       flush();
     };
@@ -319,6 +319,60 @@ describe("the right of a row: counts and plans", () => {
     });
   }
 
+  it("fits every name beside its plan or its largest count on the narrow rail, on the label's baseline", async () => {
+    await page.viewport(1000, 800);
+    const worst = {
+      guests: { shown: "4999/5000", spoken: "4999 of 5000 replied" },
+      checklist: { shown: "999 due", spoken: "999 tasks due within 14 days" },
+      vendors: { shown: "99 to book", spoken: "99 vendors to book" },
+    };
+    const baseline = (el: Element) => {
+      const probe = document.createElement("span");
+      probe.style.cssText = "display:inline-block;width:0;height:0;vertical-align:baseline";
+      el.append(probe);
+      const y = probe.getBoundingClientRect().top;
+      probe.remove();
+      return y;
+    };
+    for (const tier of ["ivory", "crimson"] as const) {
+      const { unmount } = render(() => (
+        <div class="@container/shell" style={{ width: "900px" }}>
+          <ModuleSidebar
+            weddingId="wed_1"
+            weddingSlug="rosa-and-viktor"
+            canManage={false}
+            active="overview"
+            tier={tier}
+            counts={worst}
+            onSelect={() => {}}
+          />
+        </div>
+      ));
+      await document.fonts.ready;
+      expect(width(rail())).toBe(208);
+      const marked = [...nav().querySelectorAll<HTMLElement>("button")].filter((el) =>
+        el.querySelector("[data-rail-count], [data-rail-plan-pill]"),
+      );
+      expect(marked.length).toBeGreaterThan(2);
+      for (const el of marked) {
+        const label = labelOf(el) as HTMLElement;
+        const right = el.querySelector("[data-rail-count], [data-rail-plan-pill]")!;
+        expect(label.scrollWidth, `${tier} ${label.textContent} truncated`).toBeLessThanOrEqual(
+          label.clientWidth,
+        );
+        expect(box(right).left - box(label).right).toBeGreaterThanOrEqual(8);
+      }
+      const offsets = marked
+        .map((el) => [el.querySelector("[data-rail-count]"), labelOf(el)] as const)
+        .filter(([count]) => count !== null)
+        .map(([count, label]) => Math.abs(baseline(count!) - baseline(label)));
+      expect(offsets.length).toBeGreaterThan(0);
+      expect(Math.max(...offsets)).toBeLessThanOrEqual(1);
+      if (tier === "crimson") await page.screenshot({ path: shot("light-900-counts-worst") });
+      unmount();
+    }
+  });
+
   it("cross-fades only the characters that changed, and draws no old one under reduced motion", async () => {
     await page.viewport(1280, 800);
     const setCounts = mountRail("gold");
@@ -342,6 +396,19 @@ describe("the right of a row: counts and plans", () => {
     setCounts({ ...COUNTS, guests: { shown: "84/120", spoken: "84 of 120 replied" } });
     expect(getComputedStyle(countOf(guests)!).getPropertyValue("--count-dir")).toBe("-1");
     expect(getComputedStyle(guests.querySelector(".rail-count-old")!).display).toBe("none");
+  });
+
+  it("draws no old character for a change that lands while the last one is still moving", async () => {
+    await page.viewport(1280, 800);
+    const setCounts = mountRail("gold");
+    const guests = row(/^Guests/);
+    setCounts({ ...COUNTS, guests: { shown: "85/120", spoken: "85 of 120 replied" } });
+    expect(guests.querySelectorAll(".rail-count-old")).toHaveLength(1);
+    setCounts({ ...COUNTS, guests: { shown: "86/120", spoken: "86 of 120 replied" } });
+    expect(guests.querySelectorAll(".rail-count-old")).toHaveLength(0);
+    expect([...guests.querySelectorAll(".rail-count-new")].map((el) => el.textContent)).toEqual([
+      "6",
+    ]);
   });
 
   it("fades a count in when it arrives after the rail has drawn", async () => {

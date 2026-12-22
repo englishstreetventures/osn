@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { checklistCount, guestsCount, railCounts, vendorsCount } from "../../src/lib/rail-counts";
 import type { RsvpEvent } from "../../src/lib/rsvps-store";
 import type { TaskRow } from "../../src/lib/tasks-store";
+import type { Tier } from "../../src/lib/tiers";
 import type { VendorRow } from "../../src/lib/vendors-store";
 
 const NOW = new Date(2026, 9, 1, 9, 0, 0).getTime();
@@ -108,7 +109,7 @@ describe("railCounts", () => {
     now: NOW,
   };
 
-  const counted = (tier: "ivory" | "gold" | "crimson") =>
+  const counted = (tier: Tier) =>
     Object.entries(railCounts({ ...input, tier }))
       .filter(([, count]) => count !== undefined)
       .map(([module]) => module)
