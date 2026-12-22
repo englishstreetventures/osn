@@ -425,6 +425,7 @@ export default function VendorsView(props: VendorsViewProps) {
                           <div class="flex flex-wrap items-center gap-2">
                             <Select
                               size="form-compact"
+                              class="w-auto"
                               aria-label={`Status for ${v.name}`}
                               value={v.status}
                               onChange={(e) =>

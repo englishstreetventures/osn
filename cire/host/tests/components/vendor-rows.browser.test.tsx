@@ -11,7 +11,7 @@ vi.mock("@shared/rp-auth/solid", () => ({
 import EnquiryInbox from "../../src/components/EnquiryInbox";
 import VendorsView from "../../src/components/VendorsView";
 import type { EnquiryListItem } from "../../src/lib/enquiries-store";
-import { setCachedVendors, type Vendor } from "../../src/lib/vendors-store";
+import { setCachedVendors, type VendorRow } from "../../src/lib/vendors-store";
 
 const NAME = "Unbrokenvendornamethatrunsonandonwithoutasinglespaceinitatall";
 const QUOTE = 9_000_000_000_000;
@@ -32,7 +32,7 @@ const VENDOR = {
   sortOrder: 0,
   createdAt: AT,
   updatedAt: AT,
-} as Vendor;
+} as VendorRow;
 
 const ENQUIRY: EnquiryListItem = {
   id: "enq_1",
@@ -88,4 +88,19 @@ describe("a vendor's long name and large quote", () => {
       expect(overhang(screen.getByRole("button", { name: /quoted/i }))).toEqual(HELD);
     });
   }
+
+  it("keep a row's controls on one line at 1280px", async () => {
+    await page.viewport(1280, 900);
+    setCachedVendors("wed_1", [{ ...VENDOR, name: "Bower Marquees", email: null }]);
+    render(() => (
+      <div style={{ width: "940px" }}>
+        <VendorsView weddingId="wed_1" currency="JPY" canEdit canManage />
+      </div>
+    ));
+    await document.fonts.ready;
+
+    const status = screen.getByRole("combobox", { name: "Status for Bower Marquees" });
+    const remove = screen.getByRole("button", { name: "Delete Bower Marquees" });
+    expect(remove.getBoundingClientRect().top).toBeLessThan(status.getBoundingClientRect().bottom);
+  });
 });
