@@ -988,4 +988,70 @@ describe("authFetch on the page's runtime", () => {
     expect(changes).toEqual([{ kind: "ended" }]);
     expect(thrown).toEqual([fault]);
   });
+
+  it("F48: onSessionOver runs as a sign-out begins, before its request goes, and sends no change", async () => {
+    const order: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        order.push(new URL(String(input)).pathname);
+        return json(200, {});
+      }),
+    );
+    const runtime = createOsnAuthRuntime(
+      { issuerUrl: ISSUER },
+      { storage: createEphemeralStorage(), onSessionOver: () => order.push("over") },
+    );
+    const changes: SessionChange[] = [];
+    runtime.onSessionChange((change) => changes.push(change));
+
+    expect(await runtime.run(Effect.flatMap(OsnAuth, (auth) => auth.logout()))).toBe(true);
+
+    expect(order).toEqual(["over", "/logout"]);
+    expect(changes).toEqual([]);
+  });
+
+  it("F49: onSessionOver runs once when the runtime ends the session, and on no other change", async () => {
+    const storage = createEphemeralStorage();
+    write(storage, { hasSession: true, activeProfileId: OTHER });
+    let answer: Route = (call) => grant(call, { sub: DEFAULT });
+    stubFetch({ token: (call) => answer(call) });
+    const over = vi.fn();
+    const runtime = createOsnAuthRuntime({ issuerUrl: ISSUER }, { storage, onSessionOver: over });
+    const changes: SessionChange[] = [];
+    runtime.onSessionChange((change) => changes.push(change));
+
+    expect(tagOf(await rejection(runtime.authFetch(API)))).toBe("ActiveProfileResetError");
+    expect(changes).toEqual([{ kind: "profile-reset", profileId: DEFAULT }]);
+    expect(over).not.toHaveBeenCalled();
+
+    answer = () => json(401, { error: "invalid_grant" });
+    await rejection(runtime.run(Effect.flatMap(OsnAuth, (auth) => auth.refreshSession())));
+    expect(changes.at(-1)).toEqual({ kind: "ended" });
+    expect(over).toHaveBeenCalledTimes(1);
+  });
+
+  it("F50: an onSessionOver that throws is reported apart and stops no sign-out", async () => {
+    const thrown: unknown[] = [];
+    vi.stubGlobal("queueMicrotask", (task: () => void) => {
+      Promise.resolve()
+        .then(task)
+        .catch((err: unknown) => thrown.push(err));
+    });
+    stubFetch({});
+    const fault = new Error("teardown fault");
+    const runtime = createOsnAuthRuntime(
+      { issuerUrl: ISSUER },
+      {
+        storage: createEphemeralStorage(),
+        onSessionOver: () => {
+          throw fault;
+        },
+      },
+    );
+
+    expect(await runtime.run(Effect.flatMap(OsnAuth, (auth) => auth.logout()))).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(thrown).toEqual([fault]);
+  });
 });

@@ -85,7 +85,9 @@ interface AuthContextValue {
   /**
    * Persists a Session obtained out of band — a sign-in, or the ordinary
    * session a new account's cookie renews into once its first passkey is in —
-   * and loads the session again so the UI updates.
+   * and loads the session again so the UI updates. Other tabs of the same
+   * account stay signed in, whichever of its profiles they are on; a sign-in
+   * as another account ends them.
    */
   adoptSession: (session: Session) => Promise<void>;
   /**
@@ -288,7 +290,7 @@ export function AuthProvider(props: AuthProviderProps) {
 
   const adoptSession = async (next: Session) => {
     const replacing = current() != null;
-    await run(Effect.flatMap(OsnAuth, (auth) => auth.setSession(next)));
+    await run(Effect.flatMap(OsnAuth, (auth) => auth.adoptSession(next)));
     if (replacing) clearProfiles();
     await refetchSession();
     if (replacing) await refetchProfiles();

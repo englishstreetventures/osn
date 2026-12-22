@@ -101,9 +101,12 @@ export interface StoredAccount {
   activeProfileId: string;
   /**
    * A random id each account sign-in on this device gets, and every later
-   * write of the same account keeps (including same-account re-authentication
-   * such as OIDC `prompt=login` or `max_age`). A tab whose id is not the stored
-   * one belongs to a sign-in that has ended. Never sent anywhere.
+   * write of the same account keeps, a re-authentication included (such as
+   * OIDC `prompt=login` or `max_age`), on whichever of its profiles. When the
+   * profile alone cannot say it is the same account, the issuer is asked
+   * (`OsnAuthService.adoptSession`); which profiles share an account is never
+   * written here. A tab whose id is not the stored one belongs to a sign-in
+   * that has ended. Never sent anywhere.
    */
   signInId: string;
   /**
