@@ -319,7 +319,7 @@ describe("a guest's unlink, replayed on the restored rows", () => {
         .from(emailSuppressions)
         .all()
         .filter(({ reason }) => reason !== "guest_removed");
-    expect(stops(db)).toHaveLength(1);
+    expect(stops(db)).toHaveLength(3);
     expect(stops(db)).toEqual(stops(theirs));
     const aside = { email_suppressions: ["id"] };
     expect(rowsOf(db, aside)).toEqual(signedOut(rowsOf(theirs, aside)));
@@ -441,7 +441,7 @@ describe("what replaying a stop or an unlink costs and says", () => {
     ["digest_stop", false, /^insert into "host_rsvp_notices"/i, digestStopped(W, P2, at(30))],
     ["digest_stop", true, /"host_rsvp_notices"/, digestStopped(W, P2, at(30))],
     ["unlink", false, /^delete from "guest_account_links"/i, unlinked(W, G, ACCOUNT, at(30))],
-    ["unlink", true, /^select .* from "guest_account_links"/i, unlinked(W, G, ACCOUNT, at(30))],
+    ["unlink", true, /^select "id" from "guest_account_links"/i, unlinked(W, G, ACCOUNT, at(30))],
   ] as const)(
     "a failed %s statement (dry: %p) names its step and no id",
     async (step, dryRun, pattern, record) => {
