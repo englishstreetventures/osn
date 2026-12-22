@@ -31,6 +31,8 @@ export interface PageRoutes {
   rsvps?: Body;
   guests?: Body;
   events?: Body;
+  /** `GET …/settings`, which the rail's wedding card and the Overview read. */
+  settings?: Body;
   households?: Body;
   /** `GET …/invite` — Households reads the invite message from it. */
   invite?: Body;
@@ -64,6 +66,7 @@ export function routeFetch(authFetch: Mock, routes: PageRoutes): void {
     if (path.endsWith("/rsvps")) return answer(routes.rsvps ?? { events: [] });
     if (path.endsWith("/guests")) return answer(routes.guests ?? []);
     if (path.endsWith("/events")) return answer(routes.events ?? []);
+    if (path.endsWith("/settings")) return answer(routes.settings ?? {});
     if (path.endsWith("/households")) return answer(routes.households ?? []);
     if (path.endsWith("/invite")) return answer(routes.invite ?? { inviteMessage: null });
     if (path.endsWith("/changes/head")) return json({ revision: routes.head ?? "rev_1" });

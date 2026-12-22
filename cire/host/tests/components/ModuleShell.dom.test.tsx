@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { __resetBudgetCache, setCachedBudget } from "../../src/lib/budget-store";
 import { isModule, isSubOf, type Module } from "../../src/lib/dashboard-route";
+import { __resetEventsCache, invalidateEvents, setCachedEvents } from "../../src/lib/events-store";
 import { MODULE_NAV } from "../../src/lib/module-nav";
 import { __resetRsvpsCache, ensureReplies } from "../../src/lib/rsvps-store";
 import {
@@ -68,17 +69,19 @@ const REPLY_EVENT = {
   unresponded: [],
 };
 
-const inDays = (n: number) => {
-  const d = new Date();
-  d.setDate(d.getDate() + n);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const startsIn = (days: number, name = "Ceremony") => {
+  const start = new Date();
+  start.setDate(start.getDate() + days);
+  start.setHours(15, 0, 0, 0);
+  return { id: `evt_${name}`, name, startAt: start.toISOString() } as never;
 };
 
 const SETTINGS: WeddingSettings = {
   id: "wed_1",
   slug: "r-and-v",
   displayName: "R & V",
-  weddingDate: inDays(12),
+  weddingMonth: "2099-06",
+  weddingDate: "2099-06-01",
   guestCountEstimate: null,
   currency: "AUD",
   budgetTotalMinor: null,
@@ -106,6 +109,7 @@ const json = (body: unknown) =>
 
 beforeEach(() => {
   auth.redirect.mockReset();
+  __resetEventsCache();
   __resetRsvpsCache();
   __resetSettingsCache();
   __resetTasksCache();
@@ -117,6 +121,7 @@ beforeEach(() => {
     if (path.endsWith("/vendors")) return json({ vendors: [VENDOR] });
     if (path.endsWith("/rsvps")) return json({ events: [REPLY_EVENT] });
     if (path.endsWith("/settings")) return json({ wedding: SETTINGS });
+    if (path.endsWith("/events")) return json([startsIn(12)]);
     return json({});
   });
 });
@@ -565,8 +570,10 @@ describe("ModuleShell", () => {
 
   describe("the rail's wedding card", () => {
     const card = () =>
-      within(rail()).queryByRole("group", { name: "Wedding date and replies" })?.textContent;
-    const setDate = () => within(rail()).queryByRole("link", { name: "Set a date" });
+      within(rail()).queryByRole("group", { name: "Countdown and replies" })?.textContent;
+    const setMonth = () => within(rail()).queryByRole("link", { name: "Set a month" });
+    const noEvents = () => answer("/events", () => json([]));
+    const UNDECIDED = { ...SETTINGS, weddingMonth: null, weddingDate: null };
     const answer = (path: string, respond: () => Response | Promise<Response>) => {
       const rest = authFetch.getMockImplementation()!;
       authFetch.mockImplementation(async (input: unknown) =>
@@ -585,15 +592,16 @@ describe("ModuleShell", () => {
       flush();
     };
 
-    it("reads the settings once on a deep link to a module, and never on a move after it", async () => {
+    it("reads the settings and the events once on a deep link to a module, and never on a move after it", async () => {
       const { setModule } = renderShell({ module: "events", sub: "list" });
       await waitFor(() => expect(card()).toContain("12 days to go"));
+      expect(card()).toContain("Ceremony");
       expect(card()).toContain("1 of 4 replied");
       for (const module of ["guests", "invite", "overview", "events"] as const) {
         setModule(module);
         await settle();
       }
-      expect([readsOf("/settings"), readsOf("/rsvps")]).toEqual([1, 1]);
+      expect([readsOf("/settings"), readsOf("/rsvps"), readsOf("/events")]).toEqual([1, 1, 1]);
       expect(card()).toContain("12 days to go");
     });
 
@@ -604,12 +612,13 @@ describe("ModuleShell", () => {
       setModule("invite");
       await settle();
       clock.mockRestore();
-      expect(readsOf("/settings")).toBe(1);
+      expect([readsOf("/settings"), readsOf("/events")]).toEqual([1, 1]);
     });
 
-    it("keeps the replies when a later settings read fails, with no date made up", async () => {
+    it("keeps the replies when a later settings read fails, with no month made up", async () => {
+      noEvents();
       renderShell({ module: "events", sub: "list" });
-      await waitFor(() => expect(card()).toContain("12 days to go"));
+      await waitFor(() => expect(card()).toContain("June 2099"));
       invalidateSettings("wed_1");
       await expect(
         ensureSettingsLoaded("wed_1", () => Promise.reject(new Error("down"))),
@@ -618,7 +627,7 @@ describe("ModuleShell", () => {
       expect(card()).toBe("1 of 4 replied");
     });
 
-    it("shows the date once a refresh finds the replies cannot be read, on the RSVP page", async () => {
+    it("shows the countdown once a refresh finds the replies cannot be read, on the RSVP page", async () => {
       answer("/rsvps", () => new Response("{}", { status: 500 }));
       renderShell({ module: "guests", sub: "rsvps" });
       await waitFor(() => expect(readsOf("/settings")).toBe(1));
@@ -661,95 +670,152 @@ describe("ModuleShell", () => {
       expect(readsOf("/settings")).toBe(1);
     });
 
-    it("takes the date the Profile page read or saved, with no read of its own", async () => {
+    it("takes the month the Profile page read or saved, with no read of its own", async () => {
+      noEvents();
       const { setSub } = renderShell({ module: "settings", sub: "wedding" });
       await settle();
-      setFreshSettings("wed_1", { ...SETTINGS, weddingDate: inDays(1) });
+      setFreshSettings("wed_1", { ...SETTINGS, weddingMonth: "2099-09" });
       flush();
-      expect(card()).toContain("1 day to go");
-      setFreshSettings("wed_1", { ...SETTINGS, weddingDate: inDays(0) });
+      expect(card()).toContain("September 2099");
+      setFreshSettings("wed_1", UNDECIDED);
       flush();
-      expect(card()).toContain("Today");
+      expect(setMonth()).toBeTruthy();
       setSub("hosts");
       await settle();
       expect(readsOf("/settings")).toBe(0);
     });
 
-    it("draws nothing until both reads have answered, so nothing in it shifts", async () => {
-      const replies = held();
-      answer("/rsvps", () => replies.answered);
+    it.each([
+      ["/rsvps", { events: [REPLY_EVENT] }],
+      ["/settings", { wedding: SETTINGS }],
+      ["/events", [startsIn(12)]],
+    ])("draws nothing until %s has answered too, so nothing in it shifts", async (path, body) => {
+      const last = held();
+      answer(path, () => last.answered);
       renderShell({ module: "events", sub: "list" });
-      await waitFor(() => expect(readsOf("/settings")).toBe(1));
+      await waitFor(() => expect(readsOf(path)).toBe(1));
       await settle();
       expect(card()).toBeUndefined();
-      expect(setDate()).toBeNull();
-      replies.release(json({ events: [REPLY_EVENT] }));
+      expect(rail().textContent).not.toMatch(/Set a month|No month yet|June 2099/);
+      last.release(json(body));
       await waitFor(() => expect(card()).toContain("1 of 4 replied"));
       expect(card()).toContain("12 days to go");
     });
 
-    it("never says there is no date before the settings have answered", async () => {
-      const settings = held();
-      answer("/settings", () => settings.answered);
-      renderShell({ module: "events", sub: "list" });
-      await waitFor(() => expect(readsOf("/rsvps")).toBe(1));
-      await settle();
-      expect(card()).toBeUndefined();
-      expect(rail().textContent).not.toMatch(/Set a date|No date yet/);
-      settings.release(json({ wedding: SETTINGS }));
-      await waitFor(() => expect(card()).toContain("12 days to go"));
-    });
-
-    it("shows the replies alone when the settings read fails, and tries again on the next move", async () => {
+    it("shows the replies alone when the settings read fails and no event is coming, and tries again on the next move", async () => {
+      noEvents();
       let status = 500;
       answer("/settings", () =>
         status === 200 ? json({ wedding: SETTINGS }) : new Response("{}", { status }),
       );
       const { setModule } = renderShell({ module: "events", sub: "list" });
       await waitFor(() => expect(card()).toContain("1 of 4 replied"));
-      expect(card()).not.toMatch(/Set a date|No date yet|to go/);
+      expect(card()).toBe("1 of 4 replied");
       expect(auth.redirect).not.toHaveBeenCalled();
       status = 200;
       setModule("invite");
-      await waitFor(() => expect(card()).toContain("12 days to go"));
+      await waitFor(() => expect(card()).toContain("June 2099"));
       expect(readsOf("/settings")).toBe(2);
     });
 
-    it("shows the date alone when the replies read fails", async () => {
+    it("still counts to the event when the settings read fails", async () => {
+      answer("/settings", () => new Response("{}", { status: 500 }));
+      renderShell({ module: "events", sub: "list" });
+      await waitFor(() => expect(card()).toContain("12 days to go"));
+      expect(card()).toContain("Ceremony");
+    });
+
+    it("shows the month and no number when the events read fails, and tries again on the next move", async () => {
+      let failing = true;
+      answer("/events", () =>
+        failing ? new Response("{}", { status: 500 }) : json([startsIn(12)]),
+      );
+      const { setModule } = renderShell({ module: "events", sub: "list" });
+      await waitFor(() => expect(card()).toBe("June 20991 of 4 replied"));
+      expect(auth.redirect).not.toHaveBeenCalled();
+      failing = false;
+      setModule("invite");
+      await waitFor(() => expect(card()).toContain("12 days to go"));
+      setModule("checklist");
+      await settle();
+      expect(readsOf("/events")).toBe(2);
+    });
+
+    it("follows the events another page reads or changes, and reads none for rows left stale", async () => {
+      const { setModule } = renderShell({ module: "events", sub: "list" });
+      await waitFor(() => expect(card()).toContain("12 days to go"));
+      invalidateEvents("wed_1");
+      setModule("invite");
+      await settle();
+      expect(card()).toContain("12 days to go");
+      setCachedEvents("wed_1", [startsIn(12), startsIn(5, "Mehndi")]);
+      flush();
+      expect(card()).toContain("5 days to go");
+      expect(card()).toContain("Mehndi");
+      setCachedEvents("wed_1", [startsIn(-3)]);
+      flush();
+      expect(card()).toContain("June 2099");
+      expect(card()).not.toMatch(/to go|ago/);
+      expect(readsOf("/events")).toBe(1);
+    });
+
+    it.each(["events", "guests"] as const)(
+      "leaves the events to the %s editor, which reads them itself, and reads them on a move off it",
+      async (module) => {
+        const { setSub } = renderShell({ module, sub: "edit" });
+        await waitFor(() => expect(readsOf("/settings")).toBe(1));
+        await settle();
+        expect(readsOf("/events")).toBe(0);
+        expect(card()).toBeUndefined();
+        setSub("list");
+        await waitFor(() => expect(card()).toContain("12 days to go"));
+        expect(readsOf("/events")).toBe(1);
+      },
+    );
+
+    it("shows the countdown alone when the replies read fails", async () => {
       answer("/rsvps", () => new Response("{}", { status: 500 }));
       renderShell({ module: "events", sub: "list" });
       await waitFor(() => expect(card()).toContain("12 days to go"));
       expect(card()).not.toContain("replied");
     });
 
-    it("sends a signed-out organiser to sign in from the settings read", async () => {
-      answer("/settings", () => new Response("{}", { status: 401 }));
-      renderShell({ module: "events", sub: "list" });
-      await waitFor(() => expect(auth.redirect).toHaveBeenCalled());
-    });
+    it.each(["/settings", "/events"])(
+      "sends a signed-out organiser to sign in from the %s read",
+      async (path) => {
+        answer(path, () => new Response("{}", { status: 401 }));
+        renderShell({ module: "events", sub: "list" });
+        await waitFor(() => expect(auth.redirect).toHaveBeenCalled());
+      },
+    );
 
-    it("sends the organiser to sign in when the session expires under the settings read", async () => {
-      answer("/settings", () => {
-        throw auth.expired;
-      });
-      renderShell({ module: "events", sub: "list" });
-      await waitFor(() => expect(auth.redirect).toHaveBeenCalledTimes(1));
-    });
+    it.each(["/settings", "/events"])(
+      "sends the organiser to sign in when the session expires under the %s read",
+      async (path) => {
+        answer(path, () => {
+          throw auth.expired;
+        });
+        renderShell({ module: "events", sub: "list" });
+        await waitFor(() => expect(auth.redirect).toHaveBeenCalledTimes(1));
+      },
+    );
 
-    it("links an owner with no date to Settings, Profile", async () => {
-      answer("/settings", () => json({ wedding: { ...SETTINGS, weddingDate: null } }));
+    it("links an owner with no month to Settings, Profile", async () => {
+      noEvents();
+      answer("/settings", () => json({ wedding: UNDECIDED }));
       const { onModule } = renderShell({ module: "events", sub: "list" });
-      await waitFor(() => expect(setDate()).toBeTruthy());
-      expect(setDate()!.getAttribute("href")).toBe("#/w/wed_1/settings");
-      fireEvent.click(setDate()!);
+      await waitFor(() => expect(setMonth()).toBeTruthy());
+      expect(setMonth()!.getAttribute("href")).toBe("#/w/wed_1/settings");
+      fireEvent.click(setMonth()!);
       expect(onModule.mock.calls).toEqual([["settings", "wedding"]]);
     });
 
-    it("tells a co-host there is no date, and offers no link", async () => {
-      answer("/settings", () => json({ wedding: { ...SETTINGS, weddingDate: null } }));
+    it("tells a co-host there is no month, and offers no link", async () => {
+      noEvents();
+      answer("/settings", () => json({ wedding: UNDECIDED }));
       renderShell({ module: "events", sub: "list", canManage: false, canEdit: true });
-      await waitFor(() => expect(card()).toContain("No date yet"));
-      expect(setDate()).toBeNull();
+      await waitFor(() => expect(card()).toContain("No month yet"));
+      expect(setMonth()).toBeNull();
     });
 
     it("shows on every module but the Overview", async () => {

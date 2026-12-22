@@ -30,18 +30,28 @@ import { __resetGuestsCache } from "../../src/lib/guests-store";
 import { RAIL_PREFERENCE_KEY } from "../../src/lib/rail-preference";
 import { __resetTasksCache } from "../../src/lib/tasks-store";
 import { __resetVendorsCache } from "../../src/lib/vendors-store";
+import { pictureViewport } from "../test-support/picture-each";
 import { eventPayload, guestList } from "../test-support/rsvp-guests";
 import { resetViewCaches } from "../test-support/view-caches";
 
 const COLLAPSED = 42;
+const CARD_HEIGHT = 92;
+
+const PICTURES = "../../../../test-artifacts/wedding-month";
 
 const shot = (name: string) => `__screenshots__/ModuleSidebar.card.browser.test.tsx/${name}.png`;
 
-const inDays = (n: number) => {
-  const d = new Date();
-  d.setDate(d.getDate() + n);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const LONG_NAME = "Ceremony and blessing at the old boathouse down by the river";
+
+const dayOf = (days: number) => {
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, 15);
 };
+
+const inFull = (days: number) =>
+  new Intl.DateTimeFormat("en-AU", { day: "numeric", month: "long", year: "numeric" }).format(
+    dayOf(days),
+  );
 
 const json = (body: unknown) =>
   new Response(JSON.stringify(body), {
@@ -50,14 +60,22 @@ const json = (body: unknown) =>
   });
 
 interface Wedding {
-  date?: string | null;
+  days?: number | null;
+  name?: string;
+  month?: string | null;
   replies?: { invited: number; responded: number };
   owner?: boolean;
   module?: Module;
   hold?: Promise<void>;
 }
 
-function answer({ date = inDays(142), replies = { invited: 120, responded: 84 }, hold }: Wedding) {
+function answer({
+  days = 142,
+  name = "Ceremony",
+  month = "2099-06",
+  replies = { invited: 120, responded: 84 },
+  hold,
+}: Wedding) {
   const ceremony = {
     ...eventPayload("evt_ceremony", "Ceremony", guestList(12), 0),
     ...replies,
@@ -68,8 +86,31 @@ function answer({ date = inDays(142), replies = { invited: 120, responded: 84 },
     if (path.endsWith("/settings")) {
       await hold;
       return json({
-        wedding: { id: "wed_1", slug: "r-and-v", displayName: "R & V", weddingDate: date },
+        wedding: { id: "wed_1", slug: "r-and-v", displayName: "R & V", weddingMonth: month },
       });
+    }
+    if (path.endsWith("/events")) {
+      if (days === null) return json([]);
+      const start = dayOf(days);
+      return json([
+        {
+          id: "evt_ceremony",
+          name,
+          slug: "ceremony",
+          sortOrder: 0,
+          startAt: start.toISOString(),
+          endAt: new Date(start.getTime() + 3_600_000).toISOString(),
+          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          address: null,
+          description: "",
+          dressCodeDescription: null,
+          dressCodePalette: null,
+          pinterestUrl: null,
+          mapsUrl: null,
+          imageUrl: null,
+          imageCrop: null,
+        },
+      ]);
     }
     if (path.endsWith("/rsvps")) return json({ events: [ceremony] });
     if (path.endsWith("/tasks")) return json({ tasks: [] });
@@ -215,7 +256,12 @@ const words = (root: Element) =>
       [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim()),
   );
 
-beforeEach(() => localStorage.removeItem(RAIL_PREFERENCE_KEY));
+beforeEach(() => {
+  localStorage.removeItem(RAIL_PREFERENCE_KEY);
+  const root = document.documentElement;
+  root.style.setProperty("--font-ui", 'system-ui, -apple-system, "Segoe UI", sans-serif');
+  root.style.setProperty("--font-flair", '"Iowan Old Style", Palatino, Georgia, serif');
+});
 
 afterEach(async () => {
   cleanup();
@@ -226,6 +272,7 @@ afterEach(async () => {
   __resetGuestsCache();
   __resetTasksCache();
   __resetVendorsCache();
+  document.documentElement.removeAttribute("style");
   delete document.documentElement.dataset.theme;
   localStorage.removeItem(RAIL_PREFERENCE_KEY);
   await commands.emulateMedia({ reducedMotion: "no-preference" });
@@ -233,24 +280,29 @@ afterEach(async () => {
 
 describe("the rail's wedding card", () => {
   for (const theme of ["light", "dark"] as const) {
-    for (const [name, wedding, shown] of [
-      ["dated", {}, /^142 days to go/],
-      ["undated", { date: null }, /^Set a date/],
-      ["undated-co-host", { date: null, owner: false }, /^No date yet/],
-      ["no-invites", { replies: { invited: 0, responded: 0 } }, /^142 days to go/],
-      ["today", { date: inDays(0) }, /^Today/],
-      ["past", { date: inDays(-12) }, /^12 days ago/],
-      ["far", { date: inDays(26_500) }, /^26500 days to go/],
-    ] as const satisfies readonly (readonly [string, Wedding, RegExp])[]) {
-      it(`reads whole, expanded and collapsed: ${name}, ${theme}`, async () => {
+    for (const [name, wedding, shown, tileWords] of [
+      ["event", {}, /^142 days to go/, ["142", "days"]],
+      ["long-name", { name: LONG_NAME }, /^142 days to go/, ["142", "days"]],
+      ["month", { days: null }, /^June 2099/, ["Jun", "2099"]],
+      ["set-a-month", { days: null, month: null }, /^Set a month/, []],
+      ["no-month-yet", { days: null, month: null, owner: false }, /^No month yet/, []],
+      ["no-invites", { replies: { invited: 0, responded: 0 } }, /^142 days to go/, ["142", "days"]],
+      ["today", { days: 0 }, /^Today/, ["Today"]],
+      ["far", { days: 26_500 }, /^26500 days to go/, ["26500", "days"]],
+    ] as const satisfies readonly (readonly [string, Wedding, RegExp, readonly string[]])[]) {
+      it(`reads whole at one height, open and collapsed: ${name}, ${theme}`, async () => {
         document.documentElement.dataset.theme = theme;
         await page.viewport(1280, 800);
+        const { days = 142, name: event = "Ceremony" }: Wedding = wedding;
+        const picture = (state: string) =>
+          pictureViewport(`${PICTURES}/rail-${name}-${state}-1280-${theme}.png`);
         mount(wedding);
         const el = await drawn();
         expect(el.textContent).toMatch(shown);
         expect(el.textContent?.includes("84 of 120 replied")).toBe(name !== "no-invites");
+        expect(el.textContent?.includes(event)).toBe(days !== null);
         await still();
-        await page.screenshot({ path: shot(`${theme}-${name}-expanded`) });
+        await picture("open");
         const legible = (root: Element) => {
           expect(words(root).length).toBeGreaterThan(0);
           for (const each of words(root)) {
@@ -261,23 +313,31 @@ describe("the rail's wedding card", () => {
             ).toBeGreaterThanOrEqual(WCAG_TEXT_MIN);
           }
         };
+        const oneHeight = (root: HTMLElement) => {
+          const edge = box(root);
+          expect(edge.height).toBe(CARD_HEIGHT);
+          for (const each of words(root)) {
+            const at = box(each);
+            expect(at.top, `"${each.textContent}" top`).toBeGreaterThan(edge.top);
+            expect(at.bottom, `"${each.textContent}" bottom`).toBeLessThan(edge.bottom);
+          }
+        };
         legible(el);
+        oneHeight(el);
         const mono = (root: Element) => {
           const figure = words(root)[0]!;
           expect(figure.textContent).toMatch(/^\d+$/);
           expect(getComputedStyle(figure).fontFamily).toContain("ui-monospace");
         };
-        if (name === "dated" || name === "far") mono(el);
-        const written = [...el.querySelectorAll("p")]
-          .map((line) => line.textContent ?? "")
-          .find((line) => /\b\d{4}$/.test(line));
-        expect(written === undefined).toBe(name.startsWith("undated"));
+        const counted = days !== null && days > 0;
+        if (counted) mono(el);
         const tops = rowTops();
 
         await collapse();
         expect(rowTops(), "collapsing moved a row").toEqual(tops);
         const tile = card()!;
         expect(box(tile).width).toBe(COLLAPSED);
+        oneHeight(tile);
         const inner = box(tile.firstElementChild!);
         for (const each of words(tile)) {
           const at = box(each);
@@ -285,37 +345,66 @@ describe("the rail's wedding card", () => {
           expect(inner.right - at.right, `"${each.textContent}" right`).toBeGreaterThanOrEqual(1);
         }
         if (words(tile).length > 0) legible(tile);
-        if (name === "dated" || name === "far") mono(tile);
+        if (counted) mono(tile);
+        expect(words(tile).map((each) => each.textContent)).toEqual(tileWords);
         await userEvent.hover(tile);
         await vi.waitFor(() => expect(tip()?.textContent).toMatch(shown));
         expect(tip()!.textContent?.includes("84 of 120 replied")).toBe(name !== "no-invites");
-        expect(tip()!.textContent).toContain(written ?? "");
+        expect(tip()!.textContent?.includes(event)).toBe(days !== null);
+        expect(tip()!.textContent?.includes(inFull(days ?? 0))).toBe(days !== null);
+        expect(tip()!.scrollWidth, "the tooltip cuts nothing").toBeLessThanOrEqual(
+          tip()!.clientWidth,
+        );
         await Promise.all(
           tip()!
             .getAnimations()
             .map((animation) => animation.finished),
         );
         expect(Math.abs(box(tip()!).left - box(tile).right - 8)).toBeLessThan(2);
-        await page.screenshot({ path: shot(`${theme}-${name}-collapsed`) });
+        await picture("collapsed");
       });
     }
   }
 
-  it("cuts no word short on the narrow rail, with the longest date and the largest counts", async () => {
-    await page.viewport(1000, 800);
-    const wednesday = new Date(2099, 8, 23);
-    expect(wednesday.getDay()).toBe(3);
-    mount({ date: "2099-09-23", replies: { invited: 5000, responded: 4999 } });
+  for (const [state, wedding] of [
+    ["an event", { days: 26_500, name: LONG_NAME }],
+    ["the longest month", { days: null, month: "2099-09" }],
+  ] as const) {
+    it(`cuts nothing but an event's name on the narrow rail, with the largest counts: ${state}`, async () => {
+      await page.viewport(1000, 800);
+      mount({ ...wedding, replies: { invited: 5000, responded: 4999 } });
+      const el = await drawn();
+      expect(box(rail()).width).toBe(208);
+      expect(box(el).height).toBe(CARD_HEIGHT);
+      const lines = [...el.querySelectorAll<HTMLElement>("p, [data-rail-count]")];
+      const cut = lines.filter((line) => line.clientWidth && line.scrollWidth > line.clientWidth);
+      expect(cut.map((line) => line.textContent)).toEqual(wedding.days === null ? [] : [LONG_NAME]);
+      for (const line of cut) expect(getComputedStyle(line).textOverflow).toBe("ellipsis");
+      for (const line of lines) {
+        expect(box(line).right).toBeLessThanOrEqual(box(el).right - 12);
+      }
+    });
+  }
+
+  it("gives a cut name whole, with its day, to a pointer resting on it", async () => {
+    await page.viewport(1280, 800);
+    mount({ name: LONG_NAME });
     const el = await drawn();
-    expect(box(rail()).width).toBe(208);
-    expect(el.textContent).toContain("23 September 2099");
-    for (const line of el.querySelectorAll<HTMLElement>("p, [data-rail-count]")) {
-      expect(line.scrollWidth, `"${line.textContent}" is cut`).toBeLessThanOrEqual(
-        line.clientWidth || line.scrollWidth,
-      );
-      expect(box(line).right).toBeLessThanOrEqual(box(el).right - 12);
-    }
-    await page.screenshot({ path: shot("light-narrow-longest"), element: rail() });
+    await still();
+    const name = within(el).getByText(LONG_NAME);
+    expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
+    await userEvent.hover(name);
+    const panel = await vi.waitFor(() => {
+      const shown = document.querySelector<HTMLElement>("[data-tip-panel]");
+      if (!shown) throw new Error("no tooltip");
+      return shown;
+    });
+    expect(panel.textContent).toContain(LONG_NAME);
+    expect(panel.textContent).toContain(inFull(142));
+    expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
+    expect(box(panel).left).toBeGreaterThanOrEqual(0);
+    await still();
+    await pictureViewport(`${PICTURES}/rail-long-name-open-hovered-1280-light.png`);
   });
 
   it("holds its room while its reads are out, so no row moves when they land", async () => {
@@ -426,11 +515,11 @@ describe("the rail's wedding card", () => {
     expect(scroller().scrollHeight).toBeLessThanOrEqual(scroller().clientHeight);
   });
 
-  it("keeps the whole focus ring round the way to set a date, and opens its tooltip", async () => {
+  it("keeps the whole focus ring round the way to set a month, and opens its tooltip", async () => {
     await page.viewport(1280, 800);
-    mount({ date: null });
+    mount({ days: null, month: null });
     await drawn();
-    const link = () => within(card()!).getByRole("link", { name: "Set a date" });
+    const link = () => within(card()!).getByRole("link", { name: "Set a month" });
     toggle().focus();
     await userEvent.tab();
     expect(document.activeElement).toBe(link());
@@ -442,8 +531,8 @@ describe("the rail's wedding card", () => {
     await userEvent.tab();
     expect(document.activeElement).toBe(link());
     ringInside(link());
-    await vi.waitFor(() => expect(tip()?.textContent).toMatch(/^Set a date/));
-    await page.screenshot({ path: shot("light-undated-collapsed-focus") });
+    await vi.waitFor(() => expect(tip()?.textContent).toMatch(/^Set a month/));
+    await page.screenshot({ path: shot("light-set-a-month-collapsed-focus") });
   });
 
   it("opens the collapsed card's tooltip from the keyboard, under one name", async () => {
@@ -454,16 +543,16 @@ describe("the rail's wedding card", () => {
     toggle().focus();
     await userEvent.tab();
     const tile = within(card()!).getByRole("img", {
-      name: /^142 days to go\. .+\. 84 of 120 replied$/,
+      name: /^142 days to go\. Ceremony\. .+\. 84 of 120 replied$/,
     });
     expect(document.activeElement).toBe(tile);
     expect(tile.hasAttribute("aria-describedby")).toBe(false);
     expect(tile.hasAttribute("aria-labelledby")).toBe(false);
     ringInside(tile);
     await vi.waitFor(() =>
-      expect(tip()?.textContent).toMatch(/^142 days to go.+84 of 120 replied$/),
+      expect(tip()?.textContent).toMatch(/^142 days to goCeremony.+84 of 120 replied$/),
     );
-    await page.screenshot({ path: shot("light-dated-collapsed-focus") });
+    await page.screenshot({ path: shot("light-event-collapsed-focus") });
     await userEvent.keyboard("{Enter}");
     expect(card()).not.toBeNull();
     expect(row("Events").getAttribute("aria-current")).toBe("page");

@@ -89,7 +89,7 @@ function serve(held: Read, fail = false): () => void {
     if (path.endsWith("/changes/head")) return json({ revision: "rev_1" });
     if (path.endsWith("/tasks")) return json({ tasks: [] });
     if (path.endsWith("/settings")) {
-      return json({ wedding: { weddingDate: null, currency: "AUD", budgetTotalMinor: null } });
+      return json({ wedding: { weddingMonth: null, currency: "AUD", budgetTotalMinor: null } });
     }
     if (path.endsWith("/budget")) {
       return json({ items: [], payments: [], budgetTotalMinor: null, currency: "AUD" });

@@ -18,6 +18,7 @@ vi.mock("../../src/lib/api", async () => {
 });
 
 import ChecklistView from "../../src/components/ChecklistView";
+import { scheduleChanged } from "../../src/lib/schedule-changed";
 import {
   __resetTasksCache,
   hasCachedTasks,
@@ -65,8 +66,8 @@ interface Item {
 
 const PREVIEW_URL = "https://api.test/api/organiser/weddings/wed_1/tasks/templates/starter";
 
-function preview(weddingDate: string | null, items: Item[]) {
-  return json({ preview: { templateId: "starter", weddingDate, items } });
+function preview(countsFrom: string | null, items: Item[]) {
+  return json({ preview: { templateId: "starter", countsFrom, weddingDate: countsFrom, items } });
 }
 
 const BUDGET: Item = {
@@ -145,12 +146,16 @@ describe("where the starter checklist is offered", () => {
 });
 
 describe("the starter's preview", () => {
-  it("asks an owner for the wedding date, and shows no due dates without one", async () => {
+  it("asks an owner for the month or a first event, and shows no due dates without either", async () => {
     setCachedTasks("wed_1", []);
     authFetchMock.mockResolvedValueOnce(preview(null, [BUDGET]));
     renderChecklist();
     const dialog = await openPreview();
-    expect(await dialog.findByText(/add your wedding date in settings/i)).toBeInTheDocument();
+    expect(
+      await dialog.findByText(
+        "Add your wedding month in Settings, or your first event, and these tasks get due dates. Until then they are added without one.",
+      ),
+    ).toBeInTheDocument();
     expect(dialog.getByRole("checkbox", { name: /agree on an overall budget/i })).toBeChecked();
     expect(dialog.queryByText(/due \d/)).not.toBeInTheDocument();
     expect(dialog.queryByText("You removed these earlier")).not.toBeInTheDocument();
@@ -158,13 +163,57 @@ describe("the starter's preview", () => {
     expect(authFetchMock.mock.calls[0]![0]).toBe(PREVIEW_URL);
   });
 
-  it("tells an editor an owner sets the date, since only an owner can", async () => {
+  it("tells an editor what the due dates wait for, and sends them nowhere they cannot go", async () => {
     setCachedTasks("wed_1", []);
     authFetchMock.mockResolvedValueOnce(preview(null, [BUDGET]));
     renderChecklist({ canManage: false });
     const dialog = await openPreview();
-    expect(await dialog.findByText(/when an owner adds the wedding date/i)).toBeInTheDocument();
-    expect(dialog.queryByText(/add your wedding date in settings/i)).not.toBeInTheDocument();
+    expect(
+      await dialog.findByText(
+        "When the wedding month or a first event is added, these tasks get due dates. Until then they are added without one.",
+      ),
+    ).toBeInTheDocument();
+    expect(dialog.queryByText(/in settings/i)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["an API that names what it counts from", { countsFrom: "2099-06-19" }, false],
+    ["an API that knows only a wedding date", { weddingDate: "2099-06-19" }, false],
+    ["an older API with no date", { weddingDate: null }, true],
+    ["both, with neither set", { countsFrom: null, weddingDate: null }, true],
+  ])("asks for a month only when there is nothing to count from: %s", async (_api, sent, asks) => {
+    setCachedTasks("wed_1", []);
+    authFetchMock.mockResolvedValueOnce(
+      json({ preview: { templateId: "starter", ...sent, items: [BUDGET] } }),
+    );
+    renderChecklist();
+    const dialog = await openPreview();
+    await dialog.findByRole("checkbox", { name: /agree on an overall budget/i });
+    expect(dialog.queryByText(/until then they are added without one/i) !== null).toBe(asks);
+    expect(
+      dialog.getByText(
+        /^Each task is due a set time before the first event in your wedding month\. Until you add one, dates count from the 1st\./,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("is read again after the events change, not drawn from what it showed before", async () => {
+    setCachedTasks("wed_1", []);
+    let due = "2099-06-01";
+    authFetchMock.mockImplementation(async (url: string) =>
+      url === PREVIEW_URL ? preview(due, [{ ...BUDGET, dueAt: due }]) : json({ tasks: [] }),
+    );
+    renderChecklist();
+    let dialog = await openPreview();
+    expect(await dialog.findByText("due 2099-06-01")).toBeInTheDocument();
+    fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(dialogNamed()).toBeNull());
+
+    due = "2099-06-19";
+    scheduleChanged("wed_1");
+    dialog = await openPreview();
+    expect(await dialog.findByText("due 2099-06-19")).toBeInTheDocument();
+    expect(dialog.queryByText("due 2099-06-01")).not.toBeInTheDocument();
   });
 
   it("says it is loading until the preview arrives", async () => {
@@ -277,7 +326,7 @@ describe("the starter's preview", () => {
   });
 });
 
-describe("the starter with a wedding date", () => {
+describe("the starter with a day to count from", () => {
   const ITEMS: Item[] = [
     {
       key: "book-venues",
@@ -340,7 +389,7 @@ describe("the starter with a wedding date", () => {
     expect(dialog.getByText("You removed these earlier")).toBeInTheDocument();
     expect(dialog.queryByRole("checkbox", { name: /agree on an overall budget/i })).toBeNull();
     expect(dialog.getByText("1 already on your checklist.")).toBeInTheDocument();
-    expect(dialog.queryByText(/wedding date in settings/i)).not.toBeInTheDocument();
+    expect(dialog.queryByText(/wedding month in settings/i)).not.toBeInTheDocument();
     expect(dialog.getByRole("heading", { name: "12+ months out" })).toBeInTheDocument();
     expect(dialog.queryByRole("heading", { name: "9 months out" })).not.toBeInTheDocument();
 

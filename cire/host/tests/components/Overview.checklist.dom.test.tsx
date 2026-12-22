@@ -24,7 +24,7 @@ function json(body: unknown, status = 200) {
 
 const authFetch = vi.fn(async (url: string) => {
   if (url.endsWith("/settings"))
-    return json({ wedding: { weddingDate: null, currency: "AUD", budgetTotalMinor: null } });
+    return json({ wedding: { weddingMonth: null, currency: "AUD", budgetTotalMinor: null } });
   if (url.endsWith("/rsvps")) return json({ events: [] });
   if (url.endsWith("/tasks")) return json({ tasks: [] });
   if (url.endsWith("/events")) return json([]);
@@ -111,7 +111,7 @@ describe("Overview checklist widget", () => {
   it("cold: resolves off 'Loading your tasks…' once the tasks fetch completes", async () => {
     authFetch.mockImplementation(async (url: string) => {
       if (url.endsWith("/settings"))
-        return json({ wedding: { weddingDate: null, currency: "AUD", budgetTotalMinor: null } });
+        return json({ wedding: { weddingMonth: null, currency: "AUD", budgetTotalMinor: null } });
       if (url.endsWith("/rsvps")) return json({ events: [] });
       if (url.endsWith("/tasks"))
         return json({

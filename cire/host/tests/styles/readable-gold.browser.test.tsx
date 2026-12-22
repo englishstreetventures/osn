@@ -106,10 +106,9 @@ function unreadable(words: Record<string, Element>): (readonly [string, number])
     .filter(([, r]) => r < WCAG_TEXT_MIN);
 }
 
-function todayIso(): string {
+function todayAtNoon(): string {
   const now = new Date();
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12).toISOString();
 }
 
 const TASK = {
@@ -170,10 +169,11 @@ for (const theme of THEMES) {
     it("reads the overview's day, attending, open-task and vendor counts", async () => {
       document.documentElement.dataset.theme = theme;
       await page.viewport(1280, 800);
-      setCachedEvents("wed_1", [{ id: "e1", name: "Ceremony" } as never]);
+      const ceremony = { id: "e1", name: "Ceremony", startAt: todayAtNoon() };
+      setCachedEvents("wed_1", [ceremony as never]);
       setCachedGuests("wed_1", [{ familyId: "fam_a", firstName: "Al" } as never]);
       routes.value = {
-        settings: { wedding: { weddingDate: todayIso(), currency: "AUD", budgetTotalMinor: null } },
+        settings: { wedding: { weddingMonth: null, currency: "AUD", budgetTotalMinor: null } },
         rsvps: {
           events: [
             {
@@ -190,7 +190,7 @@ for (const theme of THEMES) {
         },
         tasks: { tasks: [TASK] },
         vendors: { vendors: [{ id: "v1", name: "Bloom & Co" }] },
-        events: [{ id: "e1", name: "Ceremony" }],
+        events: [ceremony],
         guests: [],
         budget: { items: [], payments: [], budgetTotalMinor: null, currency: "AUD" },
       };

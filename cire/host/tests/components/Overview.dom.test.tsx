@@ -87,6 +87,12 @@ const GUESTS = [
     deactivatedAt: null,
   },
 ];
+const inDays = (days: number, name = "Ceremony") => {
+  const start = new Date();
+  start.setDate(start.getDate() + days);
+  start.setHours(15, 0, 0, 0);
+  return { id: `ev_${name}`, name, startAt: start.toISOString() };
+};
 const EVENTS = [{ id: "e1", name: "Ceremony" }];
 const RSVPS = [
   {
@@ -111,6 +117,8 @@ const RSVPS = [
   },
 ];
 
+const countdown = () => screen.getByText("Countdown").parentElement!;
+
 describe("Overview", () => {
   afterEach(() => {
     cleanup();
@@ -124,7 +132,7 @@ describe("Overview", () => {
 
   it("shows the getting-started empty-state for a brand-new wedding", async () => {
     routeFetch({
-      settings: { weddingDate: null, currency: "AUD", budgetTotalMinor: null },
+      settings: { weddingMonth: null, currency: "AUD", budgetTotalMinor: null },
       rsvps: [],
       events: [],
       guests: [],
@@ -135,18 +143,15 @@ describe("Overview", () => {
   });
 
   it("renders a countdown, RSVP totals, and household/event counts once populated", async () => {
-    const future = new Date();
-    future.setDate(future.getDate() + 30);
-    const iso = future.toISOString().slice(0, 10);
     routeFetch({
       settings: {
-        weddingDate: iso,
+        weddingMonth: "2099-06",
         guestCountEstimate: 40,
         currency: "AUD",
         budgetTotalMinor: 5_000_00,
       },
       rsvps: RSVPS,
-      events: EVENTS,
+      events: [inDays(30)],
       guests: GUESTS,
     });
     render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
@@ -155,7 +160,8 @@ describe("Overview", () => {
     await waitFor(() => expect(screen.getByText(/days to go/i)).toBeTruthy());
     const headline = screen.getByText(/days to go/i).previousElementSibling!;
     const count = headline.textContent!.trim();
-    expect(count).toMatch(/^\d+$/);
+    expect(count).toBe("30");
+    expect(countdown().textContent).toContain("Ceremony");
     expect(screen.getAllByText(count, { exact: true })).toHaveLength(1);
     expect(screen.getByText(/attending across 2 events/i)).toBeTruthy();
     const guestsCard = screen.getByText("Households").closest("div")!;
@@ -164,7 +170,7 @@ describe("Overview", () => {
 
   it("draws a revisit at once from the caches, sending nothing", async () => {
     routeFetch({
-      settings: { weddingDate: null, currency: "AUD", budgetTotalMinor: null },
+      settings: { weddingMonth: null, currency: "AUD", budgetTotalMinor: null },
       rsvps: RSVPS,
       events: EVENTS,
       guests: GUESTS,
@@ -196,7 +202,7 @@ describe("Overview", () => {
 
   it("holds the outline, not Getting started, while empty rows known stale are read again", async () => {
     routeFetch({
-      settings: { weddingDate: null, currency: "AUD", budgetTotalMinor: null },
+      settings: { weddingMonth: null, currency: "AUD", budgetTotalMinor: null },
       rsvps: RSVPS,
       events: [],
       guests: [],
@@ -230,7 +236,7 @@ describe("Overview", () => {
 
   it("draws the briefing at once from stale rows that are not empty", async () => {
     routeFetch({
-      settings: { weddingDate: null, currency: "AUD", budgetTotalMinor: null },
+      settings: { weddingMonth: null, currency: "AUD", budgetTotalMinor: null },
       rsvps: RSVPS,
       events: EVENTS,
       guests: GUESTS,
@@ -271,7 +277,7 @@ describe("Overview", () => {
       return null;
     };
     routeFetch({
-      settings: { weddingDate: null, currency: "AUD", budgetTotalMinor: null },
+      settings: { weddingMonth: null, currency: "AUD", budgetTotalMinor: null },
       rsvps: RSVPS,
       events: EVENTS,
       guests: GUESTS,
@@ -286,24 +292,24 @@ describe("Overview", () => {
     render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
     expect(await screen.findByText("RSVP changes since your last visit")).toBeTruthy();
     expect(feedStartedBeforePageLoaded).toBe(true);
-    expect(screen.getByText(/No date yet/i)).toBeTruthy();
+    expect(screen.getByText(/No month yet/i)).toBeTruthy();
   });
 
   it("keeps the page when the RSVP-changes read fails", async () => {
     routeFetch({
-      settings: { weddingDate: null, currency: "AUD", budgetTotalMinor: null },
+      settings: { weddingMonth: null, currency: "AUD", budgetTotalMinor: null },
       rsvps: RSVPS,
       events: EVENTS,
       guests: GUESTS,
     });
     render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
-    await waitFor(() => expect(screen.getByText(/No date yet/i)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/No month yet/i)).toBeTruthy());
     expect(screen.queryByText("RSVP changes since your last visit")).toBeNull();
   });
 
   function routeWithRefusals(refused: Record<string, number>) {
     routeFetch({
-      settings: { weddingDate: null, currency: "AUD", budgetTotalMinor: null },
+      settings: { weddingMonth: null, currency: "AUD", budgetTotalMinor: null },
       rsvps: RSVPS,
       events: EVENTS,
       guests: GUESTS,
@@ -338,7 +344,7 @@ describe("Overview", () => {
 
   it("keeps the digest switch's new state in the card's cache", async () => {
     routeFetch({
-      settings: { weddingDate: null, currency: "AUD", budgetTotalMinor: null },
+      settings: { weddingMonth: null, currency: "AUD", budgetTotalMinor: null },
       rsvps: RSVPS,
       events: EVENTS,
       guests: GUESTS,
@@ -368,21 +374,21 @@ describe("Overview", () => {
     expect(rsvpChangesAccessor("wed_1")()?.digest.enabled).toBe(false);
   });
 
-  it("prompts to set a date when none is set (no fabricated countdown)", async () => {
+  it("prompts to set a month when none is set (no fabricated countdown)", async () => {
     routeFetch({
-      settings: { weddingDate: null, currency: "AUD", budgetTotalMinor: null },
+      settings: { weddingMonth: null, currency: "AUD", budgetTotalMinor: null },
       rsvps: RSVPS,
       events: EVENTS,
       guests: GUESTS,
     });
     render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
-    await waitFor(() => expect(screen.getByText(/No date yet/i)).toBeTruthy());
-    expect(screen.getByText(/Set your wedding date/i)).toBeTruthy();
+    await waitFor(() => expect(screen.getByText(/No month yet/i)).toBeTruthy());
+    expect(screen.getByText(/Set your wedding month/i)).toBeTruthy();
   });
 
   it("renders the Checklist live widget and Budget live widget", async () => {
     routeFetch({
-      settings: { weddingDate: null, currency: "AUD", budgetTotalMinor: null },
+      settings: { weddingMonth: null, currency: "AUD", budgetTotalMinor: null },
       rsvps: RSVPS,
       events: EVENTS,
       guests: GUESTS,
@@ -397,7 +403,7 @@ describe("Overview", () => {
 
   it("shows the live vendor count once the cold vendors cache resolves", async () => {
     routeFetch({
-      settings: { weddingDate: null, currency: "AUD", budgetTotalMinor: null },
+      settings: { weddingMonth: null, currency: "AUD", budgetTotalMinor: null },
       rsvps: RSVPS,
       events: EVENTS,
       guests: GUESTS,
@@ -418,7 +424,7 @@ describe("Overview", () => {
 
   it("drops the Vendors card, and its fetch, when the module is locked", async () => {
     routeFetch({
-      settings: { weddingDate: null, currency: "AUD", budgetTotalMinor: null },
+      settings: { weddingMonth: null, currency: "AUD", budgetTotalMinor: null },
       rsvps: RSVPS,
       events: EVENTS,
       guests: GUESTS,
@@ -437,7 +443,7 @@ describe("Overview", () => {
     authFetchMock.mockImplementation((url: string) => {
       if (url.endsWith("/settings")) {
         return Promise.resolve(
-          json({ wedding: { weddingDate: null, currency: "AUD", budgetTotalMinor: null } }),
+          json({ wedding: { weddingMonth: null, currency: "AUD", budgetTotalMinor: null } }),
         );
       }
       if (url.endsWith("/rsvps")) return Promise.resolve(json({ events: RSVPS }));
@@ -472,7 +478,7 @@ describe("Overview", () => {
 
   it("shows the Checklist and Budget cards on Gold and reads both", async () => {
     routeFetch({
-      settings: { weddingDate: null, currency: "AUD", budgetTotalMinor: null },
+      settings: { weddingMonth: null, currency: "AUD", budgetTotalMinor: null },
       rsvps: RSVPS,
       events: EVENTS,
       guests: GUESTS,
@@ -490,7 +496,7 @@ describe("Overview", () => {
   it("renders the RSVP progress bar and per-event attending breakdown", async () => {
     authFetchMock.mockImplementation(async (url: string) => {
       if (url.endsWith("/settings"))
-        return json({ wedding: { weddingDate: null, currency: "AUD", budgetTotalMinor: null } });
+        return json({ wedding: { weddingMonth: null, currency: "AUD", budgetTotalMinor: null } });
       if (url.endsWith("/rsvps"))
         return json({
           events: [
@@ -527,25 +533,95 @@ describe("Overview", () => {
     render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={() => {}} />);
 
     await waitFor(() => expect(document.querySelector("[data-skeleton-outline]")).toBeNull());
-    const ceremony = await screen.findByText("Ceremony");
+    const ceremony = await within(
+      await screen.findByRole("list", { name: "Attending by event" }),
+    ).findByText("Ceremony");
     expect(ceremony.closest("div,li,p")?.textContent).toMatch(/42/);
     expect(screen.getByText("Reception")).toBeInTheDocument();
     expect(screen.getAllByRole("progressbar").length).toBeGreaterThan(0);
   });
-  it("counts a date gone by in days ago, and one event in the singular", async () => {
-    const past = new Date();
-    past.setDate(past.getDate() - 3);
-    routeFetch({
-      settings: { weddingDate: past.toISOString().slice(0, 10), currency: "AUD" },
-      rsvps: [RSVPS[0]],
-      events: EVENTS,
-      guests: GUESTS,
-    });
+
+  it("counts one event in the singular", async () => {
+    routeFetch({ rsvps: [RSVPS[0]], events: EVENTS, guests: GUESTS });
     render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
-    await waitFor(() => expect(document.querySelector("[data-skeleton-outline]")).toBeNull());
-    expect(screen.getByText(/days ago$/)).toBeTruthy();
-    expect(screen.queryByText(/to go$/)).toBeNull();
-    expect(screen.getByText("attending across 1 event")).toBeTruthy();
+    expect(await screen.findByText("attending across 1 event")).toBeTruthy();
+  });
+
+  describe("the countdown", () => {
+    const JUNE = { weddingMonth: "2099-06", weddingDate: "2099-06-01", currency: "AUD" };
+    const open = async (events: unknown, settings: unknown = JUNE) => {
+      routeFetch({ settings, rsvps: RSVPS, events, guests: GUESTS });
+      render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+      await waitFor(() => expect(document.querySelector("[data-skeleton-outline]")).toBeNull());
+      return countdown().textContent;
+    };
+
+    it.each([
+      [
+        "the first event of two",
+        [inDays(40, "Church wedding"), inDays(12)],
+        /^Countdown12days to goCeremony$/,
+      ],
+      [
+        "the next once the first has passed",
+        [inDays(-1), inDays(40, "Church wedding")],
+        /^Countdown40days to goChurch wedding$/,
+      ],
+      [
+        "a party before the wedding's month",
+        [inDays(9, "Engagement party")],
+        /^Countdown9days to goEngagement party$/,
+      ],
+      ["an event today", [inDays(0)], /^CountdownToday!Ceremony$/],
+      ["an event tomorrow", [inDays(1)], /^CountdownTomorrow!Ceremony$/],
+    ])("counts to %s, by name", async (_case, events, words) => {
+      expect(await open(events)).toMatch(words);
+      expect(countdown().textContent).not.toContain("June 2099");
+    });
+
+    it("shows the month and no number once every event has passed", async () => {
+      expect(await open([inDays(-3), inDays(-40, "Engagement party")])).toBe("CountdownJune 2099");
+    });
+
+    it("shows the month of the date an older API answers alone", async () => {
+      expect(await open([inDays(-3)], { weddingDate: "2099-06-20", currency: "AUD" })).toBe(
+        "CountdownJune 2099",
+      );
+    });
+
+    it("shows the month and no number when the events cannot be read", async () => {
+      routeFetch({ settings: JUNE, rsvps: RSVPS, guests: GUESTS });
+      const routed = authFetchMock.getMockImplementation()!;
+      authFetchMock.mockImplementation((url: string) =>
+        url.endsWith("/events") ? Promise.resolve(json({}, 500)) : routed(url),
+      );
+      render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+      await waitFor(() => expect(document.querySelector("[data-skeleton-outline]")).toBeNull());
+      expect(countdown().textContent).toBe("CountdownJune 2099");
+      expect(redirectSpy).not.toHaveBeenCalled();
+    });
+
+    it("says there is no month yet with neither, and sends the couple to set it", async () => {
+      const onNavigate = vi.fn();
+      routeFetch({
+        settings: { weddingMonth: null, weddingDate: null },
+        rsvps: RSVPS,
+        events: [inDays(-3)],
+        guests: GUESTS,
+      });
+      render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={onNavigate} />);
+      expect(await screen.findByText("No month yet")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: /Set your wedding month/ }));
+      expect(onNavigate).toHaveBeenCalledWith("settings", "wedding");
+    });
+
+    it("keeps Getting started alone for a wedding with a month and nothing else", async () => {
+      routeFetch({ settings: JUNE, rsvps: [], events: [], guests: [] });
+      render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+      expect(await screen.findByTestId("getting-started")).toBeTruthy();
+      expect(screen.queryByText("Countdown")).toBeNull();
+      expect(screen.queryByText("June 2099")).toBeNull();
+    });
   });
 
   it("lists the first five events' attending counts, then how many more", async () => {

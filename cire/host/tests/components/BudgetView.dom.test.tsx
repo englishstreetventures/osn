@@ -730,6 +730,7 @@ describe("BudgetView — amounts in the wedding's currency", () => {
         id: "wed_1",
         slug: "wed-1",
         displayName: "Wed 1",
+        weddingMonth: null,
         weddingDate: null,
         guestCountEstimate: null,
         currency: "AUD",

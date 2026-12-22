@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@tools/solid-testing";
+import { cleanup, fireEvent, render, screen, within } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -17,7 +17,7 @@ function json(body: unknown, status = 200) {
 
 const authFetch = vi.fn(async (url: string) => {
   if (url.endsWith("/settings"))
-    return json({ wedding: { weddingDate: null, currency: "AUD", budgetTotalMinor: null } });
+    return json({ wedding: { weddingMonth: null, currency: "AUD", budgetTotalMinor: null } });
   if (url.endsWith("/rsvps")) return json({ events: [] });
   if (url.endsWith("/tasks")) return json({ tasks: [] });
   if (url.endsWith("/events")) return json([]);
@@ -93,6 +93,8 @@ function seedOneOfEachKind() {
 
 afterEach(cleanup);
 
+const agenda = () => within(document.querySelector<HTMLElement>(".overview-agenda")!);
+
 describe("Overview what's-next band", () => {
   it("renders merged agenda rows and navigates on click", async () => {
     seedOneOfEachKind();
@@ -102,7 +104,7 @@ describe("Overview what's-next band", () => {
 
     const payment = await screen.findByText("Venue balance");
     expect(screen.getByText("Confirm florist")).toBeInTheDocument();
-    expect(screen.getByText("Ceremony rehearsal")).toBeInTheDocument();
+    expect(agenda().getByText("Ceremony rehearsal")).toBeInTheDocument();
 
     fireEvent.click(payment.closest("button")!);
     expect(onNavigate).toHaveBeenCalledWith("budget");
@@ -120,7 +122,7 @@ describe("Overview what's-next band", () => {
     ] as const;
     await screen.findByText("Venue balance");
     for (const [label, module, iconClass] of rows) {
-      const row = screen.getByText(label).closest("button")!;
+      const row = agenda().getByText(label).closest("button")!;
       expect(row.querySelector("svg")!.classList.contains(iconClass)).toBe(true);
       fireEvent.click(row);
       expect(onNavigate).toHaveBeenLastCalledWith(module);

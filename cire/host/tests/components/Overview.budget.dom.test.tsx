@@ -20,7 +20,7 @@ const authFetch = vi.fn(async (url: string) => {
   if (String(url).includes("/settings"))
     return json({
       wedding: {
-        weddingDate: null,
+        weddingMonth: null,
         guestCountEstimate: null,
         currency: "AUD",
         budgetTotalMinor: null,

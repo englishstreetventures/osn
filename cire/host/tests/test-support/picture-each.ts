@@ -23,9 +23,22 @@ export async function settle(): Promise<void> {
   );
 }
 
+/** Writes `path` as a picture of the viewport alone, and not of the test
+ *  runner's page around it. `path` resolves as `page.screenshot`'s does. */
+export async function pictureViewport(path: string): Promise<void> {
+  const screenful = document.createElement("div");
+  screenful.style.cssText = "position:fixed;inset:0;pointer-events:none";
+  document.body.append(screenful);
+  try {
+    await page.screenshot({ path, element: screenful });
+  } finally {
+    screenful.remove();
+  }
+}
+
 /**
- * Writes `<dir>/<name>-<width>-<theme>.png` at each width in each theme, the
- * viewport alone and not the test runner's page around it.
+ * Writes `<dir>/<name>-<width>-<theme>.png` at each width in each theme, by
+ * {@link pictureViewport}.
  * `dir` resolves from the calling test file's directory, as
  * `page.screenshot`'s path does; `setTheme` puts a theme on the page the way
  * the portal under test does, and must have put it there when it returns, or
@@ -35,23 +48,13 @@ export async function pictureEach(
   name: string,
   options: { dir: string; setTheme: (theme: Theme) => void },
 ): Promise<void> {
-  const screenful = document.createElement("div");
-  screenful.style.cssText = "position:fixed;inset:0;pointer-events:none";
-  document.body.append(screenful);
-  try {
-    for (const viewport of VIEWPORTS) {
-      for (const theme of THEMES) {
-        await page.viewport(viewport.width, viewport.height);
-        options.setTheme(theme);
-        await settle();
-        expect(document.documentElement.dataset.theme, `${name}-${viewport.width}`).toBe(theme);
-        await page.screenshot({
-          path: `${options.dir}/${name}-${viewport.width}-${theme}.png`,
-          element: screenful,
-        });
-      }
+  for (const viewport of VIEWPORTS) {
+    for (const theme of THEMES) {
+      await page.viewport(viewport.width, viewport.height);
+      options.setTheme(theme);
+      await settle();
+      expect(document.documentElement.dataset.theme, `${name}-${viewport.width}`).toBe(theme);
+      await pictureViewport(`${options.dir}/${name}-${viewport.width}-${theme}.png`);
     }
-  } finally {
-    screenful.remove();
   }
 }
