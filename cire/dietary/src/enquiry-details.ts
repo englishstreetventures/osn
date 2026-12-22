@@ -191,8 +191,10 @@ const NUMBER_THEN_STREET = /(?:^| )((?:\d+\p{L}? )+)(\d*\p{L}[\p{L}\p{M}\p{N}]*)
 const STREET_THEN_NUMBER = /^(?:[\p{L}\p{M}]+ )*([\p{L}\p{M}]+)((?: \d{1,3}\p{L}?)+)(?= |$)/u;
 const NUMBER_ALONE = /^(?:no )?(\d{1,3}\p{L}?)$/u;
 const NOT_A_STREET =
-  /^(?:apartment|apt|block|district|flat|floor|gate|level|lot|no|phase|quan|room|sector|shop|suite|tower|unit|ward|zone)$/u;
+  /^(?:apartment|apt|block|building|district|etage|flat|floor|gate|hall|halle|haus|house|level|lot|no|og|phase|quan|room|saal|sector|shop|stock|suite|tower|unit|villa|ward|zone)$/u;
+const NUMBER_THEN_STREET_NAME = /^(?:\d{1,3}\p{L}? )+(\p{L}[\p{L}\p{M}]*) \p{L}/u;
 const UNSPACED_STREET = /\p{L}{1,3}\d+/gu;
+const STATE = /^ \p{L}{2,3}$/u;
 const MAX_STREETS = 8;
 const MAX_PLACE_CHARS = 500;
 
@@ -217,28 +219,35 @@ const withoutThe = (words: string): string =>
     .filter((word) => word !== "the")
     .join(" ");
 
-const partsOfPlace = (place: string): string[] => place.split(/[,;\r\n]/).map(wordsOf);
+const partsOfPlace = (place: string): string[] =>
+  place
+    .split(/[,;\r\n]/)
+    .map(wordsOf)
+    .filter(Boolean);
 
 function venueNames(venueName: string, address: string): string[] {
   const whole = wordsOf(venueName);
   const first = wordsOf(venueName.split(/[,(]/, 1)[0]!);
-  const isTown = partsOfPlace(address)
-    .slice(1)
-    .some((part) => `${part} `.startsWith(`${first} `));
+  const isTown =
+    STATE.test(whole.slice(first.length)) &&
+    partsOfPlace(address)
+      .slice(1)
+      .some((part) => `${part} `.startsWith(`${whole} `));
   const shorter = [withoutThe(whole), ...(isTown ? [] : [first, withoutThe(first)])];
   return [whole, ...shorter.filter((name) => name.includes(" "))];
 }
 
 function streetBeforeNumber(lines: readonly string[]): string[] {
   for (const line of lines) {
-    if (!/\d/.test(line)) continue;
     const [, street, numbers] = STREET_THEN_NUMBER.exec(line) ?? [];
-    if (street === undefined) return [];
-    if (NOT_A_STREET.test(street)) continue;
-    return numbers!
-      .trim()
-      .split(" ")
-      .map((number) => `${street} ${number}`);
+    if (street !== undefined && !NOT_A_STREET.test(street)) {
+      return numbers!
+        .trim()
+        .split(" ")
+        .map((number) => `${street} ${number}`);
+    }
+    const named = NUMBER_THEN_STREET_NAME.exec(line)?.[1];
+    if (named !== undefined && !NOT_A_STREET.test(named)) return [];
   }
   return [];
 }
@@ -270,10 +279,12 @@ function streetsIn(address: string): string[] {
  * link, an event's venue name, or a street number of its address beside the
  * word that stands next to it. Spelling that people vary does not hide one:
  * capitals, accents, apostrophes, "&", "the", the word for the street, a hidden
- * character. A suburb or town does not match, unless a venue is named after it.
+ * character. A suburb or town does not match, unless a venue is named after it
+ * or cannot be told apart from it.
  * Not recognised: a street with no number, an address that is none of
- * `events`' own, and one written the other way round from the stored one. The
- * events are read once, however many texts are then tested.
+ * `events`' own, one written the other way round from the stored one, and a
+ * number after its street when another street comes before it in the address.
+ * The events are read once, however many texts are then tested.
  */
 export function placeFinder(events: readonly EventPlace[]): (text: string) => boolean {
   const places = new Set(

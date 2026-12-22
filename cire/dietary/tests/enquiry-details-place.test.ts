@@ -37,6 +37,11 @@ describe("the wedding's own street address is refused", () => {
     ["Hauptstraße 5 10115 Berlin", "Hauptstr. 5"],
     ["Karlova 1, Praha 1", "Karlova 1"],
     ["Hauptstraße 5 Berlin", "Hauptstraße 5"],
+    ["10115 Berlin, Hauptstraße 5", "Hauptstraße 5"],
+    ["2. OG, Hauptstraße 5, Berlin", "Hauptstraße 5"],
+    ["2. OG links, Hauptstraße 5, Berlin", "Hauptstraße 5"],
+    ["Hall 2, Hauptstraße 5, Berlin", "Hauptstraße 5"],
+    ["Level 1 Hilton Hotel, Hauptstraße 5, Berlin", "Hauptstraße 5"],
     ["Blockweg 5, Berlin", "Blockweg 5"],
     ["Kronward 5, Berlin", "Kronward 5"],
     ["12,, Garden Lane", "12 Garden Lane"],
@@ -61,6 +66,10 @@ describe("the wedding's own street address is refused", () => {
     ["12 Merrion Road Dublin 4", "Dublin 4"],
     ["Flat 2, 12 Merrion Road, Dublin 4", "Dublin 4"],
     ["Karlova 1, Praha 1", "Praha 1"],
+    ["Karlova 8, Praha 1", "Praha 1"],
+    ["12 Main Street, Dublin 4", "Dublin 4"],
+    ["12a Main Street, Dublin 4", "Dublin 4"],
+    ["8-10 Main Street, Dublin 4", "Dublin 4"],
     ["12 Le Loi, District 1, Ho Chi Minh City", "District 1"],
     ["District 1, Ho Chi Minh City", "District 1"],
     ["SCO 5, Sector 17, Chandigarh", "Sector 17"],
@@ -107,13 +116,36 @@ describe("a venue's name is refused however it is spelled", () => {
     expect(namesPlace(text, at(venue))).toBe(false);
   });
 
-  it("tells a venue from the town it stands in by the address", () => {
-    const byron = at("Byron Bay, NSW", "12 Jonson Street, Byron Bay NSW 2481");
-    expect(namesPlace("Byron Bay", byron)).toBe(false);
-    const estate = at("Bendooley Estate, Berrima", "Bendooley Estate, 3020 Old Hume Highway");
-    expect(namesPlace("Bendooley Estate", estate)).toBe(true);
-    const near = at("Bendooley Estate, Berrima", "Old Hume Highway, Bendooley Estates");
-    expect(namesPlace("Bendooley Estate", near)).toBe(true);
+  it.each([
+    ["Byron Bay, NSW", "12 Jonson Street, Byron Bay NSW 2481", "Byron Bay"],
+    ["Palm Beach, NSW", "1 Ocean Rd, Palm Beach NSW 2108", "Palm Beach"],
+    ["Palm Beach, NSW", "Shop 2, 1 Ocean Rd, Palm Beach NSW 2108", "Palm Beach"],
+  ])("lets a venue's town through when the address repeats it: %s, %s", (venue, address, text) => {
+    expect(namesPlace(text, at(venue, address))).toBe(false);
+  });
+
+  it.each([
+    ["Bendooley Estate, Berrima", "Bendooley Estate, 3020 Old Hume Highway", "Bendooley Estate"],
+    [
+      "Bendooley Estate, Berrima",
+      "3020 Old Hume Highway, Bendooley Estate, Berrima NSW",
+      "Bendooley Estate",
+    ],
+    [
+      "Bendooley Estate, Berrima",
+      "3020 Old Hume Highway, Bendooley Estate Berrima NSW 2577",
+      "Bendooley Estate",
+    ],
+    ["Bendooley Estate, NSW", "3020 Old Hume Highway, Bendooley Estate, NSW", "Bendooley Estate"],
+    ["Bendooley Estate, NSW", "Bendooley Estate NSW, 3020 Old Hume Highway", "Bendooley Estate"],
+    ["Villa Rosa, Como", "Via Roma, Villa Rosa, Como", "Villa Rosa"],
+    ["Villa Rosa, Lake Como", "Via Roma, Villa Rosa Lake Como", "Villa Rosa"],
+    ["Villa Rosa, Berrima NSW", "Old Road, Villa Rosa Berrima NSW", "Villa Rosa"],
+    ["Bendooley Estate, Berrima", "\nBendooley Estate, 3020 Old Hume Highway", "Bendooley Estate"],
+    ["Bendooley Estate, Berrima", ", Bendooley Estate, 3020 Old Hume Highway", "Bendooley Estate"],
+    ["Bendooley Estate, NSW", "\nBendooley Estate NSW, 3020 Old Hume Highway", "Bendooley Estate"],
+  ])("but refuses a venue its own address names again: %s, %s", (venue, address, text) => {
+    expect(namesPlace(text, at(venue, address))).toBe(true);
   });
 });
 
