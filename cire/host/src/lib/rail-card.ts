@@ -6,7 +6,8 @@ import { daysUntil, formatWeddingDate } from "./wedding-date";
 /** What the rail's wedding card shows, from the reads the Overview makes. */
 export interface RailCard {
   /** The date and the days to it, negative once past; `"unset"` when the
-   *  wedding has none, `null` while that is not known. */
+   *  wedding has none; `null` while that is not known, and for a stored value
+   *  that is not a date. */
   date: { days: number; text: string } | "unset" | null;
   /** `null` while nobody is invited, or while that is not known. */
   replies: RepliesCount | null;
