@@ -38,6 +38,11 @@ const minted = (sub: string) =>
     scope: "openid profile",
   });
 const refused = () => json(401, { error: "invalid_grant" });
+const restricted = () => {
+  const enc = (o: object) => btoa(JSON.stringify(o)).replace(/=+$/, "");
+  const token = `${enc({ alg: "none" })}.${enc({ sub: A, aud: "osn-recovery" })}.sig`;
+  return json(200, { access_token: token, token_type: "Bearer", expires_in: 300 });
+};
 
 function gate() {
   let open!: () => void;
@@ -157,7 +162,9 @@ const liveA = () => session(A, 120_000);
 const stored = () =>
   Effect.gen(function* () {
     const raw = yield* (yield* Storage).get(ACCOUNT_SESSION_KEY);
-    return raw === null ? null : (JSON.parse(raw) as { activeProfileId: string; signInId: string });
+    return raw === null
+      ? null
+      : (JSON.parse(raw) as { activeProfileId: string; signInId: string; sessionEpoch?: string });
   });
 
 const outcome = <A, E extends { readonly _tag: string }>(
@@ -823,4 +830,469 @@ it.effect("T23: the retry's answer does not reach the caller once B was set whil
 
     expect(outcome(yield* Fiber.join(sending))).toBe("AuthExpiredError");
   }).pipe(Effect.provide(layer())),
+);
+
+it.effect(
+  "T24: another tab re-authenticating as the same profile keeps this tab signed in and syncs its epoch",
+  () => {
+    const shared = createEphemeralStorage();
+    return Effect.gen(function* () {
+      serve({ "/token": [refused] });
+      const auth = yield* OsnAuth;
+      const tab2 = yield* otherTab(shared);
+      yield* auth.setSession(liveA());
+      const before = yield* stored();
+
+      yield* tab2.setSession(liveA());
+      const afterReauth = yield* stored();
+      expect(afterReauth?.signInId).toBe(before?.signInId);
+      expect(afterReauth?.sessionEpoch).not.toBe(before?.sessionEpoch);
+
+      yield* auth.checkStoredAccount();
+
+      expect((yield* stored())?.signInId).toBe(before?.signInId);
+      expect(yield* auth.getActiveProfile()).toBe(A);
+      expect(changes).toEqual([]);
+
+      expect(outcome(yield* Effect.result(auth.refreshSession()))).toBe("TokenRefreshError");
+      expect(yield* stored()).toBeNull();
+      expect(changes).toEqual([{ kind: "ended" }]);
+    }).pipe(Effect.provide(layer(shared)));
+  },
+);
+
+it.effect(
+  "T25: an in-flight invalid_grant after another tab re-authenticated as the same profile does not wipe storage or pause immediate recovery",
+  () => {
+    const shared = createEphemeralStorage();
+    return Effect.gen(function* () {
+      const g = gate();
+      const net = serve({
+        "/token": [after(g, refused), () => minted(A)],
+        "/thing": [() => json(200, { ok: true })],
+      });
+      const auth = yield* OsnAuth;
+      const tab2 = yield* otherTab(shared);
+      yield* auth.setSession(expiredA());
+      const before = (yield* stored())?.signInId;
+
+      const renewing = yield* Effect.forkChild(Effect.result(auth.refreshSession()));
+      yield* g.reached;
+      yield* tab2.setSession(liveA());
+      g.open();
+
+      expect(outcome(yield* Fiber.join(renewing))).toBe("TokenRefreshError");
+      expect(yield* stored()).toMatchObject({ activeProfileId: A, signInId: before });
+      expect(yield* auth.getActiveProfile()).toBe(A);
+      expect(yield* tab2.getActiveProfile()).toBe(A);
+      expect(changes).toEqual([]);
+
+      const recovered = yield* Effect.result(auth.authFetch(`${ISSUER}/thing`));
+      expect(recovered._tag).toBe("Success");
+      expect(net.count("/token")).toBe(2);
+      expect(changes).toEqual([]);
+    }).pipe(Effect.provide(layer(shared)));
+  },
+);
+
+it.effect(
+  "T26: an authFetch retry 401 after another tab re-authenticated as the same profile does not wipe storage",
+  () => {
+    const shared = createEphemeralStorage();
+    return Effect.gen(function* () {
+      const g = gate();
+      serve({
+        "/thing": [() => json(401, {}), after(g, () => json(401, {}))],
+        "/token": [() => minted(A)],
+      });
+      const auth = yield* OsnAuth;
+      const tab2 = yield* otherTab(shared);
+      yield* auth.setSession(liveA());
+      const before = (yield* stored())?.signInId;
+
+      const sending = yield* Effect.forkChild(Effect.result(auth.authFetch(`${ISSUER}/thing`)));
+      yield* g.reached;
+      yield* tab2.setSession(liveA());
+      g.open();
+
+      expect(outcome(yield* Fiber.join(sending))).toBe("TokenRefreshError");
+      expect(yield* stored()).toMatchObject({ activeProfileId: A, signInId: before });
+      expect(yield* auth.getActiveProfile()).toBe(A);
+      expect(changes).toEqual([]);
+    }).pipe(Effect.provide(layer(shared)));
+  },
+);
+
+it.effect(
+  "T27: a load refused while another tab re-authenticated as the same profile asks once more and comes back signed in",
+  () => {
+    const shared = createEphemeralStorage();
+    return Effect.gen(function* () {
+      const g = gate();
+      const net = serve({ "/token": [after(g, refused), (named) => minted(named ?? "none")] });
+      const auth = yield* OsnAuth;
+      const tab2 = yield* otherTab(shared);
+      yield* tab2.setSession(liveA());
+      const before = yield* stored();
+
+      const loading = yield* Effect.forkChild(auth.loadSession());
+      yield* g.reached;
+      yield* tab2.setSession(liveA());
+      const afterReauth = yield* stored();
+      g.open();
+
+      const loaded = yield* Fiber.join(loading);
+      expect(loaded && extractJwtSub(loaded.accessToken)).toBe(A);
+      expect(net.count("/token")).toBe(2);
+      expect(yield* stored()).toEqual(afterReauth);
+      expect(afterReauth?.signInId).toBe(before?.signInId);
+      expect(changes).toEqual([]);
+    }).pipe(Effect.provide(layer(shared)));
+  },
+);
+
+it.effect(
+  "T27b: a load refused again after its second grant is signed out, and asks no more",
+  () => {
+    const shared = createEphemeralStorage();
+    return Effect.gen(function* () {
+      const g = gate();
+      const net = serve({ "/token": [after(g, refused), refused] });
+      const auth = yield* OsnAuth;
+      const tab2 = yield* otherTab(shared);
+      yield* tab2.setSession(liveA());
+
+      const loading = yield* Effect.forkChild(auth.loadSession());
+      yield* g.reached;
+      yield* tab2.setSession(liveA());
+      g.open();
+
+      expect(yield* Fiber.join(loading)).toBeNull();
+      expect(net.count("/token")).toBe(2);
+      expect(yield* stored()).toBeNull();
+    }).pipe(Effect.provide(layer(shared)));
+  },
+);
+
+it.effect(
+  "T27c: a load answered with a restricted token while another tab re-authenticated asks once more",
+  () => {
+    const shared = createEphemeralStorage();
+    return Effect.gen(function* () {
+      const g = gate();
+      const net = serve({ "/token": [after(g, restricted), () => minted(A)] });
+      const auth = yield* OsnAuth;
+      const tab2 = yield* otherTab(shared);
+      yield* tab2.setSession(liveA());
+
+      const loading = yield* Effect.forkChild(auth.loadSession());
+      yield* g.reached;
+      yield* tab2.setSession(liveA());
+      const afterReauth = yield* stored();
+      g.open();
+
+      const loaded = yield* Fiber.join(loading);
+      expect(loaded && extractJwtSub(loaded.accessToken)).toBe(A);
+      expect(net.count("/token")).toBe(2);
+      expect(yield* stored()).toEqual(afterReauth);
+    }).pipe(Effect.provide(layer(shared)));
+  },
+);
+
+it.effect(
+  "T27d: a load answered with restricted tokens twice while another tab re-authenticated keeps nothing to renew",
+  () => {
+    const shared = createEphemeralStorage();
+    return Effect.gen(function* () {
+      const g = gate();
+      const net = serve({ "/token": [after(g, restricted), restricted] });
+      const auth = yield* OsnAuth;
+      const tab2 = yield* otherTab(shared);
+      yield* tab2.setSession(liveA());
+
+      const loading = yield* Effect.forkChild(auth.loadSession());
+      yield* g.reached;
+      yield* tab2.setSession(liveA());
+      g.open();
+
+      expect(yield* Fiber.join(loading)).toBeNull();
+      expect(net.count("/token")).toBe(2);
+      expect(yield* stored()).toBeNull();
+    }).pipe(Effect.provide(layer(shared)));
+  },
+);
+
+it.effect(
+  "T27e: a load granted while another tab re-authenticated asks once, and stores that tab's epoch",
+  () => {
+    const shared = createEphemeralStorage();
+    return Effect.gen(function* () {
+      const g = gate();
+      const net = serve({ "/token": [after(g, () => minted(A))] });
+      const auth = yield* OsnAuth;
+      const tab2 = yield* otherTab(shared);
+      yield* tab2.setSession(liveA());
+      const before = yield* stored();
+
+      const loading = yield* Effect.forkChild(auth.loadSession());
+      yield* g.reached;
+      yield* tab2.setSession(liveA());
+      const afterReauth = yield* stored();
+      g.open();
+
+      const loaded = yield* Fiber.join(loading);
+      expect(loaded && extractJwtSub(loaded.accessToken)).toBe(A);
+      expect(net.count("/token")).toBe(1);
+      expect(afterReauth?.sessionEpoch).not.toBe(before?.sessionEpoch);
+      expect(yield* stored()).toEqual(afterReauth);
+    }).pipe(Effect.provide(layer(shared)));
+  },
+);
+
+it.effect("T28: sign-ins whose tokens name no profile never share a signInId", () => {
+  const shared = createEphemeralStorage();
+  return Effect.gen(function* () {
+    serve({});
+    const auth = yield* OsnAuth;
+    const tab2 = yield* otherTab(shared);
+    const noSub = {
+      accessToken: `${btoa(JSON.stringify({ alg: "none" }))}.${btoa(JSON.stringify({ iat: 1 }))}.sig`,
+      idToken: null,
+      expiresAt: Date.now() + 60_000,
+      scopes: ["openid"],
+    };
+    yield* auth.setSession(noSub);
+    const firstId = (yield* stored())?.signInId;
+    yield* tab2.setSession(noSub);
+    expect((yield* stored())?.signInId).not.toBe(firstId);
+  }).pipe(Effect.provide(layer(shared)));
+});
+
+const TRANSIENT_GRANTS = [
+  { name: "a 429", answer: () => limited("30") },
+  { name: "a 503", answer: () => json(503, {}) },
+] as const;
+
+function limited(retryAfter: string): Response {
+  return new Response("{}", { status: 429, headers: { "retry-after": retryAfter } });
+}
+
+for (const { name, answer } of TRANSIENT_GRANTS) {
+  it.effect(`T29: ${name} answered while another tab re-authenticated still pauses renewal`, () => {
+    const shared = createEphemeralStorage();
+    return Effect.gen(function* () {
+      fakeSleeps();
+      const g = gate();
+      const net = serve({
+        "/token": [after(g, answer), answer],
+        "/thing": [() => json(200, {})],
+      });
+      const auth = yield* OsnAuth;
+      const tab2 = yield* otherTab(shared);
+      yield* auth.setSession(expiredA());
+
+      const renewing = yield* Effect.forkChild(Effect.result(auth.refreshSession()));
+      yield* g.reached;
+      yield* tab2.setSession(liveA());
+      g.open();
+      const first = yield* Effect.promise(() =>
+        untilSettled(Effect.runPromise(Fiber.join(renewing))),
+      );
+      expect(outcome(first)).toBe("TokenRefreshError");
+      const sent = net.count("/token");
+
+      const next = yield* Effect.result(auth.authFetch(`${ISSUER}/thing`));
+      expect(outcome(next)).toBe("TokenRefreshError");
+      expect(net.count("/token")).toBe(sent);
+      expect(changes).toEqual([]);
+    }).pipe(Effect.provide(layer(shared)));
+  });
+}
+
+it.effect(
+  "T30: a 429 with Retry-After: 0 lets the next request renew, and doubles later pauses",
+  () =>
+    Effect.gen(function* () {
+      vi.useFakeTimers({ toFake: ["Date", "Temporal"], now: 1_700_000_000_000 });
+      const net = serve({
+        "/token": [() => limited("0"), () => limited("not a number"), () => minted(A)],
+        "/thing": [() => json(200, {})],
+      });
+      const auth = yield* OsnAuth;
+      yield* auth.setSession(expiredA());
+      const ask = () => Effect.result(auth.authFetch(`${ISSUER}/thing`));
+
+      expect(outcome(yield* ask())).toBe("TokenRefreshError");
+      expect(outcome(yield* ask())).toBe("TokenRefreshError");
+      expect(net.count("/token")).toBe(2);
+
+      vi.setSystemTime(Date.now() + 2_500);
+      expect(outcome(yield* ask())).toBe("TokenRefreshError");
+      expect(net.count("/token")).toBe(2);
+      vi.setSystemTime(Date.now() + 2_000);
+      expect((yield* ask())._tag).toBe("Success");
+    }).pipe(Effect.provide(layer())),
+);
+
+const profileRow = (id: string) => ({
+  id,
+  handle: id.slice(-6),
+  email: "a@example.com",
+  displayName: null,
+  avatarUrl: null,
+});
+const listed = (...ids: string[]) => json(200, { profiles: ids.map(profileRow), maxProfiles: 5 });
+
+it.effect(
+  "T31: another tab re-authenticating as the account's default profile keeps a tab on another of its profiles signed in",
+  () => {
+    const shared = createEphemeralStorage();
+    return Effect.gen(function* () {
+      const net = serve({
+        "/profiles/list": [() => listed(A, A2)],
+        "/token": [(named) => minted(named ?? A)],
+        "/thing": [() => json(200, {})],
+      });
+      const auth = yield* OsnAuth;
+      const tab2 = yield* otherTab(shared);
+      yield* auth.setSession(session(A2, 120_000));
+      const before = yield* stored();
+
+      yield* tab2.adoptSession(liveA());
+      expect(net.sent).toEqual([{ path: "/profiles/list", as: A }]);
+
+      const now = yield* stored();
+      expect(now).toMatchObject({ activeProfileId: A, signInId: before?.signInId });
+      expect(now?.sessionEpoch).not.toBe(before?.sessionEpoch);
+      expect(new Set(Object.keys(now ?? {}))).toEqual(
+        new Set(["activeProfileId", "hasSession", "sessionEpoch", "signInId"]),
+      );
+      expect(yield* tab2.getActiveProfile()).toBe(A);
+
+      yield* auth.checkStoredAccount();
+      expect(yield* auth.getActiveProfile()).toBe(A2);
+      expect((yield* Effect.result(auth.authFetch(`${ISSUER}/thing`)))._tag).toBe("Success");
+      expect(net.sent.at(-1)).toEqual({ path: "/thing", as: A2 });
+      expect(changes).toEqual([]);
+    }).pipe(Effect.provide(layer(shared)));
+  },
+);
+
+const NOT_THE_SAME_ACCOUNT: { name: string; list: Answer }[] = [
+  { name: "whose list does not hold the stored profile", list: () => listed(B) },
+  { name: "whose list is refused", list: () => json(401, {}) },
+  { name: "whose list is not one", list: () => json(200, { profiles: "?" }) },
+  { name: "whose list never arrives", list: () => Promise.reject(new TypeError("offline")) },
+];
+
+for (const { name, list } of NOT_THE_SAME_ACCOUNT) {
+  it.effect(`T32: a sign-in ${name} ends the other tabs with no request of theirs`, () => {
+    const shared = createEphemeralStorage();
+    return Effect.gen(function* () {
+      const net = serve({ "/profiles/list": [list] });
+      const auth = yield* OsnAuth;
+      const tab2 = yield* otherTab(shared);
+      yield* auth.setSession(session(A2, 120_000));
+      const before = (yield* stored())?.signInId;
+
+      yield* tab2.adoptSession(sessionB());
+      expect(yield* stored()).toMatchObject({ activeProfileId: B });
+      expect((yield* stored())?.signInId).not.toBe(before);
+      const sent = net.sent.length;
+
+      yield* auth.checkStoredAccount();
+      expect(yield* auth.getSession()).toBeNull();
+      expect(changes).toEqual([{ kind: "ended" }]);
+      expect(net.sent.length).toBe(sent);
+      expect(yield* stored()).toMatchObject({ activeProfileId: B });
+    }).pipe(Effect.provide(layer(shared)));
+  });
+}
+
+it.effect("T33: a sign-in lists nothing when the stored account cannot differ from it", () => {
+  const shared = createEphemeralStorage();
+  return Effect.gen(function* () {
+    const net = serve({ "/profiles/list": [() => listed(A, A2)] });
+    const auth = yield* OsnAuth;
+    yield* auth.adoptSession(liveA());
+    yield* auth.adoptSession(liveA());
+    expect(net.sent).toEqual([]);
+  }).pipe(Effect.provide(layer(shared)));
+});
+
+it.effect(
+  "T34: a sign-in whose list stalls is adopted at the deadline, as another account's",
+  () => {
+    const shared = createEphemeralStorage();
+    return Effect.gen(function* () {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const g = gate();
+      serve({ "/profiles/list": [after(g, () => listed(A, A2))] });
+      const auth = yield* OsnAuth;
+      yield* auth.setSession(session(A2, 120_000));
+      const before = (yield* stored())?.signInId;
+
+      const adopting = yield* Effect.forkChild(auth.adoptSession(liveA()));
+      yield* g.reached;
+      yield* Effect.promise(() => vi.advanceTimersByTimeAsync(5_000));
+      yield* Fiber.join(adopting);
+      expect(yield* stored()).toMatchObject({ activeProfileId: A });
+      expect((yield* stored())?.signInId).not.toBe(before);
+    }).pipe(Effect.provide(layer(shared)));
+  },
+);
+
+it.effect(
+  "T35: a sign-out or a later sign-in while a sign-in lists its profiles wins over it",
+  () => {
+    const shared = createEphemeralStorage();
+    return Effect.gen(function* () {
+      const first = gate();
+      const second = gate();
+      serve({
+        "/profiles/list": [after(first, () => listed(A, A2)), after(second, () => listed(A, A2))],
+      });
+      const auth = yield* OsnAuth;
+      yield* auth.setSession(session(A2, 120_000));
+      const leaving = yield* Effect.forkChild(auth.adoptSession(liveA()));
+      yield* first.reached;
+      yield* auth.logout();
+      first.open();
+      yield* Fiber.join(leaving);
+      expect(yield* auth.getSession()).toBeNull();
+      expect(yield* stored()).toBeNull();
+
+      yield* auth.setSession(session(A2, 120_000));
+      const slow = yield* Effect.forkChild(auth.adoptSession(liveA()));
+      yield* second.reached;
+      yield* auth.setSession(sessionB());
+      second.open();
+      yield* Fiber.join(slow);
+      expect(yield* auth.getActiveProfile()).toBe(B);
+      expect(yield* stored()).toMatchObject({ activeProfileId: B });
+    }).pipe(Effect.provide(layer(shared)));
+  },
+);
+
+it.effect(
+  "T36: another tab signing in meanwhile gives the adopted session an id of its own",
+  () => {
+    const shared = createEphemeralStorage();
+    return Effect.gen(function* () {
+      const g = gate();
+      serve({ "/profiles/list": [after(g, () => listed(A, A2))] });
+      const auth = yield* OsnAuth;
+      const tab2 = yield* otherTab(shared);
+      yield* auth.setSession(session(A2, 120_000));
+
+      const adopting = yield* Effect.forkChild(auth.adoptSession(liveA()));
+      yield* g.reached;
+      yield* tab2.setSession(sessionB());
+      const theirs = (yield* stored())?.signInId;
+      g.open();
+      yield* Fiber.join(adopting);
+      expect(yield* stored()).toMatchObject({ activeProfileId: A });
+      expect((yield* stored())?.signInId).not.toBe(theirs);
+    }).pipe(Effect.provide(layer(shared)));
+  },
 );

@@ -24,7 +24,7 @@ packages:
   - "@shared/ui"
   - "@osn/auth-ui"
   - "@cire/ui"
-last-reviewed: 2026-12-21
+last-reviewed: 2026-12-22
 ---
 
 # Component Library (Zaidan)
@@ -45,7 +45,7 @@ product layer, and which one a component belongs in is decided by
 | -------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
 | `@shared/ui`   | `shared/ui/src/ui/`, `shared/ui/src/lib/` | The primitives — `Button`, `Card`, `Modal`, `Field`, `Table`, `Input`, `Select`, the rest — plus `clsx()`                                                                       | `@ui-sdk/solid`, `@ui-sdk/core`, `clsx`, CVA                           |
 | `@osn/auth-ui` | `osn/auth-ui/src/`                        | The auth views — `SignIn`, `Register`, `AuthHeader` (the title row of the sign-in views and of every dialog, the host's own included), `DialogActions` (every dialog's footer), `PasskeysView`, `StepUpDialog`, `TotpView`, `SessionsView`, `RecoveryCodesView`, `ChangeEmailForm`, `CheckEmailView`, `ConfirmLinkPage`, the profile forms, `TurnstileWidget` | `@shared/ui`, `@osn/client`, `@shared/toast`, `@simplewebauthn/browser` |
-| `@cire/ui`     | `cire/ui/src/`                            | cire's house style — `Button`, `Card`, `Disclosure`, `Eyebrow`, `FileInput`, `Loading`, `MessageThread`, `Note`, `PersonAvatar`, `SegmentedTabs`, `SignInPanel`, `SignInCard`, `Skeleton`, `SkeletonOutline`, `Wordmark`, `DietaryPresets`, `DietaryPresetsPopover`, `Reveal` — and the guest-facing content both cire sites publish: the guest privacy notice (`guest-privacy-notice.astro`) and the consent registry it is built from, the footer (`site-footer.astro`) and the legal pages' document (`legal-layout.astro`) | `@shared/ui`, `@shared/design-tokens`, `@shared/legal`                  |
+| `@cire/ui`     | `cire/ui/src/`                            | cire's house style — `Button`, `Card`, `Disclosure`, `Eyebrow`, `FileInput`, `Loading`, `MessageThread`, `Note`, `PersonAvatar`, `RequireAuth`, `SegmentedTabs`, `SessionOutage`, `SignInPanel`, `SignInCard`, `Skeleton`, `SkeletonOutline`, `Wordmark`, `DietaryPresets`, `DietaryPresetsPopover`, `Reveal` — and the guest-facing content both cire sites publish: the guest privacy notice (`guest-privacy-notice.astro`) and the consent registry it is built from, the footer (`site-footer.astro`) and the legal pages' document (`legal-layout.astro`) | `@shared/ui`, `@shared/design-tokens`, `@shared/legal`                  |
 
 [[osn-and-musubi]] §Where the UI packages landed is the canonical statement of
 _why_ the line falls there, and is not re-argued here. The short version is that
@@ -172,6 +172,8 @@ cire/ui/src/
 ├── avatar-trigger-class.ts ← avatarTriggerClass: the round button an account menu opens from
 ├── segmented-tabs.tsx      ← SegmentedTabs: a glass track of choices with one sliding highlight
 ├── sign-in-panel.tsx       ← SignInPanel: the portals' one button to musubi and its error lines
+├── require-auth.tsx        ← RequireAuth: what stands in for a portal until its session is known
+├── session-outage.tsx      ← SessionOutage: why the session could not be read, and "Try again"
 ├── sign-in-card-class.ts   ← signInCardClass: the sign-in card's opaque fill and lit edge
 ├── sign-in-card.astro      ← SignInCard: the sign-in page's label, heading and card around the panel
 ├── site-footer.astro       ← SiteFooter: both guest-facing sites' footer — sign-off, rule, links, version
@@ -1272,9 +1274,9 @@ RSVP table ([[cire-rsvp-table]]) and household tables, in page mode.
 
 Each layer has its own specifier shape, and they do not agree on default versus
 named. `@shared/ui` exports a **named** binding per component. `@osn/auth-ui`
-exports a barrel _and_ a subpath per view. `@cire/ui` is mixed: its seventeen
+exports a barrel _and_ a subpath per view. `@cire/ui` is mixed: its nineteen
 components — `button`, `card`, `dietary-presets`, `dietary-presets-popover`,
-`disclosure`, `eyebrow`, `file-input`, `loading`, `message-thread`, `note`, `person-avatar`, `reveal`, `segmented-tabs`, `sign-in-panel`, `skeleton`, `skeleton-outline`, `wordmark` — are **default** exports, while `sign-in-card-class`, `sign-in-press` and `avatar-trigger-class` are named,
+`disclosure`, `eyebrow`, `file-input`, `loading`, `message-thread`, `note`, `person-avatar`, `require-auth`, `reveal`, `segmented-tabs`, `session-outage`, `sign-in-panel`, `skeleton`, `skeleton-outline`, `wordmark` — are **default** exports, while `sign-in-card-class`, `sign-in-press` and `avatar-trigger-class` are named,
 `card` carries named `cardClass` / `cardBoxClass` / `CardCta` / `CardCtaButton` beside its
 default, `message-thread` the `MessageThreadItem` and `MessageThreadReply` types, `eyebrow` a named `eyebrowClass`, `lib/glass` a named `GLASS_FILL`,
 `sign-in-panel` the `SignInAuth` type, `skeleton` the `SkeletonStandIn` type, `skeleton-outline` the `SkeletonOutlineProps` type, `sign-in-press` `createSignInPress` and `SIGN_IN_PENDING_RESET_MS`, and
@@ -2575,6 +2577,20 @@ roman heading and the top-set measure; `sign-in-panel.browser.test.tsx` the
 copy, the button and the notice at 4.5:1 on the opaque card in both ramps,
 and a press that keeps the 284px button's box at a phone's width.
 
+### cire's `RequireAuth` and `SessionOutage` — before the session is known
+
+`RequireAuth` (`cire/ui/src/require-auth.tsx`, props `frame` and
+`onSignedOut`) stands in for a portal until its session is known. Each portal
+passes its own frame. When the session cannot be read it draws
+`SessionOutage`, never the sign-in page, since the person may be signed in.
+
+`SessionOutage` (`cire/ui/src/session-outage.tsx`, props `reason` and
+`onRetry`) is one `Notice` that ends in a `NoticeAction`, "Try again". Its
+tone is `warn` for a rate limit and `danger` for the rest. It stays in place
+while the session is checked again, and its words are redrawn on each failure.
+`cire/ui/tests/session-outage.browser.test.tsx` holds the button's place
+across phone and desktop widths.
+
 ### cire's `PersonAvatar` — a face, or an account's circle
 
 One part draws a person's photo everywhere cire shows one
@@ -2976,9 +2992,14 @@ column never scrolls sideways.
   because the form that sent the link has just gone, and again when a send
   ends with Resend holding focus and the wait disabling it. Focus never falls
   to `<body>`.
-- **Recovery promises nothing.** Recovery answers every address alike, so its
-  sentence reads "If ada@example.com has an account, a link is on its way". The
-  other three say "We sent a link to …", as the code screens they replace did.
+- **Recovery and sign-up promise nothing.** Both answer every address alike, so
+  recovery's sentence reads "If ada@example.com has an account, a link is on its
+  way" and sign-up's "If ada@example.com isn't already registered, a link is on
+  its way". Step-up and email change say "We sent a link to …".
+- **A way across for someone who has an account.** Pass `onSignIn` on sign-up's
+  wait, and the view draws "Already have an account? Sign in" above Resend; the
+  host leaves the request and opens sign-in. Without it the view says "Try
+  signing in if you already have an account.", with no action.
 - **The wait drains.** While Resend counts down, a fill behind its label
   empties from full to nothing at an even pace towards the button's start,
   ending as the label reads "Resend link": the button's whole box in the
@@ -3279,8 +3300,12 @@ For a host:
   `"expired"` when the read of the numbers was refused.
 - The link's secret is a one-use credential. Read it from the fragment and
   clear it with `history.replaceState` before the page renders, so nothing else
-  on the route reads it from the URL. Hold it in memory only, never in
-  `sessionStorage`, `localStorage` or a cookie. Send it in the JSON body of the
+  on the route reads it from the URL. Hold it in memory, and in this tab's
+  `sessionStorage` if a reload should keep the page working, as Musubi does
+  ([email-link.ts](../../musubi/social/src/lib/email-link.ts), 15 minutes at
+  most); never in `localStorage` or a cookie. Drop it once the link has a final
+  answer and when the page goes, and keep it through a confirm that got no
+  answer, which Try again sends once more. Send it in the JSON body of the
   confirm `POST`, never in its path or query, as the cross-device routes do
   ([cross-device.ts](../../osn/api/src/routes/auth/cross-device.ts)). Keep it
   out of anything the host throws or logs.

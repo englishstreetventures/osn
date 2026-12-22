@@ -173,11 +173,11 @@ export const createAuthRoutes = (
           return errorRedirect(null, loginFallbackUrl, "sign_in_unavailable", secureCookies);
         }
         const returnTo = typeof query["return_to"] === "string" ? query["return_to"] : "";
-        const started = await beginLogin(
-          oidc,
-          returnTo,
-          query["prompt"] === "create" ? { prompt: "create" } : {},
-        );
+        const prompt =
+          query["prompt"] === "create" || query["prompt"] === "select_account"
+            ? query["prompt"]
+            : undefined;
+        const started = await beginLogin(oidc, returnTo, prompt ? { prompt } : {});
         if (!started) {
           metricOidcLogin("bad_request");
           return new Response(JSON.stringify({ error: "invalid_return_to" }), {

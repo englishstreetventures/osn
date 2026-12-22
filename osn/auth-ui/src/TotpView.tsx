@@ -21,6 +21,7 @@ import { createCopy } from "./clipboard";
 import { dayDate, lastUsedLine } from "./dates";
 import { describedBy, fieldError, plainError, type FieldError } from "./error-lines";
 import { LoadFailed } from "./LoadFailed";
+import { hasPendingStepUp } from "./pending-step-up";
 import { RowPlaceholder } from "./RowPlaceholder";
 import { ownRead, writeEnd, type SettingsRead, type WriteEnd } from "./settings-read";
 import { SettingsRow } from "./SettingsRow";
@@ -74,6 +75,11 @@ export interface TotpViewProps {
    * Kept caller-side so the host picks the WebAuthn wrapper.
    */
   runPasskeyCeremony?: RunPasskeyCeremony;
+  /**
+   * The active profile, which the step-up sheet keeps an emailed link's wait
+   * under: a reload comes back to that wait only on the same profile.
+   */
+  profileId?: string;
   /**
    * The host cannot deliver mail: the step-up sheet offers no emailed link.
    * See `StepUpDialog.passkeyOnly`. No host passes it today.
@@ -135,7 +141,12 @@ export function TotpView(props: TotpViewProps) {
   const [enrollment, setEnrollment] = createSignal<TotpEnrollment | null>(null);
   const [code, setCode] = createSignal("");
   const [label, setLabel] = createSignal("");
-  const [pending, setPending] = createSignal<Pending>(null);
+  const resumed = (): Pending => {
+    if (props.passkeyOnly) return null;
+    if (hasPendingStepUp("totp_enroll", props.profileId)) return "enroll";
+    return hasPendingStepUp("totp_disable", props.profileId) ? "disable" : null;
+  };
+  const [pending, setPending] = createSignal<Pending>(resumed());
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<(FieldError & { code: boolean }) | null>(null);
   const codeError = () => (error()?.code ? error() : null);
@@ -471,6 +482,7 @@ export function TotpView(props: TotpViewProps) {
             onCancel={() => setPending(null)}
             runPasskeyCeremony={props.runPasskeyCeremony}
             passkeyOnly={props.passkeyOnly}
+            profileId={props.profileId}
             totpClient={action() === "disable" ? props.client : undefined}
             title={action() === "disable" ? `Remove ${appName()}?` : undefined}
             {...(action() === "disable"

@@ -165,6 +165,8 @@ export default function DeletionWindow(props: DeletionWindowProps) {
     }
   }
 
+  stepUp.resume("account_restore", () => void keep());
+
   const busy = () => keeping() || data.downloading() || leaving();
   const level = () => (props.app ? 2 : 1);
   const scheduledFor = () => {

@@ -16,6 +16,8 @@ vi.mock("@shared/rp-auth/solid", () => ({
     activeProfileId: () => "p-vendor",
     authFetch: vi.fn(),
     logout: vi.fn(),
+    sessionError: () => null,
+    refresh: vi.fn(),
   }),
 }));
 vi.mock("../../src/lib/vendor-store", async (importOriginal) => ({

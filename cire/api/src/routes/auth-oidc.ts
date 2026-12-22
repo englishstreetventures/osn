@@ -11,6 +11,7 @@ import {
   buildOrganiserSessionCookies,
   clearOidcTxCookies,
   clearOrganiserSessionCookies,
+  clearRemovalCookie,
   parseOidcTxCookie,
   parseOrganiserSessionToken,
 } from "../lib/cookie";
@@ -303,7 +304,10 @@ export const createAuthOidcRoutes = (
           ),
         );
       }
-      set.headers["set-cookie"] = clearOrganiserSessionCookies({ secure: secureCookies });
+      set.headers["set-cookie"] = [
+        ...clearOrganiserSessionCookies({ secure: secureCookies }),
+        clearRemovalCookie({ secure: secureCookies }),
+      ];
       return { ok: true };
     });
 

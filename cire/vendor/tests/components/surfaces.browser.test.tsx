@@ -14,6 +14,8 @@ vi.mock("@shared/rp-auth/solid", async () => {
       activeProfileId: () => SESSION.osnProfileId,
       authFetch: surfacesFetch,
       logout: async () => {},
+      sessionError: () => null,
+      refresh: async () => SESSION,
     }),
   };
 });

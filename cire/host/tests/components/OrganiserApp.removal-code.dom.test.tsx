@@ -8,7 +8,9 @@ vi.mock("@shared/rp-auth/solid", async () => {
   const signedOut = {
     authFetch: () => new Promise<Response>(() => {}),
     logout: async () => {},
+    refresh: async () => null,
     session: () => null,
+    sessionError: () => null,
   };
   const AuthContext = createContext<typeof signedOut | null>(null);
   return {
@@ -25,7 +27,7 @@ vi.mock("../../src/lib/api", async (importOriginal) => ({
 }));
 
 import OrganiserApp from "../../src/components/OrganiserApp";
-import { forgetRemoval, keptCode } from "../../src/lib/account-removal";
+import { forgetRemoval, keptCode } from "../../src/lib/removal-storage";
 
 beforeEach(() => {
   redirected.length = 0;

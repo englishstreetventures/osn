@@ -332,25 +332,33 @@ describe("CheckEmailView — what the live region says", () => {
       />
     ));
 
-    expect(region().textContent).toContain(`We sent a link to ${EMAIL}.`);
+    expect(region().textContent).toContain(
+      `If ${EMAIL} isn't already registered, a link is on its way.`,
+    );
 
     fireEvent.click(resend());
     expect(resend().textContent).toBe("Sending…");
     expect(region().textContent).toContain("Sending a new link…");
     first.resolve();
     await settle();
-    expect(region().textContent).toContain(`We sent a new link to ${EMAIL}.`);
+    expect(region().textContent).toContain(
+      `If ${EMAIL} isn't already registered, a new link is on its way.`,
+    );
 
     fireEvent.click(resend());
     expect(region().textContent).toContain("Sending a new link…");
     second.resolve();
     await settle();
-    expect(region().textContent).toContain(`We sent a new link to ${EMAIL}.`);
+    expect(region().textContent).toContain(
+      `If ${EMAIL} isn't already registered, a new link is on its way.`,
+    );
 
     fireEvent.click(resend());
     third.reject(new Error("rate limited"));
     await settle();
-    expect(region().textContent).toContain(`We sent a link to ${EMAIL}.`);
+    expect(region().textContent).toContain(
+      `If ${EMAIL} isn't already registered, a link is on its way.`,
+    );
     expect(region().textContent).not.toContain("new link");
   });
 
@@ -362,7 +370,8 @@ describe("CheckEmailView — what the live region says", () => {
 
     expect(heading().textContent).toBe("Your link has expired");
     expect(region().textContent).toContain(`Ask for a new link to ${EMAIL}.`);
-    expect(region().textContent).not.toContain("We sent");
+    expect(region().textContent).not.toContain("isn't already registered");
+    expect(screen.queryByText(/Try signing in if you already have an account/)).toBeNull();
     expect(screen.queryByText(/This page will update/)).toBeNull();
 
     expect(resend().disabled).toBe(false);
@@ -389,7 +398,10 @@ describe("CheckEmailView — what the live region says", () => {
 
     expect(errorLine()?.textContent).toContain("Too many requests. Try again later.");
     expect(region().contains(errorLine())).toBe(false);
-    expect(region().textContent).toContain(`We sent a link to ${EMAIL}.`);
+    expect(region().textContent).toContain(
+      `If ${EMAIL} isn't already registered, a link is on its way.`,
+    );
+    expect(screen.getByText("Try signing in if you already have an account.")).toBeTruthy();
     expect(
       region().compareDocumentPosition(errorLine() as Node) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
@@ -747,7 +759,10 @@ describe("CheckEmailView — the number", () => {
   });
 
   it.each([
-    ["sign-up", `We sent a new link to ${EMAIL}. Check the number again.`],
+    [
+      "sign-up",
+      `If ${EMAIL} isn't already registered, a new link is on its way. Check the number again.`,
+    ],
     ["recovery", `If ${EMAIL} has an account, a new link is on its way. Check the number again.`],
   ] as const)(
     "%s sends the person back to the number after a resend",
@@ -783,7 +798,9 @@ describe("CheckEmailView — the number", () => {
 
     fireEvent.click(resend());
     await settle();
-    expect(region().textContent).toContain(`We sent a new link to ${EMAIL}.`);
+    expect(region().textContent).toContain(
+      `If ${EMAIL} isn't already registered, a new link is on its way.`,
+    );
     expect(region().textContent).not.toContain("number");
   });
 });
@@ -1142,4 +1159,61 @@ describe("CheckEmailView — the link limit", () => {
     flush();
     expect(limitLine()).toBeNull();
   });
+});
+
+describe("CheckEmailView — sign-up existing-account hint and fallback copy", () => {
+  it("uses hedged fallback copy when sign-up has no email and places the sign-in hint outside the live region", () => {
+    render(() => <CheckEmailView purpose="sign-up" status="waiting" onResend={() => {}} />);
+
+    expect(region().textContent).toContain(
+      "If that address isn't already registered, a link is on its way.",
+    );
+    const hint = screen.getByText("Try signing in if you already have an account.");
+    expect(region().contains(hint)).toBe(false);
+    expect(hint.closest("[role=alert],[aria-live]")).toBeNull();
+  });
+
+  it("ends the hint in a way to sign in where the host gives one, refused while Resend sends", async () => {
+    const onSignIn = vi.fn();
+    const send = deferred();
+    render(() => (
+      <CheckEmailView
+        email={EMAIL}
+        purpose="sign-up"
+        status="waiting"
+        resendWaitSeconds={0}
+        onResend={() => send.promise}
+        onSignIn={onSignIn}
+      />
+    ));
+
+    const signIn = screen.getByRole("button", { name: "Sign in" }) as HTMLButtonElement;
+    expect(signIn.parentElement?.textContent).toBe("Already have an account? Sign in");
+    expect(region().contains(signIn)).toBe(false);
+    expect(screen.queryByText("Try signing in if you already have an account.")).toBeNull();
+    fireEvent.click(signIn);
+    expect(onSignIn).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(resend());
+    expect((screen.getByRole("button", { name: "Sign in" }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+  });
+
+  it.each(["recovery", "step-up", "email-change"] as const)(
+    "does not show the sign-in hint for %s",
+    (purpose) => {
+      render(() => (
+        <CheckEmailView
+          email={EMAIL}
+          purpose={purpose}
+          status="waiting"
+          onResend={() => {}}
+          onSignIn={() => {}}
+        />
+      ));
+      expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
+      expect(screen.queryByText("Try signing in if you already have an account.")).toBeNull();
+    },
+  );
 });

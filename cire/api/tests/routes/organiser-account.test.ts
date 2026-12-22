@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "bun:test";
+import { beforeAll, describe, expect, it, spyOn } from "bun:test";
 import { createHash } from "node:crypto";
 
 import {
@@ -33,6 +33,7 @@ import {
   MAX_LOWER_SEATS_PER_CALL,
   MAX_OWNED_WEDDINGS_PER_CALL,
 } from "../../src/services/account-erasure";
+import { accountRemovalService } from "../../src/services/account-removal";
 import type { OsnRemovalBridge } from "../../src/services/osn-bridge";
 import {
   appRequest,
@@ -410,6 +411,44 @@ describe("a host's removal of their Cire data: refusals", () => {
     expect(body.weddings.find((w) => w.weddingId === "w_sibling")?.soleOwner).toBe(true);
     expect(body.weddings.some((w) => w.weddingId === "w_theirs")).toBe(false);
     expect((await remove(h, cookie, {})).status).toBe(409);
+    untouched(h.db);
+  });
+
+  it("C5b: the refusal for an unanswered wedding is counted, and reads the sole-owned weddings once", async () => {
+    const h = await setup();
+    const cookie = await confirmation(h);
+    const counted = () =>
+      counterValue(CIRE_METRICS.accountRemovalRequests, { result: "open_actions" });
+    const before = await counted();
+    const statements = recordStatements(h.db);
+    const res = await remove(h, cookie, {});
+    expect(res.status).toBe(409);
+    expect(((await jsonBody(res)) as { error: string }).error).toBe("open_actions");
+    expect(await counted()).toBe(before + 1);
+    const reads = statements.filter((s) => /^select .* from "wedding_hosts"/i.test(s.sql));
+    expect(reads).toHaveLength(3);
+    untouched(h.db);
+  });
+
+  it("C5c: the removal reads the payout holds and the sole-owned weddings together", async () => {
+    const h = await setup();
+    const cookie = await confirmation(h);
+    const soleRead = Promise.withResolvers<"together">();
+    beforeStatement(h.db, /^select .* from "wedding_hosts"/i, () => soleRead.resolve("together"));
+    const order: string[] = [];
+    const holds = spyOn(accountRemovalService, "payoutHolds").mockImplementation(() =>
+      Effect.promise(async () => {
+        const apart = new Promise<"apart">((resolve) => setTimeout(() => resolve("apart"), 500));
+        order.push(await Promise.race([soleRead.promise, apart]));
+        return [];
+      }),
+    );
+    try {
+      expect((await remove(h, cookie, {})).status).toBe(409);
+    } finally {
+      holds.mockRestore();
+    }
+    expect(order).toEqual(["together"]);
     untouched(h.db);
   });
 
@@ -1509,7 +1548,7 @@ describe("a guest's removal of their Cire data: what it removes", () => {
       status: 200,
       body: { removedLinks: 4, clearedReplies: 4 },
     });
-    expect(res.headers.get("set-cookie")).toMatch(/^cire_removal=;.*Max-Age=0/);
+    expect(res.headers.get("set-cookie")).toBeNull();
     expect(await counterValue(CIRE_METRICS.guestRemovalRequests, { result: "done" })).toBe(
       before + 1,
     );
@@ -1577,7 +1616,7 @@ describe("a guest's removal of their Cire data: what it removes", () => {
       status: 200,
       body: { removedLinks: 0, clearedReplies: 0 },
     });
-    expect(res.headers.get("set-cookie")).toMatch(/^cire_removal=;.*Max-Age=0/);
+    expect(res.headers.get("set-cookie")).toBeNull();
     expect(await counterValue(CIRE_METRICS.guestRemovalRequests, { result: "none" })).toBe(
       none + 1,
     );
@@ -1809,7 +1848,7 @@ describe("a guest's removal of their Cire data: the routes' shared refusals", ()
     );
   });
 
-  it("F38: on an https tier the guest removal clears __Host-cire_removal", async () => {
+  it("F38: on an https tier guest removal keeps __Host-cire_removal armed so host removal can follow in the same 5-minute window", async () => {
     const origin = "https://cireweddings.test";
     const h = await guestSetup({ webOrigin: origin });
     const begun = await call(h, "POST", "/account/removal/confirmation", { origin });
@@ -1822,6 +1861,16 @@ describe("a guest's removal of their Cire data: the routes' shared refusals", ()
       origin,
     });
     expect(res.status).toBe(200);
-    expect(res.headers.get("set-cookie")).toMatch(/^__Host-cire_removal=;.*Max-Age=0/);
+    expect(res.headers.get("set-cookie")).toBeNull();
+
+    const hostRes = await call(h, "DELETE", "/account", {
+      removal: cookie,
+      body: { code: CODE, deleteEverything: true },
+      origin,
+    });
+    expect(hostRes.status).toBe(200);
+    expect(hostRes.headers.getSetCookie()).toContainEqual(
+      expect.stringMatching(/^__Host-cire_removal=;.*Max-Age=0/),
+    );
   });
 });

@@ -79,7 +79,10 @@
 # join the Button every page imports, +61 B. Its base, feat/cire-seating-floor-view-3 at 74feba183, measured 245915 B
 # in this worktree, already over the line above from the longer checkout path and main's changes since; the branch
 # measured 245976 B. Rounded up to the next 100 B, as above.
-cire/invites   worker  246000   # measured 245976
+# cire/invites is then raised for @shared/rp-auth's session probing, the account choice after a sign-out and the
+# reactive 401 listeners (englishstreetventures/osn#2814, 2026-12-22), measured 246363 B with main at 94dbd7433.
+# Rounded up to the next 100 B, as above.
+cire/invites   worker  246400   # measured 246363
 # cire/host is set for the phone menu's shared bottom sheet (englishstreetventures/osn#2584), a lazy
 # chunk only a phone fetches, on top of the invite builder's two preview waves (englishstreetventures/osn#2415),
 # lazy chunks fetched only when the narrow preview opens. Measured 429585 in a build that could not fetch
@@ -218,11 +221,14 @@ cire/invites   worker  246000   # measured 245976
 # and 599782 B once rebased onto main at 383ea6999, which carries main's own growth since a368735ec. Rebased onto
 # main at 038daa5f5, after the two seating lines above, the branch measured 633218 B. The threshold is the measured
 # total.
-# cire/host is then raised by 5039 B for co-host mentions in task notes (englishstreetventures/osn#1397, 2026-12-22):
+# cire/host is then raised by 1284 B for @shared/rp-auth's session probing, the account choice after a sign-out, the
+# reactive 401 listeners, and @cire/ui's session gate with its outage screen (englishstreetventures/osn#2814,
+# 2026-12-22). Measured with main at 94dbd7433. The threshold is the measured total.
+# cire/host is then raised by 4706 B for co-host mentions in task notes (englishstreetventures/osn#1397, 2026-12-22):
 # the notes popover on a checklist row, its @ list and draft model, notes drawn on the checklist and the run sheet,
-# and one row component for both people lists. It adds no dependency. main's cire/host sources at 94dbd7433 measured
-# 633632 B in this tree, so 4625 B is the branch's. Measured on aa75d341c; the threshold is the measured total.
-cire/host      static  638257   # measured 638257
+# and one row component for both people lists. It adds no dependency. Measured with main at 8c158cfbc; the threshold
+# is the measured total.
+cire/host      static  639208   # measured 639208
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
@@ -253,7 +259,10 @@ cire/host      static  638257   # measured 638257
 # join the Button the dashboard imports, +145 B. Its base, feat/cire-seating-floor-view-3 at 74feba183, measured
 # 191973 B on this machine, over the line above from the stack's vendor stylesheet change and main's since; the
 # branch measured 192118 B. The threshold is the measured total.
-cire/vendor    static  192118   # measured 192118
+# cire/vendor is then raised by 1986 B for @shared/rp-auth's session probing, the account choice after a sign-out, the
+# reactive 401 listeners, and @cire/ui's session gate with its outage screen (englishstreetventures/osn#2814,
+# 2026-12-22). Measured with main at 94dbd7433. The threshold is the measured total.
+cire/vendor    static  194104   # measured 194104
 # cire/landing is raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
 # (@solidjs/signals, @solidjs/web, solid-js), +23492 B on main's 48227. No headroom: the threshold is the
 # measured total.

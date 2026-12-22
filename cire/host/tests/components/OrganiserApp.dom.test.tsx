@@ -3,24 +3,31 @@ import { LEGAL_ENTITY } from "@shared/legal";
 import type { SignalKind } from "@shared/realtime";
 import type { SignalEvent, SubscriptionOptions } from "@shared/realtime/client";
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
+import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const authFetchMock = vi.fn();
 const logoutMock = vi.fn().mockResolvedValue(undefined);
+const refreshMock = vi.fn().mockResolvedValue(undefined);
+let sessionOverride: (() => unknown) | null = null;
+let sessionErrorOverride: (() => "network" | "server" | "rate_limited" | null) | null = null;
 
 vi.mock("@shared/rp-auth/solid", async () => {
   const { createContext, useContext } = await import("solid-js");
+  const defaultSession = {
+    osnProfileId: "usr_owner",
+    displayName: "Alex Host",
+    handle: "alex",
+    email: null,
+    avatarUrl: null,
+    expiresAt: "2099-01-01T00:00:00Z",
+  };
   const base = {
     authFetch: (...args: unknown[]) => authFetchMock(...args),
     logout: (...args: unknown[]) => logoutMock(...args),
-    session: () => ({
-      osnProfileId: "usr_owner",
-      displayName: "Alex Host",
-      handle: "alex",
-      email: null,
-      avatarUrl: null,
-      expiresAt: "2099-01-01T00:00:00Z",
-    }),
+    refresh: (...args: unknown[]) => refreshMock(...args),
+    session: () => (sessionOverride ? sessionOverride() : defaultSession),
+    sessionError: () => (sessionErrorOverride ? sessionErrorOverride() : null),
   };
   const AuthContext = createContext<typeof base | null>(null);
   return {
@@ -2373,6 +2380,64 @@ describe("OrganiserApp Dashboard", () => {
       newer.answer(listResponse(wedding("gold")));
       await landed();
       expect(listCalls()).toBe(3);
+    });
+  });
+
+  describe("session outage handling", () => {
+    afterEach(() => {
+      sessionOverride = null;
+      sessionErrorOverride = null;
+      refreshMock.mockReset().mockResolvedValue(undefined);
+    });
+
+    it("shows a retryable outage notice inside <main>, keeps it in place through one check at a time, announces the next failure, and recovers", async () => {
+      redirectSpy.mockClear();
+      const [sessionSig, setSessionSig] = createSignal<unknown>(undefined);
+      const [errSig, setErrSig] = createSignal<"network" | "rate_limited" | "server" | null>(
+        "network",
+      );
+      sessionOverride = () => sessionSig();
+      sessionErrorOverride = () => errSig();
+
+      let finishRefresh!: () => void;
+      refreshMock.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            finishRefresh = resolve;
+          }),
+      );
+
+      render(() => <OrganiserApp />);
+
+      expect(screen.getByRole("main")).toBeTruthy();
+      const alert = screen.getByRole("alert");
+      const firstWords = alert.lastElementChild;
+      expect(alert.textContent).toMatch(/couldn't reach cire/i);
+      expect(redirectSpy).not.toHaveBeenCalled();
+
+      const btn = screen.getByRole("button", { name: "Try again" });
+      fireEvent.click(btn);
+      expect(screen.getByRole("button", { name: "Checking…" })).toBe(btn);
+      expect(screen.getByRole("alert")).toBe(alert);
+      fireEvent.click(btn);
+      await waitFor(() => expect(refreshMock).toHaveBeenCalledTimes(1));
+
+      setErrSig("rate_limited");
+      finishRefresh();
+      await waitFor(() => expect(screen.getByRole("button", { name: "Try again" })).toBe(btn));
+      expect(screen.getByRole("alert")).toBe(alert);
+      expect(alert.textContent).toBe(
+        "Warning: Too many tries for now. Wait a minute, then try again.",
+      );
+      expect(alert.lastElementChild).not.toBe(firstWords);
+
+      authFetchMock.mockResolvedValue(listResponse([]));
+      refreshMock.mockImplementationOnce(async () => {
+        setErrSig(null);
+        setSessionSig({ osnProfileId: "usr_org" });
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      await waitFor(() => expect(screen.getByTestId("wedding-list")).toBeTruthy());
     });
   });
 });

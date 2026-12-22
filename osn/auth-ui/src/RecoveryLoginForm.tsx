@@ -29,6 +29,7 @@ import {
 
 import { CheckEmailView, type CheckEmailStatus } from "./CheckEmailView";
 import { describedBy, fieldError, plainError, statusOf, type FieldError } from "./error-lines";
+import { IDENTIFIER_HINT } from "./handle-copy";
 import { LINK_SENDS_PER_REQUEST } from "./link-lockout";
 import { createLinkPoll, type LinkPollStep } from "./link-poll";
 import { describePasskeyError } from "./passkey-errors";
@@ -853,7 +854,7 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
                   Enter your email or @handle plus one of your saved recovery codes. All other
                   signed-in sessions will be revoked.
                 </p>
-                <Field labelTreatment="plain" label="Email or @handle">
+                <Field labelTreatment="plain" label="Email or @handle" hint={IDENTIFIER_HINT}>
                   {(field) => (
                     <Input
                       autocomplete="username"
@@ -989,7 +990,7 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
               <p class={line}>
                 Enter your email or @handle, then the current code from your authenticator app.
               </p>
-              <Field labelTreatment="plain" label="Email or @handle">
+              <Field labelTreatment="plain" label="Email or @handle" hint={IDENTIFIER_HINT}>
                 {(field) => (
                   <Input
                     autocomplete="username"

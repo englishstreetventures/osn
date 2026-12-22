@@ -1,5 +1,6 @@
 import { proseLinkClass } from "@cire/ui/button";
 import Loading from "@cire/ui/loading";
+import RequireAuth from "@cire/ui/require-auth";
 import { LEGAL_ENTITY } from "@shared/legal";
 import type { SignalKind } from "@shared/realtime";
 import type { SignalEvent } from "@shared/realtime/client";
@@ -102,25 +103,8 @@ const withKnownRole = (wedding: WeddingSummary): WeddingSummary => ({
   role: normaliseWeddingRole(wedding.role),
 });
 
-function RequireAuth(props: ParentProps) {
-  const { session } = useAuth();
-
-  createEffect(session, (now) => {
-    if (now === null) redirectToLogin();
-  });
-
-  return (
-    <Show
-      when={session()}
-      fallback={
-        <div class="page-frame py-10">
-          <Loading label="Checking session…" />
-        </div>
-      }
-    >
-      {props.children}
-    </Show>
-  );
+function GateFrame(props: ParentProps) {
+  return <main class="page-frame py-10">{props.children}</main>;
 }
 
 function WeddingDashboard(props: {
@@ -928,7 +912,7 @@ export default function OrganiserApp() {
   return (
     <AuthProvider config={{ apiBase: CIRE_API_URL }}>
       <Show when={!removed()} fallback={<RemovalDone />}>
-        <RequireAuth>
+        <RequireAuth frame={GateFrame} onSignedOut={redirectToLogin}>
           <Dashboard removalCode={removalCode} onRemoved={() => setRemoved(true)} />
         </RequireAuth>
       </Show>

@@ -1,3 +1,4 @@
+import { clearPendingWaits } from "@osn/auth-ui/pending-waits";
 import {
   AccountDeletionRefusedError,
   describeAuthError,
@@ -20,6 +21,7 @@ import {
   flush,
   For,
   Match,
+  onCleanup,
   Show,
   Switch,
 } from "solid-js";
@@ -45,6 +47,11 @@ import {
 } from "../lib/account-deletion";
 import { PRODUCT_NAME } from "../lib/auth";
 import { accountClient } from "../lib/authClients";
+import {
+  clearDeleteAccountDraft,
+  readDeleteAccountDraft,
+  writeDeleteAccountDraft,
+} from "../lib/delete-account-draft";
 import { usePageTitle } from "../lib/page-title";
 import { createSharedSignal } from "../lib/shared-signal";
 import { createStepUp } from "../lib/step-up";
@@ -80,6 +87,12 @@ const DELETE_EVERYTHING_HEIGHT = { desktop: 26.125, phone: 31 } as const;
  * screen, which is this flow's last state. A refusal lands on the step the
  * person can act on: an answer missing, gone or refused on step 2, the handle
  * on step 3, anything else as a line under step 3's heading.
+ *
+ * The step-up may wait on an emailed link, and a phone may discard this tab
+ * while the person reads it. The answers are kept beside that wait, so the
+ * page comes back to it: it asks the apps again, goes on to the step-up only
+ * if every answer still stands, and sends nothing until the person presses
+ * Continue in the sheet.
  */
 export function DeleteAccountPage() {
   const { session, profiles, activeProfileId, renewSession, logout } = useAuth();
@@ -194,6 +207,10 @@ export function DeleteAccountPage() {
     }
     setHandleError(null);
     setProblem(null);
+    const profileId = activeProfileId();
+    if (profileId !== null) {
+      writeDeleteAccountDraft({ profileId, everything: everything(), answers: answers() });
+    }
     const token = await stepUp.ask({
       purpose: "account_delete",
       title: "Delete your account?",
@@ -201,6 +218,7 @@ export function DeleteAccountPage() {
         ? "Confirm it's you once more to delete your account."
         : "Confirm it's you to delete your account. You have 7 days to change your mind.",
     });
+    clearDeleteAccountDraft();
     if (token === null) return;
     setDeleting(true);
     try {
@@ -218,6 +236,33 @@ export function DeleteAccountPage() {
       setDeleting(false);
       land(err, again);
     }
+  }
+
+  stepUp.resume("account_delete", (profileId) => void comeBack(profileId), clearDeleteAccountDraft);
+  let left = false;
+  onCleanup(() => {
+    left = true;
+    clearDeleteAccountDraft();
+  });
+
+  async function comeBack(profileId: string) {
+    const draft = readDeleteAccountDraft(profileId);
+    const own = handle();
+    if (!draft || own === null) {
+      clearPendingWaits();
+      clearDeleteAccountDraft();
+      return;
+    }
+    setAnswers(draft.answers);
+    setEverything(draft.everything);
+    setTyped(own);
+    goTo(2);
+    await loadPreview();
+    if (left) return;
+    toConfirm();
+    flush();
+    if (step() === 3) void commit();
+    else setTyped("");
   }
 
   function land(err: unknown, again: boolean) {

@@ -39,6 +39,7 @@ function renderWindow() {
     renewSession: mocks.renewSession,
     logout: mocks.logout,
     pendingDeletion: () => true,
+    activeProfileId: () => "usr_alice",
   };
   render(() => (
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
@@ -204,6 +205,7 @@ describe("<DeletionWindow app={…} />", () => {
       renewSession: mocks.renewSession,
       logout: mocks.logout,
       pendingDeletion: () => true,
+      activeProfileId: () => "usr_alice",
     };
     const back = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
     const onKept = vi.fn();

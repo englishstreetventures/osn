@@ -3,7 +3,9 @@ import {
   readAuthError,
   resumeSession,
   startSignIn,
+  wantsAccountSelection,
   type RpAuthConfig,
+  type SignInOptions,
 } from "@shared/rp-auth";
 import { Notice } from "@shared/ui/ui/notice";
 import { createSignal, onSettled, Show } from "solid-js";
@@ -45,17 +47,19 @@ import { createSignInPress } from "./sign-in-press";
  */
 
 export interface SignInAuth {
-  startSignIn(config: RpAuthConfig, returnTo: string): void;
+  startSignIn(config: RpAuthConfig, returnTo: string, options?: SignInOptions): void;
   resumeSession(config: RpAuthConfig, options: { home: string }): Promise<boolean>;
   readAuthError(): string | null;
   clearAuthError(): void;
+  wantsAccountSelection?: () => boolean;
 }
 
 const RP_AUTH: SignInAuth = {
-  startSignIn: (config, returnTo) => startSignIn(config, returnTo),
+  startSignIn: (config, returnTo, options) => startSignIn(config, returnTo, options),
   resumeSession: (config, options) => resumeSession(config, options),
   readAuthError: () => readAuthError(),
   clearAuthError: () => clearAuthError(),
+  wantsAccountSelection: () => wantsAccountSelection(),
 };
 
 const FAILED = "Sign-in did not go through. Try again.";
@@ -91,7 +95,14 @@ export default function SignInPanel(props: { apiBase: string; auth?: SignInAuth 
   const auth = () => props.auth ?? RP_AUTH;
   const config = (): RpAuthConfig => ({ apiBase: props.apiBase });
   const [error, setError] = createSignal<string | null>(null);
-  const signIn = createSignInPress(() => auth().startSignIn(config(), resumeTarget()));
+  const signIn = createSignInPress(() => {
+    const selectAccount = (auth().wantsAccountSelection ?? wantsAccountSelection)();
+    if (selectAccount) {
+      auth().startSignIn(config(), resumeTarget(), { prompt: "select_account" });
+    } else {
+      auth().startSignIn(config(), resumeTarget());
+    }
+  });
 
   onSettled(() => {
     const marker = auth().readAuthError();

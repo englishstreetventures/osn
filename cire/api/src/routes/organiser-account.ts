@@ -38,7 +38,7 @@ import {
 import type { OpenAction } from "../services/account-erasure";
 import { accountLinkService } from "../services/account-link";
 import { accountRemovalService } from "../services/account-removal";
-import type { HeldPayoutWedding } from "../services/account-removal";
+import type { HeldPayoutWedding, RemovalSeat } from "../services/account-removal";
 import type { OsnRemovalBridge } from "../services/osn-bridge";
 import type { WeddingSignals } from "../services/realtime";
 
@@ -96,17 +96,22 @@ const soleOwned = (profileIds: ReadonlyArray<string>, organiserOrigin: string) =
     organiserOrigin,
   });
 
+const wirePlan = (
+  listed: { readonly seats: ReadonlyArray<RemovalSeat>; readonly more: number },
+  actions: ReadonlyArray<OpenAction>,
+) => ({
+  weddings: listed.seats,
+  more: listed.more,
+  openActions: actions.map(wireAction),
+});
+
 const plan = (profileIds: ReadonlyArray<string>, organiserOrigin: string) =>
   Effect.gen(function* () {
     const [listed, actions] = yield* Effect.all(
       [accountRemovalService.seats(profileIds), soleOwned(profileIds, organiserOrigin)],
       { concurrency: "unbounded" },
     );
-    return {
-      weddings: listed.seats,
-      more: listed.more,
-      openActions: actions.map(wireAction),
-    };
+    return wirePlan(listed, actions);
   });
 
 type SetStatus = { status?: number | string };
@@ -309,22 +314,19 @@ export const createOrganiserAccountRoutes = (
 
       return runCire(
         Effect.gen(function* () {
-          const held = yield* accountRemovalService.payoutHolds(profileIds);
+          const [held, actions] = yield* Effect.all(
+            [accountRemovalService.payoutHolds(profileIds), soleOwned(profileIds, origin)],
+            { concurrency: "unbounded" },
+          );
           if (held.length > 0) return yield* holdsRefusal(set, held);
 
-          const actions = yield* soleOwned(profileIds, origin);
           const unanswered = actions.filter(
             (action) => !body.deleteEverything && body.choices?.[action.id] !== "delete",
           );
           if (unanswered.length > 0) {
-            const current = yield* plan(profileIds, origin);
+            const listed = yield* accountRemovalService.seats(profileIds);
             set.status = 409;
-            return counted("open_actions", {
-              error: "open_actions",
-              openActions: current.openActions,
-              weddings: current.weddings,
-              more: current.more,
-            });
+            return counted("open_actions", { error: "open_actions", ...wirePlan(listed, actions) });
           }
           const removal = {
             v: 1,
@@ -504,15 +506,11 @@ export const createOrganiserAccountRoutes = (
           return guestCounted("confirmation_required", { error: "confirmation_required" });
         }
         const { accountId, profileIds } = found;
-        const spent = <A>(result: "done" | "none", answer: A): A => {
-          set.headers["set-cookie"] = clearRemovalCookie({ secure: secureCookies });
-          return guestCounted(result, answer);
-        };
 
         return runCire(
           Effect.gen(function* () {
             const linked = yield* accountLinkService.countForAccount({ accountId, profileIds });
-            if (linked === 0) return spent("none", { removedLinks: 0, clearedReplies: 0 });
+            if (linked === 0) return guestCounted("none", { removedLinks: 0, clearedReplies: 0 });
             const recorded = yield* records
               .write({ v: 1, kind: "guest_links_removed", at: Date.now(), accountId, profileIds })
               .pipe(Effect.catchTag("DeletionRecordWriteError", () => Effect.succeed(null)));
@@ -523,9 +521,9 @@ export const createOrganiserAccountRoutes = (
             const removed = yield* accountLinkService.removeForAccount({ accountId, profileIds });
             if (removed.removedLinks === 0) {
               yield* settleDeletionRecord(records, recorded, null);
-              return spent("none", removed);
+              return guestCounted("none", removed);
             }
-            return spent("done", removed);
+            return guestCounted("done", removed);
           }).pipe(
             Effect.provideService(DbService, db),
             Effect.withSpan("cire.guest_removal.remove"),

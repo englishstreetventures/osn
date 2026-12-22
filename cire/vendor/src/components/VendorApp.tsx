@@ -1,5 +1,6 @@
 import { createAutoSize } from "@cire/ui/lib/auto-size";
 import Loading from "@cire/ui/loading";
+import RequireAuth from "@cire/ui/require-auth";
 import { AuthProvider, useAuth } from "@shared/rp-auth/solid";
 import { Toaster } from "@shared/toast";
 import {
@@ -32,28 +33,8 @@ import type { VendorView } from "./ViewTabs";
 const loadThread = () => import("./VendorEnquiryThread");
 const VendorEnquiryThread = lazy(loadThread);
 
-function RequireAuth(props: ParentProps) {
-  const { session } = useAuth();
-
-  createEffect(
-    () => session() === null,
-    (signedOut) => {
-      if (signedOut) redirectToLogin();
-    },
-  );
-
-  return (
-    <Show
-      when={session()}
-      fallback={
-        <div class="page-frame py-16">
-          <Loading label="Checking session…" />
-        </div>
-      }
-    >
-      {props.children}
-    </Show>
-  );
+function GateFrame(props: ParentProps) {
+  return <main class="page-frame py-16">{props.children}</main>;
 }
 
 interface OrgRoute {
@@ -354,7 +335,7 @@ export default function VendorApp() {
 
   return (
     <AuthProvider config={{ apiBase: CIRE_API_URL }}>
-      <RequireAuth>
+      <RequireAuth frame={GateFrame} onSignedOut={redirectToLogin}>
         <Dashboard />
       </RequireAuth>
       <Toaster position="bottom-right" topLayer />
