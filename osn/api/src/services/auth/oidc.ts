@@ -1271,9 +1271,20 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
 
       const answer = (
         authorizing: AuthorizingAccount,
-        readAgain: boolean,
+        isSecondRead: boolean,
       ): Effect.Effect<AuthorizeOutcome, DatabaseError | CoordinationError, Db> =>
         Effect.gen(function* () {
+          const orReadOnceMore = (
+            write: Effect.Effect<AuthorizeOutcome, DatabaseError | CoordinationError, Db>,
+          ) =>
+            isSecondRead
+              ? write
+              : write.pipe(
+                  Effect.catchIf(namesMissingRow, () =>
+                    Effect.flatMap(readAccount(), (fresh) => answer(fresh, true)),
+                  ),
+                );
+
           if (authorizing.state === "gone") {
             return {
               kind: "error" as const,
@@ -1291,21 +1302,18 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
             scopeCovers(consent.scope, request.scope) &&
             !prompts.has("consent")
           ) {
-            const linked = codeFor(consent.profileId);
-            return yield* readAgain
-              ? linked
-              : linked.pipe(
-                  Effect.catchIf(namesMissingRow, () =>
-                    Effect.flatMap(readAccount(), (fresh) => answer(fresh, true)),
-                  ),
-                );
+            return yield* orReadOnceMore(codeFor(consent.profileId));
           }
 
           if (request.client.isFirstParty && !prompts.has("consent")) {
             const profile = yield* findDefaultProfile(accountId);
             if (profile) {
-              yield* recordConsent(accountId, request.client.clientId, profile.id, request.scope);
-              return yield* codeFor(profile.id);
+              return yield* orReadOnceMore(
+                Effect.andThen(
+                  recordConsent(accountId, request.client.clientId, profile.id, request.scope),
+                  codeFor(profile.id),
+                ),
+              );
             }
           }
 
@@ -1417,30 +1425,32 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
         );
       }
 
+      const unknownProfile = () =>
+        new OidcError({ code: "invalid_request", description: "Unknown profile" });
       const profile = named;
       if (!profile || profile.accountId !== input.accountId) {
-        return yield* Effect.fail(
-          new OidcError({ code: "invalid_request", description: "Unknown profile" }),
-        );
+        return yield* Effect.fail(unknownProfile());
       }
 
-      const isNewLink = yield* recordConsent(
-        input.accountId,
-        client.clientId,
-        profile.id,
-        parked.scope,
-      );
-
-      const code = yield* createAuthorizationCode({
-        clientId: client.clientId,
-        accountId: input.accountId,
-        profileId: profile.id,
-        redirectUri: parked.redirectUri,
-        scope: parked.scope,
-        codeChallenge: parked.codeChallenge,
-        nonce: parked.nonce,
-        authTime: input.authTime,
-      });
+      const { isNewLink, code } = yield* Effect.gen(function* () {
+        const newLink = yield* recordConsent(
+          input.accountId,
+          client.clientId,
+          profile.id,
+          parked.scope,
+        );
+        const issued = yield* createAuthorizationCode({
+          clientId: client.clientId,
+          accountId: input.accountId,
+          profileId: profile.id,
+          redirectUri: parked.redirectUri,
+          scope: parked.scope,
+          codeChallenge: parked.codeChallenge,
+          nonce: parked.nonce,
+          authTime: input.authTime,
+        });
+        return { isNewLink: newLink, code: issued };
+      }).pipe(Effect.catchIf(namesMissingRow, () => Effect.fail(unknownProfile())));
 
       return {
         redirectTo: buildCodeRedirect(parked.redirectUri, code, parked.state),

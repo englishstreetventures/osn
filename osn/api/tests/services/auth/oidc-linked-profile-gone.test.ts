@@ -15,6 +15,7 @@ import { holdQueries } from "../../helpers/held-query";
 const CLIENT_ID = "cid_linked";
 const REDIRECT_URI = "https://rp.example/cb";
 const CODE_INSERT = /^insert into "oauth_authorization_codes"/;
+const CONSENT_INSERT = /^insert into "oauth_consents"/;
 
 let auth: ReturnType<typeof createAuthService>;
 let oidc: ReturnType<typeof createOidcModule>;
@@ -50,14 +51,18 @@ function harness(firstParty: boolean) {
   };
 }
 
-const account = (handle: string) =>
+const unlinkedAccount = (handle: string) =>
   Effect.gen(function* () {
     const main = yield* auth.registerProfile(`${handle}@example.com`, handle);
     const second = yield* profiles.createProfile(main.accountId, `${handle}_two`);
     const third = yield* profiles.createProfile(main.accountId, `${handle}_three`);
-    yield* oidc.recordConsent(main.accountId, CLIENT_ID, second.id, "openid");
     return { accountId: main.accountId, main, second, third };
   });
+
+const account = (handle: string) =>
+  Effect.tap(unlinkedAccount(handle), ({ accountId, second }) =>
+    oidc.recordConsent(accountId, CLIENT_ID, second.id, "openid"),
+  );
 
 const authorize = (accountId: string, prompt: string | null = null) =>
   Effect.gen(function* () {
@@ -171,6 +176,113 @@ describe("/authorize for a linked profile that is deleted before its code is wri
 
       expect(error).toMatchObject({ _tag: "DatabaseError" });
       expect(h.named("oauth_consents")).toEqual([second.id]);
+    }).pipe(Effect.provide(h.layer));
+  });
+
+  it.live("the account is read once more, and no further", () => {
+    const h = harness(false);
+    return Effect.gen(function* () {
+      const { accountId, second, third } = yield* account("lpg8");
+      const code = h.hold(CODE_INSERT);
+      const authorizing = yield* Effect.forkChild(Effect.flip(authorize(accountId)));
+      yield* Effect.promise(() => code.reached);
+      yield* profiles.deleteProfile(accountId, second.id);
+      yield* oidc.recordConsent(accountId, CLIENT_ID, third.id, "openid");
+      const again = h.hold(CODE_INSERT);
+      code.release();
+      yield* Effect.promise(() => again.reached);
+      yield* profiles.deleteProfile(accountId, third.id);
+      again.release();
+
+      expect(yield* Fiber.join(authorizing)).toMatchObject({ _tag: "DatabaseError" });
+      expect(h.named("oauth_authorization_codes")).toEqual([]);
+    }).pipe(Effect.provide(h.layer));
+  });
+});
+
+describe("a profile deleted while an app it is not linked to yet signs in", () => {
+  for (const [write, held, handle] of [
+    ["consent", CONSENT_INSERT, "fpg1"],
+    ["code", CODE_INSERT, "fpg2"],
+  ] as const) {
+    it.live(`before its ${write} is written, a first-party app gets the main profile left`, () => {
+      const h = harness(true);
+      return Effect.gen(function* () {
+        const { accountId, main, second } = yield* unlinkedAccount(handle);
+        const insert = h.hold(held);
+        const authorizing = yield* Effect.forkChild(authorize(accountId));
+        yield* Effect.promise(() => insert.reached);
+        yield* profiles.deleteProfile(accountId, main.id);
+        insert.release();
+
+        expect(yield* Fiber.join(authorizing)).toMatchObject({ kind: "code" });
+        expect(h.named("oauth_authorization_codes")).toEqual([second.id]);
+        expect(h.named("oauth_consents")).toEqual([second.id]);
+      }).pipe(Effect.provide(h.layer));
+    });
+  }
+
+  for (const [write, held, handle] of [
+    ["consent", CONSENT_INSERT, "dpg1"],
+    ["code", CODE_INSERT, "dpg2"],
+  ] as const) {
+    it.live(`before its ${write} is written, a decision for it is refused as unknown`, () => {
+      const h = harness(false);
+      return Effect.gen(function* () {
+        const { accountId, second } = yield* unlinkedAccount(handle);
+        const parked = yield* authorize(accountId);
+        if (parked.kind !== "interaction") throw new Error(parked.kind);
+        const insert = h.hold(held);
+        const deciding = yield* Effect.forkChild(
+          Effect.flip(
+            oidc.completeAuthorization({
+              requestId: parked.requestId,
+              bindingSecret: parked.bindingSecret,
+              accountId,
+              profileId: second.id,
+              approved: true,
+              authTime: 1,
+            }),
+          ),
+        );
+        yield* Effect.promise(() => insert.reached);
+        yield* profiles.deleteProfile(accountId, second.id);
+        insert.release();
+
+        expect(yield* Fiber.join(deciding)).toMatchObject({
+          _tag: "OidcError",
+          code: "invalid_request",
+          description: "Unknown profile",
+        });
+        expect(h.named("oauth_authorization_codes")).toEqual([]);
+        expect(h.named("oauth_consents")).toEqual([]);
+      }).pipe(Effect.provide(h.layer));
+    });
+  }
+
+  it.live("a decision that fails for any other reason is not called an unknown profile", () => {
+    const h = harness(false);
+    return Effect.gen(function* () {
+      const { accountId, second } = yield* unlinkedAccount("dpg3");
+      const parked = yield* authorize(accountId);
+      if (parked.kind !== "interaction") throw new Error(parked.kind);
+      h.sqlite.run(
+        `CREATE TRIGGER refuse_code BEFORE INSERT ON oauth_authorization_codes
+         BEGIN SELECT RAISE(ABORT, 'refused by test'); END;`,
+      );
+
+      const error = yield* Effect.flip(
+        oidc.completeAuthorization({
+          requestId: parked.requestId,
+          bindingSecret: parked.bindingSecret,
+          accountId,
+          profileId: second.id,
+          approved: true,
+          authTime: 1,
+        }),
+      );
+
+      expect(error).toMatchObject({ _tag: "DatabaseError" });
     }).pipe(Effect.provide(h.layer));
   });
 });
