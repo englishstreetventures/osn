@@ -1360,7 +1360,9 @@ holds the class to the switch's life.
 never animated, never removed — the shell is keyboard-driven. It deliberately
 sets no `border-radius`: the outline already follows whatever radius the element
 has, and setting one would square off pill-shaped controls for as long as they
-hold focus. A region that takes focus from a script and spans the window —
+hold focus. A field's ring is a box shadow of the same size and colour, which a
+contrast theme drops; there the field draws a 2px outline in a system colour. A
+region that takes focus from a script and spans the window —
 the invite builder's narrow preview, once it has taken over — draws the same
 ring inside its edge (`focus-visible:-outline-offset-2`), as the holders list
 does, since the window would clip it outside. A badge inside `@shared/ui`'s

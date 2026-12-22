@@ -13,7 +13,7 @@ import { Select } from "../../src/ui/select";
 import { Textarea } from "../../src/ui/textarea";
 
 const BASE =
-  "base:border-ui-hairline-strong base:bg-ui-ground base:text-ui-ink base:ring-offset-ui-ground base:placeholder:text-ui-ink-secondary base:w-full base:rounded-ui-field base:border base:focus-visible:ring-ui-focus base:focus-visible:outline-none base:focus-visible:ring-2 base:focus-visible:ring-offset-2 base:aria-[invalid=true]:border-ui-danger base:disabled:cursor-not-allowed base:disabled:opacity-50";
+  "base:border-ui-hairline-strong base:bg-ui-ground base:text-ui-ink base:ring-offset-ui-ground base:placeholder:text-ui-ink-secondary base:w-full base:rounded-ui-field base:border base:focus-visible:ring-ui-focus base:focus-visible:outline-hidden base:focus-visible:ring-2 base:focus-visible:ring-offset-2 base:aria-[invalid=true]:border-ui-danger base:disabled:cursor-not-allowed base:disabled:opacity-50";
 
 const BEFORE: [ControlSize | null, ControlFace | null, string | null, string][] = [
   [null, null, null, BASE + " base:px-3 base:py-2 base:text-ui-base "],
