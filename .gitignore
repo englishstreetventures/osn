@@ -268,7 +268,6 @@ DerivedData/
 # produces that the repository keeps is committed separately: the card under
 # `.claude/metrics/`, which is tracked.
 NEW-FEAT.md
-.goodnight/
 RETRO.md
 PLAN-REVIEW*.md
 PR-BODY.md

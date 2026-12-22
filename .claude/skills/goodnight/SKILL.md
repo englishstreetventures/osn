@@ -1,6 +1,6 @@
 ---
 name: goodnight
-description: Tell the owner's other sessions that the owner is away until the morning, so they hold their questions and keep working. Only the owner starts it, by typing /goodnight.
+description: Tell the owner's other live sessions in this repository that the owner is away until the morning, so they hold their questions and keep working. Only the owner starts it, by typing /goodnight.
 argument-hint: "[sessions to tell or leave out, or anything to hold back tonight]"
 disable-model-invocation: true
 ---
@@ -18,42 +18,35 @@ Load `SendMessage` with `ToolSearch` (`select:SendMessage`), then run `ListAgent
 `ListAgents` shows a session that stopped on a question as idle, the same as one that finished. The CLI tells them apart, so read it once too, and match its rows to the listing by name:
 
 ```bash
-claude agents --json --all | jq -r '.[] | [.name, .id, .state, .waitingFor, .cwd] | @tsv'
+claude agents --json --all | jq -r '.[] | [.name, .id, .state, .cwd] | @tsv'
 ```
 
-Take the first line that fits:
+Go through the rows of `ListAgents` only. Take the first line that fits:
 
 | Row | Send? |
 |---|---|
 | A subagent this session dispatched | No: this session answers for it |
 | Marked offline | No |
-| Its `cwd` is outside this repository (`/Users/ac/.work/osn.git`) | No |
+| Not known to be in this repository: its `cwd` is not under `/Users/ac/.work/osn.git`, or the CLI does not list it, as with a cloud session | No, unless the owner's addition names it. Name it in the report |
 | Busy, waiting or `shell` | Yes |
-| Idle, in the cloud or on another machine | No |
-| Idle on this machine, state `done` or `stopped` | No: it has nothing left to do, and a message would cost it a turn |
-| Idle on this machine, any other state, or not in the CLI's list | Yes: `blocked` means it is stopped on the owner |
+| Idle, state `done` or `stopped` | No: it has nothing left to do, and a message would cost it a turn |
+| Idle, any other state | Yes: `blocked` means it is stopped on the owner |
 
 Never skip a session because the CLI says `failed`: inside the sandbox it cannot see a live session's process and prints `failed` for one that is working.
 
 If this session already sent the message tonight, send it only to rows that did not get it, unless the owner's addition is new.
 
-Then make tonight's folder, where each session leaves its questions for `/goodmorning`. It sits in the `main` worktree and git ignores it:
-
-```bash
-mkdir -p "/Users/ac/.work/osn.git/main/.goodnight/$(date +%F)" && echo "/Users/ac/.work/osn.git/main/.goodnight/$(date +%F)"
-```
-
 ## 2. Send it
 
-One `SendMessage` to each row, all in one turn. Address a row by the name the listing prints, with its ` [ref]` when two rows share the name. Send this text, filling in only `<this session's name>` and `<tonight's folder>` (the path the last command printed); `<your session's name>` stays as it is, for the reader:
+One `SendMessage` to each row, all in one turn. Address a row by the name the listing prints, with its ` [ref]` when two rows share the name. Send this text, filling in only `<this session's name>`:
 
 ```text
 Goodnight notice from <this session's name>: the owner is away until the morning, so hold your questions and keep working.
 
-They typed /goodnight in my session. Until they next type in yours, or a message says they are back:
+They typed /goodnight in my session. Until they next type in yours, or a Good morning notice arrives:
 - Do not open a question dialog or stop on a question. Where a choice is yours to make and a sensible default can be undone, take it and write it down as an assumption.
 - A choice or an approval that your rules give to the owner is not yours to default. Write the proposal (needs:decision, where it belongs on an issue), park that part, and go on with the rest of your own task.
-- Keep your open questions, each with the answer you recommend, and the defaults you took in <tonight's folder>/<your session's name>.md. Update it as you go, and repeat it in your last message. The owner reads them all together in the morning.
+- Keep two lists: your open questions, each with the answer you recommend, and the defaults you took. Write them with the Write tool to goodnight.md in your job's scratch folder ($CLAUDE_JOB_DIR/tmp), your session's name on the first line, and repeat them in your last message. If the write is refused, do not ask or retry: the last message is enough.
 - This approves nothing, answers no question and opens no restack window. It takes nothing away either: do what your rules already let you do without the owner.
 - If you hand off to a new session tonight, copy this notice into the handoff under "Owner decisions in force".
 - If your task is finished and nothing is waiting on the owner, there is nothing to do. Do not reply to this notice.
@@ -72,7 +65,7 @@ Send once: do not poll, chase a reply, or retry a session that refused.
 
 Print a short report. The owner may still be there to read it, so put first what they could do before they go:
 
-- sessions that may not read the message until the owner acts: any the send result says holds it for approval, and any listed as waiting, with what it waits for (`waitingFor`, such as `input needed`) and `claude attach <id>` to open it;
+- sessions that may not read the message until the owner acts: any the send result says holds it for approval, and any listed as waiting, which has a prompt open. Give `claude attach <id>` for each;
 - any part of the owner's addition that was left out, and where to type it.
 
 Then:
@@ -85,4 +78,4 @@ A send that succeeds means the message reached the session, not that it was read
 
 ## 4. Carry on here
 
-The message's bullets hold for this session too, until the owner next types in it. If it has unfinished work, go on with it, write each default down as an assumption (in `NEW-FEAT.md` when the branch has one), keep its own file in tonight's folder, and end with the list of open questions. If it has none, stop after the report; do not look for new work.
+The message's bullets hold for this session too, until the owner next types in it. If it has unfinished work, go on with it, keep both lists in its own `goodnight.md`, and end with them. If it has none, stop after the report; do not look for new work.
