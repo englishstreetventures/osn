@@ -195,7 +195,7 @@ for (const theme of THEMES) {
         budget: { items: [], payments: [], budgetTotalMinor: null, currency: "AUD" },
       };
       routeByPath();
-      render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={() => {}} />);
+      render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={() => {}} />);
       const today = await vi.waitFor(() => screen.getByText("Today!"));
       const number = (pattern: RegExp) =>
         vi.waitFor(() => {

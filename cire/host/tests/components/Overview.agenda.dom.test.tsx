@@ -101,7 +101,7 @@ describe("Overview what's-next band", () => {
     seedOneOfEachKind();
 
     const onNavigate = vi.fn();
-    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={onNavigate} />);
+    render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={onNavigate} />);
 
     const payment = await screen.findByText("Venue balance");
     expect(screen.getByText("Confirm florist")).toBeInTheDocument();
@@ -114,7 +114,7 @@ describe("Overview what's-next band", () => {
   it("sends each agenda kind to its module and marks it with that module's icon", async () => {
     seedOneOfEachKind();
     const onNavigate = vi.fn();
-    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={onNavigate} />);
+    render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={onNavigate} />);
 
     const rows = [
       ["Venue balance", "budget", "lucide-piggy-bank"],
@@ -132,7 +132,7 @@ describe("Overview what's-next band", () => {
 
   it("shows the empty-state line when there is nothing scheduled", async () => {
     setCachedEvents("wed_1", [{ id: "e1", name: "Ceremony" } as never]);
-    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={() => {}} />);
+    render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={() => {}} />);
     expect(await screen.findByText(/nothing scheduled yet/i)).toBeInTheDocument();
   });
 });
@@ -151,7 +151,7 @@ describe("the Overview's countdown at midnight", () => {
       { id: "e1", name: "Mehndi", startAt: new Date(2026, 9, 14, 15).toISOString() } as never,
       { id: "e2", name: "Ceremony", startAt: new Date(2026, 9, 19, 15).toISOString() } as never,
     ]);
-    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+    render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={vi.fn()} />);
     const countdown = (await screen.findByText("Today!")).parentElement!;
     expect(countdown.textContent).toBe("CountdownToday!Mehndi");
     vi.advanceTimersByTime(66_000);

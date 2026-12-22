@@ -52,7 +52,11 @@ const GUEST = {
 const block = () => screen.getByText("Countdown").parentElement!;
 const rect = (el: Element) => el.getBoundingClientRect();
 
-async function openOverview(events: unknown[], weddingMonth: string | null | "unread" = "2099-06") {
+async function openOverview(
+  events: unknown[],
+  weddingMonth: string | null | "unread" = "2099-06",
+  canManage = true,
+) {
   routeFetch(authFetch, {
     settings: { wedding: { weddingMonth, currency: "AUD", budgetTotalMinor: null } },
     events,
@@ -84,7 +88,7 @@ async function openOverview(events: unknown[], weddingMonth: string | null | "un
         )
       : routed(input);
   });
-  renderOrganiserPage({ module: "overview", sub: "" });
+  renderOrganiserPage({ module: "overview", sub: "", canManage });
   await screen.findByText(/attending across/);
   await vi.waitFor(() => expect(document.querySelector("[data-skeleton-outline]")).toBeNull());
 }
@@ -108,16 +112,17 @@ describe("the Overview's countdown", () => {
     delete document.documentElement.dataset.theme;
   });
 
-  for (const [name, events, month, words] of [
+  for (const [name, events, month, words, canManage] of [
     ["event", [eventIn(12, "Ceremony"), eventIn(40, "Church wedding")], "2099-06", /12days to go/],
     ["long-name", [eventIn(12, LONG_NAME)], "2099-06", /12days to go/],
     ["unbroken-name", [eventIn(12, UNBROKEN_NAME)], "2099-06", /12days to go/],
     ["month", [eventIn(-12, "Engagement party")], "2099-06", /June 2099$/],
     ["no-month", [], null, /No month yetSet your wedding month/],
+    ["no-month-co-host", [], null, /No month yet$/, false],
     ["month-unread", [], "unread", /Couldn't load your wedding month\. Refresh to try again\.$/],
   ] as const) {
     it(`keeps its words whole and inside its column, on a phone and a computer: ${name}`, async () => {
-      await openOverview([...events], month);
+      await openOverview([...events], month, canManage);
       expect(block().textContent).toMatch(words);
       for (const width of [390, 1280]) {
         await page.viewport(width, 844);

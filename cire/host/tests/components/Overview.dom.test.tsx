@@ -137,7 +137,7 @@ describe("Overview", () => {
       events: [],
       guests: [],
     });
-    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+    render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={vi.fn()} />);
     await waitFor(() => expect(screen.getByTestId("getting-started")).toBeTruthy());
     expect(screen.queryByText(/attending across/i)).toBeNull();
   });
@@ -154,7 +154,7 @@ describe("Overview", () => {
       events: [inDays(30)],
       guests: GUESTS,
     });
-    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+    render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={vi.fn()} />);
 
     await waitFor(() => expect(document.querySelector("[data-skeleton-outline]")).toBeNull());
     await waitFor(() => expect(screen.getByText(/days to go/i)).toBeTruthy());
@@ -188,13 +188,15 @@ describe("Overview", () => {
           )
         : routed(url),
     );
-    const first = render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+    const first = render(() => (
+      <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={vi.fn()} />
+    ));
     await waitFor(() => expect(document.querySelector("[data-skeleton-outline]")).toBeNull());
     expect(screen.getByText(/attending across 2 events/i)).toBeTruthy();
     first.unmount();
     const reads = authFetchMock.mock.calls.length;
 
-    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+    render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={vi.fn()} />);
     expect(document.querySelector("[data-skeleton-outline]")).toBeNull();
     expect(screen.getByText(/attending across 2 events/i)).toBeTruthy();
     expect(authFetchMock.mock.calls.length).toBe(reads);
@@ -207,7 +209,9 @@ describe("Overview", () => {
       events: [],
       guests: [],
     });
-    const first = render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+    const first = render(() => (
+      <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={vi.fn()} />
+    ));
     await waitFor(() => expect(screen.getByTestId("getting-started")).toBeTruthy());
     first.unmount();
     invalidateEvents("wed_1");
@@ -224,7 +228,7 @@ describe("Overview", () => {
       return routed(url);
     });
 
-    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+    render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={vi.fn()} />);
     expect(screen.queryByTestId("getting-started")).toBeNull();
     expect(document.querySelector("[data-skeleton-outline]")).not.toBeNull();
 
@@ -241,13 +245,15 @@ describe("Overview", () => {
       events: EVENTS,
       guests: GUESTS,
     });
-    const first = render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+    const first = render(() => (
+      <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={vi.fn()} />
+    ));
     await waitFor(() => expect(document.querySelector("[data-skeleton-outline]")).toBeNull());
     expect(screen.getByText(/attending across 2 events/i)).toBeTruthy();
     first.unmount();
     invalidateGuests("wed_1");
 
-    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+    render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={vi.fn()} />);
     expect(document.querySelector("[data-skeleton-outline]")).toBeNull();
     expect(screen.getByText(/attending across 2 events/i)).toBeTruthy();
   });
@@ -289,7 +295,7 @@ describe("Overview", () => {
       if (url.endsWith("/settings")) settingsRequested = true;
       return routed(url);
     });
-    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+    render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={vi.fn()} />);
     expect(await screen.findByText("RSVP changes since your last visit")).toBeTruthy();
     expect(feedStartedBeforePageLoaded).toBe(true);
     expect(screen.getByText(/No month yet/i)).toBeTruthy();
@@ -302,7 +308,7 @@ describe("Overview", () => {
       events: EVENTS,
       guests: GUESTS,
     });
-    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+    render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={vi.fn()} />);
     await waitFor(() => expect(screen.getByText(/No month yet/i)).toBeTruthy());
     expect(screen.queryByText("RSVP changes since your last visit")).toBeNull();
   });
@@ -323,14 +329,14 @@ describe("Overview", () => {
 
   it("sends a signed-out organiser to sign in from a page read, and caches nothing", async () => {
     routeWithRefusals({ "/settings": 401 });
-    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+    render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={vi.fn()} />);
     await waitFor(() => expect(redirectSpy).toHaveBeenCalled());
     expect(settingsAccessor("wed_1")()).toBeNull();
   });
 
   it("caches nothing from a page read the API refused", async () => {
     routeWithRefusals({ "/settings": 403, "/rsvps": 500 });
-    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+    render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={vi.fn()} />);
     await waitFor(() =>
       expect(authFetchMock.mock.calls.map(([url]) => String(url).split("/").pop())).toEqual(
         expect.arrayContaining(["settings", "rsvps"]),
@@ -366,7 +372,7 @@ describe("Overview", () => {
       }
       return routed(url);
     });
-    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+    render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={vi.fn()} />);
     const box = await screen.findByRole("checkbox", { name: "Email me a daily summary" });
     expect(box).toBeChecked();
     fireEvent.click(box);
@@ -381,7 +387,7 @@ describe("Overview", () => {
       events: EVENTS,
       guests: GUESTS,
     });
-    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+    render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={vi.fn()} />);
     await waitFor(() => expect(screen.getByText(/No month yet/i)).toBeTruthy());
     expect(screen.getByText(/Set your wedding month/i)).toBeTruthy();
   });
@@ -394,7 +400,7 @@ describe("Overview", () => {
       guests: GUESTS,
       tasks: [],
     });
-    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+    render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={vi.fn()} />);
     await waitFor(() => expect(screen.getByText("Checklist")).toBeTruthy());
     expect(screen.getByText("Budget")).toBeTruthy();
     expect(screen.queryByText(/Coming soon/i)).toBeNull();
@@ -414,7 +420,7 @@ describe("Overview", () => {
         { id: "v3", weddingId: "wed_1", name: "DJ", category: "music", status: "researching" },
       ],
     });
-    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+    render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={vi.fn()} />);
     const vendorsCard = (await screen.findByText("Vendors")).closest("button")!;
     await waitFor(() =>
       expect(vendorsCard.textContent!.replace(/\s+/g, " ").trim()).toMatch(/3 vendors tracked/i),
@@ -433,7 +439,7 @@ describe("Overview", () => {
         { id: "v1", weddingId: "wed_1", name: "Florist", category: "florals", status: "booked" },
       ],
     });
-    render(() => <Overview weddingId="wed_1" tier="gold" onNavigate={vi.fn()} />);
+    render(() => <Overview weddingId="wed_1" tier="gold" canManage onNavigate={vi.fn()} />);
     await screen.findByText(/Guests/i);
     expect(screen.queryByText("Vendors")).toBeNull();
     expect(authFetchMock.mock.calls.some(([url]) => String(url).endsWith("/vendors"))).toBe(false);
@@ -454,7 +460,7 @@ describe("Overview", () => {
       }
       return Promise.resolve(json({}, 404));
     });
-    render(() => <Overview weddingId="wed_1" tier="ivory" onNavigate={vi.fn()} />);
+    render(() => <Overview weddingId="wed_1" tier="ivory" canManage onNavigate={vi.fn()} />);
 
     await waitFor(() => expect(document.querySelector("[data-skeleton-outline]")).toBeNull());
     expect(screen.getByText(/attending across 2 events/i)).toBeTruthy();
@@ -484,7 +490,7 @@ describe("Overview", () => {
       guests: GUESTS,
       tasks: [],
     });
-    render(() => <Overview weddingId="wed_1" tier="gold" onNavigate={vi.fn()} />);
+    render(() => <Overview weddingId="wed_1" tier="gold" canManage onNavigate={vi.fn()} />);
 
     await waitFor(() => expect(screen.getByText(/No tasks yet/i)).toBeTruthy());
     expect(screen.getByText("Budget")).toBeTruthy();
@@ -530,7 +536,7 @@ describe("Overview", () => {
       return json({}, 404);
     });
     setCachedGuests("wed_1", [{ familyId: "fam_a", firstName: "Al" } as never]);
-    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={() => {}} />);
+    render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={() => {}} />);
 
     await waitFor(() => expect(document.querySelector("[data-skeleton-outline]")).toBeNull());
     const ceremony = await within(
@@ -543,7 +549,7 @@ describe("Overview", () => {
 
   it("counts one event in the singular", async () => {
     routeFetch({ rsvps: [RSVPS[0]], events: EVENTS, guests: GUESTS });
-    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+    render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={vi.fn()} />);
     expect(await screen.findByText("attending across 1 event")).toBeTruthy();
   });
 
@@ -551,7 +557,7 @@ describe("Overview", () => {
     const JUNE = { weddingMonth: "2099-06", weddingDate: "2099-06-01", currency: "AUD" };
     const open = async (events: unknown, settings: unknown = JUNE) => {
       routeFetch({ settings, rsvps: RSVPS, events, guests: GUESTS });
-      render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+      render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={vi.fn()} />);
       await waitFor(() => expect(document.querySelector("[data-skeleton-outline]")).toBeNull());
       return countdown().textContent;
     };
@@ -595,7 +601,7 @@ describe("Overview", () => {
       authFetchMock.mockImplementation((url: string) =>
         url.endsWith("/events") ? Promise.resolve(json({}, 500)) : routed(url),
       );
-      render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+      render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={vi.fn()} />);
       await waitFor(() => expect(document.querySelector("[data-skeleton-outline]")).toBeNull());
       expect(countdown().textContent).toBe("CountdownJune 2099");
       expect(redirectSpy).not.toHaveBeenCalled();
@@ -607,7 +613,7 @@ describe("Overview", () => {
       authFetchMock.mockImplementation((url: string) =>
         url.endsWith("/settings") ? Promise.resolve(json({}, 500)) : routed(url),
       );
-      render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+      render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={vi.fn()} />);
       await waitFor(() => expect(document.querySelector("[data-skeleton-outline]")).toBeNull());
       expect(countdown().textContent).toBe(
         "CountdownCouldn't load your wedding month. Refresh to try again.",
@@ -615,7 +621,7 @@ describe("Overview", () => {
       expect(within(countdown()).queryByRole("button")).toBeNull();
     });
 
-    it("says there is no month yet with neither, and sends the couple to set it", async () => {
+    it("says there is no month yet with neither, and sends an owner to set it", async () => {
       const onNavigate = vi.fn();
       routeFetch({
         settings: { weddingMonth: null, weddingDate: null },
@@ -623,15 +629,30 @@ describe("Overview", () => {
         events: [inDays(-3)],
         guests: GUESTS,
       });
-      render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={onNavigate} />);
+      render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={onNavigate} />);
       expect(await screen.findByText("No month yet")).toBeTruthy();
       fireEvent.click(screen.getByRole("button", { name: /Set your wedding month/ }));
       expect(onNavigate).toHaveBeenCalledWith("settings", "wedding");
     });
 
+    it("says there is no month yet, and offers no button, to anyone who cannot set it", async () => {
+      routeFetch({
+        settings: { weddingMonth: null, weddingDate: null },
+        rsvps: RSVPS,
+        events: [inDays(-3)],
+        guests: GUESTS,
+      });
+      render(() => (
+        <Overview weddingId="wed_1" tier="crimson" canManage={false} onNavigate={vi.fn()} />
+      ));
+      expect(await screen.findByText("No month yet")).toBeTruthy();
+      expect(countdown().textContent).toBe("CountdownNo month yet");
+      expect(within(countdown()).queryByRole("button")).toBeNull();
+    });
+
     it("keeps Getting started alone for a wedding with a month and nothing else", async () => {
       routeFetch({ settings: JUNE, rsvps: [], events: [], guests: [] });
-      render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+      render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={vi.fn()} />);
       expect(await screen.findByTestId("getting-started")).toBeTruthy();
       expect(screen.queryByText("Countdown")).toBeNull();
       expect(screen.queryByText("June 2099")).toBeNull();
@@ -646,7 +667,7 @@ describe("Overview", () => {
       attending: i,
     }));
     routeFetch({ rsvps: six, events: EVENTS, guests: GUESTS });
-    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+    render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={vi.fn()} />);
     await waitFor(() => expect(document.querySelector("[data-skeleton-outline]")).toBeNull());
     const list = await screen.findByRole("list", { name: "Attending by event" });
     const rows = within(list).getAllByRole("listitem");
@@ -667,7 +688,7 @@ describe("Overview", () => {
       name: `E${i}`,
     }));
     routeFetch({ rsvps: five, events: EVENTS, guests: GUESTS });
-    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+    render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={vi.fn()} />);
     await waitFor(() => expect(document.querySelector("[data-skeleton-outline]")).toBeNull());
     const card = (await screen.findByText("Attending by event")).parentElement!;
     expect(within(card).getAllByRole("listitem")).toHaveLength(5);
@@ -676,7 +697,7 @@ describe("Overview", () => {
 
   it("draws no attending-by-event card when no event has a tally", async () => {
     routeFetch({ rsvps: [], events: EVENTS, guests: GUESTS });
-    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+    render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={vi.fn()} />);
     await waitFor(() => expect(document.querySelector("[data-skeleton-outline]")).toBeNull());
     await screen.findByText("Guests & events");
     expect(screen.queryByText("Attending by event")).toBeNull();
