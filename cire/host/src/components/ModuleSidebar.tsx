@@ -68,6 +68,8 @@ const rowLayout = "font-body flex w-full items-center tracking-ui-normal";
 
 const rowBase = `${rowLayout} rounded-sm text-left transition-ui-colors duration-(--dur-fast) ease-(--ease-out)`;
 
+const tipName = "font-body text-text text-ui-xs leading-ui-snug wrap-anywhere";
+
 const tipDetail = "font-body text-text-muted text-ui-xs leading-ui-snug";
 
 const rowIdle = "text-text-muted hover:text-text hover:bg-surface/50";
@@ -407,12 +409,7 @@ function RailWeddingCard(props: {
                     <p
                       class={`font-body text-text text-ui-sm leading-ui-snug truncate ${link() ? "-m-1 p-1" : ""}`}
                     >
-                      <Show
-                        when={link()}
-                        fallback={
-                          <span class={month() ? "text-ui-md" : undefined}>{headline()}</span>
-                        }
-                      >
+                      <Show when={link()} fallback={<span class="text-ui-md">{headline()}</span>}>
                         {(to) => (
                           <a
                             href={to().href}
@@ -434,7 +431,7 @@ function RailWeddingCard(props: {
                       clickThrough
                       detail={
                         <>
-                          <span class="font-body text-text text-ui-xs leading-ui-snug wrap-anywhere">
+                          <span dir="auto" class={tipName}>
                             {next().name}
                           </span>
                           <span class={tipDetail}>{next().day}</span>
@@ -458,7 +455,10 @@ function RailWeddingCard(props: {
                             </span>{" "}
                             <span class="text-text-muted">{next().unit}</span>
                           </p>
-                          <p class="font-body text-text-muted text-ui-xs leading-ui-snug truncate">
+                          <p
+                            dir="auto"
+                            class="font-body text-text-muted text-ui-xs leading-ui-snug truncate text-left"
+                          >
                             {next().name}
                           </p>
                           <span class="sr-only">{next().day}</span>
@@ -489,7 +489,9 @@ function RailWeddingCard(props: {
                 <Show when={coming()}>
                   {(next) => (
                     <>
-                      <span class={`${tipDetail} wrap-anywhere`}>{next().name}</span>
+                      <span dir="auto" class={tipName}>
+                        {next().name}
+                      </span>
                       <span class={tipDetail}>{next().day}</span>
                     </>
                   )}

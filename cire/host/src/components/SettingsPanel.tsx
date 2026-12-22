@@ -26,7 +26,7 @@ import { legacyDate, monthOf } from "../lib/wedding-month";
 import DatePicker from "./DatePicker";
 import DeleteWeddingDialog from "./DeleteWeddingDialog";
 import LockedModuleDownloads from "./LockedModuleDownloads";
-import MonthField from "./MonthField";
+import MonthField, { hintClass } from "./MonthField";
 import SectionIntro from "./SectionIntro";
 import UnlockCodeDialog from "./UnlockCodeDialog";
 
@@ -35,7 +35,6 @@ const PANEL_CLASS = `${cardClass({ padding: "lg" })} gap-6`;
 type WeddingProfile = WeddingSettings;
 
 const labelClass = "font-body text-text-muted text-ui-xs tracking-ui-wider uppercase";
-const hintClass = "font-body text-text-muted text-ui-sm leading-ui-snug";
 
 interface RsvpDeadlinePatch {
   rsvpDeadline: string | null;

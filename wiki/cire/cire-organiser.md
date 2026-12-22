@@ -27,8 +27,8 @@ landing view: "how's the wedding tracking?" at a glance. For a brand-new wedding
 - **Countdown** — days to the first event of any kind that has not passed, an
   engagement party included, with the event's name; on the last two days
   "Tomorrow!" and "Today!" stand in place of the figure. With no such event, the
-  wedding's month and no number. With neither, "No month yet" and, for
-  an owner, a button to Settings. `weddingCountdown` (`src/lib/wedding-month.ts`) is the one rule, and
+  wedding's month and no number, under the head "Wedding month". With neither,
+  "No month yet" and, for an owner, a button to Settings. `weddingCountdown` (`src/lib/wedding-month.ts`) is the one rule, and
   the rail's wedding card counts by it too
   ([[cire-host-portal-layout#Layout switches worth knowing]]).
 - **RSVPs** — rolled-up totals + a responded/invited progress bar + a per-event

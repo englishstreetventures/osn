@@ -617,7 +617,7 @@ each task is due a set time before the wedding. An item whose date has passed
 starts unticked and says so, so a late start does not fill the Overview with
 overdue tasks; the removed items start unticked under "You removed these
 earlier". With nothing to count from (`countsFrom` null) an owner is asked to
-add the wedding month in Settings, or a first event, and an editor is told the
+set the wedding month in Settings, or add a first event, and an editor is told the
 tasks get due dates when either is added.
 Each opening starts from the preview's own ticks, never from an earlier
 opening's picks, and with nothing ticked while a preview is still being read.

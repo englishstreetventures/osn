@@ -117,7 +117,8 @@ const RSVPS = [
   },
 ];
 
-const countdown = () => screen.getByText("Countdown").parentElement!;
+const HEAD = /^(Countdown|Wedding month)$/;
+const countdown = () => screen.getByText(HEAD).parentElement!;
 
 describe("Overview", () => {
   afterEach(() => {
@@ -586,12 +587,14 @@ describe("Overview", () => {
     });
 
     it("shows the month and no number once every event has passed", async () => {
-      expect(await open([inDays(-3), inDays(-40, "Engagement party")])).toBe("CountdownJune 2099");
+      expect(await open([inDays(-3), inDays(-40, "Engagement party")])).toBe(
+        "Wedding monthJune 2099",
+      );
     });
 
     it("shows the month of the date an older API answers alone", async () => {
       expect(await open([inDays(-3)], { weddingDate: "2099-06-20", currency: "AUD" })).toBe(
-        "CountdownJune 2099",
+        "Wedding monthJune 2099",
       );
     });
 
@@ -603,7 +606,7 @@ describe("Overview", () => {
       );
       render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={vi.fn()} />);
       await waitFor(() => expect(document.querySelector("[data-skeleton-outline]")).toBeNull());
-      expect(countdown().textContent).toBe("CountdownJune 2099");
+      expect(countdown().textContent).toBe("Wedding monthJune 2099");
       expect(redirectSpy).not.toHaveBeenCalled();
     });
 
@@ -616,7 +619,7 @@ describe("Overview", () => {
       render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={vi.fn()} />);
       await waitFor(() => expect(document.querySelector("[data-skeleton-outline]")).toBeNull());
       expect(countdown().textContent).toBe(
-        "CountdownCouldn't load your wedding month. Refresh to try again.",
+        "Wedding monthError: Couldn't load your wedding month. Refresh to try again.",
       );
       expect(within(countdown()).queryByRole("button")).toBeNull();
     });
@@ -646,7 +649,7 @@ describe("Overview", () => {
         <Overview weddingId="wed_1" tier="crimson" canManage={false} onNavigate={vi.fn()} />
       ));
       expect(await screen.findByText("No month yet")).toBeTruthy();
-      expect(countdown().textContent).toBe("CountdownNo month yet");
+      expect(countdown().textContent).toBe("Wedding monthNo month yet");
       expect(within(countdown()).queryByRole("button")).toBeNull();
     });
 
@@ -654,7 +657,7 @@ describe("Overview", () => {
       routeFetch({ settings: JUNE, rsvps: [], events: [], guests: [] });
       render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={vi.fn()} />);
       expect(await screen.findByTestId("getting-started")).toBeTruthy();
-      expect(screen.queryByText("Countdown")).toBeNull();
+      expect(screen.queryByText(HEAD)).toBeNull();
       expect(screen.queryByText("June 2099")).toBeNull();
     });
   });

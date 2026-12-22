@@ -94,7 +94,7 @@ for (const [name, countsFrom, month, dates, says] of [
     "2099-06-19",
     null,
     4,
-    /before your first event\. Choose your wedding/,
+    /before your first event\. Set your wedding month in Settings/,
   ],
   [
     "nothing-to-count-from",
@@ -108,7 +108,7 @@ for (const [name, countsFrom, month, dates, says] of [
     const dialog = await openStarter(countsFrom, month);
     expect(within(dialog).getByText(/^Each task is due/).textContent).toMatch(says);
     expect(within(dialog).queryAllByText(/^due 20/)).toHaveLength(dates);
-    expect(within(dialog).queryAllByText(/^Add your wedding month in Settings/)).toHaveLength(
+    expect(within(dialog).queryAllByText(/^Set your wedding month in Settings/)).toHaveLength(
       countsFrom === null ? 1 : 0,
     );
     for (const width of [390, 1280]) {

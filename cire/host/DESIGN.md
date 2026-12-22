@@ -217,22 +217,36 @@ passed, an engagement party included. `weddingCountdown`
 (§5, The rail's wedding card):
 
 - **An event ahead:** the figure, or "Tomorrow!" or "Today!", with the event's
-  name under it in `text-ui-sm`, `--text-muted`. The name wraps and is never cut.
+  name under it in `text-ui-sm`, `leading-ui-snug`, `--text-muted`. The name
+  wraps and is never cut.
 - **No event ahead:** the wedding's month, "June 2027", at `text-ui-xl`, light,
   and no number.
 - **Neither:** "No month yet" in the same type. An owner has the button "Set your
   wedding month" under it, which opens Settings › Profile; the month is the
-  owner's alone to save, so anyone else has the words and no button. It shows
-  only when the settings were read, so a failed read never says the couple has
-  no month.
+  owner's alone to save, so anyone else has the words and no button. "No month
+  yet" shows only when the settings were read, so a failed read never says the
+  couple has no month.
 - **Settings that could not be read, and no event ahead:** "Couldn't load your
-  wedding month. Refresh to try again." in `text-ui-sm`, `--text-muted`, with no
-  button.
+  wedding month. Refresh to try again." in a `danger` `Notice` at `sm`, as
+  Getting started's failed read is, with no button and no `alert`: the line is
+  there when the page first draws.
+
+The eyebrow over the block is "Countdown" when a count stands under it, and
+"Wedding month" over the rest.
+
+**An event's name reads from its own side.** A couple writes it, so it takes
+`dir="auto"` wherever the Overview or the rail's card draws it: a name in Arabic
+or Hebrew then loses its end to an ellipsis, not its first words, and keeps its
+closing mark at its end. On the page and in the card it stays at the left
+(`text-left`), under the count or in its column; in the card's tooltips it
+stands at its own side. A new line that shows a couple's own words does
+the same.
 
 `tests/components/Overview.countdown.browser.test.tsx` holds a long name and the
-words inside their column at 390px and 1280px.
+words inside their column at 390px and 1280px, and the first word of an Arabic
+name in What's next and Attending by event.
 
-This is a deliberate divergence from `cire/invites` and `cire/landing`, which are
+These two faces are a deliberate divergence from `cire/invites` and `cire/landing`, which are
 Cormorant + Lato throughout. Lato is gone from the portal.
 
 Two rules in `@layer base`:
@@ -1620,10 +1634,11 @@ weighed against:
   ellipsis. The bar is `Meter`, gold as the Overview's is, and the one gold in
   the rail besides the open row and a link. The count under it is the Guests
   row's own, in the same mono `text-ui-xs`, from the same sum, and changes with
-  the same cross-fade. "1 day to go" is singular. A month is the working face
-  at `text-ui-md`, `--text`.
+  the same cross-fade. "1 day to go" is singular. A month, and "No month
+  yet", are the working face at `text-ui-md`, `--text`.
 - **The full name and the day are in a tooltip**, "Saturday 19 June 2027" under
-  the name, 8px beside the card. Beside it, not above, so it is clear of the
+  the name, 8px beside the card. The name is `--text`, open or collapsed, and
+  the lines under it `--text-muted`. Beside it, not above, so it is clear of the
   toggle. A pointer opens it after 300ms, keyboard focus at once, and a tap
   too, since a cut name has no other way to be read on a touch screen. Pressing
   the count opens and closes it. The count, the name and the day are one image
@@ -3755,7 +3770,7 @@ and on keyboard focus (`ActionTip.tsx`). The tooltip is for the eye only, and
 there is one for the whole page: each control carries its words as `data-tip`,
 and the shell's `TipLayer` draws a single panel beside whichever one the
 pointer rests on (after 300ms, at once within 300ms of the last) or the
-keyboard reaches (at once). It stays open while the pointer moves onto the
+keyboard reaches (at once). A word longer than the panel breaks inside it. It stays open while the pointer moves onto the
 panel and rests there. A touch, a press, Escape, activating the control or
 its leaving the page closes it. A list of 300 households, four icons each,
 mounts no tooltip machinery until someone hovers.

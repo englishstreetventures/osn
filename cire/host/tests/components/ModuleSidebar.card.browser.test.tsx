@@ -32,6 +32,7 @@ import { __resetTasksCache } from "../../src/lib/tasks-store";
 import { __resetVendorsCache } from "../../src/lib/vendors-store";
 import { pictureViewport } from "../test-support/picture-each";
 import { eventPayload, guestList } from "../test-support/rsvp-guests";
+import { wordBox } from "../test-support/text-lines";
 import { resetViewCaches } from "../test-support/view-caches";
 
 const COLLAPSED = 42;
@@ -43,6 +44,8 @@ const shot = (name: string) => `__screenshots__/ModuleSidebar.card.browser.test.
 
 const LONG_NAME = "Ceremony and blessing at the old boathouse down by the river";
 const UNBROKEN_NAME = "Eheschließungszeremoniegartengesellschaftsnachmittagsvorbereitung";
+const ARABIC_NAME = "حفل الزفاف والعشاء في البيت القديم على ضفة النهر مع العائلة والأصدقاء!";
+const ARABIC_FIRST_WORD = "حفل";
 
 const dayOf = (days: number) => {
   const now = new Date();
@@ -429,6 +432,53 @@ describe("the rail's wedding card", () => {
 
     await userEvent.click(toggle());
     await expect.poll(() => box(rail()).width).toBe(COLLAPSED);
+  });
+
+  it("shows the first word of a cut Arabic name, and the whole of it in both tooltips", async () => {
+    await page.viewport(1280, 800);
+    mount({ name: ARABIC_NAME });
+    const el = await drawn();
+    await still();
+    const name = within(el).getByText(ARABIC_NAME);
+    expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
+    const first = wordBox(name, ARABIC_FIRST_WORD);
+    expect(first.left).toBeGreaterThan(box(name).left);
+    expect(first.right).toBeLessThanOrEqual(box(name).right + 1);
+    for (const state of ["open", "collapsed"] as const) {
+      if (state === "collapsed") await collapse();
+      await userEvent.hover(within(card()!).getByRole("img"));
+      const whole = within(await panelBeside(card()!)).getByText(ARABIC_NAME);
+      expect(getComputedStyle(whole).direction, `${state} direction`).toBe("rtl");
+      await pictureViewport(`${PICTURES}/rail-arabic-name-${state}-hovered-1280-light.png`);
+    }
+  });
+
+  it("names the event in one ink in both tooltips", async () => {
+    await page.viewport(1280, 800);
+    mount();
+    await drawn();
+    await still();
+    const ink = async () => {
+      await userEvent.hover(within(card()!).getByRole("img"));
+      return getComputedStyle(within(await panelBeside(card()!)).getByText("Ceremony")).color;
+    };
+    const open = await ink();
+    await collapse();
+    expect(await ink()).toBe(open);
+  });
+
+  it("sets the words for no month at the size of a month", async () => {
+    await page.viewport(1280, 800);
+    const sizeOf = async (wedding: Wedding, says: string) => {
+      mount(wedding);
+      const size = getComputedStyle(within(await drawn()).getByText(says)).fontSize;
+      cleanup();
+      resetViewCaches();
+      __resetEventsCache();
+      return size;
+    };
+    const month = await sizeOf({ days: null }, "June 2099");
+    expect(await sizeOf({ days: null, month: null, owner: false }, "No month yet")).toBe(month);
   });
 
   it("opens the counted block's tooltip from the keyboard, and says it once", async () => {

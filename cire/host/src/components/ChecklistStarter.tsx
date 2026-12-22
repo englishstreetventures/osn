@@ -131,7 +131,7 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
       return "Each task is due a set time before the first event in or after your wedding month. Until you add one, dates count from the 1st.";
     }
     return props.canManage
-      ? "Each task is due a set time before your first event. Choose your wedding month in Settings to count from the first event in or after it instead."
+      ? "Each task is due a set time before your first event. Set your wedding month in Settings to count from the first event in or after it instead."
       : "Each task is due a set time before your first event. Once an owner chooses the wedding month, dates count from the first event in or after it.";
   };
 
@@ -254,7 +254,7 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
                 <Show when={shown().countsFrom === null}>
                   <Notice tone="info">
                     {props.canManage
-                      ? "Add your wedding month in Settings, or your first event, and these tasks get due dates. Until then they are added without one."
+                      ? "Set your wedding month in Settings, or add your first event, and these tasks get due dates. Until then they are added without one."
                       : "When the wedding month or a first event is added, these tasks get due dates. Until then they are added without one."}
                   </Notice>
                 </Show>

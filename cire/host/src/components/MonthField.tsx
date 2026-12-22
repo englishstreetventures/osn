@@ -16,7 +16,8 @@ const MONTHS = Array.from({ length: 12 }, (_, i) => ({
   name: monthName.format(new Date(2000, i, 1)),
 }));
 
-const hintClass = "font-body text-text-muted text-ui-sm leading-ui-snug";
+/** A field's hint on Settings › Profile, one step above `Field`'s own. */
+export const hintClass = "font-body text-text-muted text-ui-sm leading-ui-snug";
 
 function nextYearWith(month: string): string {
   const now = new Date();

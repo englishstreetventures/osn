@@ -3,6 +3,7 @@ import Eyebrow from "@cire/ui/eyebrow";
 import SkeletonOutline from "@cire/ui/skeleton-outline";
 import { useAuth } from "@shared/rp-auth/solid";
 import { Meter } from "@shared/ui/ui/meter";
+import { Notice } from "@shared/ui/ui/notice";
 import { Stat } from "@shared/ui/ui/stat";
 import {
   createEffect,
@@ -324,7 +325,9 @@ export default function Overview(props: {
                     {fmtAgendaDate(item.date)}
                   </span>
                   <ModuleIcon icon={moduleDef(AGENDA_MODULE[item.kind]).icon} />
-                  <span class="text-text text-ui-base grow truncate">{item.label}</span>
+                  <span dir="auto" class="text-text text-ui-base grow truncate text-left">
+                    {item.label}
+                  </span>
                   <Show when={item.overdue}>
                     <span class="font-body text-error text-ui-xs tracking-ui-wider shrink-0 uppercase">
                       overdue
@@ -355,12 +358,12 @@ export default function Overview(props: {
     };
     return (
       <div class="flex flex-col gap-3">
-        <Eyebrow>Countdown</Eyebrow>
+        <Eyebrow>{event() ? "Countdown" : "Wedding month"}</Eyebrow>
         <Switch
           fallback={
-            <p class="font-body text-text-muted text-ui-sm leading-ui-normal">
+            <Notice tone="danger" size="sm">
               Couldn't load your wedding month. Refresh to try again.
-            </p>
+            </Notice>
           }
         >
           <Match when={event()}>
@@ -376,7 +379,12 @@ export default function Overview(props: {
                 >
                   <Stat size="lg" value={next().figure} label={next().unit} />
                 </Show>
-                <p class="font-body text-text-muted text-ui-sm wrap-anywhere">{next().name}</p>
+                <p
+                  dir="auto"
+                  class="font-body text-text-muted text-ui-sm leading-ui-snug text-left wrap-anywhere"
+                >
+                  {next().name}
+                </p>
               </>
             )}
           </Match>
@@ -474,7 +482,9 @@ export default function Overview(props: {
           <For each={summary()!.rsvpEvents.slice(0, 5)}>
             {(e) => (
               <li class="border-border/40 flex items-baseline justify-between gap-3 border-t py-1.5 first:border-t-0 first:pt-0">
-                <span class="min-w-0 truncate">{e.name}</span>
+                <span dir="auto" class="min-w-0 truncate text-left">
+                  {e.name}
+                </span>
                 <span class="text-text font-ui-mono shrink-0 whitespace-nowrap tabular-nums">
                   {e.attending}
                 </span>

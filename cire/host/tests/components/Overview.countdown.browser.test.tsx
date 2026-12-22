@@ -28,10 +28,13 @@ import { __resetTasksCache } from "../../src/lib/tasks-store";
 import { __resetVendorsCache } from "../../src/lib/vendors-store";
 import { renderOrganiserPage, routeFetch } from "../test-support/organiser-page";
 import { pictureEach } from "../test-support/picture-each";
+import { wordBox } from "../test-support/text-lines";
 import { resetViewCaches } from "../test-support/view-caches";
 
 const LONG_NAME = "Ceremony and blessing at the old boathouse down by the river";
 const UNBROKEN_NAME = "Eheschließungszeremoniegartengesellschaftsnachmittagsvorbereitung";
+const ARABIC_NAME = "حفل الزفاف والعشاء في البيت القديم على ضفة النهر مع العائلة والأصدقاء!";
+const ARABIC_FIRST_WORD = "حفل";
 
 const eventIn = (days: number, name: string) => {
   const now = new Date();
@@ -49,13 +52,14 @@ const GUEST = {
   nickname: null,
 };
 
-const block = () => screen.getByText("Countdown").parentElement!;
+const block = () => screen.getByText(/^(Countdown|Wedding month)$/).parentElement!;
 const rect = (el: Element) => el.getBoundingClientRect();
 
 async function openOverview(
   events: unknown[],
   weddingMonth: string | null | "unread" = "2099-06",
   canManage = true,
+  repliesTo = "Ceremony",
 ) {
   routeFetch(authFetch, {
     settings: { wedding: { weddingMonth, currency: "AUD", budgetTotalMinor: null } },
@@ -65,7 +69,7 @@ async function openOverview(
       events: [
         {
           id: "ev_1",
-          name: "Ceremony",
+          name: repliesTo,
           invited: 120,
           attending: 70,
           declined: 10,
@@ -113,13 +117,24 @@ describe("the Overview's countdown", () => {
   });
 
   for (const [name, events, month, words, canManage] of [
-    ["event", [eventIn(12, "Ceremony"), eventIn(40, "Church wedding")], "2099-06", /12days to go/],
+    [
+      "event",
+      [eventIn(12, "Ceremony"), eventIn(40, "Church wedding")],
+      "2099-06",
+      /^Countdown12days to go/,
+    ],
     ["long-name", [eventIn(12, LONG_NAME)], "2099-06", /12days to go/],
     ["unbroken-name", [eventIn(12, UNBROKEN_NAME)], "2099-06", /12days to go/],
-    ["month", [eventIn(-12, "Engagement party")], "2099-06", /June 2099$/],
-    ["no-month", [], null, /No month yetSet your wedding month/],
-    ["no-month-co-host", [], null, /No month yet$/, false],
-    ["month-unread", [], "unread", /Couldn't load your wedding month\. Refresh to try again\.$/],
+    ["month", [eventIn(-12, "Engagement party")], "2099-06", /^Wedding monthJune 2099$/],
+    ["no-month", [], null, /^Wedding monthNo month yetSet your wedding month/],
+    ["no-month-co-host", [], null, /^Wedding monthNo month yet$/, false],
+    ["arabic-name", [eventIn(12, ARABIC_NAME)], "2099-06", /12days to go/],
+    [
+      "month-unread",
+      [],
+      "unread",
+      /^Wedding monthError: Couldn't load your wedding month\. Refresh to try again\.$/,
+    ],
   ] as const) {
     it(`keeps its words whole and inside its column, on a phone and a computer: ${name}`, async () => {
       await openOverview([...events], month, canManage);
@@ -145,6 +160,34 @@ describe("the Overview's countdown", () => {
       });
     });
   }
+
+  it("sets a wrapped name on the tight step, as its siblings are", async () => {
+    await openOverview([eventIn(12, LONG_NAME)]);
+    const name = getComputedStyle(within(block()).getByText(LONG_NAME));
+    expect(parseFloat(name.lineHeight) / parseFloat(name.fontSize)).toBeCloseTo(1.4, 2);
+  });
+
+  it("reads an Arabic name from its own side, under the count and in the two lists", async () => {
+    await openOverview([eventIn(12, ARABIC_NAME)], "2099-06", true, ARABIC_NAME);
+    const agenda = document.querySelector<HTMLElement>(".overview-agenda")!;
+    const byEvent = screen.getByRole("list", { name: "Attending by event" });
+    for (const width of [390, 1280]) {
+      await page.viewport(width, 844);
+      const counted = within(block()).getByText(ARABIC_NAME);
+      expect(wordBox(counted, "!").left, `${width}px its last mark ends the last line`).toBeCloseTo(
+        rect(counted).left,
+        0,
+      );
+      for (const list of [agenda, byEvent]) {
+        const name = within(list).getByText(ARABIC_NAME);
+        const first = wordBox(name, ARABIC_FIRST_WORD);
+        expect(first.left, `${width}px the first word shows`).toBeGreaterThan(rect(name).left);
+        expect(first.right, `${width}px the first word shows`).toBeLessThanOrEqual(
+          rect(name).right + 1,
+        );
+      }
+    }
+  });
 
   it("keeps a long name in What's next inside its card, cut with an ellipsis", async () => {
     await openOverview([eventIn(12, UNBROKEN_NAME)]);

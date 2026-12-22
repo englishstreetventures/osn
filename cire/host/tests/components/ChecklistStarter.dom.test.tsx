@@ -169,7 +169,7 @@ describe("the starter's preview", () => {
     const dialog = await openPreview();
     expect(
       await dialog.findByText(
-        "Add your wedding month in Settings, or your first event, and these tasks get due dates. Until then they are added without one.",
+        "Set your wedding month in Settings, or add your first event, and these tasks get due dates. Until then they are added without one.",
       ),
     ).toBeInTheDocument();
     expect(dialog.getByRole("checkbox", { name: /agree on an overall budget/i })).toBeChecked();
@@ -220,7 +220,7 @@ describe("the starter's preview", () => {
       null,
       "2099-06-19",
       true,
-      "Each task is due a set time before your first event. Choose your wedding month in Settings to count from the first event in or after it instead.",
+      "Each task is due a set time before your first event. Set your wedding month in Settings to count from the first event in or after it instead.",
     ],
     [
       "an event and no month, to an editor",
