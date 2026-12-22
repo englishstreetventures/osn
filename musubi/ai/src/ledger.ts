@@ -180,6 +180,7 @@ export const hold = (db: Db, input: HoldInput): Effect.Effect<HoldAnswer, Storag
     }),
   );
 
+// WARNING: keep the day's length inline; a bound one divides to a fraction, and no day matches.
 const settleStatements = (input: SettleInput): readonly SQL[] => {
   const { product, callId, attempt, charged, counted, usage, outcome } = input;
   const mine = sql`calls.product = ${product} AND calls.call_id = ${callId} AND calls.attempt = ${attempt} AND calls.outcome = 'open'`;

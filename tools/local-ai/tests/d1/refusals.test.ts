@@ -114,7 +114,7 @@ test("a plan with dates out of order or missing, and credits with a date, are re
     expect(await money(s)).toEqual({ funds: [], changes: [] });
   }));
 
-test("a source used again for another amount, wallet, kind or period is refused, and makes no fund", () =>
+test("a source used again for another amount, wallet, kind, period or fund is refused, and makes no fund", () =>
   scenario("refusal: a source used again", async (s) => {
     await givenOpen(s, "wallet_a", "wallet_b");
     const credits = await s.given("credits", s.addFunds(CREDITS));
@@ -126,7 +126,7 @@ test("a source used again for another amount, wallet, kind or period is refused,
       { ...PLAN, source: CREDITS.source },
       { ...PLAN, amount: 4_000 },
       { ...PLAN, wallet: "wallet_b" },
-      { ...CREDITS, source: PLAN.source },
+      { ...CREDITS, amount: PLAN.amount, source: PLAN.source },
       { ...PLAN, startsAt: 2_000 },
       { ...PLAN, endsAt: PLAN.endsAt + 1 },
     ];
@@ -143,6 +143,13 @@ test("a source used again for another amount, wallet, kind or period is refused,
     expect(await s.addFunds(CREDITS)).toEqual(credits);
     expect(await s.addFunds(PLAN)).toEqual(period);
     expect(await money(s)).toEqual(before);
+
+    const refund = { fund: taken.fund, amount: 400, source: "refund_1" };
+    expect(await s.removeFunds(refund)).toEqual(credits);
+    const refunded = await money(s);
+    const plan = period.ok ? period.fund : "no fund";
+    expect(await s.removeFunds({ ...refund, fund: plan })).toEqual(BAD_REQUEST);
+    expect(await money(s)).toEqual(refunded);
   }));
 
 test("the usage of a wallet that is not open is refused", () =>
