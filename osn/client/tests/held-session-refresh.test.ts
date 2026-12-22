@@ -1,4 +1,5 @@
 import { it, expect } from "@effect/vitest";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { Effect, Layer } from "effect";
 import { afterEach, vi } from "vitest";
 
@@ -59,8 +60,8 @@ it.effect("redeems the refresh cookie and returns the new token set", () =>
     const { session } = yield* auth.refreshHeldSession();
 
     expect(session.accessToken).toBe(RECOVERY_TOKEN);
-    expect(session.expiresAt).toBeGreaterThan(Date.now());
-    expect(session.expiresAt).toBeLessThanOrEqual(Date.now() + 90_000);
+    expect(session.expiresAt).toBeGreaterThan(epochMilliseconds());
+    expect(session.expiresAt).toBeLessThanOrEqual(epochMilliseconds() + 90_000);
 
     const grant = calls.find((c) => c.url.endsWith("/token"));
     expect(grant).toBeDefined();

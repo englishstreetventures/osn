@@ -1,4 +1,5 @@
 import type { AccountClient, StepUpClient } from "@osn/client";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { render, cleanup, screen, fireEvent, waitFor } from "@tools/solid-testing";
 import { flush } from "solid-js";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
@@ -133,7 +134,7 @@ describe("ChangeEmailForm", () => {
     async function waitOnLink() {
       account.changeEmailBegin.mockResolvedValue({
         ...CHANGE_REQUEST,
-        expiresAt: Math.floor(Date.now() / 1000) + 600,
+        expiresAt: Math.floor(epochMilliseconds() / 1000) + 600,
       });
       mount();
       fireEvent.input(screen.getByLabelText("New email"), {
@@ -314,7 +315,7 @@ describe("ChangeEmailForm", () => {
   it("resumes an active email-change wait after a reload without storing the pairing code", async () => {
     account.changeEmailBegin.mockResolvedValue({
       ...CHANGE_REQUEST,
-      expiresAt: Math.floor(Date.now() / 1000) + 600,
+      expiresAt: Math.floor(epochMilliseconds() / 1000) + 600,
     });
     account.changeEmailStatus.mockResolvedValue({ status: "pending", pairingCode: "92" });
 
@@ -346,7 +347,7 @@ describe("ChangeEmailForm", () => {
   });
 
   it("resumes step_up and confirmed phases after a reload, isolates by profileId, and drops corrupt or expired entries", async () => {
-    const expiresAt = Math.floor(Date.now() / 1000) + 600;
+    const expiresAt = Math.floor(epochMilliseconds() / 1000) + 600;
     const saved = {
       email: "next@example.com",
       requestId: CHANGE_REQUEST.requestId,
@@ -413,7 +414,7 @@ describe("ChangeEmailForm", () => {
 
     sessionStorage.setItem(
       "osn.email_change.pending",
-      JSON.stringify({ ...saved, expiresAt: Math.floor(Date.now() / 1000) - 5 }),
+      JSON.stringify({ ...saved, expiresAt: Math.floor(epochMilliseconds() / 1000) - 5 }),
     );
     mount();
     expect(screen.getByLabelText("New email")).toBeTruthy();
@@ -425,7 +426,7 @@ describe("ChangeEmailForm", () => {
   async function waitOnNewAddress() {
     account.changeEmailBegin.mockResolvedValue({
       ...CHANGE_REQUEST,
-      expiresAt: Math.floor(Date.now() / 1000) + 600,
+      expiresAt: Math.floor(epochMilliseconds() / 1000) + 600,
     });
     mount();
     fireEvent.input(screen.getByLabelText("New email"), { target: { value: "next@example.com" } });
@@ -462,13 +463,13 @@ describe("ChangeEmailForm", () => {
     fireEvent.input(screen.getByLabelText("New email"), { target: { value: "next@example.com" } });
     fireEvent.click(screen.getByRole("button", { name: "Send a link" }));
     cleanup();
-    begin({ ...CHANGE_REQUEST, expiresAt: Math.floor(Date.now() / 1000) + 600 });
+    begin({ ...CHANGE_REQUEST, expiresAt: Math.floor(epochMilliseconds() / 1000) + 600 });
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(sessionStorage.getItem(PENDING)).toBeNull();
   });
 
   it("changes the email for a resumed step-up only on a press", async () => {
-    const expiresAt = Math.floor(Date.now() / 1000) + 600;
+    const expiresAt = Math.floor(epochMilliseconds() / 1000) + 600;
     sessionStorage.setItem(
       PENDING,
       JSON.stringify({

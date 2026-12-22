@@ -1,5 +1,7 @@
 import { AuthExpiredError, GraphClientError } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { toast } from "@shared/toast";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import { renderAt } from "@tools/solid-testing/router";
@@ -24,11 +26,13 @@ vi.mock("../../src/lib/api", () => ({
 
 import { ConnectionsPage } from "../../src/pages/ConnectionsPage";
 
+const REQUESTED_AT = "2026-12-10T12:00:00.000Z";
+
 function authedProvider() {
   const session = {
     accessToken: "tkn",
     idToken: null,
-    expiresAt: Date.now() + 60_000,
+    expiresAt: epochMilliseconds() + 60_000,
     scopes: [],
   };
   const authValue = {
@@ -144,9 +148,7 @@ describe("<ConnectionsPage /> — sent requests", () => {
   it("shows outgoing requests under the Sent tab and cancels via removeConnection", async () => {
     await renderConnectionsPage();
     mocks.listSentRequests.mockResolvedValue({
-      sent: [
-        { handle: "carol", displayName: "Carol Smith", requestedAt: new Date().toISOString() },
-      ],
+      sent: [{ handle: "carol", displayName: "Carol Smith", requestedAt: REQUESTED_AT }],
     });
 
     fireEvent.click(screen.getByText("Sent"));
@@ -156,6 +158,22 @@ describe("<ConnectionsPage /> — sent requests", () => {
 
     await waitFor(() => expect(mocks.removeConnection).toHaveBeenCalledTimes(1));
     expect(mocks.removeConnection).toHaveBeenCalledWith("carol");
+  });
+
+  it("says the day a request was sent, and keeps the row when its time is malformed", async () => {
+    await renderConnectionsPage();
+    mocks.listSentRequests.mockResolvedValue({
+      sent: [
+        { handle: "carol", displayName: "Carol Smith", requestedAt: REQUESTED_AT },
+        { handle: "dan", displayName: "Dan Lee", requestedAt: "soon" },
+      ],
+    });
+    fireEvent.click(screen.getByText("Sent"));
+    await screen.findByText("Carol Smith");
+    const day = new Intl.DateTimeFormat().format(isoToEpochMilliseconds(REQUESTED_AT));
+    expect(screen.getByText(`Requested ${day}`)).toBeTruthy();
+    expect(screen.getByText("Requested Invalid Date")).toBeTruthy();
+    expect(screen.getByText("Dan Lee")).toBeTruthy();
   });
 
   it("shows an empty state when there are no outgoing requests", async () => {
@@ -170,7 +188,7 @@ describe("<ConnectionsPage /> — sent requests", () => {
 describe("<ConnectionsPage /> — a row the list read in flight removes", () => {
   it("Accept waits for the read and sends nothing for a request that has gone", async () => {
     mocks.listPendingRequests.mockResolvedValueOnce({
-      pending: [{ handle: "bob", displayName: "Bob Jones", requestedAt: new Date().toISOString() }],
+      pending: [{ handle: "bob", displayName: "Bob Jones", requestedAt: REQUESTED_AT }],
     });
     await renderConnectionsPage();
     fireEvent.click(screen.getByText("Pending"));
@@ -206,7 +224,7 @@ const FAILURES = [
 const CAROL = {
   handle: "carol",
   displayName: "Carol Smith",
-  requestedAt: new Date().toISOString(),
+  requestedAt: REQUESTED_AT,
 };
 
 const ACTIONS = [

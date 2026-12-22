@@ -1,10 +1,13 @@
+import { Temporal } from "@shared/temporal";
 import { describe, expect, it } from "vitest";
 
 import { daysAgo } from "../src/dates";
 
-const NOW = new Date(2026, 10, 30, 12, 0, 0);
+const local = (wall: string) =>
+  Temporal.PlainDateTime.from(wall).toZonedDateTime(Temporal.Now.timeZoneId());
+const NOW = local("2026-11-30T12:00");
 const daysBefore = (days: number, hour = 12) =>
-  Math.floor(new Date(2026, 10, 30 - days, hour, 0, 0).getTime() / 1000);
+  NOW.subtract({ days }).withPlainTime({ hour }).epochMilliseconds / 1000;
 
 describe("daysAgo", () => {
   it.each([
@@ -21,16 +24,16 @@ describe("daysAgo", () => {
     [365, "1 year ago"],
     [800, "2 years ago"],
   ])("%i days before reads %s", (days, words) => {
-    expect(daysAgo(daysBefore(days), NOW)).toBe(words);
+    expect(daysAgo(daysBefore(days), NOW.toInstant())).toBe(words);
   });
 
   it("counts calendar days, so late last night is yesterday an hour later", () => {
-    const justAfterMidnight = new Date(2026, 10, 30, 0, 30, 0);
-    const lateLastNight = Math.floor(new Date(2026, 10, 29, 23, 30, 0).getTime() / 1000);
+    const justAfterMidnight = local("2026-11-30T00:30").toInstant();
+    const lateLastNight = local("2026-11-29T23:30").epochMilliseconds / 1000;
     expect(daysAgo(lateLastNight, justAfterMidnight)).toBe("yesterday");
   });
 
   it("reads a time ahead of the clock as today", () => {
-    expect(daysAgo(daysBefore(-2), NOW)).toBe("today");
+    expect(daysAgo(daysBefore(-2), NOW.toInstant())).toBe("today");
   });
 });

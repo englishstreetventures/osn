@@ -1,4 +1,5 @@
 import type { EmailChangeRequest } from "@osn/client";
+import { epochMilliseconds } from "@shared/temporal/now";
 
 import { EMAIL_CHANGE_PENDING_KEY } from "./pending-waits";
 
@@ -56,7 +57,7 @@ export function storedEmailChangeWait(profileId?: string): PendingEmailChange | 
     typeof stored.expiresAt !== "number" ||
     !isPhase(stored.phase) ||
     (stored.profileId !== undefined && typeof stored.profileId !== "string") ||
-    stored.expiresAt * 1000 <= Date.now()
+    stored.expiresAt * 1000 <= epochMilliseconds()
   ) {
     writeStoredEmailChangeWait(null);
     return null;

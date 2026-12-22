@@ -1,3 +1,4 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { Effect, Layer } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -22,10 +23,10 @@ afterEach(() => {
 
 function advanceClock(ms: number) {
   vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
-  vi.setSystemTime(Date.now() + ms);
+  vi.setSystemTime(epochMilliseconds() + ms);
 }
 
-const nowSec = () => Math.floor(Date.now() / 1000);
+const nowSec = () => Math.floor(epochMilliseconds() / 1000);
 
 function jwt(claims: { sub: string; iat?: number; exp?: number; n?: number }): string {
   const enc = (o: object) =>
@@ -35,7 +36,7 @@ function jwt(claims: { sub: string; iat?: number; exp?: number; n?: number }): s
 
 function token(sub: string, ms: number, n = 0): ProfileToken {
   const exp = nowSec() + Math.round(ms / 1000);
-  return { accessToken: jwt({ sub, iat: exp - 300, exp, n }), expiresAt: Date.now() + ms };
+  return { accessToken: jwt({ sub, iat: exp - 300, exp, n }), expiresAt: epochMilliseconds() + ms };
 }
 
 interface Seed {
@@ -557,7 +558,7 @@ describe("authFetch on the page's runtime", () => {
     const exp = nowSec() + 12;
     const short = {
       accessToken: jwt({ sub: DEFAULT, iat: exp - 20, exp }),
-      expiresAt: Date.now() + 12_000,
+      expiresAt: epochMilliseconds() + 12_000,
     };
     const { runtime } = await harness({ active: DEFAULT, token: short });
 
@@ -709,13 +710,16 @@ describe("authFetch on the page's runtime", () => {
         const exp = nowSec() + 9;
         return {
           accessToken: jwt({ sub: DEFAULT, iat: exp - 20, exp }),
-          expiresAt: Date.now() + 9_000,
+          expiresAt: epochMilliseconds() + 9_000,
         };
       },
     },
     {
       name: "a token with no iat or exp and 20 s left (lead 30 s)",
-      stored: () => ({ accessToken: jwt({ sub: DEFAULT }), expiresAt: Date.now() + 20_000 }),
+      stored: () => ({
+        accessToken: jwt({ sub: DEFAULT }),
+        expiresAt: epochMilliseconds() + 20_000,
+      }),
     },
   ])("F29: $name is renewed before it is sent", async (c) => {
     const fetches = stubFetch({});
@@ -762,7 +766,7 @@ describe("authFetch on the page's runtime", () => {
         auth.setSession({
           accessToken: token(OTHER, 120_000).accessToken,
           idToken: null,
-          expiresAt: Date.now() + 120_000,
+          expiresAt: epochMilliseconds() + 120_000,
           scopes: [],
         }),
       ),

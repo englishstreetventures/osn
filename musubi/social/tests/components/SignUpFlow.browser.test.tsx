@@ -1,4 +1,6 @@
 import { AuthContext } from "@osn/client/solid";
+import { Temporal } from "@shared/temporal";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
 import { createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -52,7 +54,7 @@ function jwt(aud: string, jti?: string): string {
 const RESTRICTED = jwt("osn-recovery");
 const RESTRICTED2 = jwt("osn-recovery", "renewed");
 const ORDINARY = jwt("osn-access");
-const EXPIRES_AT = Date.now() + 3_600_000;
+const EXPIRES_AT = epochMilliseconds() + 3_600_000;
 
 const SESSIONS = new Map<
   string,
@@ -71,7 +73,7 @@ function begun(n: number) {
     claimSecret: String(n).repeat(64),
     retireSecret: `${"f".repeat(63)}${n}`,
     pairingCode: PAIRING_CODE,
-    expiresAt: Math.floor(Date.now() / 1000) + 600,
+    expiresAt: Math.floor(epochMilliseconds() / 1000) + 600,
   };
 }
 
@@ -315,7 +317,7 @@ describe("the date of birth", () => {
     const field = within(dialog).getByLabelText("Date of birth");
     await fillDetails(dialog, { email: "ada@example.com", handle: "ada" });
 
-    const nextYear = new Date().getFullYear() + 1;
+    const nextYear = Temporal.Now.plainDateISO().year + 1;
     await userEvent.fill(field, `${nextYear}-01-01`);
     await within(dialog).findByText("That date is in the future. Enter your date of birth.");
     expect(field.getAttribute("aria-invalid")).toBe("true");
@@ -669,7 +671,7 @@ describe("a session appearing under a kept sign-up", () => {
       JSON.stringify({
         profileId: "usr_000000000001",
         handle: "ada",
-        expiresAt: Date.now() + 60_000,
+        expiresAt: epochMilliseconds() + 60_000,
       }),
     );
     expect(sessionStorage.getItem("osn.signup.draft")).not.toBeNull();

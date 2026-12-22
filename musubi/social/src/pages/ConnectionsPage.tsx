@@ -8,6 +8,7 @@ import {
   type SentRequestEntry,
 } from "@osn/client";
 import { useAuth } from "@osn/client/solid";
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { toast } from "@shared/toast";
 import { Button, buttonVariants } from "@shared/ui/ui/button";
 import { Dialog, DialogDescription } from "@shared/ui/ui/dialog";
@@ -44,6 +45,11 @@ const TABS: { value: Tab; label: string }[] = [
 /** The route's preload: the tab a visit opens on. */
 export function preloadConnections(): void {
   connectionsList.preload();
+}
+
+function requestedOn(iso: string): string {
+  const at = isoToEpochMilliseconds(iso);
+  return Number.isNaN(at) ? "Invalid Date" : new Intl.DateTimeFormat().format(at);
 }
 
 export function ConnectionsPage() {
@@ -283,7 +289,7 @@ export function ConnectionsPage() {
                             {req.displayName || `@${req.handle}`}
                           </p>
                           <p class="text-muted-foreground text-meta truncate">
-                            Requested {new Date(req.requestedAt).toLocaleDateString()}
+                            Requested {requestedOn(req.requestedAt)}
                           </p>
                         </div>
                         <div class="flex items-center gap-1.5">
@@ -339,7 +345,7 @@ export function ConnectionsPage() {
                             {req.displayName || `@${req.handle}`}
                           </p>
                           <p class="text-muted-foreground text-meta truncate">
-                            Requested {new Date(req.requestedAt).toLocaleDateString()}
+                            Requested {requestedOn(req.requestedAt)}
                           </p>
                         </div>
                         <div class="flex items-center gap-1.5">

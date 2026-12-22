@@ -12,7 +12,7 @@ import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
 import { createMemo, createSignal, createUniqueId, flush, For, onCleanup, Show } from "solid-js";
 
-import { dayDate, lastUsedLine } from "./dates";
+import { lastUsedLine } from "./dates";
 import { fieldError, plainError, type FieldError } from "./error-lines";
 import { LoadFailed } from "./LoadFailed";
 import { describePasskeyError } from "./passkey-errors";
@@ -26,6 +26,7 @@ import {
   type RunPasskeyRegistration,
   type StepUpCause,
 } from "./StepUpDialog";
+import { dayDate } from "./time-labels";
 
 /**
  * Settings-panel surface for listing, renaming, and deleting the caller's

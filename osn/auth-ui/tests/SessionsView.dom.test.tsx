@@ -1,4 +1,5 @@
 import type { SessionsClient, SessionSummary } from "@osn/client";
+import { Temporal } from "@shared/temporal";
 import { render, cleanup, screen, fireEvent, waitFor, within } from "@tools/solid-testing";
 import { createSignal, Loading } from "solid-js";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
@@ -307,14 +308,17 @@ describe("signing out one other device", () => {
 });
 
 describe("the dates on a row", () => {
-  const NOW = new Date(2026, 10, 30, 12, 0, 0);
+  const NOW = Temporal.PlainDateTime.from("2026-11-30T12:00").toZonedDateTime(
+    Temporal.Now.timeZoneId(),
+  );
   const at = (daysAgo: number, hour = 12, minute = 0) =>
-    Math.floor(new Date(2026, 10, 30 - daysAgo, hour, minute).getTime() / 1000);
+    Math.floor(
+      NOW.subtract({ days: daysAgo }).withPlainTime({ hour, minute }).epochMilliseconds / 1000,
+    );
   const time = (unixSeconds: number) =>
-    new Date(unixSeconds * 1000).toLocaleTimeString(undefined, {
-      hour: "numeric",
-      minute: "2-digit",
-    });
+    new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(
+      unixSeconds * 1000,
+    );
   const dated = (
     id: string,
     uaLabel: string,
@@ -326,7 +330,7 @@ describe("the dates on a row", () => {
 
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
-    vi.setSystemTime(NOW);
+    vi.setSystemTime(NOW.epochMilliseconds);
   });
   afterEach(() => {
     vi.useRealTimers();

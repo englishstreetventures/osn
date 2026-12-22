@@ -1,4 +1,5 @@
 import type { BegunRegistration, PreviousRegistration } from "@osn/client";
+import { epochMilliseconds } from "@shared/temporal/now";
 
 /**
  * A sign-up this tab is waiting on: the request, and the address and handle
@@ -116,7 +117,7 @@ export function storedWaiting(): Waiting | null {
     if (stored) writeStored(PENDING_KEY, null);
     return null;
   }
-  if (stored.expiresAt * 1000 <= Date.now()) {
+  if (stored.expiresAt * 1000 <= epochMilliseconds()) {
     writeStored(PENDING_KEY, null);
     return null;
   }
@@ -197,7 +198,7 @@ export function readLive(): LiveSignUp | null {
   }
   const previous = asPrevious(parsed);
   const expiresAt = parsed?.expiresAt;
-  if (!previous || typeof expiresAt !== "number" || expiresAt * 1000 <= Date.now()) {
+  if (!previous || typeof expiresAt !== "number" || expiresAt * 1000 <= epochMilliseconds()) {
     removeLive();
     return null;
   }
@@ -324,7 +325,7 @@ export function storedEnrolling(): Enrolling | null {
     typeof handle !== "string" ||
     !handle ||
     typeof expiresAt !== "number" ||
-    expiresAt <= Date.now()
+    expiresAt <= epochMilliseconds()
   ) {
     forgetEnrolling();
     return null;

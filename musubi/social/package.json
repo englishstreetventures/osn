@@ -29,6 +29,7 @@
     "@osn/client": "workspace:*",
     "@shared/design-tokens": "workspace:*",
     "@shared/legal": "workspace:*",
+    "@shared/temporal": "workspace:*",
     "@shared/toast": "workspace:*",
     "@shared/ui": "workspace:*",
     "@simplewebauthn/browser": "^14.0.0",

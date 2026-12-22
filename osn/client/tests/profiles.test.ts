@@ -1,4 +1,5 @@
 import { it, expect } from "@effect/vitest";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { Effect, Layer } from "effect";
 import { afterEach, vi } from "vitest";
 
@@ -13,7 +14,7 @@ function createTestLayer() {
 
 function fakeJwt(sub: string): string {
   const header = btoa(JSON.stringify({ alg: "ES256", typ: "JWT" }));
-  const payload = btoa(JSON.stringify({ sub, iat: Date.now() }));
+  const payload = btoa(JSON.stringify({ sub, iat: epochMilliseconds() }));
   return `${header}.${payload}.fake_signature`;
 }
 
@@ -22,7 +23,7 @@ function seedSession(profileId = "usr_aaaaaaaaaaaa") {
     auth.setSession({
       accessToken: fakeJwt(profileId),
       idToken: null,
-      expiresAt: Date.now() + 60_000,
+      expiresAt: epochMilliseconds() + 60_000,
       scopes: ["openid", "profile"],
     }),
   );
@@ -396,7 +397,7 @@ function seedExpiredSession(profileId = "usr_aaaaaaaaaaaa") {
     auth.setSession({
       accessToken: fakeJwt(profileId),
       idToken: null,
-      expiresAt: Date.now() - 1_000,
+      expiresAt: epochMilliseconds() - 1_000,
       scopes: ["openid", "profile"],
     }),
   );

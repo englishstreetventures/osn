@@ -21,6 +21,7 @@
     "test:run": "bunx --bun vitest run"
   },
   "dependencies": {
+    "@shared/temporal": "workspace:*",
     "effect": "4.1.7"
   },
   "peerDependencies": {

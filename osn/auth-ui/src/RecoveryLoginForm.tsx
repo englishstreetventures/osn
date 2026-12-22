@@ -7,6 +7,7 @@ import {
   type Session,
 } from "@osn/client";
 import { useAuth } from "@osn/client/solid";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { Button } from "@shared/ui/ui/button";
 import { Field, type FieldControlProps } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
@@ -361,13 +362,13 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
   function armExpiry(session: Session) {
     clearTimeout(expiryTimer);
     if (disposed) return;
-    expiryTimer = setTimeout(expire, Math.max(0, session.expiresAt - Date.now()));
+    expiryTimer = setTimeout(expire, Math.max(0, session.expiresAt - epochMilliseconds()));
   }
 
   function scheduleRefresh(session: Session) {
     clearTimeout(expiryTimer);
     if (disposed) return;
-    const untilExpiry = session.expiresAt - Date.now();
+    const untilExpiry = session.expiresAt - epochMilliseconds();
     if (untilExpiry <= REFRESH_LEAD_MS) {
       armExpiry(session);
       return;
@@ -379,7 +380,7 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
   function scheduleRetry(session: Session) {
     clearTimeout(expiryTimer);
     if (disposed) return;
-    const gap = (session.expiresAt - Date.now()) / 2;
+    const gap = (session.expiresAt - epochMilliseconds()) / 2;
     if (gap < MIN_RETRY_GAP_MS) {
       expire();
       return;
@@ -626,7 +627,7 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
   async function freshToken(): Promise<string | null> {
     const current = held();
     if (!current) return null;
-    if (current.session.expiresAt - Date.now() > REFRESH_LEAD_MS) {
+    if (current.session.expiresAt - epochMilliseconds() > REFRESH_LEAD_MS) {
       return current.session.accessToken;
     }
     const mine = epoch;

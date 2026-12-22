@@ -1,6 +1,7 @@
 import { StepUpDialog } from "@osn/auth-ui/StepUpDialog";
 import type { StepUpClient } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { Button } from "@shared/ui/ui/button";
 import { Card } from "@shared/ui/ui/card";
 import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
@@ -472,9 +473,9 @@ async function dragTitle(sheet: HTMLElement, dy: number) {
   const title = within(sheet).getByRole("heading", { level: 2 }).getBoundingClientRect();
   const x = title.left + title.width / 2;
   const y = title.top + title.height / 2;
-  let t = Date.now() / 1000 + 0.02;
+  let t = epochMilliseconds() / 1000 + 0.02;
   const send = async (type: "touchStart" | "touchMove" | "touchEnd", at?: number) => {
-    const ahead = t * 1000 - Date.now();
+    const ahead = t * 1000 - epochMilliseconds();
     if (ahead > 0) await new Promise((r) => setTimeout(r, ahead));
     await cdp().send("Input.dispatchTouchEvent", {
       type,

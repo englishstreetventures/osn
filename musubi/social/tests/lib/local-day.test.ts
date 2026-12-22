@@ -1,19 +1,26 @@
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { localDay } from "../../src/lib/account-deletion";
+import { localDay } from "../../src/lib/local-day";
 
-const seconds = (iso: string) => Date.parse(iso) / 1_000;
+const GLOBAL = Object.getOwnPropertyDescriptor(globalThis, "Temporal");
+const seconds = (iso: string) => isoToEpochMilliseconds(iso) / 1_000;
 
 let zone: string | undefined;
 beforeEach(() => {
   zone = process.env.TZ;
 });
 afterEach(() => {
+  if (GLOBAL !== undefined) Object.defineProperty(globalThis, "Temporal", GLOBAL);
   if (zone === undefined) delete process.env.TZ;
   else process.env.TZ = zone;
 });
 
-describe("localDay", () => {
+describe.each(["native", "polyfill"])("localDay on the %s Temporal", (implementation) => {
+  beforeEach(() => {
+    if (implementation === "polyfill") Reflect.deleteProperty(globalThis, "Temporal");
+  });
+
   it("gives a reader behind UTC the day before the UTC day, when the instant is early in UTC", () => {
     process.env.TZ = "America/Los_Angeles";
     const day = localDay(seconds("2026-12-07T03:00:00Z"));

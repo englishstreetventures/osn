@@ -5,6 +5,7 @@ import {
   type StepUpPurpose,
 } from "@osn/client";
 import { useAuth } from "@osn/client/solid";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
 import { Button, buttonVariants } from "@shared/ui/ui/button";
 import { Card } from "@shared/ui/ui/card";
 import { Notice, NoticeAction } from "@shared/ui/ui/notice";
@@ -266,9 +267,9 @@ function RequestCard(props: {
 }
 
 function HoldEnd(props: { at: number }) {
-  const when = () => new Date(props.at * 1_000);
+  const when = () => props.at * 1_000;
   return (
-    <time datetime={when().toISOString()}>
+    <time datetime={epochMillisecondsToIso(when())}>
       {new Intl.DateTimeFormat(undefined, { dateStyle: "full", timeStyle: "short" }).format(when())}
     </time>
   );

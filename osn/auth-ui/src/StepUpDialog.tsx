@@ -6,6 +6,7 @@ import {
   type StepUpToken,
   type TotpClient,
 } from "@osn/client";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { Button } from "@shared/ui/ui/button";
 import { Dialog, DialogContent, DialogDescription } from "@shared/ui/ui/dialog";
 import { labelVariants } from "@shared/ui/ui/label";
@@ -435,14 +436,14 @@ export function StepUpDialog(props: StepUpDialogProps) {
 
   function holdToken(token: StepUpToken) {
     forgetWait();
-    held = { token, until: Date.now() + token.expiresIn * 1000 };
+    held = { token, until: epochMilliseconds() + token.expiresIn * 1000 };
     setMode("confirmed");
   }
 
   function handOverHeld() {
     if (closing() || !held) return;
     const { token, until } = held;
-    if (Date.now() < until) {
+    if (epochMilliseconds() < until) {
       close(() => props.onToken(token));
       return;
     }

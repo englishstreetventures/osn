@@ -1,3 +1,4 @@
+import { epochMilliseconds } from "@shared/temporal/now";
 import { render, cleanup, screen, fireEvent, waitFor } from "@tools/solid-testing";
 import { flush } from "solid-js";
 import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
@@ -80,14 +81,14 @@ const ACCESS_TOKEN = "acc_recovery";
 const restrictedSession = {
   accessToken: ACCESS_TOKEN,
   idToken: null,
-  expiresAt: Date.now() + 300_000,
+  expiresAt: epochMilliseconds() + 300_000,
   scopes: [],
 };
 
 const sampleSession = {
   accessToken: "acc_x",
   idToken: null,
-  expiresAt: Date.now() + 60_000,
+  expiresAt: epochMilliseconds() + 60_000,
   scopes: [],
 };
 
@@ -674,7 +675,7 @@ describe("RecoveryLoginForm — email recovery", () => {
     requestId: "recovery_0123456789ab",
     claimSecret: "c".repeat(64),
     pairingCode: "42",
-    expiresAt: Math.floor(Date.now() / 1000) + 600,
+    expiresAt: Math.floor(epochMilliseconds() / 1000) + 600,
   };
 
   async function sendLinkTo(address: string) {
@@ -838,7 +839,7 @@ describe("RecoveryLoginForm — the restricted session", () => {
     vi.useFakeTimers();
     try {
       stub.totpRecoveryComplete.mockResolvedValue({
-        session: { ...restrictedSession, expiresAt: Date.now() },
+        session: { ...restrictedSession, expiresAt: epochMilliseconds() },
         profile: sampleProfile,
       });
       const answered = nextCall(stub.totpRecoveryComplete);
@@ -882,7 +883,7 @@ describe("RecoveryLoginForm — keeping the restricted session alive", () => {
   const LEAD_MS = 30_000;
 
   function sessionExpiringIn(ms: number, token = ACCESS_TOKEN) {
-    return { accessToken: token, idToken: null, expiresAt: Date.now() + ms, scopes: [] };
+    return { accessToken: token, idToken: null, expiresAt: epochMilliseconds() + ms, scopes: [] };
   }
 
   function heldSessionExpiringIn(ms: number, token = ACCESS_TOKEN) {
@@ -1229,7 +1230,7 @@ describe("RecoveryLoginForm in a dialog", () => {
       requestId: "recovery_0123456789ab",
       claimSecret: "c".repeat(64),
       pairingCode: "42",
-      expiresAt: Math.floor(Date.now() / 1000) + 600,
+      expiresAt: Math.floor(epochMilliseconds() / 1000) + 600,
     });
     stub.emailRecoveryStatus.mockReturnValue(new Promise(() => {}));
     sessionStorage.clear();
@@ -1264,7 +1265,12 @@ describe("RecoveryLoginForm — a held session", () => {
   const LEAD_MS = 30_000;
 
   function sessionExpiringIn(ms: number) {
-    return { accessToken: ACCESS_TOKEN, idToken: null, expiresAt: Date.now() + ms, scopes: [] };
+    return {
+      accessToken: ACCESS_TOKEN,
+      idToken: null,
+      expiresAt: epochMilliseconds() + ms,
+      scopes: [],
+    };
   }
 
   function deferred<T>() {
@@ -1461,7 +1467,7 @@ describe("RecoveryLoginForm — a held session", () => {
       requestId: "recovery_0123456789ab",
       claimSecret: "c".repeat(64),
       pairingCode: "42",
-      expiresAt: Math.floor(Date.now() / 1000) + 600,
+      expiresAt: Math.floor(epochMilliseconds() / 1000) + 600,
     });
     stub.emailRecoveryStatus.mockReturnValue(poll.promise);
     const polled = nextCall(stub.emailRecoveryStatus);
@@ -1500,7 +1506,7 @@ describe("RecoveryLoginForm — a held session", () => {
       requestId: "recovery_0123456789ab",
       claimSecret: "c".repeat(64),
       pairingCode: "42",
-      expiresAt: Math.floor(Date.now() / 1000) + 600,
+      expiresAt: Math.floor(epochMilliseconds() / 1000) + 600,
     });
     stub.emailRecoveryStatus.mockReturnValue(poll.promise);
     const polled = nextCall(stub.emailRecoveryStatus);

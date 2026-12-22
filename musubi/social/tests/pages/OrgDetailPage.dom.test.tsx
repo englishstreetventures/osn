@@ -1,5 +1,7 @@
 import { OrgClientError } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
+import { isoToEpochMilliseconds } from "@shared/temporal/iso";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { toast } from "@shared/toast";
 import { cleanup, fireEvent, screen, waitFor, within } from "@tools/solid-testing";
 import { renderAt } from "@tools/solid-testing/router";
@@ -54,7 +56,7 @@ function authValue() {
     session: resource({
       accessToken: "tkn",
       idToken: null,
-      expiresAt: Date.now() + 60_000,
+      expiresAt: epochMilliseconds() + 60_000,
       scopes: [],
     }),
     profiles: resource([]),
@@ -112,7 +114,7 @@ describe("<OrgDetailPage /> decline", () => {
     await screen.findByRole("button", { name: "Decline" });
     expect(mocks.declineOwnershipStatus).toHaveBeenCalledWith("acme");
     const day = new Intl.DateTimeFormat(undefined, { dateStyle: "long" }).format(
-      Date.parse("2026-12-16T12:00:00.000Z"),
+      isoToEpochMilliseconds("2026-12-16T12:00:00.000Z"),
     );
     expect(screen.getByText(new RegExp(`You can decline it before ${day}\\.`))).toBeTruthy();
   });

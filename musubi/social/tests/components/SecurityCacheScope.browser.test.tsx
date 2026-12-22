@@ -1,6 +1,7 @@
 import type { OsnAuthRuntime, OsnAuthService, Session, SessionChange } from "@osn/client";
 import { OsnAuth } from "@osn/client";
 import { AuthProvider, useAuth } from "@osn/client/solid";
+import { epochMilliseconds } from "@shared/temporal/now";
 import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
 import { Effect } from "effect";
 import { createSignal, flush as flushWrites, Show } from "solid-js";
@@ -118,7 +119,7 @@ const sessionFor = (account: string, profile: string): Session => {
   return {
     accessToken: `${account}.${profile}.${loads}`,
     idToken: null,
-    expiresAt: Date.now() + 60_000,
+    expiresAt: epochMilliseconds() + 60_000,
     scopes: [],
   };
 };
