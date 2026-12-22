@@ -199,6 +199,13 @@ describe("a guest invited to no event, in the editor", () => {
     expect(sentence()).toBe("2 guests are invited to no event.");
   });
 
+  it("on a narrow panel, leaves no sentence behind when the last guest is removed", async () => {
+    await open(EVENTS, [guest(4, "Ito", "Kai", [])], true);
+    expect(sentence()).toBe("1 guest is invited to no event.");
+    fireEvent.click(screen.getByRole("button", { name: "Remove Kai" }));
+    await waitFor(() => expect(sentence()).toBeUndefined());
+  });
+
   it("on a narrow panel, gets no sentence in a wedding with no events", async () => {
     await open([], GUESTS, true);
     expect(sentence()).toBeUndefined();
