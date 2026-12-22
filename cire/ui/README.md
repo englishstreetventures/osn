@@ -3,8 +3,8 @@
 cire's own component layer: the chrome `@shared/ui` should not carry, because it is
 this product's house style rather than anything a second product would want.
 
-Seventeen components: `Button`, `Card`, `Disclosure`, `Eyebrow`, `FileInput`, `Loading`, `MessageThread`, `Note`, `PersonAvatar`,
-`SegmentedTabs`, `SignInPanel`, `Skeleton`, `SkeletonOutline`, `Wordmark`, `DietaryPresets`, `DietaryPresetsPopover` and `Reveal`. Everything a cire surface needs that is not house style —
+Twenty-one components: `AvailabilityCalendar`, `AvailabilityMark`, `Button`, `Card`, `Disclosure`, `Eyebrow`, `FileInput`, `Loading`, `MessageThread`, `Note`, `PersonAvatar`,
+`RequireAuth`, `SegmentedTabs`, `SessionOutage`, `SignInPanel`, `Skeleton`, `SkeletonOutline`, `Wordmark`, `DietaryPresets`, `DietaryPresetsPopover` and `Reveal`. Everything a cire surface needs that is not house style —
 `Field`, `Notice`, `EmptyState`, `Chip`, `Stat`, `Meter`, `Table`, `Modal`,
 `SafeProps` — is in `@shared/ui`, because none of it is cire-specific; it was
 only cire-_located_.
@@ -32,6 +32,14 @@ guest and marketing sites import none of them. `setThemePreference(next,
 { fade: true })` cross-fades the page through a view transition, which each
 portal's stylesheet times (`cire/host/DESIGN.md` §4); without `fade` the theme
 changes at once.
+
+`AvailabilityCalendar` is a vendor's month of days, marked or read, and
+`AvailabilityMark` the disc and word for one of them. They are two files so a
+page that draws a mark alone, such as the host's directory card, does not load
+UI SDK's calendar: import the calendar only from a lazy chunk. The guest and
+marketing sites draw neither and leave both files out of their Tailwind scan.
+`wiki/shared/component-library.md` §cire's `AvailabilityCalendar` has the
+rules.
 
 Three names here are also `@shared/ui` parts: `Button`, `Card` and `Skeleton`.
 `Button` and `Card` are the house style above.

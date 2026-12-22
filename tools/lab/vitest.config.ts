@@ -14,6 +14,8 @@ export default defineConfig({
   resolve: { dedupe: ["solid-js", "@solidjs/web"] },
   test: {
     setupFiles: ["../../shared/test-config/no-jest-dom.ts"],
+    // WARNING: left to Node, UI SDK's plain modules load a second Solid, and a part cannot find its root's context.
+    server: { deps: { inline: [/@ui-sdk/] } },
     projects: [
       {
         extends: true,
