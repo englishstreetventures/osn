@@ -1098,10 +1098,11 @@ jobs:
       # Actions turbo otherwise holds a task's output until the task ends, so a
       # run cut at the limit printed nothing and looked hung. Console output
       # is printed for failed tests only (`--silent=passed-only`): cire-host's
-      # pages log about 110,000 Solid dev warnings a run. Vitest sizes its browser pages from the
-      # runner's CPUs, one page fewer than the count: on a two-CPU runner (a
-      # private repository's) the cire-host suite runs one file at a time,
-      # about 13 minutes, and every run is cut (CI run 50768394555, #2956).
+      # pages log about 110,000 Solid dev warnings a run. Vitest sizes its
+      # browser pages from the runner's CPUs, one page fewer than the count: on
+      # a two-CPU runner (a private repository's) the cire-host suite runs one
+      # file at a time, about 13 minutes, and every run is cut (CI run
+      # 50768394555, #2956).
       - name: Browser tests
         shell: bash
         timeout-minutes: 21
