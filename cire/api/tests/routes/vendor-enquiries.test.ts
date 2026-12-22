@@ -21,6 +21,7 @@ import type {
 } from "../../src/services/osn-bridge";
 import type { ZapChatClient } from "../../src/services/zap-bridge";
 import { appRequest, boundParameterCount, jsonBody, recordStatements } from "../test-helpers";
+import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 import { insertWedding } from "../test-helpers/wedding";
@@ -312,6 +313,33 @@ describe("GET /api/vendor/enquiries", () => {
     };
     expect(typeof item.weddingName).toBe("string");
     expect(item.weddingName.length).toBeGreaterThan(0);
+  });
+
+  it("says whether the caller can reply to each enquiry", async () => {
+    const { app, db } = buildApp();
+    seedProvisionedEnquiry(db);
+    const canReply = async (row: {
+      claimedByProfileId: string | null;
+      zapChatId: string | null;
+    }) => {
+      db.update(directoryVendors)
+        .set({ claimedByProfileId: row.claimedByProfileId })
+        .where(eq(directoryVendors.id, DV_CLAIMED))
+        .run();
+      db.update(vendorEnquiries).set({ zapChatId: row.zapChatId }).run();
+      const res = await req(app, "GET", "/api/vendor/enquiries", VENDOR);
+      const { enquiries } = (await res.json()) as { enquiries: Record<string, unknown>[] };
+      expect(JSON.stringify(enquiries)).not.toContain("usr_colleague");
+      return enquiries.map((e) => e.canReply);
+    };
+    expect(await canReply({ claimedByProfileId: VENDOR, zapChatId: "chat_seeded" })).toEqual([
+      true,
+    ]);
+    expect(
+      await canReply({ claimedByProfileId: "usr_colleague", zapChatId: "chat_seeded" }),
+    ).toEqual([false]);
+    expect(await canReply({ claimedByProfileId: null, zapChatId: "chat_seeded" })).toEqual([false]);
+    expect(await canReply({ claimedByProfileId: null, zapChatId: null })).toEqual([true]);
   });
 
   it("gives each enquiry its own wedding's currency", async () => {
@@ -668,6 +696,71 @@ describe("POST /api/vendor/enquiries/:id/messages (reply)", () => {
     );
     expect(second.status).toBe(429);
   });
+});
+
+describe("who may reply and quote (POST /api/vendor/enquiries/:id/messages and /quote)", () => {
+  const roomy = () => createRateLimiter({ maxRequests: 100, windowMs: 60_000 });
+  const writes = [
+    { route: "messages", body: { message: "Hello" } },
+    { route: "quote", body: { amountMinor: 100, currency: "AUD" } },
+  ];
+  const send = (
+    app: ReturnType<typeof buildApp>["app"],
+    path: string,
+    body: unknown,
+    headers: Record<string, string> = {},
+  ) =>
+    appRequest(app, path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...headers },
+      body: JSON.stringify(body),
+    });
+  const rows = (db: Db) => [
+    db.select().from(vendorEnquiries).all(),
+    db.select().from(vendors).all(),
+  ];
+
+  it.each(writes)(
+    "$route is 401 with no credential or a session that is not live, and 201 with one that is",
+    async ({ route, body }) => {
+      const { app, db, fakeZap } = buildApp({ enquiryLimiter: roomy() });
+      const mine = seedProvisionedEnquiry(db);
+      const path = `/api/vendor/enquiries/${mine.enquiryId}/${route}`;
+      const before = rows(db);
+      expect((await send(app, path, body)).status).toBe(401);
+      const dead = `cire_org_session=${"0".repeat(64)}`;
+      expect((await send(app, path, body, { Cookie: dead })).status).toBe(401);
+      expect(rows(db)).toEqual(before);
+      expect(fakeZap.messagesByChat.get("chat_seeded") ?? []).toEqual([]);
+
+      const live = `cire_org_session=${await seedOrganiserSession(db, VENDOR)}`;
+      expect((await send(app, path, body, { Cookie: live })).status).toBe(201);
+    },
+  );
+
+  it.each(writes)(
+    "$route is 409 awaiting_vendor while a listing nobody claimed has no chat",
+    async ({ route, body }) => {
+      const { app, db } = buildApp({ enquiryLimiter: roomy() });
+      const mine = seedProvisionedEnquiry(db);
+      db.update(vendorEnquiries).set({ zapChatId: null }).run();
+      db.update(directoryVendors)
+        .set({ claimedByProfileId: null })
+        .where(eq(directoryVendors.id, DV_CLAIMED))
+        .run();
+      const before = rows(db);
+      const res = await req(
+        app,
+        "POST",
+        `/api/vendor/enquiries/${mine.enquiryId}/${route}`,
+        VENDOR,
+        body,
+      );
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: "awaiting_vendor" });
+      expect(rows(db)).toEqual(before);
+    },
+  );
 });
 
 describe("claim hold and hand-off (POST /api/vendor/claims/:token/consume)", () => {

@@ -108,8 +108,14 @@ const catchEnquiryTags = (set: { status?: number | string }) => ({
 
 interface VendorEnquiry {
   enquiry: EnquiryRow;
-  isClaimant: boolean;
+  canReply: boolean;
 }
+
+const mayReply = (
+  zapChatId: string | null,
+  claimedByProfileId: string | null,
+  profileId: string,
+): boolean => zapChatId === null || claimedByProfileId === profileId;
 
 const loadEnquiryForVendor = (
   db: Db,
@@ -136,7 +142,8 @@ const loadEnquiryForVendor = (
     if (!found || !found.ownerOrgId) return null;
     const role = yield* Effect.promise(() => orgMembership(found.ownerOrgId!, profileId));
     if (!role) return null;
-    return { enquiry: found.enquiry, isClaimant: found.claimedByProfileId === profileId };
+    const canReply = mayReply(found.enquiry.zapChatId, found.claimedByProfileId, profileId);
+    return { enquiry: found.enquiry, canReply };
   });
 
 /**
@@ -155,7 +162,8 @@ const loadEnquiryForVendor = (
  * A quote names the `currency` its amount is in; QuoteCurrencyChanged→409
  * `quote_currency_changed` with the wedding's `currency`, and nothing stored.
  * Any member of the owning org reads a thread; only the profile that claimed the
- * listing replies or quotes in it, and anyone else gets 403 `not_claimant`.
+ * listing replies or quotes in it, and anyone else gets 403 `not_claimant`. Each
+ * inbox row's `canReply` says which the caller is.
  */
 export function createVendorEnquiriesRoutes(
   db: Db,
@@ -175,10 +183,18 @@ export function createVendorEnquiriesRoutes(
         Effect.gen(function* () {
           const callerOrgs = yield* Effect.promise(() => profileOrgs(profileId));
           if (callerOrgs.length === 0) return { enquiries: [], nextCursor: null };
-          return yield* enquiryService.vendorInbox(
+          const { enquiries, nextCursor } = yield* enquiryService.vendorInbox(
             callerOrgs.map((o) => o.id),
             page,
           );
+          return {
+            enquiries: enquiries.map(({ claimedByProfileId, ...row }) =>
+              Object.assign(row, {
+                canReply: mayReply(row.zapChatId, claimedByProfileId, profileId),
+              }),
+            ),
+            nextCursor,
+          };
         }).pipe(
           Effect.provideService(DbService, db),
           Effect.catchDefect(() => internal(set)),
@@ -215,7 +231,7 @@ export function createVendorEnquiriesRoutes(
             const found = yield* loadEnquiryForVendor(db, orgMembership, params.id, profileId);
             if (!found) return yield* notFound(set);
             const { enquiry } = found;
-            if (enquiry.zapChatId && !found.isClaimant) return yield* notClaimant(set);
+            if (!found.canReply) return yield* notClaimant(set);
             const message = yield* enquiryService.reply({
               enquiry,
               senderProfileId: profileId,
@@ -248,7 +264,7 @@ export function createVendorEnquiriesRoutes(
             const found = yield* loadEnquiryForVendor(db, orgMembership, params.id, profileId);
             if (!found) return yield* notFound(set);
             const { enquiry } = found;
-            if (enquiry.zapChatId && !found.isClaimant) return yield* notClaimant(set);
+            if (!found.canReply) return yield* notClaimant(set);
             const quoteInput: QuoteEnquiryInput = {
               enquiry,
               senderProfileId: profileId,

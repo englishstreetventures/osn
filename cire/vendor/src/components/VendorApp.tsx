@@ -309,6 +309,7 @@ function Dashboard() {
                           <VendorEnquiryThread
                             enquiryId={enquiry().id}
                             currency={enquiry().currency}
+                            canReply={enquiry().canReply}
                             ownProfileId={activeProfileId() ?? ""}
                             onBack={() => setSelectedEnquiry(null)}
                           />

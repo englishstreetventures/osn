@@ -7,11 +7,12 @@ import { toast } from "@shared/toast";
 import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
-import { createSignal, onFlush, refresh } from "solid-js";
+import { createSignal, onFlush, refresh, Show } from "solid-js";
 
 import {
   friendlyEnquiryError,
   getEnquiryMessages,
+  ONLY_THE_CLAIMANT,
   QuoteCurrencyChanged,
   replyToEnquiry,
   submitQuote,
@@ -26,6 +27,8 @@ interface VendorEnquiryThreadProps {
   enquiryId: string;
   /** The wedding's currency, as the inbox row held it. Unknown: no quote can be sent. */
   currency: string | undefined;
+  /** False for a member who may only read. Unknown keeps the forms, and the API refuses. */
+  canReply?: boolean;
   ownProfileId: string;
   onBack: () => void;
   onQuoted?: () => void;
@@ -33,6 +36,8 @@ interface VendorEnquiryThreadProps {
 
 export default function VendorEnquiryThread(props: VendorEnquiryThreadProps) {
   const { authFetch } = useAuth();
+
+  const readOnly = () => props.canReply === false;
 
   const [messages, setMessages] = createSignal<
     { list: VendorEnquiryMessage[] } | { error: unknown } | undefined
@@ -93,10 +98,10 @@ export default function VendorEnquiryThread(props: VendorEnquiryThreadProps) {
   const [quoting, setQuoting] = createSignal(false);
   const [quoteError, setQuoteError] = createSignal<string | null>(null);
 
-  const [amountLeft, setAmountLeft] = createSignal(false);
+  const [leftAmount, setLeftAmount] = createSignal(false);
   const typeAmount = (text: string) => {
     setQuoteAmount(text);
-    setAmountLeft(false);
+    setLeftAmount(false);
     setQuoteError(null);
   };
 
@@ -117,7 +122,7 @@ export default function VendorEnquiryThread(props: VendorEnquiryThreadProps) {
 
   const quoteErrors = () => {
     const code = currency();
-    const tooSmall = code && amountLeft() ? belowSmallestUnitError(quoteAmount(), code) : null;
+    const tooSmall = code && leftAmount() ? belowSmallestUnitError(quoteAmount(), code) : null;
     return [quoteError(), tooSmall].filter((error) => error !== null);
   };
 
@@ -165,63 +170,65 @@ export default function VendorEnquiryThread(props: VendorEnquiryThreadProps) {
         messages={thread()}
         loading={reading()}
         error={readFailed() ? "Could not load messages. Please refresh." : null}
-        emptyHint="Your reply will start the thread."
-        reply={{ onSend: send, error: replyError() }}
+        emptyHint={readOnly() ? "No messages yet." : "Your reply will start the thread."}
+        reply={readOnly() ? undefined : { onSend: send, error: replyError() }}
       />
 
-      <div class={QUOTE_FORM_CLASS}>
-        <Eyebrow>Send a quote</Eyebrow>
+      <Show when={!readOnly()} fallback={<Notice tone="info">{ONLY_THE_CLAIMANT}</Notice>}>
+        <div class={QUOTE_FORM_CLASS}>
+          <Eyebrow>Send a quote</Eyebrow>
 
-        <Field
-          label={currency() ? `Quote amount (${currency()})` : "Quote amount"}
-          hint={quoteHint()}
-          errors={quoteErrors()}
-        >
-          {(field) => (
-            <Input
-              size="form"
-              {...field}
-              type="number"
-              min="0"
-              step="any"
-              value={quoteAmount()}
-              onInput={(e) => typeAmount(e.currentTarget.value)}
-              onBlur={() => setAmountLeft(true)}
-              disabled={quoting() || !currency()}
-              class="max-w-48"
-            />
-          )}
-        </Field>
+          <Field
+            label={currency() ? `Quote amount (${currency()})` : "Quote amount"}
+            hint={quoteHint()}
+            errors={quoteErrors()}
+          >
+            {(field) => (
+              <Input
+                size="form"
+                {...field}
+                type="number"
+                min="0"
+                step="any"
+                value={quoteAmount()}
+                onInput={(e) => typeAmount(e.currentTarget.value)}
+                onBlur={() => setLeftAmount(true)}
+                disabled={quoting() || !currency()}
+                class="max-w-48"
+              />
+            )}
+          </Field>
 
-        <Field
-          label={
-            <>
-              Note <span class="tracking-ui-normal normal-case">(optional)</span>
-            </>
-          }
-        >
-          {(field) => (
-            <Input
-              size="form"
-              {...field}
-              placeholder="Anything the couple should know about the quote"
-              maxlength={2000}
-              value={quoteNote()}
-              onInput={(e) => setQuoteNote(e.currentTarget.value)}
-              disabled={quoting()}
-            />
-          )}
-        </Field>
+          <Field
+            label={
+              <>
+                Note <span class="tracking-ui-normal normal-case">(optional)</span>
+              </>
+            }
+          >
+            {(field) => (
+              <Input
+                size="form"
+                {...field}
+                placeholder="Anything the couple should know about the quote"
+                maxlength={2000}
+                value={quoteNote()}
+                onInput={(e) => setQuoteNote(e.currentTarget.value)}
+                disabled={quoting()}
+              />
+            )}
+          </Field>
 
-        <Button
-          variant="primary"
-          onClick={() => void handleQuote()}
-          disabled={quoteDisabled()}
-          class="self-start"
-        >
-          {quoting() ? "Sending quote…" : "Send quote"}
-        </Button>
-      </div>
+          <Button
+            variant="primary"
+            onClick={() => void handleQuote()}
+            disabled={quoteDisabled()}
+            class="self-start"
+          >
+            {quoting() ? "Sending quote…" : "Send quote"}
+          </Button>
+        </div>
+      </Show>
     </Card>
   );
 }

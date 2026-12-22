@@ -588,6 +588,29 @@ describe("VendorEnquiryThread", () => {
     });
   });
 
+  it.each([
+    { canReply: false, forms: 0 },
+    { canReply: true, forms: 1 },
+    { canReply: undefined, forms: 1 },
+  ])("offers $forms of each form when canReply is $canReply", async ({ canReply, forms }) => {
+    mockGetEnquiryMessages.mockResolvedValue([makeMessage()]);
+    render(() => (
+      <VendorEnquiryThread
+        enquiryId="enq_1"
+        currency="AUD"
+        canReply={canReply}
+        ownProfileId="p-vendor"
+        onBack={() => {}}
+      />
+    ));
+    expect(await screen.findByText("Hello, are you available?")).toBeInTheDocument();
+    expect(screen.queryAllByPlaceholderText(/reply/i)).toHaveLength(forms);
+    expect(screen.queryAllByRole("button", { name: "Send quote" })).toHaveLength(forms);
+    expect(
+      screen.queryAllByText("Only the person who claimed this listing can reply or send a quote."),
+    ).toHaveLength(1 - forms);
+  });
+
   it("calls onQuoted after a successful quote submission", async () => {
     mockGetEnquiryMessages.mockResolvedValue([]);
     mockSubmitQuote.mockResolvedValue({

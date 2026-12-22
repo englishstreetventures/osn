@@ -27,6 +27,8 @@ interface EnquiryInboxProps {
   items: EnquiryListItem[];
   /** The wedding's currency; `null` until it is read, and no quote is printed. */
   currency: string | null;
+  /** Whether this host can ask a vendor; the empty list says who can. */
+  canEdit: boolean;
   onOpen: (id: string) => void;
   /** The open enquiry, when the view is showing the inbox and the thread side
    *  by side — the row needs to say which conversation is on screen. Absent on
@@ -61,7 +63,11 @@ export default function EnquiryInbox(props: EnquiryInboxProps) {
         fallback={
           <EmptyState
             title="No enquiries yet"
-            description="Ask a vendor from My vendors or Browse, and the conversation lands here."
+            description={
+              props.canEdit
+                ? "Ask a vendor from My vendors or Browse, and the conversation lands here."
+                : "The wedding's owners and editors ask vendors, and the conversations land here."
+            }
           />
         }
       >

@@ -13,6 +13,8 @@ export interface VendorEnquiryListItem {
   quotedMinor: number | null;
   /** The wedding's currency, which every quote is in. Absent from an API older than the field: no quote can be read or sent then. */
   currency?: string;
+  /** Whether the caller may reply and quote. Absent from an API older than the field, which refuses a sender who may not. */
+  canReply?: boolean;
   lastMessageAt: number;
   createdAt: number;
   updatedAt: number;
@@ -138,9 +140,13 @@ interface EnquiryFriendlyMessages {
   readonly [marker: string]: string;
 }
 
+/** Said in place of the reply and quote forms, and when the API refuses the sender. */
+export const ONLY_THE_CLAIMANT =
+  "Only the person who claimed this listing can reply or send a quote.";
+
 const ENQUIRY_FRIENDLY: EnquiryFriendlyMessages = {
   enquiry_closed: "This enquiry is closed and can no longer receive messages.",
-  not_claimant: "Only the person who claimed this listing can reply or send a quote.",
+  not_claimant: ONLY_THE_CLAIMANT,
   enquiry_not_found: "This enquiry could not be found.",
   quote_already_submitted: "A quote has already been submitted for this enquiry.",
 } satisfies Record<string, string>;

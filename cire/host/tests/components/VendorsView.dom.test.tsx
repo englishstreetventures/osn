@@ -11,6 +11,7 @@ import {
 } from "../../src/lib/directory-store";
 import {
   __resetSettingsCache,
+  patchBudgetTotal,
   setFreshSettings,
   type WeddingSettings,
 } from "../../src/lib/settings-store";
@@ -19,6 +20,12 @@ import { chipLook } from "../test-support/chip-look";
 
 const authFetch = vi.fn();
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
+
+const redirectToLogin = vi.fn();
+vi.mock("../../src/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/lib/api")>()),
+  redirectToLogin: () => redirectToLogin(),
+}));
 
 const vendor = (over: Partial<VendorRow>): VendorRow => ({
   id: "ven_1",
@@ -61,9 +68,31 @@ beforeEach(() => {
   __resetSettingsCache();
   setFreshSettings("wed_1", settings("AUD"));
   authFetch.mockReset();
+  redirectToLogin.mockReset();
 });
 
 describe("VendorsView", () => {
+  it("says there are no vendors only once the list is read", async () => {
+    let answer: (res: Response) => void = () => {};
+    authFetch.mockReturnValueOnce(
+      new Promise<Response>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    render(() => <VendorsView weddingId="wed_1" currency="AUD" canEdit={true} canManage={true} />);
+    await waitFor(() => expect(authFetch).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText("No vendors yet")).not.toBeInTheDocument();
+    answer(new Response(JSON.stringify({ vendors: [] })));
+    expect(await screen.findByText("No vendors yet")).toBeInTheDocument();
+  });
+
+  it("does not say there are no vendors when the list could not be read", async () => {
+    authFetch.mockResolvedValueOnce(new Response(null, { status: 500 }));
+    render(() => <VendorsView weddingId="wed_1" currency="AUD" canEdit={true} canManage={true} />);
+    expect(await screen.findByText(/couldn't load your vendors/i)).toBeInTheDocument();
+    expect(screen.queryByText("No vendors yet")).not.toBeInTheDocument();
+  });
+
   it("renders vendors grouped by status", async () => {
     setCachedVendors("wed_1", [
       vendor({ id: "a", name: "Florist Co", status: "researching" }),
@@ -320,7 +349,7 @@ describe("VendorsView", () => {
       expect(added()).toEqual([500]);
     });
 
-    it("shows that it is adding while it checks the currency, and sends what was there at the press", async () => {
+    const holdSettings = () => {
       vi.useFakeTimers({ toFake: ["Date", "Temporal"], now: Date.now() + 2 * 60_000 });
       let answerSettings: (res: Response) => void = () => {};
       const settingsRead = new Promise<Response>((resolve) => {
@@ -331,8 +360,64 @@ describe("VendorsView", () => {
       authFetch.mockImplementation((input, init) =>
         String(input).endsWith("/settings") ? settingsRead : answer(input, init),
       );
+      return (res: Response) => answerSettings(res);
+    };
+
+    it("sends what was there at the press, and keeps what was typed while it checked", async () => {
+      const answerSettings = holdSettings();
+      const quote = await open("AUD");
+      const name = screen.getByLabelText("Vendor name");
+      const email = screen.getByLabelText(/^email/i);
+      fireEvent.input(quote, { target: { value: "500" } });
+      fireEvent.input(email, { target: { value: "a@band.test" } });
+      add();
+      await screen.findByRole("button", { name: "Adding…" });
+      fireEvent.input(name, { target: { value: "Second band" } });
+      fireEvent.input(quote, { target: { value: "750" } });
+      answerSettings(new Response(JSON.stringify({ wedding: settings("AUD") })));
+      expect(await screen.findByText("Band")).toBeInTheDocument();
+      const [, init] = authFetch.mock.calls.find(([, sent]) => sent?.method === "POST")!;
+      expect(JSON.parse(init.body)).toMatchObject({
+        name: "Band",
+        email: "a@band.test",
+        quotedMinor: 50_000,
+      });
+      expect(name).toHaveValue("Second band");
+      expect(quote).toHaveValue(750);
+      expect(email).toHaveValue("");
+    });
+
+    it("sends no quote when the currency it read was dropped, and keeps the fields", async () => {
+      const answerSettings = holdSettings();
+      const quote = await open("AUD");
+      fireEvent.input(quote, { target: { value: "500" } });
+      add();
+      await screen.findByRole("button", { name: "Adding…" });
+      patchBudgetTotal("wed_1", 1);
+      answerSettings(new Response(JSON.stringify({ wedding: settings("AUD") })));
+      expect(
+        await screen.findByText("Couldn't check your wedding's currency. Try again."),
+      ).toBeInTheDocument();
+      expect(added()).toEqual([]);
+      expect(quote).toHaveValue(500);
+      expect(screen.getByLabelText("Vendor name")).toHaveValue("Band");
+    });
+
+    it("goes to sign in when the session ends while it checks the currency", async () => {
+      const answerSettings = holdSettings();
       fireEvent.input(await open("AUD"), { target: { value: "500" } });
-      fireEvent.input(screen.getByLabelText(/^email/i), { target: { value: "a@band.test" } });
+      add();
+      await screen.findByRole("button", { name: "Adding…" });
+      answerSettings(new Response(null, { status: 401 }));
+      await waitFor(() => expect(redirectToLogin).toHaveBeenCalled());
+      await screen.findByRole("button", { name: "Add vendor" });
+      expect(added()).toEqual([]);
+      expect(screen.queryByText(/couldn't check your wedding's currency/i)).not.toBeInTheDocument();
+    });
+
+    it("shows that it is adding while it checks the currency, and takes no second press", async () => {
+      const answerSettings = holdSettings();
+      fireEvent.input(await open("AUD"), { target: { value: "500" } });
       add();
       const button = await screen.findByRole("button", { name: "Adding…" });
       expect(button).toHaveAttribute("aria-disabled", "true");

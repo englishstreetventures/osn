@@ -134,6 +134,16 @@ describe("enquiries-store", () => {
     expect((refused as Error).message).toBe("awaiting_vendor");
   });
 
+  it("submitQuote says who may quote when the API refuses the sender", async () => {
+    const authFetch = vi.fn().mockResolvedValue(jsonRes({ error: "not_claimant" }, 403));
+    const refused = await submitQuote(authFetch, "e1", { amountMinor: 1, currency: "AUD" }).catch(
+      (err: unknown) => err,
+    );
+    expect(friendlyEnquiryError(refused)).toBe(
+      "Only the person who claimed this listing can reply or send a quote.",
+    );
+  });
+
   it("listEnquiries throws the server error string on non-2xx", async () => {
     const authFetch = vi.fn().mockResolvedValue(jsonRes({ error: "enquiry_not_found" }, 404));
     await expect(listEnquiries(authFetch)).rejects.toThrow(/enquiry_not_found/);

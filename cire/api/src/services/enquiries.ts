@@ -130,6 +130,8 @@ export interface VendorInboxItem extends EnquiryListItem {
   weddingName: string;
   /** What `quotedMinor` is in, and what a new quote must be. */
   currency: string;
+  /** Who claimed the listing. For the route to tell the caller whether they may reply; never sent. */
+  claimedByProfileId: string | null;
 }
 
 /** One page of an inbox. `nextCursor` continues after its last row; `null` on the last page. */
@@ -434,6 +436,7 @@ const vendorInboxColumns = {
   category: vendors.category,
   weddingName: weddings.displayName,
   currency: weddings.currency,
+  claimedByProfileId: directoryVendors.claimedByProfileId,
 };
 
 /**
@@ -464,6 +467,7 @@ export function listingEnquiriesQuery(
       .from(vendorEnquiries)
       .innerJoin(vendors, eq(vendorEnquiries.vendorId, vendors.id))
       .innerJoin(weddings, eq(vendorEnquiries.weddingId, weddings.id))
+      .innerJoin(directoryVendors, eq(vendorEnquiries.directoryVendorId, directoryVendors.id))
       .where(
         and(
           eq(vendorEnquiries.directoryVendorId, listingId),
@@ -1034,6 +1038,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
               category: r.category,
               weddingName: r.weddingName,
               currency: r.currency,
+              claimedByProfileId: r.claimedByProfileId,
             }),
         );
       }).pipe(Effect.withSpan("cire.enquiries.vendor_inbox"));

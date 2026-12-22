@@ -31,12 +31,19 @@ afterEach(cleanup);
 
 describe("EnquiryInbox", () => {
   it("shows an empty state when there are no enquiries", () => {
-    render(() => <EnquiryInbox items={[]} currency="AUD" onOpen={() => {}} />);
+    render(() => <EnquiryInbox items={[]} canEdit={true} currency="AUD" onOpen={() => {}} />);
     expect(screen.getByText(/no enquiries yet/i)).toBeInTheDocument();
+  });
+  it.each([
+    { canEdit: true, says: /^Ask a vendor/ },
+    { canEdit: false, says: /^The wedding's owners and editors ask/ },
+  ])("tells a host who can edit ($canEdit) what fills the empty list", ({ canEdit, says }) => {
+    render(() => <EnquiryInbox items={[]} canEdit={canEdit} currency="AUD" onOpen={() => {}} />);
+    expect(screen.getByText(says)).toBeInTheDocument();
   });
   it("renders a row and fires onOpen", () => {
     const onOpen = vi.fn();
-    render(() => <EnquiryInbox items={[item()]} currency="AUD" onOpen={onOpen} />);
+    render(() => <EnquiryInbox items={[item()]} canEdit={true} currency="AUD" onOpen={onOpen} />);
     expect(screen.getByText("Blue Roses")).toBeInTheDocument();
     expect(screen.getByText("Florals")).toBeInTheDocument();
     expect(chipLook(screen.getByText("Florals"))).toEqual({
@@ -53,6 +60,7 @@ describe("EnquiryInbox", () => {
     render(() => (
       <EnquiryInbox
         items={[item(), item({ id: "enq_2", vendorName: "Southbank Strings" })]}
+        canEdit={true}
         currency="AUD"
         selectedId="enq_2"
         onOpen={() => {}}
@@ -66,13 +74,19 @@ describe("EnquiryInbox", () => {
   });
 
   it("marks no row when nothing is open", () => {
-    render(() => <EnquiryInbox items={[item()]} currency="AUD" onOpen={() => {}} />);
+    render(() => <EnquiryInbox items={[item()]} canEdit={true} currency="AUD" onOpen={() => {}} />);
     expect(screen.getByRole("button", { name: /Blue Roses/ })).not.toHaveAttribute("aria-current");
   });
 
   it("marks no row when the selection matches nothing in the list", () => {
     render(() => (
-      <EnquiryInbox items={[item()]} currency="AUD" selectedId="enq_missing" onOpen={() => {}} />
+      <EnquiryInbox
+        items={[item()]}
+        canEdit={true}
+        currency="AUD"
+        selectedId="enq_missing"
+        onOpen={() => {}}
+      />
     ));
     expect(screen.getByRole("button", { name: /Blue Roses/ })).not.toHaveAttribute("aria-current");
   });
@@ -85,6 +99,7 @@ describe("EnquiryInbox", () => {
           item({ id: "enq_2", vendorName: "Southbank Strings" }),
           item({ id: "enq_3", vendorName: "Ivy & Ash" }),
         ]}
+        canEdit={true}
         currency="AUD"
         selectedId="enq_2"
         onOpen={() => {}}
@@ -102,6 +117,7 @@ describe("EnquiryInbox", () => {
     render(() => (
       <EnquiryInbox
         items={[item()]}
+        canEdit={true}
         currency="AUD"
         onOpen={() => {}}
         hasMore
@@ -117,6 +133,7 @@ describe("EnquiryInbox", () => {
     render(() => (
       <EnquiryInbox
         items={[item()]}
+        canEdit={true}
         currency="AUD"
         onOpen={() => {}}
         hasMore
@@ -136,6 +153,7 @@ describe("EnquiryInbox", () => {
     render(() => (
       <EnquiryInbox
         items={items()}
+        canEdit={true}
         currency="AUD"
         onOpen={() => {}}
         hasMore
@@ -153,12 +171,14 @@ describe("EnquiryInbox", () => {
   });
 
   it("offers no next page once the last one is loaded", () => {
-    render(() => <EnquiryInbox items={[item()]} currency="AUD" onOpen={() => {}} />);
+    render(() => <EnquiryInbox items={[item()]} canEdit={true} currency="AUD" onOpen={() => {}} />);
     expect(screen.queryByRole("button", { name: /load more/i })).not.toBeInTheDocument();
   });
 
   it("prints no figure until the currency is known", () => {
-    render(() => <EnquiryInbox items={[item()]} currency={null} onOpen={() => {}} />);
+    render(() => (
+      <EnquiryInbox items={[item()]} canEdit={true} currency={null} onOpen={() => {}} />
+    ));
     expect(screen.getByRole("button")).not.toHaveTextContent(/2,?500/);
   });
 });

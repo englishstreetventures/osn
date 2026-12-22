@@ -151,7 +151,8 @@ export default function VendorsView(props: VendorsViewProps) {
     e.preventDefault();
     const name = newName().trim();
     if (!name || adding()) return;
-    const typed = {
+    const sent = { name: newName(), contact: newContact(), email: newEmail(), quote: newQuoted() };
+    const details = {
       name,
       category: newCategory(),
       status: newStatus(),
@@ -162,15 +163,16 @@ export default function VendorsView(props: VendorsViewProps) {
     };
     setError(null);
     setAdding(true);
-    const quotedMinor = await quoteToSend(newQuoted().trim());
+    const quotedMinor = await quoteToSend(sent.quote.trim());
     setAdding(false);
     if (quotedMinor === "refused") return;
-    const body = { ...typed, quotedMinor };
-    setNewName("");
-    setNewContact("");
-    setNewEmail("");
+    const body = { ...details, quotedMinor };
+    const unlessRetyped = (was: string) => (now: string) => (now === was ? "" : now);
+    setNewName(unlessRetyped(sent.name));
+    setNewContact(unlessRetyped(sent.contact));
+    setNewEmail(unlessRetyped(sent.email));
     setNewPhone("");
-    setNewQuoted("");
+    setNewQuoted(unlessRetyped(sent.quote));
     try {
       const res = await authFetch(vendorsUrl(), {
         method: "POST",
@@ -377,19 +379,18 @@ export default function VendorsView(props: VendorsViewProps) {
         </form>
       </Show>
 
-      <Show
-        when={(vendors() ?? []).length > 0}
-        fallback={
-          <EmptyState
-            title="No vendors yet"
-            description={
-              props.canEdit
-                ? "Add one above, or find one in Browse."
-                : "The wedding's owners and editors add its vendors here."
-            }
-          />
-        }
-      >
+      <Show when={vendors()?.length === 0}>
+        <EmptyState
+          title="No vendors yet"
+          description={
+            props.canEdit
+              ? "Add one above, or find one in Browse."
+              : "The wedding's owners and editors add its vendors here."
+          }
+        />
+      </Show>
+
+      <Show when={(vendors() ?? []).length > 0}>
         <For each={grouped()}>
           {(group) => (
             <section class="flex flex-col gap-2">
