@@ -268,21 +268,28 @@ describe("the rail's wedding card", () => {
           expect(getComputedStyle(figure).fontFamily).toContain("ui-monospace");
         };
         if (name === "dated" || name === "far") mono(el);
+        const written = [...el.querySelectorAll("p")]
+          .map((line) => line.textContent ?? "")
+          .find((line) => /\b\d{4}$/.test(line));
+        expect(written === undefined).toBe(name.startsWith("undated"));
         const tops = rowTops();
 
         await collapse();
         expect(rowTops(), "collapsing moved a row").toEqual(tops);
         const tile = card()!;
         expect(box(tile).width).toBe(COLLAPSED);
+        const inner = box(tile.firstElementChild!);
         for (const each of words(tile)) {
-          expect(box(each).left, `"${each.textContent}" spills`).toBeGreaterThan(box(tile).left);
-          expect(box(each).right, `"${each.textContent}" spills`).toBeLessThan(box(tile).right);
+          const at = box(each);
+          expect(at.left - inner.left, `"${each.textContent}" left`).toBeGreaterThanOrEqual(1);
+          expect(inner.right - at.right, `"${each.textContent}" right`).toBeGreaterThanOrEqual(1);
         }
         if (words(tile).length > 0) legible(tile);
         if (name === "dated" || name === "far") mono(tile);
         await userEvent.hover(tile);
         await vi.waitFor(() => expect(tip()?.textContent).toMatch(shown));
         expect(tip()!.textContent?.includes("84 of 120 replied")).toBe(name !== "no-invites");
+        expect(tip()!.textContent).toContain(written ?? "");
         await Promise.all(
           tip()!
             .getAnimations()
