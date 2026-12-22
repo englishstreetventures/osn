@@ -11,6 +11,8 @@ export interface VendorEnquiryListItem {
   status: "open" | "quoted" | "closed";
   createdBy: string;
   quotedMinor: number | null;
+  /** The wedding's currency, which every quote is in. Absent from an API older than the field: no quote can be read or sent then. */
+  currency?: string;
   lastMessageAt: number;
   createdAt: number;
   updatedAt: number;
@@ -95,17 +97,37 @@ export async function replyToEnquiry(
   return body.message;
 }
 
+/** A quote as it is sent. `currency` is the one `amountMinor` was typed in. */
+export interface QuoteDraft {
+  amountMinor: number;
+  currency: string;
+  note?: string;
+}
+
+/** The couple changed their currency after the quote's was read: nothing was stored. */
+export class QuoteCurrencyChanged extends Error {
+  /** `currency` is the one the wedding uses now. */
+  constructor(readonly currency: string) {
+    super("quote_currency_changed");
+  }
+}
+
 export async function submitQuote(
   authFetch: AuthFetch,
   id: string,
-  amountMinor: number,
-  note?: string,
+  quote: QuoteDraft,
 ): Promise<VendorEnquiryListItem> {
   const res = await authFetch(apiUrl(`/api/vendor/enquiries/${encodeURIComponent(id)}/quote`), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(note !== undefined ? { amountMinor, note } : { amountMinor }),
+    body: JSON.stringify(quote),
   });
+  if (res.status === 409) {
+    const refusal = await safeJson<{ currency?: string }>(res.clone());
+    if (refusal?.error === "quote_currency_changed" && refusal.currency) {
+      throw new QuoteCurrencyChanged(refusal.currency);
+    }
+  }
   await ensureOk(res);
   const body = await safeJson<{ enquiry: VendorEnquiryListItem }>(res);
   if (!body?.enquiry) throw new Error("Invalid response submitting quote");
@@ -123,6 +145,9 @@ const ENQUIRY_FRIENDLY: EnquiryFriendlyMessages = {
 } satisfies Record<string, string>;
 
 export function friendlyEnquiryError(err: unknown): string {
+  if (err instanceof QuoteCurrencyChanged) {
+    return `The couple's currency is now ${err.currency}. Enter your quote in ${err.currency}.`;
+  }
   const msg = err instanceof Error ? err.message : String(err);
   return ENQUIRY_FRIENDLY[msg] ?? friendlyError(err);
 }

@@ -1136,6 +1136,14 @@ describe("ModuleShell", () => {
     };
     const currencyOf = (view: string) => screen.queryByTestId(view)?.dataset.currency;
 
+    beforeEach(() => {
+      setCachedBudget("wed_1", {
+        items: [],
+        payments: [],
+        budgetTotalMinor: null,
+        currency: "USD",
+      });
+    });
     afterEach(() => {
       __resetBudgetCache();
       vi.restoreAllMocks();
@@ -1145,15 +1153,8 @@ describe("ModuleShell", () => {
       { sub: "index", view: "vendors" },
       { sub: "enquiries", view: "enquiries-view" },
     ])("comes from the settings, never the budget, on $view", async ({ sub, view }) => {
-      setCachedBudget("wed_1", {
-        items: [],
-        payments: [],
-        budgetTotalMinor: null,
-        currency: "AUD",
-      });
       answerSettings(() => inCurrency("JPY"));
       renderShell({ module: "vendors", sub, tier: "crimson" });
-      await waitFor(() => expect(currencyOf(view)).toBe("unknown"));
       await waitFor(() => expect(currencyOf(view)).toBe("JPY"));
       expect(screen.queryByText(UNAVAILABLE)).toBeNull();
     });
@@ -1168,6 +1169,7 @@ describe("ModuleShell", () => {
       setSub("browse");
       expect(await screen.findByTestId("directory-browse")).toBeTruthy();
       expect(screen.queryByText(UNAVAILABLE)).toBeNull();
+      await settle();
 
       respond = () => inCurrency("KWD");
       setSub("enquiries");

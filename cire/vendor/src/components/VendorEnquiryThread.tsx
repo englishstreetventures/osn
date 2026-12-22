@@ -12,18 +12,20 @@ import { createSignal, onFlush, refresh } from "solid-js";
 import {
   friendlyEnquiryError,
   getEnquiryMessages,
+  QuoteCurrencyChanged,
   replyToEnquiry,
   submitQuote,
   type VendorEnquiryMessage,
 } from "../lib/enquiries-store";
+import { belowSmallestUnitError, formatMinor, parseMinor } from "../lib/money";
 import { haptic } from "../lib/touch-feedback";
 
 const QUOTE_FORM_CLASS = `${cardBoxClass({ fill: "none", nested: true })} flex flex-col gap-4 p-4`;
 
-const aud = new Intl.NumberFormat(undefined, { style: "currency", currency: "AUD" });
-
 interface VendorEnquiryThreadProps {
   enquiryId: string;
+  /** The wedding's currency, as the inbox row held it. Unknown: no quote can be sent. */
+  currency: string | undefined;
   ownProfileId: string;
   onBack: () => void;
   onQuoted?: () => void;
@@ -91,22 +93,37 @@ export default function VendorEnquiryThread(props: VendorEnquiryThreadProps) {
   const [quoting, setQuoting] = createSignal(false);
   const [quoteError, setQuoteError] = createSignal<string | null>(null);
 
-  const parsedAmount = () => {
-    const n = Number(quoteAmount());
-    return Number.isFinite(n) && n > 0 ? n : null;
+  const [changedCurrency, setChangedCurrency] = createSignal<string | null>(null);
+  const currency = () => changedCurrency() ?? props.currency;
+
+  const quote = () => {
+    const code = currency();
+    const amountMinor = code ? parseMinor(quoteAmount(), code) : null;
+    return code && amountMinor ? { amountMinor, currency: code } : null;
   };
 
-  const quoteDisabled = () => quoting() || parsedAmount() === null;
+  const quoteHint = () => {
+    if (!currency()) return "Reload the page to send a quote.";
+    const now = quote();
+    return now ? formatMinor(now.amountMinor, now.currency) : undefined;
+  };
+
+  const quoteErrors = () => {
+    const code = currency();
+    const tooSmall = code ? belowSmallestUnitError(quoteAmount(), code) : null;
+    return [quoteError(), tooSmall].filter((error) => error !== null);
+  };
+
+  const quoteDisabled = () => quoting() || quote() === null;
 
   async function handleQuote() {
-    if (quoteDisabled()) return;
-    const major = parsedAmount()!;
-    const minor = Math.round(major * 100);
+    const sending = quote();
+    if (quoting() || !sending) return;
     const note = quoteNote().trim() || undefined;
     setQuoting(true);
     setQuoteError(null);
     try {
-      await submitQuote(authFetch, props.enquiryId, minor, note);
+      await submitQuote(authFetch, props.enquiryId, { ...sending, note });
       haptic("commit");
       toast.success("Quote sent");
       props.onQuoted?.();
@@ -114,6 +131,10 @@ export default function VendorEnquiryThread(props: VendorEnquiryThreadProps) {
       reread();
     } catch (err) {
       haptic("reject");
+      if (err instanceof QuoteCurrencyChanged) {
+        setChangedCurrency(err.currency);
+        setQuoteAmount("");
+      }
       const message = friendlyEnquiryError(err);
       setQuoteError(message);
       toast.error(message);
@@ -145,28 +166,22 @@ export default function VendorEnquiryThread(props: VendorEnquiryThreadProps) {
         <Eyebrow>Send a quote</Eyebrow>
 
         <Field
-          label="Quote amount"
-          hint={parsedAmount() !== null ? aud.format(parsedAmount()!) : undefined}
-          errors={quoteError() ? [quoteError()!] : undefined}
+          label={currency() ? `Quote amount (${currency()})` : "Quote amount"}
+          hint={quoteHint()}
+          errors={quoteErrors()}
         >
           {(field) => (
-            <div class="flex items-center gap-2">
-              <span aria-hidden="true" class="font-body text-text-muted text-ui-base">
-                $
-              </span>
-              <Input
-                size="form"
-                {...field}
-                type="number"
-                min="0.01"
-                step="0.01"
-                placeholder="0.00"
-                value={quoteAmount()}
-                onInput={(e) => setQuoteAmount(e.currentTarget.value)}
-                disabled={quoting()}
-                class="max-w-48"
-              />
-            </div>
+            <Input
+              size="form"
+              {...field}
+              type="number"
+              min="0"
+              step="any"
+              value={quoteAmount()}
+              onInput={(e) => setQuoteAmount(e.currentTarget.value)}
+              disabled={quoting() || !currency()}
+              class="max-w-48"
+            />
           )}
         </Field>
 

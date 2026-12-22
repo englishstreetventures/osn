@@ -1,4 +1,4 @@
-import { directoryVendors, vendorEnquiries, vendors, weddings } from "@cire/db";
+import { directoryVendors, vendorEnquiries, vendors } from "@cire/db";
 import type { RateLimiterBackend } from "@shared/rate-limit";
 import { and, eq } from "drizzle-orm";
 import { Effect, Schema } from "effect";
@@ -12,6 +12,7 @@ import { osnAuth } from "../middleware/osn-auth";
 import type { OsnAuthOptions } from "../middleware/osn-auth";
 import { rateLimitMiddlewareByUser } from "../middleware/rate-limit";
 import { runCire } from "../observability";
+import { Currency } from "../schemas/settings";
 import type { createEnquiryService, EnquiryRow, QuoteEnquiryInput } from "../services/enquiries";
 import type { OsnOrgMembershipResolver, OsnProfileOrgsResolver } from "../services/osn-bridge";
 
@@ -23,6 +24,7 @@ const ReplyBody = Schema.Struct({
 
 const QuoteBody = Schema.Struct({
   amountMinor: Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0)),
+  currency: Currency,
   note: Schema.optional(Schema.String),
 });
 
@@ -129,6 +131,8 @@ const loadEnquiryForVendor = (
  *
  * Tagged-error mapping (same as the couple-side routes): EnquiryNotFound→404,
  * EnquiryAwaitingVendor→409 `awaiting_vendor`, ZapUnavailable→503, parse→400.
+ * A quote names the `currency` its amount is in; QuoteCurrencyChanged→409
+ * `quote_currency_changed` with the wedding's `currency`, and nothing stored.
  */
 export function createVendorEnquiriesRoutes(
   db: Db,
@@ -218,34 +222,21 @@ export function createVendorEnquiriesRoutes(
             const body = yield* Schema.decodeUnknownEffect(QuoteBody)(raw);
             const enquiry = yield* loadEnquiryForVendor(db, orgMembership, params.id, profileId);
             if (!enquiry) return yield* notFound(set);
-            const [[vendorRow], [weddingRow]] = yield* Effect.all(
-              [
-                dbQuery(() =>
-                  db
-                    .select({ name: vendors.name })
-                    .from(vendors)
-                    .where(eq(vendors.id, enquiry.vendorId))
-                    .all(),
-                ),
-                dbQuery(() =>
-                  db
-                    .select({ currency: weddings.currency })
-                    .from(weddings)
-                    .where(eq(weddings.id, enquiry.weddingId))
-                    .all(),
-                ),
-              ],
-              { concurrency: "unbounded" },
+            const [vendorRow] = yield* dbQuery(() =>
+              db
+                .select({ name: vendors.name })
+                .from(vendors)
+                .where(eq(vendors.id, enquiry.vendorId))
+                .all(),
             );
             const vendorName = (vendorRow as { name: string } | undefined)?.name ?? "Vendor";
-            const currency = (weddingRow as { currency: string } | undefined)?.currency ?? "AUD";
             const quoteInput: QuoteEnquiryInput = {
               enquiry,
               senderProfileId: profileId,
               amountMinor: body.amountMinor,
               coupleEmail: null,
               vendorName,
-              currency,
+              currency: body.currency,
             };
             if (body.note !== undefined) quoteInput.note = body.note;
             const enquiryDto = yield* enquiryService.quote(quoteInput);
@@ -254,6 +245,12 @@ export function createVendorEnquiriesRoutes(
           }).pipe(
             Effect.provideService(DbService, db),
             Effect.catchTag("SchemaError", () => badRequest(set)),
+            Effect.catchTag("QuoteCurrencyChanged", ({ currency }) =>
+              Effect.sync(() => {
+                set.status = 409;
+                return { error: "quote_currency_changed", currency };
+              }),
+            ),
             Effect.catchTags(catchEnquiryTags(set)),
             Effect.catchDefect(() => internal(set)),
           ),

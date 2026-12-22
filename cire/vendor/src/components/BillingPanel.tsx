@@ -19,6 +19,7 @@ import {
   billingError,
   billingState,
 } from "../lib/billing-store";
+import { formatPrice } from "../lib/money";
 import type { OrgBilling } from "../lib/org-billing";
 import { haptic } from "../lib/touch-feedback";
 
@@ -43,18 +44,6 @@ const DAY = new Intl.DateTimeFormat("en-AU", { day: "numeric", month: "short", y
 
 function Day(props: { date: Date }) {
   return <time datetime={props.date.toISOString()}>{DAY.format(props.date)}</time>;
-}
-
-function formatPrice(minor: number, currency: string): string {
-  const digits =
-    new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions()
-      .maximumFractionDigits ?? 2;
-  const major = minor / 10 ** digits;
-  return new Intl.NumberFormat("en", {
-    style: "currency",
-    currency,
-    minimumFractionDigits: Number.isInteger(major) ? 0 : digits,
-  }).format(major);
 }
 
 const perInterval = (interval: string | null) =>

@@ -16,7 +16,8 @@ export const CalendarDate = Schema.String.check(
   }),
 );
 
-const Currency = Schema.String.check(Schema.isPattern(/^[A-Z]{3}$/));
+/** An ISO 4217 code, as `weddings.currency` holds it. */
+export const Currency = Schema.String.check(Schema.isPattern(/^[A-Z]{3}$/));
 
 const TimeZone = Schema.String.check(
   Schema.isMaxLength(64),

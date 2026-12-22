@@ -24,7 +24,8 @@ const STATUS_TONE = {
 
 interface EnquiryInboxProps {
   items: EnquiryListItem[];
-  currency: string;
+  /** The wedding's currency; `null` until it is read, and no quote is printed. */
+  currency: string | null;
   onOpen: (id: string) => void;
   /** The open enquiry, when the view is showing the inbox and the thread side
    *  by side — the row needs to say which conversation is on screen. Absent on
@@ -85,9 +86,9 @@ export default function EnquiryInbox(props: EnquiryInboxProps) {
 
                     <Chip tone={STATUS_TONE[item.status]}>{STATUS_CHIP[item.status]}</Chip>
 
-                    <Show when={item.quotedMinor != null}>
+                    <Show when={item.quotedMinor != null && props.currency !== null}>
                       <span class="text-text text-ui-sm">
-                        {formatMinor(item.quotedMinor!, props.currency)}
+                        {formatMinor(item.quotedMinor!, props.currency!)}
                       </span>
                     </Show>
 

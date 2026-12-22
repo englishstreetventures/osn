@@ -8,7 +8,7 @@ related:
   - "[[access-control]]"
   - "[[cire-billing]]"
   - "[[cire-vendor-billing]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-23
 ---
 # Vendors — directory, CRM, and email-verification claim
 
@@ -63,7 +63,7 @@ Wedding-scoped vendor CRM rows. Each is an organiser's record of a vendor they a
 | `status` | `researching`, `contacted`, `quoted`, `booked` or `declined` (`VENDOR_STATUSES` in `cire/db/src/schema.ts`). The triggers `vendors_status_stage` and `vendors_status_stage_update` refuse any other value on insert and update |
 | `contact_name`, `email`, `phone` | Contact details (sole-trader PII) |
 | `notes` | Organiser free text |
-| `quoted_minor` | The vendor's quote, in minor units |
+| `quoted_minor` | The vendor's quote, in minor units of `weddings.currency` ([[cire-budget#Money]]). Set by the organiser's add form, or by the vendor's quote on an enquiry ([[cire#Vendor enquiries (S4)]]) |
 | `sort_order` | Position within its `(wedding_id, status)` group; `vendors_wedding_status_idx (wedding_id, status, sort_order)` serves the board order and the "append to the end of the group" read |
 | `created_at`, `updated_at` | Timestamps |
 

@@ -648,11 +648,17 @@ export const CIRE_ORGANISER = {
    * different months and one with none, and a live listing owned by the
    * organisation `/dev/login` makes the dev profile an admin of. The calendar
    * starts with no day marked. The ceremony starts at 8am in Sydney, which is
-   * still the day before in UTC.
+   * still the day before in UTC. `undated` keeps its money in yen and has an
+   * open enquiry to the listing, whose chat the Zap stand-in starts with
+   * (`YEN_CHAT` in `src/zap.ts`).
    */
   availability: {
     dated: { weddingId: "wed_e2e_availability", name: "Two Day Wedding" },
-    undated: { weddingId: "wed_e2e_availability_undated", name: "No Events Yet Wedding" },
+    undated: {
+      weddingId: "wed_e2e_availability_undated",
+      name: "No Events Yet Wedding",
+      enquiryId: "enq_e2e_bower",
+    },
     ceremony: { name: "Garden Ceremony", day: "2027-03-06" },
     lunch: { name: "Long Lunch", day: "2027-04-10" },
     listing: { id: "dir_e2e_bower_marquees", name: "Bower Marquees", orgId: "org_dev_bootstrap" },

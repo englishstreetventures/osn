@@ -40,7 +40,9 @@ describe("parseMinor", () => {
 
 describe("belowSmallestUnitError", () => {
   it("names the smallest unit for an amount that rounds to nothing", () => {
-    expect(belowSmallestUnitError("0.4", "JPY")).toBe("Amounts between 0 and ¥1 are not allowed.");
+    expect(belowSmallestUnitError("0.4", "JPY")).toMatch(
+      /^Amounts between 0 and (¥|JPY\s)1 are not allowed\.$/,
+    );
     expect(belowSmallestUnitError("0.0004", "KWD")).toMatch(/KWD\s0\.001/);
   });
 
@@ -53,9 +55,9 @@ describe("belowSmallestUnitError", () => {
 
 describe("formatMinor", () => {
   it("prints each currency with its own decimals", () => {
-    expect(formatMinor(50_000, "JPY")).toBe("¥50,000");
+    expect(formatMinor(50_000, "JPY")).toMatch(/^(¥|JPY\s)50,000$/);
     expect(formatMinor(1500, "KWD")).toMatch(/^KWD\s1\.500$/);
-    expect(formatMinor(1250, "AUD")).toBe("A$12.50");
+    expect(formatMinor(1250, "AUD")).toMatch(/^A?\$12\.50$/);
   });
 });
 

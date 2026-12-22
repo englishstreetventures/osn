@@ -544,7 +544,10 @@ describe("POST /api/vendor/enquiries/:id/quote", () => {
     expect(quoteMsg!.body).not.toContain("A$");
   });
 
-  const stored = (db: Db, ids: { enquiryId: string; vendorId: string }) => {
+  const stored = (
+    db: ReturnType<typeof buildApp>["db"],
+    ids: { enquiryId: string; vendorId: string },
+  ) => {
     const enquiry = db
       .select()
       .from(vendorEnquiries)

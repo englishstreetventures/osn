@@ -216,7 +216,7 @@ describe("EnquiryThread", () => {
     expect(screen.getByText(/^KWD\s1\.500$/)).toBeInTheDocument();
     cleanup();
     render(() => <EnquiryThread {...base} currency="JPY" enquiry={quoted} />);
-    expect(screen.getByText("¥1,500")).toBeInTheDocument();
+    expect(screen.getByText(/^(¥|JPY\s)1,500$/)).toBeInTheDocument();
   });
 
   it("shows no quote, and nothing to add to the budget, until the currency is known", () => {

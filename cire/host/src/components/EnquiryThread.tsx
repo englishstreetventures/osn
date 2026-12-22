@@ -18,15 +18,13 @@ interface EnquiryThreadProps {
   loading: boolean;
   error: string | null;
   ownProfileId: string;
-  currency: string;
+  /** The wedding's currency; `null` until it is read, and the quote waits for it. */
+  currency: string | null;
   canEdit: boolean;
   onBack: () => void;
   onSend: (message: string) => Promise<void>;
   onAddToBudget: () => Promise<void>;
 }
-
-const fmtMinor = (minor: number, currency: string): string =>
-  formatMinor(minor, currency, { wholeUnits: true });
 
 function emailNote(enquiry: EnquiryListItem, ownProfileId: string): string {
   const vendor = enquiry.vendorName;
@@ -81,7 +79,7 @@ export default function EnquiryThread(props: EnquiryThreadProps) {
         safe — please don't share passwords or card details.
       </Notice>
 
-      <Show when={props.enquiry.quotedMinor != null}>
+      <Show when={props.enquiry.quotedMinor != null && props.currency !== null}>
         <div
           class={`${cardBoxClass({ nested: true })} flex flex-wrap items-center gap-3 px-3 py-2`}
         >
@@ -89,7 +87,7 @@ export default function EnquiryThread(props: EnquiryThreadProps) {
             Quote
           </Eyebrow>
           <span class="text-text text-ui-base flex-1 font-medium">
-            {fmtMinor(props.enquiry.quotedMinor!, props.currency)}
+            {formatMinor(props.enquiry.quotedMinor!, props.currency!)}
           </span>
           <Show when={props.canEdit}>
             <Button

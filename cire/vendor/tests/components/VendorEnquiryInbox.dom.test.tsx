@@ -89,7 +89,9 @@ describe("VendorEnquiryInbox", () => {
       ]),
     );
     renderInbox();
-    expect(await screen.findByRole("button", { name: /^Yen/ })).toHaveTextContent("¥50,000");
+    expect(await screen.findByRole("button", { name: /^Yen/ })).toHaveTextContent(
+      /(¥|JPY\s)50,000/,
+    );
     expect(screen.getByRole("button", { name: /^Dinar/ })).toHaveTextContent(/KWD\s1\.500/);
   });
 

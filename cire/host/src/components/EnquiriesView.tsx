@@ -23,7 +23,8 @@ import EnquiryThread from "./EnquiryThread";
 
 interface EnquiriesViewProps {
   weddingId: string;
-  currency: string;
+  /** The wedding's currency; `null` until it is read. */
+  currency: string | null;
   canEdit: boolean;
 }
 

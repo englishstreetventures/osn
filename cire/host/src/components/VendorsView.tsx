@@ -11,9 +11,10 @@ import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { apiUrl, redirectToLogin, weddingPath } from "../lib/api";
 import { invalidateDirectoryPage } from "../lib/directory-store";
 import { FIELD_BAR_CLASS } from "../lib/form-field";
-import { formatMinor } from "../lib/money";
+import { belowSmallestUnitError, formatMinor, parseMinor } from "../lib/money";
 import { optionalLabel } from "../lib/optional-label";
 import { categoryLabel, SERVICE_CATEGORIES, type ServiceCategory } from "../lib/service-categories";
+import { refreshSettings, settingsAccessor } from "../lib/settings-store";
 import { haptic } from "../lib/touch-feedback";
 import {
   ensureVendorsLoaded,
@@ -38,20 +39,18 @@ type VendorStatus = (typeof VENDOR_STATUSES)[number]["key"];
 
 interface VendorsViewProps {
   weddingId: string;
-  /** Currency code from the budget cache (e.g. "AUD"). Defaults to "AUD" when absent. */
-  currency?: string;
+  /** The wedding's currency, which every quote is in. `null` until the settings are read: no quote is shown or taken. */
+  currency: string | null;
   /** Owner/editor may add/edit/delete vendors and list in directory. */
   canEdit?: boolean;
   /** Owner-only operations (reserved; pass through canManage for parity). */
   canManage?: boolean;
 }
 
-const fmtMinor = (minor: number, currency: string): string =>
-  formatMinor(minor, currency, { wholeUnits: true });
-
 export default function VendorsView(props: VendorsViewProps) {
   const { authFetch } = useAuth();
   const vendors = vendorsAccessor(props.weddingId);
+  const settings = settingsAccessor(props.weddingId);
   const [error, setError] = createSignal<string | null>(null);
 
   const [newName, setNewName] = createSignal("");
@@ -104,18 +103,48 @@ export default function VendorsView(props: VendorsViewProps) {
     })).filter((g) => g.vendors.length > 0);
   });
 
+  const refuse = (message: string) => {
+    haptic("reject");
+    setError(message);
+  };
+
+  const quoteToSend = async (typed: string): Promise<number | null | "refused"> => {
+    if (typed === "") return null;
+    const readIn = props.currency;
+    try {
+      await refreshSettings(props.weddingId, authFetch);
+    } catch (err) {
+      if (needsSignIn(err)) redirectToLogin();
+      else refuse("Couldn't check your wedding's currency. Try again.");
+      return "refused";
+    }
+    const currency = settings()?.currency;
+    if (!currency || currency !== readIn) {
+      refuse(
+        currency
+          ? `Your wedding's currency is now ${currency}. Check the quote, then add the vendor.`
+          : "Couldn't check your wedding's currency. Try again.",
+      );
+      return "refused";
+    }
+    const minor = parseMinor(typed, currency);
+    if (minor === null) {
+      refuse(belowSmallestUnitError(typed, currency) ?? "Quote must be a positive amount.");
+      return "refused";
+    }
+    return minor;
+  };
+
+  let checkingQuote = false;
   const addVendor = async (e: Event) => {
     e.preventDefault();
     const name = newName().trim();
-    if (!name) return;
+    if (!name || checkingQuote) return;
     setError(null);
-    const quotedRaw = newQuoted().trim();
-    const quotedMinor = quotedRaw === "" ? null : Math.round(Number(quotedRaw) * 100);
-    if (quotedMinor !== null && (!Number.isFinite(quotedMinor) || quotedMinor < 0)) {
-      haptic("reject");
-      setError("Quote must be a positive amount.");
-      return;
-    }
+    checkingQuote = true;
+    const quotedMinor = await quoteToSend(newQuoted().trim());
+    checkingQuote = false;
+    if (quotedMinor === "refused") return;
     const body = {
       name,
       category: newCategory(),
@@ -316,10 +345,10 @@ export default function VendorsView(props: VendorsViewProps) {
                 {...field}
                 type="number"
                 min="0"
-                step="0.01"
+                step="any"
                 value={newQuoted()}
                 onInput={(e) => setNewQuoted(e.currentTarget.value)}
-                placeholder="0.00"
+                disabled={props.currency === null}
               />
             )}
           </Field>
@@ -357,9 +386,9 @@ export default function VendorsView(props: VendorsViewProps) {
                             {v.phone}
                           </span>
                         </Show>
-                        <Show when={v.quotedMinor != null}>
+                        <Show when={v.quotedMinor != null && props.currency !== null}>
                           <span class="text-text text-ui-sm">
-                            {fmtMinor(v.quotedMinor!, props.currency ?? "AUD")}
+                            {formatMinor(v.quotedMinor!, props.currency!)}
                           </span>
                         </Show>
 

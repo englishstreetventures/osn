@@ -1,6 +1,7 @@
 import { createAutoSize } from "@cire/ui/lib/auto-size";
 import SegmentedTabs from "@cire/ui/segmented-tabs";
 import { useAuth } from "@shared/rp-auth/solid";
+import { Notice } from "@shared/ui/ui/notice";
 import {
   type Component,
   createEffect,
@@ -16,7 +17,6 @@ import {
 } from "solid-js";
 
 import { isAuthExpired, redirectToLogin } from "../lib/api";
-import { peekCachedBudget } from "../lib/budget-store";
 import {
   DEFAULT_MODULE,
   defaultSub,
@@ -32,7 +32,7 @@ import { railCard } from "../lib/rail-card";
 import { railCounts } from "../lib/rail-counts";
 import { ensureReplies, rsvpsAccessor, watchReplies } from "../lib/rsvps-store";
 import { scrollDelta } from "../lib/scroll-to-results";
-import { ensureSettings, settingsAccessor } from "../lib/settings-store";
+import { ensureSettings, refreshSettings, settingsAccessor } from "../lib/settings-store";
 import { ensureTasks, tasksAccessor } from "../lib/tasks-store";
 import type { PaidTier, Tier } from "../lib/tiers";
 import { ensureVendors, vendorsAccessor } from "../lib/vendors-store";
@@ -298,7 +298,13 @@ export default function ModuleShell(props: ModuleShellProps) {
       if (view !== "guests:rsvps" && untrack(replies) === null) {
         untrack(() => ensureReplies(props.weddingId, authFetch)).catch(onRepliesError);
       }
-      if (view === "settings:wedding" || untrack(settings) != null) return;
+      if (view === "settings:wedding") return;
+      if (untrack(settings) != null) {
+        if (view.startsWith("vendors:")) {
+          refreshSettings(props.weddingId, authFetch).catch(onReadError);
+        }
+        return;
+      }
       ensureSettings(props.weddingId, authFetch).catch((err: unknown) => {
         setSettingsFailed(true);
         onReadError(err);
@@ -702,11 +708,17 @@ export default function ModuleShell(props: ModuleShellProps) {
                 </Show>
 
                 <Show when={module() === "vendors"}>
+                  <Show when={active() !== "browse" && settingsFailed() && settings() == null}>
+                    <Notice tone="warn" alert class="mb-6">
+                      Couldn't load your wedding's currency, so quotes aren't shown. Refresh to try
+                      again.
+                    </Notice>
+                  </Show>
                   <Loading fallback={<PanelLoading />}>
                     <Show when={active() === "index"}>
                       <VendorsView
                         weddingId={props.weddingId}
-                        currency={peekCachedBudget(props.weddingId)?.currency ?? "AUD"}
+                        currency={settings()?.currency ?? null}
                         canEdit={props.canEdit}
                         canManage={props.canManage}
                       />
@@ -717,7 +729,7 @@ export default function ModuleShell(props: ModuleShellProps) {
                     <Show when={active() === "enquiries"}>
                       <EnquiriesView
                         weddingId={props.weddingId}
-                        currency={peekCachedBudget(props.weddingId)?.currency ?? "AUD"}
+                        currency={settings()?.currency ?? null}
                         canEdit={props.canEdit}
                       />
                     </Show>

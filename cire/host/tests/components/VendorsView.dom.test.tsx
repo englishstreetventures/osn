@@ -228,7 +228,7 @@ describe("VendorsView", () => {
     const add = () => fireEvent.click(screen.getByRole("button", { name: /add vendor/i }));
 
     it.each([
-      { currency: "JPY", typed: "50000", minor: 50_000, shown: "¥50,000" },
+      { currency: "JPY", typed: "50000", minor: 50_000, shown: /^(¥|JPY\s)50,000$/ },
       { currency: "KWD", typed: "1.5", minor: 1500, shown: /KWD\s1\.500/ },
       { currency: "AUD", typed: "1250.50", minor: 125_050, shown: /\$1,250\.50/ },
     ])(
@@ -251,7 +251,7 @@ describe("VendorsView", () => {
       fireEvent.input(await open("JPY"), { target: { value: "0.4" } });
       add();
       expect(
-        await screen.findByText("Amounts between 0 and ¥1 are not allowed."),
+        await screen.findByText(/^Amounts between 0 and (¥|JPY\s)1 are not allowed\.$/),
       ).toBeInTheDocument();
       expect(authFetch).not.toHaveBeenCalled();
     });

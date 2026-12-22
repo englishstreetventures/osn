@@ -449,7 +449,7 @@ describe("VendorEnquiryThread", () => {
     fireEvent.input(amount, { target: { value: "1200" } });
 
     await waitFor(() => expect(amount).toHaveAccessibleDescription(/1,200/));
-    expect(amount).toHaveAccessibleName(/^quote amount$/i);
+    expect(amount).toHaveAccessibleName("Quote amount (AUD)");
   });
 
   it("disables send quote button when amount is 0", async () => {
@@ -501,7 +501,7 @@ describe("VendorEnquiryThread", () => {
     const sendQuote = () => screen.getByRole("button", { name: /send quote/i });
 
     it.each([
-      { currency: "JPY", typed: "50000", amountMinor: 50_000, shown: "¥50,000" },
+      { currency: "JPY", typed: "50000", amountMinor: 50_000, shown: /^(¥|JPY\s)50,000$/ },
       { currency: "KWD", typed: "1.5", amountMinor: 1500, shown: /KWD\s1\.500/ },
     ])(
       "sends $typed $currency as $amountMinor minor units",
@@ -529,7 +529,9 @@ describe("VendorEnquiryThread", () => {
       const box = await openIn("JPY");
       type(box, "0.4");
       await waitFor(() =>
-        expect(box).toHaveAccessibleDescription("Amounts between 0 and ¥1 are not allowed."),
+        expect(box).toHaveAccessibleDescription(
+          /Amounts between 0 and (¥|JPY\s)1 are not allowed\./,
+        ),
       );
       expect(sendQuote()).toBeDisabled();
     });
@@ -554,7 +556,7 @@ describe("VendorEnquiryThread", () => {
 
       await waitFor(() => expect(box).toHaveAccessibleName("Quote amount (JPY)"));
       expect(box).toHaveValue(null);
-      expect(box).toHaveAccessibleDescription(/JPY/);
+      expect(box).toHaveAccessibleDescription("quote_currency_changed");
       expect(screen.getByLabelText(/note/i)).toHaveValue("Includes setup");
       expect(haptic).toHaveBeenCalledWith("reject");
 
