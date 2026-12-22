@@ -82,7 +82,9 @@ it over. Leave the card in, or move it to, In Review, and leave its Held by as
 it is. If Held by carries another session's ref, that session may still be
 fixing or queueing the pull request: send it the question in `next-batch`
 §Message the holder before Step 1 touches the worktree, and put a reply that
-shows work in progress to the owner. If the issue is In Progress and you did
+shows work in progress to the owner. A dispatched agent sends nothing: the
+session that dispatched it has sent the question, and its brief says what came
+back. If the issue is In Progress and you did
 not put it there, another session may be working on it: ask the owner before
 touching the branch, with that session's reply in the question.
 
@@ -377,9 +379,9 @@ git push --force-with-lease=<branch>:<remote head before the rebase> --force-if-
 gh api -X PATCH repos/englishstreetventures/osn/pulls/<n> -F body=@PR-BODY.md --jq .html_url
 ```
 
-The lease is pinned to the remote head by value: the `origin/<branch>` commit
-Step 1 fetched, which is the head Step 3 recorded before the rebase when
-nothing had been pushed in between. Never a bare `--force-with-lease`: every
+The lease is pinned to the remote head by value: the branch head Step 3
+recorded before the rebase, which is the `origin/<branch>` commit Step 1
+fetched and fast-forwarded to. Never a bare `--force-with-lease`: every
 worktree shares one set of remote-tracking refs, so another session's fetch
 moves `origin/<branch>` and a bare lease then passes over a commit this run
 never saw (`wiki/conventions/stacked-prs.md` §Rebasing a stack).

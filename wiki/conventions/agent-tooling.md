@@ -172,7 +172,7 @@ Both are covered by `bun run test:scripts` ([`prep-pr-preflight.test.ts`](../../
 
 Sessions on one Claude account and one machine can reach each other. `ListAgents` prints this session's own name and ref on its first line, then one row for each peer: `<name> [<ref>] · bg · idle|busy|shell · started …`. `SendMessage`, a deferred tool loaded with `ToolSearch` `select:SendMessage`, delivers a message to a row. Sessions under another of the owner's accounts, on another machine or in the cloud are not listed while Remote Control is off.
 
-- **A session's name changes after it starts; its ref did not.** A session starts out named by its prompt text and is renamed minutes later. So the board's Held by carries the ref ([[github-issues-setup]]), and a sender matches that ref to a row of a listing it has just read. Whether a ref outlives a resumed or restarted session has not been measured, and a ref that matches no row means there is no one to message.
+- **A session's name changes after it starts; its ref stays.** A session starts out named by its prompt text and is renamed minutes later. So the board's Held by carries the ref ([[github-issues-setup]]), and a sender matches that ref to a row of a listing it has just read. The ref is measured only within one run: whether it outlives a resumed or restarted session is not known, and a ref that matches no row means there is no one to message.
 - **A message wakes an idle session and costs it a turn.** It arrives there as a turn in its conversation, marked as coming from another session.
 - **Delivery is not reading.** A session in another permission mode holds the message for its owner, and a busy one reads it at its next tool round. No reply is not agreement.
 
