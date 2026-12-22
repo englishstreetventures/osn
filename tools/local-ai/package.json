@@ -23,6 +23,8 @@
     "miniflare": "^4.20260730.0"
   },
   "devDependencies": {
+    "@opentelemetry/api": "^1.10.0",
+    "@opentelemetry/sdk-metrics": "2.12.1",
     "@shared/db-utils": "workspace:*",
     "@shared/observability": "workspace:*",
     "@shared/temporal": "workspace:*",

@@ -27,11 +27,15 @@ export interface StoppedReply {
   readonly usage: ReplyUsage;
 }
 
-/** A refusal. `partial` is the output that came before it, if any did. */
+/**
+ * A refusal. `partial` is the output that came before it, if any did;
+ * `thinking` puts a thinking block alone there instead.
+ */
 export interface RefusalReply {
   readonly kind: "refusal";
   readonly category: string | null;
   readonly partial?: string;
+  readonly thinking?: true;
   readonly explanation?: string;
   readonly usage: ReplyUsage;
 }
@@ -100,13 +104,14 @@ function messageOf(reply: AnswerReply | StoppedReply | RefusalReply) {
   const refusal = reply.kind === "refusal";
   const text = refusal ? reply.partial : reply.text;
   const thought = reply.kind === "answer" && reply.thinking === false ? [] : [THINKING];
+  const thoughtAlone = refusal && reply.thinking === true ? [THINKING] : [];
   const message = {
     id: "msg_local_ai",
     type: "message",
     role: "assistant",
     model: "claude-haiku-5-5",
     container: null,
-    content: text === undefined ? [] : [...thought, textBlock(text)],
+    content: text === undefined ? thoughtAlone : [...thought, textBlock(text)],
     diagnostics: null,
     stop_reason:
       reply.kind === "answer" ? "end_turn" : reply.kind === "refusal" ? "refusal" : reply.reason,
