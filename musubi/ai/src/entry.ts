@@ -1,11 +1,55 @@
+import { createD1Db, type Db } from "@shared/db-utils";
+import { installWorkersTracing } from "@shared/observability/tracing";
 import { WorkerEntrypoint } from "cloudflare:workers";
+import { Effect } from "effect";
 
-import { UNAVAILABLE, type AiAccountCalls, type CireAiCalls, type RunInput } from "./contract";
+import * as accounts from "./accounts";
+import { answering } from "./answer";
+import {
+  UNAVAILABLE,
+  type AiAccountCalls,
+  type ApproveInput,
+  type CireAiCalls,
+  type EndLoansInput,
+  type EndPermissionInput,
+  type ForgetGroupInput,
+  type ForgetProfileInput,
+  type LendInput,
+  type Product,
+  type Refused,
+  type RunInput,
+  type SetIncludedInput,
+  type WalletInput,
+  type WhoPaysInput,
+} from "./contract";
 import type { Env } from "./env";
+import { whoPays } from "./ledger";
 import { run } from "./run";
 import { runAi } from "./runtime";
+import type { StorageFailed } from "./storage";
 
-const unavailable = () => Promise.resolve(UNAVAILABLE);
+type Method = Exclude<keyof CireAiCalls | keyof AiAccountCalls, "run">;
+
+const CIRE: Product = "cire";
+
+const answer = <A extends { readonly ok: true } | Refused>(
+  env: Env,
+  ctx: ExecutionContext,
+  method: Method,
+  body: (db: Db) => Effect.Effect<A, StorageFailed>,
+): Promise<A | Refused> => {
+  installWorkersTracing(ctx.tracing);
+  const { DB } = env;
+  const work: Effect.Effect<A | Refused, StorageFailed> =
+    DB === undefined
+      ? Effect.logError("musubi_ai: no database is bound").pipe(Effect.as(UNAVAILABLE))
+      : Effect.suspend(() => body(createD1Db(DB)));
+  return runAi(
+    answering(method, work).pipe(
+      Effect.withSpan(`musubi_ai.${method}`, { attributes: { product: CIRE } }),
+    ),
+  ).catch(() => UNAVAILABLE);
+};
 
 /** What cire-api may call. */
 export class CireAi extends WorkerEntrypoint<Env> implements CireAiCalls {
@@ -13,60 +57,60 @@ export class CireAi extends WorkerEntrypoint<Env> implements CireAiCalls {
     return runAi(run(this.env, input));
   }
 
-  whoPays() {
-    return unavailable();
+  whoPays(input: WhoPaysInput) {
+    return answer(this.env, this.ctx, "whoPays", (db) => whoPays(this.env, db, CIRE, input));
   }
 
-  setIncluded() {
-    return unavailable();
+  setIncluded(input: SetIncludedInput) {
+    return answer(this.env, this.ctx, "setIncluded", (db) => accounts.setIncluded(db, CIRE, input));
   }
 
-  endLoans() {
-    return unavailable();
+  endLoans(input: EndLoansInput) {
+    return answer(this.env, this.ctx, "endLoans", (db) => accounts.endLoans(db, CIRE, input));
   }
 
-  forgetGroup() {
-    return unavailable();
+  forgetGroup(input: ForgetGroupInput) {
+    return answer(this.env, this.ctx, "forgetGroup", (db) => accounts.forgetGroup(db, CIRE, input));
   }
 }
 
 // WARNING: osn-api alone may bind AiAccount; a class shared with CireAi would hand Cire its methods.
 /** What osn-api may call. */
 export class AiAccount extends WorkerEntrypoint<Env> implements AiAccountCalls {
-  openWallet() {
-    return unavailable();
+  openWallet(input: WalletInput) {
+    return answer(this.env, this.ctx, "openWallet", (db) => accounts.openWallet(db, input));
   }
 
-  approve() {
-    return unavailable();
+  approve(input: ApproveInput) {
+    return answer(this.env, this.ctx, "approve", (db) => accounts.approve(db, input));
   }
 
-  lend() {
-    return unavailable();
+  lend(input: LendInput) {
+    return answer(this.env, this.ctx, "lend", (db) => accounts.lend(db, input));
   }
 
-  endPermission() {
-    return unavailable();
+  endPermission(input: EndPermissionInput) {
+    return answer(this.env, this.ctx, "endPermission", (db) => accounts.endPermission(db, input));
   }
 
-  usage() {
-    return unavailable();
+  usage(input: WalletInput) {
+    return answer(this.env, this.ctx, "usage", (db) => accounts.usage(db, input));
   }
 
-  forgetWallet() {
-    return unavailable();
+  forgetWallet(input: WalletInput) {
+    return answer(this.env, this.ctx, "forgetWallet", (db) => accounts.forgetWallet(db, input));
   }
 
-  forgetProfile() {
-    return unavailable();
+  forgetProfile(input: ForgetProfileInput) {
+    return answer(this.env, this.ctx, "forgetProfile", (db) => accounts.forgetProfile(db, input));
   }
 
   tidy() {
-    return unavailable();
+    return answer(this.env, this.ctx, "tidy", accounts.tidy);
   }
 
   health() {
-    return unavailable();
+    return answer(this.env, this.ctx, "health", (db) => accounts.health(this.env, db));
   }
 }
 

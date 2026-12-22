@@ -1,17 +1,419 @@
 import type { Db } from "@shared/db-utils";
-import { Effect } from "effect";
+import { epochMilliseconds } from "@shared/temporal/now";
+import { and, eq, isNotNull, isNull, lt, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
+import { Effect, Schema } from "effect";
 
-import {
-  UNAVAILABLE,
-  type AddFundsInput,
-  type FundsAnswer,
-  type RemoveFundsInput,
+import { answering, decoding, refused } from "./answer";
+import type {
+  AddFundsInput,
+  ApproveInput,
+  CallUsage,
+  Done,
+  EndLoansInput,
+  EndPermissionInput,
+  ForgetGroupInput,
+  ForgetProfileInput,
+  FundsAnswer,
+  FundUsage,
+  HealthAnswer,
+  LendInput,
+  PermissionAnswer,
+  PermissionUsage,
+  Product,
+  RemoveFundsInput,
+  SetIncludedInput,
+  UsageAnswer,
+  WalletInput,
 } from "./contract";
+import { calls, freeUse, funds, permissions, wallets } from "./db/schema";
+import { configOf, type Env } from "./env";
+import { spentFromFund, usedThisMonth } from "./ledger";
+import { batch, query, type StorageFailed } from "./storage";
 
-/** Adds a plan period or credits to a wallet, once for each `source`. On neither entrypoint. */
-export const addFunds = (_db: Db, _input: AddFundsInput): Effect.Effect<FundsAnswer> =>
-  Effect.succeed(UNAVAILABLE);
+const EXPIRES_AFTER_MS = 3_600_000;
 
-/** Takes money back from a plan or credits fund, once for each `source`. On neither entrypoint. */
-export const removeFunds = (_db: Db, _input: RemoveFundsInput): Effect.Effect<FundsAnswer> =>
-  Effect.succeed(UNAVAILABLE);
+const IDS_KEPT_MS = 90 * 86_400_000;
+
+const LAST_CALLS = 100;
+
+const OK = { ok: true } as const;
+
+type Answered<A> = Effect.Effect<A, StorageFailed>;
+
+const Id = Schema.NonEmptyString;
+
+const Amount = Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0));
+
+const Change = Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0));
+
+const Time = Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0));
+
+const SetIncluded = Schema.Struct({
+  group: Id,
+  amount: Amount,
+  owner: Id,
+  free: Schema.Boolean,
+}) satisfies Schema.Codec<SetIncludedInput>;
+
+// WARNING: optionalKey, so an undefined profile is refused and never ends every loan to the group.
+const EndLoans = Schema.Struct({
+  group: Id,
+  profile: Schema.optionalKey(Id),
+}) satisfies Schema.Codec<EndLoansInput>;
+
+const ForgetGroup = Schema.Struct({ group: Id }) satisfies Schema.Codec<ForgetGroupInput>;
+
+const Wallet = Schema.Struct({ wallet: Id }) satisfies Schema.Codec<WalletInput>;
+
+const Approve = Schema.Struct({
+  wallet: Id,
+  product: Schema.Literal("cire"),
+  profile: Id,
+  monthlyLimit: Amount,
+}) satisfies Schema.Codec<ApproveInput>;
+
+const Lend = Schema.Struct({
+  ...Approve.fields,
+  group: Id,
+}) satisfies Schema.Codec<LendInput>;
+
+const EndPermission = Schema.Struct({
+  wallet: Id,
+  permission: Id,
+}) satisfies Schema.Codec<EndPermissionInput>;
+
+const ForgetProfile = Schema.Struct({ profile: Id }) satisfies Schema.Codec<ForgetProfileInput>;
+
+const Credits = Schema.Struct({
+  wallet: Id,
+  kind: Schema.Literal("credits"),
+  amount: Change,
+  source: Id,
+  startsAt: Schema.Null,
+  endsAt: Schema.Null,
+});
+
+const PlanPeriod = Schema.Struct({
+  wallet: Id,
+  kind: Schema.Literal("plan"),
+  amount: Change,
+  source: Id,
+  startsAt: Time,
+  endsAt: Time,
+}).check(
+  Schema.makeFilter(({ startsAt, endsAt }) =>
+    startsAt < endsAt ? undefined : "a plan period ends after it starts",
+  ),
+);
+
+const AddFunds = Schema.Union([Credits, PlanPeriod]) satisfies Schema.Codec<AddFundsInput>;
+
+const RemoveFunds = Schema.Struct({
+  fund: Id,
+  amount: Change,
+  source: Id,
+}) satisfies Schema.Codec<RemoveFundsInput>;
+
+const write = (db: Db, statements: readonly SQLWrapper[]): Answered<Done> =>
+  batch(db, statements).pipe(Effect.as(OK));
+
+/** Sets a group's included AI: its whole amount, whose free AI it counts as, and whether it is free. */
+export const setIncluded = (db: Db, product: Product, input: SetIncludedInput): Answered<Done> =>
+  decoding(SetIncluded, input, ({ group, amount, owner, free }) =>
+    write(db, [
+      db
+        .insert(funds)
+        .values({
+          id: crypto.randomUUID(),
+          kind: "included",
+          product,
+          groupId: group,
+          amount,
+          free,
+          ownerProfile: owner,
+          createdAt: epochMilliseconds(),
+        })
+        .onConflictDoUpdate({
+          target: [funds.product, funds.groupId],
+          targetWhere: sql`kind = 'included'`,
+          set: { amount, free, ownerProfile: owner },
+        }),
+    ]),
+  );
+
+/** Ends the loans to a group: one lender's, or all of them. */
+export const endLoans = (db: Db, product: Product, input: EndLoansInput): Answered<Done> =>
+  decoding(EndLoans, input, ({ group, profile }) =>
+    write(db, [
+      db
+        .update(permissions)
+        .set({ endedAt: epochMilliseconds() })
+        .where(
+          and(
+            eq(permissions.product, product),
+            eq(permissions.groupId, group),
+            sql`${permissions.loan} = 1`,
+            isNull(permissions.endedAt),
+            profile === undefined ? undefined : eq(permissions.profileId, profile),
+          ),
+        ),
+    ]),
+  );
+
+/** Removes a deleted group's included AI, ends its loans, and clears its id everywhere. */
+export const forgetGroup = (db: Db, product: Product, input: ForgetGroupInput): Answered<Done> =>
+  decoding(ForgetGroup, input, ({ group }) => {
+    const loansToIt = and(eq(permissions.product, product), eq(permissions.groupId, group));
+    return write(db, [
+      db
+        .delete(funds)
+        .where(
+          and(
+            sql`${funds.kind} = 'included'`,
+            eq(funds.product, product),
+            eq(funds.groupId, group),
+          ),
+        ),
+      db
+        .update(permissions)
+        .set({ endedAt: epochMilliseconds() })
+        .where(and(loansToIt, isNull(permissions.endedAt))),
+      db.update(permissions).set({ profileId: null, groupId: null }).where(loansToIt),
+      db
+        .update(calls)
+        .set({ groupId: null })
+        .where(and(eq(calls.product, product), eq(calls.groupId, group))),
+    ]);
+  });
+
+/** Opens a wallet. Repeating it changes nothing. */
+export const openWallet = (db: Db, input: WalletInput): Answered<Done> =>
+  decoding(Wallet, input, ({ wallet }) =>
+    write(db, [
+      db
+        .insert(wallets)
+        .values({ id: wallet, createdAt: epochMilliseconds() })
+        .onConflictDoNothing(),
+    ]),
+  );
+
+const permit = (
+  db: Db,
+  { wallet, product, profile, monthlyLimit }: ApproveInput,
+  group: string | null,
+): Answered<PermissionAnswer> => {
+  const live: SQL =
+    group === null
+      ? sql`(product, profile_id) WHERE loan = 0 AND ended_at IS NULL`
+      : sql`(wallet_id, product, group_id) WHERE loan = 1 AND ended_at IS NULL`;
+  return query<{ id: string }>(
+    db,
+    sql`INSERT INTO permissions (id, wallet_id, product, loan, profile_id, group_id, monthly_limit, created_at)
+      SELECT ${crypto.randomUUID()}, w.id, ${product}, ${group === null ? 0 : 1}, ${profile}, ${group}, ${monthlyLimit}, ${epochMilliseconds()}
+      FROM wallets w WHERE w.id = ${wallet}
+      ON CONFLICT ${live} DO UPDATE SET monthly_limit = excluded.monthly_limit
+        WHERE permissions.wallet_id = excluded.wallet_id AND permissions.profile_id = excluded.profile_id
+      RETURNING id`,
+  ).pipe(
+    Effect.map(([held]) =>
+      held === undefined ? refused("bad_request") : ({ ok: true, permission: held.id } as const),
+    ),
+  );
+};
+
+/**
+ * Lets a product spend the wallet's AI for one profile, or changes that
+ * approval's limit. Refused when another wallet holds the profile.
+ */
+export const approve = (db: Db, input: ApproveInput): Answered<PermissionAnswer> =>
+  decoding(Approve, input, (approval) => permit(db, approval, null));
+
+/**
+ * Lends the wallet's AI to a group, or changes that loan's limit. Refused when
+ * another of the wallet's profiles lends to the group.
+ */
+export const lend = (db: Db, input: LendInput): Answered<PermissionAnswer> =>
+  decoding(Lend, input, ({ group, ...approval }) => permit(db, approval, group));
+
+/** Ends one of the wallet's permissions. One that has ended keeps its date. */
+export const endPermission = (db: Db, input: EndPermissionInput): Answered<Done> =>
+  decoding(EndPermission, input, ({ wallet, permission }) => {
+    const its = and(eq(permissions.id, permission), eq(permissions.walletId, wallet));
+    return batch<[never, { id: string }]>(db, [
+      db
+        .update(permissions)
+        .set({ endedAt: epochMilliseconds() })
+        .where(and(its, isNull(permissions.endedAt))),
+      db.select({ id: permissions.id }).from(permissions).where(its),
+    ]).pipe(Effect.map(([, found]) => (found.length === 0 ? refused("bad_request") : OK)));
+  });
+
+type PermissionRow = Omit<PermissionUsage, "loan"> & { readonly loan: 0 | 1 };
+
+/** What a wallet holds: its funds with what is left, its permissions with this month's use, its last 100 calls. */
+export const usage = (db: Db, input: WalletInput): Answered<UsageAnswer> =>
+  decoding(Wallet, input, ({ wallet }) => {
+    const at = epochMilliseconds();
+    return batch<[{ id: string }, FundUsage, PermissionRow, CallUsage]>(db, [
+      db.select({ id: wallets.id }).from(wallets).where(eq(wallets.id, wallet)),
+      sql`SELECT f.id, f.kind, f.amount - ${spentFromFund(at)} AS "left", f.starts_at AS "startsAt", f.ends_at AS "endsAt"
+        FROM funds f WHERE f.wallet_id = ${wallet} ORDER BY f.created_at, f.rowid`,
+      sql`SELECT p.id, p.product, p.loan, p.profile_id AS "profile", p.group_id AS "group", p.monthly_limit AS "monthlyLimit", ${usedThisMonth(at)} AS "used", p.ended_at AS "endedAt"
+        FROM permissions p WHERE p.wallet_id = ${wallet} ORDER BY p.created_at, p.rowid`,
+      sql`SELECT c.permission_id AS "permission", c.profile_id AS "profile", c.charged, c.created_at AS "at"
+        FROM calls c WHERE c.fund_id IN (SELECT f.id FROM funds f WHERE f.wallet_id = ${wallet})
+        ORDER BY c.created_at DESC, c.rowid DESC LIMIT ${LAST_CALLS}`,
+    ]).pipe(
+      Effect.map(([opened, held, permitted, made]) =>
+        opened.length === 0
+          ? refused("bad_request")
+          : ({
+              ok: true,
+              funds: held,
+              permissions: permitted.map((row) => ({ ...row, loan: row.loan === 1 })),
+              calls: made,
+            } as const),
+      ),
+    );
+  });
+
+/** Removes a deleted account's wallet, and with it its funds, their changes and its permissions. */
+export const forgetWallet = (db: Db, input: WalletInput): Answered<Done> =>
+  decoding(Wallet, input, ({ wallet }) =>
+    write(db, [db.delete(wallets).where(eq(wallets.id, wallet))]),
+  );
+
+/** Ends a deleted profile's permissions, removes its free use, and clears its id everywhere. */
+export const forgetProfile = (db: Db, input: ForgetProfileInput): Answered<Done> =>
+  decoding(ForgetProfile, input, ({ profile }) =>
+    write(db, [
+      db
+        .update(permissions)
+        .set({ endedAt: epochMilliseconds() })
+        .where(and(eq(permissions.profileId, profile), isNull(permissions.endedAt))),
+      db
+        .update(permissions)
+        .set({ profileId: null, groupId: null })
+        .where(eq(permissions.profileId, profile)),
+      db.update(funds).set({ ownerProfile: null }).where(eq(funds.ownerProfile, profile)),
+      db.update(calls).set({ profileId: null }).where(eq(calls.profileId, profile)),
+      db.update(calls).set({ freeOwner: null }).where(eq(calls.freeOwner, profile)),
+      db
+        .delete(freeUse)
+        .where(and(sql`${freeUse.product} = 'cire'`, eq(freeUse.profileId, profile))),
+    ]),
+  );
+
+/**
+ * Expires each call still open after an hour, giving a free one's hold back to
+ * its owner's limit, and clears the ids of every call over 90 days old but its
+ * fund's, which the balance is summed from.
+ */
+export const tidy = (db: Db): Answered<Done> =>
+  Effect.suspend(() => {
+    const at = epochMilliseconds();
+    const overAnHour = at - EXPIRES_AFTER_MS;
+    return write(db, [
+      sql`UPDATE free_use SET spent = free_use.spent - due.held
+        FROM (SELECT c.product, c.free_owner, SUM(c.held) AS held FROM calls c
+          WHERE c.outcome = 'open' AND c.created_at < ${overAnHour} AND c.free = 1
+          GROUP BY c.product, c.free_owner) AS due
+        WHERE free_use.product = due.product AND free_use.profile_id = due.free_owner`,
+      db
+        .update(calls)
+        .set({ outcome: "expired" })
+        .where(and(sql`${calls.outcome} = 'open'`, lt(calls.createdAt, overAnHour))),
+      db
+        .update(calls)
+        .set({ profileId: null, groupId: null, freeOwner: null, permissionId: null })
+        .where(
+          and(
+            lt(calls.createdAt, at - IDS_KEPT_MS),
+            or(
+              isNotNull(calls.profileId),
+              isNotNull(calls.groupId),
+              isNotNull(calls.freeOwner),
+              isNotNull(calls.permissionId),
+            ),
+          ),
+        ),
+    ]);
+  });
+
+/** Whether AI is on and has a key, after one read of the database. */
+export const health = (env: Env, db: Db): Answered<HealthAnswer> =>
+  Effect.suspend(() => {
+    const { on, keyed } = configOf(env);
+    return query(db, db.select({ id: wallets.id }).from(wallets).limit(1)).pipe(
+      Effect.as({ ok: true, on, keyed } as const),
+    );
+  });
+
+const planFundIdOf = async (source: string): Promise<string> => {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(source));
+  const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0"));
+  return `plan_${hex.join("")}`;
+};
+
+const resum = (source: string): SQL =>
+  sql`UPDATE funds SET amount = (SELECT SUM(x.amount) FROM fund_changes x WHERE x.fund_id = funds.id)
+    WHERE id = (SELECT s.fund_id FROM fund_changes s WHERE s.source = ${source}) AND kind <> 'included'`;
+
+type Changed = { readonly fund: string };
+
+const fundOf = ([changed]: readonly Changed[]): FundsAnswer =>
+  changed === undefined ? refused("bad_request") : { ok: true, fund: changed.fund };
+
+/**
+ * Adds a plan period or credits to a wallet, once for each `source`. On
+ * neither entrypoint. Refused for a wallet that is not open, and for a
+ * `source` already used for anything but this same addition.
+ */
+export const addFunds = (db: Db, input: AddFundsInput): Effect.Effect<FundsAnswer> =>
+  answering(
+    "addFunds",
+    decoding(AddFunds, input, ({ wallet, kind, amount, source, startsAt, endsAt }) =>
+      Effect.gen(function* () {
+        const at = epochMilliseconds();
+        const plan = kind === "plan";
+        const id = plan
+          ? yield* Effect.promise(() => planFundIdOf(source))
+          : `credits_${crypto.randomUUID()}`;
+        const its = plan
+          ? sql`f.id = ${id} AND f.wallet_id = ${wallet} AND f.kind = 'plan'`
+          : sql`f.wallet_id = ${wallet} AND f.kind = 'credits'`;
+        const [, , , changed] = yield* batch<[never, never, never, Changed]>(db, [
+          sql`INSERT INTO funds (id, kind, wallet_id, amount, starts_at, ends_at, free, created_at)
+            SELECT ${id}, ${kind}, w.id, 0, ${startsAt}, ${endsAt}, 0, ${at} FROM wallets w
+            WHERE w.id = ${wallet} AND NOT EXISTS (SELECT 1 FROM fund_changes s WHERE s.source = ${source})
+            ON CONFLICT DO NOTHING`,
+          sql`INSERT INTO fund_changes (source, fund_id, amount, created_at)
+            SELECT ${source}, f.id, ${amount}, ${at} FROM funds f WHERE ${its} ON CONFLICT DO NOTHING`,
+          resum(source),
+          sql`SELECT f.id AS fund FROM funds f JOIN fund_changes s ON s.fund_id = f.id
+            WHERE ${its} AND s.source = ${source} AND s.amount = ${amount}`,
+        ]);
+        return fundOf(changed);
+      }),
+    ),
+  );
+
+/**
+ * Takes money back from a plan or credits fund, once for each `source`, below
+ * zero when more is taken than is left. On neither entrypoint. Refused for an
+ * included fund, and for a `source` already used for anything but this same removal.
+ */
+export const removeFunds = (db: Db, input: RemoveFundsInput): Effect.Effect<FundsAnswer> =>
+  answering(
+    "removeFunds",
+    decoding(RemoveFunds, input, ({ fund, amount, source }) =>
+      batch<[never, never, Changed]>(db, [
+        sql`INSERT INTO fund_changes (source, fund_id, amount, created_at)
+          SELECT ${source}, f.id, ${-amount}, ${epochMilliseconds()} FROM funds f
+          WHERE f.id = ${fund} AND f.kind <> 'included' ON CONFLICT DO NOTHING`,
+        resum(source),
+        sql`SELECT s.fund_id AS fund FROM fund_changes s
+          WHERE s.source = ${source} AND s.fund_id = ${fund} AND s.amount = ${-amount}`,
+      ]).pipe(Effect.map(([, , changed]) => fundOf(changed))),
+    ),
+  );
