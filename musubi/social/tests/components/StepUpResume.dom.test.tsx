@@ -38,6 +38,7 @@ vi.mock("../../src/components/ShellDialogs", () => ({
 
 import { AccountDataActions } from "../../src/components/AccountDataActions";
 import DeletionWindow from "../../src/components/DeletionWindow";
+import "../../src/components/StepUpSheet";
 import { DeleteAccountPage } from "../../src/pages/DeleteAccountPage";
 import { reloadTab } from "../test-support/reload";
 
