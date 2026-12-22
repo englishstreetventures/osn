@@ -112,7 +112,7 @@ export default function VendorFields(props: VendorFieldsProps) {
           />
         )}
       </Field>
-      <Field label={optionalLabel("Notes")} class="min-w-56 flex-1">
+      <Field label={optionalLabel("Notes")} class="min-w-56 grow basis-96">
         {(field) => (
           <Textarea
             size={props.size}
