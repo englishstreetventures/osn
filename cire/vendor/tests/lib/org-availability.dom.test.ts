@@ -142,6 +142,20 @@ describe("a weekday heading's marks, and a day's", () => {
     expect(storedDays(ORG)).toEqual({ [BOOKED]: "booked" });
     expect(unsaved(held)).toEqual([]);
   });
+
+  it("drops a heading's clear made during a save that another member's booking won", async () => {
+    const { held } = await open();
+    const answer = gate();
+    api.holdSave = answer.shut;
+    pressHeading(held, SATURDAY, "available", null);
+    bookElsewhere(SATURDAY);
+    void held.save();
+    pressHeading(held, SATURDAY, null, "available");
+    answer.open();
+    await settle();
+    expect(shown(held, SATURDAY)).toBe("booked");
+    expect(unsaved(held)).toEqual([]);
+  });
 });
 
 describe("a day changed while a save is on its way", () => {
@@ -290,6 +304,9 @@ describe("a save that fails", () => {
     expect(held.saveProblem()).toContain("You don't have access to this organisation's calendar.");
     expect(api.reads).toBe(1);
     expect(unsaved(held)).toEqual([DAY]);
+    held.discard();
+    flush();
+    expect(held.saveProblem()).toBeNull();
   });
 });
 
