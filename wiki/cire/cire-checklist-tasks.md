@@ -584,7 +584,7 @@ two equal across a leap day.
 | Event | What happens to `due_at` |
 |---|---|
 | Apply | The anchor moved by the item's offset; NULL without an anchor |
-| A settings save that carries `weddingMonth` | `reanchorTemplateDueDates` re-dates every open task with `due_source = 'template'` whose date is not the one its anchor gives, in the same batch as the month's write; one already right is not written, so a save that does not move the anchor writes no task row. A done task keeps its date, a date the couple set is never touched, and a refused save stores no month, so the anchor stays where it was. Clearing the month leaves the first event of any kind as the anchor, and with no event clears these due dates |
+| A settings save that carries `weddingMonth`, or a `weddingDate` alone | `reanchorTemplateDueDates` re-dates every open task with `due_source = 'template'` whose date is not the one its anchor gives, in the same batch as the month's write; one already right is not written, so a save that does not move the anchor writes no task row. A done task keeps its date, a date the couple set is never touched, and a refused save stores no month, so the anchor stays where it was. Clearing the month leaves the first event of any kind as the anchor, and with no event clears these due dates |
 | An event is added, changed or removed | The same statement, once, after the last statement that writes `events` in `applyImport` (`cire/api/src/services/import.ts`). The events editor, the spreadsheet import and a revert all write through it, and nothing else writes an event's day. A change to the guests alone writes no task |
 | The couple sends a `dueAt` | The task's `due_source` becomes `'manual'`, unless the date sent is the one already there (an edit form sends it back with every change) |
 | Reopening (`status: "open"` with no `dueAt`) | A seeded task done before the anchor moved catches up with it |
@@ -609,13 +609,16 @@ and `PUT …/settings` takes a `weddingDate` alone as its month; with both keys,
 card on an empty checklist, a quiet "Starter checklist" button otherwise. The
 dialog lists the items not on the checklist by bucket, each with its due date,
 and ticks every one whose date is still ahead (or that has none yet). It says
-each task is due a set time before the first event in the wedding month, and,
-unless there is nothing to count from, that dates count from the 1st until there
-is one. An item whose date has passed starts unticked and says so, so a late
-start does not fill the Overview with overdue tasks; the removed items start
-unticked under "You removed these earlier". With nothing to count from
-(`countsFrom` null) an owner is asked to add the wedding month in Settings, or a
-first event, and an editor is told the tasks get due dates when either is added.
+what the due dates count from, taking the month from the settings the rail has
+read (`settings-store.ts`): with a month, the first event in or after it, or the
+1st until there is one; with an event and no month, the first event of any kind,
+and that choosing a month would change that; with the settings unread, only that
+each task is due a set time before the wedding. An item whose date has passed
+starts unticked and says so, so a late start does not fill the Overview with
+overdue tasks; the removed items start unticked under "You removed these
+earlier". With nothing to count from (`countsFrom` null) an owner is asked to
+add the wedding month in Settings, or a first event, and an editor is told the
+tasks get due dates when either is added.
 Each opening starts from the preview's own ticks, never from an earlier
 opening's picks, and with nothing ticked while a preview is still being read.
 The preview is cached per wedding (`starter-store.ts`,

@@ -269,11 +269,15 @@ component was previously reading a container it did not live in.
   cache is empty, it asks for that cache's value (`ensureSettings`,
   `ensureReplies`, `ensureEvents`), so a move between modules sends nothing once
   all three are held; events a write marked stale are left to the next view that
-  reads them. It leaves Settings › Profile, the RSVPs tab and the Events and
-  Guests editors to their own reads, which fill the caches; a failure of one is
-  not reported to the shell, so the card waits for a move to another page (or,
-  for the replies, the next refresh). `cire/host/DESIGN.md` §5 The rail's
-  wedding card holds the look.
+  reads them. When another host changes the schedule, the push marks the tasks
+  and the run sheet stale in an open tab (`checklistChanged` in
+  `OrganiserApp.tsx`) but not the events, so the countdown on the card and the
+  Overview stays as it was until the page reloads, the wedding is opened again,
+  or that tab opens the Events or Guests editor. The card leaves Settings ›
+  Profile, the RSVPs tab and the Events and Guests editors to their own reads,
+  which fill the caches; a failure of one is not reported to the shell, so the
+  card waits for a move to another page (or, for the replies, the next refresh).
+  `cire/host/DESIGN.md` §5 The rail's wedding card holds the look.
 - **Phone bottom bar** (`ModuleSidebar`) — below `@2xl/shell`, Overview, Guests,
   Events, Invite and More sit in a bar fixed to the foot of the screen; More
   opens every module as a grid of tiles in a sheet that rises from the bar, on
