@@ -3,12 +3,15 @@ import { Elysia } from "elysia";
 
 import { DbService } from "../db";
 import type { Db } from "../db";
+import { PAYLOAD_TOO_LARGE, readBoundedJson } from "../lib/bounded-json";
 import { osnAuth } from "../middleware/osn-auth";
 import type { OsnAuthOptions } from "../middleware/osn-auth";
 import { weddingOwner } from "../middleware/wedding-owner";
 import { runCire } from "../observability";
 import { decodeOnboardingBody } from "../schemas/onboarding";
 import { onboardingService } from "../services/onboarding";
+
+const MAX_ONBOARDING_BYTES = 1024;
 
 export const createOnboardingRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =>
   new Elysia({ prefix: "/api/organiser" })
@@ -21,9 +24,13 @@ export const createOnboardingRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =
             set.status = 500;
             return { error: "internal" };
           }
-          const raw: unknown = await request.json().catch(() => null);
+          const raw = await readBoundedJson(request, MAX_ONBOARDING_BYTES);
+          if (raw === null) {
+            set.status = 413;
+            return PAYLOAD_TOO_LARGE;
+          }
           return runCire(
-            decodeOnboardingBody(raw).pipe(
+            decodeOnboardingBody(raw.value).pipe(
               Effect.flatMap((body) => onboardingService.save(weddingId, body)),
               Effect.provideService(DbService, db),
               Effect.catchTag("SchemaError", () => {
@@ -31,6 +38,10 @@ export const createOnboardingRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =
                 return Effect.succeed({ error: "Missing or invalid fields" });
               }),
               Effect.catchTag("OnboardingWriteError", () => {
+                set.status = 500;
+                return Effect.succeed({ error: "internal" });
+              }),
+              Effect.catchDefect(() => {
                 set.status = 500;
                 return Effect.succeed({ error: "internal" });
               }),

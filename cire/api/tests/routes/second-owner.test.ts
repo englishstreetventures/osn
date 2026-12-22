@@ -192,7 +192,7 @@ const OWNER_ROUTES: readonly OwnerRoute[] = [
     ok: 200,
   },
   {
-    name: "save how far setup has got",
+    name: "reach the setup save, on a wedding that is not in setup",
     method: "PUT",
     path: () => "/onboarding",
     body: { step: "month" },

@@ -80,7 +80,8 @@ A wedding is in setup while it has a step and no completion time.
 
 `PUT /api/organiser/weddings/:weddingId/onboarding` saves it, for an owner only
 (`weddingOwner()`, [[cire-auth]]). The body is `{ "step": … }` or
-`{ "completed": true }`; both, neither, or any other key is a 400. It answers
+`{ "completed": true }`; both, neither, or any other key is a 400, and a body over
+1 KB a 413. It answers
 `{ "setup": { "step": … } }`, or `{ "setup": null }` for a wedding not in setup.
 
 - **A step only moves forward.** An earlier page than the stored one changes

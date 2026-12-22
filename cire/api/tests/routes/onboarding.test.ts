@@ -10,8 +10,10 @@ import type { OnboardingStep } from "../../src/schemas/onboarding";
 import { appRequest, beforeStatement, failStatements, jsonBody } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { counterValue } from "../test-helpers/metrics-harness";
+import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
+import { countedStream, streamedInit } from "../test-helpers/streamed-body";
 import { insertWedding } from "../test-helpers/wedding";
 
 const WID = BOOTSTRAP_WEDDING_ID;
@@ -62,16 +64,24 @@ type App = ReturnType<typeof buildApp>["app"];
 async function save(
   app: App,
   body: unknown,
-  { as = OWNER, weddingId = WID }: { as?: string | null; weddingId?: string } = {},
+  { as = OWNER, weddingId = WID }: { as?: string; weddingId?: string } = {},
 ): Promise<Response> {
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (as !== null) headers.Authorization = `Bearer ${await auth.sign(as)}`;
   return appRequest(app, pathOf(weddingId), {
     method: "PUT",
-    headers,
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${await auth.sign(as)}`,
+    },
     body: typeof body === "string" ? body : JSON.stringify(body),
   });
 }
+
+const saveWith = (app: App, credentials: Record<string, string>): Promise<Response> =>
+  appRequest(app, pathOf(WID), {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", ...credentials },
+    body: JSON.stringify({ step: "month" }),
+  });
 
 async function expectSaved(app: App, body: unknown, setup: { step: OnboardingStep } | null) {
   const res = await save(app, body);
@@ -211,10 +221,40 @@ describe("who may save setup state", () => {
     },
   );
 
-  it("answers 401 with no session, writing nothing", async () => {
+  it("refuses a caller who is not an owner before it reads the body, whatever the body holds", async () => {
     const { app, row } = buildApp({ step: "partner" });
     const before = row();
-    const res = await save(app, { step: "month" }, { as: null });
+    for (const body of ["step=month", { step: "later" }, "x".repeat(4096)]) {
+      const res = await save(app, body, { as: "usr_editor" });
+      expect(res.status).toBe(403);
+      expect(await jsonBody(res)).toEqual({ error: "forbidden" });
+    }
+    expect(row()).toEqual(before);
+  });
+
+  it("saves through the session cookie the portal signs in with", async () => {
+    const { app, db, row } = buildApp({ step: "partner" });
+    const cookie = `cire_org_session=${await seedOrganiserSession(db, OWNER)}`;
+    const res = await saveWith(app, { cookie });
+    expect(res.status).toBe(200);
+    expect(await jsonBody(res)).toEqual({ setup: { step: "month" } });
+    expect(row().onboardingStep).toBe("month");
+  });
+
+  it.each([
+    ["no session", async () => ({})],
+    ["a dead cookie", async () => ({ cookie: "cire_org_session=not-a-live-session-token" })],
+    ["a token that is not one", async () => ({ Authorization: "Bearer not-a-token" })],
+    [
+      "a token for another audience",
+      async () => ({
+        Authorization: `Bearer ${await auth.sign(OWNER, { audience: "another-app" })}`,
+      }),
+    ],
+  ] as const)("answers 401 to %s, writing nothing", async (_name, credentials) => {
+    const { app, row } = buildApp({ step: "partner" });
+    const before = row();
+    const res = await saveWith(app, await credentials());
     expect(res.status).toBe(401);
     expect(await jsonBody(res)).toEqual({ error: "unauthorised" });
     expect(row()).toEqual(before);
@@ -241,6 +281,37 @@ describe("what PUT …/onboarding refuses to read", () => {
     const res = await save(app, body);
     expect(res.status).toBe(400);
     expect(await jsonBody(res)).toEqual({ error: "Missing or invalid fields" });
+    expect(row()).toEqual(before);
+  });
+
+  it("answers 413 to a body over 1 KB, writing nothing, and reads one of exactly 1 KB", async () => {
+    const { app, row } = buildApp({ step: "partner" });
+    const before = row();
+    const padded = (bytes: number) => JSON.stringify({ step: "month" }).padEnd(bytes, " ");
+    const over = await save(app, padded(1025));
+    expect(over.status).toBe(413);
+    expect(await jsonBody(over)).toEqual({ error: "Payload too large" });
+    expect(row()).toEqual(before);
+
+    await expectSaved(app, padded(1024), { step: "month" });
+  });
+
+  it("stops reading a body that declares no length once it is over 1 KB", async () => {
+    const { app, row } = buildApp({ step: "partner" });
+    const before = row();
+    const { body, seen } = countedStream(new Uint8Array(512).fill(0x20), 1_000);
+    const headers = {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${await auth.sign(OWNER)}`,
+    };
+    const res = await appRequest(app, pathOf(WID), {
+      ...streamedInit(body, headers),
+      method: "PUT",
+    });
+    expect(res.status).toBe(413);
+    expect(await jsonBody(res)).toEqual({ error: "Payload too large" });
+    expect(seen.cancelled).toBe(true);
+    expect(seen.pulled).toBeLessThan(40);
     expect(row()).toEqual(before);
   });
 });
@@ -314,4 +385,16 @@ describe("counting and logging a save", () => {
       expect(row()).toEqual(before);
     },
   );
+
+  it("answers a bare 500 when the save breaks in a way it does not name", async () => {
+    const { app, db } = buildApp({ step: "partner" });
+    Object.defineProperty(db, "update", {
+      value: () => {
+        throw new Error("unforeseen");
+      },
+    });
+    const res = await save(app, { step: "month" });
+    expect(res.status).toBe(500);
+    expect(await jsonBody(res)).toEqual({ error: "internal" });
+  });
 });
