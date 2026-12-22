@@ -281,15 +281,16 @@ export const createOrganiserWeddingsRoutes = (db: Db, osnAuthOptions: OsnAuthOpt
  * (`rsvpsReadLimiter`, 60 a minute by default). Same sibling-instance pattern
  * as the preview + remint routes.
  *
- * Two gates. Every CSV download here is `weddingOwner()`: a file leaves the portal
- * and goes wherever its holder sends it, so taking the wedding's data away is
- * an owner's call, and editors and viewers read it on screen instead. The one
- * file every reader may take is the run sheet's (`routes/run-sheet.ts`). The row
- * counts behind the budget, checklist, gift and seating downloads
- * (`/module-rows`) sit with them. The dashboard's RSVP view (`/rsvps`) is a screen read, so it stays
- * `weddingMember()`, and it answers to a per-user read limiter of its own
- * (`rsvpsReadLimiter`), not the export one: the portal reads it again while the
- * host watches replies arrive, and that must not spend their downloads.
+ * Two gates. Every CSV download here is `weddingOwner()`: a file leaves the
+ * portal and goes wherever its holder sends it, so taking the wedding's data
+ * away is an owner's call, and editors and viewers read it on screen instead.
+ * The one file every reader may take is the run sheet's
+ * (`routes/run-sheet.ts`). The row counts behind the budget, checklist, gift
+ * and seating downloads (`/module-rows`) sit with them. The dashboard's RSVP
+ * view (`/rsvps`) is a screen read, so it stays `weddingMember()`, and it
+ * answers to a per-user read limiter of its own (`rsvpsReadLimiter`), not the
+ * export one: the portal reads it again while the host watches replies arrive,
+ * and that must not spend their downloads.
  *
  * The gift-log download is not here: it has an instance of its own
  * ({@link createOrganiserGiftExportRoutes}), where a tighter limiter answers

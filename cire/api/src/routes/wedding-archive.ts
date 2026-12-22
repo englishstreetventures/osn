@@ -31,10 +31,10 @@ export interface WeddingArchiveRouteOptions extends ArchiveSources {
  * limits it keeps).
  *
  * Gates in order: `osnAuth`, `weddingOwner()` (the multi-owner design: the
- * wedding's data is an owner's to take away, and a soft-deleted wedding answers 404 here as
- * everywhere but its restore), the archive's own per-user limit, then the
- * shared export one, so an archive it refuses spends nothing else. No tier
- * gate: the archive is how an owner takes the wedding's data away, at any
+ * wedding's data is an owner's to take away, and a soft-deleted wedding answers
+ * 404 here as everywhere but its restore), the archive's own per-user limit,
+ * then the shared export one, so an archive it refuses spends nothing else. No
+ * tier gate: the archive is how an owner takes the wedding's data away, at any
  * tier.
  *
  * A POST, mounted after the origin guard, though it changes nothing: as a GET,
