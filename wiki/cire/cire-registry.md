@@ -976,4 +976,4 @@ Every handler runs `Effect.tapDefect` before its catch-all, so a defect is **log
 
 ## Naming hazard
 
-`cire/invites/src/designs/registry.ts` is the **invite design-pack registry** — an unrelated use of the word that predates this module. Guest-site files for this feature use `gift-registry` to keep the two apart.
+`cire/invites/src/frames/registry.ts` is the **invite design-pack registry** — an unrelated use of the word that predates this module. Guest-site files for this feature use `gift-registry` to keep the two apart.

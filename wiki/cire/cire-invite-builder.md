@@ -293,7 +293,7 @@ builder's, and the guest page keys nothing on it.
 **Each pack draws its own section around one shared list.** `FaqList` is the
 disclosure list; `classic` centres its header on the events column, `gala` puts
 it on its leading-edge column and closes it with the same hairline rule as its
-events header. Each pack's section (`designs/<pack>/FaqSection.tsx`) is loaded
+events header. Each pack's section (`frames/<pack>/FaqSection.tsx`) is loaded
 with `lazy()`, like the event cards, and is not warmed at idle: an invite with
 no FAQ never downloads it, and one with a FAQ asks for it only once the claim
 says there is something to show. The entry guard and the state check stay in
@@ -1056,7 +1056,7 @@ there is no build-time `PUBLIC_WEDDING_SLUG`:
 - **`/<slug>`** (`cire/invites/src/pages/[slug].astro`) — an existing per-wedding invite link. The
   route reads `slug` from the path, fetches `GET ${PUBLIC_API_URL}/api/invite/<slug>`
   **server-side per request** (`cache: "no-store"`), and renders the resolved
-  design pack's `src/designs/<pack>/Document.astro`, which mounts that pack's own
+  design pack's `src/frames/<pack>/Document.astro`, which mounts that pack's own
   `InviteHeader` + `InvitePage` islands (`resolveDesignId` picks the pack; unknown
   or missing ⇒ classic). An
   unknown slug (API 404) returns a real **404** with a tasteful `NotFoundDocument`;
@@ -1171,11 +1171,11 @@ design pack's islands call:
 > Solid's server build runs an async memo during the render, and Astro's Solid
 > renderer waits for every pending read before it sends the island. Hydration
 > then adopts the server's value, so the browser never makes the request at
-> all. The `*.ssr.test.tsx` files in `cire/invites/tests/designs/` render both
+> all. The `*.ssr.test.tsx` files in `cire/invites/tests/frames/` render both
 > islands through Astro's Solid renderer and fail on any fetch made during the
 > render. General rule: [[frontend-patterns#Server-rendered islands]].
 
-- `cire/invites/src/designs/<pack>/InviteHeader.tsx` (`client:load`) — the hero +
+- `cire/invites/src/frames/<pack>/InviteHeader.tsx` (`client:load`) — the hero +
   "Our Story" sections. Drives the hero **image**, copy, story, and the hero/story
   **theme** from its `initial` prop, or from the browser-side retry when that prop
   is `null`.
@@ -1219,7 +1219,7 @@ design pack's islands call:
        image stuck invisible, because an unchanged `<img src>` never re-fires
        `load`. On a genuine change a `queueMicrotask` re-runs the ref check to also
        catch an already-cached new src.
-- `cire/invites/src/designs/<pack>/InvitePage.tsx` (`client:visible`) — the
+- `cire/invites/src/frames/<pack>/InvitePage.tsx` (`client:visible`) — the
   "details"/events section. Renders the per-request `theme`/`details`/
   `welcomeMessage` props threaded from the pack's `Document.astro`, and retries
   through the same primitive only when `inviteMissing` is set. Unlike the header
@@ -1372,7 +1372,7 @@ endpoints; `@shared/toast` for feedback, `isAuthExpired` / `redirectToLogin` for
 | `invite/NarrowPreview.tsx` | The SAME composed preview below the wide breakpoint, opened by the "Preview" button in the module's view bar with a wave from `@cire/waves`: the Gilded frame (`PreviewFrame`), or Distortion's second view (`?preview-wave=distortion`); the open and close states, focus, Escape and the wave's dynamic import |
 | `invite/DesignPicker.tsx` | Design radiogroup, roving tabindex, `aria-disabled` locked cards, thumbnails |
 | `invite/EnvelopePicker.tsx` | Envelope radiogroup ("None", then the `@cire/envelope` catalog) under the design cards: the same card layout and roving tabindex, the premium lock, a stored choice shown switched off, and the notes on why guests would not see it |
-| `invite/design-layout.ts` | Per-pack structural signature the previews render (hero anchoring, copy alignment, code-entry panel, events rule) — drift-guarded against the catalog |
+| `invite/frame-layout.ts` | Per-pack structural signature the previews render (hero anchoring, copy alignment, code-entry panel, events rule) — drift-guarded against the catalog |
 | `invite/ImageField.tsx` | Upload/crop/remove per slot, inline per-slot errors, remove confirm lives in the builder |
 | `invite/FaqEditor.tsx` | The FAQ list: add/edit/delete (each an immediate API call), drag and keyboard reorder through `@shared/sortable`, the coalesced order save, the pending flag for the unsaved guard |
 | `invite/InviteMessageCopy.tsx` | The invite message's copy action, in Codes: its own `GET /households` read, the household picker, the composed-message preview, the copy and the owner's mark-sent |
@@ -1534,7 +1534,7 @@ exactly as the guest site does. Tone pickers render **as their surface**
 long as there was more than one pack: colours, fonts and copy were exact and
 the layout — the one thing a design pack actually *is* — was a fiction, so
 switching Classic → Gala changed the radio card and nothing else in the
-miniature. `invite/design-layout.ts` now names each pack's structural signature
+miniature. `invite/frame-layout.ts` now names each pack's structural signature
 and `HeroSample`/`SectionSample` render it, in all three presentations at once
 (inline cards, sticky pane, narrow preview):
 
@@ -1550,10 +1550,10 @@ justify-end` against classic's centred block, its columns are `text-left`
 against classic's `text-center`, its claim panel is a `max-w-[400px]` bordered
 card rather than a section band, its events header closes with a full-width
 `<hr>`. It is deliberately a **sketch, not a second implementation**: the packs
-in `cire/invites/src/designs/<id>/` own the real markup, and re-rendering it here at
+in `cire/invites/src/frames/<id>/` own the real markup, and re-rendering it here at
 miniature scale would be a copy to drift. What is described is the handful of
 moves that read at 20rem wide and that an organiser is actually choosing
-between. `design-layout.test.ts` asserts every catalog id has an entry of its
+between. `frame-layout.test.ts` asserts every catalog id has an entry of its
 own (a KEY-set assertion — comparing stringified shapes would fail the first
 time two packs legitimately shared a signature, and a guard that fails for a
 legitimate reason is a guard that gets deleted), and

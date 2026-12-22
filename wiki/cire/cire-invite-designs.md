@@ -60,7 +60,7 @@ runs only that frame's code. Three rules keep it so, and each is checked:
 - **A frame imports nothing of another frame, and nothing outside
   `src/frames/` imports a frame**, `import()`, `import.meta.glob` and CSS
   `@source` included. Only the two invite routes read `registry.ts`, and only
-  they and the gift list, in their server code, read `sheets.ts`.
+  the gift list reads `sheets.ts`, each in its server code.
   `tests/frames/frame-imports.node.test.ts` reads every import in `src/`.
 - **A value that differs by frame lives in the frame's folder.** Shared code
   takes it as a prop or a CSS variable, never as a table with a row for each
@@ -241,7 +241,7 @@ claimed. The pack keeps the claim result, the reveal choreography
 (`revealed`, `welcomeRef`), the session restore and the events
 section.
 
-**What each pack's `InvitePage` keeps true** (`designs/classic/InvitePage.tsx`, `designs/gala/InvitePage.tsx`):
+**What each pack's `InvitePage` keeps true** (`frames/classic/InvitePage.tsx`, `frames/gala/InvitePage.tsx`):
 
 - `revealed` is the only owner of the code form's and the welcome's `display`. The unlock sequence reports through `onFormHidden` and never writes `display` itself: Solid compares against the last value it wrote, so one imperative write makes it skip later restores ([[frontend-patterns#A reveal's inline end state outlives it, and Solid will not clean it up]]).
 - On a session restore, `restoredSession`, `revealed` and `claimResult` are written in one synchronous run, which Solid applies in one flush, before the events section first renders. Otherwise the section paints at `opacity-0` with nothing queued to reveal it, or the form hides before a claim result exists.
@@ -999,10 +999,10 @@ differs. On the guest site each corner paints:
 |---|---|
 | pill, `rounded-ui-control` | Respond, the RSVP sheet's Attending / Not attending pair, Cancel and Save, every `@cire/ui` `Button` action, the gift amount choices, and the focus ring of a hand-written text link, to match the ring `Button`'s borderless variants draw |
 | 14px, `rounded-ui-field` | every input and textarea (the code field, email, a plus-one's name, "Anything else", the gift fields); a framed picture and its crop box (the event photo, both packs' story photo, the map embed and drawn map card, the gift teaser and fund thumbnails); a gift fund row; the answer on file past the deadline, a value box standing where the answer pair would be |
-| 16px, `rounded-ui-lg` | the event card, gala's code-entry card, both packs' hero title panel, the gift money panel and the gift item card, whose `overflow-hidden` clips its picture to the corner |
+| 16px, `rounded-ui-lg` | the event card, gala's and atelier's code-entry cards, every pack's hero title panel, the gift money panel and the gift item card, whose `overflow-hidden` clips its picture to the corner |
 | 1.75rem, `rounded-t-ui-sheet` | the top corners of a bottom sheet (`Modal presentation="sheet"`) |
 | 10px, `rounded-md` | the link menu |
-| 6px, `rounded-sm` | notices — closed, preview mode, the RSVP deadline, "You reserved…", the gift page's payment, signed-out and preview notices, a legal page's draft banner — and the blocked-content placeholders (`MoodboardBlock`, `ConsentPlaceholder`); the link menu's rows, through `rounded-ui-menu-row`, which cire leaves to `sm`; a box nested in a modal (the RSVP sheet's member and household fieldsets, the consent sheet's switch rows) or in a card (the household boxes inside gala's card); the gift page's "Send gifts to" address box |
+| 6px, `rounded-sm` | notices — closed, preview mode, the RSVP deadline, "You reserved…", the gift page's payment, signed-out and preview notices, a legal page's draft banner — and the blocked-content placeholders (`MoodboardBlock`, `ConsentPlaceholder`); the link menu's rows, through `rounded-ui-menu-row`, which cire leaves to `sm`; a box nested in a modal (the RSVP sheet's member and household fieldsets, the consent sheet's switch rows) or in a card (the household boxes inside gala's and atelier's cards); the gift page's "Send gifts to" address box |
 | 2px, `--radius-hair` | nothing on the guest site: a legal page's inline placeholder (`.placeholder`) draws no highlight, so no box to round |
 | round, `rounded-full` | the "RSVPs closed" badge (`Chip`); the sheet's close cross (`Button` `round`, the `pill` step), the dress-code colour circles, avatars, the gift radio marks, the spinner, the map pin's shadow |
 
@@ -1045,16 +1045,16 @@ differs. On the guest site each corner paints:
   fails on one (owner, 2026-10-29; `cire/host/DESIGN.md` §4, Checkboxes and
   radios). Every visible box is `@shared/ui`'s `Checkbox` with `box="native"`,
   which draws that box; the gift panel's choice radios are hidden under their
-  pills and drawn by `page.css`'s base layer. A consent statement is in body
+  pills and drawn by `styles/page.css`'s base layer. A consent statement is in body
   ink with its link in the label; the privacy choices' rows name each box by
   its title and describe it by its summary, both inside the label, with the
   vendor's line under it.
 - **The household's boxes take their corner from the layout.** The plus-one
   prompt, the email box and the account link draw no corner of their own; the
   `box` field of the frame's `login-panel.ts` sets it. On classic's band they sit
-  on the page and take the card corner, `rounded-ui-lg`. Inside gala's 16px
-  card they take `rounded-sm`: a box inside another takes the outer corner less
-  the padding between them, to the nearest step.
+  on the page and take the card corner, `rounded-ui-lg`. Inside gala's
+  and atelier's 16px cards they take `rounded-sm`: a box inside another takes the
+  outer corner less the padding between them, to the nearest step.
 - **No gold tint under gold words.** `derivePalette` walks the readable gold
   (`--color-gold-ink`) to 4.5:1 against each ground alone, so a tint between
   the two is a backdrop nothing measures — the rule [[cire-rsvp-deadline]]
@@ -1220,7 +1220,7 @@ Safari colours the status bar and the bottom toolbar from what is painted
 behind them. Each invite shell draws two fixed strips, one at each viewport
 edge, in the colour of the page there (issue #1700).
 
-- **Shells.** `designs/classic/Document.astro` and `designs/gala/Document.astro`
+- **Shells.** `frames/classic/Document.astro` and `frames/gala/Document.astro`
   set `viewport-fit=cover` and `body.invite-page`, and render the two
   `.edge-strip` divs. Without cover, iOS reports the safe-area insets as 0.
   The gift-registry, not-found and legal shells do not change.

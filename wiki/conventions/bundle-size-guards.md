@@ -249,7 +249,7 @@ the guard's warning regardless of how large or small the app's own baseline is:
 
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
-| cire/invites | worker | shared 238013 B; largest frame 14465 B | shared 237613 B plus 300 B a frame; one frame 15900 B *(see [[#`cire/invites` is counted by frame]])* |
+| cire/invites | worker | shared 238028 B; largest frame 14465 B | shared 237628 B plus 300 B a frame; one frame 15900 B *(see [[#`cire/invites` is counted by frame]])* |
 | cire/host | static | 669994 B | 669994 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK and with Kobalte gone, then 73 B for `@shared/temporal/now`, then raised for chairs on the seating chart, the handle field's "@", the seating floor view, arranging the room, its review round, seating guests on the floor, the brand's marks, vendor availability, co-host mentions in task notes, printing and downloading the run sheet, quotes in the wedding's own currency, and a gift's name offered from its link — see below, and the budgets file for what came between)* |
 | cire/vendor | static | 218822 B | 218822 B *(raised for Solid 2, then two shared fixes, then for the menus on UI SDK, then lowered with Kobalte gone, then raised for `@shared/temporal/now`, `@cire/ui`'s toggle Button, the brand's marks, vendor availability and quotes in the wedding's own currency — see below, and the budgets file for what came between)* |
 | cire/landing | static | 75016 B | 75016 B *(raised for Solid 2, the shared dialogs, `@cire/ui`'s toggle Button, the shared field and button classes and the brand's marks — see below)* |
@@ -1369,19 +1369,19 @@ tell a frame from a library that slipped in.
 
 | Part | Gzip |
 |---|---:|
-| shared by every frame | 238013 B |
+| shared by every frame | 238028 B |
 | atelier | 14465 B |
 | gala | 13988 B |
 | classic | 13792 B |
-| the whole Worker, 50 files | 280258 B |
-| its source maps | 1097827 B |
+| the whole Worker, 50 files | 280273 B |
+| its source maps | 1097838 B |
 
 The shared line is that reading, less 300 B a frame, plus 500 B; the frame line
 is the largest frame plus 10%, rounded down to 100 B. A copy of classic added as
 a fourth frame put 297 B into the shared code. A frame uploads about 35 KB with
-its maps, and 1767643 B of the 3 MiB is left.
+its maps, and 1767617 B of the 3 MiB is left.
 
-The total is 6051 B over the 274207 B that `main` measured the same day: chunks
+The total is 6066 B over the 274207 B that `main` measured the same day: chunks
 compress apart, and each names the shared chunks it imports.
 
 *Measured 2026-12-23 — `bun run --cwd cire/invites build` on main at b4c488a19 and
