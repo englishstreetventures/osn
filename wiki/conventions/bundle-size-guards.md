@@ -1208,11 +1208,11 @@ the guard's own gzip total line.*
 ### What's next grouped by urgency
 
 The overview's What's next card splits its rows into three headed groups
-(englishstreetventures/osn#3005), and cire/host grows by 376 B, to 658918 B. No
-dependency was added.
+(englishstreetventures/osn#3005), and cire/host grows by 376 B. No
+dependency was added. With `main` at `beb594c46` the branch measures 672331 B.
 
-*Measured 2026-12-22 — `bun run --cwd cire/host build` on the branch; its base,
-`main` at `c9feaecbb`, measured 658542 B.*
+*Measured 2026-12-22 — `bun run --cwd cire/host build` on the branch, 658918 B, and
+on its base, `main` at `c9feaecbb`, 658542 B; the total again on 2026-12-23.*
 
 ### The brand's marks in the cire apps
 
