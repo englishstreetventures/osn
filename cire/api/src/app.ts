@@ -231,8 +231,15 @@ export interface AppOptions {
   claimSessionLimiter?: RateLimiterBackend;
   /** Override the account-link rate limiter (useful for testing). */
   accountLinkLimiter?: RateLimiterBackend;
-  /** Override the CSV + JSON RSVP export per-user rate limiter (useful for testing). */
+  /** Override the per-user export limiter (useful for testing): every CSV
+   *  download, `GET …/module-rows`, and a share of each gift download and
+   *  archive spend it. */
   exportLimiter?: RateLimiterBackend;
+  /** Override the dashboard's RSVP read (`GET …/rsvps`) per-user rate limiter
+   *  (useful for testing). The default, 60 a minute, is made per app, so each
+   *  app a test builds counts on its own; the Worker builds one app an
+   *  isolate. */
+  rsvpsReadLimiter?: RateLimiterBackend;
   /** Override the gift-log download's own per-user rate limiter (useful for testing). */
   giftExportLimiter?: RateLimiterBackend;
   /** Per-user limiter for the whole-wedding archive, before the shared export one. */
@@ -694,6 +701,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     claimSessionLimiter = defaultClaimSessionLimiter,
     accountLinkLimiter = defaultAccountLinkLimiter,
     exportLimiter = defaultExportLimiter,
+    rsvpsReadLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 }),
     giftExportLimiter = defaultGiftExportLimiter,
     archiveLimiter = defaultArchiveLimiter,
     inviteLimiter = defaultInviteLimiter,
@@ -1037,6 +1045,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         db,
         osnAuthOptions,
         exportLimiter,
+        rsvpsReadLimiter,
         options.effectDb,
         resolveOsnProfileDisplays,
       ),

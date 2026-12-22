@@ -24,15 +24,17 @@ jobs:
   check:
     name: Require changeset
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: A merge-queue group was decided pull request by pull request
         if: github.event_name == 'merge_group'
         run: echo "✅ Every pull request in this group passed this check on its own."
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: github.event_name != 'merge_group'
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       # Self-test the allowlist before trusting it, so a parser regression fails
       # here rather than silently waving PRs through with no changelog.

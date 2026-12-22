@@ -1,5 +1,22 @@
 # @cire/host
 
+## 0.71.1
+
+### Patch Changes
+
+- f8568c2: Eliminate Solid strict-read untracked warnings in `StatusMark` and `RsvpView` that flooded browser test logs, relax the contended `seating-floor` timing threshold, and enforce `check-astro-fonts` on `@musubi/landing` and `@pulse/landing` builds.
+
+## 0.71.0
+
+### Minor Changes
+
+- 2135816: The host portal's module rail names the plan on each locked row and counts what needs the host on the Guests, Checklist and Vendors rows. The replies, tasks and vendors each come from one shared read, and the replies stay live while the tab is in front. cire-api's `GET …/rsvps` now has its own per-user read limit of sixty a minute, apart from the export allowance. The other cire apps, and `@cire/ui`'s test stylesheet, gain the `--dur-count` motion token.
+
+### Patch Changes
+
+- Updated dependencies [2135816]
+  - @cire/ui@0.9.1
+
 ## 0.70.0
 
 ### Minor Changes

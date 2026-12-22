@@ -288,19 +288,23 @@ export const createOrganiserWeddingsRoutes = (db: Db, osnAuthOptions: OsnAuthOpt
     );
 
 /**
- * CSV + JSON RSVP export routes, split into their own instance so the per-user
- * rate limiter gates only the export reads and not the dashboard's `/guests` +
- * `/events` reads above. A caller can trigger these reads in a loop and burn D1
- * read quota / Worker CPU on the Free tier — a modest per-user cap (~10/min)
- * bounds the amplifier while remaining transparent to normal hand-use. Same
- * sibling-instance pattern as the preview + remint routes.
+ * The wedding's downloads and the dashboard's RSVP view, split into their own
+ * instance so per-user rate limiters gate these reads and not the dashboard's
+ * `/guests` + `/events` reads above. A caller can trigger these reads in a loop
+ * and burn D1 read quota / Worker CPU on the Free tier, so each group answers
+ * to a per-user cap: the downloads and `/module-rows` to the export limiter
+ * (`limiter`, 10 a minute by default), `/rsvps` to its own read limiter
+ * (`rsvpsReadLimiter`, 60 a minute by default). Same sibling-instance pattern
+ * as the preview + remint routes.
  *
  * Two gates. Every CSV download is `weddingOwner()`: a file leaves the portal
  * and goes wherever its holder sends it, so taking the wedding's data away is
  * an owner's call, and editors and viewers read it on screen instead. The row
  * counts behind the budget, checklist, gift and seating downloads
  * (`/module-rows`) sit with them. The dashboard's RSVP view (`/rsvps`) is a screen read, so it stays
- * `weddingMember()`.
+ * `weddingMember()`, and it answers to a per-user read limiter of its own
+ * (`rsvpsReadLimiter`), not the export one: the portal reads it again while the
+ * host watches replies arrive, and that must not spend their downloads.
  *
  * The gift-log download is not here: it has an instance of its own
  * ({@link createOrganiserGiftExportRoutes}), where a tighter limiter answers
@@ -315,6 +319,7 @@ export const createOrganiserExportRoutes = (
   db: Db,
   osnAuthOptions: OsnAuthOptions,
   limiter: RateLimiterBackend,
+  rsvpsReadLimiter: RateLimiterBackend,
   effectDb: EffectD1Db | undefined,
   resolveDisplays?: OsnProfileDisplayResolver,
 ) =>
@@ -506,7 +511,7 @@ export const createOrganiserExportRoutes = (
     .group("/weddings/:weddingId", (group) =>
       group
         .use(weddingMember(db))
-        .use(rateLimitMiddlewareByUser(limiter))
+        .use(rateLimitMiddlewareByUser(rsvpsReadLimiter))
         .get("/rsvps", ({ weddingId, set }) => {
           if (!weddingId) {
             set.status = 500;

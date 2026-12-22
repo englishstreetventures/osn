@@ -1,9 +1,11 @@
 import { type Accessor, type Setter } from "solid-js";
 
+import type { AuthFetch } from "./api";
 import { createRereadCache } from "./reread-cache";
 import { createSharedSignal } from "./shared-signal";
 import { invalidateStarterPreview } from "./starter-store";
 import { taskWrites } from "./task-writes";
+import { readWeddingJson } from "./wedding-read";
 import { isWeddingClosed } from "./wedding-scope";
 
 /** One task row as the organiser API returns it (timestamps are ms-epoch numbers). */
@@ -222,6 +224,18 @@ export function ensureTasksLoaded(
   fetcher: () => Promise<TaskRow[]>,
 ): Promise<boolean> {
   return cache.ensureLoaded(weddingId, fetcher);
+}
+
+/** `GET …/tasks`, read through {@link readTaskList}. Throws as
+ *  {@link readWeddingJson} does. */
+export async function fetchTasks(weddingId: string, authFetch: AuthFetch): Promise<TaskRow[]> {
+  return readTaskList(weddingId, await readWeddingJson<TaskList>(authFetch, weddingId, "/tasks"));
+}
+
+/** The wedding's tasks, read once and shared, as {@link ensureTasksLoaded}
+ *  with the one fetcher the rail and the Overview use. */
+export function ensureTasks(weddingId: string, authFetch: AuthFetch): Promise<boolean> {
+  return ensureTasksLoaded(weddingId, () => fetchTasks(weddingId, authFetch));
 }
 
 /**

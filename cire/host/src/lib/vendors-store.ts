@@ -1,6 +1,8 @@
 import { type Accessor, type Setter } from "solid-js";
 
+import type { AuthFetch } from "./api";
 import { createSharedSignal } from "./shared-signal";
+import { readWeddingJson } from "./wedding-read";
 import { isWeddingClosed } from "./wedding-scope";
 
 /** One vendor row as the organiser API returns it (timestamps are ms-epoch numbers). */
@@ -139,6 +141,18 @@ export function ensureVendorsLoaded(
     inflight.set(weddingId, pending);
   }
   return pending;
+}
+
+/** `GET …/vendors`. Throws as {@link readWeddingJson} does. */
+export async function fetchVendors(weddingId: string, authFetch: AuthFetch): Promise<VendorRow[]> {
+  return (await readWeddingJson<{ vendors: VendorRow[] }>(authFetch, weddingId, "/vendors"))
+    .vendors;
+}
+
+/** The wedding's vendors, read once and shared, as {@link ensureVendorsLoaded}
+ *  with the one fetcher every view uses. */
+export function ensureVendors(weddingId: string, authFetch: AuthFetch): Promise<boolean> {
+  return ensureVendorsLoaded(weddingId, () => fetchVendors(weddingId, authFetch));
 }
 
 /**

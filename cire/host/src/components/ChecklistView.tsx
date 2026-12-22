@@ -38,13 +38,12 @@ import { useTasksChanged } from "../lib/tasks-changed";
 import {
   beginTaskWrite,
   ensureTasksLoaded,
+  fetchTasks,
   invalidateTasks,
   peekCachedTasks,
-  readTaskList,
   readTaskRow,
   rereadTasks,
   setCachedTasks,
-  type TaskList,
   type TaskRow,
   type TaskWire,
   tasksAccessor,
@@ -52,6 +51,7 @@ import {
 } from "../lib/tasks-store";
 import { haptic } from "../lib/touch-feedback";
 import { deleteWithUndo, isReturning, returned } from "../lib/undo-delete";
+import { needsSignIn } from "../lib/wedding-read";
 import { normaliseWeddingRole } from "../lib/wedding-roles";
 import ChecklistStarter from "./ChecklistStarter";
 import MentionText from "./MentionText";
@@ -92,19 +92,11 @@ export default function ChecklistView(props: ChecklistViewProps) {
 
   const listUrl = () => apiUrl(weddingPath(props.weddingId, "/tasks"));
 
-  const load = async (): Promise<TaskRow[]> => {
-    const res = await authFetch(listUrl());
-    if (res.status === 401) {
-      redirectToLogin();
-      return [];
-    }
-    if (!res.ok) throw new Error(`Failed to load checklist (${res.status})`);
-    return readTaskList(props.weddingId, (await res.json()) as TaskList);
-  };
+  const load = (): Promise<TaskRow[]> => fetchTasks(props.weddingId, authFetch);
 
   onSettled(() => {
     ensureTasksLoaded(props.weddingId, load).catch((err) => {
-      if (isAuthExpired(err)) return redirectToLogin();
+      if (needsSignIn(err)) return redirectToLogin();
       setError("Couldn't load your checklist. Refresh to try again.");
     });
   });
@@ -215,7 +207,7 @@ export default function ChecklistView(props: ChecklistViewProps) {
     try {
       await read;
     } catch (err) {
-      if (isAuthExpired(err)) return redirectToLogin();
+      if (needsSignIn(err)) return redirectToLogin();
       setError("Couldn't refresh your checklist.");
     }
   };

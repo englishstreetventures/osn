@@ -56,6 +56,7 @@ const LIMITER_OPTIONS = [
   "claimSessionLimiter",
   "accountLinkLimiter",
   "exportLimiter",
+  "rsvpsReadLimiter",
   "giftExportLimiter",
   "archiveLimiter",
   "inviteLimiter",

@@ -1,5 +1,11 @@
 # @pulse/landing
 
+## 0.2.2
+
+### Patch Changes
+
+- f8568c2: Eliminate Solid strict-read untracked warnings in `StatusMark` and `RsvpView` that flooded browser test logs, relax the contended `seating-floor` timing threshold, and enforce `check-astro-fonts` on `@musubi/landing` and `@pulse/landing` builds.
+
 ## 0.2.1
 
 ### Patch Changes

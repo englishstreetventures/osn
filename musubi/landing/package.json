@@ -1,6 +1,6 @@
 {
   "name": "@musubi/landing",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "private": true,
   "type": "module",
   "author": "English Street Ventures Pty Ltd",
@@ -12,7 +12,7 @@
   "scripts": {
     "dev": "portless",
     "dev:app": "dev-env astro dev",
-    "build": "astro build && ../../scripts/guard-bundle-size.sh .",
+    "build": "astro build && bun run ../../scripts/check-astro-fonts.ts dist && ../../scripts/guard-bundle-size.sh .",
     "preview": "astro preview --port 4324",
     "test": "vitest run",
     "test:run": "vitest run",
