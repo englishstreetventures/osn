@@ -10,6 +10,7 @@ import {
   holderSeatSteps,
   replaceAbsentHolderSteps,
 } from "../support/cire-payout-account";
+import { vendorAvailabilitySteps } from "../support/cire-vendor-availability";
 import { vendorBillingSteps } from "../support/cire-vendor-billing";
 import {
   expect,
@@ -647,6 +648,7 @@ test("cire-registry-money", async ({ page, browser, flow }) => {
   await budgetSteps(flow, planning);
   await enquirySteps(flow, planning);
   await vendorBillingSteps(flow, planning);
+  await vendorAvailabilitySteps(flow, planning);
   await giveToANewFund(flow, planning, browser);
   await replaceAbsentHolderSteps(flow, page.context(), lastStripeCall);
 

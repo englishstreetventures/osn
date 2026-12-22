@@ -224,7 +224,10 @@ cire/invites   worker  246400   # measured 246363
 # cire/host is then raised by 1284 B for @shared/rp-auth's session probing, the account choice after a sign-out, the
 # reactive 401 listeners, and @cire/ui's session gate with its outage screen (englishstreetventures/osn#2814,
 # 2026-12-22). Measured with main at 94dbd7433. The threshold is the measured total.
-cire/host      static  634502   # measured 634502
+# cire/host is then raised by 17866 B for vendor availability (englishstreetventures/osn#476, 2026-12-22): the
+# calendar an opened directory listing draws, in a lazy chunk of its own on UI SDK's calendar, and the event lines on
+# each vendor card. The threshold is the measured total.
+cire/host      static  652368   # measured 652368
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
@@ -258,7 +261,10 @@ cire/host      static  634502   # measured 634502
 # cire/vendor is then raised by 1986 B for @shared/rp-auth's session probing, the account choice after a sign-out, the
 # reactive 401 listeners, and @cire/ui's session gate with its outage screen (englishstreetventures/osn#2814,
 # 2026-12-22). Measured with main at 94dbd7433. The threshold is the measured total.
-cire/vendor    static  194104   # measured 194104
+# cire/vendor is then raised by 19760 B for vendor availability (englishstreetventures/osn#476, 2026-12-22): the
+# Availability view with UI SDK's calendar, in a lazy chunk of its own, and in the dashboard the organisation's shared
+# calendar read and the Listing view's prompt. The threshold is the measured total.
+cire/vendor    static  213864   # measured 213864
 # cire/landing is raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
 # (@solidjs/signals, @solidjs/web, solid-js), +23492 B on main's 48227. No headroom: the threshold is the
 # measured total.

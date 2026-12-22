@@ -8,7 +8,7 @@ related:
   - "[[access-control]]"
   - "[[cire-billing]]"
   - "[[cire-vendor-billing]]"
-last-reviewed: 2026-12-16
+last-reviewed: 2026-12-22
 ---
 # Vendors — directory, CRM, and email-verification claim
 
@@ -18,7 +18,7 @@ The Vendors slice introduces a **three-tier principal model** (guests / organise
 
 ---
 
-## Database — four tables
+## Database — five tables
 
 The schema lives in [`cire/db/src/schema.ts`](../../cire/db/src/schema.ts).
 
@@ -44,6 +44,10 @@ Global directory of vendors. One row per vendor business (not per wedding). A ve
 ### `directory_vendor_categories`
 
 The service categories a listing offers, many per listing: `(directory_vendor_id, category)` is the primary key, and `directory_vendor_id` cascades on delete. `category` is one of the keys in [`cire/api/src/lib/service-categories.ts`](../../cire/api/src/lib/service-categories.ts). The vendor portal keeps its own copy of the list in `cire/vendor/src/lib/service-categories.ts`; change the two together, by hand.
+
+### `vendor_availability`
+
+What a vendor says of each day: `(directory_vendor_id, date)` is the primary key, `directory_vendor_id` cascades on delete, `date` is `YYYY-MM-DD`, and `status` is one of `VENDOR_AVAILABILITY_STATUSES`: `available`, `tentative`, `booked` or `blocked`. A day with no row is unknown, never unavailable. See [[#Availability]].
 
 ### `vendors`
 
@@ -216,6 +220,8 @@ The claim and listing routes, `createVendorPortalRoutes` in [`vendor-portal.ts`]
 | `GET` | `/api/vendor/orgs` | `osnAuth` | The caller's OSN organisations, over ARC |
 | `GET` | `/api/vendor/orgs/:orgId/listing` | `osnAuth`, then org membership | Read the org's listing |
 | `PUT` | `/api/vendor/orgs/:orgId/listing` | `osnAuth`, then org membership | Create or update the org's listing; 409 while a claim is held |
+| `GET` | `/api/vendor/orgs/:orgId/availability` | `osnAuth`, then org membership | The listing's calendar; `{ "availability": null }` with no listing |
+| `PATCH` | `/api/vendor/orgs/:orgId/availability` | `osnAuth`, then org membership (any role) | Mark or clear 1 to 200 days; 404 with no listing, 409 while a claim is held |
 
 **Every route here shares one per-IP limiter**, 20 requests a minute (`defaultVendorPortalLimiter` in [`app.ts`](../../cire/api/src/app.ts)), which answers 429 with `Retry-After: 60` before `osnAuth`, the org check and the handler run. A limited claim consume therefore spends no claim statement, makes no ARC call, and does not even read the `cire_org_session` cookie's session row or verify a bearer token. `tests/routes/vendor-portal.test.ts` pins both paths: none of the work runs on a limited bearer request or a limited cookie request.
 
@@ -238,6 +244,7 @@ The vendor self-service portal (`vendor.cireweddings.com`) is a static Astro + S
 | Sign-in | `/login` | `@cire/ui`'s `SignInCard`, the host portal's page but for the portal's name ("Cire · Vendor portal"). One button. `SignInPanel` calls `startSignIn` from `@shared/rp-auth` — a top-level navigation to cire-api's `/api/auth/oidc/start` — and the passkey ceremony happens on musubi's own origin. A second "Create account with musubi" button (`startCreateAccount`, the same call plus `prompt=create`) was removed 2026-08-06: only the issuer knows whether this person already has an account, its sign-in screen carries its own "No account yet? Create one", and asking here just made cire guess. On mount the panel also calls `resumeSession`, which asks `GET /api/auth/session` behind the rendered page and sends a vendor who still holds a cire session to the page they were bounced off (`?returnTo`, a same-origin path) or the dashboard — the button shows either way. After the press it reads "Connecting to musubi…", and a declined or failed sign-in comes back to this page with its notice |
 | Org picker | `/` (authenticated, no listing) | `OrgPicker` island — lists the vendor's existing OSN orgs; on pick, transitions to the listing editor. **The portal does NOT create organisations** — an org is an OSN account-level entity created in the OSN app. A vendor with no org sees an `EmptyState` and must create one in musubi first. _Follow-up closed 2026-08-06:_ the empty state is now a **link** to `PUBLIC_OSN_ACCOUNT_URL`/settings/organisations, not two paragraphs of instructions with nothing to click. |
 | Listing editor | `/` (authenticated, listing found) | `ListingEditor` island — loads the vendor's directory listing via `GET /api/vendor/listing` and lets them update name, description, category, website URL; saves via `PUT /api/vendor/listing` |
+| Availability | `/#/orgs/<id>/availability` (authenticated) | `AvailabilityPanel`, between Listing and Billing in the organisation's strip: pick a status, press days or a weekday heading, and save them together. See [[#Availability]] |
 | Organisation billing | `/#/orgs/<id>/billing` (authenticated) | `BillingPanel`, the open organisation's Billing view beside its listing, picked from a strip: Vendor Pro's state, its plans and "Manage billing", and where Stripe sends the vendor back. See [[cire-vendor-billing#What the vendor sees]] |
 | Claim landing | `/claim` | `ClaimApp` island — renders a claim preview (listing name + organiser) from `GET /api/vendor/claim/preview?token=<raw>`; on "Accept" calls `POST /api/vendor/claim` with the raw token + selected org id; strips the token from the URL via `history.replaceState` immediately on mount (**token-strip**). Sign-in is a redirect to musubi and back, which unloads the page, so the token waits in `sessionStorage` until the claim lands, then goes |
 
@@ -322,7 +329,9 @@ Returns **live-only** (`listed = 'live'`) directory listings. Filters:
 
 Each listing in the response includes an `inWedding` boolean — `true` if a `vendors` CRM row already links this listing to the requesting wedding (i.e. it was already added via the `/add` endpoint below). The response includes organiser contact details (`email`, `phone`) from `directory_vendors`; they are displayed to the wedding's authenticated organisers.
 
-Service: `directoryService.browse` in `cire/api/src/services/directory.ts`. Fail-soft: a DB error returns an empty result set rather than a 500.
+Each listing also carries `availability`: the couple's coming events on days this vendor has marked ([[#Availability]]).
+
+Service: `directoryService.browse` in `cire/api/src/services/directory.ts`. Fail-soft: a DB error returns an empty result set rather than a 500, and a failed availability read alone leaves every listing with no availability.
 
 ### `POST /api/organiser/weddings/:weddingId/directory/:directoryVendorId/add`
 
@@ -341,13 +350,34 @@ Routes in `cire/api/src/routes/vendor-directory.ts`.
 
 Gate: `weddingEditor()`, Crimson and a per-user limiter of its own (`enquiryReachLimiter`), apart from the enquiry writes'; it lives beside them in `cire/api/src/routes/organiser-enquiries.ts`. The enquiry composer reads it when it opens: whether the vendor replies by email, and so would get the couple's address, and whether it can take an enquiry at all. It writes nothing; it is a `POST` so the origin guard covers it, since each read may cost a billing call. Live listings only; anything else is 404 `listing_not_found`. See [[cire-vendor-billing#What the composer asks before a send]].
 
+### `GET /api/organiser/weddings/:weddingId/directory/:directoryVendorId/availability`
+
+Gate: as browse. A live listing's calendar, read when a couple opens the listing: `{ availability: { first, last, days, events } }`, where `events` holds every coming event of the wedding, marked or not. A listing that is missing or not live is 404 `listing_not_found`.
+
+---
+
+## Availability
+
+A vendor marks days in its portal, and a couple sees the answer against each of their events in the directory. The vendor's side is [`vendor-availability.ts`](../../cire/api/src/services/vendor-availability.ts), the couple's [`couple-availability.ts`](../../cire/api/src/services/couple-availability.ts), and both portals draw the calendar with `@cire/ui`'s `AvailabilityCalendar`.
+
+- **Couples get three words.** `available` and `tentative` pass through; `booked` and `blocked` both leave the API as `unavailable`, so no couple learns that a business sold a day.
+- **The answer is per event, on the day the event starts**: the first ten characters of `events.start_at`, which are the local day whatever offset follows. `date(start_at)` would give the UTC day, a day early for a morning in Australia. An event whose day is unmarked has no line, and neither does one whose `start_at` holds no real date.
+- **Availability never filters or orders the directory.** Most vendors have marked nothing, and unknown is not unavailable.
+- **Any member of the owning organisation may save**, not admins alone: whoever takes the bookings keeps the calendar.
+- **A save is a set of changes**, applied in one batch, so two members marking different days do not undo each other. On the same day the later save wins. Each write repeats the owner check, and a listing that changed owner in between answers 404 with nothing written.
+- **The calendar runs from yesterday in UTC to three years on** ([`availability-window.ts`](../../cire/api/src/lib/availability-window.ts)). A change to an earlier day is skipped, so a tab left open overnight still saves; one past the last day is a 400. Each save deletes the listing's passed days.
+- **The browse read crosses `events` with `vendor_availability`**, in that order. Written as an inner join, SQLite may start from the marks and read every mark of every listing on the page. `tests/routes/vendor-availability.test.ts` checks the query plan at 1, 16 and 50 listings.
+- **A weekday heading marks only unmarked days**, so it cannot overwrite a booking.
+- **A listing with no coming day marked** shows its vendor a prompt on the Listing view.
+
+`cire.vendor_availability.saves` counts saves by outcome: `ok`, `no_listing`, `awaiting_confirmation` or `error`.
+
 ---
 
 ## Deferred to later cycles
 
 Still open.
 
-- **Availability calendar** — `vendor_availability` per-day status; "available on your date" badge.
 - **Pricing estimates** — heuristic engine v1 (`services/pricing.ts` over `pricing-baselines.ts`); directory-informed v2 (median quoted amounts by category, k-anonymity floor ~5).
 - **Budget / task / event linkage** — booking creates a `budget_items` row; ticks matching `tasks`; `events.venue_vendor_id`.
 - **Date / location search** — filter by `vendor_availability` + radius from wedding's canonical geocode point.

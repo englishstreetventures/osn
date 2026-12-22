@@ -623,7 +623,7 @@ export const CIRE_ORGANISER = {
    */
   availability: {
     dated: { weddingId: "wed_e2e_availability", name: "Two Day Wedding" },
-    undated: { weddingId: "wed_e2e_availability_undated", name: "Undated Wedding" },
+    undated: { weddingId: "wed_e2e_availability_undated", name: "No Events Yet Wedding" },
     ceremony: { name: "Garden Ceremony", day: "2027-03-06" },
     lunch: { name: "Long Lunch", day: "2027-04-10" },
     listing: { id: "dir_e2e_bower_marquees", name: "Bower Marquees", orgId: "org_dev_bootstrap" },

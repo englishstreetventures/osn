@@ -2395,7 +2395,11 @@ function seedE2eVendorBilling(db: TestDb, now: Date): void {
 function seedE2eVendorAvailability(db: TestDb, now: Date): void {
   const weddings = [
     { id: "wed_e2e_availability", slug: "two-day-wedding", name: "Two Day Wedding" },
-    { id: "wed_e2e_availability_undated", slug: "undated-wedding", name: "Undated Wedding" },
+    {
+      id: "wed_e2e_availability_undated",
+      slug: "no-events-yet-wedding",
+      name: "No Events Yet Wedding",
+    },
   ];
   for (const wedding of weddings) {
     db.insert(schema.weddings)
