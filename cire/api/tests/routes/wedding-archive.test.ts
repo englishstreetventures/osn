@@ -22,6 +22,7 @@ import { createR2Stub } from "../../src/services/r2-imports";
 import { MAX_REGISTRY_EXPORT_ROWS } from "../../src/services/registry-export";
 import { MAX_HOUSEHOLD_EXPORT_ROWS } from "../../src/services/roster-export";
 import { MAX_RSVP_ANSWER_ROWS } from "../../src/services/rsvp-answers-view";
+import { MAX_RUN_SHEET_EXPORT_ROWS } from "../../src/services/run-sheet-export";
 import { MAX_SEATING_EXPORT_ROWS } from "../../src/services/seating-export";
 import { MAX_QUESTION_EXPORT_ROWS } from "../../src/services/settings-export";
 import { MAX_VENDOR_EXPORT_ROWS } from "../../src/services/vendor-export";
@@ -277,6 +278,38 @@ describe("who may download a wedding (refusals)", () => {
     }
   });
 
+  it("holds the whole run sheet at every tier, with the people on it named", async () => {
+    const { db, assets, sheets } = seedWedding();
+    setTier(db, W, "ivory");
+    db.$client.run(
+      `INSERT INTO tasks (id, wedding_id, title, notes, timeframe_bucket, run_at, run_timezone, created_at) VALUES ('t_rings', '${W}', 'Bring the rings', 'Ask @[whost_${VIEWER}]', 'day_of', '2026-11-14T14:30:00+11:00', 'Australia/Sydney', 0)`,
+    );
+    db.$client.run(
+      `INSERT INTO task_assignees (task_id, host_id, wedding_id, assigned_at) VALUES ('t_rings', 'whost_${HELPER}', '${W}', 0)`,
+    );
+    const app = createApp(db, {
+      osnTestKey: auth.key,
+      effectDb: effectDbFor(localD1Binding(db.$client), "fetch"),
+      assets,
+      r2: sheets,
+      archiveLimiter: generous(),
+      exportLimiter: generous(),
+      resolveOsnProfileDisplays: async (ids) =>
+        new Map(
+          ids.map((id) => [id, { handle: id, displayName: `Name of ${id}`, avatarUrl: null }]),
+        ),
+    });
+    const res = await post(app, OWNER);
+    expect(res.status).toBe(200);
+    const sheet = zipTexts(new Uint8Array(await res.arrayBuffer())).get(`${FOLDER}run-sheet.csv`);
+    const line = sheet?.split("\r\n").find((row) => row.includes("Bring the rings"));
+    expect(line).toContain("2026-11-14 14:30");
+    expect(line).toContain(`Name of ${HELPER}`);
+    expect(line).toContain(`Ask Name of ${VIEWER}`);
+    expect(sheet).toContain(",Run of show,Ceremony,");
+    expect(sheet).not.toContain("not the whole day");
+  });
+
   it("the archive is never stored by anything on the way", async () => {
     const { app } = buildApp();
     const ok = await counterValue(CIRE_METRICS.weddingArchiveDownloads, { result: "ok" });
@@ -499,6 +532,27 @@ describe("what an archive holds when R2 or a limit gets in the way", () => {
     ]);
   });
 
+  it("the run sheet is whole at its ceiling; past it, both counts take in the schedule, its run of show and the listed tasks alone", async () => {
+    const { db, assets, sheets } = seedWedding();
+    const listed = (from: number, to: number) =>
+      db.$client.run(
+        `WITH RECURSIVE n(i) AS (SELECT ${from} UNION ALL SELECT i + 1 FROM n WHERE i < ${to}) INSERT INTO tasks (id, wedding_id, title, timeframe_bucket, created_at) SELECT 'td_' || i, '${W}', 'Task', 'day_of', 0 FROM n`,
+      );
+    const runSheet = async () =>
+      (await archiveOf(db, { assets, sheets })).manifest.data.find(
+        (d) => d.path === "run-sheet.csv",
+      );
+    listed(1, MAX_RUN_SHEET_EXPORT_ROWS - 2);
+    expect(await runSheet()).toEqual({ path: "run-sheet.csv", complete: true });
+    listed(MAX_RUN_SHEET_EXPORT_ROWS - 1, MAX_RUN_SHEET_EXPORT_ROWS + 3);
+    expect(await runSheet()).toEqual({
+      path: "run-sheet.csv",
+      complete: false,
+      rowsInWedding: MAX_RUN_SHEET_EXPORT_ROWS + 5,
+      rowsInFile: MAX_RUN_SHEET_EXPORT_ROWS,
+    });
+  });
+
   it("a name from the wedding can never leave its folder or take another's place", async () => {
     const { db, assets, sheets } = seedWedding();
     const hostile = [
@@ -608,6 +662,31 @@ describe("what an archive holds when R2 or a limit gets in the way", () => {
     expect(res.status).toBe(200);
     await res.arrayBuffer();
     expect(statements.length).toBeGreaterThan(10);
+    expect(statements.length).toBeLessThanOrEqual(50);
+  });
+
+  it("so does one with a co-host mentioned and files cut", async () => {
+    const { db, assets, sheets } = seedWedding();
+    db.$client.run(
+      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${MAX_RUN_SHEET_EXPORT_ROWS + 1}) INSERT INTO tasks (id, wedding_id, title, notes, timeframe_bucket, created_at) SELECT 'td_' || i, '${W}', 'Task', '@[whost_${EDITOR}]', 'day_of', 0 FROM n`,
+    );
+    const app = createApp(db, {
+      effectDb: effectDbFor(localD1Binding(db.$client), "fetch"),
+      assets,
+      r2: sheets,
+      archiveLimiter: generous(),
+      exportLimiter: generous(),
+      resolveOsnProfileDisplays: async () => new Map(),
+    });
+    const session = await seedOrganiserSession(db, OWNER);
+    const statements = recordStatements(db);
+    const res = await appRequest(app, ARCHIVE, {
+      method: "POST",
+      headers: { cookie: `cire_org_session=${session}` },
+    });
+    expect(res.status).toBe(200);
+    const texts = zipTexts(new Uint8Array(await res.arrayBuffer()));
+    expect(texts.get(`${FOLDER}run-sheet.csv`)).toContain("It was cut at 1,000 rows");
     expect(statements.length).toBeLessThanOrEqual(50);
   });
 

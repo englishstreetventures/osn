@@ -247,7 +247,7 @@ describe("weddingTier mounts in cire/api/src", () => {
       "routes/registry-stripe.ts": 1,
       "routes/registry.ts": 6,
       "routes/rsvp-questions.ts": 1,
-      "routes/run-sheet.ts": 1,
+      "routes/run-sheet.ts": 2,
       "routes/seating.ts": 4,
       "routes/tasks.ts": 2,
       "routes/vendor-directory.ts": 2,

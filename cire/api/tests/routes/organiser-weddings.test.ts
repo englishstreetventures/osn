@@ -1517,6 +1517,7 @@ describe("organiser CSV exports read the wedding row once", () => {
     ["events.csv", "cire-events-cire-wedding.csv"],
     ["gifts.csv", "cire-gifts-cire-wedding.csv"],
     ["tasks.csv", "cire-tasks-cire-wedding.csv"],
+    ["run-sheet.csv", "cire-run-sheet-cire-wedding.csv"],
     ["rsvp-answers.csv", "cire-rsvp-answers-cire-wedding.csv"],
     ["catering.csv", "cire-catering-cire-wedding.csv"],
     ["catering-totals.csv", "cire-catering-totals-cire-wedding.csv"],
