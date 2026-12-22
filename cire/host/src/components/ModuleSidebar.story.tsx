@@ -2,6 +2,7 @@ import type { JSX } from "@solidjs/web";
 import { createSignal } from "solid-js";
 
 import type { Module } from "../lib/dashboard-route";
+import type { RailCard } from "../lib/rail-card";
 import type { RailCounts } from "../lib/rail-counts";
 import { TIER_LABEL, type Tier, TIERS } from "../lib/tiers";
 import ModuleSidebar from "./ModuleSidebar";
@@ -80,6 +81,13 @@ const COUNTS: RailCounts = {
   vendors: { shown: "3 to book", spoken: "3 vendors to book" },
 };
 
+const CARD: RailCard = {
+  date: { days: 142, text: "Saturday 20 March 2027" },
+  replies: { responded: 84, invited: 120 },
+};
+
+const SET_DATE = { href: "#set-a-date", onOpen: () => {} };
+
 /**
  * The wide surface. Every gated row starts locked, which is what a wedding on
  * Ivory, the free tier, sees.
@@ -115,6 +123,7 @@ export const Rail = {
             active={active()}
             tier={args.tier}
             counts={COUNTS}
+            card={CARD}
             onSelect={setActive}
           />
           <div class="border-border text-text-muted font-body text-ui-sm tracking-ui-wider flex min-h-64 flex-1 items-center justify-center rounded-sm border border-dashed uppercase">
@@ -160,6 +169,51 @@ export const Tiers = {
             </div>
           ))}
         </div>
+      </div>
+    );
+  },
+};
+
+/**
+ * The wedding card in each of its states, off the Overview. Open Overview on
+ * any rail: the card goes and the rows glide up into its room; open another
+ * module and they glide back. Collapse a rail: the card becomes the day count
+ * at the same height, so no icon moves, and says the rest in its tooltip.
+ */
+export const WeddingCard = {
+  render: () => {
+    const states: { name: string; card: RailCard | null; owner?: boolean }[] = [
+      { name: "Dated", card: CARD },
+      { name: "Nobody invited", card: { ...CARD, replies: null } },
+      { name: "Today", card: { ...CARD, date: { days: 0, text: "Saturday 20 March 2027" } } },
+      { name: "Past", card: { ...CARD, date: { days: -1, text: "Saturday 20 March 2027" } } },
+      { name: "No date, an owner", card: { ...CARD, date: "unset" }, owner: true },
+      { name: "No date, a co-host", card: { ...CARD, date: "unset" } },
+      { name: "Reads still out", card: null },
+    ];
+    return (
+      <div class="flex flex-wrap gap-10">
+        {states.map((state, i) => {
+          const [active, setActive] = createSignal<Module>("events");
+          return (
+            <div class="flex flex-col gap-3">
+              <p class="font-body text-text-muted text-ui-sm">{state.name}</p>
+              <Shell width="15rem" wide>
+                <ModuleSidebar
+                  weddingId={`wed_card_${i}`}
+                  weddingSlug="test-wedding"
+                  canManage={state.owner ?? false}
+                  active={active()}
+                  tier="gold"
+                  counts={COUNTS}
+                  card={state.card}
+                  setDateLink={state.owner ? SET_DATE : undefined}
+                  onSelect={setActive}
+                />
+              </Shell>
+            </div>
+          );
+        })}
       </div>
     );
   },

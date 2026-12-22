@@ -46,13 +46,16 @@ function composite(layers: readonly string[]): string {
   return `rgb(${r}, ${g}, ${b})`;
 }
 
+const MARK = "button[aria-label^='Cire — '] > span";
+
 function wordsIn(bar: Element): Element[] {
   return [...bar.querySelectorAll("*")].filter((el) => {
     const own = [...el.childNodes].some(
       (node) => node.nodeType === Node.TEXT_NODE && node.textContent!.trim() !== "",
     );
     const box = el.getBoundingClientRect();
-    return own && el.checkVisibility() && box.width > 1 && box.height > 1;
+    const drawn = own || el.matches(MARK);
+    return drawn && el.checkVisibility() && box.width > 1 && box.height > 1;
   });
 }
 
@@ -94,7 +97,11 @@ function readings(bar: Element, content: string): Reading[] {
     const ink = getComputedStyle(el).color;
     const ratio = contrastRatio(composite([under, ink]), under)!;
     const floor = ink === faint ? ORNAMENT_MIN : WCAG_TEXT_MIN;
-    return { line: `${el.textContent!.trim()}: ${ratio.toFixed(2)} (${floor}:1)`, ratio, floor };
+    return {
+      line: `${el.textContent!.trim() || "mark"}: ${ratio.toFixed(2)} (${floor}:1)`,
+      ratio,
+      floor,
+    };
   });
 }
 
@@ -135,7 +142,8 @@ describe("the host top bar's words, over what scrolls beneath it", () => {
           const { container } = mount(wedding);
           const bar = container.querySelector("header")!;
           const measured = readings(bar, colour);
-          expect(measured.length, "no words found in the bar").toBeGreaterThan(2);
+          expect(measured.length, "no words found in the bar").toBeGreaterThan(4);
+          expect(measured.filter((r) => r.line.startsWith("mark:"))).toHaveLength(2);
           const all = measured.map((r) => r.line).join(" · ");
           const below = measured.filter((r) => r.ratio < r.floor).map((r) => r.line);
           expect(below, `measured ${all}`).toEqual([]);

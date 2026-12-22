@@ -391,6 +391,19 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     collapsed.reachable,
   );
 
+  const tile = await flow.step("focus the collapsed rail's wedding card", async () => {
+    await page.keyboard.press("Tab");
+    const card = nav.getByRole("img");
+    await expect(card).toBeFocused();
+    await expect(page.locator("[data-rail-tip]", { hasText: "days to go" })).toBeVisible();
+    return (await card.getAttribute("aria-label")) ?? "";
+  });
+  flow.check(
+    "rail: the collapsed card takes focus, named by the days and the date",
+    true,
+    /^\d+ days to go\. Saturday 20 June 2099$/.test(tile),
+  );
+
   const named = await flow.step("name a module from the collapsed rail", async () => {
     await page.keyboard.press("Tab");
     await expect(nav.getByRole("button", { name: "Overview", exact: true })).toBeFocused();
@@ -744,8 +757,17 @@ test("cire-checklist-starter", async ({ page, flow }) => {
       await expect(starterDialog).toBeHidden();
     });
 
-  await logged("checklist, first visit", "rsvps · tasks", STARTER_BUTTON, () =>
+  await logged("checklist, first visit", "rsvps · settings · tasks", STARTER_BUTTON, () =>
     page.goto(`${ORIGINS.cireHost}/#/w/${cached.weddingId}/checklist`),
+  );
+  const weddingCard = nav.getByRole("group", { name: "Wedding date and replies" });
+  await expect(weddingCard).toBeVisible();
+  flow.check(
+    "rail: the wedding card says the days, the date and the replies",
+    true,
+    /^\d+ days to go\D+20 June 2099\s*1 of 4 replied$/.test(
+      (await weddingCard.textContent()) ?? "",
+    ),
   );
   await logged("starter checklist, first opening", "tasks/templates/starter", STARTER_ITEM, () =>
     page.getByRole("button", { name: "Preview the starter checklist" }).click(),
@@ -765,10 +787,11 @@ test("cire-checklist-starter", async ({ page, flow }) => {
 
   await logged(
     "overview, first visit",
-    "events · guests · rsvp-changes · settings",
+    "events · guests · rsvp-changes",
     OVERVIEW,
     toModule("Overview"),
   );
+  flow.check("overview: the rail leaves the wedding card out", 0, await weddingCard.count());
   flow.check(
     "overview: the changes card counts the household that replied",
     true,

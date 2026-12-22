@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, within } from "@tools/solid-testing
 import { afterEach, describe, expect, it } from "vitest";
 import { page } from "vitest/browser";
 
-import "../../src/styles/global.css";
+import "../../src/styles/page.css";
 import { EventSheet } from "../../src/components/EventSheet";
 import type { EventSummary, FamilyMember } from "../../src/components/types";
 

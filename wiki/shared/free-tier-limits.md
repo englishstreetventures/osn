@@ -107,9 +107,9 @@ together gzip past 3 MiB ([[bundle-size-guards]]):
 
 | Worker | Modules, gzip | Source maps, gzip | Together |
 |---|---|---|---|
-| cire-invites | 189,154 B (37 files) | 809,812 B (32 files) | 998,966 B |
+| cire-invites | 260,833 B (40 files) | 1,069,872 B (33 files) | 1,330,705 B |
 
-*Measured 2026-10-23 at commit cbddd6558 — `ASTRO_KEY=<key> bun run --cwd cire/invites build`, then `planPrebuiltStage()` and `writePrebuiltStage()` from `@shared/infra` over `cire/invites/dist/server`, summing `node:zlib` gzip at its default level file by file over the staged copy. The guard's own `gzip -n` reading of the same build is 187,350 B of modules and 805,221 B of maps.*
+*Measured 2026-12-22 — `bun run --cwd cire/invites build`, whose guard prints both totals from `dist/server`. The copy the cire stack stages reads about 1% higher than the guard: 998,966 B against 992,571 B on one build, 2026-10-23, by `planPrebuiltStage()` and `writePrebuiltStage()` from `@shared/infra` and `node:zlib` gzip file by file.*
 
 **WebSocket connections.** [workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) — "WebSocket connections made to a Worker are charged as a request … WebSocket messages routed through a Worker do not count as requests."
 

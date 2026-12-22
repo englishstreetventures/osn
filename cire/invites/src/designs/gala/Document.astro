@@ -1,5 +1,6 @@
 ---
-import '../../styles/global.css'
+import criticalStyles from './critical.css?inline'
+import pageStylesheet from '../../styles/page.css?url'
 import { apiPreconnectHref } from '../../lib/api-origin'
 import { inviteTitle } from '../../lib/invite-title'
 import { linkPreviewTags } from '../../lib/link-preview'
@@ -14,6 +15,7 @@ import { ENVELOPE_BOOT_SCRIPT, envelopeStyle } from '@cire/envelope/boot'
 import { envelopeKeyFor } from '../../components/envelope-key'
 import { Z_CLASS, Z_LAYER } from '../../lib/z-index'
 import { GiftRegistryTeaserIsland } from '../../components/gift-registry/GiftRegistryTeaserIsland'
+import FirstPaintPicture from '../../components/FirstPaintPicture.astro'
 import GuestFooter from '../../components/GuestFooter.astro'
 import { ConsentBanner } from '../../components/consent/ConsentBanner'
 import type { InviteDesignProps } from '../types'
@@ -55,11 +57,16 @@ const heroShown =
     subtitle: initialInvite?.hero?.subtitle,
   }) === 'shown'
 const edgeColours = serverEdgeColours(palette, heroShown)
-const edgeInline = edgeStyle(edgeColours)
+// A page with a hero is always taller than the window. The scrollbar's room is
+// kept from the first paint, so the hero does not shift sideways on a desktop
+// when the rest of the page arrives under it.
+const rootStyle = [paletteStyle, edgeStyle(edgeColours), heroShown ? 'scrollbar-gutter:stable' : '']
+  .filter(Boolean)
+  .join(';')
 
 // The envelope opening's key: set only for a wedding with a catalog envelope
-// over a shown hero (`envelopeKeyFor`). With none, the boot script below never
-// seals the page and the page is exactly the page without an envelope.
+// over a shown hero (`envelopeKeyFor`). With none, the page carries no
+// envelope style, script or button.
 const envelopeKey = await envelopeKeyFor({ slug, envelopeId: initialInvite?.envelopeId, heroShown })
 // A page that opens from an envelope loads its hero image in anonymous CORS
 // mode: the preload, the backdrop `<img>` and its crop layers, and the
@@ -80,7 +87,7 @@ const apiPreconnect = apiPreconnectHref(apiUrl)
 const registryVars = filterThemeVars(sectionVars(initialInvite?.theme ?? null, 'registry'))
 ---
 <!DOCTYPE html>
-<html lang="en" style={`${paletteStyle};${edgeInline}`} data-design="gala" data-envelope-key={envelopeKey ?? undefined}>
+<html lang="en" style={rootStyle} data-design="gala" data-envelope-key={envelopeKey ?? undefined}>
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -89,11 +96,11 @@ const registryVars = filterThemeVars(sectionVars(initialInvite?.theme ?? null, '
         iOS reports the insets as 0 until viewport-fit=cover is in effect. */}
     <script is:inline set:html={EDGE_BOOT_SCRIPT}></script>
     {/* The envelope opening: its stylesheet and boot script before first paint,
-        so a sealed page is covered from its first frame and an unsealed one
-        never is. Both are constants; the only per-request input is the
-        `data-envelope-key` attribute above. */}
-    <style is:inline set:html={envelopeStyle(Z_LAYER.ENVELOPE)}></style>
-    <script is:inline set:html={ENVELOPE_BOOT_SCRIPT}></script>
+        so a sealed page is covered from its first frame. An invite with no
+        envelope carries neither. Both are constants; the only per-request
+        input is the `data-envelope-key` attribute above. */}
+    {envelopeKey && <style is:inline set:html={envelopeStyle(Z_LAYER.ENVELOPE)}></style>}
+    {envelopeKey && <script is:inline set:html={ENVELOPE_BOOT_SCRIPT}></script>}
     {/* S-L1: keep the ?code= preview credential out of cross-origin Referer headers. */}
     <meta name="referrer" content="strict-origin-when-cross-origin" />
     <title>{pageTitle}</title>
@@ -111,10 +118,22 @@ const registryVars = filterThemeVars(sectionVars(initialInvite?.theme ?? null, '
     {apiPreconnect && <link rel="preconnect" href={apiPreconnect} />}
     {apiPreconnect && heroCrossOrigin && <link rel="preconnect" href={apiPreconnect} crossorigin={heroCrossOrigin} />}
     {preloadHeroHref && <link rel="preload" as="image" href={preloadHeroHref} crossorigin={heroCrossOrigin} />}
+    {/* Asked for here, ahead of the fonts the styles below name, and applied by
+        the link under the hero. A preload does not hold up the first paint. */}
+    <link rel="preload" as="style" href={pageStylesheet} />
+    {/* The hero's and the story's styles, in the HTML so the first screen paints
+        from the first response. Everything else waits for the stylesheet below
+        the hero. `scripts/guard-first-load.ts` holds the page to its size. */}
+    <style is:inline data-critical set:html={criticalStyles}></style>
   </head>
   <body class="invite-page">
+    <FirstPaintPicture />
     <div class={`${EDGE_STRIP_CLASS} edge-top ${Z_CLASS.EDGE}`} aria-hidden="true"></div>
     <InviteHeader client:load apiUrl={apiUrl} slug={slug} initial={initialInvite} imageCrossOrigin={heroCrossOrigin} />
+    {/* The whole stylesheet, after the hero so it does not hold up its paint.
+        The browser stops at the script Astro writes before the next island
+        until this has loaded, so nothing below ever shows unstyled. */}
+    <link rel="stylesheet" href={pageStylesheet} />
     {/* rootMargin so the island hydrates while the full-viewport hero is
         still on screen. Bare `client:visible` cannot fire at scroll position
         0 (the hero is `min-h-dvh`), which would delay the session restore
@@ -157,12 +176,14 @@ const registryVars = filterThemeVars(sectionVars(initialInvite?.theme ?? null, '
     {/* Site-wide chrome: the couple's name over the legal links. Always here,
         on the invite and on the legal pages alike. The couple's own sign-off is
         a section INSIDE InvitePage above — it sits behind the claim gate. */}
-    {/* Plays the envelope opening again. Hidden unless this browser can play
-        it and this invite has one (the head stylesheet); beside the footer,
-        since the guest site has no menu. */}
-    <div class="text-center">
-      <button type="button" data-envelope-replay>Open the envelope again</button>
-    </div>
+    {/* Plays the envelope opening again. Hidden until this browser is known to
+        play it (the envelope's head stylesheet); beside the footer, since the
+        guest site has no menu. */}
+    {envelopeKey && (
+      <div class="text-center">
+        <button type="button" data-envelope-replay>Open the envelope again</button>
+      </div>
+    )}
     <GuestFooter closing={initialInvite?.hero.title ?? null} />
     {/* Site-wide consent surface. `client:idle` so it never competes with the
         invite's first paint — nothing third-party can load before it hydrates

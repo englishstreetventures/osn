@@ -20,7 +20,6 @@ import {
   TURNSTILE_TEST_SITEKEY,
   STRIPE_CONNECT_WEBHOOK_SECRET,
   type AppName,
-  VENDOR_PORTAL_ORIGIN,
 } from "./config";
 import type { CireArcKey } from "./seed";
 
@@ -110,7 +109,7 @@ const API_HOSTNAME = "127.0.0.1";
 
 const CIRE_STRIPE_KEY = "e2e-placeholder-no-stripe-account";
 
-const CIRE_WEB_ORIGINS = [ORIGINS.cireInvites, ORIGINS.cireHost, VENDOR_PORTAL_ORIGIN].join(",");
+const CIRE_WEB_ORIGINS = [ORIGINS.cireInvites, ORIGINS.cireHost, ORIGINS.cireVendor].join(",");
 
 /**
  * What cire-api holds in the run against Stripe's test mode
@@ -288,7 +287,7 @@ export function appSpecs(cireArc?: CireArcKey, stripeTestMode?: StripeTestModeSe
         BILLING_LOCAL_PORT: String(PORTS.billing),
         BILLING_LOCAL_STATE: resolve(STATE_DIR, "billing"),
         BILLING_LOCAL_CRON: "off",
-        BILLING_RETURN_ORIGINS: VENDOR_PORTAL_ORIGIN,
+        BILLING_RETURN_ORIGINS: ORIGINS.cireVendor,
         BILLING_PURCHASE_RETURN_ORIGINS: ORIGINS.cireHost,
         BILLING_EVENTS_URL: `http://${API_HOSTNAME}:${PORTS.cireApi}`,
       },
@@ -351,9 +350,29 @@ export function appSpecs(cireArc?: CireArcKey, stripeTestMode?: StripeTestModeSe
     {
       name: "cireLanding",
       dir: "cire/landing",
-      command: ["bun", "run", "dev:app", "--ignore-lock"],
+      build: ["bunx", "--bun", "astro", "build"],
+      command: [
+        "bunx",
+        "--bun",
+        "astro",
+        "preview",
+        "--port",
+        String(PORTS.cireLanding),
+        "--ignore-lock",
+      ],
       readyUrl: `${ORIGINS.cireLanding}/privacy`,
-      env: { PORT: String(PORTS.cireLanding) },
+      env: {},
+    },
+    {
+      name: "cireVendor",
+      dir: "cire/vendor",
+      command: ["bun", "run", "dev:app", "--ignore-lock"],
+      readyUrl: `${ORIGINS.cireVendor}/`,
+      env: {
+        PORT: String(PORTS.cireVendor),
+        PUBLIC_CIRE_API_URL: ORIGINS.cireApi,
+        PUBLIC_OSN_ACCOUNT_URL: ORIGINS.musubi,
+      },
     },
   ];
 }

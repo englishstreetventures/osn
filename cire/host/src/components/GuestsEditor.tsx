@@ -43,6 +43,7 @@ import {
   eventsAccessor,
   hasCachedEvents,
   invalidateEvents,
+  markEventsStale,
 } from "../lib/events-store";
 import {
   createGuestEventDraft,
@@ -309,7 +310,7 @@ export default function GuestsEditor(props: {
 
   async function fetchRows(knownRevision?: string) {
     const revision = knownRevision ?? (await loadHeadRevision(authFetch, props.weddingId));
-    invalidateEvents(props.weddingId);
+    markEventsStale(props.weddingId);
     invalidateGuests(props.weddingId);
     invalidateHouseholds(props.weddingId);
     const [events, guests, households] = await allAuthFirst([

@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { inflateSync } from "node:zlib";
 
+import smallMonogram from "@cire/ui/brand/monogram-small.svg?raw";
 import { API } from "typescript/sync";
 import { describe, expect, it } from "vitest";
 
@@ -129,11 +130,26 @@ function oklchBgHex(css: string): string {
     .join("")}`;
 }
 
+const drawingIn = (svg: string) => /<svg\b[^>]*>(.*)<\/svg>/s.exec(svg)?.[1]?.trim() ?? "";
+const cropOf = (svg: string) => /<svg\b[^>]*\sviewBox="([^"]+)"/.exec(svg)?.[1];
+
 describe("public/favicon.svg", () => {
   it("fills the guest site's page background, --color-bg", () => {
     const css = readFileSync(join(appRoot, "src/styles/global.css"), "utf8");
     const svg = readFileSync(join(publicDir, "favicon.svg"), "utf8");
     expect(svgGround(svg)).toBe(oklchBgHex(css));
+  });
+
+  it("draws @cire/ui's small monogram, as `bun run --cwd cire/invites favicon` writes it", () => {
+    const mark = drawingIn(smallMonogram);
+    expect(mark).toContain("<path");
+    expect(readFileSync(join(publicDir, "favicon.svg"), "utf8")).toContain(mark);
+  });
+
+  it("crops it as that file does", () => {
+    const placed = readFileSync(join(publicDir, "favicon.svg"), "utf8").split("<rect")[1]!;
+    expect(cropOf(smallMonogram)).toMatch(/^0 0 /);
+    expect(cropOf(placed)).toBe(cropOf(smallMonogram));
   });
 });
 
@@ -155,7 +171,7 @@ describe("public/favicon.ico", () => {
     const svg = readFileSync(join(publicDir, "favicon.svg"), "utf8");
     const image = readIco(readFileSync(file)).find((i) => i.width === 32);
     if (!image) throw new Error("no 32 px image");
-    expect(pngPixel(image.data, 2, 16)).toBe(svgGround(svg));
+    expect(pngPixel(image.data, 0, 16)).toBe(svgGround(svg));
   });
 
   it("holds the 16 and 32 px images tabs and bookmarks use", () => {

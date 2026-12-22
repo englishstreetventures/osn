@@ -1,4 +1,4 @@
-import { ORIGINS, VENDOR_PORTAL_ORIGIN } from "./config";
+import { ORIGINS } from "./config";
 
 /** One call the billing Worker's bridge passed on. `ref` and `feature` are `""` where the call had none. */
 export interface BillingCall {
@@ -76,8 +76,8 @@ export async function subscribe(ref: string): Promise<string> {
       ref,
       plan: "vendor_pro_monthly",
       currency: "AUD",
-      successUrl: `${VENDOR_PORTAL_ORIGIN}/billing/done`,
-      cancelUrl: `${VENDOR_PORTAL_ORIGIN}/billing`,
+      successUrl: `${ORIGINS.cireVendor}/billing/done`,
+      cancelUrl: `${ORIGINS.cireVendor}/billing`,
     },
   ]);
   const session = new URL(url).pathname.split("/").at(-1) ?? "";

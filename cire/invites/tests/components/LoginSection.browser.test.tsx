@@ -3,7 +3,7 @@ import { createSignal } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import "../../src/styles/global.css";
+import "../../src/styles/page.css";
 import { LoginSection, type LoginSectionLayout } from "../../src/components/LoginSection";
 import type { ClaimResult } from "../../src/components/types";
 

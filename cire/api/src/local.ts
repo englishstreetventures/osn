@@ -36,7 +36,9 @@ import { createPurchaseClient, sellsWeddingUpgrades, vendorBillingFlags } from "
 import { createAssetsStub } from "./services/invite-assets";
 import {
   createOrganiserEmailLookupFromEnv,
+  createOrgMembershipResolverFromEnv,
   createProfileDisplayResolverFromEnv,
+  createProfileOrgsResolverFromEnv,
   createRemovalBridgeFromEnv,
 } from "./services/osn-bridge";
 import { createR2Stub } from "./services/r2-imports";
@@ -163,6 +165,14 @@ const resolveDisplays = await createProfileDisplayResolverFromEnv({
   arcKeyId: process.env.CIRE_API_ARC_KEY_ID,
 });
 if (resolveDisplays) appOptions.resolveOsnProfileDisplays = resolveDisplays;
+
+const orgReads = {
+  osnApiUrl: process.env.OSN_API_URL,
+  arcPrivateKeyJwk: process.env.CIRE_API_ARC_PRIVATE_KEY,
+  arcKeyId: process.env.CIRE_API_ARC_KEY_ID,
+};
+appOptions.orgMembership = await createOrgMembershipResolverFromEnv(orgReads);
+appOptions.profileOrgs = await createProfileOrgsResolverFromEnv(orgReads);
 
 const billingFlags = vendorBillingFlags({
   VENDOR_BILLING_CHECKOUT_ENABLED: process.env.VENDOR_BILLING_CHECKOUT_ENABLED,

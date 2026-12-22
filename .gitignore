@@ -279,6 +279,8 @@ SECURITY-REVIEW.md
 STATE-REVIEW.md
 DESIGN-REVIEW.md
 DEPS-REVIEW.md
+# The pictures a design task leaves beside its plan.
+/.*-shots/
 # A one-off evaluation a workflow wrote for the owner to decide from. Same kind
 # of thing: what survives the decision goes to the wiki, not to the root.
 TSDOC-EVALUATION.md

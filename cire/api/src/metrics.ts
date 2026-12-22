@@ -35,6 +35,7 @@ export const CIRE_METRICS = {
   giftSummaryUnmailed: "cire.gift_summary.unmailed",
   vendorClaimsSwept: "cire.vendor_claims.swept",
   vendorClaimReview: "cire.vendor_claim_review.events",
+  vendorAvailabilitySaves: "cire.vendor_availability.saves",
   stalePreviewsSwept: "cire.imports.previews_swept",
   r2ObjectsSwept: "cire.r2.objects.swept",
   r2ReconcileBatchSize: "cire.r2.reconcile.batch.size",
@@ -442,6 +443,9 @@ type VendorClaimReviewEvent =
   | "operator_alerted"
   | "operator_alert_error";
 type VendorClaimReviewAttrs = { event: VendorClaimReviewEvent };
+
+type VendorAvailabilitySaveOutcome = "ok" | "no_listing" | "awaiting_confirmation" | "error";
+type VendorAvailabilitySaveAttrs = { outcome: VendorAvailabilitySaveOutcome };
 
 type StalePreviewsSweptAttrs = { result: "ok" | "error" };
 /** `revoked`: none made, as the profile's sessions were revoked since the sign-in began. */
@@ -1001,6 +1005,12 @@ const vendorClaimReview = createCounter<VendorClaimReviewAttrs>({
   description:
     "Vendor claims held for operator review — redeemed (requested), confirmed and handed to the vendor (handed_off), a hand-off that failed, or the daily operator reminder sent (operator_alerted) or failed",
   unit: "{claim}",
+});
+
+const vendorAvailabilitySaves = createCounter<VendorAvailabilitySaveAttrs>({
+  name: CIRE_METRICS.vendorAvailabilitySaves,
+  description: "Saves of a vendor's availability calendar, by outcome",
+  unit: "{save}",
 });
 
 const stalePreviewsSwept = createCounter<StalePreviewsSweptAttrs>({
@@ -1647,6 +1657,9 @@ export const metricGiftSummaryUnmailed = (reason: GiftSummaryUnmailedReason, cou
 
 export const metricVendorClaimReview = (event: VendorClaimReviewEvent, count = 1): void =>
   vendorClaimReview.add(count, { event });
+
+export const metricVendorAvailabilitySave = (outcome: VendorAvailabilitySaveOutcome): void =>
+  vendorAvailabilitySaves.inc({ outcome });
 
 /** Same shape as `metricSessionSwept`, for expired vendor-claim tokens. */
 export const metricVendorClaimsSwept = (result: "ok" | "error", count = 1): void =>

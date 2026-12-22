@@ -2,7 +2,7 @@ import { motionScale } from "../lib/motion-scale";
 
 /** A design pack's reveal. */
 export interface RevealPack {
-  /** Picks the pack's timing in `styles/global.css` (`[data-unlock-pack]`). */
+  /** Picks the pack's timing in `styles/page.css` (`[data-unlock-pack]`). */
   name: "classic" | "gala";
   /**
    * The pause between the welcome's rise and the events' step: the events

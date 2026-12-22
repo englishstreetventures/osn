@@ -107,8 +107,8 @@ export const Families = () => (
     title="Type families"
     intro={
       <>
-        Three roles. <Mono>body</Mono> carries the tool, <Mono>display</Mono> the wordmark and the
-        headline, <Mono>mono</Mono> the code and the figure. An app maps each to its own stack; the
+        Three roles. <Mono>body</Mono> carries the tool, <Mono>display</Mono> the headline and a
+        name, <Mono>mono</Mono> the code and the figure. An app maps each to its own stack; the
         fallbacks are the platform's.
       </>
     }

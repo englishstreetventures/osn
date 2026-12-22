@@ -1,13 +1,19 @@
 ---
 // A quiet, single-line masthead. Transparent over the hero, gaining a hairline
-// and a faint surface wash once you scroll past it. Just the wordmark and the one
-// action the page exists to drive — no link farm. Works fully without JS (the
+// and a faint surface wash once you scroll past it. Just the brand's mark and the
+// one action the page exists to drive — no link farm. Works fully without JS (the
 // scrolled state is pure polish, toggled by a tiny inline observer).
-import { ORGANISER_URL, SITE_NAME } from '../lib/site'
+import lockup from '@cire/ui/brand/lockup.svg?raw'
+import monogram from '@cire/ui/brand/monogram.svg?raw'
+
+import { ORGANISER_URL } from '../lib/site'
 ---
 <header class="site-nav" data-site-nav>
   <div class="site-nav__inner">
-    <a href="/" class="site-nav__wordmark">{SITE_NAME}</a>
+    <a href="/" class="site-nav__brand" aria-label="Cire Weddings">
+      <span aria-hidden="true" class="site-nav__monogram" set:html={monogram} />
+      <span aria-hidden="true" class="site-nav__lockup" set:html={lockup} />
+    </a>
     <a href={ORGANISER_URL} class="site-nav__cta">Create your invitation</a>
   </div>
 </header>
@@ -58,22 +64,46 @@ import { ORGANISER_URL, SITE_NAME } from '../lib/site'
     align-items: center;
     justify-content: space-between;
     gap: 1rem;
+    container: site-nav / inline-size;
   }
 
-  .site-nav__wordmark {
-    font-family: var(--font-display);
-    font-size: 1.6rem;
-    font-style: italic;
-    letter-spacing: var(--ui-tracking-wide);
+  .site-nav__brand {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 0.3125rem;
     color: var(--color-gold);
-    text-decoration: none;
-    line-height: var(--ui-leading-none);
+  }
+
+  /* `overflow` stays visible because an SVG clips to whole device pixels, and
+     a height that lands between two, as browser zoom makes any height do,
+     loses the foot of the lettering. */
+  .site-nav__brand :global(svg) {
+    width: auto;
+    overflow: visible;
+  }
+
+  .site-nav__monogram > :global(svg) {
+    height: 2.75rem;
+  }
+
+  .site-nav__lockup > :global(svg) {
+    height: 1.625rem;
+  }
+
+  /* The marks, the gap and the action on one line take 15rem. A row with less
+     room, as a phone with its text size turned up has, draws the monogram alone
+     so the action stays on the screen. */
+  @container site-nav (max-width: 15rem) {
+    .site-nav__lockup {
+      display: none;
+    }
   }
 
   /* An underlined text link, not a box, so it takes no button corner: a
      rounded corner on a box drawn only by its bottom border would curl the
      underline's ends. Sentence case at the footer links' 0.875rem; lower
-     case any smaller reads too small beside the wordmark. */
+     case any smaller reads too small beside the mark. */
   .site-nav__cta {
     font-family: var(--font-body);
     font-size: 0.875rem;
@@ -92,7 +122,7 @@ import { ORGANISER_URL, SITE_NAME } from '../lib/site'
     border-bottom-color: var(--color-gold);
   }
 
-  .site-nav__wordmark:focus-visible,
+  .site-nav__brand:focus-visible,
   .site-nav__cta:focus-visible {
     outline: 2px solid var(--color-gold);
     outline-offset: 4px;

@@ -1,5 +1,31 @@
 # @cire/landing
 
+## 0.4.2
+
+### Patch Changes
+
+- Updated dependencies [a79ea92]
+  - @cire/ui@0.11.1
+
+## 0.4.1
+
+### Patch Changes
+
+- d806f5a: Vendors mark the days they are available, tentative, booked or blocked on a calendar in the vendor portal, and couples see in the directory whether each vendor is free for each of their events. Opening a listing shows the vendor's calendar with the couple's event days marked. Booked and blocked days both reach a couple as Unavailable.
+- Updated dependencies [d806f5a]
+  - @cire/ui@0.11.0
+
+## 0.4.0
+
+### Minor Changes
+
+- 4a6eccf: Cire's new brand replaces the star and the word "Cire". The host and vendor top bars draw the monogram with the "CIRE / WEDDINGS" lettering beside it, and the monogram alone on a phone. The landing nav draws both, and its link is named "Cire Weddings". The favicons on the landing and invite sites are the monogram's C and W. The artwork is three SVG files in `cire/ui/src/brand`, traced from the brand sheet until the vector files replace them. The host and landing pages preload only the font files their first screens draw. The upgrade dialog shows its price in the portal's working face with tabular numerals.
+
+### Patch Changes
+
+- Updated dependencies [4a6eccf]
+  - @cire/ui@0.10.0
+
 ## 0.3.22
 
 ### Patch Changes

@@ -45,7 +45,7 @@ product layer, and which one a component belongs in is decided by
 | -------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
 | `@shared/ui`   | `shared/ui/src/ui/`, `shared/ui/src/lib/` | The primitives — `Button`, `Card`, `Modal`, `Field`, `Table`, `Input`, `Select`, the rest — plus `clsx()`                                                                       | `@ui-sdk/solid`, `@ui-sdk/core`, `clsx`, CVA                           |
 | `@osn/auth-ui` | `osn/auth-ui/src/`                        | The auth views — `SignIn`, `Register`, `AuthHeader` (the title row of the sign-in views and of every dialog, the host's own included), `DialogActions` (every dialog's footer), `PasskeysView`, `StepUpDialog`, `TotpView`, `SessionsView`, `RecoveryCodesView`, `ChangeEmailForm`, `CheckEmailView`, `ConfirmLinkPage`, the profile forms, `TurnstileWidget` | `@shared/ui`, `@osn/client`, `@shared/toast`, `@simplewebauthn/browser` |
-| `@cire/ui`     | `cire/ui/src/`                            | cire's house style — `Button`, `Card`, `Disclosure`, `Eyebrow`, `FileInput`, `Loading`, `MessageThread`, `Note`, `PersonAvatar`, `RequireAuth`, `SegmentedTabs`, `SessionOutage`, `SignInPanel`, `SignInCard`, `Skeleton`, `SkeletonOutline`, `Wordmark`, `DietaryPresets`, `DietaryPresetsPopover`, `Reveal` — and the guest-facing content both cire sites publish: the guest privacy notice (`guest-privacy-notice.astro`) and the consent registry it is built from, the footer (`site-footer.astro`) and the legal pages' document (`legal-layout.astro`) | `@shared/ui`, `@shared/design-tokens`, `@shared/legal`                  |
+| `@cire/ui`     | `cire/ui/src/`                            | cire's house style — `AvailabilityCalendar`, `AvailabilityMark`, `Button`, `Card`, `Disclosure`, `Eyebrow`, `FileInput`, `Loading`, `MessageThread`, `Note`, `PersonAvatar`, `RequireAuth`, `SegmentedTabs`, `SessionOutage`, `SignInPanel`, `SignInCard`, `Skeleton`, `SkeletonOutline`, `Wordmark`, `DietaryPresets`, `DietaryPresetsPopover`, `Reveal` — and the guest-facing content both cire sites publish: the guest privacy notice (`guest-privacy-notice.astro`) and the consent registry it is built from, the footer (`site-footer.astro`) and the legal pages' document (`legal-layout.astro`) | `@shared/ui`, `@shared/design-tokens`, `@shared/legal`, `@ui-sdk/solid` |
 
 [[osn-and-musubi]] §Where the UI packages landed is the canonical statement of
 _why_ the line falls there, and is not re-argued here. The short version is that
@@ -187,7 +187,8 @@ cire/ui/src/
 ├── lib/theme.ts            ← createPreferences: a portal's theme and haptics switch, under its own keys
 ├── lib/theme-boot.ts       ← themeBootScript: the inline script that sets the theme before first paint
 ├── lib/haptics.ts          ← createHaptics: touch feedback by event name, limited to a portal's names
-└── wordmark.tsx            ← Wordmark: the portals' "✦ Cire" way home; WordmarkPlaceholder, its still copy
+├── brand/                  ← the brand's three SVG drawings, and how to replace them (README.md)
+└── wordmark.tsx            ← Wordmark: the portals' way home, the brand's marks; WordmarkPlaceholder, its still copy
 
 cire/waves/                 ← the invite builder's two preview waves (see §cire's waves)
 ├── src/gilded/             ← GildedWave: a frame handed over through a View Transition, the gold on WebGL 2
@@ -1274,11 +1275,11 @@ RSVP table ([[cire-rsvp-table]]) and household tables, in page mode.
 
 Each layer has its own specifier shape, and they do not agree on default versus
 named. `@shared/ui` exports a **named** binding per component. `@osn/auth-ui`
-exports a barrel _and_ a subpath per view. `@cire/ui` is mixed: its nineteen
-components — `button`, `card`, `dietary-presets`, `dietary-presets-popover`,
+exports a barrel _and_ a subpath per view. `@cire/ui` is mixed: its twenty-one
+components — `availability-calendar`, `availability-mark`, `button`, `card`, `dietary-presets`, `dietary-presets-popover`,
 `disclosure`, `eyebrow`, `file-input`, `loading`, `message-thread`, `note`, `person-avatar`, `require-auth`, `reveal`, `segmented-tabs`, `session-outage`, `sign-in-panel`, `skeleton`, `skeleton-outline`, `wordmark` — are **default** exports, while `sign-in-card-class`, `sign-in-press` and `avatar-trigger-class` are named,
 `card` carries named `cardClass` / `cardBoxClass` / `CardCta` / `CardCtaButton` beside its
-default, `message-thread` the `MessageThreadItem` and `MessageThreadReply` types, `eyebrow` a named `eyebrowClass`, `lib/glass` a named `GLASS_FILL`,
+default, `availability-mark` a named `AvailabilityDisc` and `AVAILABILITY_WORD`, `message-thread` the `MessageThreadItem` and `MessageThreadReply` types, `eyebrow` a named `eyebrowClass`, `lib/glass` a named `GLASS_FILL`,
 `sign-in-panel` the `SignInAuth` type, `skeleton` the `SkeletonStandIn` type, `skeleton-outline` the `SkeletonOutlineProps` type, `sign-in-press` `createSignInPress` and `SIGN_IN_PENDING_RESET_MS`, and
 `wordmark` a named `WordmarkPlaceholder`. `sign-in-card.astro`, `site-footer.astro` and `legal-layout.astro` are Astro components, imported by default. So a named `Button` import from `@cire/ui/button` resolves to nothing:
 
@@ -1296,7 +1297,7 @@ import CireButton from "@cire/ui/button";
 
 | Package                    | Role                                                                                        |
 | -------------------------- | ------------------------------------------------------------------------------------------- |
-| `@ui-sdk/solid`, `@ui-sdk/core` | Headless UI primitives (Dialog, DropdownMenu, Popover, Tooltip, Tabs); each app that renders one imports `@ui-sdk/core/layer.css` above Tailwind and excludes `@ui-sdk/core` from Vite's `optimizeDeps` |
+| `@ui-sdk/solid`, `@ui-sdk/core` | Headless UI primitives (Calendar, Dialog, DropdownMenu, Popover, Tooltip, Tabs); each app that renders one imports `@ui-sdk/core/layer.css` above Tailwind and excludes `@ui-sdk/core` from Vite's `optimizeDeps` |
 | `class-variance-authority` | Type-safe variant definitions for Button, Badge                                             |
 | `clsx`                     | Conditional class string joining                                                            |
 
@@ -2512,30 +2513,62 @@ heights, each label's 4.5:1 on both ramps, the ring and the scrolling strip.
 
 ### cire's `Wordmark` — the way home, and its still copy
 
-Both portals' top bars open with the same mark (`cire/ui/src/wordmark.tsx`):
-a readable-gold ✦ and "Cire" in the display face at the `md` step, wide
-tracking and light weight, in a 6px box (`rounded-ui-sm`, `px-1.5 py-1.5`)
-that takes the surface at 60% under the pointer — the nav-row highlight the
-portal menus and the module rail draw. It is a button named by `label` alone
-("Cire — all weddings", "Cire — your listings"), which its type holds to open
-with "Cire — ", the word on screen, so a voice user who says "click Cire"
-reaches it (WCAG 2.5.3); the star and the word are `aria-hidden`. The star stays readable gold under the pointer, so the hover
-changes only the wash, and that fade names its one property on `--dur-fast`
-and `--ease-out`. The focus ring is `Button`'s own, 2px at a 2px offset from
-`--ui-focus`, because a library part cannot count on its app's blanket
-`:focus-visible` rule. The box pulls 4px left (`-ml-1`) and never right: with
-a pull on both sides the ring lands on the divider (or vendor's tabs) 8px
-along the bar's `gap-2` row, and left only it clears them by 4px. It takes no
-`class`, `size` or `variant`.
+Both portals' top bars open with the same mark (`cire/ui/src/wordmark.tsx`): the
+brand's monogram, 40px high, and 5px beside it, as the brand sheet spaces them,
+the "CIRE / WEDDINGS" lettering, 24px high, both in `--ui-ink`, in a 6px box
+(`rounded-ui-sm`, `px-1.5 py-0.5`) that takes the surface at 60% under the
+pointer — the nav-row highlight the portal menus and the module rail draw. The
+lettering shows from `@2xl/frame` (42rem) up, the width at which both bars go
+from 56px to 64px, so the page that draws a `Wordmark` needs a
+`@container/frame` round it; below that width, or with no such container, the
+monogram stands alone. The box is 44px high, so its focus ring stays inside the
+56px bar.
 
-`WordmarkPlaceholder` is the same box and glyphs with no role, no tab stop, no
+It is a button named by `label` alone ("Cire — all weddings", "Cire — your
+listings"), which its type holds to open with "Cire — ", the first word of the
+lettering, so a voice user who says "click Cire" reaches it (WCAG 2.5.3); both
+drawings are `aria-hidden`. The hover changes only the wash, and that fade names
+its one property on `--dur-fast` and `--ease-out`. The focus ring is `Button`'s
+own, 2px at a 2px offset from `--ui-focus`, because a library part cannot count
+on its app's blanket `:focus-visible` rule. The box pulls 4px left (`-ml-1`) and
+never right: with a pull on both sides the ring lands on the divider (or
+vendor's tabs) 8px along the bar's `gap-2` row, and left only it clears them by
+4px. It takes no `class`, `size` or `variant`.
+
+`WordmarkPlaceholder` is the same box and drawings with no role, no tab stop, no
 hover and `aria-hidden`, for the static bar a portal's `index.astro` paints
-until the island mounts, rendered to HTML with no client directive. The two share one box string and one glyphs component, so the swap
-moves nothing. `cire/ui/tests/wordmark.dom.test.tsx` holds the name, the click, the
-form, the placeholder's inertness, the readable star, the left-only pull and
-the ring's classes; `wordmark.browser.test.tsx` the star and the word at
-4.5:1 on the bar and on the wash in both ramps, the ring and its gap to the
-divider, and the copy's glyphs landing where the button's do.
+until the island mounts, rendered to HTML with no client directive. The two
+share one box string and one marks component, so the swap moves nothing. An SVG
+counts as a first contentful paint and never as a largest one, so the island's
+own text is the page's LCP.
+
+**The artwork** is three SVG files in `cire/ui/src/brand/`, and nowhere else:
+`monogram.svg`, `lockup.svg` (the lettering, as outlines) and
+`monogram-small.svg`, the C, with its two left-hand scrolls, and the W, which
+the favicons draw because the crest and the right-hand scroll blur at 16px. They
+are traced from the brand sheet and stand in until the owner's vector files
+arrive. To put those in, save them over the same names and run
+`bun run --cwd cire/invites favicon`, which draws every favicon again; no
+component changes, since each sets a height and takes the width from the
+drawing. `cire/ui/src/brand/README.md` holds the steps, and
+`cire/ui/tests/brand.node.test.ts` refuses a file that is not a plain
+`currentColor` drawing: it matches the whole text against the few tags and
+attributes a drawing needs, so a comment or an XML line is refused too, and it
+holds each file to a byte ceiling, since the marks ship in every page.
+`brand.browser.test.ts` refuses one whose artwork does not fill its `viewBox`.
+The files are imported with `?raw` and set as markup (`innerHTML`, or Astro's
+`set:html`), so they carry no id, style or script. An app draws them through
+`@cire/ui/brand/monogram.svg?raw` and gives the SVG `overflow: visible`: an SVG
+clips to whole device pixels, and a height that lands between two, as browser
+zoom makes any height do, loses the foot of the lettering. cire's landing nav
+does this in its own gold ([[cire-landing]]).
+
+`cire/ui/tests/wordmark.dom.test.tsx` holds the click, the form, the
+placeholder's inertness, the left-only pull and the ring's classes;
+`wordmark.browser.test.tsx` both drawings in `--ui-ink` at 4.5:1 on the bar and
+on the wash in both ramps, their heights, ratios and spacing, the breakpoint,
+the 44px box, the ring inside the bar and its gap to the divider, and the copy's
+drawings landing where the button's do.
 
 ### cire's `SignInPanel` and `SignInCard` — one sign-in for both portals
 
@@ -2703,6 +2736,47 @@ glyphs, the hints, the untouched frame, hairlines and ground, the outline's
 size against the loaded markup's at two widths, that nothing inside takes
 focus or a click, and the pulse on the pieces alone. Stories:
 `tools/lab/src/stories/cire-ui/skeleton-outline.story.tsx`.
+
+### cire's `AvailabilityCalendar` — a vendor's days, marked or read
+
+`AvailabilityCalendar` (`cire/ui/src/availability-calendar.tsx`) is a month of
+a vendor's days on UI SDK's headless calendar. The vendor portal marks days on
+it and the host portal reads them in an opened listing; how it looks is
+`cire/host/DESIGN.md` §7, A vendor's days. `AvailabilityMark`
+(`availability-mark.tsx`) is one day's state, a disc with a glyph and its word,
+and exports the disc alone as `AvailabilityDisc`.
+
+- **The mark is its own file so a page can draw it without the calendar.** The
+  host's directory card imports the mark; both portals import the calendar from
+  a lazy chunk only.
+- **`paint` turns reading into marking.** Without it the days can be reached
+  and not pressed, `events` are ringed and named, and a legend shows. With it a
+  press reports the days it changes through `onChange`, and the caller draws
+  them by passing a new `days`; the component holds no marks.
+- **The weekday heading's rule lives in the component**, so no caller can get it
+  wrong: it marks only the shown month's days with no mark, never one that
+  holds another status, and clears the picked status once none is unmarked.
+  Its changes carry `from`, what each day showed; a press on one day carries
+  none. The caller passes on what it last read as saved, so the server can
+  leave alone a day marked since ([[cire-vendors#Availability]]).
+- **The headings take `quiet`'s colours through `buttonLook`**, and fade to 40%
+  when a press would do nothing. Without `paint` the weekdays are plain table
+  heads in small caps.
+- **`headingLevel` places the month in the page's outline**: `h3` by default,
+  `h4` in the host's opened listing, under its "Availability" `h3`.
+- **A day is a plain `YYYY-MM-DD` string.** Format one with `formatDate` from
+  `@ui-sdk/solid/date`, never through a local-time `Date`, which names the day
+  before for a reader west of UTC.
+- **`first` and `last` bound it.** A day outside them has no mark, cannot be
+  pressed or focused, and stops Previous and Next.
+- **The guest and marketing sites leave both files out of their Tailwind scan**
+  (`@source not` in each stylesheet), as they do the glass.
+
+A headless test of a page that draws it needs UI SDK transformed with the app
+rather than loaded by Node (`server.deps.inline`, set in the `unit-dom` project of
+`cire/ui`, `cire/vendor` and `cire/host`, and in `tools/lab/vitest.config.ts`):
+loaded by Node, its plain modules bring a second Solid and a part cannot find
+its root's context.
 
 ### cire's waves — the builder's narrow preview, opened by a wave
 

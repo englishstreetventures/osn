@@ -453,6 +453,8 @@ const NOT_WEDDING_SCOPED: Record<string, string> = {
   "GET /api/vendor/orgs": "a vendor's own orgs",
   "GET /api/vendor/orgs/:orgId/listing": "a vendor org's own listing",
   "PUT /api/vendor/orgs/:orgId/listing": "a vendor org's own listing",
+  "GET /api/vendor/orgs/:orgId/availability": "a vendor org's own calendar",
+  "PATCH /api/vendor/orgs/:orgId/availability": "a vendor org's own calendar",
   "POST /api/stripe/webhook":
     "money settles into a soft-deleted wedding by decision; tests/routes/stripe-webhook.test.ts",
   "GET /api/organiser/stripe/oauth/callback":

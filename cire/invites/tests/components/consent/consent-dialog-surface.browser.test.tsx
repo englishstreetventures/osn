@@ -1,7 +1,7 @@
 import { cleanup, render } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
 
-import "../../../src/styles/global.css";
+import "../../../src/styles/page.css";
 import { ConsentPreferences } from "../../../src/components/consent/ConsentPreferences";
 import { resetConsentForTest } from "../../test-support/consent";
 

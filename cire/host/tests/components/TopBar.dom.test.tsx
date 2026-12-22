@@ -62,7 +62,6 @@ describe("TopBar", () => {
   it("carries the wordmark as the way home, and says so", () => {
     const { onAll } = mount();
     const home = screen.getByRole("button", { name: "Cire — all weddings" });
-    expect(home.textContent).toContain("Cire");
     fireEvent.click(home);
     expect(onAll).toHaveBeenCalledOnce();
   });

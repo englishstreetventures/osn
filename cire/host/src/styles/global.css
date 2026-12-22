@@ -437,9 +437,9 @@
      defines `--font-ui` / `--font-flair` on :root (see astro.config.mjs); the
      aliases here are what components spell as `font-body` / `font-display`.
      Schibsted Grotesk carries the whole tool — a portal is read as data, not
-     as stationery — and Cormorant Garamond survives on exactly four things:
-     the wordmark, a wedding's name, an account's initial, and the invite
-     preview. */
+     as stationery — and Cormorant Garamond draws headings, dialog titles, the
+     name of a wedding, an event or a household, an account's initial and the
+     invite preview (DESIGN.md §3). */
   --font-body: var(--font-ui);
   --font-display: var(--font-flair);
   --default-font-family: var(--font-body);
@@ -991,6 +991,22 @@
 
 @utility rail-label {
   animation: rail-label-in var(--dur-base) var(--ease-out);
+}
+
+/* ── The rail's wedding card, arriving ──────────────────────────────────────
+ * The card's room is held from the first paint, so its reads landing move
+ * nothing: the card fades in where it stands, on `--dur-base`. The room's own
+ * height is a plain transition on the element (`ModuleSidebar`), between two
+ * fixed heights, so it glides shut with nothing left inside it.
+ */
+@keyframes rail-card-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@utility rail-card-arrive {
+  animation: rail-card-in var(--dur-base) var(--ease-out);
 }
 
 /* ── A rail row's count, changing ──────────────────────────────────────────

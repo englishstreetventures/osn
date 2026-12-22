@@ -40,6 +40,7 @@ import {
   tasks,
   unlockCodeRedemptions,
   unlockCodes,
+  vendorAvailability,
   vendorClaims,
   vendorEnquiries,
   vendors,
@@ -174,6 +175,7 @@ import { BASE_GUEST_CAP, TIER_PEOPLE_LIMIT, tierService } from "../../src/servic
 import { unlockCodeService } from "../../src/services/unlock-codes";
 import { createPurchaseSettler } from "../../src/services/upgrade-settle";
 import { createUpgradeShop } from "../../src/services/upgrade-shop";
+import { saveVendorCalendar } from "../../src/services/vendor-availability";
 import { vendorsService } from "../../src/services/vendors";
 import { weddingLifecycleService } from "../../src/services/wedding-lifecycle";
 import {
@@ -420,6 +422,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   for (const table of [
+    vendorAvailability,
     vendorClaims,
     vendors,
     directoryVendorCategories,
@@ -2979,6 +2982,53 @@ describe("cire/api over real D1 (Miniflare)", () => {
     },
     MF_TIMEOUT_MS,
   );
+
+  it("saveVendorCalendar stores 200 days in one batch, and changes and clears them in the next", async () => {
+    const now = new Date();
+    await db.insert(directoryVendors).values({
+      id: "dv_calendar",
+      ownerOrgId: "org_calendar",
+      name: "Calendar Venue",
+      listed: "live",
+      createdAt: now,
+      updatedAt: now,
+    });
+    const days = Array.from({ length: 200 }, (_, i) =>
+      new Date(now.getTime() + (i + 1) * 86_400_000).toISOString().slice(0, 10),
+    );
+    const stored = () =>
+      db
+        .select({ date: vendorAvailability.date, status: vendorAvailability.status })
+        .from(vendorAvailability)
+        .orderBy(asc(vendorAvailability.date));
+
+    const saved = await run(
+      saveVendorCalendar(
+        "org_calendar",
+        days.map((date) => ({ date, status: "available" as const })),
+      ),
+    );
+    expect(saved.days).toHaveLength(200);
+    const changed = await run(
+      saveVendorCalendar("org_calendar", [
+        { date: days[0]!, status: "booked" },
+        { date: days[1]!, status: null },
+        { date: days[2]!, status: "booked", from: null },
+        { date: days[3]!, status: null, from: "booked" },
+        { date: days[4]!, status: "tentative", from: "available" },
+        { date: days[5]!, status: null, from: "available" },
+      ]),
+    );
+    expect(changed.days).toHaveLength(198);
+    expect(changed.days.slice(0, 5)).toEqual([
+      { date: days[0]!, status: "booked" },
+      { date: days[2]!, status: "available" },
+      { date: days[3]!, status: "available" },
+      { date: days[4]!, status: "tentative" },
+      { date: days[6]!, status: "available" },
+    ]);
+    expect(await stored()).toEqual(changed.days);
+  });
 
   it(
     "upsertListingForOrg answers an update from the UPDATE's RETURNING row",

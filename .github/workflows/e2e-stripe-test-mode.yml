@@ -64,6 +64,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
+          no-cache: true
 
       # No install: the preflight imports Bun's built-ins and one file of
       # plain functions. It reads the key only to check its shape.

@@ -64,6 +64,7 @@ import {
   eventsAccessor,
   hasCachedEvents,
   invalidateEvents,
+  markEventsStale,
 } from "../lib/events-store";
 import {
   createGuestEventDraft,
@@ -166,7 +167,7 @@ export default function EventsEditor(props: { weddingId: string }) {
 
   async function fetchRows(knownRevision?: string) {
     const revision = knownRevision ?? (await loadHeadRevision(authFetch, props.weddingId));
-    invalidateEvents(props.weddingId);
+    markEventsStale(props.weddingId);
     const events = await ensureEventsLoaded(props.weddingId, async () => {
       const res = await authFetch(apiUrl(weddingPath(props.weddingId, "/events")));
       if (res.status === 401) {

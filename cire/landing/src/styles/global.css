@@ -24,6 +24,10 @@
 @source not "../../../ui/src/sign-in-card.astro";
 @source not "../../../ui/src/sign-in-card-class.ts";
 @source not "../../../ui/src/sign-in-press.ts";
+/* Nor the portals' availability marks and calendar. A page that draws
+   `AvailabilityMark` or `AvailabilityCalendar` needs these two lines gone. */
+@source not "../../../ui/src/availability-mark.tsx";
+@source not "../../../ui/src/availability-calendar.tsx";
 /* Nor the portals' session gate. A page that draws `RequireAuth` or
    `SessionOutage` needs these two lines gone. */
 @source not "../../../ui/src/require-auth.tsx";
@@ -293,7 +297,7 @@
   /* Display headings are ROMAN by default (italic headers are the single most
      reliable AI tell). Emphasis is carried by weight, the gold accent, or a
      drawn rule — never by tilting the whole heading. Italic survives only on the
-     wordmark logotype and inside running body copy. */
+     footer's "Cire" sign-off and inside running body copy. */
   .display {
     font-family: var(--font-display);
     font-style: normal;

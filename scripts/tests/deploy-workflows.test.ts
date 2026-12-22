@@ -859,11 +859,11 @@ describe("PR3: ci.yml runs the scripts and browser tiers once, and the whole tie
     );
   });
 
-  test("each browser leg runs its turbo `test:browser` through test-with-retry.sh, at most two runs of ten minutes, with no `--force`", () => {
+  test("each browser leg runs its turbo `test:browser` through test-with-retry.sh, at most two runs of ten minutes, with no `--force`, streaming each test and the logs of failed tests only", () => {
     throughTheWrapper(
       "browser",
       /\bturbo run test:browser\b(?!.*--dry)/,
-      'bash scripts/test-with-retry.sh 2 600 "Browser tests ($LEG)" bunx --no-install turbo run test:browser $FILTERS --continue --concurrency=1 --cache-dir=.turbo/browser --summarize',
+      'bash scripts/test-with-retry.sh 2 600 "Browser tests ($LEG)" bunx --no-install turbo run test:browser $FILTERS --continue --concurrency=1 --cache-dir=.turbo/browser --summarize --log-order=stream -- --reporter=verbose --silent=passed-only',
     );
   });
 
@@ -1726,20 +1726,28 @@ describe("the Stripe test-mode job runs nightly and by hand, and holds its key i
     expect(after.filter((step) => isAction(step, "actions/upload-artifact"))).toHaveLength(1);
   });
 
-  test("installs without the shared bun and Chromium caches, and bounds the Stripe CLI download", () => {
+  test("installs without any shared cache, and bounds the Stripe CLI download", () => {
     const setups = steps.filter((step) => step.uses === "./.github/actions/e2e-setup");
     expect(setups.map((step) => step.with?.cache)).toEqual(["false"]);
     const action = Bun.YAML.parse(
       readFileSync(join(root, ".github/actions/e2e-setup/action.yml"), "utf8"),
     ) as CompositeAction;
-    const onCaches = (action.runs.steps ?? []).filter(
+    const setUp = action.runs.steps ?? [];
+    const onCaches = setUp.filter(
       (step) =>
-        ["~/.bun/install/cache", "~/.cache/ms-playwright", "~/.cache/chromium-apt"].includes(
-          String(step.with?.path),
-        ) || step.id === "chromium-apt-key",
+        /cache/i.test(step.uses ?? "") ||
+        /\.bun\/install\/cache|ms-playwright|chromium-apt|\.astro/.test(
+          String(step.with?.path ?? ""),
+        ) ||
+        step.id === "chromium-apt-key",
     );
+    const fonts = load(".github/workflows/ci.yml").jobs["build-test"]?.steps?.find(
+      (step) => step.name === "Restore Astro font metadata",
+    );
+    expect(fonts?.with?.path).toContain("cire/landing/node_modules/.astro");
     expect(onCaches.map((step) => step.with?.path ?? step.id)).toEqual([
       "~/.bun/install/cache",
+      fonts?.with?.path,
       "~/.cache/ms-playwright",
       "chromium-apt-key",
       "~/.cache/chromium-apt",
@@ -1749,8 +1757,57 @@ describe("the Stripe test-mode job runs nightly and by hand, and holds its key i
       expect(step.if?.split(" && "), step.name).toContain("inputs.cache != 'false'");
       expect(step.if, step.name).not.toContain("||");
     }
+    expect(setUp.find((step) => step.name === "Restore Astro font metadata")?.with).toEqual(
+      fonts?.with,
+    );
+    expect(
+      setUp
+        .filter((step) => isAction(step, "oven-sh/setup-bun"))
+        .map((step) => step.with?.["no-cache"]),
+    ).toEqual(["${{ inputs.cache == 'false' }}"]);
     const cli = steps.find((step) => step.name === "Install the Stripe CLI");
     expect(cli?.["timeout-minutes"]).toBeLessThanOrEqual(5);
+  });
+});
+
+describe("a job that reads a secret downloads Bun and never restores it", () => {
+  const SECRET = /\bsecrets\s*(?:\.(?!GITHUB_TOKEN\b)|\[|\))/;
+  const jobs = readdirSync(join(root, ".github/workflows"))
+    .filter((file) => /\.ya?ml$/.test(file))
+    .flatMap((file) => {
+      const workflow = load(`.github/workflows/${file}`);
+      return Object.entries(workflow.jobs).map(([name, job]) => ({
+        name: `${file} ${name}`,
+        steps: job.steps ?? [],
+        reads: SECRET.test(JSON.stringify([workflow.env ?? {}, job])),
+      }));
+    })
+    .filter((job) => job.reads);
+
+  test("every setup-bun step in such a job turns its cache off", () => {
+    const setUps = jobs.flatMap((job) =>
+      job.steps
+        .filter((step) => /setup-bun@/i.test(step.uses ?? ""))
+        .map((step) => ({ job: job.name, noCache: step.with?.["no-cache"] })),
+    );
+    expect(setUps.map((step) => step.job)).toContain("release.yml release");
+    expect(setUps.map((step) => step.job)).toContain("production-release.yml alchemy-plan");
+    expect(setUps.filter((step) => step.noCache !== true)).toEqual([]);
+  });
+
+  test('and such a job passes the shared setup action `cache: "false"`', () => {
+    const setUps = jobs.flatMap((job) =>
+      job.steps
+        .filter((step) => step.uses?.startsWith("./"))
+        .map((step) => ({ job: job.name, uses: step.uses, cache: step.with?.cache })),
+    );
+    expect(setUps).toEqual([
+      {
+        job: "e2e-stripe-test-mode.yml stripe",
+        uses: "./.github/actions/e2e-setup",
+        cache: "false",
+      },
+    ]);
   });
 });
 
@@ -1771,6 +1828,23 @@ describe("ci.yml's browser legs run every package with a `test:browser` script, 
       .toSorted();
     expect(withScript.length).toBeGreaterThan(0);
     expect(legs.flatMap(named).toSorted()).toEqual(withScript);
+  });
+
+  test("every package's `test:browser` script runs `vitest run`, which takes the Vitest flags the legs pass through turbo", () => {
+    const readJson = <T>(path: string) => JSON.parse(readFileSync(join(root, path), "utf8")) as T;
+    const scripts = readJson<{ workspaces: string[] }>("package.json")
+      .workspaces.flatMap((pattern) =>
+        Array.from(new Bun.Glob(`${pattern}/package.json`).scanSync({ cwd: root })),
+      )
+      .map((path) => readJson<{ name: string; scripts?: Record<string, string> }>(path))
+      .flatMap((pkg) => {
+        const script = pkg.scripts?.["test:browser"];
+        return script === undefined ? [] : [[pkg.name, script] as const];
+      });
+    expect(scripts.length).toBeGreaterThan(0);
+    for (const [name, script] of scripts) {
+      expect({ [name]: /(^|\s)vitest run(\s|$)/.test(script) }).toEqual({ [name]: true });
+    }
   });
 
   test("each leg's `expect` is the number of packages its filters name", () => {
