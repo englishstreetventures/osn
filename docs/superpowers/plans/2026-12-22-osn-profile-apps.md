@@ -16,6 +16,7 @@ Status: outline
 - `deleteProfile`, the hard delete and the account export use the new table. The export lists apps per profile.
 - Phase 1 has Cire end the sign-ins of every profile on an account when the one deleted held the account's only Cire consent. With a row per profile that is no longer needed: remove it, and `deleteProfile`'s report of the consents it took.
 - `revokeCireOrganiserSessions` finds out whether an account has used Cire from `profile_apps`, off rows included, and still ends the sessions of every live profile.
+- `oauth_consents` gets an index that starts with `profile_id`.
 - `oauth_consents` and `app_enrollments` stay in the database. Nothing in osn-api reads `oauth_consents` after this phase. `app_enrollments` and the `/internal/app-enrollment` routes stay as they are for Pulse until phase 8.
 
 ## Files
@@ -26,7 +27,7 @@ Status: outline
 
 - Unique on (`profile_id`, `app`). `app` is `pulse`, `zap`, `cire` or a third-party client id.
 - The migration turns apps on for the main profile and for no other.
-- The Worker being replaced must keep working on the new schema: no column or index of `oauth_consents` or `app_enrollments` changes here.
+- The Worker being replaced must keep working on the new schema: no column or index of `oauth_consents` or `app_enrollments` changes here, beyond the index §Scope adds.
 - Third-party clients keep today's `sub` and today's consent screen.
 - No step reads a production database; each migration settles the rows itself (`AGENTS.md` §Standing rules, Production data).
 - Public text never names or describes a tracker finding.
