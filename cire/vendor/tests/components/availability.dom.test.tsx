@@ -194,38 +194,6 @@ describe("marking days", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("Wait a minute");
   });
 
-  it("splits a save over 200 days, and keeps only the days of the part that failed", async () => {
-    api.calendars.set(ORG.id, calendar());
-    api.answers = [200, 500];
-    await openPane();
-    const next = screen.getByRole("button", { name: "Next month" });
-    for (let month = 0; month < 8; month++) {
-      for (const name of [
-        "Sundays",
-        "Mondays",
-        "Tuesdays",
-        "Wednesdays",
-        "Thursdays",
-        "Fridays",
-        "Saturdays",
-      ]) {
-        fireEvent.click(heading(name));
-      }
-      fireEvent.click(next);
-    }
-    const total = 25 + 31 + 28 + 31 + 30 + 31 + 30 + 31;
-    await unsaved(`${total} unsaved days`);
-    fireEvent.click(save());
-    expect((await screen.findByRole("alert")).textContent).toContain(
-      `Saved 200 days, but not the other ${total - 200}`,
-    );
-    expect(api.sent.map((changes) => changes.length)).toEqual([200, total - 200]);
-    await unsaved(`${total - 200} unsaved days`);
-    fireEvent.click(save());
-    await unsaved("Nothing to save");
-    expect(api.sent[2]).toEqual(api.sent[1]);
-  });
-
   it("keeps a day marked while the save is on its way", async () => {
     const answer = gate();
     api.holdSave = answer.shut;

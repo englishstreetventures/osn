@@ -236,6 +236,22 @@ describe("a day changed while a save is on its way", () => {
 });
 
 describe("a save that fails", () => {
+  it("splits a save over 200 days, and keeps only the days of the part that failed", async () => {
+    const { held } = await open();
+    api.answers = [200, 500];
+    held.change(many.map((date) => ({ date, status: "available" as const })));
+    flush();
+    expect(unsaved(held)).toHaveLength(237);
+    expect(await save(held)).toBeNull();
+    expect(held.saveProblem()).toContain("Saved 200 days, but not the other 37");
+    expect(api.sent.map((changes) => changes.length)).toEqual([200, 37]);
+    expect(unsaved(held)).toEqual(many.slice(200));
+    await save(held);
+    expect(unsaved(held)).toEqual([]);
+    expect(held.saveProblem()).toBeNull();
+    expect(api.sent[2]).toEqual(api.sent[1]);
+  });
+
   it("counts apart the days it saved, left to another member and did not save", async () => {
     const { held } = await open();
     api.answers = [200, 500];
