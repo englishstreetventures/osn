@@ -185,7 +185,17 @@ cire/invites   worker  245700   # measured 245679
 # rail capped at the window with its footer's own pill and the scroll-edge-fade-end band (485 B), and the scroll
 # box's padding, hidden scrollbar and card focus ring (165 B). The branch measured 596635 B. The threshold is the
 # measured total.
-cire/host      static  596635   # measured 596635
+# cire/host is then raised by 16448 B for arranging the seating room (englishstreetventures/osn#2906, 2026-12-20):
+# Arrange room's drag, keys and outlines, the Add popover, the inspector, the delete dialog, undo history and the
+# write queue, most of it in the floor's own lazy chunk. Measured on 06b66130b, stacked on the floor view branch;
+# all of the growth over the line above is this branch's. The threshold is the measured total.
+# cire/host is then raised by 2444 B for the seating review round (englishstreetventures/osn#2906, 2026-12-21): bulk
+# table add and undo, the daily arranging limit's words, the device gate, the shared menu rows and Fieldsets, and
+# a per-item hatch. The Arrange controller moves out of the List chunk into its own lazy one. Measured on b8f5eacb0;
+# the threshold is the measured total.
+# cire/host is then measured again after merging main's module rail (englishstreetventures/osn#2940) into the arranging
+# branch (englishstreetventures/osn#2906, 2026-12-22): both lines above apply. The threshold is the measured total.
+cire/host      static  616590   # measured 616590
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own

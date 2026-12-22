@@ -63,6 +63,31 @@ function partyPlans(): Array<{
   return JSON.parse(row?.plans ?? "[]");
 }
 
+function hallTable(name: string) {
+  return queryOne<{ x: number | null; y: number | null; rotation: number }>(
+    DB_FILES.cire,
+    `SELECT t.x_cm AS x, t.y_cm AS y, t.rotation
+       FROM seating_tables t JOIN seating_plans p ON p.id = t.plan_id
+      WHERE p.wedding_id = ? AND p.name = ? AND t.name = ?`,
+    weddingId,
+    hall.plan,
+    name,
+  );
+}
+
+function hallRoom() {
+  return queryOne<{ width: number | null; tables: number; features: string | null }>(
+    DB_FILES.cire,
+    `SELECT p.room_width_cm AS width,
+            (SELECT count(*) FROM seating_tables t WHERE t.plan_id = p.id) AS tables,
+            (SELECT group_concat(f.name || '@' || f.width_cm, ',') FROM seating_features f
+              WHERE f.plan_id = p.id AND f.kind = 'bar') AS features
+       FROM seating_plans p WHERE p.wedding_id = ? AND p.name = ?`,
+    weddingId,
+    hall.plan,
+  )!;
+}
+
 function addressOf(firstName: string) {
   return queryOne<{
     email: string | null;
@@ -1659,6 +1684,235 @@ test("cire-seating", async ({ page, flow, context }) => {
     [real.heading, ...real.lines].join(" | "),
   );
 
+  const arranged = await flow.step(
+    `arrange ${hall.plan}: move, turn, undo, resize, add, edit a feature, add several, delete`,
+    async () => {
+      const plan = floorPlan(hall.plan);
+      const status = page.locator('[data-seating-part="status"]');
+      const layoutSaved = () =>
+        page.waitForResponse(
+          (r) =>
+            r.request().method() === "PATCH" &&
+            r.url().startsWith(`${WEDDING_API}/seating/plans/`) &&
+            r.url().endsWith("/layout"),
+        );
+      await page.getByRole("radio", { name: "Arrange room" }).click();
+      await expect(page.locator("[data-arrange-bar]")).toBeVisible();
+      const long = onFloor(plan, hall.long);
+      await long.scrollIntoViewIfNeeded();
+      const walls = (await plan.locator("[data-room]").boundingBox())!;
+      const pxPerCm = walls.width / 1200;
+      const box = (await long.locator(":scope > rect").nth(1).boundingBox())!;
+      const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      const rows: string[] = [];
+      const longRow = (when: string) => {
+        const r = hallTable(hall.long)!;
+        rows.push(`${when} ${r.x},${r.y} at ${r.rotation}°`);
+        return r;
+      };
+      const start = longRow("before");
+      const dragged = layoutSaved();
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      for (let step = 1; step <= 10; step++) {
+        await page.mouse.move(from.x, from.y - (100 * pxPerCm * step) / 10);
+      }
+      await page.mouse.up();
+      const move = (await dragged).status();
+      const movedWords = (await status.textContent()) ?? "";
+      const movedRow = longRow("moved");
+
+      const turned = layoutSaved();
+      await page.keyboard.press("r");
+      const turn = (await turned).status();
+      await expect(status).toHaveText(`Turned ${hall.long} to 15°. No spacing problems.`);
+      longRow("turned");
+
+      const undone = layoutSaved();
+      await page.keyboard.press("Control+z");
+      const undo = (await undone).status();
+      await expect(status).toHaveText(`Undone: Turned ${hall.long}. No spacing problems.`);
+      longRow("undone");
+      const redone = layoutSaved();
+      await page.getByRole("button", { name: "Redo" }).click();
+      const redo = (await redone).status();
+      await expect(status).toHaveText(`Redone: Turned ${hall.long}. No spacing problems.`);
+      longRow("redone");
+
+      await long.focus();
+      await page.keyboard.press("Escape");
+      const inspector = page.locator("[data-floor-inspector]");
+      const resized = layoutSaved();
+      const width = inspector.getByLabel(/^Width/);
+      await width.fill("14");
+      await width.press("Enter");
+      const room = (await resized).status();
+      await expect(page.locator("[data-room-line]")).toHaveText("14 m × 8 m room");
+      const widened = hallTable(hall.long)!;
+      const roomRow = hallRoom();
+      const scaled = [
+        `${roomRow.width} cm wide`,
+        Math.abs(widened.x! - (movedRow.x! * 1400) / 1200) <= 1
+          ? "the long table scaled across"
+          : `x ${widened.x}`,
+      ];
+
+      const add = async (row: string, path: string) => {
+        const posted = page.waitForResponse(
+          (r) => r.request().method() === "POST" && r.url().endsWith(path),
+        );
+        await page.getByRole("button", { name: "Add", exact: true }).click();
+        await page.getByRole("button", { name: row, exact: true }).click();
+        return (await posted).status();
+      };
+      const bar = await add("Bar", "/features");
+      await expect(plan.getByRole("button", { name: /^Bar/ })).toBeVisible();
+
+      const featureSaved = (method: string) =>
+        page.waitForResponse(
+          (r) =>
+            r.request().method() === method &&
+            /\/seating\/(plans\/[^/]+\/)?features/.test(new URL(r.url()).pathname),
+        );
+      const barItem = plan.getByRole("button", { name: /^Bar/ });
+      if ((await barItem.getAttribute("aria-pressed")) !== "true") await barItem.click();
+      const card = page.getByRole("region", { name: "Bar settings" });
+      const barRenamed = featureSaved("PATCH");
+      await card.getByLabel("Name").fill("Cocktail bar");
+      await card.getByLabel("Name").press("Enter");
+      const rename = (await barRenamed).status();
+      await expect(status).toHaveText("Bar renamed Cocktail bar.");
+      const featureRows = [hallRoom().features];
+      const barResized = layoutSaved();
+      const barWidth = page
+        .getByRole("region", { name: "Cocktail bar settings" })
+        .getByLabel(/^Width/);
+      await barWidth.fill("2");
+      await barWidth.press("Enter");
+      const resize = (await barResized).status();
+      await expect(status).toHaveText(/^Cocktail bar is 2 m × 1 m\./);
+      featureRows.push(hallRoom().features);
+      const barGone = featureSaved("DELETE");
+      await page
+        .getByRole("region", { name: "Cocktail bar settings" })
+        .getByRole("button", { name: "Delete", exact: true })
+        .click();
+      const removeBar = (await barGone).status();
+      await expect(status).toHaveText(/^Deleted Cocktail bar\./);
+      featureRows.push(hallRoom().features);
+      const barBack = featureSaved("POST");
+      await page.getByRole("button", { name: "Undo" }).click();
+      const restoreBar = (await barBack).status();
+      await expect(status).toHaveText(/^Undone: Deleted Cocktail bar\./);
+      featureRows.push(hallRoom().features);
+
+      const table = await add("Long table", "/tables");
+      await expect(status).toHaveText(/^Added Table \d+\. /);
+      const addedName = ((await status.textContent()) ?? "").replace(
+        /^Added (Table \d+)\..*$/,
+        "$1",
+      );
+
+      const tablesBefore = hallRoom().tables;
+      const bulkSent = page.waitForResponse(
+        (r) => r.request().method() === "POST" && r.url().endsWith("/tables/bulk"),
+      );
+      await page.getByRole("button", { name: "Add", exact: true }).click();
+      await page.getByLabel("How many round tables").fill("2");
+      await page.getByLabel("Chairs at each").fill("8");
+      await page.getByRole("button", { name: "Add 2 rounds of 8" }).click();
+      const bulk = await bulkSent;
+      const bulkBody = bulk.request().postDataJSON() as { tables: unknown[] };
+      await expect(status).toHaveText(/^Added 2 tables\. /);
+      const bulkAdded = hallRoom().tables - tablesBefore;
+      const bulkGone = page.waitForResponse(
+        (r) => r.request().method() === "DELETE" && r.url().includes("/tables?ids="),
+      );
+      await page.getByRole("button", { name: "Undo" }).click();
+      const unbulk = await bulkGone;
+      await expect(status).toHaveText(/^Undone: Added 2 tables\./);
+      const several = [
+        `${bulk.status()} with ${bulkBody.tables.length} tables`,
+        `${bulkAdded} rows added`,
+        `${unbulk.status()} ${new URL(unbulk.url()).searchParams.get("ifEmpty") === "1" ? "if empty" : "always"}`,
+        `${hallRoom().tables - tablesBefore} rows left`,
+      ];
+
+      await onFloor(plan, addedName).click();
+      await page.keyboard.press("Delete");
+      const dialog = page.getByRole("dialog");
+      await expect(dialog).toBeVisible();
+      const deleted = page.waitForResponse(
+        (r) => r.request().method() === "DELETE" && r.url().includes("/seating/tables/"),
+      );
+      await dialog.getByRole("button", { name: "Delete", exact: true }).click();
+      const remove = (await deleted).status();
+      await expect(onFloor(plan, addedName)).toHaveCount(0);
+
+      await page.screenshot({
+        path: resolve(SCREENSHOT_DIR, "cire-seating--arrange.png"),
+        animations: "disabled",
+        fullPage: true,
+      });
+      await page.getByRole("radio", { name: "Seat guests" }).click();
+      return {
+        saves: [move, turn, undo, redo, room],
+        bar,
+        table,
+        remove,
+        movedWords,
+        rows: rows.map((r) => r.replace(/-?\d+,-?\d+/, "")),
+        moveBy: start!.y! - movedRow.y!,
+        scaled,
+        feature: [rename, resize, removeBar, restoreBar],
+        featureRows,
+        several,
+      };
+    },
+  );
+  flow.check(
+    "a drag, a turn, its undo and redo, and a wider room each save the layout",
+    "200 | 200 | 200 | 200 | 200",
+    arranged.saves.join(" | "),
+  );
+  flow.check(
+    `moving ${hall.long} 1 m up clears the walkway problem`,
+    `Moved ${hall.long}. No spacing problems.`,
+    arranged.movedWords,
+  );
+  flow.check(
+    "Add puts a bar and a long table in the room",
+    "200 | 200",
+    `${arranged.bar} | ${arranged.table}`,
+  );
+  flow.check("a table goes only after the dialog confirms it", 200, arranged.remove);
+  flow.check(`the drag stores ${hall.long} 1 m up`, 100, arranged.moveBy);
+  flow.check(
+    `the turn, its undo and its redo each land in ${hall.long}'s row`,
+    "before  at 0° | moved  at 0° | turned  at 15° | undone  at 0° | redone  at 15°",
+    arranged.rows.join(" | "),
+  );
+  flow.check(
+    "a wider room is stored and scales the tables across it",
+    "1400 cm wide | the long table scaled across",
+    arranged.scaled.join(" | "),
+  );
+  flow.check(
+    "a feature's rename, resize, delete and the delete's undo each save",
+    "200 | 200 | 200 | 200",
+    arranged.feature.join(" | "),
+  );
+  flow.check(
+    "the bar's row follows: renamed, resized, gone, back",
+    "Cocktail bar@350 | Cocktail bar@200 | none | Cocktail bar@200",
+    arranged.featureRows.map((r) => r ?? "none").join(" | "),
+  );
+  flow.check(
+    "several tables arrive in one request and leave in one",
+    "200 with 2 tables | 2 rows added | 200 if empty | 0 rows left",
+    arranged.several.join(" | "),
+  );
+
   const back = await flow.step(`delete ${hall.plan} and go back to the list`, async () => {
     const response = page.waitForResponse(
       (r) =>
@@ -1817,12 +2071,12 @@ test("cire-seating", async ({ page, flow, context }) => {
     await page.getByRole("tab", { name: "Floor" }).click();
     await expect(page).toHaveURL(new RegExp(`#/w/${weddingId}/seating/floor$`));
     const main = page.locator("[data-seating-part='main']");
-    await expect(main.getByText("No tables yet")).toBeVisible();
+    await expect(main.getByText("No tables yet. Choose Arrange room to add some.")).toBeVisible();
     return (await main.locator("p").allTextContents()).join(" | ");
   });
   flow.check(
-    "an empty floor sends the organiser to List to add tables",
-    "No tables yet | Add tables in List, and they show here in the room.",
+    "an empty plan's floor offers Arrange room to add tables",
+    "3 : 2 room · not to scale | No tables yet. Choose Arrange room to add some.",
     emptyFloor,
   );
 

@@ -113,6 +113,8 @@ export const CIRE_METRICS = {
   seatingTableWrite: "cire.seating.table.write",
   seatingSeatWrite: "cire.seating.seat.write",
   seatingWriteRefused: "cire.seating.write.refused",
+  seatingLayoutWrite: "cire.seating.layout.write",
+  seatingFeatureWrite: "cire.seating.feature.write",
   rsvpQuestionChanged: "cire.rsvp_question.changed",
   rsvpQuestionRefused: "cire.rsvp_question.refused",
   upgradeCheckoutStarted: "cire.upgrade.checkout.started",
@@ -662,8 +664,17 @@ type SeatingRefusedReason =
   | "copy_budget"
   | "chair_taken"
   | "seat_out_of_range"
-  | "seating_changed";
+  | "seating_changed"
+  | "feature_limit"
+  | "table_not_empty"
+  | "layout_budget";
 type SeatingWriteRefusedAttrs = { reason: SeatingRefusedReason };
+/** What a layout write moved: tables and features only, or the room too. */
+type SeatingLayoutAction = "move" | "room";
+type SeatingLayoutWriteAttrs = { action: SeatingLayoutAction };
+/** Which room-feature write ran. One per route. */
+type SeatingFeatureAction = "create" | "rename" | "remove";
+type SeatingFeatureWriteAttrs = { action: SeatingFeatureAction };
 /** Which organiser write changed an RSVP question or one of its options. One
  *  per route, the retire route split by direction. */
 type RsvpQuestionAction =
@@ -1045,6 +1056,18 @@ const seatingSeatWrite = createCounter<SeatingSeatWriteAttrs>({
 const seatingWriteRefused = createCounter<SeatingWriteRefusedAttrs>({
   name: CIRE_METRICS.seatingWriteRefused,
   description: "Seating writes the chart refused, by reason",
+  unit: "{write}",
+});
+
+const seatingLayoutWrite = createCounter<SeatingLayoutWriteAttrs>({
+  name: CIRE_METRICS.seatingLayoutWrite,
+  description: "Seating layout writes that moved something, by action",
+  unit: "{write}",
+});
+
+const seatingFeatureWrite = createCounter<SeatingFeatureWriteAttrs>({
+  name: CIRE_METRICS.seatingFeatureWrite,
+  description: "Room-feature writes, by action",
   unit: "{write}",
 });
 
@@ -1723,11 +1746,21 @@ export const metricSeatingPlanWrite = (action: SeatingPlanAction): void =>
 export const metricSeatingTableWrite = (action: SeatingTableAction): void =>
   seatingTableWrite.inc({ action });
 
+/** {@link metricSeatingTableWrite} for `count` tables written by one request. */
+export const metricSeatingTableWrites = (action: SeatingTableAction, count: number): void =>
+  seatingTableWrite.add(count, { action });
+
 export const metricSeatingSeatWrite = (action: SeatingSeatAction): void =>
   seatingSeatWrite.inc({ action });
 
 export const metricSeatingWriteRefused = (reason: SeatingRefusedReason): void =>
   seatingWriteRefused.inc({ reason });
+
+export const metricSeatingLayoutWrite = (action: SeatingLayoutAction): void =>
+  seatingLayoutWrite.inc({ action });
+
+export const metricSeatingFeatureWrite = (action: SeatingFeatureAction): void =>
+  seatingFeatureWrite.inc({ action });
 
 export const metricRsvpQuestionChanged = (
   action: RsvpQuestionAction,

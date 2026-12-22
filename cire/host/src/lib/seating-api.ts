@@ -1,6 +1,7 @@
 import type { ChipTone } from "@shared/ui/ui/chip";
 
 import { apiUrl, redirectToLogin, weddingPath } from "./api";
+import type { LayoutChange } from "./seating-arrange";
 
 type AuthFetch = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -285,7 +286,14 @@ export const seatingApi = {
     authFetch: AuthFetch,
     weddingId: string,
     where: PlanScope,
-    body: { name: string; capacity: number },
+    body: {
+      name: string;
+      capacity: number;
+      kind?: SeatingTableKind;
+      xCm?: number;
+      yCm?: number;
+      rotation?: number;
+    },
   ): Promise<{ table: SeatingTable }> => {
     const { table } = await send<{ table: SeatingTableWire }>(
       authFetch,
@@ -321,8 +329,82 @@ export const seatingApi = {
     };
   },
 
-  deleteTable: (authFetch: AuthFetch, weddingId: string, tableId: string) =>
-    send<{ ok: true }>(authFetch, seatingPath(weddingId, `/tables/${enc(tableId)}`), {
+  /** Delete a table; with `ifEmpty`, only while nobody sits at it. */
+  deleteTable: (
+    authFetch: AuthFetch,
+    weddingId: string,
+    tableId: string,
+    options: { ifEmpty?: boolean } = {},
+  ) =>
+    send<{ ok: true }>(
+      authFetch,
+      seatingPath(weddingId, `/tables/${enc(tableId)}${options.ifEmpty ? "?ifEmpty=1" : ""}`),
+      { method: "DELETE" },
+    ),
+
+  /** Several tables in a plan in one request, all or none, answered in the
+   *  order sent. */
+  createTables: async (
+    authFetch: AuthFetch,
+    weddingId: string,
+    planId: string,
+    tables: ReadonlyArray<{
+      name: string;
+      capacity: number;
+      kind: SeatingTableKind;
+      xCm: number;
+      yCm: number;
+      rotation: number;
+    }>,
+  ): Promise<SeatingTable[]> => {
+    const answer = await send<{ tables: SeatingTableWire[] }>(
+      authFetch,
+      seatingPath(weddingId, `/plans/${enc(planId)}/tables/bulk`),
+      { method: "POST", body: JSON.stringify({ tables }) },
+    );
+    return answer.tables.map(readTable);
+  },
+
+  /** Delete several tables of a plan, each only while nobody sits at it:
+   *  `kept` names those someone does. */
+  deleteTables: (authFetch: AuthFetch, weddingId: string, planId: string, ids: readonly string[]) =>
+    send<{ removed: string[]; kept: string[] }>(
+      authFetch,
+      seatingPath(
+        weddingId,
+        `/plans/${enc(planId)}/tables?ids=${ids.map(enc).join(",")}&ifEmpty=1`,
+      ),
+      { method: "DELETE" },
+    ),
+
+  /** Move the room, tables and features of a plan, all or nothing. */
+  saveLayout: (authFetch: AuthFetch, weddingId: string, planId: string, change: LayoutChange) =>
+    send<{ ok: true }>(authFetch, seatingPath(weddingId, `/plans/${enc(planId)}/layout`), {
+      method: "PATCH",
+      body: JSON.stringify(change),
+    }),
+
+  createFeature: (
+    authFetch: AuthFetch,
+    weddingId: string,
+    planId: string,
+    spec: Omit<SeatingFeature, "id">,
+  ): Promise<{ feature: SeatingFeature }> =>
+    send<{ feature: SeatingFeature }>(
+      authFetch,
+      seatingPath(weddingId, `/plans/${enc(planId)}/features`),
+      { method: "POST", body: JSON.stringify(spec) },
+    ),
+
+  renameFeature: (authFetch: AuthFetch, weddingId: string, featureId: string, name: string) =>
+    send<{ feature: SeatingFeature }>(
+      authFetch,
+      seatingPath(weddingId, `/features/${enc(featureId)}`),
+      { method: "PATCH", body: JSON.stringify({ name }) },
+    ),
+
+  deleteFeature: (authFetch: AuthFetch, weddingId: string, featureId: string) =>
+    send<{ ok: true }>(authFetch, seatingPath(weddingId, `/features/${enc(featureId)}`), {
       method: "DELETE",
     }),
 
@@ -430,6 +512,11 @@ const unseatWords = (guests: readonly SeatingGuest[], asking: boolean): string =
     .filter(Boolean)
     .join(" ");
 };
+
+/** What the status line says when the API refuses a floor change for the
+ *  wedding's daily arranging limit: nothing was saved. */
+export const LAYOUT_BUDGET_WORDS =
+  "This wedding has made as many floor changes as it can today, so that one was not saved. Try again tomorrow.";
 
 /** Who a capacity change sent back to Not seated, as the status line says
  *  it; a withdrawn guest leaves the chart, so is said to be no longer seated. */

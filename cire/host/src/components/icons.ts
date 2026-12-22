@@ -36,6 +36,7 @@ import {
   MailCheck as MailCheckNode,
   MailOpen as MailOpenNode,
   MapPin as MapPinNode,
+  Minus as MinusNode,
   Moon as MoonNode,
   PackageCheck as PackageCheckNode,
   Palette as PaletteNode,
@@ -45,7 +46,9 @@ import {
   PiggyBank as PiggyBankNode,
   Pin as PinNode,
   Plus as PlusNode,
+  Redo2 as Redo2Node,
   RotateCcw as RotateCcwNode,
+  RotateCw as RotateCwNode,
   Rows3 as Rows3Node,
   Search as SearchNode,
   Send as SendNode,
@@ -55,6 +58,7 @@ import {
   Sun as SunNode,
   TableProperties as TablePropertiesNode,
   Type as TypeNode,
+  Undo2 as Undo2Node,
   UserCheck as UserCheckNode,
   UserRoundPen as UserRoundPenNode,
   UserX as UserXNode,
@@ -113,6 +117,7 @@ export const LogOut = /* @__PURE__ */ lucideIcon("log-out", LogOutNode);
 export const MailCheck = /* @__PURE__ */ lucideIcon("mail-check", MailCheckNode);
 export const MailOpen = /* @__PURE__ */ lucideIcon("mail-open", MailOpenNode);
 export const MapPin = /* @__PURE__ */ lucideIcon("map-pin", MapPinNode);
+export const Minus = /* @__PURE__ */ lucideIcon("minus", MinusNode);
 export const Moon = /* @__PURE__ */ lucideIcon("moon", MoonNode);
 export const PackageCheck = /* @__PURE__ */ lucideIcon("package-check", PackageCheckNode);
 export const Palette = /* @__PURE__ */ lucideIcon("palette", PaletteNode);
@@ -126,7 +131,9 @@ export const PencilLine = /* @__PURE__ */ lucideIcon("pencil-line", PencilLineNo
 export const PiggyBank = /* @__PURE__ */ lucideIcon("piggy-bank", PiggyBankNode);
 export const Pin = /* @__PURE__ */ lucideIcon("pin", PinNode);
 export const Plus = /* @__PURE__ */ lucideIcon("plus", PlusNode);
+export const Redo2 = /* @__PURE__ */ lucideIcon("redo-2", Redo2Node);
 export const RotateCcw = /* @__PURE__ */ lucideIcon("rotate-ccw", RotateCcwNode);
+export const RotateCw = /* @__PURE__ */ lucideIcon("rotate-cw", RotateCwNode);
 export const Rows3 = /* @__PURE__ */ lucideIcon("rows-3", Rows3Node, ["panels-top-bottom"]);
 export const Search = /* @__PURE__ */ lucideIcon("search", SearchNode);
 export const Send = /* @__PURE__ */ lucideIcon("send", SendNode);
@@ -136,6 +143,7 @@ export const Store = /* @__PURE__ */ lucideIcon("store", StoreNode);
 export const Sun = /* @__PURE__ */ lucideIcon("sun", SunNode);
 export const TableProperties = /* @__PURE__ */ lucideIcon("table-properties", TablePropertiesNode);
 export const Type = /* @__PURE__ */ lucideIcon("type", TypeNode);
+export const Undo2 = /* @__PURE__ */ lucideIcon("undo-2", Undo2Node);
 export const UserCheck = /* @__PURE__ */ lucideIcon("user-check", UserCheckNode);
 export const UserRoundPen = /* @__PURE__ */ lucideIcon("user-round-pen", UserRoundPenNode);
 export const UserX = /* @__PURE__ */ lucideIcon("user-x", UserXNode);

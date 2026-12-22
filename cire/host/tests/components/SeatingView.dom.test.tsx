@@ -4,7 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import SeatingView from "../../src/components/SeatingView";
 import { __resetEventsCache, type EventRow, setCachedEvents } from "../../src/lib/events-store";
-import type { SeatingChart, SeatingPlan } from "../../src/lib/seating-api";
+import {
+  LAYOUT_BUDGET_WORDS,
+  type SeatingChart,
+  type SeatingPlan,
+  type SeatingTable,
+} from "../../src/lib/seating-api";
 import { type ChipLook, chipLook } from "../test-support/chip-look";
 import { redirectSpy } from "../test-support/mocks";
 
@@ -327,19 +332,43 @@ function fakeApi(opts: FakeOptions = {}) {
       chart.tables.push(table);
       return json(200, { table });
     }
+    const bulkMatch = /\/seating\/plans\/([^/]+)\/tables\/bulk$/.exec(url);
+    if (method === "POST" && bulkMatch) {
+      const chart = byPlan.get(bulkMatch[1]!)!;
+      const made = (body as { tables: Array<Partial<SeatingTable>> }).tables.map((b) => ({
+        id: `t_new_${++created}`,
+        name: b.name!,
+        capacity: b.capacity!,
+        sortOrder: chart.tables.length,
+        kind: b.kind ?? ("round" as const),
+        xCm: b.xCm ?? null,
+        yCm: b.yCm ?? null,
+        rotation: b.rotation ?? 0,
+        seatsA: null,
+      }));
+      chart.tables.push(...made);
+      return json(200, { tables: made });
+    }
+    const bulkDelete = /\/seating\/plans\/([^/]+)\/tables\?ids=([^&]+)&ifEmpty=1$/.exec(url);
+    if (method === "DELETE" && bulkDelete) {
+      const chart = byPlan.get(bulkDelete[1]!)!;
+      const ids = bulkDelete[2]!.split(",").map(decodeURIComponent);
+      chart.tables = chart.tables.filter((t) => !ids.includes(t.id));
+      return json(200, { removed: ids, kept: [] });
+    }
     const tablesMatch = /\/seating\/plans\/([^/]+)\/tables$/.exec(url);
     if (method === "POST" && tablesMatch) {
       const chart = byPlan.get(tablesMatch[1]!)!;
-      const b = body as { name: string; capacity: number };
+      const b = body as Partial<SeatingTable> & { name: string; capacity: number };
       const table = {
         id: `t_new_${++created}`,
         name: b.name,
         capacity: b.capacity,
         sortOrder: chart.tables.length,
-        kind: "round" as const,
-        xCm: null,
-        yCm: null,
-        rotation: 0,
+        kind: b.kind ?? ("round" as const),
+        xCm: b.xCm ?? null,
+        yCm: b.yCm ?? null,
+        rotation: b.rotation ?? 0,
         seatsA: null,
       };
       chart.tables.push(table);
@@ -368,6 +397,22 @@ function fakeApi(opts: FakeOptions = {}) {
       return json(200, { table, seats, unseated: unseat });
     }
     if (tableMatch && method === "DELETE") return json(200, { ok: true });
+    if (method === "PATCH" && /\/seating\/plans\/[^/]+\/layout$/.test(url)) {
+      return json(200, { ok: true });
+    }
+    if (method === "POST" && /\/seating\/plans\/[^/]+\/features$/.test(url)) {
+      return json(200, { feature: { id: `f_new_${++created}`, ...(body as object) } });
+    }
+    const featureMatch = /\/seating\/features\/([^/]+)$/.exec(url);
+    if (featureMatch && method === "PATCH") {
+      const chart = [...byPlan.values()].find((c) =>
+        c.features.some((f) => f.id === featureMatch[1]),
+      )!;
+      const feature = chart.features.find((f) => f.id === featureMatch[1])!;
+      Object.assign(feature, body as object);
+      return json(200, { feature });
+    }
+    if (featureMatch && method === "DELETE") return json(200, { ok: true });
     return json(404, { error: "not_found" });
   });
   return { calls, contentTypes, writes: () => calls.filter((c) => c.method !== "GET") };
@@ -853,13 +898,11 @@ describe("SeatingView — tables", () => {
   });
 
   it("deletes a table and returns its guests to the unseated list", async () => {
-    vi.stubGlobal(
-      "confirm",
-      vi.fn(() => true),
-    );
     const api = fakeApi();
     await renderView();
     fireEvent.click(screen.getByRole("button", { name: "Delete Table 1" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete Table 1?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(screen.queryByRole("region", { name: "Table 1" })).toBeNull());
     expect(within(pool()).getByText("Bo Alpha")).toBeTruthy();
     expect(api.writes()).toEqual([
@@ -868,13 +911,12 @@ describe("SeatingView — tables", () => {
   });
 
   it("keeps a table when the delete is not confirmed", async () => {
-    vi.stubGlobal(
-      "confirm",
-      vi.fn(() => false),
-    );
     const api = fakeApi();
     await renderView();
     fireEvent.click(screen.getByRole("button", { name: "Delete Table 1" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete Table 1?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(table("Table 1")).toBeTruthy();
     expect(api.writes()).toEqual([]);
   });
@@ -995,31 +1037,34 @@ describe("SeatingView — table controls", () => {
   });
 
   it("asks before a delete, naming how many guests it unseats, and keeps other tables' guests", async () => {
-    const confirm = vi.fn(() => true);
-    vi.stubGlobal("confirm", confirm);
     fakeApi();
     await renderView();
     await choose("Seat Ada Alpha", /^Table 2/);
     await screen.findByText("Ada Alpha seated at Table 2.");
+    const ask = async (name: string, words: string) => {
+      fireEvent.click(screen.getByRole("button", { name: `Delete ${name}` }));
+      const dialog = await screen.findByRole("dialog", { name: `Delete ${name}?` });
+      expect(dialog.textContent).toContain(words);
+      return dialog;
+    };
 
-    fireEvent.click(screen.getByRole("button", { name: "Delete Table 1" }));
-    expect(confirm).toHaveBeenLastCalledWith("Delete Table 1? Its 2 guests go back to Not seated.");
+    let dialog = await ask("Table 1", "Its 2 guests go back to Not seated.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     await screen.findByText("Table 1 deleted.");
     expect(hapticSpy).toHaveBeenLastCalledWith("commit");
     expect(within(table("Table 2")).getByText("Ada Alpha")).toBeTruthy();
     expect(within(pool()).getByText("Bo Alpha")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Delete Table 2" }));
-    expect(confirm).toHaveBeenLastCalledWith(
-      "Delete Table 2? Its 1 guest goes back to Not seated.",
-    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    dialog = await ask("Table 2", "Its 1 guest goes back to Not seated.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     await screen.findByText("Table 2 deleted.");
 
     fireEvent.input(screen.getByLabelText("Table name"), { target: { value: "Spare" } });
     fireEvent.click(screen.getByRole("button", { name: "Add table" }));
     await screen.findByRole("region", { name: "Spare" });
-    fireEvent.click(screen.getByRole("button", { name: "Delete Spare" }));
-    expect(confirm).toHaveBeenLastCalledWith("Delete Spare?");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await ask("Spare", "Nobody sits at it. Undo does not bring a table back.");
   });
 });
 
@@ -1407,16 +1452,55 @@ describe("SeatingView — refusals and failures are said", () => {
   });
 
   it("says a delete failed, and keeps the table", async () => {
-    vi.stubGlobal(
-      "confirm",
-      vi.fn(() => true),
-    );
     fakeApi({ refuse: { method: "DELETE", status: 500, error: "Internal error" } });
     await renderView();
     fireEvent.click(screen.getByRole("button", { name: "Delete Table 1" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete Table 1?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     await screen.findByText("Could not delete Table 1.");
     expect(within(table("Table 1")).getByText("Bo Alpha")).toBeTruthy();
     expect(hapticSpy).toHaveBeenLastCalledWith("reject");
+  });
+
+  it("deletes a table the page thinks empty only while it still is", async () => {
+    const api = fakeApi();
+    await renderView();
+    fireEvent.click(screen.getByRole("button", { name: "Delete Table 2" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete Table 2?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await screen.findByText("Table 2 deleted.");
+    expect(api.writes()).toEqual([
+      { method: "DELETE", url: `${API}/seating/tables/t2?ifEmpty=1`, body: undefined },
+    ]);
+  });
+
+  it("keeps a table someone sat at since the page read it, reads again and says so", async () => {
+    const api = fakeApi({ refuse: { method: "DELETE", status: 409, error: "table_not_empty" } });
+    await renderView();
+    const reads = () => api.calls.filter((c) => c.method === "GET" && c.url.includes("/events/"));
+    const before = reads().length;
+    fireEvent.click(screen.getByRole("button", { name: "Delete Table 2" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete Table 2?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await screen.findByText("Table 2 has guests now, so it stays.");
+    expect(reads().length).toBe(before + 1);
+    expect(table("Table 2")).toBeTruthy();
+  });
+
+  it("says the daily arranging limit when a delete or an add is refused for it", async () => {
+    fakeApi({ refuse: { method: "DELETE", status: 409, error: "layout_budget" } });
+    await renderView();
+    fireEvent.click(screen.getByRole("button", { name: "Delete Table 1" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete Table 1?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await screen.findByText(LAYOUT_BUDGET_WORDS);
+    expect(table("Table 1")).toBeTruthy();
+    cleanup();
+
+    fakeApi({ refuse: { method: "POST", status: 409, error: "layout_budget" } });
+    await renderView();
+    fireEvent.click(screen.getByRole("button", { name: "Add table" }));
+    await screen.findByText(LAYOUT_BUDGET_WORDS);
   });
 
   it("says a reorder failed and reloads the saved order", async () => {
@@ -2312,5 +2396,253 @@ describe("SeatingView — chairs", () => {
     fireEvent(document, new PointerEvent("pointerup", { pointerId: 1, clientX: 250, clientY: 50 }));
     await nextTask();
     expect(api.writes()).toEqual([]);
+  });
+});
+
+describe("SeatingView — arrange room", () => {
+  function frameWidth(width: number) {
+    class FixedWidthResizeObserver {
+      constructor(private readonly callback: ResizeObserverCallback) {}
+      observe() {
+        this.callback(
+          [{ contentRect: { width } } as unknown as ResizeObserverEntry],
+          this as unknown as ResizeObserver,
+        );
+      }
+      unobserve() {}
+      disconnect() {}
+    }
+    vi.stubGlobal("ResizeObserver", FixedWidthResizeObserver);
+  }
+
+  async function renderFloor(props: { canEdit?: boolean } = {}) {
+    render(() => (
+      <SeatingView
+        weddingId={W}
+        weddingSlug="ada-and-bo"
+        canEdit={props.canEdit ?? true}
+        canManage={false}
+        view="floor"
+      />
+    ));
+    return screen.findByRole("group", { name: /^Floor plan/ });
+  }
+
+  const arrange = async () => {
+    fireEvent.click(await screen.findByRole("radio", { name: "Arrange room" }));
+    return screen.findByRole("button", { name: "Undo" });
+  };
+
+  function device(fine: boolean, shortSide: number) {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(any-pointer: fine)" ? fine : false,
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+    vi.stubGlobal("screen", { width: shortSide, height: 844 });
+  }
+
+  it("offers Arrange room only to an editor on a device that can arrange, opening on Seat guests", async () => {
+    frameWidth(900);
+    fakeApi();
+    await renderFloor();
+    expect(
+      (await screen.findByRole("radio", { name: "Seat guests" })).getAttribute("aria-checked"),
+    ).toBe("true");
+    cleanup();
+
+    frameWidth(900);
+    fakeApi();
+    await renderFloor({ canEdit: false });
+    await nextTask();
+    expect(screen.queryByRole("radio", { name: "Arrange room" })).toBeNull();
+    cleanup();
+
+    device(false, 390);
+    frameWidth(390);
+    fakeApi();
+    await renderFloor();
+    await import("../../src/lib/seating-arrange-controller");
+    await nextTask();
+    expect(screen.queryByRole("radio", { name: "Arrange room" })).toBeNull();
+  });
+
+  it("keeps Arrange room on a desktop zoomed until its floor is narrower than a phone", async () => {
+    device(true, 320);
+    frameWidth(320);
+    fakeApi();
+    await renderFloor();
+    expect(await screen.findByRole("radio", { name: "Arrange room" })).toBeTruthy();
+  });
+
+  it("adds a table from the Add popover through the API, then undoes and redoes its move", async () => {
+    frameWidth(900);
+    const api = fakeApi();
+    await renderFloor();
+    const undo = await arrange();
+    expect((undo as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Redo" }) as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    const row = await screen.findByRole("button", { name: /Long table/ });
+    fireEvent.click(row);
+    await screen.findByRole("button", { name: /^Table 3, long/ });
+    const posts = api.writes().filter((c) => c.method === "POST");
+    expect(posts).toHaveLength(1);
+    expect(posts[0]!.url).toBe(`${API}/seating/plans/p_rec/tables`);
+    expect(posts[0]!.body).toMatchObject({ name: "Table 3", capacity: 10, kind: "long" });
+    await screen.findByText("Added Table 3. No spacing problems.");
+
+    const layouts = () =>
+      api.writes().filter((c) => c.url.endsWith("/plans/p_rec/layout")) as Array<{
+        body: { tables: Array<{ id: string; xCm: number; was: { xCm: number } }> };
+      }>;
+    const before = layouts().length;
+    const item = screen.getByRole("button", { name: /^Table 3, long/ });
+    fireEvent.keyDown(item, { key: "ArrowRight" });
+    fireEvent.click(undo);
+    await screen.findByText(/^Undone: Moved Table 3\./);
+    fireEvent.click(screen.getByRole("button", { name: "Redo" }));
+    await screen.findByText(/^Redone: Moved Table 3\./);
+    await waitFor(() => expect(layouts().length).toBe(before + 3));
+    const [nudged, undone, redone] = layouts()
+      .slice(before)
+      .map((c) => c.body.tables.find((t) => t.id === "t_new_1")!);
+    expect([nudged!.was.xCm, nudged!.xCm]).toEqual([650, 675]);
+    expect([undone!.was.xCm, undone!.xCm]).toEqual([675, 650]);
+    expect([redone!.was.xCm, redone!.xCm]).toEqual([650, 675]);
+  });
+
+  it("adds several round tables in one request and undoes them in one", async () => {
+    frameWidth(900);
+    const api = fakeApi();
+    await renderFloor();
+    await arrange();
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    fireEvent.input(await screen.findByLabelText("How many round tables"), {
+      target: { value: "2" },
+    });
+    fireEvent.input(screen.getByLabelText("Chairs at each"), { target: { value: "8" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add 2 rounds of 8" }));
+    await screen.findByText("Added 2 tables. No spacing problems.");
+    const bulk = api.writes().filter((c) => c.url.endsWith("/tables/bulk"));
+    expect(bulk).toHaveLength(1);
+    expect(bulk[0]!.body).toMatchObject({
+      tables: [
+        { name: "Table 3", capacity: 8, kind: "round" },
+        { name: "Table 4", capacity: 8, kind: "round" },
+      ],
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await screen.findByText(/^Undone: Added 2 tables\./);
+    expect(api.writes().filter((c) => c.method === "DELETE")).toEqual([
+      {
+        method: "DELETE",
+        url: `${API}/seating/plans/p_rec/tables?ids=t_new_1,t_new_2&ifEmpty=1`,
+        body: undefined,
+      },
+    ]);
+    expect(screen.queryByRole("button", { name: /^Table 3,/ })).toBeNull();
+  });
+
+  it("says a failed save, reads the floor again and forgets the undo", async () => {
+    frameWidth(900);
+    const api = fakeApi({
+      refuse: { method: "PATCH", status: 500, error: "Internal error", url: /\/layout$/ },
+    });
+    await renderFloor();
+    const undo = await arrange();
+    const gets = () => api.calls.filter((c) => c.method === "GET" && c.url.includes("/events/"));
+    const read = gets().length;
+    fireEvent.keyDown(screen.getByRole("button", { name: /^Table 2, round/ }), { key: "r" });
+    fireEvent.click(undo);
+    await screen.findByText("That change could not be saved; the floor is up to date again.");
+    await waitFor(() => expect(gets().length).toBe(read + 1));
+    expect((undo as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("takes back a change the daily arranging limit refused, and keeps the floor", async () => {
+    frameWidth(900);
+    const api = fakeApi({
+      refuse: { method: "PATCH", status: 409, error: "layout_budget", url: /\/layout$/ },
+    });
+    await renderFloor();
+    await arrange();
+    const gets = () => api.calls.filter((c) => c.method === "GET" && c.url.includes("/events/"));
+    const read = gets().length;
+    const inspector = screen.getByRole("region", { name: "Room settings" });
+    fireEvent.click(within(inspector).getByRole("radio", { name: "16:9" }));
+    await screen.findByText(LAYOUT_BUDGET_WORDS);
+    expect(screen.getByText(/3 : 2 room/)).toBeTruthy();
+    expect(gets().length).toBe(read);
+    expect((screen.getByRole("button", { name: "Undo" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("renames a room feature from its card", async () => {
+    frameWidth(900);
+    const api = fakeApi({
+      edit: (state) => {
+        state.e_rec!.features = [
+          {
+            id: "f_bar",
+            kind: "bar",
+            name: "Bar",
+            xCm: 1400,
+            yCm: 200,
+            rotation: 0,
+            widthCm: 350,
+            lengthCm: 100,
+          },
+        ];
+      },
+    });
+    await renderFloor();
+    await arrange();
+    fireEvent.click(screen.getByRole("button", { name: /^Bar, 3\.5 m by 1 m/ }));
+    const card = await screen.findByRole("region", { name: "Bar settings" });
+    const name = within(card).getByLabelText("Name");
+    fireEvent.change(name, { target: { value: "Cocktail bar" } });
+    await screen.findByText("Bar renamed Cocktail bar.");
+    expect(api.writes().filter((c) => c.url.endsWith("/seating/features/f_bar"))).toEqual([
+      { method: "PATCH", url: `${API}/seating/features/f_bar`, body: { name: "Cocktail bar" } },
+    ]);
+  });
+
+  it("changes the room's shape from the inspector as one undoable layout save", async () => {
+    frameWidth(900);
+    const api = fakeApi();
+    await renderFloor();
+    await arrange();
+    const inspector = screen.getByRole("region", { name: "Room settings" });
+    fireEvent.click(within(inspector).getByRole("radio", { name: "16:9" }));
+    await waitFor(() =>
+      expect(api.writes().filter((c) => c.url.endsWith("/plans/p_rec/layout"))).toHaveLength(1),
+    );
+    const save = api.writes().find((c) => c.url.endsWith("/plans/p_rec/layout"))!;
+    expect(save.method).toBe("PATCH");
+    expect(save.body).toMatchObject({ room: { ratio: "16:9", widthCm: null, lengthCm: null } });
+    await screen.findByText(/The room is 16:9, not to scale\./);
+    expect(screen.getByText(/16 : 9 room/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Undo" }) as HTMLButtonElement).disabled).toBe(
+      false,
+    );
+  });
+
+  it("asks in the dialog before Delete on a table removes it", async () => {
+    frameWidth(900);
+    const api = fakeApi();
+    await renderFloor();
+    await arrange();
+    const item = screen.getByRole("button", { name: /^Table 1, round/ });
+    fireEvent.keyDown(item, { key: "Delete" });
+    const dialog = await screen.findByRole("dialog", { name: "Delete Table 1?" });
+    expect(dialog.textContent).toContain("Undo does not bring a table back.");
+    expect(api.writes().filter((c) => c.method === "DELETE")).toEqual([]);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await screen.findByText("Table 1 deleted.");
+    expect(api.writes().filter((c) => c.method === "DELETE")).toEqual([
+      { method: "DELETE", url: `${API}/seating/tables/t1`, body: undefined },
+    ]);
   });
 });

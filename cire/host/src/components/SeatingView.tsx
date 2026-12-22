@@ -48,6 +48,7 @@ import { ensureEventsLoaded, type EventRow, eventsAccessor } from "../lib/events
 import { FIELD_BAR_CLASS } from "../lib/form-field";
 import { downloadLockedExport, SEATING_VENUE_FILE } from "../lib/locked-exports";
 import {
+  LAYOUT_BUDGET_WORDS,
   byChair,
   chairLabel,
   copyName,
@@ -59,7 +60,9 @@ import {
   RSVP_BADGE_TONE,
   rsvpBadge,
   type SeatingChart,
+  type SeatingFeature,
   type SeatingGuest,
+  type SeatingRoom,
   type PlanScope,
   type SeatingPlan,
   SeatingRequestError,
@@ -69,6 +72,7 @@ import {
   unseatedMessage,
   seatingApi,
 } from "../lib/seating-api";
+import type { ArrangeController } from "../lib/seating-arrange-controller";
 import { swapSeatingView } from "../lib/seating-swap";
 import { sameButOrder } from "../lib/sortable-rows";
 import { haptic } from "../lib/touch-feedback";
@@ -76,6 +80,8 @@ import { DownloadButton } from "./CsvExportButton";
 import { FilterSelect } from "./FilterField";
 import PanelLoading from "./PanelLoading";
 import ReorderControls from "./ReorderControls";
+import DeleteTableDialog from "./seating/DeleteTableDialog";
+import type { FloorArrange, FloorMode } from "./seating/FloorView";
 import { GUEST_NAME_CLASS, GUEST_ROW_CLASS } from "./seating/row-class";
 
 import "./seating/seating-swap.css";
@@ -87,6 +93,8 @@ type SeatingViewName = "list" | "floor";
 const PLACE_CLASS = `${cardClass({ padding: "sm" })} transition-ui-colors duration-(--dur-fast) ease-(--ease-out)`;
 
 const NOT_SEATED = "not-seated";
+
+const DEFAULT_ROOM: SeatingRoom = { ratio: "3:2", widthCm: null, lengthCm: null };
 
 const CLEAR_OF_STACK =
   "[&_:is(button,input,select,textarea,a,[tabindex])]:scroll-mt-[calc(var(--chrome-h)+var(--bar-h,0px)+0.5rem)]";
@@ -118,9 +126,12 @@ interface SeatingViewProps {
  * live region. Tables are re-ordered in "Arrange tables", a uniform list where
  * the sortable package's keyboard path applies as it does everywhere else.
  *
- * The floor view draws the same plan as a room, read-only, beside the same
- * "Not seated" column: the list's add-table form, "Arrange tables" and table
- * cards give way to it. Printing prints the list either way.
+ * The floor view draws the same plan as a room beside the same "Not seated"
+ * column: the list's add-table form, "Arrange tables" and table cards give way
+ * to it. An editor on a plan can switch it to Arrange room, where every layout
+ * change runs through one arrange controller, saved in order and undoable;
+ * it opens on Seat guests. A table is deleted from either view after one
+ * question in a dialog. Printing prints the list either way.
  *
  * State is the view's own: it is dropped with the view, so it holds a wedding's
  * guest names only while the chart is on screen.
@@ -162,6 +173,52 @@ export default function SeatingView(props: SeatingViewProps) {
     },
   );
 
+  const [arrangeController, setArrangeController] = createSignal<ArrangeController | null>(null);
+  const startArranging = async () => {
+    const { createArrangeController } = await import("../lib/seating-arrange-controller");
+    const controller = createArrangeController({
+      api: {
+        saveLayout: async (planId, change) => {
+          await seatingApi.saveLayout(authFetch, props.weddingId, planId, change);
+        },
+        createTable: async (planId, spec) => {
+          const id = eventId() ?? "";
+          const { table } = await seatingApi.createTable(
+            authFetch,
+            props.weddingId,
+            { eventId: id, planId },
+            spec,
+          );
+          return table;
+        },
+        createTables: (planId, specs) =>
+          seatingApi.createTables(authFetch, props.weddingId, planId, specs),
+        deleteTable: async (tableId, options) => {
+          await seatingApi.deleteTable(authFetch, props.weddingId, tableId, options);
+        },
+        deleteTables: (planId, ids) =>
+          seatingApi.deleteTables(authFetch, props.weddingId, planId, ids),
+        createFeature: async (planId, spec) =>
+          (await seatingApi.createFeature(authFetch, props.weddingId, planId, spec)).feature,
+        deleteFeature: async (featureId) => {
+          await seatingApi.deleteFeature(authFetch, props.weddingId, featureId);
+        },
+      },
+      chart,
+      setChart: (next) => {
+        setChart((now) => (now ? next(now) : now));
+        flush();
+      },
+      say: (text) => say(text),
+      reload: async () => {
+        const id = eventId();
+        if (id) await load(id, chart()?.planId ?? null);
+      },
+    });
+    setArrangeController(() => controller);
+  };
+  const [floorMode, setFloorMode] = createSignal<FloorMode>("seat");
+
   let loadGeneration = 0;
   const load = async (id: string, planId: string | null = null) => {
     if (eventId() !== id) return false;
@@ -169,7 +226,10 @@ export default function SeatingView(props: SeatingViewProps) {
     setLoadFailed(false);
     try {
       const next = await seatingApi.chart(authFetch, props.weddingId, id, planId);
-      if (generation === loadGeneration) setChart(next);
+      if (generation === loadGeneration) {
+        arrangeController()?.reset();
+        setChart(next);
+      }
       return true;
     } catch {
       if (generation === loadGeneration) setLoadFailed(true);
@@ -177,6 +237,7 @@ export default function SeatingView(props: SeatingViewProps) {
     }
   };
   createEffect(eventId, (id) => {
+    untrack(arrangeController)?.reset();
     setChart(null);
     if (id) void load(id);
   });
@@ -211,6 +272,15 @@ export default function SeatingView(props: SeatingViewProps) {
   const asked = (): SeatingViewName => props.view ?? "list";
   const [shown, setShown] = createSignal<SeatingViewName>(untrack(asked));
   const floor = () => shown() === "floor";
+  let arrangeAsked = false;
+  createEffect(
+    () => props.canEdit && floor(),
+    (wanted) => {
+      if (!wanted || arrangeAsked) return;
+      arrangeAsked = true;
+      void startArranging();
+    },
+  );
   async function showView(next: SeatingViewName) {
     await (next === "floor" ? FloorView.preload().catch(() => undefined) : undefined);
     if (asked() !== next || shown() === next) return;
@@ -321,7 +391,9 @@ export default function SeatingView(props: SeatingViewProps) {
       say(
         err instanceof SeatingRequestError && err.code === "table_limit"
           ? "This plan already has as many tables as it can hold."
-          : "Could not add that table.",
+          : err instanceof SeatingRequestError && err.code === "layout_budget"
+            ? LAYOUT_BUDGET_WORDS
+            : "Could not add that table.",
       );
     }
   }
@@ -375,6 +447,7 @@ export default function SeatingView(props: SeatingViewProps) {
       });
       if (eventId() !== id) return;
       ++loadGeneration;
+      arrangeController()?.reset();
       setChart({
         ...now,
         plans: [...now.plans, plan],
@@ -560,16 +633,12 @@ export default function SeatingView(props: SeatingViewProps) {
     }
   }
 
+  const [deleting, setDeleting] = createSignal<SeatingTable | null>(null);
+
   async function deleteTable(table: SeatingTable) {
-    const seated = seatedCount(table.id);
-    const ok = window.confirm(
-      seated > 0
-        ? `Delete ${table.name}? Its ${seated} ${seated === 1 ? "guest goes" : "guests go"} back to Not seated.`
-        : `Delete ${table.name}?`,
-    );
-    if (!ok) return;
+    const empty = seatedCount(table.id) === 0;
     try {
-      await seatingApi.deleteTable(authFetch, props.weddingId, table.id);
+      await seatingApi.deleteTable(authFetch, props.weddingId, table.id, { ifEmpty: empty });
       setChart((now) =>
         now
           ? {
@@ -581,15 +650,64 @@ export default function SeatingView(props: SeatingViewProps) {
             }
           : now,
       );
+      arrangeController()?.tableDeleted(table.id);
       haptic("commit");
       say(`${table.name} deleted.`);
-    } catch {
+    } catch (err) {
       haptic("reject");
-      say(`Could not delete ${table.name}.`);
+      const code = err instanceof SeatingRequestError ? err.code : null;
+      if (code === "table_not_empty") {
+        const id = eventId();
+        if (id) await load(id, chart()?.planId ?? null);
+        say(`${table.name} has guests now, so it stays.`);
+        return;
+      }
+      say(code === "layout_budget" ? LAYOUT_BUDGET_WORDS : `Could not delete ${table.name}.`);
     }
   }
 
-  const arrange = createSortableList({
+  async function renameFeature(feature: SeatingFeature, name: string) {
+    try {
+      const { feature: saved } = await seatingApi.renameFeature(
+        authFetch,
+        props.weddingId,
+        feature.id,
+        name,
+      );
+      setChart((now) =>
+        now ? { ...now, features: now.features.map((f) => (f.id === saved.id ? saved : f)) } : now,
+      );
+      haptic("commit");
+      say(`${feature.name} renamed ${saved.name}.`);
+    } catch {
+      haptic("reject");
+      say(`Could not rename ${feature.name}.`);
+    }
+  }
+
+  const floorArrange = createMemo((): FloorArrange | undefined => {
+    const controller = arrangeController();
+    return props.canEdit && chart()?.planId && controller
+      ? {
+          mode: floorMode(),
+          setMode: setFloorMode,
+          controller,
+          deleteTable: (table) => setDeleting(table),
+          saveTable,
+          renameFeature: (feature, name) => void renameFeature(feature, name),
+          say,
+        }
+      : undefined;
+  });
+
+  const shownRoom = (): SeatingRoom => shownPlan()?.room ?? DEFAULT_ROOM;
+  const tablesShown = () => tables().length > 0 || (floor() && floorArrange() !== undefined);
+  const deletingSeated = () => {
+    const table = deleting();
+    return table ? seatedCount(table.id) : 0;
+  };
+
+  const reorder = createSortableList({
     ids: () => tables().map((t) => t.id),
     labelFor: (id) => untrack(() => tableById().get(String(id))?.name) ?? "table",
     noun: "table",
@@ -614,7 +732,7 @@ export default function SeatingView(props: SeatingViewProps) {
           : now,
       );
       seatingApi.reorderTables(authFetch, props.weddingId, where, order).catch(() => {
-        arrange.clearAnnouncement();
+        reorder.clearAnnouncement();
         haptic("reject");
         say("Could not save the order of the tables.");
         void load(id, where.planId);
@@ -923,9 +1041,9 @@ export default function SeatingView(props: SeatingViewProps) {
 
                 <Show when={tables().length > 1}>
                   <Disclosure summary="Arrange tables">
-                    <DragDropProvider {...arrange.dragHandlers} collisionDetector={closestCenter}>
+                    <DragDropProvider {...reorder.dragHandlers} collisionDetector={closestCenter}>
                       <DragDropSensors />
-                      <p {...arrange.hintProps()}>{arrange.hintText}</p>
+                      <p {...reorder.hintProps()}>{reorder.hintText}</p>
                       <ol class="flex flex-col gap-1">
                         <SortableProvider ids={tableIds()}>
                           <For each={tableIds()}>
@@ -934,7 +1052,7 @@ export default function SeatingView(props: SeatingViewProps) {
                                 {(table) => (
                                   <ArrangeRow
                                     table={table}
-                                    item={arrange.item(table.id, index, () => tableIds().length)}
+                                    item={reorder.item(table.id, index, () => tableIds().length)}
                                   />
                                 )}
                               </Show>
@@ -942,7 +1060,7 @@ export default function SeatingView(props: SeatingViewProps) {
                           </For>
                         </SortableProvider>
                       </ol>
-                      <p {...arrange.liveRegionProps()}>{arrange.announcement()}</p>
+                      <p {...reorder.liveRegionProps()}>{reorder.announcement()}</p>
                     </DragDropProvider>
                   </Disclosure>
                 </Show>
@@ -972,7 +1090,7 @@ export default function SeatingView(props: SeatingViewProps) {
                   />
                   <div data-seating-part="main" class="flex min-w-0 flex-col gap-4">
                     <Show
-                      when={tables().length > 0}
+                      when={tablesShown()}
                       fallback={
                         <EmptyState
                           title="No tables yet"
@@ -991,12 +1109,11 @@ export default function SeatingView(props: SeatingViewProps) {
                           <FloorView
                             planKey={`${current().event.id}:${current().planId ?? ""}`}
                             planName={shownPlan()?.name ?? current().event.name}
-                            room={
-                              shownPlan()?.room ?? { ratio: "3:2", widthCm: null, lengthCm: null }
-                            }
+                            room={shownRoom()}
                             tables={tables()}
                             guestsAt={guestsAt()}
                             features={current().features}
+                            arrange={floorArrange()}
                           />
                         </Loading>
                       </Show>
@@ -1015,7 +1132,7 @@ export default function SeatingView(props: SeatingViewProps) {
                                   canEdit={props.canEdit}
                                   onSeat={seat}
                                   onSave={(patch) => saveTable(table, patch)}
-                                  onDelete={() => void deleteTable(table)}
+                                  onDelete={() => setDeleting(table)}
                                 />
                               )}
                             </Show>
@@ -1026,6 +1143,13 @@ export default function SeatingView(props: SeatingViewProps) {
                   </div>
                 </div>
               </DragDropProvider>
+
+              <DeleteTableDialog
+                table={deleting()}
+                seated={deletingSeated()}
+                onDelete={deleteTable}
+                onClose={() => setDeleting(null)}
+              />
 
               <Show when={printing()}>
                 <Portal>

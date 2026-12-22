@@ -133,7 +133,15 @@
      hairline 1.25:1, both short of 3:1, and the chosen word's medium weight
      carries the choice (DESIGN.md §7, SegmentedTabs). */
   --glass-ring: 0 0 0 0.5px var(--border);
-  --elev-2: var(--inner-lip), 0 12px 32px -8px oklch(0% 0 0 / 0.55);
+  /* `--lift-ink` is `--elev-2`'s shadow colour, its one home: the seating
+     floor's drag lift reads it alone, for an SVG drop shadow, which takes one
+     colour and no inset. */
+  --lift-ink: oklch(0% 0 0 / 0.55);
+  --elev-2: var(--inner-lip), 0 12px 32px -8px var(--lift-ink);
+  /* The seating floor's spacing outlines in Arrange room: `--warn-mark` here,
+     `--warn` on the light ramp, where `--warn-mark` reads 2.34:1 on the
+     floor (the owner's choice, DESIGN.md §The floor plan). */
+  --floor-flag: var(--warn-mark);
 }
 
 @media (prefers-color-scheme: light) {
@@ -187,7 +195,9 @@
     --elev-1: 0 1px 2px oklch(30% 0.02 340 / 0.12);
     --glass-edge: oklch(100% 0 0 / 0.7);
     --glass-ring: 0 0 0 1px color-mix(in srgb, var(--gold-ink) 80%, transparent);
-    --elev-2: var(--inner-lip), 0 12px 32px -8px oklch(30% 0.02 340 / 0.22);
+    --lift-ink: oklch(30% 0.02 340 / 0.22);
+    --elev-2: var(--inner-lip), 0 12px 32px -8px var(--lift-ink);
+    --floor-flag: var(--warn);
   }
 }
 
@@ -238,7 +248,9 @@
   --elev-1: 0 1px 2px oklch(30% 0.02 340 / 0.12);
   --glass-edge: oklch(100% 0 0 / 0.7);
   --glass-ring: 0 0 0 1px color-mix(in srgb, var(--gold-ink) 80%, transparent);
-  --elev-2: var(--inner-lip), 0 12px 32px -8px oklch(30% 0.02 340 / 0.22);
+  --lift-ink: oklch(30% 0.02 340 / 0.22);
+  --elev-2: var(--inner-lip), 0 12px 32px -8px var(--lift-ink);
+  --floor-flag: var(--warn);
 }
 
 /* ── Motion ─────────────────────────────────────────────────────────────────

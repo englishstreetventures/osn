@@ -9,7 +9,7 @@ related:
   - "[[review-findings]]"
   - "[[free-tier-limits]]"
   - "[[dev-environment]]"
-last-reviewed: 2026-12-18
+last-reviewed: 2026-12-21
 ---
 
 # Guards with a threshold
@@ -237,7 +237,7 @@ the guard's warning regardless of how large or small the app's own baseline is:
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
 | cire/invites | worker | 245214 B | 245300 B *(raised for Solid 2, then for guest email, the shared dialogs, the RSVP form's questions and the link-preview tags — see below)* |
-| cire/host | static | 581349 B | 581349 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK and with Kobalte gone, then 73 B for `@shared/temporal/now`, then raised for chairs on the seating chart — see below)* |
+| cire/host | static | 613910 B | 613910 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK and with Kobalte gone, then 73 B for `@shared/temporal/now`, then raised for chairs on the seating chart, the handle field's "@", the seating floor view, arranging the room and its review round — see below)* |
 | cire/vendor | static | 191295 B | 191295 B *(raised for Solid 2, then two shared fixes, then for the menus on UI SDK, then lowered with Kobalte gone — see below)* |
 | cire/landing | static | 71719 B | 71719 B *(raised for Solid 2 — see below)* |
 | musubi/landing | static | 35325 B | 35325 B *(raised for Solid 2 — see below)* |
@@ -1115,6 +1115,22 @@ that total.
 cire/host build`, then `scripts/guard-bundle-size.sh cire/host`, at `a7bf19ac6`
 in a separate worktree after `bun install --frozen-lockfile`, and on
 `feat/cire-seating-floor-view` with that commit merged in.*
+
+### `cire/host` raised for the seating floor's review round
+
+The review round on arranging the seating room (englishstreetventures/osn#2906)
+adds bulk table add and undo, the daily arranging limit's words, a gate on the
+device rather than the floor's width, `@shared/ui`'s menu rows and `Fieldset`s
+in the Arrange bar and inspector, and a hatch per flagged item. The Arrange
+controller leaves the List chunk for a lazy chunk of its own (12175 B raw), so
+`SeatingView`'s chunk shrinks from 41317 B to 33683 B raw. The total grows by
+2444 B, from 611466 B to 613910 B across 119 files, and the threshold is that
+total.
+
+*Measured 2026-12-21 — `CLAUDECODE= bun run --cwd cire/host build`, then
+`scripts/guard-bundle-size.sh cire/host`, on `feat/cire-seating-floor-view-3`
+at `b8f5eacb0`; the chunk sizes from `ls -la cire/host/dist/_astro` before and
+after.*
 
 ### `cire/invites` re-baselined after the zod override
 

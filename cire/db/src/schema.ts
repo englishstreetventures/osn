@@ -1535,6 +1535,29 @@ export const seatingCopyBudget = sqliteTable(
 );
 
 /**
+ * The D1 rows one wedding's room arranging — layout saves, room features,
+ * table creates and deletes — has spent on one UTC day, against the API's
+ * daily ceiling. `write_token` is the last request's random token, with a
+ * reason suffix when that request was refused: a request's writes run only
+ * where its own token landed.
+ */
+export const seatingLayoutBudget = sqliteTable(
+  "seating_layout_budget",
+  {
+    weddingId: text("wedding_id")
+      .notNull()
+      .references(() => weddings.id, { onDelete: "cascade" }),
+    day: text("day").notNull(),
+    spent: integer("spent").notNull().default(0),
+    writeToken: text("write_token"),
+  },
+  (t) => [
+    primaryKey({ columns: [t.day, t.weddingId] }),
+    index("seating_layout_budget_wedding_idx").on(t.weddingId),
+  ],
+);
+
+/**
  * What an RSVP question asks for. `text` — a short free answer; `single_choice`
  * — one of the question's options; `yes_no` — a yes or a no; `meal` — one of
  * the question's options, read as the guest's meal by the catering exports. An
