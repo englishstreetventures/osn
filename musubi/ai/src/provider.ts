@@ -49,23 +49,42 @@ const Message = Schema.Struct({
 
 type Message = typeof Message.Type;
 
+const isWord = Schema.is(Schema.String.check(Schema.isPattern(/^[a-z_]{1,64}$/)));
+
+// WARNING: log a provider's word only through this; the SDK does not check it, so it may hold any text.
+const wordOf = (sent: string | null): string => (isWord(sent) ? sent : "unknown");
+
 // WARNING: carry the status and type alone; an Anthropic error's message can quote the prompt.
 class ProviderFailed extends Data.TaggedError("ProviderFailed")<{
   readonly status: number | null;
   readonly type: string;
+  readonly billed: "nothing" | "unknown";
 }> {}
 
-const failureOf = (error: unknown): ProviderFailed => {
-  if (error instanceof APIConnectionTimeoutError) {
-    return new ProviderFailed({ status: null, type: "timeout" });
-  }
+const lost = (type: string): ProviderFailed =>
+  new ProviderFailed({ status: null, type, billed: "unknown" });
+
+const NOT_SENT = new ProviderFailed({ status: null, type: "not_sent", billed: "nothing" });
+
+const UNREADABLE = lost("unreadable");
+
+const failureOf = (error: unknown, otherwise: ProviderFailed): ProviderFailed => {
+  if (error instanceof APIConnectionTimeoutError) return lost("timeout");
+  if (error instanceof APIConnectionError) return lost("connection_lost");
   if (error instanceof APIError && error.status !== undefined) {
-    return new ProviderFailed({ status: error.status, type: error.type ?? "unknown" });
+    return new ProviderFailed({
+      status: error.status,
+      type: wordOf(error.type),
+      billed: "nothing",
+    });
   }
-  return new ProviderFailed({
-    status: null,
-    type: error instanceof APIConnectionError ? "connection_lost" : "unreadable",
-  });
+  return otherwise;
+};
+
+const schemaOf = (feature: AnyFeature) => {
+  const { schema, definitions } = Schema.toJsonSchemaDocument(feature.output);
+  const named = Object.keys(definitions).length > 0;
+  return transformJSONSchema(named ? { ...schema, $defs: definitions } : schema);
 };
 
 /** The request that asks the model for `feature`'s output from `input`. It names nobody. */
@@ -78,7 +97,7 @@ export const requestOf = (feature: AnyFeature, input: unknown): ProviderRequest 
     effort: feature.effort,
     format: {
       type: "json_schema",
-      schema: transformJSONSchema(Schema.toJsonSchemaDocument(feature.output).schema),
+      schema: schemaOf(feature),
     },
   },
 });
@@ -101,14 +120,22 @@ const clientOf = (apiKey: string): Anthropic =>
 
 const send = (apiKey: string, request: ProviderRequest): Effect.Effect<Message, ProviderFailed> =>
   Effect.tryPromise({
-    try: async () => clientOf(apiKey).messages.create(request),
-    catch: failureOf,
+    try: async () => {
+      const answer = clientOf(apiKey).messages.create(request);
+      await answer.asResponse();
+      return { answer };
+    },
+    catch: (error) => failureOf(error, NOT_SENT),
   }).pipe(
+    Effect.flatMap(({ answer }) =>
+      Effect.tryPromise({
+        try: async () => answer,
+        catch: (error) => failureOf(error, UNREADABLE),
+      }),
+    ),
     Effect.flatMap((sent) => {
       const message = Schema.decodeUnknownOption(Message)(sent);
-      return Option.isSome(message)
-        ? Effect.succeed(message.value)
-        : Effect.fail(new ProviderFailed({ status: null, type: "unreadable" }));
+      return Option.isSome(message) ? Effect.succeed(message.value) : Effect.fail(UNREADABLE);
     }),
   );
 
@@ -118,10 +145,17 @@ const declined = ({ content, stop_details }: Message, usage: Usage): ProviderAns
   return { outcome: "declined", billed: unbilled ? "nothing" : usage };
 };
 
-const outputOf = (feature: AnyFeature, { content }: Message): Option.Option<unknown> =>
-  Schema.decodeUnknownOption(Schema.fromJsonString(feature.output))(
-    content.map(({ type, text }) => (type === "text" ? text : "")).join(""),
-  );
+const outputOf = (
+  feature: AnyFeature,
+  { stop_reason, content }: Message,
+): Effect.Effect<Option.Option<unknown>> =>
+  Effect.sync(() =>
+    stop_reason === "end_turn"
+      ? Schema.decodeUnknownOption(Schema.fromJsonString(feature.output))(
+          content.map(({ type, text }) => (type === "text" ? text : "")).join(""),
+        )
+      : Option.none(),
+  ).pipe(Effect.catchDefect(() => Effect.succeed(Option.none())));
 
 const read = (feature: AnyFeature, message: Message): Effect.Effect<ProviderAnswer> => {
   const usage: Usage = {
@@ -129,14 +163,18 @@ const read = (feature: AnyFeature, message: Message): Effect.Effect<ProviderAnsw
     outputTokens: message.usage.output_tokens,
   };
   if (message.stop_reason === "refusal") return Effect.succeed(declined(message, usage));
-  const output =
-    message.stop_reason === "end_turn" ? outputOf(feature, message) : Option.none<unknown>();
-  if (Option.isSome(output)) {
-    return Effect.succeed({ outcome: "ok", output: output.value, billed: usage });
-  }
-  return Effect.logError("musubi_ai: the provider's answer cannot be used").pipe(
-    Effect.annotateLogs({ feature: feature.name, stopReason: message.stop_reason }),
-    Effect.as({ outcome: "unavailable", billed: usage } as const),
+  return outputOf(feature, message).pipe(
+    Effect.flatMap((output): Effect.Effect<ProviderAnswer> =>
+      Option.isSome(output)
+        ? Effect.succeed({ outcome: "ok", output: output.value, billed: usage })
+        : Effect.logError("musubi_ai: the provider's answer cannot be used").pipe(
+            Effect.annotateLogs({
+              feature: feature.name,
+              stopReason: wordOf(message.stop_reason),
+            }),
+            Effect.as({ outcome: "unavailable", billed: usage }),
+          ),
+    ),
   );
 };
 
@@ -152,13 +190,16 @@ export const ask = (
 ): Effect.Effect<ProviderAnswer> =>
   send(apiKey, request).pipe(
     Effect.flatMap((message) => read(feature, message)),
-    Effect.catchTag("ProviderFailed", ({ status, type }) =>
+    Effect.catchTag("ProviderFailed", ({ status, type, billed }) =>
       Effect.logError("musubi_ai: the provider failed").pipe(
         Effect.annotateLogs({ feature: feature.name, status, type }),
-        Effect.as({
-          outcome: "unavailable",
-          billed: status === null ? "unknown" : "nothing",
-        } as const),
+        Effect.as({ outcome: "unavailable", billed } as const),
+      ),
+    ),
+    Effect.catchDefect(() =>
+      Effect.logError("musubi_ai: asking the provider failed unexpectedly").pipe(
+        Effect.annotateLogs({ feature: feature.name }),
+        Effect.as({ outcome: "unavailable", billed: "unknown" } as const),
       ),
     ),
     Effect.tap(({ outcome }) => Effect.annotateCurrentSpan({ outcome })),
