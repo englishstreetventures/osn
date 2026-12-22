@@ -336,7 +336,11 @@ radio is the browser's own box at its 2px corner, §Checkboxes and radios.)
   bands and rows, whose coming-up wash is a table highlight;
 - a menu row's or a nav row's highlight — the command palette, every portal
   menu's rows (the shared menu's accent look, `@shared/ui` `menu-classes.ts`,
-  through `rounded-ui-menu-row`, which cire leaves to `sm`),
+  through `rounded-ui-menu-row`, which cire leaves to `sm`), the co-host
+  suggestion list's rows (the palette's 10% gold wash, fading only under the
+  pointer, with the menus' 2px inset ring in the focus colour while the arrow
+  keys move it, since focus stays in the handle field; its panel and label are
+  the accent menu's, `menuPanelClass` and `menuLabelClass`),
   the holders list, the module rail's rows, its sliding pill and its collapse
   toggle, the top bar's wordmark wash (`Wordmark`, whose box pulls 4px left
   and none right, so its focus ring clears the divider beside it by 4px), a
@@ -446,14 +450,14 @@ heights, chosen by what the field does (the owner's choice):
   editor's household name and cells, the registry's inline editor, the
   budget's payment fields and price per head, the colour's hex value, a
   co-host's role and run-sheet scope selects, a vendor's status select and the
-  registry picture's shop link. `UsernameInput` hands its `size` to its box,
-  which holds the "@" and the input, so a co-host's handle field takes a form
-  field's height, corner, edge and focus ring. The "@" sits inside the box,
-  right against the handle, in the placeholder's ink while the field is empty
-  and the text's once it holds a character, a colour fade on `--dur-fast` with
-  `--ease-out`; under reduced motion it turns at once. The date picker's
-  read-only box and the invite link's are a `readOnly` `Input` at `form`, in
-  full ink; the date picker's trigger takes
+  registry picture's shop link. `@shared/ui`'s `ProfileHandleInput` hands its
+  `size` to its box, which holds the "@" and the input, so a co-host's handle
+  field takes a form field's height, corner, edge and focus ring. The "@" sits
+  inside the box, right against the handle, in the placeholder's ink while the
+  field is empty and the text's once it holds a character, a colour fade on
+  `--dur-fast` with `--ease-out`; under reduced motion it turns at once. The
+  date picker's read-only box and the invite link's are a `readOnly` `Input`
+  at `form`, in full ink; the date picker's trigger takes
   `controlClass("form", …)` and `CONTROL_HEIGHT.form`, so its edge, fill and
   focus are a form field's, and so is the colour picker's. The colour
   picker's trigger also draws the house outline (2px, 2px off) under forced

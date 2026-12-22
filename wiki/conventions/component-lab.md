@@ -111,7 +111,7 @@ And in `tools/lab/src/stories/cire-ui/`:
 | `cire/ui/SignInPanel` | `sign-in-panel.story.tsx` | The sign-in page's body in its card on both ramps, with a stub sign-in that never leaves the page: `Idle`, `Connecting` (press it to see "Connecting to musubi…" hold), `Declined`, `Failed`, `Unavailable` and `UnknownMarker` |
 | `cire/ui/Skeleton` | `skeleton.story.tsx` | `Card`, `Row`, `Field` and `Pill`, each in cire's dark and light mapping with the apps' `--motion-scale` and `--ease-in-out` on the panel, captioned with the painted corner and fill; `InPlace`, the RSVP page's view bar (divider, then the pill), its filter row and its rows, and a grid of cards; `Playground` (`standsFor`, a height from a fixed list of `h-*` classes, the pulse at 1× or 4× slower) |
 | `cire/ui/SkeletonOutline` | `skeleton-outline.story.tsx` | Each beside the same markup loaded, in cire's dark and light mapping with the apps' motion tokens: `Bars` (a legend line, a sentence that wraps), `TableInPlace` (a framed table's rows: blocks for a pill and a status disc, a sortable head drawn as words and a glyph), `PhoneInPlace` (a stacked row with a switch's track as one block); `Playground` (theme, width, the pulse at 1× or 4× slower, loaded or loading) |
-| `cire/ui/UsernameInput` | `username-input.story.tsx` | One story per state at the add-host form's `form` size, in cire's light and dark mapping: `Empty` (the "alice" placeholder beside the muted "@"; type to see the "@" take the text's ink), `Filled` ("@flora212" in one ink), `Invalid` (the danger edge on the box) and `Disabled` (the box at half strength) |
+| `cire/ui/Handle field` | `handle-field.story.tsx` | The add-host field, `@shared/ui`'s `ProfileHandleInput` in cire's light and dark mapping, one story per state at the `form` size: `Empty` (the "alice" placeholder beside the muted "@"; type to see the "@" take the text's ink), `Filled` ("@flora212" in one ink), `Invalid` (the danger edge on the box) and `Disabled` (the box at half strength) |
 | `cire/ui/Wordmark` | `wordmark.story.tsx` | `AtRest` in a mock top bar, captioned with the star's painted ink and the corner; `States`, live: point at it for the wash and Tab to it for the ring, captioned with the ring's gap to the divider; `Placeholder`, the boot bar's still copy laid over the real mark in red, captioned with both left edges |
 
 `shared/toast` and `shared/sortable` are benches rather than catalogues: they
@@ -157,7 +157,9 @@ Every new or changed component in `@osn/auth-ui` or `@cire/ui` gets stories
 under `tools/lab/src/stories/osn-auth-ui/` or `tools/lab/src/stories/cire-ui/`:
 one per state. They live in the lab, not beside the component, for two reasons.
 Their fixtures stay out of app source, and cire's mutation run, which mutates
-every file under a cire package's `src/`, never sees them.
+every file under a cire package's `src/`, never sees them. `stories/cire-ui/`
+also holds a `@shared/ui` component a cire surface draws, in cire's mapping:
+`handle-field.story.tsx` is the add-host field's `ProfileHandleInput`.
 
 - **Packages.** `tools/lab` depends on the workspace packages its stories
   import: `@shared/ui`, `@cire/ui`, `@osn/auth-ui`, `@osn/client`,

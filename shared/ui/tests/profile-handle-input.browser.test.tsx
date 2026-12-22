@@ -1,7 +1,7 @@
 import { render, screen } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
 import { describe, expect, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import type { ControlFill, ControlSize } from "../src/ui/control";
 import { Input } from "../src/ui/input";
@@ -320,7 +320,7 @@ describe("the box", () => {
   });
 
   it.each(FILLS)(
-    "with the claim face on %s, gives the box a plain Input's edge, fill and sides, and the input its tracking and typing hints",
+    "with the claim face on %s, gives the box a plain Input's edge, fill, sides and type size, and the input its tracking and typing hints",
     (fill) => {
       render(() => (
         <>
@@ -337,8 +337,9 @@ describe("the box", () => {
         b.borderTopColor,
         b.backgroundColor,
         b.paddingLeft,
+        b.fontSize,
         getComputedStyle(input).letterSpacing,
-      ]).toEqual([p.borderTopColor, p.backgroundColor, p.paddingLeft, p.letterSpacing]);
+      ]).toEqual([p.borderTopColor, p.backgroundColor, p.paddingLeft, p.fontSize, p.letterSpacing]);
       expect([input.spellcheck, input.getAttribute("autocorrect"), input.autocapitalize]).toEqual([
         plain.spellcheck,
         plain.getAttribute("autocorrect"),
@@ -346,6 +347,36 @@ describe("the box", () => {
       ]);
     },
   );
+
+  it("at fill ink, takes a plain ink Input's edge, well and type floor below 640px, unlike a ground box", async () => {
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    await page.viewport(390, 844);
+    try {
+      render(() => (
+        <>
+          <Handle fill="ink" aria-label="Handle" />
+          <Input fill="ink" aria-label="Plain" />
+          <Handle aria-label="Ground" />
+        </>
+      ));
+      settle();
+      const read = (el: Element) => {
+        const style = getComputedStyle(el);
+        return [style.borderTopColor, style.backgroundColor, style.fontSize];
+      };
+      const plain = screen.getByRole("textbox", { name: "Plain" });
+      expect(read(parts().box)).toEqual(read(plain));
+      const ground = read(parts("Ground").box);
+      expect(read(parts().box).map((value, i) => value === ground[i])).toEqual([
+        false,
+        false,
+        false,
+      ]);
+    } finally {
+      await page.viewport(width, height);
+    }
+  });
 
   it("sets the claim face's sides on the box and its capitals on the input", () => {
     render(() => <Handle face="claim" aria-label="Handle" />);
@@ -372,12 +403,17 @@ describe("a press on the box", () => {
     expect([input.selectionStart, input.selectionEnd]).toEqual([5, 5]);
   });
 
-  it("a real click on the @ fires the caller's onFocus once", async () => {
+  it("from blurred, fires the caller's onFocus once for a press on the @ and once for one on the far side", async () => {
     let focused = 0;
     render(() => <Handle initial="alice" onFocus={() => focused++} aria-label="Handle" />);
-    const { at, input } = parts();
+    const { at, box, input } = parts();
     await userEvent.click(at);
     expect([document.activeElement === input, focused]).toEqual([true, 1]);
+
+    input.blur();
+    const r = box.getBoundingClientRect();
+    await userEvent.click(box, { position: { x: r.width - 3, y: r.height / 2 } });
+    expect([document.activeElement === input, focused]).toEqual([true, 2]);
   });
 
   it("on the @ of a field whose type has no caret, such as email, focuses the input and throws nothing", async () => {
