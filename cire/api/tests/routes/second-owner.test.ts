@@ -192,6 +192,13 @@ const OWNER_ROUTES: readonly OwnerRoute[] = [
     ok: 200,
   },
   {
+    name: "save how far setup has got",
+    method: "PUT",
+    path: () => "/onboarding",
+    body: { step: "month" },
+    ok: 200,
+  },
+  {
     name: "start an upgrade checkout",
     method: "POST",
     path: () => "/upgrade/session",
