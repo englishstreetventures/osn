@@ -578,6 +578,10 @@ describe("redact", () => {
       "customer_tax_ids",
       "address",
       "tax_ids",
+      "sharedevents",
+      "shared_events",
+      "sharedarea",
+      "shared_area",
     ].toSorted();
     expect([...REDACT_KEYS].toSorted()).toEqual(expected);
   });
