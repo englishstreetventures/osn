@@ -19,10 +19,10 @@ import {
 
 import { AuthHeader } from "./AuthHeader";
 import { describedBy, fieldError, plainError, type FieldError } from "./error-lines";
+import { IDENTIFIER_HINT } from "./handle-copy";
 import { describePasskeyError, describeSignInPasskeyError } from "./passkey-errors";
-import { clearPendingEmailChange } from "./pending-email-change";
 import { forgetDraft, forgetEnrolling } from "./pending-sign-up";
-import { clearPendingStepUp } from "./pending-step-up";
+import { clearPendingWaits } from "./pending-waits";
 import { hasPendingRecovery, RecoveryLoginForm, type RecoveryHold } from "./RecoveryLoginForm";
 import type { RunPasskeyRegistration } from "./StepUpDialog";
 import { TurnstileWidget, turnstileEnabled } from "./TurnstileWidget";
@@ -184,16 +184,15 @@ export function SignIn(props: SignInProps) {
     show("recovery");
   }
 
-  function forgetSignUp() {
+  function forgetPendingFlows() {
     forgetDraft();
     forgetEnrolling();
-    clearPendingStepUp();
-    clearPendingEmailChange();
+    clearPendingWaits();
   }
 
   async function finishWithSession(session: Parameters<typeof adoptSession>[0]) {
     await adoptSession(session);
-    forgetSignUp();
+    forgetPendingFlows();
     setSignedIn(true);
     toast.success("Signed in");
     props.onSuccess?.();
@@ -250,6 +249,7 @@ export function SignIn(props: SignInProps) {
 
   async function startConditionalPasskey() {
     if (typeof window === "undefined") return;
+    const superseded = () => disposed || busy() || signedIn() || view() !== "passkey";
     const PKC: {
       isConditionalMediationAvailable?: () => Promise<boolean>;
     } = window.PublicKeyCredential ?? {};
@@ -260,12 +260,12 @@ export function SignIn(props: SignInProps) {
     };
     try {
       const available = await PKC.isConditionalMediationAvailable();
-      if (!available || disposed || view() !== "passkey" || signedIn()) return;
+      if (!available || superseded()) return;
       beginResult = (await client.passkeyBegin()) as typeof beginResult;
     } catch {
       return;
     }
-    if (!beginResult.challengeId || disposed || view() !== "passkey" || signedIn()) return;
+    if (!beginResult.challengeId || superseded()) return;
 
     let assertion: Awaited<ReturnType<typeof startAuthentication>>;
     try {
@@ -274,16 +274,16 @@ export function SignIn(props: SignInProps) {
         useBrowserAutofill: true,
       });
     } catch (err) {
-      if (disposed || view() !== "passkey" || signedIn()) return;
+      if (superseded()) return;
       const described = describeSignInPasskeyError(err);
       if (described.kind === "abort" || described.kind === "not_allowed") return;
       setError({
-        ...plainError(describePasskeyError(err, "authentication")),
+        ...plainError(described.text),
         passkey: true,
       });
       return;
     }
-    if (disposed || view() !== "passkey" || signedIn()) return;
+    if (superseded()) return;
 
     setBusy(true);
     setError(null);
@@ -292,7 +292,6 @@ export function SignIn(props: SignInProps) {
         challengeId: beginResult.challengeId,
         assertion,
       });
-      if (disposed || view() !== "passkey" || signedIn()) return;
       await finishWithSession(session);
     } catch (err) {
       if (disposed || view() !== "passkey" || signedIn()) return;
@@ -368,11 +367,7 @@ export function SignIn(props: SignInProps) {
               </>
             }
           >
-            <Field
-              labelTreatment="plain"
-              label="Email or @handle"
-              hint="Scheduled for deletion? Sign in with your email address."
-            >
+            <Field labelTreatment="plain" label="Email or @handle" hint={IDENTIFIER_HINT}>
               {(field) => (
                 <>
                   <Input
@@ -455,7 +450,7 @@ export function SignIn(props: SignInProps) {
           turnstileTheme={props.turnstileTheme}
           productName={props.productName}
           onSuccess={() => {
-            forgetSignUp();
+            forgetPendingFlows();
             setSignedIn(true);
             props.onSuccess?.();
           }}

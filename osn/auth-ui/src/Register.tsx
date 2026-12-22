@@ -33,7 +33,6 @@ import { CheckEmailView, type CheckEmailStatus } from "./CheckEmailView";
 import { describedBy } from "./error-lines";
 import { HANDLE_HINT, HANDLE_TOO_LONG } from "./handle-copy";
 import { describePasskeyError } from "./passkey-errors";
-import { clearPendingEmailChange } from "./pending-email-change";
 import {
   clearLive,
   forgetDraft,
@@ -53,7 +52,7 @@ import {
   writeStored,
   type Waiting,
 } from "./pending-sign-up";
-import { clearPendingStepUp } from "./pending-step-up";
+import { clearPendingWaits } from "./pending-waits";
 import { TurnstileWidget, turnstileEnabled } from "./TurnstileWidget";
 import {
   NoPasskeyHelp,
@@ -155,7 +154,8 @@ interface RegisterBaseProps {
   legal: { termsHref: string; privacyHref: string };
   /**
    * Takes the person to the host's sign-in. Given, the details step ends with
-   * "Already have an account? Sign in". A page whose Cancel already goes to
+   * "Already have an account? Sign in", and so does the wait on the emailed
+   * link, which leaves its request as Cancel does. A page whose Cancel already goes to
    * sign-in (`cancelLabel`) leaves it out.
    */
   onSignIn?: () => void;
@@ -508,6 +508,11 @@ export function Register(props: RegisterProps) {
     props.onCancel();
   }
 
+  function goToSignIn() {
+    leaveRequest();
+    props.onSignIn?.();
+  }
+
   const refusedPrevious = new Set<string>();
 
   function previousFor(typed: string): PreviousRegistration | null {
@@ -754,8 +759,7 @@ export function Register(props: RegisterProps) {
   async function publish(session: HeldSession["session"], name: string) {
     setAccessToken(null);
     await adoptSession(session);
-    clearPendingStepUp();
-    clearPendingEmailChange();
+    clearPendingWaits();
     toast.success(`Welcome, @${name}`);
     setStep("done");
     props.onSuccess?.();
@@ -1001,6 +1005,7 @@ export function Register(props: RegisterProps) {
                 errorMessage={linkError()}
                 onResend={resendLink}
                 onChangeEmail={backToDetails}
+                onSignIn={props.onSignIn && goToSignIn}
               />
             </ViewStep>
           )}

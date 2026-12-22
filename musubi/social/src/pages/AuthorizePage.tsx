@@ -1,5 +1,5 @@
 import { AuthHeader } from "@osn/auth-ui/AuthHeader";
-import { HANDLE_HINT } from "@osn/auth-ui/handle-copy";
+import { HANDLE_HINT, IDENTIFIER_HINT } from "@osn/auth-ui/handle-copy";
 import { writeStoredWait } from "@osn/auth-ui/pending-recovery";
 import { hasPendingSignUp } from "@osn/auth-ui/pending-sign-up";
 import type { AuthorizeContext, PublicProfile } from "@osn/client";
@@ -831,7 +831,7 @@ function SignInLoading(props: { mode: "register" | "signIn" }) {
           { label: 3.5, hint: "You must be 13 or older to create an account." },
           { label: 3.5, hint: undefined },
         ]
-      : [{ label: 3.5, hint: "Scheduled for deletion? Sign in with your email address." }];
+      : [{ label: 3.5, hint: IDENTIFIER_HINT }];
   return (
     <div aria-busy="true">
       <div class="flex items-center justify-between gap-3">

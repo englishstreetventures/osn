@@ -4,6 +4,7 @@ import type { JSX } from "@solidjs/web";
 import { createMemo, createSignal, Match, onCleanup, onSettled, Show, Switch } from "solid-js";
 
 import { isPairingCode } from "./pairing-code";
+import { SwitchLine } from "./ViewParts";
 
 /**
  * The screen a flow shows after it has emailed a link: "Check your email".
@@ -56,7 +57,9 @@ import { isPairingCode } from "./pairing-code";
  * - **Sign-up and recovery promise nothing.** Both answer every address the
  *   same way, so recovery says a link is on its way only if the address has an
  *   account, and sign-up says so only if the address isn't already registered,
- *   with a quiet hint to try signing in if the person already has an account.
+ *   with a quiet way to sign in for a person who already has an account:
+ *   "Already have an account? Sign in" where the host gives `onSignIn`, else
+ *   the same advice as a plain line.
  * - **Where a missing email may be.** For sign-up and recovery, once the first
  *   wait ends, a line above Resend says to look in the junk or spam folder for
  *   an email about the product, so a person checks there before spending a
@@ -101,6 +104,13 @@ export interface CheckEmailViewProps {
    * no button: step-up mails the account's own address.
    */
   onChangeEmail?: () => void;
+  /**
+   * Sign-up only: takes the person to the host's sign-in. Given, the wait says
+   * "Already have an account? Sign in", outside the live region and refused
+   * while Resend sends. Absent, a plain line stands in, for a host whose own
+   * Cancel already goes there.
+   */
+  onSignIn?: () => void;
   /**
    * Seconds before Resend unlocks, after the view appears and after each
    * press. Defaults to 30. Anything that is not a positive number means no wait.
@@ -354,9 +364,23 @@ export function CheckEmailView(props: CheckEmailViewProps) {
       </Show>
 
       <Show when={props.purpose === "sign-up" && !expired()}>
-        <p class="text-ui-sm text-ui-ink-secondary leading-ui-snug">
-          Try signing in if you already have an account.
-        </p>
+        <Show
+          when={props.onSignIn}
+          fallback={
+            <p class="text-ui-sm text-ui-ink-secondary leading-ui-snug">
+              Try signing in if you already have an account.
+            </p>
+          }
+        >
+          {(onSignIn) => (
+            <SwitchLine
+              lead="Already have an account?"
+              action="Sign in"
+              onClick={onSignIn()}
+              disabled={pending()}
+            />
+          )}
+        </Show>
       </Show>
 
       <Show when={SAYS_JUNK[props.purpose] && waited() && !expired()}>

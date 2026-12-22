@@ -1,5 +1,7 @@
 import type { EmailChangeRequest } from "@osn/client";
 
+import { EMAIL_CHANGE_PENDING_KEY } from "./pending-waits";
+
 export type PendingEmailChangePhase = "check_email" | "confirmed" | "step_up";
 
 /**
@@ -10,30 +12,28 @@ export type PendingEmailChangePhase = "check_email" | "confirmed" | "step_up";
 export interface PendingEmailChange extends Omit<EmailChangeRequest, "pairingCode"> {
   readonly email: string;
   readonly phase: PendingEmailChangePhase;
+  /** The profile that was active as the change began; a form on another never resumes it. */
   readonly profileId?: string;
 }
-
-/** Per tab, never sent anywhere, never shared with another site. */
-export const EMAIL_CHANGE_PENDING_KEY = "osn.email_change.pending";
 
 function isPhase(value: unknown): value is PendingEmailChangePhase {
   return value === "check_email" || value === "confirmed" || value === "step_up";
 }
 
-export function writePendingEmailChange(value: PendingEmailChange | null): void {
+/** Per tab, never sent anywhere, never shared with another site. */
+export function writeStoredEmailChangeWait(value: PendingEmailChange | null): void {
   try {
     if (value === null) sessionStorage.removeItem(EMAIL_CHANGE_PENDING_KEY);
     else sessionStorage.setItem(EMAIL_CHANGE_PENDING_KEY, JSON.stringify(value));
   } catch {}
 }
 
-/** Clears any pending email-change wait stored for this tab (e.g. on sign-out or sign-in). */
-export function clearPendingEmailChange(): void {
-  writePendingEmailChange(null);
-}
-
-/** The stored email-change wait, when whole, unexpired, and matching `profileId`; clears invalid or mismatched entries. */
-export function storedPendingEmailChange(profileId?: string): PendingEmailChange | null {
+/**
+ * The stored wait, when it is whole, has not expired and began under
+ * `profileId`; clears one that is broken, expired or another profile's. A
+ * wait stored with no profile matches only a form that gives none.
+ */
+export function storedEmailChangeWait(profileId?: string): PendingEmailChange | null {
   let raw: string | null = null;
   try {
     raw = sessionStorage.getItem(EMAIL_CHANGE_PENDING_KEY);
@@ -45,7 +45,7 @@ export function storedPendingEmailChange(profileId?: string): PendingEmailChange
   try {
     stored = JSON.parse(raw) as Partial<PendingEmailChange>;
   } catch {
-    writePendingEmailChange(null);
+    writeStoredEmailChangeWait(null);
     return null;
   }
   if (
@@ -58,11 +58,11 @@ export function storedPendingEmailChange(profileId?: string): PendingEmailChange
     (stored.profileId !== undefined && typeof stored.profileId !== "string") ||
     stored.expiresAt * 1000 <= Date.now()
   ) {
-    writePendingEmailChange(null);
+    writeStoredEmailChangeWait(null);
     return null;
   }
-  if (profileId !== undefined && stored.profileId !== undefined && stored.profileId !== profileId) {
-    writePendingEmailChange(null);
+  if (stored.profileId !== profileId) {
+    if (profileId !== undefined) writeStoredEmailChangeWait(null);
     return null;
   }
   const base: PendingEmailChange = {

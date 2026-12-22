@@ -36,7 +36,7 @@ import {
 } from "./error-lines";
 import { createLinkPoll, type LinkPollStep } from "./link-poll";
 import { describePasskeyError } from "./passkey-errors";
-import { storedPendingStepUp, writePendingStepUp } from "./pending-step-up";
+import { storedStepUpWait, writeStoredStepUpWait } from "./pending-step-up";
 import { StepLink, stepAction, ViewStep } from "./ViewParts";
 
 /**
@@ -226,7 +226,7 @@ export function StepUpDialog(props: StepUpDialogProps) {
 
   const resumed =
     props.purpose !== undefined && emailOffered()
-      ? storedPendingStepUp(props.purpose, props.profileId)
+      ? storedStepUpWait(props.purpose, props.profileId)
       : null;
 
   const autoStart = () => props.passkeyOnly && !props.warning;
@@ -280,11 +280,8 @@ export function StepUpDialog(props: StepUpDialogProps) {
   function endEmailWait() {
     emailRun += 1;
     linkPoll.stop();
-    if (
-      props.purpose !== undefined &&
-      storedPendingStepUp(props.purpose, props.profileId) !== null
-    ) {
-      writePendingStepUp(null);
+    if (props.purpose !== undefined && storedStepUpWait(props.purpose, props.profileId) !== null) {
+      writeStoredStepUpWait(null);
     }
     setLink(null);
     setPairingCode(undefined);
@@ -368,7 +365,7 @@ export function StepUpDialog(props: StepUpDialogProps) {
       purpose,
       expiresAt: begun.expiresAt,
     };
-    writePendingStepUp(
+    writeStoredStepUpWait(
       props.profileId === undefined ? base : { ...base, profileId: props.profileId },
     );
     linkPoll.start();
@@ -406,7 +403,7 @@ export function StepUpDialog(props: StepUpDialogProps) {
       if (answer.pairingCode !== undefined) setPairingCode(answer.pairingCode);
       return "wait";
     }
-    writePendingStepUp(null);
+    writeStoredStepUpWait(null);
     setLinkStatus("expired");
     return "stop";
   }
@@ -452,7 +449,7 @@ export function StepUpDialog(props: StepUpDialogProps) {
       throw new Error(LIMIT_LINE);
     }
     linkPoll.stop();
-    writePendingStepUp(null);
+    writeStoredStepUpWait(null);
     setLinkStatus("expired");
     throw new Error("The link expired");
   }

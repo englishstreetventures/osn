@@ -497,7 +497,7 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
       await page.getByRole("button", { name: "Continue" }).click();
       await expect(dialogAlert).toContainText(WAIT);
       await expect(identifierField).toHaveAccessibleDescription(
-        `Scheduled for deletion? Sign in with your email address. Error: ${WAIT} Lost your passkey?`,
+        `Account scheduled for deletion? Sign in with its email address. Error: ${WAIT} Lost your passkey?`,
       );
       rateLimitedLine = (await dialogLine.textContent()) ?? "";
       const lineId = (await dialogLine.getAttribute("id")) ?? "";

@@ -1173,12 +1173,46 @@ describe("CheckEmailView — sign-up existing-account hint and fallback copy", (
     expect(hint.closest("[role=alert],[aria-live]")).toBeNull();
   });
 
+  it("ends the hint in a way to sign in where the host gives one, refused while Resend sends", async () => {
+    const onSignIn = vi.fn();
+    const send = deferred();
+    render(() => (
+      <CheckEmailView
+        email={EMAIL}
+        purpose="sign-up"
+        status="waiting"
+        resendWaitSeconds={0}
+        onResend={() => send.promise}
+        onSignIn={onSignIn}
+      />
+    ));
+
+    const signIn = screen.getByRole("button", { name: "Sign in" }) as HTMLButtonElement;
+    expect(signIn.parentElement?.textContent).toBe("Already have an account? Sign in");
+    expect(region().contains(signIn)).toBe(false);
+    expect(screen.queryByText("Try signing in if you already have an account.")).toBeNull();
+    fireEvent.click(signIn);
+    expect(onSignIn).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(resend());
+    expect((screen.getByRole("button", { name: "Sign in" }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+  });
+
   it.each(["recovery", "step-up", "email-change"] as const)(
     "does not show the sign-in hint for %s",
     (purpose) => {
       render(() => (
-        <CheckEmailView email={EMAIL} purpose={purpose} status="waiting" onResend={() => {}} />
+        <CheckEmailView
+          email={EMAIL}
+          purpose={purpose}
+          status="waiting"
+          onResend={() => {}}
+          onSignIn={() => {}}
+        />
       ));
+      expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
       expect(screen.queryByText("Try signing in if you already have an account.")).toBeNull();
     },
   );

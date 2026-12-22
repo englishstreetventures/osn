@@ -461,13 +461,18 @@ describe("Register component", () => {
     await waitFor(() => expect(screen.getByText(/Check your email/)).toBeTruthy());
   }
 
-  function renderRegister(extra?: { onSuccess?: () => void; onCancel?: () => void }) {
+  function renderRegister(extra?: {
+    onSuccess?: () => void;
+    onCancel?: () => void;
+    onSignIn?: () => void;
+  }) {
     return render(() => (
       <Register
         host="page"
         client={asClient(stub)}
         onCancel={extra?.onCancel ?? (() => {})}
         onSuccess={extra?.onSuccess}
+        onSignIn={extra?.onSignIn}
         productName="Musubi"
         legal={LEGAL}
       />
@@ -475,6 +480,21 @@ describe("Register component", () => {
   }
 
   describe("waiting for the link", () => {
+    it("goes across to sign-in, leaving the request as Cancel does", async () => {
+      stub.beginRegistration.mockResolvedValue(begun());
+      stub.registrationStatus.mockResolvedValue({ status: "pending" });
+      const onSignIn = vi.fn();
+      renderRegister({ onSignIn });
+      await submitDetailsAs();
+      expect(sessionStorage.getItem("osn.signup.pending")).not.toBeNull();
+
+      fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+      expect(onSignIn).toHaveBeenCalledTimes(1);
+      expect(sessionStorage.getItem("osn.signup.pending")).toBeNull();
+      expect(sessionStorage.getItem("osn.signup.previous")).not.toBeNull();
+    });
+
     it("begins with the form values and waits on the link, polling with the request it got", async () => {
       stub.beginRegistration.mockResolvedValue(begun());
       stub.registrationStatus.mockResolvedValue({ status: "pending" });

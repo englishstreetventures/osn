@@ -15,8 +15,8 @@ import { CheckEmailView, type CheckEmailStatus } from "./CheckEmailView";
 import { describedBy, fieldError, type FieldError } from "./error-lines";
 import { createLinkPoll, type LinkPollStep } from "./link-poll";
 import {
-  storedPendingEmailChange,
-  writePendingEmailChange,
+  storedEmailChangeWait,
+  writeStoredEmailChangeWait,
   type PendingEmailChangePhase,
 } from "./pending-email-change";
 import { hasPendingStepUp } from "./pending-step-up";
@@ -58,7 +58,7 @@ const LIMIT_LINE =
 const RESEND_FAILED_LINE = "We couldn't send a new link just now. Try again in a moment.";
 
 export function ChangeEmailForm(props: ChangeEmailFormProps) {
-  const resumed = storedPendingEmailChange(props.profileId);
+  const resumed = storedEmailChangeWait(props.profileId);
   const initialPhase = (): Phase => {
     if (!resumed) return "enter_email";
     if (resumed.phase === "step_up") {
@@ -88,7 +88,7 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
       expiresAt: req.expiresAt,
       phase: nextPhase,
     };
-    writePendingEmailChange(
+    writeStoredEmailChangeWait(
       props.profileId === undefined ? base : { ...base, profileId: props.profileId },
     );
   }
@@ -139,7 +139,7 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
       setPhase("step_up");
       return "stop";
     }
-    writePendingEmailChange(null);
+    writeStoredEmailChangeWait(null);
     setLinkStatus("expired");
     return "stop";
   }
@@ -183,7 +183,7 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
       throw new Error(LIMIT_LINE);
     }
     linkPoll.stop();
-    writePendingEmailChange(null);
+    writeStoredEmailChangeWait(null);
     setLinkStatus("expired");
     throw new Error("The link expired");
   }
@@ -203,7 +203,7 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
 
   function changeAddress() {
     linkPoll.stop();
-    writePendingEmailChange(null);
+    writeStoredEmailChangeWait(null);
     setRequest(null);
     setPairingCode(undefined);
     setError(null);
@@ -222,7 +222,7 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
         claimSecret: current.claimSecret,
         stepUpToken: stepUp.token,
       });
-      writePendingEmailChange(null);
+      writeStoredEmailChangeWait(null);
       setRequest(null);
       setPairingCode(undefined);
       setNewEmail(result.email);

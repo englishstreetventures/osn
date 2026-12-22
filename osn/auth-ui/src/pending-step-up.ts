@@ -1,5 +1,7 @@
 import type { StepUpEmailRequest, StepUpPurpose } from "@osn/client";
 
+import { STEP_UP_PENDING_KEY } from "./pending-waits";
+
 /**
  * The emailed step-up link this tab waits on: the request and its purpose.
  * Not its pairing number, which is never stored: the view holds it in memory,
@@ -7,29 +9,34 @@ import type { StepUpEmailRequest, StepUpPurpose } from "@osn/client";
  */
 export interface PendingStepUp extends Omit<StepUpEmailRequest, "pairingCode"> {
   readonly purpose: StepUpPurpose;
+  /** The profile that was active as the link was sent; a host on another never resumes it. */
   readonly profileId?: string;
 }
 
 /** Per tab, never sent anywhere, never shared with another site. */
-export const STEP_UP_PENDING_KEY = "osn.step_up.pending";
-
-export function writePendingStepUp(value: PendingStepUp | null): void {
+export function writeStoredStepUpWait(value: PendingStepUp | null): void {
   try {
     if (value === null) sessionStorage.removeItem(STEP_UP_PENDING_KEY);
     else sessionStorage.setItem(STEP_UP_PENDING_KEY, JSON.stringify(value));
   } catch {}
 }
 
-/** Clears any pending step-up link wait stored for this tab (e.g. on sign-out or sign-in). */
-export function clearPendingStepUp(): void {
-  writePendingStepUp(null);
+/** Forgets the stored wait when it is `requestId`'s; another request's is left alone. */
+export function forgetStoredStepUpWait(requestId: string): void {
+  try {
+    const raw = sessionStorage.getItem(STEP_UP_PENDING_KEY);
+    if (raw === null) return;
+    const named = (JSON.parse(raw) as Partial<PendingStepUp> | null)?.requestId;
+    if (named === requestId) writeStoredStepUpWait(null);
+  } catch {}
 }
 
-/** The stored wait for `purpose`, when it is whole, unexpired, and matches `profileId`; clears invalid or mismatched entries. */
-export function storedPendingStepUp(
-  purpose: StepUpPurpose,
-  profileId?: string,
-): PendingStepUp | null {
+/**
+ * The stored wait for `purpose`, when it is whole, has not expired and was
+ * sent under `profileId`; clears one that is broken, expired or another
+ * profile's. A wait stored with no profile matches only a host that gives none.
+ */
+export function storedStepUpWait(purpose: StepUpPurpose, profileId?: string): PendingStepUp | null {
   let raw: string | null = null;
   try {
     raw = sessionStorage.getItem(STEP_UP_PENDING_KEY);
@@ -41,7 +48,7 @@ export function storedPendingStepUp(
   try {
     stored = JSON.parse(raw) as Partial<PendingStepUp>;
   } catch {
-    writePendingStepUp(null);
+    writeStoredStepUpWait(null);
     return null;
   }
   if (
@@ -53,11 +60,11 @@ export function storedPendingStepUp(
     (stored.profileId !== undefined && typeof stored.profileId !== "string") ||
     stored.expiresAt * 1000 <= Date.now()
   ) {
-    writePendingStepUp(null);
+    writeStoredStepUpWait(null);
     return null;
   }
-  if (profileId !== undefined && stored.profileId !== undefined && stored.profileId !== profileId) {
-    writePendingStepUp(null);
+  if (stored.profileId !== profileId) {
+    if (profileId !== undefined) writeStoredStepUpWait(null);
     return null;
   }
   if (stored.purpose !== purpose) return null;
@@ -70,8 +77,11 @@ export function storedPendingStepUp(
   return stored.profileId === undefined ? base : { ...base, profileId: stored.profileId };
 }
 
-/** Whether this tab has an unexpired emailed step-up wait for `purpose`. */
+/**
+ * Whether this tab waits on an emailed step-up link for `purpose`, so a host
+ * can open its sheet again after a reload and let it resume.
+ */
 export function hasPendingStepUp(purpose: StepUpPurpose, profileId?: string): boolean {
   if (typeof sessionStorage === "undefined") return false;
-  return storedPendingStepUp(purpose, profileId) !== null;
+  return storedStepUpWait(purpose, profileId) !== null;
 }

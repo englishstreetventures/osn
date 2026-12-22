@@ -25,6 +25,7 @@
     "./pending-recovery": "./src/pending-recovery.ts",
     "./pending-sign-up": "./src/pending-sign-up.ts",
     "./pending-step-up": "./src/pending-step-up.ts",
+    "./pending-waits": "./src/pending-waits.ts",
     "./ProfileOnboarding": "./src/ProfileOnboarding.tsx",
     "./RecoveryCodesView": "./src/RecoveryCodesView.tsx",
     "./Register": "./src/Register.tsx",

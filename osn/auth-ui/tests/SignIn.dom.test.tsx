@@ -396,7 +396,7 @@ describe("SignIn component", () => {
     it("tells pending-deletion accounts to sign in with their email address", () => {
       mount();
       expect(
-        screen.getByText("Scheduled for deletion? Sign in with your email address."),
+        screen.getByText("Account scheduled for deletion? Sign in with its email address."),
       ).toBeTruthy();
     });
 
@@ -481,6 +481,89 @@ describe("SignIn component", () => {
       for (let i = 0; i < 20; i += 1) await Promise.resolve();
       expect(login.passkeyBegin).not.toHaveBeenCalled();
       expect(login.passkeyComplete).not.toHaveBeenCalled();
+    });
+
+    function autofillReady() {
+      (window as unknown as { PublicKeyCredential?: unknown }).PublicKeyCredential = {
+        isConditionalMediationAvailable: async () => true,
+      };
+      login.passkeyBegin.mockResolvedValue({
+        options: { challenge: "ch-disc" },
+        challengeId: "cid-1",
+      });
+      hoisted.startAuthentication.mockResolvedValue({ id: "cred-disc", rawId: "raw-disc" });
+      hoisted.adoptSession.mockResolvedValue(undefined);
+    }
+
+    function mountPage(onSuccess?: () => void) {
+      return render(() => (
+        <SignIn
+          host="page"
+          client={asLogin(login)}
+          recoveryClient={asRecovery(recovery)}
+          productName="Musubi"
+          onSuccess={onSuccess}
+        />
+      ));
+    }
+
+    it("publishes the session osn-api made when the view closes before its answer", async () => {
+      autofillReady();
+      let answer!: (value: unknown) => void;
+      login.passkeyComplete.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      const onSuccess = vi.fn();
+      sessionStorage.setItem("osn.signup.draft", JSON.stringify({ email: "ada@example.com" }));
+      const { unmount } = mountPage(onSuccess);
+      await waitFor(() => expect(login.passkeyComplete).toHaveBeenCalledTimes(1));
+
+      unmount();
+      answer({ session: sampleSession, user: sampleUser });
+
+      await waitFor(() => expect(hoisted.adoptSession).toHaveBeenCalledWith(sampleSession));
+      await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+      expect(sessionStorage.getItem("osn.signup.draft")).toBeNull();
+    });
+
+    it("starts no autofill prompt over a sign-in the person has already pressed", async () => {
+      autofillReady();
+      let autofillBegun!: (value: unknown) => void;
+      login.passkeyBegin.mockImplementation((identifier?: string) =>
+        identifier === undefined
+          ? new Promise((resolve) => (autofillBegun = resolve))
+          : Promise.resolve({ options: { challenge: "ch-typed" } }),
+      );
+      hoisted.startAuthentication.mockReturnValue(new Promise(() => {}));
+      mountPage();
+      await waitFor(() => expect(login.passkeyBegin).toHaveBeenCalledTimes(1));
+
+      fillIdentifier("alice");
+      fireEvent.click(screen.getByRole("button", { name: /^Continue$/ }));
+      await waitFor(() => expect(hoisted.startAuthentication).toHaveBeenCalledTimes(1));
+      autofillBegun({ options: { challenge: "ch-disc" }, challengeId: "cid-1" });
+      for (let i = 0; i < 20; i += 1) await Promise.resolve();
+
+      expect(hoisted.startAuthentication).toHaveBeenCalledTimes(1);
+      expect(hoisted.startAuthentication).toHaveBeenCalledWith({
+        optionsJSON: { challenge: "ch-typed" },
+      });
+    });
+
+    it("asks for no autofill challenge once the person has pressed Continue", async () => {
+      autofillReady();
+      let available!: (value: boolean) => void;
+      (window as unknown as { PublicKeyCredential?: unknown }).PublicKeyCredential = {
+        isConditionalMediationAvailable: () => new Promise((resolve) => (available = resolve)),
+      };
+      hoisted.startAuthentication.mockReturnValue(new Promise(() => {}));
+      mountPage();
+      await waitFor(() => expect(available).toBeTypeOf("function"));
+      fillIdentifier("alice");
+      fireEvent.click(screen.getByRole("button", { name: /^Continue$/ }));
+      available(true);
+      await waitFor(() => expect(hoisted.startAuthentication).toHaveBeenCalledTimes(1));
+      for (let i = 0; i < 20; i += 1) await Promise.resolve();
+
+      expect(login.passkeyBegin.mock.calls).toEqual([["alice"]]);
     });
 
     it("surfaces errors when conditional-UI passkey completion fails instead of swallowing them", async () => {
