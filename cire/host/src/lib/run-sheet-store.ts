@@ -70,6 +70,9 @@ export interface RunSheet {
   /** Every seat holding one of `items`' tasks or mentioned in its notes, and no
    *  other. */
   people: RunSheetPerson[];
+  /** When the API read it, in epoch milliseconds. Absent when the answer gives
+   *  no time that can be read, as an older API's does not. */
+  readAt?: number;
 }
 
 /** A run-sheet read the API refused or failed: `status` tells a wedding below
@@ -150,6 +153,7 @@ interface SheetWire {
   viewerHostId?: unknown;
   items?: unknown;
   people?: unknown;
+  readAt?: unknown;
 }
 
 const text = (value: unknown): string | null => (typeof value === "string" ? value : null);
@@ -229,7 +233,7 @@ function readPerson(person: unknown): RunSheetPerson | null {
  */
 export function readRunSheet(body: unknown): RunSheet {
   const value: SheetWire = typeof body === "object" && body !== null ? (body as SheetWire) : {};
-  return {
+  const sheet: RunSheet = {
     scope: value.scope === "full" ? "full" : "own",
     viewerHostId: text(value.viewerHostId),
     items: (Array.isArray(value.items) ? value.items : [])
@@ -239,4 +243,7 @@ export function readRunSheet(body: unknown): RunSheet {
       .map(readPerson)
       .filter((person): person is RunSheetPerson => person !== null),
   };
+  const readAt = Date.parse(text(value.readAt) ?? "");
+  if (!Number.isNaN(readAt)) sheet.readAt = readAt;
+  return sheet;
 }

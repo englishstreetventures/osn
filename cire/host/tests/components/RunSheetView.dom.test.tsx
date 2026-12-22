@@ -100,6 +100,8 @@ function view(props: Partial<RunSheetViewProps> = {}) {
       <TasksChangedContext value={tasksChanged}>
         <RunSheetView
           weddingId="wed_1"
+          weddingName="Sam & Alex"
+          weddingSlug="sam-and-alex"
           tier="gold"
           callerRole="owner"
           canEdit

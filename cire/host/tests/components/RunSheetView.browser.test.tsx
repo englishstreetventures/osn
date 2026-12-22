@@ -299,6 +299,8 @@ async function show(sheet: RunSheet, props: { canEdit: boolean; helper: boolean 
     <div style={{ padding: "16px" }}>
       <RunSheetView
         weddingId="wed_1"
+        weddingName="Sam & Alex"
+        weddingSlug="sam-and-alex"
         tier="gold"
         callerRole={props.helper ? "helper" : "owner"}
         canEdit={props.canEdit}
@@ -495,7 +497,14 @@ describe("the run sheet, painted", () => {
         document.documentElement.dataset.theme = theme;
         render(() => (
           <div style={{ padding: "16px" }}>
-            <RunSheetView weddingId="wed_1" tier="ivory" callerRole="helper" canEdit={false} />
+            <RunSheetView
+              weddingId="wed_1"
+              weddingName="Sam & Alex"
+              weddingSlug="sam-and-alex"
+              tier="ivory"
+              callerRole="helper"
+              canEdit={false}
+            />
           </div>
         ));
         const words = screen.getByText("The run sheet isn't available for this wedding.");

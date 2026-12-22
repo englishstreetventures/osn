@@ -598,15 +598,17 @@ one row:
 - **A page's download** is one button wherever it is drawn
   (`DownloadButton`, `src/components/CsvExportButton.tsx`): `outline` at
   `sm`, the 28px pill, led by the `download` glyph at 14px, stroke 1.75, and
-  its words, "Download <what> CSV" — events, guests, RSVPs, gifts, seating.
+  its words, "Download <what> CSV" — events, guests, RSVPs, gifts, seating, run sheet.
+  Every one is an owner's but the run sheet's, which everyone who can read the
+  run sheet may take, holding what they see on it (the owner's choice).
   The owner chose the icon with its words for every download, and the guest
   list alone on the Households tab, the RSVP sheet being the RSVPs tab's
   (englishstreetventures/osn#2357: "Button should have both icon and
   'Download events CSV'"). It sits beside the intro on Events and
-  Households, beside Print on the seating chart, and on the registry above
-  the gift log, under its totals. While the file is fetched its words read
+  Households, beside Print on the seating chart and the run sheet, and on the
+  registry above the gift log, under its totals. While the file is fetched its words read
   "Exporting <what>…" and it is `aria-disabled`, so a second press spends
-  nothing from the owner's export limit and the focus a keyboard press left
+  nothing from the reader's export limit and the focus a keyboard press left
   on it stays; a toast says how it went, where the seating chart says only a
   failure, in its own live region. On the seating chart one line in muted ink
   at the `sm` step sits 8px under the bar and describes the button: "The file
@@ -1408,21 +1410,32 @@ column with the suite green.
 brightest in the middle where the eye lands. The only place gold touches a
 full-width element.
 
-**Print sheet.** A view with a paper form — the seating chart, for the venue —
-renders it into a `[data-print-sheet]` child of `<body>` through a portal, and
-marks `<html>` with the same attribute, both from `beforeprint` to `afterprint`
-only; the sheet is hidden on screen for the moment it exists there.
-Printing then prints the sheet alone: the stylesheet hides every other child of
-`<body>`. The switch is on `<html>`, not `body:has(…)`, which the Firefox floor
-does not support, and the screen rule names `body > [data-print-sheet]`, never
-the bare attribute, which `<html>` also carries. Paper is black ink on white in
-the working face whatever the screen theme is — the one place the portal writes
-literal colours rather than tokens, since a ramp means nothing on paper. Each
-guest is listed under their table in chair order as "Seat 2 · Name", the
-chair from 1, a guest with no chair last and unnumbered; the list itself
-draws no numbers. Each table is kept
-whole on a page where it fits. `SeatingView.browser.test.tsx`
-checks it under print media.
+**Print sheet.** A view with a paper form — the seating chart, for the venue,
+and the run sheet, for whoever runs the day — renders it into a
+`[data-print-sheet]` child of `<body>` through a portal, and marks `<html>` with
+the same attribute, both from `beforeprint` to `afterprint` only
+(`lib/print-sheet.ts`); the sheet is hidden on screen for the moment it exists
+there. Printing then prints the sheet alone: the stylesheet hides every other
+child of `<body>`. While the view has nothing to put on paper, the page prints
+as it looks. The switch is on `<html>`, not `body:has(…)`, which the Firefox
+floor does not support, and the screen rule names `body > [data-print-sheet]`,
+never the bare attribute, which `<html>` also carries.
+
+Paper is black ink on white in the working face whatever the screen theme is —
+the one place the portal writes literal colours rather than tokens, since a ramp
+means nothing on paper. Its sizes are in points and its lengths in millimetres,
+for the same reason. Nothing on paper rests on a fill or a grey: a browser
+leaves fills out unless asked, and a photocopier loses greys. Rules, weight,
+size and shape tell things apart. A sheet's name (18pt), the line under it and
+its groups' heads (12pt) are set once for every sheet; the run sheet sets its
+days' heads at 14pt, over events at 13pt.
+
+- **The seating chart.** Each guest is listed under their table in chair order
+  as "Seat 2 · Name", the chair from 1, a guest with no chair last and
+  unnumbered; the list itself draws no numbers. Each table is kept whole on a
+  page where it fits. `SeatingView.browser.test.tsx` checks it under print
+  media.
+- **The run sheet** is a table a day, below (§The run sheet on paper).
 
 ### The rail's sections and footer
 
@@ -2155,14 +2168,68 @@ It is read-only for every role. The decisions it settles:
   isn't available for this wedding." — that names no plan: a helper cannot buy
   one. Any other refusal is a `warn` `Notice` with "Try again". Empty is an
   `EmptyState` worded by scope, with "Set times on the checklist" for an owner
-  or editor. Loading is `PanelLoading`. A loaded sheet offers owners and
-  editors "Change times on the checklist" (`quiet`, small) above the days.
+  or editor. Loading is `PanelLoading`.
+- **One row of actions above the days**, while there is something on the sheet.
+  At its start is what the view says or does about itself: "Your tasks for the
+  day" for a helper who sees only their own, "Change times on the checklist"
+  (`quiet`, small) for an owner or editor. At its end are the two that take the
+  day away, for every role: Print, drawn as the seating chart's (`outline`,
+  small), then "Download run sheet CSV". They keep to the row's end when nothing
+  is at its start, as for a viewer. On a phone the pair drops to a line of its
+  own and starts at the same edge as the first.
 - **A helper's seat** wears the panel header the module shell gives every
   module — the module's label and the gilt rule — so it reads as the same page
   an owner opens.
 - **The clock never moves the focus.** "Coming up" is re-read on a timer set
   for the next flag change and when the tab becomes visible; nothing else
   changes on screen when it fires.
+- **Nothing moves.** Print opens the browser's own dialog at once, and the two
+  buttons have only the press every `Button` has.
+
+### The run sheet on paper
+
+`RunSheetPrint.tsx`, for a coordinator who carries it on a clipboard, reads it
+standing up and marks it with a pen. It holds what the screen shows, grouped by
+the same code (`lib/run-sheet-days.ts`), under the rules of a print sheet (§5).
+
+- **How old it is comes before the day.** Under the wedding's name and "Run
+  sheet": "As it stood at 10:05 am AEST on Sat 20 Jun 2026.", at 600, then when
+  it was printed and that later changes are not on it. A page for a helper's own
+  tasks says so first, at 600: "Only the tasks given to Sam Lee and their
+  events, not the whole day." The times are on the day's own clock when all of
+  it shares one, else the reader's, and always name their zone.
+- **Each page's foot** says the wedding, the time it stood at, "not the whole
+  day" where that is so, and "Page 2 of 3", at 8pt: a page that comes loose from
+  the first still says what it is. A browser that does not
+  draw a page's margin boxes prints no foot, and the page loses nothing else.
+- **A day is a table**, Time, What and Who (26mm, the rest, 27%), under its date
+  at 14pt and its zone line. Its heads repeat on every page over a 1.5pt rule,
+  no row splits across two pages, and a date never ends one. A day does not
+  start a new page. Text is 10pt and a title 11pt; times start at the page's
+  edge, with the page's name and the date.
+- **An event is a heavy row**: a 1.5pt rule above and below, its name and start
+  at 13pt, and the thread's diamond. It takes the Who column's width too, since
+  nobody holds it. Its run of show is a list under its place, on a 0.5pt rule at
+  its start edge, each time in a 19mm column of its own.
+- **A task has a box to tick**, on a 0.5pt rule. Done, the box is ticked, the
+  word "Done" is under the title, and the title and time drop from 600 to 400,
+  so what is left to do is what stands out. It is not struck through, as it is
+  on screen: a line through 11pt type is hard to read on a photocopy, and a line
+  through a title is what a pen adds.
+- **Who** is names, as text, in the order they were put on the task. "Nobody
+  yet" is at 600, because a gap is what a coordinator looks for. A name in the
+  notes is at 600 too.
+- **Marks are drawn, not filled in**: the diamond, the box and its tick are SVG,
+  which prints with background graphics off.
+- **Digits are tabular in the times alone.** Schibsted Grotesk's tabular figures
+  widen the comma and the full stop, and would space out every note.
+- **Nobody is "you" and nothing is "Coming up"**: a page is handed on, and is
+  read later than it was printed.
+- **Margins** are 14mm above, 12mm at each side and 16mm below, for a clip, a
+  hole punch and a printer that cannot reach the edge.
+
+`RunSheetView.print.browser.test.tsx` holds it to black on white, the width of
+A4 and Letter, repeated heads and whole rows, from both ramps.
 
 ### A task's time on its row
 

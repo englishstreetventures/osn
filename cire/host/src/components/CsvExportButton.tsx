@@ -80,6 +80,12 @@ const EXPORTS = {
     done: "Gift log downloaded",
     failed: "Gift export failed. Try again.",
   },
+  "run-sheet": {
+    label: "Download run sheet CSV",
+    busy: "Exporting run sheet…",
+    done: "Run sheet export downloaded",
+    failed: "Run sheet export failed. Try again.",
+  },
 } as const;
 
 export type CsvExportKind = keyof typeof EXPORTS;
@@ -90,11 +96,14 @@ export type CsvExportKind = keyof typeof EXPORTS;
  * as `cire-<kind>-<slug>.csv` (the wedding id where no slug is known, as the
  * API's own `Content-Disposition` names it).
  *
- * The API gates every export with `weddingOwner()`, so a call site draws this
- * for an owner alone. One request at a time: a second click while one runs
- * would spend another call from the owner's export rate limit and save the
- * file twice. The outcome goes to a toast, since a failed download is a thing
- * the owner retries; a lapsed session goes to sign-in instead.
+ * The API gives every file but one to an owner alone (`weddingOwner()`), so a
+ * call site draws those for an owner. `run-sheet` is for everyone who can read
+ * the run sheet, and holds what that reader sees on it.
+ *
+ * One request at a time: a second click while one runs would spend another
+ * call from the reader's export rate limit and save the file twice. The
+ * outcome goes to a toast, since a failed download is a thing the reader
+ * retries; a lapsed session goes to sign-in instead.
  */
 export function CsvExportButton(props: {
   weddingId: string;
