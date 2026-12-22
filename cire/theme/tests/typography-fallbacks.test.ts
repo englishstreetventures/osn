@@ -9,7 +9,7 @@ const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const SCANNED = [
   "cire/invites/src/designs",
   "cire/invites/src/components",
-  "cire/invites/src/styles/global.css",
+  "cire/invites/src/styles",
   "cire/host/src/components",
 ] as const;
 

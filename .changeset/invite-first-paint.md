@@ -1,5 +1,7 @@
 ---
 "@cire/invites": minor
+"@cire/theme": patch
+"@cire/vendor": patch
 "@tools/e2e": patch
 ---
 
