@@ -11,6 +11,7 @@ import {
   type EnquiryPage,
   ensureEnquiriesLoaded,
   hasCachedEnquiries,
+  peekCachedEnquiries,
   setCachedEnquiries,
 } from "../../src/lib/enquiries-store";
 import {
@@ -394,6 +395,181 @@ describe("EnquireDialog details, when the send and the server disagree", () => {
   });
 });
 
+describe("EnquireDialog details, in words and state", () => {
+  const notice = (words: string) => screen.findByText(words);
+  const message = () => screen.getByRole("textbox", { name: "Your message" });
+
+  it("closes after a send, and puts the enquiry in the inbox list", async () => {
+    setCachedEnquiries("wed_1", []);
+    open();
+    await area();
+    send();
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(success).toHaveBeenCalledWith("Enquiry sent");
+    expect(haptic.mock.calls).toEqual([["commit"]]);
+    expect(peekCachedEnquiries("wed_1")?.map((e) => [e.id, e.vendorName])).toEqual([
+      ["enq_1", "Blue Roses"],
+    ]);
+    __resetEnquiriesCache();
+  });
+
+  it("says beside each event what of it can go", async () => {
+    reaches = [
+      reachOf({ ...SHARING, events: [CEREMONY, LUNCH, { ...LUNCH, id: "e3", name: "" }] }),
+    ];
+    open();
+    await area();
+    expect(screen.getByRole("group", { name: /^Event dates/ })).toBeInTheDocument();
+    const said = (name: RegExp) => screen.getByRole("checkbox", { name });
+    expect(said(/Garden Ceremony/)).toHaveAccessibleDescription("Sat, 6 Mar 2027");
+    expect(said(/Lunch at The Mill/)).toHaveAccessibleDescription(
+      "Sun, 7 Mar 2027. Its name holds a place or a link, so only the date can go.",
+    );
+    expect(said(/An event with no name/)).toHaveAccessibleDescription("Sun, 7 Mar 2027");
+    expect(screen.queryByText(/No event has a date yet/)).toBeNull();
+  });
+
+  it("keeps the name choice as events are added, and counts them in its label", async () => {
+    reaches = [reachOf({ ...SHARING, events: [CEREMONY, { ...LUNCH, canSendName: true }] })];
+    open();
+    await area();
+    tick(/Garden Ceremony/);
+    tick(/^Send the event name too$/);
+    tick(/Lunch at The Mill/);
+    expect(screen.getByRole("checkbox", { name: /^Send the event names too$/ })).toBeChecked();
+  });
+
+  it.each([
+    [false, "Your message, your wedding's name, its currency and the service always go."],
+    [
+      true,
+      "Your message, your wedding's name, its currency, the service and your email address always go.",
+    ],
+  ])("lists what always goes, when replying by email is %s", async (repliesByEmail, words) => {
+    reaches = [reachOf(SHARING, { repliesByEmail })];
+    open();
+    await area();
+    expect(within(preview()).getByText(words)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("describes the message with the notice, and only when there is one", async () => {
+    open();
+    await area();
+    expect(message()).not.toHaveAttribute("aria-describedby");
+    cleanup();
+    reaches = [reachOf(SHARING, { repliesByEmail: true })];
+    open();
+    await notice("This vendor replies by email and will receive your email address.");
+    expect(message()).toHaveAccessibleDescription(
+      "This vendor replies by email and will receive your email address.",
+    );
+  });
+
+  it.each([
+    [
+      "replies_by_email",
+      false,
+      "This vendor replies by email and will receive your email address. Send again to go ahead.",
+    ],
+    [
+      "event_details_changed",
+      false,
+      "Your events changed. Check what this vendor will get. Send again to go ahead.",
+    ],
+    [
+      "event_details_changed",
+      true,
+      "Your events changed. Check what this vendor will get. This vendor replies by email and will receive your email address. Send again to go ahead.",
+    ],
+  ])(
+    "after %s, by email %s, says so once and in the dialog",
+    async (error, repliesByEmail, words) => {
+      reaches = [reachOf(SHARING, { repliesByEmail })];
+      sends = [json({ error }, 409)];
+      open();
+      await area();
+      send();
+      await notice(words);
+      expect(screen.getByRole("alert")).toHaveTextContent(words);
+      expect(failure).not.toHaveBeenCalled();
+      expect(haptic.mock.calls).toEqual([["reject"]]);
+      expect(await screen.findByRole("button", { name: "Send" })).toBeEnabled();
+    },
+  );
+
+  it("moves to the refused area, and holds its reason while another field is typed in", async () => {
+    sends = [json({ error: "area_names_place" }, 400)];
+    open();
+    const box = await area();
+    expect(box).not.toHaveAttribute("aria-invalid", "true");
+    type(box, "The Mill");
+    send();
+    await waitFor(() => expect(box).toHaveAttribute("aria-invalid", "true"));
+    expect(box).toHaveFocus();
+    type(guests(), "90");
+    fireEvent.blur(box);
+    expect(box).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("tidies the area when the field is left", async () => {
+    open();
+    const box = await area();
+    type(box, "  Bowral   NSW ");
+    fireEvent.blur(box);
+    expect(box).toHaveValue("Bowral NSW");
+  });
+
+  it.each(["1", "10000"])("sends %s guests", async (n) => {
+    open();
+    await area();
+    type(guests(), n);
+    send();
+    expect(await sentDetails()).toEqual({ guestCount: Number(n) });
+  });
+
+  it("holds Send for a blank message, and while a send is out", async () => {
+    let land: (res: Response) => void = () => {};
+    open();
+    await area();
+    type(message(), "   ");
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+    type(message(), "Hello");
+    authFetch.mockImplementation(() => new Promise<Response>((resolve) => (land = resolve)));
+    send();
+    expect(await screen.findByRole("button", { name: "Sending…" })).toBeDisabled();
+    land(json({ error: "enquiry_failed" }, 500));
+    expect(await screen.findByRole("button", { name: "Send" })).toBeEnabled();
+    expect(failure).toHaveBeenCalledWith("Something went wrong. Please try again.");
+  });
+
+  it("still lets an old enquiry move when the listing has lost its address", async () => {
+    reaches = [reachOf({ ...SHARING, enquired: "can_move" }, { canReceive: false })];
+    open();
+    await screen.findByText(/isn't sent/);
+    expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+  });
+
+  it("starts empty again for another vendor", async () => {
+    const [vendor, setVendor] = createSignal("dv_1");
+    render(() => (
+      <EnquireDialog
+        open
+        weddingId="wed_1"
+        directoryVendorId={vendor()}
+        category="florals"
+        vendorName="Blue Roses"
+        onClose={onClose}
+      />
+    ));
+    type(await area(), "Bowral");
+    tick(/Garden Ceremony/);
+    setVendor("dv_2");
+    await waitFor(async () => expect(await area()).toHaveValue(""));
+    expect(within(preview()).queryAllByRole("definition")).toEqual([]);
+  });
+});
+
 describe("the lists a send leaves behind", () => {
   const vendorRow = (directoryVendorId: string): VendorRow => ({
     id: `ven_${directoryVendorId}`,
@@ -520,6 +696,8 @@ describe("EnquireDialog closed while it sends", () => {
   it.each([
     ["it was refused", json({ error: "event_details_changed" }, 409), /your events changed/],
     ["a co-host wrote first", json({ error: "already_enquired" }, 409), /Nothing was sent/],
+    ["the vendor replies by email", json({ error: "replies_by_email" }, 409), /replies by email/],
+    ["the area was refused", json({ error: "area_names_place" }, 400), /the area reads as/],
   ])("says in a toast that %s once the dialog is gone", async (_label, res, words) => {
     const answer = holdSend();
     openFrom();
