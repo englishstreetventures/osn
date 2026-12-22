@@ -299,6 +299,7 @@ describe("leaving the editor", () => {
       "a press outside",
       () => {
         fireEvent.pointerDown(document.body, { pointerId: 1, button: 0 });
+        fireEvent.pointerUp(document.body, { pointerId: 1, button: 0 });
         fireEvent.click(document.body);
       },
     ],

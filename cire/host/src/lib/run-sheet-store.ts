@@ -50,8 +50,9 @@ export interface RunSheetTaskItem {
 
 export type RunSheetItem = RunSheetEventItem | RunSheetTaskItem;
 
-/** A person holding one of the run sheet's tasks: their seat, and their name
- *  and photo when OSN gave them. No role, and no OSN profile id. */
+/** A person holding one of the run sheet's tasks, or mentioned in the notes of
+ *  one: their seat, and their name when OSN gave it. No role, no OSN profile
+ *  id, and a photo only for a holder. */
 export interface RunSheetPerson {
   hostId: string;
   handle?: string;
@@ -66,7 +67,8 @@ export interface RunSheet {
   viewerHostId: string | null;
   /** In run-sheet order: by instant, untimed tasks last. */
   items: RunSheetItem[];
-  /** Every seat holding one of `items`' tasks, and no other. */
+  /** Every seat holding one of `items`' tasks or mentioned in its notes, and no
+   *  other. */
   people: RunSheetPerson[];
 }
 

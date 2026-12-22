@@ -313,9 +313,9 @@ role is. Two sets of names carry it:
 | `control` | `rounded-ui-control`              | 999px, a pill      | every action `Button` (§7); a file input's button (`@cire/ui`'s `FileInput`); the invite preview's mock Respond and Event details                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `field`   | `rounded-ui-field`                | 14px               | `Input`, `Select` and `Textarea`; `Button`'s `tile` and `field` variants and its `swatch` size; a trigger shaped like a field (the date and colour pickers); a read-only value box and the copyable invite message; a framed picture or crop box; a block pressed to choose (the code-style and remint radio cards, an enquiry inbox row)                                                                                                                                                                                                                         |
 | `lg`      | `rounded-ui-lg`                   | 16px               | `Card` and `cardClass`; the centred `Modal`; any bordered, padded block set on the page rather than inside another box — a form, a filter bar, a summary band, a panel, a list card with `py-3` or more, the guest editor's household card, the import's diff preview, the danger zone, the getting-started guide, a disclosure on the page (`Disclosure`'s card tone — change history, the import guide, "Arrange tables"), a message bubble, the login card, the command palette; and the invite preview's hero title panel, gala code card and mock event card |
-| `md`      | `rounded-md`                      | 10px               | popovers, menus, tooltips and toasts: every UI SDK popover and dropdown menu, the rail tooltip and `ActionTip`'s panel, the module card, the co-host suggestion list, the two droplet popovers; `--toast-radius`. `@shared/ui`'s `Popover` and `DropdownMenu` write it `rounded-ui-md`, the same 10px                                                                                                                                                                                                                                                             |
+| `md`      | `rounded-md`                      | 10px               | popovers, menus, tooltips and toasts: every UI SDK popover and dropdown menu, the rail tooltip and `ActionTip`'s panel, the module card, the co-host suggestion list, the three droplet popovers; `--toast-radius`. `@shared/ui`'s `Popover` and `DropdownMenu` write it `rounded-ui-md`, the same 10px                                                                                                                                                                                                                                                           |
 | `sm`      | `rounded-sm`                      | 6px                | the small steps, below                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `hair`    | `rounded-hair`                    | 2px                | colour swatch dots, an inline code mark, the run sheet's event diamond, the import guide's sample table                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `hair`    | `rounded-hair`                    | 2px                | colour swatch dots, an inline code mark, the run sheet's event diamond, the reader's own mention, the import guide's sample table                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | (none)    | `rounded-[4px]`, outline only     | 4px                | a hollow row's bars and glyphs, in `SkeletonOutline` (§Hollow rows, below): a step of its own, for a bar of letters, never a role                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `pill`    | `rounded-full`, `rounded-ui-pill` | a pill or a circle | every `Chip` — status words, outlined badges (the top bar's and a co-host's role, "Connected", "New" on an unsaved event or household, a seated guest's reply, an invite section's state), tags (a vendor's or a gift's category) and the run sheet's flags — and a task's time; `Button`'s `chip` variant; `Meter`'s track; and the round marks — avatars, status circles, the dotted + circle, switches                                                                                                                                                         |
 
@@ -956,8 +956,8 @@ builder's hidden cards, the re-mint panel, a nested `Suspense`, the view bar's
 controls and an engine without `@starting-style` are read from the code, not
 tested.
 
-**The droplet.** A checklist row's popovers — the assign popover and the
-time editor — grow out of the control that opened them (`droplet-popover`,
+**The droplet.** A checklist row's popovers — the assign popover, the time
+editor and the notes editor — grow out of the control that opened them (`droplet-popover`,
 `droplet-popover-body`): from 40% of the panel's size, with corners at `50%`
 so it starts round, the panel grows to full size while its corners square to
 the popover's 10px, both on `--ease-out` over `--dur-slow` (200ms at a desk,
@@ -2112,10 +2112,13 @@ holders' stack:
   time for Greet the celebrant".
 - **Anyone else** sees the same pill as text (`RunTimeChip`), and nothing on an
   untimed task.
-- **On a narrow row** the time, the holders and delete wrap together onto a
-  line of their own at the row's end once the title would fall under 8rem
-  beside them: a title squeezed into a column of broken words is worse than a
-  row one line taller.
+- **On a narrow row** the notes, the time, the holders and delete wrap together
+  onto a line of their own at the row's end once the title would fall under
+  8rem beside them, 12rem when the row shows notes: a title squeezed into a
+  column of broken words is worse than a row one line taller. Where that line
+  is too long for the row, it breaks between the time and the holders, never
+  inside a pair. The notes and time circles sit 6px apart, the rest 12px, which
+  is what keeps a row with nothing filled in on one line at 390px.
 - **The popover is a form**, so unlike the assign popover it is `modal`: Tab
   moves between its fields and stays inside, Escape closes it, and the focus
   goes back to the trigger (UI SDK's `modal="trap-focus"`). It does not lock
@@ -2138,6 +2141,59 @@ holders' stack:
 - **Saving** is never `disabled`: a disabled button drops the focus it holds.
   Save reads "Saving…" and is `aria-disabled` while the write is out. A refusal
   is a `danger` `Notice` in the popover, worded by cause.
+
+### Notes on a task, and who they mention
+
+`NotesEditor.tsx` writes a task's notes from its checklist row, for an owner or
+editor. `MentionText.tsx` draws them, on the row and on the run sheet, the same
+for every role. The decisions they settle:
+
+- **The trigger is one 28px circle holding a written page**, before the time,
+  and one node whatever it shows, so a save keeps the focus on it. With no
+  notes it is the empty slot, dotted, as an unset time is; with notes the edge
+  is a solid 1px `--border-strong` and the page is in `--text`. Both turn gold
+  on hover and while open. Its name says which: "Add notes to Book the florist",
+  "Edit notes for Book the florist".
+- **Notes sit under the title, in its column**, `text-ui-sm` in `--text-muted`,
+  whole and with their line breaks. They are never clamped: a cut could hide a
+  mention, and a viewer has no editor to read the rest in. A done task's title
+  is struck through and its notes are not, since they still say where things
+  are. On a row with notes the grip, the box and the controls keep to the
+  title's first line.
+- **A mention is a name in `--text`**: the display name, else the @handle, else
+  "a co-host". Never an id, never a photo, and it is not a link.
+- **The reader's own mention never rests on colour alone**: it says so in words,
+  "Ana Okafor (you)" or "you" when no name is known; it is heavier, at 500; and
+  it sits on a tint, `--gold` at 15% with `--radius-hair` corners. Its ink is
+  `--text`, not `--gold-ink`, which over a coming-up row falls below 4.5:1 on a
+  tint as light as 10%.
+- **The popover is a form**, as the time editor is: the droplet, `w-80`,
+  `modal="trap-focus"`, opening with the focus on its panel so no phone keyboard
+  jumps up. A key typed there goes into the field. "Task notes" is its heading
+  and the task's title is its `sr-only` description. The field grows from 96px
+  to 240px with its words, then scrolls.
+- **Typing `@` lists the wedding's people under the field**, in the popover's
+  flow rather than floating over it, about three and a half rows high so a cut
+  row says it scrolls. Rows are the assign popover's: a 32px face, the name,
+  then "You · @handle · Role", the reader first. The lit row has the 3px
+  `--focus` bar, the gold wash and a `--gold-ink` name. After a bare `@` no row
+  is lit, so Enter still breaks the line; a letter lights the first match.
+  Arrows move, Enter or a press picks, and Escape puts the list away before it
+  closes the popover. No match shows no list. Nothing in the list moves: it
+  opens and filters on keystrokes.
+- **The line under the field is always there**: "Type @ to mention a co-host.",
+  then "Mentions Sam Lee and Ana Okafor (you)." It is how someone sees that a
+  handle they typed and did not pick is only text.
+- **Waiting and failing.** Until the people load, the popover says "Finding the
+  people on this wedding…" in the field's place and Save is `aria-disabled`. If
+  they cannot be read, mentions show as `@co-host 1`, the line says "Couldn't
+  load your co-hosts, so you can't mention anyone new.", and a save keeps them.
+- **Words are not lost by closing.** Escape, a press outside or the list
+  reloading keeps the draft for the visit, and the next opening says "You
+  haven't saved these changes yet." above it. Cancel, or a save, drops it.
+- **Saving** follows the time editor. Past 2,000 characters nothing is sent:
+  "These notes are 12 characters too long. Shorten them to save.", with the
+  focus back in the field. The last save wins; no screen says someone else saved.
 
 ### The whole wedding as one download: Settings → Export
 

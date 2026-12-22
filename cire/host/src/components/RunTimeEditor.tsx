@@ -20,6 +20,7 @@ import { redirectToLogin } from "../lib/api";
 import { createDroplet } from "../lib/droplet";
 import { splitIso } from "../lib/event-datetime";
 import type { EventRow } from "../lib/events-store";
+import { ROW_SLOT } from "../lib/row-slot";
 import { type ZonedTime, zonedTime } from "../lib/run-sheet-display";
 import { type RunTimePatch, type RunTimeRefusal, saveTaskRunTime } from "../lib/run-time-write";
 import type { TaskRow } from "../lib/tasks-store";
@@ -84,8 +85,6 @@ function shownTime(task: TaskRow): ZonedTime | null {
   return task.runAt ? zonedTime(task.runAt, task.runTimezone ?? null) : null;
 }
 
-const SLOT =
-  "border-border-strong bg-bg text-text-muted hover:border-gold hover:text-text data-[open]:border-gold data-[open]:text-gold-ink flex size-7 shrink-0 items-center justify-center rounded-full border-2 border-dotted transition-ui-colors duration-(--dur-fast) ease-(--ease-out) disabled:opacity-40";
 const PILL =
   "font-body text-ui-xs inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 font-medium whitespace-nowrap tabular-nums";
 const PILL_INK = "border-border-strong text-text";
@@ -107,7 +106,9 @@ function TimeTrigger(props: SafeProps<"button"> & { pill: boolean; removed: bool
       type="button"
       {...omit(props, "pill", "removed")}
       class={
-        props.pill ? `${PILL} ${PILL_CONTROL} ${props.removed ? PILL_INK_REMOVED : PILL_INK}` : SLOT
+        props.pill
+          ? `${PILL} ${PILL_CONTROL} ${props.removed ? PILL_INK_REMOVED : PILL_INK}`
+          : ROW_SLOT
       }
     />
   );

@@ -8,6 +8,7 @@ import { createEffect, createMemo, createSignal, createUniqueId, For, Show } fro
 
 import { createDroplet } from "../lib/droplet";
 import { type HostSeat, type SeatFace, seatName } from "../lib/hosts-store";
+import { listOfNames } from "../lib/list-of-names";
 import { ROLE_COPY } from "../lib/wedding-roles";
 
 /** One holder of a task, in stack order. `seat` is absent while the wedding's
@@ -21,10 +22,6 @@ export interface Holder {
 
 const FACES = 3;
 const SEARCH_ABOVE = 5;
-
-let conjunction: Intl.ListFormat | undefined;
-const listOf = (names: string[]) =>
-  (conjunction ??= new Intl.ListFormat("en-AU", { type: "conjunction" })).format(names);
 
 interface TaskHoldersProps {
   /** The task's title, for the trigger's name. */
@@ -77,7 +74,7 @@ export default function TaskHolders(props: TaskHoldersProps) {
     if (holders.some((h) => !h.seat)) {
       return `Held by ${holders.length} ${holders.length === 1 ? "person" : "people"}`;
     }
-    return `Held by ${listOf(holders.map((h) => nameOf(h)!))}`;
+    return `Held by ${listOfNames(holders.map((h) => nameOf(h)!))}`;
   };
 
   const stack = (beforePlus: boolean): JSX.Element => (
