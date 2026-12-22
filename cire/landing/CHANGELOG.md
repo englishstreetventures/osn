@@ -1,5 +1,11 @@
 # @cire/landing
 
+## 0.4.3
+
+### Patch Changes
+
+- b86b34c: Everyone who can read a run sheet can print it and download it as a CSV file. The page and the file hold only what that person sees on screen, say when they were made and that they are a snapshot, and give every time on its own clock. The wedding archive holds the run sheet as `run-sheet.csv` too. The hosts' privacy notice says that a teammate can keep a copy.
+
 ## 0.4.2
 
 ### Patch Changes
