@@ -21,6 +21,10 @@ const storedQuotes = (): string =>
     yen.enquiryId,
   )?.quotes ?? "none";
 
+const rowsIn = (table: "vendors" | "vendor_enquiries", id: string): number =>
+  queryOne<{ n: number }>(DB_FILES.cire, `SELECT count(*) AS n FROM ${table} WHERE id = ?`, id)
+    ?.n ?? -1;
+
 const byHand = (): string =>
   queryOne<{ held: string }>(
     DB_FILES.cire,
@@ -107,15 +111,25 @@ async function vendorEditSteps(flow: Flow, page: Page): Promise<void> {
     await remove.click();
     await expect(row(listing.name)).toHaveCount(0);
     const during = storedQuotes();
+    const vendorId = queryOne<{ id: string }>(
+      DB_FILES.cire,
+      "SELECT vendor_id AS id FROM vendor_enquiries WHERE id = ?",
+      yen.enquiryId,
+    )!.id;
     const answered = couple.waitForResponse((r) => r.request().method() === "DELETE");
     await couple.clock.runFor(UNDO_WINDOW_MS + 1_000);
     const status = (await answered).status();
     await couple.close();
-    return { during, status };
+    return { during, status, vendorId };
   });
   flow.check("toast up: the vendor is still in cire-api", "quoted 50000 50000", gone.during);
   flow.check("toast gone: cire-api answered the DELETE", 200, gone.status);
-  flow.check("toast gone: the vendor's enquiry went with it", "none", storedQuotes());
+  flow.check("toast gone: the vendor has left cire-api", 0, rowsIn("vendors", gone.vendorId));
+  flow.check(
+    "toast gone: the vendor's enquiry went with it",
+    0,
+    rowsIn("vendor_enquiries", yen.enquiryId),
+  );
 }
 
 /**

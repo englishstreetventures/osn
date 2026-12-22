@@ -183,6 +183,17 @@ describe("DirectoryBrowseView", () => {
     first.unmount();
   });
 
+  it("offers the listing again in its open detail once its vendor has gone", async () => {
+    authFetch.mockResolvedValueOnce(json({ listings: [listing({ inWedding: true })], total: 1 }));
+    render(() => <DirectoryBrowseView weddingId="w1" canEdit={true} />);
+    const card = (await screen.findByText("Acme Venue")).closest("li")!;
+    fireEvent.click(within(card).getByRole("button", { name: "View" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).queryByRole("button", { name: "Add to wedding" })).toBeNull();
+    markDirectoryListingLeft("w1", "LA");
+    expect(await within(dialog).findByRole("button", { name: "Add to wedding" })).toBeEnabled();
+  });
+
   it("caches the unfiltered page, not a category read that lands after the filters were cleared", async () => {
     let answerFlorals!: (res: Response) => void;
     authFetch.mockResolvedValueOnce(json({ listings: [listing()], total: 1 }));

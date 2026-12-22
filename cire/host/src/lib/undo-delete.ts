@@ -34,9 +34,9 @@ export interface UndoableDelete {
   /** Put the row back. Runs when Undo is pressed; no DELETE was sent. */
   restore: () => void;
   /**
-   * Send the delete. Runs once, when the toast has gone without Undo, or as the
-   * page is left with the toast still up — then with `keepalive`, so the
-   * request outlives the page.
+   * Send the delete. Runs once: when the toast has gone without Undo, or with
+   * `keepalive`, so the request outlives the page, as the page is left or a
+   * sign-out begins with the toast still up, or at once while one runs.
    */
   commit: (init: { keepalive: boolean }) => Promise<void> | void;
 }
@@ -157,7 +157,8 @@ export function __resetUndoDelete(): void {
 /**
  * Delete a row so that it can be taken back.
  *
- * Nothing leaves the server until the toast has gone, so Undo needs no request
+ * Nothing leaves the server until the toast has gone, the page is left or a
+ * sign-out begins ({@link settlePendingDeletes}), so Undo needs no request
  * and puts back the very row that was there — its id, and everything that
  * hangs off it (a task's holders, a line's payments, a gift's claims and
  * picture). A re-created row would have none of them.

@@ -73,14 +73,18 @@ const DELETE_WAIT_MS = 3000;
  * own expired-session redirect; while a sign-out runs, that redirect carries
  * nothing either. A delete still waiting on its undo toast goes first, while
  * the session it needs is there, and is waited for {@link DELETE_WAIT_MS} at
- * the longest.
+ * the longest. A page closed during that wait signs out as it goes.
  */
 export async function signOutToLogin(logout: () => Promise<void>): Promise<void> {
   signingOut = true;
   forgetRemoval();
+  let ended: Promise<void> | undefined;
+  const end = () => (ended ??= logout());
+  window.addEventListener("pagehide", end, { once: true });
   await settlePendingDeletes(DELETE_WAIT_MS);
+  window.removeEventListener("pagehide", end);
   try {
-    await logout();
+    await end();
   } finally {
     window.location.href = "/login/";
   }

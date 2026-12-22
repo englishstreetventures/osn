@@ -3,7 +3,7 @@ import { type Accessor, type Setter } from "solid-js";
 import type { AuthFetch } from "./api";
 import { __resetDeletedVendors, withoutDeleted } from "./deleted-vendors";
 import { createSharedSignal } from "./shared-signal";
-import { readWeddingJson } from "./wedding-read";
+import { needsSignIn, readWeddingJson } from "./wedding-read";
 import { isWeddingClosed } from "./wedding-scope";
 
 /** One vendor row as the organiser API returns it (timestamps are ms-epoch numbers). */
@@ -136,10 +136,12 @@ export function ensureVendorsLoaded(
           return true;
         },
         (err: unknown) => {
-          if (generationOf(weddingId) === startedAt) {
-            entryFor(weddingId).setVendors(null);
-            stale.delete(weddingId);
+          if (generationOf(weddingId) !== startedAt) {
+            if (needsSignIn(err)) throw err;
+            return false;
           }
+          entryFor(weddingId).setVendors(null);
+          stale.delete(weddingId);
           throw err;
         },
       )

@@ -1,3 +1,4 @@
+import { AuthExpiredError } from "@shared/rp-auth";
 import { resetToasts, toast, toasts } from "@shared/toast";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
@@ -7,6 +8,7 @@ import VendorsView from "../../src/components/VendorsView";
 import { __resetSettingsCache, setFreshSettings } from "../../src/lib/settings-store";
 import {
   __resetVendorsCache,
+  ensureVendors,
   invalidateVendors,
   setCachedVendors,
   type VendorRow,
@@ -14,6 +16,12 @@ import {
 
 const authFetch = vi.fn();
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
+
+const redirectToLogin = vi.fn();
+vi.mock("../../src/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/lib/api")>()),
+  redirectToLogin: () => redirectToLogin(),
+}));
 
 const FLORIST: VendorRow = {
   id: "ven_1",
@@ -60,6 +68,7 @@ beforeEach(() => {
     rsvpDeadlineTimezone: null,
   });
   setCachedVendors("wed_1", [FLORIST]);
+  redirectToLogin.mockReset();
   authFetch.mockReset();
   authFetch.mockImplementation(async (_url: string, init?: RequestInit) => {
     if (init?.method === undefined)
@@ -138,6 +147,20 @@ describe("a vendor's writes", () => {
     expect(editButton().closest("li")).toHaveTextContent("0400 999 999");
   });
 
+  it("says nothing when the read a save replaced then fails", async () => {
+    held.reads = [];
+    invalidateVendors("wed_1");
+    mount();
+    await waitFor(() => expect(reads()).toHaveLength(1));
+    choose("booked");
+    await waitFor(() => expect(reads()).toHaveLength(2));
+    held.reads[1]!(Response.json({ vendors: [server] }));
+    held.reads[0]!(new Response("{}", { status: 500 }));
+    await settled();
+    expect(status()).toHaveValue("booked");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("keeps an added vendor when the first read was out before it", async () => {
     __resetVendorsCache();
     held.reads = [];
@@ -204,6 +227,162 @@ describe("a vendor's writes", () => {
     expect(screen.queryByText(FLORIST.name)).not.toBeInTheDocument();
     expect(screen.queryByText("Couldn't delete that vendor.")).not.toBeInTheDocument();
     expect(reads()).toHaveLength(0);
+  });
+
+  it("goes to sign in when the save finds the session expired", async () => {
+    mount();
+    fireEvent.click(editButton());
+    typePhone("0400 999 999");
+    authFetch.mockRejectedValueOnce(new AuthExpiredError());
+    fireEvent.click(inForm("Save"));
+    await waitFor(() => expect(redirectToLogin).toHaveBeenCalledTimes(1));
+    expect(within(theForm()).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("keeps the form and its words when a save gets no answer", async () => {
+    mount();
+    fireEvent.click(editButton());
+    typePhone("0400 999 999");
+    authFetch.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    fireEvent.click(inForm("Save"));
+    expect(await within(theForm()).findByRole("alert")).toHaveTextContent(
+      "Couldn't save those changes. Try again.",
+    );
+    expect(field(/^phone/i)).toHaveValue("0400 999 999");
+    expect(redirectToLogin).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["answers 401", () => Promise.resolve(new Response("{}", { status: 401 }))],
+    ["finds the session expired", () => Promise.reject(new AuthExpiredError())],
+  ])("goes to sign in when the DELETE %s", async (_how, answer) => {
+    mount();
+    authFetch.mockImplementationOnce(answer);
+    fireEvent.click(screen.getByRole("button", { name: `Delete ${FLORIST.name}` }), { detail: 1 });
+    toast.dismiss(toasts()[0]!.id);
+    await waitFor(() => expect(redirectToLogin).toHaveBeenCalledTimes(1));
+    await settled();
+    expect(screen.queryByText("Couldn't delete that vendor.")).not.toBeInTheDocument();
+  });
+
+  it("refuses notes too long to add, sends nothing and keeps the words", async () => {
+    mount();
+    fireEvent.input(screen.getByLabelText("Vendor name"), { target: { value: "Band" } });
+    fireEvent.input(screen.getByLabelText(/^notes/i), { target: { value: "n".repeat(2001) } });
+    fireEvent.click(screen.getByRole("button", { name: "Add vendor" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "These notes are 1 character too long.",
+    );
+    expect(sent("POST")).toEqual([]);
+    expect(screen.getByLabelText("Vendor name")).toHaveValue("Band");
+  });
+
+  it("says so when cire-api refuses a new vendor", async () => {
+    held.writes = [];
+    mount();
+    fireEvent.input(screen.getByLabelText("Vendor name"), { target: { value: "Band" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add vendor" }));
+    await waitFor(() => expect(held.writes).toHaveLength(1));
+    held.writes![0]!(new Response("{}", { status: 500 }));
+    expect(await screen.findByText("Couldn't add that vendor.")).toBeInTheDocument();
+  });
+
+  it("keeps a new listing's link when a read that was out before it lands after", async () => {
+    held.reads = [];
+    invalidateVendors("wed_1");
+    mount();
+    await waitFor(() => expect(reads()).toHaveLength(1));
+    fireEvent.click(screen.getByRole("button", { name: `List ${FLORIST.name} in directory` }));
+    held.writes = [];
+    fireEvent.click(screen.getByRole("button", { name: "List + invite" }));
+    await waitFor(() => expect(held.writes).toHaveLength(1));
+    held.writes[0]!(Response.json({ directoryVendorId: "dv_1", invited: true }));
+    const enquire = { name: `Enquire with ${FLORIST.name}` };
+    expect(await screen.findByRole("button", enquire)).toBeInTheDocument();
+    held.reads[0]!(Response.json({ vendors: [FLORIST] }));
+    await settled();
+    expect(screen.getByRole("button", enquire)).toBeInTheDocument();
+  });
+
+  it("closes on a second press of Edit, and sends nothing", async () => {
+    mount();
+    fireEvent.click(editButton());
+    typePhone("0400 999 999");
+    fireEvent.click(editButton());
+    await waitFor(() =>
+      expect(screen.queryByRole("form", { name: `Edit ${FLORIST.name}` })).not.toBeInTheDocument(),
+    );
+    expect(editButton()).toHaveAttribute("aria-expanded", "false");
+    expect(sent("PATCH")).toEqual([]);
+  });
+
+  it("leaves focus where it has gone while the save was out", async () => {
+    held.writes = [];
+    mount();
+    const elsewhere = screen.getByLabelText("Vendor name");
+    fireEvent.click(editButton());
+    typePhone("0400 999 999");
+    field(/^phone/i).focus();
+    fireEvent.click(inForm("Save"));
+    await waitFor(() => expect(held.writes).toHaveLength(1));
+    elsewhere.focus();
+    held.writes[0]!(answered({ phone: "0400 999 999" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("form", { name: `Edit ${FLORIST.name}` })).not.toBeInTheDocument(),
+    );
+    expect(elsewhere).toHaveFocus();
+  });
+
+  it("shows a chosen status at once, and changes no other vendor", async () => {
+    const other = {
+      ...FLORIST,
+      id: "ven_2",
+      name: "Kyoto Lanterns",
+      phone: "075 000",
+      sortOrder: 1,
+    };
+    setCachedVendors("wed_1", [FLORIST, other]);
+    held.writes = [];
+    mount();
+    choose("booked");
+    expect(await screen.findByRole("heading", { name: "Booked" })).toBeInTheDocument();
+    expect(screen.getByLabelText(`Status for ${other.name}`)).toHaveValue("researching");
+    held.writes[0]!(answered({ status: "booked", phone: "0400 999 999" }));
+    await waitFor(() =>
+      expect(screen.getByText(FLORIST.name).closest("li")).toHaveTextContent("0400 999 999"),
+    );
+    expect(screen.getByText(other.name).closest("li")).toHaveTextContent("075 000");
+  });
+
+  it("does not send a field nobody touched, whatever spaces it was stored with", async () => {
+    setCachedVendors("wed_1", [{ ...FLORIST, contactName: " Jo " }]);
+    mount();
+    fireEvent.click(editButton());
+    typePhone("0400 999 999");
+    fireEvent.click(inForm("Save"));
+    await waitFor(() => expect(sent("PATCH")).toEqual([{ phone: "0400 999 999" }]));
+  });
+
+  it("keeps showing a chosen status when a read that was out before it lands", async () => {
+    held.reads = [];
+    held.writes = [];
+    invalidateVendors("wed_1");
+    mount();
+    await waitFor(() => expect(reads()).toHaveLength(1));
+    choose("booked");
+    held.reads[0]!(Response.json({ vendors: [FLORIST] }));
+    await settled();
+    expect(status()).toHaveValue("booked");
+  });
+
+  it("reads the list again when Undo finds none to put the vendor back in", async () => {
+    mount();
+    fireEvent.click(screen.getByRole("button", { name: `Delete ${FLORIST.name}` }), { detail: 1 });
+    authFetch.mockResolvedValueOnce(new Response("{}", { status: 500 }));
+    invalidateVendors("wed_1");
+    await ensureVendors("wed_1", authFetch).catch(() => {});
+    toasts()[0]!.action!.onClick();
+    expect(await screen.findByText(FLORIST.name)).toBeInTheDocument();
   });
 });
 

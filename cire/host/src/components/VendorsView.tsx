@@ -40,6 +40,7 @@ import {
   vendorsAccessor,
 } from "../lib/vendors-store";
 import { needsSignIn } from "../lib/wedding-read";
+import { createWriteQueue } from "../lib/write-queue";
 import EnquireDialog from "./EnquireDialog";
 import VendorEditor, { type VendorEdit } from "./VendorEditor";
 import VendorFields from "./VendorFields";
@@ -106,7 +107,11 @@ export default function VendorsView(props: VendorsViewProps) {
 
   const vendorsUrl = () => apiUrl(weddingPath(props.weddingId, "/vendors"));
 
-  const load = (): Promise<VendorRow[]> => fetchVendors(props.weddingId, authFetch);
+  const chosenStatus = new Map<string, { status: VendorStatus }>();
+  const asChosen = (v: VendorRow): VendorRow => ({ ...v, ...chosenStatus.get(v.id) });
+
+  const load = async (): Promise<VendorRow[]> =>
+    (await fetchVendors(props.weddingId, authFetch)).map(asChosen);
 
   onSettled(() => {
     ensureVendorsLoaded(props.weddingId, load).catch((err) => {
@@ -195,8 +200,6 @@ export default function VendorsView(props: VendorsViewProps) {
 
   const vendorUrl = (vendorId: string) => `${vendorsUrl()}/${encodeURIComponent(vendorId)}`;
 
-  const chosenStatus = new Map<string, { status: VendorStatus }>();
-
   const patchVendor = async (
     vendorId: string,
     patch: VendorChanges & { status?: VendorStatus },
@@ -213,8 +216,7 @@ export default function VendorsView(props: VendorsViewProps) {
       }
       if (!res.ok) return { refused: editRefusal(res.status, "vendor") };
       const { vendor: updated } = (await res.json()) as { vendor: VendorRow };
-      const status = chosenStatus.get(vendorId)?.status ?? updated.status;
-      landVendors((vs) => vs.map((x) => (x.id === updated.id ? { ...updated, status } : x)));
+      landVendors((vs) => vs.map((x) => (x.id === updated.id ? asChosen(updated) : x)));
       return "saved";
     } catch (err) {
       if (!isAuthExpired(err)) return { refused: editRefusal(0, "vendor") };
@@ -223,20 +225,9 @@ export default function VendorsView(props: VendorsViewProps) {
     }
   };
 
-  const rowWrites = new Map<string, Promise<SaveResult>>();
-
-  const queuePatch = (
-    vendorId: string,
-    patch: VendorChanges & { status?: VendorStatus },
-  ): Promise<SaveResult> => {
-    const before = rowWrites.get(vendorId);
-    const send = () => patchVendor(vendorId, patch);
-    const turn = (before ? before.then(send) : send()).finally(() => {
-      if (rowWrites.get(vendorId) === turn) rowWrites.delete(vendorId);
-    });
-    rowWrites.set(vendorId, turn);
-    return turn;
-  };
+  const inTurn = createWriteQueue();
+  const queuePatch = (vendorId: string, patch: VendorChanges & { status?: VendorStatus }) =>
+    inTurn(vendorId, () => patchVendor(vendorId, patch));
 
   const patchStatus = async (v: VendorRow, status: VendorStatus) => {
     patchVendors((vs) => vs.map((x) => (x.id === v.id ? { ...x, status } : x)));
@@ -345,7 +336,7 @@ export default function VendorsView(props: VendorsViewProps) {
       const data = (await res.json()) as { directoryVendorId?: string; invited: boolean };
       const { directoryVendorId } = data;
       if (directoryVendorId)
-        patchVendors((vs) => vs.map((x) => (x.id === v.id ? { ...x, directoryVendorId } : x)));
+        landVendors((vs) => vs.map((x) => (x.id === v.id ? { ...x, directoryVendorId } : x)));
       setInvite({ email: listEmail().trim(), sent: data.invited === true });
       haptic("commit");
     } catch {

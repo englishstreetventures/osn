@@ -401,8 +401,8 @@ describe("a checklist row with notes", () => {
         await waitFor(() => expect(rowOf(NOTED).textContent).toContain("Ben Okafor"));
         await still();
         const li = rowOf(NOTED);
-        const title = within(li).getByText(NOTED).getBoundingClientRect();
-        const middle = title.top + 11;
+        const firstLine = within(li).getByText(NOTED).getClientRects()[0]!;
+        const middle = firstLine.top + firstLine.height / 2;
         for (const mark of [
           within(li).getByRole("checkbox"),
           within(li).getByRole("button", { name: /^Reorder/ }),

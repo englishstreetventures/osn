@@ -37,6 +37,7 @@ import { useMembersChanged } from "../lib/members-changed";
 import { type Draft, hasMention } from "../lib/mentions";
 import { optionalLabel } from "../lib/optional-label";
 import { createRowEdit, createRowEdits } from "../lib/row-edits";
+import { inTaskTurn } from "../lib/task-patch";
 import { useTasksChanged } from "../lib/tasks-changed";
 import {
   beginTaskWrite,
@@ -82,7 +83,7 @@ function TaskTitle(props: { task: TaskRow }) {
       <Show when={props.task.dueAt}>
         {" "}
         <span class="text-text-muted text-ui-xs">
-          · <span class="whitespace-nowrap">due {props.task.dueAt}</span>
+          · <span class="whitespace-nowrap">{`due ${props.task.dueAt}`}</span>
         </span>
       </Show>
     </span>
@@ -326,13 +327,12 @@ export default function ChecklistView(props: ChecklistViewProps) {
     patchTasks((rows) => rows.map((t) => (t.id === task.id ? { ...t, status: nextStatus } : t)));
     haptic("commit");
     try {
-      const res = await authFetch(
-        apiUrl(weddingPath(props.weddingId, `/tasks/${encodeURIComponent(task.id)}`)),
-        {
+      const res = await inTaskTurn(task.id, () =>
+        authFetch(apiUrl(weddingPath(props.weddingId, `/tasks/${encodeURIComponent(task.id)}`)), {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ status: nextStatus }),
-        },
+        }),
       );
       if (res.status === 401) return redirectToLogin();
       if (!res.ok) throw new Error(`patch ${res.status}`);
@@ -599,7 +599,7 @@ export default function ChecklistView(props: ChecklistViewProps) {
                                               data-edit-key={taskKey(id)}
                                               onClick={() => toggleEdit(task())}
                                             >
-                                              <span class="min-w-0">
+                                              <span class="text-ui-base min-w-0">
                                                 <span class="sr-only">Edit </span>
                                                 <TaskTitle task={task()} />{" "}
                                                 <PencilGlyph class="group-hover/title:text-gold-ink transition-ui-colors inline-block size-3 duration-(--dur-fast) ease-(--ease-out)" />

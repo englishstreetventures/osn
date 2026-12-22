@@ -111,7 +111,7 @@ function mount() {
 
 const titles = () =>
   [...screen.getByTestId("tasks-day_of").querySelectorAll(":scope > li")].map(
-    (li) => li.querySelector("span.text-ui-base")?.firstChild?.textContent?.trim() ?? "",
+    (li) => li.querySelector("span.wrap-break-word")?.firstChild?.textContent?.trim() ?? "",
   );
 const rowOf = (title: string) => screen.getByRole("checkbox", { name: title }).closest("li")!;
 const deleteTask = (title: string) =>

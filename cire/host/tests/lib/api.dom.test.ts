@@ -268,6 +268,19 @@ describe("signOutToLogin", () => {
     ]);
   });
 
+  it("signs out as the page closes, once, when it closes during the wait", async () => {
+    let answer = () => {};
+    deleteRow(() => new Promise<void>((done) => (answer = done)));
+    const logout = vi.fn(() => Promise.resolve());
+    const left = signOutToLogin(logout);
+    expect(logout).not.toHaveBeenCalled();
+    window.dispatchEvent(new Event("pagehide"));
+    expect(logout).toHaveBeenCalledTimes(1);
+    answer();
+    await left;
+    expect(logout).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     ["is refused", () => Promise.reject(new Error("delete 500"))],
     ["never gets an answer", () => new Promise<void>(() => {})],
