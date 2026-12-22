@@ -1,10 +1,10 @@
-import { createD1Db, type Db } from "@shared/db-utils";
+import type { Db } from "@shared/db-utils";
 import { installWorkersTracing } from "@shared/observability/tracing";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { Effect } from "effect";
 
 import * as accounts from "./accounts";
-import { answering } from "./answer";
+import { answering, withDatabase } from "./answer";
 import {
   UNAVAILABLE,
   type AiAccountCalls,
@@ -39,13 +39,8 @@ const answer = <A extends { readonly ok: true } | Refused>(
   body: (db: Db) => Effect.Effect<A, StorageFailed>,
 ): Promise<A | Refused> => {
   installWorkersTracing(ctx.tracing);
-  const { DB } = env;
-  const work: Effect.Effect<A | Refused, StorageFailed> =
-    DB === undefined
-      ? Effect.logError("musubi_ai: no database is bound").pipe(Effect.as(UNAVAILABLE))
-      : Effect.suspend(() => body(createD1Db(DB)));
   return runAi(
-    answering(method, work).pipe(
+    answering(method, withDatabase(env, body)).pipe(
       Effect.withSpan(`musubi_ai.${method}`, { attributes: { product: CIRE } }),
     ),
   ).catch(() => UNAVAILABLE);
@@ -53,8 +48,12 @@ const answer = <A extends { readonly ok: true } | Refused>(
 
 /** What cire-api may call. */
 export class CireAi extends WorkerEntrypoint<Env> implements CireAiCalls {
+  // WARNING: keep waitUntil over the whole call; without it a caller that leaves stops the call before its cost is charged.
   run(input: RunInput) {
-    return runAi(run(this.env, input));
+    installWorkersTracing(this.ctx.tracing);
+    const answered = runAi(run(this.env, input)).catch(() => UNAVAILABLE);
+    this.ctx.waitUntil(answered);
+    return answered;
   }
 
   whoPays(input: WhoPaysInput) {

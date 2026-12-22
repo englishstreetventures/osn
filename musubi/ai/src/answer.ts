@@ -1,3 +1,4 @@
+import { createD1Db, type Db } from "@shared/db-utils";
 import { Effect, Option, Schema } from "effect";
 
 import { UNAVAILABLE, type AiError, type Refused } from "./contract";
@@ -40,6 +41,17 @@ export const whileOn = <A, E>(
       Effect.andThen(off),
     );
   });
+
+/** Runs `body` on the Worker's database, and refuses with `unavailable` when none is bound. */
+export const withDatabase = <A, E>(
+  { DB }: Env,
+  body: (db: Db) => Effect.Effect<A, E>,
+): Effect.Effect<A | Refused, E> =>
+  Effect.suspend((): Effect.Effect<A | Refused, E> =>
+    DB === undefined
+      ? Effect.logError("musubi_ai: no database is bound").pipe(Effect.as(UNAVAILABLE))
+      : body(createD1Db(DB)),
+  );
 
 /**
  * What `method` answers: `body`'s own answer, or `unavailable` when it fails.
