@@ -200,7 +200,8 @@ household, and an account's initial. The invite preview draws the couple's own
 faces. A portal is read as data — guest tables, budget columns, RSVP counts — so
 the working face is a grotesque with real tabular numerals, not the invite's
 stationery serif. A small caps label that heads a group is `Eyebrow`, in the
-working face.
+working face. This is a deliberate divergence from `cire/invites` and
+`cire/landing`, which are Cormorant + Lato throughout; the portal has no Lato.
 
 **A figure is never Cormorant.** Its numerals are old-style: a 0 sits at
 x-height and reads as the letter O, and a 3 drops below the line. The
@@ -227,9 +228,9 @@ passed, an engagement party included. `weddingCountdown`
   yet" shows only when the settings were read, so a failed read never says the
   couple has no month.
 - **Settings that could not be read, and no event ahead:** "Couldn't load your
-  wedding month. Refresh to try again." in a `danger` `Notice` at `sm`, as
-  Getting started's failed read is, with no button and no `alert`: the line is
-  there when the page first draws.
+  wedding month. Refresh to try again." in a `danger` `Notice` at `sm`, the look
+  of Getting started's failed read. It has no button, and no `alert`, since the
+  line is there when the page first draws.
 
 The eyebrow over the block is "Countdown" when a count stands under it, and
 "Wedding month" over the rest.
@@ -245,9 +246,6 @@ the same.
 `tests/components/Overview.countdown.browser.test.tsx` holds a long name and the
 words inside their column at 390px and 1280px, and the first word of an Arabic
 name in What's next and Attending by event.
-
-These two faces are a deliberate divergence from `cire/invites` and `cire/landing`, which are
-Cormorant + Lato throughout. Lato is gone from the portal.
 
 Two rules in `@layer base`:
 
@@ -1638,9 +1636,9 @@ weighed against:
   yet", are the working face at `text-ui-md`, `--text`.
 - **The full name and the day are in a tooltip**, "Saturday 19 June 2027" under
   the name, 8px beside the card. The name is `--text`, open or collapsed, and
-  the lines under it `--text-muted`. It is beside the card, not above, so it is clear of the
-  toggle. A pointer opens it after 300ms, keyboard focus at once, and a tap
-  too, since a cut name has no other way to be read on a touch screen. Pressing
+  the lines under it `--text-muted`. It is beside the card, not above, so it is
+  clear of the toggle. A pointer opens it after 300ms, keyboard focus at once,
+  and a tap too, since a cut name has no other way to be read on a touch screen. Pressing
   the count opens and closes it. The count, the name and the day are one image
   to a screen reader, named once by all three, so an open card that counts to
   an event is one tab stop before Overview.
@@ -3776,8 +3774,8 @@ and on keyboard focus (`ActionTip.tsx`). The tooltip is for the eye only, and
 there is one for the whole page: each control carries its words as `data-tip`,
 and the shell's `TipLayer` draws a single panel beside whichever one the
 pointer rests on (after 300ms, at once within 300ms of the last) or the
-keyboard reaches (at once). A word longer than the panel breaks inside it. It stays open while the pointer moves onto the
-panel and rests there. A touch, a press, Escape, activating the control or
+keyboard reaches (at once). A word longer than the panel breaks inside it. It
+stays open while the pointer moves onto the panel and rests there. A touch, a press, Escape, activating the control or
 its leaving the page closes it. A list of 300 households, four icons each,
 mounts no tooltip machinery until someone hovers.
 
