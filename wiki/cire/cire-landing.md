@@ -220,14 +220,16 @@ carries only synthetic data.
   `replied`, `on-the-day`, `gifts`), in the guest site's own words where it has
   them ("Open Invitation", "Send RSVP"). Its type and spacing are multiples of
   `--screen-u`, a hundredth of the screen's width that `PhoneFrame` works out
-  from `--phone-w`, so the screen scales with the phone at every breakpoint.
+  from `--phone-w`, so the screen scales with the phone at every breakpoint. The
+  screen's own width is 100 of the unit, so the two agree at every zoom, where a
+  1px border is not always 1px wide.
   Buttons and fields are `<span>`s: nothing on the page offers a
   press that does nothing.
 - **The phone's screen is never a size container.** With JavaScript off the
   browser parses the body before the page's two stylesheets are in. If the
   sections' file lands first and Chrome reads a style before the tokens' file
   lands, as it does for the page's text field, a `container-type` on the screen
-  leaves everything inside it with no box: an empty phone. The flow holds back
+  can leave everything inside it with no box: an empty phone. The flow holds back
   each stylesheet in turn to check this.
 - **`SealMark.astro`** is the CSS wax seal (a gold disc, unevenly round, with a
   monogram), sized by `--seal-size`.

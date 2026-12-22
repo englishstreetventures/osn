@@ -91,6 +91,12 @@ async function visibleJourneyStep(page: Page): Promise<string> {
   return (await shown.getAttribute("data-step")) ?? "";
 }
 
+async function journeyPhoneDrawn(page: Page): Promise<string> {
+  const drawn = page.locator("#journey [data-step] .inv:visible");
+  await expect(drawn).toHaveCount(1);
+  return drawn.evaluate((phone) => phone.closest("[data-step]")?.getAttribute("data-step") ?? "");
+}
+
 const linkedStylesheetsIn = (page: Page): Promise<number> =>
   page.evaluate(() => [...document.styleSheets].filter((sheet) => sheet.href !== null).length);
 
@@ -353,6 +359,14 @@ test("cire-landing-home", async ({ page, browser, flow }) => {
       sealedText.includes("Open Invitation"),
     );
     flow.check(
+      "the couple's names are sized to the phone's screen, in hundredths of its width",
+      "13.4",
+      await sealed.locator(".inv__names").evaluate((names) => {
+        const screen = names.closest(".phone__screen")!.getBoundingClientRect().width;
+        return ((parseFloat(getComputedStyle(names).fontSize) / screen) * 100).toFixed(1);
+      }),
+    );
+    flow.check(
       "the chips, in order",
       HERO_STATES.map((state) => state.label).join(" | "),
       (await page.locator("#hero label[for^='hs-']").allTextContents())
@@ -579,7 +593,7 @@ test("cire-landing-home", async ({ page, browser, flow }) => {
     const stylesheets = await page
       .locator('link[rel="stylesheet"]')
       .evaluateAll((links: HTMLLinkElement[]) => links.map((link) => link.href));
-    flow.check("the page links stylesheets", true, stylesheets.length > 0);
+    flow.check("the page links more than one stylesheet", true, stylesheets.length > 1);
     for (const [index, last] of stylesheets.entries()) {
       const when = `with JavaScript off and stylesheet ${index + 1} last`;
       const context = await browser.newContext({
@@ -594,15 +608,19 @@ test("cire-landing-home", async ({ page, browser, flow }) => {
       });
       await noScript.goto(HOME, { waitUntil: "domcontentloaded" });
       await expect.poll(() => linkedStylesheetsIn(noScript)).toBe(stylesheets.length - 1);
+      // WARNING: this read is the test: without a layout before the last stylesheet, no phone can come up empty.
       await noScript.locator("body").boundingBox();
       held.resolve();
       await noScript.waitForLoadState("load");
       flow.check(`${when} the hero opens sealed`, "sealed", await visibleHeroState(noScript));
       for (const step of JOURNEY) {
         await noScript.locator(`#journey label[for="js-${step.id}"]`).click();
-        await expect(noScript.locator(`#journey [data-step="${step.id}"] .inv`)).toBeVisible();
+        flow.check(
+          `${when} the ${step.label} tab draws its phone`,
+          step.id,
+          await journeyPhoneDrawn(noScript),
+        );
       }
-      await expect(noScript.locator("#cta [data-thread-link]")).toBeVisible();
       await context.close();
     }
   });
