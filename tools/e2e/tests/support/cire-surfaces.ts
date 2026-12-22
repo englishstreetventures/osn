@@ -208,14 +208,18 @@ export async function loginSurfaces(flow: Flow, page: Page): Promise<void> {
  * before it goes.
  */
 export async function wordmarkSwap(flow: Flow, page: Page): Promise<void> {
-  const places = async (marks: Locator) => {
-    const boxes = [];
-    for (const mark of await marks.all()) {
-      const box = await mark.boundingBox();
-      if (box) boxes.push(`${box.x} ${box.y} ${box.width.toFixed(1)}x${box.height}`);
-    }
-    return boxes;
-  };
+  const places = (marks: Locator) =>
+    marks.evaluateAll((svgs) =>
+      svgs
+        .filter((svg) => svg.checkVisibility())
+        .map((svg) => {
+          const { x, y, width, height } = svg.getBoundingClientRect();
+          return [x, y, width, height];
+        }),
+    );
+  const samePlace = (before: number[][], after: number[][]) =>
+    before.length === after.length &&
+    before.every((box, i) => box.every((side, j) => Math.abs(side - after[i]![j]!) < 0.5));
   for (const size of WIDTHS) {
     await flow.step(`surfaces: the wordmark swap at ${size.width}px`, async () => {
       await page.setViewportSize(size);
@@ -245,8 +249,10 @@ export async function wordmarkSwap(flow: Flow, page: Page): Promise<void> {
       );
       flow.check(
         `wordmark: the boot bar's marks and the island's share their places at ${size.width}px`,
-        before.join(", "),
-        after.join(", "),
+        "yes",
+        samePlace(before, after)
+          ? "yes"
+          : `boot ${JSON.stringify(before)}, island ${JSON.stringify(after)}`,
       );
     });
   }
