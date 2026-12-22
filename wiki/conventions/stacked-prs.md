@@ -6,7 +6,7 @@ related:
   - "[[contributing]]"
   - "[[review-findings]]"
   - "[[commands]]"
-last-reviewed: 2026-12-01
+last-reviewed: 2026-12-22
 ---
 
 # Stacked PRs
@@ -187,9 +187,9 @@ Merging out of order, or closing a parent without merging, orphans the children:
 
 **An agent never rebases, restacks or merges `main` or a parent into an open pull request or stack on its own**, whatever the reason: a `DIRTY` or `BEHIND` badge, new commits on `main`, a red check, or a request to "resolve conflicts". `main` keeps moving while a stack waits, and each pass costs an agent run per branch, so a stack is restacked once, in a window the owner opens:
 
-1. **Report, then wait.** Send the owner one message: which pull requests are stale, the files that conflict (`queue-sim.sh`'s output), and that you will restack once, bottom-up, and ready the pull requests when they say nothing else will merge to `main` in between. A request to resolve conflicts gets this message, not a rebase. A draft stack nobody has asked to ready is left alone.
+1. **Report, then wait.** When a branch the pass would rebase is held by another session (its card's Held by carries a ref that is not yours), first send that session the question in `next-batch` §Message the holder, and put its reply, or "no reply", in the report: the reply informs the owner and never stands in for their word. Send the owner one message: which pull requests are stale, the files that conflict (`queue-sim.sh`'s output), and that you will restack once, bottom-up, and ready the pull requests when they say nothing else will merge to `main` in between. A request to resolve conflicts gets this message, not a rebase. A draft stack nobody has asked to ready is left alone.
 2. **One pass, on the green light.** The owner's word that nothing else will merge is the green light, and "at hand-off" means once it is given. Fetch `main` once and restack bottom-up onto that commit, as below.
-3. **Stop.** Report the new heads and `queue-sim.sh`'s output on them. If `main` moved during the pass anyway, say so: another pass needs another green light.
+3. **Stop.** Report the new heads and `queue-sim.sh`'s output on them. A merge that follows sends its notice as `next-batch` §Message the holder says. If `main` moved during the pass anyway, say so: another pass needs another green light.
 
 `BEHIND` alone needs nothing: the `main` ruleset does not require a branch to be up to date, and the merge queue tests each pull request on top of `main`. The one exception is a child's single merge of `main` once its parent has squash-merged, which the owner's go-ahead to queue the stack covers ([[#A whole stack]]).
 
