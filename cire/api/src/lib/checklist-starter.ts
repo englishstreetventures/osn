@@ -1,8 +1,7 @@
 import type { TimeframeBucket } from "./checklist-buckets";
 
-/** Days from the wedding's anchor (its first event in or after its month, or
- *  that month's 1st) to the due date of an item in each bucket. Negative is
- *  before the day; `day_of` is the day itself. */
+/** Days from the wedding's anchor (`weddingAnchorDay`) to the due date of an
+ *  item in each bucket. Negative is before the day; `day_of` is the day itself. */
 export const STARTER_OFFSET_DAYS = {
   "12m": -365,
   "9m": -270,
