@@ -1,7 +1,7 @@
 import Loading from "@cire/ui/loading";
 import Skeleton from "@cire/ui/skeleton";
 import SkeletonOutline from "@cire/ui/skeleton-outline";
-import { cleanup, render, screen } from "@tools/solid-testing";
+import { cleanup, render, screen, within } from "@tools/solid-testing";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, page } from "vitest/browser";
 
@@ -282,6 +282,7 @@ interface Hollow {
   arrived: (scope: Element) => boolean;
   barCount?: boolean;
   grounds: readonly string[];
+  stack?: (root: Element) => Element | null | undefined;
 }
 
 const EDGES = ["border-top-color", "border-bottom-color", "background-color"] as const;
@@ -293,6 +294,12 @@ function edgesOf(root: Element, selector: string): string[] | null {
   return EDGES.map((property) => style.getPropertyValue(property));
 }
 
+const linesOf = (stack: Element) =>
+  [...stack.children].map((line) => {
+    const { top, height } = rect(line);
+    return { top: round(top - rect(stack).top), height: round(height) };
+  });
+
 const HOLLOW: Record<string, Hollow> = {
   overview: {
     width: 1280,
@@ -301,6 +308,10 @@ const HOLLOW: Record<string, Hollow> = {
     held: "rsvps",
     arrived: (scope) => scope.querySelector(".overview-body") !== null,
     grounds: [".overview-side > *", "ul.grid > li"],
+    stack: (root) =>
+      within(root as HTMLElement)
+        .queryByText("Countdown")
+        ?.closest("div"),
   },
   households: {
     width: 1280,
@@ -413,6 +424,8 @@ describe("loading placeholders", () => {
       const bar = firstLine(outline);
       const heads = [...outline.querySelectorAll("[data-head-strip] th")].length;
       const groundsLoading = view.grounds.map((selector) => edgesOf(outline, selector));
+      const stackLoading = view.stack?.(outline);
+      const linesLoading = stackLoading ? linesOf(stackLoading) : [];
       const barCount = view.barCount ? barOutline() : null;
       const barCountLine = barCount ? firstLine(barCount) : null;
       expectPass(
@@ -460,6 +473,21 @@ describe("loading placeholders", () => {
           `${before?.join(" / ")} against ${after?.join(" / ")}`,
         );
       });
+      if (view.stack) {
+        const landed = view.stack(region!);
+        const lines = landed ? linesOf(landed) : [];
+        expectPass(
+          `${name}: the outline's countdown has the lines that land, each in its place`,
+          lines.length > 0 &&
+            lines.length === linesLoading.length &&
+            lines.every(
+              (line, i) =>
+                Math.abs(line.top - linesLoading[i]!.top) <= 2 &&
+                Math.abs(line.height - linesLoading[i]!.height) <= 2,
+            ),
+          `${JSON.stringify(linesLoading)} against ${JSON.stringify(lines)}`,
+        );
+      }
       expectPass(
         `${name}: the outline draws the loaded list's columns`,
         heads === [...scope().querySelectorAll("[data-head-strip] th")].length,
