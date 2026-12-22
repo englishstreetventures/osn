@@ -17,6 +17,14 @@ function sheetsIn(html: string): string[] {
   );
 }
 
+async function gutterWidth(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const root = document.documentElement;
+    root.style.scrollbarGutter = "stable";
+    return window.innerWidth - root.getBoundingClientRect().width;
+  });
+}
+
 async function heroLook(page: Page) {
   return page.locator(HERO).evaluate((hero) => {
     const title = hero.querySelector(".font-display");
@@ -38,6 +46,7 @@ async function heroLook(page: Page) {
 test("cire-invite-first-paint", async ({ page, flow }) => {
   mkdirSync(SHOTS, { recursive: true });
   await page.setViewportSize({ width: 1280, height: 800 });
+  await page.setViewportSize({ width: 1280 + (await gutterWidth(page)), height: 800 });
 
   const html = await (await page.request.get(INVITE)).text();
   const headEnd = html.indexOf("</head>");
