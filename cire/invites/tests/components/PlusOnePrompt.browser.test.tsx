@@ -68,8 +68,8 @@ function expectInside(section: HTMLElement) {
 
 describe.each(["classic", "gala"] as const)(
   "LoginSection (%s) — the plus-one prompt at phone width",
-  (frame) => {
-    beforeAll(() => wearFrame(frame));
+  (frameId) => {
+    beforeAll(() => wearFrame(frameId));
 
     it("keeps the name form inside the panel", async () => {
       await page.viewport(375, 900);
@@ -83,7 +83,7 @@ describe.each(["classic", "gala"] as const)(
           result={household([inviter])}
           onClaimed={() => {}}
           onPlusOneChange={() => {}}
-          layout={LOGIN_PANELS[frame]}
+          layout={LOGIN_PANELS[frameId]}
         />
       ));
       const heading = await view.findByText("Bringing a guest", {}, { timeout: 3000 });
@@ -114,7 +114,7 @@ describe.each(["classic", "gala"] as const)(
           result={household([inviter, guest])}
           onClaimed={() => {}}
           onPlusOneChange={() => {}}
-          layout={LOGIN_PANELS[frame]}
+          layout={LOGIN_PANELS[frameId]}
         />
       ));
       const heading = await view.findByText("Bringing a guest", {}, { timeout: 3000 });
@@ -138,7 +138,7 @@ describe.each(["classic", "gala"] as const)(
           result={household([inviter])}
           onClaimed={() => {}}
           onPlusOneChange={() => {}}
-          layout={LOGIN_PANELS[frame]}
+          layout={LOGIN_PANELS[frameId]}
         />
       ));
       const first = (await view.findByLabelText(

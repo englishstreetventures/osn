@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import type { Page, Route } from "@playwright/test";
 
 import { CIRE_HOUSEHOLD, CIRE_ORGANISER, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
-import { expect, test } from "../support/fixtures";
+import { expect, guestSitePaths, test } from "../support/fixtures";
 
 const SHOTS = resolve(SCREENSHOT_DIR, "cire-invite-first-paint");
 const INVITE = `${ORIGINS.cireInvites}/cire/invite?slug=${CIRE_ORGANISER.envelope.noneSlug}`;
@@ -166,15 +166,11 @@ test("cire-invite-first-paint", async ({ page, flow }) => {
   });
   flow.check("a page with no hero keeps none", "auto", await gutter());
 
-  const asked: string[] = [];
-  page.on("request", (request) => {
-    const frame = /\/src\/frames\/([\w-]+)\//.exec(new URL(request.url()).pathname)?.[1];
-    if (frame) asked.push(frame);
-  });
+  const paths = guestSitePaths(page);
   for (const frame of ["classic", "gala", "atelier"]) {
+    const from = paths.length;
     await flow.step(`open the ${frame} frame and let it fetch what it prepares`, async () => {
       await page.goto("about:blank");
-      asked.length = 0;
       const prepared = page.waitForResponse((response) =>
         response.url().includes(`/src/frames/${frame}/UnlockReveal.motion.ts`),
       );
@@ -182,10 +178,13 @@ test("cire-invite-first-paint", async ({ page, flow }) => {
       await expect(page.getByLabel("Invitation code")).toBeVisible();
       await prepared;
     });
+    const frames = paths
+      .slice(from)
+      .flatMap((path) => /\/src\/frames\/([\w-]+)\//.exec(path)?.[1] ?? []);
     flow.check(
       `the ${frame} page asks for no other frame's files`,
       frame,
-      [...new Set(asked)].join(", "),
+      [...new Set(frames)].join(", "),
     );
   }
   const giftHtml = await (await page.request.get(GIFTS)).text();

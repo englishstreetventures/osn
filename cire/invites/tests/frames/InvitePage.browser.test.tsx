@@ -256,8 +256,8 @@ describe.each([
   ["classic", classicInvitePage],
   ["gala", galaInvitePage],
   ["atelier", atelierInvitePage],
-] as const)("InvitePage (%s) — the RSVP confirmation in the page it ships in", (name, Pack) => {
-  beforeAll(() => wearFrame(name));
+] as const)("InvitePage (%s) — the RSVP confirmation in the page it ships in", (frameId, Pack) => {
+  beforeAll(() => wearFrame(frameId));
 
   afterEach(() => {
     cleanup();
