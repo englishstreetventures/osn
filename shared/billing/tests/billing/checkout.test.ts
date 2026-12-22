@@ -265,7 +265,9 @@ describe("checkout", () => {
       }),
     );
     expect((await flip(h.billing.checkout(input())))._tag).toBe("CheckoutInFlight");
-    h.advance(61_000);
+    h.advance(60_000);
+    expect((await flip(h.billing.checkout(input())))._tag).toBe("CheckoutInFlight");
+    h.advance(1);
     expect((await run(h.billing.checkout(input()))).reused).toBe(false);
     expect((await run(h.storage.findCustomer("org_1")))!.pendingCheckout?.nonce).not.toBe("other");
   });

@@ -191,6 +191,15 @@ describe("reconcile", () => {
     expect([sub.currentPeriodPaid, sub.paidPeriod]).toEqual([false, null]);
   });
 
+  it("reads no invoice again for a period already confirmed paid", async () => {
+    const h = await createHarness();
+    const sub = await renewalAwaitingInvoice(h, "paid");
+    expect(sub.currentPeriodPaid).toBe(true);
+    h.advance(30 * DAY);
+    expect(await run(h.billing.reconcile({ limit: 10 }))).toMatchObject({ refreshed: 1 });
+    expect(h.stripe.callsTo("GET", "/v1/invoices/in_1")).toHaveLength(1);
+  });
+
   it("skips ended subscriptions, marks a vanished one canceled, and does not let a failing row block the others", async () => {
     const h = await createHarness();
     for (const ref of ["org_a", "org_b"]) await subscribed(h, ref, later(DAY));

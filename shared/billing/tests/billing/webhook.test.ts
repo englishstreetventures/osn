@@ -3,6 +3,7 @@ import { inspect } from "node:util";
 import { Effect, Logger, References } from "effect";
 import { describe, expect, it } from "vitest";
 
+import { BILLING_METRICS } from "../../src";
 import { BillingStorageError } from "../../src/errors";
 import { billingWebhookHandler } from "../../src/http/webhook";
 import { MAX_EVENT_BYTES } from "../../src/http/webhook-body";
@@ -15,6 +16,7 @@ import {
   subscriptionJson,
   type FakeSubscriptionInput,
 } from "../support/fake-stripe";
+import { counterDelta } from "../support/metrics";
 
 type Harness = Awaited<ReturnType<typeof createHarness>>;
 
@@ -258,6 +260,23 @@ describe("handleWebhook", () => {
       }),
     );
     expect(error._tag).toBe("AlreadySubscribed");
+  });
+
+  it.each([
+    ["counts a status change fetched the moment the stored one was", 0, 1],
+    ["does not count a status change fetched a millisecond before the stored one", 1, 0],
+  ] as const)("%s", async (_, storedAhead, counted) => {
+    const h = await createHarness();
+    await customerWithStripe(h);
+    stripeHas(h, { status: "past_due" });
+    const stored = new Date(h.now().getTime() + storedAhead);
+    await run(h.storage.upsertSubscription(subscriptionWrite({ fetchStartedAt: stored }), stored));
+    const transitions = await counterDelta(BILLING_METRICS.subscriptionTransitions, {
+      from: "active",
+      to: "past_due",
+    });
+    await deliver(h, subEvent("evt_1"));
+    expect(await transitions()).toBe(counted);
   });
 
   it("never lets a slow fetch of older state overwrite a newer one", async () => {

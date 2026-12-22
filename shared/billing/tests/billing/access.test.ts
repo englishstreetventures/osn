@@ -127,6 +127,25 @@ describe("applying access", () => {
     expect(h.decisions).toHaveLength(1);
   });
 
+  it("takes a lease it waits for from exactly the moment it runs out", async () => {
+    const h = await createHarness({ tuning: { accessBudgetMs: 2_000 } });
+    await run(h.storage.ensureCustomer("org_1", h.now()));
+    await run(
+      h.storage.acquireAccess({ customerRef: "org_1", now: h.now(), until: later(30_000) }),
+    );
+    setTimeout(() => h.advance(30_000), 20);
+    await run(
+      h.billing.grant({
+        customerRef: "org_1",
+        featureId: "workspace",
+        source: "comp",
+        grantedBy: "ops",
+        expiresAt: null,
+      }),
+    );
+    expect(h.decisions).toHaveLength(1);
+  });
+
   it("fails busy, and leaves the row due, when a live lease is never freed", async () => {
     const h = await createHarness({ tuning: { accessBudgetMs: 10 } });
     await run(h.storage.ensureCustomer("org_1", h.now()));

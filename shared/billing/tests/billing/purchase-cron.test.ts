@@ -206,6 +206,14 @@ describe("reconcilePurchases re-sends", () => {
     expect(late.logged).toContain("Error");
   });
 
+  it("counts a purchase stuck from exactly 48 hours after its status changed", async () => {
+    const h = await sellingHarness();
+    await paidPurchase(h);
+    h.advance(48 * HOUR);
+    const report = await reconcile(h);
+    expect([report.resent, report.stuck]).toEqual([1, 1]);
+  });
+
   it("hands each consumer its own changes, one hook call a consumer", async () => {
     const batches: (readonly PurchaseChange[])[] = [];
     const h = await sellingHarness({
@@ -368,6 +376,15 @@ describe("reconcilePurchases checks an open purchase past its page's expiry", ()
       expect(h.stripe.calls.length).toBe(reads);
     },
   );
+
+  it("stops checking it from exactly a week after its page expired", async () => {
+    const h = await sellingHarness();
+    const row = await started(h);
+    unsettledPages[0]![1](h, row);
+    h.setNow(new Date(row.expiresAt.getTime() + 7 * DAY));
+    await reconcile(h);
+    expect([(await find(h))!.status, (await find(h))!.nextCheckAt]).toEqual(["open", null]);
+  });
 
   it("counts it failed and leaves it open when its page reads back with an unknown status", async () => {
     const h = await sellingHarness();

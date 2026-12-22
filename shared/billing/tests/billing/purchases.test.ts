@@ -547,6 +547,21 @@ describe("purchase", () => {
     expect(creates(h)).toHaveLength(0);
   });
 
+  it("opens a page for a purchase with none and exactly 31 minutes left, and closes it a millisecond later", async () => {
+    for (const [late, outcome] of [
+      [0, "Success"],
+      [1, "ReferenceUsed"],
+    ] as const) {
+      const h = await sellingHarness();
+      failFirstCreate(h);
+      await flip(h.cire.purchase(buy()));
+      const row = (await find(h))!;
+      h.setNow(new Date(row.expiresAt.getTime() - 31 * 60_000 + late));
+      const result = await run(Effect.result(h.cire.purchase(buy())));
+      expect(result._tag === "Success" ? result._tag : result.failure._tag).toBe(outcome);
+    }
+  });
+
   it("closes a purchase with no page and under 31 minutes left, with no call", async () => {
     const h = await sellingHarness();
     failFirstCreate(h);
