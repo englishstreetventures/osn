@@ -232,7 +232,8 @@ owners, each with an `owner` seat. Two consequences:
     profile), first clearing `submitted_via_link` on the replies their seats
     sent; `registry_stripe_oauth_states`, `realtime_subscribe_budget` and
     the `actor:`, `asks:` and `asks-by:` rows of `owner_notice_budget`; an enquiry the person opened
-    that never reached a chat; and every column that names a profile, cleared
+    that never reached a chat, with the event details sent with it (one that
+    did reach a chat keeps them with the wedding, as it keeps its messages); and every column that names a profile, cleared
     as the entries below say (`'deleted'` where the column cannot be NULL, or
     beside a time that stays or where NULL would say the guest or household
     wrote it), the deleter of every wedding the erasure deleted among them,

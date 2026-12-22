@@ -9,7 +9,7 @@ related:
   - "[[email]]"
   - "[[production-deploy]]"
   - "[[testing-patterns]]"
-last-reviewed: 2026-12-16
+last-reviewed: 2026-12-23
 ---
 # Vendor billing — Cire Vendor Pro and the enquiry gate
 
@@ -52,9 +52,9 @@ Each needs an OSN session, spends a per-profile budget of 10 a minute, kept in e
 
 ### What the composer asks before a send
 
-`POST /api/organiser/weddings/:weddingId/directory/:directoryVendorId/reach`, in its own group of [`organiser-enquiries.ts`](../../cire/api/src/routes/organiser-enquiries.ts): an owner or editor (a viewer gets 403), a Crimson wedding (402 below it), and a per-user budget of its own, 20 a minute (`enquiryReachLimiter` in [`app.ts`](../../cire/api/src/app.ts)), apart from the enquiry writes', so opening the composer never spends what sending needs. Each refusal comes before the listing is read, so it asks billing nothing. It writes nothing and is still a `POST`: each read may cost a billing call, organiser auth is a `SameSite=Lax` cookie, and the origin guard checks the `Origin` of every `POST`, so no other page can make the request with an editor's cookie. It answers `{ listing: { id, repliesByEmail, canReceive } }`:
+`POST /api/organiser/weddings/:weddingId/directory/:directoryVendorId/reach`, in its own group of [`organiser-enquiries.ts`](../../cire/api/src/routes/organiser-enquiries.ts): an owner or editor (a viewer gets 403), a Crimson wedding (402 below it), and a per-user budget of its own, 20 a minute (`enquiryReachLimiter` in [`app.ts`](../../cire/api/src/app.ts)), apart from the enquiry writes', so opening the composer never spends what sending needs. Each refusal comes before the listing is read, so it asks billing nothing. It writes nothing and is still a `POST`: each read may cost a billing call, organiser auth is a `SameSite=Lax` cookie, and the origin guard checks the `Origin` of every `POST`, so no other page can make the request with an editor's cookie. It answers `{ listing: { id, repliesByEmail, canReceive }, sharing }`; `sharing` is what the couple may choose to send, and whether they already wrote to this vendor ([[cire-vendors#The details a couple sends]]):
 
-- It reads live listings only, three columns on the primary key (`directoryService.getLiveListingReach`). A missing or unlisted one answers 404 `listing_not_found` and asks billing nothing.
+- It reads the listing on its primary key (`directoryService.getListingReach`), beside the wedding's stored enquiry to it. A missing listing, or one that is not live and holds no enquiry from this wedding, answers 404 `listing_not_found` and asks billing nothing.
 - It asks the gate once, through the same `gateFor` the open path uses, so `repliesByEmail` is true exactly when `routesByEmail` would send the enquiry by email.
 - `canReceive` is false only when the gate would route by email and the listing has no address. A thread or a buffer needs none, so a listing an organisation owns with no address stays sendable while that organisation subscribes.
 
@@ -73,7 +73,7 @@ Each needs an OSN session, spends a per-profile budget of 10 a minute, kept in e
 
 ## What the couple sees
 
-**Before they send.** The enquiry composer (`EnquireDialog` in [`cire/host`](../../cire/host/src/components/EnquireDialog.tsx)) reads the route above when it opens, and aborts the read when it closes first. When `repliesByEmail` is true it shows, under the message box and above Send, and named by the box as its description, "This vendor replies by email and will receive your email address." When `canReceive` is false it turns off the message box and Send, and says "This vendor can't take enquiries yet: their listing has no email address." A read that fails shows nothing and leaves both on, since the open route still guards the send. The look is in [`cire/host/DESIGN.md`](../../cire/host/DESIGN.md) §An enquiry thread.
+**Before they send.** The enquiry composer (`EnquireDialog` in [`cire/host`](../../cire/host/src/components/EnquireDialog.tsx)) reads the route above when it opens, and aborts the read when it closes first. When `repliesByEmail` is true it shows, under the message box and above Send, and named by the box as its description, "This vendor replies by email and will receive your email address." When `canReceive` is false it turns off the message box and Send, and says "This vendor can't take enquiries yet: their listing has no email address." A read that fails shows nothing and leaves both on, since the open route still guards the send. Between the box and that line sit the details the couple may choose, and what the vendor will get ([[cire-vendors#The details a couple sends]]). For a vendor the couple already wrote to there are none: the line says so, and Send is off, unless a second send would move an email enquiry into a thread (`sharing.enquired` is `can_move`), when it says that what is written there is not sent. The look is in [`cire/host/DESIGN.md`](../../cire/host/DESIGN.md) §An enquiry thread.
 
 **The send.** `POST …/enquiries` takes `repliesByEmailShown`, which must be a boolean (anything else is 400). An enquiry the gate would send by email, without it set to `true`, is refused with 409 `replies_by_email`: nothing is written, mailed or posted, and `cire.enquiry.disclosure_refused.count` counts it. That answer is itself the disclosure. The composer shows the line from it, announced and ending "Send again to go ahead.", with no toast, keeps the message, and the next Send carries `repliesByEmailShown: true`. This covers a vendor whose subscription ended between the read and the send, and a composer whose read failed. The flag guards that race for an honest host; it is not a record that anyone read the line, and nothing stores it.
 
@@ -115,6 +115,8 @@ An organisation's billing is the vendor portal's **Billing** view. Once the vend
 | counter `cire.billing.call.count` | billing calls, by method and outcome |
 | counter `cire.enquiry.routing.count` | where an enquiry went, and at which step |
 | counter `cire.enquiry.disclosure_refused.count` | sends refused with 409 `replies_by_email`; no attributes |
+| counter `cire.enquiry.details.count` | new enquiries that carry each kind of detail, by `detail`: `event`, `event_name`, `area` or `guests`; never what one said |
+| spans `cire.enquiries.checkDetails`, `cire.enquiryDetails.resolve` | the check of the details before a send, annotated `refused` with `already_enquired`, `event_details_changed` or `area_names_place` |
 
 Names and attributes are in [`metrics.ts`](../../cire/api/src/metrics.ts). A refused send also annotates `cire.enquiries.open` with `refused: replies_by_email`. The composer's read logs nothing when billing cannot answer; the open path logs that once.
 

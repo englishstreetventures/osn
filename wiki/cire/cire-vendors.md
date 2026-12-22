@@ -360,11 +360,30 @@ Routes in `cire/api/src/routes/vendor-directory.ts`.
 
 ### `POST /api/organiser/weddings/:weddingId/directory/:directoryVendorId/reach`
 
-Gate: `weddingEditor()`, Crimson and a per-user limiter of its own (`enquiryReachLimiter`), apart from the enquiry writes'; it lives beside them in `cire/api/src/routes/organiser-enquiries.ts`. The enquiry composer reads it when it opens: whether the vendor replies by email, and so would get the couple's address, and whether it can take an enquiry at all. It writes nothing; it is a `POST` so the origin guard covers it, since each read may cost a billing call. Live listings only; anything else is 404 `listing_not_found`. See [[cire-vendor-billing#What the composer asks before a send]].
+Gate: `weddingEditor()`, Crimson and a per-user limiter of its own (`enquiryReachLimiter`), apart from the enquiry writes'; it lives beside them in `cire/api/src/routes/organiser-enquiries.ts`. The enquiry composer reads it when it opens: whether the vendor replies by email, and so would get the couple's address, and whether it can take an enquiry at all. It writes nothing; it is a `POST` so the origin guard covers it, since each read may cost a billing call. It also answers `sharing`: what the couple may choose to send ([[#The details a couple sends]]). A listing that is missing, or not live and never written to by this wedding, is 404 `listing_not_found`. See [[cire-vendor-billing#What the composer asks before a send]].
 
 ### `GET /api/organiser/weddings/:weddingId/directory/:directoryVendorId/availability`
 
 Gate: as browse. A live listing's calendar, read when a couple opens the listing: `{ availability: { first, last, days, events } }`, where `events` holds every coming event of the wedding, marked or not. A listing that is missing or not live is 404 `listing_not_found`.
+
+---
+
+## The details a couple sends
+
+With an enquiry a couple can send an event's date, that event's name, an area they type and a guest number. The vendor sees exactly those: in its inbox row, in the enquiry and in the enquiry email. The server's side is [`enquiry-details.ts`](../../cire/api/src/services/enquiry-details.ts), the composer's [`EnquireDetails.tsx`](../../cire/host/src/components/EnquireDetails.tsx).
+
+- **Nothing is chosen for the couple.** Every control starts empty. Settings' guest number is a button to press, never a filled-in value, and the names are a separate, unticked choice from the dates, since a name can show faith or culture.
+- **One module words them.** [`@cire/dietary/enquiry-details`](../../cire/dietary/src/enquiry-details.ts) packs, orders and prints the details, for the composer's preview, both threads, the inbox row and the email, so what the couple reads before Send is what the vendor reads. It spells the months itself: `Intl` prints "June" in a browser and "Jun" in Bun.
+- **A detail left out has no key** in any answer, and no answer says it was left out. The row holds NULL.
+- **It is a copy.** `shared_events` is a JSON list of `{ date, name? }` with no event id, so renaming, moving or deleting the event changes nothing the vendor holds. A stored list that does not parse reads as none.
+- **The browser's words are checked, never stored.** `POST …/enquiries` takes `details?: { events?: [{ id, date, name? }], area?, guestCount? }`, where `date` and `name` are what the composer showed. The server compares them with its own rows of that wedding and stores its own. An event of another wedding, a deleted one and one that has changed since all answer 409 `event_details_changed`; the composer reads again, keeps what was typed and asks the couple to check.
+- **Where an event is held never goes.** `sharing` carries no place, only `canSendName`, false for a name that is blank or holds a link, a venue name of the wedding or the numbered street line of one of its addresses: that event's date can still go. An area that holds one is 400 `area_names_place`. A street address that is none of the wedding's own is not recognised; the field's hint asks for a suburb or town. A venue whose whole name is its town keeps that town out of the area too.
+- **The day is the event's own**, by the rule [[#Availability]] uses ([`event-day.ts`](../../cire/api/src/lib/event-day.ts)). An event whose start holds no real date is not offered.
+- **Limits:** 80 characters of area once control characters, hidden characters and line breaks are out; 1 to 10,000 guests; an event name is one line, cut at 120 characters. Anything else is 400.
+- **What was sent stays as sent.** Details for a vendor the wedding already wrote to answer 409 `already_enquired`, before anything is asked, minted, written or mailed, and also when a co-host's send lands first.
+- **The composer offers details only when `sharing` arrives**, so the portal on an older API, which would drop them, asks for none.
+
+`cire-registry-money` proves it end to end ([`cire-enquiry-details.ts`](../../tools/e2e/tests/support/cire-enquiry-details.ts)): one event, its name and an area chosen, the other event and the guest number left out, then the stored row, the email, the vendor's raw answer, its inbox row and the enquiry.
 
 ---
 
