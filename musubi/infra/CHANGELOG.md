@@ -1,5 +1,13 @@
 # @musubi/infra
 
+## 0.12.12
+
+### Patch Changes
+
+- @shared/crypto@0.20.1
+  - @shared/infra@0.20.3
+  - @osn/db@0.34.8
+
 ## 0.12.11
 
 ### Patch Changes

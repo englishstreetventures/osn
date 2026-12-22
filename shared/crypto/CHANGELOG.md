@@ -1,5 +1,14 @@
 # @osn/crypto
 
+## 0.20.1
+
+### Patch Changes
+
+- Updated dependencies [44e82bf]
+  - @shared/temporal@0.3.0
+  - @shared/observability@0.30.4
+  - @osn/db@0.34.8
+
 ## 0.20.0
 
 ### Minor Changes

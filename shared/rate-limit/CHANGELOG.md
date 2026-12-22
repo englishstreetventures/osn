@@ -1,5 +1,12 @@
 # @shared/rate-limit
 
+## 0.4.6
+
+### Patch Changes
+
+- Updated dependencies [44e82bf]
+  - @shared/temporal@0.3.0
+
 ## 0.4.5
 
 ### Patch Changes

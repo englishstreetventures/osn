@@ -1,5 +1,13 @@
 # @cire/invites
 
+## 0.41.1
+
+### Patch Changes
+
+- @shared/rp-auth@0.3.4
+  - @shared/ui@0.31.1
+  - @cire/ui@0.11.2
+
 ## 0.41.0
 
 ### Minor Changes

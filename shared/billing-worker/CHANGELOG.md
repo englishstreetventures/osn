@@ -1,5 +1,13 @@
 # @shared/billing-worker
 
+## 0.4.4
+
+### Patch Changes
+
+- @shared/db-utils@0.16.1
+  - @shared/observability@0.30.4
+  - @shared/billing@0.6.4
+
 ## 0.4.3
 
 ### Patch Changes
