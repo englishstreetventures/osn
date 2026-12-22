@@ -391,6 +391,19 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     collapsed.reachable,
   );
 
+  const tile = await flow.step("focus the collapsed rail's wedding card", async () => {
+    await page.keyboard.press("Tab");
+    const card = nav.getByRole("img");
+    await expect(card).toBeFocused();
+    await expect(page.locator("[data-rail-tip]", { hasText: "days to go" })).toBeVisible();
+    return (await card.getAttribute("aria-label")) ?? "";
+  });
+  flow.check(
+    "rail: the collapsed card takes focus, named by the days and the date",
+    true,
+    /^\d+ days to go\. Saturday 20 June 2099$/.test(tile),
+  );
+
   const named = await flow.step("name a module from the collapsed rail", async () => {
     await page.keyboard.press("Tab");
     await expect(nav.getByRole("button", { name: "Overview", exact: true })).toBeFocused();
