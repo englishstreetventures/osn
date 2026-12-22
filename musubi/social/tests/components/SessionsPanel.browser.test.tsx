@@ -79,6 +79,7 @@ function authValue() {
     session: resource(session),
     profiles: resource([]),
     maxProfiles: () => 5,
+    mainProfileId: () => null,
     activeProfileId: () => null,
   };
 }

@@ -33,6 +33,7 @@ function authValue(profiles: Face[]) {
     session: resource({ accessToken: `e30.${claims}.sig`, expiresAt: Date.now() + 300_000 }),
     profiles: resource(profiles),
     maxProfiles: () => 5,
+    mainProfileId: () => null,
     activeProfileId: () => profiles[0]!.id,
     logout: () => Promise.resolve(),
     switchProfile: () => new Promise(() => {}),

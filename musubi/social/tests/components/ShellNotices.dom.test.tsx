@@ -44,7 +44,7 @@ function fakeRuntime(): OsnAuthRuntime {
         try: async () => {
           await world.listHeld;
           if (world.listFails) throw new Error("list failed");
-          return { profiles: [], maxProfiles: 5 };
+          return { profiles: [], maxProfiles: 5, mainProfileId: null };
         },
         catch: (err) => err,
       }),

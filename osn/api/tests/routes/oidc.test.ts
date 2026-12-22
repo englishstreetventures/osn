@@ -569,6 +569,34 @@ describe("GET /authorize/context", () => {
     };
   }
 
+  it("lists the account's main profile first, then the others oldest first", async () => {
+    const h = setup();
+    h.seedClient();
+    const sessionCookie = await signIn(h, "mainctx@example.com", "mainctx_user");
+    const main = h.sqlite.query("SELECT id FROM users").get() as { id: string };
+    for (const [id, after] of [
+      ["usr_000000000002", 60],
+      ["usr_000000000001", 60],
+      ["usr_000000000003", 0],
+    ] as const) {
+      h.sqlite.run(
+        `INSERT INTO users (id, account_id, handle, is_default, created_at, updated_at)
+         SELECT ?, account_id, ?, 0, created_at + ?, updated_at FROM users WHERE id = ?`,
+        [id, id.slice(4), after, main.id],
+      );
+    }
+
+    const { requestId, binding } = await startAuthorize(h, sessionCookie);
+    const { body } = await readContext(h, requestId, `${sessionCookie}; ${binding}`);
+
+    expect(body.profiles.map((p) => p.id)).toEqual([
+      main.id,
+      "usr_000000000003",
+      "usr_000000000001",
+      "usr_000000000002",
+    ]);
+  });
+
   it("names the profile a stored consent links, and only for that client", async () => {
     const h = setup();
     h.seedClient();

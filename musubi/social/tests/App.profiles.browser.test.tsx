@@ -74,6 +74,7 @@ vi.mock("@osn/client/solid", async () => {
       session: resource(current),
       profiles: resource(profiles),
       maxProfiles: max,
+      mainProfileId: () => null,
       activeProfileId: active,
       pendingDeletion: () => false,
       login: () => undefined,

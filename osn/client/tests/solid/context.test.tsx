@@ -62,7 +62,7 @@ function fakeRuntime() {
     listProfiles: () =>
       Effect.sync(() => {
         ran.push("listProfiles");
-        return { profiles: [], maxProfiles: 5 };
+        return { profiles: [], maxProfiles: 5, mainProfileId: null };
       }),
     getActiveProfile: () =>
       Effect.sync(() => {
@@ -251,7 +251,11 @@ function listingRuntime(
   return { runtime, emit, listProfiles, dropSessionQuietly };
 }
 
-const listed = (...profiles: PublicProfile[]) => ({ profiles, maxProfiles: 5 });
+const listed = (...profiles: PublicProfile[]) => ({
+  profiles,
+  maxProfiles: 5,
+  mainProfileId: profiles[0]?.id ?? null,
+});
 
 const serverFailure = () =>
   new ProfileManagementError({ cause: "PLANTED", status: 500, code: "internal_error" });
@@ -277,7 +281,7 @@ it("a failed relist keeps the list it had, and says why without throwing", async
 
 it("the cap is the one the list came with, and goes with the session", async () => {
   const { runtime, emit } = listingRuntime([
-    () => Effect.succeed({ profiles: [alice, bob], maxProfiles: 3 }),
+    () => Effect.succeed({ profiles: [alice, bob], maxProfiles: 3, mainProfileId: alice.id }),
   ]);
   const { auth, dispose } = mount(runtime);
   expect(auth().maxProfiles()).toBeNull();
@@ -294,12 +298,41 @@ it("the cap is the one the list came with, and goes with the session", async () 
 
 it("a list with no cap leaves the cap unknown", async () => {
   const { runtime } = listingRuntime([
-    () => Effect.succeed({ profiles: [alice], maxProfiles: null }),
+    () => Effect.succeed({ profiles: [alice], maxProfiles: null, mainProfileId: alice.id }),
   ]);
   const { auth, dispose } = mount(runtime);
   await settle();
   expect(auth().profiles()).toEqual([alice]);
   expect(auth().maxProfiles()).toBeNull();
+  dispose();
+});
+
+it("the main profile is the one the list came with, and goes with the session", async () => {
+  const { runtime, emit } = listingRuntime([
+    () => Effect.succeed({ profiles: [alice, bob], maxProfiles: null, mainProfileId: alice.id }),
+    () => Effect.fail(serverFailure()),
+    () => Effect.succeed({ profiles: [alice, bob], maxProfiles: 5, mainProfileId: bob.id }),
+    () => Effect.succeed({ profiles: [alice, bob], maxProfiles: 5, mainProfileId: null }),
+    () => Effect.succeed({ profiles: [alice, bob], maxProfiles: 5, mainProfileId: bob.id }),
+  ]);
+  const { auth, dispose } = mount(runtime);
+  expect(auth().mainProfileId()).toBeNull();
+  await settle();
+  const seen = [auth().mainProfileId()];
+  for (let i = 0; i < 4; i += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one list after the other
+    await auth().refetchProfiles();
+    // oxlint-disable-next-line no-await-in-loop -- one list after the other
+    await settle();
+    seen.push(auth().mainProfileId());
+  }
+  expect(seen).toEqual([alice.id, alice.id, bob.id, null, bob.id]);
+
+  emit({ kind: "ended" });
+  await settle();
+
+  expect(auth().profiles()).toBeNull();
+  expect(auth().mainProfileId()).toBeNull();
   dispose();
 });
 
@@ -730,20 +763,22 @@ describe("updateProfile", () => {
 
   const renamed = { ...alice, displayName: "Ada" };
 
-  it("writes the answer into the list in place and keeps the list's cap", async () => {
+  it("writes the answer into the list in place and keeps the list's cap and main profile", async () => {
     const { runtime, listProfiles } = listingRuntime(
-      [() => Effect.succeed({ profiles: [alice, bob], maxProfiles: 2 })],
+      [() => Effect.succeed({ profiles: [alice, bob], maxProfiles: 2, mainProfileId: bob.id })],
       { update: () => Effect.succeed(renamed) },
     );
     const { auth, dispose } = mount(runtime);
     await settle();
     expect(auth().maxProfiles()).toBe(2);
+    expect(auth().mainProfileId()).toBe(bob.id);
 
     const answer = await auth().updateProfile(alice.id, { displayName: "Ada" });
 
     expect(answer).toEqual(renamed);
     expect(auth().profiles()).toEqual([renamed, bob]);
     expect(auth().maxProfiles()).toBe(2);
+    expect(auth().mainProfileId()).toBe(bob.id);
     expect(listProfiles).toHaveBeenCalledTimes(1);
     dispose();
   });
@@ -880,8 +915,8 @@ describe("createProfile", () => {
     const { runtime, listProfiles } = listingRuntime(
       [
         () => Effect.succeed(listed(alice)),
-        () => Effect.succeed({ profiles: [alice], maxProfiles: 1 }),
-        () => Effect.succeed({ profiles: [alice], maxProfiles: 1 }),
+        () => Effect.succeed({ profiles: [alice], maxProfiles: 1, mainProfileId: alice.id }),
+        () => Effect.succeed({ profiles: [alice], maxProfiles: 1, mainProfileId: alice.id }),
       ],
       { create: () => Effect.fail(failures.shift()) },
     );

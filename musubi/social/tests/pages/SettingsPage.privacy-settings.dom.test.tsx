@@ -95,6 +95,7 @@ function renderSettings(tab: Tab) {
     session: resource(session),
     profiles: resource([]),
     maxProfiles: () => 5,
+    mainProfileId: () => null,
     activeProfileId: () => null,
   };
   renderAt(`/settings#${tab}`, [{ path: "/settings", component: SettingsPage }], {
