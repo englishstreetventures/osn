@@ -29,7 +29,7 @@ const { level = 2 } = Astro.props
 const Section = level === 2 ? 'h2' : 'h3'
 const Sub = level === 2 ? 'h3' : 'h4'
 
-const updated = '2026-12-22'
+const updated = '2026-12-23'
 
 // The third-party lists are generated from the consent vendor registry, so the
 // notice cannot disagree with what the guest site's consent framework governs:
@@ -384,7 +384,8 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
     information is hosted by Cloudflare in its Oceania region, and the site is operated
     from Australia. Cloudflare keeps read-only copies of that database in other regions
     of its network, which it chooses and can change. The guest-list spreadsheets your
-    hosts upload are stored by Cloudflare in Eastern North America. Rate limits, which
+    hosts upload, and the notes we keep for 31 days in case we restore our database, are
+    stored by Cloudflare in Eastern North America. Rate limits, which
     count requests by IP address, are counted wherever in Cloudflare’s network a request
     arrives. Some technical records — server logs, error and performance telemetry
     containing no guest content — are processed by providers outside Oceania in the
@@ -497,9 +498,12 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
     when you confirm that you want the emails again. When you use a stop link we also keep that
     fingerprint, with the wedding, the time and, when the email went to your Musubi account, that account, in a separate store for 31 days, so that if we ever
     restore our database to an earlier point we can stop the emails again. It is deleted after those
-    31 days, whatever you do next. When you remove the link to your Musubi account, we also keep a
-    note of it there for 31 days, with the wedding, your place on the guest list, that account and
-    the time, so that a restore cannot bring the link back. For an address you added and removed yourself,
+    31 days, whatever you do next. When you remove the link to your Musubi account on your
+    invitation, we also keep a note of it there for 31 days, with the wedding, your place on the
+    guest list, that account and the time. When you remove your links with Remove my Cire data, the
+    note holds your account, the identifiers of its profiles and the times instead. We keep these
+    notes so that if we ever restore our database to an earlier point we can remove the link again.
+    They are deleted after those 31 days, whatever you do next. For an address you added and removed yourself,
     the fingerprint applies to you alone: your hosts are told if they add it back for you, and it
     does not stop anyone else at the wedding adding it for themselves.
   </p>

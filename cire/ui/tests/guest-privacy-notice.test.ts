@@ -187,7 +187,11 @@ describe("guest privacy notice", () => {
     expect(body).toMatch(phrase("hosted by Cloudflare in its Oceania region"));
     expect(body).toMatch(phrase("read-only copies of that database in other regions"));
     expect(body).toMatch(phrase("which it chooses and can change"));
-    expect(body).toMatch(phrase("stored by Cloudflare in Eastern North America"));
+    expect(body).toMatch(
+      phrase(
+        "The guest-list spreadsheets your hosts upload, and the notes we keep for 31 days in case we restore our database, are stored by Cloudflare in Eastern North America.",
+      ),
+    );
     expect(body).not.toMatch(/Sydney/);
     expect(body).toMatch(phrase("transferred outside that area to Oceania and elsewhere"));
   });
@@ -246,7 +250,7 @@ describe("guest privacy notice", () => {
     );
     expect(body).toMatch(
       phrase(
-        "whatever you do next. When you remove the link to your Musubi account, we also keep a note of it there for 31 days, with the wedding, your place on the guest list, that account and the time, so that a restore cannot bring the link back.",
+        "whatever you do next. When you remove the link to your Musubi account on your invitation, we also keep a note of it there for 31 days, with the wedding, your place on the guest list, that account and the time. When you remove your links with Remove my Cire data, the note holds your account, the identifiers of its profiles and the times instead. We keep these notes so that if we ever restore our database to an earlier point we can remove the link again. They are deleted after those 31 days, whatever you do next. For an address you added",
       ),
     );
     expect(body).toMatch(

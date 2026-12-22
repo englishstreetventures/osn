@@ -150,7 +150,8 @@ const draft = draftPending()
     Cloudflare in its Oceania region, and we operate from Australia. Cloudflare keeps read-only
     copies of those databases in other regions of its network, which it chooses and can change.
     Files &mdash; the images and spreadsheets you upload, and the copies we keep so a change can be
-    undone &mdash; are stored by Cloudflare in Eastern North America, and resized copies of
+    undone &mdash; and the notes we keep for 31 days in case we restore our database are stored by
+    Cloudflare in Eastern North America, and resized copies of
     images are also cached in the Cloudflare data centres where they are viewed. The portal&rsquo;s live updates
     run on a Cloudflare server placed near the first request for each wedding, which holds only
     who is listening, and only while they are. Cloudflare counts rate limits wherever in its
@@ -214,7 +215,8 @@ const draft = draftPending()
     Deleted information can stay in our database provider&rsquo;s restore copies for up to 30 days.
     When you turn off the daily RSVP summary, we also keep a note of it for 31 days in a separate
     store, with the wedding, your profile&rsquo;s identifier and the time, so that if we ever restore
-    our database to an earlier point we can turn it off again.
+    our database to an earlier point we can turn it off again. We delete the note after those 31
+    days, even if you remove your Cire data or delete your Musubi account before then.
   </p>
 
   <h2>Security</h2>
