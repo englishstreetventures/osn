@@ -83,6 +83,14 @@ describe("run-sheet.csv: the row ceiling", () => {
     expect(logs).not.toContain("Task 1");
   });
 
+  it("keeps the checklist's first tasks, whatever order they were stored in", async () => {
+    const db = build(MAX_RUN_SHEET_EXPORT_ROWS + 50);
+    db.$client.run("UPDATE tasks SET sort_order = -sort_order");
+    const titles = rowsOf(await csv(db)).map((row) => row[4]);
+    expect(titles[0]).toBe("Task 1050");
+    expect(titles.at(-1)).toBe("Task 51");
+  });
+
   it("reads the holders of no task past the ceiling", async () => {
     const db = build(MAX_RUN_SHEET_EXPORT_ROWS + 50);
     db.$client.run(

@@ -1734,6 +1734,7 @@ test("cire-seating", async ({ page, flow, context }) => {
       "gifts.csv",
       "budget.csv",
       "tasks.csv",
+      "run-sheet.csv",
       "vendors.csv",
       "invite.csv",
       "questions.csv",
@@ -1826,7 +1827,7 @@ test("cire-seating", async ({ page, flow, context }) => {
   );
   flow.check(
     "the manifest calls every file whole and every picture included",
-    "19 whole, 1 included",
+    "20 whole, 1 included",
     `${(manifest.data ?? []).filter((d) => d.complete).length} whole, ${
       (manifest.files ?? []).filter((f) => f.status === "included").length
     } included`,

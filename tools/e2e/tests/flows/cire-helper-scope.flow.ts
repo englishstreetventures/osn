@@ -153,6 +153,67 @@ function shot(page: Page, name: string) {
   });
 }
 
+const PAPER = "body > [data-print-sheet]";
+
+async function printedSheet(page: Page, name: string) {
+  await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
+  await page.emulateMedia({ media: "print" });
+  const paper = page.locator(PAPER);
+  await expect(paper).toBeVisible();
+  const read = {
+    text: flat(await paper.innerText()),
+    rows: (
+      await paper
+        .locator("[data-print-row]")
+        .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-print-row")))
+    ).join(" "),
+    portal: await page.locator("[data-run-sheet]").isVisible(),
+  };
+  await shot(page, name);
+  await page.emulateMedia({ media: null });
+  await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+  await expect(paper).toHaveCount(0);
+  return read;
+}
+
+async function pdfOutline(page: Page, name: string): Promise<string> {
+  const pdf = await page.pdf({
+    path: resolve(SCREENSHOT_DIR, `cire-helper-scope--${name}.pdf`),
+    format: "A4",
+    tagged: true,
+    outline: true,
+  });
+  const text = pdf.toString("latin1");
+  const headings = [...text.matchAll(/\/Title \(([^)]*)\)/g)].map(([, title]) => title);
+  const tables = [...text.matchAll(/\/S \/Table\b/g)].length;
+  return `${headings.toSorted().join(" | ")} / ${tables} tables`;
+}
+
+async function runSheetFile(page: Page) {
+  const response = page.waitForResponse((r) => r.url().endsWith("/run-sheet.csv"));
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download run sheet CSV" }).click();
+  const file = await download;
+  const chunks: Buffer[] = [];
+  for await (const chunk of await file.createReadStream()) chunks.push(chunk as Buffer);
+  const text = Buffer.concat(chunks).toString("utf8");
+  const [, snapshot = "", ...rows] = text.split("\r\n");
+  return {
+    status: (await response).status(),
+    name: file.suggestedFilename(),
+    text,
+    snapshot,
+    rows: rows
+      .map((row) => row.split(","))
+      .map(([starts, , , kind, item]) => `${starts} ${kind}: ${item}`)
+      .join(" | "),
+  };
+}
+
+const MADE_AT = /^2026-10-01 10:\d\d,,Australia\/Sydney \(UTC\+10:00\),Snapshot,/;
+const READ_AND_PRINTED =
+  /As it stood at 10:\d\d am AEST on Thu 1 Oct 2026\. Printed at 10:05 am AEST on Thu 1 Oct 2026\./;
+
 async function sessionHash(page: Page): Promise<string> {
   const cookie = await cookieNamed(page.context(), ORIGINS.cireApi, "cire_org_session");
   return cookie ? createHash("sha256").update(cookie.value).digest("hex") : "no cookie";
@@ -332,6 +393,73 @@ test("cire-helper-scope", async ({ page, flow }) => {
     owner.receptionRunOfShow,
   );
 
+  const paper = await flow.step("print the run sheet as its owner", async () => {
+    await page.evaluate(() => {
+      window.print = () => {
+        const { dataset } = document.documentElement;
+        dataset["prints"] = String(Number(dataset["prints"] ?? 0) + 1);
+      };
+    });
+    await page.getByRole("button", { name: "Print", exact: true }).click();
+    return {
+      asked: await page.evaluate(() => document.documentElement.dataset["prints"] ?? "0"),
+      ...(await printedSheet(page, "run-sheet-print-owner")),
+      pdf: await pdfOutline(page, "run-sheet-print-owner"),
+    };
+  });
+  flow.check("owner: Print asks the browser once", "1", paper.asked);
+  flow.check("owner: the page holds the same day, in the same order", owner.rows, paper.rows);
+  flow.check("owner: the portal around it does not print", false, paper.portal);
+  flow.check(
+    "owner: a PDF the browser prints is the run sheet, a table a day, and no heading of the portal's",
+    "Any time on the day | Friday 2 October | Run Sheet Wedding | Thursday 1 October / 3 tables",
+    paper.pdf,
+  );
+  flow.check(
+    "owner: the page says when it was read and when it was printed",
+    true,
+    READ_AND_PRINTED.test(paper.text),
+  );
+  flow.check(
+    "owner: the page's times, place, run of show and people, and none missing",
+    "none",
+    [
+      "Run Sheet Wedding",
+      "This is a snapshot: later changes are not on it.",
+      "The Chapel · 1 Chapel Lane, Exampleville NSW 2001",
+      "40 min before Ceremony",
+      ...RS.receptionRunOfShow,
+      CIRE_ORGANISER.name,
+      "a co-host",
+      "Nobody yet",
+    ]
+      .filter((words) => !paper.text.includes(words))
+      .join(", ") || "none",
+  );
+
+  const file = await flow.step("download the run sheet as its owner", () => runSheetFile(page));
+  flow.check("owner: run-sheet.csv downloaded", 200, file.status);
+  flow.check("owner: named for the wedding", "cire-run-sheet-run-sheet-wedding.csv", file.name);
+  flow.check("owner: it says when it was made", true, MADE_AT.test(file.snapshot));
+  flow.check(
+    "owner: the whole day, the run of show dated past midnight",
+    [
+      "2026-10-01 10:20 Task: Greet the celebrant",
+      "2026-10-01 11:00 Event: Ceremony",
+      "2026-10-01 11:00 Run of show: Processional",
+      "2026-10-01 11:40 Run of show: Signing the register",
+      "2026-10-01 17:00 Task: Set up the cake table",
+      "2026-10-01 18:00 Event: Reception",
+      "2026-10-01 18:30 Run of show: Entrée",
+      "2026-10-02 00:15 Run of show: Last dance",
+      "2026-10-02 17:30 Run of show: Doors close",
+      "2026-10-02 09:30 Task: Pack the hamper",
+      "2026-10-02 10:00 Event: Brunch",
+      "Any time on the day Task: Bring the rings",
+    ].join(" | "),
+    file.rows,
+  );
+
   const moved = await flow.step("move the Ceremony to 11:30 in the Events editor", async () => {
     await page.goto(`${ORIGINS.cireHost}/#/w/${RS.weddingId}/events/edit`);
     await eventRow(page, RS.events.ceremony.name)
@@ -501,29 +629,28 @@ test("cire-helper-scope", async ({ page, flow }) => {
   });
   flow.check("run sheet: the same mentions", reads, mentionsOnSheet);
 
-  const files = await flow.step("download the tasks and the whole wedding", () =>
+  const files = await flow.step("download the whole wedding", () =>
     page.evaluate(async (api) => {
-      const csv = await fetch(`${api}/tasks.csv`, { credentials: "include" });
       const archive = await fetch(`${api}/archive`, { method: "POST", credentials: "include" });
-      return {
-        csvStatus: csv.status,
-        csv: await csv.text(),
-        archiveStatus: archive.status,
-        archive: [...new Uint8Array(await archive.arrayBuffer())],
-      };
+      return { status: archive.status, zip: [...new Uint8Array(await archive.arrayBuffer())] };
     }, weddingApi(RS.weddingId)),
   );
-  flow.check("tasks.csv downloaded", 200, files.csvStatus);
-  flow.check("archive downloaded", 200, files.archiveStatus);
-  const archived = Object.entries(unzipSync(Uint8Array.from(files.archive))).find(([name]) =>
-    name.endsWith("/tasks.csv"),
-  );
+  flow.check("archive downloaded", 200, files.status);
+  const archive = Object.entries(unzipSync(Uint8Array.from(files.zip)));
+  const archived = (file: string) =>
+    new TextDecoder().decode(archive.find(([name]) => name.endsWith(`/${file}`))?.[1]);
   const named = `${CIRE_ORGANISER.name} has them, then a co-host does`;
-  flow.check("tasks.csv: the mentions by name", true, files.csv.includes(named));
   flow.check(
-    "archive: the mentions by name",
+    "archive: tasks.csv and run-sheet.csv print the mentions by name",
+    "true true",
+    `${archived("tasks.csv").includes(named)} ${archived("run-sheet.csv").includes(named)}`,
+  );
+  flow.check(
+    "archive: run-sheet.csv holds the kept task at its last time, its event gone",
     true,
-    new TextDecoder().decode(archived?.[1]).includes(named),
+    archived("run-sheet.csv").includes(
+      `2026-10-01 17:00,,Australia/Sydney (UTC+10:00),Task,${RS.tasks.cake.title},,,,a co-host,Open (event removed),`,
+    ),
   );
 
   const seat = await flow.step("open the wedding the dev profile helps on", async () => {
@@ -546,6 +673,50 @@ test("cire-helper-scope", async ({ page, flow }) => {
     await shot(page, "run-sheet-helper");
     return view;
   });
+  const helperPaper = await flow.step(
+    "print and download the run sheet as the helper",
+    async () => {
+      const printed = await printedSheet(page, "run-sheet-print-helper");
+      return { printed, file: await runSheetFile(page) };
+    },
+  );
+  const partial = `the tasks given to ${CIRE_ORGANISER.name} and their events, not the whole day.`;
+  flow.check(
+    "helper: the page holds their task and its event",
+    `${RSH.programmes.id} ${RSH.arrival.id}`,
+    helperPaper.printed.rows,
+  );
+  flow.check("helper: run-sheet.csv downloaded", 200, helperPaper.file.status);
+  flow.check(
+    "helper: the file holds their task, its event and that event's run of show",
+    [
+      `2026-10-01 14:00 Task: ${RSH.programmes.title}`,
+      `2026-10-01 14:30 Event: ${RSH.arrival.name}`,
+      `2026-10-01 14:45 Run of show: ${RSH.arrival.runOfShow}`,
+    ].join(" | "),
+    helperPaper.file.rows,
+  );
+  flow.check(
+    "helper: the page and the file both say they are partial, and name who the notes mention",
+    "true true",
+    [helperPaper.printed.text, helperPaper.file.text]
+      .map((text) => text.includes(partial) && text.includes(RSH.mentioned.name))
+      .join(" "),
+  );
+  flow.check(
+    "helper: nothing of anyone else's on the page or in the file",
+    "none",
+    [
+      RSH.cue.title,
+      RSH.speeches.name,
+      RSH.speeches.runOfShow,
+      RSH.owner.hostId,
+      RSH.owner.profileId,
+      "@[",
+    ]
+      .filter((secret) => `${helperPaper.printed.text}${helperPaper.file.text}`.includes(secret))
+      .join(", ") || "none",
+  );
   type Item = { kind: string; id: string; runOfShow?: { time: string; label: string }[] } & Record<
     string,
     unknown

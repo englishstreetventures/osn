@@ -299,8 +299,11 @@ describe("who may download a wedding (refusals)", () => {
           ids.map((id) => [id, { handle: id, displayName: `Name of ${id}`, avatarUrl: null }]),
         ),
     });
+    const attrs = { scope: "full", output: "archive", result: "ok" };
+    const before = await counterValue(CIRE_METRICS.runSheetReadCompleted, attrs);
     const res = await post(app, OWNER);
     expect(res.status).toBe(200);
+    expect(await counterValue(CIRE_METRICS.runSheetReadCompleted, attrs)).toBe(before + 1);
     const sheet = zipTexts(new Uint8Array(await res.arrayBuffer())).get(`${FOLDER}run-sheet.csv`);
     const line = sheet?.split("\r\n").find((row) => row.includes("Bring the rings"));
     expect(line).toContain("2026-11-14 14:30");

@@ -120,6 +120,11 @@ describe("run-sheet.csv: the columns", () => {
     expect(cells(row!, "Ends", "Venue", "Address")).toEqual(["", "", ""]);
   });
 
+  it("leaves a task's event and notes empty when it has neither", () => {
+    const [row] = rowsOf([task()]);
+    expect(cells(row!, "Event", "Notes")).toEqual(["", ""]);
+  });
+
   it("says a task's state in words, and that its event was removed", () => {
     const states = rowsOf([
       task(),
@@ -187,6 +192,16 @@ describe("run-sheet.csv: times", () => {
       "America/New_York",
     ]);
     expect(cells(item!, "Starts")).toEqual(["2099-06-20 09:00"]);
+  });
+
+  it("names the zone and its offset on the run of show of an event with a date alone", () => {
+    const rows = rowsOf([
+      event({ startAt: "2099-06-20", runOfShow: [{ time: "14:05", label: "Processional" }] }),
+    ]);
+    expect(cells(rows[1]!, "Starts", "Time Zone")).toEqual([
+      "2099-06-20 14:05",
+      "Australia/Sydney (UTC+10:00)",
+    ]);
   });
 
   it("prints a time in a zone that is not a real one as it was stored", () => {
@@ -300,6 +315,14 @@ describe("run-sheet.csv: the snapshot row", () => {
       "Time Zone",
     );
     expect(at).toEqual(["Australia/Sydney (UTC+10:00)"]);
+  });
+
+  it("takes no zone from an event whose start is no time", () => {
+    const row = snapshotOf([event({ startAt: "after lunch", timezone: "Asia/Kolkata" }), task()]);
+    expect(cells(row, "Starts", "Time Zone")).toEqual([
+      "2099-06-20 10:05",
+      "Australia/Sydney (UTC+10:00)",
+    ]);
   });
 
   it("says whose tasks an own-scope file holds, and that it is not the whole day", () => {
