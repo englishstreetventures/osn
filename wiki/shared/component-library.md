@@ -2726,6 +2726,11 @@ and exports the disc alone as `AvailabilityDisc`.
   Its changes carry `from`, what each day showed; a press on one day carries
   none. The caller passes on what it last read as saved, so the server can
   leave alone a day marked since ([[cire-vendors#Availability]]).
+- **The headings take `quiet`'s colours through `buttonLook`**, and fade to 40%
+  when a press would do nothing. Without `paint` the weekdays are plain table
+  heads in small caps.
+- **`headingLevel` places the month in the page's outline**: `h3` by default,
+  `h4` in the host's opened listing, under its "Availability" `h3`.
 - **A day is a plain `YYYY-MM-DD` string.** Format one with `formatDate` from
   `@ui-sdk/solid/date`, never through a local-time `Date`, which names the day
   before for a reader west of UTC.

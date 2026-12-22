@@ -1,4 +1,4 @@
-import type { JSX } from "@solidjs/web";
+import { dynamic, type JSX } from "@solidjs/web";
 import {
   Calendar,
   CalendarDay,
@@ -20,7 +20,7 @@ import AvailabilityMark, {
   AvailabilityDisc,
   type AvailabilityStatus,
 } from "./availability-mark";
-import { buttonClass } from "./button";
+import { buttonClass, buttonLook } from "./button";
 
 /** One day's new status, or `null` to clear it. */
 export interface AvailabilityChange<S extends AvailabilityStatus = AvailabilityStatus> {
@@ -58,6 +58,8 @@ export interface AvailabilityCalendarProps<S extends AvailabilityStatus = Availa
   onMonthChange?: (month: string) => void;
   events?: readonly AvailabilityEvent[];
   paint?: AvailabilityPaint<S>;
+  /** The month's heading level: one under the heading the calendar sits in. `h3` by default. */
+  headingLevel?: "h3" | "h4";
   class?: string;
 }
 
@@ -91,15 +93,15 @@ const PRESSABLE =
   "not-data-disabled:hover:base:border-ui-accent";
 
 const HEAD =
-  "base:p-0 base:pb-1 base:font-ui-body base:text-ui-xs base:font-medium base:text-ui-ink-secondary";
+  "base:p-0 base:pb-1 base:font-ui-body base:text-ui-xs base:font-normal base:text-ui-ink-secondary";
+
+const HEAD_WORD = "base:tracking-ui-wider base:uppercase";
 
 const HEAD_BUTTON =
   "base:flex base:h-8 base:w-full base:cursor-pointer base:touch-manipulation base:items-center base:justify-center " +
-  "base:rounded-ui-sm base:border base:border-ui-hairline base:bg-[color:var(--pill-ground,transparent)] " +
-  "base:text-ui-ink-secondary base:font-medium " +
+  `base:rounded-ui-sm base:border base:font-medium ${buttonLook({ variant: "quiet", size: "sm" }).variant} ` +
   "base:transition-[color,border-color] base:duration-(--dur-fast,100ms) base:ease-out " +
-  "not-aria-disabled:hover:base:border-ui-accent not-aria-disabled:hover:base:text-ui-accent-ink " +
-  "base:aria-disabled:cursor-not-allowed " +
+  "base:aria-disabled:cursor-not-allowed base:aria-disabled:opacity-40 " +
   "base:focus-visible:outline-2 base:focus-visible:outline-offset-1 base:focus-visible:outline-ui-focus";
 
 const ROW_HEIGHT = "base:[&_td]:h-12 @4xl/calendar:base:[&_td]:h-16";
@@ -126,6 +128,23 @@ function headingChanges<S extends AvailabilityStatus>(
     const from = days.get(date);
     return from && (status === null || from === status) ? [{ date, status: null, from }] : [];
   });
+}
+
+function Chevron(props: { d: string }): JSX.Element {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.8"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+      class="base:size-4"
+    >
+      <path d={props.d} />
+    </svg>
+  );
 }
 
 /**
@@ -159,6 +178,7 @@ export default function AvailabilityCalendar<S extends AvailabilityStatus = Avai
   props: AvailabilityCalendarProps<S>,
 ): JSX.Element {
   const headingId = createUniqueId();
+  const MonthHeading = dynamic(() => props.headingLevel ?? "h3");
   const [stop, setStop] = createSignal(0);
   const [turned, setTurned] = createSignal(todayDate().slice(0, 7));
   const inRange = (date: string) => date >= props.first && date <= props.last;
@@ -298,17 +318,21 @@ export default function AvailabilityCalendar<S extends AvailabilityStatus = Avai
         <CalendarHeading
           id={headingId}
           render={(heading) => (
-            <h3
+            <MonthHeading
               {...heading}
-              class="base:font-ui-body base:text-ui-md base:leading-ui-tight base:font-medium base:text-ui-ink"
+              class="base:font-ui-body base:text-ui-base base:leading-ui-tight base:font-medium base:text-ui-ink"
             >
               {heading.children}
-            </h3>
+            </MonthHeading>
           )}
         />
         <div class="base:flex base:gap-2">
-          <CalendarPrevious class={buttonClass({ variant: "quiet", size: "icon" })} />
-          <CalendarNext class={buttonClass({ variant: "quiet", size: "icon" })} />
+          <CalendarPrevious class={buttonClass({ variant: "quiet", size: "icon" })}>
+            <Chevron d="M15 6l-6 6 6 6" />
+          </CalendarPrevious>
+          <CalendarNext class={buttonClass({ variant: "quiet", size: "icon" })}>
+            <Chevron d="M9 6l6 6-6 6" />
+          </CalendarNext>
         </div>
       </div>
 
@@ -342,7 +366,7 @@ export default function AvailabilityCalendar<S extends AvailabilityStatus = Avai
           <>
             <CalendarWeekdays>
               {(index) => (
-                <CalendarWeekday index={index} class={HEAD}>
+                <CalendarWeekday index={index} class={props.paint ? HEAD : `${HEAD} ${HEAD_WORD}`}>
                   {(weekday) => (
                     <Show when={props.paint} fallback={weekday.label}>
                       {(paint) => weekdayButton(paint, index, weekday, () => grid.weeks)}

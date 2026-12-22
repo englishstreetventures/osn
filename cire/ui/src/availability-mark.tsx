@@ -63,7 +63,7 @@ const GLYPH = {
   available: "M20 6 9 17l-5-5",
   tentative: "M8.5 10.4a3.5 3.5 0 1 1 5.3 3c-1.1.6-1.8 1.4-1.8 2.6M12 19.9h.01",
   unavailable: "M18 6 6 18M6 6l12 12",
-  booked: "M7 4h10v16l-5-4-5 4z",
+  booked: "M7 4.6h10v16l-5-4-5 4z",
   blocked: "M5 12h14",
 } as const satisfies Readonly<Record<AvailabilityStatus, string>>;
 
