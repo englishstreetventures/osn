@@ -354,8 +354,9 @@ read a small `danger` notice with "Try again".
 `tests/components/availability.browser.test.tsx` draws the view in Chromium in
 each of these states and the Listing view's prompt, at 390 and 1280px, light
 and dark, on a pinned clock, measures every day's number at 4.5:1, and writes
-each picture to `e2e-artifacts/cire-availability/vendor/`. It also marks,
-clears, saves, fails and splits a save, and walks the headings by keyboard.
+each picture to `e2e-artifacts/cire-availability/vendor/`. It also walks the
+headings by keyboard. `availability.dom.test.tsx` beside it marks, clears,
+saves, fails and splits a save.
 
 `tests/components/soft-shapes.browser.test.tsx` renders the dashboard's listing
 editor in Chromium at 390 and 1440px, light and dark, and measures the computed

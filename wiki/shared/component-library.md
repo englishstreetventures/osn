@@ -2723,6 +2723,9 @@ and exports the disc alone as `AvailabilityDisc`.
 - **The weekday heading's rule lives in the component**, so no caller can get it
   wrong: it marks only the shown month's days with no mark, never one that
   holds another status, and clears the picked status once none is unmarked.
+  Its changes carry `from`, what each day showed; a press on one day carries
+  none. The caller passes on what it last read as saved, so the server can
+  leave alone a day marked since ([[cire-vendors#Availability]]).
 - **A day is a plain `YYYY-MM-DD` string.** Format one with `formatDate` from
   `@ui-sdk/solid/date`, never through a local-time `Date`, which names the day
   before for a reader west of UTC.
@@ -2732,7 +2735,8 @@ and exports the disc alone as `AvailabilityDisc`.
   (`@source not` in each stylesheet), as they do the glass.
 
 A headless test of a page that draws it needs UI SDK transformed with the app
-rather than loaded by Node (`server.deps.inline` in `tools/lab/vitest.config.ts`):
+rather than loaded by Node (`server.deps.inline`, set in the `unit-dom` project of
+`cire/ui`, `cire/vendor` and `cire/host`, and in `tools/lab/vitest.config.ts`):
 loaded by Node, its plain modules bring a second Solid and a part cannot find
 its root's context.
 

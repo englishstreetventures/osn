@@ -98,6 +98,7 @@ describe("appSpecs", () => {
     expect(byName["cireInvites"]?.["PUBLIC_API_URL"]).toBe("http://localhost:8787");
     expect(byName["cireHost"]?.["PUBLIC_CIRE_API_URL"]).toBe("http://localhost:8787");
     expect(byName["cireVendor"]?.["PUBLIC_CIRE_API_URL"]).toBe("http://localhost:8787");
+    expect(byName["cireVendor"]?.["PUBLIC_OSN_ACCOUNT_URL"]).toBe("http://localhost:1422");
   });
 
   test("osn-api comes up before pulse-api, which registers its key with it at boot", () => {
