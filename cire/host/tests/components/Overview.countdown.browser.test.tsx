@@ -193,15 +193,18 @@ describe("the Overview's countdown", () => {
     }
   });
 
-  it("keeps a long name in What's next inside its card, cut with an ellipsis", async () => {
+  it("keeps a long name in What's next inside its card, cut after two lines", async () => {
     await openOverview([eventIn(12, UNBROKEN_NAME)]);
     const card = document.querySelector<HTMLElement>(".overview-agenda")!;
     const name = within(card).getByText(UNBROKEN_NAME);
     for (const width of [390, 1280]) {
       await page.viewport(width, 844);
       expect(rect(name).right, `${width}px`).toBeLessThan(rect(card).right);
-      expect(name.scrollWidth, `${width}px cut`).toBeGreaterThan(name.clientWidth);
-      expect(getComputedStyle(name).textOverflow).toBe("ellipsis");
+      expect(name.scrollWidth, `${width}px, no sideways overflow`).toBe(name.clientWidth);
+      const lines = name.clientHeight / Number.parseFloat(getComputedStyle(name).lineHeight);
+      expect(Math.round(lines), `${width}px lines`).toBeLessThanOrEqual(2);
     }
+    await page.viewport(320, 844);
+    expect(name.scrollHeight, "320px cut").toBeGreaterThan(name.clientHeight);
   });
 });
