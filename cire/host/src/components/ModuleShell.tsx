@@ -605,6 +605,7 @@ export default function ModuleShell(props: ModuleShellProps) {
                   <Overview
                     weddingId={props.weddingId}
                     tier={props.tier}
+                    today={today}
                     onNavigate={props.onModule}
                   />
                 </Show>

@@ -1,7 +1,8 @@
 import { type Accessor, type Setter } from "solid-js";
 
-import { apiUrl, redirectToLogin, weddingPath } from "./api";
+import type { AuthFetch } from "./api";
 import { createSharedSignal } from "./shared-signal";
+import { readWeddingJson } from "./wedding-read";
 import { isWeddingClosed } from "./wedding-scope";
 
 /** One vendor row as the organiser API returns it (timestamps are ms-epoch numbers). */
@@ -142,20 +143,16 @@ export function ensureVendorsLoaded(
   return pending;
 }
 
-type AuthFetch = (input: string, init?: RequestInit) => Promise<Response>;
+/** `GET …/vendors`. Throws as {@link readWeddingJson} does. */
+export async function fetchVendors(weddingId: string, authFetch: AuthFetch): Promise<VendorRow[]> {
+  return (await readWeddingJson<{ vendors: VendorRow[] }>(authFetch, weddingId, "/vendors"))
+    .vendors;
+}
 
 /** The wedding's vendors, read once and shared, as {@link ensureVendorsLoaded}
- *  with the one fetcher the rail and the Overview use. */
+ *  with the one fetcher every view uses. */
 export function ensureVendors(weddingId: string, authFetch: AuthFetch): Promise<boolean> {
-  return ensureVendorsLoaded(weddingId, async () => {
-    const res = await authFetch(apiUrl(weddingPath(weddingId, "/vendors")));
-    if (res.status === 401) {
-      redirectToLogin();
-      throw new Error("unauthenticated");
-    }
-    if (!res.ok) throw new Error(`/vendors ${res.status}`);
-    return ((await res.json()) as { vendors: VendorRow[] }).vendors;
-  });
+  return ensureVendorsLoaded(weddingId, () => fetchVendors(weddingId, authFetch));
 }
 
 /**

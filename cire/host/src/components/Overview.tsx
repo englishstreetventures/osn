@@ -174,6 +174,9 @@ export default function Overview(props: {
    *  locked module back to Overview, so a card linking to one would be a click
    *  that visibly does nothing. */
   tier: Tier;
+  /** The day clock the shell already runs, so one midnight timer serves the
+   *  rail and the Overview; the Overview starts its own when rendered alone. */
+  today?: () => number;
   /** Jump to another module (+ optional sub) — wired to the shell's navigation
    *  so an Overview card can send the organiser to the right place. */
   onNavigate: (
@@ -296,7 +299,7 @@ export default function Overview(props: {
   const budgetCurrency = () =>
     peekCachedBudget(props.weddingId)?.currency ?? data()?.profile?.currency ?? "AUD";
 
-  const nowMs = createDayClock();
+  const nowMs = props.today ?? createDayClock();
 
   const countdown = createMemo(() => {
     const iso = weddingDate();

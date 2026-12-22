@@ -8,7 +8,7 @@ import { Notice } from "@shared/ui/ui/notice";
 import { Select } from "@shared/ui/ui/select";
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 
-import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
+import { apiUrl, redirectToLogin, weddingPath } from "../lib/api";
 import { invalidateDirectoryPage } from "../lib/directory-store";
 import { FIELD_BAR_CLASS } from "../lib/form-field";
 import { formatMinor } from "../lib/money";
@@ -17,12 +17,14 @@ import { categoryLabel, SERVICE_CATEGORIES, type ServiceCategory } from "../lib/
 import { haptic } from "../lib/touch-feedback";
 import {
   ensureVendorsLoaded,
+  fetchVendors,
   invalidateVendors,
   peekCachedVendors,
   setCachedVendors,
   type VendorRow,
   vendorsAccessor,
 } from "../lib/vendors-store";
+import { needsSignIn } from "../lib/wedding-read";
 import EnquireDialog from "./EnquireDialog";
 const VENDOR_STATUSES = [
   { key: "researching", label: "Researching" },
@@ -70,19 +72,11 @@ export default function VendorsView(props: VendorsViewProps) {
 
   const vendorsUrl = () => apiUrl(weddingPath(props.weddingId, "/vendors"));
 
-  const load = async (): Promise<VendorRow[]> => {
-    const res = await authFetch(vendorsUrl());
-    if (res.status === 401) {
-      redirectToLogin();
-      return [];
-    }
-    if (!res.ok) throw new Error(`Failed to load vendors (${res.status})`);
-    return ((await res.json()) as { vendors: VendorRow[] }).vendors;
-  };
+  const load = (): Promise<VendorRow[]> => fetchVendors(props.weddingId, authFetch);
 
   onSettled(() => {
     ensureVendorsLoaded(props.weddingId, load).catch((err) => {
-      if (isAuthExpired(err)) return redirectToLogin();
+      if (needsSignIn(err)) return redirectToLogin();
       setError("Couldn't load your vendors. Refresh to try again.");
     });
   });
@@ -92,7 +86,7 @@ export default function VendorsView(props: VendorsViewProps) {
     try {
       await ensureVendorsLoaded(props.weddingId, load);
     } catch (err) {
-      if (isAuthExpired(err)) return redirectToLogin();
+      if (needsSignIn(err)) return redirectToLogin();
       setError("Couldn't refresh your vendors.");
     }
   };

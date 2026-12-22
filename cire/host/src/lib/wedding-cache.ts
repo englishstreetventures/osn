@@ -10,6 +10,14 @@ import { isWeddingClosed } from "./wedding-scope";
  */
 export const CACHE_MAX_AGE_MS = 60_000;
 
+/** How {@link WeddingCache.refresh} treats an answer over a value it holds. */
+export interface RefreshOptions<T> {
+  /** The answer equals the held value: keep the held one. */
+  same?: (held: T, next: T) => boolean;
+  /** The failed read must blank the value (lost access); others keep it. */
+  clearsOnError?: (err: unknown) => boolean;
+}
+
 export interface WeddingCache<T> {
   /** The wedding's value, `null` until loaded. Mints the entry, so a view
    *  subscribes even from a cold cache. */
@@ -40,9 +48,20 @@ export interface WeddingCache<T> {
    *  dropped or the wedding is closed, and rejects (blanking the value) when
    *  it fails. */
   ensureLoaded(weddingId: string, fetcher: () => Promise<T>): Promise<boolean>;
-  /** Read again unless a read is already out (then join it) or the value is
-   *  younger than `olderThanMs`. Settles as {@link ensureLoaded} does. */
-  refresh(weddingId: string, fetcher: () => Promise<T>, olderThanMs: number): Promise<boolean>;
+  /**
+   * Read again unless a read is already out (then join it) or the value is
+   * younger than `olderThanMs`. With no value yet it is {@link ensureLoaded}.
+   * Over a value, an answer `same` finds equal to it restarts its age and
+   * writes nothing, and a failed read keeps the value and its age unless
+   * `clearsOnError` says the failure must blank it. Resolves `true` once
+   * answered, `false` when dropped; rejects with the read's error.
+   */
+  refresh(
+    weddingId: string,
+    fetcher: () => Promise<T>,
+    olderThanMs: number,
+    options?: RefreshOptions<T>,
+  ): Promise<boolean>;
   /** Forget the wedding: release its value and any load in flight. */
   drop(weddingId: string): void;
   /** Test-only: forget every wedding. */
@@ -144,13 +163,41 @@ export function createWeddingCache<T>(options: { maxAgeMs: number }): WeddingCac
       bump(weddingId);
     },
     ensureLoaded,
-    refresh(weddingId, fetcher, olderThanMs) {
+    refresh(weddingId, fetcher, olderThanMs, options = {}) {
       const pending = inflight.get(weddingId);
       if (pending) return pending;
       const age = Date.now() - (readAt.get(weddingId) ?? 0);
       if (has(weddingId) && age < olderThanMs) return Promise.resolve(true);
-      stale.add(weddingId);
-      return ensureLoaded(weddingId, fetcher);
+      if (isWeddingClosed(weddingId) || cache.get(weddingId)?.value() == null) {
+        stale.add(weddingId);
+        return ensureLoaded(weddingId, fetcher);
+      }
+      const startedAt = generationOf(weddingId);
+      const load = fetcher()
+        .then(
+          (next) => {
+            if (generationOf(weddingId) !== startedAt || isWeddingClosed(weddingId)) return false;
+            const held = cache.get(weddingId)?.value();
+            if (held == null || !options.same?.(held, next)) {
+              entryFor(weddingId).setValue(() => next);
+            }
+            readAt.set(weddingId, Date.now());
+            stale.delete(weddingId);
+            return true;
+          },
+          (err: unknown) => {
+            if (generationOf(weddingId) === startedAt && options.clearsOnError?.(err)) {
+              cache.get(weddingId)?.setValue(null);
+              stale.delete(weddingId);
+            }
+            throw err;
+          },
+        )
+        .finally(() => {
+          if (inflight.get(weddingId) === load) inflight.delete(weddingId);
+        });
+      inflight.set(weddingId, load);
+      return load;
     },
     drop(weddingId) {
       cache.get(weddingId)?.setValue(null);

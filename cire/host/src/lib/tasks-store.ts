@@ -1,10 +1,11 @@
 import { type Accessor, type Setter } from "solid-js";
 
-import { apiUrl, redirectToLogin, weddingPath } from "./api";
+import type { AuthFetch } from "./api";
 import { createRereadCache } from "./reread-cache";
 import { createSharedSignal } from "./shared-signal";
 import { invalidateStarterPreview } from "./starter-store";
 import { taskWrites } from "./task-writes";
+import { readWeddingJson } from "./wedding-read";
 import { isWeddingClosed } from "./wedding-scope";
 
 /** One task row as the organiser API returns it (timestamps are ms-epoch numbers). */
@@ -225,18 +226,10 @@ export function ensureTasksLoaded(
   return cache.ensureLoaded(weddingId, fetcher);
 }
 
-type AuthFetch = (input: string, init?: RequestInit) => Promise<Response>;
-
-/** `GET …/tasks`, read through {@link readTaskList}. A 401 sends the organiser
- *  to sign in and reads as no tasks. */
+/** `GET …/tasks`, read through {@link readTaskList}. Throws as
+ *  {@link readWeddingJson} does. */
 export async function fetchTasks(weddingId: string, authFetch: AuthFetch): Promise<TaskRow[]> {
-  const res = await authFetch(apiUrl(weddingPath(weddingId, "/tasks")));
-  if (res.status === 401) {
-    redirectToLogin();
-    return [];
-  }
-  if (!res.ok) throw new Error(`tasks ${res.status}`);
-  return readTaskList(weddingId, (await res.json()) as TaskList);
+  return readTaskList(weddingId, await readWeddingJson<TaskList>(authFetch, weddingId, "/tasks"));
 }
 
 /** The wedding's tasks, read once and shared, as {@link ensureTasksLoaded}
