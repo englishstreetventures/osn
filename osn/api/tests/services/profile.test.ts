@@ -116,6 +116,47 @@ describe("createProfile", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect("makes each new profile younger than every one the account holds", () => {
+    const { layer, sqlite } = createTestLayerWithSqlite();
+    return Effect.gen(function* () {
+      const { profile: main, accountId } = yield* setupAccount("young@test.com", "young");
+      const ahead = toEpochSeconds(now()) + 60;
+      sqlite.run("UPDATE users SET created_at = ? WHERE id = ?", [ahead, main.id]);
+
+      const second = yield* profile.createProfile(accountId, "young_two");
+      const third = yield* profile.createProfile(accountId, "young_three");
+
+      expect(
+        sqlite
+          .query(
+            "SELECT id, created_at AS at FROM users WHERE account_id = ? ORDER BY created_at, id",
+          )
+          .all(accountId),
+      ).toEqual([
+        { id: main.id, at: ahead },
+        { id: second.id, at: ahead + 1 },
+        { id: third.id, at: ahead + 2 },
+      ]);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("dates a new profile by the clock when that is later than the account's others", () => {
+    const { layer, sqlite } = createTestLayerWithSqlite();
+    return Effect.gen(function* () {
+      const { profile: main, accountId } = yield* setupAccount("clock@test.com", "clocked");
+      sqlite.run("UPDATE users SET created_at = 1000 WHERE id = ?", [main.id]);
+      const before = toEpochSeconds(now());
+
+      const second = yield* profile.createProfile(accountId, "clocked_two");
+
+      const { at } = sqlite
+        .query("SELECT created_at AS at FROM users WHERE id = ?")
+        .get(second.id) as { at: number };
+      expect(at).toBeGreaterThanOrEqual(before);
+      expect(at).toBeLessThanOrEqual(toEpochSeconds(now()));
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("creates profile without displayName", () =>
     Effect.gen(function* () {
       const { accountId } = yield* setupAccount("bob@test.com", "bob");

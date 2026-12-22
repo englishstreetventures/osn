@@ -162,6 +162,7 @@ export function createProfileService(authService: AuthService) {
 
       const id = genId("usr_");
       const ts = toDbDate(now());
+      const afterEveryOther = sql<Date>`max(${sql.param(ts, users.createdAt)}, coalesce((SELECT max(${users.createdAt}) + 1 FROM ${users} WHERE ${users.accountId} = ${accountId}), 0))`;
 
       if (account.profileCount >= account.maxProfiles) {
         return yield* Effect.fail(new ProfileLimitError());
@@ -180,7 +181,7 @@ export function createProfileService(authService: AuthService) {
                 handle: bound(handle, users.handle),
                 displayName: bound(dn, users.displayName),
                 isDefault: bound(false, users.isDefault),
-                createdAt: bound(ts, users.createdAt),
+                createdAt: afterEveryOther.as(users.createdAt.name),
                 updatedAt: bound(ts, users.updatedAt),
               })
               .from(accounts)
