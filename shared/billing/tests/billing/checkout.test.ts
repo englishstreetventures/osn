@@ -119,7 +119,7 @@ describe("checkout", () => {
     );
     await run(
       h.storage.upsertSubscription(
-        subscriptionWrite({ status: "canceled", fetchStartedAt: new Date(h.now().getTime() + 1) }),
+        subscriptionWrite({ status: "canceled", fetchStartedAt: h.now().add({ milliseconds: 1 }) }),
         h.now(),
       ),
     );

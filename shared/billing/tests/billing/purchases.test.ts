@@ -1,5 +1,6 @@
 import { inspect } from "node:util";
 
+import { Temporal } from "@shared/temporal";
 import { Effect, Logger, References } from "effect";
 import { describe, expect, it } from "vitest";
 
@@ -287,12 +288,12 @@ describe("purchase", () => {
       sessionId: row.providerSessionId,
       url: `https://checkout.stripe.test/${row.providerSessionId}`,
       reused: false,
-      expiresAt: new Date(expiresAt * 1000),
+      expiresAt: Temporal.Instant.fromEpochMilliseconds(expiresAt * 1000),
     });
     expect([row.status, row.expiresAt, row.nextCheckAt, row.priceId, row.automaticTax]).toEqual([
       "open",
-      new Date(expiresAt * 1000),
-      new Date(expiresAt * 1000),
+      Temporal.Instant.fromEpochMilliseconds(expiresAt * 1000),
+      Temporal.Instant.fromEpochMilliseconds(expiresAt * 1000),
       "price_gold",
       true,
     ]);
@@ -556,7 +557,7 @@ describe("purchase", () => {
       failFirstCreate(h);
       await flip(h.cire.purchase(buy()));
       const row = (await find(h))!;
-      h.setNow(new Date(row.expiresAt.getTime() - 31 * 60_000 + late));
+      h.setNow(row.expiresAt.add({ milliseconds: late - 31 * 60_000 }));
       const result = await run(Effect.result(h.cire.purchase(buy())));
       expect(result._tag === "Success" ? result._tag : result.failure._tag).toBe(outcome);
     }
@@ -567,7 +568,7 @@ describe("purchase", () => {
     failFirstCreate(h);
     await flip(h.cire.purchase(buy()));
     const row = (await find(h))!;
-    h.setNow(new Date(row.expiresAt.getTime() - 30 * 60_000));
+    h.setNow(row.expiresAt.subtract({ milliseconds: 30 * 60_000 }));
     const calls = h.stripe.calls.length;
     const error = await flip(h.cire.purchase(buy()));
     expect(error._tag).toBe("ReferenceUsed");
@@ -832,7 +833,7 @@ describe("purchaseStatus", () => {
   it("answers open one millisecond before the page closes", async () => {
     const h = await sellingHarness();
     const started = await run(h.cire.purchase(buy()));
-    h.setNow(new Date(started.expiresAt.getTime() - 1));
+    h.setNow(started.expiresAt.subtract({ milliseconds: 1 }));
     const view = await run(h.cire.purchaseStatus({ reference: "upg_1" }));
     expect(view.status).toBe("open");
   });
@@ -947,7 +948,7 @@ describe("refundPurchase", () => {
     const row = (await find(h))!;
     expect([row.status, row.nextCheckAt, row.refundAttempts, h.changes]).toEqual([
       "refunding",
-      new Date(h.now().getTime() + HOUR),
+      h.now().add({ milliseconds: HOUR }),
       1,
       [],
     ]);
@@ -1009,7 +1010,7 @@ describe("acknowledgePurchase", () => {
   const resendable = (h: Harness) =>
     run(
       h.purchases.claimPurchasesToResend({
-        now: new Date(h.now().getTime() + 24 * HOUR),
+        now: h.now().add({ milliseconds: 24 * HOUR }),
         limit: 10,
         earlyWindowMs: 2 * HOUR,
         earlyGapMs: HOUR / 4,

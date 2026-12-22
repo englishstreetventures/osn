@@ -1,4 +1,5 @@
 import { commitBatch, jsonEachIn, rowsChanged, type Db } from "@shared/db-utils";
+import type { Temporal } from "@shared/temporal";
 import {
   and,
   asc,
@@ -16,6 +17,7 @@ import {
 } from "drizzle-orm";
 import { Effect } from "effect";
 
+import { after } from "../clock";
 import { BillingStorageError } from "../errors";
 import type {
   AccessRetry,
@@ -227,7 +229,7 @@ function createPurchaseStorage(
       ).pipe(Effect.map((result) => rowsChanged(result) > 0)),
 
     claimPurchasesToResend: (sel) => {
-      const now = sel.now.getTime();
+      const now = sel.now.epochMilliseconds;
       const earlyCutoff = now - sel.earlyGapMs;
       return q("claim_purchases_to_resend", () =>
         db
@@ -242,7 +244,7 @@ function createPurchaseStorage(
                 .where(
                   and(
                     PURCHASE_WAITING(t.status, t.acknowledgedStatus),
-                    lte(t.lastNotifiedAt, new Date(earlyCutoff)),
+                    lte(t.lastNotifiedAt, after(sel.now, -sel.earlyGapMs)),
                     sql`${t.lastNotifiedAt} <= CASE WHEN ${t.statusChangedAt} > ${now - sel.earlyWindowMs} THEN ${earlyCutoff} ELSE ${now - sel.lateGapMs} END`,
                   ),
                 )
@@ -260,7 +262,7 @@ function createPurchaseStorage(
         db
           .update(t)
           .set({
-            nextCheckAt: sql`CASE ${t.status} WHEN 'open' THEN ${sel.openRetryAt.getTime()} ELSE ${sel.refundRetryAt.getTime()} END`,
+            nextCheckAt: sql`CASE ${t.status} WHEN 'open' THEN ${sel.openRetryAt.epochMilliseconds} ELSE ${sel.refundRetryAt.epochMilliseconds} END`,
           })
           .where(
             inArray(
@@ -313,17 +315,18 @@ export function createSqliteBillingStorage(config: SqliteBillingStorageConfig): 
         }),
     }).pipe(Effect.withSpan(`billing.storage.${operation}`));
 
-  const dueBy = (at: Date): SQL =>
-    sql`CASE WHEN ${c.nextAccessBoundaryAt} IS NULL OR ${c.nextAccessBoundaryAt} > ${at.getTime()} THEN ${at.getTime()} ELSE ${c.nextAccessBoundaryAt} END`;
+  const dueBy = (at: Temporal.Instant): SQL =>
+    sql`CASE WHEN ${c.nextAccessBoundaryAt} IS NULL OR ${c.nextAccessBoundaryAt} > ${at.epochMilliseconds} THEN ${at.epochMilliseconds} ELSE ${c.nextAccessBoundaryAt} END`;
 
-  const nextVersion = (now: Date): SQL => sql`MAX(${c.accessVersion} + 1, ${now.getTime() * 1000})`;
+  const nextVersion = (now: Temporal.Instant): SQL =>
+    sql`MAX(${c.accessVersion} + 1, ${now.epochMilliseconds * 1000})`;
 
-  const dueAfterFailure = (dueAt: Date, retry: AccessRetry | null): SQL =>
+  const dueAfterFailure = (dueAt: Temporal.Instant, retry: AccessRetry | null): SQL =>
     retry === null
       ? dueBy(dueAt)
-      : sql`CASE WHEN ${c.accessVersion} = ${retry.version} THEN ${retry.until.getTime()} ELSE ${dueBy(dueAt)} END`;
+      : sql`CASE WHEN ${c.accessVersion} = ${retry.version} THEN ${retry.until.epochMilliseconds} ELSE ${dueBy(dueAt)} END`;
 
-  const markDirty = (customerRef: string, now: Date) =>
+  const markDirty = (customerRef: string, now: Temporal.Instant) =>
     db
       .update(c)
       .set({ accessVersion: nextVersion(now), nextAccessBoundaryAt: dueBy(now) })

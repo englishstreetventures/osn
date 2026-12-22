@@ -1,6 +1,8 @@
+import { Temporal } from "@shared/temporal";
 import { sql, type SQL } from "drizzle-orm";
 import {
   check,
+  customType,
   foreignKey,
   index,
   integer,
@@ -18,7 +20,12 @@ export interface BillingSqliteSchemaOptions {
   readonly prefix?: string;
 }
 
-const ms = (name: string) => integer(name, { mode: "timestamp_ms" });
+const ms = customType<{ data: Temporal.Instant; driverData: number }>({
+  dataType: () => "integer",
+  codec: "integer",
+  toDriver: (at) => at.epochMilliseconds,
+  fromDriver: (stored) => Temporal.Instant.fromEpochMilliseconds(stored),
+});
 
 /**
  * A subscription that has not ended for good. Written with literals, never

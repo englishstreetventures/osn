@@ -1,5 +1,6 @@
 import { inspect } from "node:util";
 
+import { Temporal } from "@shared/temporal";
 import { Effect, Logger, References } from "effect";
 import { describe, expect, it } from "vitest";
 
@@ -78,7 +79,7 @@ const neverClaimed = (h: Harness, eventId: string) =>
       eventId,
       type: "any",
       now: h.now(),
-      leaseUntil: new Date(h.now().getTime() + 60_000),
+      leaseUntil: h.now().add({ milliseconds: 60_000 }),
     }),
   );
 
@@ -171,7 +172,7 @@ describe("handleWebhook", () => {
         eventId: "evt_1",
         type: "customer.subscription.updated",
         now: h.now(),
-        leaseUntil: new Date(h.now().getTime() + 60_000),
+        leaseUntil: h.now().add({ milliseconds: 60_000 }),
       }),
     );
     expect((await deliver(h, subEvent("evt_1"))).status).toBe(500);
@@ -193,8 +194,8 @@ describe("handleWebhook", () => {
       stored.interval,
     ]).toEqual([
       "canceled",
-      new Date(PERIOD_START * 1000),
-      new Date(PERIOD_END * 1000),
+      Temporal.Instant.fromEpochMilliseconds(PERIOD_START * 1000),
+      Temporal.Instant.fromEpochMilliseconds(PERIOD_END * 1000),
       "AUD",
       "month",
     ]);
@@ -269,7 +270,7 @@ describe("handleWebhook", () => {
     const h = await createHarness();
     await customerWithStripe(h);
     stripeHas(h, { status: "past_due" });
-    const stored = new Date(h.now().getTime() + storedAhead);
+    const stored = h.now().add({ milliseconds: storedAhead });
     await run(h.storage.upsertSubscription(subscriptionWrite({ fetchStartedAt: stored }), stored));
     const transitions = await counterDelta(BILLING_METRICS.subscriptionTransitions, {
       from: "active",
@@ -385,7 +386,7 @@ describe("handleWebhook", () => {
       h.storage.acquireAccess({
         customerRef: "org_1",
         now: h.now(),
-        until: new Date(h.now().getTime() + 30_000),
+        until: h.now().add({ milliseconds: 30_000 }),
       }),
     );
     expect((await deliver(h, subEvent("evt_1"))).status).toBe(500);
@@ -555,7 +556,7 @@ describe("failure logs", () => {
       h.storage.upsertSubscription(
         subscriptionWrite({
           providerSubscriptionId: "sub_1",
-          currentPeriodEnd: new Date(h.now().getTime() - DAY),
+          currentPeriodEnd: h.now().subtract({ milliseconds: DAY }),
           fetchStartedAt: h.now(),
         }),
         h.now(),
@@ -598,14 +599,17 @@ describe("paid periods", () => {
     expect([sub!.paidPeriod, sub!.currentPeriodPaid, sub!.interval]).toEqual([
       {
         id: `sub_1:${PERIOD_START}`,
-        start: new Date(PERIOD_START * 1000),
-        end: new Date(PERIOD_END * 1000),
+        start: Temporal.Instant.fromEpochMilliseconds(PERIOD_START * 1000),
+        end: Temporal.Instant.fromEpochMilliseconds(PERIOD_END * 1000),
       },
       true,
       "month",
     ]);
     expect([sub!.currentPeriod, sub!.group]).toEqual([
-      { start: new Date(PERIOD_START * 1000), end: new Date(PERIOD_END * 1000) },
+      {
+        start: Temporal.Instant.fromEpochMilliseconds(PERIOD_START * 1000),
+        end: Temporal.Instant.fromEpochMilliseconds(PERIOD_END * 1000),
+      },
       "workspace",
     ]);
   });
@@ -687,7 +691,7 @@ describe("paid periods", () => {
     const [sub] = (await run(h.billing.status("org_1"))).subscriptions;
     expect([sub!.currentPeriodPaid, sub!.paidPeriod?.end, sub!.status]).toEqual([
       false,
-      new Date(PERIOD_END * 1000),
+      Temporal.Instant.fromEpochMilliseconds(PERIOD_END * 1000),
       "active",
     ]);
   });

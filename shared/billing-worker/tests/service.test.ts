@@ -11,6 +11,7 @@ import {
   ReturnUrlRefused,
   UnknownProduct,
 } from "@shared/billing";
+import { Temporal } from "@shared/temporal";
 import { Effect, Logger, References } from "effect";
 import { describe, expect, it } from "vitest";
 
@@ -82,12 +83,12 @@ describe("check", () => {
 describe("status", () => {
   it("answers the organisation's subscriptions and what they open", async () => {
     const { db, deps } = await harness();
-    const now = Date.now();
+    const now = Temporal.Now.instant();
     await db.insert(billingCustomers).values({
       id: "bcus_status",
       customerRef: REF,
       providerCustomerId: "cus_status",
-      createdAt: new Date(now - DAY_MS),
+      createdAt: now.subtract({ milliseconds: DAY_MS }),
     });
     await db.insert(billingSubscriptions).values({
       providerSubscriptionId: "sub_status",
@@ -97,9 +98,9 @@ describe("status", () => {
       interval: "month",
       status: "active",
       currency: "AUD",
-      currentPeriodStart: new Date(now - DAY_MS),
-      currentPeriodEnd: new Date(now + 29 * DAY_MS),
-      fetchStartedAt: new Date(now - DAY_MS),
+      currentPeriodStart: now.subtract({ milliseconds: DAY_MS }),
+      currentPeriodEnd: now.add({ milliseconds: 29 * DAY_MS }),
+      fetchStartedAt: now.subtract({ milliseconds: DAY_MS }),
     });
     expect(await status(deps, REF)).toMatchObject({
       ok: true,
@@ -298,7 +299,7 @@ const seedPurchase = (
   db: Awaited<ReturnType<typeof harness>>["db"],
   row: { readonly consumer: string; readonly reference: string; readonly status?: "open" | "paid" },
 ) => {
-  const now = Date.now();
+  const now = Temporal.Now.instant();
   return db.insert(billingPurchases).values({
     id: `bpur_${row.consumer}_${row.reference}`,
     consumer: row.consumer,
@@ -309,9 +310,9 @@ const seedPurchase = (
     returnHash: "0000000000000000",
     automaticTax: true,
     status: row.status ?? "paid",
-    expiresAt: new Date(now + DAY_MS),
-    statusChangedAt: new Date(now),
-    createdAt: new Date(now),
+    expiresAt: now.add({ milliseconds: DAY_MS }),
+    statusChangedAt: now,
+    createdAt: now,
   });
 };
 

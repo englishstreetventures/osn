@@ -29,6 +29,7 @@ import {
   type UnknownPlan,
   type UnknownProduct,
 } from "@shared/billing";
+import type { Temporal } from "@shared/temporal";
 import { Data, Effect } from "effect";
 
 import { metricCall, type BindingMethod, type CallRefusal, type PurchaseRefusal } from "./metrics";
@@ -91,11 +92,18 @@ export interface CheckAnswer {
   readonly until: number | null;
 }
 
+/** `T` as the binding sends it: each moment as ISO text with milliseconds, since an Instant does not clone. */
+export type Sent<T> = T extends Temporal.Instant
+  ? string
+  : T extends object
+    ? { readonly [K in keyof T]: Sent<T[K]> }
+    : T;
+
 /** Every subscription, grant and feature answer the Worker holds for an organisation. */
 export type StatusAnswer<
   PlanId extends string = string,
   FeatureId extends string = string,
-> = Answer<BillingStatus<PlanId, FeatureId>>;
+> = Answer<Sent<BillingStatus<PlanId, FeatureId>>>;
 
 export type CheckoutAnswer = Answer<{ readonly url: string; readonly reused: boolean }>;
 
@@ -396,11 +404,45 @@ export const check = <PlanId extends string, FeatureId extends string>(
           allowed: access.allowed,
           reason: access.reason,
           status: access.status,
-          until: access.until?.getTime() ?? null,
+          until: access.until?.epochMilliseconds ?? null,
         };
       }),
     ),
   );
+
+const isoText = (at: Temporal.Instant) => at.toString({ smallestUnit: "millisecond" });
+const isoTextOrNull = (at: Temporal.Instant | null) => (at === null ? null : isoText(at));
+
+const sentStatus = (held: BillingStatus): Sent<BillingStatus> => ({
+  customerRef: held.customerRef,
+  subscriptions: held.subscriptions.map((subscription) => ({
+    ...subscription,
+    currentPeriod:
+      subscription.currentPeriod === null
+        ? null
+        : {
+            start: isoText(subscription.currentPeriod.start),
+            end: isoText(subscription.currentPeriod.end),
+          },
+    trialEnd: isoTextOrNull(subscription.trialEnd),
+    pastDueSince: isoTextOrNull(subscription.pastDueSince),
+    paidPeriod:
+      subscription.paidPeriod === null
+        ? null
+        : {
+            id: subscription.paidPeriod.id,
+            start: isoText(subscription.paidPeriod.start),
+            end: isoText(subscription.paidPeriod.end),
+          },
+  })),
+  grants: held.grants.map((grant) => ({ ...grant, expiresAt: isoTextOrNull(grant.expiresAt) })),
+  features: Object.fromEntries(
+    Object.entries(held.features).map(([feature, access]) => [
+      feature,
+      { ...access, until: isoTextOrNull(access.until) },
+    ]),
+  ),
+});
 
 /** Every subscription, grant and feature answer the Worker holds for this organisation. */
 export const status = <PlanId extends string, FeatureId extends string>(
@@ -412,7 +454,8 @@ export const status = <PlanId extends string, FeatureId extends string>(
       "status",
       Effect.gen(function* () {
         const customerRef = yield* decodeRef(ref);
-        return yield* deps.billing.status(customerRef);
+        const held = yield* deps.billing.status(customerRef);
+        return sentStatus(held) as Sent<BillingStatus<PlanId, FeatureId>>;
       }),
     ),
   );
@@ -571,7 +614,7 @@ export const purchase = <PlanId extends string, FeatureId extends string, Produc
           sessionId: started.sessionId,
           url: started.url,
           reused: started.reused,
-          expiresAt: started.expiresAt.getTime(),
+          expiresAt: started.expiresAt.epochMilliseconds,
         };
       }),
     ),
@@ -592,7 +635,7 @@ export const purchaseStatus = <
       Effect.gen(function* () {
         const purchases = yield* purchasesFor(deps, wellFormed(input, false));
         const view = yield* purchases.purchaseStatus({ reference: input.reference });
-        return { ...view, expiresAt: view.expiresAt.getTime() };
+        return { ...view, expiresAt: view.expiresAt.epochMilliseconds };
       }),
     ),
   );

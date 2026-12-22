@@ -1,3 +1,4 @@
+import { Temporal } from "@shared/temporal";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -10,8 +11,8 @@ import {
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
-const now = new Date("2030-06-01T00:00:00.000Z");
-const at = (offsetMs: number) => new Date(now.getTime() + offsetMs);
+const now = Temporal.Instant.from("2030-06-01T00:00:00.000Z");
+const at = (offsetMs: number) => now.add({ milliseconds: offsetMs });
 const LEEWAY = DEFAULT_POLICY.periodLeewayHours * HOUR;
 const GRACE = DEFAULT_POLICY.graceDays * DAY;
 

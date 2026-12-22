@@ -1,3 +1,4 @@
+import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
@@ -6,8 +7,8 @@ import { APP_ORIGIN, counting, createHarness, DAY, flip, run, T0 } from "../supp
 
 type Harness = Awaited<ReturnType<typeof createHarness>>;
 
-const later = (ms: number) => new Date(T0.getTime() + ms);
-const activeUntil = (h: Harness, end: Date, fetched = h.now()) =>
+const later = (ms: number) => T0.add({ milliseconds: ms });
+const activeUntil = (h: Harness, end: Temporal.Instant, fetched = h.now()) =>
   run(
     h.storage.upsertSubscription(
       subscriptionWrite({ currentPeriodEnd: end, fetchStartedAt: fetched }),
@@ -54,7 +55,7 @@ describe("applying access", () => {
         onAccess: () =>
           h.storage
             .upsertSubscription(
-              subscriptionWrite({ fetchStartedAt: new Date(Date.now()) }),
+              subscriptionWrite({ fetchStartedAt: Temporal.Now.instant() }),
               h.now(),
             )
             .pipe(Effect.orDie),
@@ -73,8 +74,8 @@ describe("applying access", () => {
     );
     expect(error._tag).toBe("AccessBusy");
     expect(
-      (await run(h.storage.findCustomer("org_1")))!.nextAccessBoundaryAt!.getTime(),
-    ).toBeLessThanOrEqual(h.now().getTime());
+      (await run(h.storage.findCustomer("org_1")))!.nextAccessBoundaryAt!.epochMilliseconds,
+    ).toBeLessThanOrEqual(h.now().epochMilliseconds);
   });
 
   it("takes over the lease of a holder that died", async () => {

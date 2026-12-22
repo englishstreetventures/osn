@@ -1,3 +1,4 @@
+import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
@@ -29,14 +30,14 @@ describe("POST /webhook", () => {
   it("answers 400 to a body whose signature does not match", async () => {
     const body = subscriptionEvent("sub_1", "cus_1");
     const { response, body: answer } = await deliver(
-      await signedDelivery(body, new Date(), "whsec_not_the_secret"),
+      await signedDelivery(body, Temporal.Now.instant(), "whsec_not_the_secret"),
     );
     expect(response.status).toBe(400);
     expect(answer.outcome).toBe("invalid_signature");
   });
 
   it.each([
-    ["signed", (body: string) => signedDelivery(body, new Date())],
+    ["signed", (body: string) => signedDelivery(body, Temporal.Now.instant())],
     [
       "unsigned",
       async (body: string) =>
@@ -63,7 +64,7 @@ describe("POST /webhook", () => {
       response,
       body: answer,
       stripe,
-    } = await deliver(await signedDelivery(body, new Date()));
+    } = await deliver(await signedDelivery(body, Temporal.Now.instant()));
     expect(response.status).toBe(200);
     expect(answer.outcome).toBe("refused_connect");
     expect(stripe.calls).toEqual([]);
@@ -71,7 +72,7 @@ describe("POST /webhook", () => {
 
   it("ignores a subscription whose Stripe customer the Worker never made, and writes no row", async () => {
     const { billing, db, stripe } = await harness();
-    const now = Math.floor(Date.now() / 1000);
+    const now = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
     stripe.subscriptions.set(
       "sub_foreign",
       subscriptionJson({
@@ -83,7 +84,7 @@ describe("POST /webhook", () => {
     );
     const app = createWebhookApp(billing, Effect.runPromise);
     const response = await app.handle(
-      await signedDelivery(subscriptionEvent("sub_foreign", "cus_foreign"), new Date()),
+      await signedDelivery(subscriptionEvent("sub_foreign", "cus_foreign"), Temporal.Now.instant()),
     );
     expect(response.status).toBe(200);
     expect(((await response.json()) as { outcome: string }).outcome).toBe("ignored");
@@ -118,7 +119,7 @@ describe("T5: a purchase's payment", () => {
           subscription: null,
         },
       }),
-      new Date(),
+      Temporal.Now.instant(),
     );
     return { ...h, delivery, app: createWebhookApp(h.billing, Effect.runPromise) };
   }
@@ -146,7 +147,7 @@ describe("T5: a purchase's payment", () => {
     expect([row?.status, row?.acknowledgedStatus]).toEqual(["paid", null]);
 
     events.fail(false);
-    const earlier = new Date(Date.now() - 20 * 60_000);
+    const earlier = Temporal.Now.instant().subtract({ minutes: 20 });
     await db.update(billingPurchases).set({ statusChangedAt: earlier, lastNotifiedAt: earlier });
     const report = await Effect.runPromise(
       billing.reconcilePurchases({ checkLimit: 12, resendLimit: 20 }),

@@ -1,12 +1,14 @@
+import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 
+import { after } from "../clock";
 import { MAX_EVENT_BYTES, readBoundedText } from "../http/webhook-body";
 import { metricTransition, metricWebhook, type WebhookOutcome } from "../metrics";
 import { productIdFor } from "../plans";
 import type { PaidPeriod, ProviderEvent, ProviderSubscription } from "../provider/port";
 import type { EventOutcome } from "../storage/port";
 import { applyAccess } from "./access";
-import { after, type BillingContext } from "./context";
+import type { BillingContext } from "./context";
 import {
   handlePurchaseEvent,
   isPurchaseEvent,
@@ -72,7 +74,10 @@ const syncSubscription = (
       },
       now,
     );
-    if (existing === null || existing.fetchStartedAt.getTime() <= fetchStartedAt.getTime()) {
+    if (
+      existing === null ||
+      Temporal.Instant.compare(existing.fetchStartedAt, fetchStartedAt) <= 0
+    ) {
       if ((existing?.status ?? null) !== sub.status)
         metricTransition(existing?.status ?? null, sub.status);
     }
@@ -153,7 +158,7 @@ export const handleWebhook = (
   Effect.suspend(() => {
     let eventType = "";
     return Effect.gen(function* () {
-      const receivedAt = ctx.now().getTime();
+      const receivedAt = ctx.now().epochMilliseconds;
       const declared = Number.parseInt(request.headers.get("content-length") ?? "", 10);
       if (Number.isFinite(declared) && declared > MAX_EVENT_BYTES) return result(400, "too_large");
       const payload = yield* Effect.promise(() => readBoundedText(request, MAX_EVENT_BYTES));

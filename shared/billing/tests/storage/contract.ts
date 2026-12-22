@@ -1,3 +1,4 @@
+import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 
 import type { PurchaseStatus } from "../../src/products";
@@ -34,8 +35,8 @@ export interface Runner {
 }
 
 const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
-const T0 = new Date("2030-06-01T00:00:00.000Z").getTime();
-const at = (ms: number) => new Date(T0 + ms);
+const T0 = Temporal.Instant.from("2030-06-01T00:00:00.000Z").epochMilliseconds;
+const at = (ms: number) => Temporal.Instant.fromEpochMilliseconds(T0 + ms);
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
@@ -1030,7 +1031,7 @@ export function storageContract(
           ),
         );
       }
-      const forget = (token: Date, providerCustomerId: string | null) =>
+      const forget = (token: Temporal.Instant, providerCustomerId: string | null) =>
         run(storage.forgetCustomer({ customerRef: "org_1", token, providerCustomerId }));
       const left = async () => [
         (await run(storage.listGrants("org_1"))).length,

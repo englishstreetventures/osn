@@ -1,3 +1,4 @@
+import type { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 
 import { createBilling as createEffectBilling } from "./billing";
@@ -68,7 +69,10 @@ export interface PromiseBilling<
   reconcile(input: { readonly limit: number }): Promise<ReconcileReport>;
   sweepAccess(input: { readonly limit: number }): Promise<SweepReport>;
   reapplyAll(input: { readonly customerRefs: readonly string[] }): Promise<ReapplyReport>;
-  pruneWebhookEvents(input: { readonly before: Date; readonly limit: number }): Promise<number>;
+  pruneWebhookEvents(input: {
+    readonly before: Temporal.Instant;
+    readonly limit: number;
+  }): Promise<number>;
   forgetCustomer(input: { readonly customerRef: string }): Promise<boolean>;
   forConsumer<Consumer extends Product["consumer"]>(
     consumer: Consumer,

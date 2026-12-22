@@ -1,5 +1,6 @@
 import { inspect } from "node:util";
 
+import { Temporal } from "@shared/temporal";
 import { Effect, Logger, References } from "effect";
 import { describe, expect, it } from "vitest";
 
@@ -140,9 +141,9 @@ describe("reconcilePurchases re-sends", () => {
   it("15 minutes apart for two hours after the status changed, 6 hours apart after, each boundary due", async () => {
     const h = await sellingHarness();
     await paidPurchase(h);
-    const sentAt = h.now().getTime();
+    const sentAt = h.now().epochMilliseconds;
     const resendAt = async (ms: number) => {
-      h.setNow(new Date(sentAt + ms));
+      h.setNow(Temporal.Instant.fromEpochMilliseconds(sentAt + ms));
       return (await reconcile(h)).resent;
     };
     const counted = await counterDelta(BILLING_METRICS.purchaseResend, { status: "paid" });
@@ -192,12 +193,12 @@ describe("reconcilePurchases re-sends", () => {
     const h = await sellingHarness();
     const paid = await paidPurchase(h);
     const stuck = () => counterDelta(BILLING_METRICS.purchaseStuck, { status: "paid" });
-    h.setNow(new Date(paid.statusChangedAt.getTime() + 48 * HOUR - 1));
+    h.setNow(paid.statusChangedAt.add({ milliseconds: 48 * HOUR - 1 }));
     const earlyCount = await stuck();
     const early = await reconcileLogged(h);
     expect([early.report.resent, early.report.stuck, early.logged]).toEqual([1, 0, ""]);
     expect(await earlyCount()).toBe(0);
-    h.setNow(new Date(paid.statusChangedAt.getTime() + 54 * HOUR));
+    h.setNow(paid.statusChangedAt.add({ milliseconds: 54 * HOUR }));
     const lateCount = await stuck();
     const late = await reconcileLogged(h);
     expect([late.report.resent, late.report.stuck]).toEqual([1, 1]);
@@ -348,7 +349,7 @@ describe("reconcilePurchases checks an open purchase past its page's expiry", ()
       const after = (await find(h))!;
       expect([after.status, after.nextCheckAt, h.changes]).toEqual([
         "open",
-        new Date(row.expiresAt.getTime() + HOUR),
+        row.expiresAt.add({ milliseconds: HOUR }),
         [],
       ]);
       expect(report).toMatchObject({ checked: 1, expired: 0, paid: 0, failed: 0 });
@@ -362,10 +363,10 @@ describe("reconcilePurchases checks an open purchase past its page's expiry", ()
       const h = await sellingHarness();
       const row = await started(h);
       make(h, row);
-      h.setNow(new Date(row.expiresAt.getTime() + 7 * DAY - 1));
+      h.setNow(row.expiresAt.add({ milliseconds: 7 * DAY - 1 }));
       await reconcile(h);
       expect((await find(h))!.nextCheckAt).not.toBeNull();
-      h.setNow(new Date(row.expiresAt.getTime() + 7 * DAY + HOUR));
+      h.setNow(row.expiresAt.add({ milliseconds: 7 * DAY + HOUR }));
       const { logged } = await reconcileLogged(h);
       expect([(await find(h))!.status, (await find(h))!.nextCheckAt]).toEqual(["open", null]);
       expect(logged).toContain("no longer checked");
@@ -381,7 +382,7 @@ describe("reconcilePurchases checks an open purchase past its page's expiry", ()
     const h = await sellingHarness();
     const row = await started(h);
     unsettledPages[0]![1](h, row);
-    h.setNow(new Date(row.expiresAt.getTime() + 7 * DAY));
+    h.setNow(row.expiresAt.add({ milliseconds: 7 * DAY }));
     await reconcile(h);
     expect([(await find(h))!.status, (await find(h))!.nextCheckAt]).toEqual(["open", null]);
   });
@@ -404,7 +405,7 @@ describe("reconcilePurchases checks an open purchase past its page's expiry", ()
     const h = await sellingHarness();
     const row = await started(h);
     h.setNow(row.expiresAt);
-    let seenNextCheck: Date | null = null;
+    let seenNextCheck: Temporal.Instant | null = null;
     h.stripe.setIntercept(async (call) => {
       if (call.method !== "GET" || !call.path.startsWith("/v1/checkout/sessions/"))
         return undefined;
@@ -412,7 +413,7 @@ describe("reconcilePurchases checks an open purchase past its page's expiry", ()
       return Response.json({ error: { type: "api_error" } }, { status: 502 });
     });
     const { report, logged } = await reconcileLogged(h);
-    const pushed = new Date(row.expiresAt.getTime() + HOUR);
+    const pushed = row.expiresAt.add({ milliseconds: HOUR });
     expect([report.failed, seenNextCheck, (await find(h))!.status]).toEqual([1, pushed, "open"]);
     expect(logged).toContain(row.id);
     expect((await reconcile(h)).checked).toBe(0);
@@ -496,7 +497,7 @@ describe("reconcilePurchases retries a refund", () => {
     const row = (await find(h))!;
     expect([row.status, row.nextCheckAt, refundCreates(h).length, h.changes]).toEqual([
       "refunding",
-      new Date(h.now().getTime() + HOUR),
+      h.now().add({ milliseconds: HOUR }),
       1,
       [],
     ]);
@@ -526,7 +527,7 @@ describe("reconcilePurchases gives up on a refund", () => {
     await refundingAfterFailedCreate(h, "upg_2");
     failRefundCreates(h);
     const first = (await find(h, "upg_1"))!;
-    h.setNow(new Date(first.refundRequestedAt!.getTime() + 13 * DAY));
+    h.setNow(first.refundRequestedAt!.add({ milliseconds: 13 * DAY }));
     const gaveUp = await counterDelta(BILLING_METRICS.refundOutcomes, { outcome: "gave_up" });
     const { report, logged } = await reconcileLogged(h);
     expect(await gaveUp()).toBe(1);
@@ -547,12 +548,12 @@ describe("reconcilePurchases gives up on a refund", () => {
     h.stripe.refundStatuses.push("pending");
     await run(h.cire.refundPurchase(ref()));
     const asked = (await find(h))!.refundRequestedAt!;
-    h.setNow(new Date(asked.getTime() + 13 * DAY));
+    h.setNow(asked.add({ milliseconds: 13 * DAY }));
     await reconcile(h);
     const row = (await find(h))!;
     expect([row.status, row.nextCheckAt, h.changes]).toEqual([
       "refund_failed",
-      new Date(h.now().getTime() + HOUR),
+      h.now().add({ milliseconds: HOUR }),
       [change("refund_failed")],
     ]);
   });
@@ -563,7 +564,7 @@ describe("reconcilePurchases gives up on a refund", () => {
     h.stripe.refundStatuses.push("pending");
     await run(h.cire.refundPurchase(ref()));
     const asked = (await find(h))!.refundRequestedAt!;
-    h.setNow(new Date(asked.getTime() + 13 * DAY));
+    h.setNow(asked.add({ milliseconds: 13 * DAY }));
     await reconcile(h);
     h.stripe.setRefundStatus(String(h.stripe.refunds[0]!.id), "succeeded");
     h.advance(HOUR);
@@ -579,7 +580,7 @@ describe("reconcilePurchases gives up on a refund", () => {
     h.stripe.refundStatuses.push("pending");
     await run(h.cire.refundPurchase(ref()));
     const asked = (await find(h))!.refundRequestedAt!;
-    h.setNow(new Date(asked.getTime() + 13 * DAY));
+    h.setNow(asked.add({ milliseconds: 13 * DAY }));
     await reconcile(h);
     await run(h.cire.acknowledgePurchase({ ...ref(), status: "refund_failed" }));
     h.stripe.setRefundStatus(String(h.stripe.refunds[0]!.id), "failed");
@@ -616,7 +617,7 @@ describe("reconcilePurchases gives up on a refund", () => {
     await refundingAfterFailedCreate(h);
     failRefundCreates(h);
     const asked = (await find(h))!.refundRequestedAt!;
-    h.setNow(new Date(asked.getTime() + 13 * DAY));
+    h.setNow(asked.add({ milliseconds: 13 * DAY }));
     const gaveUp = await counterDelta(BILLING_METRICS.refundOutcomes, { outcome: "gave_up" });
     const report = await reconcile(h);
     expect([report.refundFailed, await gaveUp(), (await find(h))!.status]).toEqual([
@@ -636,12 +637,12 @@ describe("reconcilePurchases gives up on a refund", () => {
       h.advance(1);
     }
     const asked = (await find(h, "upg_1"))!.refundRequestedAt!;
-    h.setNow(new Date(asked.getTime() + 13 * DAY + 1));
+    h.setNow(asked.add({ milliseconds: 13 * DAY + 1 }));
     await reconcile(h);
     for (const reference of ["upg_1", "upg_2"]) {
       await run(h.cire.acknowledgePurchase({ ...ref(reference), status: "refund_failed" }));
     }
-    h.setNow(new Date(asked.getTime() + 30 * DAY));
+    h.setNow(asked.add({ milliseconds: 30 * DAY }));
     const { logged } = await reconcileLogged(h);
     const [stopped, watched] = [(await find(h, "upg_1"))!, (await find(h, "upg_2"))!];
     expect([stopped.status, stopped.nextCheckAt, watched.status]).toEqual([
@@ -649,7 +650,7 @@ describe("reconcilePurchases gives up on a refund", () => {
       null,
       "refund_failed",
     ]);
-    expect(watched.nextCheckAt).toEqual(new Date(h.now().getTime() + HOUR));
+    expect(watched.nextCheckAt).toEqual(h.now().add({ milliseconds: HOUR }));
     expect(logged).toContain(stopped.id);
     expect(logged).not.toContain(watched.id);
   });

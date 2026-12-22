@@ -20,9 +20,10 @@ related:
   - "[[testing-patterns]]"
   - "[[billing-worker]]"
   - "[[cire-billing]]"
+  - "[[dates-and-times]]"
 packages:
   - "@shared/billing"
-last-reviewed: 2026-12-17
+last-reviewed: 2026-12-23
 ---
 
 # @shared/billing
@@ -61,11 +62,18 @@ Cire's own Connect calls), and the webhook refuses any event naming an account.
 | `@shared/billing` | `defineFeature`, `definePlan`, `defineProduct`, `createBilling` (Effect), errors, types | yes |
 | `@shared/billing/promise` | `createBilling` returning Promises; `run` required | yes |
 | `@shared/billing/stripe` | `createStripeProvider`, `createStripeRequest`, `encodeStripeForm`, `verifyStripeWebhook`, `StripeError`, `StripeSignatureError`, constants | yes |
-| `@shared/billing/storage/sqlite-schema` | `createBillingSqliteSchema({ prefix })` — drizzle only, so drizzle-kit can load it | yes |
+| `@shared/billing/storage/sqlite-schema` | `createBillingSqliteSchema({ prefix })` — imports drizzle, `@shared/temporal` and the purchase statuses alone, so drizzle-kit can load it | yes |
 | `@shared/billing/storage/sqlite` | `createSqliteBillingStorage({ db, schema })` | yes |
 | `@shared/billing/webhook-body` | `readBoundedText`, `MAX_EVENT_BYTES` (64 KB) | yes |
 | `@shared/billing/webhook` | `billingWebhookHandler(billing, { run })`, a plain handler from `Request` to `Promise<Response>` | yes |
 | `@shared/billing/sync` | `syncPlans` — script only, never at request time | yes (unused there) |
+
+Every time the package takes or gives is a `Temporal.Instant` from
+`@shared/temporal`: the `now` option, a grant's `expiresAt`, the times in
+`BillingStatus`. The columns hold epoch milliseconds, and Stripe's epoch
+seconds are converted in `stripe/` ([[dates-and-times#In shared billing]]).
+An `Instant` does not survive `structuredClone`, so a consumer that answers
+over a service binding sends text or a number, as the billing Worker does.
 
 The Stripe request helper, the verifier and `readBoundedText` are copies of
 Cire's (`cire/api/src/services/stripe.ts`, `cire/api/src/lib/webhook-body.ts`),

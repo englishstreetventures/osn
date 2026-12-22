@@ -1,3 +1,4 @@
+import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
@@ -7,9 +8,9 @@ import { counting, createHarness, DAY, HOUR, run, T0, unix } from "../support/bi
 import { invoiceJson, subscriptionJson } from "../support/fake-stripe";
 
 type Harness = Awaited<ReturnType<typeof createHarness>>;
-const later = (ms: number) => new Date(T0.getTime() + ms);
+const later = (ms: number) => T0.add({ milliseconds: ms });
 
-async function subscribed(h: Harness, ref: string, end: Date, id = `sub_${ref}`) {
+async function subscribed(h: Harness, ref: string, end: Temporal.Instant, id = `sub_${ref}`) {
   const customer = await run(h.storage.ensureCustomer(ref, h.now()));
   await run(h.storage.setProviderCustomerId(customer.id, `cus_${ref}`));
   await run(
@@ -17,7 +18,7 @@ async function subscribed(h: Harness, ref: string, end: Date, id = `sub_${ref}`)
       subscriptionWrite({
         providerSubscriptionId: id,
         customerRef: ref,
-        currentPeriodStart: new Date(end.getTime() - 30 * DAY),
+        currentPeriodStart: end.subtract({ milliseconds: 30 * DAY }),
         currentPeriodEnd: end,
         fetchStartedAt: h.now(),
       }),
@@ -32,7 +33,7 @@ async function subscribed(h: Harness, ref: string, end: Date, id = `sub_${ref}`)
       customerRef: ref,
       token: later(1),
       version: lease!.version,
-      boundary: new Date(end.getTime() + 48 * HOUR),
+      boundary: end.add({ milliseconds: 48 * HOUR }),
     }),
   );
 }
@@ -143,8 +144,8 @@ describe("reconcile", () => {
         subscriptionWrite({
           providerSubscriptionId: "sub_org_a",
           customerRef: "org_a",
-          currentPeriodStart: new Date(start * 1000),
-          currentPeriodEnd: new Date((start + 30 * 86_400) * 1000),
+          currentPeriodStart: Temporal.Instant.fromEpochMilliseconds(start * 1000),
+          currentPeriodEnd: Temporal.Instant.fromEpochMilliseconds((start + 30 * 86_400) * 1000),
           fetchStartedAt: later(1),
         }),
         h.now(),
@@ -239,7 +240,7 @@ describe("sweepAccess counts", () => {
     const h = await createHarness();
     await subscribed(h, "org_a", later(DAY));
     h.advance(4 * DAY);
-    const until = new Date(h.now().getTime() + 60_000);
+    const until = h.now().add({ milliseconds: 60_000 });
     await run(h.storage.acquireAccess({ customerRef: "org_a", now: h.now(), until }));
     expect(await run(h.billing.sweepAccess({ limit: 10 }))).toEqual({
       visited: 0,
@@ -262,7 +263,7 @@ describe("sweepAccess counts", () => {
                 inner.acquireAccess({
                   customerRef,
                   now,
-                  until: new Date(now.getTime() + 60_000),
+                  until: now.add({ milliseconds: 60_000 }),
                 }),
               ),
             ),
