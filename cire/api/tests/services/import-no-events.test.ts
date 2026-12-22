@@ -72,20 +72,20 @@ async function wedding(eventNames: string[], list: DesiredFamily[]) {
   return { db, run, stored, lines };
 }
 
-const both = ["Mehndi", "Reception"];
+const BOTH = ["Mehndi", "Reception"];
 
 describe("the preview's line on guests invited to no event", () => {
   it("counts the whole list in its order: a new guest, and one who already had none", async () => {
-    const { lines, stored, db } = await wedding(both, [
+    const { lines, stored, db } = await wedding(BOTH, [
       household("Silva", [
-        ["Ana", both],
+        ["Ana", BOTH],
         ["Ben", []],
       ]),
     ]);
     const ana = guestNamed(db, "Ana");
     const ben = guestNamed(db, "Ben");
     const silva = (extra: Seat[]) =>
-      household("Silva", [["Ana", both, ana.id], ["Ben", [], ben.id], ...extra], ana.familyId);
+      household("Silva", [["Ana", BOTH, ana.id], ["Ben", [], ben.id], ...extra], ana.familyId);
 
     expect(await lines(stored(), [silva([])], EDITOR)).toEqual([
       "Once applied, 1 guest on the list is invited to no event, whether or not this change touched them: Ben Silva.",
@@ -96,7 +96,7 @@ describe("the preview's line on guests invited to no event", () => {
   });
 
   it("names a guest with no last name by the first alone", async () => {
-    const { lines, stored } = await wedding(both, []);
+    const { lines, stored } = await wedding(BOTH, []);
     const kai: DesiredFamily = {
       familyName: "Ito",
       guests: [{ firstName: "Kai", lastName: "", nickname: null, eventNames: [] }],
@@ -105,7 +105,7 @@ describe("the preview's line on guests invited to no event", () => {
   });
 
   it("names five and counts the rest", async () => {
-    const { lines, stored } = await wedding(both, []);
+    const { lines, stored } = await wedding(BOTH, []);
     const seats = (n: number): Seat[] => Array.from({ length: n }, (_, i) => [`G${i + 1}`, []]);
     const [five] = await lines(stored(), [household("Lee", seats(5))], EDITOR);
     expect(five).toEndWith(": G1 Lee, G2 Lee, G3 Lee, G4 Lee and G5 Lee.");
@@ -117,7 +117,7 @@ describe("the preview's line on guests invited to no event", () => {
   });
 
   it("says nothing when everyone is invited to something", async () => {
-    const { lines, stored } = await wedding(both, []);
+    const { lines, stored } = await wedding(BOTH, []);
     expect(await lines(stored(), [household("Lee", [["Cy", ["Mehndi"]]])], EDITOR)).toEqual([]);
   });
 
@@ -125,13 +125,13 @@ describe("the preview's line on guests invited to no event", () => {
     const none = await wedding([], []);
     expect(await none.lines([], [household("Lee", [["Cy", []]])], EDITOR)).toEqual([]);
 
-    const some = await wedding(both, [household("Lee", [["Cy", both]])]);
+    const some = await wedding(BOTH, [household("Lee", [["Cy", BOTH]])]);
     expect(await some.lines([], [household("Lee", [["Cy", []]])], {})).toEqual([]);
     expect(await some.lines([], [], EDITOR_EVENTS)).toEqual([]);
   });
 
   it("counts a guest whose last event is unticked, and not one the change removes", async () => {
-    const { lines, stored, db } = await wedding(both, [
+    const { lines, stored, db } = await wedding(BOTH, [
       household("Lee", [
         ["Cy", ["Mehndi"]],
         ["Di", []],
@@ -148,7 +148,7 @@ describe("the preview's line on guests invited to no event", () => {
   });
 
   it("leaves out plus-ones and the host-preview household", async () => {
-    const { lines, stored, db } = await wedding(both, [household("Lee", [["Cy", []]])]);
+    const { lines, stored, db } = await wedding(BOTH, [household("Lee", [["Cy", []]])]);
     const cy = guestNamed(db, "Cy");
     seedPlusOne(db, cy.id, { firstName: "Pat" });
     const now = new Date();
@@ -187,7 +187,7 @@ describe("the preview's line on guests invited to no event", () => {
   });
 
   it("costs a guest-list change no read, and is the preview's alone", async () => {
-    const { run, lines, stored, db } = await wedding(both, []);
+    const { run, lines, stored, db } = await wedding(BOTH, []);
     const log = recordStatements(db);
     const evs = stored();
     const reads = async (eventNames: string[]) => {
@@ -206,10 +206,10 @@ describe("the preview's line on guests invited to no event", () => {
 
 describe("a schedule change", () => {
   it("says who is left with nothing when it removes an event", async () => {
-    const { lines, stored, db } = await wedding(both, [
+    const { lines, stored, db } = await wedding(BOTH, [
       household("Lee", [
         ["Cy", ["Mehndi"]],
-        ["Di", both],
+        ["Di", BOTH],
         ["Ed", []],
       ]),
     ]);
@@ -249,18 +249,40 @@ describe("a schedule change", () => {
     ]);
   });
 
+  it("says who is left when it gives a wedding its first event", async () => {
+    const { lines } = await wedding([], [household("Lee", [["Cy", []]])]);
+    expect(await lines([event("Brunch")], [], EDITOR_EVENTS)).toEqual([
+      "Once applied, 1 guest on the list is invited to no event, whether or not this change touched them: Cy Lee.",
+    ]);
+    expect(await lines([], [], EDITOR_EVENTS)).toEqual([]);
+  });
+
+  it("reads the list for the preview alone", async () => {
+    const { run, stored, db } = await wedding(BOTH, [household("Lee", [["Cy", []]])]);
+    const log = recordStatements(db);
+    const evs = stored(["Mehndi"]);
+    const readsTheList = async (options: DiffOptions) => {
+      const from = log.length;
+      const plan = await run(diffAgainstDb(evs, [], BOOTSTRAP_WEDDING_ID, options));
+      const asked = log.slice(from).some((statement) => /not exists/i.test(statement.sql));
+      return [asked, plan.warnings.some((w) => w.includes(NO_EVENT))];
+    };
+    expect(await readsTheList(EDITOR_EVENTS)).toEqual([true, true]);
+    expect(await readsTheList({ ...EDITOR_EVENTS, warnings: false })).toEqual([false, false]);
+  });
+
   it("says nothing when it removes none", async () => {
-    const { lines, stored } = await wedding(both, [household("Lee", [["Ed", []]])]);
+    const { lines, stored } = await wedding(BOTH, [household("Lee", [["Ed", []]])]);
     expect(await lines([...stored(), event("Brunch")], [], EDITOR_EVENTS)).toEqual([]);
   });
 });
 
 describe("an import that keeps hand-added guests", () => {
   async function kept() {
-    const made = await wedding(both, [
-      household("Lee", [["Cy", both]]),
+    const made = await wedding(BOTH, [
+      household("Lee", [["Cy", BOTH]]),
       household("Ito", [
-        ["Kai", both],
+        ["Kai", BOTH],
         ["Lou", []],
       ]),
     ]);
@@ -268,7 +290,7 @@ describe("an import that keeps hand-added guests", () => {
     const patId = seedPlusOne(made.db, kai.id, { firstName: "Pat" });
     made.db.update(families).set({ source: "manual" }).where(eq(families.id, kai.familyId)).run();
     made.db.update(guests).set({ source: "manual" }).where(eq(guests.familyId, kai.familyId)).run();
-    return { ...made, kai, patId, sheet: [household("Lee", [["Cy", both]])] };
+    return { ...made, kai, patId, sheet: [household("Lee", [["Cy", BOTH]])] };
   }
 
   it("leaves their invitations, and their plus-one's, as they were", async () => {

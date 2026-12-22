@@ -338,7 +338,7 @@ async function guestEmailSteps(flow: Flow, page: Page): Promise<void> {
 
 async function noEventSteps(flow: Flow, page: Page): Promise<void> {
   const { event, kept, sheet } = CIRE_ORGANISER.emails.noEvent;
-  const counter = page.getByRole("button", { name: /with no event/ });
+  const counter = page.getByRole("button", { name: /^\d+ with no event/ });
   const marks = page.locator("[data-no-event]");
   const openEditor = async () => {
     await page.goto("about:blank");

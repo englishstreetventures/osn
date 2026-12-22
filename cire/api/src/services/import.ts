@@ -601,15 +601,15 @@ function guestsLeftWithNoEvent(
   });
 }
 
-const NO_EVENT_NAMES = 5;
+const NO_EVENT_NAMES_SHOWN = 5;
 
 function noEventWarning(uninvited: readonly GuestName[]): string | null {
   const total = uninvited.length;
   if (total === 0) return null;
   const names = uninvited
-    .slice(0, NO_EVENT_NAMES)
+    .slice(0, NO_EVENT_NAMES_SHOWN)
     .map((g) => `${g.firstName} ${g.lastName}`.trim());
-  if (total > NO_EVENT_NAMES) names.push(`${total - NO_EVENT_NAMES} more`);
+  if (total > NO_EVENT_NAMES_SHOWN) names.push(`${total - NO_EVENT_NAMES_SHOWN} more`);
   return `Once applied, ${count(total, "guest on the list is", "guests on the list are")} invited to no event, whether or not this change touched them: ${listed(names)}.`;
 }
 
@@ -1185,7 +1185,11 @@ export function diffAgainstDb(
           })),
         );
         uninvited = [...onList, ...keptGuests].filter((g) => !desiredEventsByGuest.has(g.id));
-      } else if (!manageGuests && eventIdByNorm.size > 0 && eventRemoves.length > 0) {
+      } else if (
+        !manageGuests &&
+        eventIdByNorm.size > 0 &&
+        (eventRemoves.length > 0 || existingEvents.length === 0)
+      ) {
         uninvited = yield* guestsLeftWithNoEvent(
           weddingId,
           eventRemoves.map((e) => e.id),

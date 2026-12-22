@@ -64,7 +64,7 @@ const GUESTS = [
 const json = (body: unknown) =>
   new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
 
-async function open(events: unknown[] = EVENTS, guests = GUESTS) {
+async function open(events: unknown[] = EVENTS, guests = GUESTS, compact = false) {
   authFetchMock.mockImplementation(async (url: string) => {
     if (url.endsWith("/events")) return json(events);
     if (url.endsWith("/guests")) return json(guests);
@@ -84,7 +84,7 @@ async function open(events: unknown[] = EVENTS, guests = GUESTS) {
     if (url.endsWith("/changes/head")) return json({ revision: "rev" });
     return json({});
   });
-  render(() => <GuestsEditor weddingId="wed_a" />);
+  render(() => <GuestsEditor weddingId="wed_a" compact={compact} />);
   await waitFor(() => expect(screen.getByDisplayValue("Kai")).toBeTruthy());
 }
 
@@ -97,7 +97,13 @@ const marked = () =>
   });
 const tick = (name: string, event = "Ceremony") =>
   screen.getByRole<HTMLInputElement>("checkbox", { name: `${name} attends ${event}` });
-const counter = () => screen.queryByRole("button", { name: /with no event/ });
+const counter = () => screen.queryByRole("button", { name: /^\d+ with no event/ });
+
+const next = () =>
+  screen
+    .queryAllByRole("button", { name: "Show next guest with no event" })
+    .filter((button) => button.closest("tr"));
+const sentence = () => document.querySelector("[data-no-event-count] p")?.textContent ?? undefined;
 
 afterEach(() => {
   cleanup();
@@ -156,10 +162,56 @@ describe("a guest invited to no event, in the editor", () => {
     await waitFor(() => expect(document.activeElement).toBe(tick("Kai")));
   });
 
+  it("leads on to the next from its own row, even once ticked, while another is left", async () => {
+    await open();
+    expect(next()).toEqual([]);
+    fireEvent.click(counter()!);
+    await waitFor(() => expect(document.activeElement).toBe(tick("Ben")));
+    fireEvent.click(tick("Ben"));
+    await waitFor(() => expect(marked()).toEqual(["Kai"]));
+    expect(next()).toHaveLength(1);
+    fireEvent.click(next()[0]!);
+    await waitFor(() => expect(document.activeElement).toBe(tick("Kai")));
+    expect(next()).toEqual([]);
+  });
+
+  it("keeps the place in the list when the one just shown is removed", async () => {
+    await open(EVENTS, [...GUESTS, guest(6, "Ruiz", "Mia", []), guest(7, "Ruiz", "Noa", [])]);
+    for (const name of ["Ben", "Kai"]) {
+      fireEvent.click(counter()!);
+      await waitFor(() => expect(document.activeElement).toBe(tick(name)));
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Remove Kai" }));
+    await waitFor(() => expect(marked()).toEqual(["Ben", "Mia", "Noa"]));
+    fireEvent.click(counter()!);
+    await waitFor(() => expect(document.activeElement).toBe(tick("Mia")));
+  });
+
   it("is not marked or counted in a wedding with no events", async () => {
     await open([]);
     expect(marked()).toEqual([]);
     expect(counter()).toBeNull();
+  });
+
+  it("on a narrow panel, is counted in a sentence", async () => {
+    await open(EVENTS, GUESTS, true);
+    expect(counter()).toBeNull();
+    expect(sentence()).toBe("2 guests are invited to no event.");
+  });
+
+  it("on a narrow panel, gets no sentence in a wedding with no events", async () => {
+    await open([], GUESTS, true);
+    expect(sentence()).toBeUndefined();
+  });
+
+  it("on a narrow panel, the sentence stays to say everyone is invited, once someone was not", async () => {
+    const invited = GUESTS.filter((g) => g.events.length > 0);
+    await open(EVENTS, [...invited, guest(4, "Ito", "Kai", ["evt_1"])], true);
+    expect(sentence()).toBeUndefined();
+    fireEvent.click(tick("Kai"));
+    await waitFor(() => expect(sentence()).toBe("1 guest is invited to no event."));
+    fireEvent.click(tick("Kai"));
+    await waitFor(() => expect(sentence()).toBe("Every guest is invited to an event."));
   });
 
   it("includes one just added, with nothing ticked for them", async () => {

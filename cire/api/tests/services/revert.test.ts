@@ -9,7 +9,7 @@ import {
   imports,
   runOfShowItems,
 } from "@cire/db";
-import { eq } from "drizzle-orm";
+import { eq, ne } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
 import { DbService } from "../../src/db";
@@ -354,6 +354,26 @@ describe("revertImport — legacy path with a single-sheet predecessor", () => {
 
     expect(db.select().from(events).all()).toHaveLength(3);
     expect(db.select().from(families).all()).toHaveLength(1);
+  });
+
+  it("leaves a hand-added guest the snapshot lacks, with their invitations", async () => {
+    const { db, layer } = freshLayer();
+    await applyVersion(layer, "imp-1", EVENTS_V2, GUESTS_V1, 1_000);
+    await applyVersion(layer, "imp-2", EVENTS_V2, GUESTS_V2, 2_000);
+    const older = db.select().from(families).orderBy(families.createdAt).all()[0]!;
+    db.update(families).set({ source: "manual" }).where(ne(families.id, older.id)).run();
+    db.update(guests).set({ source: "manual" }).where(ne(guests.familyId, older.id)).run();
+    const added = db.select().from(guests).where(ne(guests.familyId, older.id)).get()!;
+    const invitations = () =>
+      db.select().from(guestEvents).where(eq(guestEvents.guestId, added.id)).all();
+    const before = invitations();
+    expect(before.length).toBeGreaterThan(0);
+
+    await Effect.runPromise(
+      revertImport("imp-2", BOOTSTRAP_WEDDING_ID).pipe(Effect.provide(layer)),
+    );
+
+    expect(invitations()).toEqual(before);
   });
 
   it("refuses a snapshot with neither sheet rather than reconciling to nothing", async () => {
