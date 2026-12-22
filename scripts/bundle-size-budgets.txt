@@ -286,9 +286,9 @@ cire/invites   worker  237628 15900   # measured shared 238028, atelier 14465, g
 # cire/host is then raised for editing a vendor or a task in its row, and undoing a vendor's delete
 # (englishstreetventures/osn#3020, englishstreetventures/osn#1590, 2026-12-23): the edit form and its fields, the check
 # on a quote before it is sent, the queue that sends a row's writes in turn, and what a delete does at sign-out. It
-# adds no dependency. Its base, main at af709d394, measured 670011 B on this machine, 17 B over the line above from
-# main's own changes since, and the branch adds 4914 B. The threshold is the measured total.
-cire/host      static  674925   # measured 674925
+# adds no dependency. Its base, main at beb594c46, measured 671935 B on this machine, and the branch adds 4835 B. The
+# threshold is the measured total.
+cire/host      static  676770   # measured 676770
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
@@ -332,7 +332,10 @@ cire/host      static  674925   # measured 674925
 # cire/vendor is then raised by 645 B for quotes in the wedding's own currency (englishstreetventures/osn#1269,
 # 2026-12-23): the money module that reads and prints a currency's own decimals, the answer to a changed currency,
 # and the note for a member who cannot reply. It adds no dependency. The threshold is the measured total.
-cire/vendor    static  218822   # measured 218822
+# cire/vendor is then raised by 15 B (englishstreetventures/osn#3020, 2026-12-23). That branch adds 7 B of it: the
+# sign-out request in @shared/rp-auth outlives a page that closes. Its base, main at beb594c46, measured 218830 B on
+# this machine, 8 B over the line above from main's own changes since. The threshold is the measured total.
+cire/vendor    static  218837   # measured 218837
 # cire/landing is raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-09): Solid 2's client runtime
 # (@solidjs/signals, @solidjs/web, solid-js), +23492 B on main's 48227. No headroom: the threshold is the
 # measured total.
@@ -358,7 +361,10 @@ cire/vendor    static  218822   # measured 218822
 # cire/landing is then raised by 16 B for the Atelier frame and the designs-to-frames rename
 # (englishstreetventures/osn#2974, 2026-12-22): Journey.astro's three-column frame preview with the Atelier arch
 # card and plans.ts's updated copy (measured 75032 B on this machine). The threshold is the measured total.
-cire/landing   static  75032    # measured 75032
+# cire/landing is then set to its measured total on main at beb594c46 (englishstreetventures/osn#3020, 2026-12-23),
+# 252 B over the line above from main's own changes since. That branch adds nothing to it: it changes one sentence in
+# the HTML, which this guard does not measure. The threshold is the measured total.
+cire/landing   static  75284    # measured 75284
 # musubi/landing and pulse/landing are raised for Solid 2 (englishstreetventures/osn#2713, 2026-12-10): Solid 2's
 # client runtime (@solidjs/signals, @solidjs/web, solid-js) and the Astro Solid renderer's island props store,
 # +19938 B and +21391 B on the Task 1 tree's 15387 and 17057. No headroom: the threshold is the measured total.
