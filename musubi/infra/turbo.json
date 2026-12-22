@@ -15,6 +15,8 @@
         "$TURBO_ROOT$/osn/api/src/**",
         "$TURBO_ROOT$/osn/db/src/**",
         "$TURBO_ROOT$/osn/db/drizzle/**",
+        "$TURBO_ROOT$/musubi/ai/src/**",
+        "$TURBO_ROOT$/musubi/ai/package.json",
         "$TURBO_ROOT$/bun.lock",
         "$TURBO_ROOT$/cire/api/src/index.ts",
         "$TURBO_ROOT$/cire/api/src/worker-app.ts",

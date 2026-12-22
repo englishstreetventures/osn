@@ -1,0 +1,281 @@
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Readable } from "node:stream";
+
+import type { AiAccountCalls, CireAiCalls } from "@musubi/ai/contract";
+import type { Env } from "@musubi/ai/env";
+import { Miniflare, Request as MiniflareRequest, Response as MiniflareResponse } from "miniflare";
+
+import { listMigrations, migrationStatements } from "../../../scripts/migration-files";
+import { aiBundle, aiCompatibility, REPO_ROOT } from "./bundle";
+import { createStandIn, type StandIn } from "./outbound";
+
+/** The key the stand-in accepts. It opens nothing. */
+export const TEST_KEY = "local-ai-not-a-real-key";
+
+/** A variable of the Worker a test may set; `null` leaves it unset. */
+export type AiVariables = {
+  readonly [Name in Exclude<keyof Env, "DB" | "RL_AI_PROFILE_20_60">]?: string | null;
+};
+
+/** The variables a Worker starts with. */
+export const DEFAULTS = {
+  OSN_ENV: "local",
+  AI_ENABLED: "true",
+  AI_DAILY_CAP: "5000000",
+  AI_FREE_DAILY_CAP: "1000000",
+  AI_FREE_OWNER_CAP: "200000",
+  MUSUBI_AI_ANTHROPIC_KEY: TEST_KEY,
+} as const satisfies AiVariables;
+
+const MIGRATIONS = join(REPO_ROOT, "musubi/ai/migrations");
+
+const CALLER = `
+const outcomeOf = async (env, { binding, method, args }) => {
+  try {
+    return { answer: await env[binding][method](...args) };
+  } catch (error) {
+    return { threw: error instanceof Error ? error.message : String(error) };
+  }
+};
+const leaving = async (env, id) => {
+  await env.LEAVE.fetch("http://leave/" + id);
+  return { threw: "the caller went away" };
+};
+export default {
+  async fetch(request, env) {
+    const call = await request.json();
+    const outcome = outcomeOf(env, call);
+    return Response.json(
+      await (call.leaveId === undefined
+        ? outcome
+        : Promise.race([outcome, leaving(env, call.leaveId)])),
+    );
+  },
+};
+`;
+
+/** What a call came to: the Worker's answer, or the message of what it threw. */
+export type Outcome<Answer> = { readonly answer: Answer } | { readonly threw: string };
+
+type ArgumentsOf<Method> = Method extends (...args: infer Arguments) => infer _Answer
+  ? Arguments
+  : never;
+
+type AnswerOf<Method> = Method extends (...args: infer _Arguments) => Promise<infer Answer>
+  ? Answer
+  : never;
+
+/** One of the Worker's entrypoints, reached through the caller Worker's binding to it. */
+export interface Entrypoint<Calls> {
+  /** Calls `method`, and rejects when the call threw. */
+  call<Name extends keyof Calls & string>(
+    method: Name,
+    ...args: ArgumentsOf<Calls[Name]>
+  ): Promise<AnswerOf<Calls[Name]>>;
+  /** Calls any name with any arguments, and says whether it threw. */
+  attempt(method: string, ...args: readonly unknown[]): Promise<Outcome<unknown>>;
+  /** Starts `method` for a caller that can finish before the answer, which then rejects. */
+  start<Name extends keyof Calls & string>(
+    method: Name,
+    ...args: ArgumentsOf<Calls[Name]>
+  ): { readonly answer: Promise<AnswerOf<Calls[Name]>>; leave(): void };
+}
+
+/** A Miniflare D1 database, as a test reads and back-dates it. */
+export type D1Handle = Awaited<ReturnType<Miniflare["getD1Database"]>>;
+
+/** A running Musubi AI Worker. */
+export interface LocalAi {
+  readonly cire: Entrypoint<CireAiCalls>;
+  readonly account: Entrypoint<AiAccountCalls>;
+  readonly provider: StandIn;
+  /** The Worker's database. A restart replaces the handle, so read it from here each time. */
+  readonly db: D1Handle;
+  /** Everything the Worker has written to its output, restarts included. */
+  logs(): string;
+  /** Kills the Worker where it stands and starts it again on the same database, with `variables` over its own. */
+  restart(variables?: AiVariables): Promise<void>;
+  /** Stops the Worker and removes its database. A call still running then never settles. */
+  stop(): Promise<void>;
+}
+
+const toMiniflare = async (answer: Response): Promise<MiniflareResponse> =>
+  new MiniflareResponse(answer.body as ConstructorParameters<typeof MiniflareResponse>[0], {
+    status: answer.status,
+    headers: [...answer.headers],
+  });
+
+const BODILESS: ReadonlySet<string> = new Set(["GET", "HEAD"]);
+
+const toRequest = async (request: MiniflareRequest): Promise<Request> =>
+  new Request(request.url, {
+    method: request.method,
+    headers: [...request.headers],
+    body: BODILESS.has(request.method) ? null : await request.arrayBuffer(),
+  });
+
+const bindingsOf = (variables: AiVariables): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries({ ...DEFAULTS, ...variables }).filter(
+      (entry): entry is [string, string] => typeof entry[1] === "string",
+    ),
+  );
+
+async function migrate(db: D1Handle): Promise<void> {
+  for (const file of listMigrations(MIGRATIONS)) {
+    const statements = migrationStatements(readFileSync(join(MIGRATIONS, file), "utf8"));
+    // oxlint-disable-next-line no-await-in-loop -- each file applies after the one before it
+    await db.batch(statements.map((statement) => db.prepare(statement)));
+  }
+}
+
+/**
+ * Starts the Musubi AI Worker, the bundle the musubi stack deploys, in workerd
+ * through Miniflare: a caller Worker with one binding to each entrypoint, the
+ * Worker on a new D1 database, and its outbound fetch held to a stand-in for
+ * Anthropic. `stop` removes the database, and so does a start that fails.
+ */
+export async function startLocalAi(variables: AiVariables = {}): Promise<LocalAi> {
+  const { modules } = await aiBundle();
+  const compatibility = aiCompatibility();
+  const provider = createStandIn(TEST_KEY);
+  const state = mkdtempSync(join(tmpdir(), "local-ai-"));
+  const departures = new Map<string, Promise<void>>();
+  let current: AiVariables = variables;
+  let output = "";
+
+  const boot = async (): Promise<{ miniflare: Miniflare; db: D1Handle }> => {
+    const miniflare = new Miniflare({
+      cf: false,
+      d1Persist: join(state, "d1"),
+      handleRuntimeStdio: (stdout: Readable, stderr: Readable) => {
+        const keep = (chunk: Buffer) => {
+          output += chunk.toString("utf8");
+        };
+        stdout.on("data", keep);
+        stderr.on("data", keep);
+      },
+      workers: [
+        {
+          name: "caller",
+          modules: true,
+          script: CALLER,
+          compatibilityDate: compatibility.date,
+          serviceBindings: {
+            CIRE: { name: "ai", entrypoint: "CireAi" },
+            ACCOUNT: { name: "ai", entrypoint: "AiAccount" },
+            LEAVE: async (request: MiniflareRequest) => {
+              await departures.get(new URL(request.url).pathname.slice(1));
+              return new MiniflareResponse(null);
+            },
+          },
+        },
+        {
+          name: "ai",
+          modulesRoot: "/",
+          modules: modules.map(({ path, contents }) => ({
+            type: "ESModule" as const,
+            path: `/${path}`,
+            contents,
+          })),
+          compatibilityDate: compatibility.date,
+          compatibilityFlags: compatibility.flags,
+          d1Databases: { DB: "musubi-ai-db-local" },
+          ratelimits: {
+            RL_AI_PROFILE_20_60: { namespace_id: "2108", simple: { limit: 20, period: 60 } },
+          },
+          bindings: bindingsOf(current),
+          outboundService: async (request: MiniflareRequest) =>
+            toMiniflare(await provider.handle(await toRequest(request))),
+        },
+      ],
+    });
+    try {
+      await miniflare.ready;
+      return { miniflare, db: await miniflare.getD1Database("DB", "ai") };
+    } catch (error) {
+      await miniflare.dispose();
+      throw error;
+    }
+  };
+
+  let running: Awaited<ReturnType<typeof boot>> | undefined;
+  let stopped = false;
+  const stop = async () => {
+    stopped = true;
+    try {
+      await running?.miniflare.dispose();
+    } finally {
+      running = undefined;
+      rmSync(state, { recursive: true, force: true });
+    }
+  };
+  const live = () => {
+    if (running === undefined) throw new Error("the local AI Worker is stopped");
+    return running;
+  };
+
+  const entrypoint = <Calls>(binding: string): Entrypoint<Calls> => {
+    const send = async (
+      method: string,
+      args: readonly unknown[],
+      leaveId?: string,
+    ): Promise<Outcome<unknown>> => {
+      try {
+        const response = await live().miniflare.dispatchFetch("http://localhost/", {
+          method: "POST",
+          body: JSON.stringify({ binding, method, args, leaveId }),
+        });
+        return (await response.json()) as Outcome<unknown>;
+      } catch (error) {
+        if (stopped) return new Promise<never>(() => {});
+        throw error;
+      }
+    };
+    const answered = async <Answer>(sent: Promise<Outcome<unknown>>, method: string) => {
+      const outcome = await sent;
+      if ("threw" in outcome) throw new Error(`${binding}.${method} threw: ${outcome.threw}`);
+      return outcome.answer as Answer;
+    };
+    return {
+      call: (method, ...args) => answered(send(method, args), method),
+      attempt: (method, ...args) => send(method, args),
+      start: (method, ...args) => {
+        const leaveId = String(departures.size);
+        const departure = Promise.withResolvers<void>();
+        departures.set(leaveId, departure.promise);
+        return {
+          answer: answered(send(method, args, leaveId), method),
+          leave: departure.resolve,
+        };
+      },
+    };
+  };
+
+  try {
+    running = await boot();
+    await migrate(running.db);
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+
+  return {
+    cire: entrypoint<CireAiCalls>("CIRE"),
+    account: entrypoint<AiAccountCalls>("ACCOUNT"),
+    provider,
+    get db() {
+      return live().db;
+    },
+    logs: () => output,
+    async restart(over = {}) {
+      await live().miniflare.dispose();
+      running = undefined;
+      current = { ...current, ...over };
+      running = await boot();
+    },
+    stop,
+  };
+}

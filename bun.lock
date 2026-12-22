@@ -378,7 +378,11 @@
       "version": "0.0.0",
       "dependencies": {
         "@anthropic-ai/sdk": "1.23.0",
+        "@shared/db-utils": "workspace:*",
+        "@shared/observability": "workspace:*",
+        "@shared/rate-limit": "workspace:*",
         "drizzle-orm": "1.0.0-rc.6",
+        "effect": "4.1.7",
       },
       "devDependencies": {
         "@cloudflare/workers-types": "5.20261201.1",
@@ -1101,6 +1105,25 @@
         "typescript": "7.1.0-beta",
         "vite": "8.4.2",
         "vitest": "5.1.2",
+      },
+    },
+    "tools/local-ai": {
+      "name": "@tools/local-ai",
+      "version": "0.0.0",
+      "dependencies": {
+        "@alchemy.run/cloudflare": "2.0.0-beta.85",
+        "@effect/platform-bun": "4.1.7",
+        "@musubi/ai": "workspace:*",
+        "@musubi/infra": "workspace:*",
+        "effect": "4.1.7",
+        "miniflare": "^4.20260730.0",
+      },
+      "devDependencies": {
+        "@shared/db-utils": "workspace:*",
+        "@shared/observability": "workspace:*",
+        "@shared/temporal": "workspace:*",
+        "@shared/typescript-config": "workspace:*",
+        "typescript": "7.1.0-beta",
       },
     },
     "tools/local-billing": {
@@ -2252,6 +2275,8 @@
     "@tools/e2e": ["@tools/e2e@workspace:tools/e2e"],
 
     "@tools/lab": ["@tools/lab@workspace:tools/lab"],
+
+    "@tools/local-ai": ["@tools/local-ai@workspace:tools/local-ai"],
 
     "@tools/local-billing": ["@tools/local-billing@workspace:tools/local-billing"],
 

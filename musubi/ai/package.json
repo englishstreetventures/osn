@@ -9,6 +9,14 @@
     "type": "git",
     "url": "git+https://github.com/englishstreetventures/osn.git"
   },
+  "exports": {
+    "./accounts": "./src/accounts.ts",
+    "./contract": "./src/contract.ts",
+    "./env": "./src/env.ts",
+    "./ledger": "./src/ledger.ts",
+    "./run": "./src/run.ts",
+    "./runtime": "./src/runtime.ts"
+  },
   "scripts": {
     "typecheck": "bun check --no-script && bun check --no-script -p tests/tsconfig.json",
     "test": "bunx --bun vitest",
@@ -17,7 +25,11 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.23.0",
-    "drizzle-orm": "1.0.0-rc.6"
+    "@shared/db-utils": "workspace:*",
+    "@shared/observability": "workspace:*",
+    "@shared/rate-limit": "workspace:*",
+    "drizzle-orm": "1.0.0-rc.6",
+    "effect": "4.1.7"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261201.1",

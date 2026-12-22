@@ -18,6 +18,7 @@
     "shared/*",
     "tools/e2e",
     "tools/lab",
+    "tools/local-ai",
     "tools/local-billing",
     "tools/local-stripe",
     "tools/oxlint/house",

@@ -1,0 +1,32 @@
+{
+  "name": "@tools/local-ai",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The Musubi AI Worker, the bundle the musubi stack deploys, run in workerd through Miniflare against a stand-in for Anthropic, for tests",
+  "license": "UNLICENSED",
+  "author": "English Street Ventures Pty Ltd",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/englishstreetventures/osn.git"
+  },
+  "type": "module",
+  "scripts": {
+    "typecheck": "bun check --no-script",
+    "test:d1": "bun test tests/d1"
+  },
+  "dependencies": {
+    "@alchemy.run/cloudflare": "2.0.0-beta.85",
+    "@effect/platform-bun": "4.1.7",
+    "@musubi/ai": "workspace:*",
+    "@musubi/infra": "workspace:*",
+    "effect": "4.1.7",
+    "miniflare": "^4.20260730.0"
+  },
+  "devDependencies": {
+    "@shared/db-utils": "workspace:*",
+    "@shared/observability": "workspace:*",
+    "@shared/temporal": "workspace:*",
+    "@shared/typescript-config": "workspace:*",
+    "typescript": "7.1.0-beta"
+  }
+}
