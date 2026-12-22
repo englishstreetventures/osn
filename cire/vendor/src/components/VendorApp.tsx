@@ -1,22 +1,18 @@
-import Button from "@cire/ui/button";
 import { createAutoSize } from "@cire/ui/lib/auto-size";
 import Loading from "@cire/ui/loading";
-import type { SessionFailureReason } from "@shared/rp-auth";
+import RequireAuth from "@cire/ui/require-auth";
 import { AuthProvider, useAuth } from "@shared/rp-auth/solid";
 import { Toaster } from "@shared/toast";
-import { Notice } from "@shared/ui/ui/notice";
 import {
   createEffect,
   createMemo,
   createSignal,
   lazy,
   Loading as LoadingBoundary,
-  Match,
   onCleanup,
   onSettled,
   type ParentProps,
   Show,
-  Switch,
 } from "solid-js";
 
 import { redirectToLogin, signOutToLogin } from "../lib/api";
@@ -37,68 +33,8 @@ import type { VendorView } from "./ViewTabs";
 const loadThread = () => import("./VendorEnquiryThread");
 const VendorEnquiryThread = lazy(loadThread);
 
-const SESSION_OUTAGE_COPY = {
-  network: "Couldn't reach Cire. Check your connection and try again.",
-  rate_limited: "Too many requests right now. Wait a moment and try again.",
-  server: "Cire is temporarily unavailable. Try again in a moment.",
-} as const satisfies Record<SessionFailureReason, string>;
-
-type AuthGateState = "loading" | "unavailable" | "signed_out" | "signed_in";
-
-function RequireAuth(props: ParentProps) {
-  const auth = useAuth();
-  const [retrying, setRetrying] = createSignal(false);
-
-  const errorReason = (): SessionFailureReason | null => auth.sessionError?.() ?? null;
-
-  const gateState = createMemo<AuthGateState>(() => {
-    const current = auth.session();
-    if (current) return "signed_in";
-    if (current === null) return "signed_out";
-    return errorReason() !== null ? "unavailable" : "loading";
-  });
-
-  createEffect(gateState, (state) => {
-    if (state === "signed_out") redirectToLogin();
-  });
-
-  async function retry() {
-    if (retrying()) return;
-    setRetrying(true);
-    try {
-      await auth.refresh?.();
-    } finally {
-      setRetrying(false);
-    }
-  }
-
-  return (
-    <Switch>
-      <Match when={gateState() === "signed_in"}>{props.children}</Match>
-      <Match when={gateState() === "unavailable"}>
-        <main class="page-frame flex flex-col items-start gap-4 py-16">
-          <Show when={!retrying()}>
-            <Notice tone="danger" alert class="max-w-prose">
-              {SESSION_OUTAGE_COPY[errorReason() ?? "server"]}
-            </Notice>
-          </Show>
-          <Button
-            variant="outline"
-            aria-disabled={retrying() ? "true" : undefined}
-            aria-busy={retrying() ? "true" : undefined}
-            onClick={() => void retry()}
-          >
-            {retrying() ? "Checking…" : "Try again"}
-          </Button>
-        </main>
-      </Match>
-      <Match when={true}>
-        <main class="page-frame py-16">
-          <Loading label="Checking session…" />
-        </main>
-      </Match>
-    </Switch>
-  );
+function GateFrame(props: ParentProps) {
+  return <main class="page-frame py-16">{props.children}</main>;
 }
 
 interface OrgRoute {
@@ -399,7 +335,7 @@ export default function VendorApp() {
 
   return (
     <AuthProvider config={{ apiBase: CIRE_API_URL }}>
-      <RequireAuth>
+      <RequireAuth frame={GateFrame} onSignedOut={redirectToLogin}>
         <Dashboard />
       </RequireAuth>
       <Toaster position="bottom-right" topLayer />

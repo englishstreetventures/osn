@@ -2390,7 +2390,7 @@ describe("OrganiserApp Dashboard", () => {
       refreshMock.mockReset().mockResolvedValue(undefined);
     });
 
-    it("shows a retryable outage notice inside <main>, deduplicates clicks while checking, re-announces repeated failures, and recovers", async () => {
+    it("shows a retryable outage notice inside <main>, keeps it in place through one check at a time, announces the next failure, and recovers", async () => {
       redirectSpy.mockClear();
       const [sessionSig, setSessionSig] = createSignal<unknown>(undefined);
       const [errSig, setErrSig] = createSignal<"network" | "rate_limited" | "server" | null>(
@@ -2410,23 +2410,26 @@ describe("OrganiserApp Dashboard", () => {
       render(() => <OrganiserApp />);
 
       expect(screen.getByRole("main")).toBeTruthy();
-      const firstAlert = screen.getByRole("alert");
-      expect(firstAlert.textContent).toMatch(/couldn't reach cire/i);
+      const alert = screen.getByRole("alert");
+      const firstWords = alert.lastElementChild;
+      expect(alert.textContent).toMatch(/couldn't reach cire/i);
       expect(redirectSpy).not.toHaveBeenCalled();
 
       const btn = screen.getByRole("button", { name: "Try again" });
       fireEvent.click(btn);
-      expect(btn.getAttribute("aria-busy")).toBe("true");
-      expect(btn.getAttribute("aria-disabled")).toBe("true");
+      expect(screen.getByRole("button", { name: "Checking…" })).toBe(btn);
+      expect(screen.getByRole("alert")).toBe(alert);
       fireEvent.click(btn);
-      expect(refreshMock).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(refreshMock).toHaveBeenCalledTimes(1));
 
       setErrSig("rate_limited");
       finishRefresh();
-      await waitFor(() => expect(btn.getAttribute("aria-busy")).toBeNull());
-      const secondAlert = screen.getByRole("alert");
-      expect(secondAlert).not.toBe(firstAlert);
-      expect(secondAlert.textContent).toMatch(/too many requests/i);
+      await waitFor(() => expect(screen.getByRole("button", { name: "Try again" })).toBe(btn));
+      expect(screen.getByRole("alert")).toBe(alert);
+      expect(alert.textContent).toBe(
+        "Warning: Too many tries for now. Wait a minute, then try again.",
+      );
+      expect(alert.lastElementChild).not.toBe(firstWords);
 
       authFetchMock.mockResolvedValue(listResponse([]));
       refreshMock.mockImplementationOnce(async () => {

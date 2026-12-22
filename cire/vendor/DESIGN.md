@@ -187,7 +187,10 @@ the host portal draws on (host §7).
   of a link inside a tinted `Notice`), `Card`, `cardClass`,
   `cardBoxClass`, `Eyebrow`, `eyebrowClass`, `Wordmark` and
   `WordmarkPlaceholder` (the top bar's way home and the boot bar's copy),
-  `SignInCard` and `SignInPanel` (the login page), `PersonAvatar` with
+  `SignInCard` and `SignInPanel` (the login page), `RequireAuth` and its
+  `SessionOutage` (the session check before the portal opens, and its "Try
+  again" when the session could not be read: host §7, here in
+  `page-frame py-16`), `PersonAvatar` with
   `avatarTriggerClass` (the account trigger, and its placeholder while the
   menu's code loads), and `MessageThread` (an enquiry's messages and reply box,
   host §7, An enquiry thread) and `SegmentedTabs` (the top bar's strip, an
@@ -205,8 +208,13 @@ table.
 | --- | --- | --- |
 | `Chip`, `ChipTone` | `shared/ui/src/ui/chip.tsx` | A pill naming a state — a listing that is live or a draft, an enquiry open, quoted or closed. The tones are ramp tokens, never the raw Tailwind palette, so the chip moves when the theme flips. Its word is a badge, so it stays in small caps. Filled, its tint is 8% of the tone, so the word clears 4.5:1 on the light ramp; the host portal draws its badges, tags and run-sheet flags with the same part, outlined where a badge sits beside text (host `DESIGN.md` §7). |
 | `Loading` | `cire/ui/src/loading.tsx` | `<p role="status">` with a pulse, for a surface waiting on its data, so no surface can forget the role: a spinner nobody announces is a blank screen. `status`, not `alert`: something starting to load is not urgent. Its words are a status line, so they stay in small caps. |
-| `NoticeAction` | `shared/ui/src/ui/notice.tsx` | The button a notice's line ends with: the billing view's "Check again" while Stripe confirms a subscription, its "Try again" when the read fails and "Refresh" after the Stripe portal, and the listing view's "Open billing". One press from the sentence that says why, without a second button row under a one-line notice. |
+| `NoticeAction` | `shared/ui/src/ui/notice.tsx` | The button a notice's line ends with: the billing view's "Check again" while Stripe confirms a subscription, its "Try again" when the read fails and "Refresh" after the Stripe portal, the listing view's "Open billing", and `SessionOutage`'s "Try again", which the host portal draws too. One press from the sentence that says why, without a second button row under a one-line notice. |
 | `Checkbox` | `shared/ui/src/ui/checkbox.tsx` | A native checkbox and its word as one clickable row, for the service-category grid. It takes its word as `label` and `box="native"`, so its box is the browser's own, as every cire box is (host §4, Checkboxes and radios). |
+
+`tests/components/session-outage.browser.test.tsx` draws the outage screen for
+each reason in Chromium at 320 and 1280px, light and dark, at rest, hovered,
+focused and checking, holds its notice and action in place through a check, and
+writes each picture to `e2e-artifacts/cire-session-outage/vendor/`.
 
 **Corners here** follow host §4. The small steps this portal draws: the
 wordmark's hover wash at 6px (a nav highlight, `Wordmark`); the profile menu's panel and
