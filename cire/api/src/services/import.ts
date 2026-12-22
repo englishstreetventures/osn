@@ -87,6 +87,7 @@ import { resolvePinUrl } from "./pinterest-resolve";
 import { answersLoss, answersLossWarning, settleUninvited } from "./rsvp-answers";
 import { runOfShowColumn, runOfShowFrom, runOfShowStatements } from "./run-of-show";
 import { seatingLoss, seatingLossWarning } from "./seating";
+import { reanchorTemplateDueDates } from "./tasks";
 import {
   BASE_GUEST_CAP,
   CapacityExceeded,
@@ -1563,6 +1564,10 @@ export function applyImport(
           .set(set)
           .where(and(eq(events.id, eu.id), eq(events.weddingId, weddingId))),
       );
+    }
+
+    if (plan.eventCreates.length + plan.eventUpdates.length + plan.eventRemoves.length > 0) {
+      statements.push(reanchorTemplateDueDates(db, weddingId));
     }
 
     const restated = plan.eventUpdates.filter((eu) => eu.event.runOfShow !== undefined);
