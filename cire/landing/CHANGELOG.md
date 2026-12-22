@@ -1,5 +1,12 @@
 # @cire/landing
 
+## 0.3.20
+
+### Patch Changes
+
+- Updated dependencies [03403db]
+  - @cire/ui@0.9.0
+
 ## 0.3.19
 
 ### Patch Changes

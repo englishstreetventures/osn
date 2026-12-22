@@ -1,5 +1,13 @@
 # @tools/lab
 
+## 0.4.24
+
+### Patch Changes
+
+- 03403db: The cire-ui Button stories show the new `toggle` variant, pressed and unpressed, in both themes.
+- Updated dependencies [03403db]
+  - @cire/ui@0.9.0
+
 ## 0.4.23
 
 ### Patch Changes

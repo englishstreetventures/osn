@@ -1145,7 +1145,7 @@
     },
     "tools/pr-metrics": {
       "name": "@tools/pr-metrics",
-      "version": "0.9.9",
+      "version": "0.9.10",
       "devDependencies": {
         "@shared/typescript-config": "workspace:*",
         "typescript": "7.1.0-beta",
