@@ -528,7 +528,13 @@ export const vendorAvailability = sqliteTable(
     date: text("date").notNull(),
     status: text("status", { enum: VENDOR_AVAILABILITY_STATUSES }).notNull(),
   },
-  (t) => [primaryKey({ columns: [t.directoryVendorId, t.date] })],
+  (t) => [
+    primaryKey({ columns: [t.directoryVendorId, t.date] }),
+    check(
+      "vendor_availability_status_ck",
+      sql`status in ('available','tentative','booked','blocked')`,
+    ),
+  ],
 );
 
 /** Vendor CRM pipeline stages, in display order. */

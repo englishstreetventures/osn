@@ -492,7 +492,8 @@ CREATE TABLE IF NOT EXISTS vendor_availability (
   directory_vendor_id TEXT NOT NULL REFERENCES directory_vendors(id) ON DELETE CASCADE,
   date TEXT NOT NULL,
   status TEXT NOT NULL,
-  PRIMARY KEY (directory_vendor_id, date)
+  PRIMARY KEY (directory_vendor_id, date),
+  CONSTRAINT vendor_availability_status_ck CHECK (status in ('available','tentative','booked','blocked'))
 );
 CREATE TABLE IF NOT EXISTS vendors (
   id TEXT PRIMARY KEY,

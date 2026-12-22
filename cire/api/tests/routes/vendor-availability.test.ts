@@ -19,6 +19,7 @@ import {
   failStatements,
   jsonBody,
   recordStatements,
+  refusal,
   setTier,
 } from "../test-helpers";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
@@ -261,6 +262,12 @@ describe("a saved calendar", () => {
     });
     expect(stored(db)).toEqual(days as ReturnType<typeof stored>);
     expect(await jsonBody(await read(ADMIN))).toEqual(body);
+  });
+
+  it("holds no status but its four, whoever writes it", () => {
+    const { db } = build();
+    const write = () => mark(db, day(5), "holiday" as VendorAvailabilityStatus);
+    expect(refusal(write)).toContain("vendor_availability_status_ck");
   });
 
   it("clears its last marked day", async () => {

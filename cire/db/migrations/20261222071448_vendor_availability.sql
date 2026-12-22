@@ -6,5 +6,6 @@ CREATE TABLE `vendor_availability` (
 	`date` text NOT NULL,
 	`status` text NOT NULL,
 	CONSTRAINT `vendor_availability_pk` PRIMARY KEY(`directory_vendor_id`, `date`),
-	CONSTRAINT `fk_vendor_availability_directory_vendor_id_directory_vendors_id_fk` FOREIGN KEY (`directory_vendor_id`) REFERENCES `directory_vendors`(`id`) ON DELETE CASCADE
+	CONSTRAINT `fk_vendor_availability_directory_vendor_id_directory_vendors_id_fk` FOREIGN KEY (`directory_vendor_id`) REFERENCES `directory_vendors`(`id`) ON DELETE CASCADE,
+	CONSTRAINT "vendor_availability_status_ck" CHECK(status in ('available','tentative','booked','blocked'))
 );
