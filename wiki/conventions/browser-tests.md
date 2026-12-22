@@ -241,6 +241,12 @@ and
 [`PreviewInviteButton.browser.test.tsx`](../../cire/host/tests/components/PreviewInviteButton.browser.test.tsx)
 both do. What fails is importing a different module inside the factory.
 
+**A screenshot does not show that a page painted.** Taking one forces a paint, so
+a page the browser is still holding back looks finished in it. To prove when a
+page paints, read its `first-contentful-paint` entry, in each engine the claim
+names ([[cire-invite-designs#First paint]] has a case where WebKit waits and
+Chromium does not).
+
 ### Media emulation
 
 `prefers-reduced-motion`, `prefers-color-scheme` and `forced-colors` are
