@@ -1,4 +1,4 @@
-import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
+import { contrastRatio, WCAG_TEXT_MIN, WCAG_UI_MIN } from "@cire/theme";
 import { cleanup, render, screen, within } from "@tools/solid-testing";
 import { createSignal, flush } from "solid-js";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -223,13 +223,13 @@ function composite(layers: readonly string[]): string {
   return `rgb(${r}, ${g}, ${b})`;
 }
 
-function ratio(el: Element): number {
+function ratio(el: Element, ink = getComputedStyle(el).color): number {
   const grounds: string[] = [];
   for (let node: Element | null = el; node; node = node.parentElement) {
     grounds.unshift(getComputedStyle(node).backgroundColor);
   }
   const ground = composite(grounds);
-  return contrastRatio(composite([ground, getComputedStyle(el).color]), ground)!;
+  return contrastRatio(composite([ground, ink]), ground)!;
 }
 
 function ringInside(el: HTMLElement) {
@@ -312,7 +312,7 @@ afterEach(async () => {
   document.documentElement.removeAttribute("style");
   delete document.documentElement.dataset.theme;
   localStorage.removeItem(RAIL_PREFERENCE_KEY);
-  await commands.emulateMedia({ reducedMotion: "no-preference" });
+  await commands.emulateMedia({ reducedMotion: "no-preference", forcedColors: "none" });
 });
 
 afterAll(async () => {
@@ -662,6 +662,7 @@ describe("the rail's wedding card", () => {
       await userEvent.hover(within(card()!).getByRole("img"));
       const panel = await panelBeside(card()!);
       expect(panel.textContent).toContain(UNBROKEN_NAME);
+      await pictureViewport(`${PICTURES}/rail-unbroken-name-${state}-hovered-1280-light.png`);
     });
   }
 
@@ -792,6 +793,54 @@ describe("the rail's wedding card", () => {
     await vi.waitFor(() => expect(tip()?.textContent).toMatch(/^Set a month/));
     await page.screenshot({ path: shot("light-set-a-month-collapsed-focus") });
   });
+
+  for (const theme of ["light", "dark"] as const) {
+    it(`tints the way to set a month under the pointer, its icon still clear, ${theme}`, async () => {
+      document.documentElement.dataset.theme = theme;
+      await page.viewport(1280, 800);
+      mount({ days: null, month: null });
+      await drawn();
+      await still();
+      await collapse();
+      const link = within(card()!).getByRole("link", { name: "Set a month" });
+      const ground = () => getComputedStyle(link).backgroundColor;
+      const rest = ground();
+      await userEvent.hover(link);
+      await vi.waitFor(() => expect(tip()?.textContent).toMatch(/^Set a month/));
+      await still();
+      expect(ground()).not.toBe(rest);
+      const icon = ratio(link.querySelector("svg")!);
+      measured[`hovered set-a-month icon, ${theme}`] = round(icon);
+      expect(icon).toBeGreaterThanOrEqual(WCAG_UI_MIN);
+      await pictureViewport(`${PICTURES}/rail-set-a-month-collapsed-hovered-1280-${theme}.png`);
+    });
+  }
+
+  for (const state of ["open", "collapsed"] as const) {
+    for (const look of ["dark", "contrast"] as const) {
+      it(`draws the whole focus ring on the count, ${state}, in ${look}`, async () => {
+        if (look === "dark") document.documentElement.dataset.theme = "dark";
+        else await commands.emulateMedia({ forcedColors: "active" });
+        await page.viewport(1280, 800);
+        mount();
+        await drawn();
+        await still();
+        if (state === "collapsed") await collapse();
+        toggle().focus();
+        await userEvent.tab();
+        const block = within(card()!).getByRole("img");
+        expect(document.activeElement).toBe(block);
+        ringInside(block);
+        const { outlineWidth, outlineColor } = getComputedStyle(block);
+        expect(parseFloat(outlineWidth)).toBeGreaterThanOrEqual(2);
+        const ring = ratio(block, outlineColor);
+        measured[`focus ring, ${state}, ${look}`] = round(ring);
+        expect(ring).toBeGreaterThanOrEqual(WCAG_UI_MIN);
+        await panelBeside(card()!);
+        await pictureViewport(`${PICTURES}/rail-event-${state}-focused-1280-${look}.png`);
+      });
+    }
+  }
 
   it("opens the collapsed card's tooltip from the keyboard, under one name", async () => {
     await page.viewport(1280, 800);

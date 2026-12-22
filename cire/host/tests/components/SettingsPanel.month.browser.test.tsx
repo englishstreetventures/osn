@@ -24,7 +24,7 @@ vi.mock("../../src/lib/api", async (importOriginal) => ({
 }));
 
 import { renderOrganiserPage, routeFetch } from "../test-support/organiser-page";
-import { pictureEach } from "../test-support/picture-each";
+import { pictureEach, pictureViewport, settle } from "../test-support/picture-each";
 import { resetViewCaches } from "../test-support/view-caches";
 
 const PROFILE = {
@@ -61,13 +61,30 @@ async function openSettings(profile: typeof PROFILE, canManage = true) {
 
 const pictures = (name: string) =>
   pictureEach(name, {
-    dir: "../../../../test-artifacts/wedding-month",
+    dir: PICTURES,
     setTheme: (theme) => {
       document.documentElement.dataset.theme = theme;
-      const { top } = rect(screen.getByText("Wedding month"));
-      window.scrollBy({ top: top - innerHeight / 2, behavior: "instant" });
+      toMonth();
     },
   });
+
+const PICTURES = "../../../../test-artifacts/wedding-month";
+
+function toMonth() {
+  const { top } = rect(screen.getByText("Wedding month"));
+  window.scrollBy({ top: top - innerHeight / 2, behavior: "instant" });
+}
+
+function wordRoom(select: HTMLSelectElement, word: string) {
+  const style = getComputedStyle(select);
+  const pen = document.createElement("canvas").getContext("2d")!;
+  pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  pen.letterSpacing = style.letterSpacing === "normal" ? "0px" : style.letterSpacing;
+  return {
+    word: pen.measureText(word).width,
+    room: select.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+  };
+}
 
 describe("Settings, the wedding month", () => {
   beforeEach(() => {
@@ -75,7 +92,7 @@ describe("Settings, the wedding month", () => {
     root.style.setProperty("--font-ui", 'system-ui, -apple-system, "Segoe UI", sans-serif');
     root.style.setProperty("--font-flair", '"Iowan Old Style", Palatino, Georgia, serif');
   });
-  afterEach(() => {
+  afterEach(async () => {
     cleanup();
     resetViewCaches();
     authFetch.mockReset();
@@ -128,6 +145,48 @@ describe("Settings, the wedding month", () => {
     await waitFor(() => expect(month().value).toBe(""));
     expect(year().disabled).toBe(true);
     expect(document.activeElement).toBe(month());
+  });
+
+  it("has room for its longest words on the narrowest phone and in the narrowest column", async () => {
+    await openSettings(PROFILE);
+    const fits = (at: string) => {
+      for (const word of ["September", "Not decided"]) {
+        const { word: width, room } = wordRoom(month(), word);
+        expect(width, `${at}, "${word}"`).toBeLessThanOrEqual(room);
+      }
+      const { word: width, room } = wordRoom(year(), "2099");
+      expect(width, `${at}, a year`).toBeLessThanOrEqual(room);
+    };
+    await page.viewport(320, 844);
+    expect(document.documentElement.scrollWidth).toBe(320);
+    fits("320px");
+    await page.viewport(1280, 900);
+    pair().style.width = "272px";
+    fits("a 272px column");
+  });
+
+  it("shows which select has the focus, in dark", async () => {
+    document.documentElement.dataset.theme = "dark";
+    await page.viewport(390, 844);
+    await openSettings(PROFILE);
+    toMonth();
+    const ring = (select: Element) => getComputedStyle(select).boxShadow;
+    const rest = { month: ring(month()), year: ring(year()) };
+    month().focus();
+    await userEvent.tab();
+    await userEvent.tab({ shift: true });
+    for (const [name, select] of [
+      ["month", month()],
+      ["year", year()],
+    ] as const) {
+      if (name === "year") await userEvent.tab();
+      expect(document.activeElement).toBe(select);
+      const drawn = ring(select);
+      expect(drawn, `${name}, a ring of its own`).not.toBe(rest[name]);
+      expect(drawn).toMatch(/0px 0px 0px 4px/);
+      await settle();
+      await pictureViewport(`${PICTURES}/settings-${name}-focused-390-dark.png`);
+    }
   });
 
   it("stands level with the field beside it, and as tall, as an editor's text and while a save is out", async () => {
