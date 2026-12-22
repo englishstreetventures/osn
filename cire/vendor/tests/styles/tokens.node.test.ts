@@ -167,7 +167,7 @@ describe("one shape and one pace across cire", () => {
   const SURFACES = {
     host: readSheet("host"),
     vendor: CSS,
-    invites: readSheet("invites"),
+    invites: readSheet("invites") + readCire("invites/src/styles/page.css"),
     landing: readSheet("landing"),
   } as const;
 

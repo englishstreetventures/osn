@@ -10,7 +10,8 @@
 //   footer  — the site's footer (`site-footer.astro`, as that site fills it);
 //   after   — anything that follows the footer, the guest site's consent banner.
 // The site's stylesheet is the site's: each site wraps this in a page of its
-// own that imports it, since a package cannot import an app's CSS.
+// own that imports it, or links it in the `head` slot, since a package cannot
+// import an app's CSS.
 //
 // The page's rules are global (`.legal …`) because the page's markup is the
 // caller's, in the default slot, where this file's scope does not reach. Every

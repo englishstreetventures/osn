@@ -1015,6 +1015,14 @@ cross-app mechanism — where it runs, why it runs twice, every app's current
 threshold — lives in [[bundle-size-guards]]. What stays here is what is
 genuinely cire/invites-only: WHY its bundle is shaped the way it is.
 
+This is the size of the Worker, which no guest downloads. What a guest's phone
+fetches is held by `scripts/guard-first-load.ts`, and a basic invite over 14 KB
+to first paint or 150 KB of first load fails CI
+([[bundle-size-guards#`scripts/guard-first-load.ts` — what a page downloads first]]).
+The two pull apart: an invite's first-paint CSS is written into its HTML
+([[cire-invite-designs#First paint]]), which makes the Worker bigger so the
+guest's first screen can come sooner.
+
 In `worker` mode the script sums the gzip size of each file under
 `cire/invites/dist/server` on its own, because `no_bundle: true` ships each
 chunk as its own module. It leaves out only the adapter's top-level

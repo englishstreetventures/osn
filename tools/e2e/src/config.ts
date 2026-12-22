@@ -630,8 +630,9 @@ export const CIRE_ORGANISER = {
   },
   /**
    * On Crimson with the Wax seal envelope over a hero with a title, a subtitle
-   * and a cropped image, for `cire-invite-envelope`. No seat and no household:
-   * the flow only opens it as a guest.
+   * and a cropped image, for `cire-invite-envelope`; `cire-invite-first-paint`
+   * opens `noneSlug` too. No seat and no household: the flows only open them as
+   * a guest.
    */
   envelope: {
     weddingId: "wed_e2e_envelope",

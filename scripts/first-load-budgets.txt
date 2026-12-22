@@ -1,0 +1,30 @@
+# What a visitor downloads: limits for scripts/guard-first-load.ts, its only
+# reader. The size of what an app deploys is a separate check, with its own
+# limits in scripts/bundle-size-budgets.txt.
+#
+# One record per line: <app|*> <page|*> <first-load|first-paint> <fail|warn> <bytes>
+#   <page> is the name the guard prints: basic-invite, premium-invite,
+#     gift-list, not-found, or a built page's address (/login/).
+#   The most specific row wins and only that row applies: app and page, then
+#     app, then page, then neither.
+#
+# All sizes are gzip bytes, and 1 KB is 1000 B.
+#   first-load:  the JS and CSS a page fetches before it can be used, plus its
+#                inline scripts and styles. Lazy chunks are printed, not counted,
+#                but for a premium invite's 3D scene, which plays first.
+#   first-paint: the HTML with its inline CSS, plus any stylesheet or blocking
+#                script in <head>.
+#
+# The 150000 and 14000 rows are the owner's decision of 2026-12-09
+# (englishstreetventures/osn#2786). Never raise them: make the page smaller.
+#
+# premium-invite is measured: 275470 on 2026-12-22 (gala; classic 275278), of
+# which 148468 is the envelope's 3D scene, plus about 9500. That is under half
+# of the ~21.3 KB an animation library adds, so one cannot arrive unseen. The basic
+# row has more room than that (about 23.9 KB), so this row is what catches one.
+# Its first paint is measured too: 14628 (gala; classic 14485), rounded up.
+cire/invites  basic-invite    first-load   fail  150000
+cire/invites  basic-invite    first-paint  fail  14000
+cire/invites  premium-invite  first-load   fail  285000
+cire/invites  premium-invite  first-paint  fail  15000
+*             *               first-load   warn  150000

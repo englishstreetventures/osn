@@ -2,7 +2,7 @@ import { cleanup, render, waitFor } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
-import "../../src/styles/global.css";
+import "../../src/styles/page.css";
 import {
   EDGE_HERO_ATTR,
   EDGE_STRIP_CLASS,

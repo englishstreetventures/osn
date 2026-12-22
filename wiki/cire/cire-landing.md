@@ -52,7 +52,7 @@ site Worker. **Motion is CSS alone**: transitions and one
 keyframe animation on cire's motion ladder ([[#Corners, labels and motion]]),
 no motion library. `motion` and `three` are not
 dependencies, and the bundle guard's threshold (`scripts/bundle-size-budgets.txt`)
-sits at a measured total with no headroom, so adding either trips the
+is the measured build, with no headroom, so adding either trips the
 guard's over-budget warning ([[bundle-size-guards]]). The reduced-motion block in `src/styles/global.css` snaps every
 transition and animation off; the demo sheet's `Modal` (`@shared/ui`) checks the
 same media query itself. `html` sets `color-scheme: dark`, so the browser's own
@@ -76,7 +76,8 @@ node, hidden states included).
 **Brand parity is deliberate**: `src/styles/global.css` keeps
 the `@theme` token block **byte-identical** to `cire/invites/src/styles/global.css`
 (deep-green oklch palette, gold accent, Cormorant Garamond display + Lato body)
-and self-hosts the same faces. A visitor sees on the marketing page exactly
+and self-hosts the same faces (the guest site keeps its latin-ext ones in
+`faces-latin-ext.css`). A visitor sees on the marketing page exactly
 what their guests will see when they open the invite, so the site sells the
 product by *being* a piece of it. **If you change a brand token in one, change it
 in the other.**

@@ -5,7 +5,7 @@ import { cleanup, render, screen, within } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
-import "../../src/styles/global.css";
+import "../../src/styles/page.css";
 import { EventSheet } from "../../src/components/EventSheet";
 import { GiftRegistryPage } from "../../src/components/gift-registry/GiftRegistryPage";
 import { applyPaletteToRoot } from "../../src/components/invite-theme";

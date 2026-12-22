@@ -3,7 +3,7 @@ import { Show } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
-import "../../../src/styles/global.css";
+import "../../../src/styles/page.css";
 import { ConsentPreferences } from "../../../src/components/consent/ConsentPreferences";
 import { readConsentFromDocument } from "../../../src/lib/consent/cookie";
 import { consentPreferencesOpen, openConsentPreferences } from "../../../src/lib/consent/store";

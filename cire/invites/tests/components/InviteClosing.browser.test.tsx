@@ -4,7 +4,7 @@ import { commands, page } from "vitest/browser";
 
 import { BAND_WIDTH_TRANSITION_CLASS, InviteClosing } from "../../src/components/InviteClosing";
 
-import "../../src/styles/global.css";
+import "../../src/styles/page.css";
 
 const API = "https://api.test";
 const IMG = "/api/invite/anita-ben/image/footer?v=7";

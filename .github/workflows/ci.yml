@@ -470,6 +470,18 @@ jobs:
       - name: Check Astro app bundle sizes and refuse public source maps
         run: ./scripts/guard-bundle-size.sh --all
 
+      # The step above sizes what an app deploys; this one sizes what a visitor
+      # downloads. It opens each page the Build step left, renders the guest
+      # site's from its built Worker on a fixture invite, and follows the
+      # client manifest. It fails when a basic invite's first load is over
+      # 150 KB or its first paint over 14 KB, when a premium invite is over its
+      # own limit, or when a design pack's hero would paint unstyled. Another
+      # app's page over 150 KB is a warning. The limits are rows in
+      # scripts/first-load-budgets.txt.
+      - name: Check what each Astro page downloads first
+        timeout-minutes: 5
+        run: bun run scripts/guard-first-load.ts --all
+
       # Every cire page is built as `<dir>/index.html`, and Cloudflare's asset
       # server answers its address without the trailing slash (`/privacy`)
       # with a redirect to `/privacy/`. This reads the four cire builds the

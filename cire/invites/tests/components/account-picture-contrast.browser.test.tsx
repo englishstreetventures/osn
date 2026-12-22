@@ -3,7 +3,7 @@ import PersonAvatar from "@cire/ui/person-avatar";
 import { cleanup, render, screen } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
 
-import "../../src/styles/global.css";
+import "../../src/styles/page.css";
 import { applyPaletteToRoot } from "../../src/components/invite-theme";
 import { wordsRatio } from "../test-support/paint";
 

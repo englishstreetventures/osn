@@ -76,10 +76,12 @@ The derivation, its contrast floors and the presets' values:
 The couple may swap either for another of `FONT_CHOICES` (`@cire/theme`), each
 an already-loaded face or a system stack, so no choice adds a font download.
 
-- **Self-hosted, latin and latin-ext only, woff2 only** (`global.css`). A name
-  in another script paints in the fallback.
+- **Self-hosted, latin and latin-ext only, woff2 only** (`global.css`, and
+  `faces-latin-ext.css`). A name in another script paints in the fallback.
 - **Metric-matched fallbacks** on Georgia and Arial hold the box the web font
-  will take, so the hero title does not reflow when the font lands.
+  will take, so the hero title does not reflow when the font lands. A title with
+  an extended latin letter (Ł, ğ) is the exception: that letter paints in the
+  fallback until `page.css` brings its face, and the title may rewrap once.
 - **Weights.** Cormorant loads 300, 400, 600 and 700; Lato 300, 400 and 700. A
   boxed label's medium weight draws Lato's 400.
 - **The root is 16px, and 17px from 1024px.** The type is in rem, so the one
@@ -217,7 +219,7 @@ The portals' ladder, value for value, in `global.css`:
 | The scroll cue leaving on the first scroll                                           | 500ms                                                      | `--ease-out`, the default curve             | yes    |
 | The hero photo fading in once it loads                                               | 700ms                                                      | `--ease-out`, the default curve             | yes    |
 | The closing band settling into or out of its cap, on a live resize across 1536px     | 500ms                                                      | `--ease-out`                                | yes    |
-| The unlock reveal after a claim (`unlock-rise` and `unlock-shimmer` in `src/styles/global.css`, ordered by `src/components/unlock-reveal.ts`) | classic: rises of 450–500ms and a 1.2s shimmer, a 200ms beat, cards 120ms apart after 150ms; gala: 350–400ms and 1s, a 150ms beat, cards 80ms apart after 100ms | the rises `--ease-out`; the shimmer one CSS `ease-in-out`, cut at its keyframes | yes    |
+| The unlock reveal after a claim (`unlock-rise` and `unlock-shimmer` in `src/styles/page.css`, ordered by `src/components/unlock-reveal.ts`) | classic: rises of 450–500ms and a 1.2s shimmer, a 200ms beat, cards 120ms apart after 150ms; gala: 350–400ms and 1s, a 150ms beat, cards 80ms apart after 100ms | the rises `--ease-out`; the shimmer one CSS `ease-in-out`, cut at its keyframes | yes    |
 | A swipe between the sheet's panels settling (`settleCurve`, `[data-settling]`)       | a critically damped spring with a 0.3s response, started at the finger's speed: a full panel from rest settles in about 0.4s | the spring sampled into a `linear()` at release; a `cubic-bezier()` with the same first slope where the engine has none | yes    |
 | The envelope opening (`@cire/envelope`)                                              | its own timeline: `wiki/cire/cire-envelope.md` §Taps, timeline and breaks | —                    | —      |
 
@@ -235,7 +237,7 @@ Three other easings in these tables are no token, each for a reason: `Modal`'s
 exit and the toast run curves their shared packages set (`@shared/ui`,
 `@shared/toast`), and the unlock shimmer, choreography longer than
 `--dur-slow`, is one CSS `ease-in-out` cut at its keyframes, each cut marked
-`motion-literal` in `global.css`.
+`motion-literal` in `page.css`.
 
 The unlock reveal closes the code form at once, brings the welcome in with a
 shimmer on its heading, then lifts the events section and its cards one by
@@ -328,6 +330,7 @@ A new pseudo-element animation or a script-driven motion needs a gate of its own
 
 Each pack — `classic`, `gala` — owns its shell (`src/designs/<pack>/Document.astro`),
 its hero, its layout and its unlock reveal's timing, and draws the shared pieces in
-`src/components/`. Every pack imports this one stylesheet and declares no
-colour, corner or motion token of its own. Adding one:
-`wiki/cire/cire-invite-designs.md` §Adding a design.
+`src/components/`. Each pack inlines its own `critical.css` and links
+`src/styles/page.css` under its hero (`wiki/cire/cire-invite-designs.md` §First
+paint); both are built on `global.css`, and a pack declares no colour, corner or
+motion token of its own. Adding one: the same page, §Adding a design.

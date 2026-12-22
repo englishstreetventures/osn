@@ -3,7 +3,7 @@ import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
-import "../../src/styles/global.css";
+import "../../src/styles/page.css";
 import "../../src/components/GuestEmailBox";
 import "../../src/components/PulseAccountLink";
 import { EventSheet } from "../../src/components/EventSheet";

@@ -14,7 +14,7 @@ related:
   - "[[cire-rsvp-deadline]]"
   - "[[component-library]]"
   - "[[cire-rsvp-questions]]"
-last-reviewed: 2026-12-17
+last-reviewed: 2026-12-22
 ---
 # Cire invite design selector
 
@@ -53,20 +53,84 @@ round-trips.
 
 ## The envelope above the pack
 
-A wedding may also have an envelope (`wedding_invite_customisations.envelope_id`),
-a choice apart from its design. The envelope opening sits above whichever pack
-renders the page: each pack's `Document.astro` renders the same head boot
-script and stylesheet, the `data-envelope-key` on `<html>`, the replay button
-above the footer, and calls `startEnvelope()` from its module script; the scene
-clones the pack's own hero section (`data-edge-hero`), so it needs nothing from
-the pack's styles. Each pack's hero carries `data-hero-backdrop` (its backdrop's
-load state, or `none` with no image), which the opening waits on, and takes the
-`Document`'s `imageCrossOrigin`: on a page with an envelope key the backdrop
-`<img>` gets `crossorigin`, and the crop layers render through `HeroCropLayer`
-as `<img>` elements, so the hero image is downloaded once
+A wedding may also have an envelope
+(`wedding_invite_customisations.envelope_id`), a choice apart from its design.
+The envelope opening sits above whichever pack renders the page. For an invite
+with an envelope key, each pack's `Document.astro` renders the same head boot
+script and stylesheet, the `data-envelope-key` on `<html>` and the replay button
+above the footer; without one it renders none of the four. Every pack calls
+`startEnvelope()` from its module script; the scene clones the pack's own hero
+section (`data-edge-hero`), so it needs nothing from the pack's styles. Each
+pack's hero carries `data-hero-backdrop` (its backdrop's load state, or `none`
+with no image), which the opening waits on, and takes the `Document`'s
+`imageCrossOrigin`: on a page with an envelope key the backdrop `<img>` gets
+`crossorigin`, and the crop layers render through `HeroCropLayer` as `<img>`
+elements, so the hero image is downloaded once
 ([[cire-envelope#The hero image, once]]). Each `Document.astro` also marks
 `<html>` with `data-design`, its pack's id. A new pack does the same. How the
 opening works: [[cire-envelope]].
+
+## First paint
+
+An invite's first screen paints from its first response, before any stylesheet
+arrives. Three sheets make that work:
+
+| File in `cire/invites/src/` | Holds | Reaches the page as |
+|---|---|---|
+| `styles/global.css` | Tailwind, the tokens, the latin faces, the page's base rules, the contract | part of both below |
+| `designs/<pack>/critical.css` | `global.css` with only the utilities the hero and the story use, through `styles/invite-critical.css` | `<style data-critical>` in `<head>` |
+| `styles/page.css` | everything: `global.css` with every utility, the toast, the latin-ext faces, the unlock reveal, the form controls | `<link>` in `<body>`, right after the `InviteHeader` island |
+
+The hero fills the window, so what follows it starts below the first screen. The
+browser stops reading the page at the script Astro writes before the next island
+until `page.css` has loaded, so the code form and the footer never show
+unstyled. A preload in `<head>` asks for the sheet ahead of the fonts, without
+holding up the paint. The gift list, the not-found page and the legal pages link
+`page.css` in `<head>` instead.
+
+- **Where a rule goes.** In `global.css` when the hero or the story reads it, in
+  `page.css` when only what comes after them does. Each plain rule in
+  `global.css` is in the HTML of every invite; a `@utility` or a `@theme` token
+  is there only when the hero or the story uses it. `scripts/guard-first-load.ts`
+  holds a basic invite to 14 KB, and one with an envelope to a limit of its own
+  ([[bundle-size-guards]]).
+- **A new class in the hero or the story** is picked up from the pack's
+  `InviteHeader.tsx`. A class from another file needs an `@source` line in
+  `styles/invite-critical.css`. `tests/designs/critical-css.browser.test.tsx` fails
+  when one is missing: it compares every computed style with and without
+  `page.css`. Seven words are blocked at the foot of that file, because its
+  sources' comments and props hold them: `visible`, `fixed`, `inline`, `table`,
+  `outline`, `blur` and `backdrop-filter`. Take one out of the list to use it as
+  a class.
+- **Safari needs a picture.** WebKit holds a page's first paint until one of
+  these is true: a picture of more than 32 by 32 px has loaded, more than 200
+  letters are laid out, or the page is read to its end with no stylesheet or
+  font still on its way. A title and a short story are too few letters, and a
+  hero photo is late on a slow line. So each `Document.astro` puts
+  `<FirstPaintPicture />` first in `<body>`: a clear 33 by 33 px picture, written
+  in the HTML and hidden from sight and from screen readers. It has to be an
+  `<img>`. The same picture as a CSS background or in `content` does not count
+  until the page's next layout, which is when the stylesheet lands. The
+  first-load guard refuses a pack without it.
+- **A letter outside latin** in the couple's names paints in the fallback until
+  `page.css` brings the latin-ext faces, and the title may rewrap once as they
+  load.
+- **The scrollbar's room** is kept from the start (`scrollbar-gutter: stable` on
+  `<html>`) when the hero is shown, so the hero does not shift as the rest of
+  the page arrives. With the hero off the page may be short, and none is kept.
+
+First paint of the classic design on slow 4G, in milliseconds:
+
+| Invite | WebKit without the picture | WebKit | Chromium |
+|---|---:|---:|---:|
+| a title and a short story, no photo | 1548 | 223 | 240 |
+| a hero photo and a short story | 879 | 220 | 236 |
+| a 225-character story, no photo | 222 | 224 | 228 |
+
+*Measured 2026-12-22 — median of 5 `first-contentful-paint` entries at 390x844
+in Playwright's WebKit 2370 and Chromium 1248, which are not an iPhone; the
+built Worker and its files served from one local HTTP/1.1 server that shares
+1600 kbit/s among its responses and waits 150 ms before each*
 
 ## The claim and welcome panel
 
@@ -593,21 +657,20 @@ event and the panel to open on.
   page behind; the browser tier is Chromium only, and the footer's version
   ([[cire-invite-builder#The footer's version]]) is how a report from a phone
   names its build.
-- **Motion.** The arriving panel fades in while sliding the last 1.5rem from
-  its own side — the details from the start, the form from the end, the order
-  of the card's buttons — over `--dur-base` on `--ease-out` (200ms on touch,
-  150ms with a fine pointer; `animate-panel-from-*` in
-  `src/styles/global.css`). The panel the sheet opens on does not slide; it
-  arrives with the sheet, and one that arrived by a swipe does not slide
-  again: it springs from where the finger let go to rest, at the finger's
-  speed, before the switch. The badge's words move in step with both: with
-  the panels through a swipe and its spring, and on the same `--dur-base`
-  after a press. Until the slide ends the arriving panel takes no
-  pointer input, so the second tap of a double tap cannot land on a control it
-  has not shown yet, and the panels' wrapper clips sideways overflow, which
-  the sliding form's full-bleed action bar would otherwise cause. Outside a
-  switch nothing is clipped. Under reduced motion the global clamp makes the
-  switch instant.
+- **Motion.** The arriving panel fades in while sliding the last 1.5rem from its
+  own side — the details from the start, the form from the end, the order of the
+  card's buttons — over `--dur-base` on `--ease-out` (200ms on touch, 150ms with
+  a fine pointer; `animate-panel-from-*`, its keyframes in
+  `src/styles/page.css`). The panel the sheet opens on does not slide; it
+  arrives with the sheet, and one that arrived by a swipe does not slide again:
+  it springs from where the finger let go to rest, at the finger's speed, before
+  the switch. The badge's words move in step with both: with the panels through
+  a swipe and its spring, and on the same `--dur-base` after a press. Until the
+  slide ends the arriving panel takes no pointer input, so the second tap of a
+  double tap cannot land on a control it has not shown yet, and the panels'
+  wrapper clips sideways overflow, which the sliding form's full-bleed action
+  bar would otherwise cause. Outside a switch nothing is clipped. Under reduced
+  motion the global clamp makes the switch instant.
 - **The action bar says why a save was refused.** Cancel and Save sit in a bar
   stuck to the sheet's bottom edge. The refusal, and the lines saying what
   changed on another device, show inside it above the two buttons, so they are
@@ -943,7 +1006,7 @@ differs. On the guest site each corner paints:
   fails on one (owner, 2026-10-29; `cire/host/DESIGN.md` §4, Checkboxes and
   radios). Every visible box is `@shared/ui`'s `Checkbox` with `box="native"`,
   which draws that box; the gift panel's choice radios are hidden under their
-  pills and drawn by `global.css`'s base layer. A consent statement is in body
+  pills and drawn by `page.css`'s base layer. A consent statement is in body
   ink with its link in the label; the privacy choices' rows name each box by
   its title and describe it by its summary, both inside the label, with the
   vendor's line under it.
@@ -1086,7 +1149,7 @@ closes at once, the welcome rises while its heading shimmers, and a beat later
 the events rise, their cards one after another. The form never fades: it holds
 a live field and button, and a fading form would still take a tap or a key in
 a box that is going away. The motion is CSS keyframes (`unlock-rise` and
-`unlock-shimmer`, under "The unlock reveal" in `src/styles/global.css`), and
+`unlock-shimmer`, under "The unlock reveal" in `src/styles/page.css`), and
 [`components/unlock-reveal.ts`](../../cire/invites/src/components/unlock-reveal.ts)
 orders it: it marks each element with its step and its pack (`data-unlock`,
 `data-unlock-pack`), waits for the step to end, capped one second past that
@@ -1153,7 +1216,11 @@ edge, in the colour of the page there (issue #1700).
    [The hero scroll cue](#the-hero-scroll-cue)); list the pack in
    `InviteHeader.ssr.test.tsx` and `InviteHeader.browser.test.tsx`. Its shell
    also renders the edge strips and puts `data-edge-hero` on the hero root (see
-   [Edges in mobile Safari](#edges-in-mobile-safari)).
+   [Edges in mobile Safari](#edges-in-mobile-safari)). It needs a `critical.css`
+   of its own, inlined in the head, `<FirstPaintPicture />` first in its body,
+   and the `page.css` link right after its header (see
+   [First paint](#first-paint)); the first-load guard refuses a pack without
+   them.
 3. Row in `cire/host/src/components/invite/design-layout.ts` describing how
    the pack is SHAPED, so the builder's preview stops previewing it as Classic.
    Not optional — `design-layout.test.ts` asserts every catalog id has its own

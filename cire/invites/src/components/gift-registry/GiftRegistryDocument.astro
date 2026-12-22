@@ -19,7 +19,7 @@
 // island's to fetch — see `GiftRegistryPage`.
 import { eyebrowClass } from '@cire/ui/eyebrow'
 
-import '../../styles/global.css'
+import pageStylesheet from '../../styles/page.css?url'
 import { apiPreconnectHref } from '../../lib/api-origin'
 import { giftPageTitle } from '../../lib/gift-registry'
 import { giftRegistryEyebrow, giftRegistryHeading, giftRegistryPath } from '../../lib/gift-registry-display'
@@ -108,6 +108,7 @@ const apiPreconnect = apiPreconnectHref(apiUrl)
         send on its own) it would put a 1600px decorative image ahead of the
         island bundle and the two credentialed reads that decide what the page
         says. Same trade as the closing band's phone-sized crop. */}
+    <link rel="stylesheet" href={pageStylesheet} />
   </head>
   <body>
     {/* THE WAY BACK, and it stays put. A gift list is long and is read with a
