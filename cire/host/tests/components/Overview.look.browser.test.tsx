@@ -1,3 +1,4 @@
+import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
 import { cleanup, screen, within } from "@tools/solid-testing";
 import { afterEach, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
@@ -23,6 +24,7 @@ vi.mock("../../src/lib/api", async (importOriginal) => ({
 
 import { __resetBudgetCache } from "../../src/lib/budget-store";
 import { renderOrganiserPage } from "../test-support/organiser-page";
+import { backdrop, over } from "../test-support/painted";
 
 const SHOTS = "../../../../e2e-artifacts/cire-host/overview-look";
 
@@ -172,6 +174,7 @@ afterEach(() => {
   cleanup();
   authFetch.mockReset();
   __resetBudgetCache();
+  delete document.documentElement.dataset.theme;
 });
 
 for (const viewport of VIEWPORTS) {
@@ -268,6 +271,33 @@ for (const width of [320, 390, 1280]) {
     const [long] = names(overdue);
     const lineHeight = Number.parseFloat(getComputedStyle(long!).lineHeight);
     expect(long!.getBoundingClientRect().height).toBeLessThanOrEqual(lineHeight * 2 + 1);
+    const amountTop = within(overdue).getByText("A$125,000").getBoundingClientRect().top;
+    const dateBottom = overdue.querySelector("time")!.getBoundingClientRect().bottom;
+    expect(amountTop >= dateBottom).toBe(width === 320);
+  });
+}
+
+for (const theme of ["dark", "light"] as const) {
+  it(`reads at ${WCAG_TEXT_MIN}:1 on the Overdue ground, ${theme}`, async () => {
+    document.documentElement.dataset.theme = theme;
+    route([LONG_PAYMENT]);
+    renderOrganiserPage({ module: "overview", sub: "" });
+    const overdue = await screen.findByRole("list", { name: "Overdue" });
+    await motionSettled();
+    const words = [
+      screen.getByText("Overdue"),
+      within(overdue).getByText(LONG_PAYMENT.label),
+      overdue.querySelector("time")!,
+      within(overdue).getByText("A$125,000"),
+    ];
+    const tooFaint = words
+      .map((word) => {
+        const ground = backdrop(word);
+        const ink = over(getComputedStyle(word).color, ground);
+        return { word: word.textContent, ratio: contrastRatio(ink, ground)! };
+      })
+      .filter(({ ratio }) => ratio < WCAG_TEXT_MIN);
+    expect(tooFaint).toEqual([]);
   });
 }
 
@@ -283,4 +313,7 @@ it("lists a payment under What's next when only the budget has still to load", a
   await screen.findByText(/Next: Balance/);
   const card = cardOf(await screen.findByText("What\u2019s next"));
   expect(await within(card).findByText("Balance")).toBeTruthy();
+  const lists = within(card).getAllByRole("list");
+  expect(lists).toHaveLength(1);
+  expect(within(card).getByRole("list", { name: "Later" })).toBe(lists[0]);
 });
