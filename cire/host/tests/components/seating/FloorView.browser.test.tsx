@@ -1029,7 +1029,7 @@ describe("Arrange room in Chromium", () => {
     await userEvent.click(await screen.findByRole("radio", { name: "Arrange room" }));
     await screen.findByRole("button", { name: "Undo" });
     const svg = floorSvg() as unknown as SVGSVGElement;
-    const want = { light: 4.98, dark: 10.44 };
+    const want = { light: 5.28, dark: 10.87 };
     for (const name of THEMES) {
       await theme(name);
       const ground = svg.querySelector(".fill-surface-sunk")!;

@@ -428,10 +428,10 @@ describe("the select's chevron", () => {
     const ramps = [
       {
         theme: "dark",
-        ground: "oklch(16.8% 0.026 148)",
-        secondary: "oklch(94.6% 0.011 90 / 0.58)",
+        ground: "oklch(16.9% 0.025 142)",
+        secondary: "oklch(94.4% 0.014 85 / 0.68)",
       },
-      { theme: "light", ground: "oklch(88.6% 0.011 92)", secondary: "oklch(44% 0.022 340)" },
+      { theme: "light", ground: "oklch(90.2% 0.02 85)", secondary: "oklch(41% 0.03 140)" },
     ];
     render(() => (
       <>
