@@ -1,5 +1,11 @@
 # @tools/local-billing
 
+## 0.4.9
+
+### Patch Changes
+
+- @cire/billing@0.2.5
+
 ## 0.4.8
 
 ### Patch Changes
