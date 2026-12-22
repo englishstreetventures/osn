@@ -1,5 +1,11 @@
 # @cire/host
 
+## 0.71.2
+
+### Patch Changes
+
+- 1088c1e: The Seating view's test file loads the floor's module before its tests run, so the first test that draws the floor no longer spends its one-second wait on a cold import.
+
 ## 0.71.1
 
 ### Patch Changes
