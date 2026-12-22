@@ -310,6 +310,7 @@ function Dashboard() {
                             enquiryId={enquiry().id}
                             currency={enquiry().currency}
                             canReply={enquiry().canReply}
+                            details={enquiry().details}
                             ownProfileId={activeProfileId() ?? ""}
                             onBack={() => setSelectedEnquiry(null)}
                           />

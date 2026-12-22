@@ -35,12 +35,10 @@ const item = (over: Partial<VendorEnquiryListItem>): VendorEnquiryListItem => ({
 });
 
 const inboxOf = (row: VendorEnquiryListItem) =>
-  render(() => (
-    <VendorEnquiryInbox
-      inbox={createEnquiryInbox(async () => ({ enquiries: [row], nextCursor: null }))}
-      onOpen={() => {}}
-    />
-  ));
+  render(() => {
+    const inbox = createEnquiryInbox(async () => ({ enquiries: [row], nextCursor: null }));
+    return <VendorEnquiryInbox inbox={inbox} onOpen={() => {}} />;
+  });
 
 it("shows an inbox row's details in one line, and nothing for the ones left out", async () => {
   inboxOf(item({ details: { events: [{ date: "2027-03-06" }], area: "Bowral" } }));

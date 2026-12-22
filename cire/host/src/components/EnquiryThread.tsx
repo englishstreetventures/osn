@@ -1,5 +1,6 @@
 import Button from "@cire/ui/button";
 import { cardBoxClass } from "@cire/ui/card";
+import { EnquiryDetailsBox } from "@cire/ui/enquiry-details";
 import Eyebrow from "@cire/ui/eyebrow";
 import MessageThread, { type MessageThreadItem } from "@cire/ui/message-thread";
 import { toast } from "@shared/toast";
@@ -104,6 +105,10 @@ export default function EnquiryThread(props: EnquiryThreadProps) {
             </Button>
           </Show>
         </div>
+      </Show>
+
+      <Show when={props.enquiry.details}>
+        {(details) => <EnquiryDetailsBox title="Sent with your enquiry" details={details()} />}
       </Show>
 
       <MessageThread

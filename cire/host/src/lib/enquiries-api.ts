@@ -54,12 +54,41 @@ export async function fetchMessages(
   return body.messages ?? [];
 }
 
+/** One of the wedding's events as the composer lists it. */
+export interface OfferedEvent {
+  id: string;
+  /** As a vendor would read it: one line, cut when it is very long. Empty for an event with no name. */
+  name: string;
+  /** The calendar day it starts, `YYYY-MM-DD`. */
+  date: string;
+  /** False when only its date can go: the name is empty or says where the event is held. */
+  canSendName: boolean;
+}
+
+/** What the couple may choose to send with an enquiry, and whether they already sent one. */
+export interface EnquirySharing {
+  events: OfferedEvent[];
+  /** The guest number in Settings, for the couple to press; never filled in for them. */
+  guestCountEstimate: number | null;
+  /** Set once the wedding has written to this vendor: a second send changes nothing, or moves the first message into a thread. */
+  enquired: "stands" | "can_move" | null;
+}
+
+/** The details a couple chose. A picked event carries what the composer showed, for the server to check against its own. */
+export interface ChosenDetails {
+  events?: { id: string; date: string; name?: string }[];
+  area?: string;
+  guestCount?: number;
+}
+
 /** What the composer tells the couple about a listing before they send. */
 export interface EnquiryReach {
   /** The vendor replies by email, and so gets the couple's email address. */
   repliesByEmail: boolean;
   /** The vendor can take an enquiry at all. */
   canReceive: boolean;
+  /** Absent when the read failed, or from an API that takes no details and would drop them. */
+  sharing?: EnquirySharing;
 }
 
 const UNKNOWN_REACH: EnquiryReach = { repliesByEmail: false, canReceive: true };
@@ -84,11 +113,14 @@ export async function fetchEnquiryReach(
     if (!res.ok) return UNKNOWN_REACH;
     const body = (await res.json()) as {
       listing?: { repliesByEmail?: unknown; canReceive?: unknown };
+      sharing?: EnquirySharing;
     };
-    return {
+    const reach: EnquiryReach = {
       repliesByEmail: body.listing?.repliesByEmail === true,
       canReceive: body.listing?.canReceive !== false,
     };
+    if (body.sharing) reach.sharing = body.sharing;
+    return reach;
   } catch {
     return UNKNOWN_REACH;
   }
@@ -104,6 +136,8 @@ export async function openEnquiry(
     vendorName: string;
     /** The composer showed the couple that this vendor replies by email and gets their address. */
     repliesByEmailShown: boolean;
+    /** What the couple chose to send with it. Leave out when they chose nothing. */
+    details?: ChosenDetails | undefined;
   },
 ): Promise<EnquiryListItem> {
   const res = await authFetch(apiUrl(base(weddingId)), {
@@ -114,6 +148,7 @@ export async function openEnquiry(
       category: input.category,
       message: input.message,
       repliesByEmailShown: input.repliesByEmailShown,
+      details: input.details,
     }),
   });
   await ensureOk(res);

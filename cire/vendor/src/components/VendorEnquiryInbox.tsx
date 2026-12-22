@@ -1,3 +1,4 @@
+import { detailLine } from "@cire/dietary/enquiry-details";
 import Button from "@cire/ui/button";
 import { cardClass } from "@cire/ui/card";
 import Loading from "@cire/ui/loading";
@@ -95,6 +96,14 @@ export default function VendorEnquiryInbox(props: VendorEnquiryInboxProps) {
                     </span>
                     <Chip tone={statusTone(item.status)}>{item.status}</Chip>
                   </div>
+
+                  <Show when={item.details}>
+                    {(details) => (
+                      <span class="font-body text-text-muted text-ui-sm line-clamp-2 wrap-anywhere">
+                        {detailLine(details())}
+                      </span>
+                    )}
+                  </Show>
 
                   <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
                     <Chip treatment="tag">{categoryLabel(item.category)}</Chip>
