@@ -47,6 +47,12 @@ export interface SubscriptionRecord {
   readonly reconciledAt: Temporal.Instant | null;
 }
 
+/** A subscription's status before and after one write; `from` is `null` for a new row. */
+export interface StatusChange {
+  readonly from: string | null;
+  readonly to: string;
+}
+
 /** A fresh read from the provider. `pastDueSince` is the storage's to keep. */
 export type SubscriptionWrite = Omit<
   SubscriptionRecord,
@@ -296,6 +302,16 @@ export interface BillingStorage {
   listSubscriptions(customerRef: string): Effect.Effect<readonly SubscriptionRecord[], E>;
   /** Writes unless a stored fetch started later; then marks the customer dirty. */
   upsertSubscription(write: SubscriptionWrite, now: Temporal.Instant): Effect.Effect<void, E>;
+  /**
+   * {@link BillingStorage.upsertSubscription}, answering the status change it
+   * made, or `null` when it made none. It reads the status before in the
+   * write's own batch, one query more, so two deliveries of one change are not
+   * both told of it.
+   */
+  changeSubscription(
+    write: SubscriptionWrite,
+    now: Temporal.Instant,
+  ): Effect.Effect<StatusChange | null, E>;
   /** Moves the paid period forward only; then marks the customer dirty. */
   recordPaidPeriod(input: {
     readonly providerSubscriptionId: string;

@@ -48,7 +48,7 @@ export interface StripeProviderConfig extends StripeRequestConfig {
   readonly webhookSecret: string | null;
 }
 
-const date = (seconds: number | null | undefined) =>
+const moment = (seconds: number | null | undefined) =>
   typeof seconds === "number" ? fromEpochSeconds(seconds) : null;
 
 const str = (value: string | null | undefined) =>
@@ -191,9 +191,9 @@ export function createStripeProvider(config: StripeProviderConfig): BillingProvi
       productId: item.price.product,
       planIdMetadata: str(item.price.metadata?.plan_id),
       interval: str(item.price.recurring?.interval),
-      currentPeriodStart: date(item.current_period_start),
-      currentPeriodEnd: date(item.current_period_end),
-      trialEnd: date(raw.trial_end),
+      currentPeriodStart: moment(item.current_period_start),
+      currentPeriodEnd: moment(item.current_period_end),
+      trialEnd: moment(raw.trial_end),
       cancelAtPeriodEnd: raw.cancel_at_period_end === true,
       latestInvoiceId: str(raw.latest_invoice),
     };

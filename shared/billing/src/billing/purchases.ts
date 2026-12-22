@@ -1,7 +1,7 @@
 import { Temporal } from "@shared/temporal";
 import { Duration, Effect } from "effect";
 
-import { after, msSince, toEpochSeconds } from "../clock";
+import { after, toEpochSeconds } from "../clock";
 import {
   AcknowledgementRefused,
   BillingProviderError,
@@ -495,7 +495,7 @@ export function createPurchases(ctx: BillingContext) {
     Effect.gen(function* () {
       if (row.status === "expired") return yield* Effect.fail(new ReferenceUsed());
       if (row.status !== "open") return yield* Effect.fail(new PurchaseUnsettled());
-      const left = msSince(row.expiresAt, s.now());
+      const left = row.expiresAt.epochMilliseconds - s.now().epochMilliseconds;
       if (left <= 0) return yield* Effect.fail(new ReferenceUsed());
       const sessionId = row.providerSessionId;
       if (sessionId !== null) {

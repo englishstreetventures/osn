@@ -23,6 +23,7 @@ type Harness = Awaited<ReturnType<typeof createHarness>>;
 
 const PERIOD_START = unix(T0) - 5 * 86_400;
 const PERIOD_END = PERIOD_START + 30 * 86_400;
+const LAST_EPOCH_SECONDS = 8.64e12;
 
 async function customerWithStripe(h: Harness, ref = "org_1", stripeId = "cus_1") {
   const customer = await run(h.storage.ensureCustomer(ref, h.now()));
@@ -94,6 +95,16 @@ const subEvent = (
 });
 
 describe("handleWebhook", () => {
+  it("accepts a signature through the last whole second of its five minutes", async () => {
+    const h = await createHarness();
+    const signed = await signedEvent(subEvent("evt_1"), h.now());
+    const again = await signedEvent(subEvent("evt_2"), h.now());
+    h.advance(300_999);
+    expect((await run(h.billing.handleWebhook(signed))).status).toBe(200);
+    h.advance(1);
+    expect((await run(h.billing.handleWebhook(again))).status).toBe(400);
+  });
+
   it("refuses a body over 64 KB, declared or streamed", async () => {
     const h = await createHarness();
     const declared = new Request("https://x.test/hook", {
@@ -280,6 +291,44 @@ describe("handleWebhook", () => {
     expect(await transitions()).toBe(counted);
   });
 
+  it("stores the rest of a subscription whose trial end is no moment", async () => {
+    const h = await createHarness();
+    await customerWithStripe(h);
+    stripeHas(h, { status: "past_due", trialEnd: LAST_EPOCH_SECONDS + 1 });
+    expect((await deliver(h, subEvent("evt_1"))).status).toBe(200);
+    const stored = (await run(h.storage.findSubscription("sub_1")))!;
+    expect([stored.status, stored.trialEnd]).toEqual(["past_due", null]);
+  });
+
+  it("counts one status change once when two deliveries carry it together", async () => {
+    let other: (() => Promise<unknown>) | undefined;
+    const h = await createHarness({
+      wrap: (storage) => ({
+        ...storage,
+        changeSubscription: (write, now) =>
+          Effect.gen(function* () {
+            const first = other;
+            other = undefined;
+            if (first !== undefined) yield* Effect.promise(first);
+            return yield* storage.changeSubscription(write, now);
+          }),
+      }),
+    });
+    await customerWithStripe(h);
+    stripeHas(h, { status: "past_due" });
+    await run(
+      h.storage.upsertSubscription(subscriptionWrite({ fetchStartedAt: h.now() }), h.now()),
+    );
+    const transitions = await counterDelta(BILLING_METRICS.subscriptionTransitions, {
+      from: "active",
+      to: "past_due",
+    });
+    other = () => deliver(h, subEvent("evt_2"));
+    await deliver(h, subEvent("evt_1"));
+    expect(await transitions()).toBe(1);
+    expect((await run(h.storage.findSubscription("sub_1")))!.status).toBe("past_due");
+  });
+
   it("never lets a slow fetch of older state overwrite a newer one", async () => {
     const h = await createHarness();
     await customerWithStripe(h);
@@ -321,10 +370,10 @@ describe("handleWebhook", () => {
     const h = await createHarness();
     await customerWithStripe(h);
     stripeHas(h);
-    const upsert = h.storage.upsertSubscription;
+    const change = h.storage.changeSubscription;
     let broken = true;
-    (h.storage as { upsertSubscription: typeof upsert }).upsertSubscription = (write, now) =>
-      broken ? Effect.die(new Error("disk")) : upsert(write, now);
+    (h.storage as { changeSubscription: typeof change }).changeSubscription = (write, now) =>
+      broken ? Effect.die(new Error("disk")) : change(write, now);
     expect((await deliver(h, subEvent("evt_1"))).status).toBe(500);
     broken = false;
     expect((await deliver(h, subEvent("evt_1"))).body.outcome).toBe("processed");
@@ -540,8 +589,8 @@ describe("failure logs", () => {
     const h = await createHarness();
     await customerWithStripe(h);
     stripeHas(h);
-    const upsert = h.storage.upsertSubscription;
-    (h.storage as { upsertSubscription: typeof upsert }).upsertSubscription = () =>
+    const change = h.storage.changeSubscription;
+    (h.storage as { changeSubscription: typeof change }).changeSubscription = () =>
       Effect.die(new Error("disk"));
     const delivery = await signedEvent(subEvent("evt_1"), h.now());
     const signature = delivery.headers.get("stripe-signature")!;
@@ -551,7 +600,7 @@ describe("failure logs", () => {
     );
     expect(failed.status).toBe(500);
 
-    (h.storage as { upsertSubscription: typeof upsert }).upsertSubscription = upsert;
+    (h.storage as { changeSubscription: typeof change }).changeSubscription = change;
     await run(
       h.storage.upsertSubscription(
         subscriptionWrite({
@@ -612,6 +661,23 @@ describe("paid periods", () => {
       },
       "workspace",
     ]);
+  });
+
+  it("confirms nothing for a period whose end is no moment, and still stores the subscription", async () => {
+    const h = await createHarness();
+    await customerWithStripe(h);
+    stripeHas(h);
+    const { status } = await invoicePaid(
+      h,
+      "evt_1",
+      invoiceJson({
+        id: "in_1",
+        subscription: "sub_1",
+        lines: [{ amount: 4900, start: PERIOD_START, end: LAST_EPOCH_SECONDS + 1 }],
+      }),
+    );
+    const [sub] = (await run(h.billing.status("org_1"))).subscriptions;
+    expect([status, sub!.status, sub!.paidPeriod]).toEqual([200, "active", null]);
   });
 
   it("confirms nothing for a trial, a 100%-off invoice, a proration, or a reason that is no period", async () => {

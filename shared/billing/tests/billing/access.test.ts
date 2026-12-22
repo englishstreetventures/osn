@@ -1,4 +1,5 @@
 import { Temporal } from "@shared/temporal";
+import { sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
@@ -348,6 +349,25 @@ describe("check and status", () => {
     await run(h.billing.status("org_1"));
     expect(h.stripe.calls).toHaveLength(0);
   });
+
+  it.each(["'2099-01-01T00:00:00Z'", "4070908800000000000"])(
+    "deny a grant whose stored expiry is %s, not a count of milliseconds",
+    async (stored) => {
+      const h = await createHarness();
+      await run(
+        h.billing.grant({
+          customerRef: "org_1",
+          featureId: "workspace",
+          source: "comp",
+          grantedBy: "ops",
+          expiresAt: later(DAY),
+        }),
+      );
+      expect((await run(h.billing.check("org_1", "workspace"))).allowed).toBe(true);
+      h.db.run(sql.raw(`UPDATE "billing_grants" SET "expires_at" = ${stored}`));
+      expect((await run(h.billing.check("org_1", "workspace"))).allowed).toBe(false);
+    },
+  );
 });
 
 describe("forgetCustomer", () => {

@@ -13,6 +13,7 @@ import {
   type AnySQLiteColumn,
 } from "drizzle-orm/sqlite-core";
 
+import { instantOrNull } from "../clock";
 import { PURCHASE_STATUSES, WAITING_STATUSES } from "../products";
 
 export interface BillingSqliteSchemaOptions {
@@ -20,11 +21,13 @@ export interface BillingSqliteSchemaOptions {
   readonly prefix?: string;
 }
 
-const ms = customType<{ data: Temporal.Instant; driverData: number }>({
+const EPOCH = Temporal.Instant.fromEpochMilliseconds(0);
+
+const instant = customType<{ data: Temporal.Instant; driverData: number }>({
   dataType: () => "integer",
   codec: "integer",
   toDriver: (at) => at.epochMilliseconds,
-  fromDriver: (stored) => Temporal.Instant.fromEpochMilliseconds(stored),
+  fromDriver: (stored) => instantOrNull(stored) ?? EPOCH,
 });
 
 /**
@@ -61,17 +64,17 @@ export function createBillingSqliteSchema(options: BillingSqliteSchemaOptions = 
       id: text("id").primaryKey(),
       customerRef: text("customer_ref").notNull().unique(),
       providerCustomerId: text("provider_customer_id").unique(),
-      trialUsedAt: ms("trial_used_at"),
+      trialUsedAt: instant("trial_used_at"),
       pendingCheckoutSessionId: text("pending_checkout_session_id"),
       pendingCheckoutPlanId: text("pending_checkout_plan_id"),
       pendingCheckoutCurrency: text("pending_checkout_currency"),
       pendingCheckoutNonce: text("pending_checkout_nonce"),
-      pendingCheckoutStartedAt: ms("pending_checkout_started_at"),
-      nextAccessBoundaryAt: ms("next_access_boundary_at"),
-      accessLockUntil: ms("access_lock_until"),
+      pendingCheckoutStartedAt: instant("pending_checkout_started_at"),
+      nextAccessBoundaryAt: instant("next_access_boundary_at"),
+      accessLockUntil: instant("access_lock_until"),
       accessVersion: integer("access_version").notNull().default(0),
       accessAppliedVersion: integer("access_applied_version").notNull().default(0),
-      createdAt: ms("created_at").notNull(),
+      createdAt: instant("created_at").notNull(),
     },
     (t) => [index(`${p}customers_boundary_idx`).on(t.nextAccessBoundaryAt)],
   );
@@ -86,17 +89,17 @@ export function createBillingSqliteSchema(options: BillingSqliteSchemaOptions = 
       interval: text("interval"),
       status: text("status").notNull(),
       currency: text("currency").notNull(),
-      currentPeriodStart: ms("current_period_start"),
-      currentPeriodEnd: ms("current_period_end"),
-      trialEnd: ms("trial_end"),
-      pastDueSince: ms("past_due_since"),
+      currentPeriodStart: instant("current_period_start"),
+      currentPeriodEnd: instant("current_period_end"),
+      trialEnd: instant("trial_end"),
+      pastDueSince: instant("past_due_since"),
       cancelAtPeriodEnd: integer("cancel_at_period_end", { mode: "boolean" })
         .notNull()
         .default(false),
-      paidPeriodStart: ms("paid_period_start"),
-      paidPeriodEnd: ms("paid_period_end"),
-      fetchStartedAt: ms("fetch_started_at").notNull(),
-      reconciledAt: ms("reconciled_at"),
+      paidPeriodStart: instant("paid_period_start"),
+      paidPeriodEnd: instant("paid_period_end"),
+      fetchStartedAt: instant("fetch_started_at").notNull(),
+      reconciledAt: instant("reconciled_at"),
     },
     (t) => [
       index(`${p}subscriptions_customer_idx`).on(t.customerRef),
@@ -117,8 +120,8 @@ export function createBillingSqliteSchema(options: BillingSqliteSchemaOptions = 
       eventId: text("event_id").primaryKey(),
       type: text("type").notNull(),
       outcome: text("outcome").notNull(),
-      processingUntil: ms("processing_until"),
-      receivedAt: ms("received_at").notNull(),
+      processingUntil: instant("processing_until"),
+      receivedAt: instant("received_at").notNull(),
     },
     (t) => [
       index(`${p}webhook_events_received_idx`).on(t.receivedAt),
@@ -136,8 +139,8 @@ export function createBillingSqliteSchema(options: BillingSqliteSchemaOptions = 
       featureId: text("feature_id").notNull(),
       source: text("source").notNull(),
       grantedBy: text("granted_by").notNull(),
-      expiresAt: ms("expires_at"),
-      createdAt: ms("created_at").notNull(),
+      expiresAt: instant("expires_at"),
+      createdAt: instant("created_at").notNull(),
     },
     (t) => [
       primaryKey({ name: `${p}grants_pk`, columns: [t.customerRef, t.featureId] }),
@@ -169,13 +172,13 @@ export function createBillingSqliteSchema(options: BillingSqliteSchemaOptions = 
       providerRefundId: text("provider_refund_id"),
       status: text("status", { enum: PURCHASE_STATUSES }).notNull(),
       acknowledgedStatus: text("acknowledged_status", { enum: PURCHASE_STATUSES }),
-      expiresAt: ms("expires_at").notNull(),
-      statusChangedAt: ms("status_changed_at").notNull(),
-      lastNotifiedAt: ms("last_notified_at"),
-      nextCheckAt: ms("next_check_at"),
-      refundRequestedAt: ms("refund_requested_at"),
+      expiresAt: instant("expires_at").notNull(),
+      statusChangedAt: instant("status_changed_at").notNull(),
+      lastNotifiedAt: instant("last_notified_at"),
+      nextCheckAt: instant("next_check_at"),
+      refundRequestedAt: instant("refund_requested_at"),
       refundAttempts: integer("refund_attempts").notNull().default(0),
-      createdAt: ms("created_at").notNull(),
+      createdAt: instant("created_at").notNull(),
     },
     (t) => [
       uniqueIndex(`${p}purchases_reference_idx`).on(t.consumer, t.reference),

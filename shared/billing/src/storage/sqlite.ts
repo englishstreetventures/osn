@@ -1,5 +1,11 @@
-import { commitBatch, jsonEachIn, rowsChanged, type Db } from "@shared/db-utils";
-import type { Temporal } from "@shared/temporal";
+import {
+  commitBatch,
+  commitBatchResults,
+  jsonEachIn,
+  rowsChanged,
+  type Db,
+} from "@shared/db-utils";
+import { Temporal } from "@shared/temporal";
 import {
   and,
   asc,
@@ -28,6 +34,7 @@ import type {
   PurchaseRecord,
   PurchaseStorage,
   SubscriptionRecord,
+  SubscriptionWrite,
 } from "./port";
 import {
   LIVE_STATUS,
@@ -230,7 +237,7 @@ function createPurchaseStorage(
 
     claimPurchasesToResend: (sel) => {
       const now = sel.now.epochMilliseconds;
-      const earlyCutoff = now - sel.earlyGapMs;
+      const earlyCutoff = after(sel.now, -sel.earlyGapMs);
       return q("claim_purchases_to_resend", () =>
         db
           .update(t)
@@ -244,8 +251,8 @@ function createPurchaseStorage(
                 .where(
                   and(
                     PURCHASE_WAITING(t.status, t.acknowledgedStatus),
-                    lte(t.lastNotifiedAt, after(sel.now, -sel.earlyGapMs)),
-                    sql`${t.lastNotifiedAt} <= CASE WHEN ${t.statusChangedAt} > ${now - sel.earlyWindowMs} THEN ${earlyCutoff} ELSE ${now - sel.lateGapMs} END`,
+                    lte(t.lastNotifiedAt, earlyCutoff),
+                    sql`${t.lastNotifiedAt} <= CASE WHEN ${t.statusChangedAt} > ${now - sel.earlyWindowMs} THEN ${earlyCutoff.epochMilliseconds} ELSE ${now - sel.lateGapMs} END`,
                   ),
                 )
                 .orderBy(asc(t.lastNotifiedAt))
@@ -370,6 +377,31 @@ export function createSqliteBillingStorage(config: SqliteBillingStorageConfig): 
     pendingCheckoutNonce: null,
     pendingCheckoutStartedAt: null,
   } as const;
+
+  const subscriptionWrites = (write: SubscriptionWrite, now: Temporal.Instant) => [
+    db
+      .insert(s)
+      .values({ ...write, pastDueSince: write.status === "past_due" ? now : null })
+      .onConflictDoUpdate({
+        target: s.providerSubscriptionId,
+        set: {
+          customerRef: sql`excluded.customer_ref`,
+          planId: sql`excluded.plan_id`,
+          providerPriceId: sql`excluded.provider_price_id`,
+          interval: sql`excluded.interval`,
+          status: sql`excluded.status`,
+          currency: sql`excluded.currency`,
+          currentPeriodStart: sql`excluded.current_period_start`,
+          currentPeriodEnd: sql`excluded.current_period_end`,
+          trialEnd: sql`excluded.trial_end`,
+          cancelAtPeriodEnd: sql`excluded.cancel_at_period_end`,
+          fetchStartedAt: sql`excluded.fetch_started_at`,
+          pastDueSince: sql`CASE WHEN excluded.status = 'past_due' THEN COALESCE(${s.pastDueSince}, excluded.past_due_since) ELSE NULL END`,
+        },
+        setWhere: sql`excluded.fetch_started_at >= ${s.fetchStartedAt}`,
+      }),
+    markDirty(write.customerRef, now),
+  ];
 
   const storage: BillingStorage = {
     ensureCustomer: (customerRef, now) =>
@@ -496,31 +528,26 @@ export function createSqliteBillingStorage(config: SqliteBillingStorageConfig): 
       ).pipe(Effect.map((rows) => rows.map(toSubscription))),
 
     upsertSubscription: (write, now) =>
-      q("upsert_subscription", () =>
-        commitBatch(db, [
+      q("upsert_subscription", () => commitBatch(db, subscriptionWrites(write, now))),
+
+    changeSubscription: (write, now) =>
+      q("change_subscription", () =>
+        commitBatchResults(db, [
           db
-            .insert(s)
-            .values({ ...write, pastDueSince: write.status === "past_due" ? now : null })
-            .onConflictDoUpdate({
-              target: s.providerSubscriptionId,
-              set: {
-                customerRef: sql`excluded.customer_ref`,
-                planId: sql`excluded.plan_id`,
-                providerPriceId: sql`excluded.provider_price_id`,
-                interval: sql`excluded.interval`,
-                status: sql`excluded.status`,
-                currency: sql`excluded.currency`,
-                currentPeriodStart: sql`excluded.current_period_start`,
-                currentPeriodEnd: sql`excluded.current_period_end`,
-                trialEnd: sql`excluded.trial_end`,
-                cancelAtPeriodEnd: sql`excluded.cancel_at_period_end`,
-                fetchStartedAt: sql`excluded.fetch_started_at`,
-                pastDueSince: sql`CASE WHEN excluded.status = 'past_due' THEN COALESCE(${s.pastDueSince}, excluded.past_due_since) ELSE NULL END`,
-              },
-              setWhere: sql`excluded.fetch_started_at >= ${s.fetchStartedAt}`,
-            }),
-          markDirty(write.customerRef, now),
+            .select({ status: s.status, fetchStartedAt: s.fetchStartedAt })
+            .from(s)
+            .where(eq(s.providerSubscriptionId, write.providerSubscriptionId)),
+          ...subscriptionWrites(write, now),
         ]),
+      ).pipe(
+        Effect.map(([rows]) => {
+          const [held] = rows as Pick<SubscriptionRecord, "status" | "fetchStartedAt">[];
+          if (held === undefined) return { from: null, to: write.status };
+          const refused = Temporal.Instant.compare(held.fetchStartedAt, write.fetchStartedAt) > 0;
+          return refused || held.status === write.status
+            ? null
+            : { from: held.status, to: write.status };
+        }),
       ),
 
     recordPaidPeriod: (input) =>

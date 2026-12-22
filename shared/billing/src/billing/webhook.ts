@@ -1,4 +1,3 @@
-import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 
 import { after } from "../clock";
@@ -43,21 +42,18 @@ const syncSubscription = (
     const fetchStartedAt = ctx.now();
     const sub = yield* ctx.provider.retrieveSubscription(subscriptionId);
     if (sub === null) return "ignored" satisfies EventOutcome;
-    const [customer, existing] = yield* Effect.all(
-      [ctx.storage.findCustomerByProviderId(sub.customerId), ctx.storage.findSubscription(sub.id)],
-      { concurrency: 2 },
-    );
+    const customer = yield* ctx.storage.findCustomerByProviderId(sub.customerId);
     if (customer === null) return "ignored" satisfies EventOutcome;
     const planId = planIdFor(ctx, sub);
     if (planId === null) {
-      if (existing === null) {
+      if ((yield* ctx.storage.findSubscription(sub.id)) === null) {
         yield* Effect.logWarning("billing: subscription price maps to no plan; not stored");
         return "ignored" satisfies EventOutcome;
       }
       yield* Effect.logWarning("billing: subscription price maps to no plan; it grants nothing");
     }
     const now = ctx.now();
-    yield* ctx.storage.upsertSubscription(
+    const change = yield* ctx.storage.changeSubscription(
       {
         providerSubscriptionId: sub.id,
         customerRef: customer.customerRef,
@@ -74,13 +70,7 @@ const syncSubscription = (
       },
       now,
     );
-    if (
-      existing === null ||
-      Temporal.Instant.compare(existing.fetchStartedAt, fetchStartedAt) <= 0
-    ) {
-      if ((existing?.status ?? null) !== sub.status)
-        metricTransition(existing?.status ?? null, sub.status);
-    }
+    if (change !== null) metricTransition(change.from, change.to);
     if (sub.trialEnd !== null && customer.trialUsedAt === null)
       yield* ctx.storage.markTrialUsed(customer.id, now);
     if (paidPeriod !== null) {
