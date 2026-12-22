@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from "bun:test";
 
 import {
   BOOTSTRAP_WEDDING_ID,
+  events,
   registrySettings,
   taskTemplateDismissals,
   tasks,
@@ -61,6 +62,7 @@ interface PreviewItem {
 
 interface Preview {
   templateId: string;
+  countsFrom: string | null;
   weddingDate: string | null;
   items: PreviewItem[];
 }
@@ -109,6 +111,33 @@ function build(tier: "ivory" | "gold" = "gold") {
 }
 type App = ReturnType<typeof build>["app"];
 
+function buildWithEventsOn(startTimes: readonly string[]) {
+  const built = build();
+  built.db.delete(events).where(eq(events.weddingId, BOOTSTRAP_WEDDING_ID)).run();
+  addEvents(built.db, BOOTSTRAP_WEDDING_ID, startTimes);
+  return built;
+}
+
+const buildWithoutEvents = () => buildWithEventsOn([]);
+
+function addEvents(db: TestDb, weddingId: string, startTimes: readonly string[]) {
+  for (const [i, startAt] of startTimes.entries()) {
+    db.insert(events)
+      .values({
+        id: `evt_${weddingId}_${i}`,
+        weddingId,
+        slug: `event-${i}`,
+        name: `Event ${i}`,
+        description: "",
+        startAt,
+        endAt: startAt,
+        timezone: "Australia/Sydney",
+        sortOrder: i,
+      })
+      .run();
+  }
+}
+
 async function req(
   app: App,
   method: string,
@@ -152,15 +181,15 @@ async function list(app: App, weddingId = BOOTSTRAP_WEDDING_ID, who = EDITOR): P
   return ((await res.json()) as { tasks: Task[] }).tasks;
 }
 
-async function setWeddingDate(
+async function setWeddingMonth(
   app: App,
-  date: string | null,
+  month: string | null,
   weddingId = BOOTSTRAP_WEDDING_ID,
   who = OWNER,
   extra: Record<string, unknown> = {},
 ) {
   return req(app, "PUT", `${weddingBase(weddingId)}/settings`, who, {
-    weddingDate: date,
+    weddingMonth: month,
     ...extra,
   });
 }
@@ -308,51 +337,52 @@ describe("applying the starter checklist", () => {
   });
 });
 
-describe("the starter without a wedding date", () => {
+describe("the starter with no month and no events", () => {
   it("previews every item with no due date, and seeds them undated", async () => {
-    const { app } = build();
+    const { app } = buildWithoutEvents();
     const shown = await preview(app);
-    expect(shown.weddingDate).toBeNull();
+    expect([shown.countsFrom, shown.weddingDate]).toEqual([null, null]);
     expect(shown.items.map((i) => i.key)).toEqual(ALL_KEYS);
     expect(shown.items.every((i) => i.dueAt === null && i.state === "new")).toBe(true);
     const { tasks: rows } = await apply(app);
     expect(rows.every((t) => t.dueAt === null && t.dueSource === "template")).toBe(true);
   });
 
-  it("dates the seeded tasks once the date is set, and undates them when it is cleared", async () => {
-    const { app } = build();
+  it("dates the seeded tasks once the month is set, and undates them when it is cleared", async () => {
+    const { app } = buildWithoutEvents();
     await apply(app);
-    expect((await setWeddingDate(app, "2027-10-09")).status).toBe(200);
+    expect((await setWeddingMonth(app, "2027-10")).status).toBe(200);
     let rows = await list(app);
-    for (const key of ALL_KEYS) expect(seeded(rows, key).dueAt).toBe(anchored(key, "2027-10-09"));
-    expect((await setWeddingDate(app, null)).status).toBe(200);
+    for (const key of ALL_KEYS) expect(seeded(rows, key).dueAt).toBe(anchored(key, "2027-10-01"));
+    expect((await setWeddingMonth(app, null)).status).toBe(200);
     rows = await list(app);
     expect(rows.every((t) => t.dueAt === null)).toBe(true);
-    expect((await setWeddingDate(app, "2027-12-04")).status).toBe(200);
+    expect((await setWeddingMonth(app, "2027-12")).status).toBe(200);
     rows = await list(app);
-    for (const key of ALL_KEYS) expect(seeded(rows, key).dueAt).toBe(anchored(key, "2027-12-04"));
+    for (const key of ALL_KEYS) expect(seeded(rows, key).dueAt).toBe(anchored(key, "2027-12-01"));
   });
 });
 
-describe("the starter with a wedding date", () => {
+describe("the starter with a month and no events", () => {
   it.each([
-    ["2028-03-01", "2027-03-02"],
-    ["0050-06-15", "0049-06-15"],
-  ])("stores the due dates its preview showed, for a wedding on %s", async (date, budgetDue) => {
-    const { app } = build();
-    expect((await setWeddingDate(app, date)).status).toBe(200);
+    ["2027-06", "2026-06-01"],
+    ["2028-03", "2027-03-02"],
+    ["0050-06", "0049-06-01"],
+  ])("stores the due dates its preview showed, for a wedding in %s", async (month, budgetDue) => {
+    const { app } = buildWithoutEvents();
+    expect((await setWeddingMonth(app, month)).status).toBe(200);
     const shown = await preview(app);
-    expect(shown.weddingDate).toBe(date);
+    expect([shown.countsFrom, shown.weddingDate]).toEqual([`${month}-01`, `${month}-01`]);
     expect(shown.items.find((i) => i.key === "agree-budget")?.dueAt).toBe(budgetDue);
     const { tasks: rows } = await apply(app);
     for (const item of shown.items) expect(seeded(rows, item.key).dueAt).toBe(item.dueAt);
   });
 });
 
-describe("moving the wedding date", () => {
-  async function seededWedding(date = "2027-06-05") {
-    const built = build();
-    expect((await setWeddingDate(built.app, date)).status).toBe(200);
+describe("moving the wedding month", () => {
+  async function seededWedding(month = "2027-06") {
+    const built = buildWithoutEvents();
+    expect((await setWeddingMonth(built.app, month)).status).toBe(200);
     const { tasks: rows } = await apply(built.app);
     return { ...built, rows };
   }
@@ -361,19 +391,19 @@ describe("moving the wedding date", () => {
     const { app, rows } = await seededWedding();
     const done = seeded(rows, "book-venues");
     await patchTask(app, done.id, { status: "done" });
-    await setWeddingDate(app, "2027-09-04");
+    await setWeddingMonth(app, "2027-09");
     expect(seeded(await list(app), "book-venues").dueAt).toBe(
-      anchored("book-venues", "2027-06-05"),
+      anchored("book-venues", "2027-06-01"),
     );
   });
 
-  it("gives a reopened seeded task the current date's due date", async () => {
+  it("gives a reopened seeded task the current month's due date", async () => {
     const { app, rows } = await seededWedding();
     const task = seeded(rows, "book-venues");
     await patchTask(app, task.id, { status: "done" });
-    await setWeddingDate(app, "2027-09-04");
+    await setWeddingMonth(app, "2027-09");
     const reopened = await patchTask(app, task.id, { status: "open" });
-    expect(reopened.dueAt).toBe(anchored("book-venues", "2027-09-04"));
+    expect(reopened.dueAt).toBe(anchored("book-venues", "2027-09-01"));
   });
 
   it("leaves the date of a reopened task whose date is not the template's", async () => {
@@ -387,20 +417,20 @@ describe("moving the wedding date", () => {
     const moved = seeded(rows, "send-invitations");
     await patchTask(app, moved.id, { dueAt: "2027-02-14" });
     for (const id of [own.id, moved.id]) await patchTask(app, id, { status: "done" });
-    await setWeddingDate(app, "2027-09-04");
+    await setWeddingMonth(app, "2027-09");
     expect((await patchTask(app, own.id, { status: "open" })).dueAt).toBe("2027-03-01");
     expect((await patchTask(app, moved.id, { status: "open" })).dueAt).toBe("2027-02-14");
   });
 
   it("does not count an empty due date sent back on an undated seeded task as the couple's own", async () => {
-    const { app } = build();
+    const { app } = buildWithoutEvents();
     const { tasks: rows } = await apply(app, ["send-invitations"]);
     const task = seeded(rows, "send-invitations");
     const edited = await patchTask(app, task.id, { title: "Post the invitations", dueAt: null });
     expect(edited.dueSource).toBe("template");
-    await setWeddingDate(app, "2027-09-04");
+    await setWeddingMonth(app, "2027-09");
     expect(seeded(await list(app), "send-invitations").dueAt).toBe(
-      anchored("send-invitations", "2027-09-04"),
+      anchored("send-invitations", "2027-09-01"),
     );
   });
 
@@ -416,9 +446,9 @@ describe("moving the wedding date", () => {
     const { app, rows } = await seededWedding();
     const task = seeded(rows, "book-venues");
     await patchTask(app, task.id, { status: "done" });
-    await setWeddingDate(app, "2027-09-04");
+    await setWeddingMonth(app, "2027-09");
     const again = await patchTask(app, task.id, { status: "done" });
-    expect(again.dueAt).toBe(anchored("book-venues", "2027-06-05"));
+    expect(again.dueAt).toBe(anchored("book-venues", "2027-06-01"));
   });
 
   it("leaves a due date the couple set themselves", async () => {
@@ -426,7 +456,7 @@ describe("moving the wedding date", () => {
     const task = seeded(rows, "send-invitations");
     const moved = await patchTask(app, task.id, { dueAt: "2027-02-14" });
     expect(moved.dueSource).toBe("manual");
-    await setWeddingDate(app, "2027-09-04");
+    await setWeddingMonth(app, "2027-09");
     expect(seeded(await list(app), "send-invitations").dueAt).toBe("2027-02-14");
   });
 
@@ -438,9 +468,9 @@ describe("moving the wedding date", () => {
       dueAt: task.dueAt,
     });
     expect(edited.dueSource).toBe("template");
-    await setWeddingDate(app, "2027-09-04");
+    await setWeddingMonth(app, "2027-09");
     expect(seeded(await list(app), "send-invitations").dueAt).toBe(
-      anchored("send-invitations", "2027-09-04"),
+      anchored("send-invitations", "2027-09-01"),
     );
   });
 
@@ -452,20 +482,20 @@ describe("moving the wedding date", () => {
       dueAt: "2027-03-01",
     });
     expect(res.status).toBe(200);
-    await setWeddingDate(app, "2027-09-04");
+    await setWeddingMonth(app, "2027-09");
     expect((await list(app)).find((t) => t.title === "Typed by hand")?.dueAt).toBe("2027-03-01");
   });
 
   it("leaves another wedding's seeded tasks alone", async () => {
     const { app } = await seededWedding();
-    expect((await setWeddingDate(app, "2028-01-15", OTHER, OTHER_OWNER)).status).toBe(200);
+    expect((await setWeddingMonth(app, "2028-01", OTHER, OTHER_OWNER)).status).toBe(200);
     await apply(app, ALL_KEYS, OTHER, OTHER_OWNER);
-    await setWeddingDate(app, "2027-09-04");
+    await setWeddingMonth(app, "2027-09");
     const theirs = await list(app, OTHER, OTHER_OWNER);
-    for (const key of ALL_KEYS) expect(seeded(theirs, key).dueAt).toBe(anchored(key, "2028-01-15"));
+    for (const key of ALL_KEYS) expect(seeded(theirs, key).dueAt).toBe(anchored(key, "2028-01-01"));
   });
 
-  it("leaves the tasks alone when the save that carried the date is refused", async () => {
+  it("leaves the tasks alone when the save that carried the month is refused", async () => {
     const { app, db } = await seededWedding();
     const now = new Date();
     db.insert(registrySettings)
@@ -481,23 +511,116 @@ describe("moving the wedding date", () => {
         updatedAt: now,
       })
       .run();
-    const refused = await setWeddingDate(app, "2027-09-04", BOOTSTRAP_WEDDING_ID, OWNER, {
+    const refused = await setWeddingMonth(app, "2027-09", BOOTSTRAP_WEDDING_ID, OWNER, {
       currency: "NZD",
     });
     expect(refused.status).toBe(409);
     const rows = await list(app);
-    for (const key of ALL_KEYS) expect(seeded(rows, key).dueAt).toBe(anchored(key, "2027-06-05"));
+    for (const key of ALL_KEYS) expect(seeded(rows, key).dueAt).toBe(anchored(key, "2027-06-01"));
   });
 
-  it("follows the stored date whenever a save carries the date, changed or not", async () => {
+  it("follows the stored month whenever a save carries the month, changed or not", async () => {
     const { app, db } = await seededWedding();
     db.update(weddings)
-      .set({ weddingDate: "2027-09-04" })
+      .set({ weddingMonth: "2027-09" })
       .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
       .run();
-    expect((await setWeddingDate(app, "2027-09-04")).status).toBe(200);
+    expect((await setWeddingMonth(app, "2027-09")).status).toBe(200);
     const rows = await list(app);
-    for (const key of ALL_KEYS) expect(seeded(rows, key).dueAt).toBe(anchored(key, "2027-09-04"));
+    for (const key of ALL_KEYS) expect(seeded(rows, key).dueAt).toBe(anchored(key, "2027-09-01"));
+  });
+});
+
+describe("what the starter counts from", () => {
+  const TWO = ["2027-06-19T15:00:00+10:00", "2027-05-15T11:00:00+10:00"];
+  const WITH_ENGAGEMENT = [...TWO, "2026-09-12T18:00:00+10:00"];
+  const UNREADABLE = ["to be confirmed", "2027-02-30T10:00:00Z", ""];
+
+  it.each<[string | null, string | null, string, readonly string[]]>([
+    ["2027-05", "2027-05-15", "two weddings", TWO],
+    ["2027-06", "2027-06-19", "two weddings", TWO],
+    ["2027-07", "2027-07-01", "two weddings", TWO],
+    [null, "2027-05-15", "two weddings", TWO],
+    ["2027-05", "2027-05-15", "two weddings and an engagement party", WITH_ENGAGEMENT],
+    ["2027-06", "2027-06-19", "two weddings and an engagement party", WITH_ENGAGEMENT],
+    ["2027-07", "2027-07-01", "two weddings and an engagement party", WITH_ENGAGEMENT],
+    [null, "2026-09-12", "two weddings and an engagement party", WITH_ENGAGEMENT],
+    ["2027-05", "2027-06-19", "one event the month after", ["2027-06-19T15:00:00+10:00"]],
+    ["2027-06", "2027-06-01", "an event on the month's 1st", ["2027-06-01T15:00:00+10:00"]],
+    ["2027-06", "2027-06-18", "an event the day before in UTC", ["2027-06-18T06:00:00+10:00"]],
+    ["2027-02", "2027-02-01", "only unreadable events", UNREADABLE],
+    [null, null, "only unreadable events", UNREADABLE],
+    ["2027-02", "2027-05-15", "two weddings and unreadable events", [...UNREADABLE, ...TWO]],
+    [null, "2027-05-15", "two weddings and unreadable events", [...UNREADABLE, ...TWO]],
+  ])("with the month %p it is %p, given %s", async (month, from, _given, startTimes) => {
+    const { app } = buildWithEventsOn(startTimes);
+    expect((await setWeddingMonth(app, month)).status).toBe(200);
+    const shown = await preview(app);
+    expect([shown.countsFrom, shown.weddingDate]).toEqual([from, from]);
+    const { tasks: rows } = await apply(app);
+    for (const item of shown.items) {
+      const due = from === null ? null : anchored(item.key, from);
+      expect([item.key, item.dueAt, seeded(rows, item.key).dueAt]).toEqual([item.key, due, due]);
+    }
+  });
+
+  it("moves to another event when a save changes the month", async () => {
+    const { app } = buildWithEventsOn(WITH_ENGAGEMENT);
+    await setWeddingMonth(app, "2027-05");
+    await apply(app);
+    for (const [month, from] of [
+      ["2027-06", "2027-06-19"],
+      ["2027-07", "2027-07-01"],
+      ["2027-05", "2027-05-15"],
+      [null, "2026-09-12"],
+    ] as const) {
+      expect((await setWeddingMonth(app, month)).status).toBe(200);
+      const rows = await list(app);
+      for (const key of ALL_KEYS) expect(seeded(rows, key).dueAt).toBe(anchored(key, from));
+    }
+  });
+
+  it("gives a reopened seeded task the event's due date", async () => {
+    const { app } = buildWithEventsOn(TWO);
+    await setWeddingMonth(app, "2027-05");
+    const task = seeded((await apply(app)).tasks, "book-venues");
+    await patchTask(app, task.id, { status: "done" });
+    await setWeddingMonth(app, "2027-06");
+    expect(seeded(await list(app), "book-venues").dueAt).toBe(
+      anchored("book-venues", "2027-05-15"),
+    );
+    const reopened = await patchTask(app, task.id, { status: "open" });
+    expect(reopened.dueAt).toBe(anchored("book-venues", "2027-06-19"));
+  });
+
+  it("never looks at another wedding's events or month", async () => {
+    const { app, db } = buildWithoutEvents();
+    addEvents(db, OTHER, ["2027-06-19T15:00:00+10:00"]);
+    await setWeddingMonth(app, "2027-05", OTHER, OTHER_OWNER);
+    expect((await preview(app)).countsFrom).toBeNull();
+    await setWeddingMonth(app, "2027-06");
+    expect((await preview(app)).countsFrom).toBe("2027-06-01");
+    expect((await preview(app, OTHER, OTHER_OWNER)).countsFrom).toBe("2027-06-19");
+  });
+});
+
+describe("a save from a portal that still sends the date", () => {
+  it.each([
+    ["the date alone", { weddingDate: "2027-09-14" }, "2027-09-01"],
+    ["both, disagreeing", { weddingDate: "2027-09-14", weddingMonth: "2027-10" }, "2027-10-01"],
+    ["both, with no month", { weddingDate: "2027-09-14", weddingMonth: null }, null],
+    ["the date cleared", { weddingDate: null }, null],
+  ] as const)("re-dates the open tasks, sending %s", async (_sent, body, from) => {
+    const { app } = buildWithoutEvents();
+    await setWeddingMonth(app, "2027-06");
+    await apply(app);
+    const res = await req(app, "PUT", `${weddingBase(BOOTSTRAP_WEDDING_ID)}/settings`, OWNER, body);
+    expect(res.status).toBe(200);
+    expect((await preview(app)).countsFrom).toBe(from);
+    const rows = await list(app);
+    for (const key of ALL_KEYS) {
+      expect(seeded(rows, key).dueAt).toBe(from === null ? null : anchored(key, from));
+    }
   });
 });
 

@@ -1877,15 +1877,11 @@ describe("cire/api over real D1 (Miniflare)", () => {
   );
 
   it(
-    "the starter checklist seeds, skips, remembers a removal and follows the wedding date over D1",
+    "the starter checklist seeds, skips, remembers a removal and follows the wedding month and its events over D1",
     async () => {
       const keys = CHECKLIST_TEMPLATES.starter.map((item) => item.key);
       await run(
-        weddingSettingsService.update(
-          BOOTSTRAP_WEDDING_ID,
-          { weddingDate: "2027-06-05" },
-          "usr_d1",
-        ),
+        weddingSettingsService.update(BOOTSTRAP_WEDDING_ID, { weddingMonth: "2027-06" }, "usr_d1"),
       );
       await run(
         tasksService.create({
@@ -1915,7 +1911,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
         ["draft-guest-list", 2],
         ["book-venues", 3],
       ]);
-      expect(first.tasks.find((t) => t.templateItem === "agree-budget")?.dueAt).toBe("2026-06-05");
+      expect(first.tasks.find((t) => t.templateItem === "agree-budget")?.dueAt).toBe("2026-06-01");
 
       const again = await run(
         taskTemplatesService.apply({
@@ -1950,14 +1946,29 @@ describe("cire/api over real D1 (Miniflare)", () => {
       expect(picked.added).toBe(1);
 
       const saved = await run(
-        weddingSettingsService.save(BOOTSTRAP_WEDDING_ID, { weddingDate: "2027-09-04" }, "usr_d1"),
+        weddingSettingsService.save(BOOTSTRAP_WEDDING_ID, { weddingMonth: "2027-09" }, "usr_d1"),
       );
       expect(saved.tasksRedated).toBeGreaterThan(0);
-      const moved = await db
-        .select({ item: tasks.templateItem, dueAt: tasks.dueAt })
-        .from(tasks)
-        .where(eq(tasks.templateItem, "agree-budget"));
-      expect(moved).toEqual([{ item: "agree-budget", dueAt: "2026-09-04" }]);
+      const budgetTask = () =>
+        db
+          .select({ item: tasks.templateItem, dueAt: tasks.dueAt })
+          .from(tasks)
+          .where(eq(tasks.templateItem, "agree-budget"));
+      expect(await budgetTask()).toEqual([{ item: "agree-budget", dueAt: "2026-09-01" }]);
+
+      for (const [id, startAt] of [
+        [EVENT_A, "2027-08-15T11:00:00+10:00"],
+        [EVENT_B, "2027-09-18T15:00:00+10:00"],
+      ] as const) {
+        await db.update(events).set({ startAt }).where(eq(events.id, id));
+      }
+      await run(
+        weddingSettingsService.save(BOOTSTRAP_WEDDING_ID, { weddingMonth: "2027-09" }, "usr_d1"),
+      );
+      expect(await budgetTask()).toEqual([{ item: "agree-budget", dueAt: "2026-09-18" }]);
+      const counted = await run(taskTemplatesService.preview(BOOTSTRAP_WEDDING_ID, "starter"));
+      expect(counted.countsFrom).toBe("2027-09-18");
+      expect(counted.items.find((i) => i.key === "agree-budget")?.dueAt).toBe("2026-09-18");
     },
     MF_TIMEOUT_MS,
   );
