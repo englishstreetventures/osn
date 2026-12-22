@@ -1,5 +1,15 @@
 # @tools/lab
 
+## 0.4.22
+
+### Patch Changes
+
+- 8a3ddd1: Add the `ProfileHandle` story for `ProfileHandleInput` (empty, filled, invalid, disabled and combobox, on both fills at both corners) and its entry in the shared/ui overview.
+- Updated dependencies [8a3ddd1]
+  - @shared/ui@0.31.0
+  - @cire/ui@0.7.16
+  - @osn/auth-ui@7.8.14
+
 ## 0.4.21
 
 ### Patch Changes
