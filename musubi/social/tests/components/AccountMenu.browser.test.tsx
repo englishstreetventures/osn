@@ -174,4 +174,18 @@ describe("the account menu's main profile", () => {
       expect(word.scrollWidth, `${text} is whole`).toBeLessThanOrEqual(word.clientWidth);
     }
   });
+
+  it("keeps a short name whole beside the longest handle, which keeps 48px", async () => {
+    const handle = "a".repeat(30);
+    await openMenu([face("usr_main", handle, "Alice"), face("usr_b", "bo", "Bo")], "usr_main");
+    expect(screen.getByRole("menu").getBoundingClientRect().width).toBe(240);
+    const row = screen.getByRole("menuitemradio", { name: /Main profile/ });
+    const name = within(row).getByText("Alice");
+    const shown = within(row).getByText(`@${handle}`);
+    expect(
+      name.scrollWidth,
+      `name ${name.getBoundingClientRect().width}px, handle ${shown.getBoundingClientRect().width}px`,
+    ).toBeLessThanOrEqual(name.clientWidth);
+    expect(shown.getBoundingClientRect().width).toBeGreaterThanOrEqual(48);
+  });
 });
