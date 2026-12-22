@@ -82,31 +82,19 @@ afterEach(() => {
 });
 
 for (const [name, countsFrom, month, dates, says] of [
-  [
-    "counting",
-    "2099-06-19",
-    "2099-06",
-    4,
-    /before the first event in or after your wedding month\./,
-  ],
+  ["counting", "2099-06-19", "2099-06", 4, /from the first event in or after your wedding month\./],
   [
     "counting-from-an-event",
     "2099-06-19",
     null,
     4,
-    /before your first event\. Set your wedding month in Settings/,
+    /from your first event\. Set your wedding month in Settings/,
   ],
-  [
-    "nothing-to-count-from",
-    null,
-    null,
-    0,
-    /before the first event in or after your wedding month\./,
-  ],
+  ["nothing-to-count-from", null, null, 0, /from the first event in or after your wedding month\./],
 ] as const) {
   it(`says what its dates count from inside the screen, on a phone and a computer: ${name}`, async () => {
     const dialog = await openStarter(countsFrom, month);
-    expect(within(dialog).getByText(/^Each task is due/).textContent).toMatch(says);
+    expect(within(dialog).getByText(/^Due dates count back/).textContent).toMatch(says);
     expect(within(dialog).queryAllByText(/^due 20/)).toHaveLength(dates);
     expect(within(dialog).queryAllByText(/^Set your wedding month in Settings/)).toHaveLength(
       countsFrom === null ? 1 : 0,
