@@ -157,6 +157,11 @@ describe("zoneOffsetAt", () => {
     },
   );
 
+  it("answers null for a day or a clock time that cannot be", () => {
+    expect(zoneOffsetAt("Australia/Sydney", "2026-13-14", "15:00")).toBeNull();
+    expect(zoneOffsetAt("Australia/Sydney", "2026-11-14", "25:00")).toBeNull();
+  });
+
   it("answers null where the zone's clocks were not whole minutes from UTC", () => {
     expect(zoneOffsetAt("Australia/Sydney", "1026-11-14", "15:00")).toBeNull();
     expect(zoneOffsetAt("Europe/London", "0226-11-14", "15:00")).toBeNull();

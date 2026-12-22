@@ -23,7 +23,7 @@ export function eventsByStart<E extends EventOrderKey>(events: readonly E[]): E[
     .toSorted((a, b) => {
       if (a.at !== b.at) return a.at < b.at ? -1 : 1;
       if (a.event.sortOrder !== b.event.sortOrder) return a.event.sortOrder - b.event.sortOrder;
-      return a.event.id < b.event.id ? -1 : a.event.id > b.event.id ? 1 : 0;
+      return a.event.id < b.event.id ? -1 : 1;
     })
     .map(({ event }) => event);
 }

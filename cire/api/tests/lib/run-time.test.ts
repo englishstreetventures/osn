@@ -65,6 +65,12 @@ describe("anchoredRunAt: elapsed time, on the event's clock", () => {
     );
   });
 
+  it("drops a start's fraction of a second", () => {
+    expect(anchoredRunAt("2099-06-20T15:00:30.500+10:00", SYDNEY, 15)).toBe(
+      "2099-06-20T15:15:30+10:00",
+    );
+  });
+
   it("answers null when the start cannot be read or the zone is not real", () => {
     expect(anchoredRunAt("not a time", SYDNEY, 0)).toBeNull();
     expect(anchoredRunAt(BEFORE_GAP, "Mars/Base", 0)).toBeNull();

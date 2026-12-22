@@ -1,6 +1,6 @@
 import { Temporal } from "@shared/temporal";
 
-import { countedDay } from "./calendar-day";
+import { countedDay, isCountedDay } from "./calendar-day";
 import { canonicalTimeZone } from "./rsvp-deadline";
 
 const WALL_TIME_RE =
@@ -18,9 +18,12 @@ interface WallTime {
 
 const CLOCK_RE = /^(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d|24:00:00)$/;
 
+const isClock = ({ time, seconds }: Omit<WallTime, "date">): boolean =>
+  CLOCK_RE.test(`${time}:${seconds}`);
+
 function wallClock({ date, time, seconds }: WallTime): Temporal.PlainDateTime | null {
   const day = countedDay(date);
-  if (day === null || !CLOCK_RE.test(`${time}:${seconds}`)) return null;
+  if (day === null || !isClock({ time, seconds })) return null;
   return day.toPlainDateTime().add({
     hours: Number(time.slice(0, 2)),
     minutes: Number(time.slice(3)),
@@ -50,7 +53,7 @@ export function parseWallTime(value: string): WallTime | null {
   if (!m) return null;
   const [, date, time, seconds = "00"] = m;
   const wall = { date: date!, time: time!, seconds };
-  return wallClock(wall) === null ? null : wall;
+  return isCountedDay(wall.date) && isClock(wall) ? wall : null;
 }
 
 const INSTANT_OFFSET_RE = /(?:Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)$/;
@@ -144,7 +147,7 @@ export function isKnownTimeZone(zone: string): boolean {
 export function zoneOffsetAt(zone: string, date: string, time: string): string | null {
   const canonical = resolveTimeZone(zone);
   if (canonical === null) return null;
-  const wall = wallClock({ date: date.trim(), time: time.trim().slice(0, 5), seconds: "00" });
+  const wall = wallClock({ date, time, seconds: "00" });
   if (wall === null) return null;
   const moment = wall.toZonedDateTime(canonical, { disambiguation: "compatible" });
   const minutes =
@@ -198,11 +201,11 @@ export function stampEventOffset(value: string, zone: string): string {
  * was not on, or a time stored with none, is stamped.
  */
 export function restoreEventOffset(value: string, zone: string): string {
-  const stamped = stampEventOffset(value, zone);
-  const text = value.trim();
-  const at = INSTANT_OFFSET_RE.test(text) ? storedInstant(text) : null;
+  const at = INSTANT_OFFSET_RE.test(value) ? storedInstant(value) : null;
   const stored = at && formatInstantInZone(at, zone);
-  return stored && formatWallTime(stored) === formatWallTime(stamped) ? stored : stamped;
+  return stored && formatWallTime(stored) === formatWallTime(value)
+    ? stored
+    : stampEventOffset(value, zone);
 }
 
 /**

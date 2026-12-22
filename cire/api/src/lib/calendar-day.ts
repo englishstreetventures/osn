@@ -15,6 +15,11 @@ export function countedDay(text: string): Temporal.PlainDate | null {
   });
 }
 
+/** Whether {@link countedDay} reads `text`, without working out the day. */
+export function isCountedDay(text: string): boolean {
+  return COUNTED_DAY.test(text);
+}
+
 /** Whether `text` is a day the calendar has, written `YYYY-MM-DD`. */
 export function isCalendarDay(text: string): boolean {
   return countedDay(text)?.toString() === text;

@@ -39,6 +39,11 @@ describe("countedDay", () => {
     expect(countedDay("2026-04-31")?.toString()).toBe("2026-05-01");
     expect(countedDay("2026-02-32")).toBeNull();
   });
+
+  it("reads no day out of longer text", () => {
+    expect(countedDay("12026-02-28")).toBeNull();
+    expect(countedDay("2026-02-281")).toBeNull();
+  });
 });
 
 describe("utcDay", () => {
