@@ -1,5 +1,11 @@
 # @cire/vendor
 
+## 0.6.4
+
+### Patch Changes
+
+- 0f4c2f2: Make StepUpDialog's pairing-code sessionStorage assertion check parsed values rather than raw JSON substrings (which collided with matching digits in `expiresAt`), and give VendorApp's cold-import `beforeAll` hook a 30s timeout on busy CI runners.
+
 ## 0.6.3
 
 ### Patch Changes
