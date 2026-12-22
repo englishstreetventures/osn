@@ -1011,6 +1011,7 @@ describe("pictures", () => {
         several: [profilesOf(4), ALICE.id],
         "another-in-use": [profilesOf(3), WORK.id],
         "longest-handle": [[LONG, WORK], ALICE.id],
+        "long-handle-short-name": [[{ ...ALICE, handle: "a".repeat(30) }, WORK], ALICE.id],
       } as const;
       for (const theme of ["light", "dark"] as const) {
         document.documentElement.classList.toggle("dark", theme === "dark");

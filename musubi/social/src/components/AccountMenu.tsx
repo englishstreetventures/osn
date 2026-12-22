@@ -36,8 +36,8 @@ import { ProfileAvatar } from "./Avatars";
  *
  * The account's main profile says "Main profile" at the end of its row, before
  * the check, and so in the row's accessible name. A row is one line: where it
- * runs short the name and the handle each end in an ellipsis, the handle at
- * 48px or more.
+ * runs short the handle gives way first, down to 48px, then the name, each
+ * ending in an ellipsis.
  *
  * "Add a profile" opens the create-profile sheet once the menu has closed and
  * handed focus back to its trigger, so the sheet gives focus back there when
@@ -104,7 +104,7 @@ export function AccountMenu(props: {
                   </Show>
                   <span
                     class={[
-                      "min-w-12 flex-auto truncate",
+                      "min-w-12 flex-1 truncate",
                       { "text-muted-foreground": !!profile.displayName },
                     ]}
                   >

@@ -620,18 +620,17 @@ finger on a critically damped spring with a 0.3s response, started at the
 sheet's speed, with no bounce. The spring is the release's alone: Cancel,
 Escape and the scrim keep the 200ms close on `--ui-ease-sheet` above. A sheet
 that cannot close — the step-up, "Create a new profile" and the
-delete-organisation confirmation while its call runs,
-and the sign-in sheet while it holds a recovery session — gives on the band
-both ways and comes back; a press on it while it springs back stops it under
-the finger once the finger moves, and a tap goes through. A sheet already on
-its way out is not caught: a close is final once let go, the owner's default
-on #2288. Under reduced
-motion the drag still follows the finger; let go, a close fades where the
-sheet was, and a return fades out where it is, moves to rest unseen and fades
-back in, over `--ui-dur-base` in all, so nothing moves by itself. From `md`
-the card never drags. Cancel, Escape and the scrim stay the ways out that
-need no drag; while the sign-in sheet holds a recovery session, Escape and
-a press on the scrim ask "Leave without a passkey?" first
+delete-organisation confirmation while its call runs, and the sign-in sheet
+while it holds a recovery session — gives on the band both ways and comes
+back; a press on it while it springs back stops it under the finger once the
+finger moves, and a tap goes through. A sheet already on its way out is not
+caught: a close is final once let go, the owner's default on #2288. Under
+reduced motion the drag still follows the finger; let go, a close fades where
+the sheet was, and a return fades out where it is, moves to rest unseen and
+fades back in, over `--ui-dur-base` in all, so nothing moves by itself. From
+`md` the card never drags. Cancel, Escape and the scrim stay the ways out that
+need no drag; while the sign-in sheet holds a recovery session, Escape and a
+press on the scrim ask "Leave without a passkey?" first
 (`osn/auth-ui/DESIGN.md` §6), and focus moving outside the sheet asks
 nothing. The owner chose it on #2288 (2026-11-23): "Soft spring,
 300-360ms", "Follows finger, fades on release", "Title row, plus body at its
@@ -820,20 +819,20 @@ its three motions that are not a colour or opacity change.
   one `DropdownMenuRadioItem` per profile — a 20px avatar, the display name
   (or the handle), the handle after it in the secondary ink — the
   active one checked. The account's main profile, the `mainProfileId` osn-api
-  sends with the list, says "Main profile" at the end of its row, 8px after
-  the handle and 6px before the check (`text-meta` in the secondary ink,
+  sends with the list, says "Main profile" at the end of its row, at least 8px
+  after the handle and 6px before the check (`text-meta` in the secondary ink,
   §Chips), so the words are part of the row's accessible name ("Alice @alice
   Main profile"); while the list names none, no row says it. Every row is one
-  line in the 240px panel: the name and the handle shrink together, each to an
-  ellipsis, the handle never under 48px, and the mark never shrinks
-  (`tests/components/AccountMenu.browser.test.tsx`). Then "Add a profile", a
-  plain row led by a 14px plus in a 20px box so its words line up with the
-  names above; then Sign out
-  (`src/lib/sign-out.ts`), which says "Signed out" in a toast once osn-api
-  has cleared its cookies. Otherwise the shell's line says so (§Empty states
-  and failed loads, A failed action): "We couldn't reach Musubi, so this
-  browser may still be signed in. Reload and sign out again." when it could
-  not be reached, since a reload can then sign the browser back in;
+  line in the 240px panel: where it runs short the handle gives way first,
+  down to 48px, then the name, each ending in an ellipsis, and the mark never
+  shrinks (`tests/components/AccountMenu.browser.test.tsx`). Then "Add a
+  profile", a plain row led by a 14px plus in a 20px box so its words line up
+  with the names above; then Sign out (`src/lib/sign-out.ts`), which says
+  "Signed out" in a toast once osn-api has cleared its cookies. Otherwise the
+  shell's line says so (§Empty states and failed loads, A failed action): "We
+  couldn't reach Musubi, so this browser may still be signed in. Reload and
+  sign out again." when it could not be reached, since a reload can then sign
+  the browser back in;
   "Couldn't sign out." and the copy map's sentence when the page could not
   forget the session. One toast or one line, whichever shell's menu ran it.
   Choosing another switches to it and
@@ -949,19 +948,17 @@ its three motions that are not a colour or opacity change.
   reads the line's ink, size, leading and weight against the section's
   intro line and its 12px gap under the list, at 390 and 1440px in both
   schemes, and the card's absence at a cap of one. The account's main profile
-  carries the outline tag "Main profile" and the profile in use the
-  outline tag "Active" (§Chips), in that order, 4px apart, where one row carries
-  both; below `md` that row stacks them, "Main profile" on top, since
-  side by side at 320px they leave the name 13px. With no main profile named
-  in the list no row carries the first, and with no way to tell which profile
-  is in use (no active profile and no `sub` in the token) none carries the
-  second. No row offers Delete: osn-api refuses to delete a profile. While
-  the list loads, one row's placeholder holds its place (§Empty states and
-  failed loads). The
-  Profile tab draws no display-name field until a profile can be edited.
-  `tests/App.profiles.browser.test.tsx` holds the rows and
-  both tags inside the card at 320, 390 and 1440px, and shoots the tab, the
-  menu and the create sheet in both schemes.
+  carries the outline tag "Main profile" and the profile in use the outline tag
+  "Active" (§Chips), in that order, 4px apart, where one row carries both;
+  below `md` that row stacks them, "Main profile" on top, since side by side
+  at 320px they leave the name 29px. With no main profile named in the list no
+  row carries the first, and with no way to tell which profile is in use (no
+  active profile and no `sub` in the token) none carries the second. No row
+  offers Delete: osn-api refuses to delete a profile. While the list loads,
+  one row's placeholder holds its place (§Empty states and failed loads).
+  `tests/App.profiles.browser.test.tsx` holds the rows and both tags inside
+  the card at 320, 390 and 1440px, and shoots the tab, the menu and the create
+  sheet in both schemes.
 - **An organisation's page offers what the reader may do**, by the standing
   osn-api sends with the organisation (`caller`): Edit for an admin, Delete
   for the owner, Leave for every member but the owner (in Delete's place, so
@@ -1344,10 +1341,10 @@ the step-up sheet, "Generate a new set?", "Leave without saving your codes?" and
   row is `row`, a card `card`, a heading or a status line `line`. It fills
   with the sunk well (`--muted`), pulses in opacity, and stands still under
   reduced motion. Never a "Loading…" line and never a block drawn by hand.
-  A row whose buttons grow to the touch height below `md` (§Responsive
-  layout) is taller on a phone, so its placeholder is
-  `src/components/ResponsiveSkeleton.tsx`: one block per width, each hidden
-  at the other, since `Skeleton` takes one height. Rows: a connection or a
+  A row that is taller below `md`, because its buttons grow to the touch height
+  (§Responsive layout) or its tags stack, has for its placeholder
+  `src/components/ResponsiveSkeleton.tsx`: one block per width, each hidden at
+  the other, since `Skeleton` takes one height. Rows: a connection or a
   member with Remove 56px and 60px below `md` (a roster's placeholder takes
   the Remove height only for a reader who is an admin or the owner, the only
   readers Remove shows to; a member's is 56px at both; the owner's is 104px

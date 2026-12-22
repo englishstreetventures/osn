@@ -65,12 +65,12 @@ export function ProfilesSection() {
                 </div>
                 <div class="flex shrink-0 items-end gap-1 empty:hidden max-md:flex-col">
                   <Show when={profile.id === mainProfileId()}>
-                    <Chip variant="outline" treatment="tag" class="shrink-0">
+                    <Chip variant="outline" treatment="tag">
                       Main profile
                     </Chip>
                   </Show>
                   <Show when={profile.id === inUse()}>
-                    <Chip variant="outline" treatment="tag" class="shrink-0">
+                    <Chip variant="outline" treatment="tag">
                       Active
                     </Chip>
                   </Show>
