@@ -637,8 +637,8 @@ test("cire-helper-scope", async ({ page, flow }) => {
   );
   flow.check("archive downloaded", 200, files.status);
   const archive = Object.entries(unzipSync(Uint8Array.from(files.zip)));
-  const archived = (file: string) =>
-    new TextDecoder().decode(archive.find(([name]) => name.endsWith(`/${file}`))?.[1]);
+  const archived = (path: string) =>
+    new TextDecoder().decode(archive.find(([name]) => name.endsWith(`/${path}`))?.[1]);
   const named = `${CIRE_ORGANISER.name} has them, then a co-host does`;
   flow.check(
     "archive: tasks.csv and run-sheet.csv print the mentions by name",
