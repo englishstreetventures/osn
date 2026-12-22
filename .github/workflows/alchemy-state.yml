@@ -73,6 +73,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
+          no-cache: true
       - name: Install @shared/infra and its dependencies
         run: bun install --frozen-lockfile --filter @shared/infra
       # The dev account's credentials have names of their own: read in the
