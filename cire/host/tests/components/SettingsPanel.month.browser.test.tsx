@@ -64,7 +64,8 @@ const pictures = (name: string) =>
     dir: "../../../../test-artifacts/wedding-month",
     setTheme: (theme) => {
       document.documentElement.dataset.theme = theme;
-      screen.getByText("Wedding month").scrollIntoView({ block: "center", behavior: "instant" });
+      const { top } = rect(screen.getByText("Wedding month"));
+      window.scrollBy({ top: top - innerHeight / 2, behavior: "instant" });
     },
   });
 

@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
-import { createSignal } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import MonthField from "../../src/components/MonthField";
@@ -31,7 +31,11 @@ function draw(first: string | null, props: { readOnly?: boolean; disabled?: bool
       {...props}
     />
   ));
-  return { reported, setValue };
+  const arrive = (next: string | null) => {
+    setValue(next);
+    flush();
+  };
+  return { reported, setValue: arrive };
 }
 
 describe("MonthField", () => {
