@@ -9,9 +9,11 @@ import { formatMonth } from "../lib/wedding-month";
 const NOT_DECIDED = "Not decided";
 const YEARS_AHEAD = 10;
 
+const monthName = new Intl.DateTimeFormat("en-AU", { month: "long" });
+
 const MONTHS = Array.from({ length: 12 }, (_, i) => ({
   value: String(i + 1).padStart(2, "0"),
-  name: new Intl.DateTimeFormat("en-AU", { month: "long" }).format(new Date(2000, i, 1)),
+  name: monthName.format(new Date(2000, i, 1)),
 }));
 
 const hintClass = "font-body text-text-muted text-ui-sm leading-ui-snug";

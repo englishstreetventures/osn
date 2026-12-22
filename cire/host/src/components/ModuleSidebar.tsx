@@ -309,12 +309,12 @@ function RailWeddingCard(props: {
   tips: boolean;
   setMonthLink?: InAppLink;
 }) {
-  const coming = () => {
+  const coming = createMemo(() => {
     const { countdown } = props.card;
     if (countdown?.kind !== "event") return undefined;
     const { name, date, days } = countdown;
     return { name, day: formatEventDay(date), days, ...countdownWords(days) };
-  };
+  });
   const month = () =>
     props.card.countdown?.kind === "month" ? props.card.countdown.month : undefined;
   const link = () => (props.card.countdown?.kind === "none" ? props.setMonthLink : undefined);
