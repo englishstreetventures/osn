@@ -73,7 +73,7 @@ function paletteInput(theme: InviteTheme | null | undefined) {
   };
 }
 
-function varsFrom(input: ReturnType<typeof paletteInput>): Record<string, string> {
+function deriveVars(input: ReturnType<typeof paletteInput>): Record<string, string> {
   const vars: Record<string, string> = derivePalette(input.seeds, input.preset);
 
   const heading = fontStack(input.headingFont);
@@ -87,6 +87,15 @@ function varsFrom(input: ReturnType<typeof paletteInput>): Record<string, string
   return Object.assign(vars, typographyVars(input.typography));
 }
 
+let latest: { readonly key: string; readonly vars: Readonly<Record<string, string>> } | null = null;
+
+function varsOf(theme: InviteTheme | null | undefined): Readonly<Record<string, string>> {
+  const input = paletteInput(theme);
+  const key = JSON.stringify(input);
+  if (latest?.key !== key) latest = { key, vars: deriveVars(input) };
+  return latest.vars;
+}
+
 /**
  * The full derived token set for an invite, as one style map for the document
  * root. This is what makes the organiser's scheme reach EVERY descendant —
@@ -96,8 +105,10 @@ function varsFrom(input: ReturnType<typeof paletteInput>): Record<string, string
  * Fonts ride along here too: they were always global (one heading face, one
  * body face), so applying them per-section was only ever repeated work.
  */
-export function paletteRootVars(theme: InviteTheme | null | undefined): Record<string, string> {
-  return varsFrom(paletteInput(theme));
+export function paletteRootVars(
+  theme: InviteTheme | null | undefined,
+): Readonly<Record<string, string>> {
+  return varsOf(theme);
 }
 
 /**
@@ -118,9 +129,9 @@ export function sectionVars(
 }
 
 /**
- * Whether a section sits on a light or a dark surface, from the same validated
- * seeds and preset `paletteRootVars` paints, so the answer always matches the
- * colour on screen. For content a third party draws in a fixed light or dark
+ * Whether a section sits on a light or a dark surface, read from the tokens
+ * `paletteRootVars` paints, so the answer always matches the colour on screen
+ * and costs no second derivation. For content a third party draws in a fixed light or dark
  * theme (the claim form's Turnstile challenge). Never throws: a missing or
  * garbage tone is the ground.
  */
@@ -128,11 +139,7 @@ export function sectionScheme(
   theme: InviteTheme | null | undefined,
   section: ThemeSection,
 ): ColorScheme {
-  return toneScheme(
-    safeSeeds(theme),
-    theme?.palettePreset ?? null,
-    theme?.tones?.[section] ?? null,
-  );
+  return toneScheme(varsOf(theme), theme?.tones?.[section] ?? null);
 }
 
 const ALLOWED_THEME_VAR_KEYS: ReadonlySet<string> = new Set<string>([
@@ -192,28 +199,24 @@ export function styleAttr(vars: Record<string, string>): string {
  *
  * The header and the page island both call it with the same theme. A theme the
  * root already wears, judged by the only fields the variables are made from, is
- * not derived again; `cire:palette` is sent either way,
- * because the edge strips also learn from it that a hero has arrived.
+ * neither derived nor written again. `cire:palette` is sent either way, because
+ * the edge strips also learn from it that a hero has arrived.
  */
 export function applyPaletteToRoot(theme: InviteTheme | null | undefined): void {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
-  const input = paletteInput(theme);
-  const key = JSON.stringify(input);
+  const vars = varsOf(theme);
 
-  if (key !== appliedKey || root.style.getPropertyValue("--color-bg") === "") {
-    const vars = varsFrom(input);
-    for (const name of appliedNames) {
+  if (vars !== applied || root.style.getPropertyValue("--color-bg") === "") {
+    for (const name of Object.keys(applied)) {
       if (!(name in vars)) root.style.removeProperty(name);
     }
     for (const [name, value] of Object.entries(vars)) {
       root.style.setProperty(name, value);
     }
-    appliedNames = new Set(Object.keys(vars));
-    appliedKey = key;
+    applied = vars;
   }
   document.dispatchEvent(new Event("cire:palette"));
 }
 
-let appliedNames: ReadonlySet<string> = new Set();
-let appliedKey: string | null = null;
+let applied: Readonly<Record<string, string>> = {};

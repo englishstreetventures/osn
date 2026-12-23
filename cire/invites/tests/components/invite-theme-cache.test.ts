@@ -1,7 +1,11 @@
 import { derivePalette, PALETTE_PRESETS } from "@cire/theme";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { applyPaletteToRoot, type InviteTheme } from "../../src/components/invite-theme";
+import {
+  applyPaletteToRoot,
+  type InviteTheme,
+  sectionScheme,
+} from "../../src/components/invite-theme";
 
 vi.mock("@cire/theme", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@cire/theme")>();
@@ -80,4 +84,16 @@ it("repaints the same theme when the root no longer holds it", () => {
   root.removeAttribute("style");
   applyPaletteToRoot(theme());
   expect(token("--color-bg")).toBe(first);
+});
+
+it("reads a section's scheme from the palette already derived for the page", () => {
+  const next = theme({ palette: PALETTE_PRESETS.fog, tones: { welcome: "card" } });
+  expect(sectionScheme(next, "welcome")).toBe("light");
+  expect(derivePalette).toHaveBeenCalledOnce();
+
+  applyPaletteToRoot(next);
+  expect(sectionScheme(next, "hero")).toBe("light");
+
+  expect(derivePalette).toHaveBeenCalledOnce();
+  expect(token("--color-bg")).toBe(derivePalette(PALETTE_PRESETS.fog)["--color-bg"]);
 });
