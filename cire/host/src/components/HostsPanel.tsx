@@ -11,13 +11,13 @@ import { Notice } from "@shared/ui/ui/notice";
 import { Select } from "@shared/ui/ui/select";
 import { createEffect, createSignal, flush, For, onSettled, Show, untrack } from "solid-js";
 
+import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import {
   addHostError,
   readRefusalBody,
   refusedPeopleLimit,
   seatRefusalMessage,
-} from "../lib/add-host-error";
-import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
+} from "../lib/host-refusals";
 import {
   freshHostsPanel,
   type HostPanelRow,

@@ -4,7 +4,16 @@ import { Field } from "@shared/ui/ui/field";
 import { menuLabelClass, menuPanelClass } from "@shared/ui/ui/menu-classes";
 import { ProfileHandleInput } from "@shared/ui/ui/profile-handle-input";
 import type { JSX } from "@solidjs/web";
-import { createEffect, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js";
+import {
+  createEffect,
+  createSignal,
+  createUniqueId,
+  For,
+  onCleanup,
+  onSettled,
+  Show,
+  untrack,
+} from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin } from "../lib/api";
 
@@ -16,8 +25,6 @@ interface HandleSuggestion {
 }
 
 const SEARCH_DEBOUNCE_MS = 280;
-const LISTBOX_ID = "host-handle-suggestions";
-const optionId = (i: number) => `host-handle-option-${i}`;
 
 interface HandleSearchProps {
   label: string;
@@ -36,16 +43,19 @@ interface HandleSearchProps {
 /**
  * A field for an OSN handle that searches as it is typed in, and offers the
  * organiser's own connections before a letter is. Submitting the form it stands
- * in closes the list. Setting `value` from outside, as a caller does to empty
- * the field once somebody is added, drops the rows it holds, so the next focus
- * reads the connections again.
+ * in closes the list and drops a search still out. Setting `value` from
+ * outside, as a caller does to empty the field once somebody is added, drops
+ * the rows it holds, so the next focus reads the connections again.
  */
 export default function HandleSearch(props: HandleSearchProps) {
   const { authFetch } = useAuth();
+  const listId = createUniqueId();
+  const optionId = (i: number) => `${listId}-${i}`;
   let input!: HTMLInputElement;
   let sent = untrack(() => props.value);
   const [suggestions, setSuggestions] = createSignal<HandleSuggestion[]>([]);
   const [open, setOpen] = createSignal(false);
+  const listShown = () => open() && suggestions().length > 0;
   const [pointerActive, setPointerActive] = createSignal(false);
   const [activeIdx, setActiveIdx] = createSignal(-1);
   const [browsingConnections, setBrowsingConnections] = createSignal(false);
@@ -55,10 +65,13 @@ export default function HandleSearch(props: HandleSearchProps) {
   let connectionsFetched = false;
   let cachedConnections: HandleSuggestion[] = [];
 
-  onCleanup(() => {
-    inFlight?.abort();
+  function dropSearch() {
     clearTimeout(debounceTimer);
-  });
+    searchSeq++;
+    inFlight?.abort();
+  }
+
+  onCleanup(dropSearch);
 
   function send(value: string, picked: boolean) {
     sent = value;
@@ -79,7 +92,9 @@ export default function HandleSearch(props: HandleSearchProps) {
   onSettled(() => {
     const form = input.form;
     const onSubmit = () => {
-      if (props.value.trim()) closeSuggestions();
+      if (!props.value.trim()) return;
+      dropSearch();
+      closeSuggestions();
     };
     form?.addEventListener("submit", onSubmit);
     return () => form?.removeEventListener("submit", onSubmit);
@@ -163,7 +178,7 @@ export default function HandleSearch(props: HandleSearchProps) {
 
   function onHandleKeyDown(e: KeyboardEvent) {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") setPointerActive(false);
-    if (!open() || suggestions().length === 0) {
+    if (!listShown()) {
       if (e.key === "ArrowDown" && suggestions().length > 0) {
         e.preventDefault();
         setOpen(true);
@@ -214,17 +229,19 @@ export default function HandleSearch(props: HandleSearchProps) {
               spellcheck="false"
               // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the input is the combobox: ARIA 1.2 puts the role on it
               role="combobox"
-              aria-expanded={open() ? "true" : "false"}
-              aria-controls={LISTBOX_ID}
+              aria-expanded={listShown() ? "true" : "false"}
+              aria-controls={listId}
               aria-autocomplete="list"
-              aria-activedescendant={open() && activeIdx() >= 0 ? optionId(activeIdx()) : undefined}
+              aria-activedescendant={
+                listShown() && activeIdx() >= 0 ? optionId(activeIdx()) : undefined
+              }
               onInput={(e) => onHandleInput(e.currentTarget.value)}
               onKeyDown={onHandleKeyDown}
               onBlur={() => setTimeout(closeSuggestions, 120)}
               onFocus={() => void onHandleFocus()}
               disabled={props.disabled}
             />
-            <Show when={open() && suggestions().length > 0}>
+            <Show when={listShown()}>
               <div
                 class={`${menuPanelClass("accent")} absolute top-full right-0 left-0 z-10 mt-1`}
                 onMouseLeave={() => setPointerActive(false)}
@@ -233,7 +250,7 @@ export default function HandleSearch(props: HandleSearchProps) {
                   <p class={menuLabelClass("accent", "eyebrow")}>From your OSN connections</p>
                 </Show>
                 <ul
-                  id={LISTBOX_ID}
+                  id={listId}
                   // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role, jsx-a11y/no-noninteractive-element-to-interactive-role -- a `<select>` cannot draw these rows; this is the ARIA listbox pattern
                   role="listbox"
                   aria-label={

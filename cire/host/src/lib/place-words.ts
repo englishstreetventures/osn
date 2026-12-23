@@ -16,9 +16,16 @@ const TAKES_THE = new Set(
   "AE AX BQ BS CC CF CK DO FK FO GB GM IM KM KY MH MP MV NL PH PN PS SB SC TC US VG VI".split(" "),
 );
 
+const IN_A_SENTENCE: ReadonlyMap<string, string> = new Map([
+  ["CD", "the Democratic Republic of the Congo"],
+  ["CG", "the Republic of the Congo"],
+  ["HK", "Hong Kong"],
+  ["MO", "Macau"],
+]);
+
 /** "the United Kingdom", and "Australia": the name as it reads in a sentence. */
 export const placeInSentence = (code: string): string =>
-  `${TAKES_THE.has(code) ? "the " : ""}${placeName(code)}`;
+  IN_A_SENTENCE.get(code) ?? `${TAKES_THE.has(code) ? "the " : ""}${placeName(code)}`;
 
 const OTHER_NAMES: ReadonlyMap<string, readonly string[]> = new Map([
   ["AE", ["UAE", "Dubai"]],
@@ -29,20 +36,31 @@ const OTHER_NAMES: ReadonlyMap<string, readonly string[]> = new Map([
   ["CZ", ["Czech Republic"]],
   ["GB", ["UK", "Great Britain", "Britain", "England", "Scotland", "Wales", "Northern Ireland"]],
   ["KR", ["Korea"]],
+  ["MO", ["Macau"]],
   ["NL", ["Holland"]],
   ["NZ", ["Aotearoa"]],
+  ["PS", ["Palestine"]],
   ["SZ", ["Swaziland"]],
   ["TL", ["East Timor"]],
   ["TR", ["Turkey"]],
   ["US", ["USA", "America"]],
+  ["VC", ["St Vincent and the Grenadines"]],
 ]);
 
 const plain = (words: string): string =>
   words
     .normalize("NFD")
-    .replace(/[\p{M}’']/gu, "")
+    .replace(/[\p{M}’'.]/gu, "")
+    .replace(/[\p{Pd}\s]+/gu, " ")
     .replaceAll("&", "and")
-    .toLowerCase();
+    .toLowerCase()
+    .trim()
+    .replace(/^the /, "");
+
+const bothSaints = (name: string): string[] => [
+  name.replace(/^saint /, "st "),
+  name.replace(/^st /, "saint "),
+];
 
 /** A country as a list offers it. */
 export interface Place {
@@ -52,25 +70,27 @@ export interface Place {
 
 const PLACES = COUNTRY_CODES.map((code) => {
   const name = placeName(code);
-  return { code, name, own: plain(name), others: (OTHER_NAMES.get(code) ?? []).map(plain) };
+  const others = [name, ...(OTHER_NAMES.get(code) ?? [])].map(plain).flatMap(bothSaints);
+  return { code, name, own: plain(name), others };
 }).toSorted((a, b) => a.name.localeCompare(b.name, "en"));
 
 function rank({ own, others }: { own: string; others: readonly string[] }, typed: string): number {
   if (others.includes(typed)) return 5;
   if (own.startsWith(typed)) return 4;
   if (others.some((name) => name.startsWith(typed))) return 3;
-  if (own.split(/[ -]/).some((word) => word.startsWith(typed))) return 2;
+  if (own.split(" ").some((word) => word.startsWith(typed))) return 2;
   return typed.length > 2 && own.includes(typed) ? 1 : 0;
 }
 
 /**
  * The countries a typed text can mean, the likeliest first: another name a
  * country goes by ("UK"), then names that start with it, then a later word that
- * does, then letters inside a name. Case and accents do not matter.
+ * does, then letters inside a name. Case, accents, periods and hyphens do not
+ * matter, nor does "the" in front, and "Saint" is "St".
  * Every country, by name, while nothing is typed.
  */
 export function searchPlaces(typed: string): readonly Place[] {
-  const query = plain(typed.trim());
+  const query = plain(typed);
   return PLACES.map((place) => ({ place, score: rank(place, query) }))
     .filter(({ score }) => score > 0)
     .toSorted((a, b) => b.score - a.score)

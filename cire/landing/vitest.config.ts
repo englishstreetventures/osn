@@ -3,7 +3,8 @@ import { defineConfig } from "vitest/config";
 
 /**
  * The test files that read files outside this package: cire-api's tiers and
- * slug rule, the organiser portal's name cap, the guest site's brand tokens.
+ * slug rule, the organiser portal's name cap, @cire/ui's plans, the guest
+ * site's brand tokens.
  * They run as the `repo` project (`test:repo`, which turbo reruns when those
  * files change, `turbo.json` here); every other file runs as the `package`
  * project (`test`), cached on the package's own files.

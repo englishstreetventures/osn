@@ -1,0 +1,22 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    // Contract tests read these files outside this package, to hold the portal's
+    // copies of a list, a limit or a shape equal to the API's, the column's or
+    // the guest site's. Named here, a change to any of them re-runs the suite
+    // rather than replaying a cached green.
+    "test": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!**/*.md",
+        "$TURBO_ROOT$/cire/db/src/schema.ts",
+        "$TURBO_ROOT$/cire/api/src/services/tiers.ts",
+        "$TURBO_ROOT$/cire/api/src/services/seating-export.ts",
+        "$TURBO_ROOT$/cire/api/src/schemas/invite-faq.ts",
+        "$TURBO_ROOT$/cire/api/src/schemas/seating.ts",
+        "$TURBO_ROOT$/cire/invites/src/components/InviteFaq.tsx"
+      ]
+    }
+  }
+}

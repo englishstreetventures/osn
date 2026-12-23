@@ -1,4 +1,4 @@
-import type { OnboardingStep } from "../components/setup/setup-flow";
+import type { OnboardingStep } from "../components/setup/setup-pages";
 import type { Tier } from "./tiers";
 import type { WeddingRole } from "./wedding-roles";
 
