@@ -43,6 +43,7 @@ import {
   wordsOf,
   wordsRefusal,
 } from "../lib/vendor-words";
+import { noteVendorDelete, vendorKey } from "../lib/vendor-writes";
 import {
   ensureVendorsLoaded,
   fetchVendors,
@@ -70,8 +71,6 @@ const VENDOR_STATUSES = [
 ] as const;
 
 type VendorStatus = (typeof VENDOR_STATUSES)[number]["key"];
-
-const vendorKey = (vendorId: string) => `vendor:${vendorId}`;
 
 const NO_WORDS: VendorWords = {
   name: "",
@@ -402,6 +401,7 @@ export default function VendorsView(props: VendorsViewProps) {
     const held = linesOf()(v.id).length;
     const stays =
       held === 0 ? "" : held === 1 ? " Its budget line stays." : ` Its ${held} budget lines stay.`;
+    noteVendorDelete(weddingId, v);
     deleteWithUndo(
       {
         key: vendorKey(v.id),

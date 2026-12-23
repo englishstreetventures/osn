@@ -1332,7 +1332,8 @@ Undo hands focus back to the restored row's ✕. Each Undo is named after its
 row for a screen reader ("Undo deleting “Book the venue”"), and is drawn like
 every portal action: its label as written, on a pill (§7 Labels). Nothing is
 sent until the toast has gone (adding a vendor whose line is being deleted to
-the budget takes that toast down and sends at once), so Undo puts back the very
+the budget takes that toast down and sends at once, as does an enquiry or an add
+from Browse to a vendor being deleted), so Undo puts back the very
 row, where it stood
 unless the list was reordered while the toast was up (then it can land one
 place later, after the row it ties with), and a second toast says so in its

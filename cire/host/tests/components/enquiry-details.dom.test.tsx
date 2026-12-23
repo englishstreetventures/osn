@@ -9,19 +9,11 @@ import { hideVendor } from "../../src/lib/deleted-vendors";
 import {
   __resetEnquiriesCache,
   type EnquiryListItem,
-  type EnquiryPage,
-  ensureEnquiriesLoaded,
   hasCachedEnquiries,
   peekCachedEnquiries,
   setCachedEnquiries,
 } from "../../src/lib/enquiries-store";
-import {
-  __resetVendorsCache,
-  ensureVendorsLoaded,
-  hasCachedVendors,
-  setCachedVendors,
-  type VendorRow,
-} from "../../src/lib/vendors-store";
+import { __resetVendorsCache, setCachedVendors, type VendorRow } from "../../src/lib/vendors-store";
 import { NOT_IN_BUDGET } from "../test-support/vendor-budget-server";
 
 const authFetch = vi.fn();
@@ -61,6 +53,7 @@ beforeEach(() => {
   sends = [];
   authFetch.mockImplementation(async (url: string, init?: RequestInit) => {
     if (url.endsWith("/reach")) return json(reaches.length > 1 ? reaches.shift() : reaches[0]);
+    if (url.endsWith("/vendors")) return json({ vendors: [] });
     posted.push(JSON.parse(String(init!.body)) as Record<string, unknown>);
     return sends.shift() ?? json({ enquiry: { id: "enq_1", routing: "thread" } }, 201);
   });
@@ -589,6 +582,8 @@ describe("the lists a send leaves behind", () => {
     createdAt: 0,
     updatedAt: 0,
   });
+  const listReads = () =>
+    authFetch.mock.calls.filter(([url]) => String(url).endsWith("/vendors")).length;
   afterEach(() => {
     __resetVendorsCache();
     __resetEnquiriesCache();
@@ -599,9 +594,9 @@ describe("the lists a send leaves behind", () => {
     ["was already there", () => json({ enquiry: { id: "enq_1" }, created: false }, 201)],
     ["was refused as already there", () => json({ error: "already_enquired" }, 409)],
   ])("reads My vendors again only when it lacks the vendor: the enquiry %s", async (_l, answer) => {
-    for (const [listed, stillGood] of [
-      ["dv_other", false],
-      ["dv_1", true],
+    for (const [listed, reads] of [
+      ["dv_other", 1],
+      ["dv_1", 0],
     ] as const) {
       setCachedVendors("wed_1", [vendorRow(listed)]);
       sends = [answer()];
@@ -609,9 +604,10 @@ describe("the lists a send leaves behind", () => {
       send();
       // eslint-disable-next-line no-await-in-loop
       await waitFor(() => expect(haptic).toHaveBeenCalled());
-      expect(hasCachedVendors("wed_1")).toBe(stillGood);
+      expect(listReads()).toBe(reads);
       cleanup();
       haptic.mockClear();
+      authFetch.mockClear();
       __resetVendorsCache();
     }
   });
@@ -622,7 +618,7 @@ describe("the lists a send leaves behind", () => {
     open();
     send();
     await waitFor(() => expect(haptic).toHaveBeenCalled());
-    expect(hasCachedVendors("wed_1")).toBe(false);
+    expect(listReads()).toBe(1);
   });
 
   it("reads Enquiries again after a co-host's enquiry is found", async () => {
@@ -632,23 +628,6 @@ describe("the lists a send leaves behind", () => {
     send();
     await screen.findByText(/already enquired with this vendor/i);
     expect(hasCachedEnquiries("wed_1")).toBe(false);
-  });
-
-  it("leaves a first load of either list to finish", async () => {
-    let landVendors: (rows: VendorRow[]) => void = () => {};
-    let landEnquiries: (page: EnquiryPage) => void = () => {};
-    const vendorsRead = ensureVendorsLoaded("wed_1", () => new Promise((r) => (landVendors = r)));
-    const enquiriesRead = ensureEnquiriesLoaded(
-      "wed_1",
-      () => new Promise((r) => (landEnquiries = r)),
-    );
-    sends = [json({ error: "already_enquired" }, 409)];
-    open();
-    send();
-    await screen.findByText(/already enquired with this vendor/i);
-    landVendors([]);
-    landEnquiries({ enquiries: [], nextCursor: null });
-    expect([await vendorsRead, await enquiriesRead]).toEqual([true, true]);
   });
 });
 

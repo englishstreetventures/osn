@@ -119,11 +119,18 @@ const generationOf = (weddingId: string) => generation.get(weddingId) ?? 0;
 
 const stale = new Set<string>();
 
+/**
+ * Fold one row the server just returned into the rows loaded, if any are. A
+ * read of page one that is out may have gone before the write, so it is
+ * dropped, and whoever waits for it reads again.
+ */
 export function upsertCachedEnquiry(weddingId: string, next: EnquiryListItem): void {
   const cur = peekCachedEnquiries(weddingId);
-  if (cur == null) return;
-  const without = cur.filter((e) => e.id !== next.id);
-  setCachedEnquiries(weddingId, [next, ...without].toSorted(byNewestFirst));
+  if (cur != null) {
+    const without = cur.filter((e) => e.id !== next.id);
+    setCachedEnquiries(weddingId, [next, ...without].toSorted(byNewestFirst));
+  }
+  if (inflight.has(weddingId)) invalidateEnquiries(weddingId);
 }
 
 /**
@@ -152,7 +159,11 @@ export function landVendorOnEnquiry(
 const inflight = new Map<string, Promise<boolean>>();
 const moreInflight = new Map<string, Promise<boolean>>();
 
-/** Page one: the rows, and the cursor that continues after them. */
+/**
+ * Page one: the rows, and the cursor that continues after them. Resolves
+ * `false` when the read was dropped, so nothing came of it: a view that waits
+ * for the rows asks again, unless the wedding is closed.
+ */
 export function ensureEnquiriesLoaded(
   weddingId: string,
   fetcher: () => Promise<EnquiryPage>,

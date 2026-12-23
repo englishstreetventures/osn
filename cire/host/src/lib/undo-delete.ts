@@ -64,6 +64,11 @@ export function isPendingDelete(key: string): boolean {
   return pending.has(key);
 }
 
+/** The row's delete has not been answered: it waits on its toast, or is out. */
+export function isDeleting(key: string): boolean {
+  return pending.has(key) || sending.has(key);
+}
+
 /**
  * The row came back by Undo and has not finished arriving. Reactive: the row
  * carries the `row-return` animation while this holds, and calls

@@ -9,18 +9,16 @@ import { Textarea } from "@shared/ui/ui/textarea";
 import { createEffect, createMemo, createSignal, createUniqueId, Show } from "solid-js";
 
 import { redirectToLogin } from "../lib/api";
+import { isVendorDeleted } from "../lib/deleted-vendors";
 import {
   enquiryErrorMessage,
   EnquiryApiError,
   type EnquiryReach,
+  type EnquirySharing,
   fetchEnquiryReach,
   openEnquiry,
 } from "../lib/enquiries-api";
-import {
-  invalidateEnquiries,
-  peekCachedEnquiries,
-  upsertCachedEnquiry,
-} from "../lib/enquiries-store";
+import { invalidateEnquiries, upsertCachedEnquiry } from "../lib/enquiries-store";
 import {
   chosenDetails,
   type DetailsDraft,
@@ -30,8 +28,17 @@ import {
   previewDetails,
 } from "../lib/enquiry-draft";
 import { haptic } from "../lib/touch-feedback";
+import { leavingVendor, readVendors, settleVendorDelete } from "../lib/vendor-writes";
 import { invalidateVendors, vendorsAccessor } from "../lib/vendors-store";
 import EnquireDetails from "./EnquireDetails";
+
+type Reach = EnquiryReach & { leaving?: string | null };
+
+const NOTHING_SENT = "Nothing was sent: you've already enquired with this vendor.";
+
+const enquiryIsLeaving = (read: Reach | null): boolean =>
+  !!read?.sharing?.enquired && !!read.leaving && isVendorDeleted(read.leaving);
+const toldBy = (read: Reach | null) => (enquiryIsLeaving(read) ? undefined : read?.sharing);
 
 interface EnquireDialogProps {
   open: boolean;
@@ -39,6 +46,8 @@ interface EnquireDialogProps {
   directoryVendorId: string;
   category: string;
   vendorName: string;
+  /** The wedding has this vendor: the enquiry was sent, or an earlier one was found. */
+  onInWedding?: (directoryVendorId: string) => void;
   onClose: () => void;
 }
 
@@ -46,13 +55,14 @@ export default function EnquireDialog(props: EnquireDialogProps) {
   const { authFetch } = useAuth();
   const [message, setMessage] = createSignal("");
   const [sending, setSending] = createSignal(false);
-  const [reach, setReach] = createSignal<EnquiryReach | null>(null);
+  const [reach, setReach] = createSignal<Reach | null>(null);
   const [refusedForEmail, setRefusedForEmail] = createSignal(false);
   const [draft, setDraft] = createSignal<DetailsDraft>(EMPTY_DRAFT);
-  const [eventsChanged, setEventsChanged] = createSignal<"read" | "unread" | null>(null);
+  const [checkFirst, setCheckFirst] = createSignal<"events" | "unread" | "details" | null>(null);
   const [foundSent, setFoundSent] = createSignal(false);
   const [areaRefused, setAreaRefused] = createSignal(false);
   let areaBox: HTMLInputElement | undefined;
+  let cancelButton: HTMLButtonElement | undefined;
   let visit = { open: false };
   createEffect(
     () => [props.open, props.weddingId, props.directoryVendorId] as const,
@@ -60,7 +70,7 @@ export default function EnquireDialog(props: EnquireDialogProps) {
       setReach(null);
       setRefusedForEmail(false);
       setDraft(EMPTY_DRAFT);
-      setEventsChanged(null);
+      setCheckFirst(null);
       setFoundSent(false);
       setAreaRefused(false);
       setSending(false);
@@ -69,13 +79,14 @@ export default function EnquireDialog(props: EnquireDialogProps) {
       if (!open) return;
       const controller = new AbortController();
       const load = async () => {
+        const leaving = leavingVendor(weddingId, directoryVendorId);
         const answer = await fetchEnquiryReach(
           authFetch,
           weddingId,
           directoryVendorId,
           controller.signal,
         );
-        if (here.open) setReach(answer);
+        if (here.open) setReach({ ...answer, leaving });
       };
       void load();
       return () => {
@@ -86,9 +97,10 @@ export default function EnquireDialog(props: EnquireDialogProps) {
   );
   const repliesByEmail = () => refusedForEmail() || reach()?.repliesByEmail === true;
   const canReceive = () => reach()?.canReceive !== false;
-  const enquired = () => reach()?.sharing?.enquired ?? (foundSent() ? "stands" : null);
+  const told = () => toldBy(reach());
+  const enquired = () => told()?.enquired ?? (foundSent() ? "stands" : null);
   const canWrite = () => enquired() !== "stands" && (enquired() !== null || canReceive());
-  const sharing = () => (enquired() === null && canReceive() ? reach()?.sharing : undefined);
+  const sharing = () => (enquired() === null && canReceive() ? told() : undefined);
   const noticeId = createUniqueId();
 
   const notice = (): string | null => {
@@ -101,15 +113,18 @@ export default function EnquireDialog(props: EnquireDialogProps) {
     if (!canReceive()) {
       return "This vendor can't take enquiries yet: their listing has no email address.";
     }
-    if (eventsChanged() === "unread") {
+    if (checkFirst() === "unread") {
       return "Your events changed, and we couldn't read them again. Press Send to try once more.";
     }
     const lines: string[] = [];
-    if (eventsChanged()) lines.push("Your events changed. Check what this vendor will get.");
+    if (checkFirst() === "events") {
+      lines.push("Your events changed. Check what this vendor will get.");
+    }
+    if (checkFirst() === "details") lines.push("You can now choose what this vendor will get.");
     if (repliesByEmail()) {
       lines.push("This vendor replies by email and will receive your email address.");
     }
-    if (eventsChanged() || refusedForEmail()) lines.push("Send again to go ahead.");
+    if (checkFirst() || refusedForEmail()) lines.push("Send again to go ahead.");
     return lines.length > 0 ? lines.join(" ") : null;
   };
 
@@ -133,55 +148,77 @@ export default function EnquireDialog(props: EnquireDialogProps) {
     const text = message().trim();
     if (!text || sending()) return;
     const here = visit;
-    const { weddingId, directoryVendorId, category, vendorName, onClose } = props;
+    const { weddingId, directoryVendorId, category, vendorName, onInWedding, onClose } = props;
     const offered = sharing();
     const moving = enquired() === "can_move";
+    const atPress = reach();
+    const repliesByEmailShown = repliesByEmail();
+    const details = offered && chosenDetails(offered, draft());
 
-    const readAgain = async (): Promise<boolean> => {
+    const readAgain = async (): Promise<EnquirySharing | null> => {
       const { sharing: now, ...answer } = await fetchEnquiryReach(
         authFetch,
         weddingId,
         directoryVendorId,
       );
-      if (!now || !here.open) return false;
+      if (!now || !here.open) return null;
       setReach({ ...answer, sharing: now });
       setDraft((kept) => keepsNames(now, kept));
-      return true;
+      return now;
     };
-    const refreshVendors = () => {
-      const held = vendorsAccessor(weddingId)();
-      if (held && !held.some((vendor) => vendor.directoryVendorId === directoryVendorId)) {
-        invalidateVendors(weddingId);
-      }
+    const vendorIsIn = () => {
+      const listed = vendorsAccessor(weddingId)()?.some(
+        (vendor) => vendor.directoryVendorId === directoryVendorId,
+      );
+      if (!listed) invalidateVendors(weddingId);
+      readVendors(weddingId, authFetch);
+      onInWedding?.(directoryVendorId);
     };
-    const showFound = async () => {
-      haptic("reject");
-      refreshVendors();
-      if (peekCachedEnquiries(weddingId)) invalidateEnquiries(weddingId);
+    const sayFound = () => {
       if (!here.open) {
-        toast.error("Nothing was sent: you've already enquired with this vendor.");
+        toast.error(NOTHING_SENT);
         return;
       }
       setFoundSent(true);
-      await readAgain();
+      if (document.activeElement === document.body) cancelButton?.focus();
+    };
+    const showFound = async () => {
+      haptic("reject");
+      vendorIsIn();
+      invalidateEnquiries(weddingId);
+      sayFound();
+      if (here.open) await readAgain();
     };
 
     setSending(true);
-    setEventsChanged(null);
+    setCheckFirst(null);
     try {
+      await settleVendorDelete(weddingId, directoryVendorId);
+      const read = () => (here.open ? reach() : atPress);
+      if (enquiryIsLeaving(read()) && here.open) {
+        const now = await readAgain();
+        if (now && (now.events.length > 0 || now.guestCountEstimate !== null)) {
+          setCheckFirst("details");
+          return;
+        }
+      }
+      if (!moving && toldBy(read())?.enquired) {
+        haptic("reject");
+        return sayFound();
+      }
       const { alreadyThere, ...item } = await openEnquiry(authFetch, weddingId, {
         directoryVendorId,
         category,
         message: text,
         vendorName,
-        repliesByEmailShown: repliesByEmail(),
-        details: offered && chosenDetails(offered, draft()),
+        repliesByEmailShown,
+        details,
       });
       if (alreadyThere && !moving) {
         await showFound();
         return;
       }
-      refreshVendors();
+      vendorIsIn();
       upsertCachedEnquiry(weddingId, item);
       if (moving && item.routing === "email") {
         haptic("reject");
@@ -206,7 +243,7 @@ export default function EnquireDialog(props: EnquireDialogProps) {
         } else if (code === "replies_by_email") {
           setRefusedForEmail(true);
         } else if (code === "event_details_changed") {
-          setEventsChanged((await readAgain()) ? "read" : "unread");
+          setCheckFirst((await readAgain()) ? "events" : "unread");
         } else if (code === "area_names_place") {
           setAreaRefused(true);
           areaBox?.focus();
@@ -281,7 +318,7 @@ export default function EnquireDialog(props: EnquireDialogProps) {
             tone="info"
             size="sm"
             id={noticeId}
-            alert={refusedForEmail() || eventsChanged() !== null || foundSent()}
+            alert={refusedForEmail() || checkFirst() !== null || foundSent()}
           >
             {line()}
           </Notice>
@@ -302,7 +339,14 @@ export default function EnquireDialog(props: EnquireDialogProps) {
         >
           {sending() ? "Sending…" : "Send"}
         </Button>
-        <Button variant="bare" type="button" onClick={dismiss}>
+        <Button
+          variant="bare"
+          type="button"
+          ref={(el: HTMLButtonElement) => {
+            cancelButton = el;
+          }}
+          onClick={dismiss}
+        >
           Cancel
         </Button>
       </div>
