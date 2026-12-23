@@ -1,4 +1,4 @@
-import { organiserSessions } from "@cire/db";
+import { guestAccountLinks, organiserSessions } from "@cire/db";
 import { generateToken, hashToken } from "@shared/crypto/tokens";
 import { rowsChanged } from "@shared/db-utils";
 import type { OsnIdentity } from "@shared/osn-auth-client/oidc-rp";
@@ -13,8 +13,8 @@ import {
 } from "../metrics";
 import {
   clearLinkedAccountEmailsStatement,
+  clearViaLinkFor,
   keepLinkedAccountEmailsStatement,
-  moveLinksStatement,
 } from "./linked-account-email";
 import type { OsnProfileDisplayResolver } from "./osn-bridge";
 
@@ -25,7 +25,7 @@ export class OrganiserSessionInvalid extends Data.TaggedError("OrganiserSessionI
 class OrganiserSessionRevoked extends Data.TaggedError("OrganiserSessionRevoked")<{}> {}
 
 export class OrganiserSessionWriteError extends Data.TaggedError("OrganiserSessionWriteError")<{
-  op: "insert" | "delete" | "deleteAllForProfile" | "sweep" | "refreshProfile";
+  op: "insert" | "delete" | "revokeAllForProfile" | "sweep" | "refreshProfile";
   reason: string;
 }> {}
 
@@ -34,8 +34,6 @@ const DEFAULT_TTL_SECONDS = 7 * 24 * 60 * 60;
 const REVOKE_MARK_SECONDS = 60 * 60;
 
 const REVOKE_IDS_KEPT = 8;
-
-const ID_TOKEN_SECONDS = 5 * 60;
 
 const revokeMarkId = (osnProfileId: string): string => `osr_${osnProfileId}`;
 
@@ -302,7 +300,8 @@ export const organiserSessionService = {
   },
 
   /**
-   * Sign out everywhere for one OSN profile. Called on `?all=1` sign-out, and
+   * Sign out everywhere for one OSN profile and, with `links: "delete"`, delete
+   * the guest links it made. Called on `?all=1` sign-out, and
    * the hook an OSN-side account deletion should reach for: cire holds no other
    * live credential for an organiser. The same batch forgets the address kept
    * for every guest seat the profile's account linked, found by `osnAccountId`
@@ -318,19 +317,17 @@ export const organiserSessionService = {
    * began after the mark, and leaves the addresses such a session's sign-in
    * stored. A caller with no id gets a new one each time.
    *
-   * `linksProfileId` is the profile of the same account that holds this one's
-   * guest links from now on: another, for a profile that has been deleted, or
-   * this one, for a profile that may still stand. The links move to it and keep
-   * their address, since the account and its address stand. When the deleted
-   * profile holds a session made no later than an ID token's life after the
-   * mark of the one taking over, the account's addresses are cleared too, and
-   * the next sign-in stores the current one.
+   * `links` is for one profile of an account that lives on, and leaves every
+   * address alone, since the account's address stands. `"delete"`, for a
+   * profile that is gone, deletes the guest links it made in the same batch,
+   * with the "signed in" mark on their replies, whatever the revoke mark holds:
+   * a deleted profile's id never comes back. `"keep"` ends the sessions alone.
    */
   revokeAllForProfile(
     osnProfileId: string,
     osnAccountId?: string,
     requestId: string = crypto.randomUUID(),
-    linksProfileId?: string,
+    links?: "delete" | "keep",
   ): Effect.Effect<void, OrganiserSessionWriteError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
@@ -350,38 +347,26 @@ export const organiserSessionService = {
         eq(organiserSessions.osnProfileId, osnProfileId),
         ne(organiserSessions.id, mark),
       );
-      const signedIn = (made?: SQL) =>
-        exists(
-          db.select({ id: organiserSessions.id }).from(organiserSessions).where(and(own, made)),
-        );
-      const markedAt = (id: string) =>
-        sql`(select ${organiserSessions.createdAt} from ${organiserSessions} where ${organiserSessions.id} = ${id})`;
-      const heir = linksProfileId === osnProfileId ? undefined : linksProfileId;
+      const linksMade = eq(guestAccountLinks.osnProfileId, osnProfileId);
       yield* Effect.tryPromise({
         try: () =>
           commitBatch(db, [
-            ...(linksProfileId !== osnProfileId
+            ...(links === undefined
               ? [
-                  clearLinkedAccountEmailsStatement(
-                    db,
-                    osnProfileId,
-                    osnAccountId,
-                    { seen, later, at: markedAt(mark), signedIn: signedIn() },
-                    heir
-                      ? signedIn(
-                          lte(
-                            organiserSessions.createdAt,
-                            sql`${markedAt(revokeMarkId(heir))} + ${ID_TOKEN_SECONDS}`,
-                          ),
-                        )
-                      : undefined,
-                  ),
+                  clearLinkedAccountEmailsStatement(db, osnProfileId, osnAccountId, {
+                    seen,
+                    later,
+                    at: sql`(select ${organiserSessions.createdAt} from ${organiserSessions} where ${organiserSessions.id} = ${mark})`,
+                    signedIn: exists(
+                      db.select({ id: organiserSessions.id }).from(organiserSessions).where(own),
+                    ),
+                  }),
                 ]
               : []),
-            db.delete(organiserSessions).where(and(own, not(seen), not(later))),
-            ...(heir
-              ? [moveLinksStatement(db, osnProfileId, heir, markedAt(revokeMarkId(heir)), now)]
+            ...(links === "delete"
+              ? [clearViaLinkFor(db, linksMade), db.delete(guestAccountLinks).where(linksMade)]
               : []),
+            db.delete(organiserSessions).where(and(own, not(seen), not(later))),
             db
               .insert(organiserSessions)
               .values({
@@ -403,10 +388,10 @@ export const organiserSessionService = {
               }),
           ]),
         catch: (e) =>
-          new OrganiserSessionWriteError({ op: "deleteAllForProfile", reason: String(e) }),
+          new OrganiserSessionWriteError({ op: "revokeAllForProfile", reason: String(e) }),
       }).pipe(
         Effect.tapError((err) =>
-          Effect.logError("organiser session deleteAllForProfile failed", { reason: err.reason }),
+          Effect.logError("organiser session revokeAllForProfile failed", { reason: err.reason }),
         ),
       );
     }).pipe(Effect.withSpan("cire.organiserSession.revokeAllForProfile"));

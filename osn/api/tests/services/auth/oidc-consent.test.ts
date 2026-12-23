@@ -35,6 +35,7 @@ function harness() {
   return {
     layer: Layer.merge(Layer.succeed(Db, { db: queries.db }), email.layer),
     hold: queries.hold,
+    sqlite,
     consent: (accountId: string) => {
       const row = sqlite
         .query("SELECT scope, revoked_at AS revokedAt FROM oauth_consents WHERE account_id = ?")
@@ -126,6 +127,24 @@ describe("recordConsent: a re-approval and a change that lands before its write"
         scope: ["openid", "profile"],
         revokedAt: null,
       });
+    }).pipe(Effect.provide(h.layer));
+  });
+
+  it.live("the row goes in between: it is written again, as a new link", () => {
+    const h = harness();
+    return Effect.gen(function* () {
+      const profile = yield* linked("occ4", "openid profile");
+
+      const merge = h.hold(MERGE);
+      const approval = yield* Effect.forkChild(
+        oidc.recordConsent(profile.accountId, CLIENT_ID, profile.id, "openid email"),
+      );
+      yield* Effect.promise(() => merge.reached);
+      h.sqlite.run("DELETE FROM oauth_consents WHERE account_id = ?", [profile.accountId]);
+      merge.release();
+
+      expect(yield* Fiber.join(approval)).toBe(true);
+      expect(h.consent(profile.accountId)).toEqual({ scope: ["email", "openid"], revokedAt: null });
     }).pipe(Effect.provide(h.layer));
   });
 });

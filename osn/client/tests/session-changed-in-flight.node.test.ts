@@ -1142,7 +1142,8 @@ const profileRow = (id: string) => ({
   displayName: null,
   avatarUrl: null,
 });
-const listed = (...ids: string[]) => json(200, { profiles: ids.map(profileRow), maxProfiles: 5 });
+const listed = (...ids: string[]) =>
+  json(200, { profiles: ids.map(profileRow), maxProfiles: 5, mainProfileId: ids[0] ?? null });
 
 it.effect(
   "T31: another tab re-authenticating as the account's default profile keeps a tab on another of its profiles signed in",

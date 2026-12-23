@@ -242,7 +242,7 @@ export interface OsnAuthService {
    */
   readonly adoptSession: (session: Session) => Effect.Effect<void, StorageError>;
 
-  /** The account's profiles, and the most it may hold (`ProfileList`). */
+  /** The account's profiles, the most it may hold and its main one (`ProfileList`). */
   readonly listProfiles: () => Effect.Effect<
     ProfileList,
     ProfileManagementError | AuthExpiredError | StorageError
@@ -1210,6 +1210,7 @@ export function createOsnAuthLive(
           (res): ProfileList => ({
             profiles: res.profiles as PublicProfile[],
             maxProfiles: res.maxProfiles ?? null,
+            mainProfileId: res.mainProfileId ?? null,
           }),
         );
 

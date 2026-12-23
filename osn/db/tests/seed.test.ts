@@ -1,5 +1,6 @@
 import { Database } from "bun:sqlite";
 
+import { asc } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { describe, it, expect } from "vitest";
 
@@ -35,6 +36,29 @@ describe("buildSeedUsers", () => {
 });
 
 describe("seedProfileRows", () => {
+  it("makes every account's main profile its oldest", async () => {
+    const db = createTestDb();
+    const now = nowDate();
+    await db.insert(schema.accounts).values(buildSeedAccounts(now)).onConflictDoNothing();
+    await db.insert(schema.users).values(seedProfileRows(now)).onConflictDoNothing();
+
+    const rows = await db
+      .select({
+        id: schema.users.id,
+        accountId: schema.users.accountId,
+        isDefault: schema.users.isDefault,
+      })
+      .from(schema.users)
+      .orderBy(asc(schema.users.createdAt), asc(schema.users.id));
+    const oldest = new Map<string, string>();
+    for (const row of rows) {
+      if (!oldest.has(row.accountId)) oldest.set(row.accountId, row.id);
+    }
+    const main = rows.filter((row) => row.isDefault).map((row) => [row.accountId, row.id] as const);
+    expect(oldest.size).toBeGreaterThan(1);
+    expect(new Map(main)).toEqual(oldest);
+  });
+
   it("leaves a seeded default plain when its account already has another default", async () => {
     const db = createTestDb();
     const now = nowDate();

@@ -3,13 +3,28 @@ import {
   blocks,
   connections,
   deletionJobs,
+  oauthAuthorizationCodes,
+  oauthConsents,
   organisations,
   organisationMembers,
   users,
 } from "@osn/db/schema";
 import { Db, type DbService } from "@osn/db/service";
-import { commitBatch, driverErrorText, rowsChanged } from "@shared/db-utils";
-import { and, asc, desc, eq, exists, inArray, isNull, ne, notExists, or, sql } from "drizzle-orm";
+import { driverErrorText, rowsChanged } from "@shared/db-utils";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  exists,
+  inArray,
+  isNull,
+  lt,
+  ne,
+  notExists,
+  or,
+  sql,
+} from "drizzle-orm";
 import { alias, unionAll } from "drizzle-orm/sqlite-core";
 import { Data, Effect, Schema } from "effect";
 
@@ -38,11 +53,23 @@ class ValidationError extends Data.TaggedError("ValidationError")<{
 class ProfileLimitError extends Data.TaggedError("ProfileLimitError")<{}> {}
 
 /**
- * How a profile delete ended: its row is `"deleted"`, also when the write
- * failed and a read after it finds no row. When that read finds the row or
- * fails too, whether the row goes is `"unknown"`.
+ * How a profile delete ended. `"deleted"`: its row is gone, because the write
+ * landed, or because a read after a failed write finds no row. `"unknown"`:
+ * the write failed, and that read finds the row or fails too.
  */
 export type ProfileDeleteOutcome = "deleted" | "unknown";
+
+/** What a profile delete that reached its write answers for the apps to be told. */
+export interface ProfileDeleteWritten {
+  readonly outcome: ProfileDeleteOutcome;
+  /**
+   * The client ids of the consents that named the profile: those the write
+   * deleted or, when the write failed, those a read before it found.
+   */
+  readonly consentsOf: readonly string[];
+  /** The account's other profiles, read before the write. */
+  readonly otherProfileIds: readonly string[];
+}
 
 function genId(prefix: string): string {
   return prefix + crypto.randomUUID().replace(/-/g, "").slice(0, 12);
@@ -93,6 +120,8 @@ const liveAccount = (db: DbService["db"], accountId: string) =>
     ),
   );
 
+const profilesHeld = sql<number>`(SELECT COUNT(*) FROM ${users} WHERE ${users.accountId} = ${accounts.id})`;
+
 export function createProfileService(authService: AuthService) {
   const createProfile = (
     accountId: string,
@@ -128,10 +157,7 @@ export function createProfileService(authService: AuthService) {
               .select({
                 maxProfiles: accounts.maxProfiles,
                 email: accounts.email,
-                profileCount:
-                  sql<number>`(SELECT COUNT(*) FROM ${users} WHERE ${users.accountId} = ${accounts.id})`.mapWith(
-                    Number,
-                  ),
+                profileCount: profilesHeld.mapWith(Number),
               })
               .from(accounts)
               .where(eq(accounts.id, accountId))
@@ -148,6 +174,7 @@ export function createProfileService(authService: AuthService) {
 
       const id = genId("usr_");
       const ts = toDbDate(now());
+      const afterEveryOther = sql<Date>`max(${sql.param(ts, users.createdAt)}, coalesce((SELECT max(${users.createdAt}) + 1 FROM ${users} WHERE ${users.accountId} = ${accountId}), 0))`;
 
       if (account.profileCount >= account.maxProfiles) {
         return yield* Effect.fail(new ProfileLimitError());
@@ -166,11 +193,11 @@ export function createProfileService(authService: AuthService) {
                 handle: bound(handle, users.handle),
                 displayName: bound(dn, users.displayName),
                 isDefault: bound(false, users.isDefault),
-                createdAt: bound(ts, users.createdAt),
-                updatedAt: bound(ts, users.updatedAt),
+                createdAt: afterEveryOther.as(users.createdAt.name),
+                updatedAt: afterEveryOther.as(users.updatedAt.name),
               })
               .from(accounts)
-              .where(liveAccount(db, accountId)),
+              .where(and(liveAccount(db, accountId), lt(profilesHeld, accounts.maxProfiles))),
           ),
         catch: (cause) => {
           const msg = driverErrorText(cause);
@@ -181,23 +208,35 @@ export function createProfileService(authService: AuthService) {
         },
       });
       if (rowsChanged(inserted) === 0) {
-        return yield* Effect.fail(new AuthError({ message: "Account not found" }));
+        const live = yield* Effect.tryPromise({
+          try: () =>
+            db
+              .select({ id: accounts.id })
+              .from(accounts)
+              .where(liveAccount(db, accountId))
+              .limit(1),
+          catch: (cause) => new DatabaseError({ cause }),
+        });
+        return yield* Effect.fail(
+          live.length > 0
+            ? new ProfileLimitError()
+            : new AuthError({ message: "Account not found" }),
+        );
       }
 
       return { id, handle, email: account.email, displayName: dn, avatarUrl: null };
     }).pipe(withProfileCrud("create"));
 
-  const deleteProfile = <E = never>(
+  const deleteProfile = (
     accountId: string,
     targetProfileId: string,
-    beforeWrite: (deletion: { readonly at: number }) => Effect.Effect<void, E> = () => Effect.void,
-    onWritten: (outcome: ProfileDeleteOutcome) => Effect.Effect<void, never, Db> = () =>
+    onWritten: (written: ProfileDeleteWritten) => Effect.Effect<void, never, Db> = () =>
       Effect.void,
-  ): Effect.Effect<{ defaultProfileId: string }, AuthError | DatabaseError | E, Db> =>
+  ): Effect.Effect<{ defaultProfileId: string }, AuthError | DatabaseError, Db> =>
     Effect.gen(function* () {
       const { db } = yield* Db;
 
-      const [profile, ownedOrgs, another] = yield* Effect.all(
+      const [profile, ownedOrgs, others, consents] = yield* Effect.all(
         [
           authService.findProfileById(targetProfileId),
           Effect.tryPromise({
@@ -214,8 +253,20 @@ export function createProfileService(authService: AuthService) {
               db
                 .select({ id: users.id })
                 .from(users)
-                .where(and(eq(users.accountId, accountId), ne(users.id, targetProfileId)))
-                .limit(1),
+                .where(and(eq(users.accountId, accountId), ne(users.id, targetProfileId))),
+            catch: (cause) => new DatabaseError({ cause }),
+          }),
+          Effect.tryPromise({
+            try: () =>
+              db
+                .select({ clientId: oauthConsents.clientId })
+                .from(oauthConsents)
+                .where(
+                  and(
+                    eq(oauthConsents.accountId, accountId),
+                    eq(oauthConsents.profileId, targetProfileId),
+                  ),
+                ),
             catch: (cause) => new DatabaseError({ cause }),
           }),
         ],
@@ -237,18 +288,20 @@ export function createProfileService(authService: AuthService) {
           }),
         );
       }
-      if (another.length === 0) {
+      if (others.length === 0) {
         return yield* Effect.fail(new AuthError({ message: "Cannot delete the last profile" }));
       }
 
-      yield* beforeWrite({ at: now().epochMilliseconds });
+      const clientIdsOf = (rows: readonly { readonly clientId: string }[]) =>
+        rows.map(({ clientId }) => clientId);
+      const otherProfileIds = others.map(({ id }) => id);
 
-      const others = alias(users, "others");
+      const other = alias(users, "other");
       const otherProfileRemains = exists(
         db
-          .select({ id: others.id })
-          .from(others)
-          .where(and(eq(others.accountId, accountId), ne(others.id, targetProfileId))),
+          .select({ id: other.id })
+          .from(other)
+          .where(and(eq(other.accountId, accountId), ne(other.id, targetProfileId))),
       );
       const ownsNone = notExists(
         db
@@ -286,6 +339,27 @@ export function createProfileService(authService: AuthService) {
             and(eq(organisationMembers.profileId, targetProfileId), otherProfileRemains, ownsNone),
           ),
         invites: dropInvitesOfProfile(db, targetProfileId, and(otherProfileRemains, ownsNone)),
+        consents: db
+          .delete(oauthConsents)
+          .where(
+            and(
+              eq(oauthConsents.accountId, accountId),
+              eq(oauthConsents.profileId, targetProfileId),
+              otherProfileRemains,
+              ownsNone,
+            ),
+          )
+          .returning({ clientId: oauthConsents.clientId }),
+        codes: db
+          .delete(oauthAuthorizationCodes)
+          .where(
+            and(
+              eq(oauthAuthorizationCodes.accountId, accountId),
+              eq(oauthAuthorizationCodes.profileId, targetProfileId),
+              otherProfileRemains,
+              ownsNone,
+            ),
+          ),
         profile: db
           .delete(users)
           .where(and(eq(users.id, targetProfileId), otherProfileRemains, ownsNone)),
@@ -323,7 +397,7 @@ export function createProfileService(authService: AuthService) {
           )
           .limit(1),
       };
-      const { outcome: after } = yield* Effect.tryPromise({
+      const { outcome: after, consents: deletedConsents } = yield* Effect.tryPromise({
         try: () => commitNamedBatch(db, statements),
         catch: (cause) => new DatabaseError({ cause }),
       }).pipe(
@@ -337,7 +411,13 @@ export function createProfileService(authService: AuthService) {
             return rows.length === 0;
           }).pipe(
             Effect.catch(() => Effect.succeed(false)),
-            Effect.flatMap((gone) => onWritten(gone ? "deleted" : "unknown")),
+            Effect.flatMap((gone) =>
+              onWritten({
+                outcome: gone ? "deleted" : "unknown",
+                consentsOf: clientIdsOf(consents),
+                otherProfileIds,
+              }),
+            ),
           ),
         ),
       );
@@ -361,81 +441,13 @@ export function createProfileService(authService: AuthService) {
         }
         return yield* Effect.fail(new AuthError({ message: "Cannot delete the last profile" }));
       }
-      yield* onWritten("deleted");
+      yield* onWritten({
+        outcome: "deleted",
+        consentsOf: clientIdsOf(deletedConsents),
+        otherProfileIds,
+      });
       return { defaultProfileId: first.id };
     }).pipe(withProfileCrud("delete"));
-
-  const setDefaultProfile = (
-    accountId: string,
-    targetProfileId: string,
-  ): Effect.Effect<PublicProfile, AuthError | DatabaseError, Db> =>
-    Effect.gen(function* () {
-      const profile = yield* authService.findProfileById(targetProfileId);
-      if (!profile) {
-        return yield* Effect.fail(new AuthError({ message: "Profile not found" }));
-      }
-      if (profile.accountId !== accountId) {
-        return yield* Effect.fail(
-          new AuthError({ message: "Profile does not belong to this account" }),
-        );
-      }
-
-      const { db } = yield* Db;
-      const ts = toDbDate(now());
-      const target = alias(users, "target");
-
-      const writes = [
-        db
-          .update(users)
-          .set({ isDefault: false, updatedAt: ts })
-          .where(
-            and(
-              eq(users.accountId, accountId),
-              eq(users.isDefault, true),
-              exists(
-                db
-                  .select({ id: target.id })
-                  .from(target)
-                  .where(and(eq(target.id, targetProfileId), eq(target.accountId, accountId))),
-              ),
-            ),
-          ),
-        db
-          .update(users)
-          .set({ isDefault: true, updatedAt: ts })
-          .where(and(eq(users.id, targetProfileId), eq(users.accountId, accountId))),
-      ] as const;
-      const outcome = db
-        .select({ id: users.id })
-        .from(users)
-        .where(
-          and(
-            eq(users.id, targetProfileId),
-            eq(users.accountId, accountId),
-            eq(users.isDefault, true),
-          ),
-        )
-        .limit(1);
-      const after = yield* Effect.tryPromise({
-        try: async () => {
-          if (canBatch(db)) return (await db.batch([...writes, outcome]))[2];
-          await commitBatch(db, [...writes]);
-          return await outcome;
-        },
-        catch: (cause) => new DatabaseError({ cause }),
-      });
-      if (after.length === 0) {
-        return yield* Effect.fail(new AuthError({ message: "Profile not found" }));
-      }
-
-      return {
-        id: profile.id,
-        handle: profile.handle,
-        email: profile.email,
-        displayName: profile.displayName,
-        avatarUrl: profile.avatarUrl,
-      };
-    }).pipe(withProfileCrud("set_default"));
 
   const updateProfile = (
     accountId: string,
@@ -481,5 +493,5 @@ export function createProfileService(authService: AuthService) {
       return row;
     }).pipe(withProfileCrud("update"));
 
-  return { createProfile, deleteProfile, setDefaultProfile, updateProfile };
+  return { createProfile, deleteProfile, updateProfile };
 }

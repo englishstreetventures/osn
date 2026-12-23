@@ -206,7 +206,6 @@ describe("selectOsnLimiters — graph, organisation, recommendation and profile 
     await selected.recommendationRateLimiters.search.check("usr_1");
     await selected.profileRateLimiters.profileCreate.check("9.9.9.9");
     await selected.profileRateLimiters.profileDelete.check("9.9.9.9");
-    await selected.profileRateLimiters.profileSetDefault.check("9.9.9.9");
     await selected.profileRateLimiters.profileUpdate.check("9.9.9.9");
     await selected.healthProbeLimiter.check("9.9.9.9");
     await selected.accountExportIpLimiter.check("9.9.9.9");
@@ -224,7 +223,6 @@ describe("selectOsnLimiters — graph, organisation, recommendation and profile 
       "profile.delete:9.9.9.9",
     ]);
     expect(tiers.RL_AUTH_IP_10_60!.keys).toEqual([
-      "profile.set_default:9.9.9.9",
       "profile.update:9.9.9.9",
       "health.coordination:9.9.9.9",
     ]);

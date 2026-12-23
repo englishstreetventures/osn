@@ -11,7 +11,7 @@ related:
   - "[[sessions]]"
   - "[[free-tier-limits]]"
   - "[[decisions/README]]"
-last-reviewed: 2026-10-30
+last-reviewed: 2026-12-22
 ---
 
 # osn-api's shared state on a Durable Object, not Upstash Redis
@@ -79,7 +79,7 @@ its own count. So a user's graph, organisation and recommendation limits can be
 looser than their budget by up to the number of colos in use. That is accepted:
 these limits bound request volume, and none guards a secret.
 
-Profile create, delete and set-default are keyed **per IP**
+Profile create, delete and rename are keyed **per IP**
 (`osn/api/src/routes/profile.ts`), not per user, so they share the per-IP
 `RL_AUTH_IP_*` tiers under their own key prefix and need no per-user binding.
 

@@ -12,7 +12,7 @@ related:
   - "[[cire-billing]]"
   - "[[cire-auth]]"
   - "[[dsar]]"
-last-reviewed: 2026-12-17
+last-reviewed: 2026-12-22
 ---
 
 # Backup + Disaster Recovery
@@ -114,7 +114,7 @@ A D1 Time Travel restore takes a database back to an earlier minute, and with it
 
 | Bucket | Worker | Records |
 |---|---|---|
-| `osn-deletion-records` | osn-api | `DELETE /account` (`account_deletion_requested`), `POST /account/restore` (`account_deletion_withdrawn`), `POST /profiles/delete` (`profile_deleted`) |
+| `osn-deletion-records` | osn-api | `DELETE /account` (`account_deletion_requested`), `POST /account/restore` (`account_deletion_withdrawn`). No route writes a `profile_deleted` record until englishstreetventures/osn#2989; a replay applies each one the bucket holds |
 | `cire-deletion-records` | cire-api | "Remove my Cire data" as a host (`organiser_data_removed`) and as a guest (`guest_links_removed`), an operator's erasure of a payout account holder's Cire data (`cire_data_erased`), a wedding's delete and restore (`wedding_deleted`, `wedding_restored`), a guest's removal of their own email address (`guest_email_removed`), osn-api's account erasure (`account_erased`); and, under `owner-notices/`, the mark that a wedding's remaining owners were told an erasure took their payout account's holder (below) |
 | `zap-deletion-records` | zap-api | osn-api's account erasure (`account_erased`) |
 
@@ -131,7 +131,7 @@ Dev buckets take a `-dev` suffix. Each is declared by its product's Alchemy stac
   |---|---|
   | `account_deletion_requested` | Schedules the deletion job again with its time, its answers and its hard-delete time. The hard delete then applies its rules to the rows as they stand at that time, as it would have; it removes an organisation only when no member of another account is left in it. |
   | `account_deletion_withdrawn` | Cancels that job alone, inside its window as at the record's time, and not once the restored job's purge has started. |
-  | `profile_deleted` | Deletes that profile alone, with its organisation invites, and asks cire-api to end that profile's sign-ins there and hand its guest links on ([[sessions#Sign out everywhere else reaches cire]]). Where the restored rows refuse it (the account's last profile, or an organisation owner, such as one that handed its organisation over after the restore point), it is counted for the operator. |
+  | `profile_deleted` | Deletes that profile alone, with its connections, blocks, organisation memberships and invites, OIDC consents and authorization codes. When the restored rows hold it as the account's main profile, the oldest profile left becomes the main one. It asks cire-api to end that profile's sign-ins there and delete its guest links and, when the account's consent to cire named that profile, to end the other profiles' sign-ins too and clear the account's address from its guest links ([[sessions#Sign out everywhere else reaches cire]]). Where the restored rows refuse it (the account's last profile, or an organisation owner, such as one that handed its organisation over after the restore point), it is counted for the operator. |
   | `wedding_deleted`, `wedding_restored` | Deletes or restores that wedding alone, as at the record's time. A delete applies to a live wedding and stamps the record's time and profile; a restore applies to a deleted wedding whose restore window was open at the record's time. A restore that finds the wedding deleted later than the record's time, to the second, leaves it deleted and counts unchanged: the record cannot have undone a later deletion. Neither checks the actor's seat: the restored rows cannot show it as it stood, and the record proves the live call passed. A wedding already as the record left it counts unchanged; a row the restored rows do not hold, or a restore past its window, goes to the operator `refused`. |
   | `guest_email_removed` | Removes whatever address the restored row holds and opts the guest out, except an address the guest gave themselves at or after the restore's end, rounded up to the second: that one is the guest's own later choice, so it stays and the guest goes to the operator `refused`. An address an organiser entered or imported since is removed and suppressed like any other. A guest the restored rows do not hold goes to the operator `refused` too. A dry run judges both cases the same way. |
   | `guest_links_removed` | Deletes the guest account links naming the record's account id or one of its profile ids, and first clears `submitted_via_link` on the replies those links' seats sent. An address the account unsubscribed stays so, since that is kept by its hash and not on the link ([[cire-guest-comms#Suppressions]]). Nothing else: a link the restored rows hold for another account stays, and so does one linked at or after the restore's end, rounded up to the second, which only the guest can have made, with the mark on the replies sent through it. |
@@ -184,10 +184,58 @@ Each step is the owner's on production; an agent runs this on dev only, and only
    | `raced` | The rows changed between the replay's read and its write | Put the stop back (step 1), dispatch again, and lift the stop after; look at the account if it stays |
    | `profile_refused`, `window_ended` | The restored rows refuse the step | Nothing applied; note the count |
 
-10. **Settle the holds within 7 days of the restore.** When the restore point is inside the last 7 days and step 4 found no lost withdrawal, release every hold. A hold whose account has an `account_erased` record in `zap-deletion-records` or `cire-deletion-records` after the restore point is safe to release: its purge had begun, and no withdrawal was possible after that. Every other hold the owner decides: release it, or keep it, and the account stays pending and is never erased. Release by dispatching `replay-deletions` with `product` `osn` and `release_holds` naming the keys, up to 200 a call. Hold keys name no one, and show in the run's inputs.
-11. **zap-api**: after a restore of `zap-db-prod`, dispatch `replay-deletions` with `product` `zap`. It erases each recorded account again, bounded by its profile ids; it has no stop and no hold. cire-api has steps of its own ([[#cire-api, after a restore of cire-db]]).
-12. **Display names**: after a restore of `osn-db-prod`, dispatch `normalise-display-names`, a dry run and then an applied run ([[production-deploy#3.6 Normalise stored display names (owner step) 🔑]]). The restored rows can hold names stored before the display-name rule.
-13. **Note on the restore's issue** how many records each reason held and how many holds were released, with no ids.
+10. **Send again what may not have reached Cire.** A replayed `profile_deleted` record asks cire-api to end that profile's sign-ins and delete its guest links. An operator does this step, never an agent.
+    1. Look for a sign that a request is missing. In Workers Logs, read osn-api's lines from the start of the first live run to a minute after the end of the last:
+       - `cire organiser-session revoke rejected`, with `trigger` `profile_deleted`: cire-api refused the request; `status` is its answer.
+       - `cire organiser-session revoke failed`, with the same `trigger`: no answer came in time, or the request failed; `reason` says which.
+       - `cire organiser sessions not revoked: back-channel unconfigured`, with the same `trigger`: nothing was sent; `missing` names the settings osn-api lacks. Set them ([[production-deploy#0. Values to fill before deploy (read this first)]]).
+       - `deletion replay call failed`, which carries `tag` and no `trigger`: a call ended in an error, perhaps after it deleted a profile.
+
+       In the output of each live run, look for `A lost answer was retried` and for a run that ended in an error, such as `osn-api's answer was lost 3 times`.
+
+       With none of these, go to step 11.
+    2. List every deleted profile from the records, since no line and no output names one. In the Cloudflare dashboard, open the R2 bucket `osn-deletion-records` and list `records/`. A key reads `records/<time>-profile_deleted-<hex>.json`, its time in UTC milliseconds (`date -u -r <its first ten digits>` prints it on a Mac). Take each such key from a minute before the restore point to when the restore finished, read it, and note its `profileId`:
+
+       ```bash
+       bunx wrangler r2 object get osn-deletion-records/<key> --remote --pipe
+       ```
+
+    3. Ask osn's production database which of them still stand. Start the command with a space so fish keeps the ids out of the shell's history:
+
+       ```bash
+        bunx wrangler d1 execute osn-db-prod --remote --env production --config osn/api/wrangler.toml --command "SELECT id FROM users WHERE id IN ('<profileId>', '<profileId>')"
+       ```
+
+       **Send nothing for an id it answers**: that profile stands, and the request would delete its guest links for good. An id it does not answer is safe to send, since no new profile takes a deleted one's id; only another restore of `osn-db-prod` can bring it back, so ask again after one. If the command fails, send nothing until it answers.
+    4. Put the bearer in one file only you can read. In fish, paste your copy of `CIRE_INTERNAL_REVOKE_SECRET` at the prompt, which shows nothing. With no copy, first set a new value on both Workers, as its row in [[production-deploy#0. Values to fill before deploy (read this first)]] says.
+
+       ```fish
+       touch ~/cire-revoke.header; chmod 600 ~/cire-revoke.header
+       read -s -P "Revoke secret: " s; and printf 'authorization: Bearer %s' $s > ~/cire-revoke.header; set -e s
+       ```
+
+    5. Send one request for each id left, again with a space first:
+
+       ```bash
+        curl -sS -w '\n%{http_code}\n' -X POST https://api.cireweddings.com/internal/revoke-organiser-sessions -H @$HOME/cire-revoke.header -H 'content-type: application/json' -d '{"osnProfileId":"<profileId>","links":"delete"}'
+       ```
+
+       It acts on that profile alone, and is safe to repeat and safe for a profile Cire has already handled.
+
+       | Answer | What to do |
+       |---|---|
+       | 200 `{"ok":true}` | Done |
+       | 500, or no answer | Send it again |
+       | 400 | The body is wrong: check the id |
+       | 401 | The bearer is not the secret cire-api holds: make the file again (sub-step 4) |
+       | 429 | cire-api refused the bearer, and has refused too many from your address: wait a minute, make the file again, then send |
+       | 503 | cire-api holds no secret of at least 32 characters: set one value on both Workers, make the file again, then send |
+
+    6. Delete the file: `rm ~/cire-revoke.header`.
+11. **Settle the holds within 7 days of the restore.** When the restore point is inside the last 7 days and step 4 found no lost withdrawal, release every hold. A hold whose account has an `account_erased` record in `zap-deletion-records` or `cire-deletion-records` after the restore point is safe to release: its purge had begun, and no withdrawal was possible after that. Every other hold the owner decides: release it, or keep it, and the account stays pending and is never erased. Release by dispatching `replay-deletions` with `product` `osn` and `release_holds` naming the keys, up to 200 a call. Hold keys name no one, and show in the run's inputs.
+12. **zap-api**: after a restore of `zap-db-prod`, dispatch `replay-deletions` with `product` `zap`. It erases each recorded account again, bounded by its profile ids; it has no stop and no hold. cire-api has steps of its own ([[#cire-api, after a restore of cire-db]]).
+13. **Display names**: after a restore of `osn-db-prod`, dispatch `normalise-display-names`, a dry run and then an applied run ([[production-deploy#3.6 Normalise stored display names (owner step) 🔑]]). The restored rows can hold names stored before the display-name rule.
+14. **Note on the restore's issue** how many records each reason held and how many holds were released, with no ids.
 
 **A dev drill.** On dev the route is off until the secret is put by hand: `bunx wrangler secret put OSN_DELETION_REPLAY_SECRET --name osn-api-dev`, then a dry run with `curl` against `https://id.musubi.<DEV_DOMAIN>/internal/deletion-records/replay` with a body of `since`, `restoredAt`, `run` and `dryRun: true`, then `bunx wrangler secret delete OSN_DELETION_REPLAY_SECRET --name osn-api-dev`. A call stays inside Workers Free's 50 D1 queries (40 for its steps, two for the holds); its 10 ms of CPU fits a small window only.
 

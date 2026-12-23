@@ -314,7 +314,6 @@ export const OSN_RATE_LIMITS = {
   recommendationSearch: { store: "recs.search", maxRequests: 60, window: MINUTE },
   profileCreate: { store: "profile.create", maxRequests: 5, window: MINUTE },
   profileDelete: { store: "profile.delete", maxRequests: 5, window: MINUTE },
-  profileSetDefault: { store: "profile.set_default", maxRequests: 10, window: MINUTE },
   profileUpdate: { store: "profile.update", maxRequests: 10, window: MINUTE },
   healthCoordination: { store: "health.coordination", maxRequests: 10, window: MINUTE },
   accountExport: { store: "account.export", maxRequests: 1, window: DAY },

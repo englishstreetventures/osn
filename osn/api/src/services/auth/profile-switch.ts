@@ -1,6 +1,6 @@
 import { accounts, users } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
-import { eq } from "drizzle-orm";
+import { asc, desc, eq } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { withProfileSwitch } from "../../metrics";
@@ -24,7 +24,7 @@ export function createProfileSwitchModule(
   const listAccountProfiles = (
     accountId: string,
   ): Effect.Effect<
-    { profiles: PublicProfile[]; maxProfiles: number },
+    { profiles: PublicProfile[]; maxProfiles: number; mainProfileId: string | null },
     AuthError | DatabaseError,
     Db
   > =>
@@ -36,7 +36,8 @@ export function createProfileSwitchModule(
             .select({ profile: users, account: accounts })
             .from(users)
             .innerJoin(accounts, eq(users.accountId, accounts.id))
-            .where(eq(users.accountId, accountId)),
+            .where(eq(users.accountId, accountId))
+            .orderBy(desc(users.isDefault), asc(users.createdAt), asc(users.id)),
         catch: (cause) => new DatabaseError({ cause }),
       });
       if (rows.length === 0) {
@@ -46,6 +47,7 @@ export function createProfileSwitchModule(
       return {
         profiles: rows.map((r) => toPublicProfile(r.profile, email)),
         maxProfiles,
+        mainProfileId: rows.find((r) => r.profile.isDefault)?.profile.id ?? null,
       };
     }).pipe(withProfileSwitch("list"));
 

@@ -1,4 +1,4 @@
-import { guestAccountLinks, organiserSessions } from "@cire/db";
+import { guestAccountLinks, organiserSessions, rsvps } from "@cire/db";
 import { parseGuestEmail } from "@cire/guest-email";
 import {
   and,
@@ -32,8 +32,7 @@ const linksOfAccountsOf = (db: Db, osnProfileId: string, by?: SQL) =>
  * profiles made the link. Runs in the batch that ends the profile's organiser
  * sessions when osn-api revokes them (connection revoked, sign out everywhere,
  * recovery disowned, email changed, account erasure); the next sign-in on cire
- * fills it again. A link that holds no address is not written, and none is
- * where `when` is false.
+ * fills it again. A link that holds no address is not written.
  *
  * `mark` says what the profile's revokes have done already: `seen`, this very
  * request, so nothing is left to clear; `later`, one no earlier than it, at
@@ -46,7 +45,6 @@ export function clearLinkedAccountEmailsStatement(
   osnProfileId: string,
   osnAccountId: string | undefined,
   mark: { readonly seen: SQL; readonly later: SQL; readonly at: SQL; readonly signedIn: SQL },
-  when?: SQL,
 ): BatchItem<"sqlite"> {
   const ofProfile = linksOfAccountsOf(db, osnProfileId);
   const writtenSince = linksOfAccountsOf(
@@ -65,34 +63,34 @@ export function clearLinkedAccountEmailsStatement(
           : or(ofProfile, eq(guestAccountLinks.osnAccountId, osnAccountId)),
         not(mark.seen),
         or(not(mark.later), not(mark.signedIn), not(writtenSince)),
-        when,
       ),
     );
 }
 
 /**
- * Give the guest links `osnProfileId` holds to `toProfileId`, another profile
- * of the same account, with the address they hold. A sign-in stores its address
- * on an account's links only when its profile holds one of them, so the links
- * of a deleted profile go to one that can still sign in. `updated_at` becomes
- * `now`, or the second after `toMarkAt`, when the taker's sessions were last
- * revoked, if that is later: its sign-ins so far did not write these links.
+ * The replies a seat linked by `linkWhere` sent with the "signed in" mark
+ * (`rsvps.submitted_via_link`) on: the rows {@link clearViaLinkFor} changes,
+ * and what a dry run of a deletion-record replay counts.
  */
-export function moveLinksStatement(
-  db: Db,
-  osnProfileId: string,
-  toProfileId: string,
-  toMarkAt: SQL,
-  now: Date,
-): BatchItem<"sqlite"> {
-  return db
-    .update(guestAccountLinks)
-    .set({
-      osnProfileId: toProfileId,
-      updatedAt: sql`max(${sql.param(now, guestAccountLinks.updatedAt)}, coalesce(${toMarkAt} + 1, 0))`,
-    })
-    .where(eq(guestAccountLinks.osnProfileId, osnProfileId));
-}
+export const viaLinkRepliesWhere = (db: Db, linkWhere: SQL): SQL =>
+  sql`${and(
+    eq(rsvps.submittedViaLink, true),
+    inArray(
+      rsvps.submittedByGuestId,
+      db.select({ guestId: guestAccountLinks.guestId }).from(guestAccountLinks).where(linkWhere),
+    ),
+  )}`;
+
+/**
+ * Clears the "signed in" mark (`rsvps.submitted_via_link`) on every reply a
+ * seat linked by `linkWhere` sent. It reads the links, so it goes in the same
+ * batch as their delete, ahead of it: after the batch no reply claims a
+ * sign-in that has no link behind it. Only marked replies change, so the
+ * statement's count is the replies it cleared. A mark on a reply whose seat
+ * has no link it does not touch.
+ */
+export const clearViaLinkFor = (db: Db, linkWhere: SQL) =>
+  db.update(rsvps).set({ submittedViaLink: false }).where(viaLinkRepliesWhere(db, linkWhere));
 
 /**
  * Keep a sign-in's address, in stored form, on every link made with the

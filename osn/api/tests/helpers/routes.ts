@@ -54,16 +54,7 @@ export function createAuthRoutes(...args: Parameters<typeof createAuthRoutesRaw>
 
 /** `createProfileRoutes` with XFF-trusting client-IP config + default-XFF patch. */
 export function createProfileRoutes(...args: Parameters<typeof createProfileRoutesRaw>) {
-  const [
-    authConfig,
-    dbLayer,
-    loggerLayer,
-    rateLimiters,
-    clientIpConfig,
-    runtime,
-    deletionRecords,
-    cireOrganiserRevoke,
-  ] = args;
+  const [authConfig, dbLayer, loggerLayer, rateLimiters, clientIpConfig, runtime] = args;
   return withDefaultXff(
     createProfileRoutesRaw(
       authConfig,
@@ -72,8 +63,6 @@ export function createProfileRoutes(...args: Parameters<typeof createProfileRout
       rateLimiters,
       clientIpConfig ?? { trustedProxyCount: 1 },
       runtime,
-      deletionRecords ?? memoryDeletionRecordStore(),
-      cireOrganiserRevoke,
     ),
   );
 }

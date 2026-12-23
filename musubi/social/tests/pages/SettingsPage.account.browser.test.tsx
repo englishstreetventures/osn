@@ -22,6 +22,7 @@ vi.mock("@osn/client/solid", async () => {
     sessionError: () => undefined,
     session: resource({ accessToken: token, expiresAt: epochMilliseconds() + 300_000 }),
     maxProfiles: () => 5,
+    mainProfileId: () => null,
     profiles: resource([
       { id: "usr_alice", handle: "alice", displayName: "Alice", avatarUrl: null },
     ]),

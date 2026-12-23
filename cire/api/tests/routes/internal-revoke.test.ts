@@ -1,6 +1,6 @@
 import { afterEach, describe, it, expect, setSystemTime } from "bun:test";
 
-import { guestAccountLinks, guests } from "@cire/db";
+import { events, guestAccountLinks, guests, rsvps } from "@cire/db";
 import type { RateLimiterBackend } from "@shared/rate-limit";
 import { eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
@@ -9,9 +9,11 @@ import { createApp } from "../../src/app";
 import { DbService } from "../../src/db";
 import type { Db } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
+import { CIRE_METRICS } from "../../src/metrics";
 import { organiserSessionService } from "../../src/services/organiser-session";
 import { appRequest, jsonBody } from "../test-helpers";
 import { accountEmails, insertGuestAccountLink } from "../test-helpers/guest-account-link";
+import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 
 const SECRET = "test-internal-revoke-secret-0123456789abcdef";
@@ -161,31 +163,165 @@ describe("POST /internal/revoke-organiser-sessions", () => {
     expect(accountEmails(db)).toEqual({ [ada!]: null, [bo!]: "bystander@example.test" });
   });
 
-  it("moves the profile's guest links to the one the request names, with the address they hold", async () => {
-    const db = createDb(":memory:");
-    seedDb(db);
-    const ada = db
-      .select({ id: guests.id })
-      .from(guests)
-      .where(eq(guests.firstName, "Ada"))
-      .all()[0]!.id;
-    insertGuestAccountLink(db, {
-      guestId: ada,
-      osnAccountId: "acc_target",
-      osnProfileId: "usr_target",
-      accountEmail: "target@example.test",
-    });
-    const app = createApp(db, { internalRevokeSecret: SECRET });
+  describe("a request that says what becomes of the profile's guest links", () => {
+    const [PROFILE, OTHER, ACCOUNT] = ["usr_target", "usr_target_other", "acc_target"] as const;
+    const ADDRESS = "target@example.test";
 
-    const body = { osnProfileId: "usr_target", linksProfileId: "usr_heir" };
-    expect((await post(app, SECRET, body)).status).toBe(200);
-    expect(
-      db
+    const setup = async () => {
+      const db = createDb(":memory:");
+      seedDb(db);
+      const guestNamed = (name: string) =>
+        db.select({ id: guests.id }).from(guests).where(eq(guests.firstName, name)).all()[0]!.id;
+      const event = db.select({ id: events.id }).from(events).all()[0]!.id;
+      for (const [name, osnProfileId] of [
+        ["Ada", PROFILE],
+        ["Bo", OTHER],
+      ] as const) {
+        const guestId = guestNamed(name);
+        insertGuestAccountLink(db, {
+          guestId,
+          osnAccountId: ACCOUNT,
+          osnProfileId,
+          accountEmail: ADDRESS,
+        });
+        db.run(
+          sql`INSERT INTO rsvps (id, guest_id, event_id, status, created_at, submitted_by_guest_id, submitted_via_link) VALUES (${`rsvp_${name}`}, ${guestId}, ${event}, 'attending', 0, ${guestId}, 1)`,
+        );
+      }
+      const session = await seedOrganiserSession(db, PROFILE);
+      const otherSession = await seedOrganiserSession(db, OTHER);
+      db.run(sql`UPDATE guest_account_links SET account_email = ${ADDRESS}`);
+      const app = createApp(db, { internalRevokeSecret: SECRET });
+      const state = async () => ({
+        links: Object.fromEntries(
+          db
+            .select({
+              profile: guestAccountLinks.osnProfileId,
+              email: guestAccountLinks.accountEmail,
+            })
+            .from(guestAccountLinks)
+            .all()
+            .map(({ profile, email }) => [profile, email]),
+        ),
+        signedInReplies: db
+          .select({ id: rsvps.id })
+          .from(rsvps)
+          .where(eq(rsvps.submittedViaLink, true))
+          .all()
+          .map((row) => row.id)
+          .toSorted(),
+        live: [await isLive(db, session), await isLive(db, otherSession)],
+      });
+      const ask = (body: Record<string, unknown>) =>
+        post(app, SECRET, {
+          osnProfileId: PROFILE,
+          requestId: "0f0e0d0c-0b0a-4908-8706-050403020100",
+          ...body,
+        });
+      return { ask, state };
+    };
+
+    it.each([
+      ["links: delete", { links: "delete" }],
+      ["another profile's id, as the release before asks", { linksProfileId: OTHER }],
+    ])(
+      "deletes the profile's links and the mark on their replies, and leaves the account's others, given %s",
+      async (_, body) => {
+        const { ask, state } = await setup();
+        expect(await state()).toEqual({
+          links: { [PROFILE]: ADDRESS, [OTHER]: ADDRESS },
+          signedInReplies: ["rsvp_Ada", "rsvp_Bo"],
+          live: [true, true],
+        });
+
+        for (let sent = 1; sent <= 2; sent += 1) {
+          // oxlint-disable-next-line no-await-in-loop -- one try after the other
+          expect((await ask(body)).status).toBe(200);
+          // oxlint-disable-next-line no-await-in-loop -- one try after the other
+          expect(await state()).toEqual({
+            links: { [OTHER]: ADDRESS },
+            signedInReplies: ["rsvp_Bo"],
+            live: [false, true],
+          });
+        }
+      },
+    );
+
+    it.each([
+      ["links: keep", { links: "keep" }],
+      ["the profile's own id, as the release before asks", { linksProfileId: PROFILE }],
+    ])(
+      "ends the profile's sessions alone, and leaves its links and their address, given %s",
+      async (_, body) => {
+        const { ask, state } = await setup();
+        expect((await ask(body)).status).toBe(200);
+        expect(await state()).toEqual({
+          links: { [PROFILE]: ADDRESS, [OTHER]: ADDRESS },
+          signedInReplies: ["rsvp_Ada", "rsvp_Bo"],
+          live: [false, true],
+        });
+      },
+    );
+  });
+
+  it.each([
+    ["the deleted profile first", ["gone", "account"]],
+    ["the account first", ["account", "gone"]],
+  ] as const)(
+    "leaves the same state for the two requests of one deletion, %s",
+    async (_, order) => {
+      const [GONE, OTHER, BYSTANDER] = ["usr_gone", "usr_other", "usr_bystander"] as const;
+      const ADDRESS = "kept@example.test";
+      const db = createDb(":memory:");
+      seedDb(db);
+      for (const [name, osnProfileId, osnAccountId] of [
+        ["Ada", GONE, "acc_target"],
+        ["Bo", OTHER, "acc_target"],
+        ["Cleo", BYSTANDER, "acc_bystander"],
+      ] as const) {
+        const [guest] = db
+          .select({ id: guests.id })
+          .from(guests)
+          .where(eq(guests.firstName, name))
+          .all();
+        insertGuestAccountLink(db, { guestId: guest!.id, osnAccountId, osnProfileId });
+      }
+      const sessions = [
+        await seedOrganiserSession(db, GONE),
+        await seedOrganiserSession(db, OTHER),
+        await seedOrganiserSession(db, BYSTANDER),
+      ];
+      db.run(sql`UPDATE guest_account_links SET account_email = ${ADDRESS}`);
+      const app = createApp(db, { internalRevokeSecret: SECRET });
+      const bodies = {
+        gone: { osnProfileId: GONE, links: "delete", requestId: crypto.randomUUID() },
+        account: {
+          osnProfileId: OTHER,
+          osnAccountId: "acc_target",
+          requestId: crypto.randomUUID(),
+        },
+      };
+
+      for (const which of order) {
+        // oxlint-disable-next-line no-await-in-loop -- the order is the case
+        expect((await post(app, SECRET, bodies[which])).status).toBe(200);
+      }
+
+      const links = db
         .select({ profile: guestAccountLinks.osnProfileId, email: guestAccountLinks.accountEmail })
         .from(guestAccountLinks)
-        .all(),
-    ).toEqual([{ profile: "usr_heir", email: "target@example.test" }]);
-  });
+        .all();
+      expect(Object.fromEntries(links.map((link) => [link.profile, link.email]))).toEqual({
+        [OTHER]: null,
+        [BYSTANDER]: ADDRESS,
+      });
+      expect(await Promise.all(sessions.map((session) => isLive(db, session)))).toEqual([
+        false,
+        false,
+        true,
+      ]);
+    },
+  );
 
   describe("a request with an id", () => {
     const REQUEST = "0f0e0d0c-0b0a-4908-8706-050403020100";
@@ -323,6 +459,7 @@ describe("POST /internal/revoke-organiser-sessions", () => {
       "a links profile over 64 characters",
       { osnProfileId: "usr_abc", linksProfileId: `usr_${"a".repeat(61)}` },
     ],
+    ["an unknown word for the links", { osnProfileId: "usr_abc", links: "move" }],
     ["a request id that is no UUID", { osnProfileId: "usr_abc", requestId: "a" }],
     [
       "a character past the request id",
@@ -340,6 +477,44 @@ describe("POST /internal/revoke-organiser-sessions", () => {
     const app = createApp(freshDb(), { internalRevokeSecret: SECRET });
     const res = await post(app, SECRET, body);
     expect(res.status).toBe(400);
+  });
+
+  it.each([
+    ["links: delete", { links: "delete" }],
+    ["links: keep", { links: "keep" }],
+    ["a links profile", { linksProfileId: "usr_other" }],
+  ] as const)("answers 400, and changes nothing, to an account id beside %s", async (_, beside) => {
+    const db = createDb(":memory:");
+    seedDb(db);
+    const [ada] = db
+      .select({ id: guests.id })
+      .from(guests)
+      .where(eq(guests.firstName, "Ada"))
+      .all();
+    insertGuestAccountLink(db, {
+      guestId: ada!.id,
+      osnAccountId: "acc_target",
+      osnProfileId: "usr_target",
+      accountEmail: "target@example.test",
+    });
+    const session = await seedOrganiserSession(db, "usr_target");
+    const kept = accountEmails(db);
+    const app = createApp(db, { internalRevokeSecret: SECRET });
+    const errors = () => counterValue(CIRE_METRICS.organiserSessionRevoked, { result: "error" });
+    const before = await errors();
+
+    const res = await post(app, SECRET, {
+      osnProfileId: "usr_target",
+      osnAccountId: "acc_target",
+      ...beside,
+    });
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "invalid_request" });
+    expect(await errors()).toBe(before + 1);
+    expect(await isLive(db, session)).toBe(true);
+    expect(kept[ada!.id]).toBeTruthy();
+    expect(accountEmails(db)).toEqual(kept);
   });
 
   it("accepts an id of exactly 64 characters", async () => {

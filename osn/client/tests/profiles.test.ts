@@ -54,7 +54,8 @@ it.effect("listProfiles calls GET /profiles/list with Bearer auth and returns th
       "fetch",
       vi.fn().mockResolvedValue({
         ok: true,
-        json: () => Promise.resolve({ profiles, maxProfiles: 5 }),
+        json: () =>
+          Promise.resolve({ profiles, maxProfiles: 5, mainProfileId: "usr_bbbbbbbbbbbb" }),
       }),
     );
 
@@ -62,7 +63,7 @@ it.effect("listProfiles calls GET /profiles/list with Bearer auth and returns th
     yield* seedSession();
     const result = yield* auth.listProfiles();
 
-    expect(result).toEqual({ profiles, maxProfiles: 5 });
+    expect(result).toEqual({ profiles, maxProfiles: 5, mainProfileId: "usr_bbbbbbbbbbbb" });
     const [url, init] = vi.mocked(fetch).mock.calls[0]!;
     expect(url).toBe("https://osn.example.com/profiles/list");
     expect(init).toEqual(expect.objectContaining({ method: "GET", credentials: "include" }));
@@ -100,6 +101,19 @@ it.effect("listProfiles reads an answer with no cap as an unknown cap", () =>
     const result = yield* auth.listProfiles();
     expect(result.maxProfiles).toBeNull();
     expect(result.profiles.map((p) => p.handle)).toEqual(["alice"]);
+  }).pipe(Effect.provide(createTestLayer())),
+);
+
+it.effect("listProfiles reads an answer that names no main profile as an unknown one", () =>
+  Effect.gen(function* () {
+    const auth = yield* OsnAuth;
+    yield* seedSession();
+    for (const extra of [{}, { mainProfileId: null }]) {
+      stubListAnswer(extra);
+      const result = yield* auth.listProfiles();
+      expect(result.mainProfileId).toBeNull();
+      expect(result.profiles.map((p) => p.handle)).toEqual(["alice"]);
+    }
   }).pipe(Effect.provide(createTestLayer())),
 );
 
@@ -418,7 +432,7 @@ it.effect("F34: listProfiles renews an expired token before it sends", () =>
           { status: 200, headers: { "content-type": "application/json" } },
         );
       }
-      return new Response(JSON.stringify({ profiles: [], maxProfiles: 5 }), {
+      return new Response(JSON.stringify({ profiles: [], maxProfiles: 5, mainProfileId: null }), {
         status: 200,
         headers: { "content-type": "application/json" },
       });

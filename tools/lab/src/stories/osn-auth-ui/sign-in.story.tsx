@@ -57,6 +57,7 @@ function signedOut(): AuthValue {
     sessionError: () => undefined,
     profiles: (): PublicProfile[] | null => null,
     maxProfiles: () => null,
+    mainProfileId: () => null,
     profilesError: () => undefined,
     refetchProfiles: () => never(),
     activeProfileId: () => null,

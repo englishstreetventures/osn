@@ -148,7 +148,7 @@ simple = { limit = 60, period = 60 }
 # Per-user tiers for graph and organisation writes and the two recommendation
 # endpoints, keyed `<store>:<userId>`. A deployed Worker without them answers
 # 503 (`USER_TIERS` in src/lib/native-rate-limiters.ts). Profile create, delete
-# and set-default are keyed per IP and share the RL_AUTH_IP tiers above.
+# and rename are keyed per IP and share the RL_AUTH_IP tiers above.
 [[ratelimits]]
 name = "RL_USER_20_60"
 namespace_id = "2006"
