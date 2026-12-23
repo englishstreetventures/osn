@@ -250,9 +250,9 @@ the guard's warning regardless of how large or small the app's own baseline is:
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
 | cire/invites | worker | shared 238028 B; largest frame 14465 B | shared 237628 B plus 300 B a frame; one frame 15900 B *(see [[#`cire/invites` is counted by frame]])* |
-| cire/host | static | 669994 B | 669994 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK and with Kobalte gone, then 73 B for `@shared/temporal/now`, then raised for chairs on the seating chart, the handle field's "@", the seating floor view, arranging the room, its review round, seating guests on the floor, the brand's marks, vendor availability, co-host mentions in task notes, printing and downloading the run sheet, quotes in the wedding's own currency, and a gift's name offered from its link — see below, and the budgets file for what came between)* |
-| cire/vendor | static | 218822 B | 218822 B *(raised for Solid 2, then two shared fixes, then for the menus on UI SDK, then lowered with Kobalte gone, then raised for `@shared/temporal/now`, `@cire/ui`'s toggle Button, the brand's marks, vendor availability and quotes in the wedding's own currency — see below, and the budgets file for what came between)* |
-| cire/landing | static | 75016 B | 75016 B *(raised for Solid 2, the shared dialogs, `@cire/ui`'s toggle Button, the shared field and button classes and the brand's marks — see below)* |
+| cire/host | static | 677296 B | 677296 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK and with Kobalte gone, then 73 B for `@shared/temporal/now`, then raised for chairs on the seating chart, the handle field's "@", the seating floor view, arranging the room, its review round, seating guests on the floor, the brand's marks, vendor availability, co-host mentions in task notes, printing and downloading the run sheet, quotes in the wedding's own currency, a gift's name offered from its link, the wedding month, What's next grouped by urgency, the schedule editor's rule for the nights the clocks change, and editing a vendor or a task in its row — see below, and the budgets file for what came between)* |
+| cire/vendor | static | 218837 B | 218837 B *(raised for Solid 2, then two shared fixes, then for the menus on UI SDK, then lowered with Kobalte gone, then raised for `@shared/temporal/now`, `@cire/ui`'s toggle Button, the brand's marks, vendor availability, quotes in the wedding's own currency and the sign-out request that outlives its page — see below, and the budgets file for what came between)* |
+| cire/landing | static | 75284 B | 75284 B *(raised for Solid 2, the shared dialogs, `@cire/ui`'s toggle Button, the shared field and button classes, the brand's marks and `main`'s own changes since — see below, and the budgets file for what came between)* |
 | musubi/landing | static | 35328 B | 35328 B *(raised for Solid 2, then Tailwind 4.3.5 — see below)* |
 | pulse/landing | static | 38452 B | 38452 B *(raised for Solid 2, then Tailwind 4.3.5 — see below)* |
 
@@ -1200,6 +1200,33 @@ across 136 files.
 *Measured 2026-12-23 — `rm -rf cire/host/dist && CLAUDECODE= bun run --cwd
 cire/host build`, which ends with the guard's own gzip total line, on
 `feat/gift-name-from-link`; the base is the total the threshold held.*
+
+### `cire/host` raised for editing a vendor or a task in its row
+
+Editing a vendor's details or a task's title and due date in its row, and
+undoing a vendor's delete (englishstreetventures/osn#3020,
+englishstreetventures/osn#1590), add 4862 B to `cire/host`: the edit form and
+its fields, the check on a quote before it is sent, the queue that sends a
+row's writes in turn, and what a delete does at sign-out. No dependency comes
+with it. The base measured 672434 B, 65 B over its threshold, and the new
+threshold is the measured total: 677296 B across 133 files.
+
+The sign-out request in `@shared/rp-auth` now outlives a page that closes,
+which adds 7 B to `cire/vendor` and 10 B to the code every frame shares in
+`cire/invites`' Worker, whose threshold holds it. `cire/vendor`, and
+`cire/landing`, which the branch adds nothing to, were already over their
+thresholds from changes on `main`, so each is set to its measured total:
+
+| App | Threshold before | Base | Branch | Threshold |
+|---|---:|---:|---:|---:|
+| cire/vendor | 218822 B | 218830 B | 218837 B | 218837 B |
+| cire/invites (Worker, shared) | 238528 B | 238116 B | 238126 B | 238528 B |
+| cire/landing | 75032 B | 75284 B | 75284 B | 75284 B |
+
+*Measured 2026-12-23 — `rm -rf cire/<app>/dist && CLAUDECODE= bun run --cwd
+cire/<app> build`, which ends with the guard's own gzip total line, on
+`feat/vendor-and-task-edit` and on `main`: at `058f8b223` for `cire/host`, and
+at `82ddd9cba` for the other three, which measure the same on the branch since.*
 
 ### `@cire/ui`'s toggle Button in the other cire apps
 
