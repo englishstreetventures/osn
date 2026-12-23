@@ -630,7 +630,7 @@ describe("moving within the stack", () => {
     expectPass("hold left: let go with RSVPs gone", panel.style.minHeight === "");
   });
 
-  it("lands the heading an invite-message link opens on screen, from deep in a list", async () => {
+  it("lands the view an invite-message link opens on screen, from deep in a list", async () => {
     await page.viewport(1280, 400);
     render({ module: "guests", sub: "list" }, { ...FULL, customisation: EMPTY_CUSTOMISATION });
     await loaded("list");
@@ -653,7 +653,7 @@ describe("moving within the stack", () => {
       rect(heading).top >= rect(topBar()).bottom - 1,
       `${rect(heading).top} vs ${rect(topBar()).bottom}`,
     );
-    expectPass("link deep: the heading is painted", onTop(heading));
+    expectPass("link deep: the new view's bar is painted", onTop(viewBar()));
   });
 
   it("moves nothing on a sub-tab change made at the top", async () => {

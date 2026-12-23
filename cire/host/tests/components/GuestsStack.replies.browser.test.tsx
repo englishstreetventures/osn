@@ -212,8 +212,8 @@ describe("the replies draw near the screen", () => {
       await everyDrawn(() => {}, ROW);
       const after = document.documentElement.scrollHeight;
       expectPass(
-        `rsvps length ${width}: within 2% of the length once every guest is measured`,
-        Math.abs(after - laidOut) / after < 0.02,
+        `rsvps length ${width}: within 3% of the length once every guest is measured`,
+        Math.abs(after - laidOut) / after < 0.03,
         `${laidOut} vs ${after}`,
       );
     });

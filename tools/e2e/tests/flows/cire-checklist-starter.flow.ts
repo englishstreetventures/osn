@@ -537,7 +537,7 @@ test("cire-checklist-starter", async ({ page, flow }) => {
     await expect(nav.getByText("Run sheet", { exact: true })).toBeVisible();
     const labels = await labelsOnFocus("Overview");
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-    await panelHeading.hover();
+    await page.getByRole("main").hover({ position: { x: 8, y: 8 } });
     await expect(railLabels).toHaveCount(0);
     return { width: await railWidth(), slides: await railSlides(page), labels };
   });

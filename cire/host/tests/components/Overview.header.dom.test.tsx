@@ -138,15 +138,17 @@ describe("Overview header", () => {
     }
   });
 
-  it("names every module in its shell header, with no hint under the name", async () => {
+  it("names every module in one heading no one sees, with no rule or hint over its content", async () => {
     for (const mod of MODULE_NAV) {
       routeEmpty();
       await renderShell(mod.id, mod.lock?.tier ?? "ivory");
 
-      expect(namesOutsideNav(mod.label)).toHaveLength(1);
-      const header = screen.getByRole("heading", { name: mod.label, level: 2 }).closest("header")!;
-      expect(header.textContent).not.toContain(mod.hint);
-      expect(header.querySelectorAll("p")).toHaveLength(0);
+      const heading = screen.getByRole("heading", { name: mod.label, level: 2 });
+      expect(namesOutsideNav(mod.label)).toEqual([heading]);
+      expect(heading.classList.contains("sr-only")).toBe(true);
+      expect(namesOutsideNav(mod.hint)).toHaveLength(0);
+      expect(heading.closest("header")).toBeNull();
+      expect(heading.parentElement!.querySelector(":scope > hr")).toBeNull();
 
       cleanup();
       resetAll();

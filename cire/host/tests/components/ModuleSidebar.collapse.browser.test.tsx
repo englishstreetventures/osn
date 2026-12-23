@@ -109,7 +109,9 @@ const nav = () => screen.getByRole("navigation", { name: "Wedding modules" });
 const toggle = () => screen.getByRole("button", { name: /^(Collapse|Expand) sidebar$/ });
 const row = (name: string | RegExp) => within(nav()).getByRole("button", { name });
 const vendors = () => row(/^Vendors — locked/);
-const heading = () => screen.getByRole("heading", { level: 2, name: "Guests" });
+const MARGIN = { position: { x: 8, y: 8 } };
+const main = () => document.querySelector("main")!;
+const restPointer = () => userEvent.hover(main(), MARGIN);
 const upgrade = () => screen.queryByRole("button", { name: "Upgrade to Crimson" });
 const tip = () => document.querySelector<HTMLElement>("[data-rail-tip]");
 const width = (el: Element) => el.getBoundingClientRect().width;
@@ -442,7 +444,7 @@ describe("the collapsed rail at desktop width", () => {
       expect(tip()).toBeNull();
       await userEvent.hover(toggle());
       await vi.waitFor(() => expect(tip()?.textContent).toBe("Collapse sidebar"));
-      await userEvent.hover(heading());
+      await restPointer();
       await vi.waitFor(() => expect(tip()).toBeNull());
       await page.screenshot({ path: shot(`${theme}-1280-expanded`) });
       const before = marks();
@@ -467,7 +469,7 @@ describe("the collapsed rail at desktop width", () => {
       expect(getComputedStyle(glyph(row(/^Guests/))).color).not.toBe(
         getComputedStyle(glyph(row("Overview"))).color,
       );
-      await userEvent.hover(heading());
+      await restPointer();
       await vi.waitFor(() => expect(tip()).toBeNull());
       await page.screenshot({ path: shot(`${theme}-1280-collapsed`) });
 
@@ -515,7 +517,7 @@ describe("the collapsed rail at desktop width", () => {
       expect(dividers().every((rule) => !rule.checkVisibility())).toBe(true);
       const footer = nav().querySelector<HTMLElement>("[data-rail-plan]")!;
       expect(footer.textContent).toBe("Gold plan·Upgrade");
-      await userEvent.hover(heading());
+      await restPointer();
       const upgradeLink = within(footer).getByRole("button", {
         name: "Upgrade to the Crimson plan",
       });
@@ -593,7 +595,7 @@ describe("the collapsed rail at desktop width", () => {
     await page.viewport(1280, 800);
     await ready(renderPage());
     await slide(COLLAPSED);
-    await userEvent.hover(heading());
+    await restPointer();
     await vi.waitFor(() => expect(tip()).toBeNull());
 
     await userEvent.click(vendors());
@@ -609,7 +611,7 @@ describe("the collapsed rail at desktop width", () => {
     expect(tip()).toBeNull();
     expect(upgrade()).not.toBeNull();
 
-    await userEvent.click(heading());
+    await userEvent.click(main(), MARGIN);
     await vi.waitFor(() => expect(upgrade()).toBeNull());
     await pause(700);
     expect(tip()).toBeNull();
@@ -753,7 +755,7 @@ describe.runIf(import.meta.env.VITE_RAIL_SLIDE_BENCH === "1")("rail slide cost",
     };
 
     const collapse = await record(COLLAPSED);
-    await userEvent.hover(heading());
+    await restPointer();
     const expand = await record(EXPANDED);
     const drawnRows = document.querySelectorAll("tbody > tr[data-row-key]").length;
     await annotate(
