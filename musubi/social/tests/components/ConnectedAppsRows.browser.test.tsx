@@ -1,4 +1,4 @@
-import type { OidcConnection } from "@osn/client";
+import type { OidcConnection, PublicProfile } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
 import { Card } from "@shared/ui/ui/card";
 import { cleanup, render, screen } from "@tools/solid-testing";
@@ -26,17 +26,30 @@ function app(
   clientId: string,
   clientName: string | null,
   manageDataUrl: string | null,
+  profileId = "prof_1",
 ): OidcConnection {
   return {
     clientId,
     clientName,
     logoUrl: null,
-    profileId: "prof_1",
+    profileId,
     scope: "openid profile",
     grantedAt: 1_700_000_000,
     manageDataUrl,
   };
 }
+
+const PROFILES: PublicProfile[] = [
+  ["prof_1", "mira"],
+  ["prof_2", "mira_studio"],
+  ["prof_3", "a".repeat(30)],
+].map(([id, handle]) => ({
+  id: id!,
+  handle: handle!,
+  email: "mira@example.com",
+  displayName: null,
+  avatarUrl: null,
+}));
 
 const cire = app("cid_cire", "Cire", CIRE_LINK);
 const pulse = app("cli_pulse", "Pulse", null);
@@ -46,6 +59,7 @@ function SignedIn(props: { children: JSX.Element }) {
   const value = {
     sessionError: () => undefined,
     session: Object.assign(() => session, { state: "ready", latest: session }),
+    profiles: () => PROFILES,
   };
   return (
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the slice of AuthContext the section reads
@@ -162,4 +176,31 @@ describe("Settings → Connected apps rows", () => {
       path: "../../../../e2e-artifacts/musubi-connected-apps/long-name-320.png",
     });
   });
+
+  it.each([
+    [320, 74],
+    [390, 74],
+    [1440, 70],
+  ])(
+    "at %ipx a row of an app two profiles hold keeps its height and shows the whole handle",
+    async (width, height) => {
+      await page.viewport(width, 900);
+      list.apps = ["prof_1", "prof_2", "prof_3"].map((id) => app("cli_kite", "Kite", null, id));
+      renderSection();
+      await screen.findAllByText("Kite");
+      const rows = [...document.querySelectorAll<HTMLElement>("[data-app]")];
+      expect(rows).toHaveLength(3);
+      for (const row of rows) {
+        expect(row.getBoundingClientRect().height).toBe(height);
+        expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
+      }
+      for (const handle of ["mira", "mira_studio"]) {
+        const shown = screen.getByText(new RegExp(`@${handle}$`), { selector: "span" });
+        expect(shown.scrollWidth).toBeLessThanOrEqual(shown.clientWidth);
+      }
+      await page.screenshot({
+        path: `../../../../e2e-artifacts/musubi-connected-apps/two-profiles-${width}.png`,
+      });
+    },
+  );
 });
