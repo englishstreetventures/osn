@@ -5,7 +5,6 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -320,7 +319,7 @@ describe("worktrees", () => {
     expect(d.branch("one")).toBe(false);
     expect(git(d.bare, "config", "--list")).not.toContain("branch.feat/one.");
     expect(
-      readFileSync(join(d.bare, "worktree-archive-2026-12-23/one/NEW-FEAT.md"), "utf8"),
+      readFileSync(join(d.app, "worktree-archive-2026-12-23/one/NEW-FEAT.md"), "utf8"),
     ).toContain("notes for one");
   });
 
@@ -473,7 +472,7 @@ describe("worktrees", () => {
     writeFileSync(join(d.dir("one"), "scratch/deep/plan.txt"), "plan\n");
     writeFileSync(join(d.dir("one"), "scratch/node_modules/x.js"), "x\n");
     d.tick();
-    const archive = join(d.bare, "worktree-archive-2026-12-23/one");
+    const archive = join(d.app, "worktree-archive-2026-12-23/one");
     expect(readFileSync(join(archive, "scratch/deep/plan.txt"), "utf8")).toBe("plan\n");
     expect(existsSync(join(archive, "scratch/node_modules"))).toBe(false);
   });
@@ -524,33 +523,57 @@ describe("worktrees", () => {
   test("a failed archive keeps it", () => {
     const d = desk();
     d.pull(1, "one", d.worktree("one"));
-    writeFileSync(join(d.bare, "worktree-archive-2026-12-23"), "a file, not a folder");
+    mkdirSync(d.app, { recursive: true });
+    writeFileSync(join(d.app, "worktree-archive-2026-12-23"), "a file, not a folder");
     d.tick();
     expect(existsSync(join(d.dir("one"), "NEW-FEAT.md"))).toBe(true);
     expect(d.list()).toContain("#1");
   });
 
-  test("notes are never written through a linked archive folder", () => {
+  test("a link among the ignored files is neither copied nor followed", () => {
     const d = desk();
     d.pull(1, "one", d.worktree("one"));
-    symlinkSync(d.home, join(d.bare, "worktree-archive-2026-12-23"));
+    const secret = join(d.root, "secret");
+    mkdirSync(secret);
+    writeFileSync(join(secret, "key"), "secret\n");
+    mkdirSync(join(d.dir("one"), "scratch"));
+    symlinkSync(join(secret, "key"), join(d.dir("one"), "scratch/key"));
+    symlinkSync(secret, join(d.dir("one"), "scratch/folder"));
     d.tick();
-    expect(existsSync(join(d.home, "one"))).toBe(false);
-    expect(existsSync(d.dir("one"))).toBe(true);
+    const copies = Bun.spawnSync(["grep", "-rl", "secret", d.app]);
+    expect(copies.stdout.toString()).toBe("");
+    expect(existsSync(d.dir("one"))).toBe(false);
+    expect(existsSync(join(secret, "key"))).toBe(true);
   });
 
-  test("a removal git refuses is tried again hours later and leaves no archive behind", () => {
+  test("one with another repository committed inside it stays, and that one's config never runs", () => {
+    const d = desk();
+    d.worktree("one");
+    const inner = join(d.dir("one"), "inner");
+    const ran = join(d.root, "ran");
+    writeFileSync(join(d.root, "hook"), `#!/bin/sh\ntouch "${ran}"\n`, { mode: 0o755 });
+    git(d.root, "clone", "-q", join(d.root, "origin.git"), inner);
+    git(d.dir("one"), "add", "inner");
+    git(d.dir("one"), "commit", "-q", "-m", "inner");
+    git(inner, "config", "core.fsmonitor", join(d.root, "hook"));
+    d.pull(1, "one", git(d.dir("one"), "rev-parse", "HEAD"));
+    d.tick();
+    expect(existsSync(ran)).toBe(false);
+    expect(existsSync(inner)).toBe(true);
+    expect(d.list()).toContain("another repository committed inside it");
+  });
+
+  test("a removal that failed is tried again hours later, not every pass", () => {
     const d = desk();
     d.pull(1, "one", d.worktree("one"));
-    mkdirSync(join(d.bare, "worktrees/one/modules/sub"), { recursive: true });
+    const blocked = join(d.app, "worktree-archive-2026-12-23");
+    mkdirSync(d.app, { recursive: true });
+    writeFileSync(blocked, "a file, not a folder");
     d.tick();
-    d.tick(2 * MINUTE);
-    expect(existsSync(d.dir("one"))).toBe(true);
-    expect(d.list()).toContain("could not be removed");
-    expect(readdirSync(join(d.bare, "worktree-archive-2026-12-23"))).toHaveLength(0);
-    rmSync(join(d.bare, "worktrees/one/modules"), { recursive: true });
+    rmSync(blocked);
     d.tick(5 * HOUR);
     expect(existsSync(d.dir("one"))).toBe(true);
+    expect(d.list()).toContain("could not be removed");
     d.tick(7 * HOUR);
     expect(existsSync(d.dir("one"))).toBe(false);
   });

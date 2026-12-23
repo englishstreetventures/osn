@@ -3,10 +3,12 @@ import { createHash, randomUUID } from "node:crypto";
 import {
   appendFileSync,
   constants,
-  copyFileSync,
+  closeSync,
   existsSync,
+  fstatSync,
   lstatSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -527,6 +529,26 @@ function holder(sessions: readonly Session[], tree: Worktree, pull: Pull): Sessi
   );
 }
 
+function copyNote(from: string, name: string, folder: string): void {
+  const source = join(from, name);
+  const fd = openSync(source, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    if (!fstatSync(fd).isFile() || realpathSync(source) !== source)
+      throw new Error(`${name} is reached through a link`);
+    mkdirSync(dirname(join(folder, name)), { recursive: true });
+    writeFileSync(join(folder, name), readFileSync(fd), { flag: "wx", mode: 0o600 });
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function uncommitted(tree: Worktree): string | null {
+  if (/^160000 /m.test(gitIn(tree, "ls-files", "--stage")))
+    return "has another repository committed inside it";
+  const status = gitIn(tree, "status", "--porcelain", "--ignore-submodules=all");
+  return status === "" ? null : "has uncommitted work";
+}
+
 function archiveNotes(tree: Worktree): string | null {
   const names = gitIn(
     tree,
@@ -545,18 +567,12 @@ function archiveNotes(tree: Worktree): string | null {
   const size = names.reduce((sum, name) => sum + statSync(join(tree.path, name)).size, 0);
   if (size > NOTES_CAP) throw new Error(`its ignored files come to ${size} bytes`);
 
-  const parent = join(bare, `worktree-archive-${new Date(now).toLocaleDateString("sv")}`);
-  mkdirSync(parent, { recursive: true });
-  if (!lstatSync(parent).isDirectory()) throw new Error(`${parent} is not a folder`);
+  const parent = join(desk, `worktree-archive-${new Date(now).toLocaleDateString("sv")}`);
   let folder = join(parent, basename(tree.path));
-  for (let n = 2; lstatSync(folder, { throwIfNoEntry: false }); n += 1)
-    folder = join(parent, `${basename(tree.path)}-${n}`);
-  mkdirSync(folder);
+  for (let n = 2; existsSync(folder); n += 1) folder = join(parent, `${basename(tree.path)}-${n}`);
+  mkdirSync(folder, { recursive: true });
   try {
-    for (const name of names) {
-      mkdirSync(dirname(join(folder, name)), { recursive: true });
-      copyFileSync(join(tree.path, name), join(folder, name), constants.COPYFILE_EXCL);
-    }
+    for (const name of names) copyNote(tree.path, name, folder);
   } catch (error) {
     rmSync(folder, { recursive: true, force: true });
     throw error;
@@ -567,7 +583,9 @@ function archiveNotes(tree: Worktree): string | null {
 function removeWorktree(pass: Pass, tree: Worktree): string {
   const archive = archiveNotes(tree);
   try {
-    git("worktree", "remove", tree.path);
+    const found = uncommitted(tree);
+    if (found) throw new Error(`it ${found}`);
+    git("worktree", "remove", "--force", tree.path);
   } catch (error) {
     const registered = git("worktree", "list", "--porcelain").includes(`worktree ${tree.path}\n`);
     if (registered && archive) rmSync(archive, { recursive: true, force: true });
@@ -801,8 +819,9 @@ function clearWorktree(
     return;
   }
   try {
-    if (gitIn(tree, "status", "--porcelain") !== "") {
-      items[key] = `${name} has uncommitted work`;
+    const found = uncommitted(tree);
+    if (found) {
+      items[key] = `${name} ${found}`;
       return;
     }
     if (sessions === null) return;

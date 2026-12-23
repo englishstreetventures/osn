@@ -200,7 +200,7 @@ One message goes to many sessions at once. The owner types `/afk` ([SKILL.md](..
 
 When a pull request from this repository lands on `main`, by itself or through the stack it is part of, a pass does three things:
 
-- **Worktree.** It copies the worktree's ignored files to `worktree-archive-<date>/` in the bare repository, then removes the worktree and its local branch. Files in a folder that a build or a test writes (`GENERATED` in the script: `node_modules`, `dist`, `e2e-artifacts`, `.local-billing` and the like) are not copied. It leaves alone `main`, a detached or locked worktree, one with anything in `git status`, one with another worktree inside it, and one whose HEAD is not the commit GitHub merged. To keep a merged worktree, lock it: `git worktree lock <dir>`.
+- **Worktree.** It copies the worktree's ignored files to `worktree-archive-<date>/` in its own folder (below), then removes the worktree and its local branch. Files in a folder that a build or a test writes (`GENERATED` in the script: `node_modules`, `dist`, `e2e-artifacts`, `.local-billing` and the like) are not copied. It leaves alone `main`, a detached or locked worktree, one with anything in `git status`, one with another worktree or a committed repository inside it, and one whose HEAD is not the commit GitHub merged. To keep a merged worktree, lock it: `git worktree lock <dir>`.
 - **`Closes` lines.** Five minutes after the merge it closes each issue they name, in either repository, that is still open and that nobody has closed or reopened since the merge.
 - **The session.** It wakes the session that opened the pull request, unless that session was active after the merge. A live session is stopped and resumed under the same id, because resuming a live one starts a copy. It never wakes one that is working, was stopped, waits on the owner or is open in a terminal.
 
@@ -208,7 +208,7 @@ A worktree waits while a session that used it has been active in the last 24 hou
 
 What it cannot settle goes on one list, which `status` prints, and a new entry raises one Mac notification. The session and job files it reads are Claude Code's own and undocumented: when one lacks a field the desk needs, or an account folder has gone, it removes and wakes nothing and says so on the list. The log holds the sha of every branch it deleted.
 
-The job runs outside the sandbox, so everything it trusts is in `~/Library/Application Support/osn-merge-desk/`, which the sandbox lets no session write: the script it runs, its state, its lock and its logs. A merged change to the script therefore does nothing until the owner runs `install` again; the list says when `main` has another version. A sandboxed session can run `status` and `tick --dry-run`, not a real pass. [`scripts/tests/merge-desk.cli.test.ts`](../../scripts/tests/merge-desk.cli.test.ts) runs it against a real repository.
+The job runs outside the sandbox, so everything it trusts is in `~/Library/Application Support/osn-merge-desk/`, which the sandbox lets no session write: the script it runs, its state, its lock, its logs and the archives. A merged change to the script therefore does nothing until the owner runs `install` again; the list says when `main` has another version. A sandboxed session can run `status` and `tick --dry-run`, not a real pass. [`scripts/tests/merge-desk.cli.test.ts`](../../scripts/tests/merge-desk.cli.test.ts) runs it against a real repository.
 
 ## Code search
 
