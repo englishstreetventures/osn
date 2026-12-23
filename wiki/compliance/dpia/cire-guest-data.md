@@ -12,7 +12,7 @@ related:
   - "[[cire]]"
   - "[[cire-auth]]"
   - "[[cire-plus-ones]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-23
 ---
 
 # DPIA — Cire guest data (special-category dietary)
@@ -62,7 +62,8 @@ final sign-off now turns only on the residual retention gaps below.
   `submitted_via_link` is set. Ids only, kept as long as the row they sit on.
   The mark goes when the seat's account link goes (the guest's unlink, their
   removal from "Remove my Cire data", the deletion of the profile that made
-  it, or an account deletion's erasure); the cases where a mark outlives its link are englishstreetventures/osn#2689.
+  it, or an account deletion's erasure), and a
+  reply sent while the link goes takes none; the cases where a mark outlives its link are englishstreetventures/osn#2689.
   Deleting a member nulls the id on `rsvps` and `sessions`; on `rsvp_changes`
   it stays, with no foreign key, until the row ages out at 90 days
   ([[retention]]). Basis Art. 6(1)(f), wedding administration, as
@@ -237,6 +238,16 @@ final sign-off now turns only on the residual retention gaps below.
   and gets nothing while the link stands. A log (`guest_comms_log`) records what came of each email per
   guest, with no address; it goes with the guest data. No guest email is sent
   until cire-api holds a `RESEND_API_KEY`.
+- **Records kept outside the database.** So that a restore of the database
+  cannot undo a guest's choice, cire keeps one object in its deletion-record
+  bucket for 31 days after each. An unsubscribe's holds the wedding, the
+  mailbox's hash and, when the email went to a linked account, that account's
+  id; an unlink's holds the wedding, the guest's id and the account's id; a
+  removal of links from "Remove my Cire data" holds the account, the ids of
+  its profiles and the times. No name, address or reply is in one, and only
+  cire-api can read the bucket. The guest privacy notice says so. See
+  [[data-map]], [[retention]] and
+  [[backup-dr#Deletion records outside the databases]].
 - **Data classes.** Family + guest names, RSVP status, the guest claim code
   (a credential), the guest session, each guest's email address with its
   consent record and the wedding's suppression list, and — the focus of this

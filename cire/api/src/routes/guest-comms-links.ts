@@ -6,8 +6,7 @@ import { Elysia } from "elysia";
 
 import { DbService } from "../db";
 import type { Db } from "../db";
-import { instrumentDeletionRecords } from "../lib/deletion-records";
-import { getWaitUntil } from "../lib/execution-ctx";
+import { recordAfterWrite } from "../lib/deletion-records";
 import { type GuestLinkKeys, type GuestLinkTarget, openGuestLink } from "../lib/guest-comms-links";
 import { linkPage, linkPageResponse, tooManyLinksResponse } from "../lib/link-page";
 import { metricGuestCommsLink } from "../metrics";
@@ -176,25 +175,6 @@ const act = (db: Db, link: Link, target: GuestLinkTarget, at: Date) =>
     ),
   );
 
-const recordUnsubscribe = (store: DeletionRecordStore, target: GuestLinkTarget, at: Date) =>
-  runCire(
-    instrumentDeletionRecords(store)
-      .write({
-        v: 1,
-        kind: "guest_unsubscribed",
-        at: at.getTime(),
-        weddingId: target.weddingId,
-        mailbox: mailboxKey(target.emailHash),
-        osnAccountId: target.osnAccountId,
-      })
-      .pipe(
-        Effect.catch(() => Effect.void),
-        Effect.catchDefect(() =>
-          Effect.logError("deletion record write failed", { kind: "guest_unsubscribed" }),
-        ),
-      ),
-  );
-
 const answerPage = (
   link: Link,
   target: GuestLinkTarget,
@@ -243,11 +223,19 @@ export const createGuestCommsLinkRoutes = (
           return linkPageResponse(PAGES[link].failed, 500);
         }
         const { result, changed } = done;
-        if (changed > 0 && deletionRecords !== undefined) {
-          const recording = recordUnsubscribe(deletionRecords, target, at);
-          const waitUntil = getWaitUntil(request);
-          if (waitUntil) waitUntil(recording);
-          else await recording;
+        if (changed > 0) {
+          await recordAfterWrite(
+            deletionRecords,
+            {
+              v: 1,
+              kind: "guest_unsubscribed",
+              at: at.getTime(),
+              weddingId: target.weddingId,
+              mailbox: mailboxKey(target.emailHash),
+              osnAccountId: target.osnAccountId,
+            },
+            request,
+          );
         }
         const outcome = result === "nothing" ? "nothing" : "done";
         metricGuestCommsLink(link, outcome);

@@ -549,6 +549,7 @@ describe("POST /internal/erase-cire-data — the erasure", () => {
       unsettledWeddings: [],
       cleanUp: "done",
       finished: true,
+      doneAt: expect.any(Number),
     });
 
     const again = await post(h.app, { profileIds: [P] });
@@ -634,6 +635,7 @@ describe("POST /internal/erase-cire-data — the erasure", () => {
       unsettledWeddings: [],
       cleanUp: "unsettled",
       finished: false,
+      doneAt: expect.any(Number),
     });
   });
 

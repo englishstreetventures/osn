@@ -9,6 +9,7 @@ import { createDb, seedDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { deriveDigestStopKey, signDigestStopToken } from "../../src/lib/digest-stop";
 import { TEST_CF_IP } from "../test-helpers";
+import { captureLogs } from "../test-helpers/capture-logs";
 
 const SECRET = "test-oidc-client-secret";
 const OWNER = "usr_dev_bootstrap_owner";
@@ -153,6 +154,29 @@ describe("POST /api/rsvp-digest/stop", () => {
     const res = await call(app, m, await tokenFor(OWNER));
     expect(res.status).toBe(503);
     expect(digestSetting(db, OWNER)).toBeUndefined();
+  });
+
+  it.each([
+    ["stopped", EDITOR],
+    ["no_seat", VIEWER],
+    ["no_seat", STRANGER],
+  ])("logs %s for %s, and no id", async (outcome, who) => {
+    const { app } = build();
+    const token = await tokenFor(who);
+    const logs = await captureLogs(async () => {
+      await call(app, "POST", token);
+    });
+    expect(logs).toMatch(new RegExp(`rsvp digest stop\\s*\\{"outcome":"${outcome}"\\}`));
+    expect(logs).not.toContain(who);
+  });
+
+  it("stops it whatever body a mail client sends", async () => {
+    const { db, app } = build();
+    const res = await call(app, "POST", await tokenFor(OWNER), {
+      "Content-Type": "application/json",
+    });
+    expect(res.status).toBe(200);
+    expect(digestSetting(db, OWNER)?.enabled).toBe(false);
   });
 
   it("says it did not stop anything when the write fails", async () => {

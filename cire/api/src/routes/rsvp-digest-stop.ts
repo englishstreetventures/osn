@@ -1,9 +1,11 @@
+import type { DeletionRecordStore } from "@shared/db-utils/deletion-records";
 import type { RateLimiterBackend } from "@shared/rate-limit";
 import { Effect } from "effect";
 import { Elysia } from "elysia";
 
 import { DbService } from "../db";
 import type { Db } from "../db";
+import { recordAfterWrite } from "../lib/deletion-records";
 import { verifyDigestStopToken } from "../lib/digest-stop";
 import { linkPage, linkPageResponse } from "../lib/link-page";
 import { rateLimitMiddleware } from "../middleware/rate-limit";
@@ -36,6 +38,12 @@ import { rsvpDigestService } from "../services/rsvp-digest";
  * seat that receives the digest, so the link says nothing about who is a host
  * now. Without a signing key (no `CIRE_OIDC_CLIENT_SECRET`) no email carries a
  * link, and the route answers 503.
+ *
+ * A stop that turned a digest off is recorded outside the database once it is
+ * written (`rsvp_digest_stopped`: the wedding and the person's profile), so a
+ * restore of the database cannot turn it on again unseen. The page does not
+ * wait for the record where the Worker can, and says what the write did
+ * whether or not the record could be written.
  */
 
 export interface RsvpDigestStopRouteOptions {
@@ -43,6 +51,8 @@ export interface RsvpDigestStopRouteOptions {
   key: (() => Promise<CryptoKey>) | null;
   /** Per-IP limiter. Generous: a real person clicks once. */
   limiter: RateLimiterBackend;
+  /** Where a stop is recorded; absent, none is, and the stop still goes ahead. */
+  deletionRecords?: DeletionRecordStore;
 }
 
 const PATH = "/api/rsvp-digest/stop";
@@ -77,7 +87,10 @@ type StopOutcome = "stopped" | "no_seat" | "invalid";
 const logOutcome = (outcome: StopOutcome) =>
   runCire(Effect.logInfo("rsvp digest stop", { outcome }));
 
-export const createRsvpDigestStopRoutes = (db: Db, { key, limiter }: RsvpDigestStopRouteOptions) =>
+export const createRsvpDigestStopRoutes = (
+  db: Db,
+  { key, limiter, deletionRecords }: RsvpDigestStopRouteOptions,
+) =>
   new Elysia()
     .use(rateLimitMiddleware(limiter))
     .get(PATH, async ({ query }) => {
@@ -90,7 +103,7 @@ export const createRsvpDigestStopRoutes = (db: Db, { key, limiter }: RsvpDigestS
       }
       return linkPageResponse(CONFIRM, 200);
     })
-    .post(PATH, { parse: () => ({}) }, async ({ query }) => {
+    .post(PATH, { parse: () => ({}) }, async ({ query, request }) => {
       if (!key) return linkPageResponse(UNAVAILABLE, 503);
       const token = typeof query.t === "string" ? query.t : "";
       const target = await verifyDigestStopToken(await key(), token);
@@ -98,17 +111,30 @@ export const createRsvpDigestStopRoutes = (db: Db, { key, limiter }: RsvpDigestS
         await logOutcome("invalid");
         return linkPageResponse(INVALID, 400);
       }
-      const outcome = await runCire(
+      const done = await runCire(
         rsvpDigestService.stop(target).pipe(
           Effect.provideService(DbService, db),
           Effect.catch(() => Effect.succeed(null)),
           Effect.catchDefect(() => Effect.succeed(null)),
         ),
       );
-      if (outcome === null) {
+      if (done === null) {
         await runCire(Effect.logError("rsvp digest stop failed"));
         return linkPageResponse(FAILED, 500);
       }
-      await logOutcome(outcome);
+      if (done.changed) {
+        await recordAfterWrite(
+          deletionRecords,
+          {
+            v: 1,
+            kind: "rsvp_digest_stopped",
+            at: Date.now(),
+            weddingId: target.weddingId,
+            profileId: target.osnProfileId,
+          },
+          request,
+        );
+      }
+      await logOutcome(done.outcome);
       return linkPageResponse(STOPPED, 200);
     });

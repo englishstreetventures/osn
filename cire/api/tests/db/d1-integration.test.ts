@@ -1050,8 +1050,9 @@ describe("cire/api over real D1 (Miniflare)", () => {
       await d1.prepare("DROP TRIGGER IF EXISTS fail_link_delete").run();
     }
 
-    await run(unlink);
+    expect(await run(unlink)).toEqual({ weddingId: BOOTSTRAP_WEDDING_ID });
     expect(await state()).toEqual({ viaLink: false, links: 0 });
+    expect(await run(unlink)).toBeNull();
   });
 
   it("a sign-in keeps the account's address in the batch that makes its session, and makes it alone when the address cannot be kept, on D1", async () => {
@@ -5905,6 +5906,9 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "moves a read marker, clamped and never backwards, and flips the digest switch",
     async () => {
+      await db
+        .insert(weddingHosts)
+        .values({ ...ownerSeat(BOOTSTRAP_WEDDING_ID, "usr_a"), role: "editor" });
       await db.insert(rsvpChanges).values({
         weddingId: BOOTSTRAP_WEDDING_ID,
         familyId: FAMILY_ID,
@@ -5958,6 +5962,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
                 answered: true,
                 emails: new Map(ids.map((id) => [id, `${id}@example.test`])),
               }),
+              restoreStop: { bucket: undefined, deployed: false },
             })
             .pipe(Effect.provideService(DbService, db), Effect.provide(layer)),
         );

@@ -309,6 +309,8 @@ const noCounts = {
   wedding_restored: zero,
   guest_email_removed: zero,
   guest_unsubscribed: zero,
+  rsvp_digest_stopped: zero,
+  guest_unlinked: zero,
 };
 
 const MALFORMED: ReadonlyArray<readonly [string, unknown]> = [

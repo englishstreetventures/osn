@@ -120,8 +120,8 @@ never reaches. Its reasons and cost are in [[cire-auth]] §Guest path. A per-use
 `rateLimitMiddlewareByUser` keys on `osnProfileId`, so it mounts after
 `osnAuth`. Most routes mount it after the role gate, and after a tier gate
 where there is one, so a wedding below the tier is answered 402 first. The
-organiser RSVP write mounts it before its role gate, so a refused request
-costs no gate query; the budget is the caller's own either way.
+organiser RSVP write and the RSVP digest switch mount it before their role
+gate, so a refused request costs no gate query; the budget is the caller's own either way.
 `cire/api/tests/app.test.ts` holds a table of every per-IP limited route that
 checks a credential, with the contribute route's reversed order pinned in its
 own block beside it; add a row for a new one.
