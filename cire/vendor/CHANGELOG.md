@@ -1,5 +1,14 @@
 # @cire/vendor
 
+## 0.7.4
+
+### Patch Changes
+
+- Updated dependencies [d5ea041]
+- Updated dependencies [53e845b]
+- Updated dependencies [9e04756]
+  - @cire/ui@0.11.7
+
 ## 0.7.3
 
 ### Patch Changes
