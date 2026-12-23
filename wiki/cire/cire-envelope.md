@@ -205,8 +205,9 @@ from the theme are `oklch()`, which three's `Color` cannot read: they are painte
 through a 2D canvas.
 
 The clone is made again at the start of `slide` from the live hero, so a title
-a returning household's restore changed is on the card when it lands; `done`
-waits up to 300 ms for that upload. The clone's animations are held at their
+a returning household's restore changed is on the card when it lands, and again
+when the viewport changes size; `done` waits up to 300 ms for the upload in
+flight. The clone's animations are held at their
 start like the hero's, so the scroll cue matches at the hand-over and begins its
 own entrance after it.
 
@@ -335,10 +336,14 @@ only.
   within 1000 ms of page time on a frame that matches the hero at the new size
   and focus on the hero, the seen reload, peel by tap and crumble by Enter (its
   ring showing) from the replay button, each break read off
-  `data-envelope-break` and photographed in its `flap`, `slide` and `fill`, the last
+  `data-envelope-break` and photographed in its `flap`, `slide` and `fill`, with
+  named points of each photograph checked for wax, lit paper, the flap's shadow and
+  the lining, so an opening with a part missing or unlit fails, the last
   frame of every break matched to the hero (pixels that differ, and the mean
-  difference, so a card left a shade dark fails), a hero with no image in the gala pack, reduced motion
-  and no API getting the page as it is, a refused scene module, a scene module
+  difference, so a card left a shade dark fails), a replay with no reload on a
+  desk landed by three taps, one turned from desk to phone while the card rises
+  and landed at the new size, a hero with no image in the gala pack, reduced motion
+  and no API getting the page as it is, a refused scene module, no WebGL context, a scene module
   and a first paint that come after the watchdog (the page inert meanwhile, and
   a replay's watchdog), the 6 s deadline, a lost WebGL context, a consent prompt
   that never mounts, a hero image that fails and one that never arrives, and a

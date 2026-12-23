@@ -1458,7 +1458,7 @@ round trip carries about 14 KB, which is why the first screen has to fit in it.
 A **premium invite** is one whose wedding has an envelope. Its opening plays the
 3D scene before the page can be used, so the guard adds that chunk though the
 page imports it lazily. Its first-load limit is the measured size plus about
-9.5 KB. That room is under half of what an animation library adds, and it is the
+9.2 KB. That room is under half of what an animation library adds, and it is the
 row that catches one: the basic limit has about 25.2 KB of room. Raise it only
 for a change to the envelope or the invite that was measured. Its first paint is
 over 14 KB, because the envelope's inline style and script add about 1.1 KB, and

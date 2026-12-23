@@ -220,7 +220,7 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
     const clearance = above > 0 ? Math.PI - Math.atan2(DEPTH.CARD * 0.6, above) : 0;
     envelope.setFlap({
       angle: Math.max(Math.PI * open, clearance),
-      curl: above > 0 ? 0 : 0.55 * swell(lifted, 0, 0.42) - 0.95 * swell(lifted, 0.2, 0.92),
+      curl: 0.55 * swell(lifted, 0, 0.42) - 0.95 * swell(lifted, 0.2, 0.92),
       twist: 0.1 * swell(lifted, 0.05, 0.8),
     });
     envelope.setFill(1 - drawn);
@@ -262,17 +262,20 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
     });
   };
 
+  const refreshCard = () => {
+    if (!card) return;
+    fresh = false;
+    const refreshing = card.refresh(viewport);
+    void (async () => {
+      await refreshing;
+      fresh = true;
+    })();
+  };
+
   const enter = (next: Phase) => {
     phase = next;
     overlay.dataset["phase"] = next;
-    if (next === "slide" && card) {
-      fresh = false;
-      const refreshing = card.refresh(viewport);
-      void (async () => {
-        await refreshing;
-        fresh = true;
-      })();
-    }
+    if (next === "slide") refreshCard();
   };
 
   const advance = (dt: number, now: number) => {
@@ -379,7 +382,7 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
     if (phase === "sealed") buildPaper();
     draw();
     for (const old of outgrown) old?.dispose();
-    void card?.refresh(viewport);
+    refreshCard();
   };
 
   const onResize = () => {

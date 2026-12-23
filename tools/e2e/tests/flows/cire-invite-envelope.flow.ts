@@ -24,11 +24,56 @@ const OVERLAY = "[data-envelope-overlay]";
 const SEEN_PREFIX = "cire:envelope:";
 const HANDOVER_TOLERANCE = 0.005;
 const HANDOVER_MEAN = 2;
-const OPENING_SHOTS = [
-  { at: 700, phase: "flap" },
-  { at: 1200, phase: "slide" },
-  { at: 1700, phase: "fill" },
-] as const;
+const DESK = { width: 1280, height: 800 };
+
+type Colour = readonly [red: number, green: number, blue: number];
+interface Sight {
+  readonly name: string;
+  readonly x: number;
+  readonly y: number;
+  readonly across?: number;
+  readonly looks: (colour: Colour) => boolean;
+}
+
+const isPaper = (colour: Colour) => Math.min(...colour) > 190;
+const isShaded = (colour: Colour) => Math.min(...colour) > 110 && Math.max(...colour) < 210;
+const isWax = ([red, green, blue]: Colour) => red > 60 && red > 2 * Math.max(green, blue);
+const isLining = (colour: Colour) => Math.min(...colour) > 30 && Math.max(...colour) < 110;
+
+const SEALED_SIGHTS: readonly Sight[] = [
+  { name: "the seal is red wax", x: 206, y: 363, looks: isWax },
+  { name: "the envelope is pale paper", x: 90, y: 500, looks: isPaper },
+];
+const OPENING_SHOTS: readonly {
+  readonly at: number;
+  readonly phase: string;
+  readonly sights: readonly Sight[];
+}[] = [
+  {
+    at: 700,
+    phase: "flap",
+    sights: [
+      { name: "the lifted flap shades the paper", x: 287, y: 325, looks: isShaded },
+      { name: "the paper beside it is lit", x: 90, y: 500, looks: isPaper },
+    ],
+  },
+  {
+    at: 1200,
+    phase: "slide",
+    sights: [
+      { name: "the flap stands open above the card", x: 206, y: 213, across: 4, looks: isPaper },
+      { name: "the open flap is lined", x: 206, y: 240, looks: isLining },
+    ],
+  },
+  {
+    at: 1700,
+    phase: "fill",
+    sights: [
+      { name: "the pocket below the card is lined", x: 206, y: 690, looks: isLining },
+      { name: "the envelope has dropped below the card", x: 60, y: 760, looks: isPaper },
+    ],
+  },
+];
 const BACKDROP_WAIT_MS = 1500;
 const OVERLAY_STEP_CAP_MS = 500;
 const OVERLAY_STEP_WAIT_MS = 100;
@@ -179,7 +224,63 @@ async function captureLastFrame(page: Page): Promise<void> {
 
 async function handoverMatches(page: Page, shot: Buffer): Promise<boolean> {
   const { differing, mean } = await handoverDifference(page, shot);
-  return differing < HANDOVER_TOLERANCE && mean < HANDOVER_MEAN;
+  const matches = differing < HANDOVER_TOLERANCE && mean < HANDOVER_MEAN;
+  expect(
+    matches,
+    `the last frame and the hero: ${differing.toFixed(4)} of pixels differ (limit ${HANDOVER_TOLERANCE}), by ${mean.toFixed(2)} on average (limit ${HANDOVER_MEAN})`,
+  ).toBe(true);
+  return matches;
+}
+
+async function checkSights(
+  flow: Flow,
+  page: Page,
+  input: { prefix: string; shot: Buffer; sights: readonly Sight[] },
+): Promise<void> {
+  const colours = await page.evaluate(
+    async ({ base64, points }) => {
+      const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+      const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+      const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
+      ctx.drawImage(bitmap, 0, 0);
+      const scale = bitmap.width / innerWidth;
+      return points.map(({ x, y, across }) => {
+        const side = Math.round(across * scale);
+        const { data } = ctx.getImageData(x * scale - side / 2, y * scale - side / 2, side, side);
+        const mean = (channel: number) => {
+          let total = 0;
+          for (let i = channel; i < data.length; i += 4) total += data[i]!;
+          return Math.round(total / (data.length / 4));
+        };
+        return [mean(0), mean(1), mean(2)] as const;
+      });
+    },
+    {
+      base64: input.shot.toString("base64"),
+      points: input.sights.map(({ x, y, across = 12 }) => ({ x, y, across })),
+    },
+  );
+  input.sights.forEach((sight, index) => {
+    const colour = colours[index]!;
+    const seen = sight.looks(colour);
+    expect(
+      seen,
+      `${input.prefix}: ${sight.name}, but ${sight.x},${sight.y} is ${colour.join(" ")}`,
+    ).toBe(true);
+    flow.check(`${input.prefix}: ${sight.name}`, true, seen);
+  });
+}
+
+async function bufferFits(page: Page): Promise<void> {
+  await expect
+    .poll(async () => {
+      await page.clock.runFor(16);
+      return page.evaluate(() => {
+        const canvas = document.querySelector<HTMLCanvasElement>("[data-envelope-overlay] canvas");
+        return canvas?.height === Math.floor(innerHeight * devicePixelRatio);
+      });
+    })
+    .toBe(true);
 }
 
 async function handoverDifference(
@@ -259,7 +360,7 @@ async function playOpening(
   }
   await page.screenshot({ path: resolve(SHOTS, input.shot) });
   let elapsed = input.midMs;
-  for (const { at, phase } of OPENING_SHOTS) {
+  for (const { at, phase, sights } of OPENING_SHOTS) {
     await page.clock.runFor(at - elapsed);
     elapsed = at;
     flow.check(
@@ -267,7 +368,10 @@ async function playOpening(
       phase,
       (await envelopeState(page)).phase ?? "none",
     );
-    await page.screenshot({ path: resolve(SHOTS, input.shot.replace(".png", `-${phase}.png`)) });
+    const shot = await page.screenshot({
+      path: resolve(SHOTS, input.shot.replace(".png", `-${phase}.png`)),
+    });
+    await checkSights(flow, page, { prefix: `${input.style}, ${at} ms in`, shot, sights });
   }
   await page.clock.runFor(3000 - elapsed);
   flow.check(
@@ -386,7 +490,8 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
         () => document.activeElement?.closest("[data-envelope-overlay]") !== null,
       ),
     );
-    await page.screenshot({ path: resolve(SHOTS, "01-sealed.png") });
+    const sealed = await page.screenshot({ path: resolve(SHOTS, "01-sealed.png") });
+    await checkSights(flow, page, { prefix: "sealed", shot: sealed, sights: SEALED_SIGHTS });
     await page.keyboard.press("Tab");
     flow.check(
       "Tab never lands on the page under the cover",
@@ -486,6 +591,8 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
     },
   );
 
+  const replay = page.getByRole("button", { name: "Open the envelope again" });
+
   await flow.step("a reload goes straight to the hero; the footer button replays it", async () => {
     await page.goto(`${INVITE}&envelope-break=peel`);
     await expect(page.getByLabel("Invitation code")).toBeAttached();
@@ -505,11 +612,71 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
       (await shownCropLayers(page)).join(" | ") || "none",
     );
     await page.setViewportSize(PHONE.viewport);
-    const replay = page.getByRole("button", { name: "Open the envelope again" });
     await replay.click();
     await waitForState(page, "ready");
     await playOpening(flow, page, { style: "peel", how: "tap", midMs: 300, shot: "05-peel.png" });
+  });
 
+  await flow.step(
+    "replayed with no reload on a desk, three taps land it; turned part way, it lands at the new size",
+    async () => {
+      const button = page.locator(`${OVERLAY} button`);
+      const reopen = async () => {
+        await page.setViewportSize(DESK);
+        await replay.click();
+        await waitForState(page, "ready");
+        await expect(page.locator(`${OVERLAY}[data-armed]`)).toBeAttached();
+        await captureLastFrame(page);
+        await pauseClock(page);
+        await button.tap();
+      };
+      const lands = async (name: string, afterMs: number) => {
+        await page.clock.runFor(afterMs);
+        flow.check(
+          `${name}: lands within ${afterMs} ms`,
+          "open",
+          (await envelopeState(page)).state ?? "none",
+        );
+        await expect(page.locator(OVERLAY)).toHaveCount(0);
+        await page.clock.resume();
+        const shot = await page.screenshot();
+        flow.check(
+          `${name}: the last frame matches the hero beneath it`,
+          true,
+          await handoverMatches(page, shot),
+        );
+      };
+
+      await reopen();
+      await page.clock.runFor(700);
+      const shot = await page.screenshot({ path: resolve(SHOTS, "11-desk-flap.png") });
+      await checkSights(flow, page, {
+        prefix: "desk, 700 ms in",
+        shot,
+        sights: [
+          { name: "the lifted flap shades the paper", x: 735, y: 375, looks: isShaded },
+          { name: "the paper beside it is lit", x: 390, y: 520, looks: isPaper },
+        ],
+      });
+      await button.tap();
+      await button.tap();
+      await lands("desk, two more taps", 500);
+
+      await reopen();
+      await page.clock.runFor(1000);
+      await page.setViewportSize(PHONE.viewport);
+      await bufferFits(page);
+      flow.check(
+        "turned: still opening once the scene has the new size",
+        "slide",
+        (await envelopeState(page)).phase ?? "none",
+      );
+      await page.screenshot({ path: resolve(SHOTS, "12-turned.png") });
+      await lands("turned", 2000);
+    },
+  );
+
+  await flow.step("a replay after a reload opens from the keyboard", async () => {
     await page.goto(`${INVITE}&envelope-break=crumble`);
     await replay.click();
     await waitForState(page, "ready");
@@ -574,7 +741,7 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
   );
 
   await flow.step(
-    "a refused scene module, and a lost WebGL context, fall back to the page",
+    "a refused scene module, no WebGL context and a lost one all fall back to the page",
     async () => {
       const refused = await newPhonePage(flow, browser);
       await refused.page.route(SCENE_MODULE, (route) => route.abort());
@@ -590,6 +757,22 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
         refused.errors.filter((e) => !e.includes("net::ERR_FAILED")).join(" | ") || "none",
       );
       await refused.context.close();
+
+      const unbuilt = await newPhonePage(flow, browser);
+      await unbuilt.context.addInitScript(`{
+        const getContext = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {
+          return kind === "webgl2" ? null : getContext.call(this, kind, ...rest);
+        };
+      }`);
+      await unbuilt.page.goto(INVITE);
+      await waitForState(unbuilt.page, null);
+      const bare = await envelopeState(unbuilt.page);
+      flow.check("no WebGL context: the browser looked capable", true, bare.capable);
+      flow.check("no WebGL context: no overlay", false, bare.overlay);
+      flow.check("no WebGL context: the flag says it failed", "failed", bare.seen ?? "none");
+      await expect(unbuilt.page.getByLabel("Invitation code")).toBeAttached();
+      await unbuilt.context.close();
 
       const lost = await newPhonePage(flow, browser);
       await lost.page.goto(INVITE);
