@@ -25,7 +25,7 @@
 # the values joined by a comma. They are second copies of
 # `ORIGIN_TRIAL_TOKENS.webmcp` and `.webmcpDev` in
 # `@cire/build-tools/origin-trial`, which holds the expiries and the renewal
-# steps; `tests/lib/headers.test.ts` fails if they differ.
+# steps; `tests/lib/headers.node.test.ts` fails if they differ.
 
 # Long-cache the immutable, content-hashed Astro bundles, the self-hosted font
 # files (Schibsted Grotesk, Cormorant Garamond) included. Every file under

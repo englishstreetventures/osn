@@ -200,13 +200,6 @@ export async function loginSurfaces(flow: Flow, page: Page): Promise<void> {
   await page.emulateMedia({ colorScheme: "light" });
 }
 
-/**
- * The host top bar's first frame and the island's: the boot bar's copy of the
- * marks and the real ones land in the same place, so the swap moves nothing.
- * A phone's bar draws the monogram alone, a desktop's the lettering beside it.
- * The island's script is held on a fresh load, so the boot bar can be measured
- * before it goes.
- */
 export async function portalFavicons(flow: Flow, page: Page): Promise<void> {
   for (const [portal, origin] of [
     ["host", ORIGINS.cireHost],
@@ -228,6 +221,13 @@ export async function portalFavicons(flow: Flow, page: Page): Promise<void> {
   }
 }
 
+/**
+ * The host top bar's first frame and the island's: the boot bar's copy of the
+ * marks and the real ones land in the same place, so the swap moves nothing.
+ * A phone's bar draws the monogram alone, a desktop's the lettering beside it.
+ * The island's script is held on a fresh load, so the boot bar can be measured
+ * before it goes.
+ */
 export async function wordmarkSwap(flow: Flow, page: Page): Promise<void> {
   const places = (marks: Locator) =>
     marks.evaluateAll((svgs) =>
