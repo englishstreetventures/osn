@@ -14,7 +14,7 @@
     "dev:app": "dev-env astro dev",
     "build": "astro build && ../../scripts/guard-bundle-size.sh . && scripts/guard-no-scene-in-server.sh . && scripts/guard-no-server-components-in-server.sh .",
     "preview": "astro preview",
-    "typecheck": "bun ../../scripts/astro-typecheck.ts && bun check --no-script -p tests/tsconfig.json",
+    "typecheck": "bun ../../scripts/astro-typecheck.ts && bun check --no-script --runExternalCode -p tests/tsconfig.json",
     "favicon": "bun scripts/favicon.ts",
     "link-preview": "bun scripts/link-preview.ts",
     "test": "vitest run --project 'unit*' --project ssr",
