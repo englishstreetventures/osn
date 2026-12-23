@@ -1771,6 +1771,34 @@ describe("HostsPanel", () => {
     expect(String(postCall?.[0])).toBe("https://api.test/api/organiser/weddings/wed_a/hosts");
   });
 
+  it("closes its list when the handle is sent, and keeps the refusal until another is typed", async () => {
+    authFetchMock.mockImplementation(() => Promise.resolve(searchJson([])));
+    authFetchMock.mockResolvedValueOnce(json({ hosts: [] }));
+    authFetchMock.mockResolvedValueOnce(
+      searchJson([
+        { profileId: "usr_alice", handle: "alice", displayName: null, connected: false },
+      ]),
+    );
+    authFetchMock.mockResolvedValueOnce(json({ error: "unknown" }, 404));
+    render(() => <HostsPanel weddingId="wed_a" callerRole="owner" />);
+    await waitFor(() => expect(screen.getByText(/No co-hosts yet/i)).toBeTruthy());
+
+    typeHandle("al");
+    await waitFor(() => expect(screen.getByRole("option")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: /Add host/i }));
+    await waitFor(() => expect(screen.getByText(/No OSN account found for @al\./)).toBeTruthy());
+    expect(screen.queryByRole("option")).toBeNull();
+
+    focusHandle();
+    await waitFor(() => expect(screen.getByRole("option")).toBeTruthy());
+    fireEvent.mouseDown(screen.getByRole("option", { name: /@alice/i }));
+    await waitFor(() => expect(screen.queryByRole("option")).toBeNull());
+    expect(screen.getByText(/No OSN account found for @al\./)).toBeTruthy();
+
+    typeHandle("bo");
+    await waitFor(() => expect(screen.queryByText(/No OSN account found/)).toBeNull());
+  });
+
   describe("the people limit", () => {
     const owner = (name: string) => ({
       osnProfileId: `usr_${name}`,
