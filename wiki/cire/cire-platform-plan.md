@@ -143,7 +143,7 @@ Seed from the starter template (`cire/api/src/lib/checklist-starter.ts`, registe
 budget_items: id, wedding_id FK↘, category (service-category enum), name,
               estimate_minor (nullable), quoted_minor (nullable), actual_minor (nullable),
               unit_price_minor (nullable; per-head line), per_head_event_ids (nullable JSON),
-              vendor_id (FK → vendors, SET NULL), notes, created_at, updated_at
+              vendor_id (FK to vendors, SET NULL), notes, created_at, updated_at
 payments:     id, budget_item_id FK↘, label ('deposit'|'balance'|free text), amount_minor,
               due_at, paid_at (nullable), created_at
 ```

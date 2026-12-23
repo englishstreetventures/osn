@@ -33,7 +33,7 @@ Per-wedding line-item tracker, keyed by category.
 - `actual_minor` — optional actual amount paid
 - `unit_price_minor` — price per guest (migration 0067). Non-null marks a per-head line
 - `per_head_event_ids` — JSON array of the event ids a per-head line counts; NULL means every event (migration 0067). NULL whenever `unit_price_minor` is NULL
-- `vendor_id` — the wedding's vendor this line is with (`20261222233226_budget_item_vendor.sql`); nullable, FK → `vendors(id)` ON DELETE SET NULL, with the partial index `budget_items_vendor_idx`. See [[#A line's vendor]]
+- `vendor_id` — the wedding's vendor this line is with (`20261222233226_budget_item_vendor.sql`); nullable, a foreign key to `vendors(id)` ON DELETE SET NULL, with the partial index `budget_items_vendor_idx`. See [[#A line's vendor]]
 - `notes` — free text
 - `sort_order` — reorder within category
 - `created_at`, `updated_at` — timestamps

@@ -801,7 +801,7 @@ additively:
 | Item | Notes |
 |---|---|
 | Category taxonomy | Closed enum (e.g. venue / catering / flowers / admin); filter UI |
-| Vendor linkage | `tasks.vendor_id` → `vendors`: which vendor a task is about. Booking a vendor offers matching tasks without it ([[#Booking a vendor]]) |
+| Vendor linkage | `tasks.vendor_id`, a key to `vendors`: which vendor a task is about. Booking a vendor offers matching tasks without it ([[#Booking a vendor]]) |
 | `skipped` status | Third status alongside `open`/`done` for tasks that don't apply |
 | Cross-bucket drag | Moving a task between buckets (currently reorder is within-bucket only) |
 
