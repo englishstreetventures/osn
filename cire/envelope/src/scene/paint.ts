@@ -14,10 +14,12 @@ const RELIEF_TEXELS = 256;
 const MATCAP_TEXELS = { pressed: 128, broken: 48 } as const;
 
 function seeded(seed: number): () => number {
-  let s = seed >>> 0 || 1;
+  let state = seed;
   return () => {
-    s = (s * 1664525 + 1013904223) >>> 0;
-    return s / 2 ** 32;
+    state = (state + 0x6d2b79f5) | 0;
+    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 2 ** 32;
   };
 }
 

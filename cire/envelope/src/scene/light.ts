@@ -20,8 +20,7 @@ export function createLight(scene: Scene): Light {
   rim.position.set(0.9, 0.35, 0.3);
   key.castShadow = true;
   key.shadow.bias = -0.0004;
-  key.shadow.normalBias = 0.7;
-  key.shadow.radius = 5;
+  key.shadow.radius = 3;
   scene.add(key, key.target, fill, rim);
   return {
     fit(width, height) {
@@ -42,6 +41,8 @@ export function createLight(scene: Scene): Light {
         key.shadow.map?.dispose();
         key.shadow.map = null;
       }
+      const texel = Math.max((across * 2) / columns, (reach * 2) / 2048);
+      key.shadow.normalBias = texel * 2.6;
     },
     dispose() {
       key.dispose();

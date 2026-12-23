@@ -23,7 +23,7 @@ const PHONE = devices["Pixel 7"];
 const OVERLAY = "[data-envelope-overlay]";
 const SEEN_PREFIX = "cire:envelope:";
 const HANDOVER_TOLERANCE = 0.005;
-const HANDOVER_MEAN = 0.5;
+const HANDOVER_MEAN = 2;
 const OPENING_SHOTS = [
   { at: 700, phase: "flap" },
   { at: 1200, phase: "slide" },

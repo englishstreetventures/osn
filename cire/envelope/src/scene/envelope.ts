@@ -216,7 +216,7 @@ export function buildEnvelope(
   const upwards = foldedStations(height, 30, FOLD);
   const backHeight = mouthDepth + height * 0.06;
   const back = createSheet(evenStations(1), evenStations(1), (u, v) => [u, v]);
-  back.arrange((u, v, out) => out.set((u - 0.5) * (width - 2), top - backHeight * (1 - v), 0.6));
+  back.arrange((u, v, out) => out.set((u - 0.5) * (width - 2), top - backHeight * (1 - v), -0.5));
   const mouth = (u: number) => top - mouthDepth * taper(u, SIDE_ROUND);
   const sides = createSheet(across, upwards, paperUv(width, height));
   const sidesUv = sides.geometry.getAttribute("uv");
