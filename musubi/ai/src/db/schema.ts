@@ -38,6 +38,10 @@ export const funds = sqliteTable(
       "funds_holder_check",
       sql`(${t.kind} = 'included' AND ${t.product} IS NOT NULL AND ${t.groupId} IS NOT NULL AND ${t.walletId} IS NULL) OR (${t.kind} <> 'included' AND ${t.product} IS NULL AND ${t.groupId} IS NULL AND ${t.walletId} IS NOT NULL)`,
     ),
+    check(
+      "funds_dates_check",
+      sql`(${t.kind} = 'plan' AND ${t.startsAt} IS NOT NULL AND ${t.endsAt} IS NOT NULL AND ${t.startsAt} < ${t.endsAt}) OR (${t.kind} <> 'plan' AND ${t.startsAt} IS NULL AND ${t.endsAt} IS NULL)`,
+    ),
     uniqueIndex("funds_included_idx")
       .on(t.product, t.groupId)
       .where(sql`${t.kind} = 'included'`),
@@ -115,7 +119,11 @@ export const daySpend = sqliteTable("day_spend", {
   freeSpent: integer("free_spent").notNull(),
 });
 
-/** One for each model call. It names a fund and a permission by id alone, since it outlives both. */
+/**
+ * One for each model call. It names a fund and a permission by id alone, since
+ * it outlives both. `charged` is what its payer pays, and `counted` what its
+ * day's limit keeps for it: the whole hold until it settles.
+ */
 export const calls = sqliteTable(
   "calls",
   {
@@ -133,6 +141,7 @@ export const calls = sqliteTable(
     freeOwner: text("free_owner"),
     held: integer("held").notNull(),
     charged: integer("charged").notNull().default(0),
+    counted: integer("counted").notNull().default(0),
     inputTokens: integer("input_tokens"),
     outputTokens: integer("output_tokens"),
     outcome: text("outcome", {
@@ -148,8 +157,10 @@ export const calls = sqliteTable(
       "calls_outcome_check",
       sql`${t.outcome} IN ('open', 'ok', 'declined', 'unavailable', 'expired')`,
     ),
-    index("calls_fund_idx").on(t.fundId),
-    index("calls_permission_idx").on(t.permissionId, t.createdAt),
+    index("calls_fund_idx").on(t.fundId, t.createdAt),
+    index("calls_permission_idx")
+      .on(t.permissionId, t.createdAt)
+      .where(sql`${t.permissionId} IS NOT NULL`),
     index("calls_open_idx")
       .on(t.createdAt)
       .where(sql`${t.outcome} = 'open'`),
@@ -158,8 +169,14 @@ export const calls = sqliteTable(
       .where(
         sql`${t.profileId} IS NOT NULL OR ${t.groupId} IS NOT NULL OR ${t.freeOwner} IS NOT NULL OR ${t.permissionId} IS NOT NULL`,
       ),
-    index("calls_group_idx").on(t.groupId),
-    index("calls_profile_idx").on(t.profileId),
-    index("calls_free_owner_idx").on(t.freeOwner),
+    index("calls_group_idx")
+      .on(t.groupId)
+      .where(sql`${t.groupId} IS NOT NULL`),
+    index("calls_profile_idx")
+      .on(t.profileId)
+      .where(sql`${t.profileId} IS NOT NULL`),
+    index("calls_free_owner_idx")
+      .on(t.freeOwner)
+      .where(sql`${t.freeOwner} IS NOT NULL`),
   ],
 );

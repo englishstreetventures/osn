@@ -13,6 +13,7 @@ CREATE TABLE `calls` (
 	`free_owner` text,
 	`held` integer NOT NULL,
 	`charged` integer DEFAULT 0 NOT NULL,
+	`counted` integer DEFAULT 0 NOT NULL,
 	`input_tokens` integer,
 	`output_tokens` integer,
 	`outcome` text NOT NULL,
@@ -59,7 +60,8 @@ CREATE TABLE `funds` (
 	CONSTRAINT `fk_funds_wallet_id_wallets_id_fk` FOREIGN KEY (`wallet_id`) REFERENCES `wallets`(`id`) ON DELETE CASCADE,
 	CONSTRAINT "funds_kind_check" CHECK("kind" IN ('plan', 'credits', 'included')),
 	CONSTRAINT "funds_free_check" CHECK("free" IN (0, 1)),
-	CONSTRAINT "funds_holder_check" CHECK(("kind" = 'included' AND "product" IS NOT NULL AND "group_id" IS NOT NULL AND "wallet_id" IS NULL) OR ("kind" <> 'included' AND "product" IS NULL AND "group_id" IS NULL AND "wallet_id" IS NOT NULL))
+	CONSTRAINT "funds_holder_check" CHECK(("kind" = 'included' AND "product" IS NOT NULL AND "group_id" IS NOT NULL AND "wallet_id" IS NULL) OR ("kind" <> 'included' AND "product" IS NULL AND "group_id" IS NULL AND "wallet_id" IS NOT NULL)),
+	CONSTRAINT "funds_dates_check" CHECK(("kind" = 'plan' AND "starts_at" IS NOT NULL AND "ends_at" IS NOT NULL AND "starts_at" < "ends_at") OR ("kind" <> 'plan' AND "starts_at" IS NULL AND "ends_at" IS NULL))
 );
 --> statement-breakpoint
 CREATE TABLE `permissions` (
@@ -82,13 +84,13 @@ CREATE TABLE `wallets` (
 	`created_at` integer NOT NULL
 );
 --> statement-breakpoint
-CREATE INDEX `calls_fund_idx` ON `calls` (`fund_id`);--> statement-breakpoint
-CREATE INDEX `calls_permission_idx` ON `calls` (`permission_id`,`created_at`);--> statement-breakpoint
+CREATE INDEX `calls_fund_idx` ON `calls` (`fund_id`,`created_at`);--> statement-breakpoint
+CREATE INDEX `calls_permission_idx` ON `calls` (`permission_id`,`created_at`) WHERE "calls"."permission_id" IS NOT NULL;--> statement-breakpoint
 CREATE INDEX `calls_open_idx` ON `calls` (`created_at`) WHERE "calls"."outcome" = 'open';--> statement-breakpoint
 CREATE INDEX `calls_named_idx` ON `calls` (`created_at`) WHERE "calls"."profile_id" IS NOT NULL OR "calls"."group_id" IS NOT NULL OR "calls"."free_owner" IS NOT NULL OR "calls"."permission_id" IS NOT NULL;--> statement-breakpoint
-CREATE INDEX `calls_group_idx` ON `calls` (`group_id`);--> statement-breakpoint
-CREATE INDEX `calls_profile_idx` ON `calls` (`profile_id`);--> statement-breakpoint
-CREATE INDEX `calls_free_owner_idx` ON `calls` (`free_owner`);--> statement-breakpoint
+CREATE INDEX `calls_group_idx` ON `calls` (`group_id`) WHERE "calls"."group_id" IS NOT NULL;--> statement-breakpoint
+CREATE INDEX `calls_profile_idx` ON `calls` (`profile_id`) WHERE "calls"."profile_id" IS NOT NULL;--> statement-breakpoint
+CREATE INDEX `calls_free_owner_idx` ON `calls` (`free_owner`) WHERE "calls"."free_owner" IS NOT NULL;--> statement-breakpoint
 CREATE INDEX `fund_changes_fund_idx` ON `fund_changes` (`fund_id`);--> statement-breakpoint
 CREATE UNIQUE INDEX `funds_included_idx` ON `funds` (`product`,`group_id`) WHERE "funds"."kind" = 'included';--> statement-breakpoint
 CREATE UNIQUE INDEX `funds_credits_idx` ON `funds` (`wallet_id`) WHERE "funds"."kind" = 'credits';--> statement-breakpoint

@@ -154,9 +154,9 @@ const refusalOf = (
 
 const holdStatements = (input: HoldInput, asking: Asking): readonly SQL[] => {
   const mine = sql`c.product = ${input.product} AND c.call_id = ${input.callId} AND c.attempt = ${input.attempt}`;
-  const held = sql`${input.product}, ${input.callId}, ${input.attempt}, paid_by, ${input.feature}, ${input.model}, ${input.profile}, ${input.group}, fund_id, permission_id, free, free_owner, ${input.cost}, 0, 'open', ${asking.at}`;
+  const held = sql`${input.product}, ${input.callId}, ${input.attempt}, paid_by, ${input.feature}, ${input.model}, ${input.profile}, ${input.group}, fund_id, permission_id, free, free_owner, ${input.cost}, 0, ${input.cost}, 'open', ${asking.at}`;
   return [
-    sql`INSERT INTO calls (product, call_id, attempt, paid_by, feature, model, profile_id, group_id, fund_id, permission_id, free, free_owner, held, charged, outcome, created_at)
+    sql`INSERT INTO calls (product, call_id, attempt, paid_by, feature, model, profile_id, group_id, fund_id, permission_id, free, free_owner, held, charged, counted, outcome, created_at)
       ${firstToPay(asking, held)}
       ON CONFLICT DO NOTHING RETURNING paid_by`,
     sql`INSERT INTO day_spend (day, spent, free_spent)
@@ -203,7 +203,7 @@ const settleStatements = (input: SettleInput): readonly SQL[] => {
       FROM calls WHERE ${mine} AND day_spend.day = calls.created_at / ${sql.raw(String(DAY_MS))}`,
     sql`UPDATE free_use SET spent = free_use.spent + ${counted} - calls.held
       FROM calls WHERE ${mine} AND calls.free = 1 AND free_use.product = calls.product AND free_use.profile_id = calls.free_owner`,
-    sql`UPDATE calls SET charged = ${charged}, input_tokens = ${usage?.inputTokens ?? null}, output_tokens = ${usage?.outputTokens ?? null}, outcome = ${outcome}
+    sql`UPDATE calls SET charged = ${charged}, counted = ${counted}, input_tokens = ${usage?.inputTokens ?? null}, output_tokens = ${usage?.outputTokens ?? null}, outcome = ${outcome}
       WHERE ${mine}`,
   ];
 };
