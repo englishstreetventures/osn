@@ -157,30 +157,48 @@ Both cost real time to rediscover:
 ([`vitest.config.ts`](../../cire/host/vitest.config.ts)). Keep the flag:
 without it a page that scrolls a long list can stop for good on CI's runner.
 
-- **Cause.** Chromium paints tiles near the screen ahead of time in a
-  low-priority job. When that job finishes a tile the next frame waits for,
-  and must give up its thread at that moment, it does not wake the job that
-  shows the frame. The page's next scroll from script then waits forever
+- **Cause.** A Chromium that paints in software, as the runner's does, paints
+  tiles near the screen ahead of time in a low-priority job. When that job
+  finishes a tile the next frame waits for and gives up its thread before its
+  loop comes round again, it does not wake the job that shows the frame. The
+  page's next scroll from script then waits forever
   (`CategorizedWorkerPoolJob::Run` in Chromium's
-  `cc/raster/categorized_worker_pool.cc`). The flag keeps low-priority work
-  from running, so a tile is painted only once a frame needs it, by the other
-  job.
+  `cc/raster/categorized_worker_pool.cc`; the traces show the thread going to
+  garbage collection, and the giving up is inferred from that). The flag keeps
+  low-priority work from running, so a tile is painted only once a frame needs
+  it, by the other job.
 - **How it looks.** One file stops reporting, the others finish, and nothing
   more is printed until `retry.sh` says the attempt `was cut at its 420 s
   limit`. Vitest's test timeout never fires, because the page's own thread is
   the one waiting. `Debugger.pause` cannot break in, and the page uses no CPU.
 - **Another suite.** The other browser suites and `tools/e2e` run without the
   flag. If one freezes this way, add it to that suite's `launchOptions.args`.
-  `tools/e2e`'s timing run shares its base config, so there the flag would
-  change what the timings measure.
+  In `tools/e2e`,
+  [`cire-invite-envelope.flow.ts`](../../tools/e2e/tests/flows/cire-invite-envelope.flow.ts)
+  sets `launchOptions` of its own, so it needs the flag there too, and the
+  timing run shares the base config, so the flag would change what it measures.
 - **Taking it out.** A Chromium that fixes the lost wake-up no longer needs it;
   other projects track the bug as
-  [crbug.com/590693531](https://issues.chromium.org/issues/590693531). Prove that on `ubuntu-latest`: 12 copies of
-  `GuestsStack.households.browser.test.tsx` in one Vitest run, filtered with
-  `-t "at 1280: (draws|is as long)"`, at least 90 runs, without the flag. The
-  freeze has not been seen on macOS.
+  [crbug.com/590693531](https://issues.chromium.org/issues/590693531). Prove it
+  on `ubuntu-latest`, never on macOS, where the freeze has not been seen. Run
+  the loop below without the flag at least 90 times on the new Chromium, and on
+  the old one beside it. A run passes when it exits 0 with 36 tests passed. The
+  new one must pass every run and the old one must freeze, or the loop proved
+  nothing. Vitest lists a repeated path once, so the copies need names of their
+  own:
 
-*Measured 2026-12-23 — that loop on `ubuntu-latest`, `chromium_headless_shell-1248` (156.0.8078.4), Actions run 51255433339: with the flag, 93 of 93 runs passed all 36 tests over six jobs; without it, both jobs froze, on their 3rd and 14th runs. The whole suite passed 4 of 4 runs with the flag, 1255 tests each. Without the flag, 120 test passes on macOS on Apple silicon never froze.*
+```bash
+cd cire/host/tests/components
+for i in $(seq 12); do
+  cp GuestsStack.households.browser.test.tsx "zz-$i.browser.test.tsx"
+done
+cd ../..
+timeout 120 bunx --bun vitest run --project browser \
+  -t "at 1280: (draws|is as long)" tests/components/zz-
+rm tests/components/zz-*.browser.test.tsx
+```
+
+*Measured 2026-12-23 — that loop on `ubuntu-latest`, `chromium_headless_shell-1248` (156.0.8078.4), Actions run 51255433339: with the flag, 93 of 93 runs passed all 36 tests over six jobs; without it, both jobs froze, on their 3rd and 14th runs. The whole suite passed 4 of 4 runs with the flag, 1255 tests each. Every run, with the flag and without, had a debugger and a trace attached to each page; how often it freezes without them was not measured.*
 
 ### Putting the page back
 
