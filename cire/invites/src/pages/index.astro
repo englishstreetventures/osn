@@ -17,7 +17,7 @@
 //
 // 302, not 301: where the bare domain points is a product decision we may
 // revisit, and a permanent redirect would sit in browser caches indefinitely.
-// `marketingRedirect` lets a browser keep this one for five minutes.
+// `marketingRedirect` lets a cache keep this one for five minutes.
 import { marketingRedirect } from '../lib/invite'
 
 return marketingRedirect()

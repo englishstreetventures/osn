@@ -716,8 +716,8 @@ in one branch.
 ### An out-of-type fixture that fails the comparison anyway
 
 Feeding garbage to a clamp only tests the clamp if the garbage would otherwise
-be visible. `titleBackdropOf` in the invite headers drops a non-number to a default,
-and the panel it feeds renders only when the value is `> 0`:
+be visible. `titleBackdropOf` (`cire/invites/src/components/hero-display.ts`) drops a non-number to a default,
+and the panel it feeds in the invite headers renders only when the value is `> 0`:
 
 ```ts
 // Green with the clamp, and green with the clamp deleted: "abc" > 0 is false,

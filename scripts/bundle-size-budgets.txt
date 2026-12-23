@@ -104,9 +104,9 @@
 # cire/invites is then raised for the invite's first load (englishstreetventures/osn#1133, 2026-12-24): the title
 # panel's range moves from each frame into the shared code, beside the head script that shows the hero photo, the
 # check that skips a palette already painted and the bare domain's cached redirect. Shared: main at 058f8b223
-# measured 238077 B in this worktree and the branch 238571 B, less 300 B a frame, plus 500 B. Each frame is
-# 73 to 80 B smaller.
-cire/invites   worker  238171 15900   # measured shared 238571, atelier 14394, gala 13911, classic 13717
+# measured 238077 B in this worktree and the branch 238571 B, less 300 B a frame, plus 500 B. It ends at
+# 238603 B, inside that line, and each frame is 90 to 95 B smaller than its reading on 2026-12-23, above.
+cire/invites   worker  238171 15900   # measured shared 238603, atelier 14375, gala 13893, classic 13701
 # cire/host is set for the phone menu's shared bottom sheet (englishstreetventures/osn#2584), a lazy
 # chunk only a phone fetches, on top of the invite builder's two preview waves (englishstreetventures/osn#2415),
 # lazy chunks fetched only when the narrow preview opens. Measured 429585 in a build that could not fetch
