@@ -427,6 +427,110 @@ describe("GET /account/export — bundle", () => {
     expect(text).not.toContain("deadbeef");
   });
 
+  it("includes each app of each profile, one that is off too, and an old consent only where no profile has the app's row", async () => {
+    const { layer, sqlite } = createTestLayerWithSqlite();
+    const { auth, profile, accessToken } = await seed(layer);
+    const other = "usr_export_other";
+    sqlite.run(
+      `INSERT INTO users (id, account_id, handle, is_default, created_at, updated_at)
+       VALUES (?, ?, 'export_other', 0, 1, 1)`,
+      [other, profile.accountId],
+    );
+    sqlite.run(
+      `INSERT INTO accounts (id, email, passkey_user_id, created_at, updated_at)
+       VALUES ('acc_export_stranger', 'stranger@example.com', 'pku_export_stranger', 1, 1)`,
+    );
+    sqlite.run(
+      `INSERT INTO users (id, account_id, handle, is_default, created_at, updated_at)
+       VALUES ('usr_export_stranger', 'acc_export_stranger', 'export_stranger', 1, 1, 1)`,
+    );
+    for (const [clientId, name, app] of [
+      ["cid_cire", "Cire", "cire"],
+      ["cid_asked_again", "Asked again", null],
+    ] as const) {
+      sqlite.run(
+        `INSERT INTO oauth_clients
+           (id, client_id, name, redirect_uris, sector_identifier, is_first_party, created_at, app)
+         VALUES (?, ?, ?, '["https://rp.example.com/cb"]', 'rp.example.com', 0, 1000, ?)`,
+        [`oc_${clientId}`, clientId, name, app],
+      );
+    }
+    for (const [id, profileId, app, scope, enabledAt, disabledAt] of [
+      ["pap_a", profile.id, "cire", "openid profile", 1000, null],
+      ["pap_b", other, "cid_gone", "openid", 2000, 3000],
+      ["pap_c", profile.id, "pulse", null, 4000, null],
+      ["pap_d", "usr_export_stranger", "cid_asked_again", "openid", 5000, null],
+    ] as const) {
+      sqlite.run(
+        `INSERT INTO profile_apps (id, profile_id, app, scope, enabled_at, disabled_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [id, profileId, app, scope, enabledAt, disabledAt],
+      );
+    }
+    for (const clientId of ["cid_cire", "cid_gone", "cid_asked_again"]) {
+      sqlite.run(
+        `INSERT INTO oauth_consents
+           (id, account_id, client_id, profile_id, scope, granted_at, revoked_at)
+         VALUES (?, ?, ?, ?, 'openid', 500, NULL)`,
+        [`ocs_${clientId}`, profile.accountId, clientId, profile.id],
+      );
+    }
+
+    const res = await makeApp(layer).handle(
+      new Request("http://localhost/account/export", {
+        headers: {
+          ...IP_HEADERS,
+          Authorization: `Bearer ${accessToken}`,
+          "x-step-up-token": await mintStepUp(auth, profile.accountId, layer),
+        },
+      }),
+    );
+    const lines = (await res.text())
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l) as Record<string, unknown>);
+    const recordsOf = (section: string) =>
+      lines.filter((l) => l.section === section).map((l) => l.record);
+
+    expect(lines[0]!.sections).toContain("profile_apps");
+    expect(recordsOf("profile_apps")).toEqual([
+      {
+        profileId: profile.id,
+        app: "cire",
+        clientName: "Cire",
+        scope: "openid profile",
+        enabledAt: 1000,
+        disabledAt: null,
+      },
+      {
+        profileId: other,
+        app: "cid_gone",
+        clientName: null,
+        scope: "openid",
+        enabledAt: 2000,
+        disabledAt: 3000,
+      },
+      {
+        profileId: profile.id,
+        app: "pulse",
+        clientName: null,
+        scope: null,
+        enabledAt: 4000,
+        disabledAt: null,
+      },
+    ]);
+    expect(recordsOf("oidc_consents")).toEqual([
+      {
+        clientId: "cid_asked_again",
+        clientName: "Asked again",
+        profileId: profile.id,
+        scope: "openid",
+        grantedAt: 500,
+        revokedAt: null,
+      },
+    ]);
+  });
+
   it("emits a degraded line when a downstream bridge fails", async () => {
     const layer = createTestLayer();
     const { auth, profile, accessToken } = await seed(layer);
