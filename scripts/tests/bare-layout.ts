@@ -10,6 +10,7 @@ export async function run(
   command: string[],
   cwd: string,
   home = join(cwd, ".no-such-home"),
+  configDir?: string,
 ): Promise<{ readonly exitCode: number; readonly stdout: string; readonly stderr: string }> {
   const proc = Bun.spawn(command, {
     cwd,
@@ -18,7 +19,7 @@ export async function run(
     env: {
       ...process.env,
       HOME: home,
-      CLAUDE_CONFIG_DIR: undefined,
+      CLAUDE_CONFIG_DIR: configDir,
       GIT_CONFIG_GLOBAL: "/dev/null",
       GIT_CONFIG_SYSTEM: "/dev/null",
     },

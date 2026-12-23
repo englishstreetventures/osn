@@ -337,7 +337,7 @@ async function runGit(...args: readonly string[]): Promise<GitResult> {
       proc.exited,
     ]);
 
-    return { stdout, error: exitCode === 0 ? null : stderr.trim() };
+    return { stdout, error: exitCode === 0 ? null : stderr.trim().replaceAll("\n", " / ") };
   } catch {
     return { stdout: "", error: "no git on PATH" };
   }
@@ -354,7 +354,8 @@ const MAIN_REF = "refs/remotes/origin/main";
 
 /**
  * Create the detached `claude-mods` worktree that Claude Code loads the mods
- * from, at origin's `main`. An existing one is never moved or changed.
+ * from, at origin's `main`. An existing one is never moved or changed; an
+ * empty folder counts as missing.
  *
  * `--force` is for a worktree folder that was deleted by hand: git still has
  * it registered and refuses a plain `worktree add` there. `worktrees` holds
@@ -362,10 +363,11 @@ const MAIN_REF = "refs/remotes/origin/main";
  */
 export async function restoreMods(bareRoot: string, worktrees: readonly string[]): Promise<Step> {
   const path = join(bareRoot, "claude-mods");
-  if ((await pathKind(path)) !== "missing") {
-    return worktrees.includes(await realPathOr(path))
+  const files = await readdir(path).catch(() => null);
+  if ((await pathKind(path)) !== "missing" && files?.length !== 0) {
+    return files?.includes(".git") === true && worktrees.includes(await realPathOr(path))
       ? { what: "mods", action: "unchanged", note: `already a worktree at ${path}` }
-      : { what: "mods", action: "skipped", note: `${path} is there but is not a worktree` };
+      : { what: "mods", action: "skipped", note: `${path} is there but is not a working worktree` };
   }
 
   const fetched = await runGit("-C", bareRoot, "fetch", "origin", `+refs/heads/main:${MAIN_REF}`);
@@ -440,7 +442,7 @@ export async function missingModsWarnings(
   return warnings.flat();
 }
 
-async function printWarnings(warnings: readonly string[]): Promise<void> {
+async function warnAlsoAboutMods(warnings: readonly string[]): Promise<void> {
   const missingMods = await missingModsWarnings(homedir(), process.env.CLAUDE_CONFIG_DIR);
   for (const warning of [...warnings, ...missingMods]) {
     console.error(`bootstrap-bare-root: ${warning}`);
@@ -460,7 +462,7 @@ if (import.meta.main) {
 
   if (bareRoot === null) {
     console.log("bootstrap-bare-root: this checkout keeps its worktrees elsewhere, nothing to do");
-    await printWarnings([]);
+    await warnAlsoAboutMods([]);
     process.exit(0);
   }
 
@@ -470,7 +472,7 @@ if (import.meta.main) {
 
   const refused = (what: string) =>
     steps.some((step) => step.what === what && step.action === "refused");
-  await printWarnings([
+  await warnAlsoAboutMods([
     ...(refused("settings")
       ? ["the guard is NOT installed — a session started there still gets no warning."]
       : []),

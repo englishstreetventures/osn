@@ -109,7 +109,7 @@ Its state lives beside the transcript Claude Code hands the hook, as `<transcrip
 
 **Loading them.** Claude Code loads a folder of plugins named in `CLAUDE_CODE_PLUGIN_DIRS`, read from the process environment or the `env` block of the user settings file, never from a project's settings. The user settings file is `$CLAUDE_CONFIG_DIR/settings.json`, which is `~/.claude/settings.json` only when `CLAUDE_CONFIG_DIR` is unset; a machine that runs Claude Code under several config directories needs the entry in each one's `settings.json`.
 
-The mods load from a detached worktree of their own, `~/.work/osn.git/claude-mods`, used for nothing else. `bash scripts/setup.sh` creates it at `refs/remotes/origin/main` when it is missing, also after someone deleted the folder by hand, and never moves or changes one that is there. The step is `bun run scripts/bootstrap-bare-root.ts`, which can be run alone; inside the Bash sandbox git cannot create a worktree, and the script says `mods: refused`.
+The mods load from a detached worktree of their own, `~/.work/osn.git/claude-mods`, used for nothing else. `bash scripts/setup.sh` creates it at `refs/remotes/origin/main` when it is missing, also after someone deleted or emptied the folder by hand, and never moves or changes one that is there. The step is `bun run scripts/bootstrap-bare-root.ts`, which can be run alone; inside the Bash sandbox git cannot create a worktree, and the script says `mods: refused`.
 
 Claude Code says nothing when a folder in `CLAUDE_CODE_PLUGIN_DIRS` does not exist: the mods just do not load. So setup also reads the `settings.json` of `$CLAUDE_CONFIG_DIR`, `~/.claude` and each `~/.claude-*`, and prints a warning naming the file for each missing folder. It never edits those files.
 

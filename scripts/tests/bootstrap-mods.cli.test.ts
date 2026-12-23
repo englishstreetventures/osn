@@ -76,10 +76,11 @@ test("with origin gone and no origin/main, it says why and still exits 0", async
   await withBareLayout(async (root) => {
     await rm(join(root, "..", "origin"), { recursive: true });
 
-    const { exitCode, stdout } = await run(["bun", "run", SCRIPT], join(root, "main"));
+    const { exitCode, stdout, stderr } = await run(["bun", "run", SCRIPT], join(root, "main"));
 
     expect(exitCode).toBe(0);
     expect(stdout).toContain("mods: refused");
+    expect(stderr).toContain("claude-mods worktree is NOT there");
     expect(await Bun.file(join(root, "claude-mods", "README.md")).exists()).toBe(false);
   });
 });
@@ -119,4 +120,52 @@ test("an ordinary clone warns about a missing mods folder too", async () => {
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("a claude-mods that was emptied, folder kept, is filled again", async () => {
+  await withBareLayout(async (root) => {
+    const mods = join(root, "claude-mods");
+    await run(["bun", "run", SCRIPT], join(root, "main"));
+    await rm(mods, { recursive: true });
+    await mkdir(mods);
+
+    const { stdout } = await run(["bun", "run", SCRIPT], join(root, "main"));
+
+    expect(stdout).toContain("mods: created");
+    expect(await readFile(join(mods, "README.md"), "utf8")).toBe("seed\n");
+  });
+});
+
+test("with origin gone, it uses the origin/main fetched last and says so", async () => {
+  await withBareLayout(async (root) => {
+    const fetched = await gitOutput(root, "rev-parse", "main");
+    await git(root, "update-ref", "refs/remotes/origin/main", fetched);
+    await rm(join(root, "..", "origin"), { recursive: true });
+
+    const { stdout } = await run(["bun", "run", SCRIPT], join(root, "main"));
+
+    expect(stdout).toContain("mods: created");
+    expect(stdout).toContain("as last fetched");
+    expect(await gitOutput(join(root, "claude-mods"), "rev-parse", "HEAD")).toBe(fetched);
+  });
+});
+
+test("CLAUDE_CONFIG_DIR is checked too, and settings that are not JSON are reported", async () => {
+  await withBareLayout(async (root) => {
+    const home = join(root, "..", "home");
+    const broken = await writeAccount(home, ".claude", "");
+    await writeFile(broken, "{ broken");
+    const elsewhere = await writeAccount(join(root, ".."), "elsewhere", join(root, "gone"));
+
+    const { exitCode, stderr } = await run(
+      ["bun", "run", SCRIPT],
+      join(root, "main"),
+      home,
+      join(root, "..", "elsewhere"),
+    );
+
+    expect(exitCode).toBe(0);
+    expect(stderr).toContain(`${elsewhere} names a mods folder that does not exist`);
+    expect(stderr).toContain(`${broken} is not valid JSON`);
+  });
 });

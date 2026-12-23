@@ -68,7 +68,9 @@ this run; the deliverable is merged pull requests.
 
 Write `ORCHESTRATE.md` in the `main` worktree — outside every *task* worktree, so
 no `.gitignore` governs it and no worktree can stage it, which is the point: one
-file for a run that spans several branches. Rewrite it at every step
+file for a run that spans several branches. Other runs keep their blocks in it
+too, so change only your own, with Edit, and never write the whole file again.
+Bring your blocks up to date at every step
 boundary — a task dispatched, a gate run, a commit made, a PR opened. A long run
 gets compacted, and what survives a compaction is what was written down, not what
 you were holding in context. Read it first after any compaction, before touching a
@@ -76,6 +78,7 @@ worktree. One block per task:
 
 ```markdown
 ## task 3 — vendor enquiry weddingName
+project:     vendor-enquiries (the <feature> in its HANDOFF file), or none
 issue:       englishstreetventures/osn#812
 claimed:     osn#812 item 264995573 from <Status name> <option id> held "<Held by value>"
 agent:       implementer — new field on a route response plus its test; rating unconfirmed, chosen from the text
@@ -178,7 +181,7 @@ A phase stopped short — a usage limit near, an owner question with no answer �
    - <each draft, decision or action still open>
    ```
 
-   Rewrite the file each phase; it states where the work stands now. The last phase has no next session to write it for: §Close out a project replaces steps 2 and 3.
+   Rewrite the file each phase; it states where the work stands now. After the last phase, §Close out a project says what to do in place of steps 2 and 3.
 3. Start the next session: `bash scripts/next-session.sh /Users/ac/.work/osn.git/main/HANDOFF-<feature>.md <name>`. The session always starts the next one itself; it never asks the owner first. `<name>` is the session's display name, and the owner picks sessions by it: kebab-case, at most 48 characters, the feature and what the next phase does — `musubi-design-totp-org-errors`, `cire-rsvp-phase3-questions-api`. Never a name that fits any phase (`next-batch`, `next-phase`, `continue`, `handoff`); the script refuses those. It starts a background session in the `main` worktree with `claude --bg`, pointed at the file, and prints `started <id>`; the owner opens it with `claude attach <id>`. It never opens a Rex session, even when Rex is running, and no session starts the next one any other way. Exit 2 means it could not start one: it prints a fish command instead, which goes to the owner word for word.
 4. Send the closing summary, naming the new session's id (and `claude attach <id>` for a background one) or the command the owner must run, and stop. Start no further work in this session, even when the owner is present: the new session is where they carry on.
 
@@ -186,7 +189,11 @@ A ready task list with no phases is not split this way. One `orchestrate` run of
 
 ## Close out a project
 
-The session that finishes a project's last phase closes out its `HANDOFF-*.md` and `ORCHESTRATE-*.md` files, and its blocks in `ORCHESTRATE.md`, as `references/close-out.md` says: unfinished work becomes an issue, the little that belongs in the wiki goes there, and the files move to a dated archive folder. A project is finished when every phase's pull request has merged or been dropped. While one is queued, or parked as a draft, the handoff stays and names that wait, with the close-out as its next step, and the session that sees the wait end does it.
+The session that finishes a project's last phase closes out its `HANDOFF-*.md` and `ORCHESTRATE-*.md` files, and its blocks in `ORCHESTRATE.md`, as `references/close-out.md` says: unfinished work becomes an issue, the little that belongs in the wiki goes there, and the files move to a dated archive folder. A project is finished when every phase's pull request has merged or been dropped, so what the last phase's session does depends on where its own stands:
+
+- **Merged or dropped:** close out now. Write no handoff and start no session.
+- **Queued:** wait for the merge in this session (Step 5), then close out.
+- **Parked as a draft that waits on the owner:** rewrite the handoff so that `## Next phase` reads "once #<n> has merged or been dropped, close out (`orchestrate` §Close out a project)", start no session, and stop. The merge desk wakes this session after the merge (Step 5), and it closes out then. Give the owner `bash scripts/next-session.sh <that file> <feature>-close-out` as well, for a draft they drop or a day the desk is not running.
 
 ## Step 0 — Order the work
 
