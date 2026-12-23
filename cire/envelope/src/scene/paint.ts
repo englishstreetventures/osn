@@ -51,7 +51,7 @@ function normalMap(height: Float32Array, size: number, strength: number): HTMLCa
       const right = x === last ? 0 : x + 1;
       const dx = (height[y * size + left]! - height[y * size + right]!) * strength;
       const dy = (height[down + x]! - height[up + x]!) * strength;
-      const scale = 127.5 / Math.hypot(dx, dy, 1);
+      const scale = 127.5 / Math.sqrt(dx * dx + dy * dy + 1);
       const at = (y * size + x) * 4;
       image.data[at] = 127.5 + dx * scale;
       image.data[at + 1] = 127.5 + dy * scale;
@@ -122,14 +122,15 @@ function drawPaperTile() {
   const fibres = surface(size, size, true);
   fibres.fillStyle = "#000";
   fibres.fillRect(0, 0, size, size);
-  drawFibres(fibres, size, 340, 23);
+  drawFibres(fibres, size, 400, 23);
   const strands = fibres.getImageData(0, 0, size, size).data;
   const height = new Float32Array(size * size);
   addNoise(height, size, 64, 1.6, 3);
   addNoise(height, size, 16, 0.9, 5);
-  addNoise(height, size, 4, 0.75, 7);
-  addNoise(height, size, 2, 0.6, 11);
-  for (let i = 0; i < height.length; i++) height[i]! += (strands[i * 4]! / 255) * 0.9;
+  const grain = seeded(7);
+  for (let i = 0; i < height.length; i++) {
+    height[i]! += (strands[i * 4]! / 255) * 1.1 + (grain() - 0.5) * 0.5;
+  }
 
   const colour = surface(size, size, true);
   colour.fillStyle = PAPER;
@@ -285,7 +286,7 @@ function drawWaxMatcap(wear: WaxSurface): HTMLCanvasElement {
     for (let px = 0; px < size; px++) {
       const x = ((px + 0.5) / size) * 2 - 1;
       const y = 1 - ((py + 0.5) / size) * 2;
-      const r = Math.min(0.999, Math.hypot(x, y));
+      const r = Math.min(0.999, Math.sqrt(x * x + y * y));
       const z = Math.sqrt(1 - r * r);
       const key = Math.max(0, -0.36 * x + 0.68 * y + 0.64 * z);
       const [rx, ry] = [2 * x * z, 2 * y * z];

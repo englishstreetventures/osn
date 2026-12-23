@@ -22,7 +22,7 @@ const ease = (t: number) => {
  */
 export function waxDepth(x: number, y: number, r: number): number {
   const angle = Math.atan2(y, x);
-  const out = Math.hypot(x, y) / (r * rimReach(angle));
+  const out = Math.sqrt(x * x + y * y) / (r * rimReach(angle));
   if (out >= 1) return 0;
   const full = r * 0.25 * (1 + 0.1 * Math.sin(3 * angle + 0.6) + 0.07 * Math.sin(7 * angle + 2));
   const plate = r * 0.13;
@@ -58,7 +58,7 @@ export function waxPiece(outline: Outline, r: number): BufferGeometry {
       const y = cy + (oy - cy) * s;
       const dx = waxDepth(x - step, y, r) - waxDepth(x + step, y, r);
       const dy = waxDepth(x, y - step, r) - waxDepth(x, y + step, r);
-      const length = Math.hypot(dx, dy, 2 * step);
+      const length = Math.sqrt(dx * dx + dy * dy + 4 * step * step);
       point(x, y, waxDepth(x, y, r), [dx / length, dy / length, (2 * step) / length]);
     }
   }
