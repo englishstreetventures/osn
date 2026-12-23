@@ -1470,34 +1470,56 @@ const OUTSIDERS =
 const FIX_RULES =
   "Fix the cause. Never skip a test, loosen an assertion or raise a time limit to get it green. If the cause is a security defect, say nothing of it in public: file it as wiki/conventions/review-findings.md says. Work as AGENTS.md says, from /new-feat to /prep-pr, queue your pull request when it is ready, and stop when it has merged.";
 
-const LOADED = /^(?:\.claude\/|scripts\/|CLAUDE\.md$|AGENTS\.md$|\.mcp\.json$)/;
+const LOADED_FOLDERS = [".claude", "scripts", "tools/pr-metrics"];
+const LOADED_FILES = /^(?:\.mcp\.json|CLAUDE\.local\.md|bunfig\.toml|\.env.*)$/;
+const SANDBOX_CANNOT_WRITE = [
+  ".claude/settings.local.json",
+  ".claude/.cc-writes",
+  ".claude/skills/",
+  ".claude/hooks/",
+];
+
+function* filesIn(root: string, folder: string): Generator<string> {
+  if (!existsSync(join(root, folder))) return;
+  for (const item of readdirSync(join(root, folder), { withFileTypes: true })) {
+    const path = `${folder}/${item.name}`;
+    if (item.name === "node_modules" || item.name === ".turbo") continue;
+    if (item.isDirectory()) yield* filesIn(root, path);
+    else yield path;
+  }
+}
 
 function changedInMain(): string | null {
-  const path = join(bare, "main");
-  const head = gitIn({ path, head: "", branch: "main", nested: false }, "rev-parse", "HEAD").trim();
+  const root = join(bare, "main");
+  const main: Worktree = { path: root, head: "", branch: "main", nested: false };
+  const head = gitIn(main, "rev-parse", "HEAD").trim();
   if (!/^[0-9a-f]{40}$/.test(head)) return "HEAD";
-  const { status: place } = gh<{ status: string }>(
-    `repos/${REPO}/compare/main...${head}?per_page=1`,
-  );
-  if (place !== "behind" && place !== "identical") return "HEAD";
+  const compared = gh<{ status: string }>(`repos/${REPO}/compare/main...${head}?per_page=1`);
+  if (compared.status !== "behind" && compared.status !== "identical") return "HEAD";
   const { tree, truncated } = gh<{
     truncated: boolean;
     tree: readonly { path: string; mode: string; type: string; sha: string }[];
   }>(`repos/${REPO}/git/trees/${head}?recursive=1`);
   if (truncated) return "a tree too long to check";
-  const files = tree.filter((file) => file.type === "blob" && LOADED.test(file.path));
-  if (existsSync(join(path, ".mcp.json")) && !files.some((file) => file.path === ".mcp.json"))
-    return ".mcp.json";
+
+  const files = tree.filter((file) => file.type === "blob");
   const changed = files.find((file) => {
-    const place_ = join(path, file.path);
-    const stat = lstatSync(place_, { throwIfNoEntry: false });
+    const path = join(root, file.path);
+    const stat = lstatSync(path, { throwIfNoEntry: false });
     if (!stat || stat.isSymbolicLink() !== (file.mode === "120000")) return true;
-    const content = stat.isSymbolicLink()
-      ? Buffer.from(readlinkSync(place_))
-      : readFileSync(place_);
+    const content = stat.isSymbolicLink() ? Buffer.from(readlinkSync(path)) : readFileSync(path);
     return blobSha(content) !== file.sha;
   });
-  return changed?.path ?? null;
+  if (changed) return changed.path;
+
+  const tracked = new Set(files.map((file) => file.path));
+  const extra = (path: string) =>
+    !tracked.has(path) && !SANDBOX_CANNOT_WRITE.some((start) => path.startsWith(start));
+  const top = readdirSync(root).filter((name) => LOADED_FILES.test(name));
+  for (const path of top) if (extra(path)) return path;
+  for (const folder of LOADED_FOLDERS)
+    for (const path of filesIn(root, folder)) if (extra(path)) return path;
+  return null;
 }
 
 function startFix(p: RedPass, runId: number, pull: number, message: string): string | null {

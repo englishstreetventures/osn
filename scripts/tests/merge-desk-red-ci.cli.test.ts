@@ -13,7 +13,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 setDefaultTimeout(60_000);
 
@@ -624,23 +624,39 @@ describe.concurrent("main", () => {
       [
         "a changed file",
         (fix: any) =>
-          (fix.tree = [{ path: "scripts/x.sh", mode: "100644", type: "blob", sha: hex(1) }]),
+          (fix.tree = [{ path: "cire/x.ts", mode: "100644", type: "blob", sha: hex(1) }]),
       ],
       ["a commit of its own", (fix: any) => (fix.mainIs = "ahead")],
     ] as const) {
       const d = await desk();
-      mkdirSync(join(d.bare, "main/scripts"));
-      writeFileSync(join(d.bare, "main/scripts/x.sh"), name);
+      mkdirSync(join(d.bare, "main/cire"));
+      writeFileSync(join(d.bare, "main/cire/x.ts"), name);
       d.change(edit);
       await redMain(d);
       expect(d.fixes()).toEqual([]);
       expect(await d.list()).toContain("main worktree");
     }
-    const d = await desk();
-    writeFileSync(join(d.bare, "main/.mcp.json"), "{}");
-    await redMain(d);
-    expect(d.fixes()).toEqual([]);
   });
+
+  for (const [path, starts] of [
+    [".mcp.json", 0],
+    ["CLAUDE.local.md", 0],
+    ["bunfig.toml", 0],
+    [".env.local", 0],
+    ["scripts/new.sh", 0],
+    [".claude/agents/new.md", 0],
+    ["tools/pr-metrics/.env", 0],
+    [".claude/settings.local.json", 1],
+    ["tools/pr-metrics/node_modules/a.js", 1],
+    ["HANDOFF.md", 1],
+  ] as const)
+    test(`an untracked ${path} in main/ ${starts ? "stops nothing" : "stops a session"}`, async () => {
+      const d = await desk();
+      mkdirSync(dirname(join(d.bare, "main", path)), { recursive: true });
+      writeFileSync(join(d.bare, "main", path), "x");
+      await redMain(d);
+      expect(d.fixes()).toHaveLength(starts);
+    });
 
   test("a main worktree that matches GitHub's main starts one", async () => {
     const d = await desk();
@@ -654,7 +670,6 @@ describe.concurrent("main", () => {
         (fix.tree = [
           { path: "scripts/x.sh", mode: "100644", type: "blob", sha: sha("echo\n") },
           { path: "CLAUDE.md", mode: "120000", type: "blob", sha: sha("scripts/x.sh") },
-          { path: "cire/a.ts", mode: "100644", type: "blob", sha: hex(1) },
         ]),
     );
     await redMain(d);
