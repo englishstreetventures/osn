@@ -1,5 +1,17 @@
 # @cire/api
 
+## 0.87.4
+
+### Patch Changes
+
+- 30b61f5: The seating, RSVP, guest question, task, budget and FAQ tables hold their times as `Temporal.Instant`, through the `instant` column. A stored time keeps its value, and so do the answers and exports made from it.
+
+  - A stored time that cannot be read counts as 1970, so one bad row leaves the rest of the budget and task exports whole.
+  - These columns take a `Temporal.Instant` or null, and throw for anything else.
+
+- Updated dependencies [30b61f5]
+  - @cire/db@0.55.3
+
 ## 0.87.3
 
 ### Patch Changes
