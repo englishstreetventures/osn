@@ -24,7 +24,7 @@ async function trace() {
     if (d.method === "Tracing.tracingComplete") traceDone?.();
   });
   events = [];
-  const r = await browser.send("Tracing.start", { transferMode: "ReportEvents", traceConfig: { recordMode: "recordContinuously", includedCategories: ["cc", "viz", "benchmark", "devtools.timeline", "toplevel", "gpu", "blink", "blink.animations", "disabled-by-default-cc.debug", "disabled-by-default-cc.debug.scheduler", "disabled-by-default-devtools.timeline"], traceBufferSizeInKb: 1500000 } });
+  const r = await browser.send("Tracing.start", { transferMode: "ReportEvents", traceConfig: { recordMode: "recordContinuously", includedCategories: ["cc", "benchmark", "devtools.timeline", "blink.animations", "disabled-by-default-cc.debug", "disabled-by-default-cc.debug.scheduler"], traceBufferSizeInKb: 300000 } });
   if (r.error) say(`trace start: ${JSON.stringify(r.error)}`);
 }
 async function report(t, c, last) {
@@ -37,7 +37,7 @@ async function report(t, c, last) {
   say("--- renderers"); say(sh("ps -eo pid,pcpu,time,stat,args | grep -- '--type=' | grep -v grep | cut -c1-110"));
   say("--- main and compositor threads"); say(a.filter((l) => { const [pid, tid] = l.trim().split(/\s+/); return pid === tid || /Compositor|VizCom/.test(l); }).join("\n"));
   say("--- time 3 s on"); say(b.split("\n").filter((l) => { const [pid, tid] = l.trim().split(/\s+/); return pid === tid; }).join("\n"));
-  const p = new Promise((r) => { traceDone = r; setTimeout(r, 25000); }); browser?.send("Tracing.end"); await p;
+  const p = new Promise((r) => { traceDone = r; setTimeout(r, 150000); }); browser?.send("Tracing.end"); await p;
   const end = events.reduce((m, e) => Math.max(m, e.ts || 0), 0);
   const names = new Map(events.filter((e) => e.name === "thread_name").map((e) => [`${e.pid}/${e.tid}`, e.args.name]));
   const by = new Map();
