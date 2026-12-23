@@ -8,7 +8,7 @@ import {
   expect,
   GIFT_LIST_MODULES,
   giftListTextIn,
-  guestSitePaths,
+  sitePaths,
   onSuiteClock,
   queryOne,
   test,
@@ -27,7 +27,7 @@ function responseTo(page: Page, method: string, url: string) {
 
 test("cire-registry-claimed", async ({ page, context, flow }) => {
   await throughKeyOnlyCireApi(context);
-  const paths = guestSitePaths(page);
+  const paths = sitePaths(page, ORIGINS.cireInvites);
   let atInvitation = 0;
 
   const before = await flow.step("open the gift list without a code", async () => {

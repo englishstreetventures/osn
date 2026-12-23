@@ -16,10 +16,11 @@
 # build's output and is annotated on the CI or deploy run, and nothing fails.
 # Everything else this script refuses fails with exit 1: a source map where
 # the app is served publicly, a measured directory that is missing, empty or
-# holds a symlink, `bun` missing in worker mode, a Worker whose modules and
-# source maps together gzip past Workers Free's 3 MiB, an invite frame with no
-# Worker chunk of its own when the app's row has a per-frame limit, and a
-# budgets file that is absent or malformed or has no row for the app.
+# holds a symlink, `bun` missing in worker mode or with a per-frame limit, a
+# Worker whose modules and source maps together gzip past Workers Free's 3 MiB,
+# an invite frame with no file of its own when the app's row has a per-frame
+# limit, a static app with such a limit and no Vite manifest, and a budgets
+# file that is absent or malformed or has no row for the app.
 #
 # This guard measures what is deployed. What a guest downloads first, page by
 # page and frame by frame, is scripts/guard-first-load.ts's.
@@ -40,7 +41,10 @@
 #   static  — the other five. Measures `dist/_astro/*.js` and
 #             `dist/_astro/*.css` only, and separately refuses a source map,
 #             as a `*.map` file or inlined, anywhere under `dist`, all of
-#             which it serves publicly.
+#             which it serves publicly. A row with a per-frame limit
+#             (cire/host) has the preview of each invite frame
+#             (`src/components/invite/frames/<id>/`) counted apart in the same
+#             way: see static_frame_chunks.
 #
 # Every app's mode and threshold is a row in scripts/bundle-size-budgets.txt —
 # that file, not this script, not a workflow, not a package.json, is the
@@ -90,6 +94,11 @@ fi
 # manifests. A fourth frame, a copy of classic, added 297 B (2026-12-23).
 FRAME_SHARED_BYTES=300
 
+# The same for the host portal: the frame's line in the catalog, its loader and
+# its drawing in the picker. A fourth frame with a drawing of its own added
+# 197 B (2026-12-23).
+HOST_FRAME_SHARED_BYTES=200
+
 # Populated by parse_record: REC_PKG, REC_MODE, REC_THRESHOLD, REC_PER_FRAME.
 # `read` splits on IFS and does NOT glob. An unquoted array assignment
 # (`local fields=($stripped)`) would: bash pathname-expands it against the
@@ -136,10 +145,6 @@ validate_budgets_file() {
     fi
     if [ -n "$per_frame" ] && ! [[ "$per_frame" =~ ^[1-9][0-9]*$ ]]; then
       echo "::error::guard-bundle-size.sh: ${BUDGETS_FILE}:${lineno}: the per-frame limit must be a positive integer, got '${per_frame}'" >&2
-      return 1
-    fi
-    if [ -n "$per_frame" ] && [ "$mode" != "worker" ]; then
-      echo "::error::guard-bundle-size.sh: ${BUDGETS_FILE}:${lineno}: a per-frame limit needs worker mode, got '${mode}'" >&2
       return 1
     fi
   done < "$BUDGETS_FILE"
@@ -193,25 +198,104 @@ is_source_map() {
   MAP_FRAMES="${verdict#*|}"
 }
 
-# Holds each invite frame to the per-frame limit and everything else in the
-# Worker to the threshold, which grows by FRAME_SHARED_BYTES a frame. A frame is
-# a `src/frames/<id>/` that holds a `Document.astro`; its chunks are the ones
-# whose source map names files of that frame and of no other. Each frame must
-# have a chunk with its own Document in it: without that refusal, a build that
-# folded the frames together would pass with every frame counted as shared.
-# Runs in run_guard's subshell, from the package directory, so its `exit` ends
-# only that app's run. Args: <label> <measured directory> <total bytes>
-# <threshold> <per-frame limit> <frame chunks: "<id> <bytes> <1 if it holds the
-# Document>" a line>.
+# Prints "<id> <bytes> <1 if it is the frame's preview.tsx>" for each file that
+# belongs to one invite frame's preview in a static app, read from the manifest
+# Vite writes for the browser build. A file counts for a frame when a module
+# in `src/components/invite/frames/<id>/` has it, as script or stylesheet, and
+# something loads that module with import(). A file two frames share is left to
+# the shared code, and so is a chunk with no module of its own to name it.
+#
+# It cannot see a frame that is loaded with import() AND imported by other code:
+# the manifest still lists the frame, as a chunk of a few bytes that points at
+# the code. `cire/host/tests/components/invite/frame-chunks.node.test.ts`
+# refuses that import. Errors go to stderr, since the caller reads stdout.
+# Args: <label>.
+static_frame_chunks() {
+  local label="$1" manifest="dist/.vite/manifest.json" files id file preview
+  if [ ! -f "$manifest" ]; then
+    echo "::error::${label} has a per-frame limit and its build wrote no ${manifest}, so this guard cannot tell a frame's files from shared code. Astro writes it on every build: run \`astro build\` again before this guard." >&2
+    return 1
+  fi
+  files=$(bun -e '
+    const manifest = await Bun.file(process.argv[1]).json();
+    const entries = Object.entries(manifest);
+    const lazy = new Set(entries.flatMap(([, entry]) => entry.dynamicImports ?? []));
+    const owners = new Map();
+    for (const [key, entry] of entries) {
+      const own = /^src\/components\/invite\/frames\/([\w-]+)\/(.+)$/.exec(key);
+      if (!own || !lazy.has(key)) continue;
+      for (const file of [entry.file, ...(entry.css ?? [])]) {
+        const ids = owners.get(file) ?? new Map();
+        const preview = file === entry.file && own[2] === "preview.tsx";
+        owners.set(file, ids.set(own[1], preview || ids.get(own[1])));
+      }
+    }
+    for (const [file, ids] of owners) {
+      if (ids.size > 1) continue;
+      for (const [id, preview] of ids) console.log(`${id} ${file} ${preview ? 1 : 0}`);
+    }
+  ' -- "$manifest" </dev/null) || {
+    echo "::error::${label} ${manifest} could not be read as a Vite manifest." >&2
+    return 1
+  }
+  while read -r id file preview; do
+    [ -n "$id" ] || continue
+    if [ ! -f "dist/${file}" ]; then
+      echo "::error::${label} ${manifest} names dist/${file} for frame ${id}, and the build does not hold it. Build again before this guard." >&2
+      return 1
+    fi
+    echo "${id} $(($(gzip -nc "dist/${file}" | wc -c))) ${preview}"
+  done <<<"$files"
+}
+
+# Holds each invite frame to the per-frame limit and everything else to the
+# threshold, which grows by a fixed amount a frame.
+#
+# worker: a frame is a `src/frames/<id>/` that holds a `Document.astro`; its
+# chunks are the ones whose source map names files of that frame and of no
+# other. static: a frame is a `src/components/invite/frames/<id>/` that holds a
+# `preview.tsx`; its files are static_frame_chunks'. There the default frame's
+# preview loads with the builder, as the one every other falls back to, so it
+# counts as shared.
+#
+# Each other frame must have a file with its own page or preview in it: without
+# that refusal, a build that folded the frames together would pass with every
+# frame counted as shared. Runs in run_guard's subshell, from the package
+# directory, so its `exit` ends only that app's run. Args: <label> <mode>
+# <measured directory> <total bytes> <threshold> <per-frame limit> <frame
+# chunks: "<id> <bytes> <1 if it holds the frame's page or preview>" a line>.
 report_frames() {
-  local label="$1" measure_dir="$2" total="$3" threshold="$4" per_frame="$5" chunks="$6"
+  local label="$1" mode="$2" measure_dir="$3" total="$4" threshold="$5" per_frame="$6" chunks="$7"
+  local frames_dir page_name each default_frame
   local page id bytes shared="$total" count=0 missing=0 limit
-  for page in src/frames/*/Document.astro; do
+  case "$mode" in
+    worker)
+      frames_dir="src/frames"
+      page_name="Document.astro"
+      each="$FRAME_SHARED_BYTES"
+      default_frame=""
+      ;;
+    static)
+      frames_dir="src/components/invite/frames"
+      page_name="preview.tsx"
+      each="$HOST_FRAME_SHARED_BYTES"
+      default_frame="classic"
+      ;;
+  esac
+  for page in "$frames_dir"/*/"$page_name"; do
     [ -f "$page" ] || continue
     id="$(basename "$(dirname "$page")")"
     count=$((count + 1))
     if ! awk -v id="$id" '$1 == id && $3 == 1 { found = 1 } END { exit !found }' <<<"$chunks"; then
-      echo "::error::${label} frame ${id} has no chunk of its own in ${measure_dir}: no source map there names src/frames/${id}/Document.astro and no other frame's files. Every request would evaluate it, and this guard cannot tell its bytes from shared code. Load it with import() in src/frames/registry.ts, and import nothing of another frame's."
+      if [ "$id" = "$default_frame" ]; then
+        echo "${label} frame ${id} is the default, so it ships with the shared code"
+        continue
+      fi
+      if [ "$mode" = "worker" ]; then
+        echo "::error::${label} frame ${id} has no chunk of its own in ${measure_dir}: no source map there names ${frames_dir}/${id}/${page_name} and no other frame's files. Every request would evaluate it, and this guard cannot tell its bytes from shared code. Load it with import() in src/frames/registry.ts, and import nothing of another frame's."
+      else
+        echo "::error::${label} frame ${id} has no file of its own in ${measure_dir}: nothing in the build's manifest loads ${frames_dir}/${id}/${page_name} with import(). Every organiser would download it with the builder, and this guard cannot tell its bytes from shared code. Load it with import() in ${frames_dir}/gallery.tsx, and import it nowhere else."
+      fi
       missing=1
       continue
     fi
@@ -219,18 +303,18 @@ report_frames() {
     shared=$((shared - bytes))
     echo "${label} frame ${id}: ${bytes} bytes gzip of ${per_frame}"
     if [ "$bytes" -gt "$per_frame" ]; then
-      echo "::warning::${label} frame ${id} gzips to ${bytes} bytes, over the ${per_frame} byte limit for one frame. Check what src/frames/${id}/ imports that no other frame does, or raise the limit in scripts/bundle-size-budgets.txt if the frame needs it."
+      echo "::warning::${label} frame ${id} gzips to ${bytes} bytes, over the ${per_frame} byte limit for one frame. Check what ${frames_dir}/${id}/ imports that no other frame does, or raise the limit in scripts/bundle-size-budgets.txt if the frame needs it."
     fi
   done
   if [ "$count" -eq 0 ]; then
-    echo "::error::${label} has a per-frame limit and no src/frames/<id>/Document.astro to hold to it."
+    echo "::error::${label} has a per-frame limit and no ${frames_dir}/<id>/${page_name} to hold to it."
     exit 1
   fi
   [ "$missing" -eq 0 ] || exit 1
-  limit=$((threshold + count * FRAME_SHARED_BYTES))
+  limit=$((threshold + count * each))
   echo "${label} shared by every frame: ${shared} bytes gzip of ${limit}"
   if [ "$shared" -gt "$limit" ]; then
-    echo "::warning::${label} ${measure_dir} gzips to ${shared} bytes outside its frames, over its ${limit} byte limit (${threshold} and ${FRAME_SHARED_BYTES} for each of ${count} frames). Something may be pulling a new dependency into the bundle that does not need to ship — check what is newly reachable from an import that runs in this build — or re-baseline scripts/bundle-size-budgets.txt if the growth is intended."
+    echo "::warning::${label} ${measure_dir} gzips to ${shared} bytes outside its frames, over its ${limit} byte limit (${threshold} and ${each} for each of ${count} frames). Something may be pulling a new dependency into the bundle that does not need to ship — check what is newly reachable from an import that runs in this build — or re-baseline scripts/bundle-size-budgets.txt if the growth is intended."
   fi
 }
 
@@ -423,6 +507,13 @@ run_guard() {
         total=$((total + size))
         count=$((count + 1))
       done < <(find "$measure_dir" -maxdepth 1 -type f \( -name '*.js' -o -name '*.css' \) -print0)
+      if [ -n "$per_frame" ]; then
+        if ! command -v bun >/dev/null 2>&1; then
+          echo "::error::${label}: bun is not on PATH, and a per-frame limit needs it to read the build's manifest."
+          exit 1
+        fi
+        frame_chunks=$(static_frame_chunks "$label") || exit 1
+      fi
     fi
 
     if [ "$count" -eq 0 ]; then
@@ -450,7 +541,7 @@ run_guard() {
     fi
 
     if [ -n "$per_frame" ]; then
-      report_frames "$label" "$measure_dir" "$total" "$threshold" "$per_frame" "$frame_chunks"
+      report_frames "$label" "$mode" "$measure_dir" "$total" "$threshold" "$per_frame" "$frame_chunks"
       exit 0
     fi
 

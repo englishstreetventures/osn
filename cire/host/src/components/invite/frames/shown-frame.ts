@@ -23,7 +23,6 @@ export function createShownFrame(
     let left = false;
     const slow = setTimeout(() => setShown((was) => was ?? DEFAULT_FRAME), FIRST_WAIT_MS);
     const show = (next: ShownFrame) => {
-      clearTimeout(slow);
       if (!left) setShown(next);
     };
     void loadFramePreview(id).then(

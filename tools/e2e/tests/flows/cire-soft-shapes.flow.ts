@@ -24,7 +24,7 @@ import {
 import {
   claimFromOrganiserAddress,
   expect,
-  guestSitePaths,
+  sitePaths,
   signInToCireHost,
   test,
   type Flow,
@@ -111,6 +111,21 @@ async function shootAll(
 const hostTheme = (page: Page) => async (scheme: Scheme) => {
   await expect(page.locator("html")).toHaveAttribute("data-theme", scheme);
 };
+
+async function galaPreview(page: Page): Promise<void> {
+  const [, desktop] = WIDTHS;
+  await page.setViewportSize(desktop);
+  await expect(page.getByTestId("preview-frame")).toHaveText("Gala frame");
+  for (const colorScheme of SCHEMES) {
+    await page.emulateMedia({ colorScheme });
+    await hostTheme(page)(colorScheme);
+    await page.getByRole("figure", { name: "Invite preview" }).scrollIntoViewIfNeeded();
+    await page.screenshot({
+      path: resolve(SHOTS, `host-builder-gala-${desktop.width}-${colorScheme}.png`),
+      animations: "disabled",
+    });
+  }
+}
 
 async function eventNamePopover(flow: Flow, page: Page): Promise<void> {
   const head = page
@@ -420,6 +435,12 @@ test("cire-soft-shapes", async ({ page, context, flow }) => {
     page
       .getByRole("radiogroup", { name: "Invite frame" })
       .getByRole("radio", { name: new RegExp(`^${name}`) });
+  const portal = sitePaths(page, ORIGINS.cireHost);
+  const FRAME_FILES = ["gallery", "gala/preview", "atelier/preview"];
+  const frameFiles = () =>
+    FRAME_FILES.filter((file) => portal.includes(`/src/components/invite/frames/${file}.tsx`)).join(
+      ", ",
+    );
   await flow.step("open the invite designs", async () => {
     await page.goto(`${HOST}/invite/template`);
     await expect(design("Classic")).toBeVisible({ timeout: 60_000 });
@@ -515,7 +536,7 @@ test("cire-soft-shapes", async ({ page, context, flow }) => {
   const faqIds = await addGuestFaq(flow, page);
   const guest = await flow.newPage(context);
   try {
-    const served = guestSitePaths(guest);
+    const served = sitePaths(guest, ORIGINS.cireInvites);
     const claimed = await flow.step(`open ${guestName}'s invitation from its link`, async () => {
       const response = guest.waitForResponse(
         (r) => r.url() === CLAIM_URL && r.request().method() === "POST",
@@ -560,11 +581,22 @@ test("cire-soft-shapes", async ({ page, context, flow }) => {
         await flow.step("switch back to Classic", () => switchTo("Classic")),
       );
 
+    flow.check(
+      "on Classic, the builder loads the gallery and no other frame's preview",
+      "gallery",
+      frameFiles(),
+    );
     try {
       flow.check(
         "the organiser switches the wedding to Gala",
         200,
         await flow.step("switch to Gala", () => switchTo("Gala")),
+      );
+      await flow.step("the builder's preview turns to Gala", () => galaPreview(page));
+      flow.check(
+        "on Gala, the builder loads that frame's preview and not Atelier's",
+        "gallery, gala/preview",
+        frameFiles(),
       );
 
       const sinceReload = served.length;

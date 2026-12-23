@@ -10,7 +10,7 @@ import {
   REPO_ROOT,
   SCREENSHOT_DIR,
 } from "../../src/config";
-import { expect, guestSitePaths, test } from "../support/fixtures";
+import { expect, sitePaths, test } from "../support/fixtures";
 
 const SHOTS = resolve(SCREENSHOT_DIR, "cire-invite-first-paint");
 const INVITE = `${ORIGINS.cireInvites}/cire/invite?slug=${CIRE_ORGANISER.envelope.noneSlug}`;
@@ -175,7 +175,7 @@ test("cire-invite-first-paint", async ({ page, flow }) => {
   });
   flow.check("a page with no hero keeps none", "auto", await gutter());
 
-  const paths = guestSitePaths(page);
+  const paths = sitePaths(page, ORIGINS.cireInvites);
   flow.check("the frames folder holds classic", true, FRAMES.includes("classic"));
   for (const frame of FRAMES) {
     const from = paths.length;

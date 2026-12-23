@@ -16,10 +16,14 @@
 #   <threshold> — gzip byte ceiling. Comment after the line's own trailing
 #     `#` records the measured reading it was set from, so the headroom
 #     arithmetic stays checkable without a rebuild.
-#   <per-frame> — worker mode only, for an app with invite frames under
-#     src/frames/: the gzip ceiling of one frame's own Worker chunks. The
-#     threshold then covers the code every frame shares, and grows by 300 B a
-#     frame (FRAME_SHARED_BYTES), so a new frame edits no number here.
+#   <per-frame> — only for an app with invite frames: the gzip ceiling of one
+#     frame's own files. worker mode counts the Worker chunks of
+#     src/frames/<id>/; static mode counts the files of
+#     src/components/invite/frames/<id>/, the host portal's previews. The
+#     threshold then covers the code every frame shares, and grows by a fixed
+#     amount a frame (300 B in worker mode, 200 B in static:
+#     FRAME_SHARED_BYTES and HOST_FRAME_SHARED_BYTES), so a new frame edits no
+#     number here.
 #
 # Re-baselining after an intentional bundle change: build (clean, alone),
 # read the printed total, and edit ONLY this line — package.json, ci.yml,
@@ -283,7 +287,12 @@ cire/invites   worker  237628 15900   # measured shared 238028, atelier 14465, g
 # cire/host is then raised by 38 B for the schedule editor's rule on nights the clocks change
 # (englishstreetventures/osn#2892, 2026-12-23): it tries the offset a day earlier, then the one a day later. No
 # dependency added. Measured with main at 0cc5cf6ce. The threshold is the measured total.
-cire/host      static  672369   # measured 672369
+# cire/host then has its invite frames' previews counted apart (englishstreetventures/osn#2975, 2026-12-23): each
+# frame but classic loads its preview from a file of its own, so the threshold covers the code the frames share. The
+# whole app grew by @GROWTH@ B: two more files a frame's worth of code moved to, the loader, and the notice for a file that
+# fails. The shared code measured 673136 B, and the threshold is that less 200 B for each of three frames. The
+# per-frame limit is about twice the largest frame's 386 B.
+cire/host      static  672536 800   # measured 673136 shared
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own

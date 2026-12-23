@@ -219,7 +219,6 @@ test.each([
   ["a per-frame limit that is not a number", "worker 1 9e3", /per-frame limit must be a positive/],
   ["a per-frame limit of zero", "worker 1 0", /per-frame limit must be a positive/],
   ["a fifth field", "worker 1 2 3", /expected '<package-dir> <worker\|static> <threshold>/],
-  ["a per-frame limit on a static app", "static 1 2", /per-frame limit needs worker mode/],
 ])("refuses %s", async (_name, row, reason) => {
   const { out, exitCode } = await guard(`fixture-app/pkg ${row}`);
   expect(out).toMatch(reason);

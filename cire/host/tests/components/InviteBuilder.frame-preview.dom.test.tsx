@@ -1,10 +1,10 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import { createSignal, flush } from "solid-js";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 
 import type { FramePreview } from "../../src/components/invite/frames/frame-preview";
 
-const { catalog, previews, held, galleryAsked } = vi.hoisted(() => {
+const { catalog, previews, held, galleryAsked, gallery } = vi.hoisted(() => {
   function hold<T>() {
     let resolve!: (value: T) => void;
     let reject!: (reason: Error) => void;
@@ -19,6 +19,7 @@ const { catalog, previews, held, galleryAsked } = vi.hoisted(() => {
     previews: {} as Record<string, () => Promise<{ default: FramePreview }>>,
     held: hold,
     galleryAsked: hold<true>(),
+    gallery: { arrives: Promise.resolve(true) },
   };
 });
 
@@ -39,8 +40,9 @@ vi.mock("../../src/lib/api", async () => {
 
 vi.mock("@cire/invite-frames", () => ({ FRAMES: catalog, DEFAULT_FRAME_ID: "classic" }));
 
-vi.mock("../../src/components/invite/frames/gallery", () => {
+vi.mock("../../src/components/invite/frames/gallery", async () => {
   galleryAsked.resolve(true);
+  await gallery.arrives;
   return { FRAME_PREVIEWS: previews, FRAME_DRAWINGS: { classic: () => null } };
 });
 
@@ -219,10 +221,18 @@ afterEach(() => {
 });
 
 it("P0: asks for the gallery while the invite is still being read", async () => {
-  api({ read: () => new Promise<Response>(() => {}) });
+  const read = held<Response>();
+  const arrives = held<boolean>();
+  gallery.arrives = arrives.promise;
+  onTestFinished(() => arrives.resolve(true));
+  api({ read: () => read.promise });
   openBuilder();
   expect(await galleryAsked.promise).toBe(true);
   expect(loading()).toBe(true);
+
+  read.resolve(json(INVITE));
+  await waitFor(() => expect(loading()).toBe(false));
+  expect(drawn()).toEqual(CLASSIC);
 });
 
 it.each([
@@ -378,6 +388,7 @@ it("P9: asks again for a file that failed when its frame is chosen again", async
   expect(drawn()).toEqual(CLASSIC);
 
   await chooseAndSave(fine);
+  expect(failure()).toBe("");
   await fine.land();
   await waitFor(() => expect(drawn()).toEqual(as(fine)));
   expect(failure()).toBe("");

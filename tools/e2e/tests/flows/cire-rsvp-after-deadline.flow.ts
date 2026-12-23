@@ -8,7 +8,7 @@ import {
 import {
   expect,
   GIFT_LIST_MODULES,
-  guestSitePaths,
+  sitePaths,
   onSuiteClock,
   queryOne,
   test,
@@ -52,7 +52,7 @@ test("cire-rsvp-after-deadline", async ({ page, context, flow }) => {
 
   const second = await flow.step("open the invitation in a second tab, to its foot", async () => {
     const tab = await flow.newPage(context);
-    const paths = guestSitePaths(tab);
+    const paths = sitePaths(tab, ORIGINS.cireInvites);
     const read = tab.waitForResponse((r) => r.url() === LIST_URL && r.request().method() === "GET");
     await tab.goto(`${ORIGINS.cireInvites}/${CIRE_GUEST.slug}`);
     await expect(tab.getByText(CIRE_LATE_GUEST.guestName).first()).toBeVisible({
