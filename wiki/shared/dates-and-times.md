@@ -18,7 +18,7 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[testing-patterns]]"
   - "[[monorepo-structure]]"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-24
 ---
 
 # Dates and times
@@ -280,7 +280,7 @@ _Measured 2026-12-18 — Playwright 1.64.1 and Chromium 156.0.8078.4: `page.cloc
 
 **In the E2E suite's servers.** `tools/e2e/src/clock.mjs` shifts `Temporal.Now` beside `Date` in Bun, whose `Temporal` is native: it replaces `Now.instant`, `zonedDateTimeISO`, `plainDateISO`, `plainDateTimeISO` and `plainTimeISO` in place with ones read off the shifted `Date.now()`, and leaves `timeZoneId` and the classes alone. Node 24 has no `Temporal`, and the polyfill reads `Date.now()` on every call, so it follows the shifted `Date` with no help. The launcher checks both runtimes before a run ([[testing-patterns#What one run does]]).
 
-**A sandboxed run may not be on Bun.** Claude Code's macOS sandbox hides Bun's `node` shim, so Vitest falls back to Node 24, which has no `Temporal`. The suites that run each case on native Temporal and on the polyfill then fail with "this runtime has no Temporal of its own". Run them outside the sandbox; a pass on the polyfill alone says nothing about the native half.
+**A sandboxed run may not be on Bun.** In Claude Code's macOS sandbox, `bunx --bun vitest` falls back to Node 24, which has no `Temporal`. The suites that run each case on native Temporal and on the polyfill then fail with "this runtime has no Temporal of its own". Run them with `bun --bun node_modules/.bin/vitest run` from the package's folder, which stays on Bun ([[agent-tooling#The sandbox]]); a pass on the polyfill alone says nothing about the native half.
 
 ## Comparing Instants in a test
 
