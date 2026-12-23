@@ -700,6 +700,34 @@ describe("RsvpView", () => {
     });
   });
 
+  it("editor on a wide viewport: a preset ticked in the popover reaches the attestation and the body", async () => {
+    restoreViewport = mockViewport(true);
+    authFetchMock
+      .mockResolvedValueOnce(json(VIEW))
+      .mockResolvedValueOnce(json(saved("g3", "attending", "organiser_attested")));
+    render(() => <RsvpView weddingId="wed_a" canEdit />);
+
+    await waitFor(() => expect(screen.getByText("Bo Jones")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Record reply for Cleo Jones" }));
+
+    await screen.findByLabelText(/Anything else/i);
+    expect(screen.queryByRole("checkbox", { name: "Halal" })).toBeNull();
+    expect(screen.queryByLabelText(/I confirm the guest consented/i)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /Add dietary requirements/i }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Halal" }));
+    fireEvent.click(await screen.findByLabelText(/I confirm the guest consented/i));
+    fireEvent.click(screen.getByRole("button", { name: /Save reply/i }));
+
+    await waitFor(() => expect(authFetchMock).toHaveBeenCalledTimes(2));
+    const putCall = authFetchMock.mock.calls[1]!;
+    expect(putCall[0]).toContain("/api/organiser/weddings/wed_a/guests/g3/rsvps/evt_1");
+    expect(JSON.parse(putCall[1]?.body as string)).toMatchObject({
+      dietaryPresets: ["halal"],
+      dietaryConsent: true,
+    });
+  });
+
   it("asks for a reload when the API refuses the attestation as out of date", async () => {
     restoreViewport = mockViewport(false);
     authFetchMock
