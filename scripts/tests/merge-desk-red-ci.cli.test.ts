@@ -1513,6 +1513,20 @@ describe.concurrent("waking", () => {
     expect(await d.list()).toContain("was stopped while it woke");
   });
 
+  test("one whose folder is main/ waits until main/ is what GitHub holds", async () => {
+    const d = await desk();
+    typed(d);
+    d.session({ opened: 1 });
+    writeFileSync(join(d.bare, "main/.mcp.json"), "{}");
+    await d.tick(11 * MINUTE);
+    expect(d.calls()).toEqual([]);
+    expect(await d.list()).toContain(".mcp.json");
+    rmSync(join(d.bare, "main/.mcp.json"));
+    await d.tick();
+    expect(d.wakes()).toHaveLength(1);
+    expect(await d.list()).toContain("nothing needs you");
+  });
+
   test("the wake is saved before it is sent, and one that fails is listed, not sent again", async () => {
     const d = await desk();
     typed(d);

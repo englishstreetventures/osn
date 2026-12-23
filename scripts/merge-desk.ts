@@ -912,9 +912,12 @@ function wake(
   resume(pass, opener, wakeText(pulls, trees), `${names} merged`);
 }
 
+const folderOf = (opener: Session) =>
+  opener.folders.find((dir) => existsSync(dir)) ?? join(bare, "main");
+
 function resume(pass: Pass, opener: Session, message: string, about: string): void {
   const env = { CLAUDE_CONFIG_DIR: opener.account };
-  const cwd = opener.folders.find((dir) => existsSync(dir)) ?? join(bare, "main");
+  const cwd = folderOf(opener);
   const command = ["claude", "--bg", "--resume", opener.id, message];
   const stopped = !opener.live || run(["claude", "stop", opener.job ?? ""], { env }).ok;
   if (stopped && run(command, { cwd, env }).ok) {
@@ -1551,7 +1554,7 @@ function mainIsClean(p: RedPass, runId: number): boolean {
   listRed(
     p,
     "folder",
-    `No session was started for CI run ${runId}: ${changed.slice(0, 100)} in the main worktree is not what GitHub's main holds`,
+    `No session was started or woken for CI run ${runId}: ${changed.slice(0, 100)} in the main worktree is not what GitHub's main holds`,
   );
   return false;
 }
@@ -2211,6 +2214,7 @@ function answerWake(p: RedPass, entry: Entry): void {
     return pass.log(`would wake ${opener.job} about #${entry.pull}, CI run ${entry.run}`);
   const fresh = readSessions([]).find((s) => s.id === opener.id && s.account === opener.account);
   if (!fresh || fresh.live !== opener.live || redReady(fresh, entry) !== "now") return;
+  if (folderOf(fresh) === join(bare, "main") && !mainIsClean(p, entry.run)) return;
   red.woken[key] = now;
   entry.stage = "waking";
   save(p);
