@@ -1,5 +1,15 @@
 # @musubi/infra
 
+## 0.12.13
+
+### Patch Changes
+
+- 9c163d5: Move to Bun 1.5.0 and bun-types 1.5.0. The shared tsconfig no longer asks for declaration output, which no package emits, and the guest site's test type check runs the Astro content mapper. The host portal writes event dates as "Sat, 14 Nov 2026" whatever locale data the browser has.
+- Updated dependencies [9c163d5]
+  - @shared/infra@0.20.4
+  - @osn/db@0.34.8
+  - @shared/crypto@0.20.1
+
 ## 0.12.12
 
 ### Patch Changes

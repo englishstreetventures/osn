@@ -22,9 +22,11 @@ import { TIER_LABEL } from "../lib/tiers";
 import type { PaidTier, Tier } from "../lib/tiers";
 import { browserTimeZone, describeTimeZone } from "../lib/timezones";
 import { haptic } from "../lib/touch-feedback";
+import { legacyDate, monthOf } from "../lib/wedding-month";
 import DatePicker from "./DatePicker";
 import DeleteWeddingDialog from "./DeleteWeddingDialog";
 import LockedModuleDownloads from "./LockedModuleDownloads";
+import MonthField, { hintClass } from "./MonthField";
 import SectionIntro from "./SectionIntro";
 import UnlockCodeDialog from "./UnlockCodeDialog";
 
@@ -33,7 +35,6 @@ const PANEL_CLASS = `${cardClass({ padding: "lg" })} gap-6`;
 type WeddingProfile = WeddingSettings;
 
 const labelClass = "font-body text-text-muted text-ui-xs tracking-ui-wider uppercase";
-const hintClass = "font-body text-text-muted text-ui-sm leading-ui-snug";
 
 interface RsvpDeadlinePatch {
   rsvpDeadline: string | null;
@@ -42,6 +43,8 @@ interface RsvpDeadlinePatch {
 
 interface WeddingSettingsPatch extends RsvpDeadlinePatch {
   displayName: string;
+  weddingMonth: string | null;
+  // DEFER: weddingDate is sent beside weddingMonth until englishstreetventures/osn#2979 lands.
   weddingDate: string | null;
   guestCountEstimate: number | null;
   currency: string;
@@ -73,7 +76,7 @@ interface SettingsPanelProps {
 }
 
 /**
- * The wedding profile: name, guest-site link, date, guest count, and money.
+ * The wedding profile: name, guest-site link, month, guest count, and money.
  * Money is wedding-scoped on purpose — one MAIN currency the couple thinks in,
  * even when events span countries (per-event locations live on the Events
  * tab). These facts drive the planning modules (checklist lead times, pricing
@@ -88,13 +91,14 @@ export default function SettingsPanel(props: SettingsPanelProps) {
 
   const [displayName, setDisplayName] = createSignal("");
   const [slug, setSlug] = createSignal("");
-  const [weddingDate, setWeddingDate] = createSignal("");
+  const [weddingMonth, setWeddingMonth] = createSignal<string | null>(null);
   const [guestCount, setGuestCount] = createSignal("");
   const [currency, setCurrency] = createSignal("AUD");
   const [rsvpDeadline, setRsvpDeadline] = createSignal("");
   const [rsvpDeadlineTimezone, setRsvpDeadlineTimezone] = createSignal<string | null>(null);
   const [seededRsvpDeadline, setSeededRsvpDeadline] = createSignal("");
-  let seededWeddingDate: string | null = null;
+  // DEFER: answeredDate is kept for legacyDate until englishstreetventures/osn#2979 lands.
+  let answeredDate: string | null = null;
 
   const [saving, setSaving] = createSignal(false);
 
@@ -105,8 +109,8 @@ export default function SettingsPanel(props: SettingsPanelProps) {
   function seed(profile: WeddingProfile) {
     setDisplayName(profile.displayName);
     setSlug(profile.slug);
-    setWeddingDate(profile.weddingDate ?? "");
-    seededWeddingDate = profile.weddingDate;
+    setWeddingMonth(monthOf(profile));
+    answeredDate = profile.weddingDate;
     setGuestCount(profile.guestCountEstimate === null ? "" : String(profile.guestCountEstimate));
     setCurrency(profile.currency);
     setRsvpDeadline(profile.rsvpDeadline ?? "");
@@ -207,7 +211,9 @@ export default function SettingsPanel(props: SettingsPanelProps) {
     return {
       body: {
         displayName: name,
-        weddingDate: weddingDate() || null,
+        weddingMonth: weddingMonth(),
+        // DEFER: weddingDate is sent beside weddingMonth until englishstreetventures/osn#2979 lands.
+        weddingDate: legacyDate(weddingMonth(), answeredDate),
         guestCountEstimate: guestNum,
         currency: curr,
         ...rsvpDeadlineFields(),
@@ -245,7 +251,7 @@ export default function SettingsPanel(props: SettingsPanelProps) {
       }
       const body = (await res.json()) as { wedding: WeddingProfile };
       setFreshSettings(props.weddingId, body.wedding);
-      if (body.wedding.weddingDate !== seededWeddingDate) invalidateTasks(props.weddingId);
+      if ("weddingMonth" in built.body) invalidateTasks(props.weddingId);
       const registry = peekCachedRegistry(props.weddingId);
       if (registry && registry.currency !== body.wedding.currency) {
         invalidateRegistry(props.weddingId);
@@ -272,7 +278,7 @@ export default function SettingsPanel(props: SettingsPanelProps) {
     <div class={PANEL_CLASS}>
       <SectionIntro
         title="Wedding profile"
-        description="The facts that drive your planning tools — the date and roughly how many guests, in the currency you think in. Where each event happens is set per event on the Events tab, so celebrations across cities or countries just work. Guests only ever see the name, the invite link and the RSVP-by date; the rest is yours alone."
+        description="The facts that drive your planning tools — the month and roughly how many guests, in the currency you think in. Where each event happens is set per event on the Events tab, so celebrations across cities or countries just work. Guests only ever see the name, the invite link, the RSVP-by date and, in the registry, the currency; the rest is for you and your co-hosts."
       />
 
       <Show when={loadError()}>
@@ -324,20 +330,14 @@ export default function SettingsPanel(props: SettingsPanelProps) {
               </span>
             </div>
 
-            <div class="flex flex-col gap-1.5">
-              <DatePicker
-                label="Wedding date"
-                value={weddingDate() || null}
-                onChange={(v) => setWeddingDate(v ?? "")}
-                readOnly={readOnly()}
-                disabled={saving()}
-              />
-              <Show when={!readOnly()}>
-                <span class={hintClass}>
-                  Leave this empty if you haven&apos;t set a date yet — you can add it any time.
-                </span>
-              </Show>
-            </div>
+            <MonthField
+              label="Wedding month"
+              value={weddingMonth()}
+              onChange={setWeddingMonth}
+              readOnly={readOnly()}
+              disabled={saving()}
+              hint="Leave this as not decided if you haven't chosen yet. If you have ceremonies in different months, choose the first one your checklist should count to."
+            />
 
             <div class="flex flex-col gap-1.5">
               <DatePicker

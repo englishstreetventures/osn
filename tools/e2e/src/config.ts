@@ -330,16 +330,17 @@ export const CIRE_ORGANISER = {
     bought: { weddingId: "wed_e2e_upgrade", name: "Upgrade Wedding" },
     refunded: { weddingId: "wed_e2e_upgrade_refund", name: "Refund Wedding" },
   },
-  /** A wedding date and an empty checklist, for the starter checklist. */
+  /** A wedding month, no events and an empty checklist, for the starter
+   *  checklist. */
   checklist: {
     weddingId: "wed_e2e_checklist",
-    weddingDate: "2099-06-20",
-    /** The starter's first item, due a year before the wedding date. */
+    weddingMonth: "2099-06",
+    /** The starter's first item, due a year before the wedding month's 1st. */
     firstItem: {
       key: "agree-budget",
       title: "Agree on an overall budget",
       timeframeBucket: "12m",
-      dueAt: "2098-06-20",
+      dueAt: "2098-06-01",
     },
   },
   /** One open task nobody holds, an editor and a viewer, and a comped
@@ -474,7 +475,7 @@ export const CIRE_ORGANISER = {
     kit: { hostId: "whost_wed_e2e_absent_kit", profileId: "usr_e2e_kit" },
   },
   /**
-   * A Gold wedding dated 2099-06-20, for counting what the portal reads as the
+   * A Gold wedding in June 2099, for counting what the portal reads as the
    * owner moves between views (`seedE2eCache` in cire/api/src/db/setup.ts): the
    * Ceremony and the Reception; household Alpha, Ada and Bo invited to both;
    * Ada attending the Ceremony, a change the owner has not seen; no tasks.

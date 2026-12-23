@@ -8,7 +8,7 @@ related:
   - "[[contributing]]"
   - "[[wiki-search]]"
   - "[[review-findings]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-23
 ---
 
 # Agent tooling
@@ -170,15 +170,23 @@ Both are covered by `bun run test:scripts` ([`prep-pr-preflight.test.ts`](../../
 
 ## Messages between sessions
 
-Sessions on one Claude account and one machine can reach each other. `ListAgents` prints this session's own name and ref on its first line, then one row for each peer: `<name> [<ref>] · bg · idle|busy|shell · started …`. `SendMessage`, a deferred tool loaded with `ToolSearch` `select:SendMessage`, delivers a message to a row. Sessions under another of the owner's accounts, on another machine or in the cloud are not listed while Remote Control is off.
+Sessions on one Claude account and one machine can reach each other. `ListAgents` prints this session's own name and ref on its first line, then one row for each peer: `<name> [<ref>] · bg · idle|busy|waiting|shell · started …`. `SendMessage`, a deferred tool loaded with `ToolSearch` `select:SendMessage`, delivers a message to a row. Sessions under another of the owner's accounts, on another machine or in the cloud are not listed while Remote Control is off.
 
-- **A session's name changes after it starts; its ref stays.** A session starts out named by its prompt text and is renamed minutes later. So the board's Held by carries the ref ([[github-issues-setup]]), and a sender matches that ref to a row of a listing it has just read. The ref is measured only within one run: whether it outlives a resumed or restarted session is not known, and a ref that matches no row means there is no one to message.
+- **A session's name changes after it starts; its ref stays until the session restarts.** A session starts out named by its prompt text and is renamed minutes later. So the board's Held by carries the ref ([[github-issues-setup]]), and a sender matches that ref to a row of a listing it has just read. A resumed or restarted session gets a new ref, so a ref that matches no row means there is no one to message. The CLI's `id`, the name of the session's folder in `$CLAUDE_JOB_DIR`, stays the same.
 - **A message wakes an idle session and costs it a turn.** It arrives there as a turn in its conversation, marked as coming from another session.
 - **Delivery is not reading.** A session in another permission mode holds the message for its owner, and a busy one reads it at its next tool round. No reply is not agreement.
 
 *Measured 2026-12-22 — two `ListAgents` calls some minutes apart in one background session (11 peers listed; the session's name changed, its ref `6323c0` did not), and one `SendMessage` to an idle background peer, which replied in about two minutes and said the message "arrived as a turn in my conversation".*
 
+*Measured 2026-12-23 — one background session before and after an overnight resume: its ref went from `c7ec43` to `9c88f7`, its CLI `id` did not change.*
+
 When a session sends a message, to whom and what it may say are in `next-batch` §Message the holder; the rule itself is in `AGENTS.md` §How work runs. A message only informs: the owner's word still decides a rebase or a restack ([[stacked-prs#Rebasing a stack]]).
+
+One message goes to many sessions at once. The owner types `/afk` ([SKILL.md](../../.claude/skills/afk/SKILL.md)), and that session tells the others it can reach that they are away: hold questions, take a default only where the choice is the session's own and can be undone, keep the open questions in `$CLAUDE_JOB_DIR/tmp/afk.md`, the session's own scratch folder, because a session isolated in a worktree is refused writes to any other checkout. It changes how a session asks, never what it may do. `/active` ([SKILL.md](../../.claude/skills/active/SKILL.md)) reads those files, lists the questions by session, and tells sessions still at work that the owner is back. Both are marked `disable-model-invocation`, so the Skill tool will not start them for an agent.
+
+`ListAgents` shows a session that stopped on a question as idle, the same as one that finished. `claude agents --json --all` tells them apart: `blocked` waits on the owner, `done` has finished. Run inside the sandbox it cannot see other sessions' processes and prints `failed` for one that is working, so take busy and waiting from `ListAgents`.
+
+*Measured 2026-12-23 — `claude agents --json --all`, Claude Code 2.1.356, inside and outside the sandbox: of 9 idle sessions, 5 were `blocked` and 4 `done`; 3 live sessions read `failed` inside it.*
 
 ## Code search
 
@@ -213,7 +221,7 @@ Two traps wait for a script that searches the code:
 - **On macOS, `git grep -E` has no `\b`.** It does not read `\b` as a word boundary, so `git grep -E '\bforkBackground\b'` finds nothing. Use `-w`, or `-P` for Perl syntax, which does read `\b`.
 - **`import ts from "typescript"` gives only `{ version }`.** TypeScript 7 has no in-process compiler API. A script that needs a syntax tree uses its client API: `typescript/async` (`await api.createSourceFile(…)`) works under Bun and Node, `typescript/sync` only under Node. [[testing-patterns#Reading TypeScript from a test]] has the runtime table and two working files.
 
-`LSP` needs the worktree's `node_modules`: in a fresh worktree, run `bun install --frozen-lockfile` before trusting any answer. That also means an `LSP` call runs code from the branch: the server is the worktree's installed `typescript`, and a `tsconfig` can name a package under `contentMappers`, which `tsc --runExternalCode` runs and the language server may. On a branch nobody has read yet, read what it would run (`review-pr` Step 2) before any agent calls `LSP` there. Its streamed diagnostics stay untrusted either way (`.claude/skills/orchestrate/references/gotchas.md`).
+`LSP` needs the worktree's `node_modules`: in a fresh worktree, run `bun install --frozen-lockfile` before trusting any answer. That also means an `LSP` call runs code from the branch: the server is the worktree's installed `typescript`, and a `tsconfig` can name a package under `contentMappers`, which `tsc` or `bun check` runs when given `--runExternalCode`, and the language server may. On a branch nobody has read yet, read what it would run (`review-pr` Step 2) before any agent calls `LSP` there. Its streamed diagnostics stay untrusted either way (`.claude/skills/orchestrate/references/gotchas.md`).
 
 The tool comes from the `ts-lsp@osn-local` plugin in `tools/claude-ts-lsp`, which starts the worktree's own `node_modules/.bin/tsc --lsp --stdio`, TypeScript 7's built-in language server. The `setup-osn` skill installs it at user scope. `.claude/settings.json` does not enable the plugin: a project-scope `enabledPlugins` entry turns a plugin on without installing it. Cloud sessions and CI agents have no `LSP` at all — cloud sessions ignore project plugins and never start plugin language servers — so there grep is the only tool. Every agent except `shepherd` lists `LSP` in its `tools:`.
 

@@ -17,7 +17,7 @@ function git(...args: string[]): void {
   if (result.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${result.stderr.toString()}`);
 }
 
-function run(): { exitCode: number; stdout: string; stderr: string } {
+function run(): { exitCode: number | null; stdout: string; stderr: string } {
   const result = Bun.spawnSync(["bun", SCRIPT], {
     cwd: root,
     env: { ...process.env, GIT_CEILING_DIRECTORIES: dirname(root) },

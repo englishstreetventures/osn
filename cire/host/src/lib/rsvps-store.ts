@@ -27,6 +27,8 @@ export interface RsvpReplies {
 const replies = createWeddingCache<RsvpReplies>({ maxAgeMs: CACHE_MAX_AGE_MS });
 
 export const rsvpsAccessor = (weddingId: string) => replies.accessor(weddingId);
+/** Whether the last read of the replies failed, whichever view made it. */
+export const rsvpsFailedAccessor = (weddingId: string) => replies.failed(weddingId);
 /** Fresh replies the table read with its badges: a visit to the table that
  *  finds these has nothing to mark and nothing to read. */
 export const hasTableRsvps = (weddingId: string) =>

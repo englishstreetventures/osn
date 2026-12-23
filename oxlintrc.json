@@ -405,7 +405,6 @@
           "cire/host/tests/components/ModuleSidebar.keyboard.browser.test.tsx": 2,
           "cire/host/tests/components/OrganiserApp.realtime.browser.test.tsx": 2,
           "cire/host/tests/components/Overview.checklist.dom.test.tsx": 4,
-          "cire/host/tests/components/Overview.look.browser.test.tsx": 1,
           "cire/host/tests/components/Overview.dom.test.tsx": 1,
           "cire/host/tests/components/RegistryView.undo.browser.test.tsx": 2,
           "cire/host/tests/components/RsvpChangesCard.dom.test.tsx": 1,

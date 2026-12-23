@@ -87,6 +87,7 @@ import { resolvePinUrl } from "./pinterest-resolve";
 import { answersLoss, answersLossWarning, settleUninvited } from "./rsvp-answers";
 import { runOfShowColumn, runOfShowFrom, runOfShowStatements } from "./run-of-show";
 import { seatingLoss, seatingLossWarning } from "./seating";
+import { reanchorTemplateDueDates } from "./tasks";
 import {
   BASE_GUEST_CAP,
   CapacityExceeded,
@@ -1473,9 +1474,10 @@ export function applyImport(
     }
     const linkedTasks = plan.linkedTasks ?? [];
     const removing = new Set(options.removeLinkedTasks ?? []);
+    const onlyRemoves = plan.eventCreates.length + plan.eventUpdates.length === 0;
     if (plan.eventRemoves.length > 0) {
-      addGroup(
-        removedEventsGroup(
+      addGroup([
+        ...removedEventsGroup(
           db,
           weddingId,
           plan.eventRemoves.map((er) => er.id),
@@ -1483,7 +1485,8 @@ export function applyImport(
           removing,
           now,
         ),
-      );
+        ...(onlyRemoves ? [reanchorTemplateDueDates(db, weddingId)] : []),
+      ]);
     }
 
     const removedEventIds = new Set(plan.eventRemoves.map((er) => er.id));
@@ -1509,8 +1512,9 @@ export function applyImport(
       existingSlugRows.filter((r) => !removedEventIds.has(r.id)).map((r) => r.slug),
     );
 
+    const eventWrites: BatchItem<"sqlite">[] = [];
     for (const ec of plan.eventCreates) {
-      statements.push(
+      eventWrites.push(
         db.insert(events).values({
           id: ec.id,
           weddingId,
@@ -1557,13 +1561,17 @@ export function applyImport(
       if (eu.event.childrenPolicy !== undefined) set.childrenPolicy = eu.event.childrenPolicy;
       if (eu.event.plusOnePolicy !== undefined) set.plusOnePolicy = eu.event.plusOnePolicy;
       if (eu.event.guestPolicyNote !== undefined) set.guestPolicyNote = eu.event.guestPolicyNote;
-      statements.push(
+      eventWrites.push(
         db
           .update(events)
           .set(set)
           .where(and(eq(events.id, eu.id), eq(events.weddingId, weddingId))),
       );
     }
+
+    const lastEventWrite = eventWrites.pop();
+    statements.push(...eventWrites);
+    if (lastEventWrite) addGroup([lastEventWrite, reanchorTemplateDueDates(db, weddingId)]);
 
     const restated = plan.eventUpdates.filter((eu) => eu.event.runOfShow !== undefined);
     statements.push(

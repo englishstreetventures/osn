@@ -7,7 +7,7 @@ export const bootstrapWedding = {
   slug: "cire-wedding",
   displayName: "Cire Wedding",
   codeStyle: "secure",
-  weddingDate: "2026-11-25",
+  weddingMonth: "2026-11",
   guestCountEstimate: 560,
   currency: "AUD",
   budgetTotalMinor: 10_000_000,

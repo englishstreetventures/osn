@@ -5,15 +5,29 @@ export interface StarterPreviewItem {
   key: string;
   title: string;
   timeframeBucket: string;
-  /** `YYYY-MM-DD`, or null when the wedding has no date. */
+  /** `YYYY-MM-DD`, or null when there is nothing to count from. */
   dueAt: string | null;
   /** `added`: on the checklist already. `removed`: the couple deleted it. */
   state: "new" | "added" | "removed";
 }
 
 export interface StarterPreview {
-  weddingDate: string | null;
+  /** The day the due dates count from (`YYYY-MM-DD`), or null for a wedding
+   *  with neither a month nor an event. */
+  countsFrom: string | null;
   items: StarterPreviewItem[];
+}
+
+/** The preview as an API answers it: an older one sends only `weddingDate`. */
+export interface StarterPreviewWire extends Omit<StarterPreview, "countsFrom"> {
+  countsFrom?: string | null;
+  weddingDate?: string | null;
+}
+
+/** The preview from either shape of answer. */
+export function starterPreviewFrom(wire: StarterPreviewWire): StarterPreview {
+  // DEFER: weddingDate is read where countsFrom is missing until englishstreetventures/osn#2979 lands.
+  return { countsFrom: wire.countsFrom ?? wire.weddingDate ?? null, items: wire.items };
 }
 
 const cache = createWeddingCache<StarterPreview>({ maxAgeMs: CACHE_MAX_AGE_MS });

@@ -86,7 +86,7 @@ function weddingBlock(): string {
 -- seeding via CIRE_DEV_OWNER_PROFILE_ID (see scripts/cire-db-seed.sh). The
 -- events/families below are FK-scoped to it.
 --
--- The profile columns (date, guest estimate, currency, budget, RSVP deadline)
+-- The profile columns (month, guest estimate, currency, budget, RSVP deadline)
 -- are set rather than left NULL: an organiser fills them in early, and every
 -- planning surface reads as "not started" without them.
 --
@@ -94,13 +94,13 @@ function weddingBlock(): string {
 -- sits locked, and a dev tier has no payment provider to buy one with.
 INSERT OR IGNORE INTO weddings (
   id, slug, display_name, code_style,
-  wedding_date, guest_count_estimate, currency, budget_total_minor,
+  wedding_month, guest_count_estimate, currency, budget_total_minor,
   rsvp_deadline, rsvp_deadline_timezone,
   tier, tier_source, tier_granted_by,
   created_at, updated_at
 ) VALUES (
   ${sql(bootstrapWedding.id)}, ${sql(bootstrapWedding.slug)}, ${sql(bootstrapWedding.displayName)}, ${sql(bootstrapWedding.codeStyle)},
-  ${sql(bootstrapWedding.weddingDate)}, ${bootstrapWedding.guestCountEstimate}, ${sql(bootstrapWedding.currency)}, ${bootstrapWedding.budgetTotalMinor},
+  ${sql(bootstrapWedding.weddingMonth)}, ${bootstrapWedding.guestCountEstimate}, ${sql(bootstrapWedding.currency)}, ${bootstrapWedding.budgetTotalMinor},
   ${sql(bootstrapWedding.rsvpDeadline)}, ${sql(bootstrapWedding.rsvpDeadlineTimezone)},
   ${sql(bootstrapWedding.tier)}, ${sql(bootstrapWedding.tierSource)}, ${sql(bootstrapWedding.tierGrantedBy)},
   unixepoch(), unixepoch()

@@ -1,5 +1,58 @@
 # @cire/host
 
+## 0.81.3
+
+### Patch Changes
+
+- 5c446be: The host portal's browser tests no longer freeze partway through a long list: their Chromium runs without low-priority background work, where a Chromium bug could stop a page for good.
+
+## 0.81.2
+
+### Patch Changes
+
+- 9c163d5: Move to Bun 1.5.0 and bun-types 1.5.0. The shared tsconfig no longer asks for declaration output, which no package emits, and the guest site's test type check runs the Astro content mapper. The host portal writes event dates as "Sat, 14 Nov 2026" whatever locale data the browser has.
+- @cire/dietary@0.2.1
+  - @cire/envelope@0.1.10
+  - @cire/guest-email@0.1.1
+  - @cire/invite-frames@0.3.0
+  - @cire/theme@0.3.15
+  - @cire/ui@0.11.4
+  - @cire/waves@0.2.1
+  - @shared/db-utils@0.16.1
+  - @shared/design-tokens@0.13.0
+  - @shared/legal@0.2.3
+  - @shared/realtime@0.3.9
+  - @shared/rp-auth@0.3.4
+  - @shared/sortable@0.4.2
+  - @shared/toast@0.4.3
+  - @shared/ui@0.31.3
+
+## 0.81.1
+
+### Patch Changes
+
+- dbfbb2e: The browser test for a helper's run-sheet scope changes the dropdown by typing an option's first letter, which works on macOS as well as Linux.
+
+## 0.81.0
+
+### Minor Changes
+
+- a60e4b0: The overview's What's next card groups its rows into Overdue, This week and Later. Each name has room to be read, with its date under it, and long names and amounts stay inside the card on a phone. Payments also reach the card when the budget is the last thing on the overview to load.
+
+## 0.80.0
+
+### Minor Changes
+
+- 3c45f58: A wedding has a month in place of a date. In Settings the couple choose a month and a year, or leave it "Not decided".
+
+  The starter checklist's due dates count from the first event in or after that month, or from the month's 1st until there is one. With no month they count from the first event of any kind. Saving the month, or adding, moving or removing an event, moves the open tasks whose dates the couple have not set. When this ships, the dates already on such tasks move once to match.
+
+  The Overview and the rail's wedding card count down to the next event of any kind and name it. With no event ahead they show the month. A wedding with neither shows "No month yet", and an owner gets a way to set it. An event's name in Arabic or Hebrew reads from its own side in both places.
+
+  For API callers: `GET` and `PUT …/settings` carry `weddingMonth` (`YYYY-MM`, or null for not decided), and the starter preview answers `countsFrom`, the day its dates count from. `weddingDate` is still answered and accepted for now: settings answer it as the month's 1st, a save that sends it alone sets the month it falls in, and the preview answers it with the value of `countsFrom`. The settings file in a wedding's download has the row "Wedding month" in place of "Wedding date".
+
+  New for owners: `PUT /api/organiser/weddings/:weddingId/onboarding` saves how far a couple is through setup, and `GET /api/organiser/weddings` answers `setup` for a wedding in setup. No page uses either yet.
+
 ## 0.79.1
 
 ### Patch Changes

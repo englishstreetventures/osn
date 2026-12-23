@@ -18,7 +18,7 @@ const DEV_LISTING = [
 ].join(" ");
 
 interface Run {
-  readonly exitCode: number;
+  readonly exitCode: number | null;
   readonly stdout: string;
   readonly stderr: string;
   readonly fakeRan: boolean;

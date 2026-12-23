@@ -42,7 +42,7 @@ const { haptic } = vi.hoisted(() => ({ haptic: vi.fn() }));
 vi.mock("../../src/lib/touch-feedback", () => ({ haptic }));
 
 import EventsEditor from "../../src/components/EventsEditor";
-import { __resetEventsCache } from "../../src/lib/events-store";
+import { __resetEventsCache, eventsFailedAccessor } from "../../src/lib/events-store";
 import { __resetGuestsCache } from "../../src/lib/guests-store";
 import { __resetHouseholdsCache } from "../../src/lib/households-store";
 import { confirmNavigation } from "../../src/lib/unsaved-guard";
@@ -1198,6 +1198,7 @@ describe("EventsEditor", () => {
     });
     render(() => <EventsEditor weddingId="wed_a" />);
     await waitFor(() => expect(screen.getByText(/Could not load the schedule/i)).toBeTruthy());
+    expect(eventsFailedAccessor("wed_a")()).toBe(true);
     expect(screen.queryByRole("button", { name: /^Edit$/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /Add event/i })).toBeNull();
   });

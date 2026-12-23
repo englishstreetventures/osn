@@ -1,5 +1,22 @@
 # @cire/invites
 
+## 0.42.3
+
+### Patch Changes
+
+- 9c163d5: Move to Bun 1.5.0 and bun-types 1.5.0. The shared tsconfig no longer asks for declaration output, which no package emits, and the guest site's test type check runs the Astro content mapper. The host portal writes event dates as "Sat, 14 Nov 2026" whatever locale data the browser has.
+- @cire/dietary@0.2.1
+  - @cire/envelope@0.1.10
+  - @cire/guest-email@0.1.1
+  - @cire/invite-frames@0.3.0
+  - @cire/theme@0.3.15
+  - @cire/ui@0.11.4
+  - @shared/design-tokens@0.13.0
+  - @shared/legal@0.2.3
+  - @shared/rp-auth@0.3.4
+  - @shared/toast@0.4.3
+  - @shared/ui@0.31.3
+
 ## 0.42.2
 
 ### Patch Changes

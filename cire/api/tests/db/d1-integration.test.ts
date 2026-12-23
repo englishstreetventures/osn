@@ -98,6 +98,7 @@ import {
   commitClaimStatement,
   headRevision,
 } from "../../src/services/changes";
+import { captureBeforeImage } from "../../src/services/checkpoint";
 import { type AccountLinkGate, claimService } from "../../src/services/claim";
 import {
   holdWedding,
@@ -127,6 +128,7 @@ import { FaqLimitReached, inviteFaqService } from "../../src/services/invite-faq
 import { maintenanceSweeps } from "../../src/services/maintenance-sweeps";
 import { organiserSessionService } from "../../src/services/organiser-session";
 import { plusOneService } from "../../src/services/plus-one";
+import { createR2Stub, R2Service } from "../../src/services/r2-imports";
 import { RECONCILE_GRACE_MS } from "../../src/services/r2-reconcile";
 import { spendRealtimeSubscribe } from "../../src/services/realtime";
 import {
@@ -144,6 +146,7 @@ import {
   packGiftSummaries,
   retentionService,
 } from "../../src/services/retention";
+import { revertImport } from "../../src/services/revert";
 import { rsvpService, type RsvpInput } from "../../src/services/rsvp";
 import type { AnswerWrites } from "../../src/services/rsvp-answers";
 import { pairKey, rsvpChangeService } from "../../src/services/rsvp-changes";
@@ -1908,15 +1911,11 @@ describe("cire/api over real D1 (Miniflare)", () => {
   );
 
   it(
-    "the starter checklist seeds, skips, remembers a removal and follows the wedding date over D1",
+    "the starter checklist seeds, skips, remembers a removal and follows the wedding month and its events over D1",
     async () => {
       const keys = CHECKLIST_TEMPLATES.starter.map((item) => item.key);
       await run(
-        weddingSettingsService.update(
-          BOOTSTRAP_WEDDING_ID,
-          { weddingDate: "2027-06-05" },
-          "usr_d1",
-        ),
+        weddingSettingsService.update(BOOTSTRAP_WEDDING_ID, { weddingMonth: "2027-06" }, "usr_d1"),
       );
       await run(
         tasksService.create({
@@ -1946,7 +1945,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
         ["draft-guest-list", 2],
         ["book-venues", 3],
       ]);
-      expect(first.tasks.find((t) => t.templateItem === "agree-budget")?.dueAt).toBe("2026-06-05");
+      expect(first.tasks.find((t) => t.templateItem === "agree-budget")?.dueAt).toBe("2026-06-01");
 
       const again = await run(
         taskTemplatesService.apply({
@@ -1981,17 +1980,135 @@ describe("cire/api over real D1 (Miniflare)", () => {
       expect(picked.added).toBe(1);
 
       const saved = await run(
-        weddingSettingsService.save(BOOTSTRAP_WEDDING_ID, { weddingDate: "2027-09-04" }, "usr_d1"),
+        weddingSettingsService.save(BOOTSTRAP_WEDDING_ID, { weddingMonth: "2027-09" }, "usr_d1"),
       );
       expect(saved.tasksRedated).toBeGreaterThan(0);
-      const moved = await db
-        .select({ item: tasks.templateItem, dueAt: tasks.dueAt })
-        .from(tasks)
-        .where(eq(tasks.templateItem, "agree-budget"));
-      expect(moved).toEqual([{ item: "agree-budget", dueAt: "2026-09-04" }]);
+      expect(saved.wedding).toMatchObject({ weddingMonth: "2027-09", weddingDate: "2027-09-01" });
+      expect(saved.wedding).toEqual(await run(weddingSettingsService.get(BOOTSTRAP_WEDDING_ID)));
+      const budgetTask = () =>
+        db
+          .select({ item: tasks.templateItem, dueAt: tasks.dueAt })
+          .from(tasks)
+          .where(eq(tasks.templateItem, "agree-budget"));
+      expect(await budgetTask()).toEqual([{ item: "agree-budget", dueAt: "2026-09-01" }]);
+
+      for (const [id, startAt] of [
+        [EVENT_A, "2027-08-15T11:00:00+10:00"],
+        [EVENT_B, "2027-09-18T15:00:00+10:00"],
+      ] as const) {
+        await db.update(events).set({ startAt }).where(eq(events.id, id));
+      }
+      await run(
+        weddingSettingsService.save(BOOTSTRAP_WEDDING_ID, { weddingMonth: "2027-09" }, "usr_d1"),
+      );
+      expect(await budgetTask()).toEqual([{ item: "agree-budget", dueAt: "2026-09-18" }]);
+      const counted = await run(taskTemplatesService.preview(BOOTSTRAP_WEDDING_ID, "starter"));
+      expect(counted.countsFrom).toBe("2027-09-18");
+      expect(counted.items.find((i) => i.key === "agree-budget")?.dueAt).toBe("2026-09-18");
     },
     MF_TIMEOUT_MS,
   );
+
+  it("removing or reverting the first event puts an open starter task back on the month's 1st, over D1", async () => {
+    const now = new Date();
+    await db
+      .update(weddings)
+      .set({ weddingMonth: "2027-06" })
+      .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID));
+    const starter = (
+      id: string,
+      dueAt: string,
+      over: Partial<typeof tasks.$inferInsert> = {},
+    ): typeof tasks.$inferInsert => ({
+      id,
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      title: id,
+      timeframeBucket: "day_of",
+      templateId: "starter",
+      templateItem: id,
+      dueSource: "template",
+      dueOffsetDays: 0,
+      dueAt,
+      createdAt: now,
+      ...over,
+    });
+    await db
+      .insert(tasks)
+      .values([
+        starter("tsk_open", "2027-06-01"),
+        starter("tsk_manual", "2026-09-09", { dueSource: "manual" }),
+        starter("tsk_done", "2026-06-20", { status: "done", completedAt: now }),
+      ]);
+    const dueDates = async () =>
+      Object.fromEntries(
+        (await db.select({ id: tasks.id, dueAt: tasks.dueAt }).from(tasks)).map((t) => [
+          t.id,
+          t.dueAt,
+        ]),
+      );
+    const others = { tsk_manual: "2026-09-09", tsk_done: "2026-06-20" };
+    const adding = (id: string) =>
+      importPlan({
+        eventCreates: [
+          {
+            id,
+            event: {
+              name: "Church wedding",
+              startAt: "2027-06-19T15:00:00+10:00",
+              endAt: "",
+              timezone: "Australia/Sydney",
+              address: null,
+              dressCodeDescription: null,
+              dressCodePalette: [],
+              pinterestUrl: null,
+              mapsUrl: null,
+              sortOrder: 2,
+            },
+          },
+        ],
+      });
+    const stored = (id: string) =>
+      db.select({ id: events.id }).from(events).where(eq(events.id, id));
+
+    await run(applyImport("imp_due_add", adding("evt_due_1"), BOOTSTRAP_WEDDING_ID));
+    expect(await dueDates()).toEqual({ ...others, tsk_open: "2027-06-19" });
+    await run(
+      applyImport(
+        "imp_due_remove",
+        importPlan({ eventRemoves: [{ id: "evt_due_1", name: "Church wedding" }] }),
+        BOOTSTRAP_WEDDING_ID,
+      ),
+    );
+    expect(await stored("evt_due_1")).toEqual([]);
+    expect(await dueDates()).toEqual({ ...others, tsk_open: "2027-06-01" });
+
+    const r2 = createR2Stub();
+    const runWithR2 = <A, E>(eff: Effect.Effect<A, E, DbService | R2Service>): Promise<A> =>
+      run(eff.pipe(Effect.provideService(R2Service, r2)));
+    const before = await runWithR2(
+      captureBeforeImage("imp_due_revert", BOOTSTRAP_WEDDING_ID, Date.now()),
+    );
+    await run(applyImport("imp_due_revert", adding("evt_due_2"), BOOTSTRAP_WEDDING_ID));
+    await db.insert(imports).values({
+      id: "imp_due_revert",
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      uploadedAt: now.getTime(),
+      format: "csv",
+      eventsR2Key: "imports/imp_due_revert/events.csv",
+      guestsR2Key: "imports/imp_due_revert/guests.csv",
+      summary: JSON.stringify({ scope: "events" }),
+      status: "applied",
+      appliedAt: now.getTime(),
+      beforeEventsR2Key: before.eventsKey,
+      beforeGuestsR2Key: before.guestsKey,
+    });
+    expect(await stored("evt_due_2")).toHaveLength(1);
+    expect(await dueDates()).toEqual({ ...others, tsk_open: "2027-06-19" });
+
+    await runWithR2(revertImport("imp_due_revert", BOOTSTRAP_WEDDING_ID));
+    expect(await stored("evt_due_2")).toEqual([]);
+    expect(await dueDates()).toEqual({ ...others, tsk_open: "2027-06-01" });
+  });
 
   it(
     "a task's holders are seats of its wedding, and go when the seat or the task does, over D1",
