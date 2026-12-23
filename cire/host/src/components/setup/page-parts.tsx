@@ -7,7 +7,7 @@ import { createEffect, createSignal, onSettled, Show, untrack } from "solid-js";
 import type { WeddingSettings } from "../../lib/settings-store";
 import { haptic } from "../../lib/touch-feedback";
 import { whenNoModalOpen } from "../../lib/when-no-modal";
-import type { SetupSession } from "./setup-session";
+import type { Refused, SetupSession } from "./setup-session";
 
 /** What every page of setup is given. */
 export interface SetupPageProps {
@@ -98,21 +98,25 @@ export function Skip(props: { busy: boolean; onPress: () => void; children: JSX.
 
 /**
  * One save at a time. `run` does nothing while another runs, and shows the
- * sentence its work answers; `busy` names the button that was pressed.
+ * sentence its work answers, if any; `busy` names the button that was pressed.
  */
 export function createSave() {
   const [busy, setBusy] = createSignal<string | null>(null);
   const [error, setError] = createSignal<string | null>(null);
   let running = false;
-  const run = async (button: string, work: () => Promise<string | null>): Promise<void> => {
+  const run = async (button: string, work: () => Promise<Refused | null>): Promise<void> => {
     if (running) return;
     running = true;
     setBusy(button);
     setError(null);
-    const failed = await work();
-    running = false;
-    setBusy(null);
-    setError(failed);
+    let failed: Refused | null;
+    try {
+      failed = await work();
+    } finally {
+      running = false;
+      setBusy(null);
+    }
+    setError(failed?.message ?? null);
     haptic(failed === null ? "commit" : "reject");
   };
   return { busy, error, run };

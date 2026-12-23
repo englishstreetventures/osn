@@ -8,29 +8,27 @@ export type UpgradeReturn = { weddingId: string } & (
 
 const SETUP_CHECKOUT_KEY = "cire.setup.checkout";
 
-function tabStorage(): Storage | null {
-  try {
-    return window.sessionStorage;
-  } catch {
-    return null;
-  }
-}
-
 /** Keeps, for this tab, the wedding whose checkout setup has just begun. */
 export function rememberSetupCheckout(weddingId: string): void {
   try {
-    tabStorage()?.setItem(SETUP_CHECKOUT_KEY, weddingId);
+    window.sessionStorage.setItem(SETUP_CHECKOUT_KEY, weddingId);
   } catch {}
 }
 
 /** Forgets it: a checkout began elsewhere, or a return has been read. */
 export function forgetSetupCheckout(): void {
-  tabStorage()?.removeItem(SETUP_CHECKOUT_KEY);
+  try {
+    window.sessionStorage.removeItem(SETUP_CHECKOUT_KEY);
+  } catch {}
 }
 
 /** The wedding whose checkout setup last began in this tab, or null. */
 export function setupCheckout(): string | null {
-  return tabStorage()?.getItem(SETUP_CHECKOUT_KEY) ?? null;
+  try {
+    return window.sessionStorage.getItem(SETUP_CHECKOUT_KEY);
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -70,10 +68,9 @@ export function readUpgradeReturn(
  * Strip the receipt params, keeping everything else.
  *
  * Required, not tidiness: `OrganiserApp` rebuilds the URL as
- * `pathname + search + hash` on EVERY hash write, and the login bounce carries
- * `search` through too — so an unstripped `?upgrade=` survives every later
- * navigation, refresh and bookmark, and the handler re-polls and re-toasts each
- * time.
+ * `pathname + search + hash` on EVERY hash write, so an unstripped `?upgrade=`
+ * would be copied into every entry pushed after it. `lib/entry-state.ts` holds
+ * the receipt instead, in the one history entry it came back on.
  */
 export function clearUpgradeParams(url: URL): string {
   const next = new URL(url.href);

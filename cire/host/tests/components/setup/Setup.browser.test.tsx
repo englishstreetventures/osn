@@ -545,8 +545,12 @@ describe("back from Stripe", () => {
     const api = await comeBack();
     await backAndOnWhileConfirming(api);
     const asked = api.count("GET", READS);
+    const steppedBack = new Promise((resolve) => {
+      window.addEventListener("popstate", resolve, { once: true });
+    });
     await press("Open your dashboard");
     await pageGivenBack();
+    await steppedBack;
     await waitFor(() => expect(hash()).toBe("#/w/wed_a"));
     reloadPortal();
     await overview();

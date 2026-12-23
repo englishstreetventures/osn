@@ -127,6 +127,12 @@ function Note(props: { note: Extract<PlanState, { kind: "cards" }>["note"] }) {
           Your payment could not upgrade this wedding, so we are refunding it in full.
         </Notice>
       </Match>
+      <Match when={props.note === "unconfirmed"}>
+        <Notice tone="info" size="sm" alert>
+          Your previous payment is still not confirmed. You do not need to wait here: your wedding
+          moves to the plan you chose once it is.
+        </Notice>
+      </Match>
       <Match when={props.note === "refunded"}>
         <Notice tone="info" size="sm" alert>
           That purchase was refunded, so it no longer applies to this wedding.
@@ -161,7 +167,7 @@ function Cards(props: SetupPageProps & { note: Extract<PlanState, { kind: "cards
   const buy = async (tier: PaidTier) => {
     const answer = await session.checkout(tier);
     setAway(answer.away);
-    return answer.message;
+    return answer.message === null ? null : { message: answer.message };
   };
 
   return (

@@ -22,7 +22,7 @@ import {
   Skip,
 } from "./page-parts";
 import { currencyAfterCountry } from "./setup-flow";
-import { CURRENCY_LOCKED, type SetupAnswers } from "./setup-saves";
+import { CURRENCY_LOCKED } from "./setup-saves";
 
 /** Page 3: where the couple live, which gives the budget its currency. */
 export default function CountryPage(props: SetupPageProps) {
@@ -52,37 +52,39 @@ function CountryForm(props: SetupPageProps & { saved: WeddingSettings }) {
   const [guessing, setGuessing] = createSignal(guessed !== null && drafted === undefined);
   const [locked, setLocked] = createSignal(false);
 
+  const now = () => session.profile() ?? saved;
   const moved = (to: string | null) =>
-    currencyAfterCountry({ saved, country: to, guess: guess?.country ?? null, firstVisit });
+    currencyAfterCountry({ saved: now(), country: to, guess: guess?.country ?? null, firstVisit });
 
   const money = () => {
     if (locked()) {
-      return `Money gifts are already on, so your budget stays in ${currencyWords(saved.currency)}.`;
+      return `Money gifts are already on, so your budget stays in ${currencyWords(now().currency)}.`;
     }
     const place = country();
     if (place === null) return "You can leave this empty and choose a currency with your budget.";
-    const currency = moved(place) ?? saved.currency;
+    const currency = moved(place) ?? now().currency;
     const own = startCurrency(place);
     if (currency !== own) return `Your budget stays in ${currencyWords(currency)}, as you chose.`;
     if (currencyOf(place) === own) return `Your budget will be in ${currencyWords(own)}.`;
     return `We cannot show the currency of ${placeInSentence(place)} yet, so your budget will start in ${currencyWords(own)}. You can change it with your budget.`;
   };
 
-  const saveAny = async (answers: SetupAnswers) =>
-    Object.keys(answers).length > 0 ? session.save(answers) : null;
-
-  const answer = (button: string, answers: SetupAnswers, currency: string | null) =>
+  const answer = (button: string, to: string | null, moves: boolean) => {
+    const answers = session.changed({ country: to }, { country: savedCountry });
+    const currency =
+      (moves ? moved(to) : null) ?? (session.tried("currency") ? now().currency : null);
     void save.run(button, () =>
       session.goOn(async () => {
-        if (currency === null || locked()) return saveAny(answers);
+        if (currency === null || locked()) return session.saveAny(answers);
         const failed = await session.save({ ...answers, currency });
         if (failed?.code !== CURRENCY_LOCKED) return failed;
-        const again = await saveAny(answers);
+        const again = await session.saveAny(answers);
         if (again) return again;
         setLocked(true);
         return "stay";
       }),
     );
+  };
 
   return (
     <form
@@ -90,8 +92,7 @@ function CountryForm(props: SetupPageProps & { saved: WeddingSettings }) {
       novalidate
       onSubmit={(event) => {
         event.preventDefault();
-        const to = country();
-        answer("go", to === savedCountry ? {} : { country: to }, moved(to));
+        answer("go", country(), true);
       }}
     >
       <Field label="Country">
@@ -126,7 +127,7 @@ function CountryForm(props: SetupPageProps & { saved: WeddingSettings }) {
         <GoOn busy={save.busy() === "go"} label="Continue" />
         <Skip
           busy={save.busy() === "skip"}
-          onPress={() => answer("skip", {}, firstVisit ? moved(savedCountry) : null)}
+          onPress={() => answer("skip", savedCountry, firstVisit || session.tried("currency"))}
         >
           Skip for now
         </Skip>

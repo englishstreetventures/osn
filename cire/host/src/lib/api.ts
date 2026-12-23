@@ -1,3 +1,4 @@
+import { addressToResume } from "./entry-state";
 import { CIRE_API_URL } from "./osn";
 import { forgetRemoval } from "./removal-storage";
 
@@ -54,10 +55,9 @@ export function redirectToLogin(): void {
     window.location.href = "/login/";
     return;
   }
-  const here = window.location.pathname + window.location.search + window.location.hash;
   const target = LOGIN_PAGE.test(window.location.pathname)
     ? "/login/"
-    : `/login/?returnTo=${encodeURIComponent(here)}`;
+    : `/login/?returnTo=${encodeURIComponent(addressToResume())}`;
   window.location.href = target;
 }
 

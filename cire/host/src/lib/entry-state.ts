@@ -1,0 +1,69 @@
+import { clearUpgradeParams, type UpgradeReturn } from "./upgrade-return";
+
+interface EntryState {
+  setupDepth?: number;
+  upgradeReturn?: UpgradeReturn;
+}
+
+function entryState(): EntryState {
+  const state: unknown = history.state;
+  return typeof state === "object" && state !== null ? state : {};
+}
+
+const here = (): string => window.location.pathname + window.location.search + window.location.hash;
+
+/** How many of setup's own entries lie below this one. */
+export function setupDepth(): number {
+  const { setupDepth: depth } = entryState();
+  return typeof depth === "number" ? depth : 0;
+}
+
+/** The return from Stripe this history entry holds, or null. */
+export function heldReturn(): UpgradeReturn | null {
+  const { upgradeReturn: held } = entryState();
+  return typeof held?.weddingId === "string" && held.purchaseId !== undefined ? held : null;
+}
+
+/**
+ * Takes a return's parameters off the address and holds it in this history
+ * entry instead, until {@link dropReturn}. A reload finds it there. The address
+ * cannot keep it: every entry pushed after would copy it, and a browser fires no
+ * `hashchange` between two entries whose queries differ.
+ */
+export function holdReturn(found: UpgradeReturn): void {
+  history.replaceState(
+    { ...entryState(), upgradeReturn: found },
+    "",
+    clearUpgradeParams(new URL(window.location.href)),
+  );
+}
+
+/** Lets go of it, once how the payment ended has been said. */
+export function dropReturn(): void {
+  if (heldReturn() === null) return;
+  const { upgradeReturn: _said, ...rest } = entryState();
+  history.replaceState(rest, "");
+}
+
+/** The state to write with a new address: a pushed entry begins with none, and
+ *  one whose address is replaced keeps the return it holds. */
+export function stateFor(mode: "push" | "replace", depth?: number): EntryState | null {
+  const held = mode === "replace" ? heldReturn() : null;
+  if (depth === undefined && held === null) return null;
+  return {
+    ...(depth === undefined ? undefined : { setupDepth: depth }),
+    ...(held ? { upgradeReturn: held } : undefined),
+  };
+}
+
+/** The address to come back to after signing in. Signing in makes an entry of
+ *  its own, so a return this one holds goes back into the address. */
+export function addressToResume(): string {
+  const held = heldReturn();
+  if (!held) return here();
+  const url = new URL(window.location.href);
+  url.searchParams.set("w", held.weddingId);
+  if (held.module) url.searchParams.set("m", held.module);
+  if (held.purchaseId !== null) url.searchParams.set("upgrade", held.purchaseId);
+  return url.pathname + url.search + url.hash;
+}

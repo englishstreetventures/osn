@@ -13,6 +13,7 @@ import {
   type SetupPageProps,
   Skip,
 } from "./page-parts";
+import { MONTH_PASSED, MONTH_PASSED_WORDS } from "./setup-saves";
 
 function thisMonth(): string {
   const now = new Date();
@@ -41,13 +42,28 @@ function MonthForm(props: SetupPageProps & { saved: WeddingSettings }) {
   const drafted = session.drafts.month;
   const [month, setMonth] = createSignal(drafted === undefined ? saved : drafted);
 
+  const [passed, setPassed] = createSignal(false);
+
+  const refuse = () => {
+    setPassed(true);
+    form.querySelector("select")?.focus();
+  };
+
   const answer = (button: string, to: string | null) =>
     void save.run(button, async () => {
-      if (to !== null && to !== saved && to < thisMonth()) {
-        form.querySelector("select")?.focus();
-        return "That month has passed. Choose a later one.";
+      setPassed(false);
+      const held = monthOf(session.profile() ?? props.saved);
+      if (to !== null && to !== held && to < thisMonth()) {
+        refuse();
+        return { message: null };
       }
-      return session.goOn(to === saved ? undefined : () => session.save({ weddingMonth: to }));
+      const answers = session.changed({ weddingMonth: to }, { weddingMonth: saved });
+      return session.goOn(async () => {
+        const failed = await session.saveAny(answers);
+        if (failed?.code !== MONTH_PASSED) return failed;
+        refuse();
+        return "stay";
+      });
     });
 
   return (
@@ -66,7 +82,9 @@ function MonthForm(props: SetupPageProps & { saved: WeddingSettings }) {
         onChange={(to) => {
           session.drafts.month = to;
           setMonth(to);
+          setPassed(false);
         }}
+        errors={passed() ? [MONTH_PASSED_WORDS] : undefined}
         hint="If your events fall in different months, choose the first one."
       />
       <Foot error={save.error()}>

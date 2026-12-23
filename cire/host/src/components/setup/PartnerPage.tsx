@@ -57,12 +57,14 @@ export default function PartnerPage(props: SetupPageProps) {
 
   function add(typed: string) {
     setAsking(null);
-    void save.run("go", async () => {
-      const refused = await session.addPartner(typed);
-      if (refused === null) return session.goOn();
-      setWrong(refused);
-      return null;
-    });
+    void save.run("go", () =>
+      session.goOn(async () => {
+        const refused = await session.addPartner(typed);
+        if (refused === null) return null;
+        setWrong(refused);
+        return "stay";
+      }),
+    );
   }
 
   return (

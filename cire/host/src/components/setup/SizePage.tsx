@@ -19,7 +19,7 @@ import {
   type SetupPageProps,
   Skip,
 } from "./page-parts";
-import { CURRENCY_LOCKED, type SetupAnswers } from "./setup-saves";
+import { CURRENCY_LOCKED } from "./setup-saves";
 
 const MOST_GUESTS = 10_000;
 
@@ -99,15 +99,14 @@ function SizeForm(props: SetupPageProps & { saved: WeddingSettings }) {
     if ((minor === null && budget.trim() !== "") || unreadable(form, "budget")) {
       return refuse("budget", "Enter an amount, like 40000.");
     }
-    const answers: SetupAnswers = {};
-    if (count !== saved.guestCountEstimate) answers.guestCountEstimate = count;
-    if (minor !== saved.budgetTotalMinor) answers.budgetTotalMinor = minor;
-    if (currency !== saved.currency) answers.currency = currency;
+    const answers = session.changed(
+      { guestCountEstimate: count, budgetTotalMinor: minor, currency },
+      saved,
+    );
 
     void save.run("go", () =>
       session.goOn(async () => {
-        if (Object.keys(answers).length === 0) return null;
-        const failed = await session.save(answers);
+        const failed = await session.saveAny(answers);
         if (failed?.code !== CURRENCY_LOCKED) return failed;
         type("currency", saved.currency);
         refuse(
@@ -117,6 +116,12 @@ function SizeForm(props: SetupPageProps & { saved: WeddingSettings }) {
         return "stay";
       }),
     );
+  }
+
+  function skip() {
+    const { guestCountEstimate, budgetTotalMinor, currency } = saved;
+    const answers = session.changed({ guestCountEstimate, budgetTotalMinor, currency }, saved);
+    void save.run("skip", () => session.goOn(() => session.saveAny(answers)));
   }
 
   return (
@@ -174,10 +179,7 @@ function SizeForm(props: SetupPageProps & { saved: WeddingSettings }) {
           busy={save.busy() === "go"}
           label={session.isLast() ? "Open your dashboard" : "Continue"}
         />
-        <Skip
-          busy={save.busy() === "skip"}
-          onPress={() => void save.run("skip", () => session.goOn())}
-        >
+        <Skip busy={save.busy() === "skip"} onPress={skip}>
           Skip for now
         </Skip>
       </Foot>

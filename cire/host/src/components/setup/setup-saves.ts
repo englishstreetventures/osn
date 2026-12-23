@@ -10,6 +10,15 @@ export const NOT_SAVED = "That was not saved. Check your connection and try agai
 /** Money gifts are on, so the wedding's currency cannot change. */
 export const CURRENCY_LOCKED = "currency_locked_by_cash_gifts";
 
+/** The month sent is over everywhere on earth. */
+export const MONTH_PASSED = "wedding_month_in_past";
+
+/** What is said of a month that has passed, by the portal's clock or the API's. */
+export const MONTH_PASSED_WORDS = "That month has passed. Choose a later one.";
+
+/** What is said to somebody who is not an owner any more. */
+export const OWNERS_ONLY = "Only an owner can set up this wedding.";
+
 /** A save that did not land. */
 export interface NotSaved {
   ok: false;
@@ -25,10 +34,12 @@ export interface NotSaved {
 export type SetupReached = { step: OnboardingStep } | null;
 
 const REFUSALS: ReadonlyMap<unknown, string> = new Map([
-  ["wedding_month_in_past", "That month has passed. Choose a later one."],
+  [MONTH_PASSED, MONTH_PASSED_WORDS],
   ["unknown_country", "Choose a country from the list."],
   ["unknown_currency", "Choose a currency from the list."],
   ["owner_only_fields", "Only an owner of this wedding can change this."],
+  ["forbidden", OWNERS_ONLY],
+  ["read_only_role", OWNERS_ONLY],
 ]);
 
 const notSaved = (lost: boolean, code: unknown = null): NotSaved => ({
@@ -134,12 +145,13 @@ export type SetupAnswers = Partial<
   >
 >;
 
-/** Reads the answers saved so far. */
+/** Reads the answers saved so far, for setup alone: a read sent before a save may
+ *  answer after it, so only a save writes to the settings the dashboard reads. */
 export async function readAnswers(
   authFetch: AuthFetch,
   weddingId: string,
 ): Promise<{ ok: true; profile: WeddingSettings } | NotSaved> {
-  return keep(weddingId, await send(authFetch, "GET", weddingPath(weddingId, "/settings")));
+  return profileIn(await send(authFetch, "GET", weddingPath(weddingId, "/settings")));
 }
 
 /** Saves the answers given and leaves the rest. The profile that comes back also
@@ -150,15 +162,15 @@ export async function saveAnswers(
   answers: SetupAnswers,
 ): Promise<{ ok: true; profile: WeddingSettings } | NotSaved> {
   const path = weddingPath(weddingId, "/settings");
-  return keep(weddingId, await send(authFetch, "PUT", path, answers));
+  const saved = profileIn(await send(authFetch, "PUT", path, answers));
+  if (saved.ok) setFreshSettings(weddingId, saved.profile);
+  return saved;
 }
 
-function keep(weddingId: string, sent: Sent): { ok: true; profile: WeddingSettings } | NotSaved {
+function profileIn(sent: Sent): { ok: true; profile: WeddingSettings } | NotSaved {
   if (!sent.ok) return sent;
   const profile = sent.body?.wedding as WeddingSettings | undefined;
-  if (!profile) return notSaved(true);
-  setFreshSettings(weddingId, profile);
-  return { ok: true, profile };
+  return profile ? { ok: true, profile } : notSaved(true);
 }
 
 const furthest = (a: OnboardingStep, b: OnboardingStep): OnboardingStep =>

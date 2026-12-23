@@ -1,7 +1,9 @@
 import { useAuth } from "@shared/rp-auth/solid";
+import { toast } from "@shared/toast";
 import { type Accessor, createEffect, flush, onCleanup, onSettled, untrack } from "solid-js";
 
 import { apiUrl, isAuthExpired, navigateTo, redirectToLogin, weddingPath } from "../../lib/api";
+import { setupDepth } from "../../lib/entry-state";
 import { addHostError, readRefusalBody } from "../../lib/host-refusals";
 import { invalidateHosts, invalidateHostsPanel } from "../../lib/hosts-store";
 import { watchPurchase } from "../../lib/purchase-outcome";
@@ -14,7 +16,12 @@ import {
   startUpgrade,
   UpgradeApiError,
 } from "../../lib/upgrade-api";
-import { POLL_ATTEMPTS, pollDelayMs, type UpgradeReturn } from "../../lib/upgrade-return";
+import {
+  forgetSetupCheckout,
+  POLL_ATTEMPTS,
+  pollDelayMs,
+  type UpgradeReturn,
+} from "../../lib/upgrade-return";
 import type { WeddingSummary } from "../../lib/wedding-summary";
 import { holdPage } from "./hold-page";
 import { pageToShow } from "./setup-flow";
@@ -24,6 +31,7 @@ import {
   createWedding,
   NOT_SAVED,
   type NotSaved,
+  OWNERS_ONLY,
   reach,
   readAnswers,
   saveAnswers,
@@ -31,15 +39,19 @@ import {
 } from "./setup-saves";
 
 const PLANS_WAIT_MS = 3_000;
+const PLAN_READS = 2;
+const FINISH_WAIT_MS = 15_000;
 
 /** What the portal lends setup. */
 export interface SetupProps {
   /** The page the address names, or undefined once it names none. */
   asked: SetupPage | undefined;
+  /** The wedding setup was opened for, or null for one not made yet. Fixed. */
+  openedFor: string | null;
   /** The wedding the address names, or null for one not made yet. */
   weddingId: string | null;
   weddings: WeddingSummary[];
-  /** The return from Stripe that opened setup, when one did. */
+  /** The return from Stripe that opened setup for this wedding, when one did. */
   receipt: UpgradeReturn | null;
   /** Moves the address, to a page of setup, a wedding's dashboard or the list.
    *  `depth` is how many of setup's own entries then lie below. */
@@ -48,6 +60,9 @@ export interface SetupProps {
     mode: "push" | "replace",
     depth?: number,
   ) => void;
+  /** Leaves for the wedding's dashboard, back over the `depth` entries of
+   *  setup's own that lie below this one. Call it once the frame has gone. */
+  exit: (weddingId: string, depth: number) => void;
   /** Makes what is beneath inert while true. */
   hold: (held: boolean) => void;
   /** Mounts the wedding's Overview beneath, for the wave to leave. */
@@ -82,12 +97,16 @@ export interface SetupVisit {
 
 /**
  * What the plan page shows. `cards` is the plans, under how the last payment
- * ended when it bought nothing. `checking` is asking Stripe how it ended, and
+ * ended when it bought nothing; `unconfirmed` is an earlier payment that stopped
+ * a new one and has still not ended. `checking` is asking Stripe how it ended, and
  * `pending` is no answer after the last read. `held` is a wedding on a paid plan;
  * its `by` is null when this visit did not see how it got there.
  */
 export type PlanState =
-  | { kind: "cards"; note: "cancelled" | "failed" | "refunding" | "refunded" | null }
+  | {
+      kind: "cards";
+      note: "cancelled" | "failed" | "refunding" | "refunded" | "unconfirmed" | null;
+    }
   | { kind: "checking" }
   | { kind: "pending" }
   | { kind: "held"; tier: PaidTier; by: "payment" | "code" | null };
@@ -104,6 +123,12 @@ export interface SetupDrafts {
 /** Saves a page's answers: null once they are saved, or why they were not.
  *  "stay" when the page has something to say before the couple go on. */
 export type Work = () => Promise<NotSaved | "stay" | null>;
+
+/** Why a press went nowhere: the sentence for the foot of the page, or null
+ *  where the page has said it at a field. */
+export interface Refused {
+  message: string | null;
+}
 
 /** What setup's bar and pages draw, and what their buttons call. */
 export interface SetupSession {
@@ -132,16 +157,27 @@ export interface SetupSession {
   /** Whether the wedding has not got past the page that shows. */
   isFirstVisit: Accessor<boolean>;
   /** The names page's first press: makes the wedding, then goes on to the partner. */
-  create: (displayName: string) => Promise<string | null>;
+  create: (displayName: string) => Promise<Refused | null>;
+  /**
+   * The answers to send, of those on the page: each that is not as it was drawn,
+   * and each a save has been tried of since this page was come to, since that one
+   * may have landed. The rest are left out, so a co-owner's change stands.
+   */
+  changed: (onPage: SetupAnswers, drawn: SetupAnswers) => SetupAnswers;
+  /** Whether this page has tried to save this answer, and it may have landed. */
+  tried: (answer: keyof SetupAnswers) => boolean;
   /** Saves answers and moves nothing; `goOn` is given it as its work. */
   save: (answers: SetupAnswers) => Promise<NotSaved | null>;
+  /** The same, sending nothing where there is no answer to send. */
+  saveAny: (answers: SetupAnswers) => Promise<NotSaved | null>;
   /**
    * A page's press: `work` saves its answers, then the next page is recorded and
-   * shown; from the last page setup finishes instead. Answers the sentence to
-   * show for what failed, or null. A page left while a save was out is not come
-   * back from, but how far the wedding has got is still kept.
+   * shown; from the last page setup finishes instead. Anything the press waits
+   * for belongs in `work`: `goOn` acts on the page that shows as it is called. A
+   * page left while a save was out is not come back from, but how far the wedding
+   * has got is still kept. Answers why it went nowhere, or null.
    */
-  goOn: (work?: Work) => Promise<string | null>;
+  goOn: (work?: Work) => Promise<Refused | null>;
   /** Back, from the bar: over setup's own entries while there are any. */
   back: () => void;
   /** The way out: from the names to the list, from any other page to Overview. */
@@ -149,9 +185,10 @@ export interface SetupSession {
   /** Seats the partner as an owner. Answers what is wrong with the handle, or null. */
   addPartner: (handle: string) => Promise<string | null>;
   /**
-   * Opens Stripe's page for a plan. `away` is true once the browser is on its
-   * way there; otherwise `message` says why not, or is null where the plan page
-   * now shows the plan the wedding already holds.
+   * Opens Stripe's page for a plan, if they are still on this page when it is
+   * ready. `away` is true once the browser is on its way there; otherwise
+   * `message` says why not, or is null where they have left, or where the plan
+   * page now shows the plan the wedding already holds.
    */
   checkout: (bought: PaidTier) => Promise<{ away: boolean; message: string | null }>;
   /** An unlock code was accepted and the wedding is on this plan now. */
@@ -163,16 +200,6 @@ const pageAt = (page: SetupPage, by: number): SetupPage =>
 
 const further = (a: SetupPage, b: SetupPage): SetupPage =>
   SETUP_PAGES.indexOf(a) > SETUP_PAGES.indexOf(b) ? a : b;
-
-function depthHere(): number {
-  const state: unknown = history.state;
-  return typeof state === "object" &&
-    state !== null &&
-    "setupDepth" in state &&
-    typeof state.setupDepth === "number"
-    ? state.setupDepth
-    : 0;
-}
 
 /**
  * Setup's state for as long as its frame is up: which page shows, how far the
@@ -186,7 +213,7 @@ export function createSetupSession(props: SetupProps): SetupSession {
   const stopped = new AbortController();
 
   const [frame, setFrame] = createSharedSignal<SetupFrame>("open");
-  const [id, setId] = createSharedSignal(untrack(() => props.weddingId));
+  const [id, setId] = createSharedSignal(untrack(() => props.openedFor));
   const [reached, setReached] = createSharedSignal<SetupPage>("names");
   const [visit, setVisit] = createSharedSignal<SetupVisit>({ page: "names", key: 0 });
   const [profile, setProfile] = createSharedSignal<WeddingSettings | null>(null);
@@ -196,7 +223,9 @@ export function createSetupSession(props: SetupProps): SetupSession {
   const [partner, setPartner] = createSharedSignal<string | null>(null);
 
   const drafts: SetupDrafts = {};
+  const attempts = new Map<keyof SetupAnswers, "landed" | "unsure">();
   let plansRead: Promise<void> = Promise.resolve();
+  let planReads = 0;
   let known: ReadonlySet<string> | null = null;
   let createLost = false;
   let steppingBack = false;
@@ -214,7 +243,14 @@ export function createSetupSession(props: SetupProps): SetupSession {
     if (hasPlanPage()) return true;
     return typeof plans === "string" ? null : plans.upgrades.length > 0;
   };
-  const isLast = () => visit().page === "plan" || (visit().page === "size" && sells() === false);
+  const sellsAfterSize = () =>
+    sells() ?? (catalogue() === "failed" && planReads >= PLAN_READS ? false : null);
+  const isLast = () =>
+    visit().page === "plan" || (visit().page === "size" && sellsAfterSize() === false);
+  const demoted = () => {
+    const mine = props.weddings.find((one) => one.id === id());
+    return mine !== undefined && mine.role !== "owner";
+  };
   const plan = (): PlanState => {
     const held = tier();
     return (
@@ -250,10 +286,32 @@ export function createSetupSession(props: SetupProps): SetupSession {
     props.mountBeneath();
     flush();
     release();
-    const depth = depthHere();
-    if (depth > 0) history.go(-depth);
-    else props.go({ weddingId }, "replace");
+    goToDashboard(weddingId);
+  }
+
+  function goToDashboard(weddingId: string): void {
+    props.exit(weddingId, setupDepth());
     props.onClosed(false);
+  }
+
+  function leaveForDashboard(): void {
+    props.mountBeneath();
+    flush();
+    release();
+    goToDashboard(id()!);
+  }
+
+  function closeForDemotion(): void {
+    queueMicrotask(() => {
+      if (frame() !== "open") return;
+      leaveForDashboard();
+      toast.info("Only owners can finish setting up this wedding.");
+    });
+  }
+
+  function come(page: SetupPage): void {
+    for (const [answer, how] of attempts) if (how === "landed") attempts.delete(answer);
+    setVisit({ page, key: visit().key + 1 });
   }
 
   function show(asked: SetupPage): void {
@@ -264,18 +322,18 @@ export function createSetupSession(props: SetupProps): SetupSession {
       tier: tier(),
       returned: receipt !== null,
     });
-    if (page !== asked) props.go({ weddingId: id(), page }, "replace", depthHere());
-    if (visit().key === 0 || visit().page !== page) setVisit({ page, key: visit().key + 1 });
-    if (page === "plan" && catalogue() === "failed" && !plansRetried) readPlans();
+    if (page !== asked) props.go({ weddingId: id(), page }, "replace", setupDepth());
+    if (visit().key === 0 || visit().page !== page) come(page);
+    if (page === "plan") readPlansAgain();
   }
 
   function follow(asked: SetupPage | undefined, weddingId: string | null): void {
-    steppingBack = false;
     if (frame() === "closed") return;
     const here = asked !== undefined && weddingId === id();
     if (frame() === "open") {
-      if (here) show(asked);
-      else close(asked !== undefined);
+      if (!here) close(asked !== undefined);
+      else if (demoted()) closeForDemotion();
+      else show(asked);
       return;
     }
     if (here) return;
@@ -293,20 +351,23 @@ export function createSetupSession(props: SetupProps): SetupSession {
     return signedOut;
   }
 
-  let plansRetried = false;
-  function readPlans(again = false): void {
+  function readPlans(): void {
     const weddingId = id();
     if (weddingId === null) return;
-    if (again || catalogue() === "failed") plansRetried = true;
+    planReads += 1;
     setCatalogue("reading");
     plansRead = fetchCatalogue(authFetch, weddingId).then(
       (found) => void setCatalogue(found),
       (err: unknown) => {
         toLogin(err);
         setCatalogue("failed");
-        if (visit().page === "plan" && !plansRetried) readPlans(true);
+        if (visit().page === "plan") readPlansAgain();
       },
     );
+  }
+
+  function readPlansAgain(): void {
+    if (catalogue() === "failed" && planReads < PLAN_READS) readPlans();
   }
 
   async function readProfile(): Promise<void> {
@@ -327,24 +388,43 @@ export function createSetupSession(props: SetupProps): SetupSession {
 
   async function save(answers: SetupAnswers): Promise<NotSaved | null> {
     const weddingId = id()!;
+    const sent = Object.keys(answers) as (keyof SetupAnswers)[];
+    const untried = sent.filter((answer) => !attempts.has(answer));
+    for (const answer of sent) attempts.set(answer, "unsure");
     const saved = await saveAnswers(authFetch, weddingId, answers);
-    if (!saved.ok) return saved;
+    if (!saved.ok) {
+      if (!saved.lost) for (const answer of untried) attempts.delete(answer);
+      return saved;
+    }
+    for (const answer of sent) attempts.set(answer, "landed");
     setProfile(saved.profile);
     const { displayName, slug } = saved.profile;
     if (answers.displayName !== undefined) props.patch(weddingId, { displayName, slug });
     return null;
   }
 
+  const saveAny = async (answers: SetupAnswers) =>
+    Object.keys(answers).length > 0 ? save(answers) : null;
+
+  function changed(onPage: SetupAnswers, drawn: SetupAnswers): SetupAnswers {
+    const keys = Object.keys(onPage) as (keyof SetupAnswers)[];
+    const kept = keys.filter((key) => attempts.has(key) || onPage[key] !== drawn[key]);
+    return Object.fromEntries(kept.map((key) => [key, onPage[key]]));
+  }
+
   async function plansAreSold(): Promise<boolean> {
-    if (catalogue() === "failed" && !plansRetried) readPlans();
-    if (sells() === null) {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const waited = new Promise<void>((resolve) => {
-        timer = setTimeout(resolve, PLANS_WAIT_MS);
-      });
-      await Promise.race([plansRead, waited]);
-      clearTimeout(timer);
+    let over = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const waited = new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => resolve(true), PLANS_WAIT_MS);
+    });
+    readPlansAgain();
+    while (!over && catalogue() === "reading" && sells() === null) {
+      // oxlint-disable-next-line no-await-in-loop
+      over = await Promise.race([plansRead.then(() => false), waited]);
+      if (!over) readPlansAgain();
     }
+    clearTimeout(timer);
     return sells() === true;
   }
 
@@ -353,16 +433,42 @@ export function createSetupSession(props: SetupProps): SetupSession {
   function moveOn(from: SetupVisit, next: OnboardingStep): void {
     if (!stillAt(from)) return;
     delete drafts[from.page as keyof SetupDrafts];
-    props.go({ weddingId: id(), page: next }, "push", depthHere() + 1);
+    props.go({ weddingId: id(), page: next }, "push", setupDepth() + 1);
   }
 
-  async function finish(work?: Work): Promise<string | null> {
+  const refused = (failed: NotSaved | "stay"): Refused => ({
+    message: failed === "stay" ? null : failed.message,
+  });
+
+  async function saveAndComplete(work?: Work): Promise<NotSaved | "stay" | null> {
+    const weddingId = id()!;
+    let over = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const waited = new Promise<NotSaved>((resolve) => {
+      timer = setTimeout(() => {
+        over = true;
+        resolve({ ok: false, message: NOT_SAVED, code: null, lost: true });
+      }, FINISH_WAIT_MS);
+    });
+    const saved = async () => {
+      const failed = await work?.();
+      if (failed || over) return failed ?? null;
+      const done = await complete(authFetch, weddingId);
+      return done.ok ? null : done;
+    };
+    try {
+      return await Promise.race([saved(), waited]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function finish(work?: Work): Promise<Refused | null> {
     const weddingId = id()!;
     setFrame("sealing");
     props.mountBeneath();
-    const failed = await work?.();
-    const done = failed ?? (await complete(authFetch, weddingId));
-    if (done !== "stay" && done.ok) {
+    const failed = await saveAndComplete(work);
+    if (failed === null) {
       if (frame() === "sealing") letGo(weddingId);
       else props.patch(weddingId, { setup: undefined });
       return null;
@@ -370,11 +476,11 @@ export function createSetupSession(props: SetupProps): SetupSession {
     if (frame() !== "sealing") return null;
     setFrame("open");
     const { page } = visit();
-    if (props.asked !== page) props.go({ weddingId, page }, "replace", depthHere());
-    return done === "stay" ? null : done.message;
+    if (props.asked !== page) props.go({ weddingId, page }, "replace", setupDepth());
+    return refused(failed);
   }
 
-  async function goOn(work?: Work): Promise<string | null> {
+  async function goOn(work?: Work): Promise<Refused | null> {
     const from = visit();
     const weddingId = id()!;
     if (from.page === "plan") return finish(work);
@@ -382,12 +488,12 @@ export function createSetupSession(props: SetupProps): SetupSession {
       return stillAt(from) ? finish(work) : null;
     }
     const failed = await work?.();
-    if (failed) return failed === "stay" ? null : failed.message;
+    if (failed) return refused(failed);
     const next = pageAt(from.page, 1) as OnboardingStep;
     const saved = await reach(authFetch, weddingId, next);
-    if (!saved.ok) return saved.message;
+    if (!saved.ok) return refused(saved);
     if (saved.setup === null) {
-      if (frame() === "open") letGo(weddingId);
+      if (stillAt(from)) letGo(weddingId);
       else props.patch(weddingId, { setup: undefined });
       return null;
     }
@@ -398,19 +504,19 @@ export function createSetupSession(props: SetupProps): SetupSession {
     return null;
   }
 
-  async function create(displayName: string): Promise<string | null> {
+  async function create(displayName: string): Promise<Refused | null> {
     const from = visit();
     known ??= new Set(props.weddings.map((one) => one.id));
     const made = await createWedding(authFetch, displayName, createLost ? known : undefined);
     if (!made.ok) {
       createLost ||= made.lost;
-      return made.message;
+      return refused(made);
     }
     props.add(made.wedding);
     if (!stillAt(from)) return null;
     begin(made.wedding.id, made.setup.step);
     delete drafts.names;
-    const depth = depthHere();
+    const depth = setupDepth();
     props.go({ weddingId: id(), page: "names" }, "replace", depth);
     props.go({ weddingId: id(), page: "partner" }, "push", depth + 1);
     return null;
@@ -418,7 +524,7 @@ export function createSetupSession(props: SetupProps): SetupSession {
 
   function back(): void {
     if (frame() !== "open" || steppingBack || visit().page === "names") return;
-    if (depthHere() > 0) {
+    if (setupDepth() > 0) {
       steppingBack = true;
       history.back();
       return;
@@ -429,7 +535,7 @@ export function createSetupSession(props: SetupProps): SetupSession {
   function leave(): void {
     if (frame() !== "open") return;
     if (visit().page === "names") props.go({ weddingId: null }, "replace");
-    else props.go({ weddingId: id() }, "push");
+    else leaveForDashboard();
   }
 
   let seatLost: string | null = null;
@@ -498,22 +604,34 @@ export function createSetupSession(props: SetupProps): SetupSession {
   async function watchTier(): Promise<void> {
     if (watching) return;
     watching = true;
+    let landed = false;
     // oxlint-disable no-await-in-loop
     for (let attempt = 0; attempt < POLL_ATTEMPTS && !stopped.signal.aborted; attempt += 1) {
+      if (attempt > 0) {
+        await new Promise((resolve) => setTimeout(resolve, pollDelayMs(attempt - 1)));
+        if (stopped.signal.aborted) break;
+      }
       const held = await tierNow();
       if (held !== null && frame() === "open") {
         showHeld(held, "payment");
+        landed = true;
         break;
       }
-      await new Promise((resolve) => setTimeout(resolve, pollDelayMs(attempt)));
     }
     // oxlint-enable no-await-in-loop
     watching = false;
+    if (landed || stopped.signal.aborted || plan().kind !== "cards") return;
+    setPlanAnswer({ kind: "cards", note: "unconfirmed" });
   }
 
   async function checkout(bought: PaidTier): Promise<{ away: boolean; message: string | null }> {
+    const from = visit();
     try {
       const { url } = await startUpgrade(authFetch, id()!, bought, "setup");
+      if (!stillAt(from)) {
+        forgetSetupCheckout();
+        return { away: false, message: null };
+      }
       navigateTo(url);
       return { away: true, message: null };
     } catch (err) {
@@ -522,6 +640,7 @@ export function createSetupSession(props: SetupProps): SetupSession {
         showHeld((await tierNow()) ?? bought, null);
         return { away: false, message: null };
       }
+      if (code === "forbidden") return { away: false, message: OWNERS_ONLY };
       if (code === "processing") {
         void watchTier();
         return { away: false, message: "Your previous payment is still being confirmed." };
@@ -560,9 +679,20 @@ export function createSetupSession(props: SetupProps): SetupSession {
 
   onSettled(() => {
     props.hold(true);
+    const onPopState = () => {
+      steppingBack = false;
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
   });
   createEffect(
-    () => ({ asked: props.asked, weddingId: props.weddingId, plans: catalogue() }),
+    () => ({
+      asked: props.asked,
+      weddingId: props.weddingId,
+      plans: catalogue(),
+      frame: frame(),
+      demoted: demoted(),
+    }),
     ({ asked, weddingId }) => untrack(() => follow(asked, weddingId)),
   );
   createEffect(isLast, (onLast) => {
@@ -595,12 +725,16 @@ export function createSetupSession(props: SetupProps): SetupSession {
     isLast,
     step: () => SETUP_PAGES.indexOf(visit().page) + 1,
     total: () => {
-      const sold = id() === null ? null : sells();
+      if (visit().page === "plan") return SETUP_PAGES.length;
+      const sold = id() === null ? null : sellsAfterSize();
       return sold === null ? null : pagesFor(sold).length;
     },
     isFirstVisit: () => visit().page === reached(),
     create,
+    changed,
+    tried: (answer) => attempts.has(answer),
     save,
+    saveAny,
     goOn,
     back,
     leave,

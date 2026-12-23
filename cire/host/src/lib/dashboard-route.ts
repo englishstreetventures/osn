@@ -190,10 +190,10 @@ const CODE = /^[A-Za-z0-9_-]{1,64}$/;
  * Parse a location hash into a {@link DashboardRoute}. Total + defensive:
  * unknown shapes fall back to the wedding list. Role-gated modules/subs are NOT
  * gated here (the parser doesn't know the caller's role) — the shell resolves
- * the visible module/sub when it renders. Setup's page is not
- * gated either: one that is not a page reads as the last, and setup shows the
- * furthest the wedding has reached. A query after the path (`?…`) is
- * read before the path is split, and only the remove-data view reads one.
+ * the visible module/sub when it renders. Setup's page is not gated either: one
+ * that is not a page reads as the last, and setup shows the furthest the wedding
+ * has reached. A query after the path (`?…`) is read before the path is split,
+ * and only the remove-data view reads one.
  */
 export function parseRoute(hash: string): DashboardRoute {
   const queryAt = hash.indexOf("?");

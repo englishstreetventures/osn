@@ -38,6 +38,7 @@ import {
   parseRoute,
   serializeRoute,
 } from "../lib/dashboard-route";
+import { stateFor } from "../lib/entry-state";
 import { watchForbidden } from "../lib/forbidden-watch";
 import { invalidateHosts } from "../lib/hosts-store";
 import { invalidateInvite } from "../lib/invite-store";
@@ -291,16 +292,16 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
     stillWanted: () => boolean = () => true,
   ): Promise<WeddingSummary[] | null> {
     const since = recheckSeq;
+    const version = listVersion;
     const res = await authFetch(apiUrl("/api/organiser/weddings"));
     if (!res.ok) return null;
     const body = (await res.json()) as { weddings: WeddingSummary[] };
-    if (stillWanted() && appliedSeq <= since) {
-      const list = body.weddings.map(withKnownRole);
-      setWeddings(list);
-      setDeletedWeddings(deletedWeddingsOf(body));
-      return list;
-    }
-    return untrack(weddings) ?? [];
+    if (!stillWanted() || appliedSeq > since) return untrack(weddings) ?? [];
+    if (version !== listVersion) return readListOutsideRecheck(stillWanted);
+    const list = body.weddings.map(withKnownRole);
+    setWeddings(list);
+    setDeletedWeddings(deletedWeddingsOf(body));
+    return list;
   }
 
   function recheckIfDue(): void {
@@ -392,7 +393,7 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
     const hash = serializeRoute(next);
     if (window.location.hash === hash) return;
     const url = `${window.location.pathname}${window.location.search}${hash}`;
-    const state = setupDepth === undefined ? null : { setupDepth };
+    const state = stateFor(mode, setupDepth);
     if (mode === "push") history.pushState(state, "", url);
     else history.replaceState(state, "", url);
   }
@@ -401,8 +402,13 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
     takeRemovalCode();
     setRouteSignal(parseRoute(window.location.hash));
   }
+  function onPopState() {
+    setup.arrived(parseRoute(window.location.hash));
+    onHashChange();
+  }
   onSettled(() => {
     window.addEventListener("hashchange", onHashChange);
+    window.addEventListener("popstate", onPopState);
     const canonical = serializeRoute(parseRoute(window.location.hash));
     if (window.location.hash !== canonical) {
       history.replaceState(
@@ -413,7 +419,9 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
     }
   });
   onCleanup(() => {
-    if (typeof window !== "undefined") window.removeEventListener("hashchange", onHashChange);
+    if (typeof window === "undefined") return;
+    window.removeEventListener("hashchange", onHashChange);
+    window.removeEventListener("popstate", onPopState);
   });
 
   const view = () => route().view;
@@ -658,7 +666,7 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
     if (typeof window === "undefined") return;
     const outcome = readStripeConnectReturn(window.location.search);
     if (!outcome) return;
-    history.replaceState(null, "", clearStripeConnectParam(new URL(window.location.href)));
+    history.replaceState(history.state, "", clearStripeConnectParam(new URL(window.location.href)));
     const words = stripeConnectWords(outcome);
     toast[words.tone](words.text);
   });
@@ -666,7 +674,7 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
   const stop = new AbortController();
   onCleanup(() => stop.abort());
 
-  function sayPurchaseOutcome(weddingId: string, purchaseId: string) {
+  function sayPurchaseOutcome(weddingId: string, purchaseId: string, done: () => void) {
     const { signal } = stop;
 
     void (async () => {
@@ -687,10 +695,10 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
               ? `Upgrade complete — this wedding is on ${TIER_LABEL[result.tier]}.`
               : "Upgrade complete.",
           );
-          return;
+          return done();
         case "failed":
           toast.error("That payment did not go through. Nothing was charged.");
-          return;
+          return done();
         case "refunding": {
           const contact = LEGAL_ENTITY.supportEmail;
           whenNoModalOpen(() => {
@@ -706,15 +714,16 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
               </span>,
               { duration: Number.POSITIVE_INFINITY, dismissible: true },
             );
+            done();
           });
           return;
         }
         case "refunded":
           toast.info("That purchase was refunded, so it no longer applies to this wedding.");
-          return;
+          return done();
         case "pending":
           toast.info("Your payment is still being confirmed. This page will show it once it is.");
-          return;
+          return done();
       }
       const _exhaustive: never = result;
       return _exhaustive;
@@ -730,6 +739,7 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
     failed: () => loadError() !== null,
     raiseTier,
     sayOutcome: sayPurchaseOutcome,
+    onShown: () => setPaletteOpen(false),
   });
 
   async function signOut() {

@@ -36,16 +36,23 @@ interface MonthFieldProps {
   /** A note under the pair on how to choose, read out with the month. Not drawn
    *  when the field is read-only. */
   hint?: JSX.Element;
+  /** What is wrong with the pair, announced and tied to both controls. */
+  errors?: readonly string[];
 }
 
 /**
  * A month and a year, for a day nobody has to know yet. "Not decided" is an
- * answer, so nothing here is ever an error: a month chosen with no year takes
+ * answer, so the field itself finds nothing wrong: a month chosen with no year takes
  * the year it next comes round in, or the year last shown, and there is no year
  * to choose without a month.
  */
 export default function MonthField(props: MonthFieldProps) {
   const hintId = createUniqueId();
+  const errorId = createUniqueId();
+  const isWrong = () => (props.errors?.length ?? 0) > 0;
+  const wrongId = () => (isWrong() ? errorId : undefined);
+  const monthDescribedBy = () =>
+    [wrongId(), props.hint ? hintId : undefined].filter(Boolean).join(" ") || undefined;
 
   const month = () => props.value?.slice(5, 7) ?? "";
   const year = () => props.value?.slice(0, 4) ?? "";
@@ -84,7 +91,8 @@ export default function MonthField(props: MonthFieldProps) {
           <Select
             size="form"
             aria-label="Month"
-            aria-describedby={props.hint ? hintId : undefined}
+            aria-describedby={monthDescribedBy()}
+            aria-invalid={isWrong() ? "true" : undefined}
             value={month()}
             disabled={props.disabled}
             onChange={(e) => pickMonth(e.currentTarget.value)}
@@ -95,6 +103,8 @@ export default function MonthField(props: MonthFieldProps) {
           <Select
             size="form"
             aria-label="Year"
+            aria-describedby={wrongId()}
+            aria-invalid={isWrong() ? "true" : undefined}
             value={year()}
             disabled={props.disabled || month() === ""}
             onChange={(e) => pickYear(e.currentTarget.value)}
@@ -109,6 +119,13 @@ export default function MonthField(props: MonthFieldProps) {
           <span id={hintId} class={hintClass}>
             {props.hint}
           </span>
+        </Show>
+        <Show when={isWrong()}>
+          <div id={errorId} role="alert" class="flex flex-col gap-0.5">
+            <For each={props.errors}>
+              {(message) => <p class="font-body text-ui-danger text-ui-sm">{message}</p>}
+            </For>
+          </div>
         </Show>
       </Fieldset>
     </Show>

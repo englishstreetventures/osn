@@ -16,11 +16,11 @@ import {
   NEW_WEDDING_ROUTE,
   overviewRoute,
 } from "../../lib/dashboard-route";
+import { dropReturn, heldReturn, holdReturn } from "../../lib/entry-state";
 import { readNamePrefill } from "../../lib/name-prefill";
 import { createSharedSignal } from "../../lib/shared-signal";
 import type { PaidTier } from "../../lib/tiers";
 import {
-  clearUpgradeParams,
   forgetSetupCheckout,
   readUpgradeReturn,
   setupCheckout,
@@ -47,14 +47,23 @@ interface SetupHost {
   /** Whether the list of weddings could not be read. */
   failed: () => boolean;
   raiseTier: (weddingId: string, tier: PaidTier | null) => Promise<void>;
-  /** Says in a toast how a payment ended, once Stripe has. */
-  sayOutcome: (weddingId: string, purchaseId: string) => void;
+  /** Says in a toast how a payment ended, once Stripe has, then calls `done`. */
+  sayOutcome: (weddingId: string, purchaseId: string, done: () => void) => void;
+  /** Setup's frame is up. */
+  onShown: () => void;
+}
+
+interface Opening {
+  weddingId: string | null;
+  receipt: UpgradeReturn | null;
 }
 
 /** The page of setup this wedding opens at, or undefined for its dashboard:
  *  only an owner sets a wedding up, and only until it is finished. */
 export const setupPageOf = (wedding: WeddingSummary): SetupPage | undefined =>
   wedding.role === "owner" ? wedding.setup?.step : undefined;
+
+const keyOf = ({ weddingId, purchaseId }: UpgradeReturn) => `${weddingId}:${purchaseId ?? ""}`;
 
 function SetupNotLoaded(props: { onShown: () => void }) {
   onSettled(() => {
@@ -66,7 +75,13 @@ function SetupNotLoaded(props: { onShown: () => void }) {
 /**
  * The part of setup the portal's first load holds: which address opens it, the
  * return from Stripe, and what is drawn beneath. Setup itself is a chunk of its
- * own, mounted when the address opens it and there until it closes itself.
+ * own, mounted afresh for each wedding the address opens it at, and there until
+ * it closes itself.
+ *
+ * A return is held by the history entry it came back on (`lib/entry-state.ts`)
+ * until how it ended is said, by setup when it is open at that wedding and by a
+ * toast otherwise. Each is said once in a page load. `arrived` is for an entry
+ * the browser has just come to, before its address is read.
  *
  * `held` is true while its frame is up: what is beneath is inert, and ⌘K does
  * nothing. `showsBeneath` is whether the page beneath is drawn: always but while
@@ -74,13 +89,15 @@ function SetupNotLoaded(props: { onShown: () => void }) {
  * `setChrome` takes the element that holds all setup covers.
  */
 export function createSetupHost(host: SetupHost) {
-  const [mounted, setMounted] = createSharedSignal(0);
+  const [opening, setOpening] = createSharedSignal<Opening | null>(null);
   const [held, setHeld] = createSharedSignal(false);
   const [beneath, setBeneath] = createSharedSignal(false);
-  let mounts = 0;
+  const taken = new Set<string>();
+  const said = new Set<string>();
   let landed = false;
   let receipt: UpgradeReturn | null = null;
-  let said = false;
+  let setupSaidIt = false;
+  let leavingFor: string | null = null;
   let chrome: HTMLElement | undefined;
 
   const asked = () => {
@@ -88,23 +105,44 @@ export function createSetupHost(host: SetupHost) {
     return at.view === "weddings" ? at.setup : undefined;
   };
 
-  function dropReceiptParams(): void {
-    history.replaceState(history.state, "", clearUpgradeParams(new URL(window.location.href)));
+  function finish(found: UpgradeReturn): void {
+    said.add(keyOf(found));
+    const here = heldReturn();
+    if (here && keyOf(here) === keyOf(found)) dropReturn();
+  }
+
+  function say(found: UpgradeReturn): void {
+    if (found.purchaseId === null) finish(found);
+    else host.sayOutcome(found.weddingId, found.purchaseId, () => finish(found));
+  }
+
+  function take(found: UpgradeReturn, at: DashboardRoute): void {
+    const key = keyOf(found);
+    if (said.has(key)) dropReturn();
+    if (said.has(key) || taken.has(key)) return;
+    taken.add(key);
+    const opensSetup = at.view === "weddings" && at.setup !== undefined;
+    if (opensSetup && at.weddingId === found.weddingId && !held() && !receipt) receipt = found;
+    else say(found);
   }
 
   function endReceipt(): void {
     const ended = receipt;
     if (!ended) return;
     receipt = null;
-    dropReceiptParams();
-    if (!said && ended.purchaseId !== null) host.sayOutcome(ended.weddingId, ended.purchaseId);
+    if (setupSaidIt) finish(ended);
+    else say(ended);
   }
 
   function follow(): void {
     const page = asked();
     const { weddingId } = host.route();
     const list = host.weddings();
-    if (mounted() > 0) return;
+    const open = opening();
+    if (open) {
+      if (held() || (page !== undefined && open.weddingId === weddingId)) return;
+      setOpening(null);
+    }
     if (page === undefined || list === null) {
       if (list !== null || host.failed()) endReceipt();
       return;
@@ -117,9 +155,25 @@ export function createSetupHost(host: SetupHost) {
       return;
     }
     if (receipt && receipt.weddingId !== weddingId) endReceipt();
-    mounts += 1;
+    setupSaidIt = false;
     setBeneath(false);
-    setMounted(mounts);
+    setOpening({ weddingId, receipt });
+  }
+
+  function exit(weddingId: string, depth: number): void {
+    host.setRoute(overviewRoute(weddingId), "replace");
+    if (depth === 0) return;
+    leavingFor = weddingId;
+    history.go(-depth);
+  }
+
+  function arrived(at: DashboardRoute): void {
+    const left = leavingFor;
+    leavingFor = null;
+    const found = heldReturn();
+    if (found) take(found, at);
+    if (left === null || at.view !== "weddings" || at.setup === undefined) return;
+    if (at.weddingId === left) host.setRoute(overviewRoute(left), "replace");
   }
 
   function land(): void {
@@ -137,17 +191,13 @@ export function createSetupHost(host: SetupHost) {
   onSettled(() => {
     const read = readUpgradeReturn(window.location.search, setupCheckout());
     forgetSetupCheckout();
-    if (!read) return;
-    if (read.module !== "setup") {
-      dropReceiptParams();
-      if (read.purchaseId !== null) host.sayOutcome(read.weddingId, read.purchaseId);
-      return;
-    }
-    receipt = read;
-    const url = new URL(window.location.href);
-    url.searchParams.set("m", "setup");
-    history.replaceState(null, "", url);
-    host.setRoute(overviewRoute(read.weddingId, "plan"), "replace");
+    if (read) holdReturn(read);
+    const found = read ?? heldReturn();
+    if (!found) return;
+    const plan = overviewRoute(found.weddingId, "plan");
+    const opensSetup = read?.module === "setup";
+    if (opensSetup) host.setRoute(plan, "replace");
+    take(found, opensSetup ? plan : host.route());
   });
 
   createEffect(
@@ -159,7 +209,7 @@ export function createSetupHost(host: SetupHost) {
   );
 
   function closed(elsewhere: boolean): void {
-    setMounted(0);
+    setOpening(null);
     endReceipt();
     if (elsewhere) follow();
   }
@@ -179,18 +229,19 @@ export function createSetupHost(host: SetupHost) {
     held,
     showsBeneath: () =>
       asked() === undefined || beneath() || (held() && host.route().weddingId === null),
+    arrived,
     setChrome: (el: HTMLElement) => {
       chrome = el;
     },
     Frame: () => (
-      <Show when={mounted()} keyed>
-        {(_mount) => (
+      <Show when={opening()} keyed>
+        {(open) => (
           <Errored
             fallback={() => (
               <SetupNotLoaded
                 onShown={() => {
                   setHeld(false);
-                  setMounted(0);
+                  setOpening(null);
                   const { weddingId } = host.route();
                   host.setRoute(
                     weddingId === null ? LIST_ROUTE : overviewRoute(weddingId),
@@ -205,9 +256,10 @@ export function createSetupHost(host: SetupHost) {
             <LoadingBoundary>
               <Setup
                 asked={asked()}
+                openedFor={open.weddingId}
                 weddingId={host.route().weddingId}
                 weddings={host.weddings() ?? []}
-                receipt={receipt}
+                receipt={open.receipt}
                 go={({ weddingId, page }, mode, depth) => {
                   const list = page ? NEW_WEDDING_ROUTE : LIST_ROUTE;
                   host.setRoute(
@@ -216,7 +268,11 @@ export function createSetupHost(host: SetupHost) {
                     depth,
                   );
                 }}
-                hold={setHeld}
+                exit={exit}
+                hold={(up) => {
+                  setHeld(up);
+                  if (up) host.onShown();
+                }}
                 mountBeneath={() => setBeneath(true)}
                 focusBeneath={focusBeneath}
                 add={(made) =>
@@ -228,8 +284,8 @@ export function createSetupHost(host: SetupHost) {
                 patch={patch}
                 raiseTier={host.raiseTier}
                 onSaid={(over) => {
-                  said = true;
-                  if (over) dropReceiptParams();
+                  setupSaidIt = true;
+                  if (over && open.receipt) finish(open.receipt);
                 }}
                 onClosed={closed}
               />

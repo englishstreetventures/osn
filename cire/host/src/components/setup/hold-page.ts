@@ -1,17 +1,18 @@
 /**
  * Stops the page under setup from scrolling and keeps its title. The function
- * it answers puts both back, the first time it is called.
+ * it answers gives both back, the first time it is called. The attribute is
+ * setup's own (`styles/global.css`), so nothing else that locks the page can
+ * leave it locked.
  */
 export function holdPage(): () => void {
   const root = document.documentElement;
   const { title } = document;
-  const { overflow } = root.style;
-  root.style.overflow = "hidden";
+  root.toggleAttribute("data-setup-open", true);
   let held = true;
   return () => {
     if (!held) return;
     held = false;
-    root.style.overflow = overflow;
+    root.removeAttribute("data-setup-open");
     document.title = title;
   };
 }

@@ -86,9 +86,8 @@ export default function NamesPage(props: SetupPageProps) {
     const displayName = whole === null ? joinTitle(first, second) : whole.trim();
     void save.run("go", () => {
       if (!made) return session.create(displayName);
-      return session.goOn(
-        displayName === made.displayName ? undefined : () => session.save({ displayName }),
-      );
+      const answers = session.changed({ displayName }, { displayName: made.displayName });
+      return session.goOn(() => session.saveAny(answers));
     });
   }
 
