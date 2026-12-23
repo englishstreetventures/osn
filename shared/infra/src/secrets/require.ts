@@ -53,6 +53,13 @@ const TIER_VALUE_RULES = {
         fits: (value) => value.startsWith("whsec_"),
       },
     ],
+    [
+      "MUSUBI_AI_ANTHROPIC_KEY",
+      {
+        rule: "an Anthropic API key, starting sk-ant-, and neither an admin key nor an OAuth token",
+        fits: (value) => /^sk-ant-(?!admin|oat)[\w-]+$/.test(value),
+      },
+    ],
     ["DEV_LOGIN_SECRET", AT_LEAST_32],
     ["CIRE_GUEST_LINK_SECRET", AT_LEAST_32],
     ["CIRE_INTERNAL_REVOKE_SECRET", AT_LEAST_32],
