@@ -24,7 +24,7 @@ packages:
   - "@shared/ui"
   - "@osn/auth-ui"
   - "@cire/ui"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-24
 ---
 
 # Component Library (Zaidan)
@@ -1723,7 +1723,7 @@ lab's `DialogScrollEdge` story shows it.
 | Alignment | The control sits on the words' first line, whatever their length: a slot one line tall (`FIRST_LINE`, `h-lh`) centres it, and the row aligns to the start. Words are set at prose leading (`leading-ui-normal`), drawn and native alike. A box with no words, as in a table cell, is the row on its own |
 | Gap to the words | 8px, all three, both boxes |
 | Between options | 8px in a column, 16px in a row (twice the gap to the words, so each control reads with its own), both boxes |
-| Touch | `touch` on `RadioGroup` or `Checkbox`: below `md` each row is padded above and below by half of what one line falls short of 44px (`max(0px, (44px − 1lh) / 2)`), so a one-line row is a 44px target and a longer one grows by its lines. A group's rows abut, so the space between options is the same whatever their length, and no two targets overlap; the group, or a lone box's row, is pulled back by the same amount, so it sits where it would without `touch` and only what answers a tap grows. No app draws a switch below 44px, so `Switch` takes no `touch` |
+| Touch | `touch` on `RadioGroup` or `Checkbox`: below `md` each row is padded above and below by half of what one line falls short of 44px (`max(0px, (44px − 1lh) / 2)`), so a one-line row is a 44px target and a longer one grows by its lines. A group's rows abut, so the space between options is the same whatever their length, and no two targets overlap; the group, or a lone box's row, is pulled back by the same amount, so it sits where it would without `touch` and only what answers a tap grows. `Switch` takes no `touch`: on a phone what answers a tap is its own row, the track and the words |
 | Focus | The house outline from the hidden input's `:focus-visible` on the drawn box, circle and track: 2px of `--ui-focus`, 2px off, at once (the drawn parts fade `color`, `background-color` and `border-color` only). The native box draws the same outline on itself. An outline, so a contrast theme keeps it |
 | Hover | An unchosen, enabled control's edge turns `--ui-ink-secondary` while its row is under the pointer: the native box's own `:hover`, the drawn box's and circle's through the row (`group/choice`) |
 | Disabled | The drawn box, circle and track 50%, the unticked native box 40%; the words stay at full ink, and a caller that dims them (Musubi's deletion flow) dims them itself |
