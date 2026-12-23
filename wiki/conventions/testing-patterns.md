@@ -14,7 +14,7 @@ related:
   - "[[tracing]]"
   - "[[billing-worker]]"
   - "[[sessions]]"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-24
 ---
 
 # Testing Patterns
@@ -1521,7 +1521,9 @@ code passes a suite that covers only the pure half.
   loopback port and passes it to a child, as `guest-route-parity.ts` does for
   its Wrangler reference, races every other test's port-0 server for it: the
   child fails to listen, or the run takes another test's answers for its own.
-  Such a file runs its tests one at a time, as
+  The script starts a child that exits with "Address already in use" again on a
+  new port, three times at most (`startOnFreePort`); a port taken by a server
+  that answers is not caught. Such a file runs its tests one at a time, as
   [guest-route-parity.cli.test.ts](../../scripts/tests/guest-route-parity.cli.test.ts)
   does. A test that needs a port nothing answers holds a server that drops each
   connection, rather than closing one and hoping no one else is given it.

@@ -11,11 +11,10 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { referenceEnv, startRelay, type RelayedCall } from "../guest-route-parity";
+import { referenceEnv, startOnFreePort, startRelay, type RelayedCall } from "../guest-route-parity";
 import { CI_USER_AGENT } from "../smoke-check";
 
 const ROOT = join(import.meta.dir, "..", "..");
@@ -83,18 +82,6 @@ function origin(answer: (request: Request, body: string) => Response): {
   return { origin: `http://127.0.0.1:${server.port}`, seen };
 }
 
-function freePort(): Promise<number> {
-  return new Promise((resolvePort, reject) => {
-    const server = createServer();
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      const port = typeof address === "object" && address !== null ? address.port : 0;
-      server.close(() => resolvePort(port));
-    });
-  });
-}
-
 function fixture(edit: (config: Record<string, unknown>) => Record<string, unknown>): {
   readonly scratch: string;
   readonly config: string;
@@ -117,13 +104,13 @@ interface Child {
   readonly stderr: () => string;
 }
 
-async function child(
+function spawnChild(
+  port: number,
   scratch: string,
   config: string,
   relay: { readonly port: number; readonly token: string },
   apiOrigin: string,
-): Promise<Child> {
-  const port = await freePort();
+): Child {
   const proc: ChildProcess = spawn(
     "node",
     [
@@ -157,7 +144,7 @@ async function child(
   });
   let gone = false;
   const exited = new Promise<number | null>((resolveExit) => {
-    proc.on("exit", (code) => {
+    proc.on("close", (code) => {
       gone = true;
       resolveExit(code);
     });
@@ -173,6 +160,20 @@ async function child(
     } catch {}
   });
   return { port, exited, gone: () => gone, stderr: () => stderr };
+}
+
+function child(
+  scratch: string,
+  config: string,
+  relay: { readonly port: number; readonly token: string },
+  apiOrigin: string,
+): Promise<Child & { readonly ready: boolean }> {
+  return startOnFreePort(async (port) => {
+    const one = spawnChild(port, scratch, config, relay, apiOrigin);
+    const ready = await serving(one);
+    const value = { ...one, ready };
+    return !ready && one.gone() ? { value, exitOutput: one.stderr() } : { value };
+  });
 }
 
 async function serving(one: Child): Promise<boolean> {
@@ -219,7 +220,7 @@ describe("the reference on real Wrangler", () => {
       stops.push(relay.stop);
       const hadWrangler = existsSync(join(INVITES, ".wrangler"));
       const reference = await child(scratch, config, { port: relay.port, token }, api.origin);
-      const ready = await serving(reference);
+      const { ready } = reference;
       artifact.pf34 = { ready, api: api.seen, other: other.seen, relayed };
       expect({ ready, log: ready ? "" : reference.stderr() }).toEqual({ ready: true, log: "" });
 
@@ -277,12 +278,9 @@ describe("the reference on real Wrangler", () => {
         () => () => {},
       );
       stops.push(relay.stop);
-      const reference = await child(scratch, config, { port: relay.port, token }, api.origin);
       const started = Date.now();
-      const code = await Promise.race([
-        reference.exited,
-        Bun.sleep(START_MS).then(() => "timeout"),
-      ]);
+      const reference = await child(scratch, config, { port: relay.port, token }, api.origin);
+      const code = reference.gone() ? await reference.exited : "timeout";
       const message = reference
         .stderr()
         .split("\n")

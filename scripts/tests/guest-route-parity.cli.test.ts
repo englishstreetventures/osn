@@ -114,6 +114,8 @@ process.stdout.write(server.port + "\\n");
 type StandIn =
   | "serve"
   | "serve-without-cire-api"
+  | "port-taken"
+  | "port-taken-once"
   | "error-after-ready"
   | "throw"
   | "reject"
@@ -153,7 +155,15 @@ exports.unstable_startWorker = async (options) => {
   writeFileSync(join(state, "call.json"), JSON.stringify({ cwd: process.cwd(), pid: process.pid, argv: process.argv, options: logged, env: process.env }));
   writeFileSync(join(state, "reference.pid"), String(process.pid));
   writeFileSync(join(state, "env-file.txt"), readFileSync(options.envFiles[0], "utf8"));
+  const { port } = options.dev.server;
+  appendFileSync(join(state, "starts.log"), port + "\\n");
+  const starts = readFileSync(join(state, "starts.log"), "utf8").trim().split("\\n").length;
   const raw = new EventEmitter();
+  if (mode === "port-taken" || (mode === "port-taken-once" && starts === 1)) {
+    idle();
+    setTimeout(() => raw.emit("error", { type: "error", reason: "Address already in use (127.0.0.1:" + port + ")." }), 50);
+    return { raw, ready: new Promise(() => {}) };
+  }
   if (mode === "throw") throw new Error("stand-in refused the config");
   if (mode === "reject") {
     return { raw, ready: new Promise((_, reject) => setTimeout(() => reject(new Error("stand-in never became ready")), 50)) };
@@ -191,7 +201,7 @@ exports.unstable_startWorker = async (options) => {
     seen[path] = count + 1;
     let chosen = answers[path + "#" + count] ?? answers[path];
     const asks = ASKS[path];
-    if ((mode === "serve" || mode === "error-after-ready") && asks !== undefined) {
+    if (["serve", "error-after-ready", "port-taken-once"].includes(mode) && asks !== undefined) {
       const seeded = asks[1] === "cire-wedding";
       const status = await ask(asks);
       if (status !== (seeded ? 200 : 404)) chosen = seeded ? SHELL : { status: 500, headers: { "content-type": "text/plain" }, body: "cire-api failed" };
@@ -494,6 +504,9 @@ interface Call {
     };
   };
 }
+
+const startsOf = (t: Tree) =>
+  readFileSync(join(t.state, "starts.log"), "utf8").trim().split("\n").map(Number);
 
 const callOf = (t: Tree) => JSON.parse(readFileSync(join(t.state, "call.json"), "utf8")) as Call;
 
@@ -1083,6 +1096,42 @@ describe("guest-route-parity.ts", () => {
       expect(report(t).result).toBe("refused");
     },
   );
+
+  test("a reference whose port was taken is started once more, on a new port", async () => {
+    const { t, api, host, env } = await working(ANSWERS, { standIn: "port-taken-once" });
+    try {
+      const { exitCode, stdout } = await runParity(t, env);
+      expect(exitCode, stdout).toBe(0);
+    } finally {
+      host.stop();
+      api.stop();
+    }
+    const [first, second, ...more] = startsOf(t);
+    expect(more).toEqual([]);
+    expect(second).not.toBe(first);
+    expect(callOf(t).options.dev.server.port).toBe(second!);
+    expect(report(t).result).toBe("match");
+  });
+
+  test.each([
+    ["finds every port taken", "port-taken" as const, "Address already in use", 4],
+    ["fails for another reason", "throw" as const, "stand-in refused the config", 1],
+  ])("a reference that %s is refused with its output", async (_, standIn, message, starts) => {
+    const api = fakeApi();
+    const t = tree({ standIn, apiOrigin: api.origin });
+    try {
+      const { exitCode, stdout } = await runParity(t, {
+        PARITY_ORIGIN: "https://invite.cire.example.test",
+        PARITY_API_ORIGIN: api.origin,
+      });
+      expect(stdout).toContain("the reference exited (3) before it served the build");
+      expect(stdout).toContain(message);
+      expect(exitCode, stdout).toBe(1);
+    } finally {
+      api.stop();
+    }
+    expect(startsOf(t)).toHaveLength(starts);
+  });
 
   test("PF1: a route in the build's manifest that no probe reaches refuses the run before the reference starts", async () => {
     const t = tree({ manifest: `${MANIFEST},{"route":"/brand-new/[thing]/deep"}` });
