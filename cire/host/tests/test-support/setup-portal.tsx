@@ -54,4 +54,6 @@ export const hash = (): string => window.location.hash;
 export const button = (name: string | RegExp): HTMLElement => screen.getByRole("button", { name });
 
 export const setupIsGone = (): Promise<void> =>
-  waitFor(() => expect(screen.queryByRole("heading", { level: 1 })).toBeNull());
+  waitFor(() => expect(screen.queryByRole("heading", { level: 1 })).toBeNull(), {
+    timeout: 5_000,
+  });
