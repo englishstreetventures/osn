@@ -15,7 +15,7 @@ Needs its own spec first.
 - Allowance is spent before credits. It does not roll over, and credits do not reset.
 - A lender sees who used a loan and how much, never what they wrote.
 - The page changes a limit with `changeLimit`, never with `approve` or `lend`, which start a permission.
-- Whatever exposes `removeFunds` first checks that the fund belongs to the wallet it acts for: the function takes a fund's id alone.
+- Whatever exposes `removeFunds` first checks that the fund belongs to the wallet it acts for.
 - The page follows Musubi's design documents, and the owner sees it rendered before it is built.
 
 **Order:** after phase 2.

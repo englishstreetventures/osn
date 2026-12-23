@@ -193,7 +193,7 @@ The stand-in answers `POST https://api.anthropic.com/v1/messages` with the test'
 run(i: { callId: string; profile: string; group: string; feature: string; input: unknown; asked: boolean })
 whoPays(i: { profile: string; group: string; feature: string; asked: boolean })  // { ok: true; paidBy }, priced at the feature's largest input, so a call may still be paid by another source
 setIncluded(i: { group: string; amount: number; owner: string; free: boolean; asOf?: number })
-// asOf: when the caller read the state it sends; an older one than the fund holds changes nothing. Cire always sends it
+// asOf: when the caller read the state it sends; an older one than the fund holds changes nothing, and one over a minute ahead is refused. Cire always sends it
 endLoans(i: { group: string; profile?: string })   // with a profile, that lender's; without, all
 forgetGroup(i: { group: string })
 

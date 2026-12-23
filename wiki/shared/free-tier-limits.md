@@ -102,7 +102,7 @@ Source maps are most of each bundle. Rolldown 1.2.13, which `@alchemy.run/cloudf
 
 The Musubi AI Worker, on dev alone, has a test of its own for the same limit (MA1 in `musubi/infra/tests/ai-bundle.test.ts`): **1,483,933 B** with its maps, of which 246,337 B is code, leaves 1,661,795 B.
 
-*Measured 2026-12-23 at commit 28dde5170 — the sum MA1 computes, printed by an untracked copy of that file run in `musubi/infra` with `bunx --bun vitest run tests/<copy>.test.ts -t MA1`.*
+*Measured 2026-12-23 at commit 48eece780 — the sum MA1 computes, printed by an untracked copy of that file run in `musubi/infra` with `bunx --bun vitest run tests/<copy>.test.ts -t MA1`.*
 
 The guest site's Worker, cire-invites, is a prebuilt upload: the cire stack
 stages its Astro server output with each module's source map

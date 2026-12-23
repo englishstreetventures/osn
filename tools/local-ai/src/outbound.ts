@@ -58,8 +58,8 @@ export interface RedirectReply {
 /**
  * A 200 whose body is not JSON (`unreadable`), ends part of the way through
  * (`cut`) or stops there without ending (`stalled`), or no answer at all
- * (`hang`), until the Worker gives up. With
- * `unreachable` the `fetch` itself rejects, for a call in the test's own process.
+ * (`hang`), until the Worker gives up. With `unreachable` the `fetch` itself
+ * rejects, for a call in the test's own process.
  */
 export interface LostReply {
   readonly kind: "unreadable" | "cut" | "stalled" | "hang" | "unreachable";

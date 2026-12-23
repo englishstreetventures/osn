@@ -55,6 +55,8 @@ const BETWEEN_CLEARS_MS = 75;
 
 const LAST_CALLS = 100;
 
+const AHEAD_AT_MOST_MS = 60_000;
+
 const OK = { ok: true } as const;
 
 type Answered<A> = Effect.Effect<A, StorageFailed>;
@@ -141,11 +143,16 @@ const write = (db: Db, statements: readonly SQLWrapper[]): Answered<Done> =>
 
 /**
  * Sets a group's included AI: its whole amount, whose free AI it counts as, and
- * whether it is free. A state read before the one the fund holds changes nothing.
+ * whether it is free. A state read before the one the fund holds changes
+ * nothing, and a time over a minute ahead of this Worker's is refused.
  */
 export const setIncluded = (db: Db, product: Product, input: SetIncludedInput): Answered<Done> =>
-  decoding(SetIncluded, input, ({ group, amount, owner, free, asOf }) => {
+  decoding(SetIncluded, input, ({ group, amount, owner, free, asOf }): Answered<Done> => {
     const at = epochMilliseconds();
+    if (asOf !== undefined && asOf > at + AHEAD_AT_MOST_MS) {
+      return Effect.succeed(refused("bad_request"));
+    }
+    const laterTime = sql`MAX(COALESCE(funds.as_of, 0), excluded.as_of)`;
     const readLast = sql`excluded.as_of >= COALESCE(funds.as_of, 0)`;
     const differs = sql`(funds.amount, funds.free, funds.owner_profile) IS NOT (excluded.amount, excluded.free, excluded.owner_profile)`;
     return write(db, [
@@ -165,8 +172,8 @@ export const setIncluded = (db: Db, product: Product, input: SetIncludedInput): 
         .onConflictDoUpdate({
           target: [funds.product, funds.groupId],
           targetWhere: sql`kind = 'included'`,
-          set: { amount, free, ownerProfile: owner, asOf: asOf ?? at },
-          setWhere: asOf === undefined ? and(readLast, differs) : readLast,
+          set: { amount, free, ownerProfile: owner, asOf: laterTime },
+          setWhere: asOf === undefined ? differs : readLast,
         }),
     ]);
   });

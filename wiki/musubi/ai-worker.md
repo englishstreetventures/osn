@@ -75,7 +75,7 @@ An amount is a whole number of millionths of a US dollar, at the provider's list
 
 - **Check the person first.** `run` trusts the profile and group it is given. The caller checks that the profile may spend for the group.
 - **Give each call its own random `callId`, made from no other id.** It is kept for ever, so one built from a profile or a wedding would name it for ever. Once a call is held its id is spent, whatever comes of it; one refused before the hold may be sent again.
-- **Send `asOf` with every `setIncluded`.** It is the time, in epoch milliseconds, the caller read the state it sends, taken before the read. The Worker keeps it on the group's fund, and a call with an older one changes nothing and answers `{ ok: true }`, so the state read last wins in whatever order the calls arrive. Two sent with the same time apply in the order they arrive. Left out, it is the Worker's own time, which cannot tell which call read last, so Cire always sends it. A time that is not a whole number is refused.
+- **Send `asOf` with every `setIncluded`.** It is the time, in epoch milliseconds, the caller read the state it sends, taken after its own change has committed and before the read. The Worker keeps it on the group's fund, and a call with an older one changes nothing and answers `{ ok: true }`, so the state read last wins in whatever order the calls arrive. Two sent with the same time apply in the order they arrive. Left out, the change applies whatever was read last, so Cire always sends it. A time that is not a whole number, or is over a minute ahead of the Worker's clock, is refused.
 - **Start a permission with `approve` or `lend`, and change its limit with `changeLimit`.** The first two start a new permission when the last one has ended, so a page that changes a limit never sends them. `changeLimit` takes the permission's id, changes one of that wallet's live permissions, and answers `bad_request` for any other.
 - **Never name a deleted profile or group in any call but a `forget` one.** The Worker keeps no list of what it has forgotten. A deleted owner named in `setIncluded`, a call run for a deleted group, or a loan or an approval for either writes the id again.
 - **Never send a wallet id to Cire,** or an account id to this Worker. A wallet id is random, and osn-api alone will know whose it is ([[identity-model#Privacy Rules]]).
@@ -220,7 +220,7 @@ With several payers, where the person's own credits and each of two loans to the
 | Every limit is reached, so nobody pays | 30,029 |
 | The day's cap is reached | 10 |
 
-*Measured 2026-12-23 at commit 28dde5170, on Miniflare's D1 — the first four: `bun test tests/d1/payment.test.ts -t T3` in `tools/local-ai`, whose `results.json` holds each. The rest: an untracked test beside it that seeds finished calls this month on each wallet's credits and permission, then sums `meta.rows_read` over what each method sends. The order of random ids moves some of these by a row. `tests/d1/payers.test.ts` holds the shape of the second table on 1,000 calls.*
+*Measured 2026-12-23 at commit 48eece780, on Miniflare's D1 — the first four: `bun test tests/d1/payment.test.ts -t T3` in `tools/local-ai`, whose `results.json` holds each. The rest: an untracked test beside it that seeds finished calls this month on each wallet's credits and permission, then sums `meta.rows_read` over what each method sends. The order of random ids moves some of these by a row. `tests/d1/payers.test.ts` holds the shape of the second table on 1,000 calls.*
 
 The dev account may read five million rows a day in all ([[free-tier-limits#Cloudflare D1]]). On a fund with 10,000 calls, about 500 holds would spend it all when those are from before this month, and about 250 when they are this month's: a call on an approval or a loan sums them a second time, for its monthly limit. `usage` on a busy one costs what a hold does, so a page that shows it must not poll it.
 
@@ -234,7 +234,7 @@ A call writes rows too. In a near-empty local database:
 
 An owner's first free call is the one whose hold writes 11. `tidy` writes each call once more after 90 days, to clear its ids; that is not counted here. A run of it that clears its most, 2,500 calls, reads 12,506 rows and writes 2,500, and one with nothing to do reads 9. The dev account may write 100,000 rows a day in all ([[free-tier-limits#Cloudflare D1]]).
 
-*Measured 2026-12-23 at commit 28dde5170, on Miniflare's D1 — an untracked test beside `payment.test.ts` in `tools/local-ai/tests/d1` that runs three calls of each kind, each kind on a database of its own, and `tidy` three times over 20,000 old calls, and sums `meta.rows_written` and `meta.rows_read` over the statements each sends.*
+*Measured 2026-12-23 at commit 48eece780, on Miniflare's D1 — an untracked test beside `payment.test.ts` in `tools/local-ai/tests/d1` that runs three calls of each kind, each kind on a database of its own, and `tidy` three times over 20,000 old calls, and sums `meta.rows_written` and `meta.rows_read` over the statements each sends.*
 
 ## Watching it
 

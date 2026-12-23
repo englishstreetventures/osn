@@ -61,9 +61,10 @@ export type WhoPaysAnswer = { readonly ok: true; readonly paidBy: PaidBy } | Ref
 /**
  * `amount` is the group's total, in millionths of a US dollar, not an addition
  * to it. `asOf` is when the caller read the state it sends, in epoch
- * milliseconds: one older than the group's fund holds changes nothing, and
- * answers `{ ok: true }`. Cire always sends it. Left out, it is the Worker's
- * own time, which cannot tell which of two calls read last.
+ * milliseconds, taken after its own change committed and before the read. One
+ * older than the group's fund holds changes nothing and answers `{ ok: true }`;
+ * one over a minute ahead of the Worker's clock is refused. Cire always sends
+ * it. Left out, the change applies, whatever was read last.
  */
 export interface SetIncludedInput {
   readonly group: string;

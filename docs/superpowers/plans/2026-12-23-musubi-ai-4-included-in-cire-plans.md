@@ -12,7 +12,7 @@ Needs its own spec first.
 
 **Global Constraints**
 - Everything in phase 1's Global Constraints that names data, money or the provider key still holds.
-- Every `setIncluded` sends `asOf`, the time in epoch milliseconds taken before cire-api read the wedding's state. The Worker then keeps the state read last, whichever call arrives last.
+- Every `setIncluded` sends `asOf`, the time in epoch milliseconds taken after cire-api's own change commits and before it reads the wedding's state. This build makes `asOf` required in the Worker's contract. The Worker then keeps the state read last, whichever call arrives last.
 - One fixed amount for the wedding's whole life. Ivory's is small and held to three limits.
 - A failed call to the Worker never blocks an upgrade or a new wedding.
 - With several owners, the free limit counts against the person who made the wedding.

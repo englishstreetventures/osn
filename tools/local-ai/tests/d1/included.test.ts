@@ -5,7 +5,16 @@ import type { SetIncludedInput } from "@musubi/ai/contract";
 import { createD1Db } from "@shared/db-utils";
 import { Effect } from "effect";
 
-import { answered, HOUR, now, OK, refused, scenario, type Scenario } from "./support/scenario";
+import {
+  answered,
+  HOUR,
+  MINUTE,
+  now,
+  OK,
+  refused,
+  scenario,
+  type Scenario,
+} from "./support/scenario";
 
 setDefaultTimeout(120_000);
 
@@ -48,15 +57,31 @@ test("sending the same state again keeps the later time, so an older state after
     expect(await held(s)).toEqual(GOLD);
   }));
 
-test("with no time given the Worker's own is used", () =>
+test("with no time given the change applies, and the fund keeps the later time", () =>
   scenario("included: no time given", async (s) => {
     await s.given("silver", set(s, { ...SILVER, asOf: now() - HOUR }));
     expect(await set(s, GOLD)).toEqual(OK);
     expect(await held(s)).toEqual(GOLD);
     expect(await set(s, { ...SILVER, asOf: now() - HOUR })).toEqual(OK);
     expect(await held(s)).toEqual(GOLD);
-    expect(await set(s, { ...SILVER, asOf: now() + HOUR })).toEqual(OK);
+    const ahead = now() + MINUTE / 2;
+    expect(await set(s, { ...SILVER, asOf: ahead })).toEqual(OK);
     expect(await held(s)).toEqual(SILVER);
+    expect(await set(s, GOLD)).toEqual(OK);
+    expect(await held(s)).toEqual(GOLD);
+    expect(await set(s, { ...SILVER, asOf: ahead - 1 })).toEqual(OK);
+    expect(await held(s)).toEqual(GOLD);
+  }));
+
+test("a time over a minute ahead is refused, so it cannot hold back the changes after it", () =>
+  scenario("included: a time ahead", async (s) => {
+    const inMicroseconds = now() * 1_000;
+    for (const asOf of [now() + 2 * MINUTE, inMicroseconds]) {
+      expect(await set(s, { ...SILVER, asOf })).toEqual(refused("bad_request"));
+    }
+    expect(await s.rows("funds")).toEqual([]);
+    expect(await set(s, { ...GOLD, asOf: now() })).toEqual(OK);
+    expect(await held(s)).toEqual(GOLD);
   }));
 
 test("a time that is not a whole number of milliseconds is refused and changes nothing", () =>

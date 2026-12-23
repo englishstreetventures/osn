@@ -88,8 +88,8 @@ async function migrateAi(mf: Miniflare): Promise<void> {
 /**
  * Boots a built osn-api in Miniflare with every binding, var and secret the
  * declaration gives it; an outbound call answers 502, and a service binding
- * 503. Given `ai`, each service binding the declaration points at
- * the Musubi AI Worker reaches that one instead, on a migrated database.
+ * 503. Given `ai`, each service binding the declaration points at the Musubi AI
+ * Worker reaches that one instead, on a migrated database.
  */
 export async function bootOsnApi(
   outdir: string,

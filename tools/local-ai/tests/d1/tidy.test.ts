@@ -93,6 +93,22 @@ test("every expired free call of an owner is given back, to that owner alone", (
     ]);
   }));
 
+test("a run that cannot expire a call gives nothing back, and the next gives it back once", () =>
+  scenario("tidy: a failed expiry", async (s) => {
+    await seeded(s, { name: "call_open", outcome: "open", age: 2 * HOUR });
+    await freeUse(s, IDS.free_owner, 1_000);
+    await s.execute(
+      "CREATE TRIGGER fails BEFORE UPDATE OF outcome ON calls BEGIN SELECT RAISE(ABORT, 'no'); END",
+    );
+    expect(await s.account.call("tidy")).toEqual(refused("unavailable"));
+    expect(await s.callRow("call_open")).toMatchObject({ ...IDS, outcome: "open" });
+    expect((await s.totals()).freeUse).toEqual({ profile_owner: 1_000 });
+    await s.execute("DROP TRIGGER fails");
+    expect(await s.account.call("tidy")).toEqual(OK);
+    expect(await s.callRow("call_open")).toMatchObject({ outcome: "expired" });
+    expect((await s.totals()).freeUse).toEqual({ profile_owner: 300 });
+  }));
+
 test("an open call keeps its ids however old it is", () =>
   scenario("tidy: an open call's ids", async (s) => {
     await seeded(s, { name: "call_open", outcome: "open", age: PAST_90_DAYS });

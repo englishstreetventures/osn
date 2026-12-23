@@ -88,7 +88,7 @@ export const askHeld = (
   Effect.gen(function* () {
     const answer = yield* ask(key, feature, request);
     const { charged, counted, usage } = chargeFor(held.model, answer.billed, held.cost);
-    const settled = yield* settle(db, {
+    const settlement = yield* settle(db, {
       product: held.product,
       callId: held.callId,
       attempt: held.attempt,
@@ -97,10 +97,10 @@ export const askHeld = (
       counted,
       usage,
     });
-    if (settled === "settled" && charged > 0) {
+    if (settlement === "settled" && charged > 0) {
       metricSpend(feature.name, feature.model, paidBy, charged);
     }
-    if (settled === "not_open") {
+    if (settlement === "not_open") {
       yield* Effect.logError(
         "musubi_ai: a settle found no open call, and its cost was not charged",
       ).pipe(Effect.annotateLogs({ outcome: answer.outcome, charged, counted }));
