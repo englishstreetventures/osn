@@ -9,7 +9,7 @@ related:
   - "[[review-findings]]"
   - "[[free-tier-limits]]"
   - "[[dev-environment]]"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-24
 ---
 
 # Guards with a threshold
@@ -249,7 +249,7 @@ the guard's warning regardless of how large or small the app's own baseline is:
 
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
-| cire/invites | worker | shared 238028 B; largest frame 14465 B | shared 237628 B plus 300 B a frame; one frame 15900 B *(see [[#`cire/invites` is counted by frame]])* |
+| cire/invites | worker | shared 238571 B; largest frame 14394 B | shared 238171 B plus 300 B a frame; one frame 15900 B *(see [[#`cire/invites` is counted by frame]])* |
 | cire/host | static | 677296 B | 677296 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK and with Kobalte gone, then 73 B for `@shared/temporal/now`, then raised for chairs on the seating chart, the handle field's "@", the seating floor view, arranging the room, its review round, seating guests on the floor, the brand's marks, vendor availability, co-host mentions in task notes, printing and downloading the run sheet, quotes in the wedding's own currency, a gift's name offered from its link, the wedding month, What's next grouped by urgency, the schedule editor's rule for the nights the clocks change, and editing a vendor or a task in its row — see below, and the budgets file for what came between)* |
 | cire/vendor | static | 218837 B | 218837 B *(raised for Solid 2, then two shared fixes, then for the menus on UI SDK, then lowered with Kobalte gone, then raised for `@shared/temporal/now`, `@cire/ui`'s toggle Button, the brand's marks, vendor availability, quotes in the wedding's own currency and the sign-out request that outlives its page — see below, and the budgets file for what came between)* |
 | cire/landing | static | 75284 B | 75284 B *(raised for Solid 2, the shared dialogs, `@cire/ui`'s toggle Button, the shared field and button classes, the brand's marks and `main`'s own changes since — see below, and the budgets file for what came between)* |
@@ -1405,23 +1405,24 @@ tell a frame from a library that slipped in.
 
 | Part | Gzip |
 |---|---:|
-| shared by every frame | 238028 B |
-| atelier | 14465 B |
-| gala | 13988 B |
-| classic | 13792 B |
-| the whole Worker, 50 files | 280273 B |
-| its source maps | 1097838 B |
+| shared by every frame | 238571 B |
+| atelier | 14394 B |
+| gala | 13911 B |
+| classic | 13717 B |
+| the whole Worker, 51 files | 280593 B |
+| its source maps | 1098331 B |
 
 The shared line is that reading, less 300 B a frame, plus 500 B; the frame line
-is the largest frame plus 10%, rounded down to 100 B. A copy of classic added as
+is the largest frame on 2026-12-23, 14465 B, plus 10%, rounded down to 100 B. A copy of classic added as
 a fourth frame put 297 B into the shared code. A frame uploads about 35 KB with
-its maps, and 1767617 B of the 3 MiB is left.
+its maps, and 1766804 B of the 3 MiB is left.
 
-The total is 6066 B over the 274207 B that `main` measured the same day: chunks
-compress apart, and each names the shared chunks it imports.
+Splitting the frames costs the total about 6 KB: chunks compress apart, and each
+names the shared chunks it imports.
 
-*Measured 2026-12-23 — `bun run --cwd cire/invites build` on main at b4c488a19 and
-on the branch, in one worktree: the guard's own lines*
+*Measured 2026-12-24 — `bun run --cwd cire/invites build`: the guard's own lines.
+The cost of the split and the fourth frame were measured the same way on
+2026-12-23*
 
 ### The three landing sites set to what main builds
 

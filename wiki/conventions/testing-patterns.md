@@ -14,7 +14,7 @@ related:
   - "[[tracing]]"
   - "[[billing-worker]]"
   - "[[sessions]]"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-24
 ---
 
 # Testing Patterns
@@ -716,7 +716,7 @@ in one branch.
 ### An out-of-type fixture that fails the comparison anyway
 
 Feeding garbage to a clamp only tests the clamp if the garbage would otherwise
-be visible. `clampNum` in the invite headers drops a non-number to a default,
+be visible. `titleBackdropOf` in the invite headers drops a non-number to a default,
 and the panel it feeds renders only when the value is `> 0`:
 
 ```ts
