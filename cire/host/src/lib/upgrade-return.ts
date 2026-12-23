@@ -1,27 +1,62 @@
 import { isDotSegment, isModule, type Module } from "./dashboard-route";
 
-type UpgradeReturn = { weddingId: string } & (
+/** A return from Stripe's page, read from the address. */
+export type UpgradeReturn = { weddingId: string } & (
   | { purchaseId: string; module: Module | "setup" | null }
   | { purchaseId: null; module: "setup" }
 );
 
+const SETUP_CHECKOUT_KEY = "cire.setup.checkout";
+
+function tabStorage(): Storage | null {
+  try {
+    return window.sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
+/** Keeps, for this tab, the wedding whose checkout setup has just begun. */
+export function rememberSetupCheckout(weddingId: string): void {
+  try {
+    tabStorage()?.setItem(SETUP_CHECKOUT_KEY, weddingId);
+  } catch {}
+}
+
+/** Forgets it: a checkout began elsewhere, or a return has been read. */
+export function forgetSetupCheckout(): void {
+  tabStorage()?.removeItem(SETUP_CHECKOUT_KEY);
+}
+
+/** The wedding whose checkout setup last began in this tab, or null. */
+export function setupCheckout(): string | null {
+  return tabStorage()?.getItem(SETUP_CHECKOUT_KEY) ?? null;
+}
+
 /**
  * Read the receipt out of a URL's query, or `null` when there isn't one.
  *
- * `m` is validated against the real module list, and `setup`, rather than
- * trusted: it decides a route, and an unknown value would otherwise put the
- * shell into a state its parser cannot produce. An unknown one reads as a
- * `null` module.
+ * `m` is where the organiser left for Stripe from. `setup` opens setup at its
+ * plan page, which says how the payment ended. A module's name is only checked
+ * against the real list, and an unknown one reads as `null`: either way a toast
+ * says it, over the list of weddings.
  *
- * A `null` purchase means the organiser cancelled at Stripe. Only a link to
+ * `begunInSetup` is the wedding {@link setupCheckout} remembers. A return for it
+ * is setup's whatever `m` says, since a checkout begun on the dashboard and
+ * taken up again in setup keeps the address it was made with.
+ *
+ * A `null` purchase means the organiser cancelled at Stripe. Only a return to
  * setup reads that way; one to a module with no purchase is not a receipt.
  */
-export function readUpgradeReturn(search: string): UpgradeReturn | null {
+export function readUpgradeReturn(
+  search: string,
+  begunInSetup: string | null = null,
+): UpgradeReturn | null {
   const params = new URLSearchParams(search);
   const purchaseId = params.get("upgrade");
   const weddingId = params.get("w");
-  const from = params.get("m");
   if (!weddingId || isDotSegment(weddingId)) return null;
+  const from = weddingId === begunInSetup ? "setup" : params.get("m");
   if (!purchaseId) return from === "setup" ? { weddingId, purchaseId: null, module: from } : null;
   if (isDotSegment(purchaseId)) return null;
   return {

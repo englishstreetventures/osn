@@ -14,7 +14,7 @@ import {
   saveAnswers,
 } from "../../../src/components/setup/setup-saves";
 import { settingsAccessor } from "../../../src/lib/settings-store";
-import { FakeApi, inSetup, json, profile, wedding } from "../../test-support/setup-portal";
+import { FakeApi, inSetup, json, profile, wedding } from "../../test-support/setup-api";
 
 class AuthExpiredError extends Error {
   readonly _tag = "AuthExpiredError";

@@ -2,11 +2,11 @@ import { cleanup, fireEvent, screen } from "@tools/solid-testing";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("@shared/rp-auth/solid", async () => {
-  const { signedInMock } = await import("../../test-support/setup-portal");
+  const { signedInMock } = await import("../../test-support/setup-api");
   return signedInMock();
 });
 vi.mock("@shared/toast", async () => {
-  const { toastsMock } = await import("../../test-support/setup-portal");
+  const { toastsMock } = await import("../../test-support/setup-api");
   return toastsMock();
 });
 vi.mock("@shared/realtime/solid", () => ({ useTopic: () => {} }));
@@ -18,15 +18,8 @@ vi.mock("../../../src/components/ModuleShell", () => ({
   ),
 }));
 
-import {
-  button,
-  inSetup,
-  json,
-  openPortal,
-  profile,
-  question,
-  resetPortal,
-} from "../../test-support/setup-portal";
+import { inSetup, json, profile } from "../../test-support/setup-api";
+import { button, openPortal, question, resetPortal } from "../../test-support/setup-portal";
 
 beforeAll(async () => {
   await import("../../../src/components/setup/Setup");

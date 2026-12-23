@@ -7,11 +7,11 @@ vi.mock("../../../src/lib/timezones", async (importOriginal) => ({
   browserTimeZone: () => place.zone,
 }));
 vi.mock("@shared/rp-auth/solid", async () => {
-  const { signedInMock } = await import("../../test-support/setup-portal");
+  const { signedInMock } = await import("../../test-support/setup-api");
   return signedInMock();
 });
 vi.mock("@shared/toast", async () => {
-  const { toastsMock } = await import("../../test-support/setup-portal");
+  const { toastsMock } = await import("../../test-support/setup-api");
   return toastsMock();
 });
 vi.mock("@shared/realtime/solid", () => ({ useTopic: () => {} }));
@@ -23,15 +23,8 @@ vi.mock("../../../src/components/ModuleShell", () => ({
   ),
 }));
 
-import {
-  button,
-  inSetup,
-  json,
-  openPortal,
-  profile,
-  question,
-  resetPortal,
-} from "../../test-support/setup-portal";
+import { inSetup, json, profile } from "../../test-support/setup-api";
+import { button, openPortal, question, resetPortal } from "../../test-support/setup-portal";
 
 beforeEach(() => {
   place.zone = "Australia/Sydney";
@@ -129,7 +122,7 @@ describe("the country page", () => {
     expect(await screen.findByText(/stays in Australian dollars/)).toBeTruthy();
     expect(api.world.profile).toMatchObject({ country: "GB", currency: "AUD" });
     expect(api.count("PUT", /onboarding/)).toBe(0);
-    fireEvent.click(button("Continue"));
+    fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
     await question("When is it?");
     expect(api.world.profile.currency).toBe("AUD");
   });

@@ -1,32 +1,28 @@
-import { cleanup, screen, waitFor } from "@tools/solid-testing";
+import { cleanup, screen, waitFor, within } from "@tools/solid-testing";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import "../../../src/styles/global.css";
 
 vi.mock("@shared/rp-auth/solid", async () => {
-  const { signedInMock } = await import("../../test-support/setup-portal");
+  const { signedInMock } = await import("../../test-support/setup-api");
   return signedInMock();
 });
 vi.mock("@shared/toast", async () => {
-  const { toastsMock } = await import("../../test-support/setup-portal");
+  const { toastsMock } = await import("../../test-support/setup-api");
   return toastsMock();
 });
 vi.mock("@shared/realtime/solid", () => ({ useTopic: () => {} }));
 
 import { eyebrowOver } from "../../test-support/eyebrow-over";
+import { BOTH_PLANS, type FakeApi, inSetup, json, wedding } from "../../test-support/setup-api";
 import {
-  BOTH_PLANS,
   button,
-  type FakeApi,
   hash,
-  inSetup,
-  json,
   openPortal,
   question,
   resetPortal,
   setupIsGone,
-  wedding,
 } from "../../test-support/setup-portal";
 
 const TITLE = "Host portal — Cire";
@@ -52,6 +48,10 @@ const locked = () => getComputedStyle(document.documentElement).overflowY === "h
 const depth = () => (history.state as { setupDepth?: number } | null)?.setupDepth;
 const field = (name: string | RegExp) => screen.findByRole<HTMLInputElement>("textbox", { name });
 const guests = () => screen.findByRole("spinbutton", { name: /Guests expected/ });
+
+const frame = () => within(document.querySelector<HTMLElement>("[data-setup]")!);
+
+const press = async (name: string) => userEvent.click(await screen.findByRole("button", { name }));
 
 async function painted() {
   await new Promise(requestAnimationFrame);
@@ -94,7 +94,7 @@ describe("going through setup", () => {
     const api = at(wed("country"), { weddings: [inSetup("country")] });
     await focused("Where are you based?");
     await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Country" }), "GB");
-    await userEvent.click(button("Continue"));
+    await press("Continue");
     await focused("When is it?");
     expect(api.writes()).toEqual([
       'PUT /weddings/wed_a/settings {"country":"GB","currency":"GBP"}',
@@ -106,11 +106,11 @@ describe("going through setup", () => {
     const api = at(wed("size"), { weddings: [inSetup("size")], upgrades: BOTH_PLANS });
     api.next("PUT", /onboarding/, () => json({}, 500));
     await userEvent.fill(await guests(), "120");
-    await userEvent.click(button("Continue"));
-    expect((await screen.findByRole("alert")).textContent).toContain("That was not saved.");
+    await press("Continue");
+    expect((await frame().findByRole("alert")).textContent).toContain("That was not saved.");
     expect(document.activeElement).toBe(button("Continue"));
     expect((await guests()).matches(":valid")).toBe(true);
-    await userEvent.click(button("Continue"));
+    await press("Continue");
     await focused("Which plan suits you?");
     expect(api.count("PUT", /settings/)).toBe(2);
     expect(api.world.profile.guestCountEstimate).toBe(120);
@@ -119,7 +119,7 @@ describe("going through setup", () => {
   it("skips a page with no answer written", async () => {
     const api = at(wed("size"), { weddings: [inSetup("size")], upgrades: BOTH_PLANS });
     await userEvent.fill(await guests(), "120");
-    await userEvent.click(button("Skip for now"));
+    await press("Skip for now");
     await focused("Which plan suits you?");
     expect(api.writes()).toEqual(['PUT /weddings/wed_a/onboarding {"step":"plan"}']);
   });
@@ -127,17 +127,17 @@ describe("going through setup", () => {
   it("goes back by its button and by the browser, step unchanged, and keeps what was typed", async () => {
     const api = at(wed("month"), { weddings: [inSetup("month")] });
     await focused("When is it?");
-    await userEvent.click(button("We haven’t decided"));
+    await press("We haven’t decided");
     await focused("How big, and how much?");
     await userEvent.fill(await guests(), "120");
-    await userEvent.click(button("Back"));
+    await press("Back");
     await focused("When is it?");
     history.forward();
     await focused("How big, and how much?");
     expect(((await guests()) as HTMLInputElement).value).toBe("120");
     history.back();
     await focused("When is it?");
-    await userEvent.click(button("Back"));
+    await press("Back");
     await focused("Where are you based?");
     expect(hash()).toBe("#/w/wed_a/setup/country");
     expect(depth()).toBe(0);
@@ -149,9 +149,9 @@ describe("going through setup", () => {
     const api = at(wed("month"), { weddings: [inSetup("month")] });
     await focused("When is it?");
     api.next("PUT", /onboarding/, () => new Promise((resolve) => (answer = resolve)));
-    await userEvent.click(button("We haven’t decided"));
+    await press("We haven’t decided");
     await waitFor(() => expect(api.count("PUT", /onboarding/)).toBe(1));
-    await userEvent.click(button("Back"));
+    await press("Back");
     await focused("Where are you based?");
     answer(json({ setup: { step: "size" } }));
     await painted();
@@ -163,8 +163,8 @@ describe("going through setup", () => {
     at(wed("plan"), { weddings: [inSetup("plan")], upgrades: BOTH_PLANS });
     const heading = await focused("Which plan suits you?");
     expect(eyebrowOver(heading)).toBe("");
-    const frame = heading.closest<HTMLElement>("[data-setup]")!;
-    expect(frame.scrollWidth).toBeLessThanOrEqual(frame.clientWidth);
+    const all = heading.closest<HTMLElement>("[data-setup]")!;
+    expect(all.scrollWidth).toBeLessThanOrEqual(all.clientWidth);
   });
 });
 
@@ -206,7 +206,7 @@ describe("while setup shows", () => {
     await readListAgain(api);
     await waitFor(() => expect(beneathText()).toContain("Changed Elsewhere"));
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("When is it?");
-    await userEvent.click(button("We haven’t decided"));
+    await press("We haven’t decided");
     await pageGivenBack();
     expect(document.activeElement).toBe(await overview());
     expect(hash()).toBe("#/w/wed_a");
@@ -246,7 +246,7 @@ describe("finishing", () => {
     const api = at("/#/weddings", { weddings: [inSetup("month")] });
     await userEvent.click(await screen.findByRole("button", { name: /Mia & Sam/ }));
     await focused("When is it?");
-    await userEvent.click(button("We haven’t decided"));
+    await press("We haven’t decided");
     await focused("How big, and how much?");
     await userEvent.click(await screen.findByRole("button", { name: "Open your dashboard" }));
     await pageGivenBack();
@@ -264,11 +264,11 @@ describe("finishing", () => {
     const open = await screen.findByRole("button", { name: "Open your dashboard" });
     api.next("PUT", /onboarding/, () => json({}, 500));
     await userEvent.click(open);
-    expect((await screen.findByRole("alert")).textContent).toContain("That was not saved.");
+    expect((await frame().findByRole("alert")).textContent).toContain("That was not saved.");
     expect(document.activeElement).toBe(button("Open your dashboard"));
     expect(chrome().inert).toBe(true);
     expect(hash()).toBe("#/w/wed_a/setup/size");
-    await userEvent.click(button("Open your dashboard"));
+    await press("Open your dashboard");
     await pageGivenBack();
   });
 
@@ -298,7 +298,7 @@ describe("leaving for later", () => {
   it("goes to Overview with a way back in, the step unchanged", async () => {
     const api = at(wed("month"), { weddings: [inSetup("size")] });
     await focused("When is it?");
-    await userEvent.click(button("Finish later"));
+    await press("Finish later");
     await pageGivenBack();
     expect(hash()).toBe("#/w/wed_a");
     expect(document.activeElement).toBe(await overview());
@@ -311,7 +311,7 @@ describe("leaving for later", () => {
   it("goes from the names to the list, and makes no wedding", async () => {
     const api = at("/#/weddings/new", { weddings: [wedding()] });
     await focused("Whose wedding is it?");
-    await userEvent.click(button("Not now"));
+    await press("Not now");
     await pageGivenBack();
     expect(hash()).toBe("#/weddings");
     expect(document.activeElement).toBe(button("Plan another wedding"));

@@ -7,11 +7,11 @@ vi.mock("../../../src/lib/api", async (importOriginal) => ({
   navigateTo: left,
 }));
 vi.mock("@shared/rp-auth/solid", async () => {
-  const { signedInMock } = await import("../../test-support/setup-portal");
+  const { signedInMock } = await import("../../test-support/setup-api");
   return signedInMock();
 });
 vi.mock("@shared/toast", async () => {
-  const { toastsMock } = await import("../../test-support/setup-portal");
+  const { toastsMock } = await import("../../test-support/setup-api");
   return toastsMock();
 });
 vi.mock("@shared/realtime/solid", () => ({ useTopic: () => {} }));
@@ -24,17 +24,13 @@ vi.mock("../../../src/components/ModuleShell", () => ({
 }));
 
 import { setupCheckout } from "../../../src/lib/upgrade-return";
+import { BOTH_PLANS, inSetup, json, offer, said } from "../../test-support/setup-api";
 import {
-  BOTH_PLANS,
   button,
   hash,
-  inSetup,
-  json,
-  offer,
   openPortal,
   question,
   resetPortal,
-  said,
   setupIsGone,
 } from "../../test-support/setup-portal";
 
@@ -51,7 +47,7 @@ const plan = (name: RegExp) => screen.getByRole<HTMLInputElement>("radio", { nam
 
 async function open(address = "/#/w/wed_a/setup/plan", world = {}) {
   const api = openPortal(address, { weddings: [inSetup("plan")], upgrades: BOTH_PLANS, ...world });
-  await screen.findByRole("radio", { name: /Ivory/ });
+  await screen.findByRole("radio", { name: /Gold/ });
   return api;
 }
 

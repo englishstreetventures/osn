@@ -1,0 +1,611 @@
+import { useAuth } from "@shared/rp-auth/solid";
+import { type Accessor, createEffect, flush, onCleanup, onSettled, untrack } from "solid-js";
+
+import { apiUrl, isAuthExpired, navigateTo, redirectToLogin, weddingPath } from "../../lib/api";
+import { addHostError, readRefusalBody } from "../../lib/host-refusals";
+import { invalidateHosts, invalidateHostsPanel } from "../../lib/hosts-store";
+import { watchPurchase } from "../../lib/purchase-outcome";
+import type { WeddingSettings } from "../../lib/settings-store";
+import { createSharedSignal } from "../../lib/shared-signal";
+import { isPaidTier, type PaidTier, type Tier, tierOf } from "../../lib/tiers";
+import {
+  type Catalogue,
+  fetchCatalogue,
+  startUpgrade,
+  UpgradeApiError,
+} from "../../lib/upgrade-api";
+import { POLL_ATTEMPTS, pollDelayMs, type UpgradeReturn } from "../../lib/upgrade-return";
+import type { WeddingSummary } from "../../lib/wedding-summary";
+import { holdPage } from "./hold-page";
+import { pageToShow } from "./setup-flow";
+import { type OnboardingStep, pagesFor, SETUP_PAGES, type SetupPage } from "./setup-pages";
+import {
+  complete,
+  createWedding,
+  NOT_SAVED,
+  type NotSaved,
+  reach,
+  readAnswers,
+  saveAnswers,
+  type SetupAnswers,
+} from "./setup-saves";
+
+const PLANS_WAIT_MS = 3_000;
+
+/** What the portal lends setup. */
+export interface SetupProps {
+  /** The page the address names, or undefined once it names none. */
+  asked: SetupPage | undefined;
+  /** The wedding the address names, or null for one not made yet. */
+  weddingId: string | null;
+  weddings: WeddingSummary[];
+  /** The return from Stripe that opened setup, when one did. */
+  receipt: UpgradeReturn | null;
+  /** Moves the address, to a page of setup, a wedding's dashboard or the list.
+   *  `depth` is how many of setup's own entries then lie below. */
+  go: (
+    to: { weddingId: string | null; page?: SetupPage },
+    mode: "push" | "replace",
+    depth?: number,
+  ) => void;
+  /** Makes what is beneath inert while true. */
+  hold: (held: boolean) => void;
+  /** Mounts the wedding's Overview beneath, for the wave to leave. */
+  mountBeneath: () => void;
+  /** Focuses what setup leaves, once it can take focus. */
+  focusBeneath: () => void;
+  /** Puts a wedding just made in the list. */
+  add: (wedding: WeddingSummary) => void;
+  /** Writes what a save answered into the list. */
+  patch: (weddingId: string, answer: Partial<WeddingSummary>) => void;
+  /** The wedding is on `tier` now; null is a tier this build does not know. */
+  raiseTier: (weddingId: string, tier: PaidTier | null) => Promise<void>;
+  /** The plan page shows how the payment ended; `over` is false while it is
+   *  still being confirmed. */
+  onSaid: (over: boolean) => void;
+  /** Setup has gone. `elsewhere` when the address names another wedding's. */
+  onClosed: (elsewhere: boolean) => void;
+}
+
+/**
+ * The frame setup draws over the portal. It follows the address only while
+ * `open`. From the last press it is `sealing`, then `leaving` once the save has
+ * landed, and nothing but the end of that closes it.
+ */
+export type SetupFrame = "open" | "sealing" | "leaving" | "closed";
+
+/** One showing of a page; a page gone back to is a new one. */
+export interface SetupVisit {
+  page: SetupPage;
+  key: number;
+}
+
+/**
+ * What the plan page shows. `cards` is the plans, under how the last payment
+ * ended when it bought nothing. `checking` is asking Stripe how it ended, and
+ * `pending` is no answer after the last read. `held` is a wedding on a paid plan;
+ * its `by` is null when this visit did not see how it got there.
+ */
+export type PlanState =
+  | { kind: "cards"; note: "cancelled" | "failed" | "refunding" | "refunded" | null }
+  | { kind: "checking" }
+  | { kind: "pending" }
+  | { kind: "held"; tier: PaidTier; by: "payment" | "code" | null };
+
+/** What was typed on a page and not saved yet, so going back loses none of it. */
+export interface SetupDrafts {
+  names?: { first: string; second: string; whole: string | null };
+  partner?: string;
+  country?: string | null;
+  month?: string | null;
+  size?: { guests: string; budget: string; currency: string };
+}
+
+/** Saves a page's answers: null once they are saved, or why they were not.
+ *  "stay" when the page has something to say before the couple go on. */
+export type Work = () => Promise<NotSaved | "stay" | null>;
+
+/** What setup's bar and pages draw, and what their buttons call. */
+export interface SetupSession {
+  frame: Accessor<SetupFrame>;
+  visit: Accessor<SetupVisit>;
+  /** Null until the names page has made it. */
+  wedding: Accessor<WeddingSummary | null>;
+  /** The answers saved so far, or null until they are read. */
+  profile: Accessor<WeddingSettings | null>;
+  /** Whether that read failed; `readProfile` tries it again. */
+  unread: Accessor<boolean>;
+  readProfile: () => Promise<void>;
+  catalogue: Accessor<Catalogue | "reading" | "failed">;
+  plan: Accessor<PlanState>;
+  /** The handle of the other owner, once there is one. */
+  partner: Accessor<string | null>;
+  readPartner: () => Promise<void>;
+  /** Not reactive: a page reads its own as it is drawn, and writes it as they type. */
+  drafts: SetupDrafts;
+  /** Whether this page's button finishes setup. */
+  isLast: Accessor<boolean>;
+  /** This page's place. */
+  step: Accessor<number>;
+  /** How many pages there are, or null until the plans have been read. */
+  total: Accessor<number | null>;
+  /** Whether the wedding has not got past the page that shows. */
+  isFirstVisit: Accessor<boolean>;
+  /** The names page's first press: makes the wedding, then goes on to the partner. */
+  create: (displayName: string) => Promise<string | null>;
+  /** Saves answers and moves nothing; `goOn` is given it as its work. */
+  save: (answers: SetupAnswers) => Promise<NotSaved | null>;
+  /**
+   * A page's press: `work` saves its answers, then the next page is recorded and
+   * shown; from the last page setup finishes instead. Answers the sentence to
+   * show for what failed, or null. A page left while a save was out is not come
+   * back from, but how far the wedding has got is still kept.
+   */
+  goOn: (work?: Work) => Promise<string | null>;
+  /** Back, from the bar: over setup's own entries while there are any. */
+  back: () => void;
+  /** The way out: from the names to the list, from any other page to Overview. */
+  leave: () => void;
+  /** Seats the partner as an owner. Answers what is wrong with the handle, or null. */
+  addPartner: (handle: string) => Promise<string | null>;
+  /**
+   * Opens Stripe's page for a plan. `away` is true once the browser is on its
+   * way there; otherwise `message` says why not, or is null where the plan page
+   * now shows the plan the wedding already holds.
+   */
+  checkout: (bought: PaidTier) => Promise<{ away: boolean; message: string | null }>;
+  /** An unlock code was accepted and the wedding is on this plan now. */
+  redeemed: (to: PaidTier) => void;
+}
+
+const pageAt = (page: SetupPage, by: number): SetupPage =>
+  SETUP_PAGES[SETUP_PAGES.indexOf(page) + by]!;
+
+const further = (a: SetupPage, b: SetupPage): SetupPage =>
+  SETUP_PAGES.indexOf(a) > SETUP_PAGES.indexOf(b) ? a : b;
+
+function depthHere(): number {
+  const state: unknown = history.state;
+  return typeof state === "object" &&
+    state !== null &&
+    "setupDepth" in state &&
+    typeof state.setupDepth === "number"
+    ? state.setupDepth
+    : 0;
+}
+
+/**
+ * Setup's state for as long as its frame is up: which page shows, how far the
+ * wedding has got, the answers saved, and every way in, on and out. The pages
+ * draw it. A page's press goes through `goOn`, which saves its answers, records
+ * the next page, and finishes setup from the last one.
+ */
+export function createSetupSession(props: SetupProps): SetupSession {
+  const { authFetch, session } = useAuth();
+  const receipt = untrack(() => props.receipt);
+  const stopped = new AbortController();
+
+  const [frame, setFrame] = createSharedSignal<SetupFrame>("open");
+  const [id, setId] = createSharedSignal(untrack(() => props.weddingId));
+  const [reached, setReached] = createSharedSignal<SetupPage>("names");
+  const [visit, setVisit] = createSharedSignal<SetupVisit>({ page: "names", key: 0 });
+  const [profile, setProfile] = createSharedSignal<WeddingSettings | null>(null);
+  const [unread, setUnread] = createSharedSignal(false);
+  const [catalogue, setCatalogue] = createSharedSignal<Catalogue | "reading" | "failed">("reading");
+  const [planAnswer, setPlanAnswer] = createSharedSignal<PlanState | null>(null);
+  const [partner, setPartner] = createSharedSignal<string | null>(null);
+
+  const drafts: SetupDrafts = {};
+  let plansRead: Promise<void> = Promise.resolve();
+  let known: ReadonlySet<string> | null = null;
+  let createLost = false;
+  let steppingBack = false;
+
+  let last: WeddingSummary | null = null;
+  const wedding: Accessor<WeddingSummary | null> = () => {
+    const weddingId = id();
+    last = props.weddings.find((one) => one.id === weddingId) ?? last;
+    return last;
+  };
+  const tier = (): Tier => tierOf(wedding() ?? {});
+  const hasPlanPage = () => receipt !== null || tier() !== "ivory";
+  const sells = (): boolean | null => {
+    const plans = catalogue();
+    if (hasPlanPage()) return true;
+    return typeof plans === "string" ? null : plans.upgrades.length > 0;
+  };
+  const isLast = () => visit().page === "plan" || (visit().page === "size" && sells() === false);
+  const plan = (): PlanState => {
+    const held = tier();
+    return (
+      planAnswer() ??
+      (isPaidTier(held) ? { kind: "held", tier: held, by: null } : { kind: "cards", note: null })
+    );
+  };
+
+  const giveBackPage = holdPage();
+
+  // WARNING: `flush` throws inside an effect, so never call this straight from one.
+  function release(): void {
+    if (frame() === "closed") return;
+    setFrame("closed");
+    stopped.abort();
+    props.hold(false);
+    giveBackPage();
+    flush();
+    props.focusBeneath();
+  }
+
+  function close(elsewhere: boolean): void {
+    queueMicrotask(() => {
+      if (frame() !== "open") return;
+      release();
+      props.onClosed(elsewhere);
+    });
+  }
+
+  function letGo(weddingId: string): void {
+    props.patch(weddingId, { setup: undefined });
+    setFrame("leaving");
+    props.mountBeneath();
+    flush();
+    release();
+    const depth = depthHere();
+    if (depth > 0) history.go(-depth);
+    else props.go({ weddingId }, "replace");
+    props.onClosed(false);
+  }
+
+  function show(asked: SetupPage): void {
+    const page = pageToShow({
+      asked,
+      reached: reached(),
+      sells: sells() !== false,
+      tier: tier(),
+      returned: receipt !== null,
+    });
+    if (page !== asked) props.go({ weddingId: id(), page }, "replace", depthHere());
+    if (visit().key === 0 || visit().page !== page) setVisit({ page, key: visit().key + 1 });
+    if (page === "plan" && catalogue() === "failed" && !plansRetried) readPlans();
+  }
+
+  function follow(asked: SetupPage | undefined, weddingId: string | null): void {
+    steppingBack = false;
+    if (frame() === "closed") return;
+    const here = asked !== undefined && weddingId === id();
+    if (frame() === "open") {
+      if (here) show(asked);
+      else close(asked !== undefined);
+      return;
+    }
+    if (here) return;
+    if (props.weddings.some((one) => one.id === id())) {
+      props.go({ weddingId: id(), page: visit().page }, "push", 0);
+      return;
+    }
+    setFrame("open");
+    close(false);
+  }
+
+  function toLogin(err: unknown): boolean {
+    const signedOut = isAuthExpired(err) || (err instanceof UpgradeApiError && err.status === 401);
+    if (signedOut) redirectToLogin();
+    return signedOut;
+  }
+
+  let plansRetried = false;
+  function readPlans(again = false): void {
+    const weddingId = id();
+    if (weddingId === null) return;
+    if (again || catalogue() === "failed") plansRetried = true;
+    setCatalogue("reading");
+    plansRead = fetchCatalogue(authFetch, weddingId).then(
+      (found) => void setCatalogue(found),
+      (err: unknown) => {
+        toLogin(err);
+        setCatalogue("failed");
+        if (visit().page === "plan" && !plansRetried) readPlans(true);
+      },
+    );
+  }
+
+  async function readProfile(): Promise<void> {
+    const weddingId = id();
+    if (weddingId === null) return;
+    setUnread(false);
+    const read = await readAnswers(authFetch, weddingId);
+    if (read.ok) setProfile(profile() ?? read.profile);
+    else setUnread(true);
+  }
+
+  function begin(weddingId: string, step: SetupPage): void {
+    setId(weddingId);
+    setReached(step);
+    readPlans();
+    void readProfile();
+  }
+
+  async function save(answers: SetupAnswers): Promise<NotSaved | null> {
+    const weddingId = id()!;
+    const saved = await saveAnswers(authFetch, weddingId, answers);
+    if (!saved.ok) return saved;
+    setProfile(saved.profile);
+    const { displayName, slug } = saved.profile;
+    if (answers.displayName !== undefined) props.patch(weddingId, { displayName, slug });
+    return null;
+  }
+
+  async function plansAreSold(): Promise<boolean> {
+    if (catalogue() === "failed" && !plansRetried) readPlans();
+    if (sells() === null) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const waited = new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, PLANS_WAIT_MS);
+      });
+      await Promise.race([plansRead, waited]);
+      clearTimeout(timer);
+    }
+    return sells() === true;
+  }
+
+  const stillAt = (from: SetupVisit) => frame() === "open" && visit().key === from.key;
+
+  function moveOn(from: SetupVisit, next: OnboardingStep): void {
+    if (!stillAt(from)) return;
+    delete drafts[from.page as keyof SetupDrafts];
+    props.go({ weddingId: id(), page: next }, "push", depthHere() + 1);
+  }
+
+  async function finish(work?: Work): Promise<string | null> {
+    const weddingId = id()!;
+    setFrame("sealing");
+    props.mountBeneath();
+    const failed = await work?.();
+    const done = failed ?? (await complete(authFetch, weddingId));
+    if (done !== "stay" && done.ok) {
+      if (frame() === "sealing") letGo(weddingId);
+      else props.patch(weddingId, { setup: undefined });
+      return null;
+    }
+    if (frame() !== "sealing") return null;
+    setFrame("open");
+    const { page } = visit();
+    if (props.asked !== page) props.go({ weddingId, page }, "replace", depthHere());
+    return done === "stay" ? null : done.message;
+  }
+
+  async function goOn(work?: Work): Promise<string | null> {
+    const from = visit();
+    const weddingId = id()!;
+    if (from.page === "plan") return finish(work);
+    if (from.page === "size" && !(await plansAreSold())) {
+      return stillAt(from) ? finish(work) : null;
+    }
+    const failed = await work?.();
+    if (failed) return failed === "stay" ? null : failed.message;
+    const next = pageAt(from.page, 1) as OnboardingStep;
+    const saved = await reach(authFetch, weddingId, next);
+    if (!saved.ok) return saved.message;
+    if (saved.setup === null) {
+      if (frame() === "open") letGo(weddingId);
+      else props.patch(weddingId, { setup: undefined });
+      return null;
+    }
+    const step = further(further(saved.setup.step, reached()), next) as OnboardingStep;
+    props.patch(weddingId, { setup: { step } });
+    setReached(step);
+    moveOn(from, next);
+    return null;
+  }
+
+  async function create(displayName: string): Promise<string | null> {
+    const from = visit();
+    known ??= new Set(props.weddings.map((one) => one.id));
+    const made = await createWedding(authFetch, displayName, createLost ? known : undefined);
+    if (!made.ok) {
+      createLost ||= made.lost;
+      return made.message;
+    }
+    props.add(made.wedding);
+    if (!stillAt(from)) return null;
+    begin(made.wedding.id, made.setup.step);
+    delete drafts.names;
+    const depth = depthHere();
+    props.go({ weddingId: id(), page: "names" }, "replace", depth);
+    props.go({ weddingId: id(), page: "partner" }, "push", depth + 1);
+    return null;
+  }
+
+  function back(): void {
+    if (frame() !== "open" || steppingBack || visit().page === "names") return;
+    if (depthHere() > 0) {
+      steppingBack = true;
+      history.back();
+      return;
+    }
+    props.go({ weddingId: id(), page: pageAt(visit().page, -1) }, "replace", 0);
+  }
+
+  function leave(): void {
+    if (frame() !== "open") return;
+    if (visit().page === "names") props.go({ weddingId: null }, "replace");
+    else props.go({ weddingId: id() }, "push");
+  }
+
+  let seatLost: string | null = null;
+
+  async function addPartner(handle: string): Promise<string | null> {
+    const weddingId = id()!;
+    try {
+      const res = await authFetch(apiUrl(weddingPath(weddingId, "/hosts")), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ handle: `@${handle}`, role: "owner" }),
+      });
+      if (res.status === 401) {
+        redirectToLogin();
+        return NOT_SAVED;
+      }
+      if (!res.ok) {
+        const body = await readRefusalBody(res);
+        const seated = body?.error === "already_host" && seatLost === handle;
+        if (!seated) return addHostError(res.status, body, handle);
+      }
+    } catch (err) {
+      if (isAuthExpired(err)) redirectToLogin();
+      else seatLost = handle;
+      return NOT_SAVED;
+    }
+    setPartner(handle);
+    delete drafts.partner;
+    invalidateHosts(weddingId);
+    invalidateHostsPanel(weddingId);
+    return null;
+  }
+
+  async function readPartner(): Promise<void> {
+    if (partner() !== null || reached() === "partner") return;
+    try {
+      const res = await authFetch(apiUrl(weddingPath(id()!, "/hosts")));
+      if (!res.ok) return;
+      const { hosts } = (await res.json()) as {
+        hosts?: { osnProfileId?: string; handle: string | null; role: string }[];
+      };
+      const me = session()?.osnProfileId;
+      const other = hosts?.find((one) => one.role === "owner" && one.osnProfileId !== me);
+      if (other?.handle) setPartner(other.handle);
+    } catch (err) {
+      toLogin(err);
+    }
+  }
+
+  async function tierNow(): Promise<PaidTier | null> {
+    try {
+      const now = (await fetchCatalogue(authFetch, id()!)).tier;
+      return isPaidTier(now) ? now : null;
+    } catch (err) {
+      toLogin(err);
+      return null;
+    }
+  }
+
+  function showHeld(held: PaidTier, by: "payment" | "code" | null): void {
+    setPlanAnswer({ kind: "held", tier: held, by });
+    void props.raiseTier(id()!, held);
+  }
+
+  let watching = false;
+  async function watchTier(): Promise<void> {
+    if (watching) return;
+    watching = true;
+    // oxlint-disable no-await-in-loop
+    for (let attempt = 0; attempt < POLL_ATTEMPTS && !stopped.signal.aborted; attempt += 1) {
+      const held = await tierNow();
+      if (held !== null && frame() === "open") {
+        showHeld(held, "payment");
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, pollDelayMs(attempt)));
+    }
+    // oxlint-enable no-await-in-loop
+    watching = false;
+  }
+
+  async function checkout(bought: PaidTier): Promise<{ away: boolean; message: string | null }> {
+    try {
+      const { url } = await startUpgrade(authFetch, id()!, bought, "setup");
+      navigateTo(url);
+      return { away: true, message: null };
+    } catch (err) {
+      const code = !toLogin(err) && err instanceof UpgradeApiError ? err.code : null;
+      if (code === "already_held") {
+        showHeld((await tierNow()) ?? bought, null);
+        return { away: false, message: null };
+      }
+      if (code === "processing") {
+        void watchTier();
+        return { away: false, message: "Your previous payment is still being confirmed." };
+      }
+      return { away: false, message: "Could not start checkout. Please try again." };
+    }
+  }
+
+  async function confirmPayment({ weddingId, purchaseId }: UpgradeReturn): Promise<void> {
+    if (purchaseId === null) return void setPlanAnswer({ kind: "cards", note: "cancelled" });
+    setPlanAnswer({ kind: "checking" });
+    const ended = await watchPurchase(authFetch, weddingId, purchaseId, stopped.signal).catch(
+      () => null,
+    );
+    if (ended === null || stopped.signal.aborted) return;
+    if (ended.outcome === "pending") return void setPlanAnswer({ kind: "pending" });
+    if (ended.outcome !== "paid") {
+      return void setPlanAnswer({ kind: "cards", note: ended.outcome });
+    }
+    if (ended.tier) return showHeld(ended.tier, "payment");
+    await props.raiseTier(weddingId, null);
+    if (stopped.signal.aborted) return;
+    flush();
+    const held = tier();
+    setPlanAnswer(
+      isPaidTier(held) ? { kind: "held", tier: held, by: "payment" } : { kind: "pending" },
+    );
+  }
+
+  untrack(() => {
+    const weddingId = id();
+    if (weddingId === null) return;
+    begin(weddingId, receipt ? "plan" : (wedding()?.setup?.step ?? "names"));
+    if (receipt) void confirmPayment(receipt);
+  });
+
+  onSettled(() => {
+    props.hold(true);
+  });
+  createEffect(
+    () => ({ asked: props.asked, weddingId: props.weddingId, plans: catalogue() }),
+    ({ asked, weddingId }) => untrack(() => follow(asked, weddingId)),
+  );
+  createEffect(isLast, (onLast) => {
+    if (onLast) props.mountBeneath();
+  });
+  createEffect(
+    () => (receipt && visit().page === "plan" ? planAnswer()?.kind : undefined),
+    (kind) => {
+      if (kind !== undefined && kind !== "checking") props.onSaid(kind !== "pending");
+    },
+  );
+  onCleanup(() => {
+    stopped.abort();
+    giveBackPage();
+    if (frame() !== "closed") props.hold(false);
+  });
+
+  return {
+    frame,
+    visit,
+    wedding,
+    profile,
+    unread,
+    readProfile,
+    catalogue,
+    plan,
+    partner,
+    readPartner,
+    drafts,
+    isLast,
+    step: () => SETUP_PAGES.indexOf(visit().page) + 1,
+    total: () => {
+      const sold = id() === null ? null : sells();
+      return sold === null ? null : pagesFor(sold).length;
+    },
+    isFirstVisit: () => visit().page === reached(),
+    create,
+    save,
+    goOn,
+    back,
+    leave,
+    addPartner,
+    checkout,
+    redeemed: (to: PaidTier) => showHeld(to, "code"),
+  };
+}

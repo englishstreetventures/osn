@@ -33,6 +33,8 @@ import {
   isSubOf,
   LIST_ROUTE,
   type Module,
+  NEW_WEDDING_ROUTE,
+  overviewRoute,
   parseRoute,
   serializeRoute,
 } from "../lib/dashboard-route";
@@ -59,13 +61,14 @@ import { markTasksStale } from "../lib/tasks-store";
 import { TIER_LABEL, tierOf } from "../lib/tiers";
 import type { PaidTier, Tier } from "../lib/tiers";
 import { confirmNavigation } from "../lib/unsaved-guard";
-import { clearUpgradeParams, readUpgradeReturn } from "../lib/upgrade-return";
 import { invalidateCatalogue } from "../lib/upgrade-store";
 import { dropWeddingCaches, openWeddingCaches } from "../lib/wedding-caches";
 import { deletedWeddingsOf, restoreUntilLabel } from "../lib/wedding-lifecycle";
 import { normaliseWeddingRole, surfacesFor } from "../lib/wedding-roles";
 import type { WeddingRole } from "../lib/wedding-roles";
 import type { DeletedWeddingSummary, WeddingSummary } from "../lib/wedding-summary";
+import { whenNoModalOpen } from "../lib/when-no-modal";
+import FinishSetupLink from "./FinishSetupLink";
 import { GuestDataBoundBanner } from "./GuestDataBoundNotice";
 import LeaveWedding from "./LeaveWedding";
 import ModuleShell from "./ModuleShell";
@@ -73,6 +76,7 @@ import PanelLoading from "./PanelLoading";
 import RemovalDone from "./RemovalDone";
 import type { RemovalPlace } from "./RemoveCireData";
 import SecurityPanel from "./SecurityPanel";
+import { createSetupHost, setupPageOf } from "./setup/setup-host";
 import TopBar from "./TopBar";
 import { OwnerOnlyNote } from "./WeddingExport";
 import WeddingList from "./WeddingList";
@@ -116,6 +120,7 @@ function WeddingDashboard(props: {
   onTierRaised: (tier: PaidTier) => void;
   onLeft: () => void;
   onOwnRoleChanged: (role: WeddingRole) => void;
+  onFinishSetup: () => void;
 }) {
   const surfaces = () => surfacesFor(props.wedding.role);
 
@@ -136,6 +141,7 @@ function WeddingDashboard(props: {
         callerRole={props.wedding.role}
         onFix={() => props.onModule("events", "edit")}
       />
+      <FinishSetupLink wedding={props.wedding} onOpen={props.onFinishSetup} />
       <WeddingCacheScope weddingId={props.weddingId} tier={tierOf(props.wedding)}>
         <ModuleShell
           weddingId={props.weddingId}
@@ -215,15 +221,6 @@ function RunSheetSeat(props: {
 function initialRoute(): DashboardRoute {
   if (typeof window === "undefined") return LIST_ROUTE;
   return parseRoute(window.location.hash);
-}
-
-function whenNoModalOpen(show: () => void): void {
-  const open = document.querySelector("dialog[open]");
-  if (!open) {
-    show();
-    return;
-  }
-  open.addEventListener("close", () => whenNoModalOpen(show), { once: true });
 }
 
 function Dashboard(props: { removalCode: string | undefined; onRemoved: () => void }) {
@@ -370,7 +367,9 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
     setPaletteOpen(open);
   }
 
-  createCommandShortcut(() => setPalette(!paletteOpen()));
+  createCommandShortcut(() => {
+    if (!setup.held()) setPalette(!paletteOpen());
+  });
 
   onSettled(() => {
     const warm = () => void import("./CommandPalette");
@@ -382,15 +381,20 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
     return () => clearTimeout(id);
   });
 
-  function setRoute(next: DashboardRoute, mode: "push" | "replace" = "replace") {
+  function setRoute(
+    next: DashboardRoute,
+    mode: "push" | "replace" = "replace",
+    setupDepth?: number,
+  ) {
     if (serializeRoute(next) !== serializeRoute(route()) && !confirmNavigation({ next })) return;
     setRouteSignal(next);
     if (typeof window === "undefined") return;
     const hash = serializeRoute(next);
     if (window.location.hash === hash) return;
     const url = `${window.location.pathname}${window.location.search}${hash}`;
-    if (mode === "push") history.pushState(null, "", url);
-    else history.replaceState(null, "", url);
+    const state = setupDepth === undefined ? null : { setupDepth };
+    if (mode === "push") history.pushState(state, "", url);
+    else history.replaceState(state, "", url);
   }
 
   function onHashChange() {
@@ -402,7 +406,7 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
     const canonical = serializeRoute(parseRoute(window.location.hash));
     if (window.location.hash !== canonical) {
       history.replaceState(
-        null,
+        history.state,
         "",
         `${window.location.pathname}${window.location.search}${canonical}`,
       );
@@ -446,15 +450,7 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
   }
 
   function selectWedding(wedding: WeddingSummary) {
-    setRoute(
-      {
-        view: "weddings",
-        weddingId: wedding.id,
-        module: DEFAULT_MODULE,
-        sub: defaultSub(DEFAULT_MODULE),
-      },
-      "push",
-    );
+    setRoute(overviewRoute(wedding.id, setupPageOf(wedding)), "push");
   }
 
   function backToList() {
@@ -622,13 +618,19 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
   }
 
   async function handleTierRaised(weddingId: string, tier: PaidTier) {
-    setWeddings((prev) => {
-      const list = prev ?? [];
-      const at = list.findIndex((w) => w.id === weddingId);
-      return at === -1 ? list : list.with(at, { ...list[at]!, tier });
-    });
-    invalidateCatalogue(weddingId);
     toast.success(`Code accepted. This wedding is now on ${TIER_LABEL[tier]}.`);
+    await raiseTier(weddingId, tier);
+  }
+
+  async function raiseTier(weddingId: string, tier: PaidTier | null) {
+    if (tier) {
+      setWeddings((prev) => {
+        const list = prev ?? [];
+        const at = list.findIndex((w) => w.id === weddingId);
+        return at === -1 ? list : list.with(at, { ...list[at]!, tier });
+      });
+    }
+    invalidateCatalogue(weddingId);
     try {
       await readListOutsideRecheck();
     } catch (err) {
@@ -661,15 +663,10 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
     toast[words.tone](words.text);
   });
 
-  onSettled(() => {
-    if (typeof window === "undefined") return;
-    const receipt = readUpgradeReturn(window.location.search);
-    if (!receipt) return;
-    history.replaceState(null, "", clearUpgradeParams(new URL(window.location.href)));
-    const { weddingId, purchaseId } = receipt;
-    if (purchaseId === null) return;
+  const stop = new AbortController();
+  onCleanup(() => stop.abort());
 
-    const stop = new AbortController();
+  function sayPurchaseOutcome(weddingId: string, purchaseId: string) {
     const { signal } = stop;
 
     void (async () => {
@@ -719,14 +716,21 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
           toast.info("Your payment is still being confirmed. This page will show it once it is.");
           return;
       }
+      const _exhaustive: never = result;
+      return _exhaustive;
     })();
-    return () => stop.abort();
-  });
-
-  function handleCreated(wedding: WeddingSummary) {
-    setWeddings((prev) => [...(prev ?? []), wedding]);
-    selectWedding(wedding);
   }
+
+  const setup = createSetupHost({
+    route,
+    setRoute,
+    weddings,
+    setWeddings,
+    deleted: deletedWeddings,
+    failed: () => loadError() !== null,
+    raiseTier,
+    sayOutcome: sayPurchaseOutcome,
+  });
 
   async function signOut() {
     await signOutToLogin(logout);
@@ -750,7 +754,7 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
     <AuthContext value={watchedAuth}>
       <MembersChangedContext value={membersChanged}>
         <TasksChangedContext value={tasksChanged}>
-          <div class="chrome-scope contents">
+          <div ref={setup.setChrome} class="chrome-scope contents" inert={setup.held()}>
             <TopBar
               session={session()}
               wedding={selected()}
@@ -807,7 +811,11 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
                     {(message) => <Notice tone="danger">{message()}</Notice>}
                   </Show>
 
-                  <Show when={!loadError() && weddings()}>
+                  <Show when={!loadError() && !setup.showsBeneath()}>
+                    <Loading label="Loading setup…" />
+                  </Show>
+
+                  <Show when={!loadError() && setup.showsBeneath() && weddings()}>
                     {(list) => (
                       <Show
                         when={selected()}
@@ -816,7 +824,7 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
                             weddings={list()}
                             deleted={deletedWeddings()}
                             onSelect={(w) => selectWedding(w)}
-                            onCreated={handleCreated}
+                            onPlan={() => setRoute(NEW_WEDDING_ROUTE, "push")}
                             onRestored={(id) => void handleWeddingRestored(id)}
                             onRestoreExpired={handleRestoreExpired}
                           />
@@ -858,6 +866,7 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
                                   onTierRaised={(tier) => void handleTierRaised(weddingId, tier)}
                                   onLeft={() => handleLeftWedding(weddingId)}
                                   onOwnRoleChanged={(role) => handleOwnRoleChanged(weddingId, role)}
+                                  onFinishSetup={() => selectWedding(summary())}
                                 />
                               );
                             }}
@@ -870,6 +879,7 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
               </Show>
             </main>
           </div>
+          <setup.Frame />
         </TasksChangedContext>
       </MembersChangedContext>
     </AuthContext>
