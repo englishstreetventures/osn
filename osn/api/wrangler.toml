@@ -480,7 +480,8 @@ crons = ["0 */6 * * *"]
 #   OSN_EMAIL_FROM             verified sender (also settable as a [vars])
 #   INTERNAL_SERVICE_SECRET    required: the bearer for /health/coordination, which
 #                              the post-deploy smoke check asks (unset, the probe
-#                              answers 501 and the check fails), and for
+#                              answers 501 and the check fails), for /health/ai,
+#                              which dev's check alone asks, and for
 #                              /graph/internal/register-service, the key
 #                              revoke and the scope renewal beside it.
 #   CIRE_INTERNAL_REVOKE_SECRET bearer for cire-api's organiser-session revoke

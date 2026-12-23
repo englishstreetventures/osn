@@ -163,16 +163,15 @@ const musubiProductionStack = (input: {
 /**
  * The musubi stack: osn-api with its database and seed, the Musubi AI Worker
  * with its database, musubi social and musubi landing. The AI Worker comes
- * before osn-api, which binds it. Every value is read
- * and checked, and each prebuilt site
- * is checked to be built for the stage's hosts, before anything is written
- * or declared, so a refused run writes nothing. Paths are relative to the
- * working directory, `musubi/infra`. `workingDir` names that directory to
- * the checks: the `.env` files Bun would load from it are refused, and the
- * site paths resolve from it. On production it declares osn-api, its storage
- * and the sites, and no AI Worker; the sites are declared at `modes` and
- * `holds` (PRODUCTION_SITE_MODES and PRODUCTION_HOST_HOLDS unless a test
- * passes its own).
+ * before osn-api, which binds it. Before anything is written or declared,
+ * every value is read and checked, and each prebuilt site is checked to be
+ * built for the stage's hosts, so a refused run writes nothing. Paths are
+ * relative to the working directory, `musubi/infra`. `workingDir` names that
+ * directory to the checks: the `.env` files Bun would load from it are
+ * refused, and the site paths resolve from it. On production it declares
+ * osn-api, its storage and the sites, and no AI Worker; the sites are declared
+ * at `modes` and `holds` (PRODUCTION_SITE_MODES and PRODUCTION_HOST_HOLDS
+ * unless a test passes its own).
  */
 export const musubiStack = (input: {
   readonly env: Readonly<Record<string, string | undefined>>;

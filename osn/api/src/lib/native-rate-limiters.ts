@@ -185,12 +185,13 @@ type OsnMinuteBudget =
 /**
  * Which tier each one-minute non-auth limiter runs on. Per-user keys (graph,
  * organisation, recommendations) and the per-account organisation invite
- * budget take an `RL_USER_*` tier; profile create,
- * delete, set-default and display-name change, `GET /health/coordination` and
- * `GET /health/ai` (one budget, counted apart), the account export's IP
- * guard, `GET /account/deletion-status` and the minute budget of
- * `GET /.well-known/arc-jwks.json` are keyed per IP, so they share the `RL_AUTH_IP_*` tiers under their own key prefix. The limit in each
- * tier's name is the budget's `maxRequests`; a test holds the two together.
+ * budget take an `RL_USER_*` tier; profile create, delete, set-default and
+ * display-name change, `GET /health/coordination` and `GET /health/ai` (one
+ * budget, counted apart), the account export's IP guard,
+ * `GET /account/deletion-status` and the minute budget of
+ * `GET /.well-known/arc-jwks.json` are keyed per IP, so they share the
+ * `RL_AUTH_IP_*` tiers under their own key prefix. The limit in each tier's
+ * name is the budget's `maxRequests`; a test holds the two together.
  */
 export const NATIVE_BINDING_FOR_OSN_LIMITER = {
   graphWrite: "RL_USER_60_60",

@@ -413,10 +413,10 @@ const isSupportedSigningJwk = (key: Jwk) =>
  *
  * A 429 is never the Worker's verdict on itself. The two probed routes that
  * rate-limit, osn-api's `/health/coordination` and `/health/ai`, each allow
- * more calls than a check makes, and Cloudflare answers 429 for every Worker on the account once
- * its daily request cap is spent — which anyone can bring about from the
- * public hosts. Counting it as wrong would let them turn a release into a
- * rollback.
+ * more calls than a check makes, and Cloudflare answers 429 for every Worker
+ * on the account once its daily request cap is spent — which anyone can bring
+ * about from the public hosts. Counting it as wrong would let them turn a
+ * release into a rollback.
  */
 export function judge(probe: Probe, response: Response, body: string, access: boolean): Outcome {
   const { status } = response;
