@@ -5,6 +5,7 @@ import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import DirectoryBrowseView from "../../src/components/DirectoryBrowseView";
+import EnquiriesView from "../../src/components/EnquiriesView";
 import ModuleShell from "../../src/components/ModuleShell";
 import VendorsView from "../../src/components/VendorsView";
 import { __resetBudgetCache, setCachedBudget } from "../../src/lib/budget-store";
@@ -13,12 +14,17 @@ import {
   type BrowseListing,
   setFreshDirectoryPage,
 } from "../../src/lib/directory-store";
-import { __resetEnquiriesCache } from "../../src/lib/enquiries-store";
+import {
+  __resetEnquiriesCache,
+  invalidateEnquiries,
+  setCachedEnquiries,
+} from "../../src/lib/enquiries-store";
 import { __resetEventsCache } from "../../src/lib/events-store";
 import { __resetRsvpsCache } from "../../src/lib/rsvps-store";
 import { __resetSettingsCache } from "../../src/lib/settings-store";
 import { __resetTasksCache } from "../../src/lib/tasks-store";
 import { __resetVendorsCache, setCachedVendors, type VendorRow } from "../../src/lib/vendors-store";
+import { __resetWeddingScope, closeWeddingScope } from "../../src/lib/wedding-scope";
 import { NO_BUDGET, vendorRow } from "../test-support/vendor-budget-server";
 
 const { authFetch, redirect } = vi.hoisted(() => ({ authFetch: vi.fn(), redirect: vi.fn() }));
@@ -75,6 +81,26 @@ function vendorForListing(): VendorRow {
   return made;
 }
 
+const inboxRow = ({ id, vendorId }: Stored) => ({
+  id,
+  weddingId: "wed_1",
+  directoryVendorId: id === "enq_band" ? "dv_band" : "dv_1",
+  vendorId,
+  zapChatId: null,
+  routing: "thread" as const,
+  emailCarriesAddress: false,
+  emailed: false,
+  emailFailed: false,
+  status: "open" as const,
+  createdBy: "p_me",
+  quotedMinor: null,
+  lastMessageAt: 1,
+  createdAt: 1,
+  updatedAt: 1,
+  vendorName: id === "enq_band" ? "The Band" : "Blue Roses",
+  category: "florals",
+});
+
 async function answer(url: string, init?: RequestInit): Promise<Response> {
   const path = new URL(url, "https://api.test").pathname;
   const method = init?.method ?? "GET";
@@ -105,6 +131,12 @@ async function answer(url: string, init?: RequestInit): Promise<Response> {
       201,
     );
   }
+  if (path.endsWith("/enquiries")) {
+    server.log.push("INBOX");
+    const enquiries = server.enquiries.map(inboxRow);
+    await server.hold.inbox;
+    return json({ enquiries, nextCursor: null });
+  }
   if (path.endsWith("/directory/dv_1/add")) {
     server.log.push("ADD");
     if (server.vendors.some((v) => v.directoryVendorId === "dv_1")) return json({}, 409);
@@ -125,7 +157,7 @@ async function answer(url: string, init?: RequestInit): Promise<Response> {
   return json({});
 }
 
-function held(kind: "delete" | "send" | "list"): () => void {
+function held(kind: "delete" | "send" | "list" | "inbox"): () => void {
   let release: () => void = () => {};
   server.hold[kind] = new Promise((resolve) => (release = resolve));
   return () => {
@@ -143,6 +175,7 @@ beforeEach(() => {
   __resetRsvpsCache();
   __resetSettingsCache();
   __resetTasksCache();
+  __resetWeddingScope();
   setCachedBudget("wed_1", NO_BUDGET);
   Object.assign(server, {
     vendors: [BAND],
@@ -392,6 +425,82 @@ describe("Browse after an add", () => {
   });
 });
 
+describe("the Enquiries list, read before an enquiry was sent", () => {
+  const inbox = () =>
+    render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
+  const listed = (name: RegExp) => screen.queryByRole("button", { name });
+  const BAND_ENQUIRY = { id: "enq_band", vendorId: BAND.id, message: "Hi" };
+
+  beforeEach(() => {
+    setCachedVendors("wed_1", server.vendors);
+    setFreshDirectoryPage("wed_1", { listings: [LISTING], total: 1 });
+    server.enquiries = [];
+  });
+
+  it("holds the new enquiry when the first read lands after it", async () => {
+    const release = held("inbox");
+    inbox().unmount();
+    server.hold.inbox = undefined;
+    const browsing = browse();
+    await openComposer();
+    pressSend();
+    await waitFor(() => expect(said()).toContain("Enquiry sent"));
+    release();
+    await settled();
+    browsing.unmount();
+    inbox();
+    await waitFor(() => expect(listed(/Blue Roses/)).toBeInTheDocument());
+  });
+
+  it("holds it when a second read lands after it", async () => {
+    setCachedEnquiries("wed_1", [inboxRow(BAND_ENQUIRY)]);
+    invalidateEnquiries("wed_1");
+    const release = held("inbox");
+    inbox().unmount();
+    server.hold.inbox = undefined;
+    const browsing = browse();
+    await openComposer();
+    pressSend();
+    await waitFor(() => expect(said()).toContain("Enquiry sent"));
+    release();
+    await settled();
+    browsing.unmount();
+    inbox();
+    await waitFor(() => expect(listed(/Blue Roses/)).toBeInTheDocument());
+  });
+
+  it.each([
+    ["the enquiry is sent", false],
+    ["a co-host's enquiry is found", true],
+  ])("shows it, and does not load for ever, when open as %s", async (_label, cohost) => {
+    const send = held("send");
+    const browsing = browse();
+    await openComposer();
+    pressSend();
+    await waitFor(() => expect(server.log).toContain("ENQUIRE"));
+    browsing.unmount();
+    const release = held("inbox");
+    inbox();
+    await waitFor(() => expect(server.log).toContain("INBOX"));
+    server.hold.inbox = undefined;
+    if (cohost) server.enquiries = [{ id: "enq_cohost", vendorId: "ven_new", message: "Theirs" }];
+    send();
+    await waitFor(() => expect(said()).toHaveLength(1));
+    release();
+    await waitFor(() => expect(listed(/Blue Roses/)).toBeInTheDocument());
+  });
+
+  it("asks nothing more of a wedding that was closed as it read", async () => {
+    const release = held("inbox");
+    inbox();
+    closeWeddingScope("wed_1");
+    invalidateEnquiries("wed_1");
+    release();
+    await settled();
+    expect(server.log).toEqual(["INBOX"]);
+  });
+});
+
 describe("the rail's vendors to book", () => {
   const count = (name: string) =>
     within(screen.getAllByRole("navigation")[0]!).queryByRole("button", { name });
@@ -482,6 +591,7 @@ describe("the rail's vendors to book", () => {
     server.listStatus = 500;
     pressSend();
     await waitFor(() => expect(count("Vendors")).toBeTruthy());
+    await settled();
     expect(said()).toEqual(["Enquiry sent"]);
     expect(redirect).not.toHaveBeenCalled();
   });

@@ -26,6 +26,7 @@ import {
 import { createLinePanel, type LineAction } from "../lib/line-panel";
 import { inBudgetText, linesByVendor, linkableLines, saidOfAdd } from "../lib/vendor-budget";
 import { needsSignIn } from "../lib/wedding-read";
+import { isWeddingClosed } from "../lib/wedding-scope";
 import EnquiryInbox from "./EnquiryInbox";
 import EnquiryThread from "./EnquiryThread";
 
@@ -41,13 +42,17 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
   const [selectedId, setSelectedId] = createSignal<string | null>(null);
 
   const [readFailed, setReadFailed] = createSignal(false);
-  onSettled(() => {
-    ensureEnquiriesLoaded(props.weddingId, () => fetchEnquiries(authFetch, props.weddingId)).catch(
-      (err) => {
-        if (isAuthExpired(err)) redirectToLogin();
-        else setReadFailed(true);
-      },
+  const readInbox = async (weddingId: string): Promise<void> => {
+    const landed = await ensureEnquiriesLoaded(weddingId, () =>
+      fetchEnquiries(authFetch, weddingId),
     );
+    if (!landed && !isWeddingClosed(weddingId)) await readInbox(weddingId);
+  };
+  onSettled(() => {
+    readInbox(props.weddingId).catch((err: unknown) => {
+      if (isAuthExpired(err)) redirectToLogin();
+      else setReadFailed(true);
+    });
   });
 
   const read = createMemo(enquiriesAccessor(props.weddingId));

@@ -17,11 +17,7 @@ import {
   fetchEnquiryReach,
   openEnquiry,
 } from "../lib/enquiries-api";
-import {
-  invalidateEnquiries,
-  peekCachedEnquiries,
-  upsertCachedEnquiry,
-} from "../lib/enquiries-store";
+import { invalidateEnquiries, upsertCachedEnquiry } from "../lib/enquiries-store";
 import {
   chosenDetails,
   type DetailsDraft,
@@ -168,7 +164,7 @@ export default function EnquireDialog(props: EnquireDialogProps) {
     const showFound = async () => {
       haptic("reject");
       vendorIsIn();
-      if (peekCachedEnquiries(weddingId)) invalidateEnquiries(weddingId);
+      invalidateEnquiries(weddingId);
       if (!here.open) {
         toast.error("Nothing was sent: you've already enquired with this vendor.");
         return;

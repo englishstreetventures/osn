@@ -9,8 +9,6 @@ import { hideVendor } from "../../src/lib/deleted-vendors";
 import {
   __resetEnquiriesCache,
   type EnquiryListItem,
-  type EnquiryPage,
-  ensureEnquiriesLoaded,
   hasCachedEnquiries,
   peekCachedEnquiries,
   setCachedEnquiries,
@@ -630,20 +628,6 @@ describe("the lists a send leaves behind", () => {
     send();
     await screen.findByText(/already enquired with this vendor/i);
     expect(hasCachedEnquiries("wed_1")).toBe(false);
-  });
-
-  it("leaves a first load of Enquiries to finish", async () => {
-    let landEnquiries: (page: EnquiryPage) => void = () => {};
-    const enquiriesRead = ensureEnquiriesLoaded(
-      "wed_1",
-      () => new Promise((r) => (landEnquiries = r)),
-    );
-    sends = [json({ error: "already_enquired" }, 409)];
-    open();
-    send();
-    await screen.findByText(/already enquired with this vendor/i);
-    landEnquiries({ enquiries: [], nextCursor: null });
-    expect(await enquiriesRead).toBe(true);
   });
 });
 
