@@ -130,4 +130,25 @@ describe.each(FRAMES)("%s hero photo", (frame, InviteHeader) => {
       expect(getComputedStyle(layersOf(hero)[shape.shows[width]]!).opacity).toBe("1");
     });
   });
+
+  it("places a crop the same on a page with an envelope as on one without", async () => {
+    await page.viewport(390, 844);
+    const cropped = invite({ imageCrop: WIDE, imageCropMobile: PHONE });
+    const initial = { ...cropped, hero: { ...cropped.hero, imageUrl: "/placed.svg" } };
+    const cropOn = (crossOrigin?: "anonymous") => {
+      const { container } = render(() => (
+        <InviteHeader
+          apiUrl="https://images.test"
+          slug="ada-and-kit"
+          initial={initial}
+          imageCrossOrigin={crossOrigin}
+        />
+      ));
+      const hero = container.querySelector<HTMLElement>("[data-edge-hero]")!;
+      return getComputedStyle(layersOf(hero)["phone crop"]!);
+    };
+    const position = cropOn().backgroundPosition;
+    expect(position).not.toBe("50% 50%");
+    expect(cropOn("anonymous").objectPosition).toBe(position);
+  });
 });
