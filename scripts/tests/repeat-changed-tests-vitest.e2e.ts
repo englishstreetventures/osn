@@ -9,8 +9,10 @@ const root = join(import.meta.dir, "..", "..");
 const SCRIPT = join(root, "scripts", "repeat-changed-tests.ts");
 const ARTIFACT = join(root, "test-artifacts", "repeat-changed-tests-vitest.json");
 const scratch = mkdtempSync(join(tmpdir(), "repeat-vitest-"));
-const verdicts: Record<string, { readonly exitCode: number; readonly said: readonly string[] }> =
-  {};
+const verdicts: Record<
+  string,
+  { readonly exitCode: number | null; readonly said: readonly string[] }
+> = {};
 
 afterAll(() => {
   mkdirSync(dirname(ARTIFACT), { recursive: true });

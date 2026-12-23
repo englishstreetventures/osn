@@ -8,7 +8,7 @@
 #   CI:  surface-out-of-stack.sh "Type check" bun run typecheck
 #
 # Bun prints one line per file it could not finish, on stderr, after its
-# errors (`write_summary` in src/sema/driver/format.rs, Bun 1.4.5):
+# errors (`write_summary` in src/sema/driver/format.rs, Bun 1.5.0):
 #
 #   error: ran out of stack in <file>. This is a bug in Bun: errors in this file may be missing.
 #   error: the code in <file> is nested too deeply: errors in this file may be missing.

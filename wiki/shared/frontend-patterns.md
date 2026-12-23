@@ -27,7 +27,7 @@ packages:
   - "@shared/ui"
   - "@musubi/social"
   - "@osn/auth-ui"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-23
 ---
 
 # Frontend Patterns
@@ -236,10 +236,10 @@ checked no `.astro` file, so the script also fails when an `.astro` file under
 | Rule | Why |
 |---|---|
 | Run plain `node_modules/.bin/tsc`, never `bunx --bun tsc` | `--bun` puts Bun first on `PATH` as `node`. The mapper starts as `node dist/server.js`; it works under Bun, but CI pins Node 24 for it in the Type Check job |
-| `contentMappers` is code execution | With `--runExternalCode`, `tsc` starts the named package's `typescript.contentMapper.exec`. Review a tsconfig change that adds or changes one like a script change |
+| `contentMappers` is code execution | With `--runExternalCode`, `tsc` or `bun check` starts the named package's `typescript.contentMapper.exec`. Review a tsconfig change that adds or changes one like a script change |
 | A package that ships an `.astro` file declares `astro` | The mapper's output imports `astro` types from the `.astro` file's own location. The isolated linker resolves only declared dependencies, so `@cire/ui` lists `astro` in `devDependencies` |
 | An `astro` bump can fail all six checks | Astro's own shipped `.astro` components are checked too, and `skipLibCheck` covers only `.d.ts` files. An upstream type error in one fails every site's `typecheck` in CI before it merges |
-| Other packages stay on `bun check` | `bun check` ignores `contentMappers` and rejects `--runExternalCode` |
+| A `bun check` under a config with `contentMappers` passes `--runExternalCode` | Without the flag it stops with TS18068 before checking a file. `@cire/invites` checks its tests this way, since `tests/tsconfig.json` inherits the site's mapper |
 
 In VS Code, `.astro` checking through `tsc` needs the TypeScript 7 extension and
 a trusted workspace. TypeScript 7 ships no `tsserver`, so editors and the agents'

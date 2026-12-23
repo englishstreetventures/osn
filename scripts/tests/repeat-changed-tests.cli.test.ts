@@ -156,7 +156,7 @@ describe("repeat-changed-tests.ts", () => {
   ])("bun's words for no match %s make a notice, not a failure", async (_, words) => {
     const at = repo({
       "pkg/package.json": JSON.stringify({ name: "pkg", scripts: { test: "sh words.sh" } }),
-      "pkg/words.sh": `printf '%s\\n' 'bun test v1.4.5' '${words}'; exit 1`,
+      "pkg/words.sh": `printf '%s\\n' 'bun test v1.5.0' '${words}'; exit 1`,
       "pkg/tests/a.test.ts": PASS,
     });
     const { exitCode, output } = await run(at, "unit", ["pkg/tests/a.test.ts"], "--rounds", "2");
@@ -444,7 +444,7 @@ describe("repeat-changed-tests.ts", () => {
 
   test("a crash is said to name no failing test, and an unrun file is in the summary", async () => {
     const at = repo({
-      "pkg/tests/crash.test.ts": 'throw new Error("boom at load");',
+      "pkg/tests/crash.test.ts": "process.exit(3);",
       ".claude/mods/m/tests/y.test.ts": PASS,
     });
     const paths = ["pkg/tests/crash.test.ts", ".claude/mods/m/tests/y.test.ts"];

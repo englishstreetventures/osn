@@ -261,7 +261,7 @@ const BUILD = /\bbun run build --filter=(\S+)/;
 const buildsOf = (job: Job) => stepsOf(job).filter((step) => BUILD.test(step.run ?? ""));
 
 interface ShellRun {
-  readonly exitCode: number;
+  readonly exitCode: number | null;
   readonly output: string;
   readonly bunCalls: readonly string[];
 }
@@ -296,7 +296,11 @@ function runChromiumAptKey(
   step: Step | undefined,
   image: Readonly<Record<string, string>>,
   version = "Version 1.64.1\n",
-): { readonly exitCode: number; readonly stdout: string; readonly outputs: readonly string[] } {
+): {
+  readonly exitCode: number | null;
+  readonly stdout: string;
+  readonly outputs: readonly string[];
+} {
   const dir = mkdtempSync(join(tmpdir(), "chromium-apt-key-"));
   try {
     writeFileSync(join(dir, "version"), version);
@@ -1496,7 +1500,7 @@ describe("ci.yml skips its build, test and E2E jobs for a prose-only change, and
     event: (shas: readonly string[]) => Record<string, string>,
     { classifierOnBase = true } = {},
   ): {
-    readonly exitCode: number;
+    readonly exitCode: number | null;
     readonly output: string;
     readonly verdict: string;
     readonly bend: string;
