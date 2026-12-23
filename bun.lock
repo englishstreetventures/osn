@@ -29,6 +29,7 @@
         "@cire/envelope": "workspace:*",
         "@cire/guest-email": "workspace:*",
         "@cire/invite-frames": "workspace:*",
+        "@cire/places": "workspace:*",
         "@cire/theme": "workspace:*",
         "@elysia/cors": "2.0.0-rc.1",
         "@shared/crypto": "workspace:*",
@@ -271,6 +272,13 @@
         "happy-dom": "^21.0.4",
         "typescript": "7.1.0-beta",
         "vitest": "5.1.2",
+      },
+    },
+    "cire/places": {
+      "name": "@cire/places",
+      "version": "0.0.0",
+      "devDependencies": {
+        "@shared/typescript-config": "workspace:*",
       },
     },
     "cire/theme": {
@@ -1523,6 +1531,8 @@
     "@cire/invites": ["@cire/invites@workspace:cire/invites"],
 
     "@cire/landing": ["@cire/landing@workspace:cire/landing"],
+
+    "@cire/places": ["@cire/places@workspace:cire/places"],
 
     "@cire/theme": ["@cire/theme@workspace:cire/theme"],
 
