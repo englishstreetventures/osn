@@ -15,12 +15,21 @@ vi.mock("@shared/toast", async () => {
 vi.mock("@shared/realtime/solid", () => ({ useTopic: () => {} }));
 
 import { eyebrowOver } from "../../test-support/eyebrow-over";
-import { BOTH_PLANS, type FakeApi, inSetup, json, wedding } from "../../test-support/setup-api";
+import {
+  BOTH_PLANS,
+  type FakeApi,
+  held,
+  inSetup,
+  json,
+  said,
+  wedding,
+} from "../../test-support/setup-api";
 import {
   button,
   hash,
   openPortal,
   question,
+  reloadPortal,
   resetPortal,
   setupIsGone,
 } from "../../test-support/setup-portal";
@@ -158,6 +167,67 @@ describe("going through setup", () => {
     expect(hash()).toBe("#/w/wed_a/setup/country");
   });
 
+  const addSam = async () => {
+    await userEvent.fill(
+      await screen.findByRole("combobox", { name: "Sam’s Musubi handle" }),
+      "sam",
+    );
+    await press("Add Sam");
+    await press("Yes, add them as an owner");
+  };
+
+  it("stays on the names gone back to, with what is typed there, when the partner's seat lands late", async () => {
+    const seat = held();
+    const api = at(wed("partner"), { weddings: [inSetup("partner")] });
+    await focused("Planning together?");
+    api.next("POST", /hosts/, seat.response);
+    await addSam();
+    await waitFor(() => expect(api.count("POST", /hosts/)).toBe(1));
+    await press("Back");
+    await focused("Whose wedding is it?");
+    await userEvent.fill(await field("Your partner’s name"), "Samuel");
+    seat.answer(json({ host: {} }, 201));
+    await waitFor(() => expect(api.count("PUT", /onboarding/)).toBe(1));
+    await painted();
+    expect(hash()).toBe("#/w/wed_a/setup/names");
+    expect((await field("Your partner’s name")).value).toBe("Samuel");
+  });
+
+  it("does not finish setup when the seat lands on the plan page gone forward to", async () => {
+    const seat = held();
+    const api = at(wed("partner"), { weddings: [inSetup("plan")], upgrades: BOTH_PLANS });
+    await focused("Planning together?");
+    window.location.hash = "#/w/wed_a/setup/plan";
+    await focused("Which plan suits you?");
+    history.back();
+    await focused("Planning together?");
+    api.next("POST", /hosts/, seat.response);
+    await addSam();
+    await waitFor(() => expect(api.count("POST", /hosts/)).toBe(1));
+    history.forward();
+    await focused("Which plan suits you?");
+    seat.answer(json({ host: {} }, 201));
+    await waitFor(() => expect(api.count("PUT", /onboarding/)).toBe(1));
+    await painted();
+    expect(api.writes().join()).not.toContain("completed");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Which plan suits you?");
+  });
+
+  it("keeps what is typed on another page when a late save finds setup finished", async () => {
+    const late = held();
+    const api = at(wed("partner"), { weddings: [inSetup("partner")] });
+    await focused("Planning together?");
+    api.next("PUT", /onboarding/, late.response);
+    await press("Skip for now");
+    await waitFor(() => expect(api.count("PUT", /onboarding/)).toBe(1));
+    await press("Back");
+    await focused("Whose wedding is it?");
+    await userEvent.fill(await field("Your partner’s name"), "Samuel");
+    late.answer(json({ setup: null }));
+    await painted();
+    expect((await field("Your partner’s name")).value).toBe("Samuel");
+  });
+
   it("has no eyebrow over a question, and fits a 320px window", async () => {
     await page.viewport(320, 640);
     at(wed("plan"), { weddings: [inSetup("plan")], upgrades: BOTH_PLANS });
@@ -210,6 +280,48 @@ describe("while setup shows", () => {
     await pageGivenBack();
     expect(document.activeElement).toBe(await overview());
     expect(hash()).toBe("#/w/wed_a");
+  });
+
+  it("closes the palette as it opens, and leaves a page that scrolls", async () => {
+    await import("../../../src/components/CommandPalette");
+    at("/#/weddings", { weddings: [inSetup("month")] });
+    await screen.findByRole("button", { name: "Plan another wedding" });
+    await userEvent.keyboard("{Meta>}k{/Meta}");
+    await screen.findByRole("dialog", { name: "Command palette" });
+    window.location.hash = "#/w/wed_a/setup/month";
+    await focused("When is it?");
+    await waitFor(() => expect(document.querySelector("dialog[open]")).toBeNull());
+    expect(locked()).toBe(true);
+    await press("Finish later");
+    await pageGivenBack();
+    await painted();
+    expect(locked()).toBe(false);
+  });
+
+  const NOT_AN_OWNER = [{ tone: "info", text: "Only owners can finish setting up this wedding." }];
+
+  it("closes to the dashboard, saying why, when they are no longer an owner", async () => {
+    const api = at(wed("month"), { weddings: [inSetup("month")] });
+    await focused("When is it?");
+    api.change("wed_a", { role: "editor" });
+    await readListAgain(api);
+    await pageGivenBack();
+    await waitFor(() => expect(hash()).toBe("#/w/wed_a"));
+    expect(document.activeElement).toBe(await overview());
+    expect(said).toEqual(NOT_AN_OWNER);
+  });
+
+  it("closes the same way when the finishing save is what finds it out", async () => {
+    const api = at(wed("size"), { weddings: [inSetup("size")] });
+    const open = await screen.findByRole("button", { name: "Open your dashboard" });
+    api.next("PUT", /onboarding/, () => {
+      api.change("wed_a", { role: "editor" });
+      return json({ error: "forbidden" }, 403);
+    });
+    await userEvent.click(open);
+    await pageGivenBack();
+    await waitFor(() => expect(hash()).toBe("#/w/wed_a"));
+    expect(said).toEqual(NOT_AN_OWNER);
   });
 
   it("closes to the list when the wedding is gone", async () => {
@@ -308,6 +420,24 @@ describe("leaving for later", () => {
     expect(chrome().inert).toBe(true);
   });
 
+  it("leaves none of setup's pages behind it, so Back goes to the list", async () => {
+    at("/#/weddings", { weddings: [inSetup("month")] });
+    await userEvent.click(await screen.findByRole("button", { name: /Mia & Sam/ }));
+    await focused("When is it?");
+    await press("We haven’t decided");
+    await focused("How big, and how much?");
+    await press("Finish later");
+    await pageGivenBack();
+    await waitFor(() => expect(hash()).toBe("#/w/wed_a"));
+    expect(document.activeElement).toBe(await overview());
+    await painted();
+    expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
+    expect(screen.getByRole("link", { name: "Finish setting up" })).toBeTruthy();
+    history.back();
+    await waitFor(() => expect(hash()).toBe("#/weddings"));
+    expect(await screen.findByRole("button", { name: "Plan another wedding" })).toBeTruthy();
+  });
+
   it("goes from the names to the list, and makes no wedding", async () => {
     const api = at("/#/weddings/new", { weddings: [wedding()] });
     await focused("Whose wedding is it?");
@@ -329,5 +459,140 @@ describe("leaving for later", () => {
     history.forward();
     await focused("Whose wedding is it?");
     expect(hash()).toBe("#/weddings/new");
+  });
+});
+
+describe("back from Stripe", () => {
+  const READS = /purchases\/upg_1/;
+  const soon = { timeout: 5_000 };
+
+  async function comeBack() {
+    history.pushState(null, "", "/#/weddings");
+    const api = at("/?w=wed_a&m=setup&upgrade=upg_1", {
+      weddings: [inSetup("plan")],
+      upgrades: BOTH_PLANS,
+    });
+    await focused("Confirming your payment");
+    expect(window.location.search).toBe("");
+    return api;
+  }
+
+  const paid = (api: FakeApi) => {
+    api.world.purchase.status = "succeeded";
+  };
+
+  const heading = async (words: string) => {
+    const found = await screen.findByRole("heading", { level: 1, name: words }, soon);
+    await waitFor(() => expect(document.activeElement).toBe(found));
+  };
+
+  async function backAndOnWhileConfirming(api: FakeApi) {
+    await press("Back");
+    await focused("How big, and how much?");
+    await press("Continue");
+    await focused("Confirming your payment");
+    paid(api);
+    await heading("Your wedding is on Gold");
+  }
+
+  it("focuses each question as it changes, and leaves nothing for a reload to say", async () => {
+    const api = await comeBack();
+    paid(api);
+    await heading("Your wedding is on Gold");
+    const asked = api.count("GET", READS);
+    reloadPortal();
+    await focused("Your wedding is on Gold");
+    await painted();
+    expect(api.count("GET", READS)).toBe(asked);
+  });
+
+  it("is said once by a toast after Finish later, whatever entry is come to next", async () => {
+    const api = await comeBack();
+    await press("Finish later");
+    await pageGivenBack();
+    expect(hash()).toBe("#/w/wed_a");
+    paid(api);
+    await waitFor(() => expect(said).toHaveLength(1), soon);
+    const asked = api.count("GET", READS);
+    history.back();
+    expect(await screen.findByRole("button", { name: "Plan another wedding" })).toBeTruthy();
+    expect(hash()).toBe("#/weddings");
+    reloadPortal();
+    await screen.findByRole("button", { name: "Plan another wedding" });
+    history.forward();
+    await overview();
+    await painted();
+    expect(said).toHaveLength(1);
+    expect(api.count("GET", READS)).toBe(asked);
+  });
+
+  it("lets Back work after it was said on a page gone on to", async () => {
+    const api = await comeBack();
+    await backAndOnWhileConfirming(api);
+    const asked = api.count("GET", READS);
+    history.back();
+    await focused("How big, and how much?");
+    await press("Back");
+    await focused("When is it?");
+    reloadPortal();
+    await focused("When is it?");
+    await painted();
+    expect(said).toEqual([]);
+    expect(api.count("GET", READS)).toBe(asked);
+  });
+
+  it("leaves the dashboard, and a reload that says nothing, after it was said", async () => {
+    const api = await comeBack();
+    await backAndOnWhileConfirming(api);
+    const asked = api.count("GET", READS);
+    await press("Open your dashboard");
+    await pageGivenBack();
+    await waitFor(() => expect(hash()).toBe("#/w/wed_a"));
+    reloadPortal();
+    await overview();
+    await painted();
+    expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
+    expect(said).toEqual([]);
+    expect(api.count("GET", READS)).toBe(asked);
+  });
+
+  it("asks again after a reload while it is being confirmed", async () => {
+    const api = await comeBack();
+    paid(api);
+    reloadPortal();
+    await heading("Your wedding is on Gold");
+    expect(said).toEqual([]);
+  });
+
+  it("is still said when the page is reloaded on an entry that does not hold it", async () => {
+    const api = await comeBack();
+    await press("Back");
+    await focused("How big, and how much?");
+    await press("Continue");
+    await focused("Confirming your payment");
+    reloadPortal();
+    await focused("Which plan suits you?");
+    paid(api);
+    history.back();
+    await waitFor(() => expect(said).toHaveLength(1), soon);
+  });
+
+  it("reads the route on Back where the queries differ", async () => {
+    history.pushState(null, "", "/?keep=1#/weddings");
+    at("/#/w/wed_b", { weddings: [wedding({ id: "wed_b" })] });
+    await overview();
+    history.back();
+    expect(await screen.findByRole("button", { name: "Plan another wedding" })).toBeTruthy();
+  });
+});
+
+describe("a checkout", () => {
+  it("that is refused leaves focus on the button", async () => {
+    const api = at(wed("plan"), { weddings: [inSetup("plan")], upgrades: BOTH_PLANS });
+    await userEvent.click(await screen.findByRole("radio", { name: /Gold/ }));
+    api.next("POST", /upgrade\/session/, () => json({}, 502));
+    await press("Continue to payment");
+    expect((await frame().findByRole("alert")).textContent).toContain("Could not start checkout.");
+    expect(document.activeElement).toBe(button("Continue to payment"));
   });
 });

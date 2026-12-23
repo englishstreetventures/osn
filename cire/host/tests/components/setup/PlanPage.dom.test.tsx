@@ -24,7 +24,7 @@ vi.mock("../../../src/components/ModuleShell", () => ({
 }));
 
 import { setupCheckout } from "../../../src/lib/upgrade-return";
-import { BOTH_PLANS, inSetup, json, offer, said } from "../../test-support/setup-api";
+import { BOTH_PLANS, held, inSetup, json, offer, said } from "../../test-support/setup-api";
 import {
   button,
   hash,
@@ -40,6 +40,8 @@ beforeAll(async () => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
+  left.mockReset();
   resetPortal();
 });
 
@@ -78,6 +80,38 @@ describe("the plan page", () => {
       'POST /weddings/wed_a/upgrade/session {"tier":"gold","module":"setup"}',
     ]);
     expect(setupCheckout()).toBe("wed_a");
+  });
+
+  it.each([
+    ["Finish later", ""],
+    ["Back", "How big, and how much?"],
+  ])("does not go to Stripe's page once they press %s", async (way, next) => {
+    const slow = held();
+    const api = await open();
+    api.next("POST", /upgrade\/session/, slow.response);
+    fireEvent.click(plan(/Gold/));
+    fireEvent.click(button("Continue to payment"));
+    await waitFor(() => expect(api.count("POST", /session/)).toBe(1));
+    fireEvent.click(button(way));
+    if (next) await question(next);
+    else await setupIsGone();
+    slow.answer(json({ purchaseId: "upg_1", url: "https://pay.test/x" }));
+    await new Promise(requestAnimationFrame);
+    expect(left).not.toHaveBeenCalled();
+    expect(setupCheckout()).toBeNull();
+  });
+
+  it("says so when an earlier payment is still not confirmed after the last read", async () => {
+    const api = await open();
+    api.next("POST", /upgrade\/session/, () => json({ error: "processing" }, 409));
+    fireEvent.click(plan(/Gold/));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    fireEvent.click(button("Continue to payment"));
+    await vi.advanceTimersByTimeAsync(31_499);
+    expect(screen.queryByText(/still not confirmed/)).toBeNull();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(screen.getByText(/still not confirmed/).closest('[role="alert"]')).toBeTruthy();
+    expect(plan(/Gold/).checked).toBe(true);
   });
 
   it("says a refused checkout and keeps the plan chosen", async () => {

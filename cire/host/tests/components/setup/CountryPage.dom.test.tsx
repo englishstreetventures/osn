@@ -127,6 +127,33 @@ describe("the country page", () => {
     expect(api.world.profile.currency).toBe("AUD");
   });
 
+  it("reads no country from an older API as none, and sends none back", async () => {
+    const { country: _none, ...old } = profile();
+    const api = openPortal("/#/w/wed_a/setup/country", {
+      weddings: [inSetup("size")],
+      profile: old,
+    });
+    await question("Where are you based?");
+    await screen.findByRole("combobox", { name: "Country" });
+    expect(country().value).toBe("");
+    fireEvent.click(button("Continue"));
+    await question("When is it?");
+    expect(api.writes()).toEqual([GO_ON]);
+  });
+
+  it("takes a country and its money back when they were saved and the step was not", async () => {
+    const api = await open();
+    api.next("PUT", /onboarding/, () => json({}, 500));
+    pick("GB");
+    fireEvent.click(button("Continue"));
+    await screen.findByRole("alert");
+    expect(api.world.profile).toMatchObject({ country: "GB", currency: "GBP" });
+    pick("");
+    fireEvent.click(button("Continue"));
+    await question("When is it?");
+    expect(api.world.profile).toMatchObject({ country: null, currency: "AUD" });
+  });
+
   it("sends the money again when it was saved and the step was not", async () => {
     const api = await open();
     api.next("PUT", /onboarding/, () => json({}, 500));

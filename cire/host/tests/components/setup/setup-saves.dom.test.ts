@@ -11,10 +11,11 @@ import {
   complete,
   createWedding,
   reach,
+  readAnswers,
   saveAnswers,
 } from "../../../src/components/setup/setup-saves";
 import { settingsAccessor } from "../../../src/lib/settings-store";
-import { FakeApi, inSetup, json, profile, wedding } from "../../test-support/setup-api";
+import { FakeApi, held, inSetup, json, profile, wedding } from "../../test-support/setup-api";
 
 class AuthExpiredError extends Error {
   readonly _tag = "AuthExpiredError";
@@ -140,17 +141,23 @@ describe("saveAnswers", () => {
     ["unknown_country", "Choose a country from the list."],
     ["unknown_currency", "Choose a currency from the list."],
     ["owner_only_fields", "Only an owner of this wedding can change this."],
+    ["forbidden", "Only an owner can set up this wedding."],
+    ["read_only_role", "Only an owner can set up this wedding."],
   ])("says what is wrong for %s", async (error, message) => {
     const api = new FakeApi({ weddings: [inSetup("size")] });
     api.next("PUT", /settings/, () => json({ error }, 400));
     expect(await saveAnswers(api.fetch, "wed_a", {})).toMatchObject({ ok: false, message });
   });
 
-  it("reads a profile with no country, from an older API, as none", async () => {
-    const { country: _none, ...old } = profile();
+  it("keeps its answer in those settings when a read sent before it answers after", async () => {
     const api = new FakeApi({ weddings: [inSetup("size")] });
-    api.next("PUT", /settings/, () => json({ wedding: old }));
-    expect(await saveAnswers(api.fetch, "wed_a", {})).toMatchObject({ ok: true });
+    const old = held();
+    api.next("GET", /settings/, old.response);
+    const reading = readAnswers(api.fetch, "wed_a");
+    await saveAnswers(api.fetch, "wed_a", { guestCountEstimate: 90 });
+    old.answer(json({ wedding: profile({ guestCountEstimate: 10 }) }));
+    await reading;
+    expect(settingsAccessor("wed_a")()?.guestCountEstimate).toBe(90);
   });
 });
 

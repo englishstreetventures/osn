@@ -190,6 +190,15 @@ export function serve(api: FakeApi): FakeApi {
   return api;
 }
 
+/** An answer to hold back until the test gives it. */
+export function held(): { answer: (res: Response) => void; response: () => Promise<Response> } {
+  let answer!: (res: Response) => void;
+  const response = new Promise<Response>((resolve) => {
+    answer = resolve;
+  });
+  return { answer: (res) => answer(res), response: () => response };
+}
+
 /** For `vi.mock("@shared/rp-auth/solid", …)`: signed in as Mia, over the open test's API. */
 export async function signedInMock() {
   const { createContext, useContext } = await import("solid-js");

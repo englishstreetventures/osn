@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@tools/solid-testing";
+import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
 import { expect } from "vitest";
 
 import OrganiserApp from "../../src/components/OrganiserApp";
@@ -12,22 +12,36 @@ import { resetViewCaches } from "./view-caches";
 export function openPortal(address: string, world: Partial<World> = {}): FakeApi {
   const api = serve(new FakeApi(world));
   history.pushState(null, "", address);
+  draw();
+  return api;
+}
+
+const draw = () =>
   render(() => (
     <div class="@container/frame">
       <OrganiserApp />
     </div>
   ));
-  return api;
+
+/** Reloads the page: a new portal on the history entry the browser is at. */
+export function reloadPortal(): void {
+  cleanup();
+  resetCaches();
+  draw();
+}
+
+function resetCaches(): void {
+  resetViewCaches();
+  __resetHostsCache();
+  __resetUpgradeStore();
+  __resetWeddingScope();
 }
 
 /** Call after `cleanup()`. */
 export function resetPortal(): void {
   said.length = 0;
   sessionStorage.clear();
-  resetViewCaches();
-  __resetHostsCache();
-  __resetUpgradeStore();
-  __resetWeddingScope();
+  resetCaches();
   history.replaceState(null, "", "/");
 }
 

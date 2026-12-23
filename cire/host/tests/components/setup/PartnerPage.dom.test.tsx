@@ -1,6 +1,11 @@
 import { cleanup, fireEvent, screen } from "@tools/solid-testing";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
+const felt = vi.hoisted(() => vi.fn());
+vi.mock("../../../src/lib/touch-feedback", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/lib/touch-feedback")>()),
+  haptic: felt,
+}));
 vi.mock("@shared/rp-auth/solid", async () => {
   const { signedInMock } = await import("../../test-support/setup-api");
   return signedInMock();
@@ -26,6 +31,7 @@ beforeAll(async () => {
 });
 
 afterEach(() => {
+  felt.mockReset();
   cleanup();
   resetPortal();
 });
@@ -91,6 +97,7 @@ describe("the partner page", () => {
     expect(await screen.findByText("No OSN account found for @nobody.")).toBeTruthy();
     expect(handle().value).toBe("nobody");
     expect(api.count("PUT", /onboarding/)).toBe(0);
+    expect(felt.mock.calls).toEqual([["reject"]]);
   });
 
   it("does not add the same person twice when only the step failed", async () => {

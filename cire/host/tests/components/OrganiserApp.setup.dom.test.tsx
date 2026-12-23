@@ -22,12 +22,13 @@ vi.mock("../../src/components/ModuleShell", () => ({
 }));
 
 import { rememberSetupCheckout } from "../../src/lib/upgrade-return";
-import { BOTH_PLANS, inSetup, json, said, wedding } from "../test-support/setup-api";
+import { BOTH_PLANS, held, inSetup, json, said, wedding } from "../test-support/setup-api";
 import {
   button,
   hash,
   openPortal,
   question,
+  reloadPortal,
   resetPortal,
   setupIsGone,
 } from "../test-support/setup-portal";
@@ -184,26 +185,26 @@ describe("back from Stripe", () => {
       purchase: { status, tier: "gold" },
     });
 
-  it("confirms a payment, says the plan, and only then clears the address", async () => {
+  it("confirms a payment, says the plan, and clears the address at once", async () => {
     const api = comeBack(PAID, "pending");
     await question("Confirming your payment");
     expect(hash()).toBe(PLAN);
-    expect(new URLSearchParams(window.location.search).get("upgrade")).toBe("upg_1");
+    expect(window.location.search).toBe("");
+    expect(JSON.stringify(history.state)).toContain("upg_1");
     api.world.purchase.status = "succeeded";
     await question("Your wedding is on Gold");
     expect(screen.getByText(/Your payment went through\./)).toBeTruthy();
-    expect(window.location.search).toBe("");
+    expect(JSON.stringify(history.state)).not.toContain("upg_1");
     expect(said).toEqual([]);
   });
 
-  it("asks again after a reload, since the address still names the payment", async () => {
-    comeBack(PAID, "pending");
+  it("asks again after a reload, since the history entry holds the payment", async () => {
+    const api = comeBack(PAID, "pending");
     await question("Confirming your payment");
-    const address = window.location.search + hash();
-    cleanup();
-    const api = comeBack(address, "succeeded");
+    api.world.purchase.status = "succeeded";
+    reloadPortal();
     await question("Your wedding is on Gold");
-    expect(api.count("GET", /purchases\/upg_1/)).toBe(1);
+    expect(api.count("GET", /purchases\/upg_1/)).toBe(2);
   });
 
   it("says a cancel charged nothing, over the plans, and clears the address", async () => {
@@ -227,17 +228,17 @@ describe("back from Stripe", () => {
     expect(window.location.search).toBe("");
   });
 
-  it("says after the last read that it is still being confirmed, and keeps the address until setup closes", async () => {
+  it("says after the last read that it is still being confirmed, and holds the payment until setup closes", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     comeBack(PAID, "pending");
     await vi.advanceTimersByTimeAsync(0);
     await vi.advanceTimersByTimeAsync(31_500);
     vi.useRealTimers();
     await question("Your payment is still being confirmed");
-    expect(window.location.search).toBe(PAID);
+    expect(JSON.stringify(history.state)).toContain("upg_1");
     fireEvent.click(button("Open your dashboard"));
     await setupIsGone();
-    await waitFor(() => expect(window.location.search).toBe(""));
+    await waitFor(() => expect(JSON.stringify(history.state)).not.toContain("upg_1"));
     expect(said).toEqual([]);
   });
 
@@ -264,12 +265,11 @@ describe("back from Stripe", () => {
 
   it("is setup's when the open checkout it took up was begun on the dashboard", async () => {
     rememberSetupCheckout("wed_a");
-    comeBack("?w=wed_a&m=registry&upgrade=upg_1", "pending");
+    const api = comeBack("?w=wed_a&m=registry&upgrade=upg_1", "pending");
     await question("Confirming your payment");
     expect(sessionStorage.length).toBe(0);
-    const address = window.location.search + hash();
-    cleanup();
-    comeBack(address, "succeeded");
+    api.world.purchase.status = "succeeded";
+    reloadPortal();
     await question("Your wedding is on Gold");
   });
 
@@ -307,6 +307,33 @@ describe("the wedding setup holds", () => {
     fireEvent.click(button("Skip for now"));
     await question("Where are you based?");
     expect(hash()).toBe("#/w/wed_a/setup/country");
+  });
+
+  it("stays finished when a list read begun before the last save answers after it", async () => {
+    const api = openPortal("/#/w/wed_a/setup/plan", {
+      weddings: [inSetup("plan")],
+      upgrades: BOTH_PLANS,
+    });
+    await screen.findByRole("radio", { name: /Gold/ });
+    const old = held();
+    api.next("POST", /unlock-code/, () => {
+      api.change("wed_a", { tier: "crimson" });
+      return json({ tier: "crimson" });
+    });
+    api.next("GET", /^\/weddings$/, old.response);
+    fireEvent.click(button("Have a code?"));
+    fireEvent.input(await screen.findByRole("textbox", { name: "Code" }), {
+      target: { value: "abcd" },
+    });
+    fireEvent.click(button("Use code"));
+    await question("Your wedding is on Crimson");
+    await waitFor(() => expect(api.count("GET", /^\/weddings$/)).toBe(2));
+    fireEvent.click(button("Open your dashboard"));
+    await setupIsGone();
+    old.answer(json({ weddings: [inSetup("plan", { tier: "crimson" })] }));
+    await waitFor(() => expect(api.count("GET", /^\/weddings$/)).toBe(3));
+    await dashboard();
+    expect(screen.queryByRole("link", { name: "Finish setting up" })).toBeNull();
   });
 
   it("says setup could not be read, and reads it again", async () => {

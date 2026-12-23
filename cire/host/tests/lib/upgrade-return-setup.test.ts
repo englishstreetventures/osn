@@ -95,6 +95,20 @@ describe("the checkout setup began", () => {
     expect(setupCheckout()).toBeNull();
   });
 
+  it("reads as none where only its use throws", () => {
+    const denied = () => {
+      throw new DOMException("denied", "SecurityError");
+    };
+    vi.stubGlobal("sessionStorage", { getItem: denied, setItem: denied, removeItem: denied });
+    try {
+      expect(() => rememberSetupCheckout("wed_1")).not.toThrow();
+      expect(() => forgetSetupCheckout()).not.toThrow();
+      expect(setupCheckout()).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("reads as none where storage throws, and stops nothing", async () => {
     vi.spyOn(window, "sessionStorage", "get").mockImplementation(() => {
       throw new DOMException("denied", "SecurityError");

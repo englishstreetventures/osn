@@ -137,6 +137,19 @@ describe("the names, coming back", () => {
     expect(api.world.weddings[0]?.setup).toEqual({ step: "month" });
   });
 
+  it("saves the old title again when it was changed and the step was not saved", async () => {
+    const api = await back("Mia & Sam");
+    api.next("PUT", /onboarding/, () => json({}, 500));
+    type("Your partner’s name", "Samuel");
+    fireEvent.click(button("Continue"));
+    await screen.findByRole("alert");
+    expect(api.world.profile.displayName).toBe("Mia & Samuel");
+    type("Your partner’s name", "Sam");
+    fireEvent.click(button("Continue"));
+    await question("Planning together?");
+    expect(api.world.profile.displayName).toBe("Mia & Sam");
+  });
+
   it("saves no title that did not change", async () => {
     const api = await back("Mia & Sam");
     fireEvent.click(button("Continue"));

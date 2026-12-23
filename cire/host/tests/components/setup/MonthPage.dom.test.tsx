@@ -45,6 +45,20 @@ async function open(weddingMonth: string | null = null) {
   return api;
 }
 
+async function wrongMonth() {
+  const words = await screen.findByText("That month has passed. Choose a later one.");
+  const month = select("Month");
+  expect(month.getAttribute("aria-invalid")).toBe("true");
+  expect(select("Year").getAttribute("aria-invalid")).toBe("true");
+  const described = month.getAttribute("aria-describedby")!.split(" ");
+  expect(described.map((id) => document.getElementById(id)?.textContent)).toContain(
+    words.textContent,
+  );
+  expect(words.closest('[role="alert"]')).toBeTruthy();
+  expect(screen.getAllByRole("alert")).toHaveLength(1);
+  expect(document.activeElement).toBe(month);
+}
+
 describe("the month page", () => {
   it("saves the month and goes on", async () => {
     const api = await open();
@@ -70,8 +84,7 @@ describe("the month page", () => {
     const api = await open("2024-03");
     pick("Month", "04");
     fireEvent.click(button("Continue"));
-    expect((await screen.findByRole("alert")).textContent).toContain("That month has passed.");
-    expect(document.activeElement).toBe(select("Month"));
+    await wrongMonth();
     expect(api.writes()).toEqual([]);
   });
 
@@ -80,8 +93,23 @@ describe("the month page", () => {
     api.next("PUT", /settings/, () => json({ error: "wedding_month_in_past" }, 400));
     pick("Month", "10");
     fireEvent.click(button("Continue"));
-    expect((await screen.findByRole("alert")).textContent).toContain("That month has passed.");
+    await wrongMonth();
     expect(select("Month").value).toBe("10");
+    pick("Month", "11");
+    expect(select("Month").getAttribute("aria-invalid")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("takes a month back when it was saved and the step was not", async () => {
+    const api = await open();
+    api.next("PUT", /onboarding/, () => json({}, 500));
+    pick("Month", "10");
+    fireEvent.click(button("Continue"));
+    await screen.findByRole("alert");
+    expect(api.world.profile.weddingMonth).toMatch(/-10$/);
+    fireEvent.click(button("We haven’t decided"));
+    await question("How big, and how much?");
+    expect(api.world.profile.weddingMonth).toBeNull();
   });
 
   it("takes not decided as an answer", async () => {

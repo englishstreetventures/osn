@@ -18,7 +18,7 @@ vi.mock("../../../src/components/ModuleShell", () => ({
   ),
 }));
 
-import { BOTH_PLANS, inSetup, json, profile } from "../../test-support/setup-api";
+import { BOTH_PLANS, held, inSetup, json, profile } from "../../test-support/setup-api";
 import {
   button,
   openPortal,
@@ -33,6 +33,7 @@ beforeAll(async () => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   resetPortal();
 });
 
@@ -77,6 +78,42 @@ describe("the size page", () => {
     const api = await open({ guestCountEstimate: 80, budgetTotalMinor: 100000 }, BOTH_PLANS);
     api.world.profile = { ...api.world.profile, budgetTotalMinor: 500000 };
     type(guests(), "90");
+    fireEvent.click(button("Continue"));
+    await question("Which plan suits you?");
+    expect(api.world.profile).toMatchObject({ guestCountEstimate: 90, budgetTotalMinor: 500000 });
+  });
+
+  it.each([
+    ["was saved and the step was not", /onboarding/, () => json({}, 500)],
+    [
+      "may have been saved, its answer lost",
+      /settings/,
+      () => {
+        throw new TypeError("Failed to fetch");
+      },
+    ],
+  ])("takes a number back when it %s", async (_why, path, answer) => {
+    const api = await open({}, BOTH_PLANS);
+    api.next("PUT", path, () => {
+      api.world.profile = { ...api.world.profile, guestCountEstimate: 120 };
+      return answer();
+    });
+    type(guests(), "120");
+    fireEvent.click(button("Continue"));
+    await screen.findByRole("alert");
+    type(guests(), "");
+    fireEvent.click(button("Continue"));
+    await question("Which plan suits you?");
+    expect(api.world.profile.guestCountEstimate).toBeNull();
+  });
+
+  it("leaves a co-owner's number alone on a second press after a failed step", async () => {
+    const api = await open({ guestCountEstimate: 80, budgetTotalMinor: 100000 }, BOTH_PLANS);
+    api.world.profile = { ...api.world.profile, budgetTotalMinor: 500000 };
+    api.next("PUT", /onboarding/, () => json({}, 500));
+    type(guests(), "90");
+    fireEvent.click(button("Continue"));
+    await screen.findByRole("alert");
     fireEvent.click(button("Continue"));
     await question("Which plan suits you?");
     expect(api.world.profile).toMatchObject({ guestCountEstimate: 90, budgetTotalMinor: 500000 });
@@ -150,6 +187,51 @@ describe("the size page, while the plans are unread", () => {
     await question("Which plan suits you?");
   });
 
+  it("waits 3 s for them and no longer", async () => {
+    const api = openPortal("/#/w/wed_a/setup/size", {
+      weddings: [inSetup("size")],
+      upgrades: BOTH_PLANS,
+    });
+    api.next("GET", /catalogue/, held().response);
+    const go = await screen.findByRole("button", { name: "Continue" });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    fireEvent.click(go);
+    await vi.advanceTimersByTimeAsync(2_999);
+    expect(api.writes()).toEqual([]);
+    expect(button("Saving…").getAttribute("aria-busy")).toBe("true");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(api.writes()).toEqual([DONE]);
+    vi.useRealTimers();
+    await setupIsGone();
+  });
+
+  it("reads them once more when the read fails while the press waits", async () => {
+    const first = held();
+    const api = openPortal("/#/w/wed_a/setup/size", {
+      weddings: [inSetup("size")],
+      upgrades: BOTH_PLANS,
+    });
+    api.next("GET", /catalogue/, first.response);
+    fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+    first.answer(json({}, 500));
+    await question("Which plan suits you?");
+    expect(api.count("GET", /catalogue/)).toBe(2);
+    expect(api.writes()).toEqual(['PUT /weddings/wed_a/onboarding {"step":"plan"}']);
+  });
+
+  it("is the last page, and says so, once they could not be read twice", async () => {
+    const api = openPortal("/#/w/wed_a/setup/plan", { weddings: [inSetup("plan")] });
+    api.next("GET", /catalogue/, () => json({}, 500));
+    api.next("GET", /catalogue/, () => json({}, 500));
+    await screen.findByText(/other plans/);
+    expect(screen.queryByText("Step 6 of 5")).toBeNull();
+    fireEvent.click(button("Back"));
+    await question("How big, and how much?");
+    expect(await screen.findByRole("button", { name: "Open your dashboard" })).toBeTruthy();
+    expect(screen.queryByText(/on the next page/)).toBeNull();
+    expect(screen.getByText("Step 5 of 5")).toBeTruthy();
+  });
+
   it("tries a failed read once more, then finishes with no plan page", async () => {
     const api = openPortal("/#/w/wed_a/setup/size", {
       weddings: [inSetup("size")],
@@ -163,5 +245,42 @@ describe("the size page, while the plans are unread", () => {
     await setupIsGone();
     expect(api.count("GET", /catalogue/)).toBe(2);
     expect(api.writes()).toEqual([DONE]);
+  });
+});
+
+describe("a finishing save that never answers", () => {
+  it("has failed after 15 s, may be sent again, and closes nothing if it answers late", async () => {
+    const api = await open();
+    const go = await screen.findByRole("button", { name: "Open your dashboard" });
+    const never = held();
+    api.next("PUT", /onboarding/, never.response);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    fireEvent.click(go);
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(screen.queryByRole("alert")).toBeNull();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(screen.getByRole("alert").textContent).toContain("That was not saved.");
+    never.answer(json({ setup: null }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("How big, and how much?");
+    vi.useRealTimers();
+    fireEvent.click(button("Open your dashboard"));
+    await setupIsGone();
+    expect(api.writes()).toEqual([DONE, DONE]);
+  });
+
+  it("does not finish setup behind them when its answers are saved late", async () => {
+    const api = await open();
+    const go = await screen.findByRole("button", { name: "Open your dashboard" });
+    const never = held();
+    api.next("PUT", /settings/, never.response);
+    type(guests(), "120");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    fireEvent.click(go);
+    await vi.advanceTimersByTimeAsync(15_000);
+    never.answer(json({ wedding: profile({ guestCountEstimate: 120 }) }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.count("PUT", /onboarding/)).toBe(0);
+    expect(button("Open your dashboard")).toBeTruthy();
   });
 });
