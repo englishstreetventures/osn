@@ -1,5 +1,12 @@
 # @cire/host
 
+## 0.82.3
+
+### Patch Changes
+
+- Updated dependencies [ac4c88f]
+  - @cire/theme@0.3.17
+
 ## 0.82.2
 
 ### Patch Changes
