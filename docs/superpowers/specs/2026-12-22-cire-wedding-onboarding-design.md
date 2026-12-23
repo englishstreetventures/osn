@@ -4,7 +4,7 @@ Epic: englishstreetventures/osn#1294. Issues: #1305, #1306, #2972, #1289, #1309,
 
 ## Goal
 
-A couple who starts a new wedding answers five short pages and may choose a paid plan. The last button sends a full-page wave across the screen, which lifts the setup pages away and leaves their dashboard.
+A couple who starts a new wedding answers six short pages and may choose a paid plan. The last button sends a full-page wave across the screen, which lifts the setup pages away and leaves their dashboard.
 
 The bigger jobs come later, each when the couple first opens that part of the dashboard: events, guests, and the invite. Each has its own short setup that they can cancel if they are not ready.
 
@@ -16,12 +16,15 @@ The main setup replaces `cire/host/src/components/CreateWeddingForm.tsx`, one fo
 |---|---|---|---|---|
 | 1 | Whose wedding is it? | Two names | No | The wedding's title and link |
 | 2 | Planning together? | The partner's Musubi handle | Yes | The partner is an equal owner, and can finish the setup too |
-| 3 | When is it? | Month and year, or "We haven't decided" | "We haven't decided" is an answer | "June 2027" on Overview, once there is an event or a household; checklist due dates |
-| 4 | How big, and how much? | Guests expected; budget and its currency | Yes | The plan page's advice; Overview; the budget |
-| 5 | Which plan suits you? | Ivory, Gold or Crimson; "Have a code?" | Ivory is free, first and chosen by default | The wedding's tier |
+| 3 | Where are you based? | One country | Yes | The currency; the colours of the desk and the months |
+| 4 | When is it? | Month and year, or "We haven't decided" | "We haven't decided" is an answer | "June 2027" on Overview, once there is an event or a household; checklist due dates |
+| 5 | How big, and how much? | Guests expected; budget and its currency | Yes | The plan page's advice; Overview; the budget |
+| 6 | Which plan suits you? | Ivory, Gold or Crimson; "Have a code?" | Ivory is free, first and chosen by default | The wedding's tier |
 | | The wave | | | The dashboard |
 
-"Step 2 of 5" is plain text. The count leaves out page 5 where nothing is for sale.
+"Step 2 of 6" is plain text. The count leaves out page 6 where nothing is for sale.
+
+Through every page the couple's own invitation is made in front of them, on a linen cloth: their names, the stamp of where they are based, the light and colours of the month, the size of the pile, the envelope of their plan. The last press seals it. Once a country is known, the cloth and the months take the colours of that country's season, from a table of country by month. The owner approved this look on 2026-12-23.
 
 ### 1. Names
 
@@ -37,7 +40,13 @@ The handle field from the Hosts panel, adding them with the role `owner`, under 
 
 Once added, the partner sees the same unfinished setup and may carry it on. If one of them finishes while the other still has it open, the other's next press takes them to the dashboard.
 
-### 3. Month
+### 3. Country
+
+One country, chosen from a list that narrows as they type. It is guessed from the browser's time zone, then its language, and the page says it is a guess and where it came from. It is never taken from the IP address.
+
+It is where the couple live, not where the wedding is: an event can be anywhere. It sets the currency, and the page says so. A budget already saved, or a currency picked by hand, is not changed by it. Skipping saves no country and keeps the guessed currency. Settings shows the country and can change or clear it.
+
+### 4. Month
 
 A wedding has a **month**, not a day. The owner's reason: "more often people have multiple events so it doesn't mean too much." The events carry the real dates.
 
@@ -48,14 +57,15 @@ This holds across Cire, not only in setup:
 - Checklist due dates count from the first event in or after the month. Until there is one they count from the 1st. With no month chosen they count from the first event of all.
 - The month is when the wedding starts. An event before it, such as an engagement party, is a pre-wedding event, and nothing marks it.
 - The settings export writes the month.
+- A month that has passed cannot be chosen, in setup or in Settings. A saved month that has since passed stays.
 
 Guests never see the wedding's date today, so nothing changes for them.
 
-### 4. Guests and budget
+### 5. Guests and budget
 
-Two optional number fields and a currency. The currency is the three-letter field Settings has, filled in from the browser's region where that names one country, and AUD otherwise. All three save through `PUT …/settings`, which already accepts a budget on every tier.
+Two optional number fields and a currency. The currency is a list of real currencies, filled in from the country, or from the browser's guess where they skipped it. All three save through `PUT …/settings`, which already accepts a budget on every tier.
 
-### 5. Plan
+### 6. Plan
 
 Three cards with prices from the billing catalogue, never written in code. Ivory is first and chosen: "Start with Ivory for free". When the guest estimate is above a plan's cap, that card says so: "You expect 140 guests. Ivory holds 100." "Have a code?" sits below (`UnlockCodeDialog`).
 
@@ -64,7 +74,7 @@ Three cards with prices from the billing catalogue, never written in code. Ivory
 - **Cancelled or failed payment** returns to the cards with a sentence saying nothing was charged.
 - **Payment still being confirmed** after the usual polls: the page says so and shows "Open your dashboard". The tier rises on its own later, as it does today.
 
-Production does not sell plans yet (`WEDDING_UPGRADES_ENABLED` is on in dev only). Where the catalogue lists nothing, or cannot be read, this page does not show and page 4's button finishes setup.
+Production does not sell plans yet (`WEDDING_UPGRADES_ENABLED` is on in dev only). Where the catalogue lists nothing, or cannot be read, this page does not show and page 5's button finishes setup.
 
 ### The wave
 
@@ -80,6 +90,7 @@ Production does not sell plans yet (`WEDDING_UPGRADES_ENABLED` is on in dev only
 - Each page saves when submitted. The server keeps the furthest page reached, so setup resumes there on any device, for either owner.
 - Someone with no weddings lands in setup. Someone with weddings sees the list, with "Plan another wedding" in it.
 - Opening an unfinished wedding from the list resumes setup. A link straight to a module opens that module, with a "Finish setting up" link. Setup never blocks the dashboard.
+- A quiet button leaves setup at any page: "Not now" on the names page goes to the list, and "Finish later" after that goes to Overview.
 - Only owners see setup. Weddings that exist today never see it.
 
 Every page has its own address, so the browser's Back button works: `#/weddings/new` for the names, then `#/w/<id>/setup/<page>`. `parseRoute` reads `#/weddings/<id>` as an old-style link, so `new` is matched first. On each page change focus moves to the question, which is the page's `<h1>`, and the document title follows.
@@ -124,7 +135,8 @@ New columns on `weddings`:
 | Column | Type | Rule |
 |---|---|---|
 | `wedding_month` | text, nullable | `YYYY-MM`, held by a CHECK. Filled from `wedding_date` by the migration |
-| `onboarding_step` | text, nullable | The furthest page reached: `partner`, `month`, `size`, `plan`. Empty for a wedding not made through setup |
+| `country` | text, nullable | Where the couple are based, a two-letter ISO code held by a CHECK. Phase 2 |
+| `onboarding_step` | text, nullable | The furthest page reached: `partner`, `country`, `month`, `size`, `plan`. Empty for a wedding not made through setup |
 | `onboarding_completed_at` | timestamp, nullable | Set once |
 | `getting_started_dismissed_at` | timestamp, nullable | Replaces a `localStorage` key, so both owners see the same list (phase 6) |
 
@@ -140,6 +152,7 @@ The module setups store nothing.
 
 - `POST /weddings` is unchanged; it already takes a title and defaults the code style.
 - `PUT …/settings` takes `weddingMonth` in place of `weddingDate`. For one release it takes and answers both, so the API and the portal can ship together.
+- `PUT …/settings` (phase 2) takes `country`, and refuses a new currency that is not a real one and a new month that has passed. A value the wedding already holds always saves.
 - `PUT …/onboarding`, owners only, takes a page reached or `completed`. A page only moves forward, a finished setup never reopens, and both rules sit in the `WHERE` of the write. Repeating a call changes nothing.
 - `GET /weddings` returns the onboarding fields.
 - `POST …/upgrade/session` (phase 2) accepts `setup` as the place to return to, beside the modules it accepts now.
@@ -180,7 +193,7 @@ The host rail pull request (#2968) changes `DESIGN.md`, `Overview.tsx` and `api.
 
 ## Testing
 
-- **End to end:** one flow runs from the landing link to the dashboard: names, partner skipped, month, sizes, Ivory, the wave, then cancels the events setup, sees it open again on the next visit, and finishes it. It reloads midway to prove resuming, and ends with screenshots of each page and the dashboard. It joins `cire-checklist-starter`'s sign-in, because the suite allows seven organiser sign-ins and is at its limit; that flow already opens the form this replaces.
+- **End to end:** one flow runs from the landing link to the dashboard: names, partner skipped, country, month, sizes, Ivory, the wave, then cancels the events setup, sees it open again on the next visit, and finishes it. It reloads midway to prove resuming, and ends with screenshots of each page and the dashboard. It joins `cire-checklist-starter`'s sign-in, because the suite allows seven organiser sign-ins and is at its limit; that flow already opens the form this replaces.
 - **In isolation, listed in each plan before its code:** the month's CHECK and the migration's fill; only owners write setup state; a page never moves back; a finished setup never reopens; a viewer never sees a module setup; a list over the cap is refused; reduced motion gives the fade.
 - **In a real browser:** focus on each page change, Back, and the wave's frame times at desktop size.
 
@@ -200,6 +213,11 @@ The host rail pull request (#2968) changes `DESIGN.md`, `Overview.tsx` and `api.
 - One month and no period, and no mark on a pre-wedding event. Owner, 2026-12-22, choosing "One month, the start" and "By the month". Their own invite and reply-by date are #2980.
 - A new wedding's Overview keeps Getting started alone until there is an event or a household. Owner, 2026-12-22, choosing "Only once they add events or guests".
 - Phase 1 ships in one release that carries both the date and the month. Owner, 2026-12-22, choosing "One release, both shapes".
+
+- "Where are you based?" comes before the month: one country, saved, setting the currency. Owner, 2026-12-23: "something like "where are you based?" is what i was thinking of asking and we could explain that we want the reference currency"; "is it worth having two countries? we can stick to one for now."
+- The months and the desk take the colours of the season, from a table of country by month. Owner, 2026-12-23: "We could honestly do a quick lookup table of like country by month and designate a season to everything".
+- A month that has passed cannot be chosen. Owner, 2026-12-23: "currently you can choose a month thats already passed which shouldnt be possible."
+- The invitation made on a desk is the look. Owner, 2026-12-23: "love this new version and the additions at each step"; "This looks SICK."
 
 This spec's calls, approved with it on 2026-12-22:
 
