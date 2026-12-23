@@ -110,6 +110,7 @@ Deleted: `cire/host/src/components/CreateWeddingForm.tsx`.
 | The catalogue has not answered when the size button is pressed | The press waits for it, up to 3 s, busy; a failed read is tried once more; then setup finishes with no plan page | 5, 6 |
 | Checkout is refused | On the page: 409 `processing` "Your previous payment is still being confirmed", then the poll; 409 `already_held` the "Your wedding is on Gold" page; anything else "Could not start checkout. Please try again." Focus stays on the button | 6 |
 | A code is refused while a checkout can still be paid (409 `purchase_in_flight`) | `UnlockCodeDialog` says it, as it says its other refusals | 6 |
+| A checkout begun from the dashboard is taken up again in setup | Stripe's open page keeps the return address it was made with (`answerExisting` in `shared/billing/src/billing/purchases.ts`), so it comes back with that module in `m`. The tab remembers which wedding last went to Stripe from setup, and that counts as `m=setup`. In another browser, today's toasts say it | 5 |
 | A cancelled return, and the catalogue cannot be read | "Nothing was charged", the Ivory card, and one line: the dashboard offers the other plans | 6 |
 | The new portal meets the old API (one stack job uploads both, in no set order), or only the API is rolled back | A refused step (400) does not stop a page: the portal keeps its own count of how far they are. Nor does a 200 that names an earlier page, which a rolled-back API gives a wedding stored at `country`: a save's answer never moves the couple back. A create that answers no `setup` still opens the partner page. A saved profile with no `country` reads as none. A return with no `m` gets the toasts | 5 |
 | Handles: unknown, already seated, at the people limit, too many tries, service down | Each has its own sentence, the same as the Hosts panel | 6 |
@@ -156,6 +157,7 @@ Deleted: `cire/host/src/components/CreateWeddingForm.tsx`.
 - `setup-flow.ts`: which page an address may show, for every step, with and without plans; the title split and joined; the currency rule in each of its cases.
 - Season table: every country in `@cire/places` has one row; no two neighbouring months look alike; every country named by hand has twelve names (this is `PROTO/r3-calendar.ts`, without its comparison with the old years).
 - `guessPlace`: from a time zone; from a language when the zone names no country (UTC); from neither.
+- A return that carries a module but was begun in setup, paid and cancelled; the same with storage that throws.
 - `readUpgradeReturn`: a cancel link to setup reads as one; a link to a module with no purchase still reads as nothing; an id of `..` is refused.
 - The portal's step list equals `cire/db/src/schema.ts`'s, in order, as `cire/host/tests/lib/tiers.contract.test.ts` does for the tiers.
 - The month page: a saved month that has passed is shown and kept.
@@ -263,6 +265,8 @@ Tasks 1 to 5 change no screen's look and go to one `implementer`. Tasks 6 to 9 g
 - `setup-saves.ts`: `createWedding(names)`, `saveAnswers(weddingId, patch)`, `reach(weddingId, step)`, `complete(weddingId)`. Each answers `{ ok: true, setup } | { ok: false, message }` and sends a signed-out person to sign in. A save puts the answered profile into the settings store with `setFreshSettings`, so Overview does not show an old number.
 
 - [ ] Setup's pushes carry `{ setupDepth }` in `history.state`: how many of its own entries lie below. The page's Back button goes back when that is above zero and replaces the address when it is not. When the frame has gone, `history.go(-setupDepth)`, and the rule above turns the entry it reaches into `#/w/<id>`.
+- [ ] Before setup sends the couple to Stripe it writes the wedding's id to `sessionStorage`; a checkout begun anywhere else clears it, and so does reading a return. A return is setup's when `m` is `setup` or `w` is that id, cancels included. Storage that throws is the same as none.
+- [ ] The `switch` on `watchPurchase`'s outcome in `OrganiserApp.tsx` ends in the `never` check the file uses elsewhere; the TSDoc in `upgrade-return.ts` says what `m` does now; the fake named `stripe()` in `tests/lib/purchase-outcome.test.ts` is renamed for what it fakes, cire's API.
 - [ ] A return from Stripe to setup: the address becomes `#/w/<id>/setup/plan` and keeps its parameters until the outcome has been shown or setup closes. If the frame does not open, today's toasts say the outcome.
 - [ ] Setup sets `document.title` to the page's question and puts back what it found.
 - [ ] Landing: a first load at the list address with no weddings, live or restorable, goes to `#/weddings/new`, once per page load. A `?name=` link goes there whoever arrives.
