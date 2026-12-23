@@ -100,6 +100,14 @@ describe("changed-test-files.sh", () => {
     });
   });
 
+  test("lists a path that starts with a dash as a path, never as an option", () => {
+    expect(
+      files("A", "-Lx/tests/a.test.ts", "A", "--h/tests/b.test.ts", "A", "c/tests/c.test.ts"),
+    ).toEqual({
+      unit: ["-Lx/tests/a.test.ts", "--h/tests/b.test.ts", "c/tests/c.test.ts"],
+    });
+  });
+
   test("prints an empty object for no input, and fails on a status with no path", () => {
     expect(list("")).toEqual({ exitCode: 0, output: "{}\n" });
     expect(list("M\0").exitCode).not.toBe(0);

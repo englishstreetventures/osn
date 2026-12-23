@@ -1,8 +1,8 @@
 import { spawn } from "node:child_process";
 import {
   appendFileSync,
-  cpSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   renameSync,
@@ -26,6 +26,10 @@ const LIMITS = {
   e2e: { rounds: 3, copies: 1, cutSeconds: 900 },
 } as const satisfies Record<Tier, Limits>;
 const CAP_SECONDS = 600;
+const DEADLINE_SECONDS = 1500;
+const E2E_GRACE_SECONDS = 30;
+const KEPT_OUTPUT = 4 * 1024 * 1024;
+const BROKEN_AFTER = 4;
 
 const SCRIPTS = {
   unit: ["test:run", "test", "test:repo", "test:alchemy"],
@@ -46,6 +50,13 @@ interface Outcome {
   readonly ran: ReadonlySet<string>;
   readonly failures: readonly string[];
   readonly output: string;
+  readonly cut: boolean;
+}
+
+interface Progress {
+  suite: Suite;
+  runs: number;
+  cut: boolean;
 }
 
 const root = process.cwd();
@@ -60,10 +71,24 @@ const annotate = (level: "error" | "notice", text: string): void => {
   say(`::${level}::${text.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A")}`);
 };
 
+const alive = (group: number): boolean => {
+  try {
+    process.kill(-group, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const signal = (group: number, name: "SIGTERM" | "SIGKILL"): void => {
+  if (alive(group)) process.kill(-group, name);
+};
+
 const execute = (
   command: readonly string[],
   cwd: string,
   cutSeconds: number,
+  graceSeconds = 5,
 ): Promise<{ readonly status: number; readonly cut: boolean; readonly output: string }> =>
   new Promise((resolve) => {
     const child = spawn(command[0] ?? "", command.slice(1), {
@@ -72,28 +97,46 @@ const execute = (
       env: { ...process.env, CI: "1" },
       stdio: ["ignore", "pipe", "pipe"],
     });
+    const group = child.pid;
     const chunks: Buffer[] = [];
+    let held = 0;
+    let dropped = false;
     let cut = false;
-    const stop = () => {
-      try {
-        if (child.pid !== undefined) process.kill(-child.pid, "SIGKILL");
-      } catch {
-        return;
+    const keep = (chunk: Buffer) => {
+      chunks.push(chunk);
+      held += chunk.length;
+      while (held > KEPT_OUTPUT && chunks.length > 1) {
+        held -= chunks.shift()?.length ?? 0;
+        dropped = true;
       }
     };
-    const timer = setTimeout(() => {
-      cut = true;
-      stop();
-    }, cutSeconds * 1000);
-    const end = (status: number, extra = "") => {
-      clearTimeout(timer);
-      stop();
-      resolve({ status, cut, output: Buffer.concat(chunks).toString("utf8") + extra });
+    const finish = (status: number, extra = "") => {
+      const start = dropped ? "[the start of this output was dropped]\n" : "";
+      resolve({ status, cut, output: start + Buffer.concat(chunks).toString("utf8") + extra });
     };
-    child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
-    child.stderr.on("data", (chunk: Buffer) => chunks.push(chunk));
-    child.on("error", (error) => end(1, String(error)));
-    child.on("exit", (code) => setTimeout(() => end(code ?? 1), 100));
+    const timer = setTimeout(async () => {
+      cut = true;
+      if (group === undefined) return;
+      signal(group, "SIGTERM");
+      const until = performance.now() + graceSeconds * 1000;
+      // oxlint-disable-next-line no-await-in-loop
+      while (alive(group) && performance.now() < until) await Bun.sleep(100);
+      signal(group, "SIGKILL");
+      finish(1);
+    }, cutSeconds * 1000);
+    child.stdout.on("data", keep);
+    child.stderr.on("data", keep);
+    child.on("error", (error) => {
+      clearTimeout(timer);
+      finish(1, String(error));
+    });
+    child.on("exit", async (code) => {
+      if (cut) return;
+      clearTimeout(timer);
+      await Bun.sleep(100);
+      if (group !== undefined) signal(group, "SIGKILL");
+      finish(code ?? 1);
+    });
   });
 
 const unescapeXml = (text: string): string =>
@@ -126,11 +169,16 @@ const runTests = async (suite: Suite, cutSeconds: number): Promise<Outcome> => {
   const flags =
     suite.runner === "bun"
       ? ["--reporter=junit", `--reporter-outfile=${report}`]
-      : ["--reporter=default", "--reporter=junit", `--outputFile.junit=${report}`];
-  const paths = suite.files.map((file) => relative(suite.dir, file));
+      : [
+          "--reporter=default",
+          "--reporter=junit",
+          `--outputFile.junit=${report}`,
+          "--silent=passed-only",
+        ];
+  const paths = suite.files.map((file) => `./${relative(suite.dir, file)}`);
   const command =
     suite.script === null
-      ? [process.execPath, "test", ...paths.map((path) => `./${path}`), ...flags]
+      ? [process.execPath, "test", ...paths, ...flags]
       : [process.execPath, "run", suite.script, ...paths, ...flags];
   const { status, cut, output } = await execute(command, join(root, suite.dir), cutSeconds);
   const ran = new Set<string>();
@@ -139,31 +187,34 @@ const runTests = async (suite: Suite, cutSeconds: number): Promise<Outcome> => {
       ran,
       failures: [`${suite.files.join(", ")}: cut at its ${cutSeconds} s limit`],
       output,
+      cut,
     };
   }
   const cases = existsSync(report) ? casesIn(readFileSync(report, "utf8")) : [];
   for (const one of cases) {
     if (!one.skipped) ran.add(join(suite.dir, one.file));
   }
-  if (status === 0) return { ran, failures: [], output };
+  if (status === 0) return { ran, failures: [], output, cut };
   const failures = cases
     .filter((one) => one.failed)
     .map((one) => `${join(suite.dir, one.file)} > ${one.name}`);
-  if (failures.length > 0) return { ran, failures, output };
-  if (cases.length === 0 && NOTHING_MATCHED.test(output)) return { ran, failures: [], output };
+  if (failures.length > 0) return { ran, failures, output, cut };
+  if (cases.length === 0 && NOTHING_MATCHED.test(output)) return { ran, failures: [], output, cut };
   return {
     ran,
     failures: [`${suite.files.join(", ")}: exited ${status} without naming a failing test`],
     output,
+    cut,
   };
 };
 
 const runFlows = async (suite: Suite, cutSeconds: number, round: number): Promise<Outcome> => {
-  const paths = suite.files.map((file) => relative(suite.dir, file));
+  const paths = suite.files.map((file) => `./${relative(suite.dir, file)}`);
   const { status, cut, output } = await execute(
     [process.execPath, "run", suite.script ?? "e2e", ...paths],
     join(root, suite.dir),
     cutSeconds,
+    E2E_GRACE_SECONDS,
   );
   const artifacts = join(root, "e2e-artifacts");
   const results = join(artifacts, "results.json");
@@ -177,14 +228,14 @@ const runFlows = async (suite: Suite, cutSeconds: number, round: number): Promis
   if (existsSync(artifacts)) {
     const kept = join(root, "repeat-e2e-artifacts", `run-${round}`);
     rmSync(kept, { recursive: true, force: true });
-    cpSync(artifacts, kept, { recursive: true });
-    renameSync(artifacts, join(scratch, `e2e-artifacts-${round}`));
+    mkdirSync(dirname(kept), { recursive: true });
+    renameSync(artifacts, kept);
   }
   const ran = new Set(flows.length > 0 ? suite.files : []);
-  if (cut) return { ran, failures: [`flows: cut at their ${cutSeconds} s limit`], output };
-  if (status === 0) return { ran, failures: [], output };
+  if (cut) return { ran, failures: [`flows: cut at their ${cutSeconds} s limit`], output, cut };
+  if (status === 0) return { ran, failures: [], output, cut };
   const failed = flows.filter((one) => one.status !== "passed" && one.status !== "skipped");
-  if (failed.length > 0) return { ran, failures: failed.map((one) => one.flow), output };
+  if (failed.length > 0) return { ran, failures: failed.map((one) => one.flow), output, cut };
   return {
     ran,
     failures: [
@@ -193,6 +244,7 @@ const runFlows = async (suite: Suite, cutSeconds: number, round: number): Promis
         : `flows: exited ${status} without naming a failing flow`,
     ],
     output,
+    cut,
   };
 };
 
@@ -262,15 +314,19 @@ export const main = async (): Promise<number> => {
       copies: { type: "string" },
       "cut-seconds": { type: "string" },
       "cap-seconds": { type: "string" },
+      "deadline-seconds": { type: "string" },
       "build-command": { type: "string" },
     },
   });
   const tier = values.tier as Tier;
-  if (!(tier in LIMITS)) throw new Error("usage: --tier unit|browser|e2e [--base <ref>]");
+  if (!Object.hasOwn(LIMITS, tier))
+    throw new Error("usage: --tier unit|browser|e2e [--base <ref>]");
   const rounds = Number(values.rounds ?? LIMITS[tier].rounds);
   const copies = Number(values.copies ?? LIMITS[tier].copies);
   const cutSeconds = Number(values["cut-seconds"] ?? LIMITS[tier].cutSeconds);
   const capSeconds = Number(values["cap-seconds"] ?? CAP_SECONDS);
+  const deadline =
+    performance.now() + 1000 * Number(values["deadline-seconds"] ?? DEADLINE_SECONDS);
   const files = filesFor(tier, values.base);
   if (files.length === 0) {
     if (values.base !== undefined) {
@@ -291,74 +347,117 @@ export const main = async (): Promise<number> => {
   if (tier !== "e2e" && !(await buildFor(packages, values["build-command"]))) return 1;
 
   const started = performance.now();
-  const failures = new Map<string, { runs: Set<number>; alone: boolean }>();
-  let runs = 0;
-  const record = (run: number, alone: boolean, outcome: Outcome): void => {
+  const capped = () => (performance.now() - started) / 1000 >= capSeconds;
+  const failures = new Map<string, { suite: Progress; runs: number; alone: boolean }>();
+  let timedOut = false;
+  const runSuite = async (progress: Progress, run: number): Promise<Outcome | null> => {
+    const left = (deadline - performance.now()) / 1000;
+    const limit = Math.min(cutSeconds, left);
+    if (left <= 0) {
+      timedOut = true;
+      return null;
+    }
+    const outcome =
+      progress.suite.runner === "e2e"
+        ? await runFlows(progress.suite, limit, run)
+        : await runTests(progress.suite, limit);
+    if (!outcome.cut || limit === cutSeconds) return outcome;
+    timedOut = true;
+    return null;
+  };
+  const record = (progress: Progress, run: number, alone: boolean, outcome: Outcome): void => {
+    progress.runs += 1;
+    progress.cut ||= outcome.cut;
     for (const failure of new Set(outcome.failures)) {
-      const seen = failures.get(failure) ?? { runs: new Set<number>(), alone: false };
-      seen.runs.add(run);
+      const seen = failures.get(failure) ?? { suite: progress, runs: 0, alone: false };
+      seen.runs += 1;
       seen.alone ||= alone;
       failures.set(failure, seen);
     }
     if (outcome.failures.length > 0) {
-      say(`::group::run ${run} failed\n${outcome.output}\n::endgroup::`);
+      say(`::group::${progress.suite.dir} run ${run} failed\n${outcome.output}\n::endgroup::`);
     }
   };
-  const runSuite = (suite: Suite, run: number): Promise<Outcome> =>
-    suite.runner === "e2e" ? runFlows(suite, cutSeconds, run) : runTests(suite, cutSeconds);
+  const broken = (progress: Progress): boolean =>
+    progress.runs >= BROKEN_AFTER &&
+    [...failures.values()].some((one) => one.suite === progress && one.runs === progress.runs);
 
-  runs = 1;
-  const suites: Suite[] = [];
+  const all: Progress[] = [];
+  const unfinished: string[] = [];
   for (const [dir, owned] of byPackage) {
     const scripts = dir === "." ? {} : (manifestOf(dir).scripts ?? {});
     const candidates =
-      dir === "." ? [null] : SCRIPTS[tier].filter((name) => scripts[name] !== undefined);
-    let left = owned;
+      dir === "."
+        ? [null]
+        : SCRIPTS[tier].filter(
+            (name) =>
+              scripts[name] !== undefined &&
+              !(name === "test" && scripts["test:run"] !== undefined),
+          );
+    let left: readonly string[] = owned;
     for (const script of candidates) {
       if (left.length === 0) break;
       const text = script === null ? "bun test" : (scripts[script] ?? "");
       const runner = tier === "e2e" ? "e2e" : /\bvitest\b/.test(text) ? "vitest" : "bun";
-      const suite: Suite = { dir, script, runner, files: left };
+      const progress: Progress = {
+        suite: { dir, script, runner, files: left },
+        runs: 0,
+        cut: false,
+      };
       // oxlint-disable-next-line no-await-in-loop
-      const outcome = await runSuite(suite, 1);
-      record(1, true, outcome);
-      if (outcome.failures.length > 0) {
-        suites.push(suite);
+      const outcome = await runSuite(progress, 1);
+      if (outcome === null) {
+        unfinished.push(...left);
         left = [];
         break;
       }
-      const claimed = left.filter((file) => outcome.ran.has(file));
-      if (claimed.length > 0) suites.push({ ...suite, files: claimed });
-      left = left.filter((file) => !outcome.ran.has(file));
+      const failed = outcome.failures.length > 0;
+      const claimed = failed ? left : left.filter((file) => outcome.ran.has(file));
+      if (claimed.length === 0) continue;
+      progress.suite = { ...progress.suite, files: claimed };
+      record(progress, 1, true, outcome);
+      all.push(progress);
+      left = left.filter((file) => !claimed.includes(file));
     }
     unrun.push(...left);
   }
 
-  while (suites.length > 0 && runs < rounds && (performance.now() - started) / 1000 < capSeconds) {
-    const batch = Math.min(copies, rounds - runs);
-    for (const suite of suites) {
-      const together = ONE_AT_A_TIME.has(suite.dir) ? 1 : batch;
-      for (let first = 0; first < batch; first += together) {
-        const numbers = Array.from({ length: together }, (_, i) => runs + first + i + 1);
-        // oxlint-disable-next-line no-await-in-loop
-        const outcomes = await Promise.all(numbers.map((run) => runSuite(suite, run)));
-        for (const [i, outcome] of outcomes.entries()) {
-          record(numbers[i] ?? 0, together === 1, outcome);
-        }
+  const wanted = (progress: Progress): boolean =>
+    progress.runs < rounds && !progress.cut && !broken(progress);
+  while (!capped() && !timedOut && all.some(wanted)) {
+    for (const progress of all.filter(wanted)) {
+      if (capped() || timedOut) break;
+      const together = ONE_AT_A_TIME.has(progress.suite.dir)
+        ? 1
+        : Math.min(copies, rounds - progress.runs);
+      const first = progress.runs + 1;
+      const numbers = Array.from({ length: together }, (_, i) => first + i);
+      // oxlint-disable-next-line no-await-in-loop
+      const outcomes = await Promise.all(numbers.map((run) => runSuite(progress, run)));
+      for (const [i, outcome] of outcomes.entries()) {
+        if (outcome !== null) record(progress, numbers[i] ?? 0, together === 1, outcome);
       }
     }
-    runs += batch;
   }
 
   for (const file of unrun) annotate("notice", `Not repeated, no test ran: ${file}`);
-  const lines = [...failures].map(
-    ([name, { runs: failed, alone }]) =>
-      `${name} — failed ${failed.size} of ${runs} runs${alone ? "" : ", only beside other copies of itself"}`,
-  );
+  const lines = [
+    ...[...failures].map(
+      ([name, { suite, runs, alone }]) =>
+        `${name} — failed ${runs} of ${suite.runs} runs${alone ? "" : ", only beside other copies of itself"}`,
+    ),
+    ...unfinished.map((file) => `${file}: the job's time ran out before its first run ended`),
+  ];
   for (const line of lines) annotate("error", line);
-  const verdict = `${tier}: ${runs} of ${rounds} rounds of ${files.length - unrun.length} changed test files, ${lines.length} failing`;
+  const done = all.length === 0 ? 0 : Math.min(...all.map((progress) => progress.runs));
+  const verdict = `${tier}: ${done} of ${rounds} rounds of ${files.length - unrun.length} changed test files, ${lines.length} failing`;
   say(verdict);
   if (process.env.GITHUB_STEP_SUMMARY) {
+    const detail = [...lines, ...unrun.map((file) => `Not repeated, no test ran: ${file}`)].join(
+      "\n",
+    );
+    const longest = Math.max(2, ...[...detail.matchAll(/`+/g)].map(([ticks]) => ticks.length));
+    const fence = "`".repeat(longest + 1);
     appendFileSync(
       process.env.GITHUB_STEP_SUMMARY,
       [
@@ -366,9 +465,7 @@ export const main = async (): Promise<number> => {
         "",
         verdict,
         "",
-        ...lines.map((line) => `- ${line}`),
-        ...unrun.map((file) => `- Not repeated, no test ran: \`${file}\``),
-        "",
+        ...(detail === "" ? [] : [`${fence}text`, detail, fence, ""]),
       ].join("\n"),
     );
   }

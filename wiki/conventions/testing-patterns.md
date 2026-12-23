@@ -1656,7 +1656,15 @@ them, each run in new processes:
 - **A file whose tests never ran is named in a notice**, never counted as a
   pass: D1 and workerd files, which skip themselves outside `test:d1`, are the
   usual case. The job reads each run's report for this, not the file's path.
-- **After ten minutes no new round starts**, and the job says how many ran.
+- **A failure in a test of auth, sessions, tokens, single-use challenges or
+  rate limits may be a race in the code.** Treat it as one first: reproduce it
+  locally, file it in the private tracker if the code is at fault, and never
+  loosen the assertion. The rule for the model test above holds here too: what
+  such a race prints stays out of public text.
+- **After ten minutes no new round starts**, and the job says how many ran. A
+  file whose run was cut, and a test that failed all of its first four runs or
+  more, is not run again. At 25 minutes the script ends itself: a file whose
+  first run had not ended fails, and a later round is dropped.
 - **It does not see every flake.** A few files make little load, so a time limit
   that breaks only beside the whole suite can still pass here. Three runs catch
   a flow that fails one time in three about 70% of the time.

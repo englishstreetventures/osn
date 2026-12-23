@@ -115,7 +115,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       # The test files this pull request adds or edits, for the `Repeat changed
-      # tests` job. After the step above, so nothing here can touch its verdict.
+      # tests` job. Its outputs are its own, so nothing here can touch the prose verdict.
       # The script is this checkout's own, as the runner it feeds is. When the
       # list cannot be made, the tier is `error`, which that job fails on: the
       # other jobs still run, and the gate is still red.
@@ -450,7 +450,7 @@ jobs:
       #
       # A failed run is run once more, whole, on every event: turbo replays the
       # packages that passed, so only a failed package's tests run again. The
-      # step takes about 2 minutes, 3.5 at most (30 green runs to 2026-12-23);
+      # step takes about 2 minutes, 5 at most (green runs to 2026-12-23);
       # each run is cut at eight. `--log-order=stream` prints each package's
       # output as it comes, so a run that is cut shows where it stopped.
       - name: Test
@@ -547,7 +547,7 @@ jobs:
 
       # What the fake origins saw, ports and paths normalised, and the repeat
       # runner's verdicts, whether the tests passed or not.
-      - name: Keep the reference test's request logs
+      - name: Keep the reference test's request logs and the repeat runner's verdicts
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -1554,7 +1554,8 @@ jobs:
   # once" (2026-12-23). No retry here: a red run is the finding. Pull requests
   # only; a change with no test file starts no job.
   # scripts/repeat-changed-tests.ts holds the counts and the time cap: after
-  # ten minutes it starts no new round and says how many it ran.
+  # ten minutes it starts no new round and says how many it ran. It ends itself
+  # at 25 minutes, inside the step's limit, so the verdict is always written.
   repeat-changed-tests:
     name: Repeat changed tests (${{ matrix.tier }})
     needs: changes
@@ -1566,6 +1567,8 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
+      # The organisation runs 20 jobs at once, the merge queue's among them.
+      max-parallel: 2
       matrix:
         tier: ${{ fromJSON(needs.changes.outputs.repeat-tiers) }}
     steps:

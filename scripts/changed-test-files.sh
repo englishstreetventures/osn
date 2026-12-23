@@ -49,4 +49,4 @@ done
 
 jq -cn '[$ARGS.positional | range(0; length; 2) as $i | {tier: .[$i], path: .[$i + 1]}]
   | group_by(.tier) | map({(.[0].tier): map(.path)}) | add // {}' \
-  --args ${listed[@]+"${listed[@]}"}
+  --args -- ${listed[@]+"${listed[@]}"}

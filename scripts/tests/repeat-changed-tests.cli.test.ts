@@ -201,6 +201,96 @@ describe("repeat-changed-tests.ts", () => {
     expect(output).toContain("cut at its 2 s limit");
   });
 
+  test("a suite that was cut is not run again, and the other suite keeps its rounds", async () => {
+    const at = repo({
+      "pkg/tests/hang.test.ts": `${countTo(join(scratch, "hang-count"))} import { test } from "bun:test"; test("hangs", async () => { await Bun.sleep(60_000); }, 90_000);`,
+      "other/package.json": JSON.stringify({ name: "other", scripts: { test: "bun test" } }),
+      "other/tests/ok.test.ts": `${countTo(join(scratch, "beside-count"))} ${PASS}`,
+    });
+    const { exitCode, output } = await run(
+      at,
+      "unit",
+      ["pkg/tests/hang.test.ts", "other/tests/ok.test.ts"],
+      "--rounds",
+      "4",
+      "--cut-seconds",
+      "2",
+    );
+    expect(exitCode, output).toBe(1);
+    expect(readFileSync(join(scratch, "hang-count"), "utf8")).toHaveLength(1);
+    expect(readFileSync(join(scratch, "beside-count"), "utf8")).toHaveLength(4);
+    expect(output).toContain("failed 1 of 1 runs");
+  });
+
+  test("the deadline ends a first round that has not finished, fails, and still writes the summary", async () => {
+    const at = repo({
+      "pkg/tests/slow.test.ts":
+        'import { test } from "bun:test"; test("slow", async () => { await Bun.sleep(60_000); }, 90_000);',
+    });
+    const { exitCode, output, summary } = await run(
+      at,
+      "unit",
+      ["pkg/tests/slow.test.ts"],
+      "--deadline-seconds",
+      "2",
+    );
+    expect(exitCode, output).toBe(1);
+    expect(output).toContain("the job's time ran out");
+    expect(summary).toContain("the job's time ran out");
+  });
+
+  test("the deadline in a later round is a notice, not a failure", async () => {
+    const at = repo({
+      "pkg/tests/later.test.ts": `${countTo(join(scratch, "later-count"))} import { test } from "bun:test"; test("slow later", async () => { if (n > 1) await Bun.sleep(60_000); }, 90_000);`,
+    });
+    const { exitCode, output } = await run(
+      at,
+      "unit",
+      ["pkg/tests/later.test.ts"],
+      "--copies",
+      "1",
+      "--deadline-seconds",
+      "3",
+    );
+    expect(exitCode, output).toBe(0);
+    expect(output).toContain("1 of 10 rounds");
+  });
+
+  test("a test that has failed every one of four runs is not run again", async () => {
+    const at = repo({
+      "pkg/tests/broken.test.ts": `${countTo(join(scratch, "broken-count"))} import { expect, test } from "bun:test"; test("is broken", () => { expect(1).toBe(2); });`,
+    });
+    const { exitCode, output } = await run(at, "unit", ["pkg/tests/broken.test.ts"]);
+    expect(exitCode, output).toBe(1);
+    expect(output).toContain("failed 4 of 4 runs");
+    expect(readFileSync(join(scratch, "broken-count"), "utf8")).toHaveLength(4);
+  });
+
+  test("a directory that starts with a dash is a path to the runner, so its sibling does not run", async () => {
+    const at = repo({
+      "pkg/--bail/tests/a.test.ts": PASS,
+      "pkg/tests/sibling.test.ts": `${countTo(join(scratch, "dash-sibling"))} ${PASS}`,
+    });
+    const { exitCode, output } = await run(
+      at,
+      "unit",
+      ["pkg/--bail/tests/a.test.ts"],
+      "--rounds",
+      "1",
+    );
+    expect(exitCode, output).toBe(0);
+    expect(existsSync(join(scratch, "dash-sibling"))).toBe(false);
+  });
+
+  test("a test's name reaches the summary as text, not Markdown", async () => {
+    const at = repo({
+      "pkg/tests/name.test.ts":
+        'import { expect, test } from "bun:test"; test("draws <img src=x> and ```", () => { expect(1).toBe(2); });',
+    });
+    const { summary } = await run(at, "unit", ["pkg/tests/name.test.ts"], "--rounds", "1");
+    expect(summary).toMatch(/^````text\n[\s\S]*draws <img src=x> and ```[\s\S]*\n````$/m);
+  });
+
   test("the time cap ends after a whole round, passes, and says how many rounds ran", async () => {
     const at = repo({ "pkg/tests/a.test.ts": PASS });
     const { exitCode, output } = await run(
@@ -253,6 +343,26 @@ describe("repeat-changed-tests.ts", () => {
       "failed",
     );
     expect(existsSync(join(at, "repeat-e2e-artifacts/run-3/results.json"))).toBe(true);
+  });
+
+  test("a flow run that is cut stops the apps its launcher started in groups of their own", async () => {
+    const at = repo(
+      launcher(`const { spawn } = await import("node:child_process");
+      const app = spawn("sleep", ["60"], { detached: true, stdio: "ignore" });
+      writeFileSync(root + "/app-pid", String(app.pid));
+      process.on("SIGTERM", () => { setTimeout(() => { process.kill(-(app.pid ?? 0), "SIGKILL"); process.exit(1); }, 500); });
+      await Bun.sleep(60_000);`),
+    );
+    const { exitCode, output } = await run(
+      at,
+      "e2e",
+      ["tools/e2e/tests/flows/a.flow.ts"],
+      "--cut-seconds",
+      "3",
+    );
+    expect(exitCode, output).toBe(1);
+    const pid = Number(readFileSync(join(at, "app-pid"), "utf8"));
+    expect(() => process.kill(pid, 0)).toThrow();
   });
 
   test("a stack that never starts is said to be that, not a failed flow", async () => {
