@@ -71,8 +71,8 @@ function buildApp() {
       slug: "other-party",
       name: "Other Party",
       description: "",
-      startAt: "2027-01-01T16:00:00+10:00",
-      endAt: "2027-01-01T22:00:00+10:00",
+      startAt: "2099-01-01T16:00:00+10:00",
+      endAt: "2099-01-01T22:00:00+10:00",
       timezone: "Australia/Sydney",
       sortOrder: 0,
     })
@@ -138,6 +138,7 @@ describe("GET /api/organiser/weddings/:weddingId/settings", () => {
       id: BOOTSTRAP_WEDDING_ID,
       slug: "cire-wedding",
       displayName: "Cire Wedding",
+      country: null,
       weddingMonth: null,
       weddingDate: null,
       guestCountEstimate: null,
@@ -176,7 +177,7 @@ describe("PUT /api/organiser/weddings/:weddingId/settings", () => {
     const res = await req(app, "PUT", SETTINGS_PATH, CO_HOST, {
       displayName: "Renamed",
       guestCountEstimate: 40,
-      rsvpDeadline: "2027-02-20",
+      rsvpDeadline: "2099-02-20",
     });
     expect(res.status).toBe(403);
     const body = (await res.json()) as { fields: string[] };
@@ -186,66 +187,66 @@ describe("PUT /api/organiser/weddings/:weddingId/settings", () => {
 
   it("refuses a co-host CLEARING an owner-only field", async () => {
     const { app, db } = buildApp();
-    await req(app, "PUT", SETTINGS_PATH, OWNER, { weddingMonth: "2027-03" });
+    await req(app, "PUT", SETTINGS_PATH, OWNER, { weddingMonth: "2099-03" });
     const res = await req(app, "PUT", SETTINGS_PATH, CO_HOST, { weddingMonth: null });
     expect(res.status).toBe(403);
     expect(((await res.json()) as { fields: string[] }).fields).toEqual(["weddingMonth"]);
-    expect(getWedding(db).weddingMonth).toBe("2027-03");
+    expect(getWedding(db).weddingMonth).toBe("2099-03");
   });
 
   it.each([
-    ["weddingMonth", "2027-04"],
-    ["weddingDate", "2027-04-20"],
+    ["weddingMonth", "2099-04"],
+    ["weddingDate", "2099-04-20"],
   ])("refuses a co-host writing %s", async (field, value) => {
     const { app, db } = buildApp();
-    await req(app, "PUT", SETTINGS_PATH, OWNER, { weddingMonth: "2027-03" });
+    await req(app, "PUT", SETTINGS_PATH, OWNER, { weddingMonth: "2099-03" });
     const res = await req(app, "PUT", SETTINGS_PATH, CO_HOST, { [field]: value });
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({ error: "owner_only_fields", fields: [field] });
-    expect(getWedding(db).weddingMonth).toBe("2027-03");
+    expect(getWedding(db).weddingMonth).toBe("2099-03");
   });
 
   it("lets an EDITOR co-host set the RSVP deadline", async () => {
     const { app, db } = buildApp();
     const res = await req(app, "PUT", SETTINGS_PATH, CO_HOST, {
-      rsvpDeadline: "2027-02-20",
+      rsvpDeadline: "2099-02-20",
       rsvpDeadlineTimezone: "Australia/Sydney",
     });
     expect(res.status).toBe(200);
     const row = getWedding(db);
-    expect(row.rsvpDeadline).toBe("2027-02-20");
+    expect(row.rsvpDeadline).toBe("2099-02-20");
     expect(row.rsvpDeadlineTimezone).toBe("Australia/Sydney");
   });
 
   it("answers the month another owner saves while a deadline is on its way in", async () => {
     const { app, db } = buildApp();
     db.update(weddings)
-      .set({ weddingMonth: "2027-06" })
+      .set({ weddingMonth: "2099-06" })
       .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
       .run();
     beforeStatement(db, /^update "weddings"/, () => {
       db.update(weddings)
-        .set({ weddingMonth: "2027-09", displayName: "Renamed meanwhile" })
+        .set({ weddingMonth: "2099-09", displayName: "Renamed meanwhile" })
         .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
         .run();
     });
-    const res = await req(app, "PUT", SETTINGS_PATH, CO_HOST, { rsvpDeadline: "2027-02-20" });
+    const res = await req(app, "PUT", SETTINGS_PATH, CO_HOST, { rsvpDeadline: "2099-02-20" });
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({
       wedding: {
         displayName: "Renamed meanwhile",
-        weddingMonth: "2027-09",
-        weddingDate: "2027-09-01",
-        rsvpDeadline: "2027-02-20",
+        weddingMonth: "2099-09",
+        weddingDate: "2099-09-01",
+        rsvpDeadline: "2099-02-20",
       },
     });
-    expect(getWedding(db)).toMatchObject({ weddingMonth: "2027-09", rsvpDeadline: "2027-02-20" });
+    expect(getWedding(db)).toMatchObject({ weddingMonth: "2099-09", rsvpDeadline: "2099-02-20" });
   });
 
   it("lets an EDITOR co-host clear the deadline (zone goes with it)", async () => {
     const { app, db } = buildApp();
     await req(app, "PUT", SETTINGS_PATH, OWNER, {
-      rsvpDeadline: "2027-02-20",
+      rsvpDeadline: "2099-02-20",
       rsvpDeadlineTimezone: "Australia/Sydney",
     });
     const res = await req(app, "PUT", SETTINGS_PATH, CO_HOST, {
@@ -264,13 +265,13 @@ describe("PUT /api/organiser/weddings/:weddingId/settings", () => {
 
     await req(app, "PUT", SETTINGS_PATH, OWNER, { displayName: "Aisha & Benjamin" });
     const res = await req(app, "PUT", SETTINGS_PATH, CO_HOST, {
-      rsvpDeadline: "2027-02-20",
+      rsvpDeadline: "2099-02-20",
       rsvpDeadlineTimezone: "Australia/Sydney",
     });
     expect(res.status).toBe(200);
 
     const row = getWedding(db);
-    expect(row.rsvpDeadline).toBe("2027-02-20");
+    expect(row.rsvpDeadline).toBe("2099-02-20");
     expect(row.displayName).toBe("Aisha & Benjamin");
   });
 
@@ -371,26 +372,26 @@ describe("PUT /api/organiser/weddings/:weddingId/settings", () => {
     await req(app, "PUT", SETTINGS_PATH, OWNER, { guestCountEstimate: 80 });
     expect(getWedding(db).updatedByOsnProfileId).toBe(OWNER);
 
-    await req(app, "PUT", SETTINGS_PATH, CO_HOST, { rsvpDeadline: "2027-02-20" });
+    await req(app, "PUT", SETTINGS_PATH, CO_HOST, { rsvpDeadline: "2099-02-20" });
     expect(getWedding(db).updatedByOsnProfileId).toBe(CO_HOST);
   });
 
   it("400s a co-host's malformed deadline before the privilege check", async () => {
     const { app } = buildApp();
-    const res = await req(app, "PUT", SETTINGS_PATH, CO_HOST, { rsvpDeadline: "2027-02-31" });
+    const res = await req(app, "PUT", SETTINGS_PATH, CO_HOST, { rsvpDeadline: "2099-02-31" });
     expect(res.status).toBe(400);
   });
 
   it("returns 403 read_only_role for a VIEWER co-host", async () => {
     const { app } = buildApp();
-    const res = await req(app, "PUT", SETTINGS_PATH, VIEWER, { rsvpDeadline: "2027-02-20" });
+    const res = await req(app, "PUT", SETTINGS_PATH, VIEWER, { rsvpDeadline: "2099-02-20" });
     expect(res.status).toBe(403);
     expect(((await res.json()) as { error: string }).error).toBe("read_only_role");
   });
 
   it("returns 403 for a non-member", async () => {
     const { app } = buildApp();
-    const res = await req(app, "PUT", SETTINGS_PATH, STRANGER, { rsvpDeadline: "2027-02-20" });
+    const res = await req(app, "PUT", SETTINGS_PATH, STRANGER, { rsvpDeadline: "2099-02-20" });
     expect(res.status).toBe(403);
     expect(((await res.json()) as { error: string }).error).toBe("forbidden");
   });
@@ -405,7 +406,7 @@ describe("PUT /api/organiser/weddings/:weddingId/settings", () => {
     const { app, db } = buildApp();
     const res = await req(app, "PUT", SETTINGS_PATH, OWNER, {
       displayName: "  Aisha & Ben  ",
-      weddingMonth: "2027-03",
+      weddingMonth: "2099-03",
       guestCountEstimate: 120,
       currency: "AUD",
       budgetTotalMinor: 4_500_000,
@@ -413,45 +414,45 @@ describe("PUT /api/organiser/weddings/:weddingId/settings", () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as { wedding: { displayName: string; weddingMonth: string } };
     expect(body.wedding.displayName).toBe("Aisha & Ben");
-    expect(body.wedding.weddingMonth).toBe("2027-03");
+    expect(body.wedding.weddingMonth).toBe("2099-03");
 
     const row = getWedding(db);
-    expect(row.weddingMonth).toBe("2027-03");
+    expect(row.weddingMonth).toBe("2099-03");
     expect(row.guestCountEstimate).toBe(120);
     expect(row.budgetTotalMinor).toBe(4_500_000);
   });
 
   it("patches only the provided fields", async () => {
     const { app, db } = buildApp();
-    await req(app, "PUT", SETTINGS_PATH, OWNER, { weddingMonth: "2027-03" });
+    await req(app, "PUT", SETTINGS_PATH, OWNER, { weddingMonth: "2099-03" });
     const res = await req(app, "PUT", SETTINGS_PATH, OWNER, { guestCountEstimate: 80 });
     expect(res.status).toBe(200);
     const row = getWedding(db);
-    expect(row.weddingMonth).toBe("2027-03");
+    expect(row.weddingMonth).toBe("2099-03");
     expect(row.guestCountEstimate).toBe(80);
     expect(row.displayName).toBe("Cire Wedding");
   });
 
   it("clears a nullable field with an explicit null", async () => {
     const { app, db } = buildApp();
-    await req(app, "PUT", SETTINGS_PATH, OWNER, { weddingMonth: "2027-03" });
+    await req(app, "PUT", SETTINGS_PATH, OWNER, { weddingMonth: "2099-03" });
     const res = await req(app, "PUT", SETTINGS_PATH, OWNER, { weddingMonth: null });
     expect(res.status).toBe(200);
     expect(getWedding(db).weddingMonth).toBeNull();
   });
 
   it.each([
-    ["the date alone", { weddingDate: "2027-09-14" }, "2027-09"],
+    ["the date alone", { weddingDate: "2099-09-14" }, "2099-09"],
     ["the date alone, cleared", { weddingDate: null }, null],
-    ["both, disagreeing", { weddingDate: "2027-09-14", weddingMonth: "2027-10" }, "2027-10"],
-    ["both, with no month", { weddingDate: "2027-09-14", weddingMonth: null }, null],
-    ["both, with no date", { weddingDate: null, weddingMonth: "2027-10" }, "2027-10"],
-    ["neither", { displayName: "Renamed" }, "2027-03"],
+    ["both, disagreeing", { weddingDate: "2099-09-14", weddingMonth: "2099-10" }, "2099-10"],
+    ["both, with no month", { weddingDate: "2099-09-14", weddingMonth: null }, null],
+    ["both, with no date", { weddingDate: null, weddingMonth: "2099-10" }, "2099-10"],
+    ["neither", { displayName: "Renamed" }, "2099-03"],
   ])(
     "answers the month and its 1st as the date, for a save sending %s",
     async (_sent, body, month) => {
       const { app, db } = buildApp();
-      await req(app, "PUT", SETTINGS_PATH, OWNER, { weddingMonth: "2027-03" });
+      await req(app, "PUT", SETTINGS_PATH, OWNER, { weddingMonth: "2099-03" });
       const saved = await req(app, "PUT", SETTINGS_PATH, OWNER, body);
       expect(saved.status).toBe(200);
       const read = await req(app, "GET", SETTINGS_PATH, OWNER);
@@ -493,19 +494,19 @@ describe("PUT /api/organiser/weddings/:weddingId/settings", () => {
     expect(rawRes.status).toBe(400);
 
     for (const bad of [
-      { weddingMonth: "2027-13" },
-      { weddingMonth: "2027-00" },
-      { weddingMonth: "2027-6" },
-      { weddingMonth: "2027-06-01" },
+      { weddingMonth: "2099-13" },
+      { weddingMonth: "2099-00" },
+      { weddingMonth: "2099-6" },
+      { weddingMonth: "2099-06-01" },
       { weddingMonth: "12027-06" },
       { weddingDate: "20-03-2027" },
-      { weddingDate: "2027-02-31" },
+      { weddingDate: "2099-02-31" },
       { currency: "dollars" },
       { guestCountEstimate: 2.5 },
       { budgetTotalMinor: -1 },
       { displayName: "   " },
       { rsvpDeadline: "01/09/2027" },
-      { rsvpDeadline: "2027-02-31" },
+      { rsvpDeadline: "2099-02-31" },
       { rsvpDeadlineTimezone: "Mars/Olympus_Mons" },
       { rsvpDeadlineTimezone: "GMT+11" },
       { rsvpDeadlineTimezone: "+05:30" },
@@ -519,7 +520,7 @@ describe("PUT /api/organiser/weddings/:weddingId/settings", () => {
   it("clearing the deadline date also clears its zone", async () => {
     const { app, db } = buildApp();
     await req(app, "PUT", SETTINGS_PATH, OWNER, {
-      rsvpDeadline: "2027-02-20",
+      rsvpDeadline: "2099-02-20",
       rsvpDeadlineTimezone: "Australia/Sydney",
     });
     const res = await req(app, "PUT", SETTINGS_PATH, OWNER, { rsvpDeadline: null });
@@ -535,7 +536,7 @@ describe("PUT /api/organiser/weddings/:weddingId/settings", () => {
   it("canonicalises the stored zone rather than storing it verbatim", async () => {
     const { app, db } = buildApp();
     const res = await req(app, "PUT", SETTINGS_PATH, OWNER, {
-      rsvpDeadline: "2027-02-20",
+      rsvpDeadline: "2099-02-20",
       rsvpDeadlineTimezone: "AUSTRALIA/sydney",
     });
     expect(res.status).toBe(200);
@@ -559,22 +560,22 @@ describe("PUT /api/organiser/weddings/:weddingId/settings", () => {
 
   it("accepts a deadline with no zone (read back as UTC)", async () => {
     const { app, db } = buildApp();
-    const res = await req(app, "PUT", SETTINGS_PATH, OWNER, { rsvpDeadline: "2027-02-20" });
+    const res = await req(app, "PUT", SETTINGS_PATH, OWNER, { rsvpDeadline: "2099-02-20" });
     expect(res.status).toBe(200);
     const row = getWedding(db);
-    expect(row.rsvpDeadline).toBe("2027-02-20");
+    expect(row.rsvpDeadline).toBe("2099-02-20");
     expect(row.rsvpDeadlineTimezone).toBeNull();
   });
 
   it("leaves the deadline alone when the patch omits it", async () => {
     const { app, db } = buildApp();
     await req(app, "PUT", SETTINGS_PATH, OWNER, {
-      rsvpDeadline: "2027-02-20",
+      rsvpDeadline: "2099-02-20",
       rsvpDeadlineTimezone: "Australia/Sydney",
     });
     await req(app, "PUT", SETTINGS_PATH, OWNER, { guestCountEstimate: 80 });
     const row = getWedding(db);
-    expect(row.rsvpDeadline).toBe("2027-02-20");
+    expect(row.rsvpDeadline).toBe("2099-02-20");
     expect(row.rsvpDeadlineTimezone).toBe("Australia/Sydney");
   });
 });

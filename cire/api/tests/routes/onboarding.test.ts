@@ -119,7 +119,7 @@ describe("PUT …/onboarding with a step", () => {
       answered.push(await jsonBody(res));
       stored.push(row().onboardingStep);
     }
-    expect(stored).toEqual(["partner", "month", "size", "plan"]);
+    expect(stored).toEqual(["partner", "country", "month", "size", "plan"]);
     expect(answered).toEqual(stored.map((step) => ({ setup: { step } })));
   });
 
