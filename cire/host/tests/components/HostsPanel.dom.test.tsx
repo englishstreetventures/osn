@@ -66,7 +66,7 @@ function json(body: unknown, status = 200) {
 }
 
 function handleInput() {
-  return screen.getByRole("combobox", { name: /OSN handle/i });
+  return screen.getByRole("combobox", { name: /Musubi handle/i });
 }
 
 function typeHandle(value: string) {
@@ -636,7 +636,9 @@ describe("HostsPanel", () => {
 
     typeHandle("ghost");
     fireEvent.click(screen.getByRole("button", { name: /Add host/i }));
-    await waitFor(() => expect(screen.getByText(/No OSN account found for @ghost/i)).toBeTruthy());
+    await waitFor(() =>
+      expect(screen.getByText(/No Musubi account found for @ghost/i)).toBeTruthy(),
+    );
   });
 
   it("shows an already-a-host message on 409", async () => {
@@ -670,7 +672,7 @@ describe("HostsPanel", () => {
 
     typeHandle("   ");
     fireEvent.click(screen.getByRole("button", { name: /Add host/i }));
-    await waitFor(() => expect(screen.getByText(/Enter an OSN handle/i)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/Enter a Musubi handle/i)).toBeTruthy());
     expect(authFetchMock).toHaveBeenCalledTimes(1);
   });
 
@@ -1786,17 +1788,17 @@ describe("HostsPanel", () => {
     typeHandle("al");
     await waitFor(() => expect(screen.getByRole("option")).toBeTruthy());
     fireEvent.click(screen.getByRole("button", { name: /Add host/i }));
-    await waitFor(() => expect(screen.getByText(/No OSN account found for @al\./)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/No Musubi account found for @al\./)).toBeTruthy());
     expect(screen.queryByRole("option")).toBeNull();
 
     focusHandle();
     await waitFor(() => expect(screen.getByRole("option")).toBeTruthy());
     fireEvent.mouseDown(screen.getByRole("option", { name: /@alice/i }));
     await waitFor(() => expect(screen.queryByRole("option")).toBeNull());
-    expect(screen.getByText(/No OSN account found for @al\./)).toBeTruthy();
+    expect(screen.getByText(/No Musubi account found for @al\./)).toBeTruthy();
 
     typeHandle("bo");
-    await waitFor(() => expect(screen.queryByText(/No OSN account found/)).toBeNull());
+    await waitFor(() => expect(screen.queryByText(/No Musubi account found/)).toBeNull());
   });
 
   it("says its list is closed once somebody is added and the rows are gone", async () => {
@@ -1884,7 +1886,7 @@ describe("HostsPanel", () => {
       expect(screen.getByText(/reached its plan's limit of 6 people/i).textContent).toBe(
         "This wedding has reached its plan's limit of 6 people. Remove someone, or upgrade to Gold.",
       );
-      expect(screen.queryByRole("combobox", { name: /OSN handle/i })).toBeNull();
+      expect(screen.queryByRole("combobox", { name: /Musubi handle/i })).toBeNull();
       expect(screen.queryByRole("button", { name: /Add host/i })).toBeNull();
 
       fireEvent.click(screen.getByRole("button", { name: "Upgrade to Gold" }));

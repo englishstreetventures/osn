@@ -94,7 +94,7 @@ describe("the partner page", () => {
     api.next("POST", /hosts/, () => json({ error: "not_found" }, 404));
     add("nobody");
     await confirm();
-    expect(await screen.findByText("No OSN account found for @nobody.")).toBeTruthy();
+    expect(await screen.findByText("No Musubi account found for @nobody.")).toBeTruthy();
     expect(handle().value).toBe("nobody");
     expect(api.count("PUT", /onboarding/)).toBe(0);
     expect(felt.mock.calls).toEqual([["reject"]]);

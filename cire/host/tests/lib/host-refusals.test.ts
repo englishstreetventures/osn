@@ -8,7 +8,7 @@ describe("addHostError", () => {
       "an unknown handle",
       404,
       { error: "No OSN account with that handle" },
-      "No OSN account found for @ghost.",
+      "No Musubi account found for @ghost.",
     ],
     ["someone already seated", 409, { error: "already_host" }, "That person is already a host."],
     [

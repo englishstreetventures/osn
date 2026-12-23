@@ -25,6 +25,7 @@ const meant = (typed: string) => (typed.trim() === "malus" ? "apple" : null);
 
 const picked = vi.fn();
 const sent = vi.fn();
+const unmatched = vi.fn();
 
 function Form(props: { start?: string | null; disabled?: boolean }) {
   const [value, setValue] = createSignal(props.start ?? null);
@@ -49,6 +50,7 @@ function Form(props: { start?: string | null; disabled?: boolean }) {
             search={search}
             labelOf={nameOf}
             meantBy={meant}
+            onUnmatched={unmatched}
             empty="No fruit matches that."
             disabled={props.disabled}
           />
@@ -69,10 +71,13 @@ afterEach(() => {
   cleanup();
   picked.mockReset();
   sent.mockReset();
+  unmatched.mockReset();
 });
 
 const input = () => screen.getByRole<HTMLInputElement>("combobox", { name: "Fruit" });
 const rows = () => screen.queryAllByRole("option").map((row) => row.textContent);
+const opened = () => screen.findByRole("listbox");
+const spoken = () => document.querySelector("form [aria-live=polite]")!.textContent;
 const shut = () => waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
 
 describe("a combobox", () => {
@@ -106,13 +111,64 @@ describe("a combobox", () => {
     expect(input().value).toBe("");
   });
 
-  it("says the choice aloud", async () => {
+  it("keeps a cleared choice cleared when Enter is pressed", async () => {
+    render(() => <Form start="banana" />);
+    await userEvent.click(input());
+    await userEvent.clear(input());
+    await waitFor(() => expect(rows()).toHaveLength(4));
+    expect(input().getAttribute("aria-activedescendant")).toBeNull();
+    await userEvent.keyboard("{Enter}{Enter}");
+    expect(input().value).toBe("");
+    expect(picked.mock.calls).toEqual([[null]]);
+  });
+
+  it.each([
+    ["an empty field that was pressed", ""],
+    ["text typed and taken away again", "ap"],
+  ])("chooses nothing with Enter on %s", async (_what, first) => {
+    render(() => <Form />);
+    await userEvent.click(input());
+    if (first !== "") {
+      await userEvent.type(input(), first);
+      await screen.findByRole("option", { name: "Apple" });
+      await userEvent.clear(input());
+    }
+    await waitFor(() => expect(rows()).toHaveLength(4));
+    await userEvent.keyboard("{Enter}{Enter}");
+    expect(input().value).toBe("");
+    expect(picked).not.toHaveBeenCalled();
+  });
+
+  it("takes spaces alone for a cleared field", async () => {
+    render(() => <Form start="banana" />);
+    await userEvent.fill(input(), "  ");
+    await waitFor(() => expect(rows()).toHaveLength(4));
+    await userEvent.keyboard("{Enter}");
+    expect(picked.mock.calls).toEqual([[null]]);
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(sent).toHaveBeenLastCalledWith(null);
+    expect(input().value).toBe("");
+  });
+
+  it("takes the row an arrow moved to with nothing typed", async () => {
+    render(() => <Form />);
+    await userEvent.click(input());
+    await opened();
+    await userEvent.keyboard("{ArrowDown}{ArrowDown}{Enter}");
+    expect(picked.mock.calls).toEqual([["apricot"]]);
+  });
+
+  it("says the choice aloud, and again when the same row is chosen again", async () => {
     render(() => <Form />);
     await userEvent.type(input(), "che");
     await userEvent.keyboard("{Enter}");
-    await waitFor(() =>
-      expect(document.querySelector("form [aria-live=polite]")!.textContent).toBe("Cherry chosen"),
-    );
+    await waitFor(() => expect(spoken()).toBe("Cherry chosen"));
+    await shut();
+    await userEvent.keyboard("{ArrowDown}");
+    await opened();
+    await waitFor(() => expect(spoken()).toBe(""));
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(spoken()).toBe("Cherry chosen"));
   });
 
   it("says when nothing matches", async () => {
@@ -133,11 +189,43 @@ describe("a combobox", () => {
     expect(sent).toHaveBeenLastCalledWith(value);
   });
 
-  it("puts the choice back when text left in the field could mean several", async () => {
+  it("takes such text when the form is sent with focus still in the field", async () => {
     render(() => <Form start="cherry" />);
-    await userEvent.fill(input(), "ap");
+    await userEvent.fill(input(), "malus");
+    input().form!.requestSubmit();
+    expect(sent).toHaveBeenLastCalledWith("apple");
+    expect(unmatched).toHaveBeenLastCalledWith(null);
+  });
+
+  it.each([
+    ["could mean several rows", "ap", 2],
+    ["matches none", "zz", 0],
+  ])("keeps text that %s when the field is left, and reports it", async (_what, typed, count) => {
+    render(() => <Form start="cherry" />);
+    await userEvent.fill(input(), typed);
     await userEvent.click(screen.getByRole("button", { name: "Send" }));
-    await waitFor(() => expect(input().value).toBe("Cherry"));
+    await shut();
+    expect(input().value).toBe(typed);
+    expect(unmatched).toHaveBeenLastCalledWith(typed);
+    expect(picked).not.toHaveBeenCalled();
+    await userEvent.click(input());
+    await waitFor(() => expect(rows()).toHaveLength(count));
+    await userEvent.fill(input(), "apr");
+    await userEvent.keyboard("{Enter}");
+    expect(input().value).toBe("Apricot");
+    expect(unmatched).toHaveBeenLastCalledWith(null);
+  });
+
+  it.each([
+    ["Escape puts the choice back", "{Escape}", "Cherry"],
+    ["the text is the choice's own name", "", "Cherry"],
+  ])("reports nothing once %s", async (_what, keys, label) => {
+    render(() => <Form start="cherry" />);
+    await userEvent.fill(input(), keys === "" ? "cherry" : "zz");
+    if (keys !== "") await userEvent.keyboard(keys);
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(input().value).toBe(label));
+    expect(unmatched).toHaveBeenLastCalledWith(null);
     expect(picked).not.toHaveBeenCalled();
   });
 

@@ -63,7 +63,9 @@ async function renderPanel(ramp: Ramp, profiles: unknown[] = []) {
       <HostsPanel weddingId="wed_1" callerRole="owner" />
     </div>
   ));
-  const input = (await screen.findByRole("combobox", { name: "OSN handle" })) as HTMLInputElement;
+  const input = (await screen.findByRole("combobox", {
+    name: "Musubi handle",
+  })) as HTMLInputElement;
   const box = input.parentElement!;
   const at = box.querySelector<HTMLElement>('[aria-hidden="true"]')!;
   return { input, box, at };
@@ -215,7 +217,7 @@ describe("the add-host handle field's box", () => {
     const { input, box } = await renderPanel(ramp);
     await userEvent.type(input, "x");
     await userEvent.click(screen.getByRole("button", { name: "Add host" }));
-    expect(await screen.findByText("No OSN account found for @x.")).toBeTruthy();
+    expect(await screen.findByText("No Musubi account found for @x.")).toBeTruthy();
     expect(input.getAttribute("aria-invalid")).toBe("true");
     settle();
     expect(getComputedStyle(box).borderTopColor).toBe(

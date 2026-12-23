@@ -94,6 +94,26 @@ describe("Settings, where they are based and their currency", () => {
     await pictures("settings-co-host");
   });
 
+  it("send nothing for text that names no country, and say so at the field", async () => {
+    await page.viewport(390, 844);
+    await openSettings();
+    const puts = () => authFetch.mock.calls.filter(([, init]) => init?.method === "PUT");
+    await userEvent.fill(country(), "atlantis");
+    await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    const alert = await screen.findByText("Choose a country from the list.");
+    expect(alert.closest("[role=alert]")).toBeTruthy();
+    expect(document.activeElement).toBe(country());
+    expect((country() as HTMLInputElement).value).toBe("atlantis");
+    expect(country().getAttribute("aria-invalid")).toBe("true");
+    expect(puts()).toHaveLength(0);
+    await pictures("settings-refused");
+    await userEvent.fill(country(), "France");
+    await waitFor(() => expect(screen.queryByText("Choose a country from the list.")).toBeNull());
+    await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(JSON.parse(String(puts()[0]![1].body)).country).toBe("FR");
+  });
+
   it("offer a country by what is typed, over the rest of the form", async () => {
     await page.viewport(390, 844);
     await openSettings();

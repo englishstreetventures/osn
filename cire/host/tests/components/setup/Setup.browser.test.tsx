@@ -1,9 +1,14 @@
 import { cleanup, screen, waitFor, within } from "@tools/solid-testing";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { cdp, page, userEvent } from "vitest/browser";
 
 import "../../../src/styles/global.css";
 
+const place = vi.hoisted(() => ({ zone: "Australia/Sydney" }));
+vi.mock("../../../src/lib/timezones", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/lib/timezones")>()),
+  browserTimeZone: () => place.zone,
+}));
 vi.mock("@shared/rp-auth/solid", async () => {
   const { signedInMock } = await import("../../test-support/setup-api");
   return signedInMock();
@@ -21,6 +26,7 @@ import {
   held,
   inSetup,
   json,
+  profile,
   said,
   wedding,
 } from "../../test-support/setup-api";
@@ -43,6 +49,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   await page.viewport(1280, 900);
   document.title = TITLE;
+  place.zone = "Australia/Sydney";
 });
 
 afterEach(() => {
@@ -239,6 +246,46 @@ describe("going through setup", () => {
     expect(api.world.profile).toMatchObject({ country: "GB", currency: "GBP" });
   });
 
+  it.each(["atlantis", "congo"])(
+    "sends nothing for %s, says so at the field, and takes a country put right",
+    async (typed) => {
+      const api = at(wed("country"), {
+        weddings: [inSetup("size")],
+        profile: profile({ country: "AU" }),
+      });
+      await focused("Where are you based?");
+      const country = await screen.findByRole<HTMLInputElement>("combobox", { name: "Country" });
+      await userEvent.fill(country, typed);
+      await press("Continue");
+      const alert = await frame().findByRole("alert");
+      expect(alert.textContent).toBe("Choose a country from the list.");
+      expect(country.getAttribute("aria-describedby")!.split(" ")).toContain(alert.id);
+      expect(country.getAttribute("aria-invalid")).toBe("true");
+      expect(country.value).toBe(typed);
+      expect(document.activeElement).toBe(country);
+      expect(frame().queryByText(/Your budget will be/)).toBeNull();
+      expect(hash()).toBe("#/w/wed_a/setup/country");
+      expect(api.writes()).toEqual([]);
+      await userEvent.fill(country, "uk");
+      await waitFor(() => expect(frame().queryByRole("alert")).toBeNull());
+      await press("Continue");
+      await focused("When is it?");
+      expect(api.world.profile.country).toBe("GB");
+    },
+  );
+
+  it("skips past text that names no country", async () => {
+    const api = at(wed("country"), {
+      weddings: [inSetup("size")],
+      profile: profile({ country: "AU" }),
+    });
+    await focused("Where are you based?");
+    await userEvent.fill(await screen.findByRole("combobox", { name: "Country" }), "atlantis");
+    await press("Skip for now");
+    await focused("When is it?");
+    expect(api.writes()).toEqual(['PUT /weddings/wed_a/onboarding {"step":"month"}']);
+  });
+
   it("closes the list of countries on Escape and stays", async () => {
     at(wed("country"), { weddings: [inSetup("country")] });
     await focused("Where are you based?");
@@ -289,6 +336,67 @@ describe("going through setup", () => {
   });
 });
 
+describe("the button under the country", () => {
+  type Kind = "mouse" | "touch";
+
+  async function pressLow(el: Element, kind: Kind) {
+    const box = el.getBoundingClientRect();
+    const spot = { x: box.left + box.width / 2, y: box.bottom - 4 };
+    const mouse = (type: string) =>
+      cdp().send("Input.dispatchMouseEvent", { type, ...spot, button: "left", clickCount: 1 });
+    await (kind === "mouse"
+      ? mouse("mousePressed")
+      : cdp().send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [spot] }));
+    await painted();
+    expect(el.getBoundingClientRect().top).toBeCloseTo(box.top, 0);
+    await (kind === "mouse"
+      ? mouse("mouseReleased")
+      : cdp().send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }));
+  }
+
+  it.each<[number, Kind, string]>([
+    [390, "mouse", "Australia/Sydney"],
+    [390, "touch", "Australia/Sydney"],
+    [320, "mouse", "Australia/Sydney"],
+    [320, "touch", "Africa/Freetown"],
+    [390, "mouse", "Africa/Freetown"],
+  ])(
+    "at %i px takes a %s press near its edge, as a guess of %s gives way to what was typed",
+    async (width, kind, zone) => {
+      place.zone = zone;
+      await page.viewport(width, 844);
+      const api = at(wed("country"), { weddings: [inSetup("country")] });
+      await focused("Where are you based?");
+      expect(await screen.findByText(/We guessed from your device/)).toBeTruthy();
+      await userEvent.fill(await screen.findByRole("combobox", { name: "Country" }), "uk");
+      await screen.findByRole("option", { name: "United Kingdom" });
+      await pressLow(button("Continue"), kind);
+      await focused("When is it?");
+      expect(api.world.profile.country).toBe("GB");
+    },
+  );
+
+  it.each([320, 390, 1280])("stands still at %i px whatever country is chosen", async (width) => {
+    await page.viewport(width, 844);
+    at(wed("country"), { weddings: [inSetup("country")] });
+    await focused("Where are you based?");
+    const country = await screen.findByRole("combobox", { name: "Country" });
+    const { top } = button("Continue").getBoundingClientRect();
+    for (const name of ["Sierra Leone", "Bosnia & Herzegovina", "United Kingdom", "Uganda"]) {
+      // oxlint-disable-next-line no-await-in-loop
+      await userEvent.fill(country, name);
+      // oxlint-disable-next-line no-await-in-loop
+      await userEvent.keyboard("{Enter}");
+      // oxlint-disable-next-line no-await-in-loop
+      await painted();
+      expect(button("Continue").getBoundingClientRect().top).toBeCloseTo(top, 0);
+    }
+    await userEvent.clear(country);
+    await painted();
+    expect(button("Continue").getBoundingClientRect().top).toBeCloseTo(top, 0);
+  });
+});
+
 describe("the plan cards", () => {
   const cards = () =>
     screen.getAllByRole("radio").map((radio) => radio.closest<HTMLElement>("[data-plan]")!);
@@ -327,9 +435,20 @@ describe("the plan cards", () => {
     const radio = screen.getByRole<HTMLInputElement>("radio", { name: /Gold/ });
     expect(radio.checked).toBe(true);
     expect(await screen.findByRole("button", { name: "Continue to payment" })).toBeTruthy();
+  });
+
+  it.each([
+    ["dark", "var(--gold)"],
+    ["light", "var(--gold-ink)"],
+  ])("draw the chosen radio in a gold that shows on the %s card", async (theme, gold) => {
+    onTestFinished(() => delete document.documentElement.dataset.theme);
+    document.documentElement.dataset.theme = theme;
+    await open(1280, 900);
+    const radio = screen.getByRole<HTMLInputElement>("radio", { name: /Ivory/ });
+    expect(radio.checked).toBe(true);
     const ink = document.createElement("span");
-    ink.style.color = "var(--gold)";
-    gold.append(ink);
+    ink.style.color = gold;
+    radio.parentElement!.append(ink);
     expect(getComputedStyle(radio).accentColor).toBe(getComputedStyle(ink).color);
   });
 

@@ -363,7 +363,7 @@ describe("the co-host form", () => {
           <HostsPanel weddingId="wed_1" callerRole="owner" />
         </div>
       ));
-      const handle = await screen.findByRole("combobox", { name: "OSN handle" });
+      const handle = await screen.findByRole("combobox", { name: "Musubi handle" });
       const handleBox = handle.closest('[class*="rounded-ui-field"]');
       await document.fonts.ready;
 

@@ -105,6 +105,12 @@ const STATES: Record<string, () => Promise<unknown>> = {
     await userEvent.fill(await screen.findByRole("combobox", { name: "Country" }), "atlantis");
     await screen.findByText("No country matches that.");
   },
+  "country-refused": async () => {
+    openPortal(wed("country"), WEDDING);
+    await userEvent.fill(await screen.findByRole("combobox", { name: "Country" }), "atlantis");
+    await press("Continue");
+    await alert("Choose a country from the list.");
+  },
   "country-money-locked": async () => {
     const api = openPortal(wed("country"), WEDDING);
     api.next("PUT", /settings/, () => json({ error: "currency_locked_by_cash_gifts" }, 409));
