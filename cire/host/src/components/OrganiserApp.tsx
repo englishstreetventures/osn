@@ -17,6 +17,7 @@ import {
   onCleanup,
   onSettled,
   type ParentProps,
+  refresh,
   type Setter,
   Show,
   untrack,
@@ -519,6 +520,10 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
     const state = loaded();
     return state?.kind === "error" ? state.message : null;
   };
+  const listUnread = () => loadError() !== null && weddings() === null;
+  async function rereadWeddings() {
+    await refresh(loaded);
+  }
 
   const selected = () => {
     const r = route();
@@ -810,7 +815,8 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
                 <LoadingBoundary fallback={<PanelLoading />}>
                   <RemoveCireData
                     code={takeArrivedCode()}
-                    canOpen={(weddingId) => weddings()?.some((w) => w.id === weddingId) ?? false}
+                    canOpen={(weddingId) => weddings()?.some((w) => w.id === weddingId)}
+                    onRetryList={listUnread() ? rereadWeddings : undefined}
                     canOpenMoney={(weddingId) => {
                       const wedding = weddings()?.find((w) => w.id === weddingId);
                       return wedding !== undefined && !isModuleLocked("registry", tierOf(wedding));

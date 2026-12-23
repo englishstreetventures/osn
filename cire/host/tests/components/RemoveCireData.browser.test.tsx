@@ -1,3 +1,4 @@
+import { LEGAL_ENTITY } from "@shared/legal";
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
@@ -136,7 +137,13 @@ async function painted() {
   await document.fonts.ready;
 }
 
-function show(props: { code?: string } = {}) {
+interface Shown {
+  code?: string;
+  canOpen?: (weddingId: string) => boolean | undefined;
+  onRetryList?: () => Promise<void>;
+}
+
+function show(props: Shown = {}) {
   render(() => (
     <div class="@container/frame">
       <div class="chrome-scope contents">
@@ -155,7 +162,8 @@ function show(props: { code?: string } = {}) {
         <main class="page-frame @container/page flex flex-col gap-8 py-8 @2xl/frame:py-10">
           <RemoveCireData
             code={props.code}
-            canOpen={(id) => id !== KAI.weddingId}
+            canOpen={props.canOpen ?? ((id) => id !== KAI.weddingId)}
+            onRetryList={props.onRetryList}
             onOpen={() => {}}
             onCancel={() => {}}
             onDone={() => {}}
@@ -196,13 +204,45 @@ afterEach(() => {
   cleanup();
   forgetRemoval();
   delete document.documentElement.dataset.theme;
+  document.documentElement.style.fontSize = "";
+});
+
+describe("Remove my Cire data for another profile's seats, with text at 200%", () => {
+  it.each([320, 390])("at %ipx the support address stays in its card", async (width) => {
+    await page.viewport(width, 2600);
+    document.documentElement.style.fontSize = "32px";
+    serve({
+      preview: () =>
+        json({
+          weddings: [KAI, HANA],
+          more: 0,
+          openActions: [actionOf(KAI.weddingId)],
+          confirmed: true,
+        }),
+    });
+    show({ code: "code_confirmed", canOpen: () => false });
+    const links = await screen.findAllByRole("link", { name: LEGAL_ENTITY.supportEmail });
+    expect(links).toHaveLength(2);
+    await painted();
+    for (const link of links) {
+      const card = link.closest("li")!;
+      const inner =
+        card.getBoundingClientRect().right - parseFloat(getComputedStyle(card).paddingRight);
+      for (const line of link.getClientRects()) expect(line.right).toBeLessThanOrEqual(inner);
+      expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
+    }
+    const main = document.querySelector("main")!;
+    expect(main.scrollWidth).toBeLessThanOrEqual(main.clientWidth);
+    expectLaidOut(width);
+    await page.screenshot({ path: `${SHOTS}/20-support-address-200pct-${width}.png` });
+  });
 });
 
 describe("Remove my Cire data, painted", () => {
   for (const viewport of VIEWPORTS) {
     for (const theme of THEMES) {
       const at = `${viewport.name}px, ${theme}`;
-      const open = async (props?: { code?: string }) => {
+      const open = async (props?: Shown) => {
         await page.viewport(viewport.width, viewport.height);
         document.documentElement.dataset.theme = theme;
         show(props);
@@ -353,6 +393,32 @@ describe("Remove my Cire data, painted", () => {
         const link = screen.getByRole("link", { name: "Money gifts" });
         await waitFor(() => expect(document.activeElement).toBe(link));
         await shot("10a-payout-account-held", viewport, theme);
+      });
+
+      it(`refused for a payout account another profile holds — ${at}`, async () => {
+        serve({
+          preview: () => json({ weddings: [HANA, MIA], more: 0, openActions: [], confirmed: true }),
+          remove: () => json({ error: "holds_payout_account", message: "Hand it over." }, 409),
+        });
+        await open({ code: "code_confirmed", canOpen: (id) => id !== HANA.weddingId });
+        expect(await screen.findByText(HANA.name)).toBeTruthy();
+        fireEvent.click(button("Remove my Cire data"));
+        expect(await screen.findByText("Hand this over before you remove your data.")).toBeTruthy();
+        const link = screen.getByRole("link", { name: LEGAL_ENTITY.supportEmail });
+        await waitFor(() => expect(document.activeElement).toBe(link));
+        await shot("10b-payout-account-other-profile", viewport, theme);
+      });
+
+      it(`the list of weddings to open did not load — ${at}`, async () => {
+        serve({ preview: (body) => json(body.code ? CONFIRMED : SIGNED_IN) });
+        await open({
+          code: "code_confirmed",
+          canOpen: () => undefined,
+          onRetryList: async () => {},
+        });
+        expect(await screen.findByText(/^Cire couldn't check which of these/)).toBeTruthy();
+        expect(screen.queryByRole("link", { name: "Download wedding" })).toBeNull();
+        await shot("21-links-unchecked", viewport, theme);
       });
 
       it(`removing, past "not finished" — ${at}`, async () => {

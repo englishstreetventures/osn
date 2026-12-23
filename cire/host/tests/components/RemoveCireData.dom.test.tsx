@@ -1,5 +1,6 @@
 import { LEGAL_ENTITY } from "@shared/legal";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
+import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { authFetch, haptic, navigateTo, isAuthExpired, redirectToLogin } = vi.hoisted(() => ({
@@ -80,11 +81,19 @@ function serve(previews: RemovalPlan[], removals: Response[]) {
   return calls;
 }
 
-function show(props: { code?: string; onDone?: () => void } = {}) {
+function show(
+  props: {
+    code?: string;
+    onDone?: () => void;
+    canOpen?: (weddingId: string) => boolean | undefined;
+    onRetryList?: () => Promise<void>;
+  } = {},
+) {
   render(() => (
     <RemoveCireData
       code={props.code}
-      canOpen={() => true}
+      canOpen={props.canOpen ?? (() => true)}
+      onRetryList={props.onRetryList}
       onOpen={() => {}}
       onCancel={() => {}}
       onDone={props.onDone ?? (() => {})}
@@ -306,14 +315,14 @@ describe("RemoveCireData and a wedding's payout account", () => {
     [
       "a wedding they alone own",
       () => plan([ROSA], true),
-      "Another profile of your Musubi account holds this seat. Cire now opens with your main profile alone, so write to us at",
-      "to have it moved.",
+      "Another of your Musubi profiles owns this wedding, and Cire opens with your main profile alone. To download it or add another owner, write to us at",
+      "before you remove your data, and we'll move it to your main profile.",
     ],
     [
       "a Stripe account they hold",
       () => heldPlan(true),
       "You connected the Stripe account money gifts are paid into. To hand it over, write to us at",
-      "",
+      "before you remove your data.",
     ],
   ])(
     "asks the person to write to us about %s from another profile's seat",
@@ -331,12 +340,26 @@ describe("RemoveCireData and a wedding's payout account", () => {
       const link = await screen.findByRole("link", { name: LEGAL_ENTITY.supportEmail });
       expect(link.getAttribute("href")).toBe(`mailto:${LEGAL_ENTITY.supportEmail}`);
       expect(link.closest("p")?.textContent?.trim()).toBe(
-        `${before} ${LEGAL_ENTITY.supportEmail}${after === "" ? "." : ` ${after}`}`,
+        `${before} ${LEGAL_ENTITY.supportEmail} ${after}`,
       );
       expect(screen.queryByText(/sign in to Cire with/)).toBeNull();
       expect(screen.queryByRole("link", { name: /Money gifts|Download wedding/ })).toBeNull();
     },
   );
+
+  it("puts focus on the support address when the account is held from another profile's seat", async () => {
+    serve(
+      [plan([], true), heldPlan(true)],
+      [json({ error: "holds_payout_account", message: "Hand it over.", weddings: [] }, 409)],
+    );
+    show({ code: "code_ok", canOpen: () => false });
+    expect(await screen.findByText(MIA.name)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Remove my Cire data" }));
+    expect(await screen.findByText("Hand this over before you remove your data.")).toBeTruthy();
+    await waitFor(() =>
+      expect(document.activeElement?.textContent).toBe(LEGAL_ENTITY.supportEmail),
+    );
+  });
 
   it("says where to hand the account over when the refusal brings no words of its own", async () => {
     serve([plan([], true), heldPlan(true)], [json({ error: "holds_payout_account" }, 409)]);
@@ -348,6 +371,71 @@ describe("RemoveCireData and a wedding's payout account", () => {
         /disconnect it in that wedding's Money gifts, then remove your data again\.$/,
       ),
     ).toBeTruthy();
+  });
+});
+
+describe("RemoveCireData before it knows which weddings the person can open", () => {
+  const UNCHECKED =
+    "Cire couldn't check which of these weddings you can open, so their links are missing. Try again.";
+  const owned = () => plan([ROSA], true);
+  const mail = () => screen.queryByRole("link", { name: LEGAL_ENTITY.supportEmail });
+  const download = () => screen.queryByRole("link", { name: "Download wedding" });
+
+  it("draws the wedding's links while the list loads, and asks no one to write to us", async () => {
+    serve([owned()], []);
+    show({ code: "code_ok", canOpen: () => undefined });
+    expect(await screen.findByText(ROSA.name)).toBeTruthy();
+    expect(download()).not.toBeNull();
+    expect(mail()).toBeNull();
+    expect(screen.queryByText(UNCHECKED)).toBeNull();
+  });
+
+  it("says the list failed and offers it again, with no links and no word of another profile", async () => {
+    serve([owned()], []);
+    const [list, setList] = createSignal<"failed" | "read">("failed");
+    let answer = () => {};
+    const onRetryList = vi.fn(() => new Promise<void>((resolve) => (answer = resolve)));
+    render(() => (
+      <RemoveCireData
+        code="code_ok"
+        canOpen={() => (list() === "read" ? true : undefined)}
+        onRetryList={list() === "failed" ? onRetryList : undefined}
+        onOpen={() => {}}
+        onCancel={() => {}}
+        onDone={() => {}}
+      />
+    ));
+    expect((await screen.findByText(UNCHECKED)).closest('[role="alert"]')).not.toBeNull();
+    expect([mail(), download()]).toEqual([null, null]);
+    expect(screen.queryByText(/Another of your Musubi profiles/)).toBeNull();
+
+    const again = screen.getByRole("button", { name: "Try again" });
+    fireEvent.click(again);
+    expect(again.textContent).toBe("Checking…");
+    expect(again.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(again);
+    expect(onRetryList).toHaveBeenCalledTimes(1);
+
+    answer();
+    await waitFor(() => expect(again.textContent).toBe("Try again"));
+    expect(screen.getByText(UNCHECKED)).toBeTruthy();
+
+    fireEvent.click(again);
+    setList("read");
+    answer();
+    await waitFor(() => expect(screen.queryByText(UNCHECKED)).toBeNull());
+    expect(download()).not.toBeNull();
+    expect(mail()).toBeNull();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Your weddings" })),
+    );
+  });
+
+  it("says nothing of the list where no row links to a wedding", async () => {
+    serve([plan([], true)], []);
+    show({ code: "code_ok", canOpen: () => undefined, onRetryList: async () => {} });
+    expect(await screen.findByText(MIA.name)).toBeTruthy();
+    expect(screen.queryByText(UNCHECKED)).toBeNull();
   });
 });
 
@@ -388,6 +476,21 @@ describe("RemoveCireData's answers", () => {
 
     fireEvent.click(box);
     await waitFor(() => expect(box.getAttribute("aria-invalid")).not.toBe("true"));
+  });
+
+  it("says to write to us on an unanswered wedding another profile owns", async () => {
+    serve([plan([ROSA, FOUR[1]!], true)], []);
+    show({ code: "code_ok", canOpen: (id) => id === ROSA.weddingId });
+    await waitFor(() => boxOf(ROSA));
+    fireEvent.click(screen.getByRole("button", { name: "Remove my Cire data" }));
+    const errorOn = (wedding: RemovalWedding) =>
+      within(boxOf(wedding).closest("li")!).getByText(/^Tick this to go on/).textContent;
+    await waitFor(() =>
+      expect([ROSA, FOUR[1]!].map(errorOn)).toEqual([
+        "Tick this to go on, or add another owner first.",
+        "Tick this to go on, or write to us first.",
+      ]),
+    );
   });
 
   it("keeps each click's answers as the screen shows them, with no trip to Musubi", async () => {

@@ -425,6 +425,53 @@ describe("OrganiserApp Dashboard", () => {
       expect(redirectSpy).not.toHaveBeenCalled();
     });
 
+    it("offers a failed read again on Remove my Cire data, and calls no wedding another profile's", async () => {
+      history.replaceState(null, "", "/#/remove-data");
+      let up = false;
+      authFetchMock.mockImplementation(async (url: unknown) => {
+        const path = String(url).replace("https://api.test/api/organiser", "");
+        if (path === "/weddings") {
+          return up
+            ? listResponse([{ id: "wed_a", slug: "a", displayName: "Alice & Bob" }])
+            : new Response(null, { status: 500 });
+        }
+        const body =
+          path === "/account/removal/preview"
+            ? {
+                weddings: [
+                  {
+                    weddingId: "wed_a",
+                    name: "Alice & Bob",
+                    role: "owner",
+                    soleOwner: true,
+                    deleted: false,
+                  },
+                ],
+                more: 0,
+                openActions: [{ id: "cire:wedding:wed_a", weddingId: "wed_a" }],
+                confirmed: false,
+              }
+            : { weddings: [], more: 0, confirmed: false };
+        return new Response(JSON.stringify(body), {
+          headers: { "Content-Type": "application/json" },
+        });
+      });
+      render(() => <OrganiserApp />);
+      expect(await screen.findByText("Alice & Bob")).toBeTruthy();
+      expect(
+        await screen.findByText(/^Cire couldn't check which of these weddings you can open/),
+      ).toBeTruthy();
+      expect(screen.queryByText(/Another of your Musubi profiles/)).toBeNull();
+      expect(screen.queryByRole("link", { name: "Download wedding" })).toBeNull();
+
+      up = true;
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      expect(await screen.findByRole("link", { name: "Download wedding" })).toBeTruthy();
+      expect(screen.queryByText(/^Cire couldn't check which/)).toBeNull();
+      expect(weddingsAsked()).toBe(2);
+      history.replaceState(null, "", "/");
+    });
+
     it("draws the list and no banner when the read answers", async () => {
       answerWeddings(async () =>
         listResponse([{ id: "wed_a", slug: "a", displayName: "Alice & Bob" }]),

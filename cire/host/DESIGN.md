@@ -2661,9 +2661,26 @@ two steps and a trip to Musubi between them; the decisions:
   keep a copy. Add another owner to keep it on Cire." — two prose links to its
   Settings views through the dashboard's own navigation — then the answer, the
   native box "Delete this wedding" (its name adds the wedding's). A wedding
-  another profile of the account owns cannot be opened from this session, and
-  Cire opens with the main profile alone, so in place of the links it says to
-  write to us, with the support address, to have the seat moved.
+  another profile of the account owns cannot be opened from this session, so
+  in place of the links it says why and what to do: "Another of your Musubi
+  profiles owns this wedding, and Cire opens with your main profile alone. To
+  download it or add another owner, write to us at" the support address
+  "before you remove your data, and we'll move it to your main profile." The
+  address is a prose link that breaks anywhere, so it stays in its card with
+  text at 200%; the screen's own `primary` and `danger` buttons wrap there
+  too.
+- **The list that says which weddings open here** is the dashboard's own, read
+  apart from this screen's. Only once it has loaded without a wedding is that
+  wedding called another profile's. While it loads, the rows draw their usual
+  links. When it failed, the rows draw no links and no word of another
+  profile, and over the groups stands the pattern this screen's own failed
+  read uses, a `danger` `Notice` at `sm` and an `outline` `sm` "Try again":
+  "Cire couldn't check which of these weddings you can open, so their links
+  are missing. Try again." The button reads "Checking…", `aria-disabled`,
+  until the read answers. A second failure is read out again and focus stays
+  on the button; a read that answers takes both away, the links return, and
+  focus goes to "Your weddings". With no wedding a link would open, it is not
+  drawn.
 - **"Delete every wedding only you own"** is a box on an `sm` card with the
   `accent` tone, first in its group, when there are two or more such weddings,
   one the list leaves out, or more than 100. Ticked, it disables each box
@@ -2678,8 +2695,8 @@ two steps and a trip to Musubi between them; the decisions:
   a prose link to that wedding's registry settings where its tier includes
   the registry, the words alone otherwise. A seat another profile of the
   account holds, which this session cannot open, says instead "To hand it
-  over, write to us at" the support address, as the download and owner links of
-  a wedding they alone own do. Step 1
+  over, write to us at" the support address "before you remove your data."
+  Step 1
   refuses nothing for it: its list holds the signed-in profile alone, and
   another profile of the account may be the other owner. Step 2 refuses
   nothing on the screen either: the list was read before the press and can
@@ -2695,7 +2712,8 @@ two steps and a trip to Musubi between them; the decisions:
   (`danger`), a payout account to hand over first (`danger`), and on step 2
   with nothing else to say, "Confirmed on Musubi…" (`success`). A press with answers missing also marks each unanswered box:
   `aria-invalid`, an inline `danger` `Notice` as the box's note ("Tick this to
-  go on, or add another owner first."), and focus on the first.
+  go on, or add another owner first.", or "…or write to us first." on a
+  wedding another profile owns), and focus on the first.
 - **The buttons**, after a hairline: step 1's `primary` "Confirm on Musubi",
   step 2's `danger` "Remove my Cire data", each with a `quiet` "Cancel" after
   it. A pressed one keeps its place and its focus, `aria-disabled`, its words
@@ -2723,10 +2741,13 @@ two steps and a trip to Musubi between them; the decisions:
 
 `tests/components/RemoveCireData.browser.test.tsx` paints every state at 390
 and 1280px in both ramps and fails if anything runs past the page or the
-column, a 90-letter wedding name with no space included.
+column, a 90-letter wedding name with no space included. It also holds the
+support address inside its card at 320 and 390px with text at 200%, and focus
+on that address after a payout refusal on a seat another profile holds.
 `tests/components/RemoveCireData.dom.test.tsx` holds the removal's rounds (a 429
 between them waited out, a failure after one), the dropped answer, the
-payout account refusals and the guest part (shown only with links, its own
+payout account refusals, the words for another profile's seat, the retry of a
+wedding list that failed, and the guest part (shown only with links, its own
 confirmation and removal, and the confirmation kept for the host part);
 `tests/components/OrganiserApp.removal-code.dom.test.tsx` holds the code out of a
 sign-in bounce.
