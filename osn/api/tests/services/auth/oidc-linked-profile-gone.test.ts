@@ -16,6 +16,7 @@ const CLIENT_ID = "cid_linked";
 const REDIRECT_URI = "https://rp.example/cb";
 const CODE_INSERT = /^insert into "oauth_authorization_codes"/;
 const APP_INSERT = /^insert into "profile_apps"/;
+const APP_UPDATE = /^update "profile_apps"/;
 
 let auth: ReturnType<typeof createAuthService>;
 let oidc: ReturnType<typeof createOidcModule>;
@@ -60,7 +61,7 @@ const unlinkedAccount = (handle: string) =>
   });
 
 const account = (handle: string) =>
-  Effect.tap(unlinkedAccount(handle), ({ accountId, second }) =>
+  Effect.tap(unlinkedAccount(handle), ({ second }) =>
     oidc.enableApp({ appKey: CLIENT_ID }, second.id, "openid"),
   );
 
@@ -205,7 +206,7 @@ describe("/authorize for a linked profile that is deleted before its code is wri
 
 describe("a profile deleted while an app signs in", () => {
   for (const [write, held, scope, handle] of [
-    ["app", APP_INSERT, "openid email", "fpg1"],
+    ["app", APP_UPDATE, "openid email", "fpg1"],
     ["code", CODE_INSERT, "openid", "fpg2"],
   ] as const) {
     it.live(`before its ${write} is written, a first-party app gets the one profile left`, () => {

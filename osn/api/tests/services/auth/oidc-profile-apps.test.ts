@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 
 import { it, expect, describe } from "@effect/vitest";
-import { Effect } from "effect";
-import { beforeAll } from "vitest";
+import { Db } from "@osn/db/service";
+import { Effect, Fiber, Layer } from "effect";
+import { afterEach, beforeAll, vi } from "vitest";
 
 import { type AuthConfig, createAuthService } from "../../../src/services/auth";
 import { createAuthContext } from "../../../src/services/auth/context";
@@ -11,6 +12,7 @@ import { createProfilesModule } from "../../../src/services/auth/profiles";
 import { createProfileService } from "../../../src/services/profile";
 import { makeTestAuthConfig } from "../../helpers/auth-config";
 import { createTestLayerWithSqlite } from "../../helpers/db";
+import { holdQueries } from "../../helpers/held-query";
 
 const REDIRECT_URI = "https://rp.example/cb";
 const VERIFIER = "profile-apps-verifier-0123456789abcdefghijklmnopqrst";
@@ -19,6 +21,8 @@ const CHALLENGE = createHash("sha256").update(VERIFIER).digest("base64url");
 const FIRST = { clientId: "cid_first", app: "pulse", key: "pulse", firstParty: true };
 const THIRD = { clientId: "cid_third", app: null, key: "cid_third", firstParty: false };
 const CIRE = { clientId: "cid_portal", app: "cire", key: "cire", firstParty: true };
+const APP_WRITE = /^(insert into|update) "profile_apps"/;
+const APP_UPDATE = /^update "profile_apps" set "scope"/;
 const CIRE_BY_ID = { clientId: "cid_portal", app: null, key: "cid_portal", firstParty: true };
 
 interface Client {
@@ -34,11 +38,17 @@ beforeAll(async () => {
   config = { ...(await makeTestAuthConfig()), cireOidcClientId: "cid_portal" };
 });
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 function harness(...clients: readonly Client[]) {
   const auth = createAuthService(config);
   const oidc = createOidcModule(createAuthContext(config), createProfilesModule());
   const profiles = createProfileService(auth);
-  const { layer, sqlite } = createTestLayerWithSqlite();
+  const { db, sqlite, email } = createTestLayerWithSqlite();
+  const queries = holdQueries(db);
+  const layer = Layer.merge(Layer.succeed(Db, { db: queries.db }), email.layer);
   for (const client of clients) {
     sqlite.run(
       `INSERT INTO oauth_clients
@@ -178,6 +188,7 @@ function harness(...clients: readonly Client[]) {
     oidc,
     layer,
     sqlite,
+    holdQuery: queries.hold,
     account,
     authorize,
     park,
@@ -361,6 +372,82 @@ describe("/authorize by which profiles have the app on", () => {
     },
   );
 
+  for (const [prompt, expected] of [
+    [undefined, interaction("select_account")],
+    ["none", refusal("account_selection_required")],
+  ] as const) {
+    it.live(
+      `a revoke just before a wider scope is written, prompt ${prompt ?? "not given"}: the app stays off`,
+      () => {
+        const h = harness(FIRST);
+        return Effect.gen(function* () {
+          const { accountId, ids } = yield* h.account("pwr", 2);
+          h.hold(ids[1]!, "pulse");
+
+          const write = h.holdQuery(APP_WRITE);
+          const authorizing = yield* Effect.forkChild(
+            h.authorize(accountId, FIRST, { prompt, scope: "openid email" }),
+          );
+          yield* Effect.promise(() => write.reached);
+          yield* h.oidc.disableApp(accountId, FIRST.clientId, ids[1]!);
+          write.release();
+
+          expect(yield* Fiber.join(authorizing)).toMatchObject(expected);
+          expect(h.apps()).toEqual([
+            { profileId: ids[1], app: "pulse", scope: "openid", on: false },
+          ]);
+          expect(h.codes()).toEqual([]);
+        }).pipe(Effect.provide(h.layer));
+      },
+    );
+  }
+
+  it.live("a wider scope written before another one keeps both, with no screen", () => {
+    const h = harness(FIRST);
+    return Effect.gen(function* () {
+      const { accountId, ids } = yield* h.account("pww", 2);
+      h.hold(ids[1]!, "pulse");
+
+      const write = h.holdQuery(APP_WRITE);
+      const authorizing = yield* Effect.forkChild(
+        h.authorize(accountId, FIRST, { scope: "openid email" }),
+      );
+      yield* Effect.promise(() => write.reached);
+      expect(yield* h.authorize(accountId, FIRST, { scope: "openid profile" })).toMatchObject(CODE);
+      write.release();
+
+      expect(yield* Fiber.join(authorizing)).toMatchObject(CODE);
+      expect(h.apps()).toEqual([
+        { profileId: ids[1], app: "pulse", scope: "email openid profile", on: true },
+      ]);
+      expect(h.codes()).toEqual([ids[1], ids[1]]);
+    }).pipe(Effect.provide(h.layer));
+  });
+
+  it.live("a row that changes before each of two wider writes fails the request", () => {
+    const h = harness(FIRST);
+    return Effect.gen(function* () {
+      const { accountId, ids } = yield* h.account("pwf", 2);
+      h.hold(ids[1]!, "pulse");
+
+      const first = h.holdQuery(APP_WRITE);
+      const authorizing = yield* Effect.forkChild(
+        Effect.flip(h.authorize(accountId, FIRST, { scope: "openid email" })),
+      );
+      yield* Effect.promise(() => first.reached);
+      h.sqlite.run("UPDATE profile_apps SET scope = 'openid profile'");
+      const second = h.holdQuery(APP_WRITE);
+      first.release();
+      yield* Effect.promise(() => second.reached);
+      h.sqlite.run("UPDATE profile_apps SET scope = 'openid'");
+      second.release();
+
+      expect(yield* Fiber.join(authorizing)).toMatchObject({ _tag: "DatabaseError" });
+      expect(h.apps()).toEqual([{ profileId: ids[1], app: "pulse", scope: "openid", on: true }]);
+      expect(h.codes()).toEqual([]);
+    }).pipe(Effect.provide(h.layer));
+  });
+
   it.live(
     "a row with no scope is on for a first-party app and covers nothing for a third-party one",
     () => {
@@ -423,12 +510,16 @@ describe("a decision", () => {
     const h = harness(THIRD);
     return Effect.gen(function* () {
       const { accountId, ids } = yield* h.account("pdt", 2);
+      h.hold(ids[1]!, "cid_third");
       const wide = yield* h.park(accountId, THIRD, "openid email");
       const other = yield* h.park(accountId, THIRD, "openid profile");
 
-      yield* Effect.all([h.decide(accountId, ids[1]!, wide), h.decide(accountId, ids[1]!, other)], {
-        concurrency: 2,
-      });
+      const update = h.holdQuery(APP_UPDATE);
+      const first = yield* Effect.forkChild(h.decide(accountId, ids[1]!, wide));
+      yield* Effect.promise(() => update.reached);
+      yield* h.decide(accountId, ids[1]!, other);
+      update.release();
+      yield* Fiber.join(first);
 
       expect(h.apps()).toEqual([
         { profileId: ids[1], app: "cid_third", scope: "email openid profile", on: true },
@@ -436,6 +527,47 @@ describe("a decision", () => {
       expect(h.codes()).toEqual([ids[1], ids[1]]);
     }).pipe(Effect.provide(h.layer));
   });
+});
+
+describe("when an app was turned on and off", () => {
+  it.live(
+    "moves with each write that turns it on or widens it, and keeps the time it went off",
+    () => {
+      vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
+      const at = (seconds: number) => vi.setSystemTime(seconds * 1000);
+      const h = harness(FIRST);
+      const times = () =>
+        h.sqlite
+          .query("SELECT enabled_at AS enabledAt, disabled_at AS disabledAt FROM profile_apps")
+          .all();
+      return Effect.gen(function* () {
+        at(1_000);
+        const { accountId, ids } = yield* h.account("ptm", 1);
+
+        at(2_000);
+        yield* h.codeAs(accountId, ids[0]!, FIRST);
+        expect(times()).toEqual([{ enabledAt: 2_000, disabledAt: null }]);
+
+        at(3_000);
+        yield* h.oidc.disableApp(accountId, FIRST.clientId, ids[0]!);
+        expect(times()).toEqual([{ enabledAt: 2_000, disabledAt: 3_000 }]);
+
+        at(4_000);
+        yield* h.codeAs(accountId, ids[0]!, FIRST);
+        expect(times()).toEqual([{ enabledAt: 4_000, disabledAt: null }]);
+
+        at(5_000);
+        yield* h.codeAs(accountId, ids[0]!, FIRST, "openid email");
+        expect(times()).toEqual([{ enabledAt: 5_000, disabledAt: null }]);
+
+        at(6_000);
+        expect(
+          yield* h.authorize(accountId, FIRST, { scope: "openid email profile" }),
+        ).toMatchObject(CODE);
+        expect(times()).toEqual([{ enabledAt: 6_000, disabledAt: null }]);
+      }).pipe(Effect.provide(h.layer));
+    },
+  );
 });
 
 describe("the exchange", () => {
@@ -452,6 +584,47 @@ describe("the exchange", () => {
         description: "The authorization behind this code has been revoked",
       });
       expect((yield* h.exchange(FIRST, kept)).isFirstParty).toBe(true);
+    }).pipe(Effect.provide(h.layer));
+  });
+
+  it.live("refuses a code for more than its profile's row now covers", () => {
+    const h = harness(FIRST);
+    return Effect.gen(function* () {
+      const { accountId, ids } = yield* h.account("pxs", 1);
+      const wide = yield* h.codeAs(accountId, ids[0]!, FIRST, "openid email");
+      const covered = yield* h.codeAs(accountId, ids[0]!, FIRST);
+      const late = yield* h.codeAs(accountId, ids[0]!, FIRST);
+      const refused = {
+        code: "invalid_grant",
+        description: "The authorization behind this code has been revoked",
+      };
+
+      h.sqlite.run("UPDATE profile_apps SET scope = 'openid'");
+      expect(yield* Effect.flip(h.exchange(FIRST, wide))).toMatchObject(refused);
+      expect((yield* h.exchange(FIRST, covered)).response.scope).toBe("openid");
+
+      h.sqlite.run("UPDATE profile_apps SET scope = NULL");
+      expect(yield* Effect.flip(h.exchange(FIRST, late))).toMatchObject(refused);
+    }).pipe(Effect.provide(h.layer));
+  });
+
+  it.live("tells a revoked app from an account whose deletion is pending, the app first", () => {
+    const h = harness(FIRST);
+    return Effect.gen(function* () {
+      const { accountId, ids } = yield* h.account("pxd", 2);
+      const on = yield* h.codeAs(accountId, ids[0]!, FIRST);
+      const off = yield* h.codeAs(accountId, ids[1]!, FIRST);
+      h.sqlite.run("UPDATE profile_apps SET disabled_at = 5 WHERE profile_id = ?", [ids[1]!]);
+      h.sqlite.run("UPDATE accounts SET deleted_at = 5");
+
+      expect(yield* Effect.flip(h.exchange(FIRST, on))).toMatchObject({
+        code: "invalid_grant",
+        description: "Profile is no longer available",
+      });
+      expect(yield* Effect.flip(h.exchange(FIRST, off))).toMatchObject({
+        code: "invalid_grant",
+        description: "The authorization behind this code has been revoked",
+      });
     }).pipe(Effect.provide(h.layer));
   });
 });
@@ -580,6 +753,54 @@ describe("turning an app off", () => {
       }).pipe(Effect.provide(h.layer));
     },
   );
+});
+
+describe("turning an app off beside other rows", () => {
+  it.live("leaves another app's row and unspent code for the same profile", () => {
+    const h = harness(FIRST, THIRD);
+    return Effect.gen(function* () {
+      const { accountId, ids } = yield* h.account("pro", 1);
+      yield* h.codeAs(accountId, ids[0]!, FIRST);
+      const kept = yield* h.codeAs(accountId, ids[0]!, THIRD);
+
+      expect(yield* h.oidc.disableApp(accountId, FIRST.clientId, ids[0]!)).toEqual({
+        revoked: true,
+      });
+
+      expect(h.apps()).toEqual([
+        { profileId: ids[0], app: "cid_third", scope: "openid", on: true },
+        { profileId: ids[0], app: "pulse", scope: "openid", on: false },
+      ]);
+      expect(h.codes()).toEqual([ids[0]]);
+      expect((yield* h.exchange(THIRD, kept)).isFirstParty).toBe(false);
+    }).pipe(Effect.provide(h.layer));
+  });
+
+  for (const [title, keys] of [
+    ["the row its client id keys, from before the client named an app", ["cid_portal"]],
+    ["the row under each of the client's two keys", ["cid_portal", "cire"]],
+  ] as const) {
+    it.live(`turns off ${title}`, () => {
+      const h = harness(CIRE_BY_ID);
+      return Effect.gen(function* () {
+        const { accountId, ids } = yield* h.account("prk", 1);
+        for (const key of keys) h.hold(ids[0]!, key);
+        h.sqlite.run("UPDATE oauth_clients SET app = 'cire'");
+
+        expect(yield* h.oidc.disableApp(accountId, CIRE_BY_ID.clientId, ids[0]!)).toEqual({
+          revoked: true,
+        });
+
+        expect(h.apps()).toEqual(
+          keys.map((app) => ({ profileId: ids[0], app, scope: "openid", on: false })),
+        );
+        expect(yield* h.oidc.listProfileApps(accountId)).toEqual([]);
+        expect(yield* h.oidc.disableApp(accountId, CIRE_BY_ID.clientId, ids[0]!)).toEqual({
+          revoked: false,
+        });
+      }).pipe(Effect.provide(h.layer));
+    });
+  }
 });
 
 describe("the list of apps that are on", () => {
