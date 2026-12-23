@@ -3,55 +3,7 @@ import { mkdir, mkdtemp, readFile, readlink, rm, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const SCRIPT = new URL("../bootstrap-bare-root.ts", import.meta.url).pathname;
-
-async function run(
-  command: string[],
-  cwd: string,
-): Promise<{ readonly exitCode: number; readonly stdout: string; readonly stderr: string }> {
-  const proc = Bun.spawn(command, {
-    cwd,
-    stdout: "pipe",
-    stderr: "pipe",
-    env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" },
-  });
-  const [stdout, stderr, exitCode] = await Promise.all([
-    new Response(proc.stdout).text(),
-    new Response(proc.stderr).text(),
-    proc.exited,
-  ]);
-  return { exitCode, stdout, stderr };
-}
-
-async function git(cwd: string, ...args: readonly string[]): Promise<void> {
-  const { exitCode, stderr } = await run(["git", ...args], cwd);
-  if (exitCode !== 0) throw new Error(`git ${args.join(" ")} failed: ${stderr}`);
-}
-
-async function seedOrigin(dir: string): Promise<string> {
-  const origin = join(dir, "origin");
-  await mkdir(origin, { recursive: true });
-  await git(origin, "init", "--initial-branch=main", ".");
-  await writeFile(join(origin, "README.md"), "seed\n");
-  await git(origin, "add", "README.md");
-  await git(origin, "-c", "user.email=t@example.com", "-c", "user.name=T", "commit", "-m", "seed");
-  return origin;
-}
-
-async function withBareLayout(body: (root: string) => Promise<void>): Promise<void> {
-  const dir = await mkdtemp(join(tmpdir(), "bootstrap-bare-root-cli-"));
-  try {
-    const origin = await seedOrigin(dir);
-    const root = join(dir, "osn.git");
-    await git(dir, "clone", "--bare", origin, root);
-    await git(root, "worktree", "add", join(root, "main"), "main");
-    await mkdir(join(root, "main", ".claude", "skills", "new-feat"), { recursive: true });
-    await writeFile(join(root, "main", ".claude", "skills", "new-feat", "SKILL.md"), "real skill");
-    await body(root);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-}
+import { git, run, SCRIPT, seedOrigin, withBareLayout } from "./bare-layout";
 
 test("run from the main worktree, it guards the directory above it", async () => {
   await withBareLayout(async (root) => {
