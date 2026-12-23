@@ -247,6 +247,7 @@ Each error below is in the logs of `musubi-ai-dev`, and names no call or person.
 | `musubi_ai: the provider's answer cannot be used` | Cut off, or not in the feature's format; the payer was charged | Read `stopReason`. For `max_tokens`, raise the feature's output limit |
 | `musubi_ai: the feature's output check threw` | A fault in the feature's own schema; the payer was charged | Correct the feature |
 | `musubi_ai: a call cost more than its hold` | The real cost was charged; the estimate is too low | Raise the estimate in `src/price.ts` |
+| `musubi_ai: a settle found no open call, and its cost was not charged` | The call's row was expired, or gone, before its answer came. `charged` and `counted` hold what was not written; the caller still got the answer, and `musubi.ai.spend` does not count it | Find why the call ran past an hour, or what else wrote to `calls` |
 | `musubi_ai: a settle was given up, and its cost may not be charged` | The database failed twice. `charged` holds the cost, 0 after a failed hold. No row can be corrected by hand from it | Treat it as the next row |
 | `musubi_ai: the database failed` | D1 refused a statement; `code` holds SQLite's name for the fault, or `unknown` when D1's error has none | Check the account's daily rows ([[free-tier-limits#Cloudflare D1]]), then the last migration |
 | `musubi_ai: no database is bound`, `musubi_ai: no rate limiter is bound` | The deploy lacks a binding | Compare the Worker with `musubiDeclaration` and deploy |

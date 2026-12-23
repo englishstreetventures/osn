@@ -97,7 +97,14 @@ export const askHeld = (
       counted,
       usage,
     });
-    if (settled.ok && charged > 0) metricSpend(feature.name, feature.model, paidBy, charged);
+    if (settled === "settled" && charged > 0) {
+      metricSpend(feature.name, feature.model, paidBy, charged);
+    }
+    if (settled === "not_open") {
+      yield* Effect.logError(
+        "musubi_ai: a settle found no open call, and its cost was not charged",
+      ).pipe(Effect.annotateLogs({ outcome: answer.outcome, charged, counted }));
+    }
     if (charged > held.cost) {
       yield* Effect.logError("musubi_ai: a call cost more than its hold").pipe(
         Effect.annotateLogs({

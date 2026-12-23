@@ -6,9 +6,7 @@ import { Effect, Schema } from "effect";
 
 import { decoding, Id, refused, whileOn } from "./answer";
 import {
-  UNAVAILABLE,
   type AiError,
-  type Done,
   type PaidBy,
   type Product,
   type Refused,
@@ -197,26 +195,44 @@ export const hold = (db: Db, input: HoldInput): Effect.Effect<HoldAnswer, Storag
 // WARNING: keep the day's length inline; a bound one divides to a fraction, and no day matches.
 const settleStatements = (input: SettleInput): readonly SQL[] => {
   const { product, callId, attempt, charged, counted, usage, outcome } = input;
-  const mine = sql`calls.product = ${product} AND calls.call_id = ${callId} AND calls.attempt = ${attempt} AND calls.outcome = 'open'`;
+  const mine = sql`calls.product = ${product} AND calls.call_id = ${callId} AND calls.attempt = ${attempt}`;
   return [
     sql`UPDATE day_spend SET spent = day_spend.spent + ${counted} - calls.held, free_spent = day_spend.free_spent + (${counted} - calls.held) * calls.free
-      FROM calls WHERE ${mine} AND day_spend.day = calls.created_at / ${sql.raw(String(DAY_MS))}`,
+      FROM calls WHERE ${mine} AND calls.outcome = 'open' AND day_spend.day = calls.created_at / ${sql.raw(String(DAY_MS))}`,
     sql`UPDATE free_use SET spent = free_use.spent + ${counted} - calls.held
-      FROM calls WHERE ${mine} AND calls.free = 1 AND free_use.product = calls.product AND free_use.profile_id = calls.free_owner`,
+      FROM calls WHERE ${mine} AND calls.outcome = 'open' AND calls.free = 1 AND free_use.product = calls.product AND free_use.profile_id = calls.free_owner`,
     sql`UPDATE calls SET charged = ${charged}, counted = ${counted}, input_tokens = ${usage?.inputTokens ?? null}, output_tokens = ${usage?.outputTokens ?? null}, outcome = ${outcome}
-      WHERE ${mine}`,
+      WHERE ${mine} AND calls.outcome = 'open'`,
+    sql`SELECT calls.outcome, calls.charged, calls.counted FROM calls WHERE ${mine}`,
   ];
 };
 
 /**
+ * What a settle came to: the row holds it, no row was open for it, or the
+ * database failed twice.
+ */
+export type Settled = "settled" | "not_open" | "given_up";
+
+/**
  * Ends one hold: charges the payer and corrects the kept totals, only while
  * that attempt's row is open. A batch that throws is sent once more, since a
- * second one changes nothing, and then given up and logged with its cost.
+ * second one changes nothing, and then given up and logged with its cost. A
+ * row that already holds this same settlement is `settled`, so one whose
+ * answer alone was lost is not taken for a lost charge.
  */
-export const settle = (db: Db, input: SettleInput): Effect.Effect<Done> =>
-  batch(db, settleStatements(input)).pipe(
+export const settle = (db: Db, input: SettleInput): Effect.Effect<Settled> =>
+  batch<[never, never, never, Pick<SettleInput, "charged" | "counted"> & { outcome: string }]>(
+    db,
+    settleStatements(input),
+  ).pipe(
     Effect.retry({ times: 1 }),
-    Effect.as({ ok: true } as const),
+    Effect.map(([, , , [row]]) =>
+      row?.outcome === input.outcome &&
+      row.charged === input.charged &&
+      row.counted === input.counted
+        ? ("settled" as const)
+        : ("not_open" as const),
+    ),
     Effect.catchTag("StorageFailed", ({ code }) =>
       Effect.logError("musubi_ai: a settle was given up, and its cost may not be charged").pipe(
         Effect.annotateLogs({
@@ -225,7 +241,7 @@ export const settle = (db: Db, input: SettleInput): Effect.Effect<Done> =>
           counted: input.counted,
           code,
         }),
-        Effect.as(UNAVAILABLE),
+        Effect.as("given_up" as const),
       ),
     ),
     Effect.withSpan("musubi_ai.settle", {
