@@ -70,7 +70,7 @@ function ico(images: readonly { size: number; png: Buffer }[]): Buffer {
   return Buffer.concat([head, ...images.map(({ png }) => png)]);
 }
 
-for (const site of ["invites", "landing"]) {
+for (const site of ["invites", "landing", "host", "vendor"]) {
   writeFileSync(join(appRoot, "..", site, "public/favicon.svg"), svg);
   process.stdout.write(`wrote cire/${site}/public/favicon.svg\n`);
 }

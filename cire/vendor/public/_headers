@@ -29,6 +29,12 @@
   ! Cache-Control
   Cache-Control: public, max-age=31536000, immutable
 
+# The favicon's name stays the same when `bun run --cwd cire/invites favicon`
+# redraws it, so it is cached for a day. The `/*` value is dropped first here too.
+/favicon.svg
+  ! Cache-Control
+  Cache-Control: public, max-age=86400
+
 # One ENFORCED policy: the browser blocks whatever it does not allow and
 # reports each block to cire-api's first-party collector (`POST /api/csp-report`
 # — public, creds-less, 204-always). The organiser portal's policy

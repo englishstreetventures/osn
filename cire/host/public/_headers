@@ -38,6 +38,12 @@
   ! Cache-Control
   Cache-Control: public, max-age=31536000, immutable
 
+# The favicon's name stays the same when `bun run --cwd cire/invites favicon`
+# redraws it, so it is cached for a day. The `/*` value is dropped first here too.
+/favicon.svg
+  ! Cache-Control
+  Cache-Control: public, max-age=86400
+
 # The organiser portal is a STATIC Astro build served from static assets (its
 # Worker, or its Pages project until the host moves), so the asset layer
 # serves every response and this file covers all of them. (The guest site
