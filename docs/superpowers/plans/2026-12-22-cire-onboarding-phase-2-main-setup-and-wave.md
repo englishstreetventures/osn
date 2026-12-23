@@ -56,7 +56,7 @@ By this plan; each can be undone:
 18. **Pictures and their source.** The baked pictures ship as files; the code that draws them moves to `cire/host/scripts/setup-scene/`, as `cire/invites/scripts/` holds that app's. A workspace of its own would need an entry in the root `package.json`, both `fmt` scripts and the lockfile, for one script. The rainfall downloads are not committed: the script names their address.
 19. **Setup owns its frame.** Whether the full window shows is setup's own state, not something worked out from the address or the list of weddings at each moment. The list is read again on its own (every route change after 60 s, on focus, on a realtime message), and a frame that followed it could vanish mid-word or mid-wave.
 20. **Adding the partner asks first**, with the same "Confirm adding an owner" dialog the Hosts panel opens. An owner can remove the person who made the wedding, so a mistyped handle must not be one press away. The page says Settings can change it later.
-21. **The dashboard's history is clean after the wave.** Setup steps back over its own entries, so the next Back goes to the list and not through five pages that no longer exist.
+21. **The dashboard's history is clean after the wave.** Setup steps back over its own entries, so the next Back goes to the list and not through five pages that no longer exist. "Finish later" leaves the same way; its link is the way in again.
 22. **A payment's outcome is always said once**: by the plan page when setup is open, by today's toasts when it is not.
 23. **Toasts stay above setup's frame.** Those that can appear there are about signing in or a failed request, and the couple needs them. The Stripe Connect toast cannot meet the dark opening: its return address is a wedding's registry, never `#/weddings/new`.
 24. **A wrong field says so at the field, and focus goes to the first one.** The issue asks for a summary that takes focus; the approved pages hold three fields at most, and a summary would say the same sentence twice.
@@ -94,6 +94,8 @@ Deleted: `cire/host/src/components/CreateWeddingForm.tsx`.
 | Two owners on different pages | The further page wins on the server; each browser stays where it is until its next press | 5 |
 | The other owner finished first | Nothing changes until this owner's next press. It answers `setup: null`, and setup finishes from whichever page they are on, by the same steps as the last page (Task 8) | 5, 8 |
 | The wedding is deleted, or this person is taken off it, while setup is open | The list, by the rule the dashboard already has; the frame closes with no wave | 5 |
+| This person stops being an owner while setup is open | The wedding's dashboard, and a toast: only owners can finish setting up | 5 |
+| A finishing save never answers | After 15 s it is a failed save | 5 |
 | The address names a wedding this person cannot see | The list, by the same rule | 5 |
 | The address names a page past the one reached | The page reached shows | 5 |
 | The address names a finished wedding's setup | The dashboard shows, by replacing the address | 5 |
@@ -137,11 +139,11 @@ Deleted: `cire/host/src/components/CreateWeddingForm.tsx`.
 | Finish later | any page but names | the wedding's Overview with "Finish setting up"; its heading focused; step unchanged | `Setup.browser` |
 | Paid plan chosen | on `plan` | step stays `plan`; Stripe's page opens in this tab | `PlanPage.dom` |
 | Checkout refused | on `plan` | the sentence for that refusal on the page; choice kept; focus stays on the button | `PlanPage.dom` |
-| Return: paid | `?w&m=setup&upgrade` | "Confirming your payment", then "Your wedding is on Gold"; `<h1>` each time; the parameters leave the address once the outcome shows | `PlanPage.dom` |
-| Reload while confirming | the same | polls again, because the parameters are still there | `PlanPage.dom` |
+| Return: paid | `?w&m=setup&upgrade` | "Confirming your payment", then "Your wedding is on Gold"; `<h1>` each time; the parameters leave the address at once, and that one history entry holds the purchase until the outcome shows | `PlanPage.dom` |
+| Reload while confirming | the same | polls again, because the history entry still holds the purchase | `PlanPage.dom` |
 | Return to a wedding whose setup the other owner finished | not in setup | the dashboard, and today's toast for the outcome | `OrganiserApp.setup.dom` |
 | Return: cancelled (no `upgrade`), failed or expired | on `plan` | cards, with "nothing was charged" | `PlanPage.dom` |
-| Return: still pending after the last poll | on `plan` | "still being confirmed" and "Open your dashboard"; the parameters stay until setup closes | `PlanPage.dom` |
+| Return: still pending after the last poll | on `plan` | "still being confirmed" and "Open your dashboard"; the entry holds the purchase until setup closes | `PlanPage.dom` |
 | Return: being refunded | on `plan` | cards, with the refund sentence `OrganiserApp` uses today | `PlanPage.dom` |
 | Escape | list open in the country or handle field | the list closes; setup stays | `combobox.browser` |
 
@@ -267,7 +269,7 @@ Tasks 1 to 5 change no screen's look and go to one `implementer`. Tasks 6 to 9 g
 - [ ] Setup's pushes carry `{ setupDepth }` in `history.state`: how many of its own entries lie below. The page's Back button goes back when that is above zero and replaces the address when it is not. When the frame has gone, `history.go(-setupDepth)`, and the rule above turns the entry it reaches into `#/w/<id>`.
 - [ ] Before setup sends the couple to Stripe it writes the wedding's id to `sessionStorage`; a checkout begun anywhere else clears it, and so does reading a return. A return is setup's when `m` is `setup` or `w` is that id, cancels included. Storage that throws is the same as none.
 - [ ] The `switch` on `watchPurchase`'s outcome in `OrganiserApp.tsx` ends in the `never` check the file uses elsewhere; the TSDoc in `upgrade-return.ts` says what `m` does now; the fake named `stripe()` in `tests/lib/purchase-outcome.test.ts` is renamed for what it fakes, cire's API.
-- [ ] A return from Stripe to setup: the address becomes `#/w/<id>/setup/plan` and keeps its parameters until the outcome has been shown or setup closes. If the frame does not open, today's toasts say the outcome.
+- [ ] A return from Stripe to setup: the address becomes `#/w/<id>/setup/plan` and loses its parameters at once; `history.state` of that one entry holds the purchase until its outcome has been said. Parameters kept in the address would be copied into every entry setup pushes, and browsers fire no `hashchange` between entries whose queries differ. If the frame does not open, today's toasts say the outcome.
 - [ ] Setup sets `document.title` to the page's question and puts back what it found.
 - [ ] Landing: a first load at the list address with no weddings, live or restorable, goes to `#/weddings/new`, once per page load. A `?name=` link goes there whoever arrives.
 - [ ] `selectWedding` opens a wedding in setup at its page. It serves the list, the switcher and the palette alike.
