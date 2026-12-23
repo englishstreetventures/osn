@@ -350,12 +350,6 @@ export const health = (env: Env, db: Db): Answered<HealthAnswer> =>
     );
   });
 
-const planFundIdOf = async (source: string): Promise<string> => {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(source));
-  const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0"));
-  return `plan_${hex.join("")}`;
-};
-
 const resum = (source: string): SQL =>
   sql`UPDATE funds SET amount = (SELECT SUM(x.amount) FROM fund_changes x WHERE x.fund_id = funds.id)
     WHERE id = (SELECT s.fund_id FROM fund_changes s WHERE s.source = ${source}) AND kind <> 'included'`;
@@ -376,13 +370,9 @@ export const addFunds = (db: Db, input: AddFundsInput): Effect.Effect<FundsAnswe
     decoding(AddFunds, input, ({ wallet, kind, amount, source, startsAt, endsAt }) =>
       Effect.gen(function* () {
         const at = epochMilliseconds();
-        const plan = kind === "plan";
-        const id = plan
-          ? yield* Effect.promise(() => planFundIdOf(source))
-          : `credits_${crypto.randomUUID()}`;
-        const its = plan
-          ? sql`f.id = ${id} AND f.wallet_id = ${wallet} AND f.kind = 'plan'`
-          : sql`f.wallet_id = ${wallet} AND f.kind = 'credits'`;
+        const id = `${kind}_${crypto.randomUUID()}`;
+        const its =
+          kind === "plan" ? sql`f.id = ${id}` : sql`f.wallet_id = ${wallet} AND f.kind = 'credits'`;
         const [, , , changed] = yield* batch<[never, never, never, Changed]>(db, [
           sql`INSERT INTO funds (id, kind, wallet_id, amount, starts_at, ends_at, free, created_at)
             SELECT ${id}, ${kind}, w.id, 0, ${startsAt}, ${endsAt}, 0, ${at} FROM wallets w
@@ -392,7 +382,7 @@ export const addFunds = (db: Db, input: AddFundsInput): Effect.Effect<FundsAnswe
             SELECT ${source}, f.id, ${amount}, ${at} FROM funds f WHERE ${its} ON CONFLICT DO NOTHING`,
           resum(source),
           sql`SELECT f.id AS fund FROM funds f JOIN fund_changes s ON s.fund_id = f.id
-            WHERE ${its} AND s.source = ${source} AND s.amount = ${amount}
+            WHERE s.source = ${source} AND s.amount = ${amount} AND f.wallet_id = ${wallet} AND f.kind = ${kind}
               AND f.starts_at IS ${startsAt} AND f.ends_at IS ${endsAt}`,
         ]);
         return fundOf(changed);
