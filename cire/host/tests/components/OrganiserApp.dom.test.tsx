@@ -300,7 +300,9 @@ describe("OrganiserApp Dashboard", () => {
 
   it("reloads a page the browser restores from its back-forward cache", async () => {
     const reload = vi.spyOn(window.location, "reload").mockImplementation(() => {});
-    authFetchMock.mockResolvedValue(listResponse([]));
+    authFetchMock.mockResolvedValue(
+      listResponse([{ id: "wed_a", slug: "a", displayName: "Alice & Bob" }]),
+    );
     render(() => <OrganiserApp />);
     await waitFor(() => expect(screen.getByTestId("wedding-list")).toBeTruthy());
     const pageshow = (persisted: boolean) =>
@@ -2407,7 +2409,9 @@ describe("OrganiserApp Dashboard", () => {
       );
       expect(alert.lastElementChild).not.toBe(firstWords);
 
-      authFetchMock.mockResolvedValue(listResponse([]));
+      authFetchMock.mockResolvedValue(
+        listResponse([{ id: "wed_a", slug: "a", displayName: "Alice & Bob" }]),
+      );
       refreshMock.mockImplementationOnce(async () => {
         setErrSig(null);
         setSessionSig({ osnProfileId: "usr_org" });
