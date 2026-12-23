@@ -301,11 +301,11 @@ cire/invites   worker  238213 15900   # measured shared 238613, atelier 14375, g
 # 2026-12-24): the dialog's fields and preview, the words it shares with the vendor portal, and the answers a refused
 # send gets. It adds no dependency, and the server's check for a place is not in it. Its base, main at 152100791,
 # measured the line above on this machine. The threshold is the measured total.
-# cire/host is then raised by 10196 B for a budget line's vendor (englishstreetventures/osn#1401, 2026-12-24): the
+# cire/host is then raised by 10194 B for a budget line's vendor (englishstreetventures/osn#1401, 2026-12-24): the
 # vendor row's budget lines and panel, the Budget's vendor picker, the question an enquiry asks before a second line,
 # the checklist tasks a booking offers, and the queue that sends a line's writes in turn. It adds no dependency. Its
 # base, main at c2b3ae56d, measured the line above on this machine. The threshold is the measured total.
-cire/host      static  692107   # measured 692107
+cire/host      static  692105   # measured 692105
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own

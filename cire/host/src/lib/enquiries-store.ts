@@ -140,7 +140,9 @@ export function landVendorOnEnquiry(
     setCachedEnquiries(
       weddingId,
       cur.map((e) =>
-        e.vendorId === vendor.id ? { ...e, vendorName: vendor.name, category: vendor.category } : e,
+        e.vendorId === vendor.id
+          ? Object.assign({}, e, { vendorName: vendor.name, category: vendor.category })
+          : e,
       ),
     );
   }
