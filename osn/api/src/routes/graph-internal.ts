@@ -37,6 +37,7 @@ const MAX_SEARCH_LIMIT = 10;
 const requesterBlocked = alias(blocks, "requester_blocked");
 const blockedRequester = alias(blocks, "blocked_requester");
 const MAX_CONNECTION_QUERY_LEN = 64;
+const MAIN_PROFILE_CALLER = "cire-api";
 const PERMITTED_SCOPES = new Set([
   "graph:read",
   "graph:resolve-account",
@@ -567,12 +568,14 @@ export function createInternalGraphRoutes(
               set.status = 404;
               return { error: "Profile not found" };
             }
-            return {
+            const profile = {
               profileId: row.id,
               handle: row.handle,
               displayName: row.displayName,
-              isMain: row.isMain,
             };
+            return caller.iss === MAIN_PROFILE_CALLER
+              ? { ...profile, isMain: row.isMain }
+              : profile;
           } catch (e) {
             return failed(e, set, route ?? path);
           }
@@ -631,6 +634,7 @@ export function createInternalGraphRoutes(
                   gte(users.handle, range.lower),
                   lt(users.handle, range.upper),
                   isNull(accounts.deletedAt),
+                  caller.iss === MAIN_PROFILE_CALLER ? eq(users.isDefault, true) : undefined,
                 );
                 return yield* Effect.tryPromise({
                   try: () =>
@@ -738,6 +742,9 @@ export function createInternalGraphRoutes(
                         and(
                           eq(connections.status, "accepted"),
                           isNull(accounts.deletedAt),
+                          caller.iss === MAIN_PROFILE_CALLER
+                            ? eq(users.isDefault, true)
+                            : undefined,
                           fragment.length > 0
                             ? or(
                                 range

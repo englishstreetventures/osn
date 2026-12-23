@@ -787,18 +787,19 @@ describe("internal graph routes (ARC-protected)", () => {
       expect(body.handle).toBe("alice");
     });
 
-    it("says whether the profile is its account's main one", async () => {
-      const { token } = await setupArcService();
+    it("tells cire-api, and no other service, whether the profile is its account's main one", async () => {
+      const { token } = await setupArcService("cire-api");
+      const { token: pulseToken } = await setupArcService("pulse-api");
       const main = await registerProfile("alice@example.com", "alice");
       const accountId = await accountIdOf(main);
       const { id: other } = await runWithLayer(
         createProfileService(auth).createProfile(accountId, "alice_work"),
       );
 
-      const answerFor = async (handle: string): Promise<unknown> => {
+      const answerFor = async (handle: string, bearer = token): Promise<unknown> => {
         const res = await app.handle(
           new Request(`http://localhost/graph/internal/profile-by-handle?handle=${handle}`, {
-            headers: { Authorization: `ARC ${token}` },
+            headers: { Authorization: `ARC ${bearer}` },
           }),
         );
         expect(res.status).toBe(200);
@@ -816,6 +817,11 @@ describe("internal graph routes (ARC-protected)", () => {
         handle: "alice_work",
         displayName: null,
         isMain: false,
+      });
+      expect(await answerFor("alice_work", pulseToken)).toEqual({
+        profileId: other,
+        handle: "alice_work",
+        displayName: null,
       });
     });
 
@@ -1147,6 +1153,44 @@ describe("internal graph routes (ARC-protected)", () => {
       );
       expect(res.status).toBe(401);
     });
+
+    it.each(["", "&requesterId=usr_someone"])(
+      "gives cire-api main profiles alone, a full page of them, and other services every profile (query end %j)",
+      async (requester) => {
+        const { token } = await setupArcService("cire-api");
+        const { token: pulseToken } = await setupArcService("pulse-api");
+        const main = await registerProfile("sam@example.com", "sam");
+        const accountId = await accountIdOf(main);
+        const { createProfile } = createProfileService(auth);
+        await runWithLayer(createProfile(accountId, "sam_a"));
+        await runWithLayer(createProfile(accountId, "sam_b"));
+        await registerProfile("samuel@example.com", "samuel");
+        await registerProfile("samwise@example.com", "samwise");
+
+        const handlesFor = async (bearer: string, limit: number): Promise<string[]> => {
+          const res = await app.handle(
+            new Request(
+              `http://localhost/graph/internal/profile-search?prefix=sam&limit=${limit}${requester}`,
+              { headers: { Authorization: `ARC ${bearer}` } },
+            ),
+          );
+          expect(res.status).toBe(200);
+          const { profiles } = (await res.json()) as { profiles: { handle: string }[] };
+          return profiles.map((profile) => profile.handle);
+        };
+
+        expect(await handlesFor(token, 2)).toEqual(["sam", "samuel"]);
+        expect(await handlesFor(token, 10)).toEqual(["sam", "samuel", "samwise"]);
+        expect(await handlesFor(pulseToken, 2)).toEqual(["sam", "sam_a"]);
+        expect(await handlesFor(pulseToken, 10)).toEqual([
+          "sam",
+          "sam_a",
+          "sam_b",
+          "samuel",
+          "samwise",
+        ]);
+      },
+    );
 
     describe("with a requesterId", () => {
       async function search(token: string, query: string): Promise<string[]> {
@@ -1506,6 +1550,31 @@ describe("internal graph routes (ARC-protected)", () => {
       const res = await search(token, `profileId=${alice}&limit=1`);
       const body = (await res.json()) as { profiles: unknown[] };
       expect(body.profiles).toHaveLength(1);
+    });
+
+    it("gives cire-api main profiles alone, a full page of them, and other services every profile", async () => {
+      const { token } = await setupArcService("cire-api");
+      const { token: pulseToken } = await setupArcService("pulse-api");
+      const viewer = await registerProfile("viewer@example.com", "viewer");
+      const main = await registerProfile("sam@example.com", "sam");
+      const { id: other } = await runWithLayer(
+        createProfileService(auth).createProfile(await accountIdOf(main), "sam_a"),
+      );
+      const samuel = await registerProfile("samuel@example.com", "samuel");
+      await connect(viewer, main);
+      await connect(viewer, other);
+      await connect(viewer, samuel);
+
+      for (const q of ["", "&q=sam"]) {
+        const page = `profileId=${viewer}${q}`;
+        // eslint-disable-next-line no-await-in-loop -- one query after the other
+        expect(await handlesOf(await search(token, `${page}&limit=2`))).toEqual(["sam", "samuel"]);
+        // eslint-disable-next-line no-await-in-loop -- one query after the other
+        expect(await handlesOf(await search(pulseToken, `${page}&limit=2`))).toEqual([
+          "sam",
+          "sam_a",
+        ]);
+      }
     });
 
     it("returns an empty list (never a 4xx) for a query past the length guard", async () => {
