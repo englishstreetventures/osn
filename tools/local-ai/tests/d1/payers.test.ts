@@ -78,12 +78,15 @@ test("a hold reads the calls of no source after the one that pays, and of none o
     await s.execute("UPDATE permissions SET monthly_limit = 0 WHERE loan = 0");
     read.shared = await reads("call_shared", "shared");
     const capped = await reads("call_capped", null, { AI_DAILY_CAP: "1" });
+    const thousands = (rows: number) => Math.round(rows / 1_000);
     s.note(
-      "rows a hold reads with 1,000 calls on the person's own credits and on each of two loans",
+      "thousands of rows a hold reads with 1,000 calls on the person's own credits and on each of two loans",
       {
-        alone,
-        capped,
-        ...read,
+        alone: thousands(alone),
+        capped: thousands(capped),
+        included: thousands(read.included),
+        own: thousands(read.own),
+        shared: thousands(read.shared),
       },
     );
     expect(read.included).toBeLessThan(alone + 100);

@@ -220,7 +220,7 @@ With several payers, where the person's own credits and each of two loans to the
 | Every limit is reached, so nobody pays | 30,029 |
 | The day's cap is reached | 10 |
 
-*Measured 2026-12-23 at commit 28dde5170, on Miniflare's D1 — the first four: `bun test tests/d1/payment.test.ts -t T3` in `tools/local-ai`, whose `results.json` holds each. The rest: an untracked test beside it that seeds finished calls this month on each wallet's credits and permission, then sums `meta.rows_read` over what each method sends. `tests/d1/payers.test.ts` holds the shape of the second table on 1,000 calls.*
+*Measured 2026-12-23 at commit 28dde5170, on Miniflare's D1 — the first four: `bun test tests/d1/payment.test.ts -t T3` in `tools/local-ai`, whose `results.json` holds each. The rest: an untracked test beside it that seeds finished calls this month on each wallet's credits and permission, then sums `meta.rows_read` over what each method sends. The order of random ids moves some of these by a row. `tests/d1/payers.test.ts` holds the shape of the second table on 1,000 calls.*
 
 The dev account may read five million rows a day in all ([[free-tier-limits#Cloudflare D1]]). On a fund with 10,000 calls, about 500 holds would spend it all when those are from before this month, and about 250 when they are this month's: a call on an approval or a loan sums them a second time, for its monthly limit. `usage` on a busy one costs what a hold does, so a page that shows it must not poll it.
 
