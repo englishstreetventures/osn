@@ -2,8 +2,10 @@ import { COUNTRY_CODES } from "@cire/places";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  currencyLabel,
   currencyWords,
   guessPlace,
+  placeCalled,
   placeInSentence,
   placeName,
   searchPlaces,
@@ -63,6 +65,22 @@ describe("guessPlace", () => {
   });
 });
 
+describe("placeCalled", () => {
+  it.each([
+    ["uk", "GB"],
+    [" England ", "GB"],
+    ["the netherlands", "NL"],
+    ["Ivory Coast", "CI"],
+    ["guinea", "GN"],
+  ])("knows %s as a whole name", (typed, country) => {
+    expect(placeCalled(typed)).toBe(country);
+  });
+
+  it.each(["", "united", "congo", "atlantis"])("knows no country called %j", (typed) => {
+    expect(placeCalled(typed)).toBeNull();
+  });
+});
+
 describe("startCurrency", () => {
   it("is the country's own, and Australian dollars with no country", () => {
     expect([startCurrency("GB"), startCurrency("FR"), startCurrency(null)]).toEqual([
@@ -94,6 +112,14 @@ describe("the words for a place and its money", () => {
     ["MO", "Macau"],
   ])("reads %s in a sentence as %s", (code, words) => {
     expect(placeInSentence(code)).toBe(words);
+  });
+
+  it("labels a currency by its code first, as a list is searched", () => {
+    expect([currencyLabel("AUD"), currencyLabel("GBP")]).toEqual([
+      "AUD Australian Dollar",
+      "GBP British Pound",
+    ]);
+    expect(currencyLabel("QQQ")).toBe("QQQ");
   });
 
   it("names a currency with its code, and an unknown one by its code alone", () => {

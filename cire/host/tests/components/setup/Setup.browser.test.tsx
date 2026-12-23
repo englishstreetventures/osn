@@ -102,7 +102,8 @@ describe("going through setup", () => {
   it("saves the answers, then the step, and focuses the next question", async () => {
     const api = at(wed("country"), { weddings: [inSetup("country")] });
     await focused("Where are you based?");
-    await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Country" }), "GB");
+    await userEvent.fill(await screen.findByRole("combobox", { name: "Country" }), "uk");
+    await userEvent.keyboard("{Enter}");
     await press("Continue");
     await focused("When is it?");
     expect(api.writes()).toEqual([
@@ -228,6 +229,46 @@ describe("going through setup", () => {
     expect((await field("Your partner’s name")).value).toBe("Samuel");
   });
 
+  it("closes the list of countries on Escape and stays", async () => {
+    at(wed("country"), { weddings: [inSetup("country")] });
+    await focused("Where are you based?");
+    const field = await screen.findByRole("combobox", { name: "Country" });
+    await userEvent.fill(field, "ire");
+    await screen.findByRole("option", { name: "Ireland" });
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+    expect(document.activeElement).toBe(field);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Where are you based?");
+  });
+
+  it("draws no focus ring on a question it moved focus to, and says the step above it", async () => {
+    at(wed("month"), { weddings: [inSetup("month")] });
+    await focused("When is it?");
+    await userEvent.keyboard("{Tab}{Tab}{Tab}");
+    await press("We haven’t decided");
+    const heading = await focused("How big, and how much?");
+    expect(getComputedStyle(heading).outlineStyle).toBe("none");
+    const step = document.getElementById(heading.getAttribute("aria-describedby")!)!;
+    expect(step.textContent).toMatch(/^Step 5/);
+    expect(step.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      heading.getBoundingClientRect().top,
+    );
+  });
+
+  it.each(["names", "partner", "country", "month", "size", "plan"])(
+    "fits the %s page in a 320px window",
+    async (page_) => {
+      await page.viewport(320, 640);
+      at(wed(page_), { weddings: [inSetup("plan")], upgrades: BOTH_PLANS });
+      const heading = await screen.findByRole("heading", { level: 1 });
+      await screen.findByRole("button", {
+        name: /^(Continue|Add Sam|Start with Ivory for free)$/,
+      });
+      const all = heading.closest<HTMLElement>("[data-setup]")!;
+      expect(all.scrollWidth).toBeLessThanOrEqual(all.clientWidth);
+    },
+  );
+
   it("has no eyebrow over a question, and fits a 320px window", async () => {
     await page.viewport(320, 640);
     at(wed("plan"), { weddings: [inSetup("plan")], upgrades: BOTH_PLANS });
@@ -235,6 +276,92 @@ describe("going through setup", () => {
     expect(eyebrowOver(heading)).toBe("");
     const all = heading.closest<HTMLElement>("[data-setup]")!;
     expect(all.scrollWidth).toBeLessThanOrEqual(all.clientWidth);
+  });
+});
+
+describe("the plan cards", () => {
+  const cards = () =>
+    screen.getAllByRole("radio").map((radio) => radio.closest<HTMLElement>("[data-plan]")!);
+  const boxes = () => cards().map((card) => card.getBoundingClientRect());
+
+  async function open(width: number, height: number) {
+    await page.viewport(width, height);
+    at(wed("plan"), { weddings: [inSetup("plan")], upgrades: BOTH_PLANS });
+    await focused("Which plan suits you?");
+    await screen.findByRole("radio", { name: /Crimson/ });
+  }
+
+  it("stand side by side in a wide window, their lists level, and one above another in a phone's", async () => {
+    await open(1280, 900);
+    const [ivory, gold, crimson] = boxes();
+    expect([gold!.top, crimson!.top]).toEqual([ivory!.top, ivory!.top]);
+    expect([gold!.bottom, crimson!.bottom]).toEqual([ivory!.bottom, ivory!.bottom]);
+    expect(gold!.left).toBeGreaterThan(ivory!.right);
+    expect(crimson!.left).toBeGreaterThan(gold!.right);
+    const lists = cards().map((card) => card.querySelector("ul")!.getBoundingClientRect().top);
+    expect(new Set(lists).size).toBe(1);
+
+    await page.viewport(390, 844);
+    await painted();
+    const [first, second, third] = boxes();
+    expect([second!.left, third!.left]).toEqual([first!.left, first!.left]);
+    expect(second!.top).toBeGreaterThan(first!.bottom);
+    expect(third!.top).toBeGreaterThan(second!.bottom);
+  });
+
+  it("are chosen by a press anywhere on them, and mark the choice in gold", async () => {
+    await open(1280, 900);
+    const gold = cards()[1]!;
+    const { width, height } = gold.getBoundingClientRect();
+    await userEvent.click(gold, { position: { x: width - 6, y: height - 6 } });
+    const radio = screen.getByRole<HTMLInputElement>("radio", { name: /Gold/ });
+    expect(radio.checked).toBe(true);
+    expect(await screen.findByRole("button", { name: "Continue to payment" })).toBeTruthy();
+    const ink = document.createElement("span");
+    ink.style.color = "var(--gold)";
+    gold.append(ink);
+    expect(getComputedStyle(radio).accentColor).toBe(getComputedStyle(ink).color);
+  });
+
+  it("scroll under their button, which stays in sight", async () => {
+    await open(390, 700);
+    const go = button("Start with Ivory for free");
+    const inSight = () => {
+      const { top, bottom } = go.getBoundingClientRect();
+      return top >= 0 && bottom <= window.innerHeight;
+    };
+    expect(inSight()).toBe(true);
+    const scroller = document.querySelector<HTMLElement>("[data-setup]")!;
+    expect(scroller.scrollHeight).toBeGreaterThan(scroller.clientHeight);
+    screen.getByRole("radio", { name: /Crimson/ }).focus();
+    await userEvent.keyboard("{ArrowUp}{ArrowDown}");
+    await painted();
+    expect(inSight()).toBe(true);
+    const chosen = document.activeElement!.getBoundingClientRect();
+    expect(chosen.bottom).toBeLessThan(go.getBoundingClientRect().top);
+  });
+});
+
+describe("on a phone", () => {
+  it("draws every field and button at a size a thumb can hit, in type iOS does not zoom", async () => {
+    await page.viewport(390, 844);
+    at(wed("size"), { weddings: [inSetup("size")], upgrades: BOTH_PLANS });
+    await focused("How big, and how much?");
+    const fields = [
+      await guests(),
+      screen.getByRole("spinbutton", { name: /Budget/ }),
+      screen.getByRole("combobox", { name: "Currency" }),
+    ];
+    for (const one of fields) {
+      expect(one.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+      expect(Number.parseFloat(getComputedStyle(one).fontSize)).toBeGreaterThanOrEqual(16);
+    }
+    for (const name of ["Continue", "Skip for now"]) {
+      expect(button(name).getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+    }
+    const [budget, currency] = [fields[1]!, fields[2]!].map((one) => one.getBoundingClientRect());
+    expect(currency!.top).toBeCloseTo(budget!.top, 0);
+    expect(currency!.left).toBeGreaterThan(budget!.right);
   });
 });
 

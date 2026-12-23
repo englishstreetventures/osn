@@ -58,6 +58,7 @@ const PROFILE = {
   id: "wed_1",
   slug: "aisha-and-ben",
   displayName: "Aisha & Ben",
+  country: "NZ" as string | null,
   weddingMonth: "2027-03",
   weddingDate: "2027-03-01",
   guestCountEstimate: 120,
@@ -69,6 +70,7 @@ const PROFILE = {
 
 const EMPTY_PROFILE = {
   ...PROFILE,
+  country: null,
   weddingMonth: null,
   weddingDate: null,
   guestCountEstimate: null,
@@ -434,19 +436,106 @@ describe("SettingsPanel", () => {
     expect(body.rsvpDeadlineTimezone).toBeNull();
   });
 
-  it("rejects a bad currency client-side without a request", async () => {
-    authFetchMock.mockResolvedValueOnce(json({ wedding: EMPTY_PROFILE }));
-    render(() => (
-      <SettingsPanel exportPage={EXPORT_PAGE} weddingId="wed_1" tier="gold" canManage />
-    ));
-    await waitFor(() => expect(screen.getByDisplayValue("Aisha & Ben")).toBeTruthy());
+  describe("where they are based, and their currency", () => {
+    const country = () => screen.findByRole<HTMLInputElement>("combobox", { name: "Country" });
+    const currency = () => screen.findByRole<HTMLSelectElement>("combobox", { name: "Currency" });
 
-    fireEvent.input(screen.getByDisplayValue("AUD"), { target: { value: "$$" } });
-    fireEvent.click(screen.getByText("Save settings"));
+    function sent(call: number) {
+      const [, init] = authFetchMock.mock.calls[call] as [string, RequestInit];
+      return JSON.parse(String(init.body)) as Record<string, unknown>;
+    }
 
-    await waitFor(() => expect(toastError).toHaveBeenCalled());
-    expect(String(toastError.mock.calls[0]?.[0])).toContain("3-letter code");
-    expect(authFetchMock).toHaveBeenCalledTimes(1);
+    async function chooseCountry(name: string) {
+      const field = await country();
+      fireEvent.input(field, { target: { value: name } });
+      if (name !== "") fireEvent.keyDown(field, { key: "Enter" });
+    }
+
+    it("shows both, and saves another country without touching the currency", async () => {
+      await openAsOwner(PROFILE);
+      expect((await country()).value).toBe("New Zealand");
+      expect((await currency()).value).toBe("AUD");
+      await chooseCountry("France");
+      expect((await currency()).value).toBe("AUD");
+      await saveAnswered({ ...PROFILE, country: "FR" });
+      expect(sent(1)).toMatchObject({ country: "FR", currency: "AUD" });
+    });
+
+    it("saves a currency from the list, and sends no country that did not change", async () => {
+      await openAsOwner(PROFILE);
+      choose(await currency(), "NZD");
+      await saveAnswered({ ...PROFILE, currency: "NZD" });
+      expect(sent(1).currency).toBe("NZD");
+      expect("country" in sent(1)).toBe(false);
+    });
+
+    it("sends null for a country that is cleared", async () => {
+      await openAsOwner(PROFILE);
+      await chooseCountry("");
+      await saveAnswered({ ...PROFILE, country: null });
+      expect(sent(1).country).toBeNull();
+    });
+
+    it("saves the rest of a wedding whose currency is not on the list, as it is", async () => {
+      const old = { ...PROFILE, currency: "XTS" };
+      await openAsOwner(old);
+      expect((await currency()).value).toBe("XTS");
+      await saveAnswered(old);
+      expect(sent(1).currency).toBe("XTS");
+    });
+
+    it("reads no country from an older API as none", async () => {
+      const { country: _none, ...old } = PROFILE;
+      await openAsOwner(old);
+      expect((await country()).value).toBe("");
+      await saveAnswered(old);
+      expect("country" in sent(1)).toBe(false);
+    });
+
+    it.each([
+      ["with a country", "NZ", "New Zealand"],
+      ["with none", null, "Not chosen"],
+    ])("draws both as text for a co-host, %s", async (_what, code, name) => {
+      authFetchMock.mockResolvedValueOnce(json({ wedding: { ...PROFILE, country: code } }));
+      render(() => (
+        <SettingsPanel exportPage={EXPORT_PAGE} weddingId="wed_1" tier="gold" canManage={false} />
+      ));
+      const place = await screen.findByDisplayValue(name);
+      expect(place).toBe(screen.getByRole("textbox", { name: "Country" }));
+      expect((place as HTMLInputElement).readOnly).toBe(true);
+      const money = screen.getByRole<HTMLInputElement>("textbox", { name: "Currency" });
+      expect([money.value, money.readOnly]).toEqual(["AUD Australian Dollar", true]);
+      expect(screen.queryByRole("combobox")).toBeNull();
+    });
+
+    it("holds both while a save is out", async () => {
+      await openAsOwner(PROFILE);
+      await country();
+      authFetchMock.mockImplementationOnce(() => new Promise<Response>(() => {}));
+      fireEvent.click(screen.getByText("Save settings"));
+      await waitFor(async () => expect(await country()).toBeDisabled());
+      expect(await currency()).toBeDisabled();
+    });
+
+    it.each([
+      ["wedding_month_in_past", "That month has passed. Choose a later one."],
+      ["unknown_country", "Choose a country from the list."],
+      ["unknown_currency", "Choose a currency from the list."],
+    ])("says what was refused with %s", async (error, words) => {
+      await openAsOwner(PROFILE);
+      authFetchMock.mockResolvedValueOnce(json({ error }, 400));
+      fireEvent.click(screen.getByText("Save settings"));
+      await waitFor(() => expect(toastError).toHaveBeenCalledWith(words));
+    });
+  });
+
+  it("offers the saved month after it has passed, and no other month of its year", async () => {
+    await openAsOwner({ ...PROFILE, weddingMonth: "2024-03", weddingDate: "2024-03-01" });
+    expect([...monthSelect().options].map((option) => option.value)).toEqual(["", "03"]);
+    choose(yearSelect(), "2099");
+    choose(monthSelect(), "06");
+    choose(yearSelect(), "2024");
+    expect([monthSelect().value, yearSelect().value]).toEqual(["03", "2024"]);
   });
 
   it("renders read-only for a viewer co-host", async () => {

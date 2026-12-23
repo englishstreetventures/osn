@@ -24,7 +24,15 @@ vi.mock("../../../src/components/ModuleShell", () => ({
 }));
 
 import { setupCheckout } from "../../../src/lib/upgrade-return";
-import { BOTH_PLANS, held, inSetup, json, offer, said } from "../../test-support/setup-api";
+import {
+  BOTH_PLANS,
+  held,
+  inSetup,
+  json,
+  offer,
+  profile,
+  said,
+} from "../../test-support/setup-api";
 import {
   button,
   hash,
@@ -59,6 +67,23 @@ describe("the plan page", () => {
     expect(plan(/Ivory/).checked).toBe(true);
     expect(plan(/Gold.*29/)).toBeTruthy();
     expect(screen.queryByRole("radio", { name: /Crimson/ })).toBeNull();
+  });
+
+  it("names a card by its plan and price, and describes it by what it holds", async () => {
+    await open(undefined, { profile: profile({ guestCountEstimate: 140 }) });
+    const words = (radio: HTMLElement, by: string) =>
+      radio
+        .getAttribute(by)!
+        .split(" ")
+        .map((id) => document.getElementById(id)!.textContent)
+        .join(" ");
+    expect(words(plan(/Ivory/), "aria-labelledby")).toBe("Ivory Free");
+    expect(words(plan(/Gold/), "aria-labelledby")).toMatch(/^Gold .*29.*paid once$/);
+    expect(await screen.findByText("You expect 140 guests. Ivory holds 100.")).toBeTruthy();
+    const ivory = words(plan(/Ivory/), "aria-describedby");
+    expect(ivory).toContain("Up to 100 guests");
+    expect(ivory).toContain("You expect 140 guests. Ivory holds 100.");
+    expect(words(plan(/Gold/), "aria-describedby")).not.toContain("You expect");
   });
 
   it("finishes on Ivory", async () => {

@@ -16,7 +16,10 @@ const words = (select: HTMLSelectElement) =>
 const marked = (select: HTMLSelectElement) =>
   [...select.options].filter((option) => option.selected).map((option) => option.value);
 
-function draw(first: string | null, props: { readOnly?: boolean; disabled?: boolean } = {}) {
+function draw(
+  first: string | null,
+  props: { readOnly?: boolean; disabled?: boolean; saved?: string | null } = {},
+) {
   const reported = vi.fn();
   const [value, setValue] = createSignal(first);
   render(() => (
@@ -125,6 +128,42 @@ describe("MonthField", () => {
     pick(year(), "2027");
     pick(year(), "2099");
     expect(reported.mock.calls).toEqual([["2027-06"], ["2099-06"]]);
+  });
+
+  it("offers no month that has passed in the year chosen", () => {
+    const { reported } = draw("2026-12");
+    expect(words(month())).toEqual(["December"]);
+    pick(year(), "2027");
+    expect(reported.mock.calls).toEqual([["2027-12"]]);
+    expect(words(month())).toHaveLength(12);
+  });
+
+  it("moves to the next month on offer when the year chosen puts the month in the past", () => {
+    vi.setSystemTime(new Date(2026, 8, 5, 9));
+    const { reported } = draw("2027-06");
+    pick(year(), "2026");
+    expect(reported.mock.calls).toEqual([["2026-09"]]);
+    expect([month().value, year().value]).toEqual(["09", "2026"]);
+    expect(words(month())).toEqual(["September", "October", "November", "December"]);
+  });
+
+  it("keeps the saved month on offer after it has passed, and no other of its year", () => {
+    const { reported } = draw("2024-03", { saved: "2024-03" });
+    expect(words(month())).toEqual(["March"]);
+    pick(year(), "2027");
+    expect(words(month())).toHaveLength(12);
+    pick(month(), "06");
+    pick(year(), "2024");
+    expect(reported.mock.calls.at(-1)).toEqual(["2024-03"]);
+    expect([month().value, year().value]).toEqual(["03", "2024"]);
+  });
+
+  it("gives a month chosen again its next occurrence when the year last shown would put it in the past", () => {
+    const { reported } = draw("2026-12", { saved: "2026-12" });
+    pick(month(), "");
+    expect(words(month())).toHaveLength(12);
+    pick(month(), "03");
+    expect(reported.mock.calls.at(-1)).toEqual(["2027-03"]);
   });
 
   it("names the pair, both selects and the twelve months to a screen reader", () => {

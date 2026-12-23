@@ -160,6 +160,37 @@ describe("the size page", () => {
     await open({ currency: "XTS" });
     expect(currency().value).toBe("XTS");
   });
+
+  const offered = (group: string) =>
+    [...currency().querySelectorAll(`optgroup[label="${group}"] option`)].map(
+      (option) => option.textContent,
+    );
+
+  it("offers a saved currency that is not on the list in its place by name", async () => {
+    await open({ currency: "DEM" });
+    expect(currency().value).toBe("DEM");
+    const all = offered("All currencies");
+    const at = all.indexOf("DEM German Mark");
+    expect(all.slice(at - 1, at + 2)).toEqual([
+      "GEL Georgian Lari",
+      "DEM German Mark",
+      "GHS Ghanaian Cedi",
+    ]);
+  });
+
+  it("offers the money of where they are based first, and once", async () => {
+    await open({ country: "GB", currency: "EUR" });
+    expect(offered("Where you are based")).toEqual(["GBP British Pound"]);
+    expect(offered("All currencies")).toContain("EUR Euro");
+    expect(offered("All currencies")).not.toContain("GBP British Pound");
+    expect(currency().value).toBe("EUR");
+  });
+
+  it("offers one list to a couple based nowhere yet", async () => {
+    await open();
+    expect(currency().querySelectorAll("optgroup")).toHaveLength(1);
+    expect(currency().value).toBe("AUD");
+  });
 });
 
 describe("Skip, after a save that landed and a step that was not saved", () => {

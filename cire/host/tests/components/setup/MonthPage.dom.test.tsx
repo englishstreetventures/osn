@@ -27,6 +27,7 @@ beforeAll(async () => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   resetPortal();
 });
 
@@ -80,9 +81,18 @@ describe("the month page", () => {
     expect(api.writes()).toEqual([GO_ON]);
   });
 
-  it("sends no other month that has passed, and says so", async () => {
-    const api = await open("2024-03");
-    pick("Month", "04");
+  it("offers no other month that has passed", async () => {
+    await open("2024-03");
+    const offered = [...select("Month").options].map((option) => option.value);
+    expect(offered).toEqual(["", "03"]);
+  });
+
+  it("sends no month that passes while the page is open, and says so", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
+    vi.setSystemTime(new Date(2027, 4, 31, 23));
+    const api = await open();
+    pick("Month", "05");
+    vi.setSystemTime(new Date(2027, 5, 1, 1));
     fireEvent.click(button("Continue"));
     await wrongMonth();
     expect(api.writes()).toEqual([]);
