@@ -382,6 +382,8 @@ export default function SeatingView(props: SeatingViewProps) {
   createEffect(floor, (on) => {
     if (!on) floorSeat.clear();
   });
+  const pickPlan = createMemo(() => `${chart()?.event.id}:${chart()?.planId ?? ""}`);
+  createEffect(pickPlan, () => floorSeat.clear(), { defer: true });
 
   const patchGuest = (guestId: string, tableId: string | null, chair: number | null) =>
     setChart((now) =>
