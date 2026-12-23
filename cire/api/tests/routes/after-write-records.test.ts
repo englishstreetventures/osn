@@ -141,7 +141,7 @@ async function unlinkRequest(db: TestDb, app: App, profile = PROFILE) {
       body: JSON.stringify({ publicId: FAMILY_CODE }),
     }),
   );
-  const household = `cire_session=${parseSessionToken(claimed.headers.get("set-cookie"))}`;
+  const household = `cire_session=${parseSessionToken(claimed.headers.get("set-cookie"), false)}`;
   const chosen = await app.fetch(
     new Request("http://localhost/api/claim/member", {
       method: "POST",
