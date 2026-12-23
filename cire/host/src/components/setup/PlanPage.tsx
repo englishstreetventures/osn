@@ -6,16 +6,32 @@ import { LEGAL_ENTITY } from "@shared/legal";
 import { Notice } from "@shared/ui/ui/notice";
 import { createMemo, createSignal, For, Match, Show, Switch, untrack } from "solid-js";
 
-import { BLOCK_CHOSEN, BLOCK_REST } from "../../lib/chosen-block";
-import { formatMinor } from "../../lib/money";
+import { BLOCK_CHOSEN, BLOCK_IDLE } from "../../lib/chosen-block";
+import { formatMinor, minorToInput } from "../../lib/money";
 import { type PaidTier, type Tier, TIER_LABEL } from "../../lib/tiers";
 import UnlockCodeDialog from "../UnlockCodeDialog";
-import { createSave, Foot, GoOn, PAGE_CLASS, Question, type SetupPageProps } from "./page-parts";
+import {
+  createSave,
+  Foot,
+  GoOn,
+  LINE_CLASS,
+  PAGE_CLASS,
+  Question,
+  type SetupPageProps,
+  WIDE_PAGE_CLASS,
+} from "./page-parts";
 import type { PlanState } from "./setup-session";
 
 const planOf = (tier: Tier): Plan => PLANS.find((plan) => plan.id === tier)!;
 const count = (n: number): string => n.toLocaleString("en-AU");
 const LARGEST = PLANS.at(-1)!;
+
+const priceWords = (minor: number, currency: string): string =>
+  formatMinor(minor, currency, {
+    wholeUnits: Number.isInteger(Number(minorToInput(minor, currency))),
+  });
+
+const FORM_ID = "setup-plan-form";
 
 const HOW = {
   payment: "Your payment went through. ",
@@ -34,7 +50,7 @@ export default function PlanPage(props: SetupPageProps) {
     <Switch>
       <Match when={as("checking")}>
         <div class={PAGE_CLASS}>
-          <Question heading="Confirming your payment" />
+          <Question session={props.session} heading="Confirming your payment" />
           <Loading label="Checking with Stripe…" />
         </div>
       </Match>
@@ -85,7 +101,9 @@ function Done(
         void save.run("go", () => props.session.goOn());
       }}
     >
-      <Question heading={props.heading}>{props.children}</Question>
+      <Question session={props.session} heading={props.heading}>
+        {props.children}
+      </Question>
       <Show when={props.holds}>
         {(holds) => (
           <ul class="border-border font-body text-text text-ui-base leading-ui-snug flex flex-col gap-2 border-t pt-5">
@@ -142,6 +160,79 @@ function Note(props: { note: Extract<PlanState, { kind: "cards" }>["note"] }) {
   );
 }
 
+interface PlanCardProps {
+  plan: Plan;
+  price: string;
+  guests: number;
+  chosen: boolean;
+  onChoose: () => void;
+}
+
+function PlanCard(props: PlanCardProps) {
+  const plan = untrack(() => props.plan);
+  const id = (part: string) => `plan-${plan.id}-${part}`;
+  return (
+    <div
+      data-plan={plan.id}
+      class={[
+        cardClass({ padding: "sm", fill: "wash" }),
+        "transition-[color,background-color,border-color,box-shadow]",
+        props.chosen ? BLOCK_CHOSEN : BLOCK_IDLE,
+      ]}
+    >
+      <div class="flex items-center gap-2.5">
+        <input
+          type="radio"
+          id={id("radio")}
+          name="plan"
+          value={plan.id}
+          checked={props.chosen}
+          aria-labelledby={`${id("name")} ${id("price")}`}
+          aria-describedby={`${id("cap")} ${id("over")} ${id("list")}`}
+          onChange={() => props.onChoose()}
+        />
+        <label
+          for={id("radio")}
+          id={id("name")}
+          data-plan-press
+          class="font-display text-text text-ui-lg leading-ui-tight cursor-pointer font-light"
+        >
+          {plan.name}
+        </label>
+      </div>
+      <div class="flex flex-col gap-1">
+        <span
+          id={id("price")}
+          class="font-body text-text text-ui-xl leading-ui-tight font-light tabular-nums"
+        >
+          {props.price}
+          <Show when={plan.id !== "ivory"}>
+            {" "}
+            <span class="text-text-muted text-ui-sm ml-1 font-normal">paid once</span>
+          </Show>
+        </span>
+        <span id={id("cap")} class="font-body text-text text-ui-base">
+          Up to {count(plan.guestCap)} guests
+        </span>
+      </div>
+      <div id={id("over")} data-plan-over>
+        <Show when={props.guests > plan.guestCap}>
+          <Notice size="inline" tone="warn">
+            You expect {count(props.guests)} guests. {plan.name} holds {count(plan.guestCap)}.
+          </Notice>
+        </Show>
+      </div>
+      <ul
+        id={id("list")}
+        data-plan-holds
+        class={`border-border flex flex-col gap-1.5 ${LINE_CLASS}`}
+      >
+        <For each={plan.inclusions}>{(line) => <li>{line}</li>}</For>
+      </ul>
+    </div>
+  );
+}
+
 function Cards(props: SetupPageProps & { note: Extract<PlanState, { kind: "cards" }>["note"] }) {
   const session = untrack(() => props.session);
   const save = createSave();
@@ -153,7 +244,7 @@ function Cards(props: SetupPageProps & { note: Extract<PlanState, { kind: "cards
     const plans = catalogue();
     if (typeof plans === "string") return null;
     const entry = plans.upgrades.find((one) => one.tier === tier);
-    return entry ? formatMinor(entry.amountMinor, entry.currency) : null;
+    return entry ? priceWords(entry.amountMinor, entry.currency) : null;
   };
   const offered = () => PLANS.filter((plan) => priceOf(plan.id) !== null);
   const guests = () => session.profile()?.guestCountEstimate ?? 0;
@@ -171,9 +262,10 @@ function Cards(props: SetupPageProps & { note: Extract<PlanState, { kind: "cards
   };
 
   return (
-    <div class={PAGE_CLASS}>
+    <div class={WIDE_PAGE_CLASS} data-setup-wide>
       <form
-        class={PAGE_CLASS}
+        id={FORM_ID}
+        class="flex flex-col gap-6"
         novalidate
         onSubmit={(event) => {
           event.preventDefault();
@@ -182,66 +274,39 @@ function Cards(props: SetupPageProps & { note: Extract<PlanState, { kind: "cards
           void save.run("go", () => (tier === "ivory" ? session.goOn() : buy(tier)));
         }}
       >
-        <Question heading="Which plan suits you?">
+        <Question session={props.session} heading="Which plan suits you?">
           <p>
             You pay once for the wedding. You can start with Ivory and upgrade later from your
             dashboard.
           </p>
         </Question>
         <Note note={props.note} />
-        <fieldset class="flex flex-col gap-4">
+        <fieldset data-setup-plans>
           <legend class="sr-only">Plan</legend>
-          <For each={offered()}>
-            {(plan) => (
-              <div
-                class={`${cardClass({ padding: "sm", fill: "wash" })} gap-2 transition-[color,background-color,border-color,box-shadow] ${
-                  picked() === plan.id ? BLOCK_CHOSEN : BLOCK_REST
-                }`}
-              >
-                <label class="flex cursor-pointer items-center gap-2.5">
-                  <input
-                    type="radio"
-                    name="plan"
-                    value={plan.id}
-                    checked={picked() === plan.id}
-                    aria-describedby={`plan-${plan.id}-holds`}
-                    onChange={() => setPicked(plan.id)}
-                  />
-                  <span class="flex flex-wrap items-center gap-x-2.5">
-                    <span class="font-display text-text text-ui-lg font-light">{plan.name}</span>{" "}
-                    <span class="font-body text-text text-ui-base tabular-nums">
-                      {priceOf(plan.id)}
-                      {plan.id === "ivory" ? "" : " paid once"}
-                    </span>
-                  </span>
-                </label>
-                <div id={`plan-${plan.id}-holds`} class="flex flex-col gap-2">
-                  <p class="font-body text-text text-ui-base">
-                    Up to {count(plan.guestCap)} guests
-                  </p>
-                  <Show when={guests() > plan.guestCap}>
-                    <Notice size="inline" tone="warn">
-                      You expect {count(guests())} guests. {plan.name} holds {count(plan.guestCap)}.
-                    </Notice>
-                  </Show>
-                  <p class="font-body text-text-muted text-ui-sm leading-ui-snug">
-                    {plan.inclusions.join(". ")}.
-                  </p>
-                </div>
-              </div>
-            )}
-          </For>
+          <div data-setup-plan-grid>
+            <For each={offered()}>
+              {(plan) => (
+                <PlanCard
+                  plan={plan}
+                  price={priceOf(plan.id)!}
+                  guests={guests()}
+                  chosen={picked() === plan.id}
+                  onChoose={() => setPicked(plan.id)}
+                />
+              )}
+            </For>
+            <Show when={catalogue() === "reading"}>
+              <Loading label="Loading plans…" />
+            </Show>
+          </div>
         </fieldset>
-        <Show when={catalogue() === "reading"}>
-          <Loading label="Loading plans…" />
-        </Show>
         <Show when={catalogue() === "failed"}>
-          <p class="font-body text-text-muted text-ui-sm leading-ui-snug">
+          <p class={LINE_CLASS}>
             Could not read the prices. Your dashboard offers the other plans.
           </p>
         </Show>
         <Show when={guests() > LARGEST.guestCap}>
-          <p class="font-body text-text-muted text-ui-sm leading-ui-snug">
+          <p class={LINE_CLASS}>
             The largest plan holds {count(LARGEST.guestCap)} guests. For more, write to us at{" "}
             <a href={`mailto:${LEGAL_ENTITY.supportEmail}`} class={proseLinkClass()}>
               {LEGAL_ENTITY.supportEmail}
@@ -251,31 +316,32 @@ function Cards(props: SetupPageProps & { note: Extract<PlanState, { kind: "cards
         </Show>
         <Show when={keptBudget()}>
           {(budget) => (
-            <p class="font-body text-text-muted text-ui-sm leading-ui-snug">
+            <p class={LINE_CLASS}>
               We’ll keep your budget of {budget()}. The Budget page comes with Gold.
             </p>
           )}
         </Show>
-        <Foot
-          error={save.error()}
-          note={
-            <Show when={picked() !== "ivory"}>
-              <p class="font-body text-text-muted text-ui-sm leading-ui-snug">
-                Payment is handled by Stripe. You will come back here once it is done.
-              </p>
-            </Show>
-          }
-        >
-          <GoOn
-            busy={save.busy() !== null || away()}
-            label={picked() === "ivory" ? "Start with Ivory for free" : "Continue to payment"}
-            busyLabel={picked() === "ivory" ? undefined : "Opening checkout…"}
-          />
-        </Foot>
       </form>
       <Show when={session.wedding()}>
         {(wedding) => <UnlockCodeDialog weddingId={wedding().id} onRedeemed={session.redeemed} />}
       </Show>
+      <Foot
+        error={save.error()}
+        note={
+          <Show when={picked() !== "ivory"}>
+            <p class={LINE_CLASS}>
+              Payment is handled by Stripe. You will come back here once it is done.
+            </p>
+          </Show>
+        }
+      >
+        <GoOn
+          form={FORM_ID}
+          busy={save.busy() !== null || away()}
+          label={picked() === "ivory" ? "Start with Ivory for free" : "Continue to payment"}
+          busyLabel={picked() === "ivory" ? undefined : "Opening checkout…"}
+        />
+      </Foot>
     </div>
   );
 }

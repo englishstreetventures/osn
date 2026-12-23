@@ -1,0 +1,151 @@
+/* Setup's own layout: the foot that keeps the way on in sight, the plan cards,
+ * and fields a thumb can hit. Loaded with setup's chunk, and scoped to its frame.
+ */
+
+[data-setup] {
+  /* A field reached by Tab stops clear of the bar above and the foot below. */
+  scroll-padding-block: calc(var(--chrome-h) + 1rem) 9rem;
+}
+
+[data-setup-foot] {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  /* It covers the edge of a card's ring as the card goes under it. */
+  margin-inline: -0.75rem;
+  padding: 0.75rem 0.75rem max(0.75rem, env(safe-area-inset-bottom));
+  margin-block-start: -0.75rem;
+  background: var(--bg);
+}
+
+[data-setup-wide] > [data-setup-foot] {
+  box-shadow: 0 -1px 0 var(--border);
+}
+
+/* ── The plan cards ───────────────────────────────────────────────────────── */
+
+[data-setup-plans] {
+  container: setup-plans / inline-size;
+  min-width: 0;
+}
+
+[data-setup-plan-grid] {
+  display: grid;
+  gap: 0.75rem;
+}
+
+[data-plan] {
+  position: relative;
+  display: grid;
+  gap: 0.75rem;
+  align-content: start;
+}
+
+/* The name's label covers the card, so a press anywhere on it is the radio's. */
+[data-plan-press]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+[data-plan] input[type="radio"] {
+  position: relative;
+  z-index: 1;
+  accent-color: var(--gold);
+}
+
+[data-plan] input:focus-visible {
+  outline: none;
+}
+
+[data-plan]:has(input:focus-visible) {
+  outline: var(--focus-ring-width) solid var(--focus-ring-color);
+  outline-offset: 4px;
+}
+
+[data-plan-over]:empty {
+  display: none;
+}
+
+[data-plan-holds] {
+  border-top-width: 1px;
+  padding-top: 0.75rem;
+}
+
+/* A wide phone or a tablet: what a plan holds goes beside its name and price. */
+@container setup-plans (28rem <= width < 40rem) {
+  [data-plan] {
+    grid-template: auto auto 1fr / minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 1.25rem;
+  }
+
+  [data-plan-holds] {
+    grid-column: 2;
+    grid-row: 1 / span 3;
+    border-top: 0;
+    border-left-width: 1px;
+    padding: 0 0 0 1.25rem;
+  }
+}
+
+/* Three across, sharing their rows, so prices and lists stand level. */
+@container setup-plans (width >= 40rem) {
+  [data-setup-plan-grid] {
+    grid-template: auto auto auto 1fr / repeat(3, minmax(0, 1fr));
+    gap: 0 1rem;
+  }
+
+  [data-plan] {
+    grid-row: span 4;
+    grid-template-rows: subgrid;
+    row-gap: 0.75rem;
+  }
+
+  [data-plan-over]:empty {
+    display: block;
+    margin-top: -0.75rem;
+  }
+}
+
+/* ── The country's line ───────────────────────────────────────────────────── */
+
+/* Two lines tall with one line in it, so a choice does not move the button. */
+[data-country-line] {
+  min-height: 2lh;
+}
+
+/* A currency's long name ends in an ellipsis, clear of the arrow. */
+[data-setup] select {
+  text-overflow: ellipsis;
+}
+
+/* ── A desk ───────────────────────────────────────────────────────────────── */
+
+@container page (width >= 56rem) {
+  /* The plans can run past a laptop's window, so their button stays in sight. */
+  [data-setup-foot]:not([data-setup-wide] > *) {
+    position: static;
+  }
+
+  [data-setup-wide] > [data-setup-foot] {
+    box-shadow: none;
+  }
+}
+
+/* ── Fields a thumb can hit, in type iOS does not zoom ────────────────────── */
+
+@media (max-width: 40rem), (pointer: coarse) {
+  [data-setup] :is(input:not([type="radio"]), select) {
+    font-size: 1rem;
+  }
+
+  [data-setup]
+    :is(input:not([type="radio"], .group\/handle input), select, :has(> select), .group\/handle) {
+    height: 2.875rem;
+  }
+
+  [data-setup] button {
+    min-height: 2.75rem;
+  }
+}

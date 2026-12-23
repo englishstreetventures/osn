@@ -14,13 +14,21 @@ export interface SetupPageProps {
   session: SetupSession;
 }
 
-export const PAGE_CLASS = "flex flex-col gap-6";
+/** A page's column: the width a question and its fields read well at. */
+export const PAGE_CLASS = "flex max-w-120 flex-col gap-6";
+
+/** The plans' column, wide enough for three cards. */
+export const WIDE_PAGE_CLASS = "flex max-w-240 flex-col gap-6";
+
+/** A line under a page's fields: what an answer does, or what comes next. */
+export const LINE_CLASS = "font-body text-text-muted text-ui-sm leading-ui-snug";
 
 /**
- * A page's question: its one `<h1>`, and why it is asked. It takes focus as it
- * is drawn, once no dialog is open or closing, and names the document.
+ * A page's question: how far the couple are, its one `<h1>`, and why it is
+ * asked. The `<h1>` takes focus as it is drawn, once no dialog is open or
+ * closing, and names the document. It draws no ring, being nothing to press.
  */
-export function Question(props: { heading: string; children?: JSX.Element }) {
+export function Question(props: SetupPageProps & { heading: string; children?: JSX.Element }) {
   let heading!: HTMLHeadingElement;
   let drawn = true;
   onSettled(() => {
@@ -43,11 +51,15 @@ export function Question(props: { heading: string; children?: JSX.Element }) {
   );
   return (
     <header class="flex flex-col gap-2">
+      <p id="setup-step" class={`${LINE_CLASS} tabular-nums`}>
+        Step {props.session.step()}
+        <Show when={props.session.total()}>{(total) => <> of {total()}</>}</Show>
+      </p>
       <h1
         ref={heading}
         tabindex="-1"
         aria-describedby="setup-step"
-        class="font-display text-text text-ui-xl leading-ui-tight self-start font-light"
+        class="font-display text-text text-ui-xl leading-ui-tight self-start font-light text-balance outline-none"
       >
         {props.heading}
       </h1>
@@ -60,10 +72,11 @@ export function Question(props: { heading: string; children?: JSX.Element }) {
   );
 }
 
-/** The page's buttons, and what is wrong with the last press beneath them. */
+/** The page's buttons, and what is wrong with the last press beneath them. In a
+ *  narrow window it stays at the window's foot while the page runs past it. */
 export function Foot(props: { error: string | null; note?: JSX.Element; children: JSX.Element }) {
   return (
-    <div class="flex flex-col gap-3">
+    <div data-setup-foot class="flex flex-col gap-3">
       <div class="flex flex-wrap items-center gap-x-6 gap-y-3">{props.children}</div>
       {props.note}
       <Show when={props.error}>
@@ -77,10 +90,16 @@ export function Foot(props: { error: string | null; note?: JSX.Element; children
   );
 }
 
-/** The button that sends a page. While its save runs it says so and keeps focus. */
-export function GoOn(props: { busy: boolean; label: string; busyLabel?: string }) {
+/** The button that sends a page. While its save runs it says so and keeps focus.
+ *  `form` is the id of the form it sends, where it stands outside it. */
+export function GoOn(props: { busy: boolean; label: string; busyLabel?: string; form?: string }) {
   return (
-    <Button type="submit" variant="primary" aria-busy={props.busy ? "true" : undefined}>
+    <Button
+      type="submit"
+      variant="primary"
+      form={props.form}
+      aria-busy={props.busy ? "true" : undefined}
+    >
       {props.busy ? (props.busyLabel ?? "Saving…") : props.label}
     </Button>
   );

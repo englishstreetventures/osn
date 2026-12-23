@@ -83,6 +83,7 @@ describe("Settings, where they are based and their currency", () => {
     expect(rect(currency).top).toBeCloseTo(rect(country()).top, 0);
     expect(rect(currency).left).toBeGreaterThan(rect(country()).right);
     expect([rect(country()).height, rect(currency).height]).toEqual([34, 34]);
+    expect(rect(currency).width).toBeCloseTo(rect(country()).width, 0);
     await pictures("settings-owner");
   });
 

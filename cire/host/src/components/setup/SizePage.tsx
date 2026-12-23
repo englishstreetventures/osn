@@ -1,13 +1,13 @@
-import { CURRENCY_CODES } from "@cire/places";
 import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
-import { Select } from "@shared/ui/ui/select";
-import { createSignal, For, untrack } from "solid-js";
+import { createSignal, untrack } from "solid-js";
 
 import { minorToInput, parseMinor } from "../../lib/money";
 import { optionalLabel } from "../../lib/optional-label";
 import { currencyWords } from "../../lib/place-words";
+import { CURRENCY_LOCKED } from "../../lib/settings-refusals";
 import type { WeddingSettings } from "../../lib/settings-store";
+import CurrencySelect from "../CurrencySelect";
 import {
   Answers,
   createSave,
@@ -19,7 +19,6 @@ import {
   type SetupPageProps,
   Skip,
 } from "./page-parts";
-import { CURRENCY_LOCKED } from "./setup-saves";
 
 const MOST_GUESTS = 10_000;
 
@@ -29,7 +28,7 @@ type SizeField = "guests" | "budget" | "currency";
 export default function SizePage(props: SetupPageProps) {
   return (
     <div class={PAGE_CLASS}>
-      <Question heading="How big, and how much?">
+      <Question session={props.session} heading="How big, and how much?">
         <p>
           Rough numbers are fine.
           {props.session.isLast()
@@ -49,14 +48,8 @@ const amountOf = (saved: WeddingSettings): string =>
     ? ""
     : minorToInput(saved.budgetTotalMinor, saved.currency).replace(/\.0+$/, "");
 
-const inWords = (codes: readonly string[]) =>
-  codes.map((code) => ({ code, words: currencyWords(code) }));
-
 function SizeForm(props: SetupPageProps & { saved: WeddingSettings }) {
   const { session, saved } = untrack(() => ({ session: props.session, saved: props.saved }));
-  const printable = new Set(Intl.supportedValuesOf("currency"));
-  const offered = CURRENCY_CODES.filter((code) => printable.has(code) && code !== saved.currency);
-  const currencies = inWords([saved.currency, ...offered]);
   const save = createSave();
   const [typed, setTyped] = createSignal(
     session.drafts.size ?? {
@@ -142,7 +135,7 @@ function SizeForm(props: SetupPageProps & { saved: WeddingSettings }) {
           />
         )}
       </Field>
-      <div class="auto-grid items-start gap-4 [--auto-grid-min:12rem] *:min-w-0">
+      <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-start gap-4">
         <Field label={optionalLabel("Budget")} errors={errorsAt("budget")}>
           {(field) => (
             <Input
@@ -160,17 +153,13 @@ function SizeForm(props: SetupPageProps & { saved: WeddingSettings }) {
         </Field>
         <Field label="Currency" errors={errorsAt("currency")}>
           {(field) => (
-            <Select
-              size="form"
-              {...field}
-              name="currency"
+            <CurrencySelect
+              field={field}
               value={typed().currency}
-              onChange={(event) => type("currency", event.currentTarget.value)}
-            >
-              <For each={currencies}>
-                {(money) => <option value={money.code}>{money.words}</option>}
-              </For>
-            </Select>
+              onChange={(currency) => type("currency", currency)}
+              saved={saved.currency}
+              country={saved.country ?? null}
+            />
           )}
         </Field>
       </div>

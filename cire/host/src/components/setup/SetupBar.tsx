@@ -4,7 +4,7 @@ import { Show } from "solid-js";
 
 import type { SetupSession } from "./setup-session";
 
-/** Setup's bar: Back, how far the couple are, and the way out. */
+/** Setup's bar: Back, and the way out. */
 export default function SetupBar(props: { session: SetupSession }) {
   const names = () => props.session.visit().page === "names";
   return (
@@ -16,10 +16,6 @@ export default function SetupBar(props: { session: SetupSession }) {
             Back
           </Button>
         </Show>
-        <p id="setup-step" class="font-body text-text-muted text-ui-sm tabular-nums">
-          Step {props.session.step()}
-          <Show when={props.session.total()}>{(total) => <> of {total()}</>}</Show>
-        </p>
         <Button
           variant="subtle"
           type="button"

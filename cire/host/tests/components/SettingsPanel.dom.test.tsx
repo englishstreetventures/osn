@@ -448,7 +448,7 @@ describe("SettingsPanel", () => {
     async function chooseCountry(name: string) {
       const field = await country();
       fireEvent.input(field, { target: { value: name } });
-      if (name !== "") fireEvent.keyDown(field, { key: "Enter" });
+      if (name !== "") fireEvent.click(await screen.findByRole("option", { name }));
     }
 
     it("shows both, and saves another country without touching the currency", async () => {

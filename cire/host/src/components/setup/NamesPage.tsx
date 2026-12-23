@@ -93,7 +93,7 @@ export default function NamesPage(props: SetupPageProps) {
 
   return (
     <form class={PAGE_CLASS} novalidate onSubmit={submit}>
-      <Question heading="Whose wedding is it?">
+      <Question session={session} heading="Whose wedding is it?">
         <Show
           when={made}
           fallback={

@@ -1,4 +1,5 @@
 import { apiUrl, type AuthFetch, isAuthExpired, redirectToLogin, weddingPath } from "../../lib/api";
+import { ANSWER_REFUSALS } from "../../lib/settings-refusals";
 import { setFreshSettings, type WeddingSettings } from "../../lib/settings-store";
 import { normaliseWeddingRole } from "../../lib/wedding-roles";
 import type { WeddingSummary } from "../../lib/wedding-summary";
@@ -6,15 +7,6 @@ import { ONBOARDING_STEPS, type OnboardingStep } from "./setup-pages";
 
 /** What setup says for a save that failed with no reason of its own. */
 export const NOT_SAVED = "That was not saved. Check your connection and try again.";
-
-/** Money gifts are on, so the wedding's currency cannot change. */
-export const CURRENCY_LOCKED = "currency_locked_by_cash_gifts";
-
-/** The month sent is over everywhere on earth. */
-export const MONTH_PASSED = "wedding_month_in_past";
-
-/** What is said of a month that has passed, by the portal's clock or the API's. */
-export const MONTH_PASSED_WORDS = "That month has passed. Choose a later one.";
 
 /** What is said to somebody who is not an owner any more. */
 export const OWNERS_ONLY = "Only an owner can set up this wedding.";
@@ -34,9 +26,7 @@ export interface NotSaved {
 export type SetupReached = { step: OnboardingStep } | null;
 
 const REFUSALS: ReadonlyMap<unknown, string> = new Map([
-  [MONTH_PASSED, MONTH_PASSED_WORDS],
-  ["unknown_country", "Choose a country from the list."],
-  ["unknown_currency", "Choose a currency from the list."],
+  ...ANSWER_REFUSALS,
   ["owner_only_fields", "Only an owner of this wedding can change this."],
   ["forbidden", OWNERS_ONLY],
   ["read_only_role", OWNERS_ONLY],

@@ -40,9 +40,9 @@ afterEach(() => {
 });
 
 const country = () => screen.getByRole<HTMLInputElement>("combobox", { name: "Country" });
-function pick(name: string) {
+async function pick(name: string) {
   fireEvent.input(country(), { target: { value: name } });
-  if (name !== "") fireEvent.keyDown(country(), { key: "Enter" });
+  if (name !== "") fireEvent.click(await screen.findByRole("option", { name }));
 }
 const GO_ON = 'PUT /weddings/wed_a/onboarding {"step":"month"}';
 
@@ -73,7 +73,7 @@ describe("the country page", () => {
 
   it("drops the word on guessing once a country is chosen", async () => {
     await open();
-    pick("New Zealand");
+    await pick("New Zealand");
     expect(screen.queryByText(/We guessed/)).toBeNull();
   });
 
@@ -89,7 +89,7 @@ describe("the country page", () => {
     place.zone = "Europe/London";
     const api = await open({ country: "NZ", currency: "NZD" }, "size");
     expect(country().value).toBe("New Zealand");
-    pick("France");
+    await pick("France");
     fireEvent.click(button("Skip for now"));
     await question("When is it?");
     expect(api.writes()).toEqual([GO_ON]);
@@ -97,7 +97,7 @@ describe("the country page", () => {
 
   it("takes a saved country away when the field is emptied", async () => {
     const api = await open({ country: "AU" }, "size");
-    pick("");
+    await pick("");
     fireEvent.click(button("Continue"));
     await question("When is it?");
     expect(api.writes()[0]).toBe('PUT /weddings/wed_a/settings {"country":null}');
@@ -105,23 +105,13 @@ describe("the country page", () => {
 
   it("describes the field by what the country does to their money", async () => {
     await open({ country: "AU" }, "size");
-    pick("New Zealand");
+    await pick("New Zealand");
     const described = country().getAttribute("aria-describedby")!.split(" ");
     const said = described.map((id) => document.getElementById(id));
     expect(said.map((one) => one?.textContent).join()).toContain(
       "Your budget will be in New Zealand dollars (NZD).",
     );
     expect(said.some((one) => one?.getAttribute("aria-live") === "polite")).toBe(true);
-  });
-
-  it("takes another name for a country that is typed and left", async () => {
-    const api = await open({ country: "AU" }, "size");
-    country().focus();
-    fireEvent.input(country(), { target: { value: "England" } });
-    button("Continue").focus();
-    fireEvent.click(button("Continue"));
-    await question("When is it?");
-    expect(api.world.profile.country).toBe("GB");
   });
 
   it("guesses nothing for a couple who left the field empty before", async () => {
@@ -131,7 +121,7 @@ describe("the country page", () => {
 
   it("leaves alone money they chose, and says so", async () => {
     const api = await open({ country: "AU", currency: "EUR" }, "size");
-    pick("New Zealand");
+    await pick("New Zealand");
     expect(screen.getByText(/Your budget stays in euros/i)).toBeTruthy();
     fireEvent.click(button("Continue"));
     await question("When is it?");
@@ -141,7 +131,7 @@ describe("the country page", () => {
   it("saves the country without the money that gifts have locked, and says it stays", async () => {
     const api = await open();
     api.next("PUT", /settings/, () => json({ error: "currency_locked_by_cash_gifts" }, 409));
-    pick("United Kingdom");
+    await pick("United Kingdom");
     fireEvent.click(button("Continue"));
     expect(await screen.findByText(/stays in Australian dollars/)).toBeTruthy();
     expect(api.world.profile).toMatchObject({ country: "GB", currency: "AUD" });
@@ -168,11 +158,11 @@ describe("the country page", () => {
   it("takes a country and its money back when they were saved and the step was not", async () => {
     const api = await open();
     api.next("PUT", /onboarding/, () => json({}, 500));
-    pick("United Kingdom");
+    await pick("United Kingdom");
     fireEvent.click(button("Continue"));
     await screen.findByRole("alert");
     expect(api.world.profile).toMatchObject({ country: "GB", currency: "GBP" });
-    pick("");
+    await pick("");
     fireEvent.click(button("Continue"));
     await question("When is it?");
     expect(api.world.profile).toMatchObject({ country: null, currency: "AUD" });
@@ -182,7 +172,7 @@ describe("the country page", () => {
     async function savedOnce() {
       const api = await open();
       api.next("PUT", /onboarding/, () => json({}, 500));
-      pick("United Kingdom");
+      await pick("United Kingdom");
       fireEvent.click(button("Continue"));
       await screen.findByRole("alert");
       expect(api.world.profile).toMatchObject({ country: "GB", currency: "GBP" });
@@ -219,7 +209,7 @@ describe("the country page", () => {
   it("sends the money again when it was saved and the step was not", async () => {
     const api = await open();
     api.next("PUT", /onboarding/, () => json({}, 500));
-    pick("United Kingdom");
+    await pick("United Kingdom");
     fireEvent.click(button("Continue"));
     await screen.findByRole("alert");
     expect(country().value).toBe("United Kingdom");

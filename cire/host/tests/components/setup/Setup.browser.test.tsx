@@ -229,15 +229,25 @@ describe("going through setup", () => {
     expect((await field("Your partner’s name")).value).toBe("Samuel");
   });
 
+  it("saves the country a name typed and left means", async () => {
+    const api = at(wed("country"), { weddings: [inSetup("country")] });
+    await focused("Where are you based?");
+    await userEvent.fill(await screen.findByRole("combobox", { name: "Country" }), "England");
+    button("Continue").focus();
+    await userEvent.keyboard("{Enter}");
+    await focused("When is it?");
+    expect(api.world.profile).toMatchObject({ country: "GB", currency: "GBP" });
+  });
+
   it("closes the list of countries on Escape and stays", async () => {
     at(wed("country"), { weddings: [inSetup("country")] });
     await focused("Where are you based?");
-    const field = await screen.findByRole("combobox", { name: "Country" });
-    await userEvent.fill(field, "ire");
+    const country = await screen.findByRole("combobox", { name: "Country" });
+    await userEvent.fill(country, "ire");
     await screen.findByRole("option", { name: "Ireland" });
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
-    expect(document.activeElement).toBe(field);
+    expect(document.activeElement).toBe(country);
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Where are you based?");
   });
 

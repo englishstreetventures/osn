@@ -70,7 +70,7 @@ export default function PartnerPage(props: SetupPageProps) {
   return (
     <>
       <form class={PAGE_CLASS} novalidate onSubmit={submit}>
-        <Question heading="Planning together?">
+        <Question session={session} heading="Planning together?">
           <Show
             when={added()}
             fallback={

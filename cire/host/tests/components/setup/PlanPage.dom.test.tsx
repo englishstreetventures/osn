@@ -70,7 +70,10 @@ describe("the plan page", () => {
   });
 
   it("names a card by its plan and price, and describes it by what it holds", async () => {
-    await open(undefined, { profile: profile({ guestCountEstimate: 140 }) });
+    await open(undefined, {
+      profile: profile({ guestCountEstimate: 140 }),
+      upgrades: [offer("gold", 2900), offer("crimson", 5950)],
+    });
     const words = (radio: HTMLElement, by: string) =>
       radio
         .getAttribute(by)!
@@ -78,7 +81,8 @@ describe("the plan page", () => {
         .map((id) => document.getElementById(id)!.textContent)
         .join(" ");
     expect(words(plan(/Ivory/), "aria-labelledby")).toBe("Ivory Free");
-    expect(words(plan(/Gold/), "aria-labelledby")).toMatch(/^Gold .*29.*paid once$/);
+    expect(words(plan(/Gold/), "aria-labelledby")).toMatch(/^Gold \D*29 paid once$/);
+    expect(words(plan(/Crimson/), "aria-labelledby")).toMatch(/^Crimson \D*59\.50 paid once$/);
     expect(await screen.findByText("You expect 140 guests. Ivory holds 100.")).toBeTruthy();
     const ivory = words(plan(/Ivory/), "aria-describedby");
     expect(ivory).toContain("Up to 100 guests");

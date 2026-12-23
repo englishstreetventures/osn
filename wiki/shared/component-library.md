@@ -163,6 +163,7 @@ osn/auth-ui/src/
 cire/ui/src/
 ├── button.tsx  card.tsx  disclosure.tsx  eyebrow.tsx  loading.tsx  note.tsx
 ├── file-input.tsx          ← a file input whose button is the quiet pill (FILE_BUTTON)
+├── combobox.tsx            ← Combobox: one choice from a list that narrows as you type
 ├── dietary-presets.tsx     dietary-presets-popover.tsx
 ├── plans.ts                ← PLANS: each plan's name, guest limit and what it adds, with no price
 ├── reveal.tsx              ← opens a block to its own height; the wrapper outlives the content
@@ -1276,11 +1277,11 @@ RSVP table ([[cire-rsvp-table]]) and household tables, in page mode.
 
 Each layer has its own specifier shape, and they do not agree on default versus
 named. `@shared/ui` exports a **named** binding per component. `@osn/auth-ui`
-exports a barrel _and_ a subpath per view. `@cire/ui` is mixed: its twenty-one
-components — `availability-calendar`, `availability-mark`, `button`, `card`, `dietary-presets`, `dietary-presets-popover`,
+exports a barrel _and_ a subpath per view. `@cire/ui` is mixed: its twenty-two
+components — `availability-calendar`, `availability-mark`, `button`, `card`, `combobox`, `dietary-presets`, `dietary-presets-popover`,
 `disclosure`, `eyebrow`, `file-input`, `loading`, `message-thread`, `note`, `person-avatar`, `require-auth`, `reveal`, `segmented-tabs`, `session-outage`, `sign-in-panel`, `skeleton`, `skeleton-outline`, `wordmark` — are **default** exports, while `sign-in-card-class`, `sign-in-press` and `avatar-trigger-class` are named,
 `card` carries named `cardClass` / `cardBoxClass` / `CardCta` / `CardCtaButton` beside its
-default, `availability-mark` a named `AvailabilityDisc` and `AVAILABILITY_WORD`, `message-thread` the `MessageThreadItem` and `MessageThreadReply` types, `eyebrow` a named `eyebrowClass`, `lib/glass` a named `GLASS_FILL`,
+default, `availability-mark` a named `AvailabilityDisc` and `AVAILABILITY_WORD`, `combobox` the `ComboboxOption` type, `message-thread` the `MessageThreadItem` and `MessageThreadReply` types, `eyebrow` a named `eyebrowClass`, `lib/glass` a named `GLASS_FILL`,
 `sign-in-panel` the `SignInAuth` type, `skeleton` the `SkeletonStandIn` type, `skeleton-outline` the `SkeletonOutlineProps` type, `sign-in-press` `createSignInPress` and `SIGN_IN_PENDING_RESET_MS`, and
 `wordmark` a named `WordmarkPlaceholder`. `sign-in-card.astro`, `site-footer.astro` and `legal-layout.astro` are Astro components, imported by default. So a named `Button` import from `@cire/ui/button` resolves to nothing:
 
@@ -2778,6 +2779,26 @@ rather than loaded by Node (`server.deps.inline`, set in the `unit-dom` project 
 `cire/ui`, `cire/vendor` and `cire/host`, and in `tools/lab/vitest.config.ts`):
 loaded by Node, its plain modules bring a second Solid and a part cannot find
 its root's context.
+
+### cire's `Combobox` — one choice, found by typing
+
+`Combobox` (`cire/ui/src/combobox.tsx`) is UI SDK's combobox as a form-height
+field over the accent menu's panel and rows. The host portal's country field
+(`cire/host/src/components/CountryField.tsx`) is it with the places.
+
+- **The caller searches.** `search` answers the rows for the text typed, the
+  likeliest first, and every row for none; `labelOf` names a value, so the
+  field can show one no row holds. A row's `detail` is seen and not read out.
+- **Clearing the text clears the choice**, and `onChange` answers null.
+- **Text left in the field is not lost.** When focus leaves or a press lands
+  outside, the component takes the value `meantBy` answers, or the one row
+  left. Text that could mean several goes back to the choice before it.
+- **Escape closes the list and nothing else**, inside a `Modal` too: the list
+  is drawn in the top layer, beside the field in the document.
+- **It says the choice aloud** in a polite live region of its own. UI SDK says
+  how many rows are left.
+- **Import it from a lazy chunk** where the page's first load is watched. The
+  portal's Settings does ([[#Adding a new component]]).
 
 ### cire's waves — the builder's narrow preview, opened by a wave
 

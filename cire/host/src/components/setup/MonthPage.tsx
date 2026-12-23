@@ -1,7 +1,8 @@
 import { createSignal, untrack } from "solid-js";
 
+import { MONTH_PASSED, MONTH_PASSED_WORDS } from "../../lib/settings-refusals";
 import type { WeddingSettings } from "../../lib/settings-store";
-import { monthOf } from "../../lib/wedding-month";
+import { monthOf, thisMonth } from "../../lib/wedding-month";
 import MonthField from "../MonthField";
 import {
   Answers,
@@ -13,18 +14,12 @@ import {
   type SetupPageProps,
   Skip,
 } from "./page-parts";
-import { MONTH_PASSED, MONTH_PASSED_WORDS } from "./setup-saves";
-
-function thisMonth(): string {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-}
 
 /** Page 4: the month the wedding starts in. "Not decided" is an answer. */
 export default function MonthPage(props: SetupPageProps) {
   return (
     <div class={PAGE_CLASS}>
-      <Question heading="When is it?">
+      <Question session={props.session} heading="When is it?">
         <p>A month is enough. Each event gets its own date when you add it.</p>
       </Question>
       <Answers session={props.session}>
@@ -79,6 +74,7 @@ function MonthForm(props: SetupPageProps & { saved: WeddingSettings }) {
       <MonthField
         label="Wedding month"
         value={month()}
+        saved={saved}
         onChange={(to) => {
           session.drafts.month = to;
           setMonth(to);

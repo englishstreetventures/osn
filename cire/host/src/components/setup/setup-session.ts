@@ -7,6 +7,7 @@ import { setupDepth } from "../../lib/entry-state";
 import { addHostError, readRefusalBody } from "../../lib/host-refusals";
 import { invalidateHosts, invalidateHostsPanel } from "../../lib/hosts-store";
 import { watchPurchase } from "../../lib/purchase-outcome";
+import { CURRENCY_LOCKED } from "../../lib/settings-refusals";
 import type { WeddingSettings } from "../../lib/settings-store";
 import { createSharedSignal } from "../../lib/shared-signal";
 import { isPaidTier, type PaidTier, type Tier, tierOf } from "../../lib/tiers";
@@ -29,7 +30,6 @@ import { type OnboardingStep, pagesFor, SETUP_PAGES, type SetupPage } from "./se
 import {
   complete,
   createWedding,
-  CURRENCY_LOCKED,
   NOT_SAVED,
   type NotSaved,
   OWNERS_ONLY,

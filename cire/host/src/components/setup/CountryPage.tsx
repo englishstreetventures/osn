@@ -1,34 +1,29 @@
 import { currencyOf } from "@cire/places";
-import { Field } from "@shared/ui/ui/field";
-import { Select } from "@shared/ui/ui/select";
-import { createSignal, For, Show, untrack } from "solid-js";
+import { createSignal, Show, untrack } from "solid-js";
 
-import {
-  currencyWords,
-  guessPlace,
-  placeInSentence,
-  searchPlaces,
-  startCurrency,
-} from "../../lib/place-words";
+import { currencyWords, guessPlace, placeInSentence, startCurrency } from "../../lib/place-words";
+import { CURRENCY_LOCKED } from "../../lib/settings-refusals";
 import type { WeddingSettings } from "../../lib/settings-store";
+import CountryField from "../CountryField";
 import {
   Answers,
   createSave,
   Foot,
   GoOn,
+  LINE_CLASS,
   PAGE_CLASS,
   Question,
   type SetupPageProps,
   Skip,
 } from "./page-parts";
 import { currencyAfterCountry } from "./setup-flow";
-import { CURRENCY_LOCKED, type SetupAnswers } from "./setup-saves";
+import type { SetupAnswers } from "./setup-saves";
 
 /** Page 3: where the couple live, which gives the budget its currency. */
 export default function CountryPage(props: SetupPageProps) {
   return (
     <div class={PAGE_CLASS}>
-      <Question heading="Where are you based?">
+      <Question session={props.session} heading="Where are you based?">
         <p>This sets the currency for your budget. You can change it there too.</p>
       </Question>
       <Answers session={props.session}>
@@ -104,34 +99,23 @@ function CountryForm(props: SetupPageProps & { saved: WeddingSettings }) {
         go();
       }}
     >
-      <Field label="Country">
-        {(field) => (
-          <Select
-            size="form"
-            {...field}
-            name="country"
-            autocomplete="country"
-            value={country() ?? ""}
-            onChange={(event) => {
-              const picked = event.currentTarget.value || null;
-              session.drafts.country = picked;
-              setCountry(picked);
-              setGuessing(false);
-            }}
-          >
-            <option value="">Not chosen</option>
-            <For each={searchPlaces("")}>
-              {(place) => <option value={place.code}>{place.name}</option>}
-            </For>
-          </Select>
-        )}
-      </Field>
-      <p aria-live="polite" class="font-body text-text-muted text-ui-sm leading-ui-snug">
-        <Show when={guessing()}>
-          We guessed from your device’s {guessed?.from}, so change it if it is wrong.{" "}
-        </Show>
-        {money()}
-      </p>
+      <div class="flex flex-col gap-3">
+        <CountryField
+          value={country()}
+          describedBy="setup-money"
+          onChange={(picked) => {
+            session.drafts.country = picked;
+            setCountry(picked);
+            setGuessing(false);
+          }}
+        />
+        <p id="setup-money" data-country-line aria-live="polite" class={LINE_CLASS}>
+          <Show when={guessing()}>
+            We guessed from your device’s {guessed?.from}, so change it if it is wrong.{" "}
+          </Show>
+          {money()}
+        </p>
+      </div>
       <Foot error={save.error()}>
         <GoOn busy={save.busy() === "go"} label="Continue" />
         <Skip busy={save.busy() === "skip"} onPress={skip}>

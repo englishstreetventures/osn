@@ -97,6 +97,25 @@ export function searchPlaces(typed: string): readonly Place[] {
     .map(({ place: { code, name } }) => ({ code, name }));
 }
 
+/** The country a typed text is a whole name of ("UK", "the Netherlands"), or
+ *  null when it is part of one, or of none, or could be two. */
+export function placeCalled(typed: string): string | null {
+  const query = plain(typed);
+  const called = PLACES.filter((place) => place.others.includes(query));
+  return called.length === 1 ? called[0]!.code : null;
+}
+
+const currencyNames = new Intl.DisplayNames([LOCALE], { type: "currency" });
+
+/** "Australian Dollar", or the code for money this browser cannot name. */
+export const currencyName = (code: string): string => currencyNames.of(code) ?? code;
+
+/** "AUD Australian Dollar", as a list of currencies shows one: typing the code finds it. */
+export function currencyLabel(code: string): string {
+  const name = currencyName(code);
+  return name === code ? code : `${code} ${name}`;
+}
+
 /** "Australian dollars (AUD)", or the code alone for money this browser cannot name. */
 export function currencyWords(code: string): string {
   const name = new Intl.NumberFormat(LOCALE, {

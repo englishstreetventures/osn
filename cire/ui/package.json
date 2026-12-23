@@ -18,6 +18,7 @@
     "./brand/monogram.svg": "./src/brand/monogram.svg",
     "./button": "./src/button.tsx",
     "./card": "./src/card.tsx",
+    "./combobox": "./src/combobox.tsx",
     "./consent-categories": "./src/consent-categories.ts",
     "./consent-vendors": "./src/consent-vendors.ts",
     "./dietary-presets": "./src/dietary-presets.tsx",

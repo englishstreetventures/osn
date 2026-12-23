@@ -11,6 +11,8 @@ import { createSetupSession, type SetupProps } from "./setup-session";
 import SetupBar from "./SetupBar";
 import SizePage from "./SizePage";
 
+import "./setup.css";
+
 const PAGES = {
   names: NamesPage,
   partner: PartnerPage,
@@ -33,14 +35,12 @@ export default function Setup(props: SetupProps) {
     >
       <SetupBar session={session} />
       <main class="page-frame @container/page py-8">
-        <div class="max-w-xl">
-          <Show when={session.visit().key} keyed>
-            {(_visit) => {
-              const Page = PAGES[untrack(session.visit).page];
-              return <Page session={session} />;
-            }}
-          </Show>
-        </div>
+        <Show when={session.visit().key} keyed>
+          {(_visit) => {
+            const Page = PAGES[untrack(session.visit).page];
+            return <Page session={session} />;
+          }}
+        </Show>
       </main>
     </div>
   );
