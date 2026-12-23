@@ -24,7 +24,8 @@ const stored = (): string =>
   queryOne<{ kept: string }>(
     DB_FILES.cire,
     `SELECT coalesce(shared_events, '-') || ' ' || coalesce(shared_area, '-') || ' '
-            || coalesce(shared_guest_count, '-') AS kept
+            || coalesce(shared_guest_count, '-') || ' '
+            || coalesce(shared_names_consent_version, '-') AS kept
        FROM vendor_enquiries WHERE wedding_id = ? AND directory_vendor_id = ?`,
     dated.weddingId,
     listing.id,
@@ -95,8 +96,8 @@ export async function enquiryDetailsSteps(flow: Flow, page: Page): Promise<void>
   });
   flow.check("cire-api opens the enquiry", 201, sent);
   flow.check(
-    "the enquiry holds a copy of what was chosen",
-    `[{"date":"${ceremony.day}","name":"${ceremony.name}"}] ${AREA} -`,
+    "the enquiry holds a copy of what was chosen, and which words stood at the names tick",
+    `[{"date":"${ceremony.day}","name":"${ceremony.name}"}] ${AREA} - 2026-12-23`,
     stored(),
   );
 
