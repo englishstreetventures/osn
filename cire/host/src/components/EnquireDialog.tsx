@@ -30,7 +30,7 @@ import {
   previewDetails,
 } from "../lib/enquiry-draft";
 import { haptic } from "../lib/touch-feedback";
-import { invalidateVendors, peekCachedVendors } from "../lib/vendors-store";
+import { invalidateVendors, vendorsAccessor } from "../lib/vendors-store";
 import EnquireDetails from "./EnquireDetails";
 
 interface EnquireDialogProps {
@@ -149,7 +149,7 @@ export default function EnquireDialog(props: EnquireDialogProps) {
       return true;
     };
     const refreshVendors = () => {
-      const held = peekCachedVendors(weddingId);
+      const held = vendorsAccessor(weddingId)();
       if (held && !held.some((vendor) => vendor.directoryVendorId === directoryVendorId)) {
         invalidateVendors(weddingId);
       }

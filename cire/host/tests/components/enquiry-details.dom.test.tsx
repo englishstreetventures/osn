@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import EnquireDialog from "../../src/components/EnquireDialog";
 import EnquiryThread from "../../src/components/EnquiryThread";
+import { hideVendor } from "../../src/lib/deleted-vendors";
 import {
   __resetEnquiriesCache,
   type EnquiryListItem,
@@ -612,6 +613,15 @@ describe("the lists a send leaves behind", () => {
       haptic.mockClear();
       __resetVendorsCache();
     }
+  });
+
+  it("reads My vendors again after an enquiry with a vendor the couple had deleted", async () => {
+    setCachedVendors("wed_1", [vendorRow("dv_1")]);
+    hideVendor("ven_dv_1");
+    open();
+    send();
+    await waitFor(() => expect(haptic).toHaveBeenCalled());
+    expect(hasCachedVendors("wed_1")).toBe(false);
   });
 
   it("reads Enquiries again after a co-host's enquiry is found", async () => {
