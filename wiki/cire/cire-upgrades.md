@@ -610,8 +610,10 @@ answer. A cancel then says nothing.
 
 - **The entry holds the receipt until the outcome is said**, so a reload before
   then polls again. A payment still being confirmed is held until setup closes.
-- **Each outcome is said once in a page load.** An entry come to whose purchase
-  was already said lets go of it.
+- **Each outcome is said once in a tab.** `sessionStorage` (`cire.upgrades.said`)
+  keeps the purchases already said, across a reload and a sign-in, and an entry
+  come to that holds one of them lets go of it. A cancel names no purchase, so it
+  is kept only for the page load.
 - **Replacing that entry's address keeps the receipt; pushing one never copies
   it.** `stateFor` decides, so write a new address through `setRoute`.
 - **A sign-in puts it back in the address** (`addressToResume`), since coming
