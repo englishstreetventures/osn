@@ -197,9 +197,9 @@ test("cire-invite-first-paint", async ({ page, flow }) => {
   const paths = guestSitePaths(page);
   flow.check("the frames folder holds classic", true, FRAMES.includes("classic"));
   for (const frame of FRAMES) {
+    await page.goto("about:blank");
     const from = paths.length;
     await flow.step(`open the ${frame} frame and let it fetch what it prepares`, async () => {
-      await page.goto("about:blank");
       const prepared = page.waitForResponse((response) =>
         response.url().includes(`/src/frames/${frame}/UnlockReveal.motion.ts`),
       );
