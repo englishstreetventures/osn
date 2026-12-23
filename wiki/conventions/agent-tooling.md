@@ -19,7 +19,7 @@ last-reviewed: 2026-12-23
 
 Locally the repository is the bare `~/.work/osn.git`, and every worktree — `main/` among them — is a subdirectory of it. The parent is not a worktree: it has no `AGENTS.md`, no `.claude/settings.json` and no skills, so a session started there gets no hooks and no instructions, and nothing says so. Moving afterwards does not help, because Claude Code reads project settings from the directory the session started in. Git there has no working tree, so `status`, `add`, `checkout` and `stash` exit 128 with `fatal: this operation must be run in a work tree`.
 
-`bun run scripts/bootstrap-bare-root.ts` (part of `scripts/setup.sh`) writes a `SessionStart` hook into that directory saying so, and links its `.claude/skills` to `main`'s. It is idempotent and never overwrites a settings file it did not write. It writes each file by an atomic rename, because Claude Code writes every worktree session's approvals into the `settings.local.json` beside it at the same time. It resolves paths with `realpath` before comparing them, since macOS resolves `/tmp` to `/private/tmp` and git reports whichever form it was given.
+`bun run scripts/bootstrap-bare-root.ts` (part of `scripts/setup.sh`) writes a `SessionStart` hook into that directory saying so, links its `.claude/skills` to `main`'s, and creates the `claude-mods` worktree when it is missing ([[#Mods]]). It is idempotent and never overwrites a settings file it did not write. It writes each file by an atomic rename, because Claude Code writes every worktree session's approvals into the `settings.local.json` beside it at the same time. It resolves paths with `realpath` before comparing them, since macOS resolves `/tmp` to `/private/tmp` and git reports whichever form it was given.
 
 Every worktree on the machine runs the same commands — `bun src/local.ts` servers, `wrangler dev`, `astro dev`, the `sleep` in `scripts/wait-pr.sh` — often from other sessions at the same time. So a session stops a process it started by the PID it recorded when it started it (`cmd & echo $! > <file>`, then `kill $(cat <file>)`), never with `pkill -f <pattern>`, which matches another worktree's process just as well.
 
@@ -107,14 +107,13 @@ Its state lives beside the transcript Claude Code hands the hook, as `<transcrip
 
 *Measured 2026-10-26 — the three commands run in turn from the repository root in a cloud container: lint 7.0 s, `fmt:check` 0.5 s, the warning ceiling 18.6 s.*
 
-**Loading them.** Claude Code loads a folder of plugins named in `CLAUDE_CODE_PLUGIN_DIRS`, read from the process environment or the `env` block of the user settings file, never from a project's settings. The user settings file is `$CLAUDE_CONFIG_DIR/settings.json`, which is `~/.claude/settings.json` only when `CLAUDE_CONFIG_DIR` is unset; a machine that runs Claude Code under several config directories needs the entry in each one's `settings.json`. Give the mods a detached worktree of their own, used for nothing else, at `refs/remotes/origin/main`:
+**Loading them.** Claude Code loads a folder of plugins named in `CLAUDE_CODE_PLUGIN_DIRS`, read from the process environment or the `env` block of the user settings file, never from a project's settings. The user settings file is `$CLAUDE_CONFIG_DIR/settings.json`, which is `~/.claude/settings.json` only when `CLAUDE_CONFIG_DIR` is unset; a machine that runs Claude Code under several config directories needs the entry in each one's `settings.json`.
 
-```bash
-git -C ~/.work/osn.git fetch origin "+refs/heads/main:refs/remotes/origin/main"
-git -C ~/.work/osn.git worktree add --detach ~/.work/osn.git/claude-mods refs/remotes/origin/main
-```
+The mods load from a detached worktree of their own, `~/.work/osn.git/claude-mods`, used for nothing else. `bash scripts/setup.sh` creates it at `refs/remotes/origin/main` when it is missing, also after someone deleted or emptied the folder by hand, and never moves or changes one that is there. The step is `bun run scripts/bootstrap-bare-root.ts`, which can be run alone; inside the Bash sandbox git cannot create a worktree, and the script says `mods: refused`.
 
-Then add its `.claude/mods` to `CLAUDE_CODE_PLUGIN_DIRS` in that settings file, in fish; run it once per config directory, with `CLAUDE_CONFIG_DIR` set to each. The `jq` program keeps any folders the variable already names, appends this one after a `:`, and adds nothing when it is already there:
+Claude Code says nothing when a folder in `CLAUDE_CODE_PLUGIN_DIRS` does not exist: the mods just do not load. So setup also reads the `settings.json` of `$CLAUDE_CONFIG_DIR`, `~/.claude` and each `~/.claude-*`, and prints a warning naming the file for each missing folder. It never edits those files.
+
+Add its `.claude/mods` to `CLAUDE_CODE_PLUGIN_DIRS` in that settings file, in fish; run it once per config directory, with `CLAUDE_CONFIG_DIR` set to each. The `jq` program keeps any folders the variable already names, appends this one after a `:`, and adds nothing when it is already there:
 
 ```fish
 set f (set -q CLAUDE_CONFIG_DIR; and echo $CLAUDE_CONFIG_DIR; or echo ~/.claude)/settings.json

@@ -2,13 +2,16 @@
 import {
   lstat,
   mkdir,
+  readdir,
   readFile,
   readlink,
   realpath,
   rename,
+  rm,
   symlink,
   writeFile,
 } from "node:fs/promises";
+import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 
 /** Marks the hook as this script's, so a later run recognises its own work. */
@@ -209,7 +212,7 @@ export function bareRootFrom(commonDir: string, worktrees: readonly string[]): s
 }
 
 export type Step = {
-  /** `settings` or `skills`. */
+  /** `settings`, `skills` or `mods`. */
   readonly what: string;
   /** What happened: `created`, `merged`, `unchanged`, `refused`, `linked`, `skipped`. */
   readonly action: string;
@@ -247,8 +250,13 @@ async function writeSettings(claudeDir: string): Promise<Step> {
   if (!("json" in plan)) return { what: "settings", action: plan.action, note: plan.note };
 
   const temporary = `${path}.${process.pid}.tmp`;
-  await writeFile(temporary, plan.json);
-  await rename(temporary, path);
+  try {
+    await writeFile(temporary, plan.json);
+    await rename(temporary, path);
+  } catch (error) {
+    await rm(temporary, { force: true });
+    throw error;
+  }
 
   return { what: "settings", action: plan.action, note: plan.note };
 }
@@ -287,6 +295,14 @@ async function linkSkills(bareRoot: string, claudeDir: string): Promise<Step> {
   return { what: "skills", action: "linked", note: `${link} -> ${relative}` };
 }
 
+async function refusedOnError(what: string, step: Promise<Step>): Promise<Step> {
+  try {
+    return await step;
+  } catch (error) {
+    return { what, action: "refused", note: error instanceof Error ? error.message : "failed" };
+  }
+}
+
 /**
  * Write the guard into `<bareRoot>/.claude/`, and link the skills there to the
  * `main` worktree's. Reports one step each; neither ever replaces something it
@@ -296,7 +312,10 @@ export async function bootstrap(bareRoot: string): Promise<readonly Step[]> {
   const claudeDir = join(bareRoot, ".claude");
   await mkdir(claudeDir, { recursive: true });
 
-  return [await writeSettings(claudeDir), await linkSkills(bareRoot, claudeDir)];
+  return [
+    await refusedOnError("settings", writeSettings(claudeDir)),
+    await refusedOnError("skills", linkSkills(bareRoot, claudeDir)),
+  ];
 }
 
 async function realPathOr(path: string): Promise<string> {
@@ -307,7 +326,9 @@ async function realPathOr(path: string): Promise<string> {
   }
 }
 
-async function git(...args: readonly string[]): Promise<string | null> {
+type GitResult = { readonly stdout: string; readonly error: string | null };
+
+async function runGit(...args: readonly string[]): Promise<GitResult> {
   try {
     const proc = Bun.spawn(["git", ...args], { stdout: "pipe", stderr: "pipe" });
     const [stdout, stderr, exitCode] = await Promise.all([
@@ -316,15 +337,115 @@ async function git(...args: readonly string[]): Promise<string | null> {
       proc.exited,
     ]);
 
-    if (exitCode !== 0) {
-      console.log(`bootstrap-bare-root: git ${args[0]} failed — ${stderr.trim()}`);
-      return null;
-    }
-
-    return stdout;
+    return { stdout, error: exitCode === 0 ? null : stderr.trim().replaceAll("\n", " / ") };
   } catch {
-    console.log("bootstrap-bare-root: no git on PATH, nothing to do");
+    return { stdout: "", error: "no git on PATH" };
+  }
+}
+
+async function git(...args: readonly string[]): Promise<string | null> {
+  const { stdout, error } = await runGit(...args);
+  if (error === null) return stdout;
+  console.log(`bootstrap-bare-root: git ${args[0]} failed — ${error}`);
+  return null;
+}
+
+const MAIN_REF = "refs/remotes/origin/main";
+
+/**
+ * Create the detached `claude-mods` worktree that Claude Code loads the mods
+ * from, at origin's `main`. An existing one is never moved or changed; an
+ * empty folder counts as missing.
+ *
+ * `--force` is for a worktree folder that was deleted by hand: git still has
+ * it registered and refuses a plain `worktree add` there. `worktrees` holds
+ * the registered paths, already resolved to real paths.
+ */
+export async function restoreMods(bareRoot: string, worktrees: readonly string[]): Promise<Step> {
+  const path = join(bareRoot, "claude-mods");
+  const files = await readdir(path).catch(() => null);
+  if ((await pathKind(path)) !== "missing" && files?.length !== 0) {
+    return files?.includes(".git") === true && worktrees.includes(await realPathOr(path))
+      ? { what: "mods", action: "unchanged", note: `already a worktree at ${path}` }
+      : { what: "mods", action: "skipped", note: `${path} is there but is not a working worktree` };
+  }
+
+  const fetched = await runGit("-C", bareRoot, "fetch", "origin", `+refs/heads/main:${MAIN_REF}`);
+  const added = await runGit(
+    "-C",
+    bareRoot,
+    "worktree",
+    "add",
+    "--force",
+    "--detach",
+    path,
+    MAIN_REF,
+  );
+  if (added.error !== null) {
+    const reasons = [fetched.error, added.error].filter((reason) => reason !== null);
+    return { what: "mods", action: "refused", note: reasons.join("; ") };
+  }
+
+  const stale = fetched.error === null ? "" : ` as last fetched (${fetched.error})`;
+  return { what: "mods", action: "created", note: `${path}, detached at origin/main${stale}` };
+}
+
+function pluginDirsOf(settings: string): readonly string[] | null {
+  try {
+    const parsed: unknown = JSON.parse(settings);
+    const env = isObject(parsed) ? parsed.env : undefined;
+    const dirs = isObject(env) ? env.CLAUDE_CODE_PLUGIN_DIRS : undefined;
+    return typeof dirs === "string" ? dirs.split(":").filter((dir) => dir !== "") : [];
+  } catch {
     return null;
+  }
+}
+
+async function accountWarnings(account: string): Promise<readonly string[]> {
+  const path = join(account, "settings.json");
+  const settings = await readFile(path, "utf8").catch(() => null);
+  if (settings === null) return [];
+
+  const dirs = pluginDirsOf(settings);
+  if (dirs === null) return [`${path} is not valid JSON, so its mods folders were not checked`];
+
+  const missing = await Promise.all(
+    dirs.map((dir) =>
+      realpath(dir).then(
+        () => null,
+        () => dir,
+      ),
+    ),
+  );
+  return missing
+    .filter((dir) => dir !== null)
+    .map((dir) => `WARNING — ${path} names a mods folder that does not exist: ${dir}`);
+}
+
+/**
+ * One warning for each folder that an account's `CLAUDE_CODE_PLUGIN_DIRS`
+ * names and that does not exist. Claude Code says nothing about such a folder;
+ * its mods just do not load. The accounts are `$CLAUDE_CONFIG_DIR`,
+ * `~/.claude` and every `~/.claude-*`. Reads the settings files only.
+ */
+export async function missingModsWarnings(
+  home: string,
+  configDir: string | undefined,
+): Promise<readonly string[]> {
+  const entries = await readdir(home).catch(() => []);
+  const accounts = entries
+    .filter((name) => name === ".claude" || name.startsWith(".claude-"))
+    .map((name) => join(home, name));
+  if (configDir !== undefined && configDir !== "") accounts.push(resolve(configDir));
+
+  const warnings = await Promise.all([...new Set(accounts)].map(accountWarnings));
+  return warnings.flat();
+}
+
+async function warnAlsoAboutMods(warnings: readonly string[]): Promise<void> {
+  const missingMods = await missingModsWarnings(homedir(), process.env.CLAUDE_CONFIG_DIR);
+  for (const warning of [...warnings, ...missingMods]) {
+    console.error(`bootstrap-bare-root: ${warning}`);
   }
 }
 
@@ -341,19 +462,24 @@ if (import.meta.main) {
 
   if (bareRoot === null) {
     console.log("bootstrap-bare-root: this checkout keeps its worktrees elsewhere, nothing to do");
+    await warnAlsoAboutMods([]);
     process.exit(0);
   }
 
-  const steps = await bootstrap(bareRoot);
+  const steps = [...(await bootstrap(bareRoot)), await restoreMods(bareRoot, worktrees)];
   console.log(`bootstrap-bare-root: ${bareRoot}`);
   for (const step of steps) console.log(`   ${step.what}: ${step.action} — ${step.note}`);
 
-  const refused = steps.some((step) => step.action === "refused");
-  if (refused) {
-    console.error(
-      "bootstrap-bare-root: the guard is NOT installed — a session started there still gets no warning.",
-    );
-  }
+  const refused = (what: string) =>
+    steps.some((step) => step.what === what && step.action === "refused");
+  await warnAlsoAboutMods([
+    ...(refused("settings")
+      ? ["the guard is NOT installed — a session started there still gets no warning."]
+      : []),
+    ...(refused("mods")
+      ? ["the claude-mods worktree is NOT there — no session loads the mods from it."]
+      : []),
+  ]);
 
   process.exit(0);
 }
