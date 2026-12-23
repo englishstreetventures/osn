@@ -89,7 +89,7 @@ export const SURFACES: readonly Surface[] = [
   {
     key: "cire_host",
     paths:
-      /^(cire\/host\/|cire\/build-tools\/|cire\/dietary\/|cire\/envelope\/(src\/index\.ts|package\.json)$|cire\/guest-email\/|cire\/invite-frames\/|cire\/theme\/|cire\/ui\/|cire\/waves\/)/,
+      /^(cire\/host\/|cire\/build-tools\/|cire\/dietary\/|cire\/envelope\/(src\/index\.ts|package\.json)$|cire\/guest-email\/|cire\/invite-frames\/|cire\/places\/|cire\/theme\/|cire\/ui\/|cire\/waves\/)/,
     stack: "cire",
     production: siteDeploy("cire_host", {
       id: "record-cire-host",
