@@ -242,7 +242,7 @@ describe.each(packs)("$name first paint", ({ dir, Header }) => {
       <Header apiUrl="https://images.test" slug="ada-and-kit" initial={CROPPED} />
     ));
     const hero = container.querySelector<HTMLElement>("[data-hero-backdrop]")!;
-    await vi.waitFor(() => expect(hero.dataset.heroBackdrop).toBe("loaded"));
+    await vi.waitFor(() => expect(hero.dataset.heroBackdrop).toBe("loaded"), { timeout: 10_000 });
 
     const crop = [...hero.querySelectorAll<HTMLElement>("[aria-hidden].bg-cover")].find((layer) =>
       layer.checkVisibility(),

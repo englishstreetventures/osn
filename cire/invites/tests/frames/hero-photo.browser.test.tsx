@@ -85,6 +85,22 @@ const fadesOf = (hero: HTMLElement) =>
     .flatMap((el) => el.getAnimations())
     .filter((a): a is CSSTransition => a instanceof CSSTransition);
 
+const LOAD_LIMIT_MS = 10_000;
+
+function fadesAsTheyStart(hero: HTMLElement): Promise<CSSTransition[]> {
+  return new Promise((resolve, reject) => {
+    const limit = setTimeout(() => reject(new Error("the hero photo never loaded")), LOAD_LIMIT_MS);
+    new MutationObserver((_, observer) => {
+      if (hero.dataset.heroBackdrop !== "loaded") return;
+      observer.disconnect();
+      clearTimeout(limit);
+      const fades = fadesOf(hero);
+      for (const fade of fades) fade.pause();
+      resolve(fades);
+    }).observe(hero, { attributes: true, attributeFilter: ["data-hero-backdrop"] });
+  });
+}
+
 beforeAll(() => (commands as unknown as { serveImages: () => Promise<void> }).serveImages());
 
 afterEach(async () => {
@@ -118,8 +134,8 @@ describe.each(FRAMES)("%s hero photo", (frame, InviteHeader) => {
       expect(hero.dataset.heroBackdrop).toBe("pending");
       expect(seen(hero)).toEqual([]);
 
+      const fades = await fadesAsTheyStart(hero);
       await vi.waitFor(() => expect(hero.dataset.heroBackdrop).toBe("loaded"));
-      const fades = fadesOf(hero);
       expect(fades.length).toBeGreaterThan(0);
       for (const fade of fades) {
         expect(fade.transitionProperty).toBe("opacity");
@@ -146,8 +162,7 @@ describe.each(FRAMES)("%s hero photo", (frame, InviteHeader) => {
     expect(hero.dataset.heroBackdrop).toBe("pending");
     expect(getComputedStyle(layersOf(hero).photo!).opacity).toBe("0.01");
 
-    await vi.waitFor(() => expect(hero.dataset.heroBackdrop).toBe("loaded"));
-    const [fade] = fadesOf(hero);
+    const [fade] = await fadesAsTheyStart(hero);
     expect((fade!.effect as KeyframeEffect).getKeyframes().map(({ opacity }) => opacity)).toEqual([
       "0.01",
       "1",

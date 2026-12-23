@@ -121,6 +121,18 @@ describe.each(packs)("%s InviteHeader, rendered on the server", (_pack, InviteHe
     expect(hero).toMatch(/--hero-photo:\s*0\.01\b/);
   });
 
+  it("frosts the title panel for Safari too, under its prefixed name", async () => {
+    vi.stubGlobal("fetch", vi.fn());
+
+    const html = await renderIsland(InviteHeader, {
+      apiUrl: "https://api.test",
+      slug: "anita-and-ben",
+      initial: { ...initial, heroDisplay: { blur: 28, titleBackdrop: { opacity: 60, blur: 8 } } },
+    });
+
+    expect(html).toMatch(/[";]-webkit-backdrop-filter:\s*blur\(8px\)/);
+  });
+
   it("renders no scroll cue when the hero is switched off", async () => {
     vi.stubGlobal("fetch", vi.fn());
 
