@@ -312,6 +312,79 @@ test("a push while CI is pending still gets its read within the minute", async (
   await $.tool.call({ tool: "Bash", command: "git push" });
   await fake.clock.advance(50_000);
   expect(count(fake, /^gh pr view/)).toBe(2);
+  await fake.clock.advance(120_000);
+  expect(count(fake, /^gh pr view/)).toBe(2);
+  await fake.clock.advance(60_000);
+  expect(count(fake, /^gh pr view/)).toBe(3);
+});
+
+test("a failed poll keeps the pending line and polls again", async ($, on) => {
+  let isFailing = false;
+  const fake = world(on, {
+    pull: PENDING,
+    answer: (spawn): Answer =>
+      isFailing && spawn.argv[1] === "pr" ? { exitCode: 1, stderr: "HTTP 502" } : undefined,
+  });
+  await $.session.start(START);
+  await fake.clock.settle();
+  isFailing = true;
+  await fake.clock.advance(180_000);
+  isFailing = false;
+
+  const ui = await $.ui.mount({ ...PANE, surface: "terminal" });
+  expect(await texts(ui)).toContain("#42 open · CI pending · 0 unresolved");
+  await ui.unmount();
+  await fake.clock.advance(180_000);
+  expect(count(fake, /^gh pr view/)).toBe(3);
+});
+
+test("a merged pull request is not polled, whatever its checks say", async ($, on) => {
+  const fake = world(on, { pull: { ...PENDING, state: "MERGED" } });
+  await $.session.start(START);
+  await fake.clock.settle();
+  await fake.clock.advance(600_000);
+  expect(count(fake, /^gh pr view/)).toBe(1);
+});
+
+test("a branch read that fails once is no branch switch", async ($, on) => {
+  const fake = world(on);
+  await $.session.start(START);
+  await fake.clock.settle();
+
+  const refs = "rev-parse HEAD --abbrev-ref HEAD";
+  const held = fake.git.get(refs) ?? "";
+  fake.git.delete(refs);
+  await fake.clock.advance(3_000);
+  await $.tool.call({ tool: "Bash", command: "ls" });
+  await fake.clock.settle();
+  fake.git.set(refs, held);
+  await fake.clock.advance(3_000);
+  await $.tool.call({ tool: "Bash", command: "ls" });
+  await fake.clock.settle();
+
+  expect(count(fake, /^gh pr view/)).toBe(1);
+});
+
+test("a branch switch clears the old pull request while the new one is read", async ($, on) => {
+  let isSlow = false;
+  const fake = world(on, {
+    answer: async (spawn, clock): Promise<Answer> => {
+      if (isSlow && spawn.argv[1] === "pr") await clock.sleep(15_000);
+      return undefined;
+    },
+  });
+  await $.session.start(START);
+  await fake.clock.settle();
+
+  isSlow = true;
+  fake.git.set("rev-parse HEAD --abbrev-ref HEAD", "abc1234\nfix/other");
+  await fake.clock.advance(3_000);
+  await $.tool.call({ tool: "Bash", command: "git switch fix/other" });
+  await fake.clock.settle();
+
+  const ui = await $.ui.mount({ ...PANE, surface: "terminal" });
+  expect(await texts(ui)).toContain("Reading the pull request…");
+  await ui.unmount();
 });
 
 test("a branch switch reads the new pull request, and a slow old read never replaces it", async ($, on) => {

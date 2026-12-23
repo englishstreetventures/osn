@@ -200,13 +200,13 @@ const gateLines = (snap: Snapshot): Line[] => {
   }));
 };
 
-const summaryOf = (run: Checks, root: string) => {
+const summaryOf = (run: Checks, root: string, branch: string) => {
   if (run.rows.every((row) => row.verdict === "not-run")) {
     return `Ran no checks: ${root} has no node_modules. bun install --frozen-lockfile installs them.`;
   }
   const names = CHECKS.map((check) => check.name);
   const verdicts = run.rows.map((row) => `${row.name} ${CHECK_GLYPH[row.verdict]}`);
-  return `Ran this checkout's own ${names.slice(0, -1).join(", ")} and ${names.at(-1) ?? ""} scripts at ${shortHead(run.head)}: ${verdicts.join(", ")}.`;
+  return `Ran this checkout's own ${names.slice(0, -1).join(", ")} and ${names.at(-1) ?? ""} scripts on ${branch} in ${root}, at ${shortHead(run.head)}: ${verdicts.join(", ")}.`;
 };
 
 type Live = {
@@ -214,7 +214,9 @@ type Live = {
   asking: Set<string>;
   changeset: ChangesetMemo;
   deciding: Promise<RepoGate> | null;
-  following: { seen: string; gate: Promise<RepoGate> } | null;
+  following: { seen: string; root: Promise<string> } | null;
+  branch: string | null;
+  checkRuns: number;
   measuring: Promise<Snapshot | null>;
   measuredAt: number | null;
   measureTimer: Timer | null;
@@ -232,6 +234,8 @@ const live: Live = {
   changeset: { key: null, verdict: "unknown" },
   deciding: null,
   following: null,
+  branch: null,
+  checkRuns: 0,
   measuring: Promise.resolve(null),
   measuredAt: null,
   measureTimer: null,
@@ -259,23 +263,38 @@ const decide = async ($: EngineInterface, cwd: string) => {
 
 type OpenGate = Extract<RepoGate, { verdict: "on" }>;
 
+const isWorktreeOf = async ($: EngineInterface, clone: string, root: string) => {
+  const listed = await git($, clone, "worktree", "list", "--porcelain");
+  return listed === null ? null : listed.split("\n").includes(`worktree ${root}`);
+};
+
 const follow = async ($: EngineInterface, held: OpenGate, seen: string) => {
   const [root, clone] = await Promise.all([
     git($, seen, "rev-parse", "--show-toplevel"),
-    cloneOf($, seen),
+    held.clone ?? cloneOf($, held.root),
   ]);
-  const isSameClone = root !== null && clone !== null && clone === held.clone;
-  const gate: RepoGate = { ...held, root: isSameClone ? root : held.root, seen };
-  if (gate.root !== held.root) {
-    live.measureTimer?.cancel();
-    live.measureTimer = null;
-    live.measuredAt = null;
-    live.prTimer?.cancel();
-    live.prTimer = null;
-    await update($, checks, () => null);
+  const isOurs = root === null || clone === null ? null : await isWorktreeOf($, clone, root);
+  if (root === null || isOurs === null) return held.root;
+  if (!isOurs || root === held.root) {
+    await update($, repo, () => ({ ...held, clone, seen }));
+    return held.root;
   }
-  await update($, repo, () => gate);
-  return gate;
+
+  for (const timer of [live.measureTimer, live.prTimer, live.pendingTimer]) timer?.cancel();
+  live.measureTimer = null;
+  live.prTimer = null;
+  live.pendingTimer = null;
+  live.branch = null;
+  live.checkRuns += 1;
+  await update($, repo, () => ({ ...held, root, clone, seen }));
+  await Promise.all([
+    update($, checks, () => null),
+    update($, snapshot, () => null),
+    update($, pr, () => null),
+  ]);
+  void forceMeasure($, root);
+  void requestPr($, root, true);
+  return root;
 };
 
 const rootOf = async ($: EngineInterface, cwd?: string) => {
@@ -287,10 +306,13 @@ const rootOf = async ($: EngineInterface, cwd?: string) => {
   if (held.verdict === "off") return null;
   const seen = await $.session.root();
   if (seen === held.seen) return held.root;
-  if (live.following?.seen !== seen) live.following = { seen, gate: follow($, held, seen) };
-  const { root } = await live.following.gate;
-  live.following = null;
-  return root;
+  if (live.following?.seen !== seen) live.following = { seen, root: follow($, held, seen) };
+  const { following } = live;
+  try {
+    return await following.root;
+  } finally {
+    if (live.following === following) live.following = null;
+  }
 };
 
 const heldRootOf = async ($: EngineInterface) => {
@@ -318,12 +340,15 @@ const fillComplexity = async (
 
 const measureOnce = async ($: EngineInterface, root: string) => {
   try {
-    const prior = await read($, snapshot);
     const snap = await measure($, root, live.complexities, live.changeset);
     await update($, snapshot, () => snap);
-    if (prior !== null && prior.branch !== snap.branch) {
-      await update($, pr, () => null);
-      void requestPr($, root, true);
+    if (snap.head !== null) {
+      const isSwitched = live.branch !== null && live.branch !== snap.branch;
+      live.branch = snap.branch;
+      if (isSwitched) {
+        await update($, pr, () => null);
+        void requestPr($, root, true);
+      }
     }
     if ((await read($, fault)) !== null) await update($, fault, () => null);
     const issue = issueRefOf(snap.issue);
@@ -365,19 +390,21 @@ const requestMeasure = async ($: EngineInterface, root: string) => {
   });
 };
 
-const showPr = async ($: EngineInterface, root: string) => {
+const showPr = async ($: EngineInterface, root: string, isPoll = false) => {
   live.pendingTimer?.cancel();
   live.pendingTimer = null;
   live.prReads += 1;
   const turn = live.prReads;
   const view = await readPr($, root);
   if (turn !== live.prReads) return;
-  await update($, pr, () => view);
+  const canPoll = live.pendingReads < MAX_PENDING_READS;
+  const isMissed = isPoll && canPoll && (view.kind === "gh-error" || view.kind === "gh-timed-out");
+  if (!isMissed) await update($, pr, () => view);
   const isPending = view.kind === "found" && view.state === "open" && view.ci === "pending";
-  if (!isPending || live.pendingReads >= MAX_PENDING_READS) return;
+  if (!canPoll || !(isPending || isMissed)) return;
   live.pendingTimer = $.clock.after(PENDING_WINDOW_MS, () => {
     live.pendingReads += 1;
-    void showPr($, root);
+    void showPr($, root, true);
   });
 };
 
@@ -416,7 +443,12 @@ const runChecks = async ($: EngineInterface, root: string, snap: Snapshot | null
   };
   const rows: CheckRow[] = [];
   live.isTouchedDuringRun = false;
-  await update($, checks, () => ({ ...base, isRunning: true, isStale: false, rows: [] }));
+  live.checkRuns += 1;
+  const turn = live.checkRuns;
+  const show = async (shown: Checks) => {
+    if (turn === live.checkRuns) await update($, checks, () => shown);
+  };
+  await show({ ...base, isRunning: true, isStale: false, rows: [] });
 
   const hasModules = await $.fs.exists(`${root}/node_modules`);
   for (const check of CHECKS) {
@@ -427,12 +459,12 @@ const runChecks = async ($: EngineInterface, root: string, snap: Snapshot | null
     rows.push(row);
     const sofar = [...rows];
     // oxlint-disable-next-line no-await-in-loop -- each row shows as soon as it settles
-    await update($, checks, () => ({ ...base, isRunning: true, isStale: false, rows: sofar }));
+    await show({ ...base, isRunning: true, isStale: false, rows: sofar });
   }
 
   const done: Checks = { ...base, isRunning: false, isStale: live.isTouchedDuringRun, rows };
-  await update($, checks, () => done);
-  return summaryOf(done, root);
+  await show(done);
+  return summaryOf(done, root, snap?.branch ?? "an unknown branch");
 };
 
 export const register: Register = (on) => {

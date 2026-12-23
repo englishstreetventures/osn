@@ -151,7 +151,8 @@ export const register: Register = (on) => {
       return parts;
     };
 
-    const room = e.viewport === undefined ? Infinity : e.viewport.columns - PILL_COLUMNS;
+    const pill = e.surface === "terminal" ? PILL_COLUMNS : 0;
+    const room = e.viewport === undefined ? Infinity : e.viewport.columns - pill;
     const layouts = LAYOUTS.map(partsOf).filter((parts) => parts.length > 0);
     const parts = layouts.find((shown) => widthOf(shown) <= room) ?? layouts.at(-1) ?? [];
 
