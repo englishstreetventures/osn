@@ -95,7 +95,7 @@ Deleted: `cire/host/src/components/CreateWeddingForm.tsx`.
 | The other owner finished first | Nothing changes until this owner's next press. It answers `setup: null`, and setup finishes from whichever page they are on, by the same steps as the last page (Task 8) | 5, 8 |
 | The wedding is deleted, or this person is taken off it, while setup is open | The list, by the rule the dashboard already has; the frame closes with no wave | 5 |
 | This person stops being an owner while setup is open | The wedding's dashboard, and a toast: only owners can finish setting up | 5 |
-| A finishing save never answers | After 15 s it is a failed save | 5 |
+| A finishing save never answers | After 15 s it is a failed save and the browser drops the request. One already on the server cannot be stopped, and may still land | 5 |
 | The address names a wedding this person cannot see | The list, by the same rule | 5 |
 | The address names a page past the one reached | The page reached shows | 5 |
 | The address names a finished wedding's setup | The dashboard shows, by replacing the address | 5 |
