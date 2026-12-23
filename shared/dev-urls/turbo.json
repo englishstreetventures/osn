@@ -1,0 +1,11 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    // tests/manifest.test.ts reads the `package.json` of every app DEV_APPS
+    // names, so an edit to one reruns it.
+    "test": {
+      "inputs": ["$TURBO_DEFAULT$", "!**/*.md", "$TURBO_ROOT$/*/*/package.json"]
+    }
+  }
+}

@@ -18,8 +18,8 @@
     "build": "bun ../../shared/infra/scripts/bundle-worker.ts ../infra/tests/workerd/bundle-source.ts dev ZapApi dist",
     "types": "wrangler types",
     "typecheck": "bun check --no-script",
-    "test": "bunx --bun vitest",
-    "test:run": "bunx --bun vitest run",
+    "test": "bun test --isolate --path-ignore-patterns='tests/d1/**'",
+    "test:run": "bun test --isolate --path-ignore-patterns='tests/d1/**'",
     "test:d1": "bun test tests/d1/d1-integration.test.ts"
   },
   "portless": {

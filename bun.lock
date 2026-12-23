@@ -545,7 +545,6 @@
         "@types/better-sqlite3": "^9.6.0",
         "better-sqlite3": "^13.2.0",
         "drizzle-kit": "1.0.0-rc.6",
-        "vitest": "5.1.2",
         "wrangler": "4.164.0",
       },
     },
@@ -596,7 +595,6 @@
         "@types/better-sqlite3": "^9.6.0",
         "better-sqlite3": "^13.2.0",
         "drizzle-kit": "1.0.0-rc.6",
-        "vitest": "5.1.2",
         "wrangler": "4.164.0",
       },
     },
@@ -720,7 +718,6 @@
       "version": "0.3.10",
       "devDependencies": {
         "@shared/typescript-config": "workspace:*",
-        "vitest": "5.1.2",
       },
     },
     "shared/coordination": {
@@ -733,7 +730,6 @@
         "@cloudflare/workers-types": "5.20261201.1",
         "@shared/typescript-config": "workspace:*",
         "miniflare": "^4.20260730.0",
-        "vitest": "5.1.2",
       },
     },
     "shared/crypto": {
@@ -765,7 +761,6 @@
       "devDependencies": {
         "@cloudflare/workers-types": "5.20261201.1",
         "@shared/typescript-config": "workspace:*",
-        "vitest": "5.1.2",
       },
     },
     "shared/design-tokens": {
@@ -776,7 +771,6 @@
       },
       "devDependencies": {
         "@shared/typescript-config": "workspace:*",
-        "vitest": "5.1.2",
       },
     },
     "shared/dev-urls": {
@@ -787,7 +781,6 @@
       },
       "devDependencies": {
         "@shared/typescript-config": "workspace:*",
-        "vitest": "5.1.2",
       },
     },
     "shared/email": {
@@ -813,7 +806,6 @@
       },
       "devDependencies": {
         "@shared/typescript-config": "workspace:*",
-        "vitest": "5.1.2",
       },
     },
     "shared/infra": {
@@ -869,7 +861,6 @@
       "devDependencies": {
         "@shared/temporal": "workspace:*",
         "@shared/typescript-config": "workspace:*",
-        "vitest": "5.1.2",
         "wrangler": "4.164.0",
       },
     },
@@ -878,7 +869,6 @@
       "version": "0.2.0",
       "devDependencies": {
         "@shared/typescript-config": "workspace:*",
-        "vitest": "5.1.2",
       },
     },
     "shared/osn-auth-client": {
@@ -891,7 +881,6 @@
       },
       "devDependencies": {
         "@shared/typescript-config": "workspace:*",
-        "vitest": "5.1.2",
       },
     },
     "shared/rate-limit": {
@@ -902,7 +891,6 @@
       },
       "devDependencies": {
         "@shared/typescript-config": "workspace:*",
-        "vitest": "5.1.2",
       },
     },
     "shared/realtime": {
@@ -1009,7 +997,6 @@
       "version": "0.2.46",
       "devDependencies": {
         "@shared/typescript-config": "workspace:*",
-        "vitest": "5.1.2",
       },
     },
     "shared/typescript-config": {
@@ -1133,10 +1120,8 @@
         "@shared/dev-urls": "workspace:*",
         "@shared/typescript-config": "workspace:*",
         "@solidjs/vite-plugin": "^3.0.1",
-        "happy-dom": "^21.0.4",
         "typescript": "7.1.0-beta",
         "vite": "8.4.2",
-        "vitest": "5.1.2",
       },
     },
     "tools/oxlint/house": {
@@ -1233,7 +1218,6 @@
         "@types/better-sqlite3": "^9.6.0",
         "better-sqlite3": "^13.2.0",
         "drizzle-kit": "1.0.0-rc.6",
-        "vitest": "5.1.2",
         "wrangler": "4.164.0",
       },
     },

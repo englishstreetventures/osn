@@ -9,7 +9,7 @@
     ],
     "moduleResolution": "bundler",
     "types": [
-      "bun-types"
+      "bun-types", "bun-types/vitest"
     ],
     "allowImportingTsExtensions": true,
     "noEmit": true,
@@ -20,7 +20,6 @@
   "include": [
     "src",
     "tests",
-    "vite.config.ts",
-    "vitest.config.ts"
+    "vite.config.ts"
   ]
 }

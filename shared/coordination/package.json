@@ -15,15 +15,14 @@
   },
   "scripts": {
     "typecheck": "bun check --no-script && bun check --no-script -p tests",
-    "test": "bunx --bun vitest",
-    "test:run": "bunx --bun vitest run",
+    "test": "bun test --isolate --path-ignore-patterns='tests/d1/**'",
+    "test:run": "bun test --isolate --path-ignore-patterns='tests/d1/**'",
     "test:d1": "bun test tests/d1/"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261201.1",
     "@shared/typescript-config": "workspace:*",
-    "miniflare": "^4.20260730.0",
-    "vitest": "5.1.2"
+    "miniflare": "^4.20260730.0"
   },
   "dependencies": {
     "@shared/temporal": "workspace:*"

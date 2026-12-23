@@ -22,8 +22,8 @@
   },
   "scripts": {
     "typecheck": "bun check --no-script",
-    "test": "bunx --bun vitest",
-    "test:run": "bunx --bun vitest run"
+    "test": "bun test --isolate",
+    "test:run": "bun test --isolate"
   },
   "dependencies": {
     "@osn/db": "workspace:*",

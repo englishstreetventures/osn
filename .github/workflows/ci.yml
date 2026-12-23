@@ -719,9 +719,9 @@ jobs:
   # `tests/db/`); `@shared/realtime`'s tests/d1/hub.test.ts joins this lane
   # for the same reason, though it covers TopicHub on workerd rather than
   # D1. `@shared/billing`'s tests/d1/storage.test.ts runs its storage
-  # contract on D1. The vitest packages EXCLUDE that path, so their unit
-  # tests never reach them — they import `bun:test` and boot a real workerd, neither
-  # of which vitest can load. cire/api's `test` script leaves its copy out
+  # contract on D1. No package's unit tests reach them, since each
+  # boots a real workerd: a Vitest package excludes that path in its config
+  # (Vitest cannot load `bun:test` either), and one on `bun test` leaves it out
   # with `--path-ignore-patterns`, so only this job runs it. The D1 files are
   # the only coverage of the ASYNCHRONOUS D1 driver that dev/staging/prod
   # actually run on, and going unrun let zap's rot into a stale fixture that

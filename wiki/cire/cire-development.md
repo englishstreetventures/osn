@@ -304,7 +304,7 @@ Platform conventions are in [[testing-patterns]]; the real-Chromium tier is in
   under `cire/api/tests/workerd/`, run on their own with
   `bun run --cwd cire/api test:d1`. The package's ordinary `test` script leaves
   out the first and the `workerd` folder with `--path-ignore-patterns`, as the
-  vitest packages exclude theirs by path, but workerd still boots there for the
+  other packages leave out theirs, but workerd still boots there for the
   index, D1 session, query error and R2 reconcile tests.
 - **Exercising the upgrade checkout locally** needs no Stripe account: `bun run
   dev` starts the local billing Worker, which sells the upgrades through local

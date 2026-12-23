@@ -247,7 +247,7 @@ So Pulse users can join event chats without installing Zap.
 | Frontend framework | SolidJS |
 | Web / marketing sites | Astro + Solid, on Cloudflare Pages |
 | Monorepo | Turborepo |
-| Testing | Vitest + @effect/vitest |
+| Testing | `bun test` and Vitest, with @effect/vitest |
 | Linting | oxlint |
 | Formatting | `bun fmt` (Bun's built-in formatter, config in `.oxfmtrc.json`) |
 | Validation | Elysia TypeBox at the HTTP boundary, Effect Schema in services |

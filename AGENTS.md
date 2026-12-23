@@ -83,7 +83,7 @@ bun run --cwd osn/api test:tear # tear model test of refresh-token rotation (200
 bun run --cwd tools/bend check   # Bend: prove every law set, check each model.mjs
 bun run --cwd cire/<pkg> test:mutation --changed  # Stryker on changed lines, cire only
 bun run --cwd <pkg> test:run # one package, once
-bun run --cwd <pkg> test     # instead, where its test script is `bun test` or it has no test:run
+bun run --cwd <pkg> test     # instead, where it has no test:run
 ```
 
 Database commands differ between cire and the rest; see `wiki/conventions/commands.md` and `wiki/cire/cire-development.md`.

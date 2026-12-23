@@ -19,8 +19,8 @@
     "types": "wrangler types",
     "typecheck": "bun check --no-script",
     "openapi:generate": "bun run scripts/generate-openapi.ts",
-    "test": "bunx --bun vitest",
-    "test:run": "bunx --bun vitest run",
+    "test": "TZ=Australia/Sydney bun test --parallel --path-ignore-patterns='tests/d1/**'",
+    "test:run": "TZ=Australia/Sydney bun test --parallel --path-ignore-patterns='tests/d1/**'",
     "test:d1": "bun test tests/d1/"
   },
   "portless": {

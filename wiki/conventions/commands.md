@@ -33,10 +33,11 @@ bun run --cwd osn/client test:run         # OSN Client SDK tests
 bun run --cwd osn/auth-ui test:run        # OSN auth views (SignIn, Register, StepUpDialog, …)
 bun run --cwd shared/ui test:run          # Shared UI primitives — the unit project only
 bun run --cwd pulse/db test:run           # Pulse DB schema tests
-bun run --cwd cire/api test               # instead of test:run where the test script is `bun test`, or there is no test:run
+bun run --cwd cire/api test               # instead of test:run where there is none
 
 # Watch mode
-bun run --cwd pulse/api test              # Pulse API tests in watch mode
+bun run --cwd osn/api test                # a Vitest package: its `test` script watches in a terminal
+bun run --cwd pulse/db test --watch       # a `bun test` package: ask for it
 
 # The real-Chromium tier, per package
 bun run --cwd shared/ui test:browser      # Modal, form and data primitives under real CSS
@@ -58,7 +59,7 @@ The E2E suite refuses to start while anything holds its ports, so stop `bun run 
 `test` and `test:run` there cover the unit project alone and `test:browser` is a
 separate script. `@osn/auth-ui` has a single config and no `test:browser`.
 
-When you call Vitest yourself, use `bunx --bun vitest` instead of plain `vitest`: the `--bun` flag is required for `bun:sqlite` module access. A package's own `test` and `test:run` scripts already carry the flags its tests need — most of those that run Vitest say `bunx --bun vitest`, and the few whose tests never load `bun:sqlite` call plain `vitest` — so prefer those scripts. The one exception is a mutation run (`test:mutation`, cire only): Stryker starts Vitest under Node itself — [[testing-patterns#Mutation testing]].
+Some packages run their unit tests with `bun test` and the rest with Vitest: [[testing-patterns#Which runner]]. When you call Vitest yourself, use `bunx --bun vitest` instead of plain `vitest`: the `--bun` flag is required for `bun:sqlite` module access. A package's own `test` and `test:run` scripts already carry the flags its tests need — most of those that run Vitest say `bunx --bun vitest`, and the few whose tests never load `bun:sqlite` call plain `vitest` — so prefer those scripts. The one exception is a mutation run (`test:mutation`, cire only): Stryker starts Vitest under Node itself — [[testing-patterns#Mutation testing]].
 
 ## Code Quality
 

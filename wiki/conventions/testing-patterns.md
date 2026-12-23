@@ -351,9 +351,26 @@ osn/auth-ui/
     PasskeysView.dom.test.tsx           # passkey management
 ```
 
+### Which runner
+
+A package's `test` script says which runner it uses. Both run test files that import from `vitest`: `bun test` answers that import with its own copy, so a file moves between them unedited.
+
+| Runner | Packages |
+|---|---|
+| `bun test --isolate` | `@osn/db`, `@pulse/db`, `@zap/api`, `@zap/db`, `@tools/metrics`, and in `shared/`: `color`, `coordination`, `crypto`, `db-utils`, `design-tokens`, `dev-urls`, `email`, `feature-flags`, `observability`, `openapi-tools`, `osn-auth-client`, `rate-limit`, `turnstile` |
+| `bun test --parallel` | `@pulse/api` |
+| `bun test` | `@cire/api`, `@cire/db`, `@cire/dietary`, `@cire/guest-email`, `@cire/theme`, `@tools/e2e`, `@tools/local-billing`, `@tools/local-stripe`, `@tools/oxlint-house`, `@tools/pr-metrics`, `@tools/stryker` |
+| Vitest | the rest: packages that need a Vite plugin, a DOM project or a browser tier, cire packages that Stryker tests through its Vitest runner, and `@osn/api`, `@osn/client`, `@shared/infra` and their like, whose tests fail under `bun test` |
+
+- **Plain `bun test` runs every file in one process**, with one `process.env` and one `globalThis`. `--isolate` gives each file fresh ones, as Vitest does by default, and `--parallel` does the same over several processes. A package that moves off Vitest takes one of the two.
+- **`bun test` passes a file, or a `describe`, that holds no test; Vitest fails it.** [`scripts/tests/bun-test-files.test.ts`](../../scripts/tests/bun-test-files.test.ts) catches an empty file, a commented-out one and an empty `describe` in every package on `bun test`. It reads the source, so it cannot see tests built from a list that turns out empty: keep a plain `it` beside those.
+- **`bun test` runs in UTC unless `TZ` is set.** `@pulse/api` reads the local date (`src/services/events.ts`), so its script sets `TZ=Australia/Sydney`; UTC hides a zone bug.
+- **Types.** A package on `bun test` drops `vitest` and lists `"bun-types/vitest"` beside `"bun-types"` in the `types` of the tsconfig that covers its tests, which declares only what Bun implements. One that uses `@effect/vitest` keeps `vitest`, its peer.
+- **A package whose tests need the Solid plugin stays on Vitest.** `@tools/metrics` tests plain functions only; its first component test needs a Vitest config again.
+
 ### Test environments
 
-A test file's name sets its Vitest environment. No file carries a
+This section is about the packages on Vitest. A test file's name sets its Vitest environment. No file carries a
 `@vitest-environment` pragma: `landmines-style/no-comments` reports it
 ([[code-comments]]).
 
@@ -385,7 +402,7 @@ purpose, and `cire/waves`' `unit` project, which loads no Solid plugin, stays on
 
 ### Tests that read files outside their package
 
-turbo caches a package's `test` on the package's own files. A test that also reads files elsewhere in the repository — another package's source, a workflow, `bun.lock` — needs those files as inputs, or it serves a stale green. Put such tests in a vitest project of their own and run it as the root `test:repo` task: the package's `turbo.json` names the outside files as `test:repo` inputs and makes `test` depend on `test:repo`, so `bun run test` runs both. turbo folds a dependency's hash into the task that depends on it, so a change to an outside file reruns the package's whole `test` too, not only `test:repo`. A package that runs `bun test` leaves them out of `test` with `--path-ignore-patterns` and runs them by path in `test:repo`. A package with no `test:repo` script runs nothing for it. Examples: `@shared/infra` ([[infrastructure-as-code#Testing]]) and `@cire/landing` ([[cire-landing#Tests]]). A test that reads a file its own package holds, such as the deletion model's agreement tests reading their package's `laws/` ([[account-deletion-laws]]), needs none of this. A test whose result depends on the installed dependency tree alone, not on other packages' files, takes a task of its own whose inputs are the lockfile and the root manifest, so it does not rerun on every source edit `test:repo` sees: `@shared/infra`'s `test:alchemy`, which runs the Alchemy CLI.
+turbo caches a package's `test` on the package's own files. A test that also reads files elsewhere in the repository — another package's source, a workflow, `bun.lock` — needs those files as inputs, or it serves a stale green. In a Vitest package, put such tests in a project of their own and run it as the root `test:repo` task: the package's `turbo.json` names the outside files as `test:repo` inputs and makes `test` depend on `test:repo`, so `bun run test` runs both. turbo folds a dependency's hash into the task that depends on it, so a change to an outside file reruns the package's whole `test` too, not only `test:repo`. A package that runs `bun test` leaves them out of `test` with `--path-ignore-patterns` and runs them by path in `test:repo`. A package with no `test:repo` script runs nothing for it. Examples: `@shared/infra` ([[infrastructure-as-code#Testing]]) and `@cire/landing` ([[cire-landing#Tests]]). A test that reads a file its own package holds, such as the deletion model's agreement tests reading their package's `laws/` ([[account-deletion-laws]]), needs none of this. A test whose result depends on the installed dependency tree alone, not on other packages' files, takes a task of its own whose inputs are the lockfile and the root manifest, so it does not rerun on every source edit `test:repo` sees: `@shared/infra`'s `test:alchemy`, which runs the Alchemy CLI.
 
 ## Service Test Pattern
 
@@ -528,9 +545,9 @@ The rotation test runs the bun:sqlite path. Production's D1 path sends the same 
 
 - **Move a `TestClock` only once the sleep has started.** `TestClock.adjust` wakes only the sleeps already waiting. A sleep that starts after a promise settles has not started when the test adjusts at once, and then never wakes. Wait, by macrotask turns rather than by time, until the fiber has started the sleep, then adjust (`onTestClock` in `shared/realtime/tests/server/publish.test.ts`).
 
-- **Every Solid Vitest config names `shared/test-config/no-jest-dom.ts` in `setupFiles`.** `@solidjs/vite-plugin` prepends `@testing-library/jest-dom/vitest` to `setupFiles` whenever it can resolve `@testing-library/jest-dom` from the package, and only three things stop it: one of your own `setupFiles` paths matching the regex `/jest-dom/` (`getJestDomExport` in the plugin's `dist/esm/index.mjs`), a browser-mode project, whose assertions carry the matchers already, or a project whose `environment` is `node`, which it compiles for the server. That file is a marker whose whole job is to match the regex. It exports nothing and must stay that way; a package that wants real shared setup adds a second entry of its own. All 20 configs that import the plugin carry it, and `bun run check:jest-dom-markers` (the `Scripts` CI job) fails the build if one loses it. The guard is per **file**, not per project: a DOM project that leaves `setupFiles` out of a config that names the marker elsewhere still takes the injection.
+- **Every Solid Vitest config names `shared/test-config/no-jest-dom.ts` in `setupFiles`.** `@solidjs/vite-plugin` prepends `@testing-library/jest-dom/vitest` to `setupFiles` whenever it can resolve `@testing-library/jest-dom` from the package, and only three things stop it: one of your own `setupFiles` paths matching the regex `/jest-dom/` (`getJestDomExport` in the plugin's `dist/esm/index.mjs`), a browser-mode project, whose assertions carry the matchers already, or a project whose `environment` is `node`, which it compiles for the server. That file is a marker whose whole job is to match the regex. It exports nothing and must stay that way; a package that wants real shared setup adds a second entry of its own. All 19 configs that import the plugin carry it, and `bun run check:jest-dom-markers` (the `Scripts` CI job) fails the build if one loses it. The guard is per **file**, not per project: a DOM project that leaves `setupFiles` out of a config that names the marker elsewhere still takes the injection.
 
-- **A Vitest config that names `exclude` spreads `configDefaults.exclude` into it.** Naming `exclude` replaces Vitest's default list rather than adding to it (`shared/coordination/vitest.config.ts`). A Solid package's config also keeps `@solidjs/vite-plugin` on its DOM projects: there the plugin compiles Solid for the browser and inlines `solid-js` and `@solidjs/web`, so their browser builds load, where effects run; the server build never runs them again (`shared/realtime/vitest.config.ts`, [[#Test environments]]).
+- **A Vitest config that names `exclude` spreads `configDefaults.exclude` into it.** Naming `exclude` replaces Vitest's default list rather than adding to it (`osn/api/vitest.config.ts`). A Solid package's config also keeps `@solidjs/vite-plugin` on its DOM projects: there the plugin compiles Solid for the browser and inlines `solid-js` and `@solidjs/web`, so their browser builds load, where effects run; the server build never runs them again (`shared/realtime/vitest.config.ts`, [[#Test environments]]).
 
 - **When tests need a wider type surface than the shipped source, give them `tests/tsconfig.json`.** It extends `../tsconfig.json`, widens what the tests need (`bun-types`, a later `lib`), and the package's `typecheck` script runs it, with `bun check`, after the main config. The package's own `tsconfig.json` then covers only shipped source, so the compiler rejects what the runtime lacks. Name it `tests/tsconfig.json`, not `tsconfig.test.json` beside the main one: the editor looks for a file named `tsconfig.json` in the nearest ancestor directory, so a sibling config leaves test files on the repo-root `tsconfig.json`, which has no JSX or DOM settings. `cire/api`, `cire/invites`, `cire/dietary`, `cire/theme`, `shared/color`, `shared/db-utils`, `shared/design-tokens` and `shared/ui` use it — [[cire-development#Type-check configs]].
 
@@ -542,7 +559,7 @@ The rotation test runs the bun:sqlite path. Production's D1 path sends the same 
 
 ## Solid component tests
 
-Every Solid package renders its components in tests with `@tools/solid-testing`
+Every Solid package that tests a component renders it with `@tools/solid-testing`
 ([`tools/solid-testing/src/index.ts`](../../tools/solid-testing/src/index.ts)),
 the repository's own helper over `@testing-library/dom`, declared as a
 `workspace:*` dev dependency. It is written for Solid 2, which applies a write
@@ -1192,7 +1209,7 @@ Never return an object that lists a few exports. The next export added to `lib/a
 
 ## Files that share a worker
 
-`@osn/api` and `@pulse/api` run most test files with `isolate: false`: a Vitest worker loads the app and its dependencies once and reuses that module cache for every file it runs, rather than loading them again per file. Each `vitest.config.ts` reads its test files when the config loads and splits them into two projects:
+`@osn/api` runs most test files with `isolate: false`: a Vitest worker loads the app and its dependencies once and reuses that module cache for every file it runs, rather than loading them again per file. Its `vitest.config.ts` reads the test files when the config loads and splits them into two projects:
 
 | Project | Files | Isolation |
 |---|---|---|
@@ -1201,11 +1218,11 @@ Never return an object that lists a few exports. The next export added to `lib/a
 
 A file that replaces a module cannot share the cache: `vi.mock` cannot apply to a module another file in the worker already loaded, and `vi.resetModules` clears the cache for every file after it. The split is read from the files, so a new test file lands in the right project with nobody editing a list.
 
-Both configs spread `configDefaults.exclude` into their own `exclude` list: naming `exclude` at all replaces Vitest's default list, and without the spread `node_modules` test files would run.
+The config spreads `configDefaults.exclude` into its own `exclude` list: naming `exclude` at all replaces Vitest's default list, and without the spread `node_modules` test files would run.
 
 `tests/setup/reset-between-files.ts` runs before every file and, after the file's last test, puts back the real clock, every spy and mock implementation, stubbed globals and environment variables, and `process.env` as it was before the file. It cannot reset what a module keeps in its own variables, such as an in-memory store: a test that needs that state empty resets it itself.
 
-In `@osn/api` this halves the suite's CPU time, 44 s to 22 s, with the same 94 files and 1,707 tests. Both suites pass with every shared file in one worker under five shuffled file orders.
+In `@osn/api` this halves the suite's CPU time, 44 s to 22 s, with the same 94 files and 1,707 tests. The suite passes with every shared file in one worker under five shuffled file orders.
 
 *Measured 2026-11-02 — `/usr/bin/time -p bunx --bun vitest run` in `osn/api` on a 10-core Mac, against the config without the split; `vitest run --maxWorkers=1 --sequence.shuffle.files --sequence.seed=<11, 23, 37, 41, 59>` in each package*
 
@@ -1294,18 +1311,19 @@ yet; their metric suites today assert only that a call does not throw.
 
 ## The D1 integration lane
 
-Each API package has a `tests/d1/d1-integration.test.ts` (cire's is `tests/db/d1-integration.test.ts`) that runs against a real workerd-backed D1 via Miniflare. They are the only coverage of the **asynchronous** D1 driver that dev/staging/prod actually use, as opposed to the synchronous `bun:sqlite` every other suite runs on. `shared/realtime` joins this lane too, though its `tests/d1/hub.test.ts` covers `TopicHub` on workerd rather than D1 — the hibernation API it exercises exists only in the runtime, so it needs the same Miniflare tier for the same reason. `shared/coordination` joins for that reason too: `tests/d1/store.test.ts` covers `CoordinationStore`, whose synchronous storage API exists only on workerd. `shared/billing` joins with `tests/d1/storage.test.ts`, the storage contract its vitest suite runs on bun:sqlite, run again on D1 under `bun test` ([[billing]]). And osn/api's lane holds `tests/d1/worker-e2e.test.ts`, osn-api end to end on workerd ([[#osn-api on workerd, end to end]]), and pulse/api's holds `tests/d1/worker-arc-registration.test.ts`, its Worker's ARC key registration on workerd ([[#pulse-api's ARC keys on workerd]]).
+Each API package has a `tests/d1/d1-integration.test.ts` (cire's is `tests/db/d1-integration.test.ts`) that runs against a real workerd-backed D1 via Miniflare. They are the only coverage of the **asynchronous** D1 driver that dev/staging/prod actually use, as opposed to the synchronous `bun:sqlite` every other suite runs on. `shared/realtime` joins this lane too, though its `tests/d1/hub.test.ts` covers `TopicHub` on workerd rather than D1 — the hibernation API it exercises exists only in the runtime, so it needs the same Miniflare tier for the same reason. `shared/coordination` joins for that reason too: `tests/d1/store.test.ts` covers `CoordinationStore`, whose synchronous storage API exists only on workerd. `shared/billing` joins with `tests/d1/storage.test.ts`, the storage contract its unit suite runs on bun:sqlite, run again on D1 under `bun test` ([[billing]]). And osn/api's lane holds `tests/d1/worker-e2e.test.ts`, osn-api end to end on workerd ([[#osn-api on workerd, end to end]]), and pulse/api's holds `tests/d1/worker-arc-registration.test.ts`, its Worker's ARC key registration on workerd ([[#pulse-api's ARC keys on workerd]]).
 
 How the fast tier avoids these files differs by runner, and the difference is worth knowing before you read a CI log:
 
 | Package | Fast-tier runner | Does `bun run test` load the D1/Miniflare file? |
 |---|---|---|
-| `osn/api`, `pulse/api`, `zap/api`, `shared/realtime`, `shared/coordination`, `shared/billing` | vitest | **No** — the configs `exclude: ["tests/d1/**"]`. Vitest cannot load these files at all: they import `bun:test`. |
-| `cire/api` | bare `bun test` | **No.** The `test` script passes `--path-ignore-patterns` for `tests/db/d1-integration.test.ts` and `tests/workerd/**`, which bun applies only to the files it discovers: `test:d1` names each file, so it still runs them, and a mutation run reaches one whenever `STRYKER_TESTS` lists it. A new test under `tests/workerd/` runs nowhere until `test:d1` names it. Other files in the fast tier still boot workerd: see [[#Miniflare in cire's fast tier]]. `tests/db/migrate-wrapper.test.ts`, which runs real wrangler, skips unless `CIRE_D1_TIER=1`, which only `test:d1` sets. |
+| `pulse/api`, `zap/api`, `shared/coordination` | `bun test` | **No.** Their `test` scripts pass `--path-ignore-patterns='tests/d1/**'`. |
+| `osn/api`, `shared/realtime`, `shared/billing` | vitest | **No** — the configs `exclude: ["tests/d1/**"]`. Vitest cannot load these files at all: they import `bun:test`. |
+| `cire/api` | bare `bun test` | **No.** The `test` script passes `--path-ignore-patterns` for `tests/db/d1-integration.test.ts` and `tests/workerd/**`, which also drops a file named by path. `test:d1` carries no such flag, so it runs them. A new test under `tests/workerd/` runs nowhere until `test:d1` names it. Other files in the fast tier still boot workerd: see [[#Miniflare in cire's fast tier]]. `tests/db/migrate-wrapper.test.ts`, which runs real wrangler, skips unless `CIRE_D1_TIER=1`, which only `test:d1` sets. |
 
 See [[realtime]] for what `hub.test.ts` covers.
 
-A config that names `exclude` replaces Vitest's default list, so `osn/api`, `pulse/api` and `zap/api` spread `configDefaults.exclude` into theirs. A bare array drops `**/node_modules/**` and `**/.git/**`.
+A config that names `exclude` replaces Vitest's default list, so `osn/api` spreads `configDefaults.exclude` into its own. A bare array drops `**/node_modules/**` and `**/.git/**`.
 
 ```bash
 bun run test:d1            # every D1/Miniflare package, serially
@@ -1430,9 +1448,8 @@ The route tests for the upgrade checkout and the vendor directory's add use both
 ## Testing an oxlint rule
 
 `tools/oxlint/house` holds the repo's own oxlint rules. Its tests lint fixtures
-instead of calling a function, and its `test` script is `bun test`, not vitest:
-like every package whose `test` script is `bun test`, run them with
-`bun run --cwd tools/oxlint/house test`, not `test:run`.
+instead of calling a function, and its `test` script is `bun test`. It has no
+`test:run`, so run them with `bun run --cwd tools/oxlint/house test`.
 
 `@oxlint/plugins` ships no `RuleTester` — the package is four files and exports
 `definePlugin`, `defineRule` and `eslintCompatPlugin`, nothing else. So a rule
