@@ -224,20 +224,33 @@ export function heroCropLayers(
 }
 
 /**
- * Opacity classes for the plain hero `<img>` once it has LOADED: visible only at
- * the breakpoints no crop layer covers, so the img and the crop divs never
- * paint over each other. (Before load the caller keeps it at `opacity-0`
- * regardless.) Breakpoint-conditional visibility has to be classes, not the old
- * inline `opacity` style — an inline value can't vary with the viewport.
+ * Opacity classes for a hero `<img>` that shows as soon as it paints, as the
+ * gift page's masthead does: visible only at the breakpoints no crop layer
+ * covers, so the img and the crop layers never paint over each other.
+ * Breakpoint-conditional visibility has to be classes: an inline value can't
+ * vary with the viewport.
  *
  * Three cases, returned as full literals so Tailwind's scanner sees them:
  *  - a wide layer exists ⇒ every breakpoint is covered (`narrow` falls back to
  *    it), img stays hidden everywhere;
  *  - only a narrow layer ⇒ img hidden on phones, visible from `md:` up;
- *  - no layers ⇒ img visible everywhere (the pre-crop behaviour).
+ *  - no layers ⇒ img visible everywhere.
  */
 export function heroImgRevealClass(layers: HeroCropLayers): string {
   if (layers.wide) return "opacity-0";
   if (layers.narrow) return "opacity-0 md:opacity-100";
   return "opacity-100";
+}
+
+/**
+ * {@link heroImgRevealClass} for the invite's own hero, which stays unseen
+ * until its photo has loaded: where the img shows, its opacity is the hero
+ * section's `--hero-photo`, 0 until then and 1 after. The header island sets
+ * it, and so does `HERO_PHOTO_BOOT_SCRIPT` before that island runs. The
+ * fallback keeps a photo with no such section hidden rather than half drawn.
+ */
+export function heroImgFadeClass(layers: HeroCropLayers): string {
+  if (layers.wide) return "opacity-0";
+  if (layers.narrow) return "opacity-0 md:opacity-(--hero-photo,0)";
+  return "opacity-(--hero-photo,0)";
 }

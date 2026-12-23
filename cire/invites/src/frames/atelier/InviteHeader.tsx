@@ -9,7 +9,7 @@ import {
   cropAspectRatio,
   cropBackgroundStyle,
   heroCropLayers,
-  heroImgRevealClass,
+  heroImgFadeClass,
   type HeroCropLayers,
 } from "../../components/image-crop";
 import { heroState, storyState } from "../../components/invite-emptiness";
@@ -136,7 +136,11 @@ export default function InviteHeader(props: InviteHeaderProps) {
           data-edge-hero
           data-hero-backdrop={heroBackdropSrc() ? heroBackdrop.state() : "none"}
           class="relative min-h-dvh overflow-hidden"
-          style={{ ...filterThemeVars(heroVars()), ...SECTION_SURFACE }}
+          style={{
+            ...filterThemeVars(heroVars()),
+            ...SECTION_SURFACE,
+            "--hero-photo": heroBackdrop.state() === "loaded" ? "1" : "0",
+          }}
         >
           <div
             class="absolute inset-0 bg-cover bg-center"
@@ -153,18 +157,13 @@ export default function InviteHeader(props: InviteHeaderProps) {
                   alt=""
                   onLoad={heroBackdrop.onLoad}
                   onError={heroBackdrop.onError}
-                  class={`absolute inset-0 h-full w-full object-cover transition-opacity duration-[calc(700ms*var(--motion-scale))] ${
-                    heroBackdrop.state() === "loaded"
-                      ? heroImgRevealClass(heroCrops())
-                      : "opacity-0"
-                  }`}
+                  class={`absolute inset-0 h-full w-full object-cover transition-opacity duration-[calc(700ms*var(--motion-scale))] ${heroImgFadeClass(heroCrops())}`}
                 />
                 <Show when={heroCrops().wide}>
                   {(cropStyle) => (
                     <HeroCropLayer
                       layer={cropStyle()}
                       src={src()}
-                      shown={heroBackdrop.state() === "loaded"}
                       breakpoint="hidden md:block"
                       crossOrigin={props.imageCrossOrigin}
                     />
@@ -175,7 +174,6 @@ export default function InviteHeader(props: InviteHeaderProps) {
                     <HeroCropLayer
                       layer={cropStyle()}
                       src={src()}
-                      shown={heroBackdrop.state() === "loaded"}
                       breakpoint="md:hidden"
                       crossOrigin={props.imageCrossOrigin}
                     />

@@ -6,6 +6,8 @@ import { createEffect, createSignal, onSettled, type Accessor } from "solid-js";
  * pack DROPS it entirely so the gradient base layer shows through, instead of
  * leaving a permanently-invisible 0-opacity <img> pinned over the gradient.
  * `pending` keeps it at 0 opacity only until the first load/error resolves.
+ * On a served page `HERO_PHOTO_BOOT_SCRIPT` shows the image if it loads before
+ * the island runs; this state then settles on the same `loaded`.
  */
 type HeroBackdropState = "pending" | "loaded" | "error";
 
