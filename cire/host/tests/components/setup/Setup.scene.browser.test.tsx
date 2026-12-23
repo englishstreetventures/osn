@@ -76,6 +76,7 @@ describe("the dark setup opens from", () => {
 
   it("goes at the first key, which is typed", async () => {
     openPortal("/#/weddings/new");
+    await waitFor(() => expect(document.activeElement?.tagName).toBe("H1"));
     const partner = await screen.findByRole<HTMLInputElement>("textbox", {
       name: "Your partner’s name",
     });
@@ -211,7 +212,6 @@ describe("the month tiles", () => {
 
   it("move by the arrow keys, and the desk follows", async () => {
     open("month", { country: "GB", weddingMonth: `${YEAR}-06` });
-    screen.getAllByRole("radio");
     (await screen.findByRole("radio", { name: "June" })).focus();
     await userEvent.keyboard("{ArrowRight}");
     const july = screen.getByRole<HTMLInputElement>("radio", { name: "July" });

@@ -61,7 +61,8 @@ function placed(root: HTMLElement, leaveOut: string): Placed[] {
     const holder = node.parentElement!;
     const text = node.textContent!.trim();
     const drawn = holder.closest(".sc-mo, .sc-card");
-    if (text === "" || holder.closest(leaveOut) || holder.closest(".sr-only, option")) continue;
+    if (text === "" || holder.closest(leaveOut) || holder.closest('[class*="sr-only"], option'))
+      continue;
     if (holder.closest(":disabled, [data-gone]")) continue;
     if (holder.closest('[aria-hidden="true"]') && !drawn) continue;
     if (!holder.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;

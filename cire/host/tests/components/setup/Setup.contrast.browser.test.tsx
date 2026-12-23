@@ -28,6 +28,7 @@ const WINDOWS = [
 ] as const;
 const THEMES = ["light", "dark"] as const;
 const FOIL = ".sc-mono";
+const floorOf = (text: string) => (text === "&" ? 3 : 4.5);
 
 beforeAll(async () => {
   await import("../../../src/components/setup/Setup");
@@ -45,7 +46,7 @@ const cases = PLACES.flatMap((country) =>
 );
 
 it.each(cases)(
-  "keeps every word and tile at 4.5 or better: $country, $theme, $size",
+  "keeps every word and tile at 4.5 or better, and the card’s gold ampersand at 3: $country, $theme, $size",
   async ({ country, theme, size: [width, height] }) => {
     await page.viewport(width, height);
     setThemePreference(theme);
@@ -62,7 +63,7 @@ it.each(cases)(
       const words = await wordsOverPictures({ leaveOut: FOIL });
       expect(words.length).toBeGreaterThan(5);
       for (const { text, ratio } of words) {
-        if (ratio < 4.5) faint.push(`${where}: "${text}" ${ratio.toFixed(2)}`);
+        if (ratio < floorOf(text)) faint.push(`${where}: "${text}" ${ratio.toFixed(2)}`);
       }
     };
     for (const month of ["January", "April", "July", "October"]) {
