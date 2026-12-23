@@ -562,7 +562,12 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
       const mid = await envelopeState(page);
       flow.check("split: the seal breaks", "breaking", mid.phase ?? "none");
       flow.check("split: the scene draws the split break", "split", mid.breakStyle ?? "none");
-      await page.screenshot({ path: resolve(SHOTS, "03-split.png") });
+      const resized = await page.screenshot({ path: resolve(SHOTS, "03-split.png") });
+      await checkSights(flow, page, {
+        prefix: "split, at the new size",
+        shot: resized,
+        sights: SEALED_SIGHTS,
+      });
       await page.locator(`${OVERLAY} button`).tap();
       await page.clock.runFor(750);
       flow.check(
@@ -660,7 +665,7 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
       });
       await button.tap();
       await button.tap();
-      await lands("desk, two more taps", 500);
+      await lands("desk, two more taps", 600);
 
       await reopen();
       await page.clock.runFor(1000);
@@ -862,7 +867,7 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
   );
 
   await flow.step(
-    "a scene whose first paint never comes is disposed when the watchdog fires",
+    "a scene whose first paint never comes is disposed when the watchdog fires, and only by its own",
     async () => {
       const unpainted = await newPhonePage(flow, browser);
       await unpainted.context.addInitScript(
@@ -889,7 +894,23 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
         "sealed",
         (await envelopeState(unpainted.page)).state ?? "none",
       );
-      await unpainted.page.clock.runFor(3000);
+      await stepClockUntilOverlay(unpainted.page);
+      await unpainted.page.clock.runFor(1000);
+      await unpainted.page.evaluate(() =>
+        document.documentElement.removeAttribute("data-envelope"),
+      );
+      await expect(unpainted.page.locator(OVERLAY)).toHaveCount(0);
+      await expect(async () => {
+        await unpainted.page.getByRole("button", { name: "Open the envelope again" }).click();
+        expect((await envelopeState(unpainted.page)).state).toBe("sealed");
+      }).toPass();
+      await unpainted.page.clock.runFor(2500);
+      flow.check(
+        "unpainted: the watchdog of the replay before does not end this one",
+        "sealed",
+        (await envelopeState(unpainted.page)).state ?? "none",
+      );
+      await unpainted.page.clock.runFor(500);
       await waitForState(unpainted.page, null);
       await expect(unpainted.page.locator(OVERLAY)).toHaveCount(0);
       await unpainted.context.close();

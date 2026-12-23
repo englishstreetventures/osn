@@ -18,11 +18,11 @@
 # The 150000 and 14000 rows are the owner's decision of 2026-12-09
 # (englishstreetventures/osn#2786). Never raise them: make the page smaller.
 #
-# premium-invite is measured: 269272 on 2026-12-24 (atelier; classic 268317), of
-# which 143489 is the envelope's 3D scene, plus about 9200. That is under half
+# premium-invite is measured: 269275 on 2026-12-24 (atelier; classic 268320), of
+# which 143485 is the envelope's 3D scene, plus about 9200. That is under half
 # of the ~21.3 KB an animation library adds, so one cannot arrive unseen. The basic
 # row has more room than that (about 25.2 KB), so this row is what catches one.
-# Its first paint is measured too: 14793 (atelier; classic 14451), rounded up.
+# Its first paint is measured too: 14792 (atelier; classic 14449), rounded up.
 cire/invites  basic-invite    first-load   fail  150000
 cire/invites  basic-invite    first-paint  fail  14000
 cire/invites  premium-invite  first-load   fail  278500

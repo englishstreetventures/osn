@@ -156,7 +156,8 @@ No guest is left behind a cover or an overlay:
 - **A lost WebGL context** (Android drops them for backgrounded tabs), a throw
   in the frame loop, or a refused scene module: the attribute goes, the overlay
   goes, the flag says `failed`.
-- **The replay** starts its own 3 s readiness watchdog.
+- **The replay** starts its own 3 s readiness watchdog, and stops the one the
+  replay before it started, which could otherwise lift the new cover early.
 
 The guest site has no client error reporting, so each of these is silent: the
 guest sees the invite without an envelope. If client reporting lands, the mount
@@ -310,7 +311,7 @@ only for a sealed page, so no other guest downloads `three`. `cire/invites`'s
 `build` runs `scripts/guard-no-scene-in-server.sh` after the bundle-size guard
 and fails if `WebGLRenderer` appears anywhere in `dist/server`.
 
-The scene chunk is **143,489 bytes** gzip (565,865 raw). What the Worker weighs,
+The scene chunk is **143,485 bytes** gzip (565,873 raw). What the Worker weighs,
 and its budget, are in [[bundle-size-guards]].
 
 *Measured 2026-12-24 — `bun run --cwd cire/invites build`, then `bun run scripts/guard-first-load.ts cire/invites`, which prints the chunk's gzip size; `wc -c` on `dist/client/_astro/scene.*.js` for the raw one*
@@ -332,7 +333,7 @@ only.
 - **E2E** (`tools/e2e/tests/flows/cire-invite-envelope.flow.ts`): Pixel 7 profile,
   Chromium with `CanvasDrawElement`. Sealed behind consent with the hero image
   downloaded once, Tab kept off the page and stray focus returned, the prompt,
-  a viewport change while sealed, the split with one haptic, two taps landing
+  a viewport change while sealed with the redrawn wax and paper checked, the split with one haptic, two taps landing
   within 1000 ms of page time on a frame that matches the hero at the new size
   and focus on the hero, the seen reload, peel by tap and crumble by Enter (its
   ring showing) from the replay button, each break read off
@@ -345,7 +346,7 @@ only.
   and landed at the new size, a hero with no image in the gala pack, reduced motion
   and no API getting the page as it is, a refused scene module, no WebGL context, a scene module
   and a first paint that come after the watchdog (the page inert meanwhile, and
-  a replay's watchdog), the 6 s deadline, a lost WebGL context, a consent prompt
+  a replay's watchdog, which the replay after it stops), the 6 s deadline, a lost WebGL context, a consent prompt
   that never mounts, a hero image that fails and one that never arrives, and a
   shown hero with no envelope. Every other flow takes the API
   away by default (`NO_HTML_IN_CANVAS`, the fixture's `envelope` option); see

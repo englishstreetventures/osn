@@ -1467,7 +1467,7 @@ its row is the measured size rounded up.
 | Page | First load | First paint |
 |---|---:|---:|
 | basic invite, classic / gala / atelier | 123874 / 124127 / 124833 B | 13370 / 13497 / 13750 B |
-| premium invite, classic / gala / atelier | 268317 / 268544 / 269272 B | 14451 / 14559 / 14793 B |
+| premium invite, classic / gala / atelier | 268320 / 268547 / 269275 B | 14449 / 14560 / 14792 B |
 
 *Measured 2026-12-24 — `bun run --cwd cire/invites build`, then `bun run
 scripts/guard-first-load.ts cire/invites`*
