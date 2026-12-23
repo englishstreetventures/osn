@@ -35,27 +35,31 @@ vi.mock("../../src/components/ImageCropModal", () => ({
     onSave: (crop: unknown) => Promise<void>;
     onReset: () => Promise<void>;
     onClose: () => void;
-  }) => (
-    <div data-testid="mock-crop-modal" data-slot={props.slot}>
-      <button
-        onClick={() => {
-          void props
-            .onSave({ x: 0.6, y: 0, w: 0.3, h: 0.9 })
-            .then(() => props.onClose())
-            .catch(() => {});
-        }}
-      >
-        mock-save
-      </button>
-      <button
-        onClick={() => {
-          void props.onReset().catch(() => {});
-        }}
-      >
-        mock-reset
-      </button>
-    </div>
-  ),
+  }) => {
+    const [refusal, setRefusal] = createSignal("");
+    return (
+      <div data-testid="mock-crop-modal" data-slot={props.slot}>
+        <p>{refusal()}</p>
+        <button
+          onClick={() => {
+            void props
+              .onSave({ x: 0.6, y: 0, w: 0.3, h: 0.9 })
+              .then(() => props.onClose())
+              .catch((err: Error) => setRefusal(err.message));
+          }}
+        >
+          mock-save
+        </button>
+        <button
+          onClick={() => {
+            void props.onReset().catch(() => {});
+          }}
+        >
+          mock-reset
+        </button>
+      </div>
+    );
+  },
 }));
 
 import InviteBuilder, { isFrameLocked } from "../../src/components/InviteBuilder";
@@ -1376,6 +1380,23 @@ describe("InviteBuilder hero phone crop (migration 0046)", () => {
     await waitFor(() => expect(inviteAccessor("wed_1")()?.hero.imageCrop).toEqual(crop));
   });
 
+  it("hands a refused crop save's reason to the modal, keeping the crop and the session", async () => {
+    authFetchMock.mockResolvedValueOnce(json(WITH_IMAGES));
+    authFetchMock.mockResolvedValueOnce(json({ error: "Invalid crop" }, 400));
+
+    render(() => <InviteBuilder {...WEDDING} />);
+    await openSection("Hero");
+    const cropButtons = await waitFor(() => screen.getAllByRole("button", { name: "Crop" }));
+    fireEvent.click(cropButtons[0]);
+    await waitFor(() => screen.getByTestId("mock-crop-modal"));
+    fireEvent.click(screen.getByRole("button", { name: "mock-save" }));
+
+    await waitFor(() => screen.getByText("Invalid crop"));
+    expect(toastSuccess).not.toHaveBeenCalled();
+    expect(redirectSpy).not.toHaveBeenCalled();
+    expect(inviteAccessor("wed_1")()?.hero.imageCrop).toBeNull();
+  });
+
   it("crop reset PUTs an explicit null — desktop and phone nouns both toast", async () => {
     authFetchMock.mockResolvedValueOnce(json(WITH_IMAGES));
     authFetchMock.mockResolvedValueOnce(json(WITH_IMAGES));
@@ -1541,7 +1562,7 @@ describe("InviteBuilder UX guards", () => {
   });
 
   it("sends a signed-out organiser to sign in from the first read", async () => {
-    authFetchMock.mockResolvedValueOnce(json({ error: "unauthorised" }, 401));
+    authFetchMock.mockRejectedValueOnce(new Error("AuthExpiredError"));
     render(() => (
       <Errored fallback={null}>
         <InviteBuilder {...WEDDING} />
@@ -2101,7 +2122,7 @@ describe("InviteBuilder with an expired session", () => {
     expect(screen.queryByText("AuthExpiredError")).toBeNull();
   });
 
-  it("sends the organiser to sign in from a design change, with no error toast", async () => {
+  it("sends the organiser to sign in from a frame change, with no error toast", async () => {
     authFetchMock.mockResolvedValueOnce(json(EMPTY_CUSTOMISATION));
     authFetchMock.mockRejectedValueOnce(expired());
 
@@ -2141,9 +2162,9 @@ describe("InviteBuilder with an expired session", () => {
     expect(screen.queryByText("AuthExpiredError")).toBeNull();
   });
 
-  it("sends the organiser to sign in from a crop save answered 401", async () => {
+  it("sends the organiser to sign in from a crop save, reporting no success", async () => {
     authFetchMock.mockResolvedValueOnce(json(WITH_HERO_IMAGE));
-    authFetchMock.mockResolvedValueOnce(json({ error: "unauthorised" }, 401));
+    authFetchMock.mockRejectedValueOnce(expired());
 
     render(() => <InviteBuilder {...WEDDING} />);
     await openSection("Hero");

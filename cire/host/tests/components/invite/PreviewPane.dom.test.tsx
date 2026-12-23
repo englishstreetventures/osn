@@ -35,6 +35,12 @@ afterEach(() => {
   cleanup();
 });
 
+const heroCropStyle = () =>
+  screen
+    .getByRole("figure", { name: "Invite preview" })
+    .querySelector("div[style*='background-size']")
+    ?.getAttribute("style");
+
 describe("PreviewPane", () => {
   it("names the pack, falling back to the raw id for one this build doesn't carry", () => {
     render(() => <PreviewPane {...previewProps} frame="not-a-frame" />);
@@ -64,12 +70,31 @@ describe("PreviewPane", () => {
         }}
       />
     ));
-    fireEvent.click(screen.getByRole("button", { name: "Phone" }));
+    const phone = screen.getByRole("button", { name: "Phone" });
+    fireEvent.click(phone);
 
-    const figure = screen.getByRole("figure", { name: "Invite preview" });
-    expect(figure.classList.contains("w-48")).toBe(true);
-    const layer = figure.querySelector<HTMLElement>("div[style*='background-size']");
-    expect(layer?.getAttribute("style")).toContain("background-size: 200.0000%");
+    expect(phone.getAttribute("aria-pressed")).toBe("true");
+    expect(heroCropStyle()).toContain("background-size: 200.0000%");
+  });
+
+  it("frames the hero with the crop of the chosen device", () => {
+    render(() => (
+      <PreviewPane
+        {...previewProps}
+        hero={{
+          ...previewProps.hero,
+          imageUrl: "/api/organiser/weddings/wed_1/invite/image/hero?v=1",
+          crop: { x: 0.25, y: 0, w: 0.5, h: 1 },
+          cropMobile: { x: 0, y: 0, w: 0.25, h: 1 },
+        }}
+      />
+    ));
+    expect(heroCropStyle()).toContain("background-size: 200.0000%");
+
+    const phone = screen.getByRole("button", { name: "Phone" });
+    fireEvent.click(phone);
+    expect(phone.getAttribute("aria-pressed")).toBe("true");
+    expect(heroCropStyle()).toContain("background-size: 400.0000%");
   });
 
   it("labels a hidden section's placeholder by its reason", () => {

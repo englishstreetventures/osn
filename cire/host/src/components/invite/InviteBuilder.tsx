@@ -181,14 +181,17 @@ export default function InviteBuilder(props: InviteBuilderProps) {
   const [envelopesOffered, setEnvelopesOffered] = createSignal(false);
   const [envelopeEntitled, setEnvelopeEntitled] = createSignal(false);
 
+  const leaveIfExpired = (err: unknown): never => {
+    if (isAuthExpired(err)) redirectToLogin();
+    throw err;
+  };
+
   const [loadFailed, setLoadFailed] = createSignal(false);
   const [data, setData] = createSignal<InviteCustomisation | undefined>(
     async (shown) => {
-      const res = await authFetch(apiUrl(faqsLoaded ? base() : `${base()}?include=faqs`));
-      if (res.status === 401) {
-        redirectToLogin();
-        throw new Error("unauthorised");
-      }
+      const res = await authFetch(apiUrl(faqsLoaded ? base() : `${base()}?include=faqs`)).catch(
+        leaveIfExpired,
+      );
       if (!res.ok) {
         refuseInvite(props.weddingId);
         if (shown) {
@@ -603,11 +606,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(screen ? { crop, screen } : { crop }),
-    });
-    if (res.status === 401) {
-      redirectToLogin();
-      throw new Error("unauthorised");
-    }
+    }).catch(leaveIfExpired);
     if (!res.ok) {
       const body = (await res.json().catch(() => ({}))) as { error?: string };
       throw new Error(body.error ?? `Save failed (${res.status})`);
