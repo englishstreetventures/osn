@@ -6,11 +6,11 @@ import { crc32, deflateSync } from "node:zlib";
 import { chromium } from "playwright";
 
 const SIZES = [16, 32, 48] as const;
-const MARK = "@cire/ui/brand/monogram-small.svg";
+const MARK = "@cire/ui/brand/monogram.svg";
 const GROUND = "#0b1a0d";
 const GOLD = "#c8a86b";
 const VIEW = 32;
-const INSET = 1.5;
+const INSET = 1;
 
 const appRoot = resolve(import.meta.dirname, "..");
 const mark = readFileSync(createRequire(import.meta.url).resolve(MARK), "utf8");

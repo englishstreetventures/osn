@@ -1115,7 +1115,7 @@ header. It and `public/favicon.ico` are static files, so the asset layer answers
 either of those two files goes, if `link-preview.png` stops being a PNG of the
 size its tags state or grows past 300 KB, or if `wrangler.jsonc` makes the Worker run ahead of static
 assets. `bun run --cwd cire/invites favicon` draws `@cire/ui`'s
-`brand/monogram-small.svg` in gold on the page's ground and writes it to
+`brand/monogram.svg` in gold on the page's ground and writes it to
 `public/favicon.svg` here and in `cire/landing`, `cire/host` and `cire/vendor`,
 then to `public/favicon.ico` here at 16, 32 and 48px. Run it after any change to
 that drawing and commit all five files; the build does not run it.
