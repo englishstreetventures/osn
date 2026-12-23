@@ -411,7 +411,7 @@ async function newPhonePage(
   browser: import("@playwright/test").Browser,
   options: Parameters<import("@playwright/test").Browser["newContext"]>[0] = {},
 ): Promise<{ context: BrowserContext; page: Page; errors: string[] }> {
-  const context = await browser.newContext({ ...PHONE, ...options });
+  const context = await browser.newContext({ ...PHONE, deviceScaleFactor: 1, ...options });
   await context.addInitScript(HIDE_DEV_TOOLBAR);
   const page = await flow.newPage(context);
   return { context, page, errors: consoleErrors(page) };
@@ -1015,7 +1015,7 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
     await captureLastFrame(broken.page);
     await pauseClock(broken.page);
     await broken.page.locator(`${OVERLAY} button`).tap();
-    await broken.page.clock.runFor(3000);
+    await advance(broken.page, 3000);
     flow.check("failed image: lands", "open", (await envelopeState(broken.page)).state ?? "none");
     await expect(broken.page.locator(OVERLAY)).toHaveCount(0);
     await broken.page.clock.resume();
@@ -1061,7 +1061,7 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
       await captureLastFrame(waiting.page);
       await pauseClock(waiting.page);
       await waiting.page.locator(`${OVERLAY} button`).tap();
-      await waiting.page.clock.runFor(3000);
+      await advance(waiting.page, 3000);
       flow.check("held image: lands", "open", (await envelopeState(waiting.page)).state ?? "none");
       await expect(waiting.page.locator(OVERLAY)).toHaveCount(0);
       await waiting.page.clock.resume();
