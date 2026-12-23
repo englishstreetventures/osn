@@ -231,7 +231,7 @@ test("cire-invite-first-paint", async ({ page, flow }) => {
     });
     flow.check(
       `the ${frame} hero photo is unseen while it downloads`,
-      "0",
+      "0.01",
       await opacityOf(heroPhoto(page)),
     );
 
@@ -265,6 +265,32 @@ test("cire-invite-first-paint", async ({ page, flow }) => {
     );
     await photo.stop();
     await island.stop();
+
+    const isPhoto = (url: URL) => url.searchParams.get("variant") === "hero-bg";
+    const lateIsland = await hold(page, (url) =>
+      url.pathname.endsWith(`/frames/${frame}/InviteHeader.tsx`),
+    );
+    await page.route(isPhoto, (route) => route.abort());
+    await flow.step(`open a ${frame} page whose hero photo fails`, async () => {
+      await page.goto(`${PHOTO}&frame=${frame}`, { waitUntil: "commit" });
+      await lateIsland.asked;
+      await expect
+        .poll(() =>
+          heroPhoto(page).evaluate((img: HTMLImageElement) => [img.complete, img.naturalWidth]),
+        )
+        .toEqual([true, 0]);
+    });
+    flow.check(
+      `the ${frame} hero photo that failed stays unseen and has no words to show`,
+      '0.01, alt ""',
+      `${await opacityOf(heroPhoto(page))}, alt "${await heroPhoto(page).getAttribute("alt")}"`,
+    );
+    await flow.step(`let the ${frame} header island drop the failed photo`, async () => {
+      lateIsland.release();
+      await expect(heroPhoto(page)).toHaveCount(0);
+    });
+    await page.unroute(isPhoto);
+    await lateIsland.stop();
   }
 
   const bare = await page.request.get(`${ORIGINS.cireInvites}/`, { maxRedirects: 0 });
@@ -276,7 +302,7 @@ test("cire-invite-first-paint", async ({ page, flow }) => {
     new URL(sent["location"] ?? "").origin,
   );
   flow.check(
-    "a browser may keep that redirect for five minutes",
+    "a cache may keep that redirect for five minutes",
     "public, max-age=300",
     sent["cache-control"] ?? "",
   );

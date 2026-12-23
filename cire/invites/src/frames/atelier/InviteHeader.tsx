@@ -120,7 +120,7 @@ export default function InviteHeader(props: InviteHeaderProps) {
           style={{
             ...filterThemeVars(heroVars()),
             ...SECTION_SURFACE,
-            "--hero-photo": heroBackdrop.state() === "loaded" ? "1" : "0",
+            "--hero-photo": heroBackdrop.opacity(),
           }}
         >
           <div

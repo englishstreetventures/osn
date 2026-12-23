@@ -72,9 +72,11 @@ function layersOf(hero: HTMLElement): Partial<Record<Layer, Element>> {
   };
 }
 
+const FAINT = 0.01;
+
 function seen(hero: HTMLElement): string[] {
   return Object.entries(layersOf(hero))
-    .filter(([, el]) => el.checkVisibility() && getComputedStyle(el).opacity !== "0")
+    .filter(([, el]) => el.checkVisibility() && Number(getComputedStyle(el).opacity) > FAINT)
     .map(([name]) => name);
 }
 
@@ -129,6 +131,27 @@ describe.each(FRAMES)("%s hero photo", (frame, InviteHeader) => {
       expect(seen(hero)).toEqual([shape.shows[width]]);
       expect(getComputedStyle(layersOf(hero)[shape.shows[width]]!).opacity).toBe("1");
     });
+  });
+
+  it("starts its fade at 1% opacity", async () => {
+    const plain = invite({});
+    const { container } = render(() => (
+      <InviteHeader
+        apiUrl="https://images.test"
+        slug="ada-and-kit"
+        initial={{ ...plain, hero: { ...plain.hero, imageUrl: `/faint-${frame}.svg` } }}
+      />
+    ));
+    const hero = container.querySelector<HTMLElement>("[data-edge-hero]")!;
+    expect(hero.dataset.heroBackdrop).toBe("pending");
+    expect(getComputedStyle(layersOf(hero).photo!).opacity).toBe("0.01");
+
+    await vi.waitFor(() => expect(hero.dataset.heroBackdrop).toBe("loaded"));
+    const [fade] = fadesOf(hero);
+    expect((fade!.effect as KeyframeEffect).getKeyframes().map(({ opacity }) => opacity)).toEqual([
+      "0.01",
+      "1",
+    ]);
   });
 
   it("places a crop the same on a page with an envelope as on one without", async () => {

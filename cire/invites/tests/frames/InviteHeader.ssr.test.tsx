@@ -118,7 +118,7 @@ describe.each(packs)("%s InviteHeader, rendered on the server", (_pack, InviteHe
 
     const hero = /<section[^>]*data-edge-hero[^>]*>/.exec(html)?.[0] ?? "";
     expect(hero).toContain('data-hero-backdrop="pending"');
-    expect(hero).toMatch(/--hero-photo:\s*0/);
+    expect(hero).toMatch(/--hero-photo:\s*0\.01\b/);
   });
 
   it("renders no scroll cue when the hero is switched off", async () => {

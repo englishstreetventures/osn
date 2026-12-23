@@ -245,7 +245,7 @@ export function heroImgRevealClass(layers: HeroCropLayers): string {
 /**
  * {@link heroImgRevealClass} for the invite's own hero, which stays unseen
  * until its photo has loaded: where the img shows, its opacity is the hero
- * section's `--hero-photo`, 0 until then and 1 after. The header island sets
+ * section's `--hero-photo`, 0.01 until then and 1 after. The header island sets
  * it, and so does `HERO_PHOTO_BOOT_SCRIPT` before that island runs. The
  * fallback keeps a photo with no such section hidden rather than half drawn.
  */
