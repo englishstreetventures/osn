@@ -35,6 +35,8 @@ if (url.pathname.endsWith("/contents/scripts/merge-desk.ts")) {
   if (!fix.script) { console.error("HTTP 404"); process.exit(1); }
   if (args.includes("-H")) process.stdout.write(fix.script);
   else out({ sha: fix.scriptSha });
+} else if (url.pathname.includes("/actions/workflows/")) {
+  out({ workflow_runs: [] });
 } else if (url.pathname.includes("/compare/main...")) {
   out({ status: fix.onMain.includes(url.pathname.split("...")[1]) ? "behind" : "diverged" });
 } else if (args.includes("PATCH")) {
