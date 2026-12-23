@@ -1,5 +1,11 @@
 # @cire/host
 
+## 0.81.3
+
+### Patch Changes
+
+- 5c446be: The host portal's browser tests no longer freeze partway through a long list: their Chromium runs without low-priority background work, where a Chromium bug could stop a page for good.
+
 ## 0.81.2
 
 ### Patch Changes
