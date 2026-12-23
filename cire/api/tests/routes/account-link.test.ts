@@ -224,7 +224,7 @@ describe("POST /api/account/link", () => {
     expect(failing.failed()).toBe(1);
     expect(res!.status).toBe(201);
     expect(await jsonBody(res!)).toEqual({ linked: true, guestId });
-    expect(parseSessionToken(res!.headers.get("Set-Cookie"))).toBeNull();
+    expect(parseSessionToken(res!.headers.get("Set-Cookie"), false)).toBeNull();
     expect(lines).toContain("session rotate failed");
     expect(lines).toContain(`{"reason":"DrizzleQueryError: Failed query: insert into`);
     expect(await counterValue(CIRE_METRICS.sessionCreated, { result: "error" })).toBe(errors + 1);
@@ -247,7 +247,7 @@ describe("POST /api/account/link", () => {
 
     const res = await postLink(app, { cookie, bearer, guestId });
     expect(res.status).toBe(201);
-    expect(parseSessionToken(res.headers.get("Set-Cookie"))).toBeNull();
+    expect(parseSessionToken(res.headers.get("Set-Cookie"), false)).toBeNull();
     expect(db.select().from(sessions).all()).toEqual([]);
   });
 
@@ -264,7 +264,7 @@ describe("POST /api/account/link", () => {
 
     const res = await postLink(app, { cookie, bearer, guestId });
     expect(res.status).toBe(201);
-    expect(parseSessionToken(res.headers.get("Set-Cookie"))).toBeNull();
+    expect(parseSessionToken(res.headers.get("Set-Cookie"), false)).toBeNull();
     expect(
       db
         .select()
