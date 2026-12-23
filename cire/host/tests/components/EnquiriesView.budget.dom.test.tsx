@@ -4,6 +4,7 @@ import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import EnquiriesView from "../../src/components/EnquiriesView";
+import VendorsView from "../../src/components/VendorsView";
 import { __resetBudgetCache, clearVendorLinks, rereadBudget } from "../../src/lib/budget-store";
 import { __resetEnquiriesCache } from "../../src/lib/enquiries-store";
 import { formatMinor } from "../../src/lib/money";
@@ -81,6 +82,25 @@ describe("adding an enquiry to the budget", () => {
     fireEvent.click(within(select.closest("form")!).getByRole("button", { name: "Save" }));
     expect(await screen.findByText(`In your budget at ${aud(480_000)}`)).toBeInTheDocument();
     expect(server.writes()).toEqual(["PUT /budget/items/bit_1/vendor"]);
+  });
+
+  it("asks about the category the vendor has been moved to since the inbox was read", async () => {
+    server.state.items = [lineRow({ name: "Photographer", category: "photography" })];
+    await show();
+    render(() => <VendorsView weddingId={WEDDING} currency="AUD" canEdit />);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit Bower & Bloom" }));
+    const form = await screen.findByRole("form", { name: "Edit Bower & Bloom" });
+    fireEvent.change(within(form).getByLabelText(/^category/i), {
+      target: { value: "photography" },
+    });
+    fireEvent.input(within(form).getByLabelText(/^vendor name/i), { target: { value: "Fern" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(document.querySelector('[aria-current="true"]')).toHaveTextContent("Fern"),
+    );
+    fireEvent.click(await add());
+    expect(await screen.findByLabelText("Budget line")).toBeInTheDocument();
+    expect(server.writes()).toEqual(["PATCH /vendors/ven_1"]);
   });
 
   it("makes a new line when that is the answer, and Cancel gives focus back", async () => {

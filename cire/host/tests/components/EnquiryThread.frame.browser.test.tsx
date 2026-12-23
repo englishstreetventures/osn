@@ -45,7 +45,13 @@ function Framed(props: {
     >
       <div ref={size.content} class="flow-root">
         <EnquiryThread
-          enquiry={{ ...enquiry, quotedMinor: props.quotedMinor ?? null }}
+          enquiry={{
+            ...enquiry,
+            quotedMinor: props.quotedMinor ?? null,
+            ...(props.quotedMinor && {
+              details: { events: [{ date: "2027-03-06" }], area: "Bowral", guestCount: 140 },
+            }),
+          }}
           messages={[
             {
               id: "msg_1",
@@ -129,5 +135,8 @@ describe("EnquiryThread inside the module's auto-sized frame", () => {
       : quote.nextElementSibling!;
     expect(box(card).top - box(quote.previousElementSibling!).bottom).toBeCloseTo(16, 0);
     expect(box(below).top - box(card).bottom).toBeCloseTo(16, 0);
+    const details = quote.nextElementSibling!;
+    expect(details).toHaveTextContent(/^Sent with your enquiry/);
+    expect(box(details).top - box(quote).bottom).toBeCloseTo(16, 0);
   });
 });

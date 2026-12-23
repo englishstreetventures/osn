@@ -489,6 +489,24 @@ describe("deleting one end of a link", () => {
     await waitFor(() => expect(named()).toHaveTextContent("With Fern"));
   });
 
+  it("a vendor whose delete landed but was not answered: another can take the line", async () => {
+    server.state.items = [lineRow({ vendorId: "ven_1" })];
+    server.state.vendors.push(fern());
+    show();
+    await waitFor(() => expect(figures()).toHaveLength(1));
+    server.refuse("DELETE /vendors/ven_1", 500);
+    fireEvent.click(screen.getByRole("button", { name: "Delete Bower & Bloom" }));
+    server.state.vendors = [fern()];
+    server.state.items = [lineRow()];
+    expire();
+    await waitFor(() =>
+      expect([server.reads("/vendors"), server.reads("/budget")]).toEqual([2, 2]),
+    );
+    await waitFor(() => expect(screen.queryByText("Bower & Bloom")).not.toBeInTheDocument());
+    const panel = await openPanel("Fern");
+    expect(await within(panel).findByRole("option", { name: /Flowers/ })).toBeInTheDocument();
+  });
+
   it("a line, then Undo: it is back with its vendor, and nothing was sent", async () => {
     server.state.items = [lineRow({ vendorId: "ven_1" })];
     show();

@@ -56,6 +56,21 @@ const boxes = () => within(offer()!).getAllByRole<HTMLInputElement>("checkbox");
 const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe("booking a vendor", () => {
+  it("offers the tasks of the category the vendor is moved to while the offer is open", async () => {
+    show();
+    await setStatus("booked");
+    await waitFor(() => expect(offer()).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Edit Bower & Bloom" }));
+    const form = await screen.findByRole("form", { name: "Edit Bower & Bloom" });
+    fireEvent.change(within(form).getByLabelText(/^category/i), { target: { value: "venue" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(boxes().map((box) => box.labels?.[0]?.textContent)).toEqual([
+        "Visit and book your venues",
+      ]),
+    );
+  });
+
   it("offers the matching tasks unticked, and finishes only the one the couple tick", async () => {
     show();
     await setStatus("booked");

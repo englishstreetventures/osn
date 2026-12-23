@@ -126,6 +126,27 @@ export function upsertCachedEnquiry(weddingId: string, next: EnquiryListItem): v
   setCachedEnquiries(weddingId, [next, ...without].toSorted(byNewestFirst));
 }
 
+/**
+ * A vendor's name and category as they were just saved, on their enquiry too.
+ * A read that is out may answer with the old ones, so it is dropped, and the
+ * inbox reads again when it next opens.
+ */
+export function landVendorOnEnquiry(
+  weddingId: string,
+  vendor: { id: string; name: string; category: string },
+): void {
+  const cur = peekCachedEnquiries(weddingId);
+  if (cur?.some((e) => e.vendorId === vendor.id)) {
+    setCachedEnquiries(
+      weddingId,
+      cur.map((e) =>
+        e.vendorId === vendor.id ? { ...e, vendorName: vendor.name, category: vendor.category } : e,
+      ),
+    );
+  }
+  if (inflight.has(weddingId) || moreInflight.has(weddingId)) invalidateEnquiries(weddingId);
+}
+
 const inflight = new Map<string, Promise<boolean>>();
 const moreInflight = new Map<string, Promise<boolean>>();
 

@@ -18,7 +18,7 @@ import { addVendorLine, budgetWriter, linkLine, patchLine } from "../lib/budget-
 import { createDeleteRefusal, isGone } from "../lib/delete-refusal";
 import { hideVendor, isVendorDeleted, showVendor } from "../lib/deleted-vendors";
 import { markDirectoryListingLeft } from "../lib/directory-store";
-import { peekCachedEnquiries } from "../lib/enquiries-store";
+import { landVendorOnEnquiry, peekCachedEnquiries } from "../lib/enquiries-store";
 import { FIELD_BAR_CLASS } from "../lib/form-field";
 import { createLinePanel, type LineAction } from "../lib/line-panel";
 import { formatMinor } from "../lib/money";
@@ -353,6 +353,11 @@ export default function VendorsView(props: VendorsViewProps) {
       if (!res.ok) return { refused: editRefusal(res.status, "vendor") };
       const { vendor: updated } = (await res.json()) as { vendor: VendorRow };
       landVendors((vs) => vs.map((x) => (x.id === updated.id ? asChosen(updated) : x)));
+      landVendorOnEnquiry(props.weddingId, updated);
+      if (patch.category !== undefined && booked()?.vendorId === vendorId) {
+        setBooked(null);
+        void offerTasks(vendorId);
+      }
       return "saved";
     } catch (err) {
       if (!isAuthExpired(err)) return { refused: editRefusal(0, "vendor") };
@@ -429,6 +434,7 @@ export default function VendorsView(props: VendorsViewProps) {
               `Couldn't delete “${v.name}”. It is back in My vendors.`,
             );
             void reload();
+            writer.reread();
           }
         },
       },

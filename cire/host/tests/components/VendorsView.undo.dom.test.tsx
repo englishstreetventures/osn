@@ -110,6 +110,7 @@ beforeEach(() => {
   setCachedVendors("wed_1", server);
   authFetch.mockReset();
   authFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (url.endsWith("/budget")) return Response.json(NO_BUDGET);
     if (init?.method !== "DELETE") return Response.json({ vendors: server });
     if (refuse) return new Response("{}", { status: 500 });
     server = server.filter((v) => !url.endsWith(`/${v.id}`));

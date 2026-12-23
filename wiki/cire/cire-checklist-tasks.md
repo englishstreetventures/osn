@@ -788,10 +788,10 @@ Public API:
 `completedAt`; `timeframeBucket` string key; `status: "open" | "done"`;
 `assigneeHostIds`, the holders' seat ids in the order they were put on the task,
 empty for nobody; and the six run-time fields, optional, absent from an API
-older than them and then read as untimed). `templateId` and `templateItem` are
-optional too, and null for a task the couple typed; `templateItem` is what
-[[#Booking a vendor]] matches on. The DTO's `dueSource` is left out: nothing in
-the portal reads it.
+older than them and then read as untimed). `templateItem` is optional too, and
+null for a task the couple typed; the starter list looks for its undated tasks by
+it, and [[#Booking a vendor]] matches on it. The DTO's `templateId` and
+`dueSource` are left out: nothing in the portal reads them.
 
 ## Deferred items
 
