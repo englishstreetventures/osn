@@ -151,6 +151,37 @@ Both cost real time to rediscover:
 - **`headless` must sit at `browser` level**, not inside `instances`
   ([vitest-dev/vitest#7661](https://github.com/vitest-dev/vitest/issues/7661)).
 
+### A page that freezes for good
+
+`cire/host` starts its Chromium with `--disable-best-effort-tasks`
+([`vitest.config.ts`](../../cire/host/vitest.config.ts)). Keep the flag:
+without it a page that scrolls a long list can stop for good on CI's runner.
+
+- **Cause.** Chromium paints tiles near the screen ahead of time in a
+  low-priority job. When that job finishes a tile the next frame waits for,
+  and must give up its thread at that moment, it does not wake the job that
+  shows the frame. The page's next scroll from script then waits forever
+  (`CategorizedWorkerPoolJob::Run` in Chromium's
+  `cc/raster/categorized_worker_pool.cc`). The flag keeps low-priority work
+  from running, so a tile is painted only once a frame needs it, by the other
+  job.
+- **How it looks.** One file stops reporting, the others finish, and nothing
+  more is printed until `retry.sh` says the attempt `was cut at its 420 s
+  limit`. Vitest's test timeout never fires, because the page's own thread is
+  the one waiting. `Debugger.pause` cannot break in, and the page uses no CPU.
+- **Another suite.** The other browser suites and `tools/e2e` run without the
+  flag. If one freezes this way, add it to that suite's `launchOptions.args`.
+  `tools/e2e`'s timing run shares its base config, so there the flag would
+  change what the timings measure.
+- **Taking it out.** A Chromium that fixes the lost wake-up
+  ([crbug.com/590693531](https://issues.chromium.org/issues/590693531)) no
+  longer needs it. Prove that on `ubuntu-latest`: 12 copies of
+  `GuestsStack.households.browser.test.tsx` in one Vitest run, filtered with
+  `-t "at 1280: (draws|is as long)"`, at least 90 runs, without the flag. The
+  freeze has not been seen on macOS.
+
+*Measured 2026-12-23 — that loop on `ubuntu-latest`, `chromium_headless_shell-1248` (156.0.8078.4), Actions run 51255433339: with the flag, 93 of 93 runs passed all 36 tests over six jobs; without it, both jobs froze, on their 3rd and 14th runs. The whole suite passed 4 of 4 runs with the flag, 1255 tests each. Without the flag, 120 test passes on macOS on Apple silicon never froze.*
+
 ### Putting the page back
 
 Each test file runs in its own frame, so the DOM does not pass from one file to
