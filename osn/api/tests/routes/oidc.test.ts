@@ -570,7 +570,7 @@ describe("GET /authorize/context", () => {
       scopes: string[];
       signedIn: boolean;
       profiles: { id: string }[];
-      linkedProfileId: string | null;
+      linkedProfileIds: string[];
     };
     expect(body.client.clientId).toBe("cid_rp");
     expect(body.client.firstParty).toBe(false);
@@ -578,7 +578,7 @@ describe("GET /authorize/context", () => {
     expect(body.scopes).toEqual(["openid", "profile"]);
     expect(body.signedIn).toBe(true);
     expect(body.profiles).toHaveLength(1);
-    expect(body.linkedProfileId).toBeNull();
+    expect(body.linkedProfileIds).toEqual([]);
   });
 
   it("reports signedIn: false without a session cookie", async () => {
@@ -603,7 +603,7 @@ describe("GET /authorize/context", () => {
     cookie: string,
   ): Promise<{
     status: number;
-    body: { signedIn: boolean; profiles: { id: string }[]; linkedProfileId: string | null };
+    body: { signedIn: boolean; profiles: { id: string }[]; linkedProfileIds: string[] };
   }> {
     const res = await h.app.handle(
       new Request(`http://localhost/authorize/context?request=${requestId}`, {
@@ -615,7 +615,7 @@ describe("GET /authorize/context", () => {
       body: (await res.json()) as {
         signedIn: boolean;
         profiles: { id: string }[];
-        linkedProfileId: string | null;
+        linkedProfileIds: string[];
       },
     };
   }
@@ -672,8 +672,8 @@ describe("GET /authorize/context", () => {
     const linked = await readContext(h, again.requestId, `${sessionCookie}; ${again.binding}`);
     expect(linked.status).toBe(200);
     expect(linked.body.profiles).toHaveLength(1);
-    expect(linked.body.linkedProfileId).toBe(linked.body.profiles[0]!.id);
-    expect(linked.body.linkedProfileId).toBe(first.profileId);
+    expect(linked.body.linkedProfileIds).toEqual([linked.body.profiles[0]!.id]);
+    expect(linked.body.linkedProfileIds).toEqual([first.profileId]);
 
     const other = await startAuthorize(h, sessionCookie, {
       ...goodParams,
@@ -682,30 +682,37 @@ describe("GET /authorize/context", () => {
     const unlinked = await readContext(h, other.requestId, `${sessionCookie}; ${other.binding}`);
     expect(unlinked.status).toBe(200);
     expect(unlinked.body.profiles).toHaveLength(1);
-    expect(unlinked.body.linkedProfileId).toBeNull();
+    expect(unlinked.body.linkedProfileIds).toEqual([]);
   });
 
   it.each([
-    ["one profile, names that one", ["usr_arrival_second"], "usr_arrival_second"],
-    ["two, names none", ["main", "usr_arrival_second"], null],
-  ] as const)(
-    "for a person who signs in on the way with the app on for %s",
-    async (_, on, linked) => {
-      const h = setup();
-      h.seedClient();
-      const { requestId, binding } = await startAuthorize(h, null);
-      const sessionCookie = await signIn(h, "arrival@example.com", "arrival_user");
-      const main = onlyProfileId(h);
-      addProfile(h, "usr_arrival_second");
-      for (const id of on) turnOn(h, id === "main" ? main : id, "cid_rp");
+    ["one profile, names that one", ["usr_arrival_second"]],
+    ["two, names both, the main one first", ["main", "usr_arrival_second"]],
+  ] as const)("for a person who signs in on the way with the app on for %s", async (_, on) => {
+    const h = setup();
+    h.seedClient();
+    const { requestId, binding } = await startAuthorize(h, null);
+    const sessionCookie = await signIn(h, "arrival@example.com", "arrival_user");
+    const main = onlyProfileId(h);
+    addProfile(h, "usr_arrival_second");
+    const linked = on.map((id) => (id === "main" ? main : id));
+    for (const id of linked) turnOn(h, id, "cid_rp");
+    addProfile(h, "usr_arrival_third");
+    turnOn(h, "usr_arrival_third", "cid_rp");
+    h.sqlite.run("UPDATE profile_apps SET disabled_at = 2 WHERE profile_id = ?", [
+      "usr_arrival_third",
+    ]);
 
-      const ctx = await readContext(h, requestId, `${sessionCookie}; ${binding}`);
+    const ctx = await readContext(h, requestId, `${sessionCookie}; ${binding}`);
 
-      expect(ctx.body.signedIn).toBe(true);
-      expect(ctx.body.profiles.map((p) => p.id)).toEqual([main, "usr_arrival_second"]);
-      expect(ctx.body.linkedProfileId).toBe(linked);
-    },
-  );
+    expect(ctx.body.signedIn).toBe(true);
+    expect(ctx.body.profiles.map((p) => p.id)).toEqual([
+      main,
+      "usr_arrival_second",
+      "usr_arrival_third",
+    ]);
+    expect(ctx.body.linkedProfileIds).toEqual(linked);
+  });
 
   it.each([
     ["its app", { app: "cire" }, {}],
@@ -730,7 +737,7 @@ describe("GET /authorize/context", () => {
       const pending = await readContext(h, requestId, cookie);
 
       expect(live.body.profiles.map((p) => p.id)).toEqual([main]);
-      expect(live.body.linkedProfileId).toBeNull();
+      expect(live.body.linkedProfileIds).toEqual([]);
       expect(pending.body.profiles.map((p) => p.id)).toEqual([main]);
     },
   );
@@ -770,7 +777,7 @@ describe("GET /authorize/context", () => {
     expect(ctx.status).toBe(200);
     expect(ctx.body.signedIn).toBe(false);
     expect(ctx.body.profiles).toEqual([]);
-    expect(ctx.body.linkedProfileId).toBeNull();
+    expect(ctx.body.linkedProfileIds).toEqual([]);
   });
 
   it("reads a session cookie that names no session as signed out", async () => {
@@ -782,7 +789,7 @@ describe("GET /authorize/context", () => {
     expect(ctx.status).toBe(200);
     expect(ctx.body.signedIn).toBe(false);
     expect(ctx.body.profiles).toEqual([]);
-    expect(ctx.body.linkedProfileId).toBeNull();
+    expect(ctx.body.linkedProfileIds).toEqual([]);
   });
 });
 
@@ -2769,6 +2776,7 @@ describe("GET /authorize for an account whose deletion is pending", () => {
     tombstoneEveryAccount(h);
     const { requestId, binding } = await startAuthorize(h, session);
     const cookie = `${session}; ${binding}`;
+    turnOn(h, onlyProfileId(h), "cid_rp");
     const ctxRes = await h.app.handle(
       new Request(`http://localhost/authorize/context?request=${requestId}`, {
         headers: { cookie },
@@ -2777,8 +2785,11 @@ describe("GET /authorize for an account whose deletion is pending", () => {
     const ctx = (await ctxRes.json()) as {
       pendingDeletion: boolean;
       profiles: { id: string }[];
+      linkedProfileIds: string[];
     };
     expect(ctx.pendingDeletion).toBe(true);
+    expect(ctx.linkedProfileIds).toEqual([]);
+    h.sqlite.run("DELETE FROM profile_apps");
 
     const res = await h.app.handle(approvalRequest(requestId, ctx.profiles[0]!.id, cookie));
 

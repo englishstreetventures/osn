@@ -64,7 +64,7 @@ function context(overrides: Record<string, unknown> = {}) {
     signedIn: true,
     pendingDeletion: false,
     profiles: [ada],
-    linkedProfileId: null,
+    linkedProfileIds: [],
     ...overrides,
   };
 }
@@ -149,7 +149,7 @@ const SCREENS: Screen[] = [
   {
     name: "account",
     search: "&reason=select_account",
-    context: { profiles: [ada, work], linkedProfileId: "usr_ada" },
+    context: { profiles: [ada, work], linkedProfileIds: ["usr_ada"] },
     raise: async () => {
       api.decline = failing;
       await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
@@ -206,7 +206,7 @@ const SCREENS: Screen[] = [
   {
     name: "another-account",
     search: "&reason=select_account",
-    context: { linkedProfileId: "usr_ada" },
+    context: { linkedProfileIds: ["usr_ada"] },
     raise: async () => {
       await userEvent.click(await screen.findByRole("button", { name: "Use another account" }));
     },
@@ -290,7 +290,7 @@ const SPACED: Spaced[] = [
   {
     name: "account",
     search: "&reason=select_account",
-    context: { profiles: [ada, work], linkedProfileId: "usr_ada" },
+    context: { profiles: [ada, work], linkedProfileIds: ["usr_ada"] },
     raise: "Cancel",
     rows: 2,
   },
@@ -344,7 +344,7 @@ describe("/authorize's sign-in screen, measured", () => {
     "holds its notice 16px above the panel at $width px",
     async (viewport) => {
       await page.viewport(viewport.width, viewport.height);
-      api.context = context({ linkedProfileId: "usr_ada" });
+      api.context = context({ linkedProfileIds: ["usr_ada"] });
       openAt("&reason=select_account");
       await userEvent.click(await screen.findByRole("button", { name: "Use another account" }));
       const notice = await screen.findByRole("alert");

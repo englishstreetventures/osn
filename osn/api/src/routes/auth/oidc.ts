@@ -319,7 +319,7 @@ export function createOidcRoutes(ctx: AuthRouteContext) {
             signedIn: t.Boolean(),
             pendingDeletion: t.Boolean(),
             profiles: t.Array(publicProfile),
-            linkedProfileId: t.Union([t.String(), t.Null()]),
+            linkedProfileIds: t.Array(t.String()),
           }),
           400: oidcErrorResponse,
           404: oidcErrorResponse,
@@ -371,7 +371,7 @@ export function createOidcRoutes(ctx: AuthRouteContext) {
             ({ id }) => !auth.isMainProfileOnly(client) || id === listed?.mainProfileId,
           );
           const pendingDeletion = account?.state === "pending_deletion";
-          const [linked, another] =
+          const linked =
             account?.state === "live" ? account.profiles.filter((p) => p.enabled !== null) : [];
 
           return {
@@ -386,7 +386,7 @@ export function createOidcRoutes(ctx: AuthRouteContext) {
             signedIn: accountId !== null,
             pendingDeletion,
             profiles,
-            linkedProfileId: linked && !another ? linked.profileId : null,
+            linkedProfileIds: linked.map((p) => p.profileId),
           };
         } catch (e) {
           const { status, body } = handleError(e);

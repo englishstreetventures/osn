@@ -34,7 +34,7 @@ vi.mock("../../src/lib/authorize", () => ({
         scopes: ["openid", "profile", "email"],
         signedIn: false,
         profiles: [],
-        linkedProfileId: null,
+        linkedProfileIds: [],
       }),
     submitDecision: () => new Promise(() => {}),
   },

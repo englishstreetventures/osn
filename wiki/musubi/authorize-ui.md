@@ -73,7 +73,7 @@ along. If the user opens the link in a *different* browser, every call
 
 | Call | When | Notes |
 |---|---|---|
-| `GET /authorize/context?request=<id>` | On load, and again after any sign-in, keep or sign-out | Returns `{ client: { clientId, name, logoUrl, firstParty, redirectDomain }, scopes: string[], signedIn: boolean, pendingDeletion: boolean, profiles: PublicProfile[], linkedProfileId: string \| null }`. `pendingDeletion` is true while the signed-in account's deletion is pending: show the deletion screen (state 9) and ignore `profiles`. `linkedProfileId` is the profile that has the app on when exactly one does, else null: with two or more on, the page opens its picker. For Cire, which a person signs in to as their main profile, `profiles` holds the main one alone, so the page draws no picker. 404 ⇒ expired (10 min TTL), consumed, or wrong browser. |
+| `GET /authorize/context?request=<id>` | On load, and again after any sign-in, keep or sign-out | Returns `{ client: { clientId, name, logoUrl, firstParty, redirectDomain }, scopes: string[], signedIn: boolean, pendingDeletion: boolean, profiles: PublicProfile[], linkedProfileIds: string[] }`. `pendingDeletion` is true while the signed-in account's deletion is pending: show the deletion screen (state 9) and ignore `profiles`. `linkedProfileIds` is every profile that has the app on, the main one first, and empty while none does or the account's deletion is pending. One alone is the page's default choice; with none, or with two or more, an account of several profiles gets the picker. For Cire, which a person signs in to as their main profile, `profiles` holds the main one alone, so the page draws no picker. 404 ⇒ expired (10 min TTL), consumed, or wrong browser. |
 | `POST /authorize/decision` `{ requestId, profileId, approved }` | On Allow (`approved: true`) | Success ⇒ `{ redirectTo }` — assign `window.location`. The request id is single-use on success. The route also takes `approved: false`, which the page does not send: a refusal there must first pass the request's freshness demand. |
 | `POST /authorize/decline` `{ requestId }` | On every Cancel, signed in or out, and the deletion screen's Back to <app> | A refusal with no profile, no session read and no freshness demand: success ⇒ `{ redirectTo }` carrying `access_denied`. `400 invalid_request` ⇒ terminal, as for the decision. |
 | Existing sign-in surface (`/passkey/login/*`, registration, recovery) | When `signedIn` is false or a fresh login is demanded | Reuse the `@osn/auth-ui` `<SignIn>`/`<Register>` components; no new auth UI. `AuthorizeSignIn` holds both and swaps between them — a "No account yet? Create one" link under sign-in, and Cancel back from registration. Without that second half, a relying party's "Create account" button would land on a screen demanding a passkey the visitor has not got. |
@@ -151,8 +151,9 @@ keeps its place and its address stays off the request for the page.
 4. **Account** (`reason=select_account`, signed in, and no sign-in made on
    this page yet) — the client card, then "Signed in as" with the account's
    profile (avatar, display name, handle) in a bordered row, or, with two or
-   more, every profile as a radio (`ProfileChoice`, the linked profile
-   checked). Buttons: **Continue**, **Use another account**, **Cancel** (a
+   more, every profile as a radio (`ProfileChoice`; checked to start, the one
+   linked profile, or the main one when none or several are linked) under the
+   picker's own line (state 5). Buttons: **Continue**, **Use another account**, **Cancel** (a
    decline). Shown for every account, one profile or many, and for
    first-party clients too. Continue fixes the profile and moves to consent
    (state 6) — never straight to a decision, because the page sees only
@@ -162,7 +163,8 @@ keeps its place and its address stays off the request for the page.
    to use."; a
    sign-in there is itself the choice of account, so the account screen
    does not return after it.
-5. **Profile picker** (multiple profiles and no `linkedProfileId`, or
+5. **Profile picker** (multiple profiles and not exactly one in
+   `linkedProfileIds`, or
    `reason=select_account` after a sign-in made on this page) — osn-api sends
    `select_account` for a first-party app that two profiles could use and none
    has on, and for any app two or more have on
@@ -170,11 +172,18 @@ keeps its place and its address stays off the request for the page.
    card, "Choose a profile", and one radio per profile (`ProfileChoice`:
    avatar, display name, handle). Checked to start: the profile already in
    force — the one chosen before, when consent's **Change** reopens the
-   picker — else `linkedProfileId` if present (this client already knows that
-   profile — switching is allowed but changes the pairwise `sub` the client
-   sees; say so in a caption). Otherwise no radio is checked and Continue is
-   disabled until the person picks one: a client that knows none of the
-   account's profiles learns one only by that choice. Choosing moves the
+   picker — else the one profile in `linkedProfileIds`, when it holds one.
+   Otherwise no radio is checked and Continue is disabled until the person
+   picks one: a client learns a profile only by that choice.
+   The words say what the client will know (`PickSays` and the caption under
+   the list, `AuthorizePage.tsx`). With none or one linked, the line over the
+   list reads "<app> will see the profile you pick, and only that one."; with
+   two or more, "<app> will sign you in as the profile you pick.". Under the
+   list, with one: "<app> already knows one of these profiles. Picking a
+   different one looks like a different person to it.", since switching
+   changes the pairwise `sub` the client sees; with two or more: "<app>
+   already knows more than one of these profiles, and may be able to tell they
+   are yours. Picking one it doesn't know adds another." Choosing moves the
    radio only (an arrow key chooses as it moves); **Continue** fixes it and
    goes to consent. A choice made for one account never stands for another:
    a sign-in that lands as a different account starts the picker afresh on
@@ -438,5 +447,5 @@ link: no "Go to Musubi" and no Terms and Privacy foot.
   checked with x18n ([[i18n]]).
 - Whether `reason=consent` with an existing narrower grant should show a
   "you already allow X; this adds Y" diff — the server merges scopes on
-  live grants, so the diff is computable from `linkedProfileId` +
+  live grants, so the diff is computable from `linkedProfileIds` +
   context scopes later; first cut shows the full requested list.

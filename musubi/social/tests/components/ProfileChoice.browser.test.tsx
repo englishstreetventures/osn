@@ -42,14 +42,14 @@ const work = {
   avatarUrl: null,
 };
 
-function context(linkedProfileId: string | null) {
+function context(linkedProfileIds: string[]) {
   return {
     client: { clientId: "cli_abc", name: "Cire", logoUrl: null, firstParty: false },
     scopes: ["openid", "profile"],
     signedIn: true,
     pendingDeletion: false,
     profiles: [ada, work],
-    linkedProfileId,
+    linkedProfileIds,
   };
 }
 
@@ -121,8 +121,8 @@ afterEach(() => {
 });
 
 describe.each([
-  ["the account screen", "&reason=select_account", "usr_ada", "Signed in as", ["usr_ada"]],
-  ["the picker", "", null, "Choose a profile", []],
+  ["the account screen", "&reason=select_account", ["usr_ada"], "Signed in as", ["usr_ada"]],
+  ["the picker", "", [], "Choose a profile", []],
 ])("ProfileChoice on %s", (where, search, linked, heading, start) => {
   it("is a radio per profile, checked by the choice, moved by a press anywhere in its row or an arrow key", async () => {
     contexts.current = context(linked);
@@ -179,7 +179,7 @@ describe("a profile's row with a 64-character name and no space", () => {
 
   it("ends the name in an ellipsis on the picker's row and consent's, at 390px", async () => {
     await page.viewport(PHONE.width, PHONE.height);
-    contexts.current = { ...context(null), profiles: [ada, long] };
+    contexts.current = { ...context([]), profiles: [ada, long] };
     openAt("");
     await screen.findByRole("heading", { name: "Choose a profile" });
     await settled();

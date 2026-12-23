@@ -112,8 +112,12 @@ export interface AuthorizeContext {
   pendingDeletion: boolean;
   /** Empty when signed out. */
   profiles: PublicProfile[];
-  /** The profile this client already knows, if any — the default selection. */
-  linkedProfileId: string | null;
+  /**
+   * Every profile this client is on for, and so already knows, the main one
+   * first; empty when signed out or while the account's deletion is pending.
+   * Only one alone is a default choice.
+   */
+  linkedProfileIds: string[];
 }
 
 export interface AuthorizeDecisionInput {
@@ -243,7 +247,7 @@ export function createAuthorizeClient(config: AuthorizeClientConfig): AuthorizeC
       signedIn: json.signedIn === true,
       pendingDeletion: json.pendingDeletion === true,
       profiles: Array.isArray(json.profiles) ? json.profiles : [],
-      linkedProfileId: json.linkedProfileId ?? null,
+      linkedProfileIds: Array.isArray(json.linkedProfileIds) ? json.linkedProfileIds : [],
     };
   };
 

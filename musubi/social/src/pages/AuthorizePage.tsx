@@ -178,15 +178,17 @@ export function AuthorizePage() {
 
   const listed = (id: string | null | undefined) =>
     id && profiles().some((p) => p.id === id) ? id : null;
+  const linkedIds = () => ctx()?.linkedProfileIds ?? [];
+  const onlyLinkedId = () => (linkedIds().length === 1 ? linkedIds()[0] : null);
   const selectedId = createMemo(
-    () => listed(chosenId()) ?? listed(ctx()?.linkedProfileId) ?? profiles()[0]?.id ?? null,
+    () => listed(chosenId()) ?? listed(onlyLinkedId()) ?? profiles()[0]?.id ?? null,
   );
   const selected = createMemo(() => profiles().find((p) => p.id === selectedId()) ?? null);
 
   const autoPicker = createMemo(() => {
     const c = ctx();
     if (!c || c.profiles.length < 2) return false;
-    return reason() === "select_account" || c.linkedProfileId === null;
+    return reason() === "select_account" || onlyLinkedId() === null;
   });
   const showPicker = createMemo(() => pickerOpen() || (autoPicker() && chosenId() === null));
 
@@ -382,7 +384,7 @@ export function AuthorizePage() {
   }
 
   const pickerValue = () =>
-    listed(pickerChoice()) ?? listed(chosenId()) ?? listed(ctx()?.linkedProfileId) ?? "";
+    listed(pickerChoice()) ?? listed(chosenId()) ?? listed(onlyLinkedId()) ?? "";
 
   function confirmPick() {
     const id = pickerValue();
@@ -523,7 +525,7 @@ export function AuthorizePage() {
             <AuthHeader host="page" title="Signed in as" />
             <Show when={profiles().length > 1}>
               <p class="text-muted-foreground text-meta">
-                <AppName name={clientName()} /> will see the profile you pick, and only that one.
+                <AppName name={clientName()} /> <PickSays linked={linkedIds().length} />
               </p>
             </Show>
           </div>
@@ -579,7 +581,7 @@ export function AuthorizePage() {
           <div class="mt-6 flex flex-col gap-2">
             <AuthHeader host="page" title="Choose a profile" />
             <p class="text-muted-foreground text-meta">
-              <AppName name={clientName()} /> will see the profile you pick, and only that one.
+              <AppName name={clientName()} /> <PickSays linked={linkedIds().length} />
             </p>
           </div>
           <div class="mt-3">
@@ -591,10 +593,12 @@ export function AuthorizePage() {
               disabled={submitting()}
             />
           </div>
-          <Show when={ctx()?.linkedProfileId}>
+          <Show when={linkedIds().length > 0}>
             <p class="text-muted-foreground text-meta mt-3">
-              <AppName name={clientName()} /> already knows one of these profiles. Picking a
-              different one looks like a different person to it.
+              <AppName name={clientName()} />{" "}
+              {linkedIds().length === 1
+                ? "already knows one of these profiles. Picking a different one looks like a different person to it."
+                : "already knows more than one of these profiles, and may be able to tell they are yours. Picking one it doesn't know adds another."}
             </p>
           </Show>
           <Actions notice={notice()}>
@@ -781,6 +785,16 @@ function AppName(props: { name: string | null }) {
     <span class="wrap-anywhere" translate="no">
       {props.name}
     </span>
+  );
+}
+
+function PickSays(props: { linked: number }) {
+  return (
+    <>
+      {props.linked > 1
+        ? "will sign you in as the profile you pick."
+        : "will see the profile you pick, and only that one."}
+    </>
   );
 }
 

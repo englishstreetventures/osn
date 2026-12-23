@@ -3199,11 +3199,11 @@
                       ],
                       "type": "object"
                     },
-                    "linkedProfileId": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
+                    "linkedProfileIds": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
                     },
                     "pendingDeletion": {
                       "type": "boolean"
@@ -3260,7 +3260,7 @@
                     "signedIn",
                     "pendingDeletion",
                     "profiles",
-                    "linkedProfileId"
+                    "linkedProfileIds"
                   ],
                   "type": "object"
                 }
