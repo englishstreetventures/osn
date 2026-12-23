@@ -29,7 +29,6 @@ const OTHER_NAMES: ReadonlyMap<string, readonly string[]> = new Map([
   ["CZ", ["Czech Republic"]],
   ["GB", ["UK", "Great Britain", "Britain", "England", "Scotland", "Wales", "Northern Ireland"]],
   ["KR", ["Korea"]],
-  ["MK", ["Macedonia"]],
   ["NL", ["Holland"]],
   ["NZ", ["Aotearoa"]],
   ["SZ", ["Swaziland"]],
@@ -57,7 +56,7 @@ const PLACES = COUNTRY_CODES.map((code) => {
 }).toSorted((a, b) => a.name.localeCompare(b.name, "en"));
 
 function rank({ own, others }: { own: string; others: readonly string[] }, typed: string): number {
-  if (own === typed || others.includes(typed)) return 5;
+  if (others.includes(typed)) return 5;
   if (own.startsWith(typed)) return 4;
   if (others.some((name) => name.startsWith(typed))) return 3;
   if (own.split(/[ -]/).some((word) => word.startsWith(typed))) return 2;
@@ -65,9 +64,9 @@ function rank({ own, others }: { own: string; others: readonly string[] }, typed
 }
 
 /**
- * The countries a typed text can mean, the likeliest first: the whole name or
- * another one it goes by ("UK"), then names that start with it, then a later
- * word that does, then letters inside a name. Case and accents do not matter.
+ * The countries a typed text can mean, the likeliest first: another name a
+ * country goes by ("UK"), then names that start with it, then a later word that
+ * does, then letters inside a name. Case and accents do not matter.
  * Every country, by name, while nothing is typed.
  */
 export function searchPlaces(typed: string): readonly Place[] {

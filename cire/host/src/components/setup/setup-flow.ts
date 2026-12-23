@@ -64,13 +64,13 @@ export interface CountryAnswer {
 /**
  * The currency to save beside a country, or null to leave the wedding's alone.
  * It moves only a currency setup gave, and never one a budget is already in, so
- * one picked by hand stays. With no country, the guess stands in for it.
+ * one picked by hand stays. With no country, the guess stands in for it, so an
+ * answer that is the saved one again moves nothing.
  */
 export function currencyAfterCountry(answer: CountryAnswer): string | null {
   const { saved, country, guess, firstVisit } = answer;
   const savedCountry = saved.country ?? null;
   if (saved.budgetTotalMinor !== null) return null;
-  if (country === savedCountry && !firstVisit) return null;
   const setupGave =
     saved.currency === startCurrency(savedCountry ?? guess) ||
     (firstVisit && saved.currency === startCurrency(null));

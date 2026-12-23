@@ -109,6 +109,16 @@ describe("searchPlaces", () => {
     ["ivory coast", "CI"],
     ["cote d'ivoire", "CI"],
     ["trinidad & tobago", "TT"],
+    ["uae", "AE"],
+    ["drc", "CD"],
+    ["Republic of the Congo", "CG"],
+    ["Cabo Verde", "CV"],
+    ["Czech Republic", "CZ"],
+    ["Korea", "KR"],
+    ["Macedonia", "MK"],
+    ["Aotearoa", "NZ"],
+    ["Swaziland", "SZ"],
+    ["East Timor", "TL"],
   ])("finds the country meant by %s first", (typed, country) => {
     expect(codes(typed)[0]).toBe(country);
   });
@@ -119,6 +129,15 @@ describe("searchPlaces", () => {
 
   it("puts another name's start after a name's own, and letters inside a name last", () => {
     expect(codes("ame")).toEqual(["AS", "US", "CM", "SR"]);
+  });
+
+  it("puts a later word that starts with it ahead of letters inside a word", () => {
+    expect(codes("mar").filter((code) => ["DK", "MH", "SM"].includes(code))).toEqual([
+      "MH",
+      "SM",
+      "DK",
+    ]);
+    expect(codes("ze")).toEqual(["NZ"]);
   });
 
   it("looks inside a word only once three letters are typed", () => {
