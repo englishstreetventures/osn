@@ -558,6 +558,27 @@ it("P15: never says so for a preview that lands inside the two seconds", async (
   expect(late()).toBe("");
 });
 
+it("P21: drops the loading line for good once the choice moves on", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const frame = newFrame();
+  api({ frame: savesFrame });
+  openBuilder();
+  await vi.advanceTimersByTimeAsync(0);
+  choose(frame);
+  await frame.asked();
+  await vi.advanceTimersByTimeAsync(2100);
+  expect(late()).toContain(frame.name);
+  choose({ name: "Classic" });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(late()).toBe("");
+  await frame.land();
+  await vi.advanceTimersByTimeAsync(0);
+  choose(frame);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(drawn()).toEqual(as(frame));
+  expect(late()).toBe("");
+});
+
 it("P16: swaps the loading line for the notice when a late file fails", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const frame = newFrame();
@@ -679,6 +700,9 @@ it("P19: says to save first when a reload would lose unsaved changes", async () 
   await frame.asked();
   await frame.fail();
   await waitFor(() => expect(note()).toContain("Reload the page to try again."));
+  expect(note()).toBe(
+    `Could not load the ${frame.name} preview, so Classic is shown instead. Reload the page to try again. Guests still see ${frame.name}.`,
+  );
   fireEvent.input(screen.getByLabelText("Couple title"), { target: { value: "A & B" } });
   await waitFor(() =>
     expect(note()).toContain("Save your changes, then reload the page to try again."),
