@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, families, guests, rsvps } from "@cire/db";
 import { events as eventsData } from "@cire/db/seed";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -94,7 +95,7 @@ describe("diffAgainstDb — plus-ones", () => {
         eventId: eventsData.hindu.id,
         status: "attending",
         consentSource: "inviter_attested",
-        createdAt: new Date(),
+        createdAt: Temporal.Now.instant(),
       })
       .run();
     const { ev, fam } = await draftOf(db);

@@ -7,6 +7,7 @@ import {
   seatingTables,
 } from "@cire/db";
 import { jsonEachIn } from "@shared/db-utils";
+import { Temporal } from "@shared/temporal";
 import { and, eq, inArray, not, type SQL, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -175,7 +176,7 @@ export const seatingSeatsService = {
       const scope = { weddingId, planId, moves };
       const charge = layoutCharge(weddingId);
       const landed = chargeLanded(db, charge);
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const member = (column: SQL, field: "t" | "s") =>
         sql`json_extract(${moves}, ${keyPath(column)} || ${`.${field}`})`;
       const rowGuest = outerColumn(seatingAssignments.guestId);

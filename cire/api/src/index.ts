@@ -384,7 +384,7 @@ const handler: ExportedHandler<Env> = {
 
     runSweep(() =>
       runCire(
-        rsvpChangeService.sweepExpired(new Date()).pipe(
+        rsvpChangeService.sweepExpired().pipe(
           Effect.catch((err) =>
             Effect.logError("scheduled rsvp change sweep failed", { reason: err.reason }),
           ),

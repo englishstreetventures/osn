@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from "bun:test";
 
 import { BOOTSTRAP_WEDDING_ID, guests, rsvpChanges, weddingHosts } from "@cire/db";
 import { events as eventsData } from "@cire/db/seed";
+import { Temporal } from "@shared/temporal";
 import { eq, sql } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
@@ -65,7 +66,7 @@ function buildApp() {
       guestId: ada.id,
       eventId: eventsData.hindu.id,
       kind: "reply_new",
-      createdAt: new Date("2026-09-26T08:00:00Z"),
+      createdAt: Temporal.Instant.from("2026-09-26T08:00:00Z"),
     })
     .run();
   const app = createApp(db, { osnTestKey: auth.key });

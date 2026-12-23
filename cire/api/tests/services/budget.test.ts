@@ -26,6 +26,7 @@ import {
   PaymentNotInItem,
 } from "../../src/services/budget";
 import { recordStatements } from "../test-helpers";
+import { instantOf } from "../test-helpers/instant";
 import { insertWedding } from "../test-helpers/wedding";
 
 const OTHER = "wed_other";
@@ -155,7 +156,10 @@ describe("budgetService", () => {
     );
     if (!Exit.isSuccess(pay)) throw new Error("add payment failed");
     const FIRST_PAID = new Date(1_000_000);
-    db.update(payments).set({ paidAt: FIRST_PAID }).where(eq(payments.id, pay.value.id)).run();
+    db.update(payments)
+      .set({ paidAt: instantOf(FIRST_PAID) })
+      .where(eq(payments.id, pay.value.id))
+      .run();
 
     const again = await run(
       db,
@@ -437,7 +441,13 @@ describe("budgetService — per-head lines", () => {
     const reply = (guestId: string, eventId: string, status: "attending" | "declined" | "maybe") =>
       db
         .insert(rsvps)
-        .values({ id: `rsvp_${guestId}_${eventId}`, guestId, eventId, status, createdAt: now })
+        .values({
+          id: `rsvp_${guestId}_${eventId}`,
+          guestId,
+          eventId,
+          status,
+          createdAt: instantOf(now),
+        })
         .run();
     guest("a1", "fam_a");
     guest("a2", "fam_a");

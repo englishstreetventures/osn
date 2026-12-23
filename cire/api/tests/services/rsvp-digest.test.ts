@@ -30,6 +30,7 @@ import {
   rsvpDigestService,
   type RsvpDigestResult,
 } from "../../src/services/rsvp-digest";
+import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { insertWedding } from "../test-helpers/wedding";
 
@@ -98,7 +99,7 @@ function change(
       guestId: who.id,
       eventId: kind.startsWith("plus_one") ? null : eventsData.hindu.id,
       kind,
-      createdAt: at,
+      createdAt: instantOf(at),
       actorOsnProfileId: kind === "host_status_set" ? EDITOR : null,
     })
     .run();
@@ -139,9 +140,10 @@ async function run(
     stopLinks?: { apiOrigin: string; secret: string };
   } = {},
 ): Promise<RsvpDigestResult> {
+  const { now, ...rest } = opts;
   return Effect.runPromise(
     rsvpDigestService
-      .sendDailyDigests({ now: opts.now ?? NOW, organiserOrigin: ORIGIN, lookup, ...opts })
+      .sendDailyDigests({ now: instantOf(now ?? NOW), organiserOrigin: ORIGIN, lookup, ...rest })
       .pipe(Effect.provideService(DbService, db), Effect.provide(layer)),
   );
 }
@@ -508,7 +510,11 @@ describe("rsvpDigestService.sendDailyDigests", () => {
     db.run(sql`DROP TABLE rsvp_changes`);
     const error = await Effect.runPromise(
       rsvpDigestService
-        .sendDailyDigests({ now: NOW, organiserOrigin: ORIGIN, lookup: lookupOf(ADDRESSES).lookup })
+        .sendDailyDigests({
+          now: instantOf(NOW),
+          organiserOrigin: ORIGIN,
+          lookup: lookupOf(ADDRESSES).lookup,
+        })
         .pipe(Effect.flip, Effect.provideService(DbService, db), Effect.provide(transport().layer)),
     );
     expect(error._tag).toBe("RsvpDigestError");
@@ -533,7 +539,7 @@ describe("rsvpDigestService.sendDailyDigests", () => {
     await Effect.runPromise(
       rsvpDigestService
         .sendDailyDigests({
-          now: NOW,
+          now: instantOf(NOW),
           organiserOrigin: `${ORIGIN}/`,
           lookup: lookupOf({ [OWNER]: ADDRESSES[OWNER]! }).lookup,
         })
@@ -678,7 +684,7 @@ describe("rsvpDigestService.sendDailyDigests", () => {
 
   it("reads its candidates through the household created_at index, not the whole log", () => {
     const { db } = fixture();
-    const { sql: text, params } = buildCandidateQuery(db, NOW).toSQL();
+    const { sql: text, params } = buildCandidateQuery(db, instantOf(NOW)).toSQL();
     const plan = db.$client
       .query<{ detail: string }, never[]>(`EXPLAIN QUERY PLAN ${text}`)
       .all(...(params as never[]))

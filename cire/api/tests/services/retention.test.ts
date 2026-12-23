@@ -192,9 +192,9 @@ function makeWedding(opts: {
           eventId: firstEventId,
           status: "attending",
           dietary: "nut allergy",
-          dietaryConsentAt: now,
+          dietaryConsentAt: instantOf(now),
           dietaryConsentVersion: "v1",
-          createdAt: now,
+          createdAt: instantOf(now),
         })
         .run();
       for (let i = 0; i < opts.eventDates.length; i++) {
@@ -417,8 +417,8 @@ describe("retentionService.sweepExpiredGuestData", () => {
           eventId,
           name: "Plan 1",
           selected: true,
-          createdAt: now,
-          updatedAt: now,
+          createdAt: instantOf(now),
+          updatedAt: instantOf(now),
         })
         .run();
       db.insert(seatingTables)
@@ -429,8 +429,8 @@ describe("retentionService.sweepExpiredGuestData", () => {
           planId: `spl_${key}`,
           name: "Table 1",
           capacity: 8,
-          createdAt: now,
-          updatedAt: now,
+          createdAt: instantOf(now),
+          updatedAt: instantOf(now),
         })
         .run();
       db.insert(seatingAssignments)
@@ -439,7 +439,7 @@ describe("retentionService.sweepExpiredGuestData", () => {
           planId: `spl_${key}`,
           eventId,
           guestId: guest,
-          createdAt: now,
+          createdAt: instantOf(now),
         })
         .run();
     };
@@ -485,12 +485,12 @@ describe("retentionService.sweepExpiredGuestData", () => {
             kind: "text",
             scope,
             prompt: "Song?",
-            createdAt: now,
-            updatedAt: now,
+            createdAt: instantOf(now),
+            updatedAt: instantOf(now),
           })
           .run();
       }
-      const answered = { eventId, textValue: "Waterloo", updatedAt: now };
+      const answered = { eventId, textValue: "Waterloo", updatedAt: instantOf(now) };
       db.insert(rsvpAnswers)
         .values({
           questionId: `rq_person_${weddingId}`,

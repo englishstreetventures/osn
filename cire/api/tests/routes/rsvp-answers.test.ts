@@ -24,6 +24,7 @@ import {
   PLUS_ONE_RSVP_ATTESTATION,
 } from "@cire/dietary";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { and, eq } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
@@ -36,6 +37,7 @@ import { MAX_RSVP_ANSWER_ROWS } from "../../src/services/rsvp-answers-view";
 import { appRequest, failStatements, recordStatements, setTier } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { captureSpans } from "../test-helpers/capture-spans";
+import { instantOf } from "../test-helpers/instant";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 import { insertWedding } from "../test-helpers/wedding";
@@ -137,10 +139,10 @@ function addReply(
       status,
       dietary: opts.dietary ?? "",
       dietaryPresets: opts.presets ?? "",
-      dietaryConsentAt: source === null ? null : new Date(),
+      dietaryConsentAt: source === null ? null : Temporal.Now.instant(),
       dietaryConsentVersion: source === null ? null : version[source],
       consentSource: source ?? "guest",
-      createdAt: new Date(),
+      createdAt: Temporal.Now.instant(),
     })
     .run();
 }
@@ -160,7 +162,7 @@ function answer(
       eventId: opts.eventId ?? REC,
       guestId,
       answeredBy: opts.by ?? "guest",
-      updatedAt: new Date(),
+      updatedAt: Temporal.Now.instant(),
       ...value,
     })
     .run();
@@ -173,7 +175,7 @@ function householdAnswer(db: TestDb, questionId: string, familyId: string, value
       eventId: REC,
       familyId,
       answeredBy: "household",
-      updatedAt: new Date(),
+      updatedAt: Temporal.Now.instant(),
       ...value,
     })
     .run();
@@ -198,9 +200,9 @@ function addQuestion(
       scope,
       prompt,
       sortOrder: opts.sortOrder ?? 0,
-      retiredAt: opts.retired ? now : null,
-      createdAt: now,
-      updatedAt: now,
+      retiredAt: opts.retired ? instantOf(now) : null,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     })
     .run();
 }
@@ -247,16 +249,23 @@ function buildDb(tier: "ivory" | "gold" | "crimson" = "gold"): TestDb {
   addQuestion(db, "rq_other", OTHER_EVENT, "text", "person", "Theirs", { weddingId: "wed_other" });
   db.insert(rsvpQuestionOptions)
     .values([
-      { id: LAMB, questionId: MEAL, label: "Lamb", sortOrder: 0, createdAt: now },
-      { id: VEG, questionId: MEAL, label: "Vegetarian", sortOrder: 1, createdAt: now },
-      { id: FISH, questionId: MEAL, label: "Fish", sortOrder: 2, retiredAt: now, createdAt: now },
+      { id: LAMB, questionId: MEAL, label: "Lamb", sortOrder: 0, createdAt: instantOf(now) },
+      { id: VEG, questionId: MEAL, label: "Vegetarian", sortOrder: 1, createdAt: instantOf(now) },
+      {
+        id: FISH,
+        questionId: MEAL,
+        label: "Fish",
+        sortOrder: 2,
+        retiredAt: instantOf(now),
+        createdAt: instantOf(now),
+      },
       {
         id: "rqo_unpicked",
         questionId: MEAL,
         label: "Goose",
         sortOrder: 3,
-        retiredAt: now,
-        createdAt: now,
+        retiredAt: instantOf(now),
+        createdAt: instantOf(now),
       },
     ])
     .run();
@@ -435,8 +444,8 @@ function seatAll(db: TestDb) {
     eventId: REC,
     name: id,
     selected,
-    createdAt: now,
-    updatedAt: now,
+    createdAt: instantOf(now),
+    updatedAt: instantOf(now),
   });
   db.insert(seatingPlans)
     .values([plan("spl_used", true), plan("spl_spare", false)])
@@ -448,8 +457,8 @@ function seatAll(db: TestDb) {
     planId,
     name,
     capacity: 10,
-    createdAt: now,
-    updatedAt: now,
+    createdAt: instantOf(now),
+    updatedAt: instantOf(now),
   });
   db.insert(seatingTables)
     .values([table("stb_1", "spl_used", "Table 1"), table("stb_spare", "spl_spare", "Spare table")])
@@ -459,7 +468,7 @@ function seatAll(db: TestDb) {
     planId,
     eventId: REC,
     guestId,
-    createdAt: now,
+    createdAt: instantOf(now),
   });
   db.insert(seatingAssignments)
     .values([
@@ -718,7 +727,10 @@ describe("what the readers show", () => {
     const app = appOn(db);
     expect(await view(app, CER)).toEqual({ answers: [], complete: true, meal: null });
 
-    db.update(rsvpQuestions).set({ retiredAt: new Date() }).where(eq(rsvpQuestions.id, MEAL)).run();
+    db.update(rsvpQuestions)
+      .set({ retiredAt: Temporal.Now.instant() })
+      .where(eq(rsvpQuestions.id, MEAL))
+      .run();
     const { answers, meal } = await view(app);
     expect(meal).toBeNull();
     expect(answers.filter((a) => a.questionId === MEAL)).toHaveLength(4);
@@ -751,10 +763,18 @@ describe("what the readers show", () => {
 
   it("counts a guest's dish under the question asked now, and not one of a question it replaced", async () => {
     const db = buildDb();
-    db.update(rsvpQuestions).set({ retiredAt: new Date() }).where(eq(rsvpQuestions.id, MEAL)).run();
+    db.update(rsvpQuestions)
+      .set({ retiredAt: Temporal.Now.instant() })
+      .where(eq(rsvpQuestions.id, MEAL))
+      .run();
     addQuestion(db, "rq_meal2", REC, "meal", "person", "Dinner", { sortOrder: 9 });
     db.insert(rsvpQuestionOptions)
-      .values({ id: "rqo_pie", questionId: "rq_meal2", label: "Pie", createdAt: new Date() })
+      .values({
+        id: "rqo_pie",
+        questionId: "rq_meal2",
+        label: "Pie",
+        createdAt: Temporal.Now.instant(),
+      })
       .run();
     answer(db, "rq_meal2", "g_pat", { optionId: "rqo_pie" });
     const app = appOn(db);
@@ -802,7 +822,7 @@ describe("what the readers show", () => {
         status: "declined",
         consentSource: "guest",
         dietaryConsentVersion: GUEST_RSVP_CONSENT.version,
-        dietaryConsentAt: new Date(),
+        dietaryConsentAt: Temporal.Now.instant(),
       })
       .where(pat)
       .run();

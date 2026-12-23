@@ -15,6 +15,7 @@ import {
   weddingHosts,
 } from "@cire/db";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { and, eq } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
@@ -25,6 +26,7 @@ import type { TestDb } from "../../src/db/setup";
 import { CIRE_METRICS } from "../../src/metrics";
 import { MAX_LAYOUT_ROWS_PER_DAY, MAX_TABLES_PER_PLAN } from "../../src/schemas/seating";
 import { appRequest, jsonBody, setTier } from "../test-helpers";
+import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
@@ -120,8 +122,8 @@ function buildDb(tier: "ivory" | "gold" | "crimson" = "gold"): TestDb {
         eventId: eventId!,
         name: "Plan 1",
         selected: true,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })),
     )
     .run();
@@ -173,8 +175,20 @@ function buildDb(tier: "ivory" | "gold" | "crimson" = "gold"): TestDb {
     .run();
   db.insert(rsvps)
     .values([
-      { id: "rsvp_ada", guestId: "g_ada", eventId: REC, status: "attending", createdAt: now },
-      { id: "rsvp_bo", guestId: "g_bo", eventId: REC, status: "declined", createdAt: now },
+      {
+        id: "rsvp_ada",
+        guestId: "g_ada",
+        eventId: REC,
+        status: "attending",
+        createdAt: instantOf(now),
+      },
+      {
+        id: "rsvp_bo",
+        guestId: "g_bo",
+        eventId: REC,
+        status: "declined",
+        createdAt: instantOf(now),
+      },
     ])
     .run();
   return db;
@@ -400,8 +414,8 @@ function fillTables(db: TestDb, n: number, planId = PLAN[REC]!) {
         name: `T${i}`,
         capacity: 8,
         sortOrder: i,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })),
     )
     .run();
@@ -438,7 +452,14 @@ function inviteGuests(db: TestDb, ids: readonly string[], familyId = "fam_c", ev
 
 function sit(db: TestDb, guestId: string, tableId: string, seat: number | null) {
   db.insert(seatingAssignments)
-    .values({ tableId, planId: PLAN[REC]!, eventId: REC, guestId, seat, createdAt: new Date() })
+    .values({
+      tableId,
+      planId: PLAN[REC]!,
+      eventId: REC,
+      guestId,
+      seat,
+      createdAt: Temporal.Now.instant(),
+    })
     .run();
 }
 

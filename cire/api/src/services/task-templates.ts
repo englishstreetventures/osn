@@ -1,5 +1,6 @@
 import { taskTemplateDismissals, tasks, weddings } from "@cire/db";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
+import { Temporal } from "@shared/temporal";
 import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -109,12 +110,12 @@ export const taskTemplatesService = {
     weddingId: string;
     templateId: ChecklistTemplateId;
     keys: readonly string[];
-    now?: Date;
+    now?: Temporal.Instant;
   }): Effect.Effect<{ added: number; tasks: TaskDto[] }, never, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const { weddingId, templateId } = input;
-      const now = input.now ?? new Date();
+      const now = input.now ?? Temporal.Now.instant();
       const wanted = new Set(input.keys);
       const chosen = CHECKLIST_TEMPLATES[templateId].filter((item) => wanted.has(item.key));
 

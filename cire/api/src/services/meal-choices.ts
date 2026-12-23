@@ -1,5 +1,6 @@
 import { families, guests, rsvpAnswers, rsvpQuestions, rsvps } from "@cire/db";
 import { parsePresets, presetLabels } from "@cire/dietary";
+import type { Temporal } from "@shared/temporal";
 import { and, asc, eq, isNull, type SQL, sql } from "drizzle-orm";
 import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 
@@ -91,7 +92,7 @@ export function mealCell(row: {
   attending: boolean;
   mealQuestionId: string | null;
   mealLabel: string | null;
-  mealRetiredAt: Date | null;
+  mealRetiredAt: Temporal.Instant | null;
 }): string {
   if (!row.attending || row.mealQuestionId === null) return "";
   if (row.mealLabel === null) return "No choice";

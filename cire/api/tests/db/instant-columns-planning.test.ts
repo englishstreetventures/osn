@@ -4,6 +4,7 @@ import {
   budgetItems,
   events,
   families,
+  guestEvents,
   guests,
   hostRsvpNotices,
   payments,
@@ -155,6 +156,7 @@ async function seedParents(db: Db) {
       timezone: "UTC",
     })
     .run();
+  await db.insert(guestEvents).values({ guestId: GUEST, eventId: EVENT }).run();
   await db
     .insert(weddingHosts)
     .values({
