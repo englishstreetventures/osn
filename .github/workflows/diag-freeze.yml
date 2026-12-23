@@ -7,12 +7,23 @@ permissions:
 jobs:
   freeze:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        variant: [control, full]
-        n: [1, 2, 3, 4]
+        include:
+          - { variant: control, mode: short, n: 1 }
+          - { variant: control, mode: short, n: 2 }
+          - { variant: fix, mode: short, n: 1 }
+          - { variant: fix, mode: short, n: 2 }
+          - { variant: fix, mode: short, n: 3 }
+          - { variant: fix, mode: short, n: 4 }
+          - { variant: fix, mode: short, n: 5 }
+          - { variant: fix, mode: short, n: 6 }
+          - { variant: fix, mode: suite, n: 1 }
+          - { variant: fix, mode: suite, n: 2 }
+    env:
+      MINUTES: 9
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
@@ -25,7 +36,7 @@ jobs:
         working-directory: cire/host
         timeout-minutes: 8
       - run: sudo apt-get install -y -q gdb >/dev/null
-      - run: bash scripts/diag/run.sh short ${{ matrix.variant }}
+      - run: bash scripts/diag/run.sh ${{ matrix.mode }} ${{ matrix.variant }}
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "trace-${{ matrix.variant }}-${{ matrix.n }}", path: "stuck.txt*", retention-days: 3 }
+        with: { name: "trace-${{ matrix.variant }}-${{ matrix.mode }}-${{ matrix.n }}", path: "stuck.txt*", retention-days: 3 }

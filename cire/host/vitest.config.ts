@@ -36,7 +36,12 @@ function browserProject(name: string, include: string[], exclude: string[] = [])
       passWithNoTests: true,
       browser: {
         enabled: true,
-        provider: playwright(executablePath ? { launchOptions: { executablePath } } : {}),
+        provider: playwright({
+          launchOptions: {
+            args: process.env.VARIANT === "fix" ? ["--disable-best-effort-tasks"] : [],
+            executablePath,
+          },
+        }),
         headless: true,
         instances: [{ browser: "chromium" as const }],
         commands: {
