@@ -1,5 +1,11 @@
 # @tools/e2e
 
+## 0.3.27
+
+### Patch Changes
+
+- e964d7e: An invite downloads its own frame's stylesheet and no other frame's, and the Worker runs only that frame's code. The gift list links the same stylesheet as its invite.
+
 ## 0.3.26
 
 ### Patch Changes
