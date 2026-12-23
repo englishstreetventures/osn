@@ -147,7 +147,8 @@ describe("opening a wedding in setup", () => {
     openPortal("/#/w/wed_a/setup/month", { weddings: [inSetup("month")] });
     await question("When is it?");
     expect(screen.queryByTestId("dashboard")).toBeNull();
-    fireEvent.click(await screen.findByRole("button", { name: "We haven’t decided" }));
+    fireEvent.click(await screen.findByRole("radio", { name: "We haven’t decided" }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     await question("How big, and how much?");
     const beneath = await dashboard();
     fireEvent.click(await screen.findByRole("button", { name: "Skip for now" }));
