@@ -1,5 +1,11 @@
 # @osn/landing
 
+## 0.3.3
+
+### Patch Changes
+
+- 36afc8a: The Astro sites type-check with `bun check`, and the landing pages' READMEs say so.
+
 ## 0.3.2
 
 ### Patch Changes
