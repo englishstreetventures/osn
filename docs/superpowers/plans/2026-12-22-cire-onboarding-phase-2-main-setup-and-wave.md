@@ -111,7 +111,7 @@ Deleted: `cire/host/src/components/CreateWeddingForm.tsx`.
 | Checkout is refused | On the page: 409 `processing` "Your previous payment is still being confirmed", then the poll; 409 `already_held` the "Your wedding is on Gold" page; anything else "Could not start checkout. Please try again." Focus stays on the button | 6 |
 | A code is refused while a checkout can still be paid (409 `purchase_in_flight`) | `UnlockCodeDialog` says it, as it says its other refusals | 6 |
 | A cancelled return, and the catalogue cannot be read | "Nothing was charged", the Ivory card, and one line: the dashboard offers the other plans | 6 |
-| The new portal meets the old API (one stack job uploads both, in no set order), or only the API is rolled back | A refused step (400) does not stop a page: the portal keeps its own count of how far they are. A create that answers no `setup` still opens the partner page. A saved profile with no `country` reads as none. A return with no `m` gets the toasts | 5 |
+| The new portal meets the old API (one stack job uploads both, in no set order), or only the API is rolled back | A refused step (400) does not stop a page: the portal keeps its own count of how far they are. Nor does a 200 that names an earlier page, which a rolled-back API gives a wedding stored at `country`: a save's answer never moves the couple back. A create that answers no `setup` still opens the partner page. A saved profile with no `country` reads as none. A return with no `m` gets the toasts | 5 |
 | Handles: unknown, already seated, at the people limit, too many tries, service down | Each has its own sentence, the same as the Hosts panel | 6 |
 | Signed out mid-page | The sign-in page, and back to the same address | 5 |
 
@@ -159,7 +159,7 @@ Deleted: `cire/host/src/components/CreateWeddingForm.tsx`.
 - `readUpgradeReturn`: a cancel link to setup reads as one; a link to a module with no purchase still reads as nothing; an id of `..` is refused.
 - The portal's step list equals `cire/db/src/schema.ts`'s, in order, as `cire/host/tests/lib/tiers.contract.test.ts` does for the tiers.
 - The month page: a saved month that has passed is shown and kept.
-- The old API: a 400 on a step, a create with no `setup`, a profile with no `country`.
+- The old API: a 400 on a step, a 200 that names an earlier step, a create with no `setup`, a profile with no `country`.
 - Combobox, in a browser: type, arrow, Enter; Escape closes only the list; clearing the text clears the choice; the choice is said aloud.
 - Setup, in a browser: the Invariants table; tab order; nothing beneath is reachable; page scroll locked; no horizontal scroll at 320 px; with a short `visualViewport` the field typed in stays in view; the dark opening on a new wedding and not on a resumed one; nothing light paints between setup's first frame and the dark ground.
 - Colour contrast, in a browser: the words and tile labels in both themes over one country of each kind of year (GB, AU, IN, ID, AE, MX) and none, at 390 and 1280 px, 4.5 or better. The gold foil initials on the card are large and decorative and are left out by name.
@@ -259,7 +259,7 @@ Tasks 1 to 5 change no screen's look and go to one `implementer`. Tasks 6 to 9 g
 
 - The two `weddings` routes of `DashboardRoute` gain `setup?: SetupPage`. `#/weddings/new` is the list route with `setup: "names"`; `#/w/<id>/setup/<page>` is that wedding's Overview with `setup: <page>`; an unknown page reads as the one reached. So `selected()`, the "wedding is gone" rule, the realtime topic and the dashboard beneath all go on working, and finishing changes no module and mounts nothing again.
 - `Setup.tsx` holds the frame's own state: `closed`, `open`, `sealing`, `leaving`. An address with `setup` opens a closed frame when the wedding is in setup and this person owns it; otherwise the address is replaced by `#/w/<id>`. An open frame closes when the address loses `setup`, or the wedding is gone. A `sealing` or `leaving` frame closes only by the wave, or by its failure.
-- Setup keeps its own record of the page reached, begun from the summary and moved by each save. It also writes each save's answer into the held summary with `setWeddings`, which raises the list's version, so an older read of the list cannot put it back.
+- Setup keeps its own record of the page reached, begun from the summary and moved forward by each save, never back. It also writes each save's answer into the held summary with `setWeddings`, which raises the list's version, so an older read of the list cannot put it back.
 - `setup-saves.ts`: `createWedding(names)`, `saveAnswers(weddingId, patch)`, `reach(weddingId, step)`, `complete(weddingId)`. Each answers `{ ok: true, setup } | { ok: false, message }` and sends a signed-out person to sign in. A save puts the answered profile into the settings store with `setFreshSettings`, so Overview does not show an old number.
 
 - [ ] Setup's pushes carry `{ setupDepth }` in `history.state`: how many of its own entries lie below. The page's Back button goes back when that is above zero and replaces the address when it is not. When the frame has gone, `history.go(-setupDepth)`, and the rule above turns the entry it reaches into `#/w/<id>`.
