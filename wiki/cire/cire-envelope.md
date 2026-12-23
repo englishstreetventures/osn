@@ -10,7 +10,7 @@ related:
   - "[[eprivacy]]"
   - "[[frontend-patterns]]"
   - "[[testing-patterns]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-24
 ---
 
 # Envelope opening
@@ -166,7 +166,8 @@ script's `catch` is the one place to report from.
 
 While the scene chunk downloads, the mount runs `prepareCard`: it waits (at
 most 1.5 s) for the hero's backdrop to settle (`data-hero-backdrop` on the hero
-section: `loaded`, `error`, or `none` with no image) and loads the display
+section: `loaded`, `error`, or `none` with no image; a script in the page's head
+sets `loaded` when the photo arrives before the header island runs) and loads the display
 font, together. Then:
 
 1. Unless the hero shows no image, it copies the hero image to a `blob:` URL,

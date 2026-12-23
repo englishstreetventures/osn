@@ -5,15 +5,14 @@ interface HeroCropLayerProps {
   readonly layer: Record<string, string>;
   /** The backdrop's URL, the same one the layer's `background-image` names. */
   readonly src: string;
-  /** Faded in with the plain backdrop `<img>` once it has loaded. */
-  readonly shown: boolean;
   /** The breakpoint classes that pick which layer shows. */
   readonly breakpoint: "hidden md:block" | "md:hidden";
   /** `anonymous` on a page that opens from an envelope (the hero's `imageCrossOrigin`). */
   readonly crossOrigin: "anonymous" | undefined;
 }
 
-const HERO_FADE = "transition-opacity duration-[calc(700ms*var(--motion-scale))]";
+const HERO_FADE =
+  "opacity-(--hero-photo,0) transition-opacity duration-[calc(700ms*var(--motion-scale))]";
 
 /**
  * One of the hero backdrop's crop layers, shared by every design pack.
@@ -26,9 +25,11 @@ const HERO_FADE = "transition-opacity duration-[calc(700ms*var(--motion-scale))]
  * `Origin`). `object-fit: cover` with `object-position` at the layer's
  * `background-position` places the picture exactly as `background-size:
  * cover` does at that position.
+ *
+ * It fades in with the backdrop: its opacity is the hero section's
+ * `--hero-photo` (`heroImgFadeClass`).
  */
 export function HeroCropLayer(props: HeroCropLayerProps) {
-  const opacity = () => (props.shown ? "1" : "0");
   return (
     <Show
       when={props.crossOrigin}
@@ -40,7 +41,7 @@ export function HeroCropLayer(props: HeroCropLayerProps) {
               ? `absolute inset-0 h-full w-full bg-cover ${HERO_FADE} md:hidden`
               : `absolute inset-0 hidden h-full w-full bg-cover ${HERO_FADE} md:block`
           }
-          style={{ ...props.layer, opacity: opacity() }}
+          style={props.layer}
         />
       }
     >
@@ -55,7 +56,7 @@ export function HeroCropLayer(props: HeroCropLayerProps) {
               ? `absolute inset-0 h-full w-full object-cover ${HERO_FADE} md:hidden`
               : `absolute inset-0 hidden h-full w-full object-cover ${HERO_FADE} md:block`
           }
-          style={{ "object-position": props.layer["background-position"], opacity: opacity() }}
+          style={{ "object-position": props.layer["background-position"] }}
         />
       )}
     </Show>

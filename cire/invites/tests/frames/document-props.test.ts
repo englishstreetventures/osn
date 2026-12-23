@@ -27,4 +27,11 @@ describe.each(["classic", "gala", "atelier"])("frames/%s/Document.astro", (pack)
     expect(source).not.toMatch(/variant=hero-bg/);
     expect(source).not.toMatch(/\bheroBase\b/);
   });
+
+  it("shows the hero photo from the head, on a page that has one", () => {
+    const head = source.slice(source.indexOf("<head>"), source.indexOf("</head>"));
+    expect(head).toMatch(
+      /\{preloadHeroHref && <script is:inline set:html=\{HERO_PHOTO_BOOT_SCRIPT\}><\/script>\}/,
+    );
+  });
 });

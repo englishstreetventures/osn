@@ -1,7 +1,7 @@
 import { globSync, mkdirSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 
-import type { Page, Route } from "@playwright/test";
+import type { Locator, Page, Route } from "@playwright/test";
 
 import {
   CIRE_HOUSEHOLD,
@@ -15,6 +15,7 @@ import { expect, guestSitePaths, test } from "../support/fixtures";
 const SHOTS = resolve(SCREENSHOT_DIR, "cire-invite-first-paint");
 const INVITE = `${ORIGINS.cireInvites}/cire/invite?slug=${CIRE_ORGANISER.envelope.noneSlug}`;
 const NO_HERO = `${ORIGINS.cireInvites}/cire/invite?slug=${CIRE_HOUSEHOLD.slug}`;
+const PHOTO = `${ORIGINS.cireInvites}/cire/invite?slug=${CIRE_ORGANISER.seating.slug}`;
 const GIFTS = `${ORIGINS.cireInvites}/cire/registry?slug=${CIRE_ORGANISER.envelope.noneSlug}`;
 const FRAMES = globSync("cire/invites/src/frames/*/Document.astro", { cwd: REPO_ROOT })
   .map((path) => basename(dirname(path)))
@@ -26,6 +27,24 @@ function sheetsIn(html: string): string[] {
     ([tag]) => /\bhref="([^"]*)"/.exec(tag)?.[1] ?? "",
   );
 }
+
+async function hold(page: Page, matches: (url: URL) => boolean) {
+  const asked = Promise.withResolvers<void>();
+  const released = Promise.withResolvers<void>();
+  await page.route(matches, async (route: Route) => {
+    asked.resolve();
+    await released.promise;
+    await route.continue();
+  });
+  return {
+    asked: asked.promise,
+    release: () => released.resolve(),
+    stop: () => page.unroute(matches),
+  };
+}
+
+const heroPhoto = (page: Page) => page.locator(`${HERO} img`).first();
+const opacityOf = (photo: Locator) => photo.evaluate((img) => getComputedStyle(img).opacity);
 
 async function gutterWidth(page: Page): Promise<number> {
   return page.evaluate(() => {
@@ -197,6 +216,102 @@ test("cire-invite-first-paint", async ({ page, flow }) => {
       [...new Set(frames)].join(", "),
     );
   }
+  for (const frame of FRAMES) {
+    const header = page.locator('astro-island[component-url*="/InviteHeader."]');
+    const hydrated = () => header.evaluate((island) => !island.hasAttribute("ssr"));
+    const photo = await hold(page, (url) => url.searchParams.get("variant") === "hero-bg");
+    const island = await hold(page, (url) =>
+      url.pathname.endsWith(`/frames/${frame}/InviteHeader.tsx`),
+    );
+
+    await flow.step(`open a ${frame} page with its hero photo and header island held`, async () => {
+      await page.goto(`${PHOTO}&frame=${frame}`, { waitUntil: "commit" });
+      await expect(heroPhoto(page)).toBeAttached();
+      await Promise.all([photo.asked, island.asked]);
+    });
+    flow.check(
+      `the ${frame} hero photo is unseen while it downloads`,
+      "0.01",
+      await opacityOf(heroPhoto(page)),
+    );
+
+    await flow.step(`let the ${frame} hero photo arrive`, async () => {
+      photo.release();
+      await expect.poll(() => opacityOf(heroPhoto(page))).toBe("1");
+    });
+    flow.check(`the ${frame} hero photo shows before its island runs`, false, await hydrated());
+    await page.screenshot({ path: resolve(SHOTS, `05-${frame}-photo-before-island.png`) });
+
+    await heroPhoto(page).evaluate((img) => {
+      const seen = { lowest: 1 };
+      Object.assign(window, { heroPhotoSeen: seen });
+      const look = () => {
+        seen.lowest = Math.min(seen.lowest, Number(getComputedStyle(img).opacity));
+        requestAnimationFrame(look);
+      };
+      look();
+    });
+    await flow.step(`let the ${frame} header island run`, async () => {
+      island.release();
+      await expect.poll(hydrated).toBe(true);
+      await expect(page.getByLabel("Invitation code")).toBeVisible();
+    });
+    flow.check(
+      `the ${frame} hero photo never dims as its island takes over`,
+      1,
+      await page.evaluate(
+        () => (window as unknown as { heroPhotoSeen: { lowest: number } }).heroPhotoSeen.lowest,
+      ),
+    );
+    await photo.stop();
+    await island.stop();
+
+    const isPhoto = (url: URL) => url.searchParams.get("variant") === "hero-bg";
+    const lateIsland = await hold(page, (url) =>
+      url.pathname.endsWith(`/frames/${frame}/InviteHeader.tsx`),
+    );
+    await page.route(isPhoto, (route) => route.abort());
+    await flow.step(`open a ${frame} page whose hero photo fails`, async () => {
+      await page.goto(`${PHOTO}&frame=${frame}`, { waitUntil: "commit" });
+      await lateIsland.asked;
+      await expect
+        .poll(() =>
+          heroPhoto(page).evaluate((img: HTMLImageElement) => [img.complete, img.naturalWidth]),
+        )
+        .toEqual([true, 0]);
+    });
+    flow.check(
+      `the ${frame} hero photo that failed stays unseen and has no words to show`,
+      '0.01, alt ""',
+      `${await opacityOf(heroPhoto(page))}, alt "${await heroPhoto(page).getAttribute("alt")}"`,
+    );
+    await flow.step(`let the ${frame} header island drop the failed photo`, async () => {
+      lateIsland.release();
+      await expect(heroPhoto(page)).toHaveCount(0);
+    });
+    await page.unroute(isPhoto);
+    await lateIsland.stop();
+  }
+
+  const bare = await page.request.get(`${ORIGINS.cireInvites}/`, { maxRedirects: 0 });
+  const sent = bare.headers();
+  flow.check("the bare domain redirects, not for good", 302, bare.status());
+  flow.check(
+    "the bare domain goes to the marketing site",
+    new URL(ORIGINS.cireLanding).origin,
+    new URL(sent["location"] ?? "").origin,
+  );
+  flow.check(
+    "a cache may keep that redirect for five minutes",
+    "public, max-age=300",
+    sent["cache-control"] ?? "",
+  );
+  flow.check(
+    "the redirect stays out of search and out of frames",
+    "noindex, nofollow | DENY",
+    `${sent["x-robots-tag"]} | ${sent["x-frame-options"]}`,
+  );
+
   const giftHtml = await (await page.request.get(GIFTS)).text();
   flow.check(
     "the gift list links its invite's stylesheet",

@@ -11,7 +11,7 @@ related:
   - "[[drag-and-drop]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-entitlements]]"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-24
 ---
 # Cire invite builder
 
@@ -1065,7 +1065,11 @@ there is no build-time `PUBLIC_WEDDING_SLUG`:
   (LoginSection reads it client-side, unchanged).
 - **`/`** (`cire/invites/src/pages/index.astro`) — the bare domain. **302-redirects
   off-origin to the marketing site** (`PUBLIC_MARKETING_URL`, defaulting to the
-  apex `https://cireweddings.com`). It makes no API call, so it has no failure
+  apex `https://cireweddings.com`), through `marketingRedirect` in
+  `src/lib/invite.ts`. The answer carries `Cache-Control: public, max-age=300`,
+  so a browser that comes back within five minutes does not ask the Worker, and
+  a changed destination reaches everyone within that time. It is not a permanent
+  redirect, which a browser would keep for good. It makes no API call, so it has no failure
   mode and renders nothing. Any query string is dropped deliberately — the only
   one that ever rode the bare domain was a `?code=` host-preview deep link, which
   means nothing to the marketing site and shouldn't be forwarded off-origin.
@@ -1194,24 +1198,31 @@ design pack's islands call:
     panel**, just the radial scrim (the original look); above 0 the title block
     gets a translucent panel at the 16px card corner (`rounded-ui-lg`) painted
     `color-mix(in oklab, var(--invite-panel) <opacity>%, transparent)`, so the
-    organiser's own scheme carries it. Both values are re-clamped in the island
-    (`clampNum`) against a stale or malformed payload. (Future: auto
+    organiser's own scheme carries it. Every frame reads both through
+    `titleBackdropOf` (`src/components/hero-display.ts`), which holds a stale or
+    malformed payload to those ranges. (Future: auto
     contrast-check the title colour vs the image and auto-enable the panel — see
     [[decisions/deferred-decisions]].)
   - **Visible-or-gone load lifecycle (the "invisible hero" SSR fix)**: the backdrop
-    fades in on `load`; on a failed load (`onError` — e.g. a 404'd image) it
+    fades in on `load`. The hero section's `--hero-photo` is the one switch: 0.01 in
+    the served HTML, 1 once the photo has loaded, and the opacity of the `<img>`
+    (`heroImgFadeClass`) and of the crop layers. On a failed load (`onError` — e.g. a 404'd image) it
     **unmounts** so the base gradient shows through (replacing an `onLoad`-only gate
     that had no failure path). Two SSR-specific traps are handled so a served hero
     is reliably visible:
-    1. **Missed `load` on hydration.** On an SSR page the browser starts loading
+    1. **A `load` before hydration.** On an SSR page the browser starts loading
        the server-rendered `<img>` during HTML parse, and its `load` event commonly
-       fires **before** the Solid island hydrates and attaches `onLoad` — so
-       `onLoad` would never run and the image stayed pinned at opacity 0. The island
+       fires **before** the Solid island hydrates and attaches `onLoad`. A script
+       in the page's head (`HERO_PHOTO_BOOT_SCRIPT` in
+       `src/components/hero-boot.ts`, only on a page with a hero photo) hears that
+       event and sets `--hero-photo` and `data-hero-backdrop="loaded"`, so the fade
+       starts when the photo is in and waits for no island. Hydration leaves both as
+       they are. The island then comes to the same state: it
        holds a `ref` and, in `onSettled`, checks `img.complete && img.naturalWidth > 0`
        → marks it `loaded` immediately. `onLoad`/`onError` still cover the
        not-yet-loaded path.
     2. **Re-arm only on a real URL change.** The re-arm effect resets to
-       `pending` (opacity 0) **only when the resolved backdrop `src` actually
+       `pending` (opacity 0.01) **only when the resolved backdrop `src` actually
        changes** (a re-upload, or a new `heroDisplay.blur` — the served version is
        derived from the key *and* the blur, so changing either moves the url). New
        invite data can carry the **same** url (props Astro reconciles, a
@@ -1839,7 +1850,7 @@ unset** so every pre-0046 invite renders unchanged. Saves go through the same
 `PUT …/invite/image/hero/crop` route with an optional `screen: "desktop" |
 "mobile"` body field (default `desktop`; `mobile` on any other slot or the
 event crop route is a 400). Guest-side the packs render one focal cover layer
-per breakpoint (`heroCropLayers` + `heroImgRevealClass` in
+per breakpoint (`heroCropLayers` + `heroImgFadeClass` in
 `cire/invites/src/components/image-crop.ts`); builder-side the hero `ImageField`
 gains a "Phone crop" button opening the same modal on a tall `hero-mobile`
 9∶16 default aspect, plus a phone-shaped WYSIWYG thumbnail. Upload/remove of

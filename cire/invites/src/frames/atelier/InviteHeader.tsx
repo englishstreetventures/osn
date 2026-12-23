@@ -2,6 +2,7 @@ import Eyebrow from "@cire/ui/eyebrow";
 import { createEffect, Show } from "solid-js";
 
 import { createHeroBackdrop } from "../../components/hero-backdrop";
+import { titleBackdropOf } from "../../components/hero-display";
 import { HeroCropLayer } from "../../components/HeroCropLayer";
 import { HeroFallbackTitle } from "../../components/HeroFallbackTitle";
 import { HeroScrollCue } from "../../components/HeroScrollCue";
@@ -9,25 +10,18 @@ import {
   cropAspectRatio,
   cropBackgroundStyle,
   heroCropLayers,
-  heroImgRevealClass,
+  heroImgFadeClass,
   type HeroCropLayers,
 } from "../../components/image-crop";
 import { heroState, storyState } from "../../components/invite-emptiness";
 import { buildSrcSet, HERO_BG_VARIANT, variantSrc } from "../../components/invite-images";
 import { createInviteRetry } from "../../components/invite-retry";
 import { applyPaletteToRoot, filterThemeVars, sectionVars } from "../../components/invite-theme";
-import type { HeroDisplay, InviteCustomisation } from "../types";
+import type { InviteCustomisation } from "../types";
 
 const STORY_DEFAULT_ASPECT = 4 / 5;
 
 const SECTION_SURFACE = { "background-color": "var(--invite-section-bg)" };
-
-const DEFAULT_HERO_DISPLAY: HeroDisplay = { blur: 28, titleBackdrop: { opacity: 0, blur: 0 } };
-
-function clampNum(value: number | undefined, min: number, max: number, fallback: number): number {
-  if (typeof value !== "number" || Number.isNaN(value)) return fallback;
-  return Math.min(max, Math.max(min, value));
-}
 
 interface InviteHeaderProps {
   apiUrl: string;
@@ -63,21 +57,8 @@ export default function InviteHeader(props: InviteHeaderProps) {
   const hero = () => data()?.hero;
   const story = () => data()?.story;
   const theme = () => data()?.theme ?? null;
-  const titleBackdropOpacity = () =>
-    clampNum(
-      data()?.heroDisplay?.titleBackdrop?.opacity,
-      0,
-      100,
-      DEFAULT_HERO_DISPLAY.titleBackdrop.opacity,
-    );
-  const titleBackdropBlur = () =>
-    clampNum(
-      data()?.heroDisplay?.titleBackdrop?.blur,
-      0,
-      20,
-      DEFAULT_HERO_DISPLAY.titleBackdrop.blur,
-    );
-  const showTitleBackdrop = () => titleBackdropOpacity() > 0;
+  const titleBackdrop = () => titleBackdropOf(data()?.heroDisplay);
+  const showTitleBackdrop = () => titleBackdrop().opacity > 0;
 
   const heroVars = () => sectionVars(theme(), "hero");
   const storyVars = () => sectionVars(theme(), "story");
@@ -136,7 +117,11 @@ export default function InviteHeader(props: InviteHeaderProps) {
           data-edge-hero
           data-hero-backdrop={heroBackdropSrc() ? heroBackdrop.state() : "none"}
           class="relative min-h-dvh overflow-hidden"
-          style={{ ...filterThemeVars(heroVars()), ...SECTION_SURFACE }}
+          style={{
+            ...filterThemeVars(heroVars()),
+            ...SECTION_SURFACE,
+            "--hero-photo": heroBackdrop.opacity(),
+          }}
         >
           <div
             class="absolute inset-0 bg-cover bg-center"
@@ -153,18 +138,13 @@ export default function InviteHeader(props: InviteHeaderProps) {
                   alt=""
                   onLoad={heroBackdrop.onLoad}
                   onError={heroBackdrop.onError}
-                  class={`absolute inset-0 h-full w-full object-cover transition-opacity duration-[calc(700ms*var(--motion-scale))] ${
-                    heroBackdrop.state() === "loaded"
-                      ? heroImgRevealClass(heroCrops())
-                      : "opacity-0"
-                  }`}
+                  class={`absolute inset-0 h-full w-full object-cover transition-opacity duration-[calc(700ms*var(--motion-scale))] ${heroImgFadeClass(heroCrops())}`}
                 />
                 <Show when={heroCrops().wide}>
                   {(cropStyle) => (
                     <HeroCropLayer
                       layer={cropStyle()}
                       src={src()}
-                      shown={heroBackdrop.state() === "loaded"}
                       breakpoint="hidden md:block"
                       crossOrigin={props.imageCrossOrigin}
                     />
@@ -175,7 +155,6 @@ export default function InviteHeader(props: InviteHeaderProps) {
                     <HeroCropLayer
                       layer={cropStyle()}
                       src={src()}
-                      shown={heroBackdrop.state() === "loaded"}
                       breakpoint="md:hidden"
                       crossOrigin={props.imageCrossOrigin}
                     />
@@ -205,9 +184,9 @@ export default function InviteHeader(props: InviteHeaderProps) {
               style={
                 showTitleBackdrop()
                   ? {
-                      "background-color": `color-mix(in oklab, var(--invite-panel) ${titleBackdropOpacity()}%, transparent)`,
-                      "backdrop-filter": `blur(${titleBackdropBlur()}px)`,
-                      "-webkit-backdrop-filter": `blur(${titleBackdropBlur()}px)`,
+                      "background-color": `color-mix(in oklab, var(--invite-panel) ${titleBackdrop().opacity}%, transparent)`,
+                      "backdrop-filter": `blur(${titleBackdrop().blur}px)`,
+                      "-webkit-backdrop-filter": `blur(${titleBackdrop().blur}px)`,
                     }
                   : undefined
               }

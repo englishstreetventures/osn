@@ -9,7 +9,7 @@ related:
   - "[[review-findings]]"
   - "[[free-tier-limits]]"
   - "[[dev-environment]]"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-24
 ---
 
 # Guards with a threshold
@@ -249,7 +249,7 @@ the guard's warning regardless of how large or small the app's own baseline is:
 
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
-| cire/invites | worker | shared 238028 B; largest frame 14465 B | shared 237628 B plus 300 B a frame; one frame 15900 B *(see [[#`cire/invites` is counted by frame]])* |
+| cire/invites | worker | shared 238613 B; largest frame 14375 B | shared 238213 B plus 300 B a frame; one frame 15900 B *(see [[#`cire/invites` is counted by frame]])* |
 | cire/host | static | 677296 B | 677296 B *(raised for Solid 2, the date picker, the UI SDK pilot, UI SDK beta.25, the tooltip layer and date picker on UI SDK, the checklist row's popovers on UI SDK, the rail and the RSVP key on UI SDK, then 147 B for a line under the seating chart's download and 52 B for the guest editor's address checks, then lowered for the menus on UI SDK and with Kobalte gone, then 73 B for `@shared/temporal/now`, then raised for chairs on the seating chart, the handle field's "@", the seating floor view, arranging the room, its review round, seating guests on the floor, the brand's marks, vendor availability, co-host mentions in task notes, printing and downloading the run sheet, quotes in the wedding's own currency, a gift's name offered from its link, the wedding month, What's next grouped by urgency, the schedule editor's rule for the nights the clocks change, and editing a vendor or a task in its row — see below, and the budgets file for what came between)* |
 | cire/vendor | static | 218837 B | 218837 B *(raised for Solid 2, then two shared fixes, then for the menus on UI SDK, then lowered with Kobalte gone, then raised for `@shared/temporal/now`, `@cire/ui`'s toggle Button, the brand's marks, vendor availability, quotes in the wedding's own currency and the sign-out request that outlives its page — see below, and the budgets file for what came between)* |
 | cire/landing | static | 75284 B | 75284 B *(raised for Solid 2, the shared dialogs, `@cire/ui`'s toggle Button, the shared field and button classes, the brand's marks and `main`'s own changes since — see below, and the budgets file for what came between)* |
@@ -1405,23 +1405,24 @@ tell a frame from a library that slipped in.
 
 | Part | Gzip |
 |---|---:|
-| shared by every frame | 238028 B |
-| atelier | 14465 B |
-| gala | 13988 B |
-| classic | 13792 B |
-| the whole Worker, 50 files | 280273 B |
-| its source maps | 1097838 B |
+| shared by every frame | 238613 B |
+| atelier | 14375 B |
+| gala | 13895 B |
+| classic | 13700 B |
+| the whole Worker, 51 files | 280583 B |
+| its source maps | 1098703 B |
 
 The shared line is that reading, less 300 B a frame, plus 500 B; the frame line
-is the largest frame plus 10%, rounded down to 100 B. A copy of classic added as
+is the largest frame on 2026-12-23, 14465 B, plus 10%, rounded down to 100 B. A copy of classic added as
 a fourth frame put 297 B into the shared code. A frame uploads about 35 KB with
-its maps, and 1767617 B of the 3 MiB is left.
+its maps, and 1766442 B of the 3 MiB is left.
 
-The total is 6066 B over the 274207 B that `main` measured the same day: chunks
-compress apart, and each names the shared chunks it imports.
+Splitting the frames costs the total about 6 KB: chunks compress apart, and each
+names the shared chunks it imports.
 
-*Measured 2026-12-23 — `bun run --cwd cire/invites build` on main at b4c488a19 and
-on the branch, in one worktree: the guard's own lines*
+*Measured 2026-12-24 — `bun run --cwd cire/invites build`: the guard's own lines.
+The cost of the split and the fourth frame were measured the same way on
+2026-12-23*
 
 ### The three landing sites set to what main builds
 
@@ -1484,19 +1485,19 @@ round trip carries about 14 KB, which is why the first screen has to fit in it.
 
 A **premium invite** is one whose wedding has an envelope. Its opening plays the
 3D scene before the page can be used, so the guard adds that chunk though the
-page imports it lazily. Its first-load limit is the measured size plus about
-9.5 KB. That room is under half of what an animation library adds, and it is the
-row that catches one: the basic limit has about 24.3 KB of room. Raise it only
+page imports it lazily. Its first-load limit was set about 9.5 KB over the
+measured size, under half of what an animation library adds, and now has about
+12.2 KB of room. It is the row that catches such a library: the basic limit has about 24.9 KB of room. Raise it only
 for a change to the envelope or the invite that was measured. Its first paint is
 over 14 KB, because the envelope's inline style and script add about 1.1 KB, and
 its row is the measured size rounded up.
 
 | Page | First load | First paint |
 |---|---:|---:|
-| basic invite, classic / gala / atelier | 124641 / 124973 / 125652 B | 13413 / 13559 / 13800 B |
-| premium invite, classic / gala / atelier | 274048 / 274376 / 275070 B | 14477 / 14620 / 14865 B |
+| basic invite, classic / gala / atelier | 124118 / 124430 / 125125 B | 13468 / 13601 / 13852 B |
+| premium invite, classic / gala / atelier | 271791 / 272101 / 272821 B | 14544 / 14665 / 14917 B |
 
-*Measured 2026-12-23 — `bun run --cwd cire/invites build`, then `bun run
+*Measured 2026-12-24 — `bun run --cwd cire/invites build`, then `bun run
 scripts/guard-first-load.ts cire/invites`*
 
 cire/host's `/` is the one page of the other apps over 150 KB, at 358896 bytes.
@@ -1534,7 +1535,7 @@ build.
   and as its island's props. An invite passes 14000 bytes somewhere past 900
   characters in gala and 1100 in classic, depending on the words. Such a page
   works as any other; its first screen may take a second round trip.
-- **Idle prefetches.** Once an invite is idle it fetches `EventSheet`,
+- **Idle prefetches.** Once an invite has loaded and is idle it fetches `EventSheet`,
   `EventCard` and its pack's `UnlockReveal.motion`, about 33 KB, so the unlock
   does not wait on them. They come after the page can be used, so they are on
   the lazy list and not in the first load.
