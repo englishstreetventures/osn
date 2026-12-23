@@ -3,9 +3,9 @@
   "pr": {
     "number": null,
     "branch": "refactor/cire-db-instant-rsvp-seating",
-    "base_sha": "77595bcd90a870bee806d0900fa1495d81ffaec8",
-    "head_sha": "6688933ce64d0d710660af732119f33b577f9b6e",
-    "generated_at": "2026-12-23T15:17:41.594Z",
+    "base_sha": "b29b4fe61f43aad57e052847f9786876e4dcbfd3",
+    "head_sha": "d0ac2dd1e978876b092acd33ea9b9206092a592b",
+    "generated_at": "2026-12-23T15:24:53.487Z",
     "merged_at": null,
     "phase": "at-open"
   },
@@ -25,33 +25,33 @@
   "window": {
     "sessions": 1,
     "first_ts": "2026-12-23T13:58:50.053Z",
-    "last_ts": "2026-12-23T15:17:35.044Z",
-    "span_seconds": 4725,
-    "active_seconds": 4367,
+    "last_ts": "2026-12-23T15:24:44.492Z",
+    "span_seconds": 5154,
+    "active_seconds": 4797,
     "compactions": 1
   },
   "spend": {
-    "usd_equivalent": 13.632693600000001,
+    "usd_equivalent": 14.647206000000002,
     "tokens": {
-      "input": 306,
-      "output": 155971,
-      "thinking": 40184,
+      "input": 322,
+      "output": 164796,
+      "thinking": 41338,
       "cache_write_5m": 317163,
-      "cache_write_1h": 613235,
-      "cache_read": 34688484
+      "cache_write_1h": 645018,
+      "cache_read": 37606906
     },
     "by_model": {
       "claude-opus-5-6": {
         "tokens": {
-          "input": 162,
-          "output": 93019,
-          "thinking": 13479,
+          "input": 178,
+          "output": 101844,
+          "thinking": 14633,
           "cache_write_5m": 0,
-          "cache_write_1h": 613235,
-          "cache_read": 19742217
+          "cache_write_1h": 645018,
+          "cache_read": 22660639
         },
-        "usd_equivalent": 10.7153514,
-        "messages": 85
+        "usd_equivalent": 11.7298638,
+        "messages": 94
       },
       "claude-sonnet-5-6": {
         "tokens": {
@@ -69,15 +69,15 @@
     "by_actor": {
       "main": {
         "tokens": {
-          "input": 162,
-          "output": 93019,
-          "thinking": 13479,
+          "input": 178,
+          "output": 101844,
+          "thinking": 14633,
           "cache_write_5m": 0,
-          "cache_write_1h": 613235,
-          "cache_read": 19742217
+          "cache_write_1h": 645018,
+          "cache_read": 22660639
         },
-        "usd_equivalent": 10.7153514,
-        "messages": 85
+        "usd_equivalent": 11.7298638,
+        "messages": 94
       },
       "subagent": {
         "tokens": {
@@ -93,7 +93,7 @@
       }
     },
     "effort": {
-      "medium": 85,
+      "medium": 94,
       "high": 71
     },
     "unpriced_models": []
@@ -101,10 +101,10 @@
   "diff": {
     "files": {
       "generated": 1,
-      "test": 53,
+      "test": 57,
       "docs": 2,
-      "config": 2,
-      "source": 22
+      "config": 3,
+      "source": 23
     },
     "loc": {
       "generated": {
@@ -112,20 +112,20 @@
         "deleted": 0
       },
       "test": {
-        "added": 1101,
-        "deleted": 468
+        "added": 1127,
+        "deleted": 484
       },
       "docs": {
-        "added": 11,
-        "deleted": 4
+        "added": 10,
+        "deleted": 3
       },
       "config": {
-        "added": 13,
+        "added": 201,
         "deleted": 1
       },
       "source": {
-        "added": 178,
-        "deleted": 140
+        "added": 193,
+        "deleted": 144
       }
     },
     "packages": [
@@ -133,7 +133,7 @@
       "cire/db"
     ],
     "touches_migration": false,
-    "commits": 5
+    "commits": 7
   },
   "interaction": {
     "user_turns": 2,
@@ -141,7 +141,7 @@
     "tokens_before_first_edit": 480874,
     "sessions_with_observed_edit": 1,
     "tool_calls": {
-      "Bash": 183,
+      "Bash": 193,
       "Skill": 7,
       "Read": 6,
       "ToolSearch": 1,
@@ -166,12 +166,12 @@
       "reviewer-light": 1
     },
     "requests": {
-      "main": 85,
+      "main": 94,
       "subagent": 71,
-      "with_tools": 153,
-      "with_one_tool": 125,
-      "context_median": 242589,
-      "context_p90": 304823
+      "with_tools": 162,
+      "with_one_tool": 133,
+      "context_median": 246654,
+      "context_p90": 314187
     }
   },
   "review": {
