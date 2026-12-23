@@ -36,6 +36,7 @@ import { formatDay } from "../lib/event-display";
 import { FIELD_BAR_CLASS } from "../lib/form-field";
 import { categoryLabel, SERVICE_CATEGORIES } from "../lib/service-categories";
 import { haptic } from "../lib/touch-feedback";
+import { readVendors, settleVendorDelete } from "../lib/vendor-writes";
 import { invalidateVendors, upsertCachedVendor, type VendorRow } from "../lib/vendors-store";
 import EnquireDialog from "./EnquireDialog";
 import { FilterSearch, FilterSelect } from "./FilterField";
@@ -230,10 +231,25 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
     setModalListing((ml) => (ml?.id === id ? { ...ml, inWedding: true } : ml));
   };
 
+  const focusIfLost = (listingId: string) => {
+    flush();
+    if (document.activeElement !== document.body) return;
+    document
+      .querySelector<HTMLElement>(`[data-browse-key="${CSS.escape(listingId)}"]`)
+      ?.focus({ preventScroll: true });
+  };
+
+  const closeEnquiry = () => {
+    const listingId = enquireListing()?.id;
+    setEnquireListing(null);
+    if (listingId) focusIfLost(listingId);
+  };
+
   const doAdd = async (listingId: string, chosenCategory: string) => {
     setAddingId(listingId);
     setAddError(null);
     try {
+      await settleVendorDelete(props.weddingId, listingId);
       const res = await authFetch(
         apiUrl(weddingPath(props.weddingId, `/directory/${encodeURIComponent(listingId)}/add`)),
         {
@@ -253,6 +269,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
             : null;
         if (created) upsertCachedVendor(props.weddingId, created);
         else invalidateVendors(props.weddingId);
+        readVendors(props.weddingId, authFetch);
         haptic("commit");
       } else if (!res.ok) {
         haptic("reject");
@@ -266,6 +283,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
       setAddingId(null);
       setPickerListingId(null);
       setPickerCategory("");
+      focusIfLost(listingId);
     }
   };
 
@@ -406,6 +424,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
                   <Button
                     variant="link"
                     type="button"
+                    data-browse-key={item.id}
                     onClick={(e) => {
                       modalOpener = e.currentTarget;
                       setModalListing(item);
@@ -697,7 +716,8 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
             directoryVendorId={listing().id}
             category={listing().categories[0] ?? "other"}
             vendorName={listing().name}
-            onClose={() => setEnquireListing(null)}
+            onInWedding={markInWedding}
+            onClose={closeEnquiry}
           />
         )}
       </Show>

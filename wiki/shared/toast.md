@@ -13,7 +13,7 @@ related:
   - "[[cire-upgrades]]"
   - "[[cire-checklist-tasks]]"
   - "[[cire-budget]]"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-24
 ---
 # Toasts — `@shared/toast` and the `--toast-*` contract
 
@@ -96,7 +96,8 @@ a delete sent after the session has ended is refused (`settlePendingDeletes`,
 called by `signOutToLogin`); one pressed during that wait goes at once, with no
 toast. `settleDelete` does the same for one row, and takes its toast down: the
 portal calls it when a vendor is added to the budget and the server answers with
-a line that is being deleted. A delete answered 404 counts as done, since a co-host sent theirs first. A refused delete says so on its own screen, or in a
+a line that is being deleted, and before an enquiry or an add goes to the
+listing of a vendor that is being deleted. A delete answered 404 counts as done, since a co-host sent theirs first. A refused delete says so on its own screen, or in a
 toast when that screen has been left (`cire/host/src/lib/delete-refusal.ts`). Undo
 puts the same row back, since nothing has left the server, hands focus to the
 restored row's ✕, and raises a second toast so the restore is announced in a

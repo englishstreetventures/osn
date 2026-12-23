@@ -350,6 +350,18 @@ describe("Browse after an enquiry", () => {
   });
 });
 
+describe("Browse after an add", () => {
+  it("puts focus on the card when the pressed button has gone", async () => {
+    setFreshDirectoryPage("wed_1", { listings: [LISTING], total: 1 });
+    browse();
+    const add = screen.getByRole("button", { name: "Add to wedding" });
+    add.focus();
+    fireEvent.click(add);
+    await screen.findByRole("button", { name: "Already added to this wedding" });
+    await waitFor(() => expect(screen.getByRole("button", { name: "View" })).toHaveFocus());
+  });
+});
+
 describe("the rail's vendors to book", () => {
   const count = (name: string) =>
     within(screen.getAllByRole("navigation")[0]!).queryByRole("button", { name });
