@@ -332,7 +332,11 @@ export function appSpecs(cireArc?: CireArcKey, stripeTestMode?: StripeTestModeSe
       dir: "cire/invites",
       command: ["bun", "run", "dev:app", "--ignore-lock"],
       readyUrl: `${ORIGINS.cireInvites}/`,
-      env: { PORT: String(PORTS.cireInvites), PUBLIC_API_URL: ORIGINS.cireApi },
+      env: {
+        PORT: String(PORTS.cireInvites),
+        PUBLIC_API_URL: ORIGINS.cireApi,
+        PUBLIC_MARKETING_URL: ORIGINS.cireLanding,
+      },
     },
     {
       name: "cireHost",
