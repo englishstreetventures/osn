@@ -99,6 +99,7 @@ vi.mock("../../src/components/ModuleShell", async () => {
   const { useMembersChanged } = await import("../../src/lib/members-changed");
   const { useTasksChanged } = await import("../../src/lib/tasks-changed");
   return {
+    warmPanel: () => {},
     default: (props: {
       weddingId: string;
       canManage: boolean;

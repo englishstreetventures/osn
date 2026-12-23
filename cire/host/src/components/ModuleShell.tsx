@@ -82,6 +82,7 @@ import PanelLoading from "./PanelLoading";
 import RemintPanel from "./RemintPanel";
 import RsvpView from "./RsvpView";
 import SettingsPanel from "./SettingsPanel";
+import { MODULE_HEADING, SHELL_COLUMNS, SHELL_PANEL } from "./shell-layout";
 import { ViewBarContext, type ViewBarContextValue, type ViewBarSlot } from "./ViewBar";
 import WeddingExport from "./WeddingExport";
 
@@ -136,7 +137,8 @@ const PANEL_LOADERS: PanelLoaders = {
 /** The map's keys, for the drift guard in `ModuleShell.dom.test.tsx`. */
 export const PANEL_LOADER_KEYS = Object.keys(PANEL_LOADERS);
 
-function warmPanel(module: Module, sub: string): void {
+/** Fetch a panel's chunk before it is asked for. */
+export function warmPanel(module: Module, sub: string): void {
   void PANEL_LOADERS[`${module}:${sub}`]?.().catch(() => {});
 }
 
@@ -602,7 +604,7 @@ export default function ModuleShell(props: ModuleShellProps) {
 
   return (
     <div ref={shellEl} class="@container/shell">
-      <div class="flex flex-col gap-5 pb-(--foot-h) @2xl/shell:flex-row @2xl/shell:gap-8 @2xl/shell:pb-0 @5xl/shell:gap-10">
+      <div class={SHELL_COLUMNS}>
         <ModuleSidebar
           active={module()}
           weddingId={props.weddingId}
@@ -615,13 +617,9 @@ export default function ModuleShell(props: ModuleShellProps) {
           onSelect={props.onModule}
         />
 
-        <div ref={panelEl} class="@container/panel relative min-w-0 flex-1">
+        <div ref={panelEl} class={SHELL_PANEL}>
           <header class="mb-4 flex flex-col gap-4">
-            <h2
-              ref={heading}
-              tabindex="-1"
-              class="font-display text-text text-ui-lg leading-ui-none font-light"
-            >
+            <h2 ref={heading} tabindex="-1" class={MODULE_HEADING}>
               {moduleDef(module()).label}
             </h2>
 

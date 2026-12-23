@@ -1,5 +1,4 @@
 import { proseLinkClass } from "@cire/ui/button";
-import Loading from "@cire/ui/loading";
 import RequireAuth from "@cire/ui/require-auth";
 import { LEGAL_ENTITY } from "@shared/legal";
 import type { SignalKind } from "@shared/realtime";
@@ -73,11 +72,13 @@ import type { WeddingRole } from "../lib/wedding-roles";
 import type { DeletedWeddingSummary, WeddingSummary } from "./CreateWeddingForm";
 import { GuestDataBoundBanner } from "./GuestDataBoundNotice";
 import LeaveWedding from "./LeaveWedding";
-import ModuleShell from "./ModuleShell";
+import ModuleShell, { warmPanel } from "./ModuleShell";
 import PanelLoading from "./PanelLoading";
+import PortalOutline from "./PortalOutline";
 import RemovalDone from "./RemovalDone";
 import type { RemovalPlace } from "./RemoveCireData";
 import SecurityPanel from "./SecurityPanel";
+import { PAGE_MAIN } from "./shell-layout";
 import TopBar from "./TopBar";
 import { OwnerOnlyNote } from "./WeddingExport";
 import WeddingList from "./WeddingList";
@@ -103,13 +104,20 @@ const withKnownRole = (wedding: WeddingSummary): WeddingSummary => ({
   role: normaliseWeddingRole(wedding.role),
 });
 
-function GateFrame(props: ParentProps) {
-  const auth = useAuth();
-  return (
-    <main class={["page-frame py-10", { "late-line": auth.sessionError() === null }]}>
-      {props.children}
-    </main>
-  );
+function gateFrame(startedAt: number) {
+  return function GateFrame(props: ParentProps) {
+    const auth = useAuth();
+    return (
+      <Show
+        when={auth.sessionError() === null}
+        fallback={<main class="page-frame py-10">{props.children}</main>}
+      >
+        <main class={PAGE_MAIN} aria-busy="true">
+          <PortalOutline route={initialRoute()} waited={performance.now() - startedAt} />
+        </main>
+      </Show>
+    );
+  };
 }
 
 const WEDDINGS_PATH = "/api/organiser/weddings";
@@ -529,8 +537,6 @@ function Dashboard(props: {
     { loadingValue: undefined },
   );
 
-  const waited = () => `${Math.round(performance.now() - untrack(() => props.startedAt))}ms`;
-
   const loadError = () => {
     const state = loaded();
     return state?.kind === "error" ? state.message : null;
@@ -774,7 +780,9 @@ function Dashboard(props: {
       ? "Security"
       : view() === "remove-data"
         ? "Your Cire data"
-        : "All weddings";
+        : route().weddingId !== null && weddings() === null && !loadError()
+          ? ""
+          : "All weddings";
 
   let arrivedCode = props.removalCode;
   const takeArrivedCode = () => {
@@ -817,7 +825,10 @@ function Dashboard(props: {
               </LoadingBoundary>
             </Show>
 
-            <main class="page-frame @container/page flex flex-col gap-8 py-8 @2xl/frame:py-10">
+            <main
+              class={PAGE_MAIN}
+              aria-busy={view() === "weddings" && !loaded() ? "true" : undefined}
+            >
               <Show when={view() === "security"}>
                 <SecurityPanel />
               </Show>
@@ -842,9 +853,10 @@ function Dashboard(props: {
                 <Show
                   when={loaded()}
                   fallback={
-                    <div class="late-line" style={{ "--waited": waited() }}>
-                      <Loading label="Loading weddings…" />
-                    </div>
+                    <PortalOutline
+                      route={route()}
+                      waited={performance.now() - untrack(() => props.startedAt)}
+                    />
                   }
                 >
                   <Show when={loadError()}>
@@ -948,8 +960,11 @@ function Portal(props: { removalCode: string | undefined; onRemoved: () => void 
     abort.abort();
   });
 
+  const { module, sub } = initialRoute();
+  warmPanel(module, sub);
+
   return (
-    <RequireAuth frame={GateFrame} onSignedOut={redirectToLogin}>
+    <RequireAuth frame={gateFrame(startedAt)} onSignedOut={redirectToLogin}>
       <Dashboard
         removalCode={props.removalCode}
         onRemoved={props.onRemoved}

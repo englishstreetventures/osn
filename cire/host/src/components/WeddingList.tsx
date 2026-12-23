@@ -1,4 +1,4 @@
-import Button, { buttonClass } from "@cire/ui/button";
+import Button from "@cire/ui/button";
 import { cardClass } from "@cire/ui/card";
 import Eyebrow from "@cire/ui/eyebrow";
 import { useAuth } from "@shared/rp-auth/solid";
@@ -13,7 +13,7 @@ import CreateWeddingForm, {
   MAX_DISPLAY_NAME,
   type WeddingSummary,
 } from "./CreateWeddingForm";
-import { Plus } from "./icons";
+import WeddingTile, { CreateAffordance } from "./WeddingTile";
 
 const DELETED_ROW_CLASS = `${cardClass({ padding: "sm", fill: "none" })} flex-row flex-wrap items-center justify-between`;
 
@@ -74,33 +74,7 @@ export default function WeddingList(props: {
             <For each={props.weddings}>
               {(wedding) => (
                 <li class="flex">
-                  <Button
-                    variant="tile"
-                    size="lg"
-                    type="button"
-                    onClick={() => props.onSelect(wedding)}
-                    class="group relative flex w-full flex-col overflow-hidden text-left whitespace-normal"
-                  >
-                    <span
-                      aria-hidden="true"
-                      class="bg-gold absolute inset-y-0 left-0 w-0.5 origin-top scale-y-0 transition-transform duration-(--dur-fast) ease-(--ease-out) group-hover:scale-y-100"
-                    />
-                    <span class="font-display text-text text-ui-lg leading-ui-tight font-light">
-                      {wedding.displayName}
-                    </span>
-                    <span class="text-text-muted text-ui-xs tracking-ui-widest mt-1 uppercase">
-                      {wedding.slug}
-                    </span>
-                    <span class="font-body text-text-muted group-hover:text-gold-ink text-ui-sm transition-ui-colors mt-2 flex items-center gap-2 duration-(--dur-fast) ease-(--ease-out)">
-                      Open dashboard
-                      <span
-                        aria-hidden="true"
-                        class="transition-transform duration-(--dur-fast) ease-(--ease-out) group-hover:translate-x-1"
-                      >
-                        →
-                      </span>
-                    </span>
-                  </Button>
+                  <WeddingTile wedding={wedding} onSelect={() => props.onSelect(wedding)} />
                 </li>
               )}
             </For>
@@ -201,18 +175,5 @@ function RecentlyDeleted(props: {
         </For>
       </ul>
     </section>
-  );
-}
-
-function CreateAffordance(props: { onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={() => props.onClick()}
-      class={`${buttonClass({ variant: "dashed", size: "lg" })} rounded-ui-field w-full flex-col gap-2 py-6`}
-    >
-      <Plus aria-hidden="true" strokeWidth={1.75} class="size-4.5" />
-      Create a wedding
-    </button>
   );
 }

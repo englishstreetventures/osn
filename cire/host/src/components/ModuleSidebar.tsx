@@ -103,6 +103,11 @@ const menuTileActive = "border-gold-dim bg-gold/10 text-gold-ink font-semibold";
 
 const menuTileLocked = "border-border bg-transparent text-text-faint cursor-default";
 
+const railBox =
+  "hidden shrink-0 flex-col [--rail-air:1.5rem] @2xl/shell:sticky @2xl/shell:top-[calc(var(--chrome-h)+var(--rail-air))] @2xl/shell:flex @2xl/shell:max-h-[calc(100svh-var(--chrome-h)-2*var(--rail-air))] @2xl/shell:self-start";
+
+const railWidth = (collapsed: boolean) => (collapsed ? "w-10.5" : "w-52 @5xl/shell:w-56");
+
 interface NavGroup {
   section: ModuleSection;
   modules: ModuleDef[];
@@ -712,6 +717,57 @@ function LockedRow(props: {
   );
 }
 
+/** The rail in its own rows with nothing to press, for `PortalOutline` to draw
+ *  hollow before the wedding is known. Every wedding has these rows; its plan,
+ *  its counts and its card are not known yet, and the card's room is held. */
+export function RailSample(props: { active: Module }) {
+  const collapsed = readRailCollapsed();
+  const row = (icon: ModuleDef["icon"], label: string) => (
+    <div class={`${rowLayout} ${collapsed ? "" : "gap-3"} text-ui-sm px-3 py-2`}>
+      <span class="relative flex shrink-0">
+        <ModuleIcon icon={icon} />
+      </span>
+      <span class={collapsed ? "w-0 overflow-hidden whitespace-nowrap" : "min-w-0 truncate"}>
+        {label}
+      </span>
+    </div>
+  );
+  return (
+    <div data-rail-sample="" class={`${railBox} ${railWidth(collapsed)}`}>
+      <div class="border-border mb-2 shrink-0 border-b pb-2">
+        <div class="flex w-fit items-center px-3 py-2">
+          <ModuleIcon icon={collapsed ? PanelLeftOpen : PanelLeftClose} />
+        </div>
+      </div>
+      <div class="flex min-h-0 flex-col">
+        <div class="-m-1 min-h-0 overflow-hidden p-1">
+          <div class={`-m-1 ${props.active === "overview" ? "h-2" : "h-27"}`} />
+          <div class="flex flex-col gap-0.5">
+            <For each={RAIL_GROUPS}>
+              {(group) => (
+                <>
+                  <Show when={group.section.heading}>
+                    {(heading) => (
+                      <RailHeading label={heading()} collapsed={collapsed} fade={false} />
+                    )}
+                  </Show>
+                  <For each={group.modules}>{(mod) => row(mod.icon, mod.label)}</For>
+                </>
+              )}
+            </For>
+          </div>
+        </div>
+        <div class="border-border mt-2 shrink-0 border-t pt-2">
+          <div class="flex flex-col gap-0.5">
+            {row(Gem, `${TIER_LABEL.ivory} plan`)}
+            <For each={FOOTER_MODULES}>{(mod) => row(mod.icon, mod.label)}</For>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /**
  * The dashboard's module nav.
  *
@@ -1024,9 +1080,9 @@ export default function ModuleSidebar(props: {
       <div
         data-rail=""
         onTransitionEnd={slideEnded}
-        class={`hidden shrink-0 flex-col [--rail-air:1.5rem] @2xl/shell:sticky @2xl/shell:top-[calc(var(--chrome-h)+var(--rail-air))] @2xl/shell:flex @2xl/shell:max-h-[calc(100svh-var(--chrome-h)-2*var(--rail-air))] @2xl/shell:self-start ${
+        class={`${railBox} ${
           sliding() ? "transition-[width] duration-(--dur-base) ease-(--ease-in-out)" : ""
-        } ${collapsed() ? "w-10.5" : "w-52 @5xl/shell:w-56"}`}
+        } ${railWidth(collapsed())}`}
       >
         <div class="border-border mb-2 shrink-0 border-b pb-2">
           <RailTip
