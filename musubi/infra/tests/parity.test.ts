@@ -53,6 +53,7 @@ const wrangler = Bun.TOML.parse(
 ) as WranglerConfig;
 
 const DEV_ONLY: Readonly<Record<string, string>> = {
+  AI: "the musubi stack declares the Musubi AI Worker on dev alone",
   DEV_LOGIN_RETURN_ORIGINS: "dev-login targets exist only off production",
   DEV_LOGIN_SECRET: "dev login is refused on production",
 };

@@ -1776,10 +1776,10 @@ describe("annotation", () => {
 });
 
 describe("SMOKE_TARGETS", () => {
-  test("covers every surface on dev and on production", () => {
+  test("covers every surface on dev, and on production every one but Musubi AI, which ships to dev alone", () => {
     const keys = Object.keys(SMOKE_TARGETS) as (keyof typeof SMOKE_TARGETS)[];
     expect(keys.filter((key) => devTarget(key) === undefined)).toEqual([]);
-    expect(keys.filter((key) => productionTarget(key) === undefined)).toEqual([]);
+    expect(keys.filter((key) => productionTarget(key) === undefined)).toEqual(["musubi_ai"]);
   });
 
   test("SM1: names the Worker each production stack deploys, by its production name; only the guest site needs the marketing origin", () => {
@@ -1831,6 +1831,18 @@ describe("SMOKE_TARGETS", () => {
     for (const probes of [dev, production]) {
       expect(probes?.map((p) => p.expects.kind)).toContain("jwks");
     }
+  });
+
+  test("checks the Musubi AI Worker on dev alone, through osn-api's /health/ai with the bearer, and rolls back musubi-ai-dev", () => {
+    expect(devTarget("musubi_ai")?.probes({ origin: OSN_API_DEV })).toEqual([
+      {
+        url: `${OSN_API_DEV}/health/ai`,
+        expects: { kind: "json", fields: { ok: true } },
+        bearer: "INTERNAL_SERVICE_SECRET",
+      },
+    ]);
+    expect(devTarget("musubi_ai")?.worker).toBe("musubi-ai-dev");
+    expect(devTarget("musubi_ai")?.access).toBe(false);
   });
 
   test("checks osn-api's coordination store round trip on both tiers", () => {

@@ -120,6 +120,87 @@ describe("handler.scheduled", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
     fetchSpy.mockRestore();
   });
+
+  describe("Musubi AI's tidy", () => {
+    const FAILED = "scheduled Musubi AI tidy failed";
+    const LAST_SWEEP = "scheduled organisation-invite sweep failed";
+
+    const aiWith = (tidy: () => Promise<unknown>) => {
+      const spy = vi.fn(tidy);
+      return { spy, AI: { tidy: spy, health: vi.fn() } as unknown as NonNullable<Env["AI"]> };
+    };
+
+    const cron = async (env: Partial<Env>): Promise<string> =>
+      captureLogs(async () => {
+        const { ctx, settled } = collectWaitUntil();
+        await handler.scheduled(scheduledEvent, env as Env, ctx);
+        await settled();
+      });
+
+    const DB = {} as Env["DB"];
+
+    it("runs once a cron where AI is bound, beside the other sweeps, and logs nothing when it succeeds", async () => {
+      const { spy, AI } = aiWith(async () => ({ ok: true }));
+      const logs = await cron({ DB, AI });
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy).toHaveBeenCalledWith();
+      expect(logs).toContain(LAST_SWEEP);
+      expect(logs).not.toContain(FAILED);
+    });
+
+    it("is skipped, and logged as nothing, where no AI is bound", async () => {
+      const logs = await cron({ DB });
+      expect(logs).toContain(LAST_SWEEP);
+      expect(logs).not.toContain(FAILED);
+    });
+
+    it.each([
+      ["refuses", async () => ({ ok: false, error: "unavailable" }), "unavailable"],
+      ["rejects", () => Promise.reject(new Error("wal_secret_id")), "threw"],
+      [
+        "throws before it is sent",
+        () => {
+          throw new Error("wal_secret_id");
+        },
+        "threw",
+      ],
+      [
+        "answers outside its contract",
+        async () => ({ ok: false, error: "wal_secret_id 7" }),
+        "answer_outside_contract",
+      ],
+      ["answers nothing", async () => undefined, "answer_outside_contract"],
+    ])(
+      "logs one error, with a reason from a fixed list and never the Worker's own text, when it %s; every other sweep still runs",
+      async (_what, tidy, reason) => {
+        const { AI } = aiWith(tidy);
+        const logs = await cron({ DB, AI });
+        const lines = logs.split("\n").filter((line) => line.includes(FAILED));
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toContain(reason);
+        expect(lines[0]).toMatch(/error/i);
+        expect(logs).not.toContain("wal_secret_id");
+        expect(logs).toContain(LAST_SWEEP);
+      },
+    );
+
+    it("never holds back the sweep that waits for the others", async () => {
+      const { AI } = aiWith(() => new Promise(() => {}));
+      const logs = await captureLogs(async (lines) => {
+        const { ctx } = collectWaitUntil();
+        await handler.scheduled(scheduledEvent, { DB, AI } as Env, ctx);
+        await vi.waitFor(() => expect(lines.join("\n")).toContain(LAST_SWEEP));
+      });
+      expect(logs).not.toContain(FAILED);
+    });
+
+    it("runs even where osn-api's own database is missing and every other sweep is skipped", async () => {
+      const { spy, AI } = aiWith(async () => ({ ok: true }));
+      const logs = await cron({ AI });
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(logs).not.toContain(LAST_SWEEP);
+    });
+  });
 });
 
 describe("handler.fetch builds one app per isolate, however requests arrive", () => {

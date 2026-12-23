@@ -1,0 +1,148 @@
+import type { WorkersRateLimitBinding } from "@shared/rate-limit";
+import { describe, expect, it, vi } from "vitest";
+
+import { createApp } from "../../src/app";
+import { buildAppDeps, type BuildParts, type EnvVars } from "../../src/build-deps";
+import { createInMemoryCoordination } from "../../src/lib/coordination/memory";
+import { osnLoggerLayer } from "../../src/observability";
+import type { AiAccountBinding } from "../../src/worker-app";
+import { createTestLayer } from "../helpers/db";
+
+const SECRET = "internal-service-secret-0123456789";
+const IP = "203.0.113.7";
+
+const answering = (answer: unknown) => ({
+  health: vi.fn(async () => answer as Awaited<ReturnType<AiAccountBinding["health"]>>),
+});
+
+const HEALTHY = { ok: true, on: false, keyed: false };
+
+async function appWith(over: Partial<BuildParts>, vars: Partial<EnvVars> = {}) {
+  const built = await buildAppDeps(
+    { OSN_ENV: "local", TRUSTED_PROXY_COUNT: "1", INTERNAL_SERVICE_SECRET: SECRET, ...vars },
+    {
+      coordination: () => createInMemoryCoordination(),
+      dbAndEmailLayer: createTestLayer(),
+      observabilityLayer: osnLoggerLayer,
+      includeObservabilityPlugin: false,
+      ...over,
+    },
+  );
+  return createApp(built.deps);
+}
+
+const ask = (
+  app: Awaited<ReturnType<typeof appWith>>,
+  {
+    path = "/health/ai",
+    ip = IP,
+    authorization = `Bearer ${SECRET}`,
+  }: {
+    readonly path?: string;
+    readonly ip?: string | null;
+    readonly authorization?: string | null;
+  } = {},
+) =>
+  app.handle(
+    new Request(`http://localhost${path}`, {
+      headers: {
+        ...(ip === null ? {} : { "x-forwarded-for": ip }),
+        ...(authorization === null ? {} : { authorization }),
+      },
+    }),
+  );
+
+describe("GET /health/ai", () => {
+  it.each([
+    ["off and with no key", HEALTHY],
+    ["on and keyed", { ok: true, on: true, keyed: true }],
+  ])("answers 200 { ok: true } alone for a Worker that is %s", async (_state, answer) => {
+    const ai = answering(answer);
+    const res = await ask(await appWith({ ai }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(ai.health).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["no bearer", null],
+    ["a wrong bearer", "Bearer not-the-secret"],
+    ["the secret without the scheme", SECRET],
+  ])(
+    "refuses %s with 401, before the limiter and without asking the Worker",
+    async (_what, authorization) => {
+      const keys: string[] = [];
+      const counting: WorkersRateLimitBinding = {
+        limit: async ({ key }) => {
+          keys.push(key);
+          return { success: true };
+        },
+      };
+      const ai = answering(HEALTHY);
+      const app = await appWith({ ai, rateLimitBindings: { RL_AUTH_IP_10_60: counting } });
+      const res = await ask(app, { authorization });
+      expect(res.status).toBe(401);
+      expect(await res.json()).toEqual({ error: "unauthorized" });
+      expect(keys).toEqual([]);
+      expect(ai.health).not.toHaveBeenCalled();
+    },
+  );
+
+  it("is disabled (501) where INTERNAL_SERVICE_SECRET is unset, without asking the Worker", async () => {
+    const ai = answering(HEALTHY);
+    const app = await appWith({ ai }, { INTERNAL_SERVICE_SECRET: undefined });
+    expect((await ask(app)).status).toBe(501);
+    expect((await ask(app, { authorization: "Bearer undefined" })).status).toBe(501);
+    expect(ai.health).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["no Worker is bound", null],
+    ["the Worker throws", { health: () => Promise.reject(new Error("wal_secret_id gone")) }],
+    [
+      "the call throws before it is sent",
+      {
+        health: () => {
+          throw new Error("wal_secret_id gone");
+        },
+      },
+    ],
+    ["the Worker refuses", answering({ ok: false, error: "unavailable" })],
+    ["the Worker answers nothing", answering(undefined)],
+    ["the Worker answers outside its contract", answering({ ok: "yes" })],
+  ])("answers 503 { ok: false } alone when %s", async (_what, ai) => {
+    const res = await ask(await appWith({ ai }));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ ok: false });
+  });
+
+  it("refuses the eleventh call in a minute from one IP without asking the Worker, on a count of its own", async () => {
+    const ai = answering(HEALTHY);
+    const app = await appWith({ ai });
+    for (let i = 0; i < 10; i++) {
+      // eslint-disable-next-line no-await-in-loop -- a window counts hits in order
+      expect((await ask(app, { path: "/health/coordination" })).status).toBe(200);
+    }
+    for (let i = 0; i < 10; i++) {
+      // eslint-disable-next-line no-await-in-loop -- a window counts hits in order
+      expect((await ask(app)).status).toBe(200);
+    }
+    const refused = await ask(app);
+    expect(refused.status).toBe(429);
+    expect(await refused.json()).toEqual({ error: "rate_limited" });
+    expect(ai.health).toHaveBeenCalledTimes(10);
+    expect((await ask(app, { ip: "203.0.113.8" })).status).toBe(200);
+  });
+
+  it("refuses a caller whose IP cannot be resolved, or while the limiter fails, without asking the Worker", async () => {
+    const ai = answering(HEALTHY);
+    expect((await ask(await appWith({ ai }), { ip: null })).status).toBe(429);
+    const failing: WorkersRateLimitBinding = {
+      limit: () => Promise.reject(new Error("limiter down")),
+    };
+    const app = await appWith({ ai, rateLimitBindings: { RL_AUTH_IP_10_60: failing } });
+    expect((await ask(app)).status).toBe(429);
+    expect(ai.health).not.toHaveBeenCalled();
+  });
+});

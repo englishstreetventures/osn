@@ -151,6 +151,9 @@ const DEV_CREDENTIALS = {
   CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_DEV_ACCOUNT_API_TOKEN }}",
 } as const;
 const ON_SNAPSHOT = "${{ !cancelled() && steps.snapshot.outcome == 'success' }}";
+const SMOKE_CONDITION: Readonly<Partial<Record<SurfaceKey, string>>> = {
+  musubi_ai: "${{ !cancelled() && steps.smoke_osn_api.outcome == 'success' }}",
+};
 const ON_ORDER = "${{ steps.order.outputs.deploy == 'true' }}";
 
 const DEV_HOST_OUTPUT: Readonly<Record<SurfaceKey, string>> = {
@@ -161,6 +164,7 @@ const DEV_HOST_OUTPUT: Readonly<Record<SurfaceKey, string>> = {
   cire_vendor: "cire_vendor_origin",
   cire_landing: "cire_landing_origin",
   osn_api: "osn_api_origin",
+  musubi_ai: "osn_api_origin",
   osn_social: "musubi_social_origin",
   musubi_landing: "musubi_landing_origin",
   zap_api: "zap_api_origin",
@@ -2594,6 +2598,15 @@ describe("every deploy build of a cire site that retargets its CSP names its tie
 const recordSurfaces = PRODUCTION_SURFACES;
 const surface = (key: SurfaceKey): Surface => SURFACES.find((s) => s.key === key)!;
 
+test("musubi_ai's check, which asks osn-api, runs after osn-api's and holds the stack job red when it fails", () => {
+  const job = stackJobOf("musubi");
+  expect(stepIndex(job, "smoke_osn_api")).toBeGreaterThan(-1);
+  expect(stepIndex(job, "smoke_musubi_ai")).toBeGreaterThan(stepIndex(job, "smoke_osn_api"));
+  const verdict = stepsOf(job).at(-1);
+  expect(verdict?.name).toBe("Fail when any check failed");
+  expect(verdict?.if).toContain("steps.smoke_musubi_ai.outcome == 'failure'");
+});
+
 const bearersOf = (probes: readonly Probe[]): string[] => [
   ...new Set(probes.flatMap((probe) => (probe.bearer === undefined ? [] : [probe.bearer]))),
 ];
@@ -2652,7 +2665,7 @@ describe("every Worker deploy is smoke-checked, and rolls back the Worker it dep
     expect(smoke?.name).toBe(`Smoke check ${displayName(s)}, rolling back on failure`);
     expect(smoke?.run).toBe(`bun run scripts/smoke-check.ts ${s.key} dev`);
     expect(smoke?.["working-directory"]).toBeUndefined();
-    expect(smoke?.if).toBe(ON_SNAPSHOT);
+    expect(smoke?.if).toBe(SMOKE_CONDITION[s.key] ?? ON_SNAPSHOT);
     expect(smoke?.["timeout-minutes"]).toBe(5);
     expect(smoke?.["continue-on-error"]).toBe(true);
 
@@ -2673,6 +2686,10 @@ describe("every Worker deploy is smoke-checked, and rolls back the Worker it dep
 });
 
 const ALCHEMY_OUTSIDE_INFRA: ReadonlyMap<string, string> = new Map([
+  [
+    "@tools/local-ai",
+    "bundles the Musubi AI Worker with the bundler the musubi stack deploys with; it depends on @musubi/infra for the Worker's build options, so a filtered install already holds every Alchemy package it reads",
+  ],
   [
     "@tools/local-billing",
     "bundles the billing Worker with the bundler the cire stack deploys with; it depends on @shared/infra, as @cire/billing does, so a filtered install already holds every Alchemy package it reads",

@@ -39,12 +39,12 @@ export async function generateArcPublicJwk(): Promise<string> {
 /**
  * Everything the musubi deploy step's environment holds, with placeholder
  * values: the deploy target, the dev domain, every secret the inventory
- * declares for osn-api on dev (required and optional), each
+ * declares for osn-api and musubi-ai on dev (required and optional), each
  * in the shape the dev tier's rules require, and the three seed values the
  * cire_seed step derives. No cire secret: the step holds none.
  */
 export function stackEnv(arcPublicJwk: string): Record<string, string | undefined> {
-  const rows = [tierSecrets("osn-api", "dev")];
+  const rows = [tierSecrets("osn-api", "dev"), tierSecrets("musubi-ai", "dev")];
   return {
     DEV_DOMAIN,
     OSN_DEPLOY_TIER: "dev",
