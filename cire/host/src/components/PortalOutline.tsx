@@ -32,9 +32,7 @@ export default function PortalOutline(props: { route: DashboardRoute; waited: nu
   };
   return (
     <div class="late-in" style={{ "--waited": `${Math.round(props.waited)}ms` }}>
-      <p role="status" class="sr-only">
-        Opening your portal
-      </p>
+      <output class="sr-only">Opening your portal</output>
       <Show when={page()} keyed>
         {(drawn) => (
           <SkeletonOutline>
