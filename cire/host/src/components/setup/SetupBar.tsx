@@ -4,9 +4,10 @@ import { Show } from "solid-js";
 
 import type { SetupSession } from "./setup-session";
 
-/** Setup's bar: Back, and the way out. */
+/** Setup's bar: Back, and the way out. Neither can be pressed while setup finishes. */
 export default function SetupBar(props: { session: SetupSession }) {
   const names = () => props.session.visit().page === "names";
+  const isFinishing = () => props.session.frame() !== "open";
   return (
     <header class="sc-head">
       <div class="page-frame flex h-[calc(var(--chrome-h)-1px)] items-center gap-2">
@@ -17,6 +18,7 @@ export default function SetupBar(props: { session: SetupSession }) {
             variant="bare"
             type="button"
             class="mx-2 min-h-11"
+            disabled={isFinishing()}
             onClick={() => props.session.back()}
           >
             Back
@@ -26,6 +28,7 @@ export default function SetupBar(props: { session: SetupSession }) {
           variant="bare"
           type="button"
           class="mr-2 ml-auto min-h-11"
+          disabled={isFinishing()}
           onClick={() => props.session.leave()}
         >
           {names() ? "Not now" : "Finish later"}

@@ -35,8 +35,9 @@ export default function Scene(props: { desk: Desk }) {
   });
 
   const pose = createMemo(() => {
-    const { beat, page, guests } = props.desk;
-    if (beat() !== "idle") return beat();
+    const { envelope, page, guests } = props.desk;
+    const beat = envelope.beat();
+    if (beat !== "idle") return beat;
     return page() === "size" && envelopesFor(guests()) > 0 ? "mail" : page();
   });
 
@@ -59,7 +60,7 @@ export default function Scene(props: { desk: Desk }) {
     },
   );
 
-  const isCounting = () => props.desk.page() === "size" && props.desk.beat() === "idle";
+  const isCounting = () => props.desk.page() === "size" && props.desk.envelope.beat() === "idle";
   const lift = () => (isCounting() ? pilesFor(props.desk.guests())[0]! : 0);
   const many = () => {
     if (!isCounting()) return 0;
@@ -93,7 +94,12 @@ export default function Scene(props: { desk: Desk }) {
       <div class="sc-linen" />
       <div class="sc-foot" />
       <Fallen desk={props.desk} />
-      <div ref={world} class="sc-world" data-pose={pose()}>
+      <div
+        ref={world}
+        class="sc-world"
+        data-pose={pose()}
+        data-reopened={props.desk.envelope.reopened() ? "" : undefined}
+      >
         <div class="sc-rig">
           <Mail desk={props.desk} />
           <EnvelopeBack desk={props.desk} />

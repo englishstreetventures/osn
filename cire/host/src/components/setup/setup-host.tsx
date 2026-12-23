@@ -88,9 +88,10 @@ function SetupNotLoaded(props: { onShown: () => void }) {
  * toast otherwise. Each is said once in a tab. `arrived` is for an entry
  * the browser has just come to, before its address is read.
  *
- * `held` is true while its frame is up: what is beneath is inert, and ⌘K does
- * nothing. `showsBeneath` is whether the page beneath is drawn: always but while
- * setup is on its way in, or open over a wedding before its last page.
+ * `held` is true until its frame hides: what is beneath is inert, and ⌘K does
+ * nothing. The last wave runs on after that, and setup is there until it ends.
+ * `showsBeneath` is whether the page beneath is drawn: always but while setup is
+ * on its way in, or open over a wedding before its last page.
  * `setChrome` takes the element that holds all setup covers. The frame is drawn
  * in `<body>`, as the phone's tab bar is: what is fixed inside the page's own
  * container is pinned to that box, and not to the window, in some browsers.
@@ -102,6 +103,7 @@ export function createSetupHost(host: SetupHost) {
   const taken = new Set<string>();
   const said = new Set<string>();
   let landed = false;
+  let isUp = false;
   let receipt: UpgradeReturn | null = null;
   let setupSaidIt = false;
   let leavingFor: string | null = null;
@@ -151,7 +153,7 @@ export function createSetupHost(host: SetupHost) {
     const list = host.weddings();
     const open = opening();
     if (open) {
-      if (held() || (page !== undefined && open.weddingId === weddingId)) return;
+      if (isUp || (page !== undefined && open.weddingId === weddingId)) return;
       setOpening(null);
     }
     if (page === undefined || list === null) {
@@ -220,6 +222,7 @@ export function createSetupHost(host: SetupHost) {
   );
 
   function closed(elsewhere: boolean): void {
+    isUp = false;
     setOpening(null);
     endReceipt();
     if (elsewhere) follow();
@@ -231,10 +234,14 @@ export function createSetupHost(host: SetupHost) {
       (list ?? []).map((one) => (one.id === weddingId ? { ...one, ...answer } : one)),
     );
 
+  const mainBeneath = () => chrome?.querySelector<HTMLElement>("main");
+  const firstIn = (main: HTMLElement | null | undefined) =>
+    main?.querySelector<HTMLElement>('h2[tabindex="-1"], [data-plan-wedding]');
+
   function focusBeneath(): void {
     if (host.route().weddingId !== null) window.scrollTo(0, 0);
-    const main = chrome?.querySelector<HTMLElement>("main");
-    const first = main?.querySelector<HTMLElement>('h2[tabindex="-1"], [data-plan-wedding]');
+    const main = mainBeneath();
+    const first = firstIn(main);
     if (!first) main?.setAttribute("tabindex", "-1");
     (first ?? main)?.focus();
   }
@@ -256,6 +263,7 @@ export function createSetupHost(host: SetupHost) {
                 <SetupNotLoaded
                   onShown={() => {
                     setHeld(false);
+                    isUp = false;
                     setOpening(null);
                     const { weddingId } = host.route();
                     host.setRoute(
@@ -286,9 +294,14 @@ export function createSetupHost(host: SetupHost) {
                   exit={exit}
                   hold={(up) => {
                     setHeld(up);
+                    isUp ||= up;
                     if (up) host.onShown();
                   }}
                   mountBeneath={() => setBeneath(true)}
+                  isBeneathReady={() => {
+                    const main = mainBeneath();
+                    return !!firstIn(main) && !main!.querySelector('[aria-busy="true"]');
+                  }}
                   focusBeneath={focusBeneath}
                   add={(made) =>
                     host.setWeddings((list) => [

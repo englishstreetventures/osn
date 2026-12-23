@@ -25,6 +25,9 @@ import {
 } from "../../lib/upgrade-return";
 import type { WeddingSummary } from "../../lib/wedding-summary";
 import { holdPage } from "./hold-page";
+import type { LastWave } from "./last-wave";
+import type { Envelope } from "./scene/beat";
+import { frames, wait } from "./scene/motion";
 import { pageToShow } from "./setup-flow";
 import { type OnboardingStep, pagesFor, SETUP_PAGES, type SetupPage } from "./setup-pages";
 import {
@@ -42,6 +45,7 @@ import {
 const PLANS_WAIT_MS = 3_000;
 const PLAN_READS = 2;
 const FINISH_WAIT_MS = 15_000;
+const WAVE_WAIT_MS = 1_500;
 
 interface Attempt {
   landed: boolean;
@@ -67,12 +71,15 @@ export interface SetupProps {
     depth?: number,
   ) => void;
   /** Leaves for the wedding's dashboard, back over the `depth` entries of
-   *  setup's own that lie below this one. Call it once the frame has gone. */
+   *  setup's own that lie below this one. Call it once the dashboard has taken
+   *  over, so that no wave is running as the browser steps back. */
   exit: (weddingId: string, depth: number) => void;
   /** Makes what is beneath inert while true. */
   hold: (held: boolean) => void;
   /** Mounts the wedding's Overview beneath, for the wave to leave. */
   mountBeneath: () => void;
+  /** Whether the page beneath is drawn, with nothing on it still loading. */
+  isBeneathReady: () => boolean;
   /** Focuses what setup leaves, once it can take focus. */
   focusBeneath: () => void;
   /** Puts a wedding just made in the list. */
@@ -86,14 +93,15 @@ export interface SetupProps {
   /** The plan page shows how the payment ended; `over` is false while it is
    *  still being confirmed. */
   onSaid: (over: boolean) => void;
-  /** Setup has gone. `elsewhere` when the address names another wedding's. */
+  /** Setup has gone, and any wave with it. `elsewhere` when the address names
+   *  another wedding's. */
   onClosed: (elsewhere: boolean) => void;
 }
 
 /**
  * The frame setup draws over the portal. It follows the address only while
  * `open`. From the last press it is `sealing`, then `leaving` once the save has
- * landed, and nothing but the end of that closes it.
+ * landed, until the wave has handed over to the dashboard.
  */
 export type SetupFrame = "open" | "sealing" | "leaving" | "closed";
 
@@ -150,6 +158,9 @@ export interface Refused {
   message: string | null;
 }
 
+/** How a press ended: refused, on another page (null), or with setup gone. */
+export type Pressed = Refused | "left" | null;
+
 /** What setup's bar and pages draw, and what their buttons call. */
 export interface SetupSession {
   frame: Accessor<SetupFrame>;
@@ -204,9 +215,9 @@ export interface SetupSession {
    * shown; from the last page setup finishes instead. Anything the press waits
    * for belongs in `work`: `goOn` acts on the page that shows as it is called. A
    * page left while a save was out is not come back from, but how far the wedding
-   * has got is still kept. Answers why it went nowhere, or null.
+   * has got is still kept.
    */
-  goOn: (work?: Work) => Promise<Refused | null>;
+  goOn: (work?: Work) => Promise<Pressed>;
   /** Back, from the bar: over setup's own entries while there are any. */
   back: () => void;
   /** The way out: from the names to the list, from any other page to Overview. */
@@ -234,9 +245,14 @@ const further = (a: SetupPage, b: SetupPage): SetupPage =>
  * Setup's state for as long as its frame is up: which page shows, how far the
  * wedding has got, the answers saved, and every way in, on and out. The pages
  * draw it. A page's press goes through `goOn`, which saves its answers, records
- * the next page, and finishes setup from the last one.
+ * the next page, and finishes setup from the last one. It shuts the `envelope`
+ * on the desk over the last save, and sends the `wave` once that has landed.
  */
-export function createSetupSession(props: SetupProps): SetupSession {
+export function createSetupSession(
+  props: SetupProps,
+  envelope: Envelope,
+  wave: LastWave,
+): SetupSession {
   const { authFetch, session } = useAuth();
   const receipt = untrack(() => props.receipt);
   const stopped = new AbortController();
@@ -294,10 +310,11 @@ export function createSetupSession(props: SetupProps): SetupSession {
 
   const giveBackPage = holdPage();
 
+  let released = false;
   // WARNING: `flush` throws inside an effect, so never call this straight from one.
   function release(): void {
-    if (frame() === "closed") return;
-    setFrame("closed");
+    if (released) return;
+    released = true;
     stopped.abort();
     props.hold(false);
     giveBackPage();
@@ -309,30 +326,52 @@ export function createSetupSession(props: SetupProps): SetupSession {
   function close(elsewhere: boolean): void {
     queueMicrotask(() => {
       if (frame() !== "open") return;
+      setFrame("closed");
       release();
       props.onClosed(elsewhere);
     });
   }
 
-  function letGo(weddingId: string): void {
-    props.patch(weddingId, { setup: undefined });
-    setFrame("leaving");
-    props.mountBeneath();
-    flush();
-    release();
-    goToDashboard(weddingId);
+  async function beneathIsDrawn(until: number): Promise<void> {
+    while (!props.isBeneathReady() && performance.now() < until) {
+      // oxlint-disable-next-line no-await-in-loop
+      await frames(1);
+    }
   }
 
-  function goToDashboard(weddingId: string): void {
-    props.exit(weddingId, setupDepth());
-    props.onClosed(false);
+  async function letGo(weddingId: string): Promise<void> {
+    setFrame("leaving");
+    props.mountBeneath();
+    const drawn = beneathIsDrawn(performance.now() + WAVE_WAIT_MS);
+    const ready = Promise.race([Promise.all([wave.load(), drawn]), wait(WAVE_WAIT_MS)]);
+    await envelope.close();
+    await envelope.press();
+    await ready;
+    if (frame() !== "leaving") return;
+    await new Promise<void>((resolve) => {
+      const onHandover = () => {
+        setFrame("closed");
+        if (document.activeElement === document.body) props.focusBeneath();
+        props.exit(weddingId, setupDepth());
+      };
+      const onFinish = () => {
+        props.onClosed(props.asked !== undefined && props.weddingId !== weddingId);
+        resolve();
+      };
+      if (wave.run({ onSwap: release, onHandover, onFinish })) return;
+      release();
+      onHandover();
+      onFinish();
+    });
   }
 
   function leaveForDashboard(): void {
     props.mountBeneath();
     flush();
+    setFrame("closed");
     release();
-    goToDashboard(id()!);
+    props.exit(id()!, setupDepth());
+    props.onClosed(false);
   }
 
   function closeForDemotion(): void {
@@ -529,25 +568,30 @@ export function createSetupSession(props: SetupProps): SetupSession {
     }
   }
 
-  async function finish(work?: Work): Promise<Refused | null> {
+  async function finish(work?: Work): Promise<Pressed> {
     const weddingId = id()!;
     setFrame("sealing");
     props.mountBeneath();
+    void wave.load();
+    const shut = envelope.close();
     const failed = await saveAndComplete(work);
     finishLost = failed !== null && failed !== "stay" && failed.lost;
     if (failed === null) {
-      if (frame() === "sealing") letGo(weddingId);
-      else props.patch(weddingId, { setup: undefined });
-      return null;
+      props.patch(weddingId, { setup: undefined });
+      if (frame() !== "sealing") return null;
+      await letGo(weddingId);
+      return "left";
     }
+    await shut;
     if (frame() !== "sealing") return null;
+    envelope.open();
     setFrame("open");
     const { page } = visit();
     if (props.asked !== page) props.go({ weddingId, page }, "replace", setupDepth());
     return refused(failed);
   }
 
-  async function goOn(work?: Work): Promise<Refused | null> {
+  async function goOn(work?: Work): Promise<Pressed> {
     const from = visit();
     const weddingId = id()!;
     if (from.page === "plan") return finish(work);
@@ -560,9 +604,10 @@ export function createSetupSession(props: SetupProps): SetupSession {
     const saved = await reach(authFetch, weddingId, next);
     if (!saved.ok) return refused(saved);
     if (saved.setup === null) {
-      if (stillAt(from)) letGo(weddingId);
-      else props.patch(weddingId, { setup: undefined });
-      return null;
+      props.patch(weddingId, { setup: undefined });
+      if (!stillAt(from)) return null;
+      await letGo(weddingId);
+      return "left";
     }
     const step = further(further(saved.setup.step, reached()), next) as OnboardingStep;
     props.patch(weddingId, { setup: { step } });
@@ -763,7 +808,9 @@ export function createSetupSession(props: SetupProps): SetupSession {
     ({ asked, weddingId }) => untrack(() => follow(asked, weddingId)),
   );
   createEffect(isLast, (onLast) => {
-    if (onLast) props.mountBeneath();
+    if (!onLast) return;
+    props.mountBeneath();
+    void wave.load();
   });
   createEffect(
     () => (receipt && visit().page === "plan" ? planAnswer()?.kind : undefined),
@@ -773,8 +820,9 @@ export function createSetupSession(props: SetupProps): SetupSession {
   );
   onCleanup(() => {
     stopped.abort();
+    wave.destroy();
     giveBackPage();
-    if (frame() !== "closed") props.hold(false);
+    if (!released) props.hold(false);
   });
 
   return {

@@ -7,7 +7,7 @@ import { createEffect, createSignal, onSettled, Show, untrack } from "solid-js";
 import type { WeddingSettings } from "../../lib/settings-store";
 import { haptic } from "../../lib/touch-feedback";
 import { whenNoModalOpen } from "../../lib/when-no-modal";
-import type { Refused, SetupSession } from "./setup-session";
+import type { Pressed, SetupSession } from "./setup-session";
 
 /** What every page of setup is given. */
 export interface SetupPageProps {
@@ -127,18 +127,19 @@ export function createSave() {
   const [busy, setBusy] = createSignal<string | null>(null);
   const [error, setError] = createSignal<string | null>(null);
   let running = false;
-  const run = async (button: string, work: () => Promise<Refused | null>): Promise<void> => {
+  const run = async (button: string, work: () => Promise<Pressed>): Promise<void> => {
     if (running) return;
     running = true;
     setBusy(button);
     setError(null);
-    let failed: Refused | null;
+    let failed: Pressed;
     try {
       failed = await work();
     } finally {
       running = false;
       setBusy(null);
     }
+    if (failed === "left") return;
     setError(failed?.message ?? null);
     haptic(failed === null ? "commit" : "reject");
   };

@@ -1,4 +1,4 @@
-import { type Accessor, createMemo, createSignal, untrack } from "solid-js";
+import { type Accessor, createMemo, untrack } from "solid-js";
 
 import { theme } from "../../../lib/preferences";
 import { type Tier, tierOf } from "../../../lib/tiers";
@@ -6,14 +6,12 @@ import { monthOf } from "../../../lib/wedding-month";
 import { splitTitle } from "../setup-flow";
 import { SETUP_PAGES, type SetupPage } from "../setup-pages";
 import type { SetupSession } from "../setup-session";
+import type { Envelope } from "./beat";
 import { type Year, yearOf } from "./calendar";
 import { createThisMonth } from "./clock";
 import { indexOf } from "./months";
 import type { Opening } from "./opening";
 import { type Light, lightsOf, lightVars } from "./seasons";
-
-/** What the envelope is doing: closing while the last save is out, and pressed once the seal is down. */
-export type Beat = "idle" | "closing" | "pressed";
 
 /** The light on the desk, and the custom properties that paint it. */
 export interface Lit extends Light {
@@ -40,16 +38,18 @@ export interface Desk {
   opening: Accessor<Opening>;
   /** Whether the page has only just changed, when more than one thing is about to move. */
   hasJustCome: () => boolean;
-  beat: Accessor<Beat>;
-  setBeat: (beat: Beat) => void;
+  envelope: Pick<Envelope, "beat" | "reopened">;
 }
 
 const JUST_COME_MS = 120;
 
 /** The desk's state, read from setup's own. The month pointed at lights it before the one chosen. */
-export function createDesk(session: SetupSession, opening: Accessor<Opening>): Desk {
+export function createDesk(
+  session: SetupSession,
+  opening: Accessor<Opening>,
+  envelope: Desk["envelope"],
+): Desk {
   const now = createThisMonth();
-  const [beat, setBeat] = createSignal<Beat>("idle");
   const page = createMemo(() => session.visit().page);
   const isAt = (at: SetupPage) => SETUP_PAGES.indexOf(page()) >= SETUP_PAGES.indexOf(at);
   const cameAt = createMemo(() => {
@@ -115,7 +115,6 @@ export function createDesk(session: SetupSession, opening: Accessor<Opening>): D
     light,
     opening,
     hasJustCome: () => performance.now() - untrack(cameAt) < JUST_COME_MS,
-    beat,
-    setBeat,
+    envelope,
   };
 }

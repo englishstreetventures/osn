@@ -1,6 +1,6 @@
 import { type Accessor, createSignal, onSettled } from "solid-js";
 
-import { EASE_OUT, fade, still } from "./motion";
+import { EASE_OUT, fade, frames, still, wait } from "./motion";
 
 /** The dark a new wedding opens from: it is dark, then the light comes up on a
  *  blank card, then it is over. */
@@ -10,14 +10,6 @@ const FONTS_WAIT_MS = 500;
 const LIT_MS = 1_500;
 const STILL_FADE_MS = 320;
 const ENDS = ["pointerdown", "keydown", "input"] as const;
-
-const frames = (n: number) =>
-  new Promise<void>((resolve) => {
-    const next = (left: number) =>
-      left === 0 ? resolve() : requestAnimationFrame(() => next(left - 1));
-    next(n);
-  });
-const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
  * Plays the opening once when `plays`, starting dark before anything is drawn.
