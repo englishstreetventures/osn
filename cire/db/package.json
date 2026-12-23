@@ -28,6 +28,7 @@
     "db:reset": "rm -rf ../api/.wrangler/state/v3/d1 && bun run db:push && bun run db:seed"
   },
   "dependencies": {
+    "@shared/temporal": "workspace:*",
     "drizzle-orm": "1.0.0-rc.6",
     "effect": "4.1.7"
   },

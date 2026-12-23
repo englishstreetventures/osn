@@ -1695,3 +1695,34 @@ describe("an account a wedding retired", () => {
     });
   });
 });
+
+describe("an event whose created is no moment", () => {
+  const state = (db: ReturnType<typeof buildApp>["db"]) =>
+    db.$client
+      .query(
+        `SELECT stripe_account_id AS account, stripe_charges_enabled AS charges,
+                stripe_connected_at AS connected, stripe_account_updated_at AS heard
+         FROM registry_settings WHERE wedding_id = ?`,
+      )
+      .get(BOOTSTRAP_WEDDING_ID);
+
+  it.each([
+    ["account.updated", { data: { object: { id: ACCOUNT, charges_enabled: true } } }],
+    ["account.application.deauthorized", { account: ACCOUNT, data: { object: {} } }],
+  ])("%s is answered, and changes no account with a recorded time", async (type, event) => {
+    const { app, db } = buildApp();
+    db.$client
+      .query(
+        "UPDATE registry_settings SET stripe_connected_at = 1700000000, stripe_account_updated_at = 1700000001",
+      )
+      .run();
+    const before = state(db);
+    const res = await deliver(
+      app,
+      JSON.stringify({ id: "evt_far", type, created: 1e300, ...event }),
+    );
+    expect(res.status).toBe(200);
+    expect(await jsonBody(res)).toEqual({ received: true, matched: false });
+    expect(state(db)).toEqual(before);
+  });
+});

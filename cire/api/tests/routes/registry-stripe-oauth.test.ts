@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "bun:test";
+import { afterEach, beforeAll, describe, expect, it, setSystemTime } from "bun:test";
 
 import {
   BOOTSTRAP_WEDDING_ID,
@@ -38,6 +38,10 @@ const base = `/api/organiser/weddings/${BOOTSTRAP_WEDDING_ID}/registry/stripe`;
 let auth: OsnTestAuth;
 beforeAll(async () => {
   auth = await makeOsnTestAuth();
+});
+
+afterEach(() => {
+  setSystemTime();
 });
 
 const STANDARD: StripeAccount = {
@@ -341,6 +345,20 @@ describe("the callback refuses every state but the one it issued", () => {
     expect((await callback(app, { state, code: "ac_x" })).outcome).toBe("expired");
     expect(oauth.exchanged).toEqual([]);
     expect(stateRows(db)).toHaveLength(0);
+  });
+
+  it.each([
+    ["one millisecond before the second it is stored to end at", -1, "connected"],
+    ["at that second", 0, "expired"],
+  ])("answers a state %s", async (_when, offset, outcome) => {
+    const { app, db } = buildApp({ oauth: oauthStub().client, stripe: stripeStub().client });
+    setSystemTime(new Date("2026-12-23T04:05:06.789Z"));
+    const state = await start(app);
+    const { ends } = db.$client
+      .query("SELECT expires_at AS ends FROM registry_stripe_oauth_states")
+      .get() as { ends: number };
+    setSystemTime(new Date(ends * 1000 + offset));
+    expect((await callback(app, { state, code: "ac_edge" })).outcome).toBe(outcome);
   });
 
   it("refuses one wedding's state under another wedding's name", async () => {
