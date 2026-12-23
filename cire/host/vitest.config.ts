@@ -18,6 +18,9 @@ const plugins = () => [solid(), tailwindcss()];
 
 const executablePath = process.env.VITEST_BROWSER_EXECUTABLE_PATH;
 
+// WARNING: without this flag Chromium can lose a wake-up while it paints ahead of a scroll, and the page freezes for good.
+const args = ["--disable-best-effort-tasks"];
+
 const unitExclude = ["**/node_modules/**", "**/dist/**", "**/*.browser.test.{ts,tsx}"];
 
 // WARNING: under a UTC runner the zone tests also pass against a browserTimeZone that returns "UTC"; keep a non-UTC TZ.
@@ -36,7 +39,7 @@ function browserProject(name: string, include: string[], exclude: string[] = [])
       passWithNoTests: true,
       browser: {
         enabled: true,
-        provider: playwright(executablePath ? { launchOptions: { executablePath } } : {}),
+        provider: playwright({ launchOptions: { args, executablePath } }),
         headless: true,
         instances: [{ browser: "chromium" as const }],
         commands: {
