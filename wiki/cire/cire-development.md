@@ -23,7 +23,7 @@ related:
   - "[[commands]]"
   - "[[bundle-size-guards]]"
   - "[[cire-registry]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-23
 ---
 
 # Cire development guide
@@ -353,11 +353,12 @@ No config adds `ESNext`, `ESNext.Date`, `ESNext.Intl` or `ESNext.Temporal` to `l
 
 ### Declaration output is off in cire-api
 
-`cire/api/tsconfig.json` sets `declaration` and `declarationMap` to `false`
-over `shared/typescript-config/base.json`, and `tests/tsconfig.json` inherits
-it. Nothing imports cire-api's types, and no config in the repository emits
+`cire/api/tsconfig.json` sets `declaration` and `declarationMap` to `false`,
+and `tests/tsconfig.json` inherits it. `shared/typescript-config/base.json`
+leaves both off as well, for every package. No config in the repository emits
 (`noEmit` is on in `base.json`), so `declaration` would only add declaration
-diagnostics. With it on, `bun check` prints the inferred Elysia type of every
+diagnostics: across the packages, TS2883 on each export whose inferred type
+comes from `temporal-spec`, and more in cire-api. With it on, `bun check` prints the inferred Elysia type of every
 exported route factory (`createUpgradeRoutes` and the other 72). Bun gives each
 checking task a fixed 3 MB of stack, and in some task orders printing one of
 those types runs past it: Bun reports `ran out of stack in <file>. This is a
