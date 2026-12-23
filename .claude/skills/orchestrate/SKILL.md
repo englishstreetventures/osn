@@ -388,8 +388,10 @@ Three rules for anything you dispatch into a worktree:
   what the app emits.
 - **One E2E run on the machine at a time.** The suite's ports are fixed for the
   whole machine (`PORTS` in `tools/e2e/src/config.ts`), so two worktrees
-  cannot run it at once. Before a gate or a brief runs `bun run test:e2e`,
-  check `lsof -nP -iTCP:4000 -sTCP:LISTEN`; while another run holds the port,
+  cannot run it at once. The heavy test queue makes runs take turns
+  (`wiki/conventions/agent-tooling.md` §The heavy test queue), but a dev
+  server, or a worktree older than the queue, can still hold the ports. Before
+  a gate or a brief runs `bun run test:e2e`, check `lsof -nP -iTCP:4000 -sTCP:LISTEN`; while another run holds the port,
   wait, and never stop it (`wiki/conventions/testing-patterns.md` §What one
   run does).
 - **One code-writing agent per worktree**, and never a review alongside your own

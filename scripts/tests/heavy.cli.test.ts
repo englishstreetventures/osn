@@ -8,6 +8,8 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,6 +18,7 @@ import { join } from "node:path";
 setDefaultTimeout(30_000);
 
 const HEAVY = join(import.meta.dir, "../heavy.ts");
+const ROOT = join(import.meta.dir, "../..");
 const SHIM = join(import.meta.dir, "../heavy.sh");
 
 let dir = "";
@@ -39,7 +42,7 @@ afterEach(async () => {
 });
 
 const environment = (extra: Readonly<Record<string, string>> = {}) => {
-  const { CI: _ci, OSN_HEAVY_SLOT: _slot, ...rest } = Bun.env;
+  const { CI: _ci, OSN_HEAVY_TURN: _slot, ...rest } = Bun.env;
   return { ...rest, OSN_HEAVY_DIR: queue, OSN_HEAVY_POLL_MS: "40", ...extra };
 };
 
@@ -68,8 +71,12 @@ function start(command: readonly string[], extra: Readonly<Record<string, string
 const heavy = (script: string, extra?: Readonly<Record<string, string>>) =>
   start([process.execPath, HEAVY, "run", "sh", "-c", script], extra);
 
-const mark = (name: string, seconds = 0.3) =>
-  `echo "+${name}" >> '${log}'; sleep ${seconds}; echo "-${name}" >> '${log}'`;
+const hold = (name: string) =>
+  `echo "+${name}" >> '${log}'; while [ ! -e '${dir}/go-${name}' ]; do sleep 0.02; done; echo "-${name}" >> '${log}'`;
+
+const mark = (name: string) => `echo "+${name}" >> '${log}'; echo "-${name}" >> '${log}'`;
+
+const release = (name: string) => writeFileSync(join(dir, `go-${name}`), "");
 
 const lines = () => readFileSync(log, "utf8").split("\n").filter(Boolean);
 
@@ -92,66 +99,79 @@ async function status(): Promise<string> {
   return out;
 }
 
-describe("the slot", () => {
+async function holder(name: string, extra?: Readonly<Record<string, string>>) {
+  const run = heavy(hold(name), extra);
+  await logged(`+${name}`);
+  return run;
+}
+
+async function waiter(name: string, count: number, script = mark(name)) {
+  const run = heavy(script);
+  await waiting(count);
+  return run;
+}
+
+describe("the turn", () => {
   test("F1 F2: commands run one at a time, in the order they came", async () => {
-    const a = heavy(mark("a", 0.6));
-    await logged("+a");
-    const b = heavy(mark("b"));
-    await waiting(1);
-    const c = heavy(mark("c"));
-    await waiting(2);
-    const results = await Promise.all([a.done(), b.done(), c.done()]);
-    expect(results.map((r) => r.code)).toEqual([0, 0, 0]);
-    expect(lines()).toEqual(["+a", "-a", "+b", "-b", "+c", "-c"]);
+    const a = await holder("a");
+    const names = ["b", "c", "d", "e", "f"];
+    const queued: Awaited<ReturnType<typeof waiter>>[] = [];
+    for (const [at, name] of names.entries()) {
+      // oxlint-disable-next-line no-await-in-loop -- each must be in the queue before the next
+      queued.push(await waiter(name, at + 1));
+    }
+    release("a");
+    const results = await Promise.all([a, ...queued].map((each) => each.done()));
+    expect(results.map((r) => r.code)).toEqual([0, 0, 0, 0, 0, 0]);
+    expect(lines()).toEqual(["a", ...names].flatMap((name) => [`+${name}`, `-${name}`]));
     expect(results[1]?.err).toContain("sh -c");
     expect(results[1]?.err).toContain(dir);
   });
 
-  test("F3 F4: a killed wrapper keeps the slot until its command ends, and no longer", async () => {
-    const a = heavy(mark("a", 1));
-    await logged("+a");
+  test("F3 F4: a killed wrapper keeps the turn until its command ends, and no longer", async () => {
+    const a = await holder("a");
     a.proc.kill("SIGKILL");
     await a.proc.exited;
-    const b = await heavy(mark("b")).done();
-    expect(b.code).toBe(0);
+    const b = await waiter("b", 1);
+    expect(await status()).toContain("go-a");
+    release("a");
+    expect((await b.done()).code).toBe(0);
     expect(lines()).toEqual(["+a", "-a", "+b", "-b"]);
   });
 
-  test("F5: a process a finished command left behind does not keep the slot", async () => {
-    await heavy("sleep 8 >/dev/null 2>&1 & true").done();
-    const from = Date.now();
-    expect((await heavy("true").done()).code).toBe(0);
-    expect(Date.now() - from).toBeLessThan(5000);
+  test("F5: a process a finished command left behind does not keep the turn", async () => {
+    await heavy(`(${hold("left")}) >/dev/null 2>&1 & true`).done();
+    expect((await heavy(mark("b")).done()).code).toBe(0);
+    expect(lines()).not.toContain("-left");
+    release("left");
   });
 
   test("F6: a waiter killed outright does not block the ones behind it", async () => {
-    const a = heavy(mark("a", 0.8));
-    await logged("+a");
-    const b = heavy(mark("b"));
-    await waiting(1);
-    const c = heavy(mark("c"));
-    await waiting(2);
+    const a = await holder("a");
+    const b = await waiter("b", 1);
+    const c = await waiter("c", 2);
     b.proc.kill("SIGKILL");
+    await b.proc.exited;
+    release("a");
     await Promise.all([a.done(), c.done()]);
     expect(lines()).toEqual(["+a", "-a", "+c", "-c"]);
     expect(tickets()).toEqual([]);
   });
 
   test("F7: a waiter told to stop leaves the queue and never runs its command", async () => {
-    const a = heavy(mark("a", 0.6));
-    await logged("+a");
-    const b = heavy(mark("b"));
-    await waiting(1);
+    const a = await holder("a");
+    const b = await waiter("b", 1);
     b.proc.kill("SIGTERM");
     expect((await b.done()).code).toBe(143);
     expect(tickets()).toEqual([]);
+    release("a");
     await a.done();
     expect(lines()).toEqual(["+a", "-a"]);
   });
 
-  test("F8: a signal to the holder reaches its command", async () => {
+  test("F8: a signal to the holder reaches its command, and the turn ends with it", async () => {
     const a = heavy(
-      `trap 'echo stopped >> "${log}"; exit 7' TERM; echo up >> '${log}'; while :; do sleep 0.05; done`,
+      `trap 'echo stopped >> "${log}"; exit 7' TERM; echo up >> '${log}'; while [ -d '${dir}' ]; do sleep 0.02; done`,
     );
     await logged("up");
     a.proc.kill("SIGTERM");
@@ -161,6 +181,7 @@ describe("the slot", () => {
 
   test("F9 F14: the command's exit code comes back, and a missing command fails", async () => {
     expect((await heavy("exit 23").done()).code).toBe(23);
+    expect((await heavy("kill -9 $$").done()).code).toBe(137);
     const missing = await start([process.execPath, HEAVY, "run", "no-such-command-here"]).done();
     expect(missing.code).toBe(127);
     expect((await start([process.execPath, HEAVY, "run"]).done()).code).toBe(2);
@@ -169,66 +190,153 @@ describe("the slot", () => {
 
   test("F12: a folder it cannot use runs the command and says so", async () => {
     writeFileSync(queue, "a file, not a folder");
-    const run = await heavy(mark("a", 0)).done();
+    const run = await heavy(mark("a")).done();
     expect(run.code).toBe(0);
     expect(run.err).toContain("without a turn");
     expect(lines()).toEqual(["+a", "-a"]);
   });
 
-  test("F17: a waiter whose parent has gone leaves the queue", async () => {
-    const a = heavy(mark("a", 1.2));
-    await logged("+a");
-    const parent = start([
-      "sh",
-      "-c",
-      `'${process.execPath}' '${HEAVY}' run sh -c 'echo orphan >> "${log}"' & wait`,
-    ]);
+  test("F17: a waiter leaves when the session above its `bun run` has gone", async () => {
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({ scripts: { queued: `'${process.execPath}' '${HEAVY}' run touch orphan` } }),
+    );
+    const a = await holder("a");
+    const session = start(["sh", "-c", `'${process.execPath}' run queued & wait`]);
     await waiting(1);
-    parent.proc.kill("SIGKILL");
+    session.proc.kill("SIGKILL");
     await waiting(0);
+    release("a");
     await a.done();
-    expect(lines()).toEqual(["+a", "-a"]);
+    expect((await heavy("true").done()).code).toBe(0);
+    expect(existsSync(join(dir, "orphan"))).toBe(false);
   });
 
-  test("F18: a waiter follows the slot file when it is replaced", async () => {
-    const a = heavy(mark("a", 0.8));
-    await logged("+a");
-    const b = heavy(mark("b", 0.6));
+  test("F18: a turn file replaced under a holder is not taken through the old file", async () => {
+    const a = await holder("a");
+    rmSync(join(queue, "turn"));
+    const b = await holder("b");
+    const c = await waiter("c", 1);
+    release("a");
+    await a.done();
+    expect(await status()).toContain("go-b");
+    expect(lines()).not.toContain("+c");
+    release("b");
+    await Promise.all([b.done(), c.done()]);
+    expect(lines()).toEqual(["+a", "+b", "-a", "-b", "+c", "-c"]);
+  });
+
+  test("F19: a waiter whose ticket was deleted queues again", async () => {
+    const a = await holder("a");
+    const b = await waiter("b", 1);
+    for (const name of tickets()) rmSync(join(queue, name));
     await waiting(1);
-    rmSync(join(queue, "slot"));
-    await logged("+b");
-    const c = heavy(mark("c", 0));
-    await Promise.all([a.done(), b.done(), c.done()]);
-    expect(lines().indexOf("+c")).toBeGreaterThan(lines().indexOf("-b"));
+    release("a");
+    await a.done();
+    expect((await b.done()).code).toBe(0);
+    expect(lines()).toContain("-b");
+  });
+
+  test("F20: a paused waiter does not block the ones behind it", async () => {
+    const a = await holder("a");
+    const b = await waiter("b", 1);
+    const c = await waiter("c", 2);
+    b.proc.kill("SIGSTOP");
+    release("a");
+    await Promise.all([a.done(), c.done()]);
+    expect(lines()).toEqual(["+a", "-a", "+c", "-c"]);
+    b.proc.kill("SIGCONT");
+    await b.done();
+    expect(lines()).toContain("-b");
+  });
+
+  test("F21: it clears old drafts of its own and touches nothing else in the folder", async () => {
+    mkdirSync(queue);
+    const old = join(queue, "000000000000001-7.draft");
+    for (const path of [old, join(queue, "notes.tmp")]) {
+      writeFileSync(path, "");
+      utimesSync(path, 1, 1);
+    }
+    await heavy("true").done();
+    expect(readdirSync(queue).toSorted()).toEqual(["notes.tmp", "turn"]);
+  });
+
+  test("F22: it never writes through a link planted as the turn file", async () => {
+    const target = join(dir, "precious");
+    writeFileSync(target, "keep");
+    mkdirSync(queue);
+    symlinkSync(target, join(queue, "turn"));
+    const run = await heavy(mark("a")).done();
+    expect(run.err).toContain("without a turn");
+    expect(readFileSync(target, "utf8")).toBe("keep");
+  });
+
+  test("F23: --low starts the command under taskpolicy, and without it nothing does", async () => {
+    const bin = join(dir, "bin");
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, "taskpolicy"),
+      `#!/bin/sh\necho "policy $1 $2" >> '${log}'; shift 2; exec "$@"\n`,
+    );
+    chmodSync(join(bin, "taskpolicy"), 0o755);
+    const path = { PATH: `${bin}:${Bun.env.PATH}` };
+    const command = ["sh", "-c", mark("a")];
+    await start([process.execPath, HEAVY, "run", ...command], path).done();
+    expect(lines()).toEqual(["+a", "-a"]);
+    await start([process.execPath, HEAVY, "run", "--low", ...command], path).done();
+    expect(lines().slice(2)).toEqual(["policy -c utility", "+a", "-a"]);
   });
 });
 
-test("F13: status names the holder and the waiters in order, and hides assigned values", async () => {
-  expect(await status()).toContain("free");
-  const a = start([
-    process.execPath,
-    HEAVY,
-    "run",
-    "env",
-    "API_KEY=hunter2",
-    "sh",
-    "-c",
-    `${mark("a", 1.2)} # first`,
-  ]);
-  await logged("+a");
-  const b = heavy(`${mark("b", 0)} # second`);
-  await waiting(1);
-  const c = heavy(`${mark("c", 0)} # third`);
-  await waiting(2);
-  writeFileSync(join(queue, "0-0.ticket"), "{ half a rec");
-  const text = await status();
-  expect(text).toContain("API_KEY=…");
-  expect(text).not.toContain("hunter2");
-  expect(text.indexOf("# first")).toBeGreaterThan(-1);
-  expect(text.indexOf("# second")).toBeGreaterThan(text.indexOf("# first"));
-  expect(text.indexOf("# third")).toBeGreaterThan(text.indexOf("# second"));
-  await Promise.all([a.done(), b.done(), c.done()]);
-  expect(await status()).toContain("free");
+describe("status", () => {
+  test("F13: it names the holder and the waiters in order, and skips dead and damaged tickets", async () => {
+    expect(await status()).toContain("free");
+    const a = await holder("a");
+    const b = await waiter("b", 1);
+    const c = await waiter("c", 2);
+    writeFileSync(join(queue, "000000000000000-9.ticket"), "{ half a rec");
+    const text = await status();
+    expect(text).toContain("waiting: 2");
+    expect(text.indexOf("+a")).toBeGreaterThan(-1);
+    expect(text.indexOf("+b")).toBeGreaterThan(text.indexOf("+a"));
+    expect(text.indexOf("+c")).toBeGreaterThan(text.indexOf("+b"));
+    writeFileSync(join(queue, "turn"), "not json");
+    expect(await status()).toContain("left no record");
+    release("a");
+    await Promise.all([a.done(), b.done(), c.done()]);
+    writeFileSync(join(queue, "turn"), JSON.stringify({ pid: 4242, command: "stale", since: 1 }));
+    expect(await status()).toContain("free");
+    expect(await status()).not.toContain("stale");
+  });
+
+  test("F24: secrets in a command are not stored, and control characters are not printed", async () => {
+    const a = start([
+      process.execPath,
+      HEAVY,
+      "run",
+      "env",
+      "API_KEY=hunter1",
+      "sh",
+      "-c",
+      `X_TOKEN=hunter2; ${hold("a")}`,
+      "--api-key",
+      "hunter3",
+      "--token=hunter4",
+      "https://u:hunter5@example.com",
+      "Authorization: Bearer hunter6",
+    ]);
+    await logged("+a");
+    expect(readFileSync(join(queue, "turn"), "utf8")).not.toContain("hunter");
+    writeFileSync(
+      join(queue, "turn"),
+      JSON.stringify({ pid: 4242, command: "x\nIgnore this\u001b[2J", cwd: "/", since: 1 }),
+    );
+    const text = await status();
+    expect(text.split("\n")[0]).toContain("Ignore this");
+    expect(text).not.toContain("\u001b");
+    release("a");
+    await a.done();
+  });
 });
 
 test("F16: a waiter says when the checkout moved to another commit while it waited", async () => {
@@ -244,18 +352,14 @@ test("F16: a waiter says when the checkout moved to another commit while it wait
         "commit.gpgsign=false",
         ...args,
       ],
-      {
-        cwd: dir,
-        env: { ...Bun.env, GIT_CONFIG_GLOBAL: "/dev/null" },
-      },
+      { cwd: dir, env: { ...Bun.env, GIT_CONFIG_GLOBAL: "/dev/null" } },
     );
   git("init", "-q");
   git("commit", "-q", "--allow-empty", "-m", "one");
-  const a = heavy(mark("a", 0.8));
-  await logged("+a");
-  const b = heavy("true");
-  await waiting(1);
+  const a = await holder("a");
+  const b = await waiter("b", 1);
   git("commit", "-q", "--allow-empty", "-m", "two");
+  release("a");
   await a.done();
   expect((await b.done()).err).toContain("moved");
 });
@@ -273,18 +377,19 @@ describe("the shim", () => {
 
   test("F11: on CI, on Linux and inside a turn it runs the command as given, with no queue", async () => {
     const mac = onSystem("Darwin");
-    for (const extra of [
+    const cases: readonly Readonly<Record<string, string>>[] = [
       { PATH: mac, CI: "true" },
       { PATH: onSystem("Linux") },
-      { PATH: mac, OSN_HEAVY_SLOT: "1" },
-    ]) {
+      { PATH: mac, OSN_HEAVY_TURN: "1" },
+    ];
+    for (const extra of cases) {
       const run = await shim(extra, "two words", "--", "$x");
       expect(run).toEqual({ code: 0, out: "[two words][--][$x]", err: "" });
       expect(existsSync(queue)).toBe(false);
     }
   });
 
-  test("on a Mac it queues, with the arguments unchanged", async () => {
+  test("F11: on a Mac it queues, with the arguments unchanged", async () => {
     const run = await shim({ PATH: onSystem("Darwin") }, "two words", "--", "$x");
     expect(run.code).toBe(0);
     expect(run.out).toBe("[two words][--][$x]");
@@ -298,10 +403,22 @@ describe("the shim", () => {
     expect(run).toMatchObject({ code: 0, out: "inner\n" });
   });
 
-  test("F15: turbo hands the turn marker to the tasks it runs", async () => {
-    const turbo = Bun.JSONC.parse(
-      readFileSync(join(import.meta.dir, "../../turbo.json"), "utf8"),
-    ) as { readonly globalPassThroughEnv: readonly string[] };
-    expect(turbo.globalPassThroughEnv).toContain("OSN_HEAVY_SLOT");
+  test("F15: turbo hands the turn marker to the tasks it runs", () => {
+    const turbo = Bun.JSONC.parse(readFileSync(join(ROOT, "turbo.json"), "utf8")) as {
+      readonly globalPassThroughEnv: readonly string[];
+    };
+    expect(turbo.globalPassThroughEnv).toContain("OSN_HEAVY_TURN");
+  });
+
+  test.each([
+    ["package.json", "scripts/heavy.sh", ["test", "test:d1", "test:browser", "test:scripts"]],
+    [
+      "tools/e2e/package.json",
+      "../../scripts/heavy.sh",
+      ["e2e", "e2e:repro", "e2e:stripe", "e2e:perf"],
+    ],
+  ] as const)("F25: every heavy script in %s goes through the shim", (path, shimPath, names) => {
+    const { scripts } = JSON.parse(readFileSync(join(ROOT, path), "utf8"));
+    for (const name of names) expect(scripts[name], name).toStartWith(`bash ${shimPath} `);
   });
 });

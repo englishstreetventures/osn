@@ -1,5 +1,10 @@
 telemetry = false
 
+# For `bun test` at the root, which is `scripts/`. A package's own run reads no
+# bunfig from up here.
+[test]
+preload = ["./scripts/tests/xcode-git.ts"]
+
 [install]
 minimumReleaseAge = 259200
 # Every entry below is temporary and carries its own drop-trigger. An exclude

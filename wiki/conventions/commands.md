@@ -6,7 +6,7 @@ related:
   - "[[contributing]]"
   - "[[testing-patterns]]"
   - "[[devloop-urls]]"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-24
 ---
 
 # CLI Commands Reference
@@ -49,7 +49,7 @@ bun run test:e2e:stripe                   # one flow against a Stripe sandbox; n
 bun run test:e2e:perf                     # times the Guests views on a production build; gates locally
 ```
 
-When other sessions are busy on the same machine, run `bunx turbo test --continue --concurrency=2`: several suites boot Miniflare or a DOM, and at Turbo's default of ten tasks at once they pass their time limits. Run a package that still fails on its own before you read the failure as a defect.
+The root `test`, `test:d1`, `test:browser` and `test:scripts`, the end-to-end suite and mutation runs wait for their turn on the owner's Mac, so run them in the background: [[agent-tooling#The heavy test queue]]. When package runs from other sessions keep the machine busy all the same, use `bash scripts/heavy.sh bunx turbo test --continue --concurrency=2`: several suites boot Miniflare or a DOM, and at Turbo's default of ten tasks at once they pass their time limits. Run a package that still fails on its own before you read the failure as a defect.
 
 _Measured 2026-12-23 — one tree, 70 tasks: ten at once at a load average of 108, 9 failed; two at once at about 25, one failed, and it passed alone._
 
