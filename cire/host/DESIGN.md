@@ -59,10 +59,9 @@ hue. The same moves in sRGB hex shift hue, and the greens drift blue.
 properties existing:
 
 - the invite preview — `previews.tsx`, the frames' `preview.tsx` files and
-  `PaletteField.tsx` write
-  `style={{ color: "var(--color-gold)" }}` and rely on the _nearest_ scope
-  defining it (the invite's own palette inside a preview, the portal's ramp
-  outside one);
+  `PaletteField.tsx` write `style={{ color: "var(--color-gold)" }}` and rely on
+  the _nearest_ scope defining it (the invite's own palette inside a preview,
+  the portal's ramp outside one);
 - anything reading a token from JavaScript through `getComputedStyle`.
 
 A non-inline `@theme` whose values are `var()` still re-themes live, because the
@@ -3568,7 +3567,9 @@ muted `Eyebrow` (`as="h3"`), the ink of the card's own "Design" legend.
   lowers them below the contract, which WCAG allows for a control that cannot
   be used.
 - **A card's picture is a sketch**, 120 by 84 in `currentColor` on
-  `--text-muted`, `aria-hidden`, never a screenshot or art.
+  `--text-muted`, `aria-hidden`, never a screenshot or art. A picture that loads
+  after its card has its box held, empty, so nothing moves when it lands; the
+  name is there from the start, so it needs no skeleton.
 
 ### A tab strip inside a view
 
@@ -3623,6 +3624,14 @@ editing" once the preview has taken over, with no `aria-pressed`, and focus
 moves to the preview itself, a region named "Live preview". It draws no
 heading over the pane, whose first line, "Live invite preview", already names
 it (§3, An eyebrow over a heading).
+A preview always carries the name of the frame it draws, never of the one it is
+waiting for. When the wedding's own frame has been on its way for 2 seconds, a
+`Loading` line says so, and when its file fails, a `danger` `Notice` at `sm` says
+that Classic stands in for it. Both sit directly above the preview they are about,
+in the pane, in the phone's preview and in an open section, and never under the
+page's heading, where they would push the cards the host is pressing. The notice
+is an `alert` once for each failure; on a later view of the same one it is a
+standing note.
 Codes holds the invite message and no guest-page preview, since nothing there
 edits the page; an owner sees the code style's re-mint above it, an editor the
 message alone.

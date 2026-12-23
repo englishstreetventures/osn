@@ -94,10 +94,10 @@ fi
 # manifests. A fourth frame, a copy of classic, added 297 B (2026-12-23).
 FRAME_SHARED_BYTES=300
 
-# The same for the host portal: the frame's line in the catalog, its loader and
-# its drawing in the picker. A fourth frame with a drawing of its own added
-# 197 B (2026-12-23).
-HOST_FRAME_SHARED_BYTES=200
+# The same for the host portal: the frame's line in the catalog, its loader, its
+# drawing in the picker, and its classes in the portal's one stylesheet. A fourth
+# frame with a drawing and four classes of its own added 223 B (2026-12-23).
+HOST_FRAME_SHARED_BYTES=250
 
 # Populated by parse_record: REC_PKG, REC_MODE, REC_THRESHOLD, REC_PER_FRAME.
 # `read` splits on IFS and does NOT glob. An unquoted array assignment

@@ -1375,6 +1375,7 @@ endpoints; `@shared/toast` for feedback, `isAuthExpired` / `redirectToLogin` for
 | `invite/frames/<id>/preview.tsx` | One frame's `FramePreview` (`frames/frame-preview.ts`): the hero's box and ornament, the copy's alignment, the code-entry card, the events rule |
 | `invite/frames/gallery.tsx` | A loader for each frame's preview but Classic's, and each frame's drawing for the picker; both type-checked against the catalog. Itself loaded on demand |
 | `invite/frames/load.ts` | Loads and remembers previews; Classic's is imported here, so it is always at hand |
+| `invite/FrameNote.tsx` | The line beside a preview that says the wedding's own frame is late or failed |
 | `invite/frames/shown-frame.ts` | `createShownFrame`: which frame the previews draw while a file is on its way, late or failed |
 | `invite/ImageField.tsx` | Upload/crop/remove per slot, inline per-slot errors, remove confirm lives in the builder |
 | `invite/FaqEditor.tsx` | The FAQ list: add/edit/delete (each an immediate API call), drag and keyboard reorder through `@shared/sortable`, the coalesced order save, the pending flag for the unsaved guard |
@@ -1551,9 +1552,10 @@ would drift. The pane names the frame it shows ("Gala frame"), because frames
 differ in layout and not in colour: with no name, a preview that changes shape
 reads as a fault.
 
-**Each frame's preview is a file of its own**, so adding a frame adds its
-catalog line to the builder and nothing else. Classic's is the exception: every
-other one falls back to it, so it loads with the builder.
+**Each frame's preview is a file of its own**, so a new frame adds its catalog
+line to the builder, a loader and a drawing to the gallery, and its preview only
+to weddings that use it. Classic's preview is the exception: every other one falls
+back to it, so it loads with the builder.
 
 - **On opening**, the builder asks for `frames/gallery.tsx` beside the invite
   read, and for the frame of an invite it already holds. If the view draws a
@@ -1563,12 +1565,21 @@ other one falls back to it, so it loads with the builder.
 - **On choosing a frame**, its file is asked for before the save. The picker
   follows the saved frame; the preview keeps the old shape and the old name
   until the new file is here.
+- **When a file is late**, out for 2 seconds after opening or after a choice, a
+  `Loading` line beside the preview says so until it lands.
 - **When a file fails**, the preview is Classic, named Classic, and a `danger`
-  `Notice` under the builder's heading says so and says to reload. It offers no
-  button: after a release the old address answers with the dashboard page, and
-  the browser keeps that answer for a year (`cire/host/public/_headers`), so
-  asking again gets the same answer. A reload gets the new addresses. A save
-  does not ask again; choosing the frame again does.
+  `Notice` beside it says so and says to reload, or to save and then reload when
+  there are unsaved changes. It is an alert the first time it appears for a
+  failure and a standing note after that. It offers no button: after a release
+  the old address answers with the dashboard page, and the browser keeps that
+  answer for a year (`cire/host/public/_headers`), so asking again gets the same
+  answer. A reload gets the new addresses. A save does not ask again; choosing
+  another frame and then this one does.
+- **Both lines come from `FrameNote`**, which every place that draws a preview
+  carries: the pane, the narrow preview and the open section's own. A view that
+  draws none says nothing.
+- **When the gallery fails**, the picker's cards keep their places without the
+  drawings, and ask again when the chosen frame changes.
 - **An id with no frame** in this build, `constructor` and `__proto__` included,
   draws Classic's shape under the id, as the guest registry does.
 

@@ -115,7 +115,8 @@ stops a deploy or release:
   test does for the bundled API Workers ([[free-tier-limits]]);
 - an invite frame with no file of its own, in an app whose row has a per-frame
   limit, or no frame at all there; in `static` mode, a build with no
-  `dist/.vite/manifest.json`, or one that names a file the build does not hold;
+  `dist/.vite/manifest.json`, or one that
+  names a frame's file the build does not hold or that is outside `dist/_astro`;
 - `bun` missing in `worker` mode, or with a per-frame limit;
 - a budgets file that is absent, empty or malformed, or has no row for the app.
 
@@ -204,8 +205,9 @@ touching a threshold. In short:
   files are the ones the build's manifest names for a module of that folder that
   something loads with `import()`, stylesheets included. Classic is the default
   and loads with the builder, so it counts as shared. The rest is held to the
-  threshold plus 200 B a frame (`HOST_FRAME_SHARED_BYTES`). A frame that no
-  `import()` loads is a failure. The guard cannot see a frame that is loaded with
+  threshold plus 250 B a frame (`HOST_FRAME_SHARED_BYTES`): its catalog line, its
+  loader, its drawing, and its classes, which Tailwind writes into the portal's
+  one stylesheet. A frame that no `import()` loads is a failure. The guard cannot see a frame that is loaded with
   `import()` and also imported by other code: the manifest still lists it, as a
   chunk of a few bytes that points at that code. A test in `cire/host`
   (`frame-chunks.node.test.ts`) refuses the import.
@@ -264,7 +266,7 @@ the guard's warning regardless of how large or small the app's own baseline is:
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
 | cire/invites | worker | shared 238028 B; largest frame 14465 B | shared 237628 B plus 300 B a frame; one frame 15900 B *(see [[#`cire/invites` is counted by frame]])* |
-| cire/host | static | shared 673136 B; largest frame 386 B | shared 672536 B plus 200 B a frame; one frame 800 B *(see [[#`cire/host` is counted by frame]]; the sections below and the budgets file say what raised it before)* |
+| cire/host | static | shared 673412 B; largest frame 386 B | shared 672662 B plus 250 B a frame; one frame 800 B *(see [[#`cire/host` is counted by frame]]; the sections below and the budgets file say what raised it before)* |
 | cire/vendor | static | 218822 B | 218822 B *(raised for Solid 2, then two shared fixes, then for the menus on UI SDK, then lowered with Kobalte gone, then raised for `@shared/temporal/now`, `@cire/ui`'s toggle Button, the brand's marks, vendor availability and quotes in the wedding's own currency — see below, and the budgets file for what came between)* |
 | cire/landing | static | 75016 B | 75016 B *(raised for Solid 2, the shared dialogs, `@cire/ui`'s toggle Button, the shared field and button classes and the brand's marks — see below)* |
 | musubi/landing | static | 35328 B | 35328 B *(raised for Solid 2, then Tailwind 4.3.5 — see below)* |
@@ -1417,23 +1419,24 @@ file of its own ([[cire-invite-builder#Organiser UI]]).
 
 | Part | Before | After |
 |---|---:|---:|
-| the invite builder's own file | 26946 B | 26951 B |
+| the invite builder's own file | 26946 B | 27228 B |
 | gallery: the loaders and the picker's drawings | in the builder | 684 B |
 | atelier | in the builder | 386 B |
 | gala | in the builder | 205 B |
-| shared by every frame | | 673136 B |
-| the whole app | 672434 B, 135 files | 673727 B, 138 files |
+| shared by every frame | | 673412 B |
+| the whole app | 672434 B, 135 files | 674003 B, 138 files |
 
 With three frames an organiser downloads a little more, not less: the builder and
-the gallery, and the wedding's own frame, come to 689 to 1075 B more than the one
-file did. Small files compress worse apart, and the builder now also holds the
-code that waits for a file and the notice for one that fails. What it buys is
-that the figure no longer grows with the list of frames. A fourth frame, with a
-copy of Atelier's preview and a drawing of its own, put 40 bytes into the builder
-before compression, which is its line in the catalog, and 194 B into the shared
-code, 181 B of it the drawing and the loader in the gallery.
+the gallery, and the wedding's own frame, come to 966 to 1352 B more than the one
+file did. Small files compress worse apart, and the builder also holds the code
+that waits for a file and the words for one that is late or fails. What it buys
+is slower growth. A fourth frame, with a drawing and four classes of its own, put
+223 B into what every organiser downloads: 181 B in the gallery, 28 B in the
+stylesheet, and the rest nearly all its line in the catalog, 40 bytes of the
+builder before compression. Its preview, 386 B, goes only to weddings that use
+it.
 
-The shared line is that reading less 200 B a frame, with no headroom. The frame
+The shared line is that reading less 250 B a frame, with no headroom. The frame
 line, 800 B, is about twice the largest frame: these files are so small that 10%
 over the largest would warn at the first ornament.
 

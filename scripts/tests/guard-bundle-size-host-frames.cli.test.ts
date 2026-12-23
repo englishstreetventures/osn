@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 const SCRIPT = new URL("../guard-bundle-size.sh", import.meta.url).pathname;
-const HOST_FRAME_SHARED_BYTES = 200;
+const HOST_FRAME_SHARED_BYTES = 250;
 const FRAMES_DIR = "src/components/invite/frames";
 const NOISE = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 

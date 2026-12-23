@@ -21,7 +21,7 @@
 #     src/frames/<id>/; static mode counts the files of
 #     src/components/invite/frames/<id>/, the host portal's previews. The
 #     threshold then covers the code every frame shares, and grows by a fixed
-#     amount a frame (300 B in worker mode, 200 B in static:
+#     amount a frame (300 B in worker mode, 250 B in static:
 #     FRAME_SHARED_BYTES and HOST_FRAME_SHARED_BYTES), so a new frame edits no
 #     number here.
 #
@@ -289,10 +289,10 @@ cire/invites   worker  237628 15900   # measured shared 238028, atelier 14465, g
 # dependency added. Measured with main at 0cc5cf6ce. The threshold is the measured total.
 # cire/host then has its invite frames' previews counted apart (englishstreetventures/osn#2975, 2026-12-23): each
 # frame but classic loads its preview from a file of its own. The whole app goes from 672434 B (main at 058f8b223, same
-# machine) to 673727 B: small files compress worse apart, and the builder gains the wait for a file and the notice for
-# one that fails. The threshold now covers the 673136 B the frames share, less 200 B for each of three frames, with no
-# headroom. The per-frame limit is about twice the largest frame's 386 B.
-cire/host      static  672536 800   # measured 673136 shared
+# machine) to 674003 B: small files compress worse apart, and the builder gains the wait for a file and the words for
+# one that is late or fails. The threshold now covers the 673412 B the frames share, less 250 B for each of three
+# frames, with no headroom. The per-frame limit is about twice the largest frame's 386 B.
+cire/host      static  672662 800   # measured 673412 shared
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
