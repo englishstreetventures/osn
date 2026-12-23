@@ -1,4 +1,5 @@
 import { RSVP_QUESTION_KINDS, RSVP_QUESTION_SCOPES } from "@cire/db";
+import { DIETARY_PRESETS } from "@cire/dietary";
 import { Schema } from "effect";
 
 import { GuestAnswer, ReplySubmitter } from "./rsvp";
@@ -128,7 +129,7 @@ const RsvpSummary = Schema.Struct({
   eventId: Schema.String,
   status: Schema.String,
   dietary: Schema.String,
-  dietaryPresets: Schema.Array(Schema.String),
+  dietaryPresets: Schema.Array(Schema.Literals(DIETARY_PRESETS)),
   consentCurrent: Schema.Boolean,
   submittedBy: Schema.optional(Schema.NullOr(ReplySubmitter)),
 });
