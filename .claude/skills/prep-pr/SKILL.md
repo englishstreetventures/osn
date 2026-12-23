@@ -776,7 +776,8 @@ When this branch is one phase of several (its `NEW-FEAT.md` has a `## Phases`
 list) and this session was not dispatched by `orchestrate`, the phase ends with
 this report: write `HANDOFF-<feature>.md`, start the next session with
 `bash scripts/next-session.sh <file> <name>` and stop, as `orchestrate` §One phase per
-session says. Under `orchestrate`, the orchestrator does that. On the remote
+session says. After the last phase, `orchestrate` §Close out a project replaces
+the handoff and the new session. Under `orchestrate`, the orchestrator does that. On the remote
 environment, with no `main` worktree to hold the file, post the handoff as a
 comment on the next phase's issue and give the owner its link instead.
 

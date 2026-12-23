@@ -102,6 +102,7 @@ export const families = sqliteTable(
       .notNull()
       .default("guest"),
     codeSharedAt: integer("code_shared_at", { mode: "timestamp" }),
+    codeChangedAt: integer("code_changed_at", { mode: "timestamp" }),
     firstOpenedAt: integer("first_opened_at", { mode: "timestamp" }),
     deactivatedAt: integer("deactivated_at", { mode: "timestamp" }),
     source: text("source", { enum: ["import", "manual"] })

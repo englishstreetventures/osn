@@ -594,6 +594,7 @@ describe("the deletion record of an erasure", () => {
           unsettledWeddings: [],
           cleanUp: "done",
           finished: true,
+          doneAt: expect.any(Number),
         },
       },
     ]);
@@ -614,6 +615,7 @@ describe("the deletion record of an erasure", () => {
           unsettledWeddings: [],
           cleanUp: "done",
           finished: true,
+          doneAt: expect.any(Number),
         },
       }),
     ]);
@@ -675,6 +677,7 @@ describe("the deletion record of an erasure", () => {
             unsettledWeddings: [],
             cleanUp: "done",
             finished: true,
+            doneAt: expect.any(Number),
           },
         }),
       ]);
@@ -777,6 +780,7 @@ describe("the deletion record of an erasure", () => {
       unsettledWeddings: [],
       cleanUp: "unsettled",
       finished: false,
+      doneAt: expect.any(Number),
     });
   });
 
@@ -841,6 +845,7 @@ describe("the deletion record of an erasure", () => {
           unsettledWeddings: ["w1"],
           cleanUp: "not_run",
           finished: false,
+          doneAt: expect.any(Number),
         },
       }),
     ]);
@@ -872,6 +877,7 @@ describe("the deletion record of an erasure", () => {
           unsettledWeddings: [],
           cleanUp: "not_run",
           finished: false,
+          doneAt: expect.any(Number),
         },
       }),
     ]);
@@ -895,6 +901,7 @@ describe("the deletion record of an erasure", () => {
           unsettledWeddings: ["w1"],
           cleanUp: "not_run",
           finished: false,
+          doneAt: expect.any(Number),
         },
       }),
     ]);
@@ -1127,6 +1134,7 @@ describe("the remaining owners' email, after a restore", () => {
     unsettledWeddings: [],
     cleanUp: "done",
     finished: true,
+    doneAt: expect.any(Number),
   };
 
   it("a first erasure tells each remaining owner once, and marks the wedding and account with ids alone", async () => {

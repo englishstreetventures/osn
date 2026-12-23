@@ -2170,7 +2170,8 @@ const deletionRecordWrites = createCounter<{
   result: DeletionRecordWriteResult;
 }>({
   name: CIRE_METRICS.deletionRecordWrites,
-  description: "Records of erasure requests and withdrawals written to the deletion-record bucket",
+  description:
+    "Records of erasure requests, withdrawals, unsubscribes, unlinks and stopped digests written to the deletion-record bucket",
   unit: "{record}",
 });
 
@@ -2194,7 +2195,8 @@ export const metricDeletionReplayRecord = (
   kind: DeletionRecordKind | "unknown",
   outcome: ReplayOutcome | "unreadable",
   dryRun: boolean,
-): void => deletionReplayRecords.inc({ kind, outcome, dry_run: dryRun });
+  count: number,
+): void => deletionReplayRecords.add(count, { kind, outcome, dry_run: dryRun });
 
 const deletionReplayHolds = createCounter<{ action: "placed" | "released"; dry_run: boolean }>({
   name: CIRE_METRICS.deletionReplayHolds,

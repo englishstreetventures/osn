@@ -30,6 +30,7 @@ import {
   rsvpDigestService,
   type RsvpDigestResult,
 } from "../../src/services/rsvp-digest";
+import { beforeStatement } from "../test-helpers";
 import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { insertWedding } from "../test-helpers/wedding";
@@ -130,6 +131,8 @@ function lookupOf(addresses: Record<string, string>) {
   return { lookup, calls };
 }
 
+const NO_RESTORE = { bucket: undefined, deployed: false };
+
 async function run(
   db: TestDb,
   layer: Layer.Layer<EmailService>,
@@ -143,7 +146,13 @@ async function run(
   const { now, ...rest } = opts;
   return Effect.runPromise(
     rsvpDigestService
-      .sendDailyDigests({ now: instantOf(now ?? NOW), organiserOrigin: ORIGIN, lookup, ...rest })
+      .sendDailyDigests({
+        now: instantOf(now ?? NOW),
+        organiserOrigin: ORIGIN,
+        lookup,
+        restoreStop: NO_RESTORE,
+        ...rest,
+      })
       .pipe(Effect.provideService(DbService, db), Effect.provide(layer)),
   );
 }
@@ -514,6 +523,7 @@ describe("rsvpDigestService.sendDailyDigests", () => {
           now: instantOf(NOW),
           organiserOrigin: ORIGIN,
           lookup: lookupOf(ADDRESSES).lookup,
+          restoreStop: NO_RESTORE,
         })
         .pipe(Effect.flip, Effect.provideService(DbService, db), Effect.provide(transport().layer)),
     );
@@ -542,6 +552,7 @@ describe("rsvpDigestService.sendDailyDigests", () => {
           now: instantOf(NOW),
           organiserOrigin: `${ORIGIN}/`,
           lookup: lookupOf({ [OWNER]: ADDRESSES[OWNER]! }).lookup,
+          restoreStop: NO_RESTORE,
         })
         .pipe(Effect.provideService(DbService, db), Effect.provide(layer)),
     );
@@ -663,6 +674,31 @@ describe("rsvpDigestService.sendDailyDigests", () => {
     });
     expect(recipients(sent)).toContain("small@example.test");
     expect(sent).toHaveLength(2);
+  });
+
+  it("moves a marker without moving back the time of a row written while the run was going", async () => {
+    const { db, ada } = fixture();
+    change(db, ada, "reply_new");
+    const [newest] = db.select({ seq: rsvpChanges.seq }).from(rsvpChanges).all();
+    const during = instantOf(NOW).add({ seconds: 7 });
+    beforeStatement(db, /^insert into "host_rsvp_notices"/i, () => {
+      db.insert(hostRsvpNotices)
+        .values({ weddingId: BOOTSTRAP_WEDDING_ID, osnProfileId: EDITOR, updatedAt: during })
+        .run();
+    });
+    await run(db, transport().layer, lookupOf(ADDRESSES).lookup);
+    const times = Object.fromEntries(
+      db
+        .select()
+        .from(hostRsvpNotices)
+        .all()
+        .map((row) => [row.osnProfileId, [row.digestSeq, row.updatedAt]]),
+    );
+    expect(times).toEqual({
+      [EDITOR]: [newest!.seq, during],
+      [LEGACY_HOST]: [newest!.seq, instantOf(NOW)],
+      [OWNER]: [newest!.seq, instantOf(NOW)],
+    });
   });
 
   it("writes no marker for a co-host removed while the run was going", async () => {

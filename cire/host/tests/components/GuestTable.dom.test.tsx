@@ -36,6 +36,7 @@ import {
   hasCachedHouseholds,
 } from "../../src/lib/households-store";
 import { __resetInviteCache, inviteAccessor } from "../../src/lib/invite-store";
+import { CODE_CHANGED_MESSAGE } from "../../src/lib/mark-shared";
 import {
   authFetchMock,
   redirectSpy,
@@ -341,6 +342,36 @@ describe("GuestTable", () => {
       ),
     );
     expect(screen.getAllByText("Sent")).toHaveLength(2);
+  });
+
+  it("says so and shows the new code, not sent, when the copied one has been replaced", async () => {
+    withClipboard();
+    primeLoad();
+    authFetchMock.mockResolvedValueOnce(json({ error: "code_changed" }, 409));
+    authFetchMock.mockResolvedValueOnce(
+      json(
+        GUESTS.map((row) =>
+          row.familyId === "fam_a" ? Object.assign({}, row, { publicId: "SHARMA-NEW-1111" }) : row,
+        ),
+      ),
+    );
+    render(() => (
+      <GuestTable
+        weddingId="wed_a"
+        canManage
+        canEdit
+        weddingName="Nadia & Sam"
+        weddingSlug="nadia-sam-abc123"
+      />
+    ));
+    await waitFor(() => expect(screen.getByText("Sharma")).toBeTruthy());
+    const copy = screen.getAllByRole("button", { name: /Copy message/i })[0]!;
+    await waitFor(() => expect((copy as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(copy);
+
+    await waitFor(() => expect(screen.getAllByText("SHARMA-NEW-1111").length).toBeGreaterThan(0));
+    expect(toastError).toHaveBeenCalledWith(CODE_CHANGED_MESSAGE);
+    expect(screen.getAllByText("Sent")).toHaveLength(1);
   });
 
   it("marks nothing sent for a viewer, who may copy but not record it", async () => {

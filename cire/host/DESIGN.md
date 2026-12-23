@@ -514,10 +514,11 @@ heights, chosen by what the field does (the owner's choice):
   inline editor — so the 14px corner leaves a straight side. That is
   every field in a form or a modal, the guest editor's household name and cells,
   the budget's add form, money cells, payment form and price per head, the
-  registry's add form and inline editor, a co-host's handle, role and run-sheet
-  scope, a vendor's status and listing email, the event drawer, the run-time
-  popover and the colour picker's hex value. The compact box is the guest
-  editor's household name and cells, the registry's inline editor, the
+  registry's add form and inline editor, a vendor's and a task's edit form, a
+  co-host's handle, role and run-sheet scope, a vendor's status and listing
+  email, the event drawer, the run-time popover and the colour picker's hex
+  value. The compact box is the guest editor's household name and cells, the
+  registry's inline editor, a vendor's and a task's edit form, the
   budget's payment fields and price per head, the colour's hex value, a
   co-host's role and run-sheet scope selects, a vendor's status select and the
   registry picture's shop link. `@shared/ui`'s `ProfileHandleInput` hands its
@@ -580,6 +581,13 @@ phone and 44px from 640px (46.75px on its 17px desk root), so a guest's tap
 target never drops under 44px (the owner's choice). The dietary picker's trigger in the reply editor,
 `@cire/ui`'s `field`-variant button, is 34px too. Not on the rule, and why: the
 command palette's and the task holders' search boxes draw no box of their own.
+
+**A setting that saves as it is pressed is a switch, not a box**
+(`@shared/ui`'s `Switch`): a guest's "may bring a plus-one", the floor's "Real
+size", and the Overview's "Email me a daily summary" (the owner's choice). Where
+a press must wait for its save, the switch takes `busy`, never `disabled`, which
+drops keyboard focus. A box is for a choice saved with a form, or an item marked
+off a list: a task done, a payment paid.
 
 **Checkboxes and radios: the checked box is the browser's, the unchecked one
 sits on its surface.** A checked or indeterminate native box keeps the
@@ -1220,8 +1228,10 @@ the owner's choice (2026-11-10, englishstreetventures/osn#2164). Its height
 grows from nothing as it fades in, on `--dur-base` with `--ease-out`, so the
 rows below move down with it rather than jump; it closes at once, because it
 holds fields. Where the portal draws it: a budget line's "per head" and
-"payments (n)" panels, a message's time on a phone (§7, `MessageThread`), and
-the name offered for a gift from its link (§7).
+"payments (n)" panels, a message's time on a phone (§7, `MessageThread`),
+the name offered for a gift from its link (§7), the form that edits a vendor or
+a task (§7, Changing a row in place), and the form that lists a vendor in the
+directory.
 The owner chose `--dur-base` for the budget panels on 2026-11-11: one rung
 above `--dur-fast` (200ms on touch, 150ms at a desk), a little slower than the
 comparison page's fast defaults. `Reveal` opens on `--dur-base` unless its
@@ -1307,9 +1317,9 @@ the row at once. A drag that catches a settling row picks it up where it is.
 ([drag-and-drop](../../wiki/shared/drag-and-drop.md) §A dropped row settles
 into its slot).
 
-**A one-click delete can be taken back.** A task's, a budget line's or a
-gift's ✕ takes the row off at once, since it holds live controls, and raises a
-`@shared/toast` toast that offers Undo for five seconds (`lib/undo-delete.ts`,
+**A one-click delete can be taken back.** A task's, a budget line's, a gift's
+or a vendor's ✕ takes the row off at once, since it holds live controls, and
+raises a `@shared/toast` toast that offers Undo for five seconds (`lib/undo-delete.ts`,
 the owner's choice of a toast over an in-place strip, englishstreetventures/osn#2164).
 The toast's own clock is the window, so it pauses while the pointer or focus
 is on the toast. A ✕ pressed from the keyboard or by a screen reader moves
@@ -1335,7 +1345,8 @@ alone, so the box a drag measures does not move, on `--dur-slow` and
 way where it lands, the owner's choice of 2026-11-17 (#2373); a row read from
 the server, another session's included, arrives at once. Under reduced motion the global switch
 makes all of it immediate. `tests/lib/undo-delete.browser.test.tsx` and the
-three `*.undo.browser.test.tsx` files hold it, and picture the stack at 390
+three `*.undo.browser.test.tsx` files hold it, with
+`row-editor.browser.test.tsx` for a vendor's, and picture the stack at 390
 and 1280px in both ramps in `e2e-artifacts/cire-host/undo-delete/`.
 
 **A theme change cross-fades the page.** A theme chosen in the account menu
@@ -2049,6 +2060,9 @@ kind with its own size and ink: the table heads (`Th`, and the guest editor's
 (§A badge that explains itself), the status words ("Current" and "Locked" on
 a design, the RSVP tally's terms) and the getting-started count.
 
+**Switches** are `@shared/ui`'s `Switch` as it is drawn, with no class of the
+call site's on it; §4 says when a setting is one.
+
 **Checkboxes and radios** are `@shared/ui`'s `Checkbox` and `RadioGroup` with
 `box="native"` (§4): native inputs inside their labels, named by the label or
 by `aria-label`, with `disabled`, the `aria-*` wiring and a JSX label on the
@@ -2538,6 +2552,60 @@ for every role. The decisions they settle:
 - **Saving** follows the time editor. Past 2,000 characters nothing is sent:
   "These notes are 12 characters too long. Shorten them to save.", with the
   focus back in the field. The last save wins; no screen says someone else saved.
+
+### Changing a row in place
+
+`RowEditor.tsx` is the form that changes a vendor's details or a task's title
+and due date, for an owner or editor. It opens under the row, inside the row's
+own box:
+
+- **What opens it.** A vendor's row has an "Edit" link before its others. A
+  task's row has no room for one at 390px, so its title is the button, with a
+  12px pencil after the last word, so the pencil wraps with the words. The button's
+  name is "Edit Book the venue · due 2098-06-20", and it carries `aria-expanded`.
+  It is a bare `Button` at `swatch`, whose 14px corner keeps the focus ring
+  clear of a title on two lines or more, and the call site adds `min-h-6` for the
+  24px target. Pressing it again closes the form without saving.
+- **The form is set in by a hairline** (`ROW_FORM_CLASS`, the gift editor's too)
+  and takes `form-compact` fields, wrapping as the add bar's do. On a phone each
+  field fills the row, or shares it with one other. Category fills its row in a
+  narrow pane (`@lg/panel`), whatever the window's width. Fields line up on their
+  labels, here and in the add bar, since Notes grows with its text.
+- **It grows open through `Reveal`**, on `--dur-base`, and closes at once (§4).
+  Opening leaves the focus on the control that opened it, so no phone keyboard
+  jumps up. Save and Cancel hand the focus back to that control.
+- **It stays open while the save is out**: the fields are held, and Save says
+  "Saving…". Cancel and the control that opened the form wait too, so a refusal
+  always has a form to show in. The gift editor closes first, so a refused save loses what was typed. This one
+  waits, because a quote is checked against the wedding's currency before it is
+  sent and a refusal must not lose what was typed. A refusal is a `Notice`
+  inside the form, above Save.
+- **Only what changed is sent**, counted from the row as it stood when the form
+  opened, and Save with nothing changed closes it. A field nobody touched cannot
+  put an old value back over a co-host's.
+- **Words are not lost to the list.** A row that moves group, is deleted and
+  taken back, or goes while the list is read keeps its open form
+  (`lib/row-edits.ts`).
+- **Nothing is filled in.** An empty field opens empty, with no example in it: a
+  grey "Jane Smith" would read as the vendor's own contact. The add form keeps
+  its examples. "Clear date" shows only
+  when there is a date, and moves the focus to the date. A quote waits, disabled, until
+  the wedding's currency is known; the other fields do not.
+- **A vendor's notes sit under the row**, `text-ui-sm` in `--text-muted`, whole
+  and with their line breaks, as a task's do.
+- **Deleting a vendor says what goes with it.** With an enquiry in the inbox
+  already read: "Deleted “Bower & Bloom” and its enquiry". Otherwise the portal
+  cannot tell, and says so: "Deleted “Bower & Bloom”. Any enquiry with them goes
+  too." The enquiry leaves the inbox with the row, and Undo brings back both.
+  A refused delete says so above the list, or, once My vendors has been left, in
+  a toast that names the vendor and says it is back. On all four lists a row a
+  co-host has already deleted counts as deleted, and nothing is said.
+
+`row-editor.browser.test.tsx` holds the forms inside their row at 320, 390,
+768, 1024 and 1280px in both ramps, a task with nothing filled in to one line
+at 390px, a date half typed, Category in a narrow pane, and a wrapped title's
+focus ring; its pictures go to
+`e2e-artifacts/cire-host/row-editor/`.
 
 ### The whole wedding as one download: Settings → Export
 

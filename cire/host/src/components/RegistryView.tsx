@@ -32,7 +32,8 @@ import {
 } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
-import { FIELD_BAR_CLASS } from "../lib/form-field";
+import { createDeleteRefusal, isGone } from "../lib/delete-refusal";
+import { FIELD_BAR_CLASS, ROW_FORM_CLASS } from "../lib/form-field";
 import { createLinkPreviews, isHttpsUrl } from "../lib/link-preview";
 import {
   belowSmallestUnitError,
@@ -255,6 +256,7 @@ export default function RegistryView(props: RegistryViewProps) {
   const { authFetch } = useAuth();
   const snapshot = registryAccessor(props.weddingId);
   const [error, setError] = createSignal<string | null>(null);
+  const refuseDelete = createDeleteRefusal(setError);
   const [loadingMore, setLoadingMore] = createSignal(false);
 
   const [newKind, setNewKind] = createSignal<NewItemKind>("product");
@@ -607,12 +609,14 @@ export default function RegistryView(props: RegistryViewProps) {
         commit: async ({ keepalive }) => {
           try {
             const res = await authFetch(itemUrl(item.id), { method: "DELETE", keepalive });
-            if (!res.ok) throw new Error(`delete ${res.status}`);
+            if (!isGone(res)) throw new Error(`delete ${res.status}`);
             drop();
           } catch (err) {
             if (isAuthExpired(err)) return redirectToLogin();
-            haptic("reject");
-            setError("Couldn't remove that gift.");
+            refuseDelete(
+              "Couldn't remove that gift.",
+              `Couldn't remove “${item.title}”. It is back on the gift list.`,
+            );
             void reload();
           }
         },
@@ -1129,10 +1133,7 @@ export default function RegistryView(props: RegistryViewProps) {
                               </Show>
 
                               <Show when={editingId() === item.id}>
-                                <form
-                                  onSubmit={(e) => saveEdit(e, item)}
-                                  class="border-border/60 ml-2 flex flex-wrap items-start gap-3 border-l pl-3"
-                                >
+                                <form onSubmit={(e) => saveEdit(e, item)} class={ROW_FORM_CLASS}>
                                   <GiftNameField
                                     label={
                                       isGroupGift(item)

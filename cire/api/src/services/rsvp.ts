@@ -1,4 +1,4 @@
-import { families, rsvps, guests, weddings } from "@cire/db";
+import { families, guestAccountLinks, guests, rsvps, weddings } from "@cire/db";
 import {
   consentCoversAnswers,
   GUEST_DIETARY_CONSENT,
@@ -253,7 +253,12 @@ export interface RsvpInput {
   consentSource?: ConsentSource;
   plusOne?: boolean;
   submittedByGuestId?: string | null;
-  submittedViaLink?: boolean;
+  /**
+   * The account the sender is signed in with, when it is the one their link
+   * names. The write marks the reply `submitted_via_link` only while that link
+   * still stands, so a link removed since the caller's read leaves no mark.
+   */
+  submittedViaAccountId?: string | null;
   recordedByOsnProfileId?: string | null;
   attestedName?: string;
   /** The consent version a ticked box stamps, when the writer named the words
@@ -292,6 +297,11 @@ function stampedVersion(input: RsvpInput): string {
   );
 }
 
+const stillLinked = (guestId: string | null, osnAccountId: string | null): SQL | false =>
+  guestId !== null &&
+  osnAccountId !== null &&
+  sql`EXISTS (SELECT 1 FROM ${guestAccountLinks} WHERE ${guestAccountLinks.guestId} = ${guestId} AND ${guestAccountLinks.osnAccountId} = ${osnAccountId})`;
+
 function rsvpUpsertRow(input: RsvpInput, now: Temporal.Instant) {
   const consentSource: ConsentSource = input.consentSource ?? "guest";
   const dietaryConsentAt = input.dietaryConsent ? now : null;
@@ -306,7 +316,7 @@ function rsvpUpsertRow(input: RsvpInput, now: Temporal.Instant) {
     dietaryConsentVersion,
     consentSource,
     submittedByGuestId,
-    submittedViaLink: submittedByGuestId !== null && (input.submittedViaLink ?? false),
+    submittedViaLink: stillLinked(submittedByGuestId, input.submittedViaAccountId ?? null),
     recordedByOsnProfileId,
     dietaryAttestedByOsnProfileId:
       dietaryConsentVersion !== null && consentSource === "organiser_attested"

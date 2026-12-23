@@ -122,22 +122,26 @@ import { createEnquiryService, listingEnquiriesQuery } from "../../src/services/
 import { giftExportService } from "../../src/services/gift-export";
 import { guestCommsService } from "../../src/services/guest-comms";
 import { guestEmailService } from "../../src/services/guest-email";
+import { hostCodeService } from "../../src/services/host-code";
 import { hostsService, MAX_HOSTS_PER_WEDDING } from "../../src/services/hosts";
 import { applyImport, diffAgainstDb } from "../../src/services/import";
 import { inviteService, SLOT_COLUMNS } from "../../src/services/invite";
 import { FaqLimitReached, inviteFaqService } from "../../src/services/invite-faq";
 import { maintenanceSweeps } from "../../src/services/maintenance-sweeps";
+import { markSharedService } from "../../src/services/mark-shared";
 import { organiserSessionService } from "../../src/services/organiser-session";
 import { plusOneService } from "../../src/services/plus-one";
 import { createR2Stub, R2Service } from "../../src/services/r2-imports";
 import { RECONCILE_GRACE_MS } from "../../src/services/r2-reconcile";
 import { spendRealtimeSubscribe } from "../../src/services/realtime";
+import { regenerateCodeService } from "../../src/services/regenerate-code";
 import {
   registryGuestService,
   registryService,
   SettingsChanged,
   StripeAlreadyConnected,
 } from "../../src/services/registry";
+import { remintCodesService } from "../../src/services/remint-codes";
 import {
   type GiftSummary,
   type GiftSummaryNotice,
@@ -166,6 +170,7 @@ import {
   seatingService,
 } from "../../src/services/seating";
 import { seatingLayoutService } from "../../src/services/seating-layout";
+import { sessionService } from "../../src/services/session";
 import {
   SHEET_LIST_LIMITS,
   sheetReconcileService,
@@ -1050,8 +1055,9 @@ describe("cire/api over real D1 (Miniflare)", () => {
       await d1.prepare("DROP TRIGGER IF EXISTS fail_link_delete").run();
     }
 
-    await run(unlink);
+    expect(await run(unlink)).toEqual({ weddingId: BOOTSTRAP_WEDDING_ID });
     expect(await state()).toEqual({ viaLink: false, links: 0 });
+    expect(await run(unlink)).toBeNull();
   });
 
   it("a sign-in keeps the account's address in the batch that makes its session, and makes it alone when the address cannot be kept, on D1", async () => {
@@ -1404,7 +1410,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
       { hash: seatStopKey(typedHash), guestId: seats[0], reason: "account_stopped" as const },
     ];
     for (let i = 0; i < 2; i += 1) {
-      expect(await run(guestCommsService.unsubscribe(target, now))).toBe("stopped");
+      expect((await run(guestCommsService.unsubscribe(target, now))).result).toBe("stopped");
       expect(await rows()).toEqual(stopped);
     }
     const left = await db
@@ -1500,7 +1506,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
     }
 
     for (let i = 0; i < 2; i += 1) {
-      expect(await run(unsubscribe)).toBe("stopped");
+      expect((await run(unsubscribe)).result).toBe("stopped");
       expect(await state()).toEqual({
         address: null,
         link: { email: null, at: now },
@@ -5910,6 +5916,9 @@ describe("cire/api over real D1 (Miniflare)", () => {
   it(
     "moves a read marker, clamped and never backwards, and flips the digest switch",
     async () => {
+      await db
+        .insert(weddingHosts)
+        .values({ ...ownerSeat(BOOTSTRAP_WEDDING_ID, "usr_a"), role: "editor" });
       await db.insert(rsvpChanges).values({
         weddingId: BOOTSTRAP_WEDDING_ID,
         familyId: FAMILY_ID,
@@ -5963,6 +5972,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
                 answered: true,
                 emails: new Map(ids.map((id) => [id, `${id}@example.test`])),
               }),
+              restoreStop: { bucket: undefined, deployed: false },
             })
             .pipe(Effect.provideService(DbService, db), Effect.provide(layer)),
         );
@@ -8137,6 +8147,7 @@ describe("guest comms over real D1 (Miniflare)", () => {
               privacyNoticeUrl: "https://invite.example.test/privacy",
             },
             now: COMMS_NOW,
+            restoreStop: { bucket: undefined, deployed: false },
           },
         )
         .pipe(Effect.provideService(DbService, handle), Effect.provide(layer)),
@@ -8851,5 +8862,69 @@ describe("RSVP answers over real D1 (Miniflare)", () => {
     await reconcile("imp_drop", ["Reception"], []);
     expect(await db.select().from(rsvpAnswers)).toEqual([]);
     expect(await db.select().from(rsvpHouseholdAnswers)).toEqual([]);
+  });
+});
+
+describe("the writers of a household's code over real D1 (Miniflare)", () => {
+  const CODES = 30;
+  const codeOf = async (id: string) =>
+    (await db.select().from(families).where(eq(families.id, id)))[0]!;
+
+  it("counts and guards what each one changed", async () => {
+    const now = new Date();
+    for (let i = 0; i < CODES; i += 1) {
+      await db.insert(families).values({
+        id: `fam_code_${i}`,
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        publicId: `CODE-${i}`,
+        familyName: `Code ${i}`,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+    const guestHouseholds = (await db.select().from(families)).filter(
+      ({ weddingId, kind }) => weddingId === BOOTSTRAP_WEDDING_ID && kind === "guest",
+    );
+    const marked = await run(
+      markSharedService.markShared(BOOTSTRAP_WEDDING_ID, "fam_code_0", "CODE-0"),
+    );
+    expect(marked.familyId).toBe("fam_code_0");
+    expect((await codeOf("fam_code_0")).codeSharedAt).not.toBeNull();
+
+    const signedIn = await run(
+      sessionService.create({ familyId: "fam_code_0", publicId: "CODE-0" }),
+    );
+    expect((await run(sessionService.validate(signedIn.token))).familyId).toBe("fam_code_0");
+
+    const fresh = await run(regenerateCodeService.regenerate(BOOTSTRAP_WEDDING_ID, "fam_code_0"));
+    expect(await codeOf("fam_code_0")).toMatchObject({
+      publicId: fresh.publicId,
+      codeSharedAt: null,
+      firstOpenedAt: null,
+    });
+    const refusals = await Promise.all([
+      run(Effect.flip(sessionService.validate(signedIn.token))),
+      run(Effect.flip(sessionService.create({ familyId: "fam_code_0", publicId: "CODE-0" }))),
+      run(Effect.flip(markSharedService.markShared(BOOTSTRAP_WEDDING_ID, "fam_code_0", "CODE-0"))),
+    ]);
+    expect(refusals.map(({ _tag }) => _tag)).toEqual([
+      "SessionInvalid",
+      "SessionInvalid",
+      "CodeReplaced",
+    ]);
+
+    const all = await run(remintCodesService.remint(BOOTSTRAP_WEDDING_ID, "simple"));
+    expect(all.reminted).toBe(guestHouseholds.length);
+    expect(all.changedAt).toBeGreaterThan(fresh.changedAt);
+    const [wedding] = await db.select().from(weddings).where(eq(weddings.id, BOOTSTRAP_WEDDING_ID));
+    expect(wedding!.codeStyle).toBe("simple");
+
+    const previews = await Promise.all(
+      [1, 2].map(() => run(hostCodeService.ensureForWedding(BOOTSTRAP_WEDDING_ID, "w"))),
+    );
+    expect(previews[0]!.publicId).toBe(previews[1]!.publicId);
+    expect((await run(remintCodesService.remint(BOOTSTRAP_WEDDING_ID, "secure"))).reminted).toBe(
+      guestHouseholds.length,
+    );
   });
 });

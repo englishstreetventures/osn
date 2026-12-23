@@ -1339,8 +1339,8 @@ jobs:
       #
       # The `./` in `bun test ./scripts/` is load-bearing. A bare `scripts/` is
       # a SUBSTRING filter on the test path, not a directory, so it also picks
-      # up `cire/api/tests/scripts/remint-family-codes.test.ts` — which imports
-      # drizzle and effect and therefore needs an install this job does not do.
+      # up `cire/api/tests/scripts/grant-tier.test.ts`, whose package needs an
+      # install this job does not do.
       # `./scripts/` anchors to the directory.
       #
       # No `bun install` on purpose: the files under scripts/ import nothing

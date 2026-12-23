@@ -1,6 +1,13 @@
 import { describe, expect, it } from "bun:test";
 
-import { BOOTSTRAP_WEDDING_ID, families, guests, hostRsvpNotices, rsvpChanges } from "@cire/db";
+import {
+  BOOTSTRAP_WEDDING_ID,
+  families,
+  guests,
+  hostRsvpNotices,
+  rsvpChanges,
+  weddingHosts,
+} from "@cire/db";
 import { events as eventsData } from "@cire/db/seed";
 import { Temporal } from "@shared/temporal";
 import { and, asc, eq, sql } from "drizzle-orm";
@@ -25,9 +32,11 @@ import {
   UNSEEN_PAIR_LIMIT,
   UNSEEN_SCAN_LIMIT,
   type PriorReply,
+  type RsvpChangeError,
 } from "../../src/services/rsvp-changes";
+import { beforeStatement } from "../test-helpers";
 import { counterValue } from "../test-helpers/metrics-harness";
-import { insertWedding } from "../test-helpers/wedding";
+import { insertWedding, ownerSeat } from "../test-helpers/wedding";
 
 const OWNER = "usr_dev_bootstrap_owner";
 const EDITOR = "usr_changes_editor";
@@ -46,6 +55,12 @@ function fixture() {
   const bo = rows.find((g) => g.firstName === "Bo")!;
   return { db, ada, bo };
 }
+
+const seatEditor = (db: TestDb) =>
+  db
+    .insert(weddingHosts)
+    .values({ ...ownerSeat(BOOTSTRAP_WEDDING_ID, EDITOR), role: "editor" })
+    .run();
 
 async function ok<A, E>(db: TestDb, effect: Effect.Effect<A, E, DbService>): Promise<A> {
   const exit = await Effect.runPromiseExit(effect.pipe(Effect.provideService(DbService, db)));
@@ -516,6 +531,7 @@ describe("rsvpChangeService.setDigest", () => {
 
   it("turns the digest off and on for one organiser only", async () => {
     const { db } = fixture();
+    seatEditor(db);
     await ok(db, rsvpChangeService.setDigest(BOOTSTRAP_WEDDING_ID, EDITOR, false));
     expect(notices(db, EDITOR)?.digestEnabled).toBe(false);
     expect(notices(db, OWNER)?.digestEnabled ?? true).toBe(true);
@@ -525,6 +541,7 @@ describe("rsvpChangeService.setDigest", () => {
 
   it("starts a re-enabled digest after the changes made while it was off", async () => {
     const { db, ada } = fixture();
+    seatEditor(db);
     await ok(db, rsvpChangeService.setDigest(BOOTSTRAP_WEDDING_ID, EDITOR, false));
     await record(db, ada.familyId, [{ guestId: ada.id, eventId: HINDU, kind: "reply_new" }]);
     const [newest] = db.select({ seq: rsvpChanges.seq }).from(rsvpChanges).all();
@@ -534,9 +551,51 @@ describe("rsvpChangeService.setDigest", () => {
 
   it("leaves a digest that was already on where it was", async () => {
     const { db, ada } = fixture();
+    seatEditor(db);
     await record(db, ada.familyId, [{ guestId: ada.id, eventId: HINDU, kind: "reply_new" }]);
     await ok(db, rsvpChangeService.setDigest(BOOTSTRAP_WEDDING_ID, EDITOR, true));
     expect(notices(db, EDITOR)?.digestSeq).toBe(0);
+  });
+});
+
+describe("the notice row a mark-seen or a switch-on writes", () => {
+  const WRITES = [
+    [
+      "a mark-seen",
+      (now?: Temporal.Instant) => rsvpChangeService.markSeen(BOOTSTRAP_WEDDING_ID, EDITOR, 0, now),
+    ],
+    [
+      "a switch-on",
+      (now?: Temporal.Instant) =>
+        rsvpChangeService.setDigest(BOOTSTRAP_WEDDING_ID, EDITOR, true, now),
+    ],
+  ] as const;
+  const updatedAt = (db: TestDb) =>
+    db.select({ at: hostRsvpNotices.updatedAt }).from(hostRsvpNotices).all();
+
+  it.each(WRITES)("%s never moves its time back, and moves it on", async (_n, write) => {
+    const { db } = fixture();
+    seatEditor(db);
+    const later = Temporal.Instant.from("2026-09-27T04:00:10Z");
+    const latest = Temporal.Instant.from("2026-09-27T04:00:11Z");
+    await ok<unknown, RsvpChangeError>(db, write(later));
+    await ok<unknown, RsvpChangeError>(db, write(Temporal.Instant.from("2026-09-27T04:00:05Z")));
+    expect(updatedAt(db)).toEqual([{ at: later }]);
+    await ok<unknown, RsvpChangeError>(db, write(latest));
+    expect(updatedAt(db)).toEqual([{ at: latest }]);
+  });
+
+  it.each(WRITES)("%s leaves none for a host whose seat goes first", async (_n, write) => {
+    const { db } = fixture();
+    seatEditor(db);
+    beforeStatement(db, /^insert into "host_rsvp_notices"/i, () => {
+      db.delete(weddingHosts).where(eq(weddingHosts.osnProfileId, EDITOR)).run();
+    });
+    await ok<unknown, RsvpChangeError>(db, write());
+    expect(
+      db.select().from(weddingHosts).where(eq(weddingHosts.osnProfileId, EDITOR)).all(),
+    ).toEqual([]);
+    expect(updatedAt(db)).toEqual([]);
   });
 });
 

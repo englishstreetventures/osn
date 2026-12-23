@@ -76,6 +76,7 @@ CREATE TABLE IF NOT EXISTS families (
   family_name TEXT NOT NULL,
   kind TEXT NOT NULL DEFAULT 'guest',
   code_shared_at INTEGER,
+  code_changed_at INTEGER,
   first_opened_at INTEGER,
   deactivated_at INTEGER,
   source TEXT NOT NULL DEFAULT 'import',
@@ -1054,6 +1055,26 @@ CREATE TRIGGER IF NOT EXISTS wedding_upgrade_purchases_status_known_update BEFOR
 WHEN NEW.status NOT IN ('pending', 'succeeded', 'failed', 'expired', 'refunded', 'mismatch', 'refunding', 'auto_refunded', 'refund_failed')
 BEGIN
   SELECT RAISE(ABORT, 'upgrade purchase status is not one cire writes');
+END;
+CREATE TRIGGER IF NOT EXISTS weddings_code_style_value BEFORE INSERT ON weddings
+WHEN NEW.code_style NOT IN ('simple', 'secure')
+BEGIN
+  SELECT RAISE(ABORT, 'wedding code style is not a known value');
+END;
+CREATE TRIGGER IF NOT EXISTS weddings_code_style_value_update BEFORE UPDATE OF code_style ON weddings
+WHEN NEW.code_style NOT IN ('simple', 'secure') AND NEW.code_style IS NOT OLD.code_style
+BEGIN
+  SELECT RAISE(ABORT, 'wedding code style is not a known value');
+END;
+CREATE TRIGGER IF NOT EXISTS families_kind_value BEFORE INSERT ON families
+WHEN NEW.kind NOT IN ('guest', 'host')
+BEGIN
+  SELECT RAISE(ABORT, 'household kind is not a known value');
+END;
+CREATE TRIGGER IF NOT EXISTS families_kind_value_update BEFORE UPDATE OF kind ON families
+WHEN NEW.kind NOT IN ('guest', 'host') AND NEW.kind IS NOT OLD.kind
+BEGIN
+  SELECT RAISE(ABORT, 'household kind is not a known value');
 END;
 CREATE TRIGGER IF NOT EXISTS rsvps_status_value BEFORE INSERT ON rsvps
 WHEN NEW.status NOT IN ('attending', 'declined', 'maybe')
