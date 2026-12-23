@@ -154,6 +154,44 @@ describe("the country page", () => {
     expect(api.world.profile).toMatchObject({ country: null, currency: "AUD" });
   });
 
+  describe("Skip, after a save that landed and a step that was not saved", () => {
+    async function savedOnce() {
+      const api = await open();
+      api.next("PUT", /onboarding/, () => json({}, 500));
+      pick("GB");
+      fireEvent.click(button("Continue"));
+      await screen.findByRole("alert");
+      expect(api.world.profile).toMatchObject({ country: "GB", currency: "GBP" });
+      return api;
+    }
+
+    async function skip() {
+      fireEvent.click(button("Skip for now"));
+      await question("When is it?");
+    }
+
+    it("puts back what was there", async () => {
+      const api = await savedOnce();
+      await skip();
+      expect(api.world.profile).toMatchObject({ country: null, currency: "AUD" });
+    });
+
+    it("leaves the country and the money a co-owner has saved since", async () => {
+      const api = await savedOnce();
+      api.world.profile = { ...api.world.profile, country: "FR", currency: "EUR" };
+      await skip();
+      expect(api.world.profile).toMatchObject({ country: "FR", currency: "EUR" });
+      expect(api.count("PUT", /settings/)).toBe(1);
+    });
+
+    it("puts the country back alone when gifts have locked the money since", async () => {
+      const api = await savedOnce();
+      api.next("PUT", /settings/, () => json({ error: "currency_locked_by_cash_gifts" }, 409));
+      await skip();
+      expect(api.world.profile).toMatchObject({ country: null, currency: "GBP" });
+    });
+  });
+
   it("sends the money again when it was saved and the step was not", async () => {
     const api = await open();
     api.next("PUT", /onboarding/, () => json({}, 500));

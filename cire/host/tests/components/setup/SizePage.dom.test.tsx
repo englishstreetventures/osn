@@ -162,6 +162,45 @@ describe("the size page", () => {
   });
 });
 
+describe("Skip, after a save that landed and a step that was not saved", () => {
+  async function savedOnce() {
+    const api = await open({ guestCountEstimate: 80, budgetTotalMinor: 100000 }, BOTH_PLANS);
+    api.next("PUT", /onboarding/, () => json({}, 500));
+    type(guests(), "120");
+    fireEvent.click(button("Continue"));
+    await screen.findByRole("alert");
+    expect(api.world.profile.guestCountEstimate).toBe(120);
+    return api;
+  }
+
+  async function skip() {
+    fireEvent.click(button("Skip for now"));
+    await question("Which plan suits you?");
+  }
+
+  it("puts back the number that was there", async () => {
+    const api = await savedOnce();
+    await skip();
+    expect(api.world.profile.guestCountEstimate).toBe(80);
+  });
+
+  it("leaves a number a co-owner has saved since", async () => {
+    const api = await savedOnce();
+    api.world.profile = { ...api.world.profile, guestCountEstimate: 200, budgetTotalMinor: 7 };
+    await skip();
+    expect(api.world.profile).toMatchObject({ guestCountEstimate: 200, budgetTotalMinor: 7 });
+    expect(api.count("PUT", /settings/)).toBe(1);
+  });
+
+  it("puts nothing back when what is saved now cannot be read", async () => {
+    const api = await savedOnce();
+    api.next("GET", /settings/, () => json({}, 500));
+    await skip();
+    expect(api.world.profile.guestCountEstimate).toBe(120);
+    expect(api.count("PUT", /settings/)).toBe(1);
+  });
+});
+
 describe("the size page, while the plans are unread", () => {
   it("waits for them before it says how many steps there are", async () => {
     let answer!: (res: Response) => void;
@@ -267,6 +306,49 @@ describe("a finishing save that never answers", () => {
     fireEvent.click(button("Open your dashboard"));
     await setupIsGone();
     expect(api.writes()).toEqual([DONE, DONE]);
+  });
+
+  it("does not let the first save undo the second", async () => {
+    const api = await open();
+    const go = await screen.findByRole("button", { name: "Open your dashboard" });
+    const slow = held();
+    api.next("PUT", /settings/, async (init) => {
+      await slow.response();
+      if (!init?.signal?.aborted) {
+        api.world.profile = { ...api.world.profile, guestCountEstimate: 120 };
+      }
+      return json({ wedding: api.world.profile });
+    });
+    type(guests(), "120");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    fireEvent.click(go);
+    await vi.advanceTimersByTimeAsync(15_000);
+    vi.useRealTimers();
+    type(guests(), "90");
+    fireEvent.click(button("Open your dashboard"));
+    await setupIsGone();
+    slow.answer(json({}));
+    await new Promise(requestAnimationFrame);
+    expect(api.world.profile.guestCountEstimate).toBe(90);
+  });
+
+  it("does not ask them to finish a setup that it did finish", async () => {
+    const api = await open();
+    const go = await screen.findByRole("button", { name: "Open your dashboard" });
+    api.next("PUT", /onboarding/, () => {
+      api.change("wed_a", { setup: undefined });
+      return held().response();
+    });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    fireEvent.click(go);
+    await vi.advanceTimersByTimeAsync(15_000);
+    vi.useRealTimers();
+    fireEvent.click(button("Finish later"));
+    await setupIsGone();
+    await screen.findByRole("heading", { level: 2, name: "Overview" });
+    await waitFor(() =>
+      expect(screen.queryByRole("link", { name: "Finish setting up" })).toBeNull(),
+    );
   });
 
   it("does not finish setup behind them when its answers are saved late", async () => {

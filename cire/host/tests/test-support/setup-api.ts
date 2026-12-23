@@ -11,7 +11,7 @@ export interface Asked {
   body: unknown;
 }
 
-type Answer = () => Response | Promise<Response>;
+type Answer = (init?: RequestInit) => Response | Promise<Response>;
 
 export const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -105,7 +105,7 @@ export class FakeApi {
     const body: unknown = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
     this.asked.push({ method, path, body });
     const at = this.once.findIndex((one) => one.method === method && one.path.test(path));
-    if (at !== -1) return this.once.splice(at, 1)[0]!.answer();
+    if (at !== -1) return this.once.splice(at, 1)[0]!.answer(init);
     return this.answer(method, path, body as Record<string, unknown>);
   };
 

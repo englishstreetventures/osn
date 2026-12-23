@@ -298,6 +298,46 @@ describe("while setup shows", () => {
     expect(locked()).toBe(false);
   });
 
+  async function paletteFromAButton() {
+    await import("../../../src/components/CommandPalette");
+    openPortal("/#/weddings", { weddings: [inSetup("month"), wedding({ id: "wed_b" })] });
+    (await screen.findByRole("button", { name: "Plan another wedding" })).focus();
+    await userEvent.keyboard("{Meta>}k{/Meta}");
+    const palette = await screen.findByRole("dialog", { name: "Command palette" });
+    await waitFor(() => expect(palette.contains(document.activeElement)).toBe(true));
+    return palette;
+  }
+
+  async function headingOnceSettled() {
+    const heading = await question("When is it?");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await painted();
+    return heading;
+  }
+
+  it.each([1, 2, 3, 4, 5, 6])(
+    "keeps focus on the question when the palette opens setup, run %i",
+    async () => {
+      await paletteFromAButton();
+      await userEvent.keyboard("Mia{Enter}");
+      const heading = await headingOnceSettled();
+      expect(document.activeElement).toBe(heading);
+      await userEvent.keyboard("{Enter}");
+      await painted();
+      expect(hash()).toBe("#/w/wed_a/setup/month");
+    },
+  );
+
+  it.each([1, 2, 3, 4, 5, 6])(
+    "keeps focus on the question when the address opens setup under the palette, run %i",
+    async () => {
+      await paletteFromAButton();
+      window.location.hash = "#/w/wed_a/setup/month";
+      const heading = await headingOnceSettled();
+      expect(document.activeElement).toBe(heading);
+    },
+  );
+
   const NOT_AN_OWNER = [{ tone: "info", text: "Only owners can finish setting up this wedding." }];
 
   it("closes to the dashboard, saying why, when they are no longer an owner", async () => {
@@ -308,6 +348,18 @@ describe("while setup shows", () => {
     await pageGivenBack();
     await waitFor(() => expect(hash()).toBe("#/w/wed_a"));
     expect(document.activeElement).toBe(await overview());
+    expect(said).toEqual(NOT_AN_OWNER);
+  });
+
+  it("focuses the page of a helper, whose run sheet has no heading that takes focus", async () => {
+    const api = at(wed("month"), { weddings: [inSetup("month")] });
+    await focused("When is it?");
+    api.change("wed_a", { role: "helper" });
+    await readListAgain(api);
+    await pageGivenBack();
+    await screen.findByTestId("run-sheet-seat");
+    expect(document.activeElement).toBe(beneath());
+    expect(getComputedStyle(beneath()).outlineStyle).toBe("none");
     expect(said).toEqual(NOT_AN_OWNER);
   });
 
@@ -558,6 +610,24 @@ describe("back from Stripe", () => {
     expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
     expect(said).toEqual([]);
     expect(api.count("GET", READS)).toBe(asked);
+  });
+
+  it.each([
+    ["a reload", () => {}, 1],
+    ["signing in again", () => history.pushState(null, "", wed("plan")), 2],
+  ])("is not said again after %s, on the entry it came back on", async (_after, begin, steps) => {
+    const api = await comeBack();
+    await backAndOnWhileConfirming(api);
+    const asked = api.count("GET", READS);
+    begin();
+    reloadPortal();
+    await focused("Your wedding is on Gold");
+    history.go(-steps);
+    await focused("How big, and how much?");
+    await painted();
+    expect(said).toEqual([]);
+    expect(api.count("GET", READS)).toBe(asked);
+    expect(JSON.stringify(history.state)).not.toContain("upg_1");
   });
 
   it("asks again after a reload while it is being confirmed", async () => {

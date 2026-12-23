@@ -4,8 +4,10 @@ import { startUpgrade } from "../../src/lib/upgrade-api";
 import {
   forgetSetupCheckout,
   readUpgradeReturn,
+  rememberSaid,
   rememberSetupCheckout,
   setupCheckout,
+  wasSaid,
 } from "../../src/lib/upgrade-return";
 
 describe("readUpgradeReturn, for setup", () => {
@@ -63,6 +65,44 @@ describe("readUpgradeReturn, for a checkout setup took up again", () => {
     });
     expect(readUpgradeReturn("?w=wed_2&m=registry", "wed_1")).toBeNull();
     expect(readUpgradeReturn("", "wed_1")).toBeNull();
+  });
+});
+
+describe("an outcome already said in this tab", () => {
+  const paid = { weddingId: "wed_1", purchaseId: "upg_1", module: "setup" } as const;
+  const cancelled = { ...paid, purchaseId: null };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    sessionStorage.clear();
+  });
+
+  it("is known by its wedding and its purchase", () => {
+    rememberSaid(paid);
+    rememberSaid({ ...paid, purchaseId: "upg_2" });
+    expect(wasSaid(paid)).toBe(true);
+    expect(wasSaid({ ...paid, purchaseId: "upg_2" })).toBe(true);
+    expect(wasSaid({ ...paid, purchaseId: "upg_3" })).toBe(false);
+    expect(wasSaid({ ...paid, weddingId: "wed_2" })).toBe(false);
+  });
+
+  it("is never a cancel, since the next one names no purchase either", () => {
+    rememberSaid(cancelled);
+    expect(wasSaid(cancelled)).toBe(false);
+  });
+
+  it("reads as none where storage holds something else, or throws", () => {
+    for (const held of ["{", "3", '{"a":1}']) {
+      vi.stubGlobal("sessionStorage", { getItem: () => held, setItem: () => {} });
+      expect(wasSaid(paid)).toBe(false);
+      expect(() => rememberSaid(paid)).not.toThrow();
+    }
+    const denied = () => {
+      throw new DOMException("denied", "SecurityError");
+    };
+    vi.stubGlobal("sessionStorage", { getItem: denied, setItem: denied });
+    expect(() => rememberSaid(paid)).not.toThrow();
+    expect(wasSaid(paid)).toBe(false);
   });
 });
 
