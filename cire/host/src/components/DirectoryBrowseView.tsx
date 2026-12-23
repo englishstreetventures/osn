@@ -231,9 +231,11 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
     setModalListing((ml) => (ml?.id === id ? { ...ml, inWedding: true } : ml));
   };
 
+  let closeListing: HTMLButtonElement | undefined;
   const focusIfLost = (listingId: string) => {
     flush();
     if (document.activeElement !== document.body) return;
+    if (modalListing() !== null) return closeListing?.focus();
     document
       .querySelector<HTMLElement>(`[data-browse-key="${CSS.escape(listingId)}"]`)
       ?.focus({ preventScroll: true });
@@ -544,6 +546,9 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
                   variant="bare"
                   type="button"
                   aria-label="Close"
+                  ref={(el: HTMLButtonElement) => {
+                    closeListing = el;
+                  }}
                   onClick={closeModal}
                   class="shrink-0"
                 >

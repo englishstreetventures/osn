@@ -69,6 +69,9 @@ const server = {
   listStatus: 200,
   listExpired: false,
   hold: {} as Record<string, Promise<void> | undefined>,
+  posted: [] as Record<string, unknown>[],
+  repliesByEmail: false,
+  offer: [] as { id: string; name: string; date: string; canSendName: boolean }[],
 };
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
@@ -114,15 +117,19 @@ async function answer(url: string, init?: RequestInit): Promise<Response> {
     return json({ ok: true });
   }
   if (path.endsWith("/reach")) {
-    const listing = { id: "dv_1", repliesByEmail: false, canReceive: true };
     const enquired = server.enquiries.length > 0 ? server.second : null;
-    return json({ listing, sharing: { enquired, events: [], guestCountEstimate: null } });
+    const events = enquired ? [] : server.offer;
+    await server.hold.reach;
+    const listing = { id: "dv_1", repliesByEmail: server.repliesByEmail, canReceive: true };
+    return json({ listing, sharing: { enquired, events, guestCountEstimate: null } });
   }
   if (path.endsWith("/enquiries") && method === "POST") {
     server.log.push("ENQUIRE");
     await server.hold.send;
     if (server.refuseSend) return json({ error: "vendor_cannot_receive" }, 409);
-    const { message } = JSON.parse(String(init!.body)) as { message: string };
+    const sent = JSON.parse(String(init!.body)) as { message: string };
+    const { message } = sent;
+    server.posted.push(sent);
     const stored = server.enquiries[0];
     const enquiry = stored ?? { id: "enq_new", vendorId: vendorForListing().id, message };
     if (!stored) server.enquiries = [enquiry];
@@ -157,7 +164,7 @@ async function answer(url: string, init?: RequestInit): Promise<Response> {
   return json({});
 }
 
-function held(kind: "delete" | "send" | "list" | "inbox"): () => void {
+function held(kind: "delete" | "send" | "list" | "inbox" | "reach"): () => void {
   let release: () => void = () => {};
   server.hold[kind] = new Promise((resolve) => (release = resolve));
   return () => {
@@ -188,6 +195,9 @@ beforeEach(() => {
     listStatus: 200,
     listExpired: false,
     hold: {},
+    posted: [],
+    repliesByEmail: false,
+    offer: [],
   });
   redirect.mockReset();
   authFetch.mockReset();
@@ -335,6 +345,108 @@ describe("a vendor's listing written to while its delete waits", () => {
     expect(enquiryStands()).not.toBeNull();
   });
 
+  it("says it stands out loud, with focus still in the composer, when the DELETE is refused", async () => {
+    server.refuseDelete = true;
+    deleteOneACohostAddedThenBrowse(true);
+    await openComposer();
+    pressSend("Again");
+    await waitFor(() => expect(enquiryStands()?.closest("[role=alert]")).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus());
+  });
+
+  it("leaves focus in the message when an enquiry that can move stands after all", async () => {
+    server.second = "can_move";
+    server.refuseDelete = true;
+    deleteOneACohostAddedThenBrowse(true);
+    const release = held("delete");
+    await openComposer();
+    pressSend("Again");
+    await waitFor(() => expect(server.log).toEqual(["DELETE"]));
+    message().focus();
+    release();
+    await screen.findByText(/Send moves your first message/);
+    await settled();
+    expect(message()).toHaveFocus();
+  });
+
+  it.each(["stands", "can_move"] as const)(
+    "sends nothing, and says so, when it was closed and then the DELETE is refused (%s)",
+    async (second) => {
+      server.second = second;
+      server.refuseDelete = true;
+      deleteOneACohostAddedThenBrowse(true);
+      const release = held("delete");
+      await openComposer();
+      pressSend("Again");
+      await waitFor(() => expect(server.log).toEqual(["DELETE"]));
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      release();
+      await waitFor(() =>
+        expect(said()).toContain("Nothing was sent: you've already enquired with this vendor."),
+      );
+      await settled();
+      expect(server.log).toEqual(["DELETE"]);
+    },
+  );
+
+  it("tells the server only what the composer showed when Send was pressed", async () => {
+    server.repliesByEmail = true;
+    deleteOneACohostAddedThenBrowse();
+    const landReach = held("reach");
+    const release = held("delete");
+    await openComposer();
+    pressSend();
+    await waitFor(() => expect(server.log).toEqual(["DELETE"]));
+    landReach();
+    await screen.findByText(/will receive your email address/i);
+    release();
+    await waitFor(() => expect(server.posted).toHaveLength(1));
+    expect(server.posted[0]).toMatchObject({ repliesByEmailShown: false });
+  });
+
+  it("sends the details as they were when Send was pressed", async () => {
+    deleteOneACohostAddedThenBrowse();
+    const release = held("delete");
+    await openComposer();
+    const area = screen.getByRole("textbox", { name: /area/i });
+    fireEvent.input(area, { target: { value: "Bowral" } });
+    pressSend();
+    await waitFor(() => expect(server.log).toEqual(["DELETE"]));
+    fireEvent.input(area, { target: { value: "Berry" } });
+    release();
+    await waitFor(() => expect(server.posted).toHaveLength(1));
+    expect(server.posted[0]).toMatchObject({ details: { area: "Bowral" } });
+  });
+
+  it("offers the couple's details before it sends, once the earlier enquiry has gone", async () => {
+    server.offer = [{ id: "evt_1", name: "Ceremony", date: "2027-03-06", canSendName: true }];
+    deleteOneACohostAddedThenBrowse(true);
+    await openComposer();
+    pressSend("Again");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "You can now choose what this vendor will get. Send again to go ahead.",
+    );
+    expect(screen.getByRole("checkbox", { name: /Ceremony/ })).toBeInTheDocument();
+    expect(server.log).toEqual(["DELETE"]);
+    expect(message()).toHaveValue("Again");
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(said()).toContain("Enquiry sent"));
+    expect(server.enquiries.map((e) => e.message)).toEqual(["Again"]);
+  });
+
+  it("sends without a stop when the composer was closed as the earlier enquiry went", async () => {
+    server.offer = [{ id: "evt_1", name: "Ceremony", date: "2027-03-06", canSendName: true }];
+    deleteOneACohostAddedThenBrowse(true);
+    const release = held("delete");
+    await openComposer();
+    pressSend("Again");
+    await waitFor(() => expect(server.log).toEqual(["DELETE"]));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    release();
+    await waitFor(() => expect(said()).toContain("Enquiry sent"));
+    expect(server.enquiries.map((e) => e.message)).toEqual(["Again"]);
+  });
+
   it("adds it to the wedding again, not to the row on its way out", async () => {
     deleteOneACohostAddedThenBrowse();
     fireEvent.click(screen.getByRole("button", { name: "Add to wedding" }));
@@ -381,6 +493,16 @@ describe("Browse after an enquiry", () => {
     await waitFor(() => expect(added()).toBeInTheDocument());
   });
 
+  it("offers to move a co-host's enquiry that Send found", async () => {
+    server.second = "can_move";
+    browse();
+    await openComposer();
+    server.enquiries = [{ id: "enq_cohost", vendorId: "ven_new", message: "Theirs" }];
+    pressSend();
+    expect(await screen.findByText(/Send moves your first message/)).toBeInTheDocument();
+    expect(said()).toEqual([]);
+  });
+
   it("goes on offering a vendor whose enquiry was refused", async () => {
     server.refuseSend = true;
     browse();
@@ -412,6 +534,18 @@ describe("Browse after an add", () => {
     fireEvent.click(add);
     await screen.findByRole("button", { name: "Already added to this wedding" });
     await waitFor(() => expect(screen.getByRole("button", { name: "View" })).toHaveFocus());
+  });
+
+  it("keeps focus in the listing's dialog when the add was pressed there", async () => {
+    setFreshDirectoryPage("wed_1", { listings: [LISTING], total: 1 });
+    browse();
+    fireEvent.click(screen.getByRole("button", { name: "View" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Blue Roses" }));
+    const add = dialog.getByRole("button", { name: "Add to wedding" });
+    add.focus();
+    fireEvent.click(add);
+    await dialog.findByRole("button", { name: "Already added to this wedding" });
+    await waitFor(() => expect(dialog.getByRole("button", { name: "Close" })).toHaveFocus());
   });
 
   it("leaves focus where the couple have moved it meanwhile", async () => {
