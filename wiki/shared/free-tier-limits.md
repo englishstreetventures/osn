@@ -259,7 +259,7 @@ DB-touching route** — i.e. effectively the whole app, since auth, claims, RSVP
 graph all read D1. Note the daily counters are **shared across every DB on the
 one account** (5 GB storage and the day's read/write counts are account-wide).
 
-**A Musubi AI hold reads every call its fund has paid for,** so the rows it reads grow with use: 21 in an empty database, 10,031 on a fund with 10,000 calls. At that size about 500 holds would spend dev's day ([[ai-worker#What it reads]]).
+**A Musubi AI hold reads every call its fund has paid for,** so the rows it reads grow with use: 21 in an empty database, and on a fund with 10,000 calls, 10,031 when they are from before this month and 20,014 when they are this month's. At that size 250 to 500 holds would spend dev's day ([[ai-worker#What it reads]]).
 
 **Two accounts, two budgets.** The production account holds `cire-db`,
 `osn-db-prod`, `billing-db-prod`, `zap-db-prod` and the unused `osn-db-staging` and `osn-db`; the

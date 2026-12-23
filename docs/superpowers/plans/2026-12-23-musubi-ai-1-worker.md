@@ -28,6 +28,8 @@ Each is this plan's call, for the owner to correct.
 
 10. **After 90 days a call can still be traced to a wedding or a wallet through its fund.** The call loses its profile and group ids, as the spec says, but the balance is summed by `fund_id`. The link goes when the wedding or the account does. The other way is for `tidy` to fold old charges into a settled amount on the fund, which would keep a second number the spec rules out for balances. **The owner accepted this on 2026-12-23**: a call may be traced through its fund until the wedding or the account is deleted.
 
+The spec's script that adds funds on dev is not built in this phase; the phase 2 outline holds it.
+
 ## Global Constraints
 
 - No prompt or answer text in a table, log line, span, metric or error. A provider error logs its `status` and `type`, never its `message`.

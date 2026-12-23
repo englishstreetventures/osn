@@ -168,7 +168,7 @@ On dev, in this order:
 
 To turn it off, set `AI_ENABLED` to `"false"` and deploy. Included AI, wallets and `tidy` work with the flag off; only `run` and `whoPays` answer `ai_off`.
 
-**Before production,** the owner has to accept Anthropic's data processing agreement and confirm that it does not train on what the API is sent ([[subprocessors]]), and set the real limits.
+**Before production,** the owner has to accept Anthropic's data processing agreement and confirm that it does not train on what the API is sent ([[subprocessors]]), and set the real limits. The two filtered installs in [`production-release.yml`](../../.github/workflows/production-release.yml) that name `@musubi/infra` must then name `@musubi/ai` too: the stack bundles it by path, and `@musubi/infra` does not depend on it.
 
 The key is on this Worker alone, and the inventory forbids it on every other. This Worker in turn may never hold `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_CUSTOM_HEADERS` or `ANTHROPIC_LOG`: the SDK reads each from the environment, and `ANTHROPIC_LOG=debug` would print what is sent. The client also sets its own key, address and log level, so for those three the ban is a second guard.
 
@@ -182,7 +182,7 @@ Each 503 logs `Musubi AI health check failed` in **osn-api's** logs, with a reas
 |---|---|---|
 | `not_bound` | osn-api has no `AI` binding. Always so on production | On dev, compare osn-api with `musubiDeclaration` and deploy |
 | `threw` | The call over the binding failed | Read `musubi-ai-dev`'s logs; a Worker that does not start shows there |
-| `refused` | The Worker could not read its database | Read its logs for `musubi_ai: the database failed` and its `code`, or `no database is bound` |
+| `refused` | The Worker could not read its database, or our code failed there | Read its logs for `musubi_ai: the database failed` and its `code`, `musubi_ai: no database is bound`, `musubi_ai: call failed unexpectedly` or `musubi_ai: the runtime failed` |
 | `answer_outside_contract` | The two Workers disagree on the answer's shape | Deploy the whole musubi stack from one commit |
 | `timed_out` | No answer in five seconds | Read `musubi-ai-dev`'s logs, and check D1's status |
 
@@ -192,7 +192,7 @@ The musubi stack's dev job asks it after osn-api's own check has passed ([[dev-e
 > It is in osn-api's stack.
 >
 > - **Its upload or its migration fails on dev:** osn-api's dev deploy stops with it, and osn-api's own changes wait to reach production until a dev deploy passes.
-> - **Its check is red on dev:** a production release that changes `musubi/infra/` or `shared/infra/` holds the whole musubi stack back, osn-api included. Any other release of the stack still ships.
+> - **Its check is red on dev:** the musubi stack job fails. A production release that changes `musubi/infra/` or `shared/infra/` then holds the whole musubi stack back, osn-api included, unless a recent successful dev run of that job deployed the same content of both folders, or the release is forced. Any other release of the stack still ships.
 
 ## What it reads
 
@@ -210,7 +210,18 @@ The balance is summed on each hold, so a hold reads every call its fund has ever
 
 *Measured 2026-12-23 at commit 9c89ffa75, on Miniflare's D1 — the first four: `bun test tests/d1/payment.test.ts -t T3` in `tools/local-ai`, whose `results.json` holds each. The last three: an untracked test beside it that runs one call on one wallet's credits, adds 10,000 finished ones this month on the same fund and approval, then sums `meta.rows_read` over what each method sends.*
 
-The dev account may read five million rows a day in all ([[free-tier-limits#Cloudflare D1]]). On a fund with 10,000 old calls, about 500 holds would spend it all; `usage` on a busy one costs twice what a hold does, so a page that shows it must not poll it.
+The dev account may read five million rows a day in all ([[free-tier-limits#Cloudflare D1]]). On a fund with 10,000 old calls, about 500 holds would spend it all, and about 250 when the calls are this month's; `usage` on a busy one costs twice what a hold does, so a page that shows it must not poll it.
+
+A call writes rows too. In a near-empty local database:
+
+| A call | Hold | Settle | In all |
+|---|---|---|---|
+| On free included AI | 11 to 12 | 3 | 14 to 15 |
+| On one's own credits | 10 | 2 | 12 |
+
+An owner's first free call writes the one row more. The dev account may write 100,000 rows a day in all ([[free-tier-limits#Cloudflare D1]]).
+
+*Measured 2026-12-23 at commit 437215433, on Miniflare's D1 — an untracked test beside `payment.test.ts` in `tools/local-ai/tests/d1` that runs three calls of each kind, each kind on a database of its own, and sums `meta.rows_written` over the statements of the hold's batch and of the settle's.*
 
 ## Watching it
 
@@ -235,7 +246,7 @@ Each error below is in the logs of `musubi-ai-dev`, and names no call or person.
 | `musubi_ai: the feature's output check threw` | A fault in the feature's own schema; the payer was charged | Correct the feature |
 | `musubi_ai: a call cost more than its hold` | The real cost was charged; the estimate is too low | Raise the estimate in `src/price.ts` |
 | `musubi_ai: a settle was given up, and its cost may not be charged` | The database failed twice. `charged` holds the cost, 0 after a failed hold. No row can be corrected by hand from it | Treat it as the next row |
-| `musubi_ai: the database failed` | D1 refused a statement; `code` holds SQLite's | Check the account's daily rows ([[free-tier-limits#Cloudflare D1]]), then the last migration |
+| `musubi_ai: the database failed` | D1 refused a statement; `code` holds SQLite's name for the fault, or `unknown` when D1's error has none | Check the account's daily rows ([[free-tier-limits#Cloudflare D1]]), then the last migration |
 | `musubi_ai: no database is bound`, `musubi_ai: no rate limiter is bound` | The deploy lacks a binding | Compare the Worker with `musubiDeclaration` and deploy |
 | `musubi_ai: call failed unexpectedly`, `musubi_ai: asking the provider failed unexpectedly`, `musubi_ai: the runtime failed` | A fault in our code | Roll back to the last good deploy, then correct it |
 
