@@ -112,6 +112,11 @@ describe("tokens.css agrees with the exported token list", () => {
     expect(declared).toBe("var(--ui-choice-edge, var(--ui-hairline-strong, #a1a1aa))");
   });
 
+  it("accent mark falls back to the accent", () => {
+    const declared = CSS.match(/--color-ui-accent-mark:\s*([^;]+);/)?.[1].trim();
+    expect(declared).toBe("var(--ui-accent-mark, var(--ui-accent, #18181b))");
+  });
+
   it("field falls back through control, not past it", () => {
     const declared = CSS.match(/--radius-ui-field:\s*([^;]+);/)?.[1].trim();
     expect(declared).toBe(

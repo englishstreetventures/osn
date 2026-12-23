@@ -84,7 +84,7 @@ const INK_HEAD = `${INK_BODY} ${INK_PLACEHOLDER}`;
 
 const INK_TAIL =
   `${EDGE} ` +
-  "base:focus:border-ui-accent " +
+  "base:focus:border-ui-accent-mark " +
   "base:focus-visible:outline-2 base:focus-visible:outline-offset-2 base:focus-visible:outline-ui-focus " +
   `${INK_FADE} ` +
   "base:aria-[invalid=true]:border-ui-danger " +
@@ -92,7 +92,7 @@ const INK_TAIL =
 
 const INK_BOX =
   `${EDGE} ` +
-  "base:has-[input:focus]:border-ui-accent " +
+  "base:has-[input:focus]:border-ui-accent-mark " +
   "base:has-[input:focus-visible]:outline-2 base:has-[input:focus-visible]:outline-offset-2 " +
   "base:has-[input:focus-visible]:outline-ui-focus " +
   `${INK_FADE} ${SHUT}`;

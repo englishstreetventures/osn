@@ -211,14 +211,14 @@ const RadioGroupItem: Component<RadioGroupItemProps> = (props) => {
       data-checked={flag(chosen())}
       data-disabled={flag(off())}
       class={clsx(
-        "base:border-ui-choice-edge base:bg-ui-ground base:data-[checked]:border-ui-accent base:grid base:size-4 base:shrink-0 base:place-items-center base:rounded-ui-pill base:border base:data-[disabled]:opacity-50",
+        "base:border-ui-choice-edge base:bg-ui-ground base:data-[checked]:border-ui-accent-mark base:grid base:size-4 base:shrink-0 base:place-items-center base:rounded-ui-pill base:border base:data-[disabled]:opacity-50",
         DRAWN_FADE,
         DRAWN_HOVER,
         DRAWN_FOCUS,
       )}
     >
       <Show when={chosen()}>
-        <span class="base:bg-ui-accent base:size-2 base:rounded-full base:forced-colors:forced-color-adjust-none base:forced-colors:bg-current" />
+        <span class="base:bg-ui-accent-mark base:size-2 base:rounded-full base:forced-colors:forced-color-adjust-none base:forced-colors:bg-current" />
       </Show>
     </span>
   );

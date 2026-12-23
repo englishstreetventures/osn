@@ -93,6 +93,15 @@ describe.each([
   });
 });
 
+describe.each([
+  ["dark", DARK],
+  ["light", LIGHT],
+] as const)("%s ramp — gold as a mark", (_name, tokens) => {
+  it.each(["bg", "surface", "surface-raised"] as const)("--gold-mark on --%s clears 3:1", (bg) => {
+    expect(ratio(tokens, "gold-mark", bg)).toBeGreaterThanOrEqual(3);
+  });
+});
+
 describe("ramp shape", () => {
   it("declares the same tokens in both ramps", () => {
     expect(new Set(LIGHT.keys())).toEqual(new Set(DARK.keys()));
