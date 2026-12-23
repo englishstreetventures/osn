@@ -1119,8 +1119,10 @@ function evaluate(group: Group, state: State, ctx: Context): string | null {
     const reason = judge(item, state, ctx);
     if (reason !== null) return reason;
     for (const candidate of runnerCommands(item)) {
-      const inside = judge(candidate, { ...state, written: new Set(state.written) }, ctx);
+      const guessed = { ...state, written: new Set(state.written) };
+      const inside = judge(candidate, guessed, ctx);
       if (inside !== null) return inside;
+      if (guessed.branch === "main") state.branch = "main";
     }
 
     const { words, unresolved } = argv(item);
