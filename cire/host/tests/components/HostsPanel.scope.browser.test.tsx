@@ -151,7 +151,7 @@ describe("a helper's run-sheet scope, painted", () => {
 });
 
 describe("a helper's run-sheet scope, from the keyboard", () => {
-  it("keeps focus on the select through the narrowing one arrow key sends, and ignores a key while it is out", async () => {
+  it("keeps focus on the select through the narrowing one key press sends, and ignores a key while it is out", async () => {
     await page.viewport(1440, 900);
     const puts: unknown[] = [];
     let answer: () => void = () => {};
@@ -168,14 +168,19 @@ describe("a helper's run-sheet scope, from the keyboard", () => {
       name: "What @maximiliana_featherstone sees on the run sheet",
     })) as HTMLSelectElement;
     expect(scope.value).toBe("full");
+    const picks: string[] = [];
+    scope.parentElement!.addEventListener("change", () => picks.push(scope.value), {
+      capture: true,
+    });
     scope.focus();
 
-    await userEvent.keyboard("{ArrowUp}");
+    await userEvent.keyboard("t");
     await waitFor(() => expect(puts).toEqual([{ scope: "own" }]));
     expect(document.activeElement).toBe(scope);
     expect(scope.getAttribute("aria-busy")).toBe("true");
 
-    await userEvent.keyboard("{ArrowDown}");
+    await userEvent.keyboard("t");
+    await waitFor(() => expect(picks).toEqual(["own", "full"]));
     expect(scope.value).toBe("own");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(scope);

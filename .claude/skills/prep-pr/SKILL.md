@@ -312,6 +312,8 @@ Collect it when it returns, and write its result into the report then; on the fu
 
 **When `prep-pr-preflight.ts`'s `scripts-changed:` line (or a `package.json` `.scripts` diff against the merge-base) names any manifest, run `bun run test:scripts` as well**, whatever the verdict, and give it its own `## Test plan` row (`scripts/tests/deploy-workflows.test.ts` checks every workspace's scripts against CI).
 
+**When the branch adds or edits a unit test file, run `bun scripts/repeat-changed-tests.ts --tier unit --base "$DIFF_BASE"` once its tests are committed**, and give it its own `## Test plan` row. CI's `Repeat changed tests` job runs the same thing, and a test that fails there is this branch's to fix. Leave the browser and E2E tiers to CI.
+
 **Write the missing tests the review reports**, on this branch, for the files the branch changes, once no reviewer is reading the worktree: as soon as it returns on the light tier or `trivial-tests`, and with Step 6's fixes on the full tier, where the lenses read the tree meanwhile — a coverage gap is the cheapest finding there is, and none is filed (`wiki/conventions/review-findings.md`). A session that owns this branch and is not an orchestrator writes them itself when they are a handful of edits. An orchestrator, which writes no code, dispatches them — to a `mechanic` when the review spells out the cases, to an `implementer` when it does not — and so does any session facing many separable gaps; one code-writing agent at a time. A `T-S` suggestion you decline is a line in the report with the reason. Then re-run the gates the new tests touch.
 
 ---

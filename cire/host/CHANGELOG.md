@@ -1,5 +1,11 @@
 # @cire/host
 
+## 0.81.1
+
+### Patch Changes
+
+- dbfbb2e: The browser test for a helper's run-sheet scope changes the dropdown by typing an option's first letter, which works on macOS as well as Linux.
+
 ## 0.81.0
 
 ### Minor Changes

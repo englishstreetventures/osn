@@ -298,6 +298,7 @@ stryker-setup-*.js
 e2e-artifacts/
 # A failed run's, set aside before the next run by scripts/e2e-with-retry.sh
 e2e-artifacts-attempt-*/
+repeat-e2e-artifacts/
 
 # What the script tests that run real tools leave for a reviewer (`bun run test:scripts:wrangler`)
 test-artifacts/
