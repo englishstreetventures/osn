@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
@@ -11,10 +11,17 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { referenceEnv, startOnFreePort, startRelay, type RelayedCall } from "../guest-route-parity";
+import {
+  referenceEnv,
+  startOnFreePort,
+  startRelay,
+  type RelayedCall,
+  type Start,
+} from "../guest-route-parity";
 import { CI_USER_AGENT } from "../smoke-check";
 
 const ROOT = join(import.meta.dir, "..", "..");
@@ -101,7 +108,7 @@ interface Child {
   readonly port: number;
   readonly exited: Promise<number | null>;
   readonly gone: () => boolean;
-  readonly stderr: () => string;
+  readonly output: () => string;
 }
 
 function spawnChild(
@@ -135,12 +142,12 @@ function spawnChild(
       stdio: ["ignore", "pipe", "pipe"],
     },
   );
-  let stderr = "";
+  let output = "";
   proc.stdout?.on("data", (chunk: Buffer) => {
-    stderr += chunk.toString();
+    output += chunk.toString();
   });
   proc.stderr?.on("data", (chunk: Buffer) => {
-    stderr += chunk.toString();
+    output += chunk.toString();
   });
   let gone = false;
   const exited = new Promise<number | null>((resolveExit) => {
@@ -154,12 +161,12 @@ function spawnChild(
     });
   });
   stops.push(() => {
-    if (proc.pid === undefined) return;
+    if (proc.pid === undefined || proc.exitCode !== null || proc.signalCode !== null) return;
     try {
       process.kill(-proc.pid, "SIGKILL");
     } catch {}
   });
-  return { port, exited, gone: () => gone, stderr: () => stderr };
+  return { port, exited, gone: () => gone, output: () => output };
 }
 
 function child(
@@ -168,11 +175,24 @@ function child(
   relay: { readonly port: number; readonly token: string },
   apiOrigin: string,
 ): Promise<Child & { readonly ready: boolean }> {
-  return startOnFreePort(async (port) => {
-    const one = spawnChild(port, scratch, config, relay, apiOrigin);
-    const ready = await serving(one);
-    const value = { ...one, ready };
-    return !ready && one.gone() ? { value, exitOutput: one.stderr() } : { value };
+  return startOnFreePort((port) => settled(spawnChild(port, scratch, config, relay, apiOrigin)));
+}
+
+async function settled(one: Child): Promise<Start<Child & { readonly ready: boolean }>> {
+  const ready = await serving(one);
+  const value = { ...one, ready };
+  return !ready && one.gone() ? { value, exitOutput: one.output() } : { value };
+}
+
+function heldPort(): Promise<number> {
+  return new Promise((resolvePort, reject) => {
+    const server = createServer((socket) => socket.destroy());
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      stops.push(() => void server.close());
+      resolvePort(typeof address === "object" && address !== null ? address.port : 0);
+    });
   });
 }
 
@@ -222,7 +242,7 @@ describe("the reference on real Wrangler", () => {
       const reference = await child(scratch, config, { port: relay.port, token }, api.origin);
       const { ready } = reference;
       artifact.pf34 = { ready, api: api.seen, other: other.seen, relayed };
-      expect({ ready, log: ready ? "" : reference.stderr() }).toEqual({ ready: true, log: "" });
+      expect({ ready, log: ready ? "" : reference.output() }).toEqual({ ready: true, log: "" });
 
       const response = await fetch(`http://127.0.0.1:${reference.port}/subrequests`, {
         signal: AbortSignal.timeout(20_000),
@@ -282,7 +302,7 @@ describe("the reference on real Wrangler", () => {
       const reference = await child(scratch, config, { port: relay.port, token }, api.origin);
       const code = reference.gone() ? await reference.exited : "timeout";
       const message = reference
-        .stderr()
+        .output()
         .split("\n")
         .filter((line) => line.startsWith("guest-route-parity-reference:"));
       artifact.pf35 = { code, message };
@@ -293,4 +313,47 @@ describe("the reference on real Wrangler", () => {
     },
     TEST_MS,
   );
+});
+
+describe("the reference on a port another program holds", () => {
+  let held = 0;
+  const tries: Child[] = [];
+  let reference: Child & { readonly ready: boolean };
+  let taken: number | null | undefined;
+
+  beforeAll(async () => {
+    const api = origin(() => new Response("unused"));
+    const { scratch, config } = fixture((parsed) => parsed);
+    const token = randomBytes(24).toString("hex");
+    const relay = startRelay(
+      api.origin,
+      token,
+      (url, init) => fetch(url, init),
+      () => () => {},
+    );
+    stops.push(relay.stop);
+    held = await heldPort();
+    reference = await startOnFreePort((port) => {
+      const one = spawnChild(
+        tries.length === 0 ? held : port,
+        scratch,
+        config,
+        { port: relay.port, token },
+        api.origin,
+      );
+      tries.push(one);
+      return settled(one);
+    });
+    taken = await tries[0]?.exited;
+  }, 2 * START_MS);
+
+  test("the child ends on Wrangler's address-in-use line, and is started again on another port, where it serves", () => {
+    artifact.portTaken = { taken, starts: tries.length, ready: reference.ready };
+    expect({ starts: tries.length, taken, ready: reference.ready }).toEqual({
+      starts: 2,
+      taken: 3,
+      ready: true,
+    });
+    expect(reference.port).not.toBe(held);
+  });
 });

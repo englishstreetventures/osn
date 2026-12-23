@@ -505,8 +505,10 @@ interface Call {
   };
 }
 
-const startsOf = (t: Tree) =>
-  readFileSync(join(t.state, "starts.log"), "utf8").trim().split("\n").map(Number);
+function startsOf(t: Tree): number[] {
+  const log = join(t.state, "starts.log");
+  return existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").map(Number) : [];
+}
 
 const callOf = (t: Tree) => JSON.parse(readFileSync(join(t.state, "call.json"), "utf8")) as Call;
 
@@ -1045,6 +1047,26 @@ describe("guest-route-parity.ts", () => {
     expect(await listening(relayPortOf(t))).toBe(false);
   });
 
+  test("a reference with less than its full wait left is refused naming the time it had", async () => {
+    const api = fakeApi();
+    const t = tree({ standIn: "never-serve", apiOrigin: api.origin });
+    try {
+      const result = await run(
+        {
+          origin: "https://invite.cire.example.test",
+          apiOrigin: api.origin,
+          access: {},
+          out: join(t.state, "unused.json"),
+        },
+        { root: t.dir, deadlineMs: 2_000, readyMs: 60_000 },
+      );
+      const waited = /did not serve the build within ([\d.]+) s/.exec(result.refusals.join("\n"));
+      expect(Number(waited?.[1]), result.refusals.join("\n")).toBeLessThanOrEqual(2);
+    } finally {
+      api.stop();
+    }
+  });
+
   test("PF16: a run that passes its deadline stops probing and still returns a refused report", async () => {
     const { t, api, host } = await working(ANSWERS, {
       devAnswers: { ...ANSWERS, "/cire-wedding": { ...SEEDED_PAGE, delayMs: 5_000 } },
@@ -1073,13 +1095,13 @@ describe("guest-route-parity.ts", () => {
   });
 
   test.each([
-    ["no wrangler to load", "missing" as const, "cannot load wrangler"],
-    ["unstable_startWorker throwing", "throw" as const, "stand-in refused the config"],
-    ["ready rejecting", "reject" as const, "stand-in never became ready"],
-    ["an error event", "error-event" as const, "stand-in runtime failed to start"],
+    ["no wrangler to load", "missing" as const, "cannot load wrangler", 0],
+    ["unstable_startWorker throwing", "throw" as const, "stand-in refused the config", 1],
+    ["ready rejecting", "reject" as const, "stand-in never became ready", 1],
+    ["an error event", "error-event" as const, "stand-in runtime failed to start", 1],
   ])(
     "PF28: %s ends the child with exit 3, and the run writes a refused report naming why and exits 1",
-    async (_, standIn, message) => {
+    async (_, standIn, message, starts) => {
       const api = fakeApi();
       const t = tree({ standIn, apiOrigin: api.origin });
       try {
@@ -1094,6 +1116,7 @@ describe("guest-route-parity.ts", () => {
         api.stop();
       }
       expect(report(t).result).toBe("refused");
+      expect(startsOf(t)).toHaveLength(starts);
     },
   );
 
@@ -1113,24 +1136,21 @@ describe("guest-route-parity.ts", () => {
     expect(report(t).result).toBe("match");
   });
 
-  test.each([
-    ["finds every port taken", "port-taken" as const, "Address already in use", 4],
-    ["fails for another reason", "throw" as const, "stand-in refused the config", 1],
-  ])("a reference that %s is refused with its output", async (_, standIn, message, starts) => {
+  test("a reference that finds every port taken is refused with its output after four starts", async () => {
     const api = fakeApi();
-    const t = tree({ standIn, apiOrigin: api.origin });
+    const t = tree({ standIn: "port-taken", apiOrigin: api.origin });
     try {
       const { exitCode, stdout } = await runParity(t, {
         PARITY_ORIGIN: "https://invite.cire.example.test",
         PARITY_API_ORIGIN: api.origin,
       });
       expect(stdout).toContain("the reference exited (3) before it served the build");
-      expect(stdout).toContain(message);
+      expect(stdout).toContain("Address already in use");
       expect(exitCode, stdout).toBe(1);
     } finally {
       api.stop();
     }
-    expect(startsOf(t)).toHaveLength(starts);
+    expect(startsOf(t)).toHaveLength(4);
   });
 
   test("PF1: a route in the build's manifest that no probe reaches refuses the run before the reference starts", async () => {

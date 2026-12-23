@@ -1113,7 +1113,6 @@ async function startReferenceOn(
   writeFileSync(envFile, "");
   const leftover = join(paths.server, ".wrangler");
   const hadLeftover = existsSync(leftover);
-  const log: string[] = [];
   let output = "";
   let exited: number | null | undefined;
   const child: ChildProcess = spawn(
@@ -1142,7 +1141,6 @@ async function startReferenceOn(
   );
   const keep = (chunk: Buffer) => {
     output += chunk.toString();
-    log.push(...chunk.toString().split("\n").filter(Boolean));
   };
   child.stdout?.on("data", keep);
   child.stderr?.on("data", keep);
@@ -1151,7 +1149,7 @@ async function startReferenceOn(
     exited = code;
   });
   child.on("error", (error) => {
-    log.push(error.message);
+    output += `\n${error.message}`;
     exited = -1;
   });
   const stop = () => {
@@ -1163,7 +1161,10 @@ async function startReferenceOn(
     rmSync(scratch, { recursive: true, force: true });
     if (!hadLeftover) rmSync(leftover, { recursive: true, force: true });
   };
-  const readyBy = Math.min(deadline, Date.now() + context.readyMs);
+  const lastLines = () =>
+    withoutLoopbackPorts(output.split("\n").filter(Boolean).slice(-5).join(" | "));
+  const waitMs = Math.min(context.readyMs, remaining(deadline));
+  const readyBy = Date.now() + waitMs;
   while (Date.now() < readyBy) {
     if (exited !== undefined) {
       // eslint-disable-next-line no-await-in-loop
@@ -1171,7 +1172,7 @@ async function startReferenceOn(
       stop();
       return {
         value: {
-          failure: `the reference exited (${exited}) before it served the build: ${withoutLoopbackPorts(log.slice(-5).join(" | "))}`,
+          failure: `the reference exited (${exited}) before it served the build: ${lastLines()}`,
         },
         exitOutput: output,
       };
@@ -1183,7 +1184,7 @@ async function startReferenceOn(
   stop();
   return {
     value: {
-      failure: `the reference did not serve the build within ${context.readyMs / 1000} s: ${withoutLoopbackPorts(log.slice(-5).join(" | "))}`,
+      failure: `the reference did not serve the build within ${Math.round(waitMs / 100) / 10} s: ${lastLines()}`,
     },
   };
 }
