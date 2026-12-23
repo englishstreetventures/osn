@@ -1371,6 +1371,20 @@ describe("deliveries that race each other", () => {
     expect((await gifts(db))[0]?.status).toBe("refunded");
   });
 
+  it.each([
+    ["won", "refunded"],
+    ["lost", "failed"],
+  ] as const)("a dispute that closes %s leaves a %s gift as it is", async (status, ended) => {
+    const { app, db, familyId } = buildApp();
+    await seedSettled(app, db, familyId);
+    setRow(db, { status: ended });
+
+    const res = await deliver(app, dispute("charge.dispute.closed", { dispute: { status } }));
+
+    expect(await jsonBody(res)).toEqual({ received: true, outcome: "ignored" });
+    expect((await gifts(db))[0]?.status).toBe(ended);
+  });
+
   it("does not call a gift disputed when a refund took hold of it first", async () => {
     const { app, db, familyId } = buildApp();
     await seedSettled(app, db, familyId);
