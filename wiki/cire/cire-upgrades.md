@@ -585,21 +585,33 @@ https://host.cireweddings.com/?w=<weddingId>&m=<module>&upgrade=<purchaseId>
 `readUpgradeReturn` (`cire/host/src/lib/upgrade-return.ts`) validates it. A
 link with no `upgrade` is a cancelled checkout, and only `m=setup` reads as one,
 with a `null` purchase; a link to a module with no purchase reads as nothing.
-`startUpgrade` takes `setup` as its last argument, but no screen passes it yet.
+Setup's plan page passes `setup` as `startUpgrade`'s last argument
+([[cire-organiser#Setup]]).
 
-`OrganiserApp` strips those params the moment it reads them: `setRoute`
-rebuilds the URL as `pathname + search + hash` on every hash write and the
-login bounce carries `search` through, so anything left behind would re-run
-the poll on every later navigation. A cancel to setup is stripped too, and
-nothing is polled or said.
+Stripe may answer with a checkout that is open already, begun from the dashboard,
+and that one comes back with its own module in `m`. So `startUpgrade` also keeps
+the wedding's id in `sessionStorage` (`cire.setup.checkout`) for a checkout begun
+in setup, and forgets it for any other. A return for that wedding in that tab is
+setup's whatever `m` says, cancels included. In another browser the toasts below
+say the outcome.
+
+`createSetupHost` (`cire/host/src/components/setup/setup-host.tsx`) reads the
+receipt. For a module it strips those params at once: `setRoute` rebuilds the URL
+as `pathname + search + hash` on every hash write and the login bounce carries
+`search` through, so anything left behind would re-run the poll on every later
+navigation. For setup it replaces the hash with `#/w/<id>/setup/plan` and keeps
+the params until the plan page has shown the outcome or setup closes, so a reload
+while the payment is being confirmed polls again. Where setup cannot open, or
+closes first, the toasts say the outcome; a cancel then says nothing.
 
 `watchPurchase` (`cire/host/src/lib/purchase-outcome.ts`) does the polling. It
 reads the purchase up to eight times (`POLL_ATTEMPTS`), waiting longer after
 each read (`pollDelayMs`), and answers one outcome. It shows nothing itself, so
 each caller says the outcome in its own way. Aborting the signal it takes stops
 the wait at once and rejects with the signal's reason; it rejects for nothing
-else. `OrganiserApp` aborts it when the portal goes away, and says each outcome
-in a toast:
+else. Setup says each outcome on its plan page, and aborts the poll when it
+closes. `OrganiserApp` aborts its own when the portal goes away, and says each
+outcome in a toast:
 
 | Status | Outcome | What `OrganiserApp` does |
 | --- | --- | --- |

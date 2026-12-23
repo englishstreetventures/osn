@@ -18,7 +18,7 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[zap]]"
   - "[[arc-token-debugging]]"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-24
 ---
 
 # Production Deploy Runbook — osn + cire
@@ -2604,7 +2604,7 @@ How it decides:
    sign-out clears it. [[cire-auth]]
 7. **Organiser dashboard works for any OSN user.** A freshly signed-in account sees an
    **empty wedding list** (`GET /api/organiser/weddings` → `200 {weddings: []}`, never a
-   404/503), and can **create their first wedding** via the portal's create form
+   404/503), and can **create their first wedding** on the first page of the portal's setup
    (`POST /api/organiser/weddings` → `201`). No bootstrap-owner config is involved.
    Confirm a created wedding then appears in the list and is owner-scoped (another
    account's list stays empty). The owner verifies with:

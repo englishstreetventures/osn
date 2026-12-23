@@ -8,7 +8,7 @@ related:
   - "[[cire-platform-plan]]"
   - "[[cire-landing]]"
   - "[[cire-auth]]"
-last-reviewed: 2026-12-23
+last-reviewed: 2026-12-24
 ---
 # Organiser Overview
 
@@ -63,13 +63,55 @@ Deterministic tie-break: same date → event < payment < task → label.
 
 Before a wedding is open, the portal shows `WeddingList`
 (`cire/host/src/components/WeddingList.tsx`): the organiser's weddings to open,
-the ones they deleted and can still restore, and the create form. With no
-weddings the form shows at once; otherwise it opens behind "+ Create a wedding".
+the ones they deleted and can still restore, and a button that opens setup for a
+new one, "Plan your wedding" or "Plan another wedding". With no weddings, live or
+restorable, the first load of the list address opens setup itself, once per page
+load, so "Not now" leaves the person on the list.
+
+### Setup
+
+A new wedding goes through setup before its dashboard: names, partner, country,
+month, size and, when an upgrade is for sale, plan. Each page saves before the
+next one shows. The code is in `cire/host/src/components/setup/`.
+
+| Address | Shows |
+|---|---|
+| `#/weddings/new` | The names page, over the list. Its first press creates the wedding |
+| `#/w/<id>/setup/<page>` | That page, over the wedding's Overview |
+
+A page past the one reached shows the one reached. A wedding that is not in
+setup, or whose caller is not an owner, has its address replaced by `#/w/<id>`.
+
+- **Setup owns its frame.** `createSetupSession` (`setup-session.ts`) holds it as
+  `open`, `sealing`, `leaving` or `closed`. The list of weddings is read again on
+  its own, so a frame worked out from that list could close mid-word; an open one
+  closes only when the address leaves setup or the wedding is gone.
+- **`setup-host.tsx` is the part in the first load.** It decides when an address
+  opens setup, and draws `Setup.tsx`, a lazy chunk that a pointer or focus on any
+  button that opens it starts to fetch. If the chunk does not load, a toast says
+  so and the dashboard or the list shows.
+- **What is beneath is `inert`** and does not scroll, and ⌘K does nothing. The
+  Overview mounts beneath from the last page on. `release()` takes `inert` off,
+  flushes, then focuses the heading beneath: focus on an element still `inert`
+  is lost.
+- **Setup's history entries carry `setupDepth`**, how many of its own lie below.
+  Finishing goes back over them, so Back from the dashboard leads to the list.
+- **A retry after a lost answer to the create** reads the list first, and takes
+  up a wedding of that name only if it was not there before, this person owns it
+  and its setup is at `partner`. A name alone proves nothing: anybody can be
+  seated on somebody else's wedding.
+- **A page sends only what changed on it**, so two owners do not put back each
+  other's answers. What is typed and not saved stays while the frame is up.
+- **"Finish later"** goes to the Overview. `FinishSetupLink` then stands over
+  every module, for an owner, until setup is finished.
+
+A payment made on the plan page comes back to it: [[cire-upgrades#The portal]].
+Tests: `cire/host/tests/components/setup/` and `OrganiserApp.setup.dom.test.tsx`
+beside it, over the fake API in `tests/test-support/setup-api.ts`.
 
 ### Setup state
 
-cire-api can record how far a couple is through setting a wedding up. The portal
-has no setup pages yet and calls none of this. `POST /api/organiser/weddings`
+cire-api records how far a couple is through setup. `POST /api/organiser/weddings`
 puts a new wedding at `partner` and answers `setup: { step: "partner" }`.
 
 | Column (`weddings`) | Holds |
@@ -103,9 +145,10 @@ its owners alone. A save counts on `cire.onboarding.state_saved`
 ### Arriving from the marketing site
 
 cireweddings.com's closing field links here as `/?name=<the couple's names>`
-([[cire-landing#The claim field]]). `WeddingList` opens the create form with the
-names in its field, even for an organiser who already has weddings, and drops
-`name` from the address at once, so a reload or a second wedding starts empty.
+([[cire-landing#The claim field]]). The portal opens setup's names page, even for
+an organiser who already has weddings. Two names joined by one " & " fill its two
+fields; anything else fills a single "Wedding name" field. `name` leaves the
+address at once, so a reload or a second wedding starts without it.
 The value comes from a link anyone can write, so `lib/name-prefill.ts`:
 
 - strips the control characters other than whitespace, the characters that
@@ -119,20 +162,19 @@ The value comes from a link anyone can write, so `lib/name-prefill.ts`:
   one space, so padding cannot push text past the field's edge, then trims;
 - cuts it to 120 UTF-16 units, the length cire-api's `MAX_DISPLAY_NAME` check
   counts, never splitting a character;
-- only fills the field. Nothing submits until the organiser presses "Create
-  wedding", and the name is shown nowhere else.
+- only fills the fields. Nothing is sent until the organiser presses "Continue",
+  and the name is shown nowhere else.
 
 Letters that draw as blank space, such as the Hangul filler (U+3164), pass: no
 character class removes them without refusing real names. The organiser
-reading the field before pressing "Create wedding" is what catches a name that
+reading the field before pressing "Continue" is what catches a name that
 is not theirs.
 
 A signed-out visitor keeps the parameter through sign-in: `RequireAuth` sends
 them to `/login/?returnTo=/?name=…`, and `SignInPanel` returns them to that path,
-as it does any same-origin path. Tests: `WeddingList.prefill.dom.test.tsx` and
-`SignInPanel.test.tsx` in `cire/host/tests/components/`, and the
+as it does any same-origin path. Tests: `setup/NamesPage.prefill.dom.test.tsx`
+and `SignInPanel.test.tsx` in `cire/host/tests/components/`, and the
 `cire-checklist-starter` E2E flow, which arrives at `/?name=Amara%20%26%20Sam`
-signed out, signs in from the `/login/?returnTo=` it is sent to, finds the names
-in the form and gone from the address, and cancels with nothing sent. The
+signed out and signs in from the `/login/?returnTo=` it is sent to. The
 marketing site's half, the link itself, is `cire-landing-home`'s
 ([[cire-landing#Tests]]).

@@ -137,7 +137,7 @@ function SizeForm(props: SetupPageProps & { saved: WeddingSettings }) {
           />
         )}
       </Field>
-      <div class="auto-grid items-start gap-4 [--auto-grid-min:12rem]">
+      <div class="auto-grid items-start gap-4 [--auto-grid-min:12rem] *:min-w-0">
         <Field label={optionalLabel("Budget")} errors={errorsAt("budget")}>
           {(field) => (
             <Input
