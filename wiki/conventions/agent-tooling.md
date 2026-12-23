@@ -196,19 +196,19 @@ One message goes to many sessions at once. The owner types `/afk` ([SKILL.md](..
 |---|---|
 | `bun scripts/merge-desk.ts status` | Prints the last good pass, what needs the owner, and which worktrees wait on a session |
 | `bun scripts/merge-desk.ts tick --dry-run` | Prints what a pass would do, and changes nothing |
-| `bun scripts/merge-desk.ts install`, `uninstall` | Loads or removes the launchd job. `install` refuses until `origin/main` holds the script |
+| `bun scripts/merge-desk.ts install`, `uninstall` | Copies the script GitHub's `main` holds to the desk's folder and loads the launchd job, or removes the job. The owner runs these, outside the sandbox |
 
 When a pull request from this repository lands on `main`, by itself or through the stack it is part of, a pass does three things:
 
-- **Worktree.** It copies the ignored `*.md` files at the worktree's root to `worktree-archive-<date>/` in the bare repository, then removes the worktree and its local branch. Every other ignored file goes with it, `e2e-artifacts/` and the local D1 among them. It leaves alone `main`, a detached or locked worktree, one with anything in `git status`, and one whose HEAD is not the commit GitHub merged. To keep a merged worktree, lock it: `git worktree lock <dir>`.
+- **Worktree.** It copies the worktree's ignored files to `worktree-archive-<date>/` in the bare repository, then removes the worktree and its local branch. Files in a folder that a build or a test writes (`GENERATED` in the script: `node_modules`, `dist`, `e2e-artifacts`, `.local-billing` and the like) are not copied. It leaves alone `main`, a detached or locked worktree, one with anything in `git status`, one with another worktree inside it, and one whose HEAD is not the commit GitHub merged. To keep a merged worktree, lock it: `git worktree lock <dir>`.
 - **`Closes` lines.** Five minutes after the merge it closes each issue they name, in either repository, that is still open and that nobody has closed or reopened since the merge.
-- **The session.** It wakes the session that opened the pull request, unless that session was active after the merge. A live session is stopped and resumed under the same id, because resuming a live one starts a copy. It never wakes one that is working, waits on the owner or is open in a terminal.
+- **The session.** It wakes the session that opened the pull request, unless that session was active after the merge. A live session is stopped and resumed under the same id, because resuming a live one starts a copy. It never wakes one that is working, was stopped, waits on the owner or is open in a terminal.
 
 A worktree waits while a session that used it has been active in the last 24 hours, whether or not its process still runs. A session used it when it opened the pull request, its folder is inside the worktree, or one of its tool calls named the worktree's path.
 
-What it cannot settle goes on one list, which `status` prints, and a new entry raises one Mac notification. The session and job files it reads are Claude Code's own and undocumented: when one lacks a field the desk needs, or an account folder has gone, it removes and wakes nothing and says so on the list. Its state, `desk.log` and `launchd.log` are in `merge-desk/` in the bare repository; the log holds the sha of every branch it deleted.
+What it cannot settle goes on one list, which `status` prints, and a new entry raises one Mac notification. The session and job files it reads are Claude Code's own and undocumented: when one lacks a field the desk needs, or an account folder has gone, it removes and wakes nothing and says so on the list. The log holds the sha of every branch it deleted.
 
-The job runs `origin/main`'s copy from a fresh temporary folder, as the guard hook does, so a merged change to the script takes effect on the next pass with no install. [`scripts/tests/merge-desk.cli.test.ts`](../../scripts/tests/merge-desk.cli.test.ts) runs it against a real repository.
+The job runs outside the sandbox, so everything it trusts is in `~/Library/Application Support/osn-merge-desk/`, which the sandbox lets no session write: the script it runs, its state, its lock and its logs. A merged change to the script therefore does nothing until the owner runs `install` again; the list says when `main` has another version. A sandboxed session can run `status` and `tick --dry-run`, not a real pass. [`scripts/tests/merge-desk.cli.test.ts`](../../scripts/tests/merge-desk.cli.test.ts) runs it against a real repository.
 
 ## Code search
 

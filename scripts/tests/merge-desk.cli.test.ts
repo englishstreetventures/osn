@@ -1,12 +1,15 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import {
+  chmodSync,
   cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -28,7 +31,14 @@ if (fix.down) { console.error("gh: HTTP 401"); process.exit(1); }
 const path = args.find((a) => a.startsWith("repos/"));
 const url = new URL("https://x/" + path);
 const out = (v) => console.log(JSON.stringify(v));
-if (args.includes("PATCH")) {
+if (fix.refuse && url.pathname.includes(fix.refuse)) { console.error("HTTP 502"); process.exit(1); }
+if (url.pathname.endsWith("/contents/scripts/merge-desk.ts")) {
+  if (!fix.script) { console.error("HTTP 404"); process.exit(1); }
+  if (args.includes("-H")) process.stdout.write(fix.script);
+  else out({ sha: fix.scriptSha });
+} else if (url.pathname.includes("/compare/main...")) {
+  out({ status: fix.onMain.includes(url.pathname.split("...")[1]) ? "behind" : "diverged" });
+} else if (args.includes("PATCH")) {
   if (fix.refusePatch) { console.error("HTTP 403"); process.exit(1); }
   out({});
 } else if (url.pathname.endsWith("/pulls")) {
@@ -114,6 +124,8 @@ interface PullOptions {
   readonly body?: string;
   readonly repo?: string;
   readonly unlisted?: boolean;
+  readonly author?: string;
+  readonly sha?: string;
 }
 
 interface SessionOptions {
@@ -127,6 +139,7 @@ interface SessionOptions {
   readonly watched?: boolean;
   readonly selfWake?: boolean;
   readonly account?: string;
+  readonly outcome?: string;
 }
 
 function desk() {
@@ -148,9 +161,20 @@ function desk() {
   const api: Record<string, unknown> = {};
   let down = false;
   let refusePatch = false;
+  let refuse = "";
+  let script = "";
+  let scriptSha = "";
+  const onMain: string[] = [];
+  const app = join(home, "Library/Application Support/osn-merge-desk");
   let jobs = 0;
 
   const read = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : "");
+  const writeGh = () =>
+    writeFileSync(
+      join(stubs, "gh.json"),
+      JSON.stringify({ pulls, api, down, refusePatch, refuse, onMain, script, scriptSha }),
+    );
+  writeGh();
   const self = {
     root,
     bare,
@@ -160,7 +184,15 @@ function desk() {
     api,
     dir: (name: string) => join(bare, name),
     setDown: (value: boolean) => void (down = value),
+    app,
+    onMain,
     refusePatch: () => void (refusePatch = true),
+    refuse: (path: string) => void (refuse = path),
+    script: (text: string, sha: string) => {
+      script = text;
+      scriptSha = sha;
+      writeGh();
+    },
     worktree(name: string): string {
       const path = join(bare, name);
       git(bare, "worktree", "add", "-q", path, "-b", `feat/${name}`, "main");
@@ -178,7 +210,8 @@ function desk() {
         body: o.body ?? "",
         updated_at: at,
         merged_at: ago === null ? null : at,
-        merge_commit_sha: "f".repeat(40),
+        merge_commit_sha: o.sha ?? "f".repeat(40),
+        author_association: o.author ?? "MEMBER",
         head: { ref: `feat/${name}`, sha, repo: { full_name: o.repo ?? REPO } },
         base: { ref: o.base ?? "main" },
         unlisted: o.unlisted,
@@ -208,7 +241,7 @@ function desk() {
       writeFileSync(
         join(account, "jobs", id, "state.json"),
         JSON.stringify({
-          state: "done",
+          state: o.outcome ?? "done",
           sessionId: `${id}-sid`,
           cwd: o.cwd ?? join(bare, "main"),
           updatedAt: new Date(at).toISOString(),
@@ -244,11 +277,12 @@ function desk() {
       return id;
     },
     tick(later = 0, ...flags: readonly string[]): string {
-      writeFileSync(join(stubs, "gh.json"), JSON.stringify({ pulls, api, down, refusePatch }));
+      writeGh();
       return self.run(["tick", ...flags], later);
     },
-    run(args: readonly string[], later = 0, expected = 0): string {
-      const r = Bun.spawnSync([process.execPath, SCRIPT, ...args], {
+    tickWith: (script: string, later = 0) => self.run(["tick"], later, 0, script),
+    run(args: readonly string[], later = 0, expected = 0, script = SCRIPT): string {
+      const r = Bun.spawnSync([process.execPath, script, ...args], {
         cwd: root,
         env: {
           ...GIT_ENV,
@@ -305,7 +339,7 @@ describe("worktrees", () => {
     d.tick(2 * MINUTE);
 
     expect(readFileSync(join(d.dir("one"), "one.txt"), "utf8")).toBe("changed\n");
-    expect(d.list()).toContain("#1");
+    expect(d.list()).toContain("#1 merged, but one has uncommitted work");
     expect(d.log("osascript").trim().split("\n")).toHaveLength(1);
   });
 
@@ -339,6 +373,15 @@ describe("worktrees", () => {
       d.tick();
       expect(existsSync(d.dir("one"))).toBe(true);
     });
+
+  test("a recent session whose transcript is gone holds it", () => {
+    const d = desk();
+    d.pull(1, "one", d.worktree("one"));
+    d.session({ idleFor: HOUR });
+    rmSync(join(d.home, ".claude/projects"), { recursive: true });
+    d.tick();
+    expect(existsSync(d.dir("one"))).toBe(true);
+  });
 
   test("a session whose folder is the worktree holds it", () => {
     const d = desk();
@@ -375,6 +418,7 @@ describe("worktrees", () => {
     const open = d.worktree("open");
     d.pull(1, "closed", d.worktree("closed"), { mergedAgo: null });
     d.pull(2, "fork", d.worktree("fork"), { repo: "someone/osn" });
+    d.pull(5, "outsider", d.worktree("outsider"), { author: "NONE" });
     d.pull(3, "locked", d.worktree("locked"));
     git(d.bare, "worktree", "lock", d.dir("locked"));
     const detached = d.worktree("detached");
@@ -382,8 +426,9 @@ describe("worktrees", () => {
     git(d.dir("detached"), "checkout", "-q", "--detach");
     d.tick();
     expect(open).toHaveLength(40);
-    for (const name of ["main", "open", "closed", "fork", "locked", "detached"])
+    for (const name of ["main", "open", "closed", "fork", "outsider", "locked", "detached"])
       expect(existsSync(d.dir(name))).toBe(true);
+    expect(d.list()).toContain("nothing needs you");
   });
 
   test("a stacked child goes once its parent has landed, and not before", () => {
@@ -393,7 +438,87 @@ describe("worktrees", () => {
     expect(existsSync(d.dir("child"))).toBe(true);
     d.pull(1, "parent", d.worktree("parent"));
     d.tick(2 * MINUTE);
+    expect(d.log("gh").match(/compare/g)).toHaveLength(1);
+    d.tick(61 * MINUTE);
     expect(existsSync(d.dir("child"))).toBe(false);
+  });
+
+  test("a stacked child on main goes, whatever order the queue stamped the group in", () => {
+    const d = desk();
+    const sha = "a".repeat(40);
+    d.pull(2, "child", d.worktree("child"), { base: "feat/parent", sha });
+    d.pull(1, "parent", "0".repeat(40), { mergedAgo: 10 * MINUTE + 1000 });
+    d.onMain.push(sha);
+    d.tick();
+    expect(existsSync(d.dir("child"))).toBe(false);
+  });
+
+  test("a pass that fails halfway loses nothing it read", () => {
+    const d = desk();
+    d.pull(1, "one", d.worktree("one"), { mergedAgo: 90 * HOUR, unlisted: true });
+    d.pull(2, "child", d.worktree("child"), { base: "feat/parent" });
+    d.refuse("/compare/");
+    d.tick();
+    expect(existsSync(d.dir("one"))).toBe(true);
+    d.refuse("");
+    d.tick(2 * MINUTE);
+    expect(existsSync(d.dir("one"))).toBe(false);
+  });
+
+  test("other ignored files are archived too, and generated ones are not", () => {
+    const d = desk();
+    d.pull(1, "one", d.worktree("one"));
+    for (const dir of ["scratch/deep", "scratch/node_modules"])
+      mkdirSync(join(d.dir("one"), dir), { recursive: true });
+    writeFileSync(join(d.dir("one"), "scratch/deep/plan.txt"), "plan\n");
+    writeFileSync(join(d.dir("one"), "scratch/node_modules/x.js"), "x\n");
+    d.tick();
+    const archive = join(d.bare, "worktree-archive-2026-12-23/one");
+    expect(readFileSync(join(archive, "scratch/deep/plan.txt"), "utf8")).toBe("plan\n");
+    expect(existsSync(join(archive, "scratch/node_modules"))).toBe(false);
+  });
+
+  test("one with a worktree inside it stays", () => {
+    const d = desk();
+    d.pull(1, "one", d.worktree("one"));
+    git(d.bare, "worktree", "add", "-q", join(d.dir("one"), "scratch/in"), "-b", "feat/in", "main");
+    d.tick();
+    expect(existsSync(d.dir("one"))).toBe(true);
+    expect(d.list()).toContain("inside it");
+  });
+
+  test("one whose .git points at another repository stays, and that one's config never runs", () => {
+    const d = desk();
+    d.pull(1, "one", d.worktree("one"));
+    const trap = join(d.root, "trap");
+    const ran = join(d.root, "ran");
+    git(d.root, "clone", "-q", "--no-checkout", join(d.root, "origin.git"), trap);
+    writeFileSync(join(d.root, "hook"), `#!/bin/sh\ntouch "${ran}"\n`, { mode: 0o755 });
+    git(trap, "config", "core.fsmonitor", join(d.root, "hook"));
+    git(trap, "config", "filter.x.clean", join(d.root, "hook"));
+    writeFileSync(join(d.dir("one"), ".git"), `gitdir: ${trap}/.git\n`);
+    d.tick();
+    expect(existsSync(ran)).toBe(false);
+    expect(existsSync(join(d.dir("one"), "one.txt"))).toBe(true);
+    expect(d.list()).toContain("does not point at this repository");
+  });
+
+  test("a removal that stops halfway is listed until the folder is gone", () => {
+    const d = desk();
+    d.pull(1, "one", d.worktree("one"));
+    const stuck = join(d.dir("one"), "scratch");
+    mkdirSync(stuck);
+    writeFileSync(join(stuck, "file"), "x\n");
+    chmodSync(stuck, 0o555);
+    d.tick();
+    d.tick(2 * MINUTE);
+    expect(existsSync(stuck)).toBe(true);
+    expect(d.list()).toContain("only part of");
+    expect(d.branch("one")).toBe(true);
+    chmodSync(stuck, 0o755);
+    rmSync(d.dir("one"), { recursive: true });
+    d.tick(4 * MINUTE);
+    expect(d.list()).toContain("nothing needs you");
   });
 
   test("a failed archive keeps it", () => {
@@ -403,6 +528,31 @@ describe("worktrees", () => {
     d.tick();
     expect(existsSync(join(d.dir("one"), "NEW-FEAT.md"))).toBe(true);
     expect(d.list()).toContain("#1");
+  });
+
+  test("notes are never written through a linked archive folder", () => {
+    const d = desk();
+    d.pull(1, "one", d.worktree("one"));
+    symlinkSync(d.home, join(d.bare, "worktree-archive-2026-12-23"));
+    d.tick();
+    expect(existsSync(join(d.home, "one"))).toBe(false);
+    expect(existsSync(d.dir("one"))).toBe(true);
+  });
+
+  test("a removal git refuses is tried again hours later and leaves no archive behind", () => {
+    const d = desk();
+    d.pull(1, "one", d.worktree("one"));
+    mkdirSync(join(d.bare, "worktrees/one/modules/sub"), { recursive: true });
+    d.tick();
+    d.tick(2 * MINUTE);
+    expect(existsSync(d.dir("one"))).toBe(true);
+    expect(d.list()).toContain("could not be removed");
+    expect(readdirSync(join(d.bare, "worktree-archive-2026-12-23"))).toHaveLength(0);
+    rmSync(join(d.bare, "worktrees/one/modules"), { recursive: true });
+    d.tick(5 * HOUR);
+    expect(existsSync(d.dir("one"))).toBe(true);
+    d.tick(7 * HOUR);
+    expect(existsSync(d.dir("one"))).toBe(false);
   });
 
   test("--dry-run says what it would do and changes nothing", () => {
@@ -416,7 +566,7 @@ describe("worktrees", () => {
     expect(output).toContain("would close");
     expect(output).toContain("would wake");
     expect(existsSync(d.dir("two"))).toBe(true);
-    expect(existsSync(join(d.bare, "merge-desk"))).toBe(false);
+    expect(existsSync(d.app)).toBe(false);
     expect(d.log("gh")).not.toContain("PATCH");
     expect(d.log("claude")).toBe("");
     expect(d.log("osascript")).toBe("");
@@ -432,6 +582,10 @@ describe("fails closed", () => {
         const path = join(d.home, ".claude/sessions", `${id}.json`);
         writeFileSync(path, readFileSync(path, "utf8").replace('"idle"', '"resting"'));
       },
+    ],
+    [
+      "is missing with its folder",
+      (d) => rmSync(join(d.home, ".claude/jobs"), { recursive: true }),
     ],
     [
       "has no list of children",
@@ -480,8 +634,8 @@ describe("fails closed", () => {
   test("a second pass does nothing while one runs, and takes over an old lock", () => {
     const d = desk();
     d.pull(1, "one", d.worktree("one"));
-    mkdirSync(join(d.bare, "merge-desk"));
-    const lock = join(d.bare, "merge-desk/lock");
+    mkdirSync(d.app, { recursive: true });
+    const lock = join(d.app, "lock");
     writeFileSync(lock, "1");
     d.tick();
     expect(existsSync(d.dir("one"))).toBe(true);
@@ -540,6 +694,22 @@ describe("issues", () => {
     d.tick();
     expect(d.list()).toContain("osn#7");
     expect(existsSync(d.dir("one"))).toBe(false);
+    for (const n of [1, 2, 3]) d.tick(n * 2 * MINUTE);
+    expect(patched(d)).toHaveLength(1);
+    expect(d.list()).toContain("osn#7");
+    d.tick(61 * MINUTE);
+    expect(patched(d)).toHaveLength(2);
+  });
+
+  test("a stacked child whose parent lands days later still has its issue closed", () => {
+    const d = desk();
+    d.pull(2, "child", "0".repeat(40), { base: "feat/parent", body: "Closes #7" });
+    d.issue(REPO, 7, {});
+    d.tick();
+    d.pull(1, "parent", "1".repeat(40), { mergedAgo: -50 * HOUR });
+    d.tick(51 * HOUR);
+    d.tick(51 * HOUR + 6 * MINUTE);
+    expect(patched(d)).toHaveLength(1);
   });
 });
 
@@ -590,6 +760,11 @@ describe("waking", () => {
     ["has a task in flight", { opened: 1, idleFor: HOUR, tasks: 1 }],
     ["is being watched", { opened: 1, idleFor: HOUR, watched: true }],
     ["will wake itself", { opened: 1, idleFor: HOUR, selfWake: true }],
+    ["was stopped", { opened: 1, idleFor: HOUR, live: false, outcome: "stopped" }],
+    [
+      "was retired waiting on the owner",
+      { opened: 1, idleFor: HOUR, live: false, outcome: "blocked" },
+    ],
     ["did not open it", { idleFor: HOUR }],
   ];
   for (const [name, options] of quiet)
@@ -600,6 +775,22 @@ describe("waking", () => {
       d.tick();
       expect(woken(d)).toHaveLength(0);
     });
+
+  test("a session with two merges at once hears of both, once", () => {
+    const d = desk();
+    d.pull(1, "one", d.worktree("one"));
+    const id = d.session({ opened: 1, idleFor: HOUR, live: false });
+    const path = join(d.home, ".claude/jobs", id, "state.json");
+    const job = JSON.parse(readFileSync(path, "utf8"));
+    job.children.push({ kind: "pr", href: `https://github.com/${REPO}/pull/2` });
+    writeFileSync(path, JSON.stringify(job));
+    d.pull(2, "two", d.worktree("two"));
+    d.tick();
+    d.tick(2 * MINUTE);
+    expect(woken(d)).toHaveLength(1);
+    expect(woken(d)[0]).toContain("#1 as ");
+    expect(woken(d)[0]).toContain("#2 as ");
+  });
 
   test("a busy opener is woken on a later pass, once it is idle", () => {
     const d = desk();
@@ -633,57 +824,61 @@ describe("waking", () => {
 });
 
 describe("install", () => {
+  const plistOf = (d: ReturnType<typeof desk>) =>
+    join(d.home, "Library/LaunchAgents/social.osn.merge-desk.plist");
+
   test("is refused while main lacks the script", () => {
     const d = desk();
-    expect(d.run(["install"], 0, 1)).toContain("origin/main");
+    expect(d.run(["install"], 0, 1)).toContain("main has no");
     expect(d.log("launchctl")).toBe("");
+    expect(existsSync(plistOf(d))).toBe(false);
   });
 
-  test("the job, started with an empty environment, runs main's copy", () => {
+  test("the job runs the copy GitHub's main held at install, with an empty environment", () => {
     const d = desk();
-    mkdirSync(join(d.seed, "scripts"));
-    writeFileSync(
-      join(d.seed, "scripts/merge-desk.ts"),
+    d.script(
       `console.log("ran", process.argv.slice(2).join(" "), process.env.MERGE_DESK_BARE, Bun.which("bun") !== null);`,
+      "1",
     );
-    git(d.seed, "add", "-A");
-    git(d.seed, "commit", "-q", "-m", "desk");
-    git(d.seed, "push", "-q", "origin", "HEAD:main");
-    git(d.bare, "fetch", "-q", "origin", "+refs/heads/main:refs/remotes/origin/main");
     d.run(["install"]);
+    d.script("console.log('a later main');", "2");
 
-    const path = join(d.home, "Library/LaunchAgents/social.osn.merge-desk.plist");
-    const plist = readFileSync(path, "utf8");
-    expect(d.log("launchctl")).toContain(`bootstrap gui/${process.getuid?.()} ${path}`);
+    const plist = readFileSync(plistOf(d), "utf8");
+    expect(d.log("launchctl")).toContain(`bootstrap gui/${process.getuid?.()} ${plistOf(d)}`);
     expect(plist).toMatch(/<key>StartInterval<\/key>\s*<integer>120<\/integer>/);
 
     const text = (raw: string) =>
-      raw
-        .replaceAll("&lt;", "<")
-        .replaceAll("&gt;", ">")
-        .replaceAll("&quot;", '"')
-        .replaceAll("&amp;", "&");
+      raw.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
+    const block = (key: string, tag: string) =>
+      new RegExp(`<key>${key}</key>\\s*<${tag}>([\\s\\S]*?)</${tag}>`).exec(plist)?.[1] ?? "";
     const args = [
-      .../<key>ProgramArguments<\/key>\s*<array>([\s\S]*?)<\/array>/
-        .exec(plist)![1]!
-        .matchAll(/<string>([\s\S]*?)<\/string>/g),
-    ].map((m) => text(m[1]!));
+      ...block("ProgramArguments", "array").matchAll(/<string>([\s\S]*?)<\/string>/g),
+    ].map((m) => text(m[1] ?? ""));
     const env = Object.fromEntries(
       [
-        .../<key>EnvironmentVariables<\/key>\s*<dict>([\s\S]*?)<\/dict>/
-          .exec(plist)![1]!
-          .matchAll(/<key>(.*?)<\/key>\s*<string>([\s\S]*?)<\/string>/g),
-      ].map((m) => [m[1]!, text(m[2]!)]),
+        ...block("EnvironmentVariables", "dict").matchAll(
+          /<key>(.*?)<\/key>\s*<string>([\s\S]*?)<\/string>/g,
+        ),
+      ].map((m) => [m[1] ?? "", text(m[2] ?? "")]),
     );
-    const r = Bun.spawnSync(args, {
-      cwd: "/",
-      env: { TMPDIR: d.root, ...env },
-      stdout: "pipe",
-      stderr: "pipe",
-    });
+    const r = Bun.spawnSync(args, { cwd: "/", env, stdout: "pipe", stderr: "pipe" });
     expect(r.stdout.toString().trim()).toBe(`ran tick ${d.bare} true`);
 
     d.run(["uninstall"]);
-    expect(existsSync(path)).toBe(false);
+    expect(existsSync(plistOf(d))).toBe(false);
+  });
+
+  test("the installed copy says when main has another version", () => {
+    const d = desk();
+    const text = readFileSync(SCRIPT, "utf8");
+    const blob = Bun.spawnSync(["git", "hash-object", SCRIPT], { env: GIT_ENV });
+    d.script(text, blob.stdout.toString().trim());
+    d.run(["install"]);
+    const installed = join(d.app, "merge-desk.ts");
+    d.tickWith(installed);
+    expect(d.list()).toContain("nothing needs you");
+    d.script(text, "another");
+    d.tickWith(installed, 61 * MINUTE);
+    expect(d.list()).toContain("changed on main");
   });
 });

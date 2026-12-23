@@ -1,29 +1,53 @@
 #!/usr/bin/env bun
+import { createHash, randomUUID } from "node:crypto";
 import {
   appendFileSync,
+  constants,
   copyFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 
 const OWNER = "englishstreetventures";
 const REPO = `${OWNER}/osn`;
 const LABEL = "social.osn.merge-desk";
+const SOURCE = "scripts/merge-desk.ts";
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 const LOCK_STALE = 30 * MINUTE;
-const PAGE_CAP = 15;
+const PAGE_CAP = 30;
+const PER_PAGE = 10;
+const LOG_CAP = 1024 * 1024;
+const NOTES_CAP = 50 * 1024 * 1024;
+const GENERATED = [
+  "node_modules",
+  "dist",
+  "reports",
+  "e2e-artifacts",
+  "test-artifacts",
+  "d1-artifacts",
+  "__screenshots__",
+  ".turbo",
+  ".wrangler",
+  ".astro",
+  ".vitest",
+  ".vite",
+  ".alchemy",
+  ".local-billing",
+  ".cc-writes",
+];
 const STATUSES: ReadonlySet<string> = new Set(["busy", "shell", "waiting", "idle"]);
 
 type JsonValue = string | number | boolean | null | readonly JsonValue[] | Json;
@@ -37,16 +61,35 @@ interface Pull {
   readonly head: string;
   readonly base: string;
   readonly ours: boolean;
-  readonly mergedAt: number | null;
-  readonly updatedAt: number;
+  readonly mergedAt: number;
   readonly sha: string;
   readonly body: string;
 }
 
 interface Pending {
   readonly pull: Pull;
+  readonly landedAt: number;
   closes: boolean;
   wake: boolean;
+  closed: string[];
+  retryAt: number;
+}
+
+interface Unlanded {
+  readonly pull: Pull;
+  readonly news: boolean;
+  readonly since: number;
+  readonly retryAt: number;
+}
+
+interface Held {
+  readonly until: number;
+  readonly by: string;
+}
+
+interface Note {
+  readonly text: string;
+  readonly at: number;
 }
 
 interface State {
@@ -55,18 +98,23 @@ interface State {
   accounts: string[];
   lookedUp: string[];
   merged: Record<string, Pull>;
-  unlanded: Pull[];
+  unlanded: Unlanded[];
   pending: Pending[];
   seen: Record<string, number>;
-  held: Record<string, { readonly until: number; readonly by: string }>;
+  held: Record<string, Held>;
+  retry: Record<string, Note>;
+  leftovers: Record<string, string>;
   items: Record<string, string>;
-  notes: Record<string, { readonly text: string; readonly at: number }>;
+  notes: Record<string, Note>;
+  versionAt: number;
+  outdated: boolean;
 }
 
 interface Worktree {
   readonly path: string;
   readonly head: string;
   readonly branch: string;
+  readonly nested: boolean;
 }
 
 interface Session {
@@ -75,6 +123,7 @@ interface Session {
   readonly job: string | null;
   readonly live: boolean;
   readonly status: string;
+  readonly outcome: string;
   readonly tasks: number;
   readonly unwatched: boolean;
   readonly selfWake: boolean;
@@ -94,15 +143,20 @@ const EMPTY: State = {
   pending: [],
   seen: {},
   held: {},
+  retry: {},
+  leftovers: {},
   items: {},
   notes: {},
+  versionAt: 0,
+  outdated: false,
 };
 
 const say = (line: string) => void process.stdout.write(`${line}\n`);
 const complain = (line: string) => void process.stderr.write(`${line}\n`);
 
-const now = Number(Bun.env.MERGE_DESK_NOW) || Date.now();
 const home = homedir();
+const rehearsal = home.startsWith(`${realpathSync(tmpdir())}/`);
+const now = (rehearsal && Number(Bun.env.MERGE_DESK_NOW)) || Date.now();
 
 interface Output {
   readonly ok: boolean;
@@ -110,10 +164,19 @@ interface Output {
   readonly err: string;
 }
 
-function run(command: readonly string[], options: { cwd?: string; env?: object } = {}): Output {
+interface RunOptions {
+  readonly cwd?: string;
+  readonly env?: Readonly<Record<string, string>>;
+}
+
+const CLEAN_ENV = Object.fromEntries(
+  Object.entries(Bun.env).filter(([key]) => !key.startsWith("GIT_") || rehearsal),
+);
+
+function run(command: readonly string[], options: RunOptions = {}): Output {
   const r = Bun.spawnSync([...command], {
     cwd: options.cwd ?? "/",
-    env: { ...Bun.env, ...options.env },
+    env: { ...CLEAN_ENV, GIT_NO_REPLACE_OBJECTS: "1", ...options.env },
     stdin: "ignore",
     stdout: "pipe",
     stderr: "pipe",
@@ -122,9 +185,9 @@ function run(command: readonly string[], options: { cwd?: string; env?: object }
   return { ok: r.exitCode === 0, out: r.stdout.toString(), err: r.stderr.toString().trim() };
 }
 
-function must(command: readonly string[]): string {
-  const r = run(command);
-  if (!r.ok) throw new Error(`${command.slice(0, 5).join(" ")}: ${r.err.slice(0, 300)}`);
+function must(command: readonly string[], options: RunOptions = {}): string {
+  const r = run(command, options);
+  if (!r.ok) throw new Error(`${command.join(" ").slice(0, 160)}: ${r.err.slice(0, 300)}`);
   return r.out;
 }
 
@@ -146,11 +209,33 @@ function findBare(): string {
 }
 
 const bare = findBare();
-const desk = join(bare, "merge-desk");
+const desk = join(home, "Library/Application Support/osn-merge-desk");
+const installed = join(desk, "merge-desk.ts");
 const statePath = join(desk, "state.json");
 const lockPath = join(desk, "lock");
 const plistPath = join(home, "Library/LaunchAgents", `${LABEL}.plist`);
-const git = (...args: readonly string[]) => must(["git", "-C", bare, ...args]);
+const SAFE = [
+  "--no-optional-locks",
+  "-c",
+  "core.fsmonitor=false",
+  "-c",
+  "core.hooksPath=/dev/null",
+];
+const git = (...args: readonly string[]) => must(["git", "-C", bare, ...SAFE, ...args]);
+
+function gitIn(tree: Worktree, ...args: readonly string[]): string {
+  const pointer = readFileSync(join(tree.path, ".git"), "utf8").trim();
+  const admin = pointer.replace(/^gitdir: /, "");
+  const own =
+    dirname(admin) === join(bare, "worktrees") &&
+    readFileSync(join(admin, "gitdir"), "utf8").trim() === join(tree.path, ".git") &&
+    readFileSync(join(admin, "commondir"), "utf8").trim() === "../..";
+  if (!own) throw new Error(`${tree.path}/.git does not point at this repository`);
+  return must(["git", ...SAFE, ...args], {
+    cwd: tree.path,
+    env: { GIT_DIR: admin, GIT_COMMON_DIR: bare, GIT_WORK_TREE: tree.path },
+  });
+}
 const isObject = (value: unknown): value is Json =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -165,47 +250,65 @@ function saveState(state: State): void {
   renameSync(next, statePath);
 }
 
+const token = randomUUID();
+
 function takeLock(): boolean {
-  mkdirSync(desk, { recursive: true });
-  if (existsSync(lockPath) && Date.now() - statSync(lockPath).mtimeMs > LOCK_STALE)
+  mkdirSync(desk, { recursive: true, mode: 0o700 });
+  if (existsSync(lockPath) && Math.abs(Date.now() - statSync(lockPath).mtimeMs) > LOCK_STALE)
     rmSync(lockPath, { force: true });
   try {
-    writeFileSync(lockPath, String(process.pid), { flag: "wx" });
+    writeFileSync(lockPath, token, { flag: "wx" });
     return true;
-  } catch {
-    return false;
+  } catch (error) {
+    if ((error as { code?: string }).code === "EEXIST") return false;
+    throw error;
   }
 }
 
-function toPull(raw: unknown): Pull {
+const holdsLock = () => existsSync(lockPath) && readFileSync(lockPath, "utf8") === token;
+
+function keepLock(): void {
+  if (!holdsLock()) throw new Error("another pass took the lock");
+  utimesSync(lockPath, new Date(), new Date());
+}
+
+function trimLog(name: string): void {
+  const path = join(desk, name);
+  if (!existsSync(path) || statSync(path).size <= LOG_CAP) return;
+  writeFileSync(path, readFileSync(path).subarray(-LOG_CAP / 2));
+}
+
+function toPull(raw: unknown): Pull[] {
   const p = raw as {
     number: number;
     body: string | null;
-    updated_at: string;
+    author_association: string;
     merged_at: string | null;
     merge_commit_sha: string | null;
     head: { ref: string; sha: string; repo: { full_name: string } | null };
     base: { ref: string };
   };
-  return {
+  if (p.merged_at === null) return [];
+  const trusted = ["OWNER", "MEMBER", "COLLABORATOR"].includes(p.author_association);
+  const pull = {
     number: p.number,
     branch: p.head.ref,
     head: p.head.sha,
     base: p.base.ref,
-    ours: p.head.repo?.full_name === REPO,
-    mergedAt: p.merged_at === null ? null : Date.parse(p.merged_at),
-    updatedAt: Date.parse(p.updated_at),
+    ours: trusted && p.head.repo?.full_name === REPO,
+    mergedAt: Date.parse(p.merged_at),
     sha: p.merge_commit_sha ?? "",
     body: p.body ?? "",
   };
+  return [pull];
 }
 
-const merges = (pulls: readonly Pull[]) => pulls.filter((p) => p.ours && p.mergedAt !== null);
+const ours = (list: readonly unknown[]) => list.flatMap(toPull).filter((p) => p.ours);
 
-function closedPullsOf(branch: string): Pull[] {
+function mergedPullsOf(branch: string): Pull[] {
   const head = encodeURIComponent(`${OWNER}:${branch}`);
   const list = gh<unknown[]>(`repos/${REPO}/pulls?state=closed&per_page=100&head=${head}`);
-  return merges(list.map(toPull)).filter((p) => p.branch === branch);
+  return ours(list).filter((p) => p.branch === branch);
 }
 
 interface RecentMerges {
@@ -216,39 +319,45 @@ interface RecentMerges {
 function recentMerges(since: number): RecentMerges {
   const pulls: Pull[] = [];
   for (let page = 1; page <= PAGE_CAP; page += 1) {
-    const list = gh<unknown[]>(
-      `repos/${REPO}/pulls?state=closed&sort=updated&direction=desc&per_page=30&page=${page}`,
+    const list = gh<readonly { updated_at: string }[]>(
+      `repos/${REPO}/pulls?state=closed&sort=updated&direction=desc&per_page=${PER_PAGE}&page=${page}`,
     );
-    const read = list.map(toPull);
-    pulls.push(...merges(read));
-    if (read.length < 30 || (read.at(-1)?.updatedAt ?? 0) < since) return { pulls, capped: false };
+    pulls.push(...ours(list));
+    if (list.length < PER_PAGE || Date.parse(list.at(-1)?.updated_at ?? "") < since)
+      return { pulls, capped: false };
   }
   return { pulls, capped: true };
 }
 
-function landed(pull: Pull, known: readonly Pull[], depth = 0): boolean {
+function landed(pull: Pull, depth = 0): boolean {
   if (pull.base === "main") return true;
-  if (depth >= 10) return false;
-  const after = (p: Pull) => p.branch === pull.base && (p.mergedAt ?? 0) >= (pull.mergedAt ?? 0);
-  const listed = known.filter(after);
-  const parents = listed.length > 0 ? listed : closedPullsOf(pull.base).filter(after);
-  return parents.some((parent) => landed(parent, known, depth + 1));
+  if (depth >= 10 || !/^[0-9a-f]{40}$/.test(pull.sha)) return false;
+  const compared = gh<{ status: string }>(`repos/${REPO}/compare/main...${pull.sha}?per_page=1`);
+  if (compared.status === "behind" || compared.status === "identical") return true;
+  return mergedPullsOf(pull.base)
+    .filter((parent) => parent.mergedAt >= pull.mergedAt - MINUTE)
+    .some((parent) => landed(parent, depth + 1));
 }
 
 function listWorktrees(): Worktree[] {
-  const found: Worktree[] = [];
+  const found: Omit<Worktree, "nested">[] = [];
+  const paths: string[] = [];
   for (const block of git("worktree", "list", "--porcelain").split("\n\n")) {
     const lines = block.split("\n");
     const value = (key: string) =>
       lines.find((line) => line.startsWith(`${key} `))?.slice(key.length + 1);
     const flagged = lines.some((line) => /^(bare|detached|locked|prunable)( |$)/.test(line));
     const path = value("worktree");
+    if (path) paths.push(path);
     const head = value("HEAD");
     const branch = value("branch")?.replace(/^refs\/heads\//, "");
     if (flagged || !path || !head || !branch || branch === "main") continue;
     found.push({ path, head, branch });
   }
-  return found;
+  return found.map((tree) => ({
+    ...tree,
+    nested: paths.some((path) => path.startsWith(`${tree.path}/`)),
+  }));
 }
 
 class Unreadable extends Error {}
@@ -327,21 +436,23 @@ function readSessions(known: readonly string[]): Session[] {
     }
 
     const jobs = join(account, "jobs");
-    for (const job of existsSync(jobs) ? readdirSync(jobs) : []) {
+    if (!existsSync(jobs)) throw new Unreadable(`${jobs} is gone`);
+    for (const job of readdirSync(jobs)) {
       if (!lstatSync(join(jobs, job)).isDirectory()) continue;
       const path = join(jobs, job, "state.json");
-      const value = readObject(path, ["sessionId", "updatedAt", "children"]);
+      const value = readObject(path, ["sessionId", "updatedAt", "children", "state"]);
       if (value === null) continue;
       const id = String(value.sessionId);
       const running = live.get(id);
       live.delete(id);
-      const inFlight = isObject(value.inFlight) ? Number(value.inFlight.tasks ?? 0) : 0;
+      const inFlight = isObject(value.inFlight) ? Number(value.inFlight.tasks ?? 1) : 1;
       sessions.push({
         account,
         id,
         job,
         live: running !== undefined,
         status: String(running?.status ?? "idle"),
+        outcome: String(value.state),
         tasks: running ? inFlight : 0,
         unwatched: running ? running.unwatched === true : true,
         selfWake: Boolean(value.selfWake),
@@ -361,6 +472,7 @@ function readSessions(known: readonly string[]): Session[] {
         job: null,
         live: true,
         status: String(value.status),
+        outcome: "",
         tasks: 0,
         unwatched: false,
         selfWake: false,
@@ -377,7 +489,7 @@ function readSessions(known: readonly string[]): Session[] {
 }
 
 function toolCallNames(transcript: string, worktree: string): boolean {
-  if (!existsSync(transcript)) return false;
+  if (!existsSync(transcript)) return true;
   const name = relative(bare, worktree);
   const path = new RegExp(
     `(?:${RegExp.escape(basename(bare))}|\\.\\.)/${RegExp.escape(name)}(?![\\w.-])`,
@@ -405,49 +517,67 @@ const activeNow = (s: Session) =>
   s.live && (s.status === "busy" || s.status === "shell" || s.tasks > 0);
 
 function holder(sessions: readonly Session[], tree: Worktree, pull: Pull): Session | undefined {
-  return sessions
-    .filter((s) => activeNow(s) || now - s.lastActive < DAY)
-    .find(
-      (s) =>
-        s.opened.includes(pull.number) ||
-        s.folders.some((dir) => dir === tree.path || dir.startsWith(`${tree.path}/`)) ||
-        s.transcripts.some((path) => toolCallNames(path, tree.path)),
-    );
+  const recent = sessions.filter((s) => activeNow(s) || now - s.lastActive < DAY);
+  return (
+    recent.find((s) => s.opened.includes(pull.number)) ??
+    recent.find((s) =>
+      s.folders.some((dir) => dir === tree.path || dir.startsWith(`${tree.path}/`)),
+    ) ??
+    recent.find((s) => s.transcripts.some((path) => toolCallNames(path, tree.path)))
+  );
 }
 
 function archiveNotes(tree: Worktree): string | null {
-  const ignored = must([
-    "git",
-    "-C",
-    tree.path,
+  const names = gitIn(
+    tree,
     "ls-files",
     "-z",
     "--others",
     "--ignored",
     "--exclude-standard",
     "--",
-    ":(glob)*.md",
-  ]);
-  const notes = ignored
+    ".",
+    ...GENERATED.map((name) => `:(exclude,glob)**/${name}/**`),
+  )
     .split("\0")
     .filter((name) => name !== "" && lstatSync(join(tree.path, name)).isFile());
-  if (notes.length === 0) return null;
+  if (names.length === 0) return null;
+  const size = names.reduce((sum, name) => sum + statSync(join(tree.path, name)).size, 0);
+  if (size > NOTES_CAP) throw new Error(`its ignored files come to ${size} bytes`);
 
-  const day = new Date(now).toLocaleDateString("sv");
-  const parent = join(bare, `worktree-archive-${day}`);
+  const parent = join(bare, `worktree-archive-${new Date(now).toLocaleDateString("sv")}`);
   mkdirSync(parent, { recursive: true });
+  if (!lstatSync(parent).isDirectory()) throw new Error(`${parent} is not a folder`);
   let folder = join(parent, basename(tree.path));
-  for (let n = 2; existsSync(folder); n += 1) folder = join(parent, `${basename(tree.path)}-${n}`);
+  for (let n = 2; lstatSync(folder, { throwIfNoEntry: false }); n += 1)
+    folder = join(parent, `${basename(tree.path)}-${n}`);
   mkdirSync(folder);
-  for (const name of notes) copyFileSync(join(tree.path, name), join(folder, name));
+  try {
+    for (const name of names) {
+      mkdirSync(dirname(join(folder, name)), { recursive: true });
+      copyFileSync(join(tree.path, name), join(folder, name), constants.COPYFILE_EXCL);
+    }
+  } catch (error) {
+    rmSync(folder, { recursive: true, force: true });
+    throw error;
+  }
   return folder;
 }
 
-function removeWorktree(tree: Worktree): string {
+function removeWorktree(pass: Pass, tree: Worktree): string {
   const archive = archiveNotes(tree);
-  git("worktree", "remove", tree.path);
+  try {
+    git("worktree", "remove", tree.path);
+  } catch (error) {
+    const registered = git("worktree", "list", "--porcelain").includes(`worktree ${tree.path}\n`);
+    if (registered && archive) rmSync(archive, { recursive: true, force: true });
+    if (!registered)
+      pass.state.leftovers[tree.path] =
+        `git removed only part of ${tree.path}. Delete the folder, then the branch ${tree.branch}; its notes are in ${archive ?? "no folder"}`;
+    throw error;
+  }
   git("update-ref", "-d", `refs/heads/${tree.branch}`, tree.head);
-  run(["git", "-C", bare, "config", "--remove-section", `branch.${tree.branch}`]);
+  run(["git", "-C", bare, ...SAFE, "config", "--remove-section", `branch.${tree.branch}`]);
   return `removed ${tree.path} and ${tree.branch} at ${tree.head}, notes in ${archive ?? "no folder"}`;
 }
 
@@ -460,8 +590,7 @@ interface Pass {
 
 const worktreeKey = (tree: Worktree) => `worktree:${tree.path}`;
 
-function noteMerges(pass: Pass, trees: readonly Worktree[]): void {
-  const { state } = pass;
+function noteMerges(state: State, trees: readonly Worktree[]): void {
   const since = (state.lastOk ?? now - DAY) - 10 * MINUTE;
   const branches = new Set(trees.map((tree) => tree.branch));
   const { pulls, capped } = recentMerges(since);
@@ -469,33 +598,43 @@ function noteMerges(pass: Pass, trees: readonly Worktree[]): void {
 
   for (const branch of branches) {
     if (state.lookedUp.includes(branch)) continue;
-    pulls.push(...closedPullsOf(branch));
+    pulls.push(...mergedPullsOf(branch));
     state.lookedUp.push(branch);
   }
 
-  const known = [...pulls, ...state.unlanded];
-  const byNumber = new Map(known.map((pull) => [pull.number, pull]));
+  const waiting = new Map(state.unlanded.map((entry) => [entry.pull.number, entry]));
+  const byNumber = new Map(pulls.map((pull) => [pull.number, pull]));
+  for (const entry of state.unlanded) byNumber.set(entry.pull.number, entry.pull);
   state.unlanded = [];
   for (const pull of byNumber.values()) {
-    const mergedAt = pull.mergedAt ?? 0;
-    const news = state.seen[pull.number] === undefined && mergedAt > Math.min(since, now - DAY);
+    const earlier = waiting.get(pull.number);
+    const news =
+      state.seen[pull.number] === undefined &&
+      (earlier?.news ?? pull.mergedAt > Math.min(since, now - DAY));
     const current = state.merged[pull.branch];
-    const forTree = branches.has(pull.branch) && mergedAt > (current?.mergedAt ?? 0);
+    const forTree = branches.has(pull.branch) && pull.mergedAt > (current?.mergedAt ?? 0);
     if (!news && !forTree) continue;
-    if (!landed(pull, known)) {
-      if (now - mergedAt < 14 * DAY) state.unlanded.push(pull);
+    if (earlier && earlier.retryAt > now) {
+      state.unlanded.push(earlier);
+      continue;
+    }
+    if (!landed(pull)) {
+      const first = earlier?.since ?? now;
+      if (now - first < 30 * DAY)
+        state.unlanded.push({ pull, news, since: first, retryAt: now + HOUR });
       continue;
     }
     if (forTree) state.merged[pull.branch] = pull;
     if (!news) continue;
     state.seen[pull.number] = now;
-    state.pending.push({ pull, closes: false, wake: false });
+    const landedAt = earlier ? now : pull.mergedAt;
+    state.pending.push({ pull, landedAt, closes: false, wake: false, closed: [], retryAt: 0 });
   }
 
   for (const branch of Object.keys(state.merged))
     if (!branches.has(branch)) delete state.merged[branch];
   for (const [number, at] of Object.entries(state.seen))
-    if (now - at > 30 * DAY) delete state.seen[number];
+    if (now - at > 60 * DAY) delete state.seen[number];
 }
 
 interface IssueEvent {
@@ -503,100 +642,133 @@ interface IssueEvent {
   readonly created_at: string;
 }
 
-function closeIssue(pass: Pass, pull: Pull, repo: string, number: string): void {
-  const path = `repos/${repo}/issues/${number}`;
+function closeIssue(pass: Pass, pull: Pull, repo: string, issueNumber: string): void {
+  const path = `repos/${repo}/issues/${issueNumber}`;
   const issue = gh<Json>(path);
   if ("pull_request" in issue || issue.state !== "open") return;
   const events = gh<readonly IssueEvent[]>("--paginate", `${path}/events?per_page=100`);
   const touched = events.some(
     (e) =>
-      (e.event === "closed" || e.event === "reopened") &&
-      Date.parse(e.created_at) >= (pull.mergedAt ?? 0),
+      (e.event === "closed" || e.event === "reopened") && Date.parse(e.created_at) >= pull.mergedAt,
   );
   if (touched) return;
-  if (pass.dry) return pass.log(`would close ${repo}#${number}, named by #${pull.number}`);
+  if (pass.dry) return pass.log(`would close ${repo}#${issueNumber}, named by #${pull.number}`);
   gh<Json>("-X", "PATCH", path, "-f", "state=closed", "-f", "state_reason=completed");
-  pass.log(`closed ${repo}#${number}, named by #${pull.number}`);
+  pass.log(`closed ${repo}#${issueNumber}, named by #${pull.number}`);
 }
 
 function closeIssues(pass: Pass, entry: Pending): void {
   const { pull } = entry;
-  if (entry.closes || now - (pull.mergedAt ?? 0) < 5 * MINUTE) return;
+  if (entry.closes || now - entry.landedAt < 5 * MINUTE) return;
+  const last = now - entry.landedAt > DAY;
+  const due = entry.retryAt <= now;
   let failed = false;
   for (const match of pull.body.matchAll(
     /^Closes (englishstreetventures\/osn(?:-tracker)?)?#(\d+)\b/gim,
   )) {
     const repo = match[1]?.toLowerCase() ?? REPO;
     const key = `close:${repo}#${match[2]}`;
+    if (entry.closed.includes(key)) continue;
+    const text = `#${pull.number} merged but ${basename(repo)}#${match[2]} could not be closed`;
     try {
-      closeIssue(pass, pull, repo, match[2] ?? "");
+      if (due) {
+        closeIssue(pass, pull, repo, match[2] ?? "");
+        entry.closed.push(key);
+        continue;
+      }
     } catch (error) {
-      failed = true;
-      const text = `#${pull.number} merged but ${basename(repo)}#${match[2]} could not be closed`;
-      pass.items[key] = text;
       pass.log(`${text}: ${String(error)}`);
-      if (now - (pull.mergedAt ?? 0) > DAY) pass.state.notes[key] = { text, at: now };
     }
+    failed = true;
+    pass.items[key] = text;
+    if (last) pass.state.notes[key] = { text, at: now };
   }
-  entry.closes = !failed || now - (pull.mergedAt ?? 0) > DAY;
+  if (failed && due) entry.retryAt = now + HOUR;
+  entry.closes = !failed || last;
 }
 
-function wakeText(pull: Pull, tree: Worktree | undefined): string {
+function wakeText(pulls: readonly Pull[], trees: readonly Worktree[]): string {
+  const names = pulls.map((pull) => `#${pull.number} as ${pull.sha}`).join(", ");
+  const folders = trees
+    .filter((tree) => pulls.some((pull) => pull.branch === tree.branch))
+    .map((tree) => basename(tree.path));
   return [
-    `Notice from the merge desk (scripts/merge-desk.ts, a script on this Mac, not the owner): #${pull.number} merged as ${pull.sha}.`,
-    "The desk closes the issues on its Closes lines.",
-    tree
-      ? `It also removes the worktree ${basename(tree.path)} and its branch, once no session that used it has been active for 24 hours. Do neither by hand.`
-      : "It has no worktree left to remove.",
+    `Notice from the merge desk (scripts/merge-desk.ts, a script on this Mac, not the owner): merged ${names}.`,
+    "The desk closes the issues on the Closes lines.",
+    folders.length > 0
+      ? `It also removes the worktree ${folders.join(", ")} and its branch, once no session that used it has been active for 24 hours. Do neither by hand.`
+      : "No worktree is left to remove.",
     "Finish what your skills ask after a merge (next-batch §Claim step 5, and the notice in §Message the holder), then stop. If you handed this work on, do nothing.",
   ].join(" ");
 }
 
-function wakeOpener(
+type Readiness = "never" | "later" | "now";
+
+function readiness(opener: Session, entry: Pending): Readiness {
+  if (now - entry.landedAt > DAY || opener.lastActive >= entry.landedAt) return "never";
+  if (opener.selfWake || opener.outcome === "stopped" || opener.outcome === "failed")
+    return "never";
+  if (opener.outcome !== "done") return "later";
+  if (opener.live && (opener.status !== "idle" || opener.tasks > 0 || !opener.unwatched))
+    return "later";
+  return "now";
+}
+
+function wakeOpeners(pass: Pass, sessions: readonly Session[], trees: readonly Worktree[]): void {
+  const ready = new Map<Session, Pending[]>();
+  for (const entry of pass.state.pending) {
+    if (entry.wake) continue;
+    const opener = sessions
+      .filter((s) => s.job !== null && s.opened.includes(entry.pull.number))
+      .toSorted((a, b) => b.lastActive - a.lastActive)[0];
+    const when = opener ? readiness(opener, entry) : "never";
+    entry.wake = when === "never";
+    if (opener && when === "now") ready.set(opener, [...(ready.get(opener) ?? []), entry]);
+  }
+  for (const [opener, entries] of ready) wake(pass, opener, entries, trees);
+}
+
+function wake(
   pass: Pass,
-  entry: Pending,
-  sessions: readonly Session[],
+  opener: Session,
+  entries: readonly Pending[],
   trees: readonly Worktree[],
 ): void {
-  const { pull } = entry;
-  const mergedAt = pull.mergedAt ?? 0;
-  if (entry.wake) return;
-  const opener = sessions
-    .filter((s) => s.job !== null && s.opened.includes(pull.number))
-    .toSorted((a, b) => b.lastActive - a.lastActive)[0];
-  if (!opener || now - mergedAt > DAY || opener.lastActive >= mergedAt || opener.selfWake) {
-    entry.wake = true;
-    return;
-  }
-  if (opener.live && (opener.status !== "idle" || opener.tasks > 0 || !opener.unwatched)) return;
-  if (pass.dry) return pass.log(`would wake ${opener.job} about #${pull.number}`);
+  const names = entries.map((entry) => `#${entry.pull.number}`).join(", ");
+  if (pass.dry) return pass.log(`would wake ${opener.job} about ${names}`);
 
   const fresh = readSessions([]).find((s) => s.id === opener.id && s.account === opener.account);
-  if (!fresh || fresh.lastActive !== opener.lastActive || fresh.status !== opener.status) return;
-  if (fresh.live !== opener.live) return;
+  if (!fresh || fresh.live !== opener.live) return;
+  if (entries.some((entry) => readiness(fresh, entry) !== "now")) return;
 
-  entry.wake = true;
+  for (const entry of entries) entry.wake = true;
   saveState(pass.state);
   const env = { CLAUDE_CONFIG_DIR: opener.account };
-  const folder = opener.folders.find((dir) => existsSync(dir)) ?? join(bare, "main");
+  const cwd = opener.folders.find((dir) => existsSync(dir)) ?? join(bare, "main");
+  const pulls = entries.map((entry) => entry.pull);
+  const command = ["claude", "--bg", "--resume", opener.id, wakeText(pulls, trees)];
   const stopped = !opener.live || run(["claude", "stop", opener.job ?? ""], { env }).ok;
-  const text = wakeText(
-    pull,
-    trees.find((tree) => tree.branch === pull.branch),
-  );
-  const woken =
-    stopped && run(["claude", "--bg", "--resume", opener.id, text], { cwd: folder, env }).ok;
-  if (woken) {
+  if (stopped && run(command, { cwd, env }).ok) {
     opener.lastActive = now;
-    pass.log(`woke ${opener.job} about #${pull.number}`);
-    return;
+    return pass.log(`woke ${opener.job} about ${names}`);
   }
-  const key = `wake:${opener.id}`;
-  pass.state.notes[key] = {
-    at: now,
-    text: `#${pull.number} merged and its session did not wake: CLAUDE_CONFIG_DIR=${opener.account} claude --resume ${opener.id}`,
-  };
-  pass.log(pass.state.notes[key].text);
+  const text = `${names} merged and its session did not wake: CLAUDE_CONFIG_DIR=${opener.account} claude --resume ${opener.id}`;
+  pass.state.notes[`wake:${opener.id}`] = { at: now, text };
+  pass.log(text);
+}
+
+function findHolder(
+  state: State,
+  tree: Worktree,
+  pull: Pull,
+  sessions: readonly Session[],
+): Held | undefined {
+  const cached = state.held[tree.path];
+  if (cached && cached.until > now) return cached;
+  const by = holder(sessions, tree, pull);
+  if (by) state.held[tree.path] = { until: now + 10 * MINUTE, by: by.job ?? by.id };
+  else delete state.held[tree.path];
+  return state.held[tree.path];
 }
 
 function clearWorktree(
@@ -612,31 +784,36 @@ function clearWorktree(
     items[key] = `${name} has a different commit from the one that merged`;
     return;
   }
-  if (must(["git", "-C", tree.path, "status", "--porcelain"]) !== "") {
-    items[key] = `${name} has uncommitted work`;
+  if (tree.nested) {
+    items[key] = `${name} has another worktree inside it`;
     return;
   }
-  if (sessions === null) return;
-
-  const cached = state.held[tree.path];
-  if (!cached || cached.until <= now) {
-    const by = holder(sessions, tree, pull);
-    if (by) state.held[tree.path] = { until: now + 10 * MINUTE, by: by.job ?? by.id };
-    else delete state.held[tree.path];
+  const retry = state.retry[tree.path];
+  if (retry && retry.at > now) {
+    items[key] = retry.text;
+    return;
   }
-  const held = state.held[tree.path];
+  const held = sessions && findHolder(state, tree, pull, sessions);
   if (held) {
     if (dry) log(`would keep ${tree.path} for #${pull.number}: session ${held.by} is using it`);
-    if (now - (pull.mergedAt ?? 0) > 2 * DAY)
+    if (now - pull.mergedAt > 2 * DAY)
       items[key] = `${name} is still in use by session ${held.by} after two days`;
     return;
   }
-  if (dry) return log(`would remove ${tree.path} for #${pull.number}`);
   try {
-    log(`#${pull.number}: ${removeWorktree(tree)}`);
+    if (gitIn(tree, "status", "--porcelain") !== "") {
+      items[key] = `${name} has uncommitted work`;
+      return;
+    }
+    if (sessions === null) return;
+    if (dry) return log(`would remove ${tree.path} for #${pull.number}`);
+    log(`#${pull.number}: ${removeWorktree(pass, tree)}`);
+    delete state.retry[tree.path];
   } catch (error) {
-    items[key] = `${name} could not be removed`;
-    log(`${items[key]}: ${String(error)}`);
+    const text = `${name} could not be removed: ${String(error).slice(0, 200)}`;
+    items[key] = text;
+    state.retry[tree.path] = { text, at: now + 6 * HOUR };
+    log(text);
   }
 }
 
@@ -647,10 +824,23 @@ function notify(pass: Pass, before: Readonly<Record<string, string>>): void {
   run(["osascript", "-e", `display notification ${JSON.stringify(text)} with title "Merge desk"`]);
 }
 
+function checkVersion(state: State): void {
+  if (dirname(import.meta.path) !== desk || now - state.versionAt < HOUR) return;
+  const own = readFileSync(import.meta.path);
+  const blob = createHash("sha1").update(`blob ${own.length}\0`).update(own).digest("hex");
+  state.outdated = gh<{ sha: string }>(`repos/${REPO}/contents/${SOURCE}`).sha !== blob;
+  state.versionAt = now;
+}
+
 function work(pass: Pass): void {
   const { state, items } = pass;
   const trees = listWorktrees();
-  noteMerges(pass, trees);
+  const next = structuredClone(state);
+  noteMerges(next, trees);
+  checkVersion(next);
+  Object.assign(state, next);
+  if (state.outdated)
+    items.version = `${SOURCE} changed on main and this Mac runs the older copy. Read the change, then: bun ${SOURCE} install`;
 
   let sessions: Session[] | null = null;
   try {
@@ -662,26 +852,33 @@ function work(pass: Pass): void {
   }
 
   for (const entry of state.pending) {
+    if (!pass.dry) keepLock();
     closeIssues(pass, entry);
-    if (sessions) wakeOpener(pass, entry, sessions, trees);
   }
+  if (sessions) wakeOpeners(pass, sessions, trees);
   state.pending = state.pending.filter(
-    (entry) => !(entry.closes && entry.wake) && now - (entry.pull.mergedAt ?? 0) < 14 * DAY,
+    (entry) => !(entry.closes && entry.wake) && now - entry.landedAt < 14 * DAY,
   );
 
-  for (const path of Object.keys(state.held))
-    if (!trees.some((tree) => tree.path === path)) delete state.held[path];
+  for (const kept of [state.held, state.retry])
+    for (const path of Object.keys(kept))
+      if (!trees.some((tree) => tree.path === path)) delete kept[path];
   for (const tree of trees) {
     const pull = state.merged[tree.branch];
     if (!pull) continue;
-    if (!pass.dry) utimesSync(lockPath, new Date(), new Date());
+    if (!pass.dry) keepLock();
     clearWorktree(pass, tree, pull, sessions);
+  }
+  for (const [path, text] of Object.entries(state.leftovers)) {
+    if (existsSync(path)) items[`leftover:${path}`] = text;
+    else delete state.leftovers[path];
   }
 }
 
 function tick(dry: boolean): void {
   if (!dry && !takeLock()) return;
   try {
+    if (!dry) for (const name of ["desk.log", "launchd.log"]) trimLog(name);
     const state = loadState();
     const before = state.items;
     const pass: Pass = {
@@ -717,7 +914,7 @@ function tick(dry: boolean): void {
     saveState(state);
     notify(pass, before);
   } finally {
-    if (!dry) rmSync(lockPath, { force: true });
+    if (!dry && holdsLock()) rmSync(lockPath, { force: true });
   }
 }
 
@@ -729,20 +926,13 @@ function status(): void {
   say(items.length === 0 ? "nothing needs you" : "needs you:");
   for (const text of items) say(`- ${text}`);
   for (const [path, held] of Object.entries(state.held))
-    say(`waiting: ${basename(path)}, session ${held.by} was active in the last 24 hours`);
+    say(`waiting: ${basename(path)}, session ${held.by} is active or was in the last 24 hours`);
 }
 
 const xml = (text: string) =>
   text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
-function plist(path: string): string {
-  const job = [
-    'git -C "$MERGE_DESK_BARE" fetch -q origin +refs/heads/main:refs/remotes/origin/main',
-    'd=$(mktemp -d "${TMPDIR:-/tmp}/merge-desk.XXXXXX") || exit 1; trap \'rm -rf "$d"\' EXIT',
-    'git -C "$MERGE_DESK_BARE" cat-file blob refs/remotes/origin/main:scripts/merge-desk.ts > "$d/merge-desk.ts" || exit 1',
-    ': > "$d/bunfig.toml"; cd "$d" || exit 1',
-    'bun --no-env-file --no-install --config="$d/bunfig.toml" merge-desk.ts tick',
-  ].join("\n");
+function plist(bun: string, path: string): string {
   const log = xml(join(desk, "launchd.log"));
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -752,9 +942,12 @@ function plist(path: string): string {
   <string>${LABEL}</string>
   <key>ProgramArguments</key>
   <array>
-    <string>/bin/bash</string>
-    <string>-c</string>
-    <string>${xml(job)}</string>
+    <string>${xml(bun)}</string>
+    <string>--no-env-file</string>
+    <string>--no-install</string>
+    <string>--config=${xml(join(desk, "bunfig.toml"))}</string>
+    <string>${xml(installed)}</string>
+    <string>tick</string>
   </array>
   <key>EnvironmentVariables</key>
   <dict>
@@ -781,27 +974,34 @@ function plist(path: string): string {
 const domain = () => `gui/${process.getuid?.()}`;
 
 function install(): void {
-  if (
-    !run(["git", "-C", bare, "cat-file", "-e", "refs/remotes/origin/main:scripts/merge-desk.ts"]).ok
-  ) {
-    complain(
-      "merge-desk: origin/main has no scripts/merge-desk.ts yet; merge it, fetch, then install",
-    );
+  const main = run([
+    "gh",
+    "api",
+    "-H",
+    "Accept: application/vnd.github.raw",
+    `repos/${REPO}/contents/${SOURCE}`,
+  ]);
+  if (!main.ok || main.out === "") {
+    complain(`merge-desk: GitHub's main has no ${SOURCE} to install: ${main.err}`);
     process.exit(1);
   }
-  const folders = ["git", "gh", "bun", "claude"].map((tool) => {
+  const tools = ["bun", "git", "gh", "claude"].map((tool) => {
     const found = Bun.which(tool);
-    if (found) return dirname(found);
+    if (found) return found;
     complain(`merge-desk: ${tool} is not on PATH`);
     process.exit(1);
   });
-  const path = [...new Set([...folders, "/usr/bin", "/bin", "/usr/sbin", "/sbin"])].join(":");
-  mkdirSync(desk, { recursive: true });
+  const folders = [...tools.map((tool) => dirname(tool)), "/usr/bin", "/bin", "/usr/sbin", "/sbin"];
+  const path = [...new Set(folders)].join(":");
+  mkdirSync(desk, { recursive: true, mode: 0o700 });
   mkdirSync(dirname(plistPath), { recursive: true });
-  writeFileSync(plistPath, plist(path));
   run(["launchctl", "bootout", `${domain()}/${LABEL}`]);
+  writeFileSync(join(desk, "bunfig.toml"), "");
+  writeFileSync(installed, main.out);
+  if (existsSync(statePath)) saveState({ ...loadState(), versionAt: 0, outdated: false });
+  writeFileSync(plistPath, plist(tools[0] ?? "", path));
   must(["launchctl", "bootstrap", domain(), plistPath]);
-  say(`installed ${plistPath}; it runs every 2 minutes`);
+  say(`installed main's copy at ${installed}; it runs every 2 minutes with PATH ${path}`);
 }
 
 function uninstall(): void {
