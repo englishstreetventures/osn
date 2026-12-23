@@ -127,7 +127,6 @@ export default function Combobox(props: ComboboxProps) {
   const putBack = (event: KeyboardEvent) => {
     if (event.key !== "Escape" || unmatched === null || list.isOpen()) return;
     event.preventDefault();
-    event.stopPropagation();
     list.open();
     list.close({ reason: "escape-key" });
   };

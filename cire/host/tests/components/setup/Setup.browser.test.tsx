@@ -457,8 +457,8 @@ describe("the plan cards", () => {
   it.each([
     ["dark", "light", "var(--gold)"],
     ["light", "dark", "var(--gold-ink)"],
-    [undefined, "dark", "var(--gold)"],
-    [undefined, "light", "var(--gold-ink)"],
+    ["nothing", "dark", "var(--gold)"],
+    ["nothing", "light", "var(--gold-ink)"],
   ] as const)(
     "draw the chosen radio in a gold that shows, set to %s on a %s system",
     async (theme, system, gold) => {
@@ -468,7 +468,8 @@ describe("the plan cards", () => {
         return commands.emulateMedia({ colorScheme: "no-preference" });
       });
       await open(1280, 900);
-      if (theme) document.documentElement.dataset.theme = theme;
+      if (theme === "nothing") delete document.documentElement.dataset.theme;
+      else document.documentElement.dataset.theme = theme;
       const radio = screen.getByRole<HTMLInputElement>("radio", { name: /Ivory/ });
       expect(radio.checked).toBe(true);
       const ink = document.createElement("span");
