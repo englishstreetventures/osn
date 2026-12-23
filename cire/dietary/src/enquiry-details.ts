@@ -38,7 +38,8 @@ export const MAX_ENQUIRY_GUESTS = 10_000;
  *
  * Changing `label` or `text` means changing `version` in the same commit
  * (`tests/event-names-consent.test.ts` pins them together), and with it the
- * enquiry-details row of `wiki/compliance/data-map.md`.
+ * enquiry-details row of `wiki/compliance/data-map.md` and the version
+ * `tools/e2e/tests/support/cire-enquiry-details.ts` expects.
  */
 export const EVENT_NAMES_CONSENT = {
   version: "2026-12-23",

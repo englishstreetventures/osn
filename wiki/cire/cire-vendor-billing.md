@@ -117,7 +117,7 @@ An organisation's billing is the vendor portal's **Billing** view. Once the vend
 | counter `cire.enquiry.disclosure_refused.count` | sends refused with 409 `replies_by_email`; no attributes |
 | counter `cire.enquiry.details.count` | new enquiries that carry each kind of detail, by `detail`: `event`, `event_name`, `area` or `guests`; never what one said |
 | span `cire.enquiryDetails.offer` | the read of the events and the guest number the composer offers |
-| spans `cire.enquiries.checkDetails`, `cire.enquiryDetails.resolve` | the check of the details before a send, annotated `refused` with `already_enquired`, `event_details_changed` or `area_names_place` |
+| spans `cire.enquiries.checkDetails`, `cire.enquiryDetails.resolve` | the check of the details before a send, annotated `refused` with `already_enquired`, `event_names_consent_outdated`, `event_details_changed` or `area_names_place` |
 
 Names and attributes are in [`metrics.ts`](../../cire/api/src/metrics.ts). A refused send also annotates `cire.enquiries.open` with `refused`: `replies_by_email`, or `already_enquired` when another send landed after the details were checked. The composer's read logs nothing when billing cannot answer; the open path logs that once.
 
