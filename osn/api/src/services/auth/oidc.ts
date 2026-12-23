@@ -518,7 +518,7 @@ export const runExpiredAuthCodeSweep = (
 
 const APP_WRITE_PASSES = 2;
 
-const namesMissingRow = (error: DatabaseError | CoordinationError): boolean =>
+const isForeignKeyFailure = (error: DatabaseError | CoordinationError): boolean =>
   error._tag === "DatabaseError" &&
   driverErrorText(error.cause).includes("FOREIGN KEY constraint failed");
 
@@ -1401,7 +1401,8 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
           const readOnceMore = () => Effect.flatMap(readAccount(), (fresh) => answer(fresh, true));
           const orReadOnceMore = (
             write: Effect.Effect<AuthorizeOutcome, DatabaseError | CoordinationError, Db>,
-          ) => (isSecondRead ? write : write.pipe(Effect.catchIf(namesMissingRow, readOnceMore)));
+          ) =>
+            isSecondRead ? write : write.pipe(Effect.catchIf(isForeignKeyFailure, readOnceMore));
 
           if (authorizing.state === "gone") {
             return {
@@ -1580,7 +1581,7 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
           authTime: input.authTime,
         });
         return { isNewLink: newLink, code: issued };
-      }).pipe(Effect.catchIf(namesMissingRow, () => Effect.fail(unknownProfile())));
+      }).pipe(Effect.catchIf(isForeignKeyFailure, () => Effect.fail(unknownProfile())));
 
       return {
         redirectTo: buildCodeRedirect(parked.redirectUri, code, parked.state),

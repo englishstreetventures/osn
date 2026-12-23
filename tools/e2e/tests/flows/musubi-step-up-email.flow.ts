@@ -511,7 +511,7 @@ function signInToCireInDb(): void {
     DB_FILES.osn,
     `INSERT INTO profile_apps (id, profile_id, app, scope, enabled_at)
      VALUES ('pap_e2e_email_change', ?, 'cire', 'openid profile email', ?)
-     ON CONFLICT (profile_id, app) DO UPDATE SET disabled_at = NULL`,
+     ON CONFLICT (profile_id, app) DO UPDATE SET enabled_at = excluded.enabled_at, disabled_at = NULL`,
     DEV.profileId,
     now,
   );
