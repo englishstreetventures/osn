@@ -64,6 +64,8 @@ class WeddingCreateError extends Data.TaggedError("WeddingCreateError")<{
   readonly cause?: unknown;
 }> {}
 
+const FIRST_SETUP_STEP: OnboardingStep = "partner";
+
 function mintWeddingId(): string {
   return `wed_${crypto.randomUUID().replace(/-/g, "")}`;
 }
@@ -180,6 +182,8 @@ export const weddingsService = {
    * The wedding row and the caller's `owner` seat commit in one batch, so no
    * wedding ever exists without an owner. The seat names its own holder as the
    * one who added it.
+   *
+   * It starts in setup at the partner page, as its names are what created it.
    */
   createForOwner(
     osnProfileId: string,
@@ -205,6 +209,7 @@ export const weddingsService = {
               slug,
               displayName: trimmed,
               codeStyle,
+              onboardingStep: FIRST_SETUP_STEP,
               createdAt: now,
               updatedAt: now,
             }),
@@ -228,6 +233,7 @@ export const weddingsService = {
               tier: "ivory" as const,
               entitlements: [] as string[],
               guestCap: capForTier("ivory"),
+              setup: { step: FIRST_SETUP_STEP },
             },
           })),
           Effect.catch((cause) => Effect.succeed({ ok: false as const, cause })),

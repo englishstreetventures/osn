@@ -50,7 +50,8 @@ CREATE TABLE IF NOT EXISTS weddings (
   deleted_by_osn_profile_id TEXT,
   wedding_month TEXT CONSTRAINT weddings_wedding_month_ck CHECK (wedding_month IS NULL OR wedding_month GLOB '[0-9][0-9][0-9][0-9]-0[1-9]' OR wedding_month GLOB '[0-9][0-9][0-9][0-9]-1[0-2]'),
   onboarding_step TEXT,
-  onboarding_completed_at INTEGER CONSTRAINT weddings_onboarding_completed_ck CHECK (onboarding_completed_at IS NULL OR onboarding_step IS NOT NULL)
+  onboarding_completed_at INTEGER CONSTRAINT weddings_onboarding_completed_ck CHECK (onboarding_completed_at IS NULL OR onboarding_step IS NOT NULL),
+  country TEXT CONSTRAINT weddings_country_ck CHECK (country IS NULL OR country GLOB '[A-Z][A-Z]')
 );
 CREATE INDEX IF NOT EXISTS weddings_created_at_idx ON weddings(created_at);
 CREATE INDEX IF NOT EXISTS weddings_deleted_at_idx ON weddings(deleted_at) WHERE deleted_at IS NOT NULL;
@@ -1147,12 +1148,12 @@ BEGIN
     AND EXISTS (SELECT 1 FROM registry_settings s WHERE s.wedding_id = NEW.wedding_id AND s.stripe_account_id IS NOT NULL);
 END;
 CREATE TRIGGER IF NOT EXISTS weddings_onboarding_step_known BEFORE INSERT ON weddings
-WHEN NEW.onboarding_step NOT IN ('partner', 'month', 'size', 'plan')
+WHEN NEW.onboarding_step NOT IN ('partner', 'country', 'month', 'size', 'plan')
 BEGIN
   SELECT RAISE(ABORT, 'wedding onboarding step is not a known step');
 END;
 CREATE TRIGGER IF NOT EXISTS weddings_onboarding_step_known_update BEFORE UPDATE OF onboarding_step ON weddings
-WHEN NEW.onboarding_step IS NOT OLD.onboarding_step AND NEW.onboarding_step NOT IN ('partner', 'month', 'size', 'plan')
+WHEN NEW.onboarding_step IS NOT OLD.onboarding_step AND NEW.onboarding_step NOT IN ('partner', 'country', 'month', 'size', 'plan')
 BEGIN
   SELECT RAISE(ABORT, 'wedding onboarding step is not a known step');
 END;

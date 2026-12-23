@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
 import { Elysia } from "elysia";
 
 import { DbService } from "../db";
@@ -9,7 +9,7 @@ import type { OsnAuthOptions } from "../middleware/osn-auth";
 import { weddingEditor } from "../middleware/wedding-editor";
 import { weddingMember } from "../middleware/wedding-member";
 import { runCire } from "../observability";
-import { ownerOnlySettingsIn, UpdateSettingsBody } from "../schemas/settings";
+import { decodeSettingsBody, onlyCountryRefused, ownerOnlySettingsIn } from "../schemas/settings";
 import { createWeddingSignals, type WeddingSignals } from "../services/realtime";
 import { weddingSettingsService } from "../services/wedding-settings";
 
@@ -83,7 +83,7 @@ export const createOrganiserSettingsRoutes = (
             const raw: unknown = await request.json().catch(() => null);
             return runCire(
               Effect.gen(function* () {
-                const patch = yield* Schema.decodeUnknownEffect(UpdateSettingsBody)(raw);
+                const patch = yield* decodeSettingsBody(raw);
                 const ownerOnly = weddingIsOwner ? [] : ownerOnlySettingsIn(patch);
                 if (ownerOnly.length > 0) {
                   yield* Effect.logWarning("settings owner-only fields refused", {
@@ -104,10 +104,14 @@ export const createOrganiserSettingsRoutes = (
               }).pipe(
                 Effect.provideService(DbService, db),
                 Effect.catchTags({
-                  SchemaError: () =>
+                  SchemaError: (refused) =>
                     Effect.sync(() => {
                       set.status = 400;
-                      return { error: "Missing or invalid fields" };
+                      return {
+                        error: onlyCountryRefused(refused)
+                          ? "unknown_country"
+                          : "Missing or invalid fields",
+                      };
                     }),
                   WeddingNotFound: () =>
                     Effect.sync(() => {
@@ -118,6 +122,16 @@ export const createOrganiserSettingsRoutes = (
                     Effect.sync(() => {
                       set.status = 400;
                       return { error: "rsvp_deadline_in_past" };
+                    }),
+                  UnknownCurrency: () =>
+                    Effect.sync(() => {
+                      set.status = 400;
+                      return { error: "unknown_currency" };
+                    }),
+                  WeddingMonthInPast: () =>
+                    Effect.sync(() => {
+                      set.status = 400;
+                      return { error: "wedding_month_in_past" };
                     }),
                   CurrencyLockedByCashGifts: () =>
                     Effect.sync(() => {

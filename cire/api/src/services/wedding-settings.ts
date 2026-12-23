@@ -1,10 +1,12 @@
 import { registrySettings, weddings } from "@cire/db";
+import { isCurrencyCode } from "@cire/places";
 import { Temporal } from "@shared/temporal";
 import { and, eq, sql } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
 import { commitBatchResults, DbService, dbQuery, outerColumn } from "../db";
 import { isRsvpClosed } from "../lib/rsvp-deadline";
+import { hasMonthPassed } from "../lib/wedding-month";
 import { metricWeddingSettingsSaved } from "../metrics";
 import type { UpdateSettingsBody } from "../schemas/settings";
 import { reanchorTemplateDueDates } from "./tasks";
@@ -18,6 +20,8 @@ type WeddingProfile = {
   id: string;
   slug: string;
   displayName: string;
+  /** Where the couple are based, an ISO 3166 code, or null while they have not said. */
+  country: string | null;
   /** The month the wedding starts in (`YYYY-MM`), or null while not decided. */
   weddingMonth: string | null;
   // DEFER: weddingDate, the month's 1st, is answered beside weddingMonth until englishstreetventures/osn#2979 lands.
@@ -47,6 +51,10 @@ class RsvpDeadlineInPast extends Data.TaggedError("RsvpDeadlineInPast")<{
   readonly timezone: string | null;
 }> {}
 
+class UnknownCurrency extends Data.TaggedError("UnknownCurrency") {}
+
+class WeddingMonthInPast extends Data.TaggedError("WeddingMonthInPast") {}
+
 /**
  * The patch would change the wedding's currency while money gifts are on and
  * the connected Stripe account settles in another currency, or has not said
@@ -65,6 +73,7 @@ const PROFILE_COLUMNS = {
   id: weddings.id,
   slug: weddings.slug,
   displayName: weddings.displayName,
+  country: weddings.country,
   weddingMonth: weddings.weddingMonth,
   guestCountEstimate: weddings.guestCountEstimate,
   currency: weddings.currency,
@@ -72,6 +81,14 @@ const PROFILE_COLUMNS = {
   rsvpDeadline: weddings.rsvpDeadline,
   rsvpDeadlineTimezone: weddings.rsvpDeadlineTimezone,
 };
+
+type SaveError =
+  | WeddingNotFound
+  | SettingsWriteError
+  | RsvpDeadlineInPast
+  | UnknownCurrency
+  | WeddingMonthInPast
+  | CurrencyLockedByCashGifts;
 
 type SavedProfile = Omit<WeddingProfile, "weddingDate">;
 
@@ -119,11 +136,7 @@ export const weddingSettingsService = {
     weddingId: string,
     patch: UpdateSettingsBody,
     updatedByOsnProfileId: string,
-  ): Effect.Effect<
-    WeddingProfile,
-    WeddingNotFound | SettingsWriteError | RsvpDeadlineInPast | CurrencyLockedByCashGifts,
-    DbService
-  > {
+  ): Effect.Effect<WeddingProfile, SaveError, DbService> {
     return weddingSettingsService
       .save(weddingId, patch, updatedByOsnProfileId)
       .pipe(Effect.map(({ wedding }) => wedding));
@@ -136,24 +149,34 @@ export const weddingSettingsService = {
    * not the one the new month gives, and an open checklist shows those dates. The
    * profile is read back from the write itself, so it holds what another
    * owner's save stored in the meantime.
+   *
+   * A currency that is not on `@cire/places`' list and a month that has passed
+   * are refused only where they differ from the saved ones, so a wedding that
+   * already holds either can still save the rest of its settings.
    */
   save(
     weddingId: string,
     patch: UpdateSettingsBody,
     updatedByOsnProfileId: string,
-  ): Effect.Effect<
-    { wedding: WeddingProfile; tasksRedated: number },
-    WeddingNotFound | SettingsWriteError | RsvpDeadlineInPast | CurrencyLockedByCashGifts,
-    DbService
-  > {
+  ): Effect.Effect<{ wedding: WeddingProfile; tasksRedated: number }, SaveError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const current = yield* weddingSettingsService.get(weddingId);
 
       const weddingMonth = monthIn(patch);
+      const changesCurrency = patch.currency !== undefined && patch.currency !== current.currency;
+      if (changesCurrency && !isCurrencyCode(patch.currency)) return yield* new UnknownCurrency();
+      if (
+        weddingMonth &&
+        weddingMonth !== current.weddingMonth &&
+        hasMonthPassed(weddingMonth, Temporal.Now.instant())
+      ) {
+        return yield* new WeddingMonthInPast();
+      }
 
       const changes: Partial<typeof weddings.$inferInsert> = {
         ...(patch.displayName !== undefined && { displayName: patch.displayName }),
+        ...(patch.country !== undefined && { country: patch.country }),
         ...(weddingMonth !== undefined && { weddingMonth }),
         ...(patch.guestCountEstimate !== undefined && {
           guestCountEstimate: patch.guestCountEstimate,
@@ -180,7 +203,6 @@ export const weddingSettingsService = {
         }
       }
 
-      const changesCurrency = patch.currency !== undefined && patch.currency !== current.currency;
       const unlocked = changesCurrency
         ? sql`not exists (select 1 from ${registrySettings} where ${registrySettings.weddingId} = ${outerColumn(weddings.id)} and ${registrySettings.cashGiftsEnabled} = 1 and ${registrySettings.stripeAccountId} is not null and (${registrySettings.stripeDefaultCurrency} is null or upper(${registrySettings.stripeDefaultCurrency}) <> ${patch.currency}))`
         : undefined;

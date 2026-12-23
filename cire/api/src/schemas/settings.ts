@@ -1,4 +1,5 @@
-import { Schema, SchemaTransformation } from "effect";
+import { isCountryCode } from "@cire/places";
+import { Schema, SchemaIssue, SchemaTransformation } from "effect";
 
 import { isCalendarDay } from "../lib/calendar-day";
 import { canonicalTimeZone } from "../lib/rsvp-deadline";
@@ -15,6 +16,10 @@ const CalendarMonth = Schema.String.check(Schema.isPattern(/^\d{4}-(0[1-9]|1[0-2
 
 /** An ISO 4217 code, as `weddings.currency` holds it. */
 export const Currency = Schema.String.check(Schema.isPattern(/^[A-Z]{3}$/));
+
+const Country = Schema.String.check(
+  Schema.makeFilter((s) => (isCountryCode(s) ? undefined : "not a country on the list")),
+);
 
 const TimeZone = Schema.String.check(
   Schema.isMaxLength(64),
@@ -55,6 +60,11 @@ const BudgetTotalMinor = Schema.Number.check(
  * not decided. A body without it may carry a `weddingDate`, whose month is
  * saved; in a body with both, `weddingMonth` wins, `null` included.
  *
+ * `country` is where the couple are based, one of `@cire/places`' codes; `null`
+ * means they have not said. A currency off that package's list and a month that
+ * has passed get past this schema: `weddingSettingsService.save` refuses either
+ * only where it differs from the saved one.
+ *
  * `rsvpDeadline` is the one field here that guests feel: past it the invite
  * stops accepting RSVPs. `rsvpDeadlineTimezone` names the zone that day is
  * measured in (the portal sends the organiser's own). The service pairs them —
@@ -62,6 +72,7 @@ const BudgetTotalMinor = Schema.Number.check(
  */
 export const UpdateSettingsBody = Schema.Struct({
   displayName: Schema.optional(trimmed(MAX_DISPLAY_NAME)),
+  country: Schema.optional(Schema.NullOr(Country)),
   weddingMonth: Schema.optional(Schema.NullOr(CalendarMonth)),
   // DEFER: weddingDate is accepted beside weddingMonth until englishstreetventures/osn#2979 lands.
   weddingDate: Schema.optional(Schema.NullOr(CalendarDate)),
@@ -72,6 +83,17 @@ export const UpdateSettingsBody = Schema.Struct({
   rsvpDeadlineTimezone: Schema.optional(Schema.NullOr(TimeZone)),
 });
 export type UpdateSettingsBody = Schema.Schema.Type<typeof UpdateSettingsBody>;
+
+const problemsIn = SchemaIssue.makeFormatterStandardSchemaV1();
+
+/** Decodes a settings body, reporting every malformed field and not the first alone. */
+export const decodeSettingsBody = Schema.decodeUnknownEffect(UpdateSettingsBody, {
+  errors: "all",
+});
+
+/** Whether the country is the only thing wrong with a body {@link decodeSettingsBody} refused. */
+export const onlyCountryRefused = ({ issue }: Schema.SchemaError): boolean =>
+  problemsIn(issue).issues.every(({ path }) => path?.[0] === "country");
 
 const EDITOR_WRITABLE_SETTINGS = new Set<string>(["rsvpDeadline", "rsvpDeadlineTimezone"]);
 

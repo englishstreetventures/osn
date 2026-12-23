@@ -43,8 +43,11 @@ export const weddings = sqliteTable(
     deletedAt: integer("deleted_at", { mode: "timestamp" }),
     deletedByOsnProfileId: text("deleted_by_osn_profile_id"),
     weddingMonth: text("wedding_month"),
-    onboardingStep: text("onboarding_step", { enum: ["partner", "month", "size", "plan"] }),
+    onboardingStep: text("onboarding_step", {
+      enum: ["partner", "country", "month", "size", "plan"],
+    }),
     onboardingCompletedAt: integer("onboarding_completed_at", { mode: "timestamp" }),
+    country: text("country"),
   },
   (t) => [
     index("weddings_created_at_idx").on(t.createdAt),
@@ -59,6 +62,7 @@ export const weddings = sqliteTable(
       "weddings_onboarding_completed_ck",
       sql`onboarding_completed_at IS NULL OR onboarding_step IS NOT NULL`,
     ),
+    check("weddings_country_ck", sql`country IS NULL OR country GLOB '[A-Z][A-Z]'`),
   ],
 );
 

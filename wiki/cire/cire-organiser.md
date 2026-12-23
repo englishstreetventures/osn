@@ -8,7 +8,7 @@ related:
   - "[[cire-platform-plan]]"
   - "[[cire-landing]]"
   - "[[cire-auth]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-23
 ---
 # Organiser Overview
 
@@ -69,12 +69,12 @@ weddings the form shows at once; otherwise it opens behind "+ Create a wedding".
 ### Setup state
 
 cire-api can record how far a couple is through setting a wedding up. The portal
-has no setup pages yet and calls none of this, and nothing starts setup:
-`POST /api/organiser/weddings` leaves the step NULL.
+has no setup pages yet and calls none of this. `POST /api/organiser/weddings`
+puts a new wedding at `partner` and answers `setup: { step: "partner" }`.
 
 | Column (`weddings`) | Holds |
 |---|---|
-| `onboarding_step` | The page setup has reached: `partner`, `month`, `size` or `plan`, in that order. NULL on a wedding that never began setup. A trigger pair refuses any other value |
+| `onboarding_step` | The page setup has reached: `partner`, `country`, `month`, `size` or `plan`, in that order. NULL on a wedding that never began setup. A trigger pair refuses any other value |
 | `onboarding_completed_at` | When setup finished; a CHECK refuses it without a step |
 
 A wedding is in setup while it has a step and no completion time.
@@ -97,7 +97,8 @@ A wedding is in setup while it has a step and no completion time.
 `GET /api/organiser/weddings` carries `setup: { step }` on a wedding in setup, to
 its owners alone. A save counts on `cire.onboarding.state_saved`
 (`result: ok | error`, `kind: step | completed`) under the span
-`cire.onboarding.save`. Tests: `cire/api/tests/routes/onboarding.test.ts`.
+`cire.onboarding.save`. Tests: `onboarding.test.ts` and
+`onboarding-country.test.ts` in `cire/api/tests/routes/`.
 
 ### Arriving from the marketing site
 
