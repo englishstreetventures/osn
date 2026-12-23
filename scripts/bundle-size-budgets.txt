@@ -305,7 +305,10 @@ cire/invites   worker  238213 15900   # measured shared 238613, atelier 14375, g
 # vendor row's budget lines and panel, the Budget's vendor picker, the question an enquiry asks before a second line,
 # the checklist tasks a booking offers, and the queue that sends a line's writes in turn. It adds no dependency. Its
 # base, main at c2b3ae56d, measured the line above on this machine. The threshold is the measured total.
-cire/host      static  692105   # measured 692105
+# cire/host is then raised by 673 B for an enquiry or an add to a vendor being deleted (2026-12-24): the wait for
+# that delete, what the composer says and offers after it, and the second reads of the vendor and enquiry lists. It
+# adds no dependency. The threshold is the measured total.
+cire/host      static  692778   # measured 692778
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
