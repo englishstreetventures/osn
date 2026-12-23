@@ -3,11 +3,10 @@ import { epochSecondsToInstant } from "@cire/db/instant";
 import { likeContains } from "@shared/db-utils/search";
 import { Temporal } from "@shared/temporal";
 import { and, asc, count, eq, exists, gte, inArray, isNull, notExists, or, sql } from "drizzle-orm";
-import type { BatchItem } from "drizzle-orm/batch";
 import { alias } from "drizzle-orm/sqlite-core";
 import { Data, Effect } from "effect";
 
-import { bound, commitBatch, commitBatchResults, DbService, dbQuery } from "../db";
+import { bound, commitBatchResults, DbService, dbQuery } from "../db";
 import { metricVendorClaimReview } from "../metrics";
 import { eventAvailability, type EventAvailabilityDto } from "./couple-availability";
 import { VendorNotInWedding } from "./vendors";
@@ -291,28 +290,6 @@ function fetchCategories(dvId: string): Effect.Effect<string[], never, DbService
   });
 }
 
-function replaceCategories(
-  dvId: string,
-  categories: string[],
-): Effect.Effect<void, never, DbService> {
-  return Effect.gen(function* () {
-    const db = yield* DbService;
-    const statements: BatchItem<"sqlite">[] = [
-      db
-        .delete(directoryVendorCategories)
-        .where(eq(directoryVendorCategories.directoryVendorId, dvId)),
-    ];
-    if (categories.length > 0) {
-      statements.push(
-        db
-          .insert(directoryVendorCategories)
-          .values(categories.map((c) => ({ directoryVendorId: dvId, category: c }))),
-      );
-    }
-    yield* dbQuery(() => commitBatch(db, statements));
-  });
-}
-
 export function createDirectoryService(config: DirectoryServiceConfig = {}) {
   const vendorPortalOrigin = config.vendorPortalOrigin ?? "https://vendor.cireweddings.com";
 
@@ -338,27 +315,12 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
     ): Effect.Effect<ListingDto, ListingAwaitingConfirmation, DbService> {
       return Effect.gen(function* () {
         const db = yield* DbService;
-        const readListing = dbQuery(() =>
-          db.select().from(directoryVendors).where(ownedOrPending(orgId)).all(),
-        );
-        const fields = {
-          name: body.name,
-          description: body.description,
-          email: body.email,
-          phone: body.phone,
-          website: body.website,
-          instagram: body.instagram,
-          locationText: body.locationText,
-          priceBand: body.priceBand,
-          priceMinMinor: body.priceMinMinor,
-          priceMaxMinor: body.priceMaxMinor,
-        };
         const now = Temporal.Now.instant();
+        const { categories, ...fields } = body;
+        const owned = eq(directoryVendors.ownerOrgId, orgId);
 
-        let [found] = yield* readListing;
-        let saved: DvRow | undefined;
-        if (!found) {
-          [saved] = yield* dbQuery(() =>
+        const [[saved]] = (yield* dbQuery(() =>
+          commitBatchResults(db, [
             db
               .insert(directoryVendors)
               .select(
@@ -377,32 +339,38 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
                       db
                         .select({ one: sql`1` })
                         .from(directoryVendors)
-                        .where(ownedOrPending(orgId)),
+                        .where(eq(directoryVendors.reviewOrgId, orgId)),
                     ),
                   ),
               )
-              .returning()
-              .all(),
-          );
-          if (!saved) [found] = yield* readListing;
-        }
-
-        if (found) {
-          const { id, ownerOrgId } = found;
-          if (ownerOrgId !== orgId) return yield* Effect.fail(new ListingAwaitingConfirmation());
-          [saved] = yield* dbQuery(() =>
+              .onConflictDoUpdate({
+                target: directoryVendors.ownerOrgId,
+                set: { ...fields, listed: "live", updatedAt: now },
+              })
+              .returning(),
             db
-              .update(directoryVendors)
-              .set({ ...fields, listed: "live", updatedAt: now })
-              .where(and(eq(directoryVendors.id, id), eq(directoryVendors.ownerOrgId, orgId)))
-              .returning()
-              .all(),
-          );
-        }
-        if (!saved) return yield* Effect.die(new Error("listing changed owner during save"));
+              .delete(directoryVendorCategories)
+              .where(
+                inArray(
+                  directoryVendorCategories.directoryVendorId,
+                  db.select({ id: directoryVendors.id }).from(directoryVendors).where(owned),
+                ),
+              ),
+            db.insert(directoryVendorCategories).select(
+              db
+                .select({
+                  directoryVendorId: directoryVendors.id,
+                  category: sql`value`.as("category"),
+                })
+                .from(directoryVendors)
+                .crossJoin(sql`json_each(${JSON.stringify(categories)})`)
+                .where(owned),
+            ),
+          ]),
+        )) as [DvRow[], unknown, unknown];
+        if (!saved) return yield* Effect.fail(new ListingAwaitingConfirmation());
 
-        yield* replaceCategories(saved.id, body.categories);
-        return toDto(saved, body.categories.toSorted());
+        return toDto(saved, categories.toSorted());
       }).pipe(Effect.withSpan("cire.directory.upsertListingForOrg"));
     },
 
