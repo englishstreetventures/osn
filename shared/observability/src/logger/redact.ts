@@ -194,6 +194,9 @@ export const REDACT_KEYS: ReadonlySet<string> = new Set(
 
     "secretKey",
     "webhookSecret",
+    "anthropicKey",
+    "walletId",
+    "wallet_id",
     "customer_details",
     "customer_address",
     "customer_email",
