@@ -23,10 +23,27 @@ function rootName(callee: ESTree.Node): string | null {
   }
 }
 
+function runsWithSuite(call: ESTree.Node, suite: ESTree.Node | null): boolean {
+  for (let node = call.parent; node && node !== suite; node = node.parent) {
+    if (
+      node.type !== "ArrowFunctionExpression" &&
+      node.type !== "FunctionExpression" &&
+      node.type !== "FunctionDeclaration"
+    ) {
+      continue;
+    }
+    const { parent } = node;
+    if (parent === suite) continue;
+    if (parent.type !== "CallExpression") return false;
+    if (DECLARES_NOTHING.has(rootName(parent.callee) ?? "")) return false;
+  }
+  return true;
+}
+
 /**
  * Disallow a test file, or a `describe`, that declares no test. Vitest fails
  * one; `bun test` passes it. A bare call to a helper counts, since the helper
- * may declare the tests.
+ * may declare the tests, unless a hook or another function holds the call.
  */
 export const noEmptySuiteRule = defineRule({
   meta: {
@@ -66,7 +83,8 @@ export const noEmptySuiteRule = defineRule({
           /^(?:it|test)$|It$|Test$/.test(name) ||
           (node.parent.type === "ExpressionStatement" &&
             node.callee.type === "Identifier" &&
-            !DECLARES_NOTHING.has(name))
+            !DECLARES_NOTHING.has(name) &&
+            runsWithSuite(node, suite.node))
         ) {
           suite.holdsTest = true;
         }

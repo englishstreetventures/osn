@@ -353,19 +353,19 @@ osn/auth-ui/
 
 ### Which runner
 
-A package's `test` script says which runner it uses. Both run test files that import from `vitest`: `bun test` answers that import with its own copy, so a file moves between them unedited.
+A package's `test` script says which runner it uses. Both run test files that import from `vitest`: `bun test` answers that import with its own copy, so most files move between them unedited. A file that imports `@effect/vitest` does not: the package reads `it.only` as it loads, and `bun test` refuses that when `CI` is set, so in CI the file fails to load.
 
 | Runner | Packages |
 |---|---|
-| `bun test --isolate` | `@osn/db`, `@pulse/db`, `@zap/api`, `@zap/db`, `@tools/metrics`, and in `shared/`: `color`, `coordination`, `crypto`, `db-utils`, `design-tokens`, `dev-urls`, `email`, `feature-flags`, `observability`, `openapi-tools`, `osn-auth-client`, `rate-limit`, `turnstile` |
-| `bun test --parallel` | `@pulse/api` |
+| `bun test --isolate` | `@osn/db`, `@pulse/db`, `@zap/db`, `@tools/metrics`, and in `shared/`: `color`, `coordination`, `db-utils`, `design-tokens`, `dev-urls`, `feature-flags`, `observability`, `openapi-tools`, `osn-auth-client`, `rate-limit`, `turnstile` |
 | `bun test` | `@cire/api`, `@cire/db`, `@cire/dietary`, `@cire/guest-email`, `@cire/theme`, `@tools/e2e`, `@tools/local-billing`, `@tools/local-stripe`, `@tools/oxlint-house`, `@tools/pr-metrics`, `@tools/stryker` |
-| Vitest | the rest: packages that need a Vite plugin, a DOM project or a browser tier, cire packages that Stryker tests through its Vitest runner, and `@osn/api`, `@osn/client`, `@shared/infra` and their like, whose tests fail under `bun test` |
+| Vitest | the rest: packages that need a Vite plugin, a DOM project or a browser tier, cire packages that Stryker tests through its Vitest runner, and those whose tests fail under `bun test`: `@shared/infra`, and the packages that use `@effect/vitest` (`@osn/api`, `@osn/client`, `@pulse/api`, `@zap/api`, `@shared/crypto`, `@shared/email`) |
 
 - **Plain `bun test` runs every file in one process**, with one `process.env` and one `globalThis`. `--isolate` gives each file fresh ones, as Vitest does by default, and `--parallel` does the same over several processes. A package that moves off Vitest takes one of the two.
+- **Try a move with `CI=true`.** `bun test` refuses `.only` there, and a suite that passes without it can fail to load.
 - **`bun test` passes a file, or a `describe`, that holds no test; Vitest fails it.** The lint rule `house/no-empty-suite` ([[house-lint-rules]]) reports both. It reads the source, so it cannot see tests built from a list that turns out empty: keep a plain `it` beside those.
-- **`bun test` runs in UTC unless `TZ` is set.** `@pulse/api` reads the local date (`src/services/events.ts`), so its script sets `TZ=Australia/Sydney`; UTC hides a zone bug.
-- **Types.** A package on `bun test` drops `vitest` and lists `"bun-types/vitest"` beside `"bun-types"` in the `types` of the tsconfig that covers its tests, which declares only what Bun implements. One that uses `@effect/vitest` keeps `vitest`, its peer.
+- **`bun test` runs in UTC unless `TZ` is set**, where Vitest takes the machine's zone. UTC hides a zone bug, so a package whose source reads the local date sets `TZ` in its script.
+- **Types.** A package on `bun test` drops `vitest` and lists `"bun-types/vitest"` beside `"bun-types"` in the `types` of the tsconfig that covers its tests, which declares only what Bun implements.
 - **A package whose tests need the Solid plugin stays on Vitest.** `@tools/metrics` tests plain functions only; its first component test needs a Vitest config again.
 
 ### Test environments
@@ -1209,7 +1209,7 @@ Never return an object that lists a few exports. The next export added to `lib/a
 
 ## Files that share a worker
 
-`@osn/api` runs most test files with `isolate: false`: a Vitest worker loads the app and its dependencies once and reuses that module cache for every file it runs, rather than loading them again per file. Its `vitest.config.ts` reads the test files when the config loads and splits them into two projects:
+`@osn/api` and `@pulse/api` run most test files with `isolate: false`: a Vitest worker loads the app and its dependencies once and reuses that module cache for every file it runs, rather than loading them again per file. Each `vitest.config.ts` reads its test files when the config loads and splits them into two projects:
 
 | Project | Files | Isolation |
 |---|---|---|
@@ -1218,13 +1218,13 @@ Never return an object that lists a few exports. The next export added to `lib/a
 
 A file that replaces a module cannot share the cache: `vi.mock` cannot apply to a module another file in the worker already loaded, and `vi.resetModules` clears the cache for every file after it. The split is read from the files, so a new test file lands in the right project with nobody editing a list.
 
-The config spreads `configDefaults.exclude` into its own `exclude` list: naming `exclude` at all replaces Vitest's default list, and without the spread `node_modules` test files would run.
+Both configs spread `configDefaults.exclude` into their own `exclude` list: naming `exclude` at all replaces Vitest's default list, and without the spread `node_modules` test files would run.
 
 `tests/setup/reset-between-files.ts` runs before every file and, after the file's last test, puts back the real clock, every spy and mock implementation, stubbed globals and environment variables, and `process.env` as it was before the file. It cannot reset what a module keeps in its own variables, such as an in-memory store: a test that needs that state empty resets it itself.
 
-In `@osn/api` this halves the suite's CPU time, 44 s to 22 s, with the same 94 files and 1,707 tests. The suite passes with every shared file in one worker under five shuffled file orders.
+In `@osn/api` this halves the suite's CPU time, 44 s to 22 s, with the same 94 files and 1,707 tests. Both suites pass with every shared file in one worker under five shuffled file orders.
 
-*Measured 2026-11-02 — `/usr/bin/time -p bunx --bun vitest run` in `osn/api` on a 10-core Mac, against the config without the split; `vitest run --maxWorkers=1 --sequence.shuffle.files --sequence.seed=<11, 23, 37, 41, 59>`*
+*Measured 2026-11-02 — `/usr/bin/time -p bunx --bun vitest run` in `osn/api` on a 10-core Mac, against the config without the split; `vitest run --maxWorkers=1 --sequence.shuffle.files --sequence.seed=<11, 23, 37, 41, 59>` in each package*
 
 ## Asserting a metric
 
@@ -1317,13 +1317,13 @@ How the fast tier avoids these files differs by runner, and the difference is wo
 
 | Package | Fast-tier runner | Does `bun run test` load the D1/Miniflare file? |
 |---|---|---|
-| `pulse/api`, `zap/api`, `shared/coordination` | `bun test` | **No.** Their `test` scripts pass `--path-ignore-patterns='tests/d1/**'`. |
-| `osn/api`, `shared/realtime`, `shared/billing` | vitest | **No** — the configs `exclude: ["tests/d1/**"]`. Vitest cannot load these files at all: they import `bun:test`. |
+| `shared/coordination` | `bun test` | **No.** Its `test` script passes `--path-ignore-patterns='tests/d1/**'`. |
+| `osn/api`, `pulse/api`, `zap/api`, `shared/realtime`, `shared/billing` | vitest | **No** — the configs `exclude: ["tests/d1/**"]`. Vitest cannot load these files at all: they import `bun:test`. |
 | `cire/api` | bare `bun test` | **No.** The `test` script passes `--path-ignore-patterns` for `tests/db/d1-integration.test.ts` and `tests/workerd/**`, which also drops a file named by path. `test:d1` carries no such flag, so it runs them. A new test under `tests/workerd/` runs nowhere until `test:d1` names it. Other files in the fast tier still boot workerd: see [[#Miniflare in cire's fast tier]]. `tests/db/migrate-wrapper.test.ts`, which runs real wrangler, skips unless `CIRE_D1_TIER=1`, which only `test:d1` sets. |
 
 See [[realtime]] for what `hub.test.ts` covers.
 
-A config that names `exclude` replaces Vitest's default list, so `osn/api` spreads `configDefaults.exclude` into its own. A bare array drops `**/node_modules/**` and `**/.git/**`.
+A config that names `exclude` replaces Vitest's default list, so `osn/api`, `pulse/api` and `zap/api` spread `configDefaults.exclude` into theirs. A bare array drops `**/node_modules/**` and `**/.git/**`.
 
 ```bash
 bun run test:d1            # every D1/Miniflare package, serially

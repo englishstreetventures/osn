@@ -17,6 +17,9 @@ const reported = {
   const made = make();
   beforeEach(() => { made.reset(); });
 });\n`,
+  "helper-in-a-hook.test.ts": `${FULL}describe("b", () => { beforeEach(() => { seed(); }); });\n`,
+  "only-a-helper-left.test.ts":
+    "function open() { connect(); }\nconst shut = () => { close(); };\n",
   "function-callback.test.ts": `${FULL}describe("b", function () { const x = 1; });\n`,
   "describe-each.test.ts": `${FULL}describe.each([1, 2])("b %s", (n) => { const x = n; });\n`,
   "nested.test.ts": `describe("a", () => { ${FULL} describe("b", () => {}); });\n`,
@@ -32,6 +35,8 @@ const passed = {
   "effect-alias.test.ts": 'describe("a", () => { effectIt.effect("b", () => run); });\n',
   "in-a-loop.test.ts": `describe("a", () => { for (const n of [1]) { ${FULL} } });\n`,
   "helper.test.ts": 'describe("a", () => { storageContract(() => open()); });\n',
+  "helper-in-a-loop.test.ts":
+    'describe("a", () => { DRIVERS.forEach((d) => { contract(d); }); });\n',
   "nested-only.test.ts": `describe("a", () => { describe("b", () => { ${FULL} }); });\n`,
 } as const;
 
