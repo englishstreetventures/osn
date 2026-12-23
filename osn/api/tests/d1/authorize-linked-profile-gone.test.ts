@@ -78,7 +78,7 @@ it("an app linked to a profile deleted before its code is written gets one for t
     isFirstParty: true,
     createdAt: 0,
   });
-  await run(oidc.recordConsent(accountId!, "cid_linked", second!, "openid"));
+  await run(oidc.enableApp({ appKey: "cid_linked" }, second!, "openid"));
   const validated = await run(
     oidc.validateAuthorizeRequest({
       clientId: "cid_linked",
@@ -112,5 +112,5 @@ it("an app linked to a profile deleted before its code is written gets one for t
       (row) => row.profile_id,
     );
   expect(await named("oauth_authorization_codes")).toEqual([main!]);
-  expect(await named("oauth_consents")).toEqual([main!]);
+  expect(await named("profile_apps")).toEqual([main!]);
 });

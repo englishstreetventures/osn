@@ -493,7 +493,14 @@ describe("deleteProfile and what named the profile", () => {
          VALUES (?, 'cid_one', ?, ?, 'https://app.test/callback', 'openid', 'challenge', 1, 2, 1)`,
         [id, accountId, profileId],
       );
-    const idsIn = (table: "oauth_consents" | "oauth_authorization_codes" | "users") =>
+    const app = (id: string, profileId: string) =>
+      sqlite.run(
+        "INSERT INTO profile_apps (id, profile_id, app, enabled_at) VALUES (?, ?, 'cid_one', 1)",
+        [id, profileId],
+      );
+    const idsIn = (
+      table: "oauth_consents" | "oauth_authorization_codes" | "profile_apps" | "users",
+    ) =>
       sqlite
         .query<{ id: string }, []>(`SELECT id FROM ${table} ORDER BY id`)
         .all()
@@ -503,7 +510,7 @@ describe("deleteProfile and what named the profile", () => {
       Effect.sync(() => {
         told.push(written);
       });
-    return { sqlite, layer, hold: queries.hold, consent, code, idsIn, told, onWritten };
+    return { sqlite, layer, hold: queries.hold, consent, code, app, idsIn, told, onWritten };
   };
 
   const three = (h: ReturnType<typeof setup>, handle: string) =>
@@ -518,23 +525,15 @@ describe("deleteProfile and what named the profile", () => {
       h.consent("ocs_stranger", stranger.accountId, stranger.id, "cid_four");
       h.code("code_gone", accountId, gone.id);
       h.code("code_kept", accountId, kept.id);
-      const sorted = (written: Written | undefined) =>
-        written && {
-          ...written,
-          consentsOf: written.consentsOf.toSorted(),
-          otherProfileIds: written.otherProfileIds.toSorted(),
-        };
-      const named = {
-        consentsOf: ["cid_one", "cid_two"],
-        otherProfileIds: [main.id, kept.id].toSorted(),
-      };
-      return { main, gone, kept, accountId, sorted, named };
+      h.app("pap_gone", gone.id);
+      h.app("pap_kept", kept.id);
+      return { main, gone, kept, accountId };
     });
 
-  it.effect("deletes its consents and codes alone, and reports them once it has gone", () => {
+  it.effect("deletes its consents, codes and apps alone, and reports it gone", () => {
     const h = setup();
     return Effect.gen(function* () {
-      const { main, gone, accountId, sorted, named } = yield* three(h, "tell");
+      const { main, gone, accountId } = yield* three(h, "tell");
 
       expect(yield* profile.deleteProfile(accountId, gone.id, h.onWritten)).toEqual({
         defaultProfileId: main.id,
@@ -543,7 +542,8 @@ describe("deleteProfile and what named the profile", () => {
       expect(h.idsIn("users")).not.toContain(gone.id);
       expect(h.idsIn("oauth_consents")).toEqual(["ocs_kept", "ocs_stranger"]);
       expect(h.idsIn("oauth_authorization_codes")).toEqual(["code_kept"]);
-      expect(h.told.map(sorted)).toEqual([{ outcome: "deleted", ...named }]);
+      expect(h.idsIn("profile_apps")).toEqual(["pap_kept"]);
+      expect(h.told).toEqual([{ outcome: "deleted" }]);
     }).pipe(Effect.provide(h.layer));
   });
 
@@ -558,6 +558,7 @@ describe("deleteProfile and what named the profile", () => {
       expect(error._tag).toBe("AuthError");
       expect(h.idsIn("oauth_consents")).toHaveLength(4);
       expect(h.idsIn("oauth_authorization_codes")).toEqual(["code_gone", "code_kept"]);
+      expect(h.idsIn("profile_apps")).toEqual(["pap_gone", "pap_kept"]);
       expect(h.told).toEqual([]);
     }).pipe(Effect.provide(h.layer));
   });
@@ -599,6 +600,7 @@ describe("deleteProfile and what named the profile", () => {
             expect.arrayContaining(["ocs_gone_one", "ocs_gone_two"]),
           );
           expect(h.idsIn("oauth_authorization_codes")).toContain("code_gone");
+          expect(h.idsIn("profile_apps")).toContain("pap_gone");
           expect(h.told).toEqual([]);
         }).pipe(Effect.provide(h.layer)),
       );
@@ -622,7 +624,7 @@ describe("deleteProfile and what named the profile", () => {
     const h = setup();
     return Effect.runPromise(
       Effect.gen(function* () {
-        const { main, gone, accountId, sorted, named } = yield* three(h, "fault");
+        const { main, gone, accountId } = yield* three(h, "fault");
         h.sqlite.run("UPDATE users SET is_default = 0 WHERE id = ?", [main.id]);
         h.sqlite.run(fault);
 
@@ -630,7 +632,7 @@ describe("deleteProfile and what named the profile", () => {
 
         expect(error._tag).toBe("DatabaseError");
         expect(h.idsIn("users").includes(gone.id)).toBe(outcome === "unknown");
-        expect(h.told.map(sorted)).toEqual([{ outcome, ...named }]);
+        expect(h.told).toEqual([{ outcome }]);
       }).pipe(Effect.provide(h.layer)),
     );
   });
@@ -638,7 +640,7 @@ describe("deleteProfile and what named the profile", () => {
   it.live("reports the profile unknown, when the write fails and its row cannot be read", () => {
     const h = setup();
     return Effect.gen(function* () {
-      const { gone, accountId, sorted, named } = yield* three(h, "blind");
+      const { gone, accountId } = yield* three(h, "blind");
       const lastWrite = h.hold(/^update "users"/);
       const deleting = yield* Effect.forkChild(
         Effect.result(profile.deleteProfile(accountId, gone.id, h.onWritten)),
@@ -651,14 +653,14 @@ describe("deleteProfile and what named the profile", () => {
         _tag: "Failure",
         failure: { _tag: "DatabaseError" },
       });
-      expect(h.told.map(sorted)).toEqual([{ outcome: "unknown", ...named }]);
+      expect(h.told).toEqual([{ outcome: "unknown" }]);
     }).pipe(Effect.provide(h.layer));
   });
 
-  it.live("reports the consents its write deleted, when one moves to another profile first", () => {
+  it.live("keeps a consent that moves to another profile before its write", () => {
     const h = setup();
     return Effect.gen(function* () {
-      const { gone, kept, accountId, sorted, named } = yield* three(h, "moveoff");
+      const { gone, kept, accountId } = yield* three(h, "moveoff");
       const batch = h.hold(/^delete from "connections"/);
       const deleting = yield* Effect.forkChild(
         profile.deleteProfile(accountId, gone.id, h.onWritten),
@@ -669,34 +671,27 @@ describe("deleteProfile and what named the profile", () => {
       yield* Fiber.join(deleting);
 
       expect(h.idsIn("oauth_consents")).toEqual(["ocs_gone_one", "ocs_kept", "ocs_stranger"]);
-      expect(h.told.map(sorted)).toEqual([
-        { ...named, outcome: "deleted", consentsOf: ["cid_two"] },
-      ]);
+      expect(h.told).toEqual([{ outcome: "deleted" }]);
     }).pipe(Effect.provide(h.layer));
   });
 
-  it.live(
-    "reports the consents its write deleted, when one comes to name the profile first",
-    () => {
-      const h = setup();
-      return Effect.gen(function* () {
-        const { gone, accountId, sorted, named } = yield* three(h, "moveon");
-        const batch = h.hold(/^delete from "connections"/);
-        const deleting = yield* Effect.forkChild(
-          profile.deleteProfile(accountId, gone.id, h.onWritten),
-        );
-        yield* Effect.promise(() => batch.reached);
-        h.sqlite.run("UPDATE oauth_consents SET profile_id = ? WHERE id = 'ocs_kept'", [gone.id]);
-        batch.release();
-        yield* Fiber.join(deleting);
+  it.live("deletes a consent that comes to name the profile before its write", () => {
+    const h = setup();
+    return Effect.gen(function* () {
+      const { gone, accountId } = yield* three(h, "moveon");
+      const batch = h.hold(/^delete from "connections"/);
+      const deleting = yield* Effect.forkChild(
+        profile.deleteProfile(accountId, gone.id, h.onWritten),
+      );
+      yield* Effect.promise(() => batch.reached);
+      h.sqlite.run("UPDATE oauth_consents SET profile_id = ? WHERE id = 'ocs_kept'", [gone.id]);
+      batch.release();
+      yield* Fiber.join(deleting);
 
-        expect(h.idsIn("oauth_consents")).toEqual(["ocs_stranger"]);
-        expect(h.told.map(sorted)).toEqual([
-          { ...named, outcome: "deleted", consentsOf: ["cid_one", "cid_three", "cid_two"] },
-        ]);
-      }).pipe(Effect.provide(h.layer));
-    },
-  );
+      expect(h.idsIn("oauth_consents")).toEqual(["ocs_stranger"]);
+      expect(h.told).toEqual([{ outcome: "deleted" }]);
+    }).pipe(Effect.provide(h.layer));
+  });
 });
 
 describe("updateProfile", () => {

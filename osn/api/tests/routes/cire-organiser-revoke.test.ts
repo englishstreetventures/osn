@@ -26,6 +26,7 @@ import {
 const CIRE_URL = "https://cire-api.test";
 const SECRET = "cire-revoke-secret-for-tests-0123456789abcdef";
 const CIRE_CLIENT_ID = "cid_cire";
+const CIRE_APP = "cire";
 
 const CONFIGURED: CireOrganiserRevokeConfig = {
   url: CIRE_URL,
@@ -150,11 +151,18 @@ function setup(cire: CireOrganiserRevokeConfig = CONFIGURED) {
     );
   }
 
-  function grantConsent(accountId: string, profileId: string, clientId: string): void {
+  sqlite.run(
+    `INSERT INTO oauth_clients
+       (id, client_id, name, redirect_uris, sector_identifier, is_first_party, created_at, app)
+     VALUES ('oc_cire', ?, 'Cire', '["https://cire-api.test/callback"]', 'cire-api.test', 1, 0, 'cire')`,
+    [CIRE_CLIENT_ID],
+  );
+
+  function turnOn(profileId: string, app: string): void {
     sqlite.run(
-      `INSERT INTO oauth_consents (id, account_id, client_id, profile_id, scope, granted_at, revoked_at)
-       VALUES (?, ?, ?, ?, 'openid profile', 1000, NULL)`,
-      [`ocs_${clientId}_${accountId}`, accountId, clientId, profileId],
+      `INSERT INTO profile_apps (id, profile_id, app, scope, enabled_at)
+       VALUES (?, ?, ?, 'openid profile', 1000)`,
+      [`pap_${app}_${profileId}`, profileId, app],
     );
   }
 
@@ -184,7 +192,7 @@ function setup(cire: CireOrganiserRevokeConfig = CONFIGURED) {
     send,
     register,
     addProfile,
-    grantConsent,
+    turnOn,
     mintCode,
     codeIds,
   };
@@ -196,8 +204,8 @@ const signOutEverywhereElse = (cookie: string, accessToken: string) =>
     headers: { Authorization: `Bearer ${accessToken}`, Cookie: cookie },
   });
 
-const revokeConnection = (clientId: string, accessToken: string) =>
-  new Request(`http://localhost/oidc/connections/${clientId}`, {
+const revokeConnection = (clientId: string, accessToken: string, profileId: string) =>
+  new Request(`http://localhost/oidc/connections/${clientId}?profileId=${profileId}`, {
     method: "DELETE",
     headers: { Authorization: `Bearer ${accessToken}` },
   });
@@ -215,9 +223,9 @@ describe("POST /sessions/revoke-all-other ends cire organiser sessions", () => {
     const h = setup();
     const ada = await h.register("ada@example.com", "ada");
     h.addProfile(ada.accountId, "usr_ada_second", "ada_second");
-    h.grantConsent(ada.accountId, ada.profileId, CIRE_CLIENT_ID);
+    h.turnOn(ada.profileId, CIRE_APP);
     const other = await h.register("bob@example.com", "bob");
-    h.grantConsent(other.accountId, other.profileId, CIRE_CLIENT_ID);
+    h.turnOn(other.profileId, CIRE_APP);
     const calls = fakeCire();
 
     const res = await h.send(signOutEverywhereElse(ada.cookie, ada.accessToken));
@@ -244,7 +252,7 @@ describe("POST /sessions/revoke-all-other ends cire organiser sessions", () => {
   it("sends nothing for an account that has never signed in to cire", async () => {
     const h = setup();
     const ada = await h.register("ada@example.com", "ada");
-    h.grantConsent(ada.accountId, ada.profileId, "cid_other_app");
+    h.turnOn(ada.profileId, "cid_other_app");
     const calls = fakeCire();
 
     const res = await h.send(signOutEverywhereElse(ada.cookie, ada.accessToken));
@@ -255,12 +263,12 @@ describe("POST /sessions/revoke-all-other ends cire organiser sessions", () => {
     expect(errorLogs(h.logs)).toEqual([]);
   });
 
-  it("still calls cire after the account revoked cire's connection, since a session may outlive it", async () => {
+  it("still calls cire when the account's only row for cire is off, since a session may outlive it", async () => {
     const h = setup();
     const ada = await h.register("ada@example.com", "ada");
-    h.grantConsent(ada.accountId, ada.profileId, CIRE_CLIENT_ID);
-    h.sqlite.run("UPDATE oauth_consents SET revoked_at = 2000 WHERE account_id = ?", [
-      ada.accountId,
+    h.turnOn(ada.profileId, CIRE_APP);
+    h.sqlite.run("UPDATE profile_apps SET disabled_at = 2000 WHERE profile_id = ?", [
+      ada.profileId,
     ]);
     const calls = fakeCire();
 
@@ -269,6 +277,24 @@ describe("POST /sessions/revoke-all-other ends cire organiser sessions", () => {
     expect(calls.map((c) => c.body)).toEqual([
       { osnProfileId: ada.profileId, osnAccountId: ada.accountId },
     ]);
+  });
+
+  it("calls cire for every profile when its rows are keyed by its client id, and only one profile has one", async () => {
+    const h = setup();
+    const ada = await h.register("ada@example.com", "ada");
+    h.addProfile(ada.accountId, "usr_ada_second", "ada_second");
+    h.turnOn("usr_ada_second", CIRE_CLIENT_ID);
+    const calls = fakeCire();
+
+    await h.send(signOutEverywhereElse(ada.cookie, ada.accessToken));
+
+    expect(calls).toHaveLength(2);
+    expect(calls.map((c) => c.body)).toEqual(
+      expect.arrayContaining([
+        { osnProfileId: ada.profileId, osnAccountId: ada.accountId },
+        { osnProfileId: "usr_ada_second", osnAccountId: ada.accountId },
+      ]),
+    );
   });
 
   it("deletes the account's authorization codes in flight, and no other account's", async () => {
@@ -288,7 +314,7 @@ describe("POST /sessions/revoke-all-other ends cire organiser sessions", () => {
   it("sends nothing to cire for a request with no Authorization header", async () => {
     const h = setup();
     const ada = await h.register("ada@example.com", "ada");
-    h.grantConsent(ada.accountId, ada.profileId, CIRE_CLIENT_ID);
+    h.turnOn(ada.profileId, CIRE_APP);
     const calls = fakeCire();
 
     const res = await h.send(
@@ -305,7 +331,7 @@ describe("POST /sessions/revoke-all-other ends cire organiser sessions", () => {
   it("sends nothing to cire for a token whose session has ended", async () => {
     const h = setup();
     const ada = await h.register("ada@example.com", "ada");
-    h.grantConsent(ada.accountId, ada.profileId, CIRE_CLIENT_ID);
+    h.turnOn(ada.profileId, CIRE_APP);
     const calls = fakeCire();
     const out = await h.send(
       new Request("http://localhost/logout", { method: "POST", headers: { Cookie: ada.cookie } }),
@@ -326,7 +352,7 @@ describe("POST /sessions/revoke-all-other ends cire organiser sessions", () => {
   it("makes no cire call when the OSN revoke fails", async () => {
     const h = setup();
     const ada = await h.register("ada@example.com", "ada");
-    h.grantConsent(ada.accountId, ada.profileId, CIRE_CLIENT_ID);
+    h.turnOn(ada.profileId, CIRE_APP);
     h.sqlite.run(
       `INSERT INTO sessions (id, account_id, family_id, expires_at, created_at)
        VALUES ('other_session_hash', ?, 'sfam_other', ?, ?)`,
@@ -349,7 +375,7 @@ describe("POST /sessions/revoke-all-other ends cire organiser sessions", () => {
     const h = setup();
     const ada = await h.register("ada@example.com", "ada");
     h.addProfile(ada.accountId, "usr_ada_second", "ada_second");
-    h.grantConsent(ada.accountId, ada.profileId, CIRE_CLIENT_ID);
+    h.turnOn(ada.profileId, CIRE_APP);
     const calls = fakeCire(async () =>
       Response.json({ error: "revocation_unavailable" }, { status: 503 }),
     );
@@ -368,7 +394,7 @@ describe("POST /sessions/revoke-all-other ends cire organiser sessions", () => {
   it("logs a redirect from cire as an error and does not follow it", async () => {
     const h = setup();
     const ada = await h.register("ada@example.com", "ada");
-    h.grantConsent(ada.accountId, ada.profileId, CIRE_CLIENT_ID);
+    h.turnOn(ada.profileId, CIRE_APP);
     const calls = fakeCire(
       async () =>
         new Response(null, { status: 307, headers: { location: "https://elsewhere.test/" } }),
@@ -394,7 +420,7 @@ describe("POST /sessions/revoke-all-other ends cire organiser sessions", () => {
   ] as const)("still signs out, and logs an error, when cire %s", async (_, failure, reason) => {
     const h = setup();
     const ada = await h.register("ada@example.com", "ada");
-    h.grantConsent(ada.accountId, ada.profileId, CIRE_CLIENT_ID);
+    h.turnOn(ada.profileId, CIRE_APP);
     fakeCire(async () => {
       throw failure();
     });
@@ -426,7 +452,7 @@ describe("POST /sessions/revoke-all-other ends cire organiser sessions", () => {
   ] as const)("asks again, and logs nothing, when cire %s once", async (_, fail) => {
     const h = setup();
     const ada = await h.register("ada@example.com", "ada");
-    h.grantConsent(ada.accountId, ada.profileId, CIRE_CLIENT_ID);
+    h.turnOn(ada.profileId, CIRE_APP);
     const counted = vi.spyOn(metrics, "metricCireSessionRevocation");
     const answers: (() => Promise<Response>)[] = [fail, async () => Response.json({ ok: true })];
     const calls = fakeCire(async () => answers.shift()!());
@@ -445,7 +471,7 @@ describe("POST /sessions/revoke-all-other ends cire organiser sessions", () => {
   it("does not ask again when cire answers 401", async () => {
     const h = setup();
     const ada = await h.register("ada@example.com", "ada");
-    h.grantConsent(ada.accountId, ada.profileId, CIRE_CLIENT_ID);
+    h.turnOn(ada.profileId, CIRE_APP);
     const calls = fakeCire(async () => Response.json({ error: "unauthorised" }, { status: 401 }));
 
     await h.send(signOutEverywhereElse(ada.cookie, ada.accessToken));
@@ -459,12 +485,12 @@ describe("POST /sessions/revoke-all-other ends cire organiser sessions", () => {
   it("gives up, logs and counts a timeout 25 seconds after it began, the profile lookup included", async () => {
     const h = setup();
     const ada = await h.register("ada@example.com", "ada");
-    h.grantConsent(ada.accountId, ada.profileId, CIRE_CLIENT_ID);
+    h.turnOn(ada.profileId, CIRE_APP);
     const counted = vi.spyOn(metrics, "metricCireSessionRevocation");
     const calls = fakeCire(async () => {
       throw new TypeError("fetch failed");
     });
-    const lookup = h.hold(/from "users".*"oauth_consents"/);
+    const lookup = h.hold(/^select "id", "account_id" from "users" .*"profile_apps"/);
     const handed: Promise<unknown>[] = [];
     const res = await withBackgroundSink({ waitUntil: (p) => handed.push(p) }, async () =>
       h.app.handle(signOutEverywhereElse(ada.cookie, ada.accessToken)),
@@ -494,7 +520,7 @@ describe("POST /sessions/revoke-all-other ends cire organiser sessions", () => {
   it("answers before cire does", async () => {
     const h = setup();
     const ada = await h.register("ada@example.com", "ada");
-    h.grantConsent(ada.accountId, ada.profileId, CIRE_CLIENT_ID);
+    h.turnOn(ada.profileId, CIRE_APP);
     const { promise: cireAnswers, resolve: releaseCire } = Promise.withResolvers<void>();
     const calls = fakeCire(async () => {
       await cireAnswers;
@@ -542,7 +568,7 @@ describe("POST /sessions/revoke-all-other ends cire organiser sessions", () => {
       }),
     );
     const ada = await h.register("ada@example.com", "ada");
-    h.grantConsent(ada.accountId, ada.profileId, CIRE_CLIENT_ID);
+    h.turnOn(ada.profileId, CIRE_APP);
     const calls = fakeCire();
 
     const res = await h.send(signOutEverywhereElse(ada.cookie, ada.accessToken));
@@ -568,7 +594,7 @@ describe("POST /sessions/revoke-all-other ends cire organiser sessions", () => {
       }),
     );
     const ada = await h.register("ada@example.com", "ada");
-    h.grantConsent(ada.accountId, ada.profileId, CIRE_CLIENT_ID);
+    h.turnOn(ada.profileId, CIRE_APP);
     const calls = fakeCire();
 
     await h.send(signOutEverywhereElse(ada.cookie, ada.accessToken));
@@ -586,7 +612,7 @@ describe("the id a request carries", () => {
     const h = setup();
     const ada = await h.register("ada@example.com", "ada");
     h.addProfile(ada.accountId, "usr_ada_second", "ada_second");
-    h.grantConsent(ada.accountId, ada.profileId, CIRE_CLIENT_ID);
+    h.turnOn(ada.profileId, CIRE_APP);
     const calls = fakeCire(async () => Response.json({ error: "revoke_failed" }, { status: 500 }));
 
     for (let event = 1; event <= 2; event += 1) {
@@ -610,10 +636,10 @@ describe("DELETE /oidc/connections/:clientId ends cire organiser sessions only f
     const h = setup();
     const ada = await h.register("ada@example.com", "ada");
     h.addProfile(ada.accountId, "usr_ada_second", "ada_second");
-    h.grantConsent(ada.accountId, ada.profileId, CIRE_CLIENT_ID);
+    h.turnOn(ada.profileId, CIRE_APP);
     const calls = fakeCire();
 
-    const res = await h.send(revokeConnection(CIRE_CLIENT_ID, ada.accessToken));
+    const res = await h.send(revokeConnection(CIRE_CLIENT_ID, ada.accessToken, ada.profileId));
 
     expect(res.status).toBe(200);
     expect(calls.map((c) => c.body)).toEqual(
@@ -628,10 +654,10 @@ describe("DELETE /oidc/connections/:clientId ends cire organiser sessions only f
   it("makes no cire call when another app's connection is revoked", async () => {
     const h = setup();
     const ada = await h.register("ada@example.com", "ada");
-    h.grantConsent(ada.accountId, ada.profileId, "cid_other_app");
+    h.turnOn(ada.profileId, "cid_other_app");
     const calls = fakeCire();
 
-    const res = await h.send(revokeConnection("cid_other_app", ada.accessToken));
+    const res = await h.send(revokeConnection("cid_other_app", ada.accessToken, ada.profileId));
 
     expect(res.status).toBe(200);
     expect(calls).toEqual([]);
@@ -640,10 +666,10 @@ describe("DELETE /oidc/connections/:clientId ends cire organiser sessions only f
   it("warns, and sends nothing, when a connection is revoked while cire's client id is unset", async () => {
     const h = setup({ ...CONFIGURED, clientId: null });
     const ada = await h.register("ada@example.com", "ada");
-    h.grantConsent(ada.accountId, ada.profileId, CIRE_CLIENT_ID);
+    h.turnOn(ada.profileId, CIRE_APP);
     const calls = fakeCire();
 
-    const res = await h.send(revokeConnection(CIRE_CLIENT_ID, ada.accessToken));
+    const res = await h.send(revokeConnection(CIRE_CLIENT_ID, ada.accessToken, ada.profileId));
 
     expect(res.status).toBe(200);
     expect(calls).toEqual([]);
@@ -655,10 +681,10 @@ describe("DELETE /oidc/connections/:clientId ends cire organiser sessions only f
   it("sends nothing to cire for a revoke with a malformed bearer", async () => {
     const h = setup();
     const ada = await h.register("ada@example.com", "ada");
-    h.grantConsent(ada.accountId, ada.profileId, CIRE_CLIENT_ID);
+    h.turnOn(ada.profileId, CIRE_APP);
     const calls = fakeCire();
 
-    const res = await h.send(revokeConnection(CIRE_CLIENT_ID, "not-a-token"));
+    const res = await h.send(revokeConnection(CIRE_CLIENT_ID, "not-a-token", ada.profileId));
 
     expect(res.status).toBe(401);
     expect(calls).toEqual([]);
@@ -669,7 +695,7 @@ describe("DELETE /oidc/connections/:clientId ends cire organiser sessions only f
     const ada = await h.register("ada@example.com", "ada");
     const calls = fakeCire();
 
-    const res = await h.send(revokeConnection(CIRE_CLIENT_ID, ada.accessToken));
+    const res = await h.send(revokeConnection(CIRE_CLIENT_ID, ada.accessToken, ada.profileId));
 
     expect(res.status).toBe(404);
     expect(calls).toEqual([]);
@@ -681,7 +707,7 @@ describe("POST /recovery/disown ends cire organiser sessions", () => {
     const h = setup();
     const ada = await h.register("ada-disown@example.com", "ada_disown");
     h.addProfile(ada.accountId, "usr_ada_disown_2", "ada_disown_2");
-    h.grantConsent(ada.accountId, ada.profileId, CIRE_CLIENT_ID);
+    h.turnOn(ada.profileId, CIRE_APP);
 
     const done = await recoveredResponse(h.app, () => h.email.recorded(), "ada-disown@example.com");
     expect(done.status).toBe(201);
@@ -725,7 +751,7 @@ describe("POST /account/email/:requestId/complete ends cire organiser sessions",
   async function ready() {
     const h = setup();
     const ada = await h.register("ada@example.com", "ada");
-    h.grantConsent(ada.accountId, ada.profileId, CIRE_CLIENT_ID);
+    h.turnOn(ada.profileId, CIRE_APP);
     const recorded = () => h.email.recorded();
     const { body: begun } = await beginEmailChangeThroughRoutes(h.app, ada.accessToken, NEW_EMAIL);
     const link = linkForRequest(recorded(), begun.requestId);

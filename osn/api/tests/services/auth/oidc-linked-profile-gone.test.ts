@@ -15,7 +15,7 @@ import { holdQueries } from "../../helpers/held-query";
 const CLIENT_ID = "cid_linked";
 const REDIRECT_URI = "https://rp.example/cb";
 const CODE_INSERT = /^insert into "oauth_authorization_codes"/;
-const CONSENT_INSERT = /^insert into "oauth_consents"/;
+const APP_INSERT = /^insert into "profile_apps"/;
 
 let auth: ReturnType<typeof createAuthService>;
 let oidc: ReturnType<typeof createOidcModule>;
@@ -38,7 +38,7 @@ function harness(firstParty: boolean) {
     [`oc_${CLIENT_ID}`, CLIENT_ID, JSON.stringify([REDIRECT_URI]), firstParty ? 1 : 0],
   );
   const queries = holdQueries(db);
-  const named = (table: "oauth_consents" | "oauth_authorization_codes") =>
+  const named = (table: "profile_apps" | "oauth_authorization_codes") =>
     sqlite
       .query<{ profile: string }, []>(`SELECT profile_id AS profile FROM ${table}`)
       .all()
@@ -61,16 +61,16 @@ const unlinkedAccount = (handle: string) =>
 
 const account = (handle: string) =>
   Effect.tap(unlinkedAccount(handle), ({ accountId, second }) =>
-    oidc.recordConsent(accountId, CLIENT_ID, second.id, "openid"),
+    oidc.enableApp({ appKey: CLIENT_ID }, second.id, "openid"),
   );
 
-const authorize = (accountId: string, prompt: string | null = null) =>
+const authorize = (accountId: string, prompt: string | null = null, scope = "openid") =>
   Effect.gen(function* () {
     const validated = yield* oidc.validateAuthorizeRequest({
       clientId: CLIENT_ID,
       redirectUri: REDIRECT_URI,
       responseType: "code",
-      scope: "openid",
+      scope,
       state: "s",
       nonce: "n",
       codeChallenge: "c".repeat(43),
@@ -84,19 +84,22 @@ const authorize = (accountId: string, prompt: string | null = null) =>
   });
 
 describe("/authorize for a linked profile that is deleted before its code is written", () => {
-  it.live("a first-party app gets a code for the main profile, with a consent behind it", () => {
+  it.live("a first-party app is sent to the chooser when two profiles are left with it off", () => {
     const h = harness(true);
     return Effect.gen(function* () {
-      const { accountId, main, second } = yield* account("lpg1");
+      const { accountId, second } = yield* account("lpg1");
       const code = h.hold(CODE_INSERT);
       const authorizing = yield* Effect.forkChild(authorize(accountId));
       yield* Effect.promise(() => code.reached);
       yield* profiles.deleteProfile(accountId, second.id);
       code.release();
 
-      expect(yield* Fiber.join(authorizing)).toMatchObject({ kind: "code" });
-      expect(h.named("oauth_authorization_codes")).toEqual([main.id]);
-      expect(h.named("oauth_consents")).toEqual([main.id]);
+      expect(yield* Fiber.join(authorizing)).toMatchObject({
+        kind: "interaction",
+        reason: "select_account",
+      });
+      expect(h.named("oauth_authorization_codes")).toEqual([]);
+      expect(h.named("profile_apps")).toEqual([]);
     }).pipe(Effect.provide(h.layer));
   });
 
@@ -120,7 +123,7 @@ describe("/authorize for a linked profile that is deleted before its code is wri
           expect(yield* Fiber.join(authorizing)).toMatchObject(expected);
         }
         expect(h.named("oauth_authorization_codes")).toEqual([]);
-        expect(h.named("oauth_consents")).toEqual([]);
+        expect(h.named("profile_apps")).toEqual([]);
       }).pipe(Effect.provide(h.layer));
     },
   );
@@ -133,7 +136,7 @@ describe("/authorize for a linked profile that is deleted before its code is wri
       const authorizing = yield* Effect.forkChild(authorize(accountId));
       yield* Effect.promise(() => code.reached);
       yield* profiles.deleteProfile(accountId, second.id);
-      yield* oidc.recordConsent(accountId, CLIENT_ID, third.id, "openid");
+      yield* oidc.enableApp({ appKey: CLIENT_ID }, third.id, "openid");
       code.release();
 
       expect(yield* Fiber.join(authorizing)).toMatchObject({ kind: "code" });
@@ -175,7 +178,7 @@ describe("/authorize for a linked profile that is deleted before its code is wri
       const error = yield* Effect.flip(authorize(accountId));
 
       expect(error).toMatchObject({ _tag: "DatabaseError" });
-      expect(h.named("oauth_consents")).toEqual([second.id]);
+      expect(h.named("profile_apps")).toEqual([second.id]);
     }).pipe(Effect.provide(h.layer));
   });
 
@@ -187,7 +190,7 @@ describe("/authorize for a linked profile that is deleted before its code is wri
       const authorizing = yield* Effect.forkChild(Effect.flip(authorize(accountId)));
       yield* Effect.promise(() => code.reached);
       yield* profiles.deleteProfile(accountId, second.id);
-      yield* oidc.recordConsent(accountId, CLIENT_ID, third.id, "openid");
+      yield* oidc.enableApp({ appKey: CLIENT_ID }, third.id, "openid");
       const again = h.hold(CODE_INSERT);
       code.release();
       yield* Effect.promise(() => again.reached);
@@ -200,30 +203,33 @@ describe("/authorize for a linked profile that is deleted before its code is wri
   });
 });
 
-describe("a profile deleted while an app it is not linked to yet signs in", () => {
-  for (const [write, held, handle] of [
-    ["consent", CONSENT_INSERT, "fpg1"],
-    ["code", CODE_INSERT, "fpg2"],
+describe("a profile deleted while an app signs in", () => {
+  for (const [write, held, scope, handle] of [
+    ["app", APP_INSERT, "openid email", "fpg1"],
+    ["code", CODE_INSERT, "openid", "fpg2"],
   ] as const) {
-    it.live(`before its ${write} is written, a first-party app gets the main profile left`, () => {
+    it.live(`before its ${write} is written, a first-party app gets the one profile left`, () => {
       const h = harness(true);
       return Effect.gen(function* () {
-        const { accountId, main, second } = yield* unlinkedAccount(handle);
+        const main = yield* auth.registerProfile(`${handle}@example.com`, handle);
+        const { accountId } = main;
+        const second = yield* profiles.createProfile(accountId, `${handle}_two`);
+        yield* oidc.enableApp({ appKey: CLIENT_ID }, main.id, "openid");
         const insert = h.hold(held);
-        const authorizing = yield* Effect.forkChild(authorize(accountId));
+        const authorizing = yield* Effect.forkChild(authorize(accountId, null, scope));
         yield* Effect.promise(() => insert.reached);
         yield* profiles.deleteProfile(accountId, main.id);
         insert.release();
 
         expect(yield* Fiber.join(authorizing)).toMatchObject({ kind: "code" });
         expect(h.named("oauth_authorization_codes")).toEqual([second.id]);
-        expect(h.named("oauth_consents")).toEqual([second.id]);
+        expect(h.named("profile_apps")).toEqual([second.id]);
       }).pipe(Effect.provide(h.layer));
     });
   }
 
   for (const [write, held, handle] of [
-    ["consent", CONSENT_INSERT, "dpg1"],
+    ["app", APP_INSERT, "dpg1"],
     ["code", CODE_INSERT, "dpg2"],
   ] as const) {
     it.live(`before its ${write} is written, a decision for it is refused as unknown`, () => {
@@ -255,7 +261,7 @@ describe("a profile deleted while an app it is not linked to yet signs in", () =
           description: "Unknown profile",
         });
         expect(h.named("oauth_authorization_codes")).toEqual([]);
-        expect(h.named("oauth_consents")).toEqual([]);
+        expect(h.named("profile_apps")).toEqual([]);
       }).pipe(Effect.provide(h.layer));
     });
   }

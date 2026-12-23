@@ -1,11 +1,17 @@
 import { afterAll, beforeAll, describe, expect, it, setDefaultTimeout } from "bun:test";
 
 import type { D1Database as DrizzleD1 } from "@cloudflare/workers-types";
-import { accounts, oauthAuthorizationCodes, oauthConsents, users } from "@osn/db/schema";
+import {
+  accounts,
+  oauthAuthorizationCodes,
+  oauthConsents,
+  profileApps,
+  users,
+} from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import { createSchemaSql } from "@osn/db/testing";
 import { createD1Db } from "@shared/db-utils";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { Miniflare } from "miniflare";
 
@@ -104,7 +110,7 @@ describe("deleteProfile against another request on D1", () => {
 });
 
 describe("deleteProfile of a profile that signed in to an app, on D1", () => {
-  it("deletes its consent and its code with it, and leaves the other profile's", async () => {
+  it("deletes its consent, its code and its app with it, and leaves the other profile's", async () => {
     const { accountId, ids } = await account("d1app_main", "d1app_alt");
     const [main, alt] = ids as [string, string];
     for (const [profileId, app] of [
@@ -133,6 +139,13 @@ describe("deleteProfile of a profile that signed in to an app, on D1", () => {
         expiresAt: 2,
         createdAt: 1,
       });
+      // oxlint-disable-next-line no-await-in-loop -- seeding
+      await db.insert(profileApps).values({
+        id: `pap_${accountId}_${app}`,
+        profileId,
+        app: "cid_one",
+        enabledAt: 1,
+      });
     }
 
     expect(await run(profiles.deleteProfile(accountId, alt))).toEqual({ defaultProfileId: main });
@@ -151,47 +164,10 @@ describe("deleteProfile of a profile that signed in to an app, on D1", () => {
       .from(oauthAuthorizationCodes)
       .where(eq(oauthAuthorizationCodes.accountId, accountId));
     expect(codes).toEqual([{ clientId: "cid_main", profileId: main }]);
-  });
-
-  it("reports the consents the batch deleted, not those it named before a sign-in landed", async () => {
-    const { accountId, ids } = await account("d1late_main", "d1late_alt");
-    const [main, alt] = ids as [string, string];
-    for (const [profileId, app] of [
-      [main, "comes"],
-      [alt, "goes"],
-      [alt, "stays"],
-    ] as const) {
-      // oxlint-disable-next-line no-await-in-loop -- seeding
-      await db.insert(oauthConsents).values({
-        id: `ocs_${accountId}_${app}`,
-        accountId,
-        clientId: `cid_${app}`,
-        profileId,
-        scope: "openid",
-        grantedAt: 1,
-      });
-    }
-    const point = (app: string, profileId: string) =>
-      db
-        .update(oauthConsents)
-        .set({ profileId })
-        .where(eq(oauthConsents.id, `ocs_${accountId}_${app}`));
-    const told: string[][] = [];
-
-    const batch = hold(/^delete from "connections"/);
-    const deleting = run(
-      profiles.deleteProfile(accountId, alt, ({ consentsOf }) =>
-        Effect.sync(() => {
-          told.push(consentsOf.toSorted());
-        }),
-      ),
-    );
-    await batch.reached;
-    await point("comes", alt);
-    await point("goes", main);
-    batch.release();
-    await deleting;
-
-    expect(told).toEqual([["cid_comes", "cid_stays"]]);
+    const apps = await db
+      .select({ profileId: profileApps.profileId })
+      .from(profileApps)
+      .where(inArray(profileApps.profileId, [main, alt]));
+    expect(apps).toEqual([{ profileId: main }]);
   });
 });

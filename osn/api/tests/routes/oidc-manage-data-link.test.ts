@@ -243,9 +243,7 @@ beforeAll(async () => {
   );
   const session = { access_token: done.accessToken };
   const profile = sqlite
-    .query<{ id: string; account_id: string }, [string]>(
-      "SELECT id, account_id FROM users WHERE handle = ?",
-    )
+    .query<{ id: string }, [string]>("SELECT id FROM users WHERE handle = ?")
     .get("leaver");
   if (!profile) throw new Error("no profile");
 
@@ -268,9 +266,9 @@ beforeAll(async () => {
       );
     }
     sqlite.run(
-      `INSERT INTO oauth_consents (id, account_id, client_id, profile_id, scope, granted_at, revoked_at)
-       VALUES (?, ?, ?, ?, 'openid profile', 1000, NULL)`,
-      [`ocs_${c.clientId}`, profile.account_id, c.clientId, profile.id],
+      `INSERT INTO profile_apps (id, profile_id, app, scope, enabled_at)
+       VALUES (?, ?, ?, 'openid profile', 1000)`,
+      [`pap_${c.clientId}`, profile.id, c.clientId],
     );
   }
 
@@ -305,7 +303,7 @@ describe("GET /oidc/connections: an app's manage-your-data link", () => {
     expect(counted).toEqual(expected);
   });
 
-  it("names no app for a consent whose client row is gone", () => {
+  it("names no app for a connection whose client row is gone", () => {
     expect(connections.get("cid_gone")?.clientName).toBeNull();
   });
 });
