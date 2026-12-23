@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [copies, suite]
+        mode: [copies, short]
         n: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v4
@@ -24,4 +24,5 @@ jobs:
       - run: bunx --no-install playwright install --with-deps chromium
         working-directory: cire/host
         timeout-minutes: 8
+      - run: sudo apt-get install -y -q gdb >/dev/null
       - run: bash scripts/diag/run.sh ${{ matrix.mode }}
