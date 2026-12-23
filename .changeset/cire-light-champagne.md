@@ -5,6 +5,7 @@
 "@cire/ui": patch
 "@cire/theme": patch
 "@shared/ui": patch
+"@tools/e2e": patch
 "@tools/lab": patch
 ---
 

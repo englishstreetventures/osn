@@ -436,7 +436,7 @@ export async function hostSurfaces(flow: Flow, page: Page): Promise<void> {
   await reading(page);
   flow.check(
     "co-hosts: the owner's row keeps its gold rule over the card's hairline",
-    await probed(me, "border-gold/40", "border-top-color"),
+    await probed(me, "border-gold-mark/40", "border-top-color"),
     await computed(me, "border-top-color"),
   );
   flow.check(
@@ -576,7 +576,7 @@ export async function builderSurfaces(
   await settled(other);
   flow.check(
     "builder: the chosen design's card keeps its gold rule",
-    await probed(chosen, "border-gold", "border-top-color"),
+    await probed(chosen, "border-gold-mark", "border-top-color"),
     await computed(chosen, "border-top-color"),
   );
   flow.check(
@@ -609,7 +609,7 @@ export async function builderSurfaces(
   );
   flow.check(
     "builder: the chosen design card wears the chosen ring",
-    await probed(chosen, "ring-2 ring-gold/60", "box-shadow"),
+    await probed(chosen, "ring-2 ring-gold-mark/60", "box-shadow"),
     await computed(chosen, "box-shadow"),
   );
   flow.check(
