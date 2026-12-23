@@ -165,9 +165,9 @@ describe("GET /health/ai", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
       let answered: Response | undefined;
-      const asking = ask(app).then((res) => {
-        answered = res;
-      });
+      const asking = (async () => {
+        answered = await ask(app);
+      })();
       await vi.advanceTimersByTimeAsync(4_999);
       expect(answered).toBeUndefined();
       await vi.advanceTimersByTimeAsync(1);

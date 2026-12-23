@@ -1851,7 +1851,7 @@ describe("SMOKE_TARGETS", () => {
         }) ?? [],
     );
     expect(onProduction.length).toBeGreaterThan(0);
-    expect(onProduction.filter((probe) => probe.url.endsWith("/health/ai"))).toEqual([]);
+    expect(onProduction.filter(({ url }) => url.endsWith("/health/ai"))).toEqual([]);
   });
 
   test("checks osn-api's coordination store round trip on both tiers", () => {
