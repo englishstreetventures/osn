@@ -14,6 +14,10 @@
  * their fallbacks (a prefetch that failed leaves them exactly as they are
  * today). This is a hint, never a dependency.
  *
+ * A browser with no `requestIdleCallback` (Safari before 17) runs it once the
+ * page's `load` event has fired, when the hero photo and the rest of the page
+ * are in.
+ *
  * Returns a cancel function for the case where the component unmounts before
  * the callback runs.
  *
@@ -38,6 +42,10 @@ export function prefetchOnIdle<TChunk>(load: () => Promise<TChunk>): () => void 
     };
   }
 
-  const timer = window.setTimeout(run, 1500);
-  return () => window.clearTimeout(timer);
+  if (document.readyState === "complete") {
+    const timer = window.setTimeout(run, 0);
+    return () => window.clearTimeout(timer);
+  }
+  window.addEventListener("load", run, { once: true });
+  return () => window.removeEventListener("load", run);
 }
