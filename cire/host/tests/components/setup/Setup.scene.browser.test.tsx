@@ -149,7 +149,7 @@ describe("one question giving way to the next", () => {
       });
       watch.observe(part("sc-ask"), { childList: true });
     });
-    await press("Continue");
+    button("Continue").click();
     expect(await left).toEqual({ top: Math.round(top), said: 0, hidden: "true" });
     await question("Which plan suits you?");
     await waitFor(() => expect(part("sc-ask").querySelector("[inert]")).toBeNull());

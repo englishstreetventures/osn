@@ -80,3 +80,22 @@ it.each(cases)(
     expect(faint).toEqual([]);
   },
 );
+
+it.each(THEMES)(
+  "keeps the bar at 4.5 or better over the strip a keyboard leaves: %s",
+  async (theme) => {
+    await page.viewport(360, 430);
+    setThemePreference(theme);
+    flush();
+    openPortal("/#/w/wed_a/setup/size", {
+      weddings: [inSetup("plan")],
+      profile: profile({ country: "GB", weddingMonth: `${YEAR}-07`, guestCountEstimate: 140 }),
+    });
+    await question("How big, and how much?");
+    await vi.waitFor(() => expect(document.querySelector(".sc-count, .sc-mail")).toBeTruthy());
+    const words = await wordsOverPictures({ leaveOut: FOIL });
+    const bar = words.filter(({ text }) => /Back|Finish later/.test(text));
+    expect(bar.map(({ text }) => text)).toEqual(["Back", "Finish later"]);
+    expect(bar.filter(({ ratio }) => ratio < 4.5)).toEqual([]);
+  },
+);
