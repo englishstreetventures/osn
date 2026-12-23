@@ -1,5 +1,4 @@
 import {
-  CIRE_OIDC,
   CIRE_ORGANISER,
   CLOCK_T0,
   DB_FILES,
@@ -510,11 +509,9 @@ function signInToCireInDb(): void {
   if (!seat) throw new Error("no guest household without a linked seat");
   writeRow(
     DB_FILES.osn,
-    `INSERT INTO oauth_consents (id, account_id, client_id, profile_id, scope, granted_at)
-     VALUES ('ocs_e2e_email_change', ?, ?, ?, 'openid profile email', ?)
-     ON CONFLICT (account_id, client_id) DO UPDATE SET revoked_at = NULL`,
-    DEV.accountId,
-    CIRE_OIDC.clientId,
+    `INSERT INTO profile_apps (id, profile_id, app, scope, enabled_at)
+     VALUES ('pap_e2e_email_change', ?, 'cire', 'openid profile email', ?)
+     ON CONFLICT (profile_id, app) DO UPDATE SET disabled_at = NULL`,
     DEV.profileId,
     now,
   );

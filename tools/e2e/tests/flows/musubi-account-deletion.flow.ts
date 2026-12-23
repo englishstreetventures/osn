@@ -805,7 +805,10 @@ function consents(): number {
   return (
     queryOne<{ n: number }>(
       DB_FILES.osn,
-      "SELECT COUNT(*) AS n FROM oauth_consents WHERE account_id = ?",
+      `SELECT (SELECT COUNT(*) FROM oauth_consents WHERE account_id = ?)
+         + (SELECT COUNT(*) FROM profile_apps
+            WHERE profile_id IN (SELECT id FROM users WHERE account_id = ?)) AS n`,
+      P.accountId,
       P.accountId,
     )?.n ?? 0
   );
@@ -819,6 +822,14 @@ function recordCireConsentInDb(): void {
      VALUES ('ocs_e2e_leaver_cire', ?, ?, ?, 'openid profile email', ?, ?)`,
     P.accountId,
     CIRE_OIDC.clientId,
+    P.profileId,
+    now,
+    now,
+  );
+  writeRow(
+    DB_FILES.osn,
+    `INSERT INTO profile_apps (id, profile_id, app, scope, enabled_at, disabled_at)
+     VALUES ('pap_e2e_leaver_cire', ?, 'cire', 'openid profile email', ?, ?)`,
     P.profileId,
     now,
     now,

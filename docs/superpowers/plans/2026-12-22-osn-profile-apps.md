@@ -301,10 +301,10 @@ Built with Task 2 and committed with it: the revoke route's Cire tests need both
 
 **Produces** — `ConnectionsClient.revoke(input: { clientId: string; profileId: string }): Promise<{ success: true }>`.
 
-- [ ] Failing tests: the request carries `profileId`; Revoke sends the row's own profile; only that row shows "Revoking…"; an app listed once shows no handle, and one listed twice shows each row's `@handle`. Commit.
-- [ ] The `AuthContext` mocks of `ConnectedAppsSection.dom.test.tsx` and `ConnectedAppsRows.browser.test.tsx` gain `profiles`, and the first file's connection gains `profileId` and `grantedAt`. While `profiles()` is undefined a repeated app draws its rows without the handle.
-- [ ] `ConnectedAppsSection` keys its busy state and its lookup by client and profile. The handle comes from the profiles the page's session already holds, in the row's existing `text-meta` line: `Access: … · @handle`. A handle not found shows nothing. `design-mechanic` takes that line if `musubi/social/DESIGN.md` does not settle it for the builder.
-- [ ] Update the E2E flows; run; commit.
+- [x] Failing tests: the request carries `profileId`; Revoke sends the row's own profile; only that row shows "Revoking…"; an app listed once shows no handle, and one listed twice shows each row's `@handle`. Commit.
+- [x] The `AuthContext` mocks of `ConnectedAppsSection.dom.test.tsx` and `ConnectedAppsRows.browser.test.tsx` gain `profiles`, and the first file's connection gains `profileId` and `grantedAt`. While `profiles()` is undefined a repeated app draws its rows without the handle.
+- [x] `ConnectedAppsSection` keys its busy state and its lookup by client and profile. The handle comes from the profiles the page's session already holds, in the row's existing `text-meta` line: `Access: … · @handle`. A handle not found shows nothing. `design-mechanic` takes that line if `musubi/social/DESIGN.md` does not settle it for the builder.
+- [x] Update the E2E flows; run; commit.
 
 **Check** — `bun run --cwd osn/client test:run`, `bun run --cwd musubi/social test:run`, `bun run --cwd musubi/social test:browser`, `bun run typecheck`, and `bun run test:e2e` once, with port 4000 free.
 

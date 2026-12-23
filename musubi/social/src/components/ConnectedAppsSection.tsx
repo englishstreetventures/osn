@@ -1,4 +1,5 @@
-import { describeAuthError } from "@osn/client";
+import { describeAuthError, type OidcConnection } from "@osn/client";
+import { useAuth } from "@osn/client/solid";
 import { clsx } from "@shared/ui/lib/utils";
 import { Button, buttonVariants } from "@shared/ui/ui/button";
 import { Card } from "@shared/ui/ui/card";
@@ -15,7 +16,8 @@ import { EmptyNote } from "./EmptyNote";
 
 /**
  * Settings → Connected apps. Lists the relying parties this account has
- * authorised through the OSN OIDC provider and lets the user revoke one.
+ * authorised through the OSN OIDC provider and lets the user revoke one. An
+ * app two of its profiles use has a row for each, which names its profile.
  * Where an app sent its own screen for removing the person's data from it,
  * its row links there too ("Remove my data from Cire").
  *
@@ -25,6 +27,7 @@ import { EmptyNote } from "./EmptyNote";
  * page's (`SettingsPage`), so its words show while this section's code loads.
  */
 export function ConnectedAppsSection() {
+  const { profiles } = useAuth();
   const connections = connectedApps.use(() => []);
   const list = () => {
     const state = connections.state;
@@ -33,14 +36,23 @@ export function ConnectedAppsSection() {
   const [revoking, setRevoking] = createSignal<string | null>(null);
   const [error, setError] = createSignal<string | null>(null);
 
-  async function revoke(clientId: string) {
-    if (revoking() === clientId) return;
+  const keyOf = (app: OidcConnection) => `${app.clientId} ${app.profileId}`;
+  const handleOf = (app: OidcConnection) => {
+    const repeated = (list() ?? []).filter((other) => other.clientId === app.clientId).length > 1;
+    return repeated
+      ? profiles()?.find((profile) => profile.id === app.profileId)?.handle
+      : undefined;
+  };
+
+  async function revoke(app: OidcConnection) {
+    const key = keyOf(app);
+    if (revoking() === key) return;
     setError(null);
-    setRevoking(clientId);
+    setRevoking(key);
     try {
       const shown = await connections.settled();
-      if (!shown?.some((app) => app.clientId === clientId)) return;
-      await connectionsClient.revoke({ clientId });
+      if (!shown?.some((other) => keyOf(other) === key)) return;
+      await connectionsClient.revoke({ clientId: app.clientId, profileId: app.profileId });
       await connectedApps.refresh();
     } catch (e) {
       setError(`Couldn't revoke this app. ${describeAuthError(e)}`);
@@ -103,8 +115,17 @@ export function ConnectedAppsSection() {
                             <p class="text-foreground text-title truncate font-medium">
                               {conn.clientName ?? "Unknown app"}
                             </p>
-                            <p class="text-muted-foreground text-meta truncate">
-                              Access: {scopesOf(conn.scope).join(", ") || "—"}
+                            <p class="text-muted-foreground text-meta flex">
+                              <span class="truncate">
+                                Access: {scopesOf(conn.scope).join(", ") || "—"}
+                              </span>
+                              <Show when={handleOf(conn)}>
+                                {(handle) => (
+                                  <span class="max-w-full shrink-0 truncate whitespace-pre">
+                                    {` · @${handle()}`}
+                                  </span>
+                                )}
+                              </Show>
                             </p>
                           </div>
                         </div>
@@ -112,10 +133,10 @@ export function ConnectedAppsSection() {
                           variant="secondary"
                           size="sm"
                           class="h-7 shrink-0 max-md:h-10"
-                          busy={revoking() === conn.clientId}
-                          onClick={() => void revoke(conn.clientId)}
+                          busy={revoking() === keyOf(conn)}
+                          onClick={() => void revoke(conn)}
                         >
-                          {revoking() === conn.clientId ? "Revoking…" : "Revoke"}
+                          {revoking() === keyOf(conn) ? "Revoking…" : "Revoke"}
                         </Button>
                       </div>
                       <Show when={removalLink(conn)}>

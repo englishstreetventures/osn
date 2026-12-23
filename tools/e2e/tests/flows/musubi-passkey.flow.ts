@@ -1296,7 +1296,11 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   );
   flow.check("still the stored account's four fields", true, STORED_ACCOUNT.test(signedInAccount));
 
-  await flow.step("authorise Pulse through the API", async () => {
+  const signIn = await flow.newPage(context);
+  await signIn.route(`${PULSE_OIDC.redirectUri}?*`, (route) =>
+    route.fulfill({ contentType: "text/html", body: "" }),
+  );
+  await flow.step("open Pulse's sign-in with two profiles and Pulse off for both", async () => {
     const request = new URLSearchParams({
       client_id: PULSE_OIDC.clientId,
       redirect_uri: PULSE_OIDC.redirectUri,
@@ -1307,13 +1311,41 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
       code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
       code_challenge_method: "S256",
     });
-    const url = `${ORIGINS.osnApi}/authorize?${request}`;
-    const response = await context.request.get(url, { maxRedirects: 0 });
-    flow.recordRequest("GET", url, response.status());
-    const location = response.headers()["location"] ?? "";
-    expect(location.startsWith(`${PULSE_OIDC.redirectUri}?`), location).toBe(true);
-    expect(new URL(location).searchParams.has("code"), location).toBe(true);
+    await signIn.goto(`${ORIGINS.osnApi}/authorize?${request}`);
+    await expect(signIn.getByRole("heading", { name: "Signed in as", exact: true })).toBeVisible();
   });
+  flow.check(
+    "a first-party app two profiles could use asks which",
+    "select_account",
+    new URL(signIn.url()).searchParams.get("reason") ?? "",
+  );
+  const pulseAnswer = await flow.step("sign in to Pulse as the main profile", async () => {
+    await signIn
+      .locator("[data-profile-choice]")
+      .filter({ hasText: `@${ada.handle}` })
+      .click();
+    await signIn.getByRole("button", { name: "Continue", exact: true }).click();
+    const answered = signIn.waitForRequest((request) =>
+      request.url().startsWith(`${PULSE_OIDC.redirectUri}?`),
+    );
+    await signIn.getByRole("button", { name: "Allow" }).click();
+    return new URL((await answered).url()).searchParams;
+  });
+  await signIn.close();
+  flow.check("Pulse is sent a code", true, pulseAnswer.has("code"));
+  flow.check("Pulse is sent its own state", "e2e-revoke", pulseAnswer.get("state") ?? "");
+  flow.check(
+    "Pulse is on for the main profile alone",
+    ada.handle,
+    queryOne<{ handles: string }>(
+      DB_FILES.osn,
+      `SELECT group_concat(u.handle, ' ') AS handles
+       FROM profile_apps pa JOIN users u ON u.id = pa.profile_id
+       WHERE pa.app = 'pulse' AND pa.disabled_at IS NULL
+         AND u.account_id = (SELECT account_id FROM users WHERE handle = ?)`,
+      ada.handle,
+    )?.handles ?? "",
+  );
   let pageBearer = "";
   await flow.step("Connected apps lists Pulse", async () => {
     const listed = page.waitForRequest(
@@ -1326,10 +1358,11 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
     await expect(page.getByText("Pulse", { exact: true })).toBeVisible();
   });
   const pulseConnection = `${ORIGINS.osnApi}/oidc/connections/${PULSE_OIDC.clientId}`;
+  const atPulseConnection = (url: URL) => url.origin + url.pathname === pulseConnection;
   const appsList = `${ORIGINS.osnApi}/oidc/connections`;
   const revokeHeld = holdMethod("DELETE");
   const rereadHeld = holdMethod("GET");
-  await page.route(pulseConnection, revokeHeld.handler);
+  await page.route(atPulseConnection, revokeHeld.handler);
   await page.route(appsList, rereadHeld.handler);
   try {
     await onPhone(page, async () => {
@@ -1362,7 +1395,7 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   } finally {
     revokeHeld.release();
     rereadHeld.release();
-    await page.unroute(pulseConnection, revokeHeld.handler);
+    await page.unroute(atPulseConnection, revokeHeld.handler);
     await page.unroute(appsList, rereadHeld.handler);
   }
   await flow.step("revoke Pulse", async () => {
