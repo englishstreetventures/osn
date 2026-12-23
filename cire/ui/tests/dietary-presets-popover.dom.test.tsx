@@ -4,23 +4,7 @@ import { createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import DietaryPresetsPopover from "../src/dietary-presets-popover";
-
-function mockViewport(wide: boolean) {
-  const original = window.matchMedia;
-  window.matchMedia = ((query: string) => ({
-    matches: wide,
-    media: query,
-    onchange: null,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    dispatchEvent: () => false,
-    addListener: () => {},
-    removeListener: () => {},
-  })) as typeof window.matchMedia;
-  return () => {
-    window.matchMedia = original;
-  };
-}
+import { mockViewport } from "./test-support/viewport";
 
 function Harness(props: { initial?: readonly string[] }) {
   const [value, setValue] = createSignal<readonly string[]>(props.initial ?? []);

@@ -4,12 +4,12 @@ import { render, cleanup, fireEvent, screen, waitFor, within } from "@tools/soli
 import { createSignal, flush, Show } from "solid-js";
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 
+import { mockViewport } from "../../../ui/tests/test-support/viewport";
 import { EventSheet } from "../../src/components/EventSheet";
 import { SAVED_DWELL_MIN_MS, SAVED_DWELL_MS } from "../../src/components/rsvp-saved";
 import { RsvpPanel } from "../../src/components/RsvpPanel";
 import type { EventSummary, FamilyMember, RsvpSummary } from "../../src/components/types";
 import { description } from "../test-support/described";
-import { mockViewport } from "../test-support/viewport";
 
 vi.mock("@shared/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
