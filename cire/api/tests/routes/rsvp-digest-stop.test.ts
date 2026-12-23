@@ -104,7 +104,9 @@ describe("GET /api/rsvp-digest/stop", () => {
     const { app } = build();
     const res = await call(app, "GET", await tokenFor(OWNER, "another-secret"));
     expect(res.status).toBe(400);
-    expect(await res.text()).toContain("not recognised");
+    const body = await res.text();
+    expect(body).toContain("not recognised");
+    expect(body).toContain('turn off "Email me a daily summary"');
   });
 });
 
@@ -118,7 +120,9 @@ describe("POST /api/rsvp-digest/stop", () => {
       "Content-Type": "application/x-www-form-urlencoded",
     });
     expect(res.status).toBe(200);
-    expect(await res.text()).toContain("not get the daily RSVP summary");
+    const body = await res.text();
+    expect(body).toContain("not get the daily RSVP summary");
+    expect(body).toContain('turn on "Email me a daily summary"');
     expect(digestSetting(db, who)?.enabled).toBe(false);
   });
 
@@ -152,6 +156,7 @@ describe("POST /api/rsvp-digest/stop", () => {
     const { db, app } = build({ secret: null });
     const res = await call(app, m, await tokenFor(OWNER));
     expect(res.status).toBe(503);
+    expect(await res.text()).toContain('turn off "Email me a daily summary"');
     expect(digestSetting(db, OWNER)).toBeUndefined();
   });
 

@@ -374,7 +374,7 @@ describe("Overview", () => {
       return routed(url);
     });
     render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={vi.fn()} />);
-    const box = await screen.findByRole("checkbox", { name: "Email me a daily summary" });
+    const box = await screen.findByRole("switch", { name: "Email me a daily summary" });
     expect(box).toBeChecked();
     fireEvent.click(box);
     await waitFor(() => expect(box).not.toBeChecked());

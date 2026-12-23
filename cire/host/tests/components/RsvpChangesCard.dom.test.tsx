@@ -139,7 +139,7 @@ describe("RsvpChangesCard", () => {
     });
     render(() => <Harness onNavigate={() => {}} />);
     expect(await screen.findByText("household changed their RSVP")).toBeInTheDocument();
-    const box = screen.getByRole("checkbox", { name: "Email me a daily summary" });
+    const box = screen.getByRole("switch", { name: "Email me a daily summary" });
     expect(box).not.toBeChecked();
     fireEvent.click(box);
     await waitFor(() => expect(box).toBeChecked());
@@ -151,13 +151,13 @@ describe("RsvpChangesCard", () => {
     routeFetch({ ...FEED, digest: { available: false, enabled: true } });
     render(() => <Harness onNavigate={() => {}} />);
     await screen.findByText("Sharma");
-    expect(screen.queryByRole("checkbox", { name: "Email me a daily summary" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Email me a daily summary" })).toBeNull();
   });
 
   it("saves the switch, and puts it back when the save fails", async () => {
     routeFetch(FEED);
     render(() => <Harness onNavigate={() => {}} />);
-    const box = await screen.findByRole("checkbox", { name: "Email me a daily summary" });
+    const box = await screen.findByRole("switch", { name: "Email me a daily summary" });
     expect(box).toBeChecked();
     fireEvent.click(box);
     await waitFor(() => expect(box).not.toBeChecked());
@@ -167,7 +167,7 @@ describe("RsvpChangesCard", () => {
     cleanup();
     routeFetch(FEED, 200, 500);
     render(() => <Harness onNavigate={() => {}} />);
-    const again = await screen.findByRole("checkbox", { name: "Email me a daily summary" });
+    const again = await screen.findByRole("switch", { name: "Email me a daily summary" });
     fireEvent.click(again);
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not save");
     expect(again).toBeChecked();
