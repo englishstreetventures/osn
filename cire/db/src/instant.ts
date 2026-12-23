@@ -9,11 +9,16 @@ const momentOrEpoch = (milliseconds: number): Temporal.Instant =>
   );
 
 /**
- * The whole second `at` falls in, as an `instant` column stores it. For a raw
- * `sql` fragment that binds a time, which bypasses the column's own encoder.
+ * The whole second `at` falls in, as an `instant` column stores it. Also for a
+ * raw `sql` fragment that binds a time, which bypasses the column's encoder,
+ * and for an API that takes seconds. Throws a `TypeError` for a value that is
+ * no Instant, which SQLite would otherwise store as NULL.
  */
-export const toEpochSeconds = (at: Temporal.Instant): number =>
-  Math.floor(at.epochMilliseconds / 1000);
+export const toEpochSeconds = (at: Temporal.Instant): number => {
+  const seconds = Math.floor(at.epochMilliseconds / 1000);
+  if (Number.isNaN(seconds)) throw new TypeError("a time to store must be a Temporal.Instant");
+  return seconds;
+};
 
 /**
  * The moment `seconds` counts to, to the millisecond. A number no moment has,
