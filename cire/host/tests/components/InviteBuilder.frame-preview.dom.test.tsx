@@ -1,0 +1,482 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
+import { createSignal, flush } from "solid-js";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+import type { FramePreview } from "../../src/components/invite/frames/frame-preview";
+
+const { catalog, previews, held, galleryAsked } = vi.hoisted(() => {
+  function held<T>() {
+    let resolve!: (value: T) => void;
+    let reject!: (reason: Error) => void;
+    const promise = new Promise<T>((yes, no) => {
+      resolve = yes;
+      reject = no;
+    });
+    return { promise, resolve, reject };
+  }
+  return {
+    catalog: [{ id: "classic", name: "Classic", tier: "free" }],
+    previews: {} as Record<string, () => Promise<{ default: FramePreview }>>,
+    held,
+    galleryAsked: held<true>(),
+  };
+});
+
+vi.mock("@shared/rp-auth/solid", async () => {
+  const { rpAuthSolidMock } = await import("../test-support/mocks");
+  return rpAuthSolidMock();
+});
+
+vi.mock("@shared/toast", async () => {
+  const { toastMock } = await import("../test-support/mocks");
+  return toastMock();
+});
+
+vi.mock("../../src/lib/api", async () => {
+  const { organiserApiMock } = await import("../test-support/mocks");
+  return organiserApiMock();
+});
+
+vi.mock("@cire/invite-frames", () => ({ FRAMES: catalog, DEFAULT_FRAME_ID: "classic" }));
+
+vi.mock("../../src/components/invite/frames/gallery", () => {
+  galleryAsked.resolve(true);
+  return { FRAME_PREVIEWS: previews, FRAME_DRAWINGS: { classic: () => null } };
+});
+
+import InviteBuilder from "../../src/components/InviteBuilder";
+import type { InviteView } from "../../src/lib/dashboard-route";
+import { ensureInviteLoaded } from "../../src/lib/invite-store";
+import { authFetchMock, resetOrganiserMocks, toastSuccess } from "../test-support/mocks";
+
+const INVITE = {
+  frameId: "classic",
+  hero: { title: "The first title", subtitle: null, imageUrl: null },
+  story: { eyebrow: null, heading: null, body: null, imageUrl: null },
+  heroDisplay: { blur: 28, titleBackdrop: { opacity: 0, blur: 0 } },
+  theme: {
+    headingFont: null,
+    bodyFont: null,
+    palettePreset: null,
+    palette: { ground: null, card: null, ink: null, gilt: null, bloom: null },
+    tones: { hero: null, story: null, details: null, welcome: null },
+  },
+  faqs: [],
+};
+
+const json = (body: unknown) =>
+  new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
+
+const inviteOn = (frameId: string) => ({ ...INVITE, frameId });
+
+interface TestFrame {
+  readonly id: string;
+  readonly name: string;
+  asked(): Promise<unknown>;
+  timesAsked(): number;
+  land(): Promise<void>;
+  fail(): Promise<void>;
+}
+
+type PreviewFile = ReturnType<typeof held<{ default: FramePreview }>>;
+
+let made = 0;
+function newFrame(): TestFrame {
+  made += 1;
+  const id = `frame-${made}`;
+  const name = `Frame number ${made}`;
+  let waiting: PreviewFile[] = [];
+  let heard = held<true>();
+  let times = 0;
+  const asked = () => heard.promise;
+  const settle = async (one: (file: PreviewFile) => void) => {
+    await asked();
+    const files = waiting;
+    waiting = [];
+    heard = held<true>();
+    files.forEach(one);
+  };
+  const preview: FramePreview = {
+    hero: { box: "", panel: "", title: "", ornament: () => <i data-shape={id} /> },
+    copy: "",
+    eventsRule: false,
+  };
+  previews[id] = () => {
+    const file = held<{ default: FramePreview }>();
+    waiting.push(file);
+    times += 1;
+    heard.resolve(true);
+    return file.promise;
+  };
+  catalog.push({ id, name, tier: "free" });
+  return {
+    id,
+    name,
+    asked,
+    timesAsked: () => times,
+    land: () => settle((file) => file.resolve({ default: preview })),
+    fail: () => settle((file) => file.reject(new Error("the file is gone"))),
+  };
+}
+
+type Answer = (body: Record<string, unknown>) => Response | Promise<Response>;
+
+interface Api {
+  read?: () => Response | Promise<Response>;
+  frame?: Answer;
+  text?: Answer;
+}
+
+function api({ read, frame, text }: Api) {
+  authFetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (init?.method === "POST") return json({ ok: true });
+    if (init?.method !== "PUT") return read ? read() : json(INVITE);
+    const answer = url.endsWith("/invite/frame") ? frame : text;
+    if (!answer) throw new Error(`no answer for ${url}`);
+    return answer(JSON.parse(init.body as string));
+  });
+}
+
+const savesFrame: Answer = ({ frameId }) => json(inviteOn(String(frameId)));
+
+const [view, setViewSignal] = createSignal<InviteView>("template");
+const setView = (next: InviteView) => {
+  setViewSignal(next);
+  flush();
+};
+
+function openBuilder() {
+  return render(() => (
+    <InviteBuilder
+      weddingId="wed_1"
+      weddingSlug="anita-ben"
+      weddingName="Anita & Ben"
+      view={view()}
+      canEdit
+      entitlements={[]}
+      onView={setViewSignal}
+    />
+  ));
+}
+
+function builderWidth(width: number) {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(private readonly callback: ResizeObserverCallback) {}
+      observe() {
+        this.callback([{ contentRect: { width } } as ResizeObserverEntry], this as never);
+      }
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+}
+
+const loading = () => screen.queryByText("Loading invite…") !== null;
+
+function drawn(): readonly [shape: string, name: string] | null {
+  const pane = screen.queryByLabelText("Invite preview");
+  if (!pane) return null;
+  const shape = pane.querySelector("[data-shape]")?.getAttribute("data-shape") ?? "classic";
+  return [shape, screen.getByTestId("preview-frame").textContent!];
+}
+
+const CLASSIC = ["classic", "Classic frame"];
+const as = (frame: TestFrame) => [frame.id, `${frame.name} frame`];
+
+const card = (name: string) => screen.getByRole("radio", { name: new RegExp(`${name}\\b`) });
+const chosen = (name: string) => card(name).getAttribute("aria-checked") === "true";
+const choose = (frame: TestFrame) => fireEvent.click(card(frame.name));
+const chooseAndSave = async (frame: TestFrame) => {
+  choose(frame);
+  await waitFor(() => expect(chosen(frame.name)).toBe(true));
+  await waitFor(() => expect(card(frame.name).getAttribute("aria-disabled")).toBeNull());
+};
+const nextTurn = () => new Promise((done) => setTimeout(done, 0));
+
+async function saveTitle(title: string) {
+  const allSaved = () => screen.queryByText("All changes saved") !== null;
+  fireEvent.input(screen.getByLabelText("Couple title"), { target: { value: title } });
+  await waitFor(() => expect(allSaved()).toBe(false));
+  fireEvent.submit(screen.getByText("Save invite").closest("form")!);
+  await waitFor(() => expect(allSaved()).toBe(true));
+}
+
+const failure = () => screen.queryByRole("alert")?.textContent ?? "";
+
+beforeEach(() => {
+  setView("template");
+  builderWidth(1200);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  resetOrganiserMocks();
+  catalog.length = 1;
+});
+
+it("P0: asks for the gallery while the invite is still being read", async () => {
+  api({ read: () => new Promise<Response>(() => {}) });
+  openBuilder();
+  expect(await galleryAsked.promise).toBe(true);
+  expect(loading()).toBe(true);
+});
+
+it.each([
+  ["on classic", INVITE],
+  ["with no frame saved", { ...INVITE, frameId: undefined }],
+])(
+  "P1: draws classic at once for a wedding %s, and asks for no frame's file",
+  async (_, invite) => {
+    const other = newFrame();
+    api({ read: () => json(invite) });
+    openBuilder();
+    await waitFor(() => expect(loading()).toBe(false));
+    expect(drawn()).toEqual(CLASSIC);
+    expect(chosen("Classic")).toBe(true);
+    expect(other.timesAsked()).toBe(0);
+  },
+);
+
+it("P2: waits for the wedding's own frame, and never draws classic's shape first", async () => {
+  const frame = newFrame();
+  api({ read: () => json(inviteOn(frame.id)) });
+  openBuilder();
+  await frame.asked();
+  expect(loading()).toBe(true);
+  expect(drawn()).toBeNull();
+  await frame.land();
+  await waitFor(() => expect(loading()).toBe(false));
+  expect(drawn()).toEqual(as(frame));
+  expect(failure()).toBe("");
+});
+
+it("P3: draws classic after two seconds, and the frame when it comes", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const frame = newFrame();
+  api({ read: () => json(inviteOn(frame.id)) });
+  openBuilder();
+  await frame.asked();
+  await vi.advanceTimersByTimeAsync(1900);
+  expect(loading()).toBe(true);
+  await vi.advanceTimersByTimeAsync(200);
+  expect(loading()).toBe(false);
+  expect(drawn()).toEqual(CLASSIC);
+  expect(failure()).toBe("");
+  await frame.land();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(drawn()).toEqual(as(frame));
+});
+
+it("P3: leaves no timer behind when the builder closes over a held file", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const frame = newFrame();
+  api({ read: () => json(inviteOn(frame.id)) });
+  openBuilder();
+  await frame.asked();
+  expect(vi.getTimerCount()).toBeGreaterThan(0);
+  cleanup();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it("P4: draws classic, says so and stays usable when the frame's file fails", async () => {
+  const frame = newFrame();
+  api({ read: () => json(inviteOn(frame.id)), text: () => json(inviteOn(frame.id)) });
+  openBuilder();
+  await frame.asked();
+  await frame.fail();
+  await waitFor(() => expect(loading()).toBe(false));
+  expect(drawn()).toEqual(CLASSIC);
+  expect(chosen(frame.name)).toBe(true);
+  expect(failure()).toContain(
+    `Could not load the ${frame.name} preview, so Classic is shown instead.`,
+  );
+  expect(failure()).toContain("Reload the page to try again.");
+  expect(failure()).toContain(`Guests still see ${frame.name}.`);
+
+  await saveTitle("Anita & Ben");
+  expect(frame.timesAsked()).toBe(1);
+
+  setView("codes");
+  expect(failure()).toBe("");
+});
+
+it("P5: opens Codes at once, and keeps the form when Template opens before the file", async () => {
+  setView("codes");
+  const frame = newFrame();
+  api({ read: () => json(inviteOn(frame.id)) });
+  const { container } = openBuilder();
+  await frame.asked();
+  await waitFor(() => expect(loading()).toBe(false));
+  const form = container.querySelector("form")!;
+
+  setView("template");
+  expect(form.isConnected).toBe(true);
+  expect(drawn()).toEqual(CLASSIC);
+  await frame.land();
+  await waitFor(() => expect(drawn()).toEqual(as(frame)));
+  expect(form.isConnected).toBe(true);
+});
+
+it("P6: moves the choice at once and keeps the old shape and name until the file lands", async () => {
+  const frame = newFrame();
+  api({ frame: savesFrame });
+  openBuilder();
+  await waitFor(() => expect(loading()).toBe(false));
+  await chooseAndSave(frame);
+  expect(drawn()).toEqual(CLASSIC);
+  await frame.land();
+  await waitFor(() => expect(drawn()).toEqual(as(frame)));
+});
+
+it("P7: asks for the chosen frame's file before the save answers, and draws it after", async () => {
+  const frame = newFrame();
+  const save = held<Response>();
+  api({ frame: () => save.promise });
+  openBuilder();
+  await waitFor(() => expect(loading()).toBe(false));
+  choose(frame);
+  await frame.asked();
+  expect(frame.timesAsked()).toBe(1);
+  await frame.land();
+  await nextTurn();
+  expect(drawn()).toEqual(CLASSIC);
+  expect(chosen("Classic")).toBe(true);
+  save.resolve(json(inviteOn(frame.id)));
+  await waitFor(() => expect(drawn()).toEqual(as(frame)));
+  expect(chosen(frame.name)).toBe(true);
+});
+
+it("P8: keeps the last choice when the first one's file lands after it", async () => {
+  const first = newFrame();
+  const last = newFrame();
+  api({ frame: savesFrame });
+  openBuilder();
+  await waitFor(() => expect(loading()).toBe(false));
+  await chooseAndSave(first);
+  await chooseAndSave(last);
+  await last.land();
+  await waitFor(() => expect(drawn()).toEqual(as(last)));
+  await first.land();
+  await nextTurn();
+  expect(drawn()).toEqual(as(last));
+});
+
+it("P9: asks again for a file that failed when its frame is chosen again", async () => {
+  const broken = newFrame();
+  const fine = newFrame();
+  api({ frame: savesFrame });
+  openBuilder();
+  await waitFor(() => expect(loading()).toBe(false));
+
+  await chooseAndSave(broken);
+  await broken.fail();
+  await waitFor(() => expect(failure()).toContain(broken.name));
+  expect(drawn()).toEqual(CLASSIC);
+
+  await chooseAndSave(fine);
+  await fine.land();
+  await waitFor(() => expect(drawn()).toEqual(as(fine)));
+  expect(failure()).toBe("");
+
+  await chooseAndSave(broken);
+  await broken.asked();
+  expect(broken.timesAsked()).toBe(2);
+  await broken.land();
+  await waitFor(() => expect(drawn()).toEqual(as(broken)));
+  expect(failure()).toBe("");
+});
+
+it("P10: follows a frame that another save answers with", async () => {
+  const frame = newFrame();
+  api({ text: () => json(inviteOn(frame.id)) });
+  openBuilder();
+  await waitFor(() => expect(loading()).toBe(false));
+  await saveTitle("Anita & Ben");
+  expect(chosen(frame.name)).toBe(true);
+  expect(drawn()).toEqual(CLASSIC);
+  await frame.land();
+  await waitFor(() => expect(drawn()).toEqual(as(frame)));
+});
+
+it("P11: finishes an image upload while a frame's file is held", async () => {
+  const frame = newFrame();
+  let saved = "classic";
+  api({
+    read: () => json(inviteOn(saved)),
+    frame: (body) => {
+      saved = String(body.frameId);
+      return savesFrame(body);
+    },
+  });
+  const { container } = openBuilder();
+  await waitFor(() => expect(loading()).toBe(false));
+  await chooseAndSave(frame);
+  const uploaded = held<string>();
+  toastSuccess.mockImplementation(uploaded.resolve);
+
+  const input = container.querySelector<HTMLInputElement>('#invite-hero input[type="file"]')!;
+  const photo = new File(["x"], "hero.jpg", { type: "image/jpeg" });
+  Object.defineProperty(input, "files", { value: [photo] });
+  fireEvent.change(input);
+  expect(await uploaded.promise).not.toBe("Frame updated");
+  await frame.land();
+  await waitFor(() => expect(drawn()?.[0]).toBe(frame.id));
+});
+
+it("P12: asks for the frame of an invite it already holds while it reads the invite again", async () => {
+  const frame = newFrame();
+  await ensureInviteLoaded("wed_1", async () => inviteOn(frame.id) as never);
+  api({ read: () => new Promise<Response>(() => {}) });
+  openBuilder();
+  await frame.asked();
+  expect(frame.timesAsked()).toBe(1);
+  expect(loading()).toBe(true);
+});
+
+it("P13: opens at once on a narrow builder's Template view, which draws no preview", async () => {
+  builderWidth(600);
+  const frame = newFrame();
+  api({ read: () => json(inviteOn(frame.id)) });
+  openBuilder();
+  await frame.asked();
+  await waitFor(() => expect(loading()).toBe(false));
+  expect(chosen(frame.name)).toBe(true);
+  expect(drawn()).toBeNull();
+});
+
+it("P13: waits on a narrow builder's Content view, which draws the open section's", async () => {
+  builderWidth(600);
+  setView("content");
+  const frame = newFrame();
+  api({ read: () => json(inviteOn(frame.id)) });
+  openBuilder();
+  await frame.asked();
+  expect(loading()).toBe(true);
+  await frame.land();
+  await waitFor(() => expect(loading()).toBe(false));
+  const hero = document.getElementById("invite-hero")!;
+  expect(within(hero).getAllByText("Live preview")).toHaveLength(1);
+  expect(hero.querySelector(`[data-shape="${frame.id}"]`)).not.toBeNull();
+});
+
+it("P14: asks once and draws once, however often a save keeps the same frame", async () => {
+  const frame = newFrame();
+  api({ frame: savesFrame, text: () => json(inviteOn(frame.id)) });
+  openBuilder();
+  await waitFor(() => expect(loading()).toBe(false));
+  await chooseAndSave(frame);
+  await saveTitle("Anita & Ben");
+  await saveTitle("Anita and Ben");
+  expect(drawn()).toEqual(CLASSIC);
+  expect(frame.timesAsked()).toBe(1);
+  await frame.land();
+  await waitFor(() => expect(drawn()).toEqual(as(frame)));
+  const ornament = document.querySelector("[data-shape]");
+  await saveTitle("A & B");
+  expect(document.querySelector("[data-shape]")).toBe(ornament);
+  expect(frame.timesAsked()).toBe(1);
+});
