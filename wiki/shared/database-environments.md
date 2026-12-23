@@ -18,7 +18,7 @@ related:
   - "[[d1-read-replication]]"
   - "[[cire-development]]"
   - "[[infrastructure-as-code]]"
-last-reviewed: 2026-12-14
+last-reviewed: 2026-12-23
 ---
 
 # Database Environments
@@ -194,10 +194,12 @@ Production account:
 | `zap-db-prod` | zap prod | `9b75f81a-7439-412a-9aad-cf47836bca07` |
 | `billing-db-prod` | billing prod ([[cire-billing#Production]]) | none in a file: the owner made it, and the cire stack adopts it by name |
 
-Dev account: `cire-db-dev`, `osn-db-dev`, `zap-db-dev` and `billing-db-dev`, created
+Dev account: `cire-db-dev`, `osn-db-dev`, `zap-db-dev`, `billing-db-dev` and
+`musubi-ai-db-dev`, created
 by the stacks. No file holds their ids; Alchemy binds each by resource. Each is
-declared with its production database's settings: in `oc`, with read replication
-`auto` for `cire-db-dev` and `disabled` for the other three. No stack sets or checks
+declared with its production database's settings, but `musubi-ai-db-dev`, which has
+no production database yet ([[ai-worker]]): in `oc`, with read replication
+`auto` for `cire-db-dev` and `disabled` for the other four. No stack sets or checks
 a production database's region; the owner makes each in `oc`.
 
 The two accounts have separate free plans, each with its own 10-database limit

@@ -17,7 +17,8 @@ related:
   - "[[cire-billing]]"
   - "[[account-deletion]]"
   - "[[cire-vendor-billing]]"
-last-reviewed: 2026-12-22
+  - "[[ai-worker]]"
+last-reviewed: 2026-12-23
 ---
 
 # Production Access Control Matrix (SOC 2 CC6)
@@ -77,6 +78,7 @@ The matrix that needs to exist, by environment + system + role.
 | Domain registrar | Owner | <named humans> | ✓ | Manual | Annual |
 | Stripe platform Dashboard (cire gift registry — first live use once the PR #760/#762 keys are set; Pulse ticketing later). Dashboard access reaches every couple's connected-account view and the API/webhook secrets below | Admin | <named humans> | ✓ | Manual | Quarterly |
 | Stripe Dashboard for billing's own account (vendor subscriptions through Cire's billing Worker, [[cire-billing]]). Dashboard access reaches every subscribing organisation's customer, subscription and invoice records, and mints the billing Worker's key and webhook secret below | Admin | <named humans> | ✓ | Manual | Quarterly |
+| Anthropic Console (Musubi AI, [[ai-worker]]; dev only, and no key made yet). Mints the Worker's key, and sets its spending limit and where inference runs | Admin | <named humans> | ✓ | Manual | Quarterly |
 | Email provider (Resend today; Cloudflare Email Service is the legacy fallback) | Admin | <named humans> | ✓ | Manual | Quarterly |
 
 This page is the template; the matrix with named humans lives in
@@ -236,6 +238,9 @@ stack's declaration binds them.
 |---|---|---|---|---|
 | osn-api (`BILLING`) | billing-api-cire, `BillingErasure` | none yet: englishstreetventures/osn#2773 binds it across stacks on dev, investigation stages and production | `forget` alone | Deletes the Stripe customer and the billing rows of any customer reference, from any issuer. osn-api calls it only for an organisation it has deleted ([[account-deletion#Organisation billing]]) |
 | cire-api (`BILLING`) | billing-api-cire, `BillingService` | dev and investigation stages; production binds none yet | `check`, `status`, `checkout`, `portal`, `catalogue`, `forget` | Reads any organisation's entitlement and subscription, starts a Checkout or billing-portal session for it, and can forget it. cire-api calls every method but `forget`, and its billing routes check the caller's role in the organisation first ([[cire-vendor-billing]]) |
+| osn-api (`AI`) | musubi-ai, `AiAccount` | dev and investigation stages; production binds none | `openWallet`, `approve`, `lend`, `endPermission`, `usage`, `forgetWallet`, `forgetProfile`, `tidy`, `health` | Opens, reads and deletes any wallet, and approves a product or lends from one, by its id; clears any profile. It cannot add money: no entrypoint serves that. osn-api calls `tidy` and `health` alone ([[ai-worker]]) |
+
+Nothing binds musubi-ai's other class, `CireAi`, which is for cire-api: it runs a call, sets a group's included AI, ends its loans and forgets it, and cannot open, read or approve a wallet.
 
 A method added to an entrypoint is a new grant to every Worker bound to it:
 the pull request that adds it changes this table, and the quarterly review

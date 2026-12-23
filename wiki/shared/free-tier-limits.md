@@ -13,7 +13,8 @@ related:
   - "[[cire-auth]]"
   - "[[dev-environment]]"
   - "[[realtime]]"
-last-reviewed: 2026-12-22
+  - "[[ai-worker]]"
+last-reviewed: 2026-12-23
 ---
 
 # Free-Tier Limits & Unavailability Runbook
@@ -45,7 +46,7 @@ last-reviewed: 2026-12-22
 | **Cloudflare Workers** | `osn-api`, **cire-api**, `zap-api`, `billing-api-cire` (vendor billing, its `*/15 * * * *` cron), `cire-invites` (guest SSR), and the site Workers the production stacks deploy: `musubi-landing`, `cire-vendor`, `cire-host`, `cire-landing`, `osn-social` | — |
 | **Cloudflare D1** | `osn-db-prod` (osn-api), `billing-db-prod` (billing-api-cire), `cire-db` (cire-api), `zap-db-prod` (zap-api) | — |
 | **Cloudflare Pages** | nothing: every production site is a Worker | the Workers |
-| **Cloudflare Rate Limiting binding** (Workers, not WAF) | **cire-api** `CLAIM_RATE_LIMITER` (the pre-auth `/api/claim` edge limiter) and the other bindings in its `wrangler.toml`; **osn-api**'s one-minute limiters, `RL_AUTH_IP_*` and `RL_USER_*` ([[rate-limiting]]) | — |
+| **Cloudflare Rate Limiting binding** (Workers, not WAF) | **cire-api** `CLAIM_RATE_LIMITER` (the pre-auth `/api/claim` edge limiter) and the other bindings in its `wrangler.toml`; **osn-api**'s one-minute limiters, `RL_AUTH_IP_*` and `RL_USER_*` ([[rate-limiting]]); on dev, **musubi-ai**'s `RL_AI_PROFILE_20_60` ([[ai-worker]]) | — |
 | **Cloudflare Queues** | dev only: `billing-api-cire-dev` sends purchase changes to `billing-events-cire-dev`, which cire-api consumes ([[cire-upgrades#Settling a purchase the billing Worker holds]]), and drops a tick on `billing-tick-dev`, which it consumes itself ([[billing-worker#The tick]]) | production, until wedding upgrades go live; osn-api, zap-api |
 | **Cloudflare Durable Objects** | **cire-api** `REALTIME_HUB` (`TopicHub`, realtime push — [[realtime]]); **osn-api** `COORDINATION` (`CoordinationStore`, the limiters longer than a minute, ceremonies, single-use claims and lockouts — [[coordination-store]]) | zap-api |
 | **Turnstile** (widget live; the cire gate is inert — see the 2026-07-20 incident below) | osn-api register + passkey-login, cire-api guest claim + RSVP — gated only while the Worker secret is set | — |
@@ -79,7 +80,7 @@ is on Workers Paid (see Upgrade path below).
 | WebSocket connections | each connection to a Worker is **one request**; messages over it are **not** requests |
 | Cron Triggers | **5 / account** (Workers Paid: 1,000 / account) |
 
-**Cron Triggers.** Each expression in a Worker's `crons` list is one trigger, and the allowance is per account. The dev account holds four: osn-api's `0 */6 * * *`, cire-api's `0 4 * * *` and `30 4 * * *` (the daily run, and the retired Stripe account hand-back alone on its own invocation, [[cire-registry#Retiring an account]]), and the billing Worker's `*/15 * * * *` on `billing-api-cire-dev` ([[billing-worker#Cron]]). The billing Worker's dev Worker from before it moved to the cire stack holds the same cron until the owner deletes it, the day the cire stack's first dev deploy of it passes; until then the account holds five, its whole allowance, and if that first deploy is refused at the cap the owner deletes the old Worker first ([[cire-billing#Retiring the old billing Workers]]). osn-api's `[env.staging]` cron would take a fifth if a staging Worker were ever deployed there. The production account, on Workers Paid, declares all four of its 1,000. A sixth trigger on dev is refused at deploy. The billing Worker's purchases run takes no trigger: its cron drops a message on a queue the Worker consumes (§Cloudflare Queues).
+**Cron Triggers.** Each expression in a Worker's `crons` list is one trigger, and the allowance is per account. The dev account holds four: osn-api's `0 */6 * * *`, cire-api's `0 4 * * *` and `30 4 * * *` (the daily run, and the retired Stripe account hand-back alone on its own invocation, [[cire-registry#Retiring an account]]), and the billing Worker's `*/15 * * * *` on `billing-api-cire-dev` ([[billing-worker#Cron]]). The billing Worker's dev Worker from before it moved to the cire stack holds the same cron until the owner deletes it, the day the cire stack's first dev deploy of it passes; until then the account holds five, its whole allowance, and if that first deploy is refused at the cap the owner deletes the old Worker first ([[cire-billing#Retiring the old billing Workers]]). osn-api's `[env.staging]` cron would take a fifth if a staging Worker were ever deployed there. The production account, on Workers Paid, declares all four of its 1,000. A sixth trigger on dev is refused at deploy. The billing Worker's purchases run takes no trigger: its cron drops a message on a queue the Worker consumes (§Cloudflare Queues). Nor does the Musubi AI Worker: osn-api's run calls its `tidy` ([[ai-worker#Endings]]).
 
 *Measured 2026-11-27 — dev account, before cire-api's second trigger: `GET /accounts/<dev account>/workers/scripts`, then `GET …/workers/scripts/<name>/schedules` for each Worker: `cire-api-dev ["0 4 * * *"]`, `osn-api-dev ["0 */6 * * *"]`, none on the other nine. Production not read; its count is the stacks' declarations.*
 
@@ -98,6 +99,10 @@ when those files gzip to more than 3 MiB, 3,145,728 bytes
 Source maps are most of each bundle. Rolldown 1.2.13, which `@alchemy.run/cloudflare@2.0.0-beta.85` bundles with, as beta.84 did, writes larger maps than 1.2.5 did: against commit bf7a39a5f, each Worker's modules changed by under 1,300 bytes and its maps grew by 70,040 to 148,275 bytes.
 
 *Measured 2026-11-04 at commit 9d512aead, on `effect` 4.0.7 and Alchemy beta.84, and not measured again on 4.1.2 and beta.85, under which each stack's K10 test passes (osn-api 2,443,031 B, cire-api 2,676,817 B and zap-api 1,184,106 B at bf7a39a5f, measured the same way) — the sum each stack's K10 test computes (`node:zlib` gzip at its default level, file by file, maps included), in a `git archive` export of each commit installed with `bun install --frozen-lockfile --ignore-scripts`. The test prints it only when it fails, so run an untracked copy of `<stack>/infra/tests/bundle.test.ts` that prints `gzipBytes` in place of its last `expect`, with `bunx --bun vitest run tests/<copy>.test.ts` in `<stack>/infra`; for the maps, sum only the files whose path ends in `.map`.*
+
+The Musubi AI Worker, on dev alone, has a test of its own for the same limit (MA1 in `musubi/infra/tests/ai-bundle.test.ts`): **1,480,490 B** with its maps, of which 245,473 B is code, leaves 1,665,238 B.
+
+*Measured 2026-12-23 at commit 9c89ffa75 — the sum MA1 computes, printed by an untracked copy of that file run in `musubi/infra` with `bunx --bun vitest run tests/<copy>.test.ts -t MA1`.*
 
 The guest site's Worker, cire-invites, is a prebuilt upload: the cire stack
 stages its Astro server output with each module's source map
@@ -228,7 +233,7 @@ Over about an hour of one organiser checklist tab on `host.dev.cireweddings.com`
 
 ## Cloudflare D1
 
-**Source:** [d1 pricing](https://developers.cloudflare.com/d1/platform/pricing/) · [limits](https://developers.cloudflare.com/d1/platform/limits/) — re-verify. Applies per account. Production: `osn-db-prod`, `billing-db-prod`, `cire-db`, `zap-db-prod` and the unused `osn-db-staging` and `osn-db`. Dev: `cire-db-dev`, `osn-db-dev`, `zap-db-dev` and `billing-db-dev`.
+**Source:** [d1 pricing](https://developers.cloudflare.com/d1/platform/pricing/) · [limits](https://developers.cloudflare.com/d1/platform/limits/) — re-verify. Applies per account. Production: `osn-db-prod`, `billing-db-prod`, `cire-db`, `zap-db-prod` and the unused `osn-db-staging` and `osn-db`. Dev: `cire-db-dev`, `osn-db-dev`, `zap-db-dev`, `billing-db-dev` and `musubi-ai-db-dev`.
 
 The table is D1 on Workers Free, which the dev account runs. The production
 account is on Workers Paid, with the D1 allowances under Upgrade path below and
@@ -240,7 +245,7 @@ no daily cap.
 | Rows written | **100,000 / day** |
 | Storage | **5 GB / account total** |
 | Max DB size | **500 MB** |
-| Databases | **10 / account** — production 5, dev 4 (see below) |
+| Databases | **10 / account** — production 6, dev 5 (see below) |
 | Queries per Worker invocation | **50** |
 | Max row size | **2 MB** |
 
@@ -254,9 +259,12 @@ DB-touching route** — i.e. effectively the whole app, since auth, claims, RSVP
 graph all read D1. Note the daily counters are **shared across every DB on the
 one account** (5 GB storage and the day's read/write counts are account-wide).
 
+**A Musubi AI hold reads every call its fund has paid for,** so the rows it reads grow with use: 21 in an empty database, 10,031 on a fund with 10,000 calls. At that size about 500 holds would spend dev's day ([[ai-worker#What it reads]]).
+
 **Two accounts, two budgets.** The production account holds `cire-db`,
 `osn-db-prod`, `billing-db-prod`, `zap-db-prod` and the unused `osn-db-staging` and `osn-db`; the
-dev account holds `cire-db-dev`, `osn-db-dev`, `zap-db-dev` and `billing-db-dev`. Each account has
+dev account holds `cire-db-dev`, `osn-db-dev`, `zap-db-dev`, `billing-db-dev` and
+`musubi-ai-db-dev`. Each account has
 its own 10-database limit and its own daily row counts, so dev's D1 use never
 spends production's.
 
@@ -389,6 +397,8 @@ everything else on the dev account. A run that ends on a full chunk logs
 | `rotated_sessions` (`runRotatedSessionSweep`) | 1 up to the tier's cap: 10 where `OSN_ROTATED_SESSION_SWEEP_MAX_CHUNKS` is unset (dev), 100 where it is set to 100 |
 | `security_events`, `email_changes`, `handle_holds` (`services/retention.ts`) | 1 or 2 each |
 | `organisation_invites` (`runOrganisationInviteSweep`), last: it starts once every other sweep of the run has settled | 1 |
+
+On dev the run also calls the Musubi AI Worker's `tidy` over its binding, outside that list, so nothing waits for it ([[ai-worker#Endings]]). That is one Worker invocation of the 32 a run may start, and no D1 call of osn-api's: the one batch it sends counts in the AI Worker's own invocation, against the account's daily rows.
 
 A quiet run costs 10 calls, 11 in an isolate whose key is new or due for replacement. With F fan-out jobs due, H accounts hard-deleted and C key checks, the worst case on dev and production is 22 + 2P + C + 3F + 2H calls, plus 1 per failed hard delete (at most 3) and 2 when the key is found left out; with the rotated-session cap at 100 it is 112 + 2P + C + 3F + 2H. Dev leaves `OSN_DELETION_FANOUT_MAX_JOBS` and `OSN_BILLING_FORGET_MAX_PASSES` unset, so F and H are at most 4, P is 1 and C is 1: 22 + 2 + 1 + 12 + 8 + 3 = 48 of its 50, 50 with a key replaced, so dev has no headroom left. The invite sweep runs last for that reason: a run that would pass 50, such as one that also finds the key left out, fails only that sweep, which deletes nothing that run and catches up on the next; expired invites are refused whether or not they are deleted. Production sets 50 jobs and 3 passes, inside Workers Paid's 1,000: 50 jobs, 4 at a time, each up to 10 s, is about 130 s of fan-out and C about 5, so 112 + 6 + 5 + 150 + 100 + 3 = 376. Each job's fan-out also makes one external subrequest per app with an address (Zap and cire on dev and production, where Pulse has no API), each hard-deleted account at most two more to the mail provider (its own `account-deleted` email, and one batch of up to 100 ownership notices; a transport with no batch send sends at most 10 notices one by one instead), and the billing drain at most 8 `forget` calls a pass to the billing Worker over the `BILLING` service binding: on dev, one pass, at most 2F + 2H + 8 = 24 of Workers Free's 50; on production, at most 24 `forget` calls, inside the 32 Worker invocations one request may make over service bindings ([service bindings limits](https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/) — re-verify), which is why `OSN_BILLING_FORGET_MAX_PASSES` stops at 3. Each of those sends gives up after 10 seconds, so a slow provider costs a pass at most 10 seconds an account.
 

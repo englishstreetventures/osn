@@ -138,6 +138,7 @@ osn/              # @osn/* — identity stack, the headless system
 musubi/           # @musubi/* — our implementation of OSN
   social/           # SolidJS app for identity + graph management (:1422; prod musubi.social)
   landing/          # Marketing site, Astro + Solid (:4324)
+  ai/               # The Musubi AI Worker — who pays for a model call, holds and charges (dev tier only, off)
 
 pulse/            # @pulse/* — events stack
   web/              # SolidJS client (browser SPA)

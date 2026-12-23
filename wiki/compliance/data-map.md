@@ -12,7 +12,8 @@ related:
   - "[[dpia/cire-guest-data]]"
   - "[[backup-dr]]"
   - "[[cire-billing]]"
-last-reviewed: 2026-12-22
+  - "[[ai-worker]]"
+last-reviewed: 2026-12-23
 ---
 
 # Data Map (Article 30 Records of Processing)
@@ -370,6 +371,28 @@ Checkout and portal pages.
 | `billing_purchases` (`id`, `consumer`, `reference`, `product_id`, currency, amount paid, tax and amount refunded by hand, the Stripe price, a hash of the return URLs, the Stripe session, payment intent and refund ids, status and acknowledged status, the page's expiry, check, send and refund times, `created_at`) | Cire's one-off sale of a wedding upgrade, cire as merchant: what was bought, what was paid and refunded, and where the change stands for cire-api. `reference` is cire's own id for the purchase and names no wedding, person or organisation; the Stripe ids open the buyer's charge, card and email in billing's Stripe dashboard, so the row is pseudonymous | Art. 6(1)(b) — contract (the host buying the upgrade); Art. 6(1)(c) for keeping it as the record of a sale | 7 years from `created_at`, as cire's financial record of money taken and returned; nothing ends it yet (englishstreetventures/osn#2789, [[retention]]). No call over the binding deletes one | `billing-api-cire`; cire-api, for its own consumer's purchases, over the service binding: the reference and status on its queue, and a purchase's product, status, amounts and expiry when it asks. Stripe holds the session, charge and refund, with only `metadata[billing_purchase]` from us | [[cire-billing]], [[billing-worker]] |
 | `billing_webhook_events` (`event_id`, `type`, `outcome`, the claim's lease, received at) | Stops a Stripe event applying twice. No payload, no customer | Art. 6(1)(f) — legitimate interest in applying each payment event once | 30 days: the 15-minute cron prunes older claims | `billing-api-cire` only | [[cire-billing]] |
 | Stripe webhook bodies to `POST /webhook` (not stored) | Keep the tables in step with Stripe. An `invoice.paid` body carries the buyer's name, email and address | Art. 6(1)(b) — contract | None: held in the Worker's memory for the request; the body is never logged, and its customer fields are on the redaction list ([[logging]]) | `billing-api-cire` only, transiently | [[billing]] |
+
+## Musubi AI (`musubi-ai` — `wallets`, `funds`, `fund_changes`, `permissions`, `free_use`, `day_spend`, `calls`)
+
+The Musubi AI Worker's D1 database, `musubi-ai-db-dev`, on dev alone
+([[ai-worker]]). Production has none. AI is off there and no product calls the
+Worker, so its tables hold no rows yet. No table holds a prompt or an answer.
+
+A call keeps its fund's id after its other ids are cleared, because a balance
+is summed by it. Through that fund an old call can be traced to a wallet until
+the account's wallet is deleted, or to a wedding until the wedding is. Every
+fund's id is random, so nothing links the call to anyone after that.
+
+| Field | Purpose | Lawful basis | Retention | Recipients | System page |
+|---|---|---|---|---|---|
+| `wallets` (`id`, `created_at`) | One for each account that opens Musubi AI. The id is random, and osn-api alone is to keep whose it is | Art. 6(1)(b) — contract (the person's own AI) | Until `forgetWallet` | `musubi-ai`; osn-api, which names it | [[ai-worker]] |
+| `funds` (`id`, `kind`, `wallet_id`, `product`, `group_id`, `amount`, `starts_at`, `ends_at`, `free`, `owner_profile`, `created_at`) | What can be spent: a plan period, a wallet's credits, or the AI a product includes for a group. `owner_profile` is whose limit a free group counts against | Art. 6(1)(b) — contract | A wallet's: until `forgetWallet`. A group's: until `forgetGroup`; `owner_profile` until `forgetProfile` | `musubi-ai`; osn-api sees its own wallet's through `usage` | [[ai-worker]] |
+| `fund_changes` (`source`, `fund_id`, `amount`, `created_at`) | Each purchase and refund, once. `source` names the purchase, so a notice sent twice adds once | Art. 6(1)(b) — contract | With its fund | `musubi-ai` only | [[ai-worker]] |
+| `permissions` (`id`, `wallet_id`, `product`, `loan`, `profile_id`, `group_id`, `monthly_limit`, `created_at`, `ended_at`) | A person's approval of a product, or their loan to a group, and its monthly limit | Art. 6(1)(b) — contract | Until `forgetWallet`; the profile and group ids until `forgetProfile` or, for a loan, `forgetGroup` | `musubi-ai`; osn-api sees its own wallet's through `usage` | [[ai-worker]] |
+| `free_use` (`product`, `profile_id`, `spent`) | What one owner's free groups have spent, so making more groups gives no more free AI | Art. 6(1)(f) — our interest in bounding the cost of free AI; it holds one number for a profile, and goes with the profile | Until `forgetProfile` | `musubi-ai` only | [[ai-worker]] |
+| `calls` (`product`, `call_id`, `attempt`, `paid_by`, `feature`, `model`, `profile_id`, `group_id`, `fund_id`, `permission_id`, `free`, `free_owner`, `held`, `charged`, token counts, `outcome`, `created_at`) | One for each model call: what it cost and who paid, so a balance and a limit are right, and a lender can see who used their AI and how much | Art. 6(1)(b) — contract | The profile, group, free-owner and permission ids: 90 days, sooner with `forgetProfile` or `forgetGroup`. The amounts and `fund_id`: indefinitely | `musubi-ai`; osn-api sees the last 100 a wallet paid for through `usage` | [[ai-worker]] |
+| `day_spend` (`day`, `spent`, `free_spent`) | What each UTC day's calls cost in all. Not personal data | — | Indefinitely | `musubi-ai` only | [[ai-worker]] |
+| What a feature sends the model (not stored) | Answer the request. The Worker sends the feature's input and no profile, wallet, account or group id. The one feature is `probe`, a line of test text on dev | Art. 6(1)(b) — contract; each product feature records its own basis and fields here before it ships | None by us | **Anthropic (US)**, once AI is on ([[subprocessors]]) | [[ai-worker]] |
 
 ## Observability (`@shared/observability` → Cloudflare; Grafana Cloud for Bun processes only)
 

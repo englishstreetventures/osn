@@ -19,6 +19,7 @@ related:
   - "[[social]]"
   - "[[osn-landing]]"
   - "[[cire]]"
+  - "[[ai-worker]]"
 packages:
   - "@osn/api"
   - "@osn/auth-ui"
@@ -28,6 +29,7 @@ packages:
   - "@musubi/landing"
   - "@musubi/social"
   - "@musubi/infra"
+  - "@musubi/ai"
   - "@pulse/web"
   - "@pulse/api"
   - "@pulse/db"
@@ -77,13 +79,14 @@ packages:
   - "@shared/typescript-config"
   - "@tools/e2e"
   - "@tools/lab"
+  - "@tools/local-ai"
   - "@tools/local-billing"
   - "@tools/local-stripe"
   - "@tools/metrics"
   - "@tools/oxlint-house"
   - "@tools/pr-metrics"
   - "@tools/stryker"
-last-reviewed: 2026-12-17
+last-reviewed: 2026-12-23
 ---
 
 # Monorepo Structure
@@ -95,7 +98,7 @@ The monorepo is organised by **domain**. Six top-level directories, six workspac
 | Dir | Prefix | What lives here |
 |-----|--------|-----------------|
 | `osn/` | `@osn/*` | OSN the system — auth, social graph, organisations, recommendations, SDK, DB, and the auth views paired with its named ceremonies |
-| `musubi/` | `@musubi/*` | Musubi, our implementation — the identity/social app and its marketing site |
+| `musubi/` | `@musubi/*` | Musubi, our implementation — the identity/social app, its marketing site and the AI Worker |
 | `pulse/` | `@pulse/*` | Events stack — client, events API (port 3001), DB |
 | `zap/` | `@zap/*` | Messaging stack — API (port 3002), DB. App is planned |
 | `cire/` | `@cire/*` | Wedding-invite stack — guest site, organiser portal, vendor portal, API, DB, theme validators, house components, marketing site |
@@ -114,7 +117,8 @@ osn/                   # OSN the system — headless, plus the views of its own 
 musubi/                # Musubi — our implementation of OSN
   social/              # @musubi/social — SolidJS web app for identity + graph management (port 1422; prod musubi.social)
   landing/             # @musubi/landing — Astro + Solid marketing site (port 4324)
-  infra/               # @musubi/infra — the Alchemy stack `musubi`: osn-api, its D1 and seed, musubi social, musubi landing
+  ai/                  # @musubi/ai — the Musubi AI Worker: finds who pays for a model call, holds and charges it; its D1 schema and migrations (dev only today)
+  infra/               # @musubi/infra — the Alchemy stack `musubi`: osn-api, its D1 and seed, the Musubi AI Worker and its D1, musubi social, musubi landing
 pulse/
   web/                 # @pulse/web — Solid 2 app, @solidjs/vite-plugin start mode, client-rendered
     src/               #   SolidJS frontend
@@ -176,6 +180,7 @@ shared/
 tools/                 # local-only developer tooling, never shipped
   e2e/                 # @tools/e2e — the end-to-end suite (`bun run test:e2e`)
   lab/                 # @tools/lab — component / three.js scratchpad (`bun run dev:lab`)
+  local-ai/            # @tools/local-ai — the Musubi AI Worker run in workerd against a stand-in for Anthropic, for its tests
   local-billing/       # @tools/local-billing — Cire's billing Worker run locally in workerd (`bun run dev:cire`, or alone: `bun run --cwd tools/local-billing start`)
   local-stripe/        # @tools/local-stripe — an in-process Stripe that answers the billing Worker's calls
   metrics/             # @tools/metrics — session-metrics dashboard over .claude/metrics

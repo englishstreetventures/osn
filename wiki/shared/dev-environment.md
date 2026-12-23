@@ -10,7 +10,8 @@ related:
   - "[[cire-auth]]"
   - "[[oidc-provider]]"
   - "[[devloop-urls]]"
-last-reviewed: 2026-12-18
+  - "[[ai-worker]]"
+last-reviewed: 2026-12-23
 ---
 
 # Dev environment (cire + OSN identity)
@@ -58,6 +59,7 @@ its value. Each run's summary prints every host under **Dev hosts**.
 | Cire marketing | `cire.<D>` | `cire-landing-dev` (cire) | `cireweddings.com` (apex) |
 | OSN identity API | `id.musubi.<D>` | `osn-api-dev` (musubi) | `id.musubi.social` |
 | Cire's billing Worker, Stripe's webhook only ([[cire-billing]]) | `billing.cire.<D>` | `billing-api-cire-dev` (cire) | `billing.cireweddings.com` |
+| Musubi AI ([[ai-worker]]) | none: osn-api binds it | `musubi-ai-dev` (musubi) | none |
 | OSN social / consent | `musubi.<D>` | `osn-social-dev` (musubi) | `musubi.social` |
 | Musubi marketing | `www.musubi.<D>` | `musubi-landing-dev` (musubi) | `www.musubi.social` |
 | Zap API | `zap.cire.<D>` | `zap-api-dev` (zap) | `zap.cireweddings.com` |
@@ -75,9 +77,10 @@ Backing resources, all in the dev account:
 | D1 | `osn-db-dev` | `osn-db-prod` |
 | D1 | `billing-db-dev` | `billing-db-prod` |
 | D1 | `zap-db-dev` | `zap-db-prod` |
+| D1 | `musubi-ai-db-dev` | none |
 | R2 | `cire-sheets-dev`, `cire-assets-dev` | `cire-sheets`, `cire-assets` |
 | R2, deletion records ([[backup-dr#Deletion records outside the databases]]) | `osn-deletion-records-dev`, `cire-deletion-records-dev`, `zap-deletion-records-dev` | `osn-deletion-records`, `cire-deletion-records`, `zap-deletion-records` |
-| Rate-limit namespaces | cire `1101`–`1106`, osn `2101`–`2107` | cire `1001`–`1006`, osn `2001`–`2007` |
+| Rate-limit namespaces | cire `1101`–`1106`, osn `2101`–`2107`, Musubi AI `2108` | cire `1001`–`1006`, osn `2001`–`2007` |
 | Durable Object namespace | cire-api-dev's own `TopicHub` namespace, which the cire stack declares | the production Worker's |
 | Durable Object namespace | osn-api-dev's own `CoordinationStore` namespace, which the musubi stack declares ([[coordination-store]]) | the production Worker's |
 
@@ -126,6 +129,8 @@ osn-api.
 
 ### What dev turns on that production does not
 
+- **The Musubi AI Worker.** `musubi-ai-dev` and its database exist on dev alone, with
+  AI off (`AI_ENABLED` is `"false"`) until someone follows [[ai-worker#Turning it on]].
 - **Passkey-less sign-in.** `DEV_LOGIN_SECRET` and `DEV_LOGIN_RETURN_ORIGINS`
   mount `GET /dev/login` on `osn-api-dev`; production refuses it
   ([[#Passkey-less sign-in on local and dev]]).
@@ -545,6 +550,9 @@ printf '%s' "$VALUE" | gh secret set NAME --env dev --repo englishstreetventures
      cire organiser sessions, and a profile's deletion that profile's
      ([[sessions#Sign out everywhere else reaches cire]]). After setting or
      changing it, deploy both the musubi and cire stacks.
+   - Optional: `MUSUBI_AI_ANTHROPIC_KEY`, an Anthropic API key with a spending
+     limit, for the Musubi AI Worker alone. Without it the musubi stack deploys
+     and AI stays off ([[ai-worker#Turning it on]]).
    - The guest site's build: `ASTRO_KEY`, from `bunx --bun astro create-key` in
      `cire/invites`, fixed so two builds of one commit match. Root `turbo.json`
      passes it to the build without hashing it, and that build runs with turbo's
@@ -560,8 +568,9 @@ printf '%s' "$VALUE" | gh secret set NAME --env dev --repo englishstreetventures
    `whsec_`, or a `DEV_LOGIN_SECRET`, `CIRE_INTERNAL_REVOKE_SECRET`,
    `CIRE_OWNER_NOTICE_MARK_SECRET`, `CIRE_GUEST_LINK_SECRET` (when set),
    `INTERNAL_SERVICE_SECRET` or
-   `OSN_ARC_KID_SECRET` shorter than 32 characters, or an `OSN_ARC_KID_SECRET`
-   equal to `INTERNAL_SERVICE_SECRET`
+   `OSN_ARC_KID_SECRET` shorter than 32 characters, an `OSN_ARC_KID_SECRET`
+   equal to `INTERNAL_SERVICE_SECRET`, or a `MUSUBI_AI_ANTHROPIC_KEY` (when set)
+   that is not an ordinary Anthropic API key
    ([[infrastructure-as-code#GitHub Environment secrets]]).
 
    `secrets:check-github -- --tier dev` lists any missing Worker secret,
@@ -889,7 +898,8 @@ ceremony spans two requests, so it is what shows the coordination store holding
 state between them.
 
 Every stack job already asks each of its surfaces whether it answers (§2):
-osn-api's `/health`, JWKS and `/health/coordination`, cire-api's `/api/auth/session`, zap-api's
+osn-api's `/health`, JWKS and `/health/coordination`, the Musubi AI Worker through
+osn-api's `/health/ai` ([[ai-worker#Health and deploys]]), cire-api's `/api/auth/session`, zap-api's
 `/health`, the guest site's `/` and an unknown-slug page, each site's `/`,
 musubi social's deep-link fallback and pulse landing's `/api/geo`, and on each
 browser host `/` without the Access token (§5). Steps 1 and 2 below go further
