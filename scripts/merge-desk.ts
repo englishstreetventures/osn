@@ -1513,6 +1513,18 @@ function changedInMain(): string | null {
   });
   if (changed) return changed.path;
 
+  const above = readdirSync(bare).find(
+    (name) =>
+      LOADED_FILES.test(name) ||
+      /^(?:node_modules|package\.json|(?:CLAUDE|AGENTS)\.md)$/i.test(name),
+  );
+  if (above) return `../${above}`;
+  const settings = join(bare, ".claude");
+  const beside = existsSync(settings)
+    ? readdirSync(settings).find((name) => name !== "worktrees")
+    : undefined;
+  if (beside) return `../.claude/${beside}`;
+
   const tracked = new Set(files.map((file) => file.path));
   const extra = (path: string) =>
     !tracked.has(path) && !SANDBOX_CANNOT_WRITE.some((start) => path.startsWith(start));

@@ -663,6 +663,10 @@ describe.concurrent("main", () => {
     [".claude/settings.local.json", 1],
     ["tools/pr-metrics/node_modules/a.js", 1],
     ["HANDOFF.md", 1],
+    ["../node_modules/.bin/git", 0],
+    ["../CLAUDE.md", 0],
+    ["../.claude/settings.json", 0],
+    ["../.claude/worktrees/x/a.ts", 1],
   ] as const)
     test(`an untracked ${path} in main/ ${starts ? "stops nothing" : "stops a session"}`, async () => {
       const d = await desk();
