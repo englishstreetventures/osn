@@ -82,6 +82,19 @@ export const enquiryRow = (over: Partial<EnquiryListItem> = {}): EnquiryListItem
   ...over,
 });
 
+/** What an enquiry's thread is given while its vendor is in no budget and nothing is asked. */
+export const NOT_IN_BUDGET = {
+  inBudget: null,
+  choice: null,
+  busy: false,
+  out: null,
+  refusal: null,
+  onAddToBudget: () => {},
+  onLinkLine: () => {},
+  onNewLine: () => {},
+  onCancelChoice: () => {},
+};
+
 export const taskRow = (over: Partial<TaskRow> = {}): TaskRow => ({
   id: "tsk_1",
   weddingId: WEDDING,
@@ -94,7 +107,6 @@ export const taskRow = (over: Partial<TaskRow> = {}): TaskRow => ({
   createdAt: 1,
   completedAt: null,
   assigneeHostIds: [],
-  templateId: "starter",
   templateItem: "book-key-suppliers",
   ...over,
 });

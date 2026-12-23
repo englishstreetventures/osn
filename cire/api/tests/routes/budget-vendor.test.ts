@@ -7,6 +7,7 @@ import { createDb, seedDb } from "../../src/db/setup";
 import type { BudgetItemDto } from "../../src/services/budget";
 import type { Tier } from "../../src/services/tiers";
 import { appRequest, jsonBody, setTier } from "../test-helpers";
+import { instantOf } from "../test-helpers/instant";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth, type OsnTestAuth } from "../test-helpers/osn-token";
 import { insertWedding } from "../test-helpers/wedding";
@@ -75,8 +76,8 @@ function setup(tier: Tier = "crimson") {
         category: "florals",
         name: "Flowers",
         quotedMinor: 420_000,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
   }

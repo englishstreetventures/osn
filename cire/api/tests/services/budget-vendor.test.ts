@@ -13,6 +13,7 @@ import {
 } from "../../src/services/budget";
 import { vendorsService, VendorNotInWedding } from "../../src/services/vendors";
 import { beforeStatement } from "../test-helpers";
+import { instantOf } from "../test-helpers/instant";
 import { insertWedding } from "../test-helpers/wedding";
 
 const OTHER = "wed_other";
@@ -128,7 +129,7 @@ describe("budgetService.addVendorLine", () => {
     const first = await run(add());
     await run(add({ name: "Extra garlands" }));
     db.update(budgetItems)
-      .set({ createdAt: new Date(1_600_000_000_000) })
+      .set({ createdAt: instantOf(new Date(1_600_000_000_000)) })
       .where(eq(budgetItems.id, first.item.id))
       .run();
     expect((await run(add())).item.id).toBe(first.item.id);

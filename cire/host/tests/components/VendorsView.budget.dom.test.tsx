@@ -428,6 +428,31 @@ describe("two quotes that differ", () => {
   });
 });
 
+describe("a linked vendor edited in their row", () => {
+  it("is named as they are now on their line, and the line keeps its own figures", async () => {
+    server.state.items = [lineRow({ vendorId: "ven_1" })];
+    show();
+    showBudget();
+    const named = () => screen.getByTestId("line-vendor");
+    await waitFor(() => expect(named()).toHaveTextContent("With Bower & Bloom"));
+    fireEvent.click(screen.getByRole("button", { name: "Edit Bower & Bloom" }));
+    const form = await screen.findByRole("form", { name: "Edit Bower & Bloom" });
+    fireEvent.input(within(form).getByLabelText(/^vendor name/i), { target: { value: "Fern" } });
+    fireEvent.input(within(form).getByLabelText(/^quote/i), { target: { value: "5000" } });
+    press(form, "Save");
+    await waitFor(() => expect(named()).toHaveTextContent("With Fern"));
+    expect(screen.getAllByTestId("quote-difference").map((el) => el.textContent)).toEqual(
+      Array(2).fill(
+        `Their quote is ${aud(500_000)}. This line's is ${aud(480_000)}. Use ${aud(500_000)}`,
+      ),
+    );
+    expect(server.state.items).toMatchObject([
+      { name: "Flowers", vendorId: "ven_1", quotedMinor: 480_000 },
+    ]);
+    expect(server.writes()).toEqual(["PATCH /vendors/ven_1"]);
+  });
+});
+
 describe("deleting one end of a link", () => {
   const fern = () => vendorRow({ id: "ven_2", name: "Fern", quotedMinor: null });
   const linkToFern = async () => {
