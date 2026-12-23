@@ -71,6 +71,8 @@ const server = {
   hold: {} as Record<string, Promise<void> | undefined>,
   posted: [] as Record<string, unknown>[],
   repliesByEmail: false,
+  refuseReach: false,
+  guests: null as number | null,
   offer: [] as { id: string; name: string; date: string; canSendName: boolean }[],
 };
 
@@ -120,8 +122,12 @@ async function answer(url: string, init?: RequestInit): Promise<Response> {
     const enquired = server.enquiries.length > 0 ? server.second : null;
     const events = enquired ? [] : server.offer;
     await server.hold.reach;
+    if (server.refuseReach) return json({}, 500);
     const listing = { id: "dv_1", repliesByEmail: server.repliesByEmail, canReceive: true };
-    return json({ listing, sharing: { enquired, events, guestCountEstimate: null } });
+    return json({
+      listing,
+      sharing: { enquired, events, guestCountEstimate: enquired ? null : server.guests },
+    });
   }
   if (path.endsWith("/enquiries") && method === "POST") {
     server.log.push("ENQUIRE");
@@ -197,6 +203,8 @@ beforeEach(() => {
     hold: {},
     posted: [],
     repliesByEmail: false,
+    refuseReach: false,
+    guests: null,
     offer: [],
   });
   redirect.mockReset();
@@ -418,15 +426,20 @@ describe("a vendor's listing written to while its delete waits", () => {
     expect(server.posted[0]).toMatchObject({ details: { area: "Bowral" } });
   });
 
-  it("offers the couple's details before it sends, once the earlier enquiry has gone", async () => {
-    server.offer = [{ id: "evt_1", name: "Ceremony", date: "2027-03-06", canSendName: true }];
+  const CEREMONY = { id: "evt_1", name: "Ceremony", date: "2027-03-06", canSendName: true };
+
+  it.each([
+    ["an event", { offer: [CEREMONY] }],
+    ["only a guest number", { guests: 140 }],
+  ])("offers %s before it sends, once the earlier enquiry has gone", async (_label, has) => {
+    Object.assign(server, has);
     deleteOneACohostAddedThenBrowse(true);
     await openComposer();
     pressSend("Again");
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "You can now choose what this vendor will get. Send again to go ahead.",
     );
-    expect(screen.getByRole("checkbox", { name: /Ceremony/ })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "What this vendor will get" })).toBeInTheDocument();
     expect(server.log).toEqual(["DELETE"]);
     expect(message()).toHaveValue("Again");
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
@@ -434,8 +447,18 @@ describe("a vendor's listing written to while its delete waits", () => {
     expect(server.enquiries.map((e) => e.message)).toEqual(["Again"]);
   });
 
+  it("sends without a stop when what to offer cannot be read", async () => {
+    server.offer = [CEREMONY];
+    deleteOneACohostAddedThenBrowse(true);
+    await openComposer();
+    server.refuseReach = true;
+    pressSend("Again");
+    await waitFor(() => expect(said()).toContain("Enquiry sent"));
+    expect(server.enquiries.map((e) => e.message)).toEqual(["Again"]);
+  });
+
   it("sends without a stop when the composer was closed as the earlier enquiry went", async () => {
-    server.offer = [{ id: "evt_1", name: "Ceremony", date: "2027-03-06", canSendName: true }];
+    server.offer = [CEREMONY];
     deleteOneACohostAddedThenBrowse(true);
     const release = held("delete");
     await openComposer();
