@@ -120,8 +120,8 @@ function SizeForm(props: SetupPageProps & { saved: WeddingSettings }) {
 
   function skip() {
     const { guestCountEstimate, budgetTotalMinor, currency } = saved;
-    const answers = session.changed({ guestCountEstimate, budgetTotalMinor, currency }, saved);
-    void save.run("skip", () => session.goOn(() => session.saveAny(answers)));
+    const drawn = { guestCountEstimate, budgetTotalMinor, currency };
+    void save.run("skip", () => session.goOn(() => session.putBack(drawn)));
   }
 
   return (

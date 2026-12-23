@@ -18,14 +18,18 @@ export const PAGE_CLASS = "flex flex-col gap-6";
 
 /**
  * A page's question: its one `<h1>`, and why it is asked. It takes focus as it
- * is drawn, once no dialog is open, and names the document.
+ * is drawn, once no dialog is open or closing, and names the document.
  */
 export function Question(props: { heading: string; children?: JSX.Element }) {
   let heading!: HTMLHeadingElement;
   let drawn = true;
   onSettled(() => {
-    whenNoModalOpen(() => {
-      if (drawn) heading.focus();
+    // WARNING: wait a task: the palette gives focus back in a microtask after its element has gone.
+    setTimeout(() => {
+      if (!drawn) return;
+      whenNoModalOpen(() => {
+        if (drawn) heading.focus();
+      });
     });
     return () => {
       drawn = false;

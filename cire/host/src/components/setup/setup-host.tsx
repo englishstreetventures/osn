@@ -23,8 +23,10 @@ import type { PaidTier } from "../../lib/tiers";
 import {
   forgetSetupCheckout,
   readUpgradeReturn,
+  rememberSaid,
   setupCheckout,
   type UpgradeReturn,
+  wasSaid,
 } from "../../lib/upgrade-return";
 import {
   type DeletedWeddingSummary,
@@ -49,6 +51,8 @@ interface SetupHost {
   raiseTier: (weddingId: string, tier: PaidTier | null) => Promise<void>;
   /** Says in a toast how a payment ended, once Stripe has, then calls `done`. */
   sayOutcome: (weddingId: string, purchaseId: string, done: () => void) => void;
+  /** Reads the list of weddings again. */
+  recheck: () => void;
   /** Setup's frame is up. */
   onShown: () => void;
 }
@@ -80,7 +84,7 @@ function SetupNotLoaded(props: { onShown: () => void }) {
  *
  * A return is held by the history entry it came back on (`lib/entry-state.ts`)
  * until how it ended is said, by setup when it is open at that wedding and by a
- * toast otherwise. Each is said once in a page load. `arrived` is for an entry
+ * toast otherwise. Each is said once in a tab. `arrived` is for an entry
  * the browser has just come to, before its address is read.
  *
  * `held` is true while its frame is up: what is beneath is inert, and ⌘K does
@@ -107,6 +111,7 @@ export function createSetupHost(host: SetupHost) {
 
   function finish(found: UpgradeReturn): void {
     said.add(keyOf(found));
+    rememberSaid(found);
     const here = heldReturn();
     if (here && keyOf(here) === keyOf(found)) dropReturn();
   }
@@ -118,8 +123,11 @@ export function createSetupHost(host: SetupHost) {
 
   function take(found: UpgradeReturn, at: DashboardRoute): void {
     const key = keyOf(found);
-    if (said.has(key)) dropReturn();
-    if (said.has(key) || taken.has(key)) return;
+    if (said.has(key) || wasSaid(found)) {
+      dropReturn();
+      return;
+    }
+    if (taken.has(key)) return;
     taken.add(key);
     const opensSetup = at.view === "weddings" && at.setup !== undefined;
     if (opensSetup && at.weddingId === found.weddingId && !held() && !receipt) receipt = found;
@@ -222,7 +230,10 @@ export function createSetupHost(host: SetupHost) {
 
   function focusBeneath(): void {
     if (host.route().weddingId !== null) window.scrollTo(0, 0);
-    chrome?.querySelector<HTMLElement>('main h2[tabindex="-1"], main [data-plan-wedding]')?.focus();
+    const main = chrome?.querySelector<HTMLElement>("main");
+    const first = main?.querySelector<HTMLElement>('h2[tabindex="-1"], [data-plan-wedding]');
+    if (!first) main?.setAttribute("tabindex", "-1");
+    (first ?? main)?.focus();
   }
 
   return {
@@ -283,6 +294,7 @@ export function createSetupHost(host: SetupHost) {
                 }
                 patch={patch}
                 raiseTier={host.raiseTier}
+                recheck={host.recheck}
                 onSaid={(over) => {
                   setupSaidIt = true;
                   if (over && open.receipt) finish(open.receipt);

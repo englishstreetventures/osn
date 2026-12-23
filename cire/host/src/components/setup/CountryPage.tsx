@@ -22,7 +22,7 @@ import {
   Skip,
 } from "./page-parts";
 import { currencyAfterCountry } from "./setup-flow";
-import { CURRENCY_LOCKED } from "./setup-saves";
+import { CURRENCY_LOCKED, type SetupAnswers } from "./setup-saves";
 
 /** Page 3: where the couple live, which gives the budget its currency. */
 export default function CountryPage(props: SetupPageProps) {
@@ -69,22 +69,31 @@ function CountryForm(props: SetupPageProps & { saved: WeddingSettings }) {
     return `We cannot show the currency of ${placeInSentence(place)} yet, so your budget will start in ${currencyWords(own)}. You can change it with your budget.`;
   };
 
-  const answer = (button: string, to: string | null, moves: boolean) => {
+  const send = async (answers: SetupAnswers, currency: string | null) => {
+    if (currency === null || locked()) return session.saveAny(answers);
+    const failed = await session.save({ ...answers, currency });
+    if (failed?.code !== CURRENCY_LOCKED) return failed;
+    const again = await session.saveAny(answers);
+    if (again) return again;
+    setLocked(true);
+    return "stay";
+  };
+
+  const go = () => {
+    const to = country();
     const answers = session.changed({ country: to }, { country: savedCountry });
-    const currency =
-      (moves ? moved(to) : null) ?? (session.tried("currency") ? now().currency : null);
-    void save.run(button, () =>
+    const currency = moved(to) ?? (session.tried("currency") ? now().currency : null);
+    void save.run("go", () => session.goOn(() => send(answers, currency)));
+  };
+
+  const skip = () =>
+    void save.run("skip", () =>
       session.goOn(async () => {
-        if (currency === null || locked()) return session.saveAny(answers);
-        const failed = await session.save({ ...answers, currency });
-        if (failed?.code !== CURRENCY_LOCKED) return failed;
-        const again = await session.saveAny(answers);
-        if (again) return again;
-        setLocked(true);
-        return "stay";
+        const failed = await session.putBack({ country: savedCountry, currency: saved.currency });
+        if (failed) return failed;
+        return send({}, firstVisit ? moved(now().country ?? null) : null);
       }),
     );
-  };
 
   return (
     <form
@@ -92,7 +101,7 @@ function CountryForm(props: SetupPageProps & { saved: WeddingSettings }) {
       novalidate
       onSubmit={(event) => {
         event.preventDefault();
-        answer("go", country(), true);
+        go();
       }}
     >
       <Field label="Country">
@@ -125,10 +134,7 @@ function CountryForm(props: SetupPageProps & { saved: WeddingSettings }) {
       </p>
       <Foot error={save.error()}>
         <GoOn busy={save.busy() === "go"} label="Continue" />
-        <Skip
-          busy={save.busy() === "skip"}
-          onPress={() => answer("skip", savedCountry, firstVisit || session.tried("currency"))}
-        >
+        <Skip busy={save.busy() === "skip"} onPress={skip}>
           Skip for now
         </Skip>
       </Foot>

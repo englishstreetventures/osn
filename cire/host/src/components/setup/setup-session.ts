@@ -29,6 +29,7 @@ import { type OnboardingStep, pagesFor, SETUP_PAGES, type SetupPage } from "./se
 import {
   complete,
   createWedding,
+  CURRENCY_LOCKED,
   NOT_SAVED,
   type NotSaved,
   OWNERS_ONLY,
@@ -41,6 +42,11 @@ import {
 const PLANS_WAIT_MS = 3_000;
 const PLAN_READS = 2;
 const FINISH_WAIT_MS = 15_000;
+
+interface Attempt {
+  landed: boolean;
+  sent: ReadonlySet<unknown>;
+}
 
 /** What the portal lends setup. */
 export interface SetupProps {
@@ -75,6 +81,8 @@ export interface SetupProps {
   patch: (weddingId: string, answer: Partial<WeddingSummary>) => void;
   /** The wedding is on `tier` now; null is a tier this build does not know. */
   raiseTier: (weddingId: string, tier: PaidTier | null) => Promise<void>;
+  /** Reads the list of weddings again, where setup cannot say if it finished. */
+  recheck: () => void;
   /** The plan page shows how the payment ended; `over` is false while it is
    *  still being confirmed. */
   onSaid: (over: boolean) => void;
@@ -164,6 +172,12 @@ export interface SetupSession {
    * may have landed. The rest are left out, so a co-owner's change stands.
    */
   changed: (onPage: SetupAnswers, drawn: SetupAnswers) => SetupAnswers;
+  /**
+   * For Skip: puts back what this page was drawn with, of the answers it has tried
+   * to save. It reads what is saved now first, and leaves an answer that is no
+   * longer one this page sent; where that cannot be read it leaves them all.
+   */
+  putBack: (drawn: SetupAnswers) => Promise<NotSaved | null>;
   /** Whether this page has tried to save this answer, and it may have landed. */
   tried: (answer: keyof SetupAnswers) => boolean;
   /** Saves answers and moves nothing; `goOn` is given it as its work. */
@@ -223,7 +237,9 @@ export function createSetupSession(props: SetupProps): SetupSession {
   const [partner, setPartner] = createSharedSignal<string | null>(null);
 
   const drafts: SetupDrafts = {};
-  const attempts = new Map<keyof SetupAnswers, "landed" | "unsure">();
+  const attempts = new Map<keyof SetupAnswers, Attempt>();
+  let finishing: AbortController | null = null;
+  let finishLost = false;
   let plansRead: Promise<void> = Promise.resolve();
   let planReads = 0;
   let known: ReadonlySet<string> | null = null;
@@ -270,6 +286,7 @@ export function createSetupSession(props: SetupProps): SetupSession {
     giveBackPage();
     flush();
     props.focusBeneath();
+    if (finishLost) props.recheck();
   }
 
   function close(elsewhere: boolean): void {
@@ -310,7 +327,7 @@ export function createSetupSession(props: SetupProps): SetupSession {
   }
 
   function come(page: SetupPage): void {
-    for (const [answer, how] of attempts) if (how === "landed") attempts.delete(answer);
+    for (const [answer, { landed }] of attempts) if (landed) attempts.delete(answer);
     setVisit({ page, key: visit().key + 1 });
   }
 
@@ -389,14 +406,24 @@ export function createSetupSession(props: SetupProps): SetupSession {
   async function save(answers: SetupAnswers): Promise<NotSaved | null> {
     const weddingId = id()!;
     const sent = Object.keys(answers) as (keyof SetupAnswers)[];
-    const untried = sent.filter((answer) => !attempts.has(answer));
-    for (const answer of sent) attempts.set(answer, "unsure");
-    const saved = await saveAnswers(authFetch, weddingId, answers);
+    const before = new Map(attempts);
+    for (const answer of sent) {
+      const values = new Set(before.get(answer)?.sent).add(answers[answer]);
+      attempts.set(answer, { landed: false, sent: values });
+    }
+    const saved = await saveAnswers(authFetch, weddingId, answers, finishing?.signal);
     if (!saved.ok) {
-      if (!saved.lost) for (const answer of untried) attempts.delete(answer);
+      if (saved.lost) return saved;
+      for (const answer of sent) {
+        const earlier = before.get(answer);
+        if (earlier) attempts.set(answer, earlier);
+        else attempts.delete(answer);
+      }
       return saved;
     }
-    for (const answer of sent) attempts.set(answer, "landed");
+    for (const answer of sent) {
+      attempts.set(answer, { landed: true, sent: new Set([answers[answer]]) });
+    }
     setProfile(saved.profile);
     const { displayName, slug } = saved.profile;
     if (answers.displayName !== undefined) props.patch(weddingId, { displayName, slug });
@@ -410,6 +437,25 @@ export function createSetupSession(props: SetupProps): SetupSession {
     const keys = Object.keys(onPage) as (keyof SetupAnswers)[];
     const kept = keys.filter((key) => attempts.has(key) || onPage[key] !== drawn[key]);
     return Object.fromEntries(kept.map((key) => [key, onPage[key]]));
+  }
+
+  async function putBack(drawn: SetupAnswers): Promise<NotSaved | null> {
+    const keys = (Object.keys(drawn) as (keyof SetupAnswers)[]).filter((key) => attempts.has(key));
+    if (keys.length === 0) return null;
+    const press = finishing;
+    const read = await readAnswers(authFetch, id()!);
+    if (!read.ok || press?.signal.aborted) return null;
+    const { profile: held } = read;
+    setProfile(held);
+    const mine = keys.filter((key) => {
+      const value = held[key] ?? null;
+      return value !== (drawn[key] ?? null) && attempts.get(key)!.sent.has(value);
+    });
+    const answers: SetupAnswers = Object.fromEntries(mine.map((key) => [key, drawn[key]]));
+    const failed = await saveAny(answers);
+    if (failed?.code !== CURRENCY_LOCKED) return failed;
+    const { currency: _locked, ...rest } = answers;
+    return saveAny(rest);
   }
 
   async function plansAreSold(): Promise<boolean> {
@@ -442,24 +488,26 @@ export function createSetupSession(props: SetupProps): SetupSession {
 
   async function saveAndComplete(work?: Work): Promise<NotSaved | "stay" | null> {
     const weddingId = id()!;
-    let over = false;
+    const limit = new AbortController();
+    finishing = limit;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const waited = new Promise<NotSaved>((resolve) => {
       timer = setTimeout(() => {
-        over = true;
         resolve({ ok: false, message: NOT_SAVED, code: null, lost: true });
+        limit.abort();
       }, FINISH_WAIT_MS);
     });
     const saved = async () => {
       const failed = await work?.();
-      if (failed || over) return failed ?? null;
-      const done = await complete(authFetch, weddingId);
+      if (failed || limit.signal.aborted) return failed ?? null;
+      const done = await complete(authFetch, weddingId, limit.signal);
       return done.ok ? null : done;
     };
     try {
       return await Promise.race([saved(), waited]);
     } finally {
       clearTimeout(timer);
+      finishing = null;
     }
   }
 
@@ -468,6 +516,7 @@ export function createSetupSession(props: SetupProps): SetupSession {
     setFrame("sealing");
     props.mountBeneath();
     const failed = await saveAndComplete(work);
+    finishLost = failed !== null && failed !== "stay" && failed.lost;
     if (failed === null) {
       if (frame() === "sealing") letGo(weddingId);
       else props.patch(weddingId, { setup: undefined });
@@ -732,6 +781,7 @@ export function createSetupSession(props: SetupProps): SetupSession {
     isFirstVisit: () => visit().page === reached(),
     create,
     changed,
+    putBack,
     tried: (answer) => attempts.has(answer),
     save,
     saveAny,

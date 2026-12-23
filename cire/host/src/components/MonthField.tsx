@@ -42,9 +42,9 @@ interface MonthFieldProps {
 
 /**
  * A month and a year, for a day nobody has to know yet. "Not decided" is an
- * answer, so the field itself finds nothing wrong: a month chosen with no year takes
- * the year it next comes round in, or the year last shown, and there is no year
- * to choose without a month.
+ * answer, so the field itself finds nothing wrong: a month chosen with no year
+ * takes the year it next comes round in, or the year last shown, and there is no
+ * year to choose without a month.
  */
 export default function MonthField(props: MonthFieldProps) {
   const hintId = createUniqueId();

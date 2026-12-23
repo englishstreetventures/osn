@@ -739,6 +739,7 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
     failed: () => loadError() !== null,
     raiseTier,
     sayOutcome: sayPurchaseOutcome,
+    recheck: () => void recheckWeddings(Date.now()),
     onShown: () => setPaletteOpen(false),
   });
 
@@ -794,7 +795,7 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
               </LoadingBoundary>
             </Show>
 
-            <main class="page-frame @container/page flex flex-col gap-8 py-8 @2xl/frame:py-10">
+            <main class="page-frame @container/page flex flex-col gap-8 py-8 outline-none @2xl/frame:py-10">
               <Show when={view() === "security"}>
                 <SecurityPanel />
               </Show>

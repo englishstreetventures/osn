@@ -63,6 +63,7 @@ async function send(
   method: "GET" | "POST" | "PUT",
   path: string,
   body?: unknown,
+  signal?: AbortSignal,
 ): Promise<Sent> {
   try {
     const res = await authFetch(
@@ -73,6 +74,7 @@ async function send(
             method,
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(body),
+            signal,
           },
     );
     if (res.status === 401) {
@@ -155,14 +157,16 @@ export async function readAnswers(
 }
 
 /** Saves the answers given and leaves the rest. The profile that comes back also
- *  goes to the settings the dashboard reads, so it shows no old number. */
+ *  goes to the settings the dashboard reads, so it shows no old number. One that
+ *  `signal` stops is a save that was lost. */
 export async function saveAnswers(
   authFetch: AuthFetch,
   weddingId: string,
   answers: SetupAnswers,
+  signal?: AbortSignal,
 ): Promise<{ ok: true; profile: WeddingSettings } | NotSaved> {
   const path = weddingPath(weddingId, "/settings");
-  const saved = profileIn(await send(authFetch, "PUT", path, answers));
+  const saved = profileIn(await send(authFetch, "PUT", path, answers, signal));
   if (saved.ok) setFreshSettings(weddingId, saved.profile);
   return saved;
 }
@@ -198,8 +202,9 @@ export async function reach(
 export async function complete(
   authFetch: AuthFetch,
   weddingId: string,
+  signal?: AbortSignal,
 ): Promise<{ ok: true; setup: null } | NotSaved> {
   const path = weddingPath(weddingId, "/onboarding");
-  const sent = await send(authFetch, "PUT", path, { completed: true });
+  const sent = await send(authFetch, "PUT", path, { completed: true }, signal);
   return sent.ok ? { ok: true, setup: null } : sent;
 }

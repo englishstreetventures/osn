@@ -96,6 +96,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  sessionStorage.clear();
   history.replaceState(null, "", "/");
 });
 

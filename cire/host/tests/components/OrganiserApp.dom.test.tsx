@@ -265,6 +265,7 @@ describe("OrganiserApp Dashboard", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     await new Promise((resolve) => requestAnimationFrame(resolve));
     resetOrganiserMocks();
+    sessionStorage.clear();
     vi.unstubAllGlobals();
     topic.url = null;
     topic.onSignal = null;

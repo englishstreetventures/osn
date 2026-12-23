@@ -7,6 +7,7 @@ export type UpgradeReturn = { weddingId: string } & (
 );
 
 const SETUP_CHECKOUT_KEY = "cire.setup.checkout";
+const SAID_KEY = "cire.upgrades.said";
 
 /** Keeps, for this tab, the wedding whose checkout setup has just begun. */
 export function rememberSetupCheckout(weddingId: string): void {
@@ -28,6 +29,32 @@ export function setupCheckout(): string | null {
     return window.sessionStorage.getItem(SETUP_CHECKOUT_KEY);
   } catch {
     return null;
+  }
+}
+
+const keyOf = ({ weddingId, purchaseId }: UpgradeReturn) => `${weddingId}:${purchaseId ?? ""}`;
+
+function saidInThisTab(): string[] {
+  const kept: unknown = JSON.parse(window.sessionStorage.getItem(SAID_KEY) ?? "[]");
+  return Array.isArray(kept) ? kept.filter((key) => typeof key === "string") : [];
+}
+
+/** Keeps, for this tab, that this purchase's outcome has been said. A cancel is
+ *  not kept: the next one names no purchase either. */
+export function rememberSaid(found: UpgradeReturn): void {
+  if (found.purchaseId === null) return;
+  try {
+    const keys = new Set([...saidInThisTab(), keyOf(found)]);
+    window.sessionStorage.setItem(SAID_KEY, JSON.stringify([...keys]));
+  } catch {}
+}
+
+/** Whether this purchase's outcome has been said in this tab. */
+export function wasSaid(found: UpgradeReturn): boolean {
+  try {
+    return saidInThisTab().includes(keyOf(found));
+  } catch {
+    return false;
   }
 }
 

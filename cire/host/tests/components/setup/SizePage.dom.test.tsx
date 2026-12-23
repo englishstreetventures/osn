@@ -345,7 +345,7 @@ describe("a finishing save that never answers", () => {
     vi.useRealTimers();
     fireEvent.click(button("Finish later"));
     await setupIsGone();
-    await screen.findByRole("heading", { level: 2, name: "Overview" });
+    await screen.findByTestId("dashboard");
     await waitFor(() =>
       expect(screen.queryByRole("link", { name: "Finish setting up" })).toBeNull(),
     );
