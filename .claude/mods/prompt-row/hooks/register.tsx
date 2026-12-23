@@ -49,6 +49,24 @@ const record = async ($: EngineInterface, seen: Effort) => {
   } catch {}
 };
 
+const PILL_COLUMNS = 28;
+const SEPARATOR = " | ";
+
+const LAYOUTS = [
+  { rest: true, session: true, cells: true, agents: true, level: true },
+  { rest: false, session: true, cells: true, agents: true, level: true },
+  { rest: false, session: false, cells: true, agents: true, level: true },
+  { rest: false, session: false, cells: false, agents: true, level: true },
+  { rest: false, session: false, cells: false, agents: false, level: true },
+  { rest: false, session: false, cells: false, agents: false, level: false },
+] as const;
+
+type Part = { text: string; color?: string; isStrong?: true };
+
+const widthOf = (parts: readonly Part[]) =>
+  parts.reduce((sum, part) => sum + [...part.text].length, 0) +
+  SEPARATOR.length * Math.max(0, parts.length - 1);
+
 const AGENTS = /←\s*\d+\s+agents?/;
 const KEY_HINT = /\(shift\+tab to cycle\)/i;
 
@@ -116,46 +134,48 @@ export const register: Register = (on) => {
     const full = Math.min(BAR_CELLS, Math.max(0, Math.floor((percent ?? 0) / 10)));
     const cells = "▰".repeat(full) + "▱".repeat(BAR_CELLS - full);
 
+    const partsOf = (keep: (typeof LAYOUTS)[number]) => {
+      const parts: Part[] = [];
+      if (keep.agents && agents !== null) parts.push({ text: agents });
+      if (family) {
+        const tail = keep.level && level !== null ? ` · ${level}` : "";
+        parts.push({ text: `● ${family.name}${tail}`, color: family.color, isStrong: true });
+      }
+      if (percent !== null) {
+        const text = keep.cells ? `${cells} ${percent}%` : `${percent}%`;
+        if (percent >= 70) parts.push({ text, color: percent >= 85 ? "error" : "warning" });
+        else parts.push({ text });
+      }
+      if (keep.session && session !== null) parts.push({ text: `session ${session}` });
+      if (keep.rest && rest !== null) parts.push({ text: rest });
+      return parts;
+    };
+
+    const room = e.viewport === undefined ? Infinity : e.viewport.columns - PILL_COLUMNS;
+    const layouts = LAYOUTS.map(partsOf).filter((parts) => parts.length > 0);
+    const parts = layouts.find((shown) => widthOf(shown) <= room) ?? layouts.at(-1) ?? [];
+
     const { Box, Text } = $.ui.resolve(e);
-    const parts = [
-      agents !== null && <Text dimColor>{agents}</Text>,
-      family && (
-        <Text color={family.color} weight="semibold">
-          ● {family.name}
-          {level === null ? "" : ` · ${level}`}
+    const draw = ({ text, color, isStrong }: Part) => {
+      if (color === undefined) {
+        return (
+          <Text dimColor wrap="truncate-end">
+            {text}
+          </Text>
+        );
+      }
+      return (
+        <Text color={color} weight={isStrong ? "semibold" : undefined} wrap="truncate-end">
+          {text}
         </Text>
-      ),
-      percent !== null &&
-        (percent >= 70 ? (
-          <Text color={percent >= 85 ? "error" : "warning"}>
-            {cells} {percent}%
-          </Text>
-        ) : (
-          <Text dimColor>
-            {cells} {percent}%
-          </Text>
-        )),
-      session !== null && <Text dimColor>session {session}</Text>,
-      rest !== null && <Text dimColor>{rest}</Text>,
-    ].filter(Boolean);
+      );
+    };
 
     return (
       <Box flexDirection="row">
-        {parts.flatMap((shown, at) => (at === 0 ? [shown] : [<Text dimColor> | </Text>, shown]))}
-      </Box>
-    );
-  });
-
-  on("ui.render", { component: "Spinner" }, async ($, e, next) => {
-    const [family, drawn] = await Promise.all([currentFamily($), next(e)]);
-    if (!family) return drawn;
-
-    const { Box, Text } = $.ui.resolve(e);
-
-    return (
-      <Box flexDirection="row">
-        <Text color={family.color}>● </Text>
-        {drawn}
+        {parts.flatMap((part, at) =>
+          at === 0 ? [draw(part)] : [draw({ text: SEPARATOR }), draw(part)],
+        )}
       </Box>
     );
   });

@@ -22,7 +22,7 @@ import { git, printable } from "./spawn";
 // WARNING: the host keeps these atoms across a hot reload, so a change to a value's fields needs a new shape tag.
 // oxlint-disable anti-slop/no-shape-in-symbol-names -- `shape` is the engine's own name for an atom's tag
 const repo = atom({ plugin: "branch-gates", key: "repo" } as const, null, {
-  shape: "repo-2",
+  shape: "repo-3",
 });
 const snapshot = atom({ plugin: "branch-gates", key: "snapshot" } as const, null, {
   shape: "snapshot-3",
@@ -31,7 +31,7 @@ const checks = atom({ plugin: "branch-gates", key: "checks" } as const, null, {
   shape: "checks-1",
 });
 const pr = atom({ plugin: "branch-gates", key: "pr" } as const, null, {
-  shape: "pr-1",
+  shape: "pr-2",
 });
 // oxlint-enable anti-slop/no-shape-in-symbol-names
 
@@ -45,12 +45,23 @@ const DESCRIPTION =
 const OSN_REMOTE =
   /^(https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)englishstreetventures\/osn(\.git)?\/?$/i;
 
-const MUTATING = new Set(["Bash", "Edit", "Write", "NotebookEdit"]);
+const MUTATING = new Set([
+  "Bash",
+  "Edit",
+  "Write",
+  "NotebookEdit",
+  "EnterWorktree",
+  "ExitWorktree",
+]);
 const GUARDED = new Set(["Bash", "Write", "Edit", "Agent"]);
 const PR_TRIGGER = /(^|[\s;&|(])(git(\s+-[Cc]\s+\S+)*\s+push|gh)(\s|$)/;
 
 const MEASURE_WINDOW_MS = 2_000;
 const PR_WINDOW_MS = 60_000;
+const PENDING_WINDOW_MS = 180_000;
+const MAX_PENDING_READS = 20;
+
+const BAND_TEXT = "Changeset required for this diff, none on the branch: bun run changeset";
 
 type Tone = "plain" | "dim" | "heading" | "success" | "error" | "warning" | "subtle";
 type Line = { text: string; tone: Tone };
@@ -133,6 +144,7 @@ const branchLines = (snap: Snapshot, failure: string | null): Line[] => {
 
 const prLines = (view: PrView | null): Line[] => {
   if (view === null) return [{ text: "Reading the pull request…", tone: "dim" }];
+  if (view.kind === "none") return [{ text: "No pull request yet", tone: "dim" }];
   if (view.kind === "gh-missing") return [{ text: "gh not installed", tone: "subtle" }];
   if (view.kind === "gh-timed-out") return [{ text: "gh timed out", tone: "warning" }];
   if (view.kind === "gh-error") return [{ text: `gh: ${view.line}`, tone: "subtle" }];
@@ -202,11 +214,15 @@ type Live = {
   asking: Set<string>;
   changeset: ChangesetMemo;
   deciding: Promise<RepoGate> | null;
+  following: { seen: string; gate: Promise<RepoGate> } | null;
   measuring: Promise<Snapshot | null>;
   measuredAt: number | null;
   measureTimer: Timer | null;
   prAt: number | null;
   prTimer: Timer | null;
+  prReads: number;
+  pendingTimer: Timer | null;
+  pendingReads: number;
   isTouchedDuringRun: boolean;
 };
 
@@ -215,31 +231,71 @@ const live: Live = {
   asking: new Set(),
   changeset: { key: null, verdict: "unknown" },
   deciding: null,
+  following: null,
   measuring: Promise.resolve(null),
   measuredAt: null,
   measureTimer: null,
   prAt: null,
   prTimer: null,
+  prReads: 0,
+  pendingTimer: null,
+  pendingReads: 0,
   isTouchedDuringRun: false,
 };
+
+const cloneOf = ($: EngineInterface, cwd: string) =>
+  git($, cwd, "rev-parse", "--path-format=absolute", "--git-common-dir");
 
 const decide = async ($: EngineInterface, cwd: string) => {
   const root = await git($, cwd, "rev-parse", "--show-toplevel");
   const url = root === null ? null : await git($, root, "config", "--get", "remote.origin.url");
   const gate: RepoGate =
     root !== null && url !== null && OSN_REMOTE.test(url)
-      ? { verdict: "on", root }
+      ? { verdict: "on", root, clone: await cloneOf($, root), seen: await $.session.root() }
       : { verdict: "off", root: null };
+  await update($, repo, () => gate);
+  return gate;
+};
+
+type OpenGate = Extract<RepoGate, { verdict: "on" }>;
+
+const follow = async ($: EngineInterface, held: OpenGate, seen: string) => {
+  const [root, clone] = await Promise.all([
+    git($, seen, "rev-parse", "--show-toplevel"),
+    cloneOf($, seen),
+  ]);
+  const isSameClone = root !== null && clone !== null && clone === held.clone;
+  const gate: RepoGate = { ...held, root: isSameClone ? root : held.root, seen };
+  if (gate.root !== held.root) {
+    live.measureTimer?.cancel();
+    live.measureTimer = null;
+    live.measuredAt = null;
+    live.prTimer?.cancel();
+    live.prTimer = null;
+    await update($, checks, () => null);
+  }
   await update($, repo, () => gate);
   return gate;
 };
 
 const rootOf = async ($: EngineInterface, cwd?: string) => {
   const held = await read($, repo);
-  if (held !== null) return held.verdict === "on" ? held.root : null;
-  live.deciding ??= decide($, cwd ?? (await $.session.root()));
-  const gate = await live.deciding;
-  return gate.verdict === "on" ? gate.root : null;
+  if (held === null) {
+    live.deciding ??= decide($, cwd ?? (await $.session.root()));
+    return (await live.deciding).root;
+  }
+  if (held.verdict === "off") return null;
+  const seen = await $.session.root();
+  if (seen === held.seen) return held.root;
+  if (live.following?.seen !== seen) live.following = { seen, gate: follow($, held, seen) };
+  const { root } = await live.following.gate;
+  live.following = null;
+  return root;
+};
+
+const heldRootOf = async ($: EngineInterface) => {
+  const held = await read($, repo);
+  return held === null ? rootOf($) : held.root;
 };
 
 const fillComplexity = async (
@@ -262,8 +318,13 @@ const fillComplexity = async (
 
 const measureOnce = async ($: EngineInterface, root: string) => {
   try {
+    const prior = await read($, snapshot);
     const snap = await measure($, root, live.complexities, live.changeset);
     await update($, snapshot, () => snap);
+    if (prior !== null && prior.branch !== snap.branch) {
+      await update($, pr, () => null);
+      void requestPr($, root, true);
+    }
     if ((await read($, fault)) !== null) await update($, fault, () => null);
     const issue = issueRefOf(snap.issue);
     if (issue !== null && !live.complexities.has(issue.ref) && !live.asking.has(issue.ref)) {
@@ -304,6 +365,22 @@ const requestMeasure = async ($: EngineInterface, root: string) => {
   });
 };
 
+const showPr = async ($: EngineInterface, root: string) => {
+  live.pendingTimer?.cancel();
+  live.pendingTimer = null;
+  live.prReads += 1;
+  const turn = live.prReads;
+  const view = await readPr($, root);
+  if (turn !== live.prReads) return;
+  await update($, pr, () => view);
+  const isPending = view.kind === "found" && view.state === "open" && view.ci === "pending";
+  if (!isPending || live.pendingReads >= MAX_PENDING_READS) return;
+  live.pendingTimer = $.clock.after(PENDING_WINDOW_MS, () => {
+    live.pendingReads += 1;
+    void showPr($, root);
+  });
+};
+
 const requestPr = async ($: EngineInterface, root: string, isForced: boolean) => {
   const now = await $.clock.now();
   const { prAt } = live;
@@ -311,8 +388,8 @@ const requestPr = async ($: EngineInterface, root: string, isForced: boolean) =>
     live.prTimer?.cancel();
     live.prTimer = null;
     live.prAt = now;
-    const view = await readPr($, root);
-    await update($, pr, () => view);
+    live.pendingReads = 0;
+    await showPr($, root);
     return;
   }
   if (live.prTimer !== null) return;
@@ -391,11 +468,14 @@ export const register: Register = (on) => {
 
   on(
     "tool.call",
-    { tool: ["Bash", "Edit", "Write", "NotebookEdit", "Agent"] },
+    {
+      tool: ["Bash", "Edit", "Write", "NotebookEdit", "Agent", "EnterWorktree", "ExitWorktree"],
+    },
     async ($, e, next) => {
       const ran = await next(e);
-      const [root, held] = await Promise.all([rootOf($), read($, checks)]);
+      const root = e.agentId === undefined ? await rootOf($) : await heldRootOf($);
       if (root === null) return ran;
+      const held = await read($, checks);
 
       const reason = guardReason(e.tool, ran);
       if (reason !== null) {
@@ -420,7 +500,7 @@ export const register: Register = (on) => {
 
     return (
       <Text color="warning">
-        Changeset required for this diff, none on the branch: bun run changeset
+        {e.props.bodyColumns < BAND_TEXT.length ? "Changeset missing" : BAND_TEXT}
       </Text>
     );
   });

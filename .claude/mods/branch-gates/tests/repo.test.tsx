@@ -64,7 +64,13 @@ test("the root is pinned at start: after the session moves elsewhere every spawn
 
 test("a reload keeps the root and verdict it stored and asks git for them no more", async ($, on) => {
   on("state.get", { key: "repo" }, () => ({
-    value: { value: { shape: "repo-2", value: { verdict: "on", root: ROOT } }, version: 1 },
+    value: {
+      value: {
+        shape: "repo-3",
+        value: { verdict: "on", root: ROOT, clone: "/clone.git", seen: ROOT },
+      },
+      version: 1,
+    },
   }));
   const fake = world(on, { git: withRemote("https://github.com/someone/else.git") });
 
@@ -94,4 +100,86 @@ test("with the mod off, /gates passes through to the project's own command", asy
     "git rev-parse --show-toplevel",
     "git config --get remote.origin.url",
   ]);
+});
+
+const WORKTREE = "/worktrees/fix-thing";
+
+const moveTo = (fake: ReturnType<typeof world>, root: string, clone: string) => {
+  const git = gitTable();
+  git.set("rev-parse --show-toplevel", root);
+  git.set("rev-parse --path-format=absolute --git-common-dir", clone);
+  git.set("rev-parse HEAD --abbrev-ref HEAD", "abc1234\nfix/thing");
+  fake.elsewhere.set(root, git);
+  fake.sessionRoot = root;
+};
+
+test("entering a worktree of the same clone moves the pane, its reads and /gates there", async ($, on) => {
+  const fake = world(on);
+  await $.session.start(START);
+  await fake.clock.settle();
+  await $.command.run(GATES);
+
+  moveTo(fake, WORKTREE, "/clone.git");
+  const before = fake.spawned.length;
+  await $.tool.call({ tool: "EnterWorktree", name: "fix-thing" });
+  await fake.clock.settle();
+
+  const ui = await $.ui.mount({ ...PANE, surface: "terminal" });
+  const shown = await texts(ui);
+  expect(shown).toContain("fix/thing");
+  expect(shown.some((line) => line.startsWith("Not run. Type /gates"))).toBe(true);
+  await ui.unmount();
+  const after = fake.spawned.slice(before);
+  expect(after.some((spawn) => spawn.argv[1] === "pr")).toBe(true);
+  await $.command.run(GATES);
+  for (const spawn of fake.spawned.slice(before)) expect(spawn.cwd).toBe(WORKTREE);
+});
+
+test("leaving the worktree brings the pane back", async ($, on) => {
+  const fake = world(on);
+  await $.session.start(START);
+  moveTo(fake, WORKTREE, "/clone.git");
+  await $.tool.call({ tool: "EnterWorktree", name: "fix-thing" });
+  await fake.clock.settle();
+
+  fake.sessionRoot = ROOT;
+  fake.elsewhere.clear();
+  await $.tool.call({ tool: "ExitWorktree", action: "remove" });
+  await fake.clock.settle();
+
+  const ui = await $.ui.mount({ ...PANE, surface: "terminal" });
+  expect(await texts(ui)).toContain("feat/example");
+  await ui.unmount();
+});
+
+test("after a move to another clone the pane stays, and only the two reads that name it run there", async ($, on) => {
+  const fake = world(on);
+  await $.session.start(START);
+  await fake.clock.settle();
+
+  moveTo(fake, "/other", "/other/.git");
+  await $.tool.call({ tool: "Bash", command: "git push" });
+  await fake.clock.advance(120_000);
+  await $.tool.call({ tool: "Bash", command: "git push" });
+  await fake.clock.advance(120_000);
+  await $.command.run(GATES);
+
+  expect(
+    fake.spawned.filter((spawn) => spawn.cwd !== ROOT).map((spawn) => spawn.argv.join(" ")),
+  ).toEqual([
+    "git rev-parse --show-toplevel",
+    "git rev-parse --path-format=absolute --git-common-dir",
+  ]);
+});
+
+test("a subagent's call never moves the pane", async ($, on) => {
+  const fake = world(on);
+  await $.session.start(START);
+  await fake.clock.settle();
+
+  moveTo(fake, WORKTREE, "/clone.git");
+  await $.tool.call({ tool: "Bash", command: "ls", agentId: "a1" });
+  await fake.clock.advance(5_000);
+
+  for (const spawn of fake.spawned) expect(spawn.cwd).toBe(ROOT);
 });
