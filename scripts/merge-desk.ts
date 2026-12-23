@@ -356,10 +356,9 @@ function listWorktrees(): Worktree[] {
     if (flagged || !path || !head || !branch || branch === "main") continue;
     found.push({ path, head, branch });
   }
-  return found.map((tree) => ({
-    ...tree,
-    nested: paths.some((path) => path.startsWith(`${tree.path}/`)),
-  }));
+  return found.map((tree) =>
+    Object.assign(tree, { nested: paths.some((path) => path.startsWith(`${tree.path}/`)) }),
+  );
 }
 
 class Unreadable extends Error {}
@@ -383,8 +382,8 @@ function readObject(path: string, required: readonly string[]): Json | null {
   return value;
 }
 
-function alive(pid: unknown): boolean {
-  if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) return false;
+function alive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
     process.kill(pid, 0);
     return true;
@@ -412,7 +411,12 @@ function openedBy(children: unknown, path: string): number[] {
   if (children === null) return [];
   if (!Array.isArray(children)) throw new Unreadable(`${path} has children that are not a list`);
   return children.flatMap((child: unknown) => {
-    const href = isObject(child) ? String(child.href) : "";
+    if (!isObject(child) || typeof child.kind !== "string")
+      throw new Unreadable(`${path} has a child of no known kind`);
+    if (child.kind !== "pr") return [];
+    if (typeof child.href !== "string")
+      throw new Unreadable(`${path} has a pull request with no href`);
+    const { href } = child;
     const match = new RegExp(`github\\.com/${REPO}/pull/(\\d+)$`).exec(href);
     return match ? [Number(match[1])] : [];
   });
@@ -431,7 +435,10 @@ function readSessions(known: readonly string[]): Session[] {
       if (!file.endsWith(".json")) continue;
       const path = join(account, "sessions", file);
       const value = readObject(path, ["pid", "sessionId", "status", "updatedAt"]);
-      if (value === null || !alive(value.pid)) continue;
+      if (value === null) continue;
+      if (typeof value.pid !== "number")
+        throw new Unreadable(`${path} has a pid that is not a number`);
+      if (!alive(value.pid)) continue;
       if (!STATUSES.has(String(value.status)))
         throw new Unreadable(`${path} has the status ${String(value.status)}`);
       live.set(String(value.sessionId), { ...value, updatedAt: time(value.updatedAt, path) });
@@ -525,6 +532,7 @@ function holder(sessions: readonly Session[], tree: Worktree, pull: Pull): Sessi
     recent.find((s) =>
       s.folders.some((dir) => dir === tree.path || dir.startsWith(`${tree.path}/`)),
     ) ??
+    recent.find((s) => s.job !== null && s.transcripts.length === 0) ??
     recent.find((s) => s.transcripts.some((path) => toolCallNames(path, tree.path)))
   );
 }
@@ -545,8 +553,14 @@ function copyNote(from: string, name: string, folder: string): void {
 function uncommitted(tree: Worktree): string | null {
   if (/^160000 /m.test(gitIn(tree, "ls-files", "--stage")))
     return "has another repository committed inside it";
-  const status = gitIn(tree, "status", "--porcelain", "--ignore-submodules=all");
-  return status === "" ? null : "has uncommitted work";
+  const changes = gitIn(
+    tree,
+    "status",
+    "--porcelain",
+    "--untracked-files=normal",
+    "--ignore-submodules=all",
+  );
+  return changes === "" ? null : "has uncommitted work";
 }
 
 function archiveNotes(tree: Worktree): string | null {
