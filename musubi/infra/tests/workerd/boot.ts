@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import type { Readable } from "node:stream";
 
 import { createSchemaSql } from "@osn/db/testing";
@@ -5,6 +7,7 @@ import { exportKeyToJwk, generateArcKeyPair } from "@shared/crypto/jwk";
 import { PRODUCTION_STAGE_HOSTS, stageHosts, tierSecrets } from "@shared/infra";
 import { Miniflare, Response as MiniflareResponse } from "miniflare";
 
+import { listMigrations, migrationStatements } from "../../../../scripts/migration-files";
 import { musubiDeclaration, musubiProductionApis } from "../../src/declaration";
 import { modulesOf, type BuiltWorker } from "./build";
 
@@ -38,25 +41,69 @@ async function secretsOf(stage: Stage): Promise<Record<string, string>> {
   );
 }
 
-/** A booted osn-api, the `env` names it was given, and what workerd logged. */
+/** A booted osn-api, the `env` names and secrets it was given, and what workerd logged. */
 export interface Booted {
   readonly mf: Miniflare;
   readonly served: readonly string[];
+  readonly secrets: Readonly<Record<string, string>>;
   readonly logs: string[];
 }
 
-/** Boots a built osn-api in Miniflare with every binding, var and secret the declaration gives it; outbound calls answer 502. */
+/** The name the Musubi AI Worker runs under beside osn-api. */
+export const AI_WORKER = "musubi-ai";
+
+const AI_MIGRATIONS = resolve(import.meta.dirname, "../../../ai/migrations");
+
+/** A built Musubi AI Worker, for osn-api's `AI` to reach. */
+export interface BuiltAi {
+  readonly outdir: string;
+  readonly built: BuiltWorker;
+}
+
+const aiWorker = ({ outdir, built }: BuiltAi) => {
+  const { vars } = musubiDeclaration({
+    stage: "dev",
+    hosts: stageHosts("example.test", "dev"),
+    generatedDir: ".generated",
+  }).musubiAi;
+  return {
+    name: AI_WORKER,
+    modules: modulesOf(outdir, built),
+    modulesRoot: outdir,
+    compatibilityDate: built.compatibility.date,
+    compatibilityFlags: [...built.compatibility.flags],
+    bindings: { ...vars },
+    d1Databases: { DB: "musubi-ai-db" },
+  };
+};
+
+async function migrateAi(mf: Miniflare): Promise<void> {
+  const database = await mf.getD1Database("DB", AI_WORKER);
+  for (const file of listMigrations(AI_MIGRATIONS)) {
+    const sql = readFileSync(join(AI_MIGRATIONS, file), "utf8");
+    for (const statement of migrationStatements(sql)) await database.prepare(statement).run();
+  }
+}
+
+/**
+ * Boots a built osn-api in Miniflare with every binding, var and secret the
+ * declaration gives it; an outbound call answers 502, and a service binding
+ * 503. Given `ai`, each service binding the declaration points at
+ * the Musubi AI Worker reaches that one instead, on a migrated database.
+ */
 export async function bootOsnApi(
   outdir: string,
   built: BuiltWorker,
   stage: Stage,
+  ai?: BuiltAi,
 ): Promise<Booted> {
   const api = osnApiOf(stage);
   const secrets = await secretsOf(stage);
   const bindings = Object.entries(api.bindings);
   const named = (kind: string) => bindings.filter(([, binding]) => binding.kind === kind);
   const logs: string[] = [];
-  const mf = new Miniflare({
+  const osnApi = {
+    name: "osn-api",
     modules: modulesOf(outdir, built),
     modulesRoot: outdir,
     compatibilityDate: built.compatibility.date,
@@ -87,14 +134,29 @@ export async function bootOsnApi(
       ),
     ),
     serviceBindings: Object.fromEntries(
-      named("service").map(([name]) => [name, () => new MiniflareResponse(null, { status: 503 })]),
+      bindings.flatMap(([name, binding]) =>
+        binding.kind === "service"
+          ? [
+              [
+                name,
+                ai !== undefined && binding.target.worker === "MusubiAi"
+                  ? { name: AI_WORKER, entrypoint: binding.target.entrypoint }
+                  : () => new MiniflareResponse(null, { status: 503 }),
+              ],
+            ]
+          : [],
+      ),
     ),
     outboundService: () => new MiniflareResponse("not served", { status: 502 }),
+  };
+  const mf = new Miniflare({
+    workers: ai === undefined ? [osnApi] : [osnApi, aiWorker(ai)],
     handleRuntimeStdio: (stdout: Readable, stderr: Readable) => {
       for (const stream of [stdout, stderr])
         stream.on("data", (chunk: Buffer) => logs.push(String(chunk)));
     },
   });
+  if (ai !== undefined) await migrateAi(mf);
   const [db] = named("d1");
   if (db !== undefined) {
     const database = await mf.getD1Database(db[0]);
@@ -102,6 +164,7 @@ export async function bootOsnApi(
   }
   return {
     mf,
+    secrets,
     served: [...Object.keys(api.vars), ...Object.keys(secrets), ...bindings.map(([name]) => name)],
     logs,
   };

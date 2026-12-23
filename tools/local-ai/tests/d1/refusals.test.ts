@@ -132,6 +132,60 @@ test("credits and a plan for a wallet that is not open are refused, and make no 
     expect(await money(s)).toEqual({ funds: [], changes: [] });
   }));
 
+const APPROVAL = {
+  wallet: "wallet_a",
+  product: "cire",
+  profile: "profile_a",
+  monthlyLimit: 5_000,
+} as const;
+const INCLUDED = { group: "group_a", amount: 5_000, owner: "profile_a", free: false } as const;
+
+const MALFORMED: readonly (readonly ["cire" | "account", string, unknown])[] = [
+  ...[
+    { ...APPROVAL, product: "a_product_nobody_made" },
+    { ...APPROVAL, monthlyLimit: -1 },
+    { ...APPROVAL, monthlyLimit: 0.5 },
+    { ...APPROVAL, monthlyLimit: "5000" },
+    { ...APPROVAL, wallet: "wallet_unopened" },
+    { ...APPROVAL, profile: "" },
+  ].flatMap((input) => [
+    ["account", "approve", input] as const,
+    ["account", "lend", { ...input, group: "group_a" }] as const,
+  ]),
+  ["account", "lend", APPROVAL],
+  ...[{ amount: -1 }, { amount: 0.5 }, { amount: null }, { owner: "" }, { free: 1 }].map(
+    (over) => ["cire", "setIncluded", { ...INCLUDED, ...over }] as const,
+  ),
+  ["account", "openWallet", {}],
+  ["account", "endPermission", { wallet: "wallet_a" }],
+  ["account", "forgetWallet", {}],
+  ["account", "forgetProfile", {}],
+  ["cire", "forgetGroup", {}],
+  ["cire", "endLoans", {}],
+];
+
+test("each method refuses malformed input and changes nothing", () =>
+  scenario("refusal: malformed input", async (s) => {
+    await s.givenWallet({ wallet: "wallet_a", profile: "profile_held", credits: 1_000 });
+    await s.givenLoan({ wallet: "wallet_b", profile: "profile_b", group: "group_a" });
+    await s.given("included AI", s.cire.call("setIncluded", INCLUDED));
+    const held = async () => ({
+      ...(await money(s)),
+      wallets: await s.rows("wallets"),
+      permissions: await s.rows("permissions"),
+    });
+    const before = await held();
+    const outcomes: unknown[] = [];
+    for (const [of, method, input] of MALFORMED) {
+      outcomes.push([method, input, await s.ai[of].attempt(method, input)]);
+    }
+    s.note("what each malformed call was answered", outcomes);
+    expect(outcomes).toEqual(
+      MALFORMED.map(([, method, input]) => [method, input, { answer: BAD_REQUEST }]),
+    );
+    expect(await held()).toEqual(before);
+  }));
+
 test("the usage of a wallet that is not open is refused", () =>
   scenario("refusal: a wallet that is not open", async (s) => {
     expect(await s.account.call("usage", { wallet: "wallet_a" })).toEqual(BAD_REQUEST);

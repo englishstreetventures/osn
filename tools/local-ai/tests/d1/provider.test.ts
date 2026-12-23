@@ -207,6 +207,49 @@ test("with no rate limiter bound a call is unavailable, and with one that throws
     expect([...s.provider.requests, ...s.provider.refused]).toEqual([]);
   }));
 
+test("with no database bound, or one that answers no rows, a call is unavailable, is logged and is not sent", () =>
+  scenario("provider: no usable database", async (s) => {
+    await givenIncluded(s);
+    const unbound = await captureLogs(() =>
+      runHere(s.ai, call("call_unbound"), s.ai.db, { DB: undefined }),
+    );
+    expect(unbound.answer).toEqual(refused("unavailable"));
+    expect(unbound.logs).toContain("musubi_ai: no database is bound");
+
+    const odd = new Proxy(s.ai.db, {
+      get: (target, name) => {
+        if (name === "batch") return () => Promise.resolve([]);
+        const value: unknown = Reflect.get(target, name);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const outside = await captureLogs(() => runHere(s.ai, call("call_odd"), odd));
+    expect(outside.answer).toEqual(refused("unavailable"));
+    expect(outside.logs).toContain("musubi_ai: call failed unexpectedly");
+    expect(await s.rows("calls")).toEqual([]);
+    expect([...s.provider.requests, ...s.provider.refused]).toEqual([]);
+  }));
+
+test("an answer whose body stops part of the way through ends within 30 seconds, costs the payer nothing and keeps its hold in the limits", () =>
+  scenario("provider: a body that stalls", async (s) => {
+    await givenIncluded(s, true);
+    s.provider.next({ kind: "stalled" });
+    const from = performance.now();
+    expect(await s.run({ callId: "call_1" })).toEqual(refused("unavailable"));
+    expect(performance.now() - from).toBeLessThan(30_000);
+    expect(s.provider.requests).toHaveLength(1);
+    expect(await s.callRow("call_1")).toMatchObject({
+      outcome: "unavailable",
+      charged: 0,
+      counted: s.hold,
+    });
+    expect(await s.totals()).toEqual({
+      spent: s.hold,
+      freeSpent: s.hold,
+      freeUse: { profile_owner: s.hold },
+    });
+  }));
+
 test("each call is counted once with its feature, outcome and payer, and only a charge counts as spend", () =>
   scenario("provider: counters", async (s) => {
     await givenIncluded(s);

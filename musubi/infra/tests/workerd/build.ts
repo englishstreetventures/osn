@@ -19,7 +19,7 @@ export interface BuiltWorker {
 
 /** Builds one musubi Worker through the stack's own props in a separate Bun process, as a deploy does. */
 export function buildMusubiWorker(
-  id: "OsnApi",
+  id: "OsnApi" | "MusubiAi",
   stage: "dev" | "production",
   outdir: string,
   options: { readonly aot?: boolean; readonly twice?: boolean } = {},

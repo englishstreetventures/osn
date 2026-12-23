@@ -56,12 +56,13 @@ export interface RedirectReply {
 }
 
 /**
- * A 200 whose body is not JSON (`unreadable`) or ends part of the way through
- * (`cut`), or no answer at all (`hang`), until the Worker gives up. With
+ * A 200 whose body is not JSON (`unreadable`), ends part of the way through
+ * (`cut`) or stops there without ending (`stalled`), or no answer at all
+ * (`hang`), until the Worker gives up. With
  * `unreachable` the `fetch` itself rejects, for a call in the test's own process.
  */
 export interface LostReply {
-  readonly kind: "unreadable" | "cut" | "hang" | "unreachable";
+  readonly kind: "unreadable" | "cut" | "stalled" | "hang" | "unreachable";
 }
 
 /** One answer of the stand-in for Anthropic. */
@@ -142,10 +143,19 @@ const JSON_HEADERS = { "content-type": "application/json" };
 const errorBody = (type: string, message: string) =>
   JSON.stringify({ type: "error", error: { type, message }, request_id: "req_local_ai" });
 
+const BODY_START = '{"id":"msg_local_ai","type":"mess';
+
+const stalledBody = () =>
+  new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode(BODY_START));
+    },
+  });
+
 const cutBody = () =>
   new ReadableStream<Uint8Array>({
     start(controller) {
-      controller.enqueue(new TextEncoder().encode('{"id":"msg_local_ai","type":"mess'));
+      controller.enqueue(new TextEncoder().encode(BODY_START));
     },
     async pull(controller) {
       await Bun.sleep(50);
@@ -170,6 +180,8 @@ async function responseOf(reply: Reply): Promise<Response> {
       return new Response("<html>not a message", { headers: JSON_HEADERS });
     case "cut":
       return new Response(cutBody(), { headers: JSON_HEADERS });
+    case "stalled":
+      return new Response(stalledBody(), { headers: JSON_HEADERS });
     case "hang":
       return new Promise<Response>(() => {});
     case "unreachable":

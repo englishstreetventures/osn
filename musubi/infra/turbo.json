@@ -2,6 +2,13 @@
   "$schema": "https://turbo.build/schema.json",
   "extends": ["//"],
   "tasks": {
+    "typecheck": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/osn/api/src/**",
+        "$TURBO_ROOT$/musubi/ai/src/**"
+      ]
+    },
     "test": {
       "inputs": [
         "$TURBO_DEFAULT$",
@@ -37,6 +44,9 @@
         "$TURBO_ROOT$/osn/api/src/**",
         "$TURBO_ROOT$/osn/db/src/**",
         "$TURBO_ROOT$/osn/db/drizzle/**",
+        "$TURBO_ROOT$/musubi/ai/src/**",
+        "$TURBO_ROOT$/musubi/ai/migrations/**",
+        "$TURBO_ROOT$/musubi/ai/package.json",
         "$TURBO_ROOT$/patches/**",
         "$TURBO_ROOT$/bun.lock"
       ],

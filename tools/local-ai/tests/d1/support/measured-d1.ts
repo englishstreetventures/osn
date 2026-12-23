@@ -13,12 +13,24 @@ export interface MeasuredStatement {
 /** The two batches a call sends: the one that inserts its row, and the one that closes it. */
 export type BatchKind = "hold" | "settle";
 
-/** Which batches throw, `before` they reach the database or `after` it has written them, and how many. */
+/**
+ * Which batches throw, `before` they reach the database or `after` it has
+ * written them, how many, and what they throw when it is not a lost connection.
+ */
 export interface Fault {
   readonly on: BatchKind;
   readonly when: "before" | "after";
   readonly times: number;
+  readonly error?: Error;
 }
+
+/** Every statement sent alone throws `error`, and no batch does. */
+export interface LoneFault {
+  readonly on: "lone";
+  readonly error: Error;
+}
+
+const SENDS: ReadonlySet<string | symbol> = new Set(["all", "first", "raw", "run"]);
 
 const WRITES = {
   hold: /\binsert\s+into\s+["`]?calls\b/i,
@@ -50,7 +62,7 @@ const member = (target: object, name: string | symbol): unknown => {
 /** `db`, with every batch sent through it measured into `batches`, those that `fault` makes throw included. */
 export function measuredD1(
   db: D1Handle,
-  fault?: Fault,
+  fault?: Fault | LoneFault,
 ): {
   readonly db: D1Handle;
   readonly batches: readonly (readonly MeasuredStatement[])[];
@@ -60,19 +72,23 @@ export function measuredD1(
 
   const wrap = (statement: Statement, sql: string, parameters: number): Statement => {
     const wrapped = new Proxy({} as Statement, {
-      get: (_target, name) =>
-        name === "bind"
-          ? (...values: unknown[]) => wrap(statement.bind(...values), sql, values.length)
-          : member(statement, name),
+      get: (_target, name) => {
+        if (name === "bind") {
+          return (...values: unknown[]) => wrap(statement.bind(...values), sql, values.length);
+        }
+        if (fault?.on === "lone" && SENDS.has(name)) return () => Promise.reject(fault.error);
+        return member(statement, name);
+      },
     });
     known.set(wrapped, { statement, sql, parameters });
     return wrapped;
   };
 
   const lost = (sent: readonly MeasuredStatement[], when: Fault["when"]) => {
-    if (fault === undefined || fault.when !== when || !WRITES[fault.on].test(textOf(sent))) return;
+    if (fault === undefined || fault.on === "lone" || fault.when !== when) return;
+    if (!WRITES[fault.on].test(textOf(sent))) return;
     if (batchesOf(batches, fault.on).length > fault.times) return;
-    throw new Error("D1_ERROR: Network connection lost.");
+    throw fault.error ?? new Error("D1_ERROR: Network connection lost.");
   };
 
   const batch = async (statements: Statement[]) => {

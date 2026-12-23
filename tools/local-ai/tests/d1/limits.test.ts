@@ -84,3 +84,29 @@ test("CireAi cannot change a limit", () =>
     expect(outcome).toEqual({ threw: expect.stringMatching(/does not implement the method/) });
     expect(await limits(s)).toEqual([5_000]);
   }));
+
+test("lending to a group again after the loan ended starts a new loan, and the ended one keeps its row", () =>
+  scenario("limits: a loan started again", async (s) => {
+    const first = await s.givenLoan(LOAN);
+    await s.given(
+      "ending the loan",
+      s.account.call("endPermission", { wallet: LOAN.wallet, permission: first }),
+    );
+    expect(await s.run()).toEqual(refused("no_payer"));
+    const [ended] = await s.rows("permissions");
+    const { wallet, profile, group } = LOAN;
+    const again = await s.account.call("lend", {
+      wallet,
+      product: "cire",
+      profile,
+      group,
+      monthlyLimit: 50_000,
+    });
+    expect(again).toEqual({ ok: true, permission: expect.any(String) });
+    expect(again).not.toMatchObject({ permission: first });
+    const rows = await s.rows("permissions");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toEqual(ended ?? {});
+    expect(rows[1]).toMatchObject({ loan: 1, monthly_limit: 50_000, ended_at: null });
+    expect(await s.runAnswered()).toEqual(answered("shared"));
+  }));
