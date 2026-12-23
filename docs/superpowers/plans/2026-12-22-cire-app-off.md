@@ -12,7 +12,7 @@ Status: outline
 
 - osn-api: `app_off_notices`, the batch that turns an app off, the background send, the cron steps, `app_erasing`, and the batch that turns it back on. Only an app whose handler exists is sent anything: a flag on its entry in `services/deletion-apps.ts`, on for Cire alone in this phase. For Pulse and Zap, turning off stays a plain revoke until phase 8.
 - Cire: `POST /internal/app-off` under an ARC token with scope `app:off`. `sign_out` ends the profile's sessions as `revokeAllForProfile` does. `erase` runs the removal behind "Remove my Cire data" for the one profile, skips each live wedding it owns alone, and writes the same deletion record that removal writes.
-- Cire's guest links stay unique on household and account: only the main profile can use Cire (phase 2), so an account has one link in a household.
+- Cire's guest links stay unique on household and account: a person signs in to Cire as their main profile (phase 2), so an account has one link in a household.
 - "Remove my Cire data" takes the main profile's data, which is all an account has in Cire.
 - Musubi: an app that is off shows the date its data goes and "Turn back on".
 - `connection_revoked` no longer goes through the shared-secret route for Cire. The other triggers there stay.

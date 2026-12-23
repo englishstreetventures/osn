@@ -140,7 +140,7 @@ export interface AccountProfileApp {
 /**
  * The account behind a session, as `/authorize` must treat it: gone, with
  * its deletion pending, or live with its profiles, the main one first and
- * then the oldest. For an app only the main profile can use, that one alone.
+ * then the oldest. For an app people sign in to as their main profile, that one alone.
  */
 export type AuthorizingAccount =
   | { state: "gone" }

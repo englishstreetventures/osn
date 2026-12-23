@@ -307,8 +307,8 @@ export interface AuthConfig {
    */
   clientAppOrigins?: ReadonlyMap<string, string>;
   /**
-   * The OIDC client id of cire (`CIRE_OIDC_CLIENT_ID`), which only a person's
-   * main profile can use. A client row whose `app` is `cire` is held to that
+   * The OIDC client id of cire (`CIRE_OIDC_CLIENT_ID`), which a person signs in
+   * to as their main profile. A client row whose `app` is `cire` is held to that
    * without it; this covers one that names no app. Absent: only the row's
    * `app` says so.
    */

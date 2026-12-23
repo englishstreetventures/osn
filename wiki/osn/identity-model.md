@@ -348,7 +348,7 @@ enrol a passkey — see [[recovery-codes]] and [[account-recovery-factors]].
 | Zap chats | `createdByProfileId`, member `profileId` | Profiles in the chat |
 | Social graph | `requesterId`, `addresseeId` (both profile IDs) | Independent per profile |
 | ARC S2S | No profile context | Service-to-service only |
-| Apps (`profile_apps`) | `profileId`, `app` | Which app is on for which profile. A sign-in through `/authorize` goes to the one profile that has the app on, or asks when none or several do ([[oidc-provider#`prompt` handling]]). Cire is for the main profile alone |
+| Apps (`profile_apps`) | `profileId`, `app` | Which app is on for which profile. A sign-in through `/authorize` goes to the one profile that has the app on, or asks when none or several do ([[oidc-provider#`prompt` handling]]). A person signs in to Cire as their main profile |
 | Login response | `{ session, profile: PublicProfile }` | Wire format + SDK types renamed to match identity model |
 
 Deleting one profile (`deleteProfile` in `osn/api/src/services/profile.ts`) deletes its connections, blocks, organisation memberships and invites, OIDC consents and authorization codes in one batch with the profile, whose `profile_apps` rows go by the foreign key's cascade, then tells cire ([[sessions#Sign out everywhere else reaches cire]]). It reaches no other app: Pulse RSVPs and Zap chat memberships that name the profile stay, keyed on a profile id nothing resolves, and do nothing. Account erasure is different; it fans out to every app ([[account-deletion]]).

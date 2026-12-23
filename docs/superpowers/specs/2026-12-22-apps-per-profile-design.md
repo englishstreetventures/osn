@@ -43,9 +43,9 @@ Two other shapes were weighed and dropped:
 
 1. For each account, the main profile gets a row for every first-party client the account holds a live consent for, with that consent's scope and time, whichever profile the consent named. For a third-party client it gets one only when the consent already named the main profile. One the person connected as another profile gets no row, and the app asks again.
 2. The main profile gets a row for every app the account has an open enrolment in, unless step 1 made it. An account inside its deletion window counts the enrolments its deletion closed, whose ids are in `deletion_jobs.restore` at `$.enrollments`, so cancelling the deletion brings the app back.
-3. A revoked consent becomes a row that is off, unless a row exists. osn-api sends Cire a sign-out only for an account that has used Cire, and a Cire session can outlive the consent by up to seven days.
+3. A revoked consent becomes a row that is off, unless a row exists: for a first-party client on the main profile, for a third-party one on the profile the consent named. osn-api sends Cire a sign-out only for an account that has used Cire, and a Cire session can outlive the consent by up to seven days.
 
-No other profile gets a row. `oauth_consents` and `app_enrollments` stay in the database, because the Worker being replaced still reads them for the minutes between the migration and the deploy. Phase 8 drops both. Its migration first turns off any row whose old consent was revoked after the copy, so a revoke made in those minutes is not lost.
+No other profile gets a row that is on. `oauth_consents` and `app_enrollments` stay in the database, because the Worker being replaced still reads them for the minutes between the migration and the deploy. Phase 8 drops both. Its migration first turns off any row whose old consent was revoked after the copy, so a revoke made in those minutes is not lost.
 
 ## Signing in through `/authorize`
 

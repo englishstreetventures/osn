@@ -35,6 +35,12 @@
 - A co-host added by the handle of someone's other profile gets an invite, which they accept as their main profile — the owner, 2026-12-23, choosing "Send them an invite". Phase 5 builds it. Until then the add answers as it does for a handle nobody holds (Task 3), so that no one holds a seat they can never open, an owner's least of all — this plan.
 - The rule is `MAIN_PROFILE_APPS` in `services/auth/constants.ts`, a set of app keys holding `cire` — this plan. A client is held to it when its app key is in the set or its client id is `CIRE_OIDC_CLIENT_ID`, which `osn/api/src/build-deps.ts:484` reads today for the origin map alone; the auth config gains the id itself, since that map is empty when the portal's origin is unset. One helper, `isMainProfileOnly(client)`, answers it at the four places it binds: the account read, the decision, the authorize context and the exchange. Musubi's page draws no picker for one profile, so it needs no change. `prompt=select_account` still shows which account is signed in and still offers another account.
 - `enabled_at` moves on every write of the row, a wider scope included, as `granted_at` does today — this plan.
+- A revoked third-party consent becomes an off row on the profile it named, so that the withdrawal record and the export name the profile that withdrew; a first-party one stays on the main profile, which Cire's sign-out looks for — the reviews of 2026-12-23. No row is made when that profile is no longer one of the account's.
+- `oauth_clients.app` has a CHECK: one of the three keys, on a first-party client, or NULL — the reviews. The migration has not shipped, so it goes in the same statement as the column.
+- `/authorize` with no screen adds a wider scope by a write of its own, guarded by the scope and the "on" it read, and never turns an app on that way — the reviews.
+- The exchange reads the profile, its account and the row in one statement, and asks that the row covers the code's scope — the reviews.
+- A revoke matches the row under the client's app key and the one under its client id, in the one batch — the reviews.
+- `isMain` goes to cire-api alone, and both internal searches give cire-api main profiles alone, filtered in the query — the reviews.
 
 ## Files
 
@@ -104,7 +110,8 @@ A client's **app key** is `client.app ?? client.clientId`. `OidcClient` gains `a
 |---|---|---|
 | migration steps 1 and 2 | no row | on |
 | migration step 3 | no row | off |
-| `enableApp` (was `recordConsent`), from `/authorize` and the decision | none, off, or on as read | on; scope replaced when it was off, merged when on |
+| `enableApp` (was `recordConsent`), from `/authorize` with nothing on and from the decision | none, off, or on as read | on; scope replaced when it was off, merged when on |
+| `widenApp`, from `/authorize` with no screen; it leaves `disabled_at` alone | on, with the scope `/authorize` read | on, scope merged |
 | `disableApp` (was `revokeConsent`) | on | off |
 | join and leave, from phase 6 | as phase 6's outline says | on, off |
 | the cascade, when `deleteProfile` or the hard delete removes the profile | any | row gone |
@@ -156,18 +163,19 @@ Each has a test in the task named.
 **Produces** — `profileApps`, `ProfileApp`, `NewProfileApp`, `oauthClients.app: string | null`.
 
 - [x] Write the migration test after the pattern of `osn/db/tests/main-profile-migration.test.ts`: apply every migration before `_profile_apps.sql`, seed, apply it, read. Open the database with `PRAGMA foreign_keys = ON`. Cases:
-  1. `cid_cire` gets `app = 'cire'`; a third-party client keeps NULL.
+  1. `cid_cire` gets `app = 'cire'`; a third-party client keeps NULL. After it, the column refuses a value that is not one of the three keys, and any of them on a client that is not first-party.
   2. An account with three profiles and a live Cire consent naming the second: one row, on the main profile, `app = 'cire'`, the consent's scope and `granted_at`.
   3. A live third-party consent naming the main profile: a row on, keyed by the client id. One naming another profile: no row that is on, for any profile, and an off row for the main one is not made either.
-  4. A revoked consent, first-party or third-party: an off row on the main profile, `disabled_at = revoked_at`.
+  4. A revoked consent: an off row, `disabled_at = revoked_at`, on the main profile for a first-party client and on the profile the consent named for a third-party one. None for a third-party consent whose profile is gone or is another account's.
   5. An open enrolment: a row with NULL scope and `enabled_at = joined_at`. An enrolment closed by the person: none.
   6. An open enrolment and a live consent for one app (key the enrolment `cire`): one row, the consent's. With the consent revoked instead: a row with NULL scope and `disabled_at` NULL, whether the revoke came before or after the join.
   7. An account in its deletion window, enrolment closed at `soft_deleted_at` and named in `restore`: a row on. One closed earlier, or not named: none.
   8. `restore` NULL and `restore = 'not json'`: the migration completes.
   9. After it, deleting a `users` row that has a `profile_apps` row succeeds and takes the row, with foreign keys on.
   10. `oauth_consents` and `app_enrollments` hold the same rows as before.
+  11. A client whose row is gone: its consents, live and revoked, are copied under the client id. A first-party client with no `app`: one row for the main profile, under its client id.
 - [x] Run `bun run --cwd osn/db test:run`; it fails because no migration ends in `_profile_apps.sql`. Commit the test.
-- [x] Add the schema: `profileApps`; `app: text("app")` on `oauthClients` with `uniqueIndex("oauth_clients_app_idx").on(t.app)`; `index("oauth_consents_profile_idx").on(t.profileId)` on `oauthConsents`. Run `bun run --cwd osn/db db:generate --name profile_apps`.
+- [x] Add the schema: `profileApps`; `app: text("app")` on `oauthClients` with `uniqueIndex("oauth_clients_app_idx").on(t.app)` and the check `oauth_clients_app_ck`; `index("oauth_consents_profile_idx").on(t.profileId)` on `oauthConsents`. Run `bun run --cwd osn/db db:generate --name profile_apps`.
 - [x] Append the copy to the generated file, each statement behind `--> statement-breakpoint`:
 
 ```sql
@@ -194,10 +202,11 @@ GROUP BY `m`.`id`, `e`.`app`
 ON CONFLICT DO NOTHING;
 --> statement-breakpoint
 INSERT INTO `profile_apps` (`id`, `profile_id`, `app`, `scope`, `enabled_at`, `disabled_at`)
-SELECT 'pap_' || lower(hex(randomblob(6))), `m`.`id`, coalesce(`c`.`app`, `o`.`client_id`), `o`.`scope`, `o`.`granted_at`, `o`.`revoked_at`
+SELECT 'pap_' || lower(hex(randomblob(6))), `u`.`id`, coalesce(`c`.`app`, `o`.`client_id`), `o`.`scope`, `o`.`granted_at`, `o`.`revoked_at`
 FROM `oauth_consents` AS `o`
-JOIN `users` AS `m` ON `m`.`account_id` = `o`.`account_id` AND `m`.`is_default` = 1
 LEFT JOIN `oauth_clients` AS `c` ON `c`.`client_id` = `o`.`client_id`
+JOIN `users` AS `u` ON `u`.`account_id` = `o`.`account_id`
+	AND CASE WHEN `c`.`is_first_party` = 1 THEN `u`.`is_default` = 1 ELSE `u`.`id` = `o`.`profile_id` END
 WHERE `o`.`revoked_at` IS NOT NULL
 ON CONFLICT DO NOTHING;
 ```
@@ -215,19 +224,20 @@ ON CONFLICT DO NOTHING;
 
 One task, because the route tests sign in and then list or revoke.
 
-**Files** — `osn/api/src/services/auth/oidc.ts`, `errors.ts`, `constants.ts`, `osn/api/src/routes/auth/oidc.ts`, `shared/observability/src/metrics/attrs.ts`; `osn/api/tests/services/auth/oidc-profile-apps.test.ts` (new), `oidc-consent.test.ts`, `oidc-linked-profile-gone.test.ts`, `osn/api/tests/d1/authorize-linked-profile-gone.test.ts`, `osn/api/tests/routes/oidc.test.ts`.
+**Files** — `osn/api/src/services/auth/oidc.ts`, `errors.ts`, `constants.ts`, `osn/api/src/routes/auth/oidc.ts`, `shared/observability/src/metrics/attrs.ts`; `osn/api/tests/services/auth/oidc-profile-apps.test.ts` (new), `oidc-enable-app.test.ts` (was `oidc-consent.test.ts`), `oidc-linked-profile-gone.test.ts`, `osn/api/tests/d1/authorize-linked-profile-gone.test.ts`, `osn/api/tests/d1/revoke-app.test.ts` (new), `osn/api/tests/routes/oidc.test.ts`.
 
 **Consumes** — Task 1's schema.
 
 **Produces**
 
 ```ts
-interface AccountProfileApp { profileId: string; isMain: boolean; enabled: { scope: string | null } | null }
+interface AccountProfileApp { profileId: string; enabled: { scope: string | null } | null }
 type AuthorizingAccount =
   | { state: "gone" } | { state: "pending_deletion" }
   | { state: "live"; profiles: readonly AccountProfileApp[] } // main first, then oldest
 findAuthorizingAccount(accountId: string, client: { clientId: string; appKey: string }): Effect<AuthorizingAccount, DatabaseError, Db>
-enableApp(accountId: string, client: { clientId: string; appKey: string }, profileId: string, scope: string): Effect<boolean, DatabaseError, Db> // true when it was off or absent
+enableApp(client: { appKey: string }, profileId: string, scope: string): Effect<boolean, DatabaseError, Db> // true when it was off or absent
+widenApp(client: { appKey: string }, profileId: string, held: string | null, scope: string): Effect<boolean, DatabaseError, Db> // false when the row is not on with `held`
 ```
 
 - [x] For Cire the table is read with the main profile as the only one. Write one test per row of this table in `oidc-profile-apps.test.ts`, each for the account shape it names, and assert the outcome and the rows of `profile_apps` and `oauth_authorization_codes` after it:
@@ -252,7 +262,7 @@ enableApp(accountId: string, client: { clientId: string; appKey: string }, profi
 - [x] `findAuthorizingAccount`: one query from `accounts` left join `users` left join `profile_apps` on (`profile_id`, `app = appKey`), ordered by `is_default` descending, `created_at`, `id`. An account's profiles are capped, so it reads few rows. For a client `isMainProfileOnly` holds for, the query keeps the main profile alone, so every row of the table follows.
 - [x] `enableApp` keeps `recordConsent`'s shape: insert with `onConflictDoNothing` on (`profileId`, `app`), else read, then an update guarded by the scope and `disabled_at` it read, twice at most. A NULL scope is guarded with `isNull`.
 - [x] `prepareAuthorization` answers from the table. `answer` takes the enabled profiles; `orReadOnceMore` stays around each write. `findDefaultProfile` is no longer read here: the one profile is in the account read.
-- [x] `completeAuthorization` refuses a profile that is not the main one for such a client with today's `unknownProfile()`, then calls `enableApp(input.accountId, client, profile.id, parked.scope)`. `exchangeAuthorizationCode` reads whether `row.profileId` has the app on, and for such a client that it is the main one, and keeps the message "The authorization behind this code has been revoked".
+- [x] `completeAuthorization` refuses a profile that is not the main one for such a client with today's `unknownProfile()`, then calls `enableApp(client, profile.id, parked.scope)`. `exchangeAuthorizationCode` reads, in one statement with the profile's claims, whether `row.profileId` has the app on with a scope that covers the code's, and for such a client that it is the main one, and keeps the message "The authorization behind this code has been revoked".
 - [x] `GET /authorize/context` answers `linkedProfileId` as the enabled profile when exactly one has the app on, else null, so that the page opens its picker for a person who signed in on the way with two on. For a client `isMainProfileOnly` holds for, it lists the main profile alone. Its shape does not change. Route tests: a signed-out arrival with one on, with two on, and for Cire with three profiles.
 - [x] `account_selection_required` joins `OidcErrorCode`, `OidcAuthorizeResult` and `AUTHORIZE_RESULTS`. `pulse`, `zap` and `cire` join `RESERVED_OIDC_CLIENT_IDS`.
 - [x] Move the existing tests to the new names; the table under §Tests that change says which outcomes differ. Run; commit.
@@ -265,7 +275,7 @@ disableApp(accountId: string, clientId: string, profileId: string): Effect<{ rev
 listProfileApps(accountId: string): Effect<OidcConnectionSummary[], DatabaseError, Db>
 ```
 
-- [x] `disableApp` resolves the app key from the client row, disabled ones included, falling back to `clientId`, then runs one named batch: set `disabled_at` where the row is this profile's, is on, and the profile belongs to the account; delete the codes of (account, profile, client), in the same batch and only for a profile of the account.
+- [x] `disableApp` runs one named batch: set `disabled_at` where the row is this profile's, is keyed by `clientId` or by the `app` of the client row (a disabled one included), is on, and the profile belongs to the account; delete the codes of (account, profile, client), in the same batch and only for a profile of the account.
 - [x] `DELETE /oidc/connections/:clientId` takes `profileId` as a required query string of at most 64 characters. Rate limit, live-session gate and answers stay. `osn/api/src/services/auth/index.ts` exports the new names.
 - [x] `listProfileApps` reads rows with `disabled_at` NULL through `users`, left joins `oauth_clients` on `client.app = profile_apps.app OR (client.app IS NULL AND client.client_id = profile_apps.app)`, drops `pulse`, `zap` and `cire` rows with no client, and orders by `enabled_at`, then `id`.
 - [x] Regenerate the OpenAPI file.
@@ -289,7 +299,7 @@ Built with Task 2 and committed with it: the revoke route's Cire tests need both
 - [x] Run; commit.
 
 - [x] **Cire's side of the rule**, a commit of its own, failing tests first. Files: `osn/api/src/routes/graph-internal.ts`, `cire/api/src/services/osn-bridge.ts`, `cire/vendor/src/components/OrgPicker.tsx`, `cire/host/src/components/RemoveCireData.tsx`, and the tests of each.
-  - `GET /graph/internal/profile-by-handle` answers `isMain` beside what it answers now. `createArcHandleResolver`, its one caller, answers `profile_not_found` when `isMain` is `false`, so the add ends as it does for a handle nobody holds: 404, the same body, no seat. An answer with no `isMain` is taken as today, for the minutes when cire-api is newer than osn-api. Tests: the route for a main and another profile; the resolver for `true`, `false` and absent; the add route for another profile's handle, compared with the answer for an unknown one.
+  - `GET /graph/internal/profile-by-handle` answers `isMain` to cire-api beside what it answers now, and `connection-search` and `profile-search` give cire-api main profiles alone. `createArcHandleResolver`, its one caller, answers `profile_not_found` when `isMain` is `false`, so the add ends as it does for a handle nobody holds: 404, the same body, no seat. An answer with no `isMain` is taken as today, for the minutes when cire-api is newer than osn-api. Tests: the route for a main and another profile; the resolver for `true`, `false` and absent; the add route for another profile's handle, compared with the answer for an unknown one.
   - The picker's empty state adds "Cire uses your main profile, so make it with that one."
   - The hint in `KeepLinks` no longer says to sign in with the other profile, which nobody can do: "Another profile of your Musubi account holds this seat. Cire now opens with your main profile alone, so write to us to have it moved." Use the support address that page or its neighbours already give; if there is none, end after "alone.".
 
@@ -344,12 +354,12 @@ No other case is deleted.
 ## End to end
 
 - `musubi-passkey.flow.ts`: `page.route(pulseConnection, …)` matches one exact URL and the revoke now carries `?profileId=`, so the hold matches by path. Its one revoke stays asserted. The account has two profiles by then and nothing on, so the `/authorize` call for Pulse now ends on the chooser: the flow opens that call in a second page of the same browser context, by `flow.newPage(context)` so that it runs on the suite's clock, with the redirect URI answered by `page.route` so that Pulse never sees its made-up `state`, confirms the account, picks the main profile and allows, reads the code from the redirect, and closes the page. The first page stays on Settings, so its limit on `/profiles/list` reads holds. The silent first link it showed stays proved by `oidc.test.ts`, "returns a code straight away for a first-party client".
-- `musubi-step-up-email.flow.ts` (`signInToCireInDb`) seeds a `profile_apps` row in place of the consent, with `ON CONFLICT (profile_id, app) DO UPDATE SET disabled_at = NULL`, since other flows sign the same person in, so the email change reaches Cire by the new record alone. `musubi-account-deletion.flow.ts` (`recordCireConsentInDb`) seeds both, and `consents()` counts both tables, since the hard delete clears both.
+- `musubi-step-up-email.flow.ts` (`signInToCireInDb`) seeds a `profile_apps` row in place of the consent, with `ON CONFLICT (profile_id, app) DO UPDATE SET disabled_at = NULL`, since other flows sign the same person in, so the email change reaches Cire by the new record alone. `musubi-account-deletion.flow.ts` (`recordCireSignInInDb`) seeds both, and `appRecords()` counts both tables, since the hard delete clears both.
 - The two-profile sign-in flow belongs to phase 3, which ships the chooser (spec §Testing). The artifacts are the flows' traces and `results.json`.
 
 ## The attack
 
-Three passes on 2026-12-23. The first two ended in 12 findings each and some smaller ones, the third in 11 on the reworked part. Every one was fixed. The owner then chose the outline over the design those passes had reached, so §The old table, and what used it in Tasks 2, 3 and 5, was rewritten. A fourth pass, on that, ended in 15 findings, 7 medium and 8 low: 14 are fixed above. One is rejected: an off row for Cire written when a replay deletes a main profile, for the reason in the first premise. The owner's rule that Cire is for the main profile alone came after it, and a fifth pass on the rule and the fixes ended in 8, 3 medium and 5 low, all fixed above: it found no path by which another profile gets Cire from osn-api.
+Three passes on 2026-12-23. The first two ended in 12 findings each and some smaller ones, the third in 11 on the reworked part. Every one was fixed. The owner then chose the outline over the design those passes had reached, so §The old table, and what used it in Tasks 2, 3 and 5, was rewritten. A fourth pass, on that, ended in 15 findings, 7 medium and 8 low: 14 are fixed above. One is rejected: an off row for Cire written when a replay deletes a main profile, for the reason in the first premise. The owner's rule that Cire is for the main profile alone came after it, and a fifth pass on the rule and the fixes ended in 8, 3 medium and 5 low, all fixed above.
 
 ## Observability
 

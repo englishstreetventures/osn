@@ -38,7 +38,7 @@ last-reviewed: 2026-12-23
 
 **Ids.** First-party apps see one stable id per profile: each personal profile keeps its `usr_` id, and a managed profile keeps its organisation's id, in every first-party app. Third-party OIDC clients keep the per-client `sub` they get today ([[oidc-provider]]). The account's id stays inside OSN; an app keys whichever profile signed in.
 
-**Managed profiles are opt-in per app.** Every app accepts personal profiles, Cire the main one alone. Managed profiles are opt-in per app, so an app such as Pulse or Cire can take business profiles for hosts and vendors without taking creator or community ones.
+**Managed profiles are opt-in per app.** Every app accepts personal profiles; a person signs in to Cire as their main one. Managed profiles are opt-in per app, so an app such as Pulse or Cire can take business profiles for hosts and vendors without taking creator or community ones.
 
 ## Apps are enabled per profile
 

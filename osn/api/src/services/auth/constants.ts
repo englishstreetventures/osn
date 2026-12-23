@@ -419,7 +419,7 @@ export const CIRE_APP = "cire";
 export const FIRST_PARTY_APPS = ["pulse", "zap", CIRE_APP] as const;
 
 /**
- * The apps only a person's main profile can have on. A client is held to it
+ * The apps a person signs in to as their main profile. A client is held to it
  * when its app is here, or when it is the client the deployment names as
  * cire's (`AuthConfig.cireOidcClientId`), whose row may name no app.
  */
