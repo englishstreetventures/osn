@@ -30,7 +30,7 @@ const repeat = (
   const at = join(scratch, name);
   const pkg = join(at, "pkg");
   mkdirSync(join(pkg, "tests"), { recursive: true });
-  symlinkSync(join(root, "shared/color/node_modules"), join(pkg, "node_modules"));
+  symlinkSync(join(root, "shared/temporal/node_modules"), join(pkg, "node_modules"));
   writeFileSync(
     join(pkg, "package.json"),
     JSON.stringify({

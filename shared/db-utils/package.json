@@ -19,9 +19,9 @@
   },
   "scripts": {
     "typecheck": "bun check --no-script && bun check --no-script -p tests/tsconfig.json",
-    "test": "bunx --bun vitest --project package",
-    "test:repo": "bunx --bun vitest run --project repo",
-    "test:run": "bunx --bun vitest run"
+    "test": "bun test --isolate --path-ignore-patterns='tests/no-raw-rows-affected.test.ts'",
+    "test:repo": "bun test --isolate tests/no-raw-rows-affected.test.ts",
+    "test:run": "bun test --isolate"
   },
   "dependencies": {
     "@effect/sql-d1": "4.1.7",
@@ -31,7 +31,6 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261201.1",
-    "@shared/typescript-config": "workspace:*",
-    "vitest": "5.1.2"
+    "@shared/typescript-config": "workspace:*"
   }
 }

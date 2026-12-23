@@ -14,15 +14,14 @@
   },
   "scripts": {
     "typecheck": "bun check --no-script",
-    "test": "bunx --bun vitest",
-    "test:run": "bunx --bun vitest run"
+    "test": "bun test --isolate",
+    "test:run": "bun test --isolate"
   },
   "dependencies": {
     "@growthbook/growthbook": "2.2.0",
     "@shared/temporal": "workspace:*"
   },
   "devDependencies": {
-    "@shared/typescript-config": "workspace:*",
-    "vitest": "5.1.2"
+    "@shared/typescript-config": "workspace:*"
   }
 }

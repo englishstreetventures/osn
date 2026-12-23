@@ -38,7 +38,7 @@ Never the global `Temporal`, and never `Date` in a path that has moved off it. T
 
 | Runtime                                                                            | `globalThis.Temporal`                                                            |
 | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| Bun 1.4 (every unit test, through `bunx --bun vitest`)                             | always                                                                           |
+| Bun 1.5 (unit tests: `bun test` and `bunx --bun vitest`)                           | always                                                                           |
 | Node 24                                                                            | never                                                                            |
 | workerd at our compatibility dates                                                 | only with the `temporal` compatibility flag ([[#Workers and the temporal flag]]) |
 | Browsers at the `.browserslistrc` floor ([[frontend-patterns#Supported browsers]]) | none; Chrome 144 and Firefox 139 ship it, Safari does not                        |

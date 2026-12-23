@@ -12,7 +12,7 @@ related:
   - "[[design-tokens]]"
   - "[[agent-tooling]]"
   - "[[dates-and-times]]"
-last-reviewed: 2026-12-18
+last-reviewed: 2026-12-23
 ---
 
 # House lint rules
@@ -28,6 +28,7 @@ Each rule's own source file holds the full reasoning and the bug that prompted i
 | `no-non-subscribing-store-read`   | error, `cire/**/*-store.ts` only                      | A tracked read of an organiser cache that registers no dependency                                                                                                                 |
 | `no-base-variant-at-call-site`    | error                                                 | A `base:` utility passed to one of our components from its call site                                                                                                              |
 | `no-control-in-live-region`       | error                                                 | A button, link, field, frame or clickable element written inside a live region — see §Controls in live regions below                                                              |
+| `no-empty-suite`                  | error, `*.test.*` only                                | A test file or a `describe` that declares no test, which `bun test` passes — see [[testing-patterns#Which runner]]                                                                |
 | `no-stacked-doc-block`            | error                                                 | Two or more doc blocks in front of one declaration                                                                                                                                |
 | `no-tracker-ref-in-comment`       | warn                                                  | A tracker issue, finding tag, phase code or history in a comment — see [[code-comments]]                                                                                          |
 | `no-unbounded-in-array`           | error                                                 | An `inArray` or `notInArray` list whose length the source does not fix — one D1 parameter per element                                                                             |

@@ -1,5 +1,8 @@
 {
   "extends": "@shared/typescript-config/node.json",
+  "compilerOptions": {
+    "types": ["bun-types", "bun-types/vitest"]
+  },
   "include": ["src/**/*", "tests/**/*"],
   "exclude": ["node_modules"]
 }
