@@ -618,7 +618,7 @@ The portal side is the portal's download button, "Download gifts CSV" (`CsvExpor
 
 The parse also **rejects embedded credentials** (`https://evil.com@retailer.example/…`, which reads as the retailer to a guest and resolves to `evil.com` to the browser) and **stores the parsed `URL.href`**, not the raw input — so what the column holds is the normalised form the browser would resolve, and two spellings of the same URL can't diverge between the check and the render.
 
-`shipping_visible_from` is a calendar date, and its schema round-trips the string through a real `Date` rather than shape-matching `\d{4}-\d{2}-\d{2}`: `2026-02-30` matches the shape and is not a day.
+`shipping_visible_from` is a calendar date, and its schema is `CalendarDate`, which asks the calendar (`isCalendarDay`) rather than shape-matching `\d{4}-\d{2}-\d{2}`: `2026-02-30` matches the shape and is not a day.
 
 ### Images
 

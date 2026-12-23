@@ -1,4 +1,13 @@
-import { formatInstantInZone, isEventInstant, parseWallTime, zoneOffsetAt } from "./event-time";
+import type { Temporal } from "@shared/temporal";
+
+import { countedDay } from "./calendar-day";
+import {
+  formatInstantInZone,
+  isEventInstant,
+  parseWallTime,
+  storedInstant,
+  zoneOffsetAt,
+} from "./event-time";
 import { renderMentions, UNNAMED_MENTION } from "./mentions";
 import type { RunOfShowLine, RunSheetEventItem, RunSheetItem, RunSheetTaskItem } from "./run-sheet";
 
@@ -27,40 +36,40 @@ interface Stamp {
   zone: string;
   date: string | null;
   time: string | null;
+  offset: string | null;
 }
 
-const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 const OFFSET = /[+-]\d{2}:\d{2}$/;
 
-const isDate = (text: string): boolean =>
-  DATE_ONLY.test(text) && !Number.isNaN(Date.parse(`${text}T00:00:00Z`));
-
-const zoneLabel = (zone: string, offset: string | null | undefined): string =>
+const zoneLabel = (zone: string, offset: string | null): string =>
   offset ? `${zone} (UTC${offset})` : zone;
 
 function stampOf(text: string, zone: string): Stamp {
   const wall = parseWallTime(text);
-  if (wall === null) return { at: text, zone, date: isDate(text) ? text : null, time: null };
+  if (wall === null) {
+    return { at: text, zone, date: countedDay(text) && text, time: null, offset: null };
+  }
+  const offset = OFFSET.exec(text)?.[0] ?? null;
   return {
     at: `${wall.date} ${wall.time}`,
-    zone: zoneLabel(zone, OFFSET.exec(text)?.[0]),
+    zone: zoneLabel(zone, offset),
     date: wall.date,
     time: wall.time,
+    offset,
   };
 }
 
-const eventStamp = (text: string, zone: string): Stamp =>
-  stampOf(
-    isEventInstant(text) ? (formatInstantInZone(Date.parse(text), zone) ?? text) : text,
-    zone,
-  );
+function eventStamp(text: string, zone: string): Stamp {
+  const at = isEventInstant(text) ? storedInstant(text) : null;
+  return stampOf((at && formatInstantInZone(at, zone)) ?? text, zone);
+}
 
 const minutesOf = (time: string): number => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
 
 const DAY_MINUTES = 1440;
 
-const nextDay = (date: string): string =>
-  new Date(Date.parse(`${date}T00:00:00Z`) + DAY_MINUTES * 60_000).toISOString().slice(0, 10);
+const nextDay = (date: string): string | null =>
+  countedDay(date)?.add({ days: 1 }).toString() ?? null;
 
 function runOfShowRows(event: RunSheetEventItem, start: Stamp): string[][] {
   if (event.runOfShow.length === 0) return [];
@@ -69,7 +78,8 @@ function runOfShowRows(event: RunSheetEventItem, start: Stamp): string[][] {
   const after = (line: RunOfShowLine) => (minutesOf(line.time) - from + DAY_MINUTES) % DAY_MINUTES;
   const tomorrow = start.date === null ? null : nextDay(start.date);
   const clock = start.time ?? "00:00";
-  const dayOffset = start.date === null ? null : zoneOffsetAt(zone, start.date, clock);
+  const firstPass = start.date === null ? null : zoneOffsetAt(zone, start.date, clock);
+  const dayOffset = firstPass && (start.offset ?? firstPass);
   const clocksChange = tomorrow !== null && zoneOffsetAt(zone, tomorrow, clock) !== dayOffset;
   return event.runOfShow
     .toSorted((a, b) => after(a) - after(b))
@@ -108,19 +118,19 @@ export interface RunSheetCsvInput {
   /** The name of the person in a seat, or null when there is none to print. */
   nameOf: (hostId: string) => string | null;
   /** When the run sheet was read. */
-  madeAt: Date;
+  madeAt: Temporal.Instant;
   /** The most rows the file holds, its snapshot row not counted. */
   maxRows: number;
   /** The read stopped at its own limit, so tasks are missing already. */
   tasksCut: boolean;
 }
 
-function madeStamp(madeAt: Date, zones: ReadonlySet<string>): Stamp {
+function madeStamp(madeAt: Temporal.Instant, zones: ReadonlySet<string>): Stamp {
   const [shared] = zones;
   const local =
-    zones.size === 1 && shared !== undefined ? formatInstantInZone(madeAt.getTime(), shared) : null;
+    zones.size === 1 && shared !== undefined ? formatInstantInZone(madeAt, shared) : null;
   if (local !== null && shared !== undefined) return stampOf(local, shared);
-  return stampOf(madeAt.toISOString(), "UTC");
+  return stampOf(madeAt.toString(), "UTC");
 }
 
 /** The file's rows, its snapshot row first, and whether it was cut. */
@@ -141,7 +151,8 @@ export interface RunSheetCsv {
  * the event's clock first, as the screen reads it. Text with no offset, or in a
  * zone that is not a real one, prints as the clock the organiser typed; a date
  * alone prints as the date, and text that is no time as itself. A run-of-show
- * item earlier on the clock than its event's start is the next day's.
+ * item earlier on the clock than its event's start is the next day's, and one
+ * in an hour the clocks repeat is in its event's own pass of it.
  */
 export function runSheetCsvRows(input: RunSheetCsvInput): RunSheetCsv {
   const { scope, items, readerName, nameOf, madeAt, maxRows, tasksCut } = input;

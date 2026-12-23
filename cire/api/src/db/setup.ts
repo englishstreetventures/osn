@@ -13,6 +13,7 @@ import { GUEST_EMAIL_CONSENT, ORGANISER_EMAIL_ATTESTATION } from "@cire/guest-em
 import type { FrameId } from "@cire/invite-frames";
 import { hashRecoveryCode } from "@shared/crypto/recovery";
 import { LOCAL_SQLITE_BUSY_TIMEOUT_MS } from "@shared/db-utils";
+import { Temporal } from "@shared/temporal";
 import { and, eq, ne } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 
@@ -1305,7 +1306,7 @@ export function repointDevOwnerSeat(db: TestDb, osnProfileId: string): void {
  * would read back as no deadline at all.
  */
 export function setSampleRsvpDeadline(db: TestDb, date: string): void {
-  if (resolveRsvpDeadline(date, DEFAULT_RSVP_DEADLINE_TIMEZONE, new Date()) === null) {
+  if (resolveRsvpDeadline(date, DEFAULT_RSVP_DEADLINE_TIMEZONE, Temporal.Now.instant()) === null) {
     throw new Error(`RSVP deadline is not a YYYY-MM-DD calendar date: "${date}"`);
   }
   db.update(schema.weddings)

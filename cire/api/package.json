@@ -42,6 +42,7 @@
     "@shared/osn-auth-client": "workspace:*",
     "@shared/rate-limit": "workspace:*",
     "@shared/realtime": "workspace:*",
+    "@shared/temporal": "workspace:*",
     "@shared/turnstile": "workspace:*",
     "drizzle-orm": "1.0.0-rc.6",
     "effect": "4.1.7",

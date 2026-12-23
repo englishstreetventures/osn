@@ -8,6 +8,7 @@ import {
   rsvps,
   weddings,
 } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { and, asc, desc, eq, exists, isNull, ne, sql } from "drizzle-orm";
 import type { SQLiteUpdateSetSource } from "drizzle-orm/sqlite-core";
 import { Data, Effect } from "effect";
@@ -466,7 +467,7 @@ export const budgetService = {
       const rsvpsClosed = isRsvpClosed(
         wedding?.rsvpDeadline,
         wedding?.rsvpDeadlineTimezone,
-        new Date(),
+        Temporal.Now.instant(),
       );
       return {
         items,
@@ -551,7 +552,11 @@ export const budgetService = {
         items: rows.map((r) => toItemDto(r, perHeadFields(r, weddingEventIds, invitations))),
         payments: (paymentRows as PaymentRow[]).map(toPaymentDto),
         currency: wedding?.currency ?? "AUD",
-        rsvpsClosed: isRsvpClosed(wedding?.rsvpDeadline, wedding?.rsvpDeadlineTimezone, new Date()),
+        rsvpsClosed: isRsvpClosed(
+          wedding?.rsvpDeadline,
+          wedding?.rsvpDeadlineTimezone,
+          Temporal.Now.instant(),
+        ),
       };
     }).pipe(Effect.withSpan("cire.budget.exportSnapshot"));
   },

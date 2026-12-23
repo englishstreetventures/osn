@@ -1,5 +1,6 @@
 import { Schema, SchemaTransformation } from "effect";
 
+import { isCalendarDay } from "../lib/calendar-day";
 import { canonicalTimeZone } from "../lib/rsvp-deadline";
 import { MAX_DISPLAY_NAME } from "../lib/slug";
 
@@ -7,13 +8,7 @@ const trimmed = (max: number) => Schema.Trim.check(Schema.isMinLength(1), Schema
 
 /** A real calendar day, `YYYY-MM-DD`. */
 export const CalendarDate = Schema.String.check(
-  Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/),
-  Schema.makeFilter((s) => {
-    const t = Date.parse(`${s}T00:00:00Z`);
-    return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === s
-      ? undefined
-      : "not a real calendar date";
-  }),
+  Schema.makeFilter((s) => (isCalendarDay(s) ? undefined : "not a real calendar date")),
 );
 
 const CalendarMonth = Schema.String.check(Schema.isPattern(/^\d{4}-(0[1-9]|1[0-2])$/));

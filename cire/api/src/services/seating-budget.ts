@@ -1,10 +1,12 @@
 import { seatingLayoutBudget, weddings } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { and, eq, exists, lt, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { Data, Effect } from "effect";
 
 import type { Db } from "../db";
 import { bound } from "../db";
+import { utcDay } from "../lib/calendar-day";
 import { metricSeatingWriteRefused } from "../metrics";
 import { MAX_LAYOUT_ROWS_PER_DAY } from "../schemas/seating";
 
@@ -42,7 +44,7 @@ export interface LayoutCharge {
 /** A fresh charge for one request of `weddingId`. */
 export const layoutCharge = (weddingId: string): LayoutCharge => ({
   weddingId,
-  day: new Date().toISOString().slice(0, 10),
+  day: utcDay(Temporal.Now.instant()),
   token: crypto.randomUUID(),
 });
 

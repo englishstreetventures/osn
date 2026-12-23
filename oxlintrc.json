@@ -526,7 +526,16 @@
       // everywhere.
       "files": [
         ".claude/mods/branch-gates/**",
-        "cire/api/**",
+        "cire/api/scripts/**",
+        "cire/api/src/db/**",
+        "cire/api/src/index.ts",
+        "cire/api/src/lib/deletion-records.ts",
+        "cire/api/src/lib/guest-comms-links.ts",
+        "cire/api/src/lib/owner-notice-email.ts",
+        "cire/api/src/metrics.ts",
+        "cire/api/src/routes/**",
+        "cire/api/src/services/**",
+        "cire/api/tests/**",
         "cire/build-tools/**",
         "cire/db/**",
         "cire/host/**",

@@ -4,7 +4,7 @@ import { Effect } from "effect";
 
 import { EffectDbService } from "../db/effect-handle";
 import { serialiseCsv } from "../lib/csv";
-import { compareEventsByStart } from "../lib/event-order";
+import { eventsByStart } from "../lib/event-order";
 import { formatWallTime } from "../lib/event-time";
 import { decodePalette, safeHttpUrl, withPlusOnesAfterInviters } from "./claim";
 import {
@@ -105,7 +105,7 @@ export const tableExportService = {
         ],
         { concurrency: 2 },
       );
-      const orderedEvents = eventRows.toSorted(compareEventsByStart);
+      const orderedEvents = eventsByStart(eventRows);
 
       interface GuestAcc {
         guestId: string;
@@ -223,7 +223,7 @@ export const tableExportService = {
         ],
         { concurrency: 2 },
       );
-      const orderedEvents = eventRows.toSorted(compareEventsByStart);
+      const orderedEvents = eventsByStart(eventRows);
 
       const header = [
         "Event Name",

@@ -1,3 +1,4 @@
+import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 
 import type { DbService } from "../db";
@@ -51,7 +52,7 @@ export const runSheetExportService = {
         items: sheet.items,
         readerName: nameOf(viewerHostId),
         nameOf,
-        madeAt: new Date(sheet.readAt),
+        madeAt: Temporal.Instant.from(sheet.readAt),
         maxRows: MAX_RUN_SHEET_EXPORT_ROWS,
         tasksCut: sheet.tasksCut,
       });

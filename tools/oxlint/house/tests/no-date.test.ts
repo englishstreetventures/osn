@@ -185,7 +185,7 @@ describe("house/no-date", () => {
 describe("house/no-date, as the repository configures it", () => {
   const rootConfig = join(repoRoot, "oxlintrc.json");
   const newPath = "tools/oxlint/house/__house-no-date-probe.ts";
-  const listedPath = "cire/api/src/__house-no-date-probe.ts";
+  const listedPath = "pulse/api/src/__house-no-date-probe.ts";
   const probe = "export const ms = Date.now();\n";
   let hits: Diagnostic[] = [];
 
