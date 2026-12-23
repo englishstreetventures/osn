@@ -25,9 +25,10 @@ interface OrgPickerProps {
  * pick one. Organisation *creation* is deliberately NOT here — an organisation
  * is an OSN account-level entity, created and managed in the OSN app, not the
  * vendor portal. A vendor with no organisation sees the empty state below and
- * must create one in musubi first.
+ * must create one in Musubi first, as their main profile, the one Cire signs
+ * them in as.
  *
- * The empty state links to musubi's organisation settings (`OSN_ACCOUNT_URL`
+ * The empty state links to Musubi's Organisations page (`OSN_ACCOUNT_URL`
  * in `lib/osn.ts`): a page that names its own way out also opens it, rather
  * than telling the vendor where to go with nothing to click.
  */
@@ -90,15 +91,15 @@ export default function OrgPicker(props: OrgPickerProps) {
       <Show when={isEmpty()}>
         <EmptyState
           title="No organisations yet"
-          description="Vendors publish through an OSN organisation, and your account isn't in one. Create one in musubi, then come back here to publish your listing. Cire uses your main profile, so make it with that one."
+          description="Vendors publish through an OSN organisation, and your main profile, the one Cire uses, isn't in one. Switch to it in Musubi and create one, then come back here to publish your listing."
           action={
             <a
-              href={`${OSN_ACCOUNT_URL}/settings/organisations`}
+              href={`${OSN_ACCOUNT_URL}/organisations`}
               target="_blank"
               rel="noopener noreferrer"
               class={buttonClass({ variant: "outline" })}
             >
-              Create one in musubi
+              Create one in Musubi
               <span aria-hidden="true">↗</span>
               <span class="sr-only">(opens in a new tab)</span>
             </a>

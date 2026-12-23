@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testin
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import OrgPicker from "../../src/components/OrgPicker";
+import { OSN_ACCOUNT_URL } from "../../src/lib/osn";
 import * as store from "../../src/lib/vendor-store";
 
 const authFetch = vi.fn();
@@ -89,13 +90,14 @@ describe("OrgPicker", () => {
     vi.spyOn(store, "listMyOrgs").mockResolvedValue([]);
     renderPicker();
     await waitFor(() => expect(screen.getByText(/no organisations yet/i)).toBeInTheDocument());
-    expect(screen.getByText(/vendors publish through an OSN organisation/i)).toBeInTheDocument();
     expect(
-      screen.getByText(/Cire uses your main profile, so make it with that one\./),
+      screen.getByText(
+        "Vendors publish through an OSN organisation, and your main profile, the one Cire uses, isn't in one. Switch to it in Musubi and create one, then come back here to publish your listing.",
+      ),
     ).toBeInTheDocument();
 
-    const out = screen.getByRole("link", { name: /create one in musubi/i });
-    expect(out).toHaveAttribute("href", expect.stringContaining("/settings/organisations"));
+    const out = screen.getByRole("link", { name: /^Create one in Musubi/ });
+    expect(out).toHaveAttribute("href", `${OSN_ACCOUNT_URL}/organisations`);
     expect(out).toHaveAttribute("rel", expect.stringContaining("noopener"));
 
     expect(screen.queryByLabelText(/handle/i)).not.toBeInTheDocument();
