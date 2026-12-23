@@ -316,8 +316,15 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
       return Effect.gen(function* () {
         const db = yield* DbService;
         const now = Temporal.Now.instant();
-        const { categories, ...fields } = body;
-        const owned = eq(directoryVendors.ownerOrgId, orgId);
+        const { categories: named, ...fields } = body;
+        const categories = [...new Set(named)].toSorted();
+        const noClaimWaits = notExists(
+          db
+            .select({ one: sql`1` })
+            .from(directoryVendors)
+            .where(eq(directoryVendors.reviewOrgId, orgId)),
+        );
+        const saveable = and(eq(directoryVendors.ownerOrgId, orgId), noClaimWaits);
 
         const [[saved]] = (yield* dbQuery(() =>
           commitBatchResults(db, [
@@ -334,14 +341,7 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
                     updatedAt: bound(now, directoryVendors.updatedAt),
                   })
                   .from(sql`(select 1)`)
-                  .where(
-                    notExists(
-                      db
-                        .select({ one: sql`1` })
-                        .from(directoryVendors)
-                        .where(eq(directoryVendors.reviewOrgId, orgId)),
-                    ),
-                  ),
+                  .where(noClaimWaits),
               )
               .onConflictDoUpdate({
                 target: directoryVendors.ownerOrgId,
@@ -353,7 +353,7 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
               .where(
                 inArray(
                   directoryVendorCategories.directoryVendorId,
-                  db.select({ id: directoryVendors.id }).from(directoryVendors).where(owned),
+                  db.select({ id: directoryVendors.id }).from(directoryVendors).where(saveable),
                 ),
               ),
             db.insert(directoryVendorCategories).select(
@@ -364,13 +364,13 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
                 })
                 .from(directoryVendors)
                 .crossJoin(sql`json_each(${JSON.stringify(categories)})`)
-                .where(owned),
+                .where(saveable),
             ),
           ]),
         )) as [DvRow[], unknown, unknown];
         if (!saved) return yield* Effect.fail(new ListingAwaitingConfirmation());
 
-        return toDto(saved, categories.toSorted());
+        return toDto(saved, categories);
       }).pipe(Effect.withSpan("cire.directory.upsertListingForOrg"));
     },
 
