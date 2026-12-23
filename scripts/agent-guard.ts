@@ -1067,6 +1067,40 @@ function hasHeredoc(group: Group): boolean {
   );
 }
 
+const RUNNER_SCRIPTS: ReadonlySet<string> = new Set([
+  "heavy.sh",
+  "heavy.ts",
+  "retry.sh",
+  "e2e-with-retry.sh",
+  "test-with-retry.sh",
+]);
+const RUNNER_OWN_WORDS = 6;
+
+function runnerCommands(command: Command): Command[] {
+  return command.words.flatMap((word, at) =>
+    RUNNER_SCRIPTS.has(basename(word))
+      ? Array.from({ length: RUNNER_OWN_WORDS }, (_, skip) => ({
+          ...command,
+          words: command.words.slice(at + 1 + skip),
+          unresolved: command.unresolved.slice(at + 1 + skip),
+        })).filter((rest) => rest.words.length > 0)
+      : [],
+  );
+}
+
+function judge(item: Command, state: State, ctx: Context): string | null {
+  const { words, unresolved } = argv(item);
+  const reason =
+    installRule(words, state, ctx) ??
+    productionDbRule(item.words) ??
+    (words[0] === "git" ? gitRule(words, item, state, ctx) : null) ??
+    (words[0] === "gh" ? ghRule(words, unresolved, item, state, ctx) : null);
+  if (reason !== null) return reason;
+  const inner = innerScript(words);
+  if (inner === null) return null;
+  return evaluate(parse(inner), { ...state, written: new Set(state.written) }, ctx);
+}
+
 function evaluate(group: Group, state: State, ctx: Context): string | null {
   for (const item of group.items) {
     if (item.kind === "group") {
@@ -1082,20 +1116,16 @@ function evaluate(group: Group, state: State, ctx: Context): string | null {
       if (reason !== null) return reason;
     }
 
-    const { words, unresolved } = argv(item);
-    const reason =
-      installRule(words, state, ctx) ??
-      productionDbRule(item.words) ??
-      (words[0] === "git" ? gitRule(words, item, state, ctx) : null) ??
-      (words[0] === "gh" ? ghRule(words, unresolved, item, state, ctx) : null);
+    const reason = judge(item, state, ctx);
     if (reason !== null) return reason;
-
-    const inner = innerScript(words);
-    if (inner !== null) {
-      const nested = evaluate(parse(inner), { ...state, written: new Set(state.written) }, ctx);
-      if (nested !== null) return nested;
+    for (const candidate of runnerCommands(item)) {
+      const guessed = { ...state, written: new Set(state.written) };
+      const inside = judge(candidate, guessed, ctx);
+      if (inside !== null) return inside;
+      if (guessed.branch === "main") state.branch = "main";
     }
 
+    const { words, unresolved } = argv(item);
     if (words[0] === "cd") {
       const target = words[1];
       if (target === undefined || target === "-" || unresolved[1] === true || state.dir === null) {

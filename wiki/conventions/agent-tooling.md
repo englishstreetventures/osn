@@ -1,6 +1,6 @@
 ---
 title: Agent tooling
-description: How this repository configures coding agents — where sessions start, messages between sessions, the merge desk that cleans up after a merge and answers red CI, code search with LSP and git grep, polling GitHub within its API quota, skills and their evals, third-party skills, subagent definitions, committed settings, deny rules, the guard hook, the Stop check, the mods in .claude/mods, and the vendored trees agents must not edit
+description: How this repository configures coding agents — where sessions start, messages between sessions, the merge desk that cleans up after a merge and answers red CI, the queue heavy test runs wait in, code search with LSP and git grep, polling GitHub within its API quota, skills and their evals, third-party skills, subagent definitions, committed settings, deny rules, the guard hook, the Stop check, the mods in .claude/mods, and the vendored trees agents must not edit
 tags: [convention, agents, tooling]
 related:
   - "[[house-lint-rules]]"
@@ -44,7 +44,7 @@ A `PreToolUse` hook runs [`scripts/agent-guard.ts`](../../scripts/agent-guard.ts
 | `git clean -x` or `-X`, always, and the `clean` script (it is `git clean -fdX`) inside this repository however it is asked for: `bun run clean`, `bun clean`, `bun run --cwd <dir> clean`, `bun --cwd=<dir> run clean`, `bun run clean -- …`, `npm run clean`, `pnpm clean`, `yarn clean`. They delete ignored files, `.env`, `.dev.vars`, `node_modules` and `NEW-FEAT.md` among them | Lose no uncommitted work |
 | `gh pr merge --admin` (or `--admin=<anything but false>`), with `-R` or `--repo` before `merge` too; any `gh api` call naming `pulls/<n>/merge`, a read included (read merge state with `gh api repos/<owner>/<repo>/pulls/<n> --jq '{state, merged}'`); a `gh api` call naming `repos/<o>/<r>/merges` or `git/refs` that is not a plain read (one endpoint, an optional `-X GET`, and only `-i`, `--include`, `--silent`, `--paginate`, `--verbose`, `--jq`, `--template` or `--hostname`), so no ref is created, moved or deleted through REST; a `contents/` call that is not a plain read whose `branch` field is `main`, `refs/heads/main` or missing, outside `englishstreetventures/osn-tracker`; any `gh api` call naming `mergePullRequest`, `mergeBranch`, `updateRef`, `updateRefs`, `deleteRef` or `createCommitOnBranch` in any word, its heredoc or a command substitution's words; a GraphQL call (`graphql`, `/graphql` or the full URL) that reads its query from a file (`-F query=@file`, `--input`), which the guard does not open, or from a variable or command substitution; a `gh api` call that is not a plain read naming `rulesets`, `branches/<name>/protection` or `branches/<name>/rename`, or a `repos/<o>/<r>` call setting `default_branch` or sending `--input`; and `gh repo edit --default-branch` | Organisation admins bypass the `main` ruleset, and turning the ruleset or the default branch off opens `main` to a plain push; queue with `gh pr merge <n> --squash --auto` |
 
-It reads through `env`, `command`, `exec`, `nohup`, `time` and `xargs`, a binary named by its full path, and the string given to `bash`, `sh` or `zsh -c` or to `eval`. It catches slips; it is not enforcement (it does not see a script file or a variable building the command, a dashboard or API call, or a script that reads production without naming `wrangler`), and `AGENTS.md` keeps every rule for agents that run no hooks. It reads the call itself, a message or body file the call names, and `git status` for the discard rule; never other file contents. Every failure lets the call through: unreadable input, an unreadable file, a `git` error, a directory it cannot resolve, a thrown check. A broken guard must never stop every tool call, which is also why the script imports only Node built-ins: it runs alone from a temporary directory, with nothing installed.
+It reads through `env`, `command`, `exec`, `nohup`, `time` and `xargs`, the scripts that run their arguments (`heavy.sh`, `heavy.ts`, `retry.sh`, `e2e-with-retry.sh`, `test-with-retry.sh`), a binary named by its full path, and the string given to `bash`, `sh` or `zsh -c` or to `eval`. It catches slips; it is not enforcement (it does not see a script file or a variable building the command, a dashboard or API call, or a script that reads production without naming `wrangler`), and `AGENTS.md` keeps every rule for agents that run no hooks. It reads the call itself, a message or body file the call names, and `git status` for the discard rule; never other file contents. Every failure lets the call through: unreadable input, an unreadable file, a `git` error, a directory it cannot resolve, a thrown check. A broken guard must never stop every tool call, which is also why the script imports only Node built-ins: it runs alone from a temporary directory, with nothing installed.
 
 For `--local`, the guard reads the command the way Wrangler's own parser does. Wrangler takes the next word as a flag's value (`--local false` is remote), keeps every copy of a repeated flag, and reads no flag after `--`. So only a bare `--local`, followed by another flag or by nothing, counts as local, and the command must hold no `--remote`, `--preview` or `--`.
 
@@ -233,6 +233,30 @@ A pass also reads each `CI`, `Require changeset` and `Migration history` run tha
 The desk never skips a test, loosens an assertion, pushes, or takes a pull request out of the queue.
 
 The job runs outside the sandbox, so everything it trusts is in `~/Library/Application Support/osn-merge-desk/`, which the sandbox lets no session write: the script it runs, its state, its lock, its logs and the archives. A merged change to the script therefore does nothing until the owner runs `install` again; the list says when `main` has another version. A sandboxed session can run `status` and `tick --dry-run`, not a real pass. [`scripts/tests/merge-desk.cli.test.ts`](../../scripts/tests/merge-desk.cli.test.ts) runs the cleanup against a real repository, and [`merge-desk-red-ci.cli.test.ts`](../../scripts/tests/merge-desk-red-ci.cli.test.ts) runs the answers to red CI against a stand-in for GitHub.
+
+## The heavy test queue
+
+Test runs from different worktrees share one Mac. [`scripts/heavy.sh`](../../scripts/heavy.sh) gives heavy commands one turn at a time, first come, first served, across every worktree and Claude account; [`scripts/heavy.ts`](../../scripts/heavy.ts) holds the queue. On CI, on any system but macOS, and inside a turn, `heavy.sh` runs its command at once.
+
+| Command | Does |
+|---|---|
+| `bun scripts/heavy.ts status` | Prints what has the turn, for how long, and what waits, in order |
+| `bash scripts/heavy.sh <command>` | Runs any other heavy command in its turn: a loop of test runs, or `repeat-changed-tests.ts` |
+
+These wait by themselves: the root `test`, `test:d1`, `test:browser` and `test:scripts` (not the `test:scripts:*` ones, a file each); every end-to-end script, a single flow (`bun run --cwd tools/e2e e2e <flow>`) included; and `test:mutation`. One package's `test`, `test:run` or `test:browser`, one test file, builds, lint and type checks do not wait. A worktree joins the queue once its branch holds these scripts.
+
+- **Run a heavy command with the Bash tool's `run_in_background`**, never with `&`. A mutation run can hold the turn for ten minutes or more, and a foreground shell stops at ten. A waiter leaves the queue when the shell that started it ends, which is what `&` leads to. Do not start a command again while it waits.
+- **It tests the tree as it is when its turn comes**, not when it was started. A run whose checkout moved to another commit meanwhile prints both commits. `test:mutation --changed` works out the changed lines once it has its turn.
+- **A dead session does not block the queue.** The turn is a file lock, which the system releases when the command ends, even if `heavy.ts` itself was killed. A waiter leaves when any process above it has gone, and one that is paused is passed over.
+- **A hung command keeps its turn.** `status` prints the command's process id. The sandbox lets no other session stop it, so tell the owner, who stops it with `kill <pid>`. Never `kill -9`: the command then cannot stop what it started, and its test processes run on beside the next turn.
+- **Never delete `heavy-tests/`** in the bare repository to free the turn: the running command keeps its lock on the old file, and the next one starts beside it.
+- Every session reads the queue's records, so a command line is stored with the values of `NAME=value`, key and token options removed. Pass a secret through the environment all the same.
+- A command that cannot use the queue runs anyway, and says `running without a turn`.
+- Only mutation runs get low CPU priority (`--low`). Other suites hold tests with time limits, which a low priority could break.
+
+[`scripts/tests/heavy.cli.test.ts`](../../scripts/tests/heavy.cli.test.ts) covers each way it can fail.
+
+*Measured 2026-12-24 — `sysctl vm.loadavg` and `ps` on a 10-core M2 Pro with about twelve sessions running tests and no queue: a load average of 270.*
 
 ## Code search
 

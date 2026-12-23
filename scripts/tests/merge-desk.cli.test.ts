@@ -548,7 +548,7 @@ describe("worktrees", () => {
 
   test("a branch that moved during the pass is kept", () => {
     const d = one();
-    const real = Bun.which("git") ?? "";
+    const real = Bun.which("git", { PATH: process.env.PATH ?? "" }) ?? "";
     mkdirSync(join(d.stubs, "bin"));
     writeFileSync(
       join(d.stubs, "bin/git"),

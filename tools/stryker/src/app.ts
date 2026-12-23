@@ -9,6 +9,10 @@ export interface MutationContext extends CommandContext {
   readonly process: CommandContext["process"] & { exitCode?: number | string | null };
   readonly cwd: string;
   readonly repoRoot: string;
+  /** The command line as typed, for the run that queues itself. */
+  readonly args: readonly string[];
+  /** Whether this run already has its turn in the queue (`scripts/heavy.sh`). */
+  readonly turn: boolean;
   readonly exists: (path: string) => boolean;
   /** Runs git in `repoRoot`; `undefined` when it exits non-zero. */
   readonly git: (args: readonly string[]) => string | undefined;
@@ -52,6 +56,23 @@ async function runMutation(
       this.process.stdout.write(`no changed source lines under ${pkgSrc} since ${base}\n`);
       return;
     }
+  }
+
+  if (!this.turn) {
+    this.process.exitCode = await this.spawn(
+      [
+        "bash",
+        join(this.repoRoot, "scripts/heavy.sh"),
+        "--low",
+        "env",
+        "OSN_MUTATION_TURN=1",
+        "bun",
+        join(this.repoRoot, "tools/stryker/src/cli.ts"),
+        ...this.args,
+      ],
+      this.cwd,
+    );
+    return;
   }
 
   const cmd = [join(this.repoRoot, "node_modules/.bin/stryker"), "run", config];

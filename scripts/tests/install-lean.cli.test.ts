@@ -13,6 +13,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { SYSTEM_PATH } from "./xcode-git";
+
 const INSTALL = join(import.meta.dir, "..", "..", "tools", "bend", "install-lean.sh");
 const VERSION = "4.34.0";
 const TARGET = "linux-x64";
@@ -106,7 +108,7 @@ function install(w: World, env: Env = FULL, args: readonly string[] = [w.dest]):
   const result = spawnSync("bash", [INSTALL, ...args], {
     cwd: w.dir,
     encoding: "utf8",
-    env: { PATH: `${w.bin}:/usr/bin:/bin`, HOME: w.dir, TMPDIR: w.tmp, ...env },
+    env: { PATH: `${w.bin}:${SYSTEM_PATH}`, HOME: w.dir, TMPDIR: w.tmp, ...env },
   });
   const log = join(w.dir, "curl.log");
   return {

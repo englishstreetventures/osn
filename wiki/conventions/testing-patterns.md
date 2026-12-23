@@ -128,7 +128,7 @@ A script test that needs no install but waits out seconds is named out of `bun t
 
 ### What one run does
 
-1. Refuses to start if any of its ports is taken, and names the port. It never reuses a server it did not start. Stop your `bun run dev` first. A refused run leaves the previous run's artifacts where they are. The ports are fixed for the whole machine, so two worktrees cannot run the suite at once: when another worktree's run holds them, `lsof -nP -iTCP:4000 -sTCP:LISTEN` names its process, and `lsof -p <pid>` its directory. Wait for that run to finish rather than stopping it, and start once the ports have stayed free for a minute or so, since a repro frees them for a moment between its two runs.
+1. Refuses to start if any of its ports is taken, and names the port. It never reuses a server it did not start. Stop your `bun run dev` first. A refused run leaves the previous run's artifacts where they are. The ports are fixed for the whole machine, so two worktrees cannot run the suite at once. Runs that go through [[agent-tooling#The heavy test queue]] take turns; when a dev server or another worktree's run holds them, `lsof -nP -iTCP:4000 -sTCP:LISTEN` names its process, and `lsof -p <pid>` its directory. Wait for that run to finish rather than stopping it, and start once the ports have stayed free for a minute or so, since a repro frees them for a moment between its two runs.
 2. Clears `e2e-artifacts/`, so nothing from an earlier run survives.
 3. Checks that the shared clock reaches a Bun child and a Node child: `Date.now()`, `new Date()` and `Date()` each, and `Temporal.Now.instant()`, `Temporal.Now.zonedDateTimeISO("UTC")` and `Temporal.Now.plainDateTimeISO("UTC")` wherever the runtime has `Temporal`. Bun must have it; Node 24 has none, and the polyfill there reads the shifted `Date.now()`.
 4. Builds fresh SQLite files from each package's `applySchema` and seeds fixed rows: Pulse and the cire organiser portal are registered with osn-api as first-party OIDC clients, and osn-api gets one profile with no passkey (`e2e_member`) and two organisations it owns (`e2e_other_org`, `e2e_declined_org`), for `musubi-org-detail` (`MUSUBI_ORG` in `config.ts`). A seeded person whose session a flow uses (`DELETION_PERSON`, its heir, `CIRE_REMOVAL_PERSON`) also holds a seeded passkey, since osn-api renews no ordinary session of an account with none ([[sessions#An ordinary session needs a passkey]]). Its key pair derives from the passkey's id (`tools/e2e/src/passkey.ts`): the seed writes the public half, and a flow that signs in or steps up with it gives its page's virtual authenticator the private half (`addVirtualAuthenticator(page).hold(passkeyId, passkeyUserId)`). A seeded passkey is stamped `webauthn`, as an account's first passkey is, so no 72-hour hold refuses its step-ups; a passkey a flow enrolled from an ordinary session would need a step-up and be held. `musubi-step-up-email` writes one for the dev principal the same way, with `writeRow`. osn-api also holds the public half of an ARC key for cire-api, made fresh each run with the `account:email-read` scope (`generateCireArcKey` in `src/seed.ts`), and cire-api gets the private half, so it can look up the owners' addresses for its owner notices. Each cire-api seeds its own file at boot (`CIRE_LOCAL_DB_PATH`).
@@ -836,19 +836,23 @@ After adding a test, `--incremental` re-tests only the mutants whose code or
 covering tests changed. Use it in the vitest packages only: the command-runner
 packages report no coverage, so Stryker would keep every earlier survivor.
 
-**`@cire/api` needs `--concurrency 3 -- --timeoutMS 60000`.** Each mutant runs
-every `STRYKER_TESTS` file, and nine at once starve each other past Stryker's
-default timeout. A timed-out mutant counts as killed, so such a run reports a
-high score that proves nothing: one seating run reported 368 of 461 mutants
-timed out and 92.6%, and the same run at three with a 60-second timeout had no
-timeouts, 123 survivors and 73.3%. Read the `# timeout` column before the score.
+**A run waits for its turn in [[agent-tooling#The heavy test queue]]**, then
+starts four test runners at a low CPU priority, each mutant with 30 seconds on
+top of its expected time. `@cire/infra` gets 60 seconds, and `@cire/api` three
+runners and 60 seconds: each mutant runs every `STRYKER_TESTS` file, and nine
+at once starve each other past Stryker's default timeout. A timed-out mutant
+counts as killed, so such a run reports a high score that proves nothing: one
+seating run at nine reported 368 of 461 mutants timed out and 92.6%, and the
+same run at three with a 60-second timeout had no timeouts, 123 survivors and
+73.3%. Read the `# timeout` column before the score, and raise `--concurrency`
+only on a machine doing nothing else.
 Leave `tests/routes/tier-gate-pairing.test.ts` out of `STRYKER_TESTS`: it
 parses the source files, which Stryker has instrumented, and fails the dry run.
 
 **`cire/invites/stryker/vitest.config.ts` turns `server.fs.strict` off.** The sandbox is a copy of the repository whose `node_modules` links still point at the original checkout, so a `?raw` import of a workspace file resolves outside the sandbox and Vite refuses it with "Denied ID". The config also drops the browser project, so a mutant that only a browser test kills shows as a survivor.
 
 *Measured 2026-10-26 — `bun run --cwd cire/api test:mutation --changed` on the
-seating plans branch, at the default concurrency and again with the flags above.*
+seating plans branch, at nine runners, then with `--concurrency 3 -- --timeoutMS 60000`.*
 
 **`cire/host/stryker/vitest.config.ts` sets `CIRE_MUTATION_RUN=1` in every
 project it keeps.** Stryker's coverage instrumentation slows the code many times
@@ -1695,8 +1699,8 @@ them, each run in new processes:
   that breaks only beside the whole suite can still pass here. Three runs catch
   a flow that fails one time in three about 70% of the time.
 
-Run it before a push with `bun scripts/repeat-changed-tests.ts --tier unit
---base origin/main`, once the tests are committed.
+Run it before a push with `bash scripts/heavy.sh bun scripts/repeat-changed-tests.ts
+--tier unit --base origin/main`, once the tests are committed.
 
 ### Budgets for tests that spawn processes
 
