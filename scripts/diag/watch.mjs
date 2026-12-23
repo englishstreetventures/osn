@@ -23,7 +23,7 @@ async function trace() {
     if (d.method === "Tracing.tracingComplete") traceDone?.();
   });
   events = [];
-  const r = await browser.send("Tracing.start", { transferMode: "ReportEvents", traceConfig: { recordMode: "recordContinuously", includedCategories: ["toplevel", "blink", "cc", "devtools.timeline", "disabled-by-default-devtools.timeline", "viz", "gpu", "ipc"] } });
+  const r = await browser.send("Tracing.start", { transferMode: "ReportEvents", traceConfig: { recordMode: "recordContinuously", includedCategories: ["cc", "viz", "benchmark", "devtools.timeline", "disabled-by-default-cc.debug.scheduler"] } });
   if (r.error) say(`trace start: ${JSON.stringify(r.error)}`);
 }
 async function report(t, c, last) {
@@ -37,13 +37,22 @@ async function report(t, c, last) {
   say("--- main and compositor threads"); say(a.filter((l) => { const [pid, tid] = l.trim().split(/\s+/); return pid === tid || /Compositor|VizCom/.test(l); }).join("\n"));
   say("--- time 3 s on"); say(b.split("\n").filter((l) => { const [pid, tid] = l.trim().split(/\s+/); return pid === tid; }).join("\n"));
   const p = new Promise((r) => { traceDone = r; setTimeout(r, 25000); }); browser?.send("Tracing.end"); await p;
-  const names = new Map(events.filter((e) => e.name === "thread_name").map((e) => [`${e.pid}/${e.tid}`, e.args.name]));
-  const mains = new Map();
-  for (const e of events) { const k = `${e.pid}/${e.tid}`; if (e.ph === "M" || !/CrRendererMain|^Compositor$|VizCompositor/.test(names.get(k) ?? "")) continue; (mains.get(k) ?? mains.set(k, []).get(k)).push(e); }
   const end = events.reduce((m, e) => Math.max(m, e.ts || 0), 0);
-  say(`--- trace: ${events.length} events`);
-  for (const [k, es] of mains) { es.sort((x, y) => x.ts - y.ts); const l = es.at(-1); const quiet = (end - (l.ts + (l.dur || 0))) / 1e6; say(`${k} ${names.get(k)} events=${es.length} quiet for ${quiet.toFixed(1)}s`);
-    if (quiet > 5 || es.some((e) => e.dur > 5e6)) for (const e of [...es.filter((x) => x.dur > 3e6), ...es.slice(-30)]) say(`    ${((end - e.ts) / 1e6).toFixed(3)}s ago ${e.ph} ${e.name} dur=${((e.dur || 0) / 1e3).toFixed(1)}ms ${JSON.stringify(e.args ?? {}).slice(0, 180)}`); }
+  const names = new Map(events.filter((e) => e.name === "thread_name").map((e) => [`${e.pid}/${e.tid}`, e.args.name]));
+  const by = new Map();
+  for (const e of events) { if (e.ph === "M") continue; const k = `${e.pid}/${e.tid}`; (by.get(k) ?? by.set(k, []).get(k)).push(e); }
+  say(`--- trace: ${events.length} events over ${((end - events.reduce((m, e) => (e.ts ? Math.min(m, e.ts) : m), Infinity)) / 1e6).toFixed(1)}s`);
+  const line = (e) => `    ${((end - e.ts) / 1e6).toFixed(4)}s ago ${e.ph} ${e.name} dur=${((e.dur || 0) / 1e3).toFixed(2)}ms ${JSON.stringify(e.args ?? {}).slice(0, 1500)}`;
+  for (const [k, es] of by) {
+    es.sort((x, y) => x.ts - y.ts);
+    const l = es.at(-1); if (l.name !== "LayerTreeHost::WaitForCommitCompletion" || l.ph !== "B") continue;
+    const pid = k.split("/")[0]; say(`BLOCKED main ${k}, for ${((end - l.ts) / 1e6).toFixed(1)}s`);
+    say(es.slice(-60).filter((e) => !/UpdateStyle|ForcedStyle|UpdateCounters/.test(e.name)).slice(-14).map(line).join("\n"));
+    for (const [k2, es2] of by) { if (!k2.startsWith(`${pid}/`) || k2 === k) continue; es2.sort((x, y) => x.ts - y.ts);
+      const after = es2.filter((e) => e.ts > l.ts); const count = {}; for (const e of after) count[`${e.ph} ${e.name}`] = (count[`${e.ph} ${e.name}`] ?? 0) + 1;
+      say(`  thread ${k2} ${names.get(k2)}: ${after.length} events since the block ${JSON.stringify(count).slice(0, 1800)}`);
+      if (/Compositor/.test(names.get(k2) ?? "")) { say("   around the block:"); say(es2.filter((e) => e.ts > l.ts - 25000 && e.ts < l.ts + 40000).slice(0, 90).map((e) => line(e).slice(0, 420)).join("\n")); say("   last, in full:"); say(es2.slice(-12).map(line).join("\n")); } }
+  }
   for (const pid of new Set(a.filter((l) => { const [x, y] = l.trim().split(/\s+/); return x === y; }).map((l) => l.trim().split(/\s+/)[0]))) {
     if (!sh(`tr '\\0' ' ' </proc/${pid}/cmdline`).includes("--type=renderer")) continue;
     say(`--- gdb ${pid}`); say(sh(`sudo gdb -p ${pid} -batch -ex 'thread apply 1 bt 40' 2>/dev/null | grep '^#' | cut -c1-200`));
