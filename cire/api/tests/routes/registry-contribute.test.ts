@@ -24,6 +24,7 @@ import {
   type StripeClient,
 } from "../../src/services/stripe";
 import { appRequest, jsonBody, recordStatements, setTier, TEST_ORIGIN } from "../test-helpers";
+import { instantOf } from "../test-helpers/instant";
 import { insertWedding } from "../test-helpers/wedding";
 
 const SLUG = "cire-wedding";
@@ -118,8 +119,8 @@ function buildApp({
       stripeChargesEnabled: chargesEnabled,
       stripePayoutsEnabled: chargesEnabled,
       stripeDefaultCurrency: settlementCurrency,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     })
     .run();
   const app = createApp(db, {
@@ -146,7 +147,7 @@ function insertItem(
 ) {
   const now = new Date();
   db.insert(registryItems)
-    .values({ id, weddingId, kind, title, createdAt: now, updatedAt: now })
+    .values({ id, weddingId, kind, title, createdAt: instantOf(now), updatedAt: instantOf(now) })
     .run();
 }
 
@@ -758,8 +759,8 @@ describe("what reaches Stripe, and what does not", () => {
         stripeAccountId: ACCOUNT,
         message: null,
         displayName: null,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
 

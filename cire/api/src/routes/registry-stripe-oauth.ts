@@ -1,4 +1,5 @@
 import type { RateLimiterBackend } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 import { Elysia } from "elysia";
 
@@ -84,12 +85,12 @@ export const createRegistryStripeOAuthRoutes = (
                 };
               }
               const state = `${weddingId}.${randomToken()}`;
-              const now = new Date();
+              const now = Temporal.Now.instant();
               yield* registryService.issueStripeOAuthState({
                 weddingId,
                 osnProfileId,
                 stateHash: yield* hashOf(state),
-                expiresAt: new Date(now.getTime() + STRIPE_OAUTH_STATE_LIFETIME_MS),
+                expiresAt: now.add({ milliseconds: STRIPE_OAUTH_STATE_LIFETIME_MS }),
                 now,
               });
               return { url: deps.oauth.authorizeUrl(state) };
@@ -178,7 +179,7 @@ export const createStripeOAuthCallbackRoutes = (
         weddingId,
         osnProfileId: caller,
         stateHash: yield* hashOf(state),
-        now: new Date(),
+        now: Temporal.Now.instant(),
       });
       if (!used) return { outcome: "expired" } satisfies Landing;
       const at = (outcome: StripeOAuthOutcome): Landing => ({ outcome, weddingId });

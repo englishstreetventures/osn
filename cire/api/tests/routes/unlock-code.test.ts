@@ -10,12 +10,14 @@ import {
 import { hashRecoveryCode } from "@shared/crypto/recovery";
 import { createRateLimiter } from "@shared/rate-limit";
 import type { RateLimiterBackend } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
 import { createDb, seedDb } from "../../src/db/setup";
 import type { PaidTier, Tier } from "../../src/services/tiers";
 import { appRequest, jsonBody, setTier } from "../test-helpers";
+import { instantOf } from "../test-helpers/instant";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
@@ -65,9 +67,9 @@ function mint(
       tier: opts.tier ?? "gold",
       maxRedemptions: opts.max ?? 1,
       redeemedCount: opts.used ?? 0,
-      expiresAt: opts.expiresAt ?? null,
+      expiresAt: opts.expiresAt ? instantOf(opts.expiresAt) : null,
       createdBy: "script:ops",
-      createdAt: new Date(),
+      createdAt: Temporal.Now.instant(),
     })
     .run();
 }
@@ -148,8 +150,8 @@ describe("POST …/unlock-code", () => {
         status: "pending",
         checkoutSessionId: "cs_open",
         createdByOsnProfileId: OWNER,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
     const res = await redeem(app, OWNER, { unlockCode: CODE });

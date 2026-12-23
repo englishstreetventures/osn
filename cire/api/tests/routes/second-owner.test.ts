@@ -13,6 +13,7 @@ import { createDb, DEV_OWNER_PROFILE_ID, seedDb } from "../../src/db/setup";
 import type { StripeClient } from "../../src/services/stripe";
 import { appRequest, jsonBody, setTier } from "../test-helpers";
 import { fakeBillingBinding } from "../test-helpers/billing-binding";
+import { instantOf } from "../test-helpers/instant";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 
@@ -74,7 +75,7 @@ function buildApp() {
       tier: "crimson",
       maxRedemptions: 1,
       createdBy: "script:ops",
-      createdAt: now,
+      createdAt: instantOf(now),
     })
     .run();
   const limiter = () => createRateLimiter({ maxRequests: 1000, windowMs: 60_000 });

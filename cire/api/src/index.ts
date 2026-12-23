@@ -2,6 +2,7 @@ import type { D1Database } from "@cloudflare/workers-types";
 import { EmailService, makeResendEmailLive } from "@shared/email";
 import { parseDeploymentEnvironment } from "@shared/observability/config";
 import { installWorkersTracing } from "@shared/observability/tracing";
+import { Temporal } from "@shared/temporal";
 import { Effect, Layer } from "effect";
 import { Compiled } from "elysia";
 
@@ -195,7 +196,7 @@ const handler: ExportedHandler<Env> = {
         runSweep(() =>
           runCire(
             maintenanceSweeps
-              .handBackRetiredAccounts(new Date(), {
+              .handBackRetiredAccounts(Temporal.Now.instant(), {
                 deauthorize,
                 retrieveAccount: (accountId) => handBackStripe.retrieveAccount(accountId),
               })

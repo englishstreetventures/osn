@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
+import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -238,7 +239,7 @@ function settler(
   const { settle } = createPurchaseSettler({
     purchases: createPurchaseClient(from.binding),
     notifyRefund,
-    now: () => NOW_MS,
+    now: () => Temporal.Instant.fromEpochMilliseconds(NOW_MS),
     newId: (prefix) => `${prefix}_${(minted += 1)}`,
   });
   return () =>
@@ -1814,7 +1815,7 @@ describe("settle: what it hands back of the purchase row", () => {
       createPurchaseSettler({
         purchases: createPurchaseClient(from.binding),
         notifyRefund,
-        now: () => NOW_MS,
+        now: () => Temporal.Instant.fromEpochMilliseconds(NOW_MS),
         newId: (prefix) => `${prefix}_1`,
       })
         .settle(REF)

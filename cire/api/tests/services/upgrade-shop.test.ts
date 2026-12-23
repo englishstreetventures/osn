@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
+import { Temporal } from "@shared/temporal";
 import { Effect, Fiber, Option, Tracer } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -245,14 +246,14 @@ function shopFor(
   const newId = (prefix: string) => `${prefix}_new${(minted += 1)}`;
   const settler = createPurchaseSettler({
     purchases: createPurchaseClient(w.binding, { timeout: "3 seconds" }),
-    now: () => NOW_MS,
+    now: () => Temporal.Instant.fromEpochMilliseconds(NOW_MS),
     newId: (prefix) => `${prefix}_settle${(settled += 1)}`,
     ...(over.fromPrimary ? { fromPrimary: over.fromPrimary } : {}),
   });
   const shop = createUpgradeShop({
     purchases: createPurchaseClient(w.binding),
     settler,
-    now: () => NOW_MS,
+    now: () => Temporal.Instant.fromEpochMilliseconds(NOW_MS),
     newId,
     ...(over.fromPrimary ? { fromPrimary: over.fromPrimary } : {}),
   });
@@ -1315,7 +1316,7 @@ function timedShop(
   const shop = createUpgradeShop({
     purchases,
     settler,
-    now: () => NOW_MS,
+    now: () => Temporal.Instant.fromEpochMilliseconds(NOW_MS),
     newId: (p) => `${p}_new1`,
   });
   const start = shop.startPurchase({

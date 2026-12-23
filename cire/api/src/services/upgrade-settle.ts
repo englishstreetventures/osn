@@ -1,4 +1,5 @@
 import { platformRefunds, platformSales, weddingUpgradePurchases, weddings } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { and, eq, isNull, not, type SQL, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -55,7 +56,7 @@ export interface PurchaseSettlerDeps {
    * replica may not. Absent where the database has none.
    */
   readonly fromPrimary?: <A>(read: () => Promise<A>) => Promise<A>;
-  readonly now?: () => number;
+  readonly now?: () => Temporal.Instant;
   readonly newId?: (prefix: string) => string;
 }
 
@@ -219,7 +220,7 @@ const refundStands = (reference: string, status: RefundStatus | null): SQL =>
 
 /** The settle for upgrades the billing Worker sold, by the table in `wiki/cire/cire-upgrades.md`. */
 export function createPurchaseSettler(deps: PurchaseSettlerDeps): PurchaseSettler {
-  const now = deps.now ?? (() => Date.now());
+  const now = deps.now ?? (() => Temporal.Now.instant());
   const newId = deps.newId ?? ((prefix: string) => `${prefix}_${crypto.randomUUID()}`);
   const fromPrimary = deps.fromPrimary ?? (<A>(read: () => Promise<A>) => read());
 
@@ -290,13 +291,13 @@ export function createPurchaseSettler(deps: PurchaseSettlerDeps): PurchaseSettle
   const expire = (db: Db, row: PurchaseRow, refund: RefundRecord | null) => [
     db
       .update(weddingUpgradePurchases)
-      .set({ status: "expired", updatedAt: new Date(now()) })
+      .set({ status: "expired", updatedAt: now() })
       .where(and(rowAsRead(row), refundStands(row.id, refund?.status ?? null)))
       .returning({ id: weddingUpgradePurchases.id }),
   ];
 
   const grant = (db: Db, view: PurchaseView, row: PurchaseRow, tier: PaidTier) => {
-    const at = new Date(now());
+    const at = now();
     return [
       db
         .update(weddingUpgradePurchases)
@@ -346,7 +347,7 @@ export function createPurchaseSettler(deps: PurchaseSettlerDeps): PurchaseSettle
     reason: RefundReason,
     when: SQL | undefined,
   ) => {
-    const at = new Date(now());
+    const at = now();
     return db
       .insert(platformRefunds)
       .select(
@@ -401,7 +402,7 @@ export function createPurchaseSettler(deps: PurchaseSettlerDeps): PurchaseSettle
           status: "refunding",
           amountMinor: view.amountTotal,
           currency: view.currency,
-          updatedAt: new Date(now()),
+          updatedAt: now(),
         })
         .where(and(rowAsRead(row), refundStands(row.id, null), not(grantable(row, tier))))
         .returning({ id: weddingUpgradePurchases.id }),
@@ -416,7 +417,7 @@ export function createPurchaseSettler(deps: PurchaseSettlerDeps): PurchaseSettle
     refund: RefundRecord,
     to: RefundMove,
   ) => {
-    const set = { status: to, updatedAt: new Date(now()) };
+    const set = { status: to, updatedAt: now() };
     return [
       db
         .update(platformRefunds)
@@ -435,7 +436,7 @@ export function createPurchaseSettler(deps: PurchaseSettlerDeps): PurchaseSettle
   };
 
   const refundByPerson = (db: Db, reference: string, { row, refund }: Records) => {
-    const set = { status: "refunded", updatedAt: new Date(now()) } as const;
+    const set = { status: "refunded", updatedAt: now() } as const;
     const moves = [
       ...(refund !== null && refund.status !== "refunded"
         ? [
@@ -477,7 +478,7 @@ export function createPurchaseSettler(deps: PurchaseSettlerDeps): PurchaseSettle
       const claimed = yield* dbQuery(() =>
         db
           .update(platformRefunds)
-          .set({ ownersNotifiedAt: new Date(now()) })
+          .set({ ownersNotifiedAt: now() })
           .where(
             and(
               eq(platformRefunds.purchaseId, reference),

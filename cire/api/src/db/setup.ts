@@ -1333,6 +1333,7 @@ const E2E_GIFT_OWNER = "usr_e2e_gift_owner";
 
 function seedE2eGiftList(db: TestDb): void {
   const now = new Date();
+  const at = Temporal.Instant.fromEpochMilliseconds(now.getTime());
   const weddingId = "wed_e2e_gift_list";
   const eventId = "evt_e2e_gift_reception";
   const familyId = "fam_e2e_gift_list";
@@ -1428,8 +1429,8 @@ function seedE2eGiftList(db: TestDb): void {
       stripeChargesEnabled: true,
       stripePayoutsEnabled: true,
       stripeDefaultCurrency: "AUD",
-      createdAt: now,
-      updatedAt: now,
+      createdAt: at,
+      updatedAt: at,
     })
     .run();
   db.insert(schema.registryItems)
@@ -1441,8 +1442,8 @@ function seedE2eGiftList(db: TestDb): void {
         priceMinor: 32_000,
         category: "Kitchen",
         sortOrder: 0,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: at,
+        updatedAt: at,
       },
       {
         id: "reg_e2e_gift_0002",
@@ -1452,8 +1453,8 @@ function seedE2eGiftList(db: TestDb): void {
         quantityWanted: 2,
         category: "Kitchen",
         sortOrder: 1,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: at,
+        updatedAt: at,
       },
       {
         id: "reg_e2e_gift_0003",
@@ -1462,8 +1463,8 @@ function seedE2eGiftList(db: TestDb): void {
         priceMinor: null,
         category: null,
         sortOrder: 2,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: at,
+        updatedAt: at,
       },
       {
         id: "reg_e2e_gift_fund",
@@ -1473,8 +1474,8 @@ function seedE2eGiftList(db: TestDb): void {
         description: "Trains, temples and a very good dinner.",
         targetMinor: 500_000,
         sortOrder: 3,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: at,
+        updatedAt: at,
       },
     ])
     .run();
@@ -1508,6 +1509,7 @@ function seatDevOwner(db: TestDb, weddingId: string, seatId: string, now: Date):
 
 function seedE2eOrganiser(db: TestDb): void {
   const now = new Date();
+  const at = Temporal.Instant.fromEpochMilliseconds(now.getTime());
   const wedding = (
     id: string,
     slug: string,
@@ -1570,8 +1572,8 @@ function seedE2eOrganiser(db: TestDb): void {
       stripeChargesEnabled: true,
       stripePayoutsEnabled: true,
       stripeDefaultCurrency: "AUD",
-      createdAt: now,
-      updatedAt: now,
+      createdAt: at,
+      updatedAt: at,
     })
     .run();
 
@@ -1638,7 +1640,7 @@ function seedE2eOrganiser(db: TestDb): void {
       weddingId: "wed_e2e_holders",
       entitlement: "premium_templates",
       source: "comp",
-      grantedAt: now,
+      grantedAt: at,
       grantedBy: "e2e-seed",
     })
     .run();
@@ -1899,8 +1901,8 @@ function seedE2eOrganiser(db: TestDb): void {
       stripeChargesEnabled: true,
       stripePayoutsEnabled: true,
       stripeDefaultCurrency: "AUD",
-      createdAt: now,
-      updatedAt: now,
+      createdAt: at,
+      updatedAt: at,
     })
     .run();
   db.insert(schema.registryItems)
@@ -1912,8 +1914,8 @@ function seedE2eOrganiser(db: TestDb): void {
       description: "A week somewhere warm.",
       targetMinor: 500_000,
       sortOrder: 0,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: at,
+      updatedAt: at,
     })
     .run();
   db.insert(schema.registryItems)
@@ -1926,8 +1928,8 @@ function seedE2eOrganiser(db: TestDb): void {
       description: "For slow Sunday mornings.",
       targetMinor: 120_000,
       sortOrder: 1,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: at,
+      updatedAt: at,
     })
     .run();
   db.insert(schema.registryItems)
@@ -1940,8 +1942,8 @@ function seedE2eOrganiser(db: TestDb): void {
       description: null,
       targetMinor: 50_000,
       sortOrder: 2,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: at,
+      updatedAt: at,
     })
     .run();
   db.insert(schema.families)
@@ -1973,8 +1975,8 @@ function seedE2eOrganiser(db: TestDb): void {
     currency: "AUD",
     stripeCheckoutSessionId: `cs_e2e_${id}`,
     stripePaymentIntentId: status === "pending" ? null : `pi_e2e_${id}`,
-    createdAt: now,
-    updatedAt: now,
+    createdAt: at,
+    updatedAt: at,
   });
   db.insert(schema.registryContributions)
     .values([
@@ -1999,8 +2001,8 @@ function seedE2eOrganiser(db: TestDb): void {
       stripeChargesEnabled: true,
       stripePayoutsEnabled: true,
       stripeDefaultCurrency: "AUD",
-      createdAt: now,
-      updatedAt: now,
+      createdAt: at,
+      updatedAt: at,
     })
     .run();
   wedding("wed_e2e_shared_to", "party-wedding", "Party Wedding");
@@ -2014,7 +2016,7 @@ function seedE2eOrganiser(db: TestDb): void {
   wedding("wed_e2e_upgrade_refund", "refund-wedding", "Refund Wedding", undefined, "ivory");
   seatDevOwner(db, "wed_e2e_upgrade_refund", "whost_e2e_upgrade_refund_owner", now);
   db.insert(schema.registrySettings)
-    .values({ weddingId: "wed_e2e_oauth", createdAt: now, updatedAt: now })
+    .values({ weddingId: "wed_e2e_oauth", createdAt: at, updatedAt: at })
     .run();
 
   wedding("wed_e2e_emails", "emails-wedding", "Emails Wedding");
@@ -2104,6 +2106,7 @@ function seedE2eOrganiser(db: TestDb): void {
 }
 
 function seedE2ePayoutAccounts(db: TestDb, now: Date): void {
+  const at = Temporal.Instant.fromEpochMilliseconds(now.getTime());
   const seeded = [
     {
       id: "wed_e2e_handover",
@@ -2157,14 +2160,15 @@ function seedE2ePayoutAccounts(db: TestDb, now: Date): void {
         stripeChargesEnabled: true,
         stripePayoutsEnabled: true,
         stripeDefaultCurrency: "AUD",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: at,
+        updatedAt: at,
       })
       .run();
   }
 }
 
 function seedE2eSettings(db: TestDb, now: Date): void {
+  const at = Temporal.Instant.fromEpochMilliseconds(now.getTime());
   const weddingId = "wed_e2e_settings";
   db.insert(schema.weddings)
     .values({
@@ -2215,7 +2219,7 @@ function seedE2eSettings(db: TestDb, now: Date): void {
         tier: "gold",
         maxRedemptions: 1,
         createdBy: "script:e2e-seed",
-        createdAt: now,
+        createdAt: at,
       },
       {
         id: "ulc_e2e_settings_crimson",
@@ -2223,13 +2227,14 @@ function seedE2eSettings(db: TestDb, now: Date): void {
         tier: "crimson",
         maxRedemptions: 1,
         createdBy: "script:e2e-seed",
-        createdAt: now,
+        createdAt: at,
       },
     ])
     .run();
 }
 
 function seedE2eFund(db: TestDb, now: Date): void {
+  const at = Temporal.Instant.fromEpochMilliseconds(now.getTime());
   const weddingId = "wed_e2e_fund";
   const eventId = "evt_e2e_fund_reception";
   db.insert(schema.weddings)
@@ -2297,8 +2302,8 @@ function seedE2eFund(db: TestDb, now: Date): void {
       stripeChargesEnabled: true,
       stripePayoutsEnabled: true,
       stripeDefaultCurrency: "AUD",
-      createdAt: now,
-      updatedAt: now,
+      createdAt: at,
+      updatedAt: at,
     })
     .run();
 }

@@ -33,6 +33,7 @@ import {
 } from "../../src/services/settings-export";
 import { MAX_VENDOR_EXPORT_ROWS, vendorExportService } from "../../src/services/vendor-export";
 import { recordStatements } from "../test-helpers";
+import { instantOf } from "../test-helpers/instant";
 import { insertWedding } from "../test-helpers/wedding";
 
 const W = "w1";
@@ -112,8 +113,8 @@ const cases: {
           id: `ritem_${i}`,
           weddingId: W,
           title: `Item ${i}`,
-          createdAt: now,
-          updatedAt: now,
+          createdAt: instantOf(now),
+          updatedAt: instantOf(now),
         })),
       ),
     build: registryExportService.itemsCsv,
@@ -493,8 +494,8 @@ describe("each archive file prints every column from its own field", () => {
         targetMinor: 300_000,
         allowPartial: true,
         sortOrder: 1,
-        createdAt: at,
-        updatedAt: at,
+        createdAt: instantOf(at),
+        updatedAt: instantOf(at),
       },
       {
         id: "ritem_a",
@@ -506,8 +507,8 @@ describe("each archive file prints every column from its own field", () => {
         quantityWanted: 2,
         externalUrl: "https://shop.example.test/vase",
         sortOrder: 0,
-        createdAt: at,
-        updatedAt: at,
+        createdAt: instantOf(at),
+        updatedAt: instantOf(at),
       },
     ]);
     expect(await run(db, registryExportService.itemsCsv(W))).toBe(

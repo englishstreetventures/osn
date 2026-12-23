@@ -27,6 +27,7 @@ import {
 import type { Tier } from "../../src/services/tiers";
 import { appRequest, beforeStatement, jsonBody, recordStatements, setTier } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
+import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
@@ -215,8 +216,8 @@ describe("an account the couple connected through Stripe meanwhile", () => {
             stripeAccountId: "acct_their_own",
             stripeConnectedByOsnProfileId: OWNER,
             stripeAccountType: "standard",
-            createdAt: now,
-            updatedAt: now,
+            createdAt: instantOf(now),
+            updatedAt: instantOf(now),
           })
           .run();
       },
@@ -250,8 +251,8 @@ describe("only the owner who connected the account may open its links", () => {
         stripeChargesEnabled: true,
         stripePayoutsEnabled: true,
         stripeDefaultCurrency: "AUD",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
   }
@@ -462,7 +463,7 @@ describe("only the owner who connected the account may open its links", () => {
     connectedBy(kept.db, EDITOR);
     kept.db
       .update(registrySettings)
-      .set({ stripeAccountUpdatedAt: new Date(Date.now() + 3_600_000) })
+      .set({ stripeAccountUpdatedAt: instantOf(new Date(Date.now() + 3_600_000)) })
       .where(eq(registrySettings.weddingId, BOOTSTRAP_WEDDING_ID))
       .run();
     const reread = (await jsonBody(await req(kept.app, `${base}/refresh`, OWNER))) as {
@@ -565,8 +566,8 @@ describe("create-or-resume", () => {
         weddingId: BOOTSTRAP_WEDDING_ID,
         published: true,
         headline: "Our list",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
 
@@ -656,8 +657,8 @@ describe("an account cleared before or during a connect", () => {
             weddingId: BOOTSTRAP_WEDDING_ID,
             stripeAccountId: "acct_cleared",
             stripeConnectedByOsnProfileId: SECOND,
-            createdAt: now,
-            updatedAt: now,
+            createdAt: instantOf(now),
+            updatedAt: instantOf(now),
           })
           .run();
         box
@@ -701,8 +702,8 @@ describe("an account cleared before or during a connect", () => {
           .values({
             weddingId: BOOTSTRAP_WEDDING_ID,
             stripeAccountId: "acct_cleared",
-            createdAt: now,
-            updatedAt: now,
+            createdAt: instantOf(now),
+            updatedAt: instantOf(now),
           })
           .run();
         db.update(registrySettings)
@@ -851,7 +852,7 @@ describe("refreshing what Stripe says", () => {
         .set({
           stripeChargesEnabled: false,
           stripePayoutsEnabled: true,
-          stripeAccountUpdatedAt: new Date(Date.now() + 3_600_000),
+          stripeAccountUpdatedAt: instantOf(new Date(Date.now() + 3_600_000)),
         })
         .where(eq(registrySettings.weddingId, BOOTSTRAP_WEDDING_ID))
         .run();
@@ -887,8 +888,8 @@ describe("refreshing what Stripe says", () => {
         .values({
           weddingId: "wed_other",
           stripeAccountId: "acct_new",
-          createdAt: now,
-          updatedAt: now,
+          createdAt: instantOf(now),
+          updatedAt: instantOf(now),
         })
         .run();
       await req(app, `${base}/session`, OWNER);
@@ -991,9 +992,9 @@ describe("using an account connected on another wedding", () => {
         stripeChargesEnabled: over.chargesEnabled ?? true,
         stripePayoutsEnabled: over.chargesEnabled ?? true,
         stripeDefaultCurrency: over.currency === undefined ? "AUD" : over.currency,
-        stripeAccountUpdatedAt: STAMP,
-        createdAt: now,
-        updatedAt: now,
+        stripeAccountUpdatedAt: instantOf(STAMP),
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
   }
@@ -1032,8 +1033,8 @@ describe("using an account connected on another wedding", () => {
         stripeConnectedByOsnProfileId: connector,
         stripeChargesEnabled: false,
         stripePayoutsEnabled: false,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
   }
@@ -1061,7 +1062,7 @@ describe("using an account connected on another wedding", () => {
       expect(row?.stripeChargesEnabled).toBe(true);
       expect(row?.stripePayoutsEnabled).toBe(true);
       expect(row?.stripeDefaultCurrency).toBe("AUD");
-      expect(row?.stripeAccountUpdatedAt?.getTime()).toBe(STAMP.getTime());
+      expect(row?.stripeAccountUpdatedAt?.epochMilliseconds).toBe(STAMP.getTime());
       expect(row?.cashGiftsEnabled).toBe(false);
       expect(row?.published).toBe(false);
       expect(settingsOf(db, SOURCE)).toEqual(before);
@@ -1082,9 +1083,9 @@ describe("using an account connected on another wedding", () => {
           cashGiftsEnabled: true,
           shippingAddress: "1 Harbour St",
           stripeDeauthorizedAccountId: "acct_revoked",
-          stripeDeauthorizedAt: revoked,
-          createdAt: now,
-          updatedAt: now,
+          stripeDeauthorizedAt: instantOf(revoked),
+          createdAt: instantOf(now),
+          updatedAt: instantOf(now),
         })
         .run();
 
@@ -1099,7 +1100,7 @@ describe("using an account connected on another wedding", () => {
       expect(row?.cashGiftsEnabled).toBe(true);
       expect(row?.shippingAddress).toBe("1 Harbour St");
       expect(row?.stripeDeauthorizedAccountId).toBe("acct_revoked");
-      expect(row?.stripeDeauthorizedAt?.getTime()).toBe(revoked.getTime());
+      expect(row?.stripeDeauthorizedAt?.epochMilliseconds).toBe(revoked.getTime());
     });
 
     it("takes the account from the wedding named, never from an account id in the body", async () => {
@@ -1441,9 +1442,9 @@ describe("using an account connected on another wedding", () => {
             stripeChargesEnabled: true,
             stripePayoutsEnabled: true,
             stripeDefaultCurrency: "AUD",
-            stripeAccountUpdatedAt: STAMP,
-            createdAt: now,
-            updatedAt: now,
+            stripeAccountUpdatedAt: instantOf(STAMP),
+            createdAt: instantOf(now),
+            updatedAt: instantOf(now),
           })
           .run();
       };
@@ -1455,7 +1456,7 @@ describe("using an account connected on another wedding", () => {
       expect((await req(built.app, `${base}/session`, SECOND)).status).toBe(403);
       expect(target(built.db)?.stripeAccountId).toBe(SHARED);
       expect(target(built.db)?.stripeConnectedByOsnProfileId).toBe(OWNER);
-      expect(target(built.db)?.stripeAccountUpdatedAt?.getTime()).toBe(STAMP.getTime());
+      expect(target(built.db)?.stripeAccountUpdatedAt?.epochMilliseconds).toBe(STAMP.getTime());
 
       const matched = await Effect.runPromise(
         registryService
@@ -1716,13 +1717,13 @@ describe("retiring the wedding's account", () => {
         stripeAccountId: accountId,
         stripeConnectedByOsnProfileId: holder,
         stripeAccountType: "standard",
-        stripeConnectedAt: CONNECTED_AT,
+        stripeConnectedAt: instantOf(CONNECTED_AT),
         stripeChargesEnabled: true,
         stripePayoutsEnabled: true,
         stripeDefaultCurrency: "AUD",
-        stripeAccountUpdatedAt: now,
-        createdAt: now,
-        updatedAt: now,
+        stripeAccountUpdatedAt: instantOf(now),
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
   }

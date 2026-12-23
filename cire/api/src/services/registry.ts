@@ -9,6 +9,7 @@ import {
   weddingHosts,
   weddings,
 } from "@cire/db";
+import { epochSecondsToInstant, toEpochSeconds } from "@cire/db/instant";
 import { Temporal } from "@shared/temporal";
 import {
   and,
@@ -433,7 +434,7 @@ interface GiftNoteView {
  * portal judges whether to show a note (a truthy string): a hidden row whose
  * note is null or empty says nothing was hidden, because nothing was.
  */
-export function giftNoteView(note: string | null, hiddenAt: Date | null): GiftNoteView {
+export function giftNoteView(note: string | null, hiddenAt: Temporal.Instant | null): GiftNoteView {
   if (hiddenAt === null) return { note, noteHidden: false };
   return { note: null, noteHidden: Boolean(note) };
 }
@@ -569,12 +570,12 @@ interface SettingsRow {
   stripeChargesEnabled: boolean;
   stripePayoutsEnabled: boolean;
   stripeDefaultCurrency: string | null;
-  stripeAccountUpdatedAt: Date | null;
+  stripeAccountUpdatedAt: Temporal.Instant | null;
   stripeAccountGeneration: number;
   giftSummaryJson: string | null;
-  giftSummaryAt: Date | null;
-  createdAt: Date;
-  updatedAt: Date;
+  giftSummaryAt: Temporal.Instant | null;
+  createdAt: Temporal.Instant;
+  updatedAt: Temporal.Instant;
 }
 
 interface ItemRow {
@@ -592,8 +593,8 @@ interface ItemRow {
   targetMinor: number | null;
   category: string | null;
   sortOrder: number;
-  createdAt: Date;
-  updatedAt: Date;
+  createdAt: Temporal.Instant;
+  updatedAt: Temporal.Instant;
 }
 
 /**
@@ -605,15 +606,6 @@ export const isGroupGift = (item: { kind: RegistryItemKind; allowPartial: boolea
   item.kind === "cash_fund" && item.allowPartial;
 
 const NOTHING_RAISED: GroupGiftRaised = { raisedMinor: 0, giftCount: 0, otherCurrencyCount: 0 };
-
-/**
- * How drizzle-sqlite stores `integer({ mode: "timestamp" })` — epoch SECONDS,
- * not milliseconds. Only `claim` needs it (it writes the columns through a raw
- * conditional statement rather than a Date-valued insert); exported so the test
- * can pin the unit against what a normal drizzle insert produces, since the two
- * disagreeing is silent — the row still writes, just dated wildly wrong.
- */
-export const toEpochSeconds = (d: Date): number => Math.floor(d.getTime() / 1000);
 
 const defaultSettings = (weddingId: string): RegistrySettingsRecord => ({
   weddingId,
@@ -652,7 +644,7 @@ const toSettingsRecord = (r: SettingsRowRead): RegistrySettingsRecord => ({
   stripeDefaultCurrency: r.stripeDefaultCurrency,
   payoutHolderAbsent: r.payoutHolderAbsent === 1,
   stripeAccountGeneration: r.stripeAccountGeneration,
-  updatedAt: r.updatedAt.getTime(),
+  updatedAt: r.updatedAt.epochMilliseconds,
 });
 
 const accountMoneyBlock = (
@@ -847,7 +839,10 @@ const isGiftSummary = (value: unknown): value is GiftSummary =>
  * were listed has none, and reads as an empty list (its `count` then says how
  * many were not listed); a malformed entry is dropped and the rest kept.
  */
-export function decodeGiftSummary(raw: string | null, at: Date | null): GiftSummary | null {
+export function decodeGiftSummary(
+  raw: string | null,
+  at: Temporal.Instant | null,
+): GiftSummary | null {
   if (raw === null || at === null) return null;
   let parsed: unknown;
   try {
@@ -896,8 +891,8 @@ const toItemDto = (
   raised: isGroupGift(r) ? (raised ?? NOTHING_RAISED) : null,
   category: r.category,
   sortOrder: r.sortOrder,
-  createdAt: r.createdAt.getTime(),
-  updatedAt: r.updatedAt.getTime(),
+  createdAt: r.createdAt.epochMilliseconds,
+  updatedAt: r.updatedAt.epochMilliseconds,
 });
 
 function settingsWithCurrency(weddingId: string): Effect.Effect<
@@ -1006,8 +1001,9 @@ function writeStripeAccountState(
 ): Effect.Effect<Array<{ record: RegistrySettingsRecord; currency: string }>, never, DbService> {
   return Effect.gen(function* () {
     const db = yield* DbService;
-    const now = new Date();
-    const observed = account.observedAt === undefined ? now : new Date(account.observedAt * 1000);
+    const now = Temporal.Now.instant();
+    const observed =
+      account.observedAt === undefined ? now : epochSecondsToInstant(account.observedAt);
     const patch: StripeAccountStatePatch = {
       stripeChargesEnabled: account.chargesEnabled,
       stripePayoutsEnabled: account.payoutsEnabled,
@@ -1228,23 +1224,23 @@ interface StripeAccountStatePatch {
   stripeChargesEnabled: boolean;
   stripePayoutsEnabled: boolean;
   stripeDefaultCurrency?: string | null;
-  stripeAccountUpdatedAt: Date;
-  updatedAt: Date;
+  stripeAccountUpdatedAt: Temporal.Instant;
+  updatedAt: Temporal.Instant;
 }
 
 interface ContributionPatch {
   status: RegistryContributionStatus;
-  updatedAt: Date;
+  updatedAt: Temporal.Instant;
   stripeCheckoutSessionId?: string;
   stripePaymentIntentId?: string | null;
   primaryAmountMinor?: number;
   primaryCurrency?: string;
   fxRate?: string;
-  fxRateAt?: Date;
+  fxRateAt?: Temporal.Instant;
 }
 
 interface RefundPatch {
-  updatedAt: Date;
+  updatedAt: Temporal.Instant;
   status?: RegistryContributionStatus;
   refundedAmountMinor?: SQL;
 }
@@ -1507,9 +1503,7 @@ export const registryService = {
           fxRate: sql<string | null>`NULL`.as("fx_rate"),
           paidIntoEarlierAccount: sql<number>`0`.mapWith(Number).as("paid_into_earlier_account"),
           thankedAt: unionColumn(registryClaims.thankedAt),
-          createdAt: sql<Date>`${registryClaims.createdAt}`
-            .mapWith(registryClaims.createdAt)
-            .as("created_at"),
+          createdAt: unionColumn(registryClaims.createdAt),
         })
         .from(registryClaims)
         .innerJoin(registryItems, eq(registryClaims.itemId, registryItems.id))
@@ -1539,9 +1533,7 @@ export const registryService = {
               .mapWith(Number)
               .as("paid_into_earlier_account"),
           thankedAt: unionColumn(registryContributions.thankedAt),
-          createdAt: sql<Date>`${registryContributions.createdAt}`
-            .mapWith(registryContributions.createdAt)
-            .as("created_at"),
+          createdAt: unionColumn(registryContributions.createdAt),
         })
         .from(registryContributions)
         .innerJoin(families, eq(registryContributions.familyId, families.id))
@@ -1586,8 +1578,8 @@ export const registryService = {
           primaryAmountMinor: r.primaryAmountMinor,
           primaryCurrency: r.primaryCurrency,
           fxRate: r.fxRate,
-          thankedAt: r.thankedAt ? r.thankedAt.getTime() : null,
-          createdAt: r.createdAt.getTime(),
+          thankedAt: r.thankedAt ? r.thankedAt.epochMilliseconds : null,
+          createdAt: r.createdAt.epochMilliseconds,
           paidIntoEarlierAccount: r.paidIntoEarlierAccount === 1,
         };
       });
@@ -1666,7 +1658,7 @@ export const registryService = {
   > {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const now = new Date();
+      const now = Temporal.Now.instant();
 
       if (patch.cashGiftsEnabled === true) {
         const { record, currency } = yield* settingsWithCurrency(weddingId);
@@ -1883,7 +1875,7 @@ export const registryService = {
         ? sql` AND ${accountMayJoin(weddingId, connectedByOsnProfileId, account.id)}
                AND ${accountCurrencyFits(weddingId, account.defaultCurrency ?? null)}`
         : sql``;
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const stamp = toEpochSeconds(now);
       const values = {
         weddingId: sql`${weddingId}`,
@@ -2063,7 +2055,7 @@ export const registryService = {
   > {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const now = toEpochSeconds(new Date());
+      const now = toEpochSeconds(Temporal.Now.instant());
       const values = {
         weddingId: sql`${weddingId}`,
         published: sql`0`,
@@ -2231,8 +2223,8 @@ export const registryService = {
     weddingId: string;
     osnProfileId: string;
     stateHash: string;
-    expiresAt: Date;
-    now: Date;
+    expiresAt: Temporal.Instant;
+    now: Temporal.Instant;
   }): Effect.Effect<void, never, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
@@ -2276,7 +2268,7 @@ export const registryService = {
     weddingId: string;
     osnProfileId: string;
     stateHash: string;
-    now: Date;
+    now: Temporal.Instant;
   }): Effect.Effect<boolean, never, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
@@ -2293,8 +2285,8 @@ export const registryService = {
           .returning({ expiresAt: registryStripeOAuthStates.expiresAt })
           .all(),
       );
-      const [row] = rows as Array<{ expiresAt: Date }>;
-      return row !== undefined && row.expiresAt.getTime() > input.now.getTime();
+      const [row] = rows as Array<{ expiresAt: Temporal.Instant }>;
+      return row !== undefined && Temporal.Instant.compare(row.expiresAt, input.now) > 0;
     }).pipe(Effect.withSpan("cire.registry.consumeStripeOAuthState"));
   },
 
@@ -2457,7 +2449,7 @@ export const registryService = {
           AND ${outerColumn(registrySettings.stripeAccountGeneration)} = ${generation}
           AND ${ownsLiveWedding(weddingId, osnProfileId)}
           AND ${handToAllowed}`;
-        const now = new Date();
+        const now = Temporal.Now.instant();
         const stamp = toEpochSeconds(now);
         const reason = sql`CASE
           WHEN ${holder} = ${osnProfileId}
@@ -2688,8 +2680,9 @@ export const registryService = {
   }): Effect.Effect<boolean, never, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const now = new Date();
-      const observed = input.observedAt === undefined ? now : new Date(input.observedAt * 1000);
+      const now = Temporal.Now.instant();
+      const observed =
+        input.observedAt === undefined ? now : epochSecondsToInstant(input.observedAt);
       const [cleared] = yield* dbQuery(() =>
         commitBatchResults(db, [
           db
@@ -2852,7 +2845,7 @@ export const registryService = {
     currency: string;
     message: string | null;
     displayName: string | null;
-    since: Date;
+    since: Temporal.Instant;
   }): Effect.Effect<{ sessionId: string } | null, never, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
@@ -2939,7 +2932,7 @@ export const registryService = {
   }): Effect.Effect<boolean, never, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const inserted = yield* dbQuery(() =>
         db
           .insert(registryContributions)
@@ -2997,7 +2990,10 @@ export const registryService = {
       const attached = yield* dbQuery(() =>
         db
           .update(registryContributions)
-          .set({ stripeCheckoutSessionId: input.checkoutSessionId, updatedAt: new Date() })
+          .set({
+            stripeCheckoutSessionId: input.checkoutSessionId,
+            updatedAt: Temporal.Now.instant(),
+          })
           .where(sessionAdoptionGuard(input.contributionId, input.checkoutSessionId))
           .returning({ id: registryContributions.id })
           .all(),
@@ -3026,7 +3022,7 @@ export const registryService = {
       yield* dbQuery(() =>
         db
           .update(registryContributions)
-          .set({ status: "failed", updatedAt: new Date() })
+          .set({ status: "failed", updatedAt: Temporal.Now.instant() })
           .where(
             and(
               eq(registryContributions.id, input.contributionId),
@@ -3060,7 +3056,7 @@ export const registryService = {
       yield* dbQuery(() =>
         db
           .update(registryContributions)
-          .set({ status: "failed", updatedAt: new Date() })
+          .set({ status: "failed", updatedAt: Temporal.Now.instant() })
           .where(
             and(
               eq(registryContributions.id, input.contributionId),
@@ -3150,7 +3146,7 @@ export const registryService = {
       const patch: ContributionPatch = {
         status: input.paid ? "succeeded" : "pending",
         stripePaymentIntentId: input.paymentIntentId,
-        updatedAt: new Date(),
+        updatedAt: Temporal.Now.instant(),
       };
       if (adopting) patch.stripeCheckoutSessionId = input.checkoutSessionId;
       const updated = yield* dbQuery(() =>
@@ -3225,7 +3221,7 @@ export const registryService = {
       if (row.status !== "pending") return "ignored";
 
       const adopting = row.sessionId === null;
-      const patch: ContributionPatch = { status: "failed", updatedAt: new Date() };
+      const patch: ContributionPatch = { status: "failed", updatedAt: Temporal.Now.instant() };
       if (adopting) patch.stripeCheckoutSessionId = input.checkoutSessionId;
       const updated = yield* dbQuery(() =>
         db
@@ -3340,7 +3336,7 @@ export const registryService = {
         return "partial";
       }
 
-      const patch: RefundPatch = { updatedAt: new Date() };
+      const patch: RefundPatch = { updatedAt: Temporal.Now.instant() };
       if (advances) {
         patch.refundedAmountMinor = sql`max(coalesce(${registryContributions.refundedAmountMinor}, 0), ${refunded})`;
       }
@@ -3436,7 +3432,7 @@ export const registryService = {
       yield* dbQuery(() =>
         db
           .update(registryContributions)
-          .set({ status: next, updatedAt: new Date() })
+          .set({ status: next, updatedAt: Temporal.Now.instant() })
           .where(
             and(eq(registryContributions.id, row.id), eq(registryContributions.status, row.status)),
           )
@@ -3484,7 +3480,7 @@ export const registryService = {
       if (items >= MAX_ITEMS_PER_WEDDING) {
         return yield* Effect.fail(new RegistryItemLimitReached());
       }
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const row: ItemRow = {
         id: `reg_${crypto.randomUUID()}`,
         weddingId: input.weddingId,
@@ -3533,7 +3529,7 @@ export const registryService = {
         }
       }
 
-      const set: Partial<typeof registryItems.$inferInsert> = { updatedAt: new Date() };
+      const set: Partial<typeof registryItems.$inferInsert> = { updatedAt: Temporal.Now.instant() };
       if (patch.title !== undefined) set.title = patch.title;
       if (patch.description !== undefined) set.description = patch.description;
       if (patch.imageKey !== undefined) set.imageKey = patch.imageKey;
@@ -3732,7 +3728,7 @@ export const registryService = {
         return yield* Effect.fail(new InvalidQuantity());
       }
       const id = `rcl_${crypto.randomUUID()}`;
-      const now = toEpochSeconds(new Date());
+      const now = toEpochSeconds(Temporal.Now.instant());
 
       const written = yield* dbQuery(() =>
         db.all(sql`
@@ -3818,7 +3814,7 @@ export const registryService = {
       const [released] = yield* dbQuery(() =>
         db
           .update(registryClaims)
-          .set({ status: "released", updatedAt: new Date() })
+          .set({ status: "released", updatedAt: Temporal.Now.instant() })
           .where(
             and(
               eq(registryClaims.weddingId, input.weddingId),
@@ -3851,9 +3847,9 @@ export const registryService = {
       const db = yield* DbService;
       const { weddingId, kind, giftId, thanked, actorOsnProfileId } = input;
       const set = {
-        thankedAt: thanked ? new Date() : null,
+        thankedAt: thanked ? Temporal.Now.instant() : null,
         thankedBy: thanked ? actorOsnProfileId : null,
-        updatedAt: new Date(),
+        updatedAt: Temporal.Now.instant(),
       };
       const [updated] = yield* dbQuery(() =>
         kind === "claim"
@@ -3901,7 +3897,7 @@ export const registryService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const { weddingId, kind, giftId, hidden, actorOsnProfileId } = input;
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const set = {
         noteHiddenAt: hidden ? now : null,
         noteHiddenByOsnProfileId: hidden ? actorOsnProfileId : null,
@@ -4223,7 +4219,7 @@ interface GateRow {
   stripePayoutsEnabled: boolean | null;
   stripeDefaultCurrency: string | null;
   stripeAccountGeneration: number | null;
-  updatedAt: Date | null;
+  updatedAt: Temporal.Instant | null;
   payoutHolderAbsent: number | null;
 }
 
@@ -4243,7 +4239,7 @@ const gateSettings = (r: GateRow): RegistrySettingsRecord => ({
   stripeDefaultCurrency: r.stripeDefaultCurrency,
   payoutHolderAbsent: r.payoutHolderAbsent === 1,
   stripeAccountGeneration: r.stripeAccountGeneration ?? 0,
-  updatedAt: r.updatedAt ? r.updatedAt.getTime() : null,
+  updatedAt: r.updatedAt ? r.updatedAt.epochMilliseconds : null,
 });
 
 export const registryGuestService = {

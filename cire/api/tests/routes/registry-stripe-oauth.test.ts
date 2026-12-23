@@ -9,6 +9,7 @@ import {
   weddings,
 } from "@cire/db";
 import { createRateLimiter } from "@shared/rate-limit";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -22,6 +23,7 @@ import { OAuthReplyError, type StripeConnectOAuth } from "../../src/services/str
 import type { Tier } from "../../src/services/tiers";
 import { appRequest, jsonBody, setTier } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
+import { instantOf } from "../test-helpers/instant";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
@@ -202,7 +204,9 @@ const stateRows = (db: TestDb) => db.select().from(registryStripeOAuthStates).al
 
 function openedRegistry(db: TestDb, weddingId = BOOTSTRAP_WEDDING_ID) {
   const now = new Date();
-  db.insert(registrySettings).values({ weddingId, createdAt: now, updatedAt: now }).run();
+  db.insert(registrySettings)
+    .values({ weddingId, createdAt: instantOf(now), updatedAt: instantOf(now) })
+    .run();
 }
 
 function otherWeddingWith(db: TestDb, accountId: string, connector: string, owners: string[]) {
@@ -217,9 +221,9 @@ function otherWeddingWith(db: TestDb, accountId: string, connector: string, owne
       stripeChargesEnabled: true,
       stripePayoutsEnabled: true,
       stripeDefaultCurrency: "AUD",
-      stripeAccountUpdatedAt: now,
-      createdAt: now,
-      updatedAt: now,
+      stripeAccountUpdatedAt: instantOf(now),
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     })
     .run();
 }
@@ -290,8 +294,8 @@ describe("starting a connect", () => {
         weddingId: BOOTSTRAP_WEDDING_ID,
         osnProfileId: SECOND,
         stateHash: "0".repeat(64),
-        expiresAt: past,
-        createdAt: past,
+        expiresAt: instantOf(past),
+        createdAt: instantOf(past),
       })
       .run();
     await start(app, OWNER);
@@ -340,7 +344,7 @@ describe("the callback refuses every state but the one it issued", () => {
     const { app, db } = buildApp({ oauth: oauth.client });
     const state = await start(app);
     db.update(registryStripeOAuthStates)
-      .set({ expiresAt: new Date(Date.now() - 1000) })
+      .set({ expiresAt: instantOf(new Date(Date.now() - 1000)) })
       .run();
     expect((await callback(app, { state, code: "ac_x" })).outcome).toBe("expired");
     expect(oauth.exchanged).toEqual([]);
@@ -472,8 +476,8 @@ describe("the callback refuses what the wedding cannot take", () => {
         weddingId: BOOTSTRAP_WEDDING_ID,
         stripeAccountId: "acct_meanwhile",
         stripeConnectedByOsnProfileId: SECOND,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
     expect((await callback(app, { state, code: "ac_x" })).outcome).toBe("already_connected");
@@ -571,7 +575,7 @@ describe("the callback refuses what the wedding cannot take", () => {
         weddingId: "wed_retired",
         stripeAccountId: STANDARD.id,
         stripeAccountType: "standard",
-        retiredAt: new Date(),
+        retiredAt: Temporal.Now.instant(),
         reason: "disconnected",
       })
       .run();
@@ -579,7 +583,7 @@ describe("the callback refuses what the wedding cannot take", () => {
     expect((await callback(app, { state, code: "ac_x" })).outcome).toBe("currency_mismatch");
     expect(oauth.deauthorized).toEqual([]);
 
-    db.update(registryRetiredAccounts).set({ releasedAt: new Date() }).run();
+    db.update(registryRetiredAccounts).set({ releasedAt: Temporal.Now.instant() }).run();
     const again = await start(app);
     expect((await callback(app, { state: again, code: "ac_x" })).outcome).toBe("currency_mismatch");
     expect(oauth.deauthorized).toEqual([STANDARD.id]);
@@ -615,8 +619,8 @@ describe("the callback refuses what the wedding cannot take", () => {
             stripeAccountId: "acct_won",
             stripeConnectedByOsnProfileId: SECOND,
             stripeAccountType: "express",
-            createdAt: now,
-            updatedAt: now,
+            createdAt: instantOf(now),
+            updatedAt: instantOf(now),
           })
           .onConflictDoUpdate({
             target: registrySettings.weddingId,
@@ -766,7 +770,7 @@ describe("a revocation that predates a connection leaves it", () => {
     const { app, db } = buildApp();
     const state = await start(app);
     await callback(app, { state, code: "ac_x" });
-    const attachedAt = settingsRow(db)?.stripeAccountUpdatedAt?.getTime() ?? 0;
+    const attachedAt = settingsRow(db)?.stripeAccountUpdatedAt?.epochMilliseconds ?? 0;
     const before = Math.floor(attachedAt / 1000) - 60;
     expect(
       await run(
@@ -925,9 +929,11 @@ describe("the Stripe account when the wedding changes around it", () => {
     const { app, db } = buildApp();
     const state = await start(app);
     await callback(app, { state, code: "ac_x" });
-    const connectedAt = Math.floor((settingsRow(db)?.stripeConnectedAt?.getTime() ?? 0) / 1000);
+    const connectedAt = Math.floor(
+      (settingsRow(db)?.stripeConnectedAt?.epochMilliseconds ?? 0) / 1000,
+    );
     db.update(registrySettings)
-      .set({ stripeAccountUpdatedAt: new Date((connectedAt + 3600) * 1000) })
+      .set({ stripeAccountUpdatedAt: instantOf(new Date((connectedAt + 3600) * 1000)) })
       .where(eq(registrySettings.weddingId, BOOTSTRAP_WEDDING_ID))
       .run();
     const cleared = await run(
@@ -975,9 +981,9 @@ describe("the Stripe account when the wedding changes around it", () => {
             stripeAccountId: STANDARD.id,
             stripeConnectedByOsnProfileId: OWNER,
             stripeAccountType: "standard",
-            stripeConnectedAt: now,
-            createdAt: now,
-            updatedAt: now,
+            stripeConnectedAt: instantOf(now),
+            createdAt: instantOf(now),
+            updatedAt: instantOf(now),
           })
           .run();
       },

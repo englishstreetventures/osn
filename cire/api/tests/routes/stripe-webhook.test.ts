@@ -9,6 +9,7 @@ import {
   registrySettings,
   weddings,
 } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { eq } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
@@ -17,6 +18,7 @@ import { CIRE_METRICS } from "../../src/metrics";
 import { WEBHOOK_TOLERANCE_SECONDS } from "../../src/services/stripe";
 import { appRequest, beforeStatement, jsonBody, recordStatements } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
+import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 
 const SECRET = "whsec_test";
@@ -49,8 +51,8 @@ function buildApp({ secret = SECRET as string | null } = {}) {
       title: "Copper pan",
       quantityWanted: 1,
       sortOrder: 0,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     })
     .run();
   db.insert(registrySettings)
@@ -62,8 +64,8 @@ function buildApp({ secret = SECRET as string | null } = {}) {
       stripeConnectedByOsnProfileId: DEV_OWNER_PROFILE_ID,
       stripeChargesEnabled: false,
       stripePayoutsEnabled: false,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     })
     .run();
   const familyId = db.select({ id: families.id }).from(families).get()?.id as string;
@@ -266,9 +268,9 @@ describe("account.updated", () => {
         stripeAccountId: otherAccount,
         stripeChargesEnabled: false,
         stripePayoutsEnabled: false,
-        stripeAccountUpdatedAt: stamp,
-        createdAt: now,
-        updatedAt: now,
+        stripeAccountUpdatedAt: instantOf(stamp),
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
     const otherRow = () =>
@@ -288,7 +290,7 @@ describe("account.updated", () => {
     const row = otherRow();
     expect(row?.stripeChargesEnabled).toBe(false);
     expect(row?.stripePayoutsEnabled).toBe(false);
-    expect(row?.stripeAccountUpdatedAt?.getTime()).toBe(stamp.getTime());
+    expect(row?.stripeAccountUpdatedAt?.epochMilliseconds).toBe(stamp.getTime());
   });
 
   it("acknowledges a signed event whose object is not an account", async () => {
@@ -320,8 +322,8 @@ function seedPending(
       stripePaymentIntentId: null,
       message: "Enjoy Japan",
       displayName: "The Ashworths",
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     })
     .run();
 }
@@ -812,9 +814,9 @@ describe("account.application.deauthorized — the couple revoked our access", (
         stripeAccountId: "acct_other",
         stripeChargesEnabled: true,
         stripePayoutsEnabled: true,
-        stripeAccountUpdatedAt: stamp,
-        createdAt: now,
-        updatedAt: now,
+        stripeAccountUpdatedAt: instantOf(stamp),
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
 
@@ -832,7 +834,7 @@ describe("account.application.deauthorized — the couple revoked our access", (
     expect(row?.stripePayoutsEnabled).toBe(true);
     expect(row?.stripeDeauthorizedAccountId).toBeNull();
     expect(row?.stripeDeauthorizedAt).toBeNull();
-    expect(row?.stripeAccountUpdatedAt?.getTime()).toBe(stamp.getTime());
+    expect(row?.stripeAccountUpdatedAt?.epochMilliseconds).toBe(stamp.getTime());
   });
 
   it("acknowledges a revocation for an account it does not know", async () => {
@@ -1190,8 +1192,8 @@ describe("one account taking gifts for two weddings", () => {
         stripeAccountId: ACCOUNT,
         stripeChargesEnabled: false,
         stripePayoutsEnabled: false,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
     db.insert(families)
@@ -1611,8 +1613,8 @@ describe("an account a wedding retired", () => {
         weddingId: BOOTSTRAP_WEDDING_ID,
         stripeAccountId: RETIRED,
         stripeAccountType: over.type === undefined ? "standard" : over.type,
-        stripeConnectedAt: over.connectedAt === undefined ? null : over.connectedAt,
-        retiredAt: new Date(),
+        stripeConnectedAt: over.connectedAt ? instantOf(over.connectedAt) : null,
+        retiredAt: Temporal.Now.instant(),
         reason: "replaced",
       })
       .run();
@@ -1624,7 +1626,7 @@ describe("an account a wedding retired", () => {
         .select({ id: registryRetiredAccounts.id, releasedAt: registryRetiredAccounts.releasedAt })
         .from(registryRetiredAccounts)
         .all()
-        .map((r) => [r.id, r.releasedAt?.getTime() ?? null]),
+        .map((r) => [r.id, r.releasedAt?.epochMilliseconds ?? null]),
     );
 
   const deauthorizedAt = (created: number) =>

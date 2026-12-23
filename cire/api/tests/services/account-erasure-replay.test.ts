@@ -30,6 +30,7 @@ import { organiserSessionService } from "../../src/services/organiser-session";
 import { failStatements, recordStatements } from "../test-helpers";
 import { captureSpans } from "../test-helpers/capture-spans";
 import { fullWeddingStatements } from "../test-helpers/full-wedding";
+import { instantOf } from "../test-helpers/instant";
 import { insertWedding } from "../test-helpers/wedding";
 
 const NOW = new Date("2026-12-01T00:00:00.000Z");
@@ -109,8 +110,8 @@ function holds(db: TestDb, weddingId: string, profile: string): void {
       weddingId,
       stripeAccountId: `acct_${weddingId}`,
       stripeConnectedByOsnProfileId: profile,
-      createdAt: NOW,
-      updatedAt: NOW,
+      createdAt: instantOf(NOW),
+      updatedAt: instantOf(NOW),
     })
     .run();
 }

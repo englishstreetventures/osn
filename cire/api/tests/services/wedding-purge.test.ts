@@ -37,6 +37,7 @@ import {
   fullWeddingStatements,
   WEDDING_CHILD_TABLES,
 } from "../test-helpers/full-wedding";
+import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 
 const NOW = new Date("2026-10-01T04:00:00.000Z");
@@ -134,11 +135,11 @@ describe("maintenanceSweeps.purgeDeletedWeddings", () => {
       seedWedding(db, "wed_upg", daysAgo(8));
       const recent = new Date(NOW.getTime() - (PURGE_PENDING_HOLD_S - 3600) * 1000);
       db.update(registryContributions)
-        .set({ status: "pending", createdAt: recent })
+        .set({ status: "pending", createdAt: instantOf(recent) })
         .where(eq(registryContributions.weddingId, "wed_gift"))
         .run();
       db.update(weddingUpgradePurchases)
-        .set({ status: "pending", createdAt: recent })
+        .set({ status: "pending", createdAt: instantOf(recent) })
         .where(eq(weddingUpgradePurchases.weddingId, "wed_upg"))
         .run();
       const heldBefore = await counterValue(CIRE_METRICS.weddingPurged, { result: "held" });
@@ -157,7 +158,7 @@ describe("maintenanceSweeps.purgeDeletedWeddings", () => {
       const db = makeDb();
       seedWedding(db, "wed_disputed", daysAgo(60));
       db.update(registryContributions)
-        .set({ status: "disputed", createdAt: daysAgo(90) })
+        .set({ status: "disputed", createdAt: instantOf(daysAgo(90)) })
         .where(eq(registryContributions.weddingId, "wed_disputed"))
         .run();
       expect((await purge(db)).held).toBe(1);
@@ -171,7 +172,7 @@ describe("maintenanceSweeps.purgeDeletedWeddings", () => {
         .update(weddingUpgradePurchases)
         .set({
           status: "refunding",
-          createdAt: daysAgo(2),
+          createdAt: instantOf(daysAgo(2)),
           paymentIntentId: "pi_owed",
           paymentHolder: "billing_worker",
         })
@@ -205,7 +206,7 @@ describe("maintenanceSweeps.purgeDeletedWeddings", () => {
         seedWedding(db, weddingId, daysAgo(60));
         const [purchase] = db
           .update(weddingUpgradePurchases)
-          .set({ status, createdAt: daysAgo(40), paymentIntentId: `pi_${weddingId}` })
+          .set({ status, createdAt: instantOf(daysAgo(40)), paymentIntentId: `pi_${weddingId}` })
           .where(eq(weddingUpgradePurchases.weddingId, weddingId))
           .returning({
             id: weddingUpgradePurchases.id,
