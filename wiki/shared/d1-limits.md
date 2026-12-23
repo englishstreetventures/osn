@@ -23,7 +23,7 @@ packages:
   - "@pulse/api"
   - "@cire/api"
   - "@zap/api"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-23
 ---
 
 # D1 Limits
@@ -161,7 +161,7 @@ None of these raises a limit error. Each passes the `bun:sqlite` tests and goes 
 - **`batch()` is the only transaction.** D1 has no `BEGIN`/`COMMIT`. A batch commits or fails as one, holds at most 50 statements (`MAX_STATEMENTS_PER_BATCH`), and D1 rejects an empty one, so callers skip the empty case. A write set that grows with a list (a reorder of up to 500 ids, an import, a code re-mint) goes through `commitGroupedBatches` in `cire/api/src/db/index.ts`, which chunks it under 50 and keeps each group that must commit together in one chunk. A group bigger than the cap becomes one oversized chunk that D1 rejects loudly; it is never split. D1 is not atomic across chunks, so each statement must be safe to land alone, or the flow must reconcile a partial write, as the import does through revert. On `bun:sqlite`, which has no batch, the statements run one after another in the order given, never through `Promise.all`, so a parent row is written before its child.
 - **Read a changed-row count with `.returning()`.** `bun:sqlite` reports it on `.changes` and D1 under `meta.changes`. The tests run on `bun:sqlite`, so code that reads one shape passes every test and fails closed in production. A guarded write reads its rows back with `.returning().all()` and treats none as no match. Take a delete's count from `RETURNING` too, since change counts include cascaded rows.
 - **D1's error text is not SQLite's.** Tell a unique conflict apart with `driverErrorText` ([[cire-development]]) or by a fresh read, never by SQLite's wording. A conflict a query can foresee goes in its `WHERE`: `dbQuery` turns a violation into a defect, a 500, which a Stripe webhook then retries for days.
-- **`integer({ mode: "timestamp" })` holds epoch seconds.** A raw SQL write, or a raw `min`/`max` over such a column, must use seconds too; milliseconds date a row to the year 58000. The few columns that hold milliseconds say so in the schema.
+- **`integer({ mode: "timestamp" })` holds epoch seconds, and so does `@cire/db`'s `instant` column** ([[dates-and-times#In Cire's API]]). A raw SQL write, or a raw `min`/`max` over such a column, must use seconds too; milliseconds date a row to the year 58000. The few columns that hold milliseconds say so in the schema.
 - **D1's batch path keys a row by column name.** In a `UNION` read sent through `batch()`, give every `NULL` literal its own alias, or two result columns share a name and one is lost. Drizzle types the union from its first branch.
 - **SQLite checks `NOT NULL` before it looks for a conflict**, and an upsert does not step in. A statement can refuse itself by writing `NULL` into a `NOT NULL` column when its condition fails, which on D1 rolls back the whole batch; the import's guest cap and the plus-one reply use this.
 - **`IS NOT 1`, not `NOT IN`, when a list may hold `NULL`.** A `NULL` entry turns `NOT IN` into `NULL`, which a `WHERE` treats as false.

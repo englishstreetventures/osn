@@ -500,7 +500,7 @@ Two details are load-bearing:
 
 Zero rows returned means one of five things; only that failure path pays for a second pair of reads, run together, to tell them apart, in this order: a household of another wedding (`FamilyNotInWedding`, 404), the wedding's host preview household (`RegistryPreviewSession`, 403), an item of another wedding or a cash fund (`RegistryItemNotInWedding`, 404), and a gift already taken (`ItemFullyClaimed`, 409).
 
-**Timestamps.** This statement writes `created_at` / `updated_at` directly rather than through a Date-valued insert, so it must match drizzle's `integer({ mode: "timestamp" })` unit — **epoch seconds, not milliseconds**. Getting it wrong still writes the row, just dated to the year 58000, so `toEpochSeconds` is pinned by a test against what a normal drizzle insert produces.
+**Timestamps.** This statement writes `created_at` / `updated_at` in raw SQL, past the `instant` column's own encoder ([[dates-and-times#In Cire's API]]), so it binds `toEpochSeconds(at)`: **epoch seconds, not milliseconds**. Getting it wrong still writes the row, just dated to the year 58000, so a test compares what it stores with what a normal drizzle insert stores.
 
 ---
 
