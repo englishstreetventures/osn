@@ -48,7 +48,7 @@ Lefthook runs automatically on every commit:
 ### Pre-push (lefthook)
 
 Lefthook runs on push:
-- **Type check** -- full `tsc` across the monorepo
+- **Type check** -- `bun run typecheck` across the monorepo
 
 ### Linting
 

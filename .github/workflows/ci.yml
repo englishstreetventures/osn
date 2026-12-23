@@ -283,9 +283,10 @@ jobs:
         with:
           bun-version-file: .bun-version
 
-      # The Astro sites' `typecheck` runs `tsc --runExternalCode`, which starts
-      # `@astrojs/ts-content-mapper` as `node dist/server.js`. Pinned here so the
-      # mapper runs on a known Node rather than whatever the runner image ships.
+      # The Astro sites' `typecheck` runs `bun check --runExternalCode`, which
+      # starts `@astrojs/ts-content-mapper` as `node dist/server.js`. Pinned here
+      # so the mapper runs on a known Node rather than whatever the runner image
+      # ships.
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
@@ -333,6 +334,21 @@ jobs:
       # job summary, so the step never fails on turbo's bare "exited (1)".
       - name: Type check
         run: bash scripts/surface-out-of-stack.sh "Type check" bun run typecheck --summarize
+
+      # scripts/astro-typecheck.ts on a fixture site: planted errors fail it at
+      # their `.astro` line, and the mapper starts on the Node pinned above.
+      # Here because the Scripts job installs nothing.
+      - name: Test the Astro type check
+        timeout-minutes: 2
+        run: bun run test:scripts:astro-typecheck
+
+      - name: Upload the Astro type check's artifact
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: astro-typecheck
+          path: test-artifacts/astro-typecheck.json
+          if-no-files-found: ignore
 
       # `scripts/` is in no workspace, so `turbo typecheck` never reaches it and a
       # type error there ships.

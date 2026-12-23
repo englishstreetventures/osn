@@ -216,32 +216,35 @@ that only reads the current time imports `epochMilliseconds` from
 
 ## Type-checking .astro files
 
-The six Astro sites type-check with TypeScript 7.1's `tsc` and
+The six Astro sites type-check with `bun check` and
 `@astrojs/ts-content-mapper`, registered in each site's `tsconfig.json`:
 
 ```jsonc
 "contentMappers": [{ "package": "@astrojs/ts-content-mapper", "extensions": [".astro"] }]
 ```
 
-Each site's `typecheck` is `scripts/astro-typecheck.ts`, which runs `tsc -p .
---runExternalCode --listFiles` once. The mapper turns every
+Each site's `typecheck` is `scripts/astro-typecheck.ts`, which runs `bun check
+--no-script -p <site> --runExternalCode --listFiles` once. The mapper turns every
 `.astro` file into TypeScript for the checker, frontmatter, template
 expressions and processed `<script>` blocks included, and errors point at the
 `.astro` line. `is:inline` scripts are not checked. The program also loads the
 source of every workspace package the site imports, so that source is checked at
-the site's `lib`. Without the `contentMappers` entry `tsc` still exits 0, having
+the site's `lib`. Without the `contentMappers` entry `bun check` still exits 0, having
 checked no `.astro` file, so the script also fails when an `.astro` file under
-`src/` is missing from the files `tsc` loaded. It runs the plain `node_modules/.bin/tsc`, never `bunx --bun`: the mapper starts as a Node process, and CI pins the Node version.
+`src/` is missing from the files `bun check` listed.
+`scripts/tests/astro-typecheck.e2e.ts` (`bun run test:scripts:astro-typecheck`)
+plants an error in the frontmatter, in the template and in a `<script>` block and
+checks the reported lines; CI's Type Check job runs it.
 
 | Rule | Why |
 |---|---|
-| Run plain `node_modules/.bin/tsc`, never `bunx --bun tsc` | `--bun` puts Bun first on `PATH` as `node`. The mapper starts as `node dist/server.js`; it works under Bun, but CI pins Node 24 for it in the Type Check job |
+| Run `bun run typecheck`, never `bunx --bun turbo typecheck` | The mapper starts as `node dist/server.js`, with the first `node` on `PATH`. `--bun` puts Bun there as `node`; the mapper works under it, but CI pins Node 24 for it in the Type Check job |
 | `contentMappers` is code execution | With `--runExternalCode`, `tsc` or `bun check` starts the named package's `typescript.contentMapper.exec`. Review a tsconfig change that adds or changes one like a script change |
 | A package that ships an `.astro` file declares `astro` | The mapper's output imports `astro` types from the `.astro` file's own location. The isolated linker resolves only declared dependencies, so `@cire/ui` lists `astro` in `devDependencies` |
 | An `astro` bump can fail all six checks | Astro's own shipped `.astro` components are checked too, and `skipLibCheck` covers only `.d.ts` files. An upstream type error in one fails every site's `typecheck` in CI before it merges |
 | A `bun check` under a config with `contentMappers` passes `--runExternalCode` | Without the flag it stops with TS18068 before checking a file. `@cire/invites` checks its tests this way, since `tests/tsconfig.json` inherits the site's mapper |
 
-In VS Code, `.astro` checking through `tsc` needs the TypeScript 7 extension and
+In VS Code, `.astro` checking needs the TypeScript 7 extension and
 a trusted workspace. TypeScript 7 ships no `tsserver`, so editors and the agents'
 `LSP` tool use `tsc --lsp --stdio` ([[agent-tooling#Code search]]).
 
