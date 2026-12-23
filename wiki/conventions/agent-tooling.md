@@ -214,10 +214,10 @@ A pass also reads each `CI`, `Require changeset` and `Migration history` run tha
 
 | What failed | What the desk does |
 |---|---|
-| A run on `main` | Reruns its failed jobs once. If they fail again, `main` is **red**: one fix session starts, and nothing goes back in the queue but that session's own pull request until later runs on `main` pass the jobs that broke. Everything held then goes back |
+| A run on `main` | Reruns its failed jobs once, and once more when the second run fails on something else. If they still fail, `main` is **red**: one fix session starts, and nothing goes back in the queue but that session's own pull request until later runs on `main` pass the jobs that broke. Everything held then goes back |
 | A queued pull request, on a test that also failed on `main` or on an unrelated pull request in the last 7 days | Queues it again, and counts a flake |
 | A queued pull request, on a test seen nowhere else | Queues it again. When the same test fails on the same head a second time and the pull request changes that package, wakes its session |
-| A pull request's own run | Reruns its failed jobs once. When a test fails again, wakes its session |
+| A pull request's own run | Reruns its failed jobs once. When the same test fails again, wakes its session. When a different one fails, reruns once more |
 | A check that names its own error (`Type Check`, `Lint & Format`, `Migration history` and the like), or `Repeat changed tests` | Wakes the session at once. No rerun |
 | A fault of GitHub's or the network's | Runs it again, and counts no flake. GitHub's artifact quota waits 6 hours |
 

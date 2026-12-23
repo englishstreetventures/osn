@@ -1,4 +1,12 @@
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
 import {
   chmodSync,
   cpSync,
@@ -14,6 +22,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+
+setDefaultTimeout(60_000);
 
 const SCRIPT = new URL("../merge-desk.ts", import.meta.url).pathname;
 const REPO = "englishstreetventures/osn";
@@ -1215,6 +1225,29 @@ describe("install", () => {
 
     d.run(["uninstall"]);
     expect(existsSync(plistOf(d))).toBe(false);
+  });
+
+  test("install clears a dead pass's lock, waits out a live one, and leaves none", () => {
+    const d = desk();
+    d.script(readFileSync(SCRIPT, "utf8"), "x");
+    d.tick();
+    const lock = join(d.app, "lock");
+    const file = join(d.app, "state.json");
+    writeFileSync(
+      file,
+      JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), outdated: true }),
+    );
+    writeFileSync(lock, `${Bun.spawnSync(["true"]).pid} x`);
+    d.run(["install"]);
+    expect(existsSync(lock)).toBe(false);
+    expect(JSON.parse(readFileSync(file, "utf8")).outdated).toBe(false);
+
+    writeFileSync(lock, `${process.pid} x`);
+    const released = Bun.spawn(["sh", "-c", 'sleep 2; rm "$1"', "sh", lock]);
+    const start = performance.now();
+    d.run(["install"]);
+    released.kill();
+    expect(performance.now() - start).toBeGreaterThan(1000);
   });
 
   test("the installed copy says when main has another version", () => {

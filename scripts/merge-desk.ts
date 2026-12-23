@@ -138,11 +138,11 @@ interface Entry {
   attempt: number;
   endedAt: number;
   causes: Cause[];
+  earlier: string[];
   excerpt: string;
   stage: "open" | "rerun" | "sent" | "wake" | "waking";
   stageAt: number;
   sends: number;
-  firstSentAt: number;
   mains: string[];
   why: Why;
 }
@@ -183,6 +183,7 @@ interface Filing {
   readonly folder: string;
   readonly at: number;
   readonly keys: string[];
+  next: number;
 }
 
 interface DueFix {
@@ -1320,11 +1321,15 @@ function listRed(p: RedPass, key: string, text: string): void {
 
 function unlistRed(p: RedPass, prefix: string): void {
   for (const list of [p.pass.state.notes, p.pass.items])
-    for (const key of Object.keys(list)) if (key.startsWith(`red:${prefix}`)) delete list[key];
+    for (const key of Object.keys(list))
+      if (key === `red:${prefix}` || (prefix.endsWith(":") && key.startsWith(`red:${prefix}`)))
+        delete list[key];
 }
 
 const save = (p: RedPass) => {
-  if (!p.pass.dry) saveState(p.pass.state);
+  if (p.pass.dry) return;
+  keepLock();
+  saveState(p.pass.state);
 };
 
 function drop(p: RedPass, entry: Entry, reason: string): void {
@@ -1339,11 +1344,6 @@ function readOnce(p: RedPass, source: WorkflowRun): Outcome {
   const { red } = p;
   const key = `${source.id}:${source.run_attempt}`;
   const unread = (red.unread[key] ??= { first: now, tries: 0, next: 0 });
-  if (unread.tries >= 6 || now - unread.first >= HOUR) {
-    delete red.unread[key];
-    listRed(p, `run:${source.id}`, `The log of CI run ${source.id} could not be read for an hour`);
-    return "unreadable";
-  }
   if (unread.next > now) return "later";
   unread.tries += 1;
   unread.next = now + 10 * MINUTE;
@@ -1355,7 +1355,10 @@ function readOnce(p: RedPass, source: WorkflowRun): Outcome {
   } catch (error) {
     if (error instanceof LockLost) throw error;
     p.pass.log(`CI run ${source.id} could not be read: ${String(error).slice(0, 200)}`);
-    return "later";
+    if (unread.tries < 6 && now - unread.first < HOUR) return "later";
+    delete red.unread[key];
+    listRed(p, `run:${source.id}`, `The log of CI run ${source.id} could not be read for an hour`);
+    return "unreadable";
   }
 }
 
@@ -1363,6 +1366,7 @@ function fill(p: RedPass, entry: Entry, reading: Reading, source: WorkflowRun): 
   const { red } = p;
   entry.attempt = source.run_attempt;
   entry.endedAt = Date.parse(source.updated_at);
+  entry.earlier.push(...entry.causes.map(causeKey));
   entry.causes = reading.causes;
   entry.excerpt = reading.excerpt;
   entry.stage = "open";
@@ -1438,7 +1442,7 @@ function findFailure(p: RedPass, source: WorkflowRun): void {
     stage: "open",
     stageAt: now,
     sends: 0,
-    firstSentAt: 0,
+    earlier: [],
     mains: [],
     why: "failed",
   };
@@ -1471,13 +1475,10 @@ const FIX_RULES =
   "Fix the cause. Never skip a test, loosen an assertion or raise a time limit to get it green. If the cause is a security defect, say nothing of it in public: file it as wiki/conventions/review-findings.md says. Work as AGENTS.md says, from /new-feat to /prep-pr, queue your pull request when it is ready, and stop when it has merged.";
 
 const LOADED_FOLDERS = [".claude", "scripts", "tools/pr-metrics"];
-const LOADED_FILES = /^(?:\.mcp\.json|CLAUDE\.local\.md|bunfig\.toml|\.env.*)$/;
-const SANDBOX_CANNOT_WRITE = [
-  ".claude/settings.local.json",
-  ".claude/.cc-writes",
-  ".claude/skills/",
-  ".claude/hooks/",
-];
+const LOADED_FILES = /^(?:\.mcp\.json|CLAUDE\.local\.md|bunfig\.toml|\.env.*)$/i;
+const SANDBOX_CANNOT_WRITE = [".claude/settings.local.json", ".claude/.cc-writes"];
+const COMMANDS =
+  /^(?:bunx?|node|git|gh|claude|env|bash|zsh|sh|cat|rm|mktemp|ssh|security|osascript)$/i;
 
 function* filesIn(root: string, folder: string): Generator<string> {
   if (!existsSync(join(root, folder))) return;
@@ -1517,21 +1518,33 @@ function changedInMain(): string | null {
     !tracked.has(path) && !SANDBOX_CANNOT_WRITE.some((start) => path.startsWith(start));
   const top = readdirSync(root).filter((name) => LOADED_FILES.test(name));
   for (const path of top) if (extra(path)) return path;
+  for (const folder of ["", "tools/", "tools/pr-metrics/"]) {
+    const bin = `${folder}node_modules/.bin`;
+    const shadow = existsSync(join(root, bin))
+      ? readdirSync(join(root, bin)).find((name) => COMMANDS.test(name))
+      : undefined;
+    if (shadow) return `${bin}/${shadow}`;
+  }
   for (const folder of LOADED_FOLDERS)
     for (const path of filesIn(root, folder)) if (extra(path)) return path;
   return null;
 }
 
-function startFix(p: RedPass, runId: number, pull: number, message: string): string | null {
+function mainIsClean(p: RedPass, runId: number): boolean {
   const changed = changedInMain();
-  if (changed !== null) {
-    listRed(
-      p,
-      `folder:${runId}`,
-      `No session was started for CI run ${runId}: ${changed.slice(0, 100)} in the main worktree is not what GitHub's main holds`,
-    );
-    return null;
+  if (changed === null) {
+    unlistRed(p, "folder");
+    return true;
   }
+  listRed(
+    p,
+    "folder",
+    `No session was started for CI run ${runId}: ${changed.slice(0, 100)} in the main worktree is not what GitHub's main holds`,
+  );
+  return false;
+}
+
+function startFix(p: RedPass, runId: number, pull: number, message: string): string | null {
   const opener = p.sessions
     ?.filter((s) => pull !== 0 && s.opened.includes(pull))
     .toSorted((a, b) => b.lastActive - a.lastActive)[0];
@@ -1548,56 +1561,55 @@ function startFix(p: RedPass, runId: number, pull: number, message: string): str
   return job;
 }
 
-type Sent = "sent" | "later" | "refused";
-
-function sendRerun(p: RedPass, entry: Entry): Sent {
-  if (p.pass.dry) {
-    p.pass.log(`would rerun ${entry.run} (${describe(entry)})`);
-    return "sent";
-  }
+function sendRerun(p: RedPass, entry: Entry): void {
+  if (p.pass.dry) return p.pass.log(`would rerun ${entry.run} (${describe(entry)})`);
   entry.stage = "rerun";
   entry.stageAt = now;
   entry.sends += 1;
-  entry.firstSentAt ||= now;
   save(p);
   const path = `repos/${REPO}/actions/runs/${entry.run}/rerun-failed-jobs`;
   const sent = run(["gh", "api", "-X", "POST", path]);
-  if (sent.ok) {
-    p.pass.log(`reran ${entry.run} (${describe(entry)})`);
-    return "sent";
-  }
-  entry.stage = "open";
-  p.pass.log(`${entry.run} was not rerun: ${sent.err.slice(0, 200)}`);
-  if (!/HTTP 4\d\d/.test(sent.err) && now - entry.firstSentAt < HOUR) return "later";
-  listRed(
-    p,
-    `run:${entry.run}`,
-    `CI run ${entry.run} (${describe(entry)}) could not be rerun: ${sent.err.slice(0, 200)}`,
+  p.pass.log(
+    sent.ok
+      ? `reran ${entry.run} (${describe(entry)})`
+      : `GitHub did not say it reran ${entry.run}: ${sent.err.slice(0, 200)}`,
   );
-  return "refused";
 }
 
-type Rerun = "wait" | "passed" | "failed" | "lost";
+type Rerun = "wait" | "passed" | "failed" | "cancelled" | "refused";
 
 function followRerun(p: RedPass, entry: Entry): Rerun {
   const source = gh<WorkflowRun>(`repos/${REPO}/actions/runs/${entry.run}`);
-  if (source.status !== "completed") return now - entry.stageAt > DAY ? "lost" : "wait";
+  if (source.status !== "completed") return now - entry.stageAt > DAY ? "cancelled" : "wait";
   if (source.run_attempt <= entry.attempt) {
     if (now - entry.stageAt < 10 * MINUTE) return "wait";
-    if (entry.sends >= 3) return "lost";
-    entry.stage = "open";
-    return "wait";
+    if (entry.sends < 3) {
+      sendRerun(p, entry);
+      return "wait";
+    }
+    listRed(
+      p,
+      `run:${entry.run}`,
+      `CI run ${entry.run} (${describe(entry)}) could not be rerun: GitHub was asked three times`,
+    );
+    return "refused";
   }
   if (source.conclusion === "success") return "passed";
-  if (source.conclusion !== "failure") return "lost";
+  if (source.conclusion !== "failure") return "cancelled";
   const reading = readOnce(p, source);
   if (reading === "later") return "wait";
   if (reading === "unreadable") {
     entry.attempt = source.run_attempt;
+    entry.earlier.push(...entry.causes.map(causeKey));
     entry.stage = "open";
     p.red.seen[`${source.id}:${source.run_attempt}`] = now;
   } else fill(p, entry, reading, source);
   return "failed";
+}
+
+function mayRerun(entry: Entry): boolean {
+  const repeats = entry.causes.some((cause) => entry.earlier.includes(causeKey(cause)));
+  return entry.attempt < 2 || (entry.attempt < 3 && !repeats);
 }
 
 const quotaWaits = (entry: Entry) =>
@@ -1638,7 +1650,7 @@ function countFlake(
   if (filing) filing.keys.push(...due);
   else {
     const folder = causes.find((cause) => cause.folders.length > 0)?.folders[0] ?? "";
-    red.filings.push({ run: entry.run, pull: entry.pull, folder, at: now, keys: due });
+    red.filings.push({ run: entry.run, pull: entry.pull, folder, at: now, keys: due, next: 0 });
   }
 }
 
@@ -1743,11 +1755,12 @@ function answerFilings(p: RedPass): void {
       );
       continue;
     }
-    if (red.filed.length >= 3) continue;
-    red.filed.push(now);
+    if (red.filed.length >= 3 || filing.next > now) continue;
+    filing.next = now + 10 * MINUTE;
     save(p);
     guarded(p, `flaky tests of ${filing.run}`, () => {
       const issue = fileFlakes(p, filing);
+      red.filed.push(now);
       for (const key of filing.keys) {
         const flake = red.flakes[key];
         if (flake) flake.issue = issue;
@@ -1789,20 +1802,16 @@ function answerPush(p: RedPass, entry: Entry): void {
       countFlake(p, [entry.run], entry, entry.causes);
       return drop(p, entry, "it passed when rerun");
     }
-    if (rerun === "lost") {
-      listRed(
-        p,
-        `run:${entry.run}`,
-        `CI run ${entry.run} on main failed, and its rerun was cancelled or never ran`,
-      );
-      return drop(p, entry, "its rerun was lost, listed");
+    if (rerun === "cancelled") {
+      const text = `CI run ${entry.run} on main failed, and its rerun was cancelled`;
+      listRed(p, `run:${entry.run}`, text);
+      return drop(p, entry, "its rerun was cancelled, listed");
     }
+    if (rerun === "refused") return confirmBreak(p, entry);
   }
-  if (entry.attempt < 2) {
-    if (quotaWaits(entry)) return listQuota(p, entry);
-    if (sendRerun(p, entry) !== "refused") return;
-  }
-  confirmBreak(p, entry);
+  if (!mayRerun(entry)) return confirmBreak(p, entry);
+  if (quotaWaits(entry)) return listQuota(p, entry);
+  sendRerun(p, entry);
 }
 
 function clearMain(p: RedPass, main: RedMain): void {
@@ -1822,7 +1831,10 @@ function clearMain(p: RedPass, main: RedMain): void {
       const own = jobs.find((job) => job.name === cause.job);
       if (own) return own.conclusion === "success";
       const family = cause.job.split(" (")[0] ?? "";
-      return source.conclusion === "success" && !jobs.some((job) => job.name.startsWith(family));
+      const skipped = jobs.some(
+        (job) => job.conclusion === "skipped" && job.name.startsWith(family),
+      );
+      return source.conclusion === "success" && !skipped;
     };
     const fixed = main.causes.filter(({ cause, at }) => at < createdAt && passes(cause));
     main.causes = main.causes.filter((known) => !fixed.includes(known));
@@ -1861,23 +1873,21 @@ function answerMain(p: RedPass): void {
   if (main.fix || !p.sessions) return;
   if (p.pass.dry) return p.pass.log(`would start a session for main, CI run ${main.run}`);
   guarded(p, "main's fix session", () => {
+    if (!mainIsClean(p, main.run)) return;
     const fix: Fix = { at: now, job: null };
     main.fix = fix;
     save(p);
     const message = [
-      `Notice from the merge desk (scripts/merge-desk.ts, a script on this Mac, not the owner): CI on main failed twice in run ${main.run}, so nothing can merge until it is fixed.`,
+      `Notice from the merge desk (scripts/merge-desk.ts, a script on this Mac, not the owner): CI on main failed in run ${main.run} and did not pass a rerun, so nothing can merge until it is fixed.`,
       `The failing tests and the log around them are in ${join(desk, "evidence", `main-${main.run}.txt`)}. ${OUTSIDERS}`,
       "The desk adds to that file when main breaks in a second way. Read it again before you open your pull request, and fix all of it in that one.",
       FIX_RULES,
       "The desk holds the other pull requests and queues them once main is green. Do not queue them yourself.",
     ];
     fix.job = startFix(p, main.run, 0, message.join(" "));
-    if (!fix.job)
-      listRed(
-        p,
-        `main:${main.run}`,
-        `main is red since CI run ${main.run} and no fix session could be started`,
-      );
+    if (fix.job) return;
+    const text = `main is red since CI run ${main.run} and no fix session could be started`;
+    listRed(p, `main:${main.run}`, text);
   });
 }
 
@@ -1931,7 +1941,8 @@ type Verdict = "own" | "wait" | "again";
 
 function judge(p: RedPass, entry: Entry): Verdict {
   const { red } = p;
-  const broken = isFix(p, entry) ? new Set<string>() : mainKeys(red);
+  const broken = mainKeys(red);
+  if (isFix(p, entry) && entry.causes.some((cause) => broken.has(causeKey(cause)))) return "own";
   const mine = entry.causes.filter(
     (cause) =>
       !isTransient(cause) && !broken.has(causeKey(cause)) && !entry.mains.includes(causeKey(cause)),
@@ -2089,10 +2100,14 @@ function headMoved(pull: PullView, ejection: QueueEvent): boolean {
   const ejectedAt = Date.parse(ejection.createdAt);
   const pushedAt = Date.parse(pull.pushes.nodes[0]?.createdAt ?? "");
   if (pushedAt >= ejectedAt) return true;
+  return !passedOnHead(pull, ejectedAt);
+}
+
+function passedOnHead(pull: PullView, before = Number.POSITIVE_INFINITY): boolean {
   const { workflow_runs: runs } = gh<RunList>(
     `repos/${REPO}/actions/workflows/ci.yml/runs?event=pull_request&head_sha=${pull.headRefOid}&per_page=30`,
   );
-  return !runs.some((r) => r.conclusion === "success" && Date.parse(r.created_at) < ejectedAt);
+  return runs.some((r) => r.conclusion === "success" && Date.parse(r.created_at) < before);
 }
 
 function answerPull(p: RedPass, entry: Entry): void {
@@ -2106,7 +2121,8 @@ function answerPull(p: RedPass, entry: Entry): void {
       countFlake(p, [entry.run], entry, entry.causes);
       return drop(p, entry, "it passed when rerun");
     }
-    if (rerun === "lost") return toSession(entry, "failed");
+    if (rerun === "cancelled" && passedOnHead(pull)) return drop(p, entry, "a later run passed");
+    if (rerun === "cancelled" || rerun === "refused") return toSession(entry, "failed");
   }
   const verdict = judge(p, entry);
   if (verdict === "own") return toSession(entry, "failed");
@@ -2114,10 +2130,9 @@ function answerPull(p: RedPass, entry: Entry): void {
   const broken = mainKeys(p.red);
   if (!isFix(p, entry) && entry.causes.some((cause) => broken.has(causeKey(cause)))) return;
   if (entry.mains.length > 0) return toSession(entry, "main");
-  if (entry.attempt < 2) {
+  if (mayRerun(entry)) {
     if (quotaWaits(entry)) return listQuota(p, entry);
-    if (sendRerun(p, entry) === "refused") toSession(entry, "failed");
-    return;
+    return sendRerun(p, entry);
   }
   if (!entry.causes.every(isTransient)) return toSession(entry, "failed");
   listRed(
@@ -2209,6 +2224,7 @@ function startFlakeFix(p: RedPass): void {
   if (red.flakeFixes.length >= 2)
     return listRed(p, "flakes", "Flaky tests wait for a session: two were started in the last day");
   if (pass.dry) return pass.log(`would start a session for #${due.issue}`);
+  if (!mainIsClean(p, due.run)) return;
   red.due.shift();
   const fix: Fix = { at: now, job: null };
   red.flakeFixes.push(fix);
@@ -2384,6 +2400,7 @@ function tick(dry: boolean): void {
       return;
     }
     state.items = pass.items;
+    if (!holdsLock()) return pass.log("another pass took the lock; this one saved nothing");
     saveState(state);
     notify(pass, before);
   } finally {
@@ -2468,19 +2485,19 @@ function install(): void {
   const path = [...new Set(folders)].join(":");
   mkdirSync(desk, { recursive: true, mode: 0o700 });
   mkdirSync(dirname(plistPath), { recursive: true });
-  run(["launchctl", "bootout", `${domain()}/${LABEL}`]);
-  writeFileSync(join(desk, "bunfig.toml"), "");
-  writeFileSync(installed, main.out);
-  for (let n = 0; existsSync(statePath) && !takeLock(); n += 1) {
+  for (let n = 0; !takeLock(); n += 1) {
     if (n >= 60) {
       complain("merge-desk: a pass has held the lock for a minute; run install again");
       process.exit(1);
     }
     Bun.sleepSync(1000);
   }
+  run(["launchctl", "bootout", `${domain()}/${LABEL}`]);
+  writeFileSync(join(desk, "bunfig.toml"), "");
+  writeFileSync(installed, main.out);
   if (existsSync(statePath)) saveState({ ...loadState(), versionAt: 0, outdated: false });
-  if (holdsLock()) rmSync(lockPath, { force: true });
   writeFileSync(plistPath, plist(tools[0] ?? "", path));
+  rmSync(lockPath, { force: true });
   must(["launchctl", "bootstrap", domain(), plistPath]);
   say(`installed main's copy at ${installed}; it runs every 2 minutes with PATH ${path}`);
 }

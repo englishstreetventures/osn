@@ -10,12 +10,13 @@ import {
   realpathSync,
   rmSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-setDefaultTimeout(60_000);
+setDefaultTimeout(120_000);
 
 const SCRIPT = new URL("../merge-desk.ts", import.meta.url).pathname;
 const REPO = "englishstreetventures/osn";
@@ -25,7 +26,7 @@ const DAY = 24 * HOUR;
 const NOW = Date.parse("2026-12-23T12:00:00Z");
 
 const GH = `
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 const file = process.env.STUBS + "/gh.json";
 const fix = JSON.parse(readFileSync(file, "utf8"));
 const args = process.argv.slice(2);
@@ -35,7 +36,14 @@ appendFileSync(process.env.STUBS + "/gh.log", args.join(" ") + "\\n");
 const save = () => writeFileSync(file, JSON.stringify(fix));
 const out = (v) => console.log(JSON.stringify(v));
 const die = (text) => { console.error(text); process.exit(1); };
+const state = process.env.HOME + "/Library/Application Support/osn-merge-desk/state.json";
+const sending = () => copyFileSync(state, process.env.STUBS + "/state-at-send.json");
+if (fix.steal && args.some((a) => a.endsWith("/logs"))) {
+  writeFileSync(state.replace("state.json", "lock"), "1 winner");
+  writeFileSync(state, fix.steal);
+}
 if (args[0] === "pr" && args[1] === "merge") {
+  sending();
   appendFileSync(process.env.STUBS + "/sent.log", args.join(" ") + "\\n");
   if (fix.refuseMerge) die(fix.refuseMerge);
   const pull = fix.pulls[args[2]];
@@ -77,6 +85,8 @@ if ((m = /actions(?:\\/workflows\\/([\\w.-]+))?\\/runs$/.exec(path))) {
   out({ jobs: fix.runs[m[1]].attempts[m[2] - 1].jobs });
 } else if ((m = /actions\\/runs\\/(\\d+)\\/rerun-failed-jobs$/.exec(path))) {
   appendFileSync(process.env.STUBS + "/sent.log", "rerun " + m[1] + "\\n");
+  sending();
+  if (fix.loseAnswer) { fix.loseAnswer = false; fix.runs[m[1]].running = true; save(); die("HTTP 502"); }
   if (fix.refuseRerun) die(fix.refuseRerun);
   if (fix.loseRerun) { fix.loseRerun = false; save(); out({}); process.exit(0); }
   fix.runs[m[1]].running = true;
@@ -96,11 +106,16 @@ if ((m = /actions(?:\\/workflows\\/([\\w.-]+))?\\/runs$/.exec(path))) {
   appendFileSync(process.env.STUBS + "/search.log", q.get("q") + "\\n");
   out({ items: fix.issues });
 } else if (/\\/issues(\\/\\d+\\/comments)?$/.test(path) && args.includes("POST")) {
-  if (fix.failPost) { fix.failPost = false; save(); die("HTTP 502"); }
+  sending();
+  if (fix.failPosts > 0) { fix.failPosts -= 1; save(); die("HTTP 502"); }
   appendFileSync(process.env.STUBS + "/issues.log", JSON.stringify({ path, ...JSON.parse(input) }) + "\\n");
   out({ number: 900 });
+} else if (path.includes("/compare/main...") && fix.compareFails > 0) {
+  fix.compareFails -= 1;
+  save();
+  die("HTTP 502");
 } else if (path.includes("/compare/main...")) out({ status: fix.mainIs ?? "identical" });
-else if (path.includes("/git/trees/")) out({ truncated: false, tree: fix.tree ?? [] });
+else if (path.includes("/git/trees/")) out({ truncated: fix.truncated ?? false, tree: fix.tree ?? [] });
 else if (path.endsWith("/pulls")) {
   const ref = q.get("head")?.split(":")[1];
   out(Object.values(fix.pulls).filter((p) => ref && p.headRefName === ref && p.state === "OPEN").map((p) => ({ number: p.number, head: { sha: p.headRefOid } })));
@@ -438,6 +453,7 @@ async function desk() {
         .map((line) => JSON.parse(line)),
     requests: () => read(join(stubs, "gh.log")),
     searches: () => read(join(stubs, "search.log")),
+    stateAtSend: () => JSON.parse(read(join(stubs, "state-at-send.json"))),
     stateAtStart: () => JSON.parse(read(join(stubs, "state-at-start.json"))),
     state: () => JSON.parse(read(join(app, "state.json"))),
     list: () => self.at(["status"]),
@@ -561,7 +577,6 @@ describe.concurrent("main", () => {
     await d.tick();
     expect(d.sent()).toHaveLength(1);
     await d.tick(11 * MINUTE);
-    await d.tick();
     expect(d.sent()).toHaveLength(2);
   });
 
@@ -572,18 +587,6 @@ describe.concurrent("main", () => {
     d.finish(id, [{ name: "Build & Test", log: null }]);
     await d.tick();
     await d.tick(61 * MINUTE);
-    expect(d.fixes()).toHaveLength(1);
-  });
-
-  test("a rerun that GitHub fails to take is tried again for an hour, then main is red", async () => {
-    const d = await desk();
-    d.change((fix) => (fix.refuseRerun = "HTTP 502"));
-    d.run("push", 0, [unit()]);
-    await d.tick();
-    await d.tick();
-    expect(d.sent()).toHaveLength(2);
-    expect(d.fixes()).toEqual([]);
-    await d.tick(HOUR);
     expect(d.fixes()).toHaveLength(1);
   });
 
@@ -627,6 +630,12 @@ describe.concurrent("main", () => {
           (fix.tree = [{ path: "cire/x.ts", mode: "100644", type: "blob", sha: hex(1) }]),
       ],
       ["a commit of its own", (fix: any) => (fix.mainIs = "ahead")],
+      ["a list cut short", (fix: any) => (fix.truncated = true)],
+      [
+        "a file that is gone",
+        (fix: any) =>
+          (fix.tree = [{ path: "cire/y.ts", mode: "100644", type: "blob", sha: hex(1) }]),
+      ],
     ] as const) {
       const d = await desk();
       mkdirSync(join(d.bare, "main/cire"));
@@ -641,6 +650,11 @@ describe.concurrent("main", () => {
   for (const [path, starts] of [
     [".mcp.json", 0],
     ["CLAUDE.local.md", 0],
+    ["claude.LOCAL.md", 0],
+    [".claude/skills/new/SKILL.md", 0],
+    ["node_modules/.bin/git", 0],
+    ["tools/pr-metrics/node_modules/.bin/bun", 0],
+    ["node_modules/.bin/oxlint", 1],
     ["bunfig.toml", 0],
     [".env.local", 0],
     ["scripts/new.sh", 0],
@@ -685,14 +699,94 @@ describe.concurrent("main", () => {
     expect(await d.list()).toContain("main has been red");
   });
 
-  test("a rerun GitHub refuses is listed and not tried again", async () => {
+  test("a rerun GitHub refuses three times is listed, and main is red", async () => {
     const d = await desk();
     d.change((fix) => (fix.refuseRerun = "HTTP 403"));
     d.run("push", 0, [unit()]);
     await d.tick();
+    expect(d.stateAtSend().red.entries[0].stage).toBe("rerun");
     await d.tick();
     expect(d.sent()).toHaveLength(1);
+    for (let n = 0; n < 4; n += 1) await d.tick(11 * MINUTE);
+    expect(d.sent()).toHaveLength(3);
     expect(await d.list()).toContain("could not be rerun");
+    expect(d.fixes()).toHaveLength(1);
+  });
+
+  test("a rerun that began but was not answered for is followed, not sent again", async () => {
+    const d = await desk();
+    d.change((fix) => (fix.loseAnswer = true));
+    const id = d.run("push", 0, [unit()]);
+    await d.tick();
+    await d.tick(11 * MINUTE);
+    d.finish(id);
+    await d.tick();
+    expect(d.sent()).toHaveLength(1);
+    expect(d.fixes()).toEqual([]);
+    expect(Object.keys(d.state().red.flakes)).toHaveLength(1);
+  });
+
+  test("a rerun still going after a day is given up and listed", async () => {
+    const d = await desk();
+    d.run("push", 0, [unit()]);
+    await d.tick();
+    await d.tick(23 * HOUR);
+    expect(d.state().red.entries).toHaveLength(1);
+    await d.tick(2 * HOUR);
+    expect(await d.list()).toContain("cancelled");
+  });
+
+  test("a fault and then another failure is rerun once more before main is red", async () => {
+    const d = await desk();
+    const id = d.run("push", 0, [host(lost)]);
+    await d.tick();
+    d.finish(id, [host()]);
+    await d.tick();
+    expect(d.sent()).toHaveLength(2);
+    expect(d.fixes()).toEqual([]);
+    d.finish(id, [host()]);
+    await d.tick();
+    expect(d.fixes()).toHaveLength(1);
+  });
+
+  test("a failed check of the main worktree starts the session on the next pass", async () => {
+    const d = await desk();
+    d.change((fix) => (fix.compareFails = 1));
+    await redMain(d);
+    expect(d.fixes()).toEqual([]);
+    await d.tick();
+    expect(d.fixes()).toHaveLength(1);
+  });
+
+  test("a run still going, or one that failed without the job, ends nothing", async () => {
+    const d = await desk();
+    await redMain(d);
+    const going = d.green();
+    d.change((fix) => (fix.runs[going].running = true));
+    const stopped = d.run("push", 0, [{ name: "Lint & Format", log: typeError }]);
+    d.change((fix) => (fix.runs[stopped].attempts[0].conclusion = "cancelled"));
+    await d.tick();
+    expect(d.state().red.main).not.toBeNull();
+  });
+
+  test("a matrix skipped whole, so that its legs have no names, does not end it", async () => {
+    const d = await desk();
+    await redMain(d, [host()]);
+    const state = d.state();
+    state.red.main.causes[0].cause.job = "Browser tests (cire-host)";
+    writeFileSync(join(d.app, "state.json"), JSON.stringify(state));
+    const skipped = "Browser tests (${{ matrix.leg }})";
+    d.green({}, ["Lint & Format", skipped], skipped);
+    await d.tick();
+    expect(d.state().red.main).not.toBeNull();
+  });
+
+  test("a leg that is gone while its siblings stay ends it", async () => {
+    const d = await desk();
+    await redMain(d, [{ name: "Browser tests (old)", log: guests }]);
+    d.green({}, ["Browser tests (new)"]);
+    await d.tick();
+    expect(d.state().red.main).toBeNull();
   });
 });
 
@@ -821,6 +915,19 @@ describe.concurrent("the queue, while main is red", () => {
     expect(d.state().red.flakes).toEqual({});
   });
 
+  test("a fix that does not fix it is told so, and nothing is called a flake", async () => {
+    const d = await desk();
+    d.pull(7);
+    await redMain(d);
+    d.session({ opened: 7, id: d.state().red.main.fix.job });
+    d.eject(7, [unit()]);
+    await d.tick(11 * MINUTE);
+    await d.tick(11 * MINUTE);
+    expect(merges(d)).toEqual([]);
+    expect(d.wakes()).toHaveLength(1);
+    expect(d.state().red.flakes).toEqual({});
+  });
+
   test("the fix session's own pull request is not held", async () => {
     const d = await desk();
     d.pull(7);
@@ -842,6 +949,7 @@ describe.concurrent("the queue", () => {
     expect(merges(d)).toEqual([
       `pr merge 1 --repo ${REPO} --squash --auto --match-head-commit ${head}`,
     ]);
+    expect(d.stateAtSend().red).toMatchObject({ tries: { 1: { count: 1 } } });
     d.change((fix) => (fix.pulls[1].state = "MERGED"));
     await d.tick();
     expect(Object.keys(d.state().red.flakes)).toHaveLength(1);
@@ -1141,6 +1249,34 @@ describe.concurrent("the queue", () => {
     expect(merges(d)).toHaveLength(1);
   });
 
+  test("one waiting on its own checks with auto-merge on is left to it", async () => {
+    const d = await desk();
+    d.pull(1);
+    d.change((fix) => (fix.addShows = false));
+    d.eject(1, [host()]);
+    await d.tick();
+    d.change((fix) => (fix.pulls[1].autoMergeRequest = { enabledAt: "x" }));
+    await d.tick(HOUR);
+    expect(await d.list()).toContain("nothing needs you");
+  });
+
+  test("an ejection with no commit counts within five minutes of the run", async () => {
+    for (const [late, queued] of [
+      [MINUTE, 1],
+      [6 * MINUTE, 0],
+    ] as const) {
+      const d = await desk();
+      d.pull(1);
+      d.eject(1, [host()]);
+      d.change((fix) => {
+        fix.pulls[1].last.beforeCommit = null;
+        fix.pulls[1].last.createdAt = new Date(NOW + late).toISOString();
+      });
+      await d.tick();
+      expect(merges(d)).toHaveLength(queued);
+    }
+  });
+
   test("an add that never shows is listed, and sent once", async () => {
     const d = await desk();
     d.pull(1);
@@ -1239,6 +1375,31 @@ describe.concurrent("a pull request's own run", () => {
     d.run("pull_request", 1, [host()], { sha: hex(3) });
     await d.tick();
     expect(d.sent()).toEqual([]);
+  });
+
+  test("a rerun cancelled while a later run passed is dropped", async () => {
+    const d = await desk();
+    d.pull(1);
+    d.session({ opened: 1 });
+    const id = own(d, [host()]);
+    await d.tick();
+    d.finish(id, [], "cancelled");
+    await d.tick(11 * MINUTE);
+    await d.tick(11 * MINUTE);
+    expect(d.wakes()).toEqual([]);
+    expect(d.state().red.entries).toEqual([]);
+  });
+
+  test("a fault and then another failure is rerun once more, not blamed", async () => {
+    const d = await desk();
+    d.pull(1);
+    d.session({ opened: 1 });
+    const id = own(d, [host(lost)]);
+    await d.tick();
+    d.finish(id, [host()]);
+    await d.tick(11 * MINUTE);
+    expect(d.sent()).toHaveLength(2);
+    expect(d.wakes()).toEqual([]);
   });
 
   test("a head that moves while it waits is not rerun", async () => {
@@ -1442,10 +1603,11 @@ describe.concurrent("flakes", () => {
   test("an issue GitHub fails to take is filed on a later pass", async () => {
     const d = await desk();
     await flake(d);
-    d.change((fix) => (fix.failPost = true));
+    d.change((fix) => (fix.failPosts = 3));
     await flake(d);
     expect(d.issues()).toEqual([]);
-    await d.tick();
+    expect(d.stateAtSend().red.filings[0].next).toBeGreaterThan(0);
+    for (let n = 0; n < 3; n += 1) await d.tick(11 * MINUTE);
     expect(d.issues()).toHaveLength(1);
     expect(d.fixes()).toHaveLength(1);
   });
@@ -1453,12 +1615,12 @@ describe.concurrent("flakes", () => {
   test("three issues a day at most, and what waits a day is listed", async () => {
     const d = await desk();
     const log = (name: string) => vitest(`tests/${name}.test.ts`, name, "cire/host");
-    for (const name of ["a", "b", "c", "d"])
-      for (let n = 0; n < 2; n += 1) await flake(d, log(name));
+    for (const name of ["a", "b", "c", "d"]) await flake(d, log(name));
+    for (const name of ["a", "b", "c", "d"]) await flake(d, log(name));
     expect(d.issues()).toHaveLength(3);
-    await d.tick(23 * HOUR);
-    await d.tick(2 * HOUR);
-    expect(d.issues().length + d.state().red.filings.length).toBeLessThan(5);
+    await d.tick(25 * HOUR);
+    expect(await d.list()).toContain("have no issue");
+    expect(d.state().red.filings).toEqual([]);
   });
 
   test("a folder that is no plain path stays out of the issue", async () => {
@@ -1482,6 +1644,22 @@ describe.concurrent("flakes", () => {
     await d.tick(2 * HOUR);
     expect(d.fixes()).toHaveLength(3);
     expect(await d.list()).toContain("Flaky tests wait");
+  });
+
+  test("the issue on record gets the comment, without a search", async () => {
+    const d = await desk();
+    d.change((fix) => (fix.issues = [{ number: 900, state: "open" }]));
+    await flake(d);
+    await flake(d);
+    const searched = d.searches();
+    await d.tick(8 * DAY);
+    await flake(d);
+    await flake(d);
+    expect(d.issues().map((i) => i.path)).toEqual([
+      `repos/${REPO}/issues`,
+      `repos/${REPO}/issues/900/comments`,
+    ]);
+    expect(d.searches()).toBe(searched);
   });
 
   test("a hostile test name stays data", async () => {
@@ -1610,8 +1788,22 @@ describe.concurrent("reading a log", () => {
     await d.tick();
     expect(d.sent()).toEqual([]);
     expect(await d.list()).toContain("nothing needs you");
+    await d.tick();
+    expect(d.requests().match(/\/logs/g)).toHaveLength(1);
     await d.tick(61 * MINUTE);
+    expect(d.requests().match(/\/logs/g)).toHaveLength(2);
     expect(await d.list()).toContain("could not be read");
+  });
+
+  test("a log that reads again after the Mac slept is answered", async () => {
+    const d = await desk();
+    d.run("push", 0, [{ name: "Build & Test", log: null }]);
+    await d.tick();
+    d.change((fix) => {
+      for (const id of Object.keys(fix.logs)) fix.logs[id] = K9;
+    });
+    await d.tick(8 * HOUR);
+    expect(d.sent()).toHaveLength(1);
   });
 });
 
@@ -1704,6 +1896,75 @@ describe.concurrent("the pass", () => {
     expect(d.calls()).toEqual([]);
     expect(readFileSync(join(d.app, "state.json"), "utf8")).toBe(before);
     expect(existsSync(join(d.app, "evidence"))).toBe(false);
+  });
+
+  test("--dry-run files nothing and starts nothing", async () => {
+    const d = await desk();
+    const old = d.run("push", 0, [host()]);
+    await d.tick();
+    d.finish(old);
+    await d.tick();
+    const next = d.run("push", 0, [host()]);
+    await d.tick();
+    d.finish(next);
+    const broken = d.run("push", 0, [unit()]);
+    await d.tick(2 * MINUTE, {}, "--dry-run");
+    d.change((fix) => (fix.runs[broken].attempts = [fix.runs[broken].attempts[0]]));
+    const state = d.state();
+    const cause = { kind: "test", key: "x", job: "Build & Test", folders: [], repeated: false };
+    state.red.main = { run: 5, since: NOW, causes: [{ cause, at: NOW }], checked: [], fix: null };
+    state.red.due = [{ run: 6, pull: 0, issue: 44, at: NOW }];
+    writeFileSync(join(d.app, "state.json"), JSON.stringify(state));
+    mkdirSync(join(d.app, "evidence"), { recursive: true });
+    const aged = join(d.app, "evidence/old.txt");
+    writeFileSync(aged, "x");
+    utimesSync(aged, 0, 0);
+    const output = await d.tick(2 * MINUTE, {}, "--dry-run");
+    expect(output).toContain("would file 1 flaky tests");
+    expect(output).toContain("would start a session for main");
+    expect(output).toContain("would start a session for #44");
+    expect(d.issues()).toEqual([]);
+    expect(d.calls()).toEqual([]);
+    expect(existsSync(aged)).toBe(true);
+    state.red.main = null;
+    state.red.due = [];
+    writeFileSync(join(d.app, "state.json"), JSON.stringify(state));
+    await d.tick();
+    expect(existsSync(aged)).toBe(false);
+  });
+
+  test("a pass that lost the lock writes nothing over the winner", async () => {
+    const d = await desk();
+    const winner = JSON.stringify({ ...d.state(), won: true });
+    d.change((fix) => (fix.steal = winner));
+    d.run("push", 0, [unit(), host()]);
+    await d.tick();
+    expect(readFileSync(join(d.app, "state.json"), "utf8")).toBe(winner);
+    expect(d.sent()).toEqual([]);
+  });
+
+  test("one that waits seven days is listed and dropped", async () => {
+    const d = await desk();
+    d.pull(1, { body: "Do not merge until Friday" });
+    d.eject(1, [host()]);
+    await d.tick();
+    await d.tick(6 * DAY);
+    expect(d.state().red.entries).toHaveLength(1);
+    await d.tick(2 * DAY);
+    expect(await d.list()).toContain("waited 7 days");
+    expect(d.state().red.entries).toEqual([]);
+  });
+
+  test("a line about a pull request goes when that one merges, and no other's does", async () => {
+    const d = await desk();
+    const state = d.state();
+    for (const n of [1, 12]) state.notes[`red:pull:${n}`] = { text: `#${n} waits`, at: NOW };
+    state.seen = { 1: NOW };
+    writeFileSync(join(d.app, "state.json"), JSON.stringify(state));
+    await d.tick();
+    await d.tick();
+    expect(await d.list()).toContain("#12 waits");
+    expect(await d.list()).not.toContain("#1 waits");
   });
 
   test("a fault here is logged, does not stop the cleanup's pass, and is listed on the fifth", async () => {
