@@ -23,6 +23,12 @@ const PHONE = devices["Pixel 7"];
 const OVERLAY = "[data-envelope-overlay]";
 const SEEN_PREFIX = "cire:envelope:";
 const HANDOVER_TOLERANCE = 0.005;
+const HANDOVER_MEAN = 0.5;
+const OPENING_SHOTS = [
+  { at: 700, phase: "flap" },
+  { at: 1200, phase: "slide" },
+  { at: 1700, phase: "fill" },
+] as const;
 const BACKDROP_WAIT_MS = 1500;
 const OVERLAY_STEP_CAP_MS = 500;
 const OVERLAY_STEP_WAIT_MS = 100;
@@ -171,7 +177,15 @@ async function captureLastFrame(page: Page): Promise<void> {
   });
 }
 
-async function handoverMismatch(page: Page, shot: Buffer): Promise<number> {
+async function handoverMatches(page: Page, shot: Buffer): Promise<boolean> {
+  const { differing, mean } = await handoverDifference(page, shot);
+  return differing < HANDOVER_TOLERANCE && mean < HANDOVER_MEAN;
+}
+
+async function handoverDifference(
+  page: Page,
+  shot: Buffer,
+): Promise<{ differing: number; mean: number }> {
   return page.evaluate(
     async (input) => {
       const lastFrame = (window as unknown as { lastFrame?: string }).lastFrame;
@@ -179,7 +193,7 @@ async function handoverMismatch(page: Page, shot: Buffer): Promise<number> {
         const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
         return createImageBitmap(new Blob([bytes], { type: "image/png" }));
       };
-      if (!lastFrame) return 1;
+      if (!lastFrame) return { differing: 1, mean: 255 };
       const [frame, shown] = await Promise.all([
         decode(lastFrame.split(",")[1]!),
         decode(input.shot),
@@ -193,6 +207,7 @@ async function handoverMismatch(page: Page, shot: Buffer): Promise<number> {
       const a = pixels(frame);
       const b = pixels(shown);
       let differing = 0;
+      let total = 0;
       for (let i = 0; i < a.length; i += 4) {
         const d = Math.max(
           Math.abs(a[i]! - b[i]!),
@@ -200,8 +215,10 @@ async function handoverMismatch(page: Page, shot: Buffer): Promise<number> {
           Math.abs(a[i + 2]! - b[i + 2]!),
         );
         if (d > 16) differing++;
+        total += d;
       }
-      return differing / (a.length / 4);
+      const count = a.length / 4;
+      return { differing: differing / count, mean: total / count };
     },
     { shot: shot.toString("base64") },
   );
@@ -213,6 +230,7 @@ async function playOpening(
   input: { style: string; how: "tap" | "enter"; midMs: number; shot: string },
 ): Promise<void> {
   await expect(page.locator(`${OVERLAY}[data-armed]`)).toBeAttached();
+  await captureLastFrame(page);
   await pauseClock(page);
   if (input.how === "tap") await page.locator(`${OVERLAY} button`).tap();
   else await page.keyboard.press("Enter");
@@ -240,7 +258,18 @@ async function playOpening(
     );
   }
   await page.screenshot({ path: resolve(SHOTS, input.shot) });
-  await page.clock.runFor(3000 - input.midMs);
+  let elapsed = input.midMs;
+  for (const { at, phase } of OPENING_SHOTS) {
+    await page.clock.runFor(at - elapsed);
+    elapsed = at;
+    flow.check(
+      `${input.style}: ${at} ms in, the opening is in its ${phase} phase`,
+      phase,
+      (await envelopeState(page)).phase ?? "none",
+    );
+    await page.screenshot({ path: resolve(SHOTS, input.shot.replace(".png", `-${phase}.png`)) });
+  }
+  await page.clock.runFor(3000 - elapsed);
   flow.check(
     `${input.style}: lands within 3000 ms at rate 1`,
     "open",
@@ -249,6 +278,12 @@ async function playOpening(
   await expect(page.locator(OVERLAY)).toHaveCount(0);
   flow.check(`${input.style}: focus moves to the top of the page`, true, await focusOnHero(page));
   await page.clock.resume();
+  const shot = await page.screenshot();
+  flow.check(
+    `${input.style}: the last frame matches the hero beneath it`,
+    true,
+    await handoverMatches(page, shot),
+  );
 }
 
 async function newPhonePage(
@@ -445,7 +480,7 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
       flow.check(
         "the last frame matches the hero beneath it, at the new size",
         true,
-        (await handoverMismatch(page, shot)) < HANDOVER_TOLERANCE,
+        await handoverMatches(page, shot),
       );
       await page.setViewportSize(PHONE.viewport);
     },
@@ -767,7 +802,7 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
     flow.check(
       "failed image: the last frame matches the hero beneath it",
       true,
-      (await handoverMismatch(broken.page, shot)) < HANDOVER_TOLERANCE,
+      await handoverMatches(broken.page, shot),
     );
     flow.check(
       "failed image: the flag says it played",
@@ -813,7 +848,7 @@ test("cire-invite-envelope", async ({ page, context, browser, flow }) => {
       flow.check(
         "held image: the last frame matches the hero beneath it",
         true,
-        (await handoverMismatch(waiting.page, shot)) < HANDOVER_TOLERANCE,
+        await handoverMatches(waiting.page, shot),
       );
       flow.check(
         "held image: the flag says it played",
