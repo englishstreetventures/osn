@@ -215,7 +215,8 @@ function buildApp(opts: BuildOpts = {}) {
     osnTestKey: auth.key,
     enquiryZapClient: zap,
     enquiryEmailLayer: email.layer,
-    ...(opts.enquiryLimiter ? { enquiryLimiter: opts.enquiryLimiter } : {}),
+    enquiryLimiter:
+      opts.enquiryLimiter ?? createRateLimiter({ maxRequests: 100, windowMs: 60_000 }),
     ...(opts.enquiryReachLimiter ? { enquiryReachLimiter: opts.enquiryReachLimiter } : {}),
     ...opts.app,
   });
