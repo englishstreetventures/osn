@@ -167,7 +167,7 @@ describe("repeat-changed-tests.ts", () => {
   test("commands a test prints reach the log as text, never as GitHub commands", async () => {
     const at = repo({
       "pkg/tests/prints.test.ts":
-        'import { test } from "bun:test"; test("prints", () => { console.log("::error::from the test"); throw new Error("boom"); });',
+        'import { test } from "bun:test"; test("prints", () => { console.log("::error::from the test"); console.log("::endgroup::"); throw new Error("boom"); });',
     });
     const { output } = await run(at, "unit", ["pkg/tests/prints.test.ts"], "--rounds", "1");
     const lines = output.split("\n");
@@ -177,7 +177,7 @@ describe("repeat-changed-tests.ts", () => {
     const printed = lines.findIndex((line) => line === "::error::from the test");
     expect(printed).toBeGreaterThan(stop);
     expect(lines.indexOf(`::${token}::`)).toBeGreaterThan(printed);
-    expect(lines.indexOf("::endgroup::")).toBeGreaterThan(lines.indexOf(`::${token}::`));
+    expect(lines.lastIndexOf("::endgroup::")).toBeGreaterThan(lines.indexOf(`::${token}::`));
   });
 
   test("a file only `test:repo` selects runs through it", async () => {
