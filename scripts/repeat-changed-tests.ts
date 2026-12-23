@@ -387,12 +387,12 @@ export const main = async (): Promise<number> => {
   const started = performance.now();
   const capped = () => (performance.now() - started) / 1000 >= capSeconds;
   const failures = new Map<string, { suite: Progress; runs: number; alone: boolean }>();
-  let timedOut = false;
+  const clock = { timedOut: false };
   const runSuite = async (progress: Progress, run: number): Promise<Outcome | null> => {
     const left = (deadline - performance.now()) / 1000;
     const limit = Math.min(cutSeconds, left);
     if (left <= 0) {
-      timedOut = true;
+      clock.timedOut = true;
       return null;
     }
     const outcome =
@@ -400,7 +400,7 @@ export const main = async (): Promise<number> => {
         ? await runFlows(progress.suite, limit, run)
         : await runTests(progress.suite, limit);
     if (!outcome.cut || limit === cutSeconds) return outcome;
-    timedOut = true;
+    clock.timedOut = true;
     return null;
   };
   const record = (progress: Progress, run: number, alone: boolean, outcome: Outcome): void => {
@@ -462,9 +462,9 @@ export const main = async (): Promise<number> => {
 
   const wanted = (progress: Progress): boolean =>
     progress.runs < rounds && !progress.cut && !broken(progress);
-  while (!capped() && !timedOut && all.some(wanted)) {
+  while (!capped() && !clock.timedOut && all.some(wanted)) {
     for (const progress of all.filter(wanted)) {
-      if (capped() || timedOut) break;
+      if (capped() || clock.timedOut) break;
       const together = ONE_AT_A_TIME.has(progress.suite.dir)
         ? 1
         : Math.min(copies, rounds - progress.runs);
