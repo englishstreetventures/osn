@@ -16,7 +16,7 @@ import {
   type TaskRow,
 } from "../../src/lib/tasks-store";
 
-const PREVIEW: StarterPreview = { weddingDate: "2099-06-20", items: [] };
+const PREVIEW: StarterPreview = { countsFrom: "2099-06-20", items: [] };
 const TASKS: TaskRow[] = [];
 
 const changes: Record<string, (weddingId: string) => unknown> = {

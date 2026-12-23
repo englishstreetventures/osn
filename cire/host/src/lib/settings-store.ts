@@ -6,6 +6,10 @@ export interface WeddingSettings {
   id: string;
   slug: string;
   displayName: string;
+  /** The month the wedding starts in (`YYYY-MM`), or null while not decided.
+   *  An older API sends none, so read it with `monthOf`. */
+  weddingMonth?: string | null;
+  // DEFER: weddingDate, the only one an older API sends, is read until englishstreetventures/osn#2979 lands.
   weddingDate: string | null;
   guestCountEstimate: number | null;
   currency: string;
@@ -22,6 +26,8 @@ const settingsFetcher = (weddingId: string, authFetch: AuthFetch) => async () =>
   (await readWeddingJson<{ wedding: WeddingSettings }>(authFetch, weddingId, "/settings")).wedding;
 
 export const settingsAccessor = (weddingId: string) => cache.accessor(weddingId);
+/** Whether the last read of the settings failed, whichever view made it. */
+export const settingsFailedAccessor = (weddingId: string) => cache.failed(weddingId);
 export const ensureSettingsLoaded = (weddingId: string, fetcher: () => Promise<WeddingSettings>) =>
   cache.ensureLoaded(weddingId, fetcher);
 /** The wedding's profile, read once and shared, as {@link ensureSettingsLoaded}

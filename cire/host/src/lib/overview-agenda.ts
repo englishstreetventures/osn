@@ -130,3 +130,31 @@ export function buildAgenda(input: AgendaInput): AgendaItem[] {
 
   return [...overdue, ...upcoming];
 }
+
+export interface AgendaGroup {
+  key: "overdue" | "week" | "later";
+  heading: string;
+  items: AgendaItem[];
+}
+
+/** The agenda in the order it asks for attention: what is late, the seven days
+ *  from today, then the rest. A group with nothing in it is left out. */
+export function groupAgenda(items: readonly AgendaItem[], now: number): AgendaGroup[] {
+  const today = new Date(now);
+  const weekEnd = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 6);
+  const weekEndKey = toLocalDateKey(weekEnd.getTime())!;
+  const groups: AgendaGroup[] = [
+    { key: "overdue", heading: "Overdue", items: items.filter((i) => i.overdue) },
+    {
+      key: "week",
+      heading: "This week",
+      items: items.filter((i) => !i.overdue && i.date <= weekEndKey),
+    },
+    {
+      key: "later",
+      heading: "Later",
+      items: items.filter((i) => !i.overdue && i.date > weekEndKey),
+    },
+  ];
+  return groups.filter((g) => g.items.length > 0);
+}

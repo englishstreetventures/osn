@@ -11,21 +11,25 @@ import { createMemo, createSignal, For, Show } from "solid-js";
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { TIMEFRAME_BUCKETS } from "../lib/checklist-buckets";
 import { toLocalDateKey } from "../lib/overview-agenda";
+import { settingsAccessor } from "../lib/settings-store";
 import {
   ensureStarterPreviewLoaded,
   hasStarterPreview,
   type StarterPreview as Preview,
   type StarterPreviewItem as PreviewItem,
   starterPreviewAccessor,
+  starterPreviewFrom,
+  type StarterPreviewWire,
 } from "../lib/starter-store";
 import { readTaskRow, setFreshTasks, type TaskWire } from "../lib/tasks-store";
 import { haptic } from "../lib/touch-feedback";
+import { monthOf } from "../lib/wedding-month";
 
 const STARTER_CLASS = `${cardClass({ padding: "sm" })} items-start`;
 
 interface ChecklistStarterProps {
   weddingId: string;
-  /** Owner? Only an owner can set the wedding date the due dates count from. */
+  /** Owner? Only an owner can set the wedding month the due dates count from. */
   canManage?: boolean;
   /** Tasks on the checklist, or null before they load. An empty checklist gets
    *  the full offer; a full one a quiet button. */
@@ -37,8 +41,10 @@ const TITLE_ID = "checklist-starter-title";
 
 /**
  * The starter checklist: a preview of suggested tasks, each due a set time
- * before the wedding date, from which the couple picks what to add. Rendered
- * for an owner or editor only.
+ * before the first event in or after the wedding's month (or the month's 1st
+ * until there is one), or with no month before the first event of any kind,
+ * from which the couple picks what to add. Rendered for an owner or editor
+ * only.
  *
  * Ticked at first: every item not yet on the checklist whose date is still
  * ahead (or that has no date yet). Left for the couple to tick: an item whose
@@ -88,7 +94,7 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
           throw new Error("unauthenticated");
         }
         if (!res.ok) throw new Error(`preview ${res.status}`);
-        return ((await res.json()) as { preview: Preview }).preview;
+        return starterPreviewFrom(((await res.json()) as { preview: StarterPreviewWire }).preview);
       });
       if (mine !== opening || !open()) return;
       const value = cached();
@@ -113,6 +119,21 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
     else next.add(key);
     setPicked(next);
   }
+
+  const settings = settingsAccessor(props.weddingId);
+  const dueRule = () => {
+    if (preview()?.countsFrom === null) {
+      return "Each task is due a set time before the first event in or after your wedding month.";
+    }
+    const profile = settings();
+    if (!profile) return "Each task is due a set time before your wedding.";
+    if (monthOf(profile) !== null) {
+      return "Each task is due a set time before the first event in or after your wedding month. Until you add one, dates count from the 1st.";
+    }
+    return props.canManage
+      ? "Each task is due a set time before your first event. Set your wedding month in Settings to count from the first event in or after it instead."
+      : "Each task is due a set time before your first event. Once an owner chooses the wedding month, dates count from the first event in or after it.";
+  };
 
   const items = () => preview()?.items ?? [];
   const groups = createMemo(() =>
@@ -212,8 +233,7 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
             Starter checklist
           </h2>
           <p class="text-text-muted text-ui-sm leading-ui-snug">
-            Each task is due a set time before your wedding date. Untick what does not fit; you can
-            change or delete any task later.
+            {dueRule()} Untick what does not fit; you can change or delete any task later.
           </p>
         </div>
         <div
@@ -231,11 +251,11 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
           <Show when={preview()}>
             {(shown) => (
               <>
-                <Show when={shown().weddingDate === null}>
+                <Show when={shown().countsFrom === null}>
                   <Notice tone="info">
                     {props.canManage
-                      ? "Add your wedding date in Settings and these tasks get due dates. Until then they are added without one."
-                      : "When an owner adds the wedding date in Settings, these tasks get due dates. Until then they are added without one."}
+                      ? "Set your wedding month in Settings, or add your first event, and these tasks get due dates. Until then they are added without one."
+                      : "When the wedding month or a first event is added, these tasks get due dates. Until then they are added without one."}
                   </Notice>
                 </Show>
                 <Show

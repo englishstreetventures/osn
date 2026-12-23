@@ -38,6 +38,7 @@ describe("canonicalTimeZone", () => {
     expect(canonicalTimeZone("AUSTRALIA/sydney")).toBe("Australia/Sydney");
     expect(canonicalTimeZone("utc")).toBe("UTC");
     expect(canonicalTimeZone("Australia/Sydney")).toBe("Australia/Sydney");
+    expect(canonicalTimeZone("America/Port-au-Prince")).toBe("America/Port-au-Prince");
   });
 
   it("returns null for offsets and for anything unresolvable", () => {

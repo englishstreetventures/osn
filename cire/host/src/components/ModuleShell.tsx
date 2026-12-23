@@ -26,13 +26,24 @@ import {
   serializeRoute,
 } from "../lib/dashboard-route";
 import { createDayClock } from "../lib/day-clock";
+import { ensureEvents, eventsAccessor, eventsFailedAccessor } from "../lib/events-store";
 import type { InAppLink } from "../lib/link-click";
 import { isModuleLocked, moduleDef } from "../lib/module-nav";
 import { railCard } from "../lib/rail-card";
 import { railCounts } from "../lib/rail-counts";
-import { ensureReplies, rsvpsAccessor, watchReplies } from "../lib/rsvps-store";
+import {
+  ensureReplies,
+  rsvpsAccessor,
+  rsvpsFailedAccessor,
+  watchReplies,
+} from "../lib/rsvps-store";
 import { scrollDelta } from "../lib/scroll-to-results";
-import { ensureSettings, refreshSettings, settingsAccessor } from "../lib/settings-store";
+import {
+  ensureSettings,
+  refreshSettings,
+  settingsAccessor,
+  settingsFailedAccessor,
+} from "../lib/settings-store";
 import { ensureTasks, tasksAccessor } from "../lib/tasks-store";
 import type { PaidTier, Tier } from "../lib/tiers";
 import { ensureVendors, vendorsAccessor } from "../lib/vendors-store";
@@ -228,6 +239,8 @@ const MODULE_SUB_TABS: ModuleSubTabs = {
 
 const ICON_TABS_BELOW_PX = 36 * 16;
 
+const EVENTS_EDITORS: ReadonlySet<string> = new Set(["events:edit", "guests:edit"]);
+
 interface PlaceRoute {
   module: Module;
   sub: string;
@@ -283,20 +296,21 @@ export default function ModuleShell(props: ModuleShellProps) {
   const onReadError = (err: unknown) => {
     if (isAuthExpired(err)) redirectToLogin();
   };
-  const [repliesFailed, setRepliesFailed] = createSignal(false);
-  const onRepliesError = (err: unknown) => {
-    setRepliesFailed(true);
-    onReadError(err);
-  };
-  watchReplies(props.weddingId, authFetch, onRepliesError);
+  watchReplies(props.weddingId, authFetch, onReadError);
   const settings = settingsAccessor(props.weddingId);
   const replies = rsvpsAccessor(props.weddingId);
-  const [settingsFailed, setSettingsFailed] = createSignal(false);
+  const events = eventsAccessor(props.weddingId);
+  const settingsFailed = settingsFailedAccessor(props.weddingId);
+  const repliesFailed = rsvpsFailedAccessor(props.weddingId);
+  const eventsFailed = eventsFailedAccessor(props.weddingId);
   createEffect(
     () => `${module()}:${active()}`,
     (view) => {
       if (view !== "guests:rsvps" && untrack(replies) === null) {
-        untrack(() => ensureReplies(props.weddingId, authFetch)).catch(onRepliesError);
+        untrack(() => ensureReplies(props.weddingId, authFetch)).catch(onReadError);
+      }
+      if (!EVENTS_EDITORS.has(view) && untrack(events) === null) {
+        untrack(() => ensureEvents(props.weddingId, authFetch)).catch(onReadError);
       }
       if (view === "settings:wedding") return;
       if (untrack(settings) != null) {
@@ -305,10 +319,7 @@ export default function ModuleShell(props: ModuleShellProps) {
         }
         return;
       }
-      ensureSettings(props.weddingId, authFetch).catch((err: unknown) => {
-        setSettingsFailed(true);
-        onReadError(err);
-      });
+      ensureSettings(props.weddingId, authFetch).catch(onReadError);
     },
   );
   createEffect(
@@ -337,12 +348,15 @@ export default function ModuleShell(props: ModuleShellProps) {
   const cardReady = createMemo<boolean>(
     (was) =>
       was === true ||
-      ((settings() != null || settingsFailed()) && (replies() !== null || repliesFailed())),
+      ((settings() != null || settingsFailed()) &&
+        (events() !== null || eventsFailed()) &&
+        (replies() !== null || repliesFailed())),
   );
   const card = createMemo(() =>
     cardReady()
       ? railCard({
           settings: settings() ?? null,
+          events: events(),
           replies: replies()?.events ?? null,
           now: today(),
         })
@@ -597,7 +611,7 @@ export default function ModuleShell(props: ModuleShellProps) {
           canManage={props.canManage}
           counts={counts()}
           card={card()}
-          setDateLink={props.canManage ? settingsLink("wedding") : undefined}
+          setMonthLink={props.canManage ? settingsLink("wedding") : undefined}
           onSelect={props.onModule}
         />
 
@@ -646,6 +660,7 @@ export default function ModuleShell(props: ModuleShellProps) {
                   <Overview
                     weddingId={props.weddingId}
                     tier={props.tier}
+                    canManage={props.canManage}
                     today={today}
                     onNavigate={props.onModule}
                   />

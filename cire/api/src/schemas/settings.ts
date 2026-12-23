@@ -11,6 +11,8 @@ export const CalendarDate = Schema.String.check(
   Schema.makeFilter((s) => (isCalendarDay(s) ? undefined : "not a real calendar date")),
 );
 
+const CalendarMonth = Schema.String.check(Schema.isPattern(/^\d{4}-(0[1-9]|1[0-2])$/));
+
 /** An ISO 4217 code, as `weddings.currency` holds it. */
 export const Currency = Schema.String.check(Schema.isPattern(/^[A-Z]{3}$/));
 
@@ -49,6 +51,10 @@ const BudgetTotalMinor = Schema.Number.check(
  * the old slug for another organiser to claim, and printed invite links can't
  * be recalled — a rename feature needs slug tombstoning first.
  *
+ * `weddingMonth` is the month the wedding starts in (`YYYY-MM`); `null` means
+ * not decided. A body without it may carry a `weddingDate`, whose month is
+ * saved; in a body with both, `weddingMonth` wins, `null` included.
+ *
  * `rsvpDeadline` is the one field here that guests feel: past it the invite
  * stops accepting RSVPs. `rsvpDeadlineTimezone` names the zone that day is
  * measured in (the portal sends the organiser's own). The service pairs them —
@@ -56,6 +62,8 @@ const BudgetTotalMinor = Schema.Number.check(
  */
 export const UpdateSettingsBody = Schema.Struct({
   displayName: Schema.optional(trimmed(MAX_DISPLAY_NAME)),
+  weddingMonth: Schema.optional(Schema.NullOr(CalendarMonth)),
+  // DEFER: weddingDate is accepted beside weddingMonth until englishstreetventures/osn#2979 lands.
   weddingDate: Schema.optional(Schema.NullOr(CalendarDate)),
   guestCountEstimate: Schema.optional(Schema.NullOr(GuestCountEstimate)),
   currency: Schema.optional(Currency),

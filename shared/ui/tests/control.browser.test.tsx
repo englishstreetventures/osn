@@ -683,3 +683,36 @@ describe("a search field's clear button", () => {
     },
   );
 });
+
+describe("the ground fill in a contrast theme", () => {
+  const fields = [
+    ["Input", () => <Input aria-label="Target" />],
+    [
+      "Select",
+      () => (
+        <Select aria-label="Target">
+          <option>Catering</option>
+        </Select>
+      ),
+    ],
+    ["Textarea", () => <Textarea aria-label="Target" />],
+  ] satisfies [string, () => JSX.Element][];
+
+  it.each(fields)("outlines keyboard focus on %s", async (_, field) => {
+    await emulateMedia({ forcedColors: "active" });
+    render(() => (
+      <div>
+        <button type="button">Before</button>
+        {field()}
+      </div>
+    ));
+    const target = screen.getByLabelText("Target");
+    screen.getByRole("button", { name: "Before" }).focus();
+    await userEvent.keyboard("{Tab}");
+    expect(matchMedia("(forced-colors: active)").matches).toBe(true);
+    expect(document.activeElement).toBe(target);
+    const style = getComputedStyle(target);
+    expect([style.outlineStyle, style.outlineWidth]).toEqual(["solid", "2px"]);
+    expect(style.outlineColor).not.toBe("rgba(0, 0, 0, 0)");
+  });
+});

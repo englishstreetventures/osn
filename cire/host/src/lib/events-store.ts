@@ -1,9 +1,11 @@
 import { type Accessor, type Setter } from "solid-js";
 
+import type { AuthFetch } from "./api";
 import { invalidateDirectoryPage } from "./directory-store";
 import type { ChildrenPolicy, PlusOnePolicy } from "./event-guest-details";
 import type { ImageCrop } from "./image-crop";
 import { createSharedSignal } from "./shared-signal";
+import { readWeddingJson } from "./wedding-read";
 import { isWeddingClosed } from "./wedding-scope";
 
 export interface DressSwatch {
@@ -48,6 +50,8 @@ export interface EventRow {
 interface CacheEntry {
   events: Accessor<EventRow[] | null>;
   setEvents: Setter<EventRow[] | null>;
+  failed: Accessor<boolean>;
+  setFailed: Setter<boolean>;
 }
 
 const cache = new Map<string, CacheEntry>();
@@ -56,7 +60,8 @@ function entryFor(weddingId: string): CacheEntry {
   let entry = cache.get(weddingId);
   if (!entry) {
     const [events, setEvents] = createSharedSignal<EventRow[] | null>(null);
-    entry = { events, setEvents };
+    const [failed, setFailed] = createSharedSignal(false);
+    entry = { events, setEvents, failed, setFailed };
     cache.set(weddingId, entry);
   }
   return entry;
@@ -65,6 +70,21 @@ function entryFor(weddingId: string): CacheEntry {
 /** Reactive accessor for a wedding's cached events (`null` until first load). */
 export function eventsAccessor(weddingId: string): Accessor<EventRow[] | null> {
   return entryFor(weddingId).events;
+}
+
+/** Whether the last try to read a wedding's events failed, whichever view made
+ *  it: a read that failed, or {@link noteEventsUnread}. Rows clear it; a read
+ *  dropped before it failed never sets it. */
+export function eventsFailedAccessor(weddingId: string): Accessor<boolean> {
+  return entryFor(weddingId).failed;
+}
+
+/** A view that reads something else before the events could not read that, so
+ *  the events were never asked for: {@link eventsFailedAccessor} says so. A
+ *  read of the events already out says for itself how it ends. */
+export function noteEventsUnread(weddingId: string): void {
+  if (isWeddingClosed(weddingId) || inflight.has(weddingId)) return;
+  entryFor(weddingId).setFailed(true);
 }
 
 /** Has this wedding's events already been fetched in this session? When true a
@@ -79,7 +99,9 @@ export function hasCachedEvents(weddingId: string): boolean {
 /** Replace the cached events for a wedding (used after a successful fetch). */
 export function setCachedEvents(weddingId: string, events: EventRow[]): void {
   if (isWeddingClosed(weddingId)) return;
-  entryFor(weddingId).setEvents(events);
+  const entry = entryFor(weddingId);
+  entry.setEvents(events);
+  entry.setFailed(false);
 }
 
 /** Patch a single row in place (image upload/remove/crop). A no-op if the
@@ -146,7 +168,9 @@ export function ensureEventsLoaded(
         },
         (err: unknown) => {
           if (generationOf(weddingId) === startedAt) {
-            entryFor(weddingId).setEvents(null);
+            const entry = entryFor(weddingId);
+            entry.setEvents(null);
+            entry.setFailed(true);
             stale.delete(weddingId);
           }
           throw err;
@@ -161,6 +185,11 @@ export function ensureEventsLoaded(
   return pending;
 }
 
+/** {@link ensureEventsLoaded} with the fetcher the rail and the Overview
+ *  share. Other callers of that function still pass their own. */
+export const ensureEvents = (weddingId: string, authFetch: AuthFetch) =>
+  ensureEventsLoaded(weddingId, () => readWeddingJson<EventRow[]>(authFetch, weddingId, "/events"));
+
 /**
  * Forget a wedding: release its rows, drop its in-flight slot, and bump its
  * generation so a load still in flight discards what it fetches. A view still
@@ -170,6 +199,7 @@ export function ensureEventsLoaded(
  */
 export function dropEvents(weddingId: string): void {
   cache.get(weddingId)?.setEvents(null);
+  cache.get(weddingId)?.setFailed(false);
   cache.delete(weddingId);
   inflight.delete(weddingId);
   stale.delete(weddingId);

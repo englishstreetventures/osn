@@ -45,6 +45,7 @@ import {
   hasCachedEvents,
   invalidateEvents,
   markEventsStale,
+  noteEventsUnread,
 } from "../lib/events-store";
 import {
   createGuestEventDraft,
@@ -330,7 +331,12 @@ export default function GuestsEditor(props: {
   const changesUrl = (op: string) => apiUrl(weddingPath(props.weddingId, `/changes/${op}`));
 
   async function fetchRows(knownRevision?: string) {
-    const revision = knownRevision ?? (await loadHeadRevision(authFetch, props.weddingId));
+    const revision =
+      knownRevision ??
+      (await loadHeadRevision(authFetch, props.weddingId).catch((err: unknown) => {
+        noteEventsUnread(props.weddingId);
+        throw err;
+      }));
     markEventsStale(props.weddingId);
     invalidateGuests(props.weddingId);
     invalidateHouseholds(props.weddingId);

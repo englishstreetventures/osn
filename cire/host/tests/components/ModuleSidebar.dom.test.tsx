@@ -878,10 +878,18 @@ describe("ModuleSidebar", () => {
 
     describe("the wedding card", () => {
       beforeEach(() => localStorage.removeItem(RAIL_PREFERENCE_KEY));
-      const DATED: RailCard = {
-        date: { days: 142, text: "Saturday, 20 March 2027" },
+      const COUNTING = {
+        kind: "event",
+        days: 142,
+        name: "Ceremony",
+        date: "2027-03-20",
+      } as const;
+      const EVENT: RailCard = {
+        countdown: COUNTING,
         replies: { responded: 84, invited: 120 },
       };
+      const MONTH: RailCard = { ...EVENT, countdown: { kind: "month", month: "2027-06" } };
+      const NONE: RailCard = { ...EVENT, countdown: { kind: "none" } };
       const onOpen = vi.fn();
       const mountCard = (card: RailCard | null, owner = true) =>
         render(() => (
@@ -892,52 +900,63 @@ describe("ModuleSidebar", () => {
             active="guests"
             tier="crimson"
             card={card}
-            setDateLink={owner ? { href: "#/date", onOpen } : undefined}
+            setMonthLink={owner ? { href: "#/month", onOpen } : undefined}
             onSelect={vi.fn()}
           />
         ));
-      const group = () => within(rail()).queryByRole("group", { name: "Wedding date and replies" });
+      const group = () => within(rail()).queryByRole("group", { name: "Countdown and replies" });
       const collapse = () => {
         fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
         flush();
       };
+      const drawn = () =>
+        [...group()!.querySelectorAll("[aria-hidden='true']")].map((el) => el.textContent);
+      const spoken = () => within(group()!).getByRole("img").getAttribute("aria-label");
 
-      it("says the days, the date and the replies, with the bar named by its count", () => {
-        mountCard(DATED);
-        expect(group()!.textContent).toBe("142 days to goSaturday, 20 March 202784 of 120 replied");
+      it("says the days, the event, its day and the replies, with the bar named by its count", () => {
+        mountCard(EVENT);
+        expect(group()!.textContent).toMatch(
+          /^142 days to goCeremonySaturday,? 20 March 202784 of 120 replied$/,
+        );
         const bar = within(group()!).getByRole("progressbar", { name: "84 of 120 replied" });
         expect(bar.getAttribute("aria-valuenow")).toBe("70");
         expect(within(group()!).queryByRole("link")).toBeNull();
       });
 
       it("collapses to the day count, still read whole", () => {
-        mountCard(DATED);
+        mountCard(EVENT);
         collapse();
-        const drawn = [...group()!.querySelectorAll("[aria-hidden='true']")];
-        expect(drawn.map((el) => el.textContent)).toEqual(["142", "days"]);
-        expect(within(group()!).getByRole("img").getAttribute("aria-label")).toBe(
-          "142 days to go. Saturday, 20 March 2027. 84 of 120 replied",
+        expect(drawn()).toEqual(["142", "days"]);
+        expect(spoken()).toMatch(
+          /^142 days to go\. Ceremony\. Saturday,? 20 March 2027\. 84 of 120 replied$/,
         );
       });
 
       it.each([
-        [1, ["1", "day"]],
-        [0, ["Today"]],
-        [-1, ["1", "ago"]],
-        [-400, ["400", "ago"]],
-      ])("draws %i days on the collapsed tile as %j", (days, words) => {
-        mountCard({ ...DATED, date: { days, text: "a day" } });
+        [1, ["1", "day"], /^1 day to go\. Ceremony\./],
+        [0, ["Today"], /^Today\. Ceremony\./],
+      ])("draws %i days on the collapsed tile as %j", (days, words, name) => {
+        mountCard({ ...EVENT, countdown: { ...COUNTING, days } });
         collapse();
-        const drawn = [...group()!.querySelectorAll("[aria-hidden='true']")];
-        expect(drawn.map((el) => el.textContent)).toEqual(words);
+        expect(drawn()).toEqual(words);
+        expect(spoken()).toMatch(name);
       });
 
-      it("keeps an owner's way to set the date, by the same name, collapsed too", () => {
-        mountCard({ ...DATED, date: "unset" });
+      it("shows the month with no count, and its first letters over the year collapsed", () => {
+        mountCard(MONTH);
+        expect(group()!.textContent).toBe("June 202784 of 120 replied");
+        expect(within(group()!).queryByRole("link")).toBeNull();
+        collapse();
+        expect(drawn()).toEqual(["Jun", "2027"]);
+        expect(spoken()).toBe("June 2027. 84 of 120 replied");
+      });
+
+      it("keeps an owner's way to set the month, by the same name, collapsed too", () => {
+        mountCard(NONE);
         for (const step of [() => {}, collapse]) {
           step();
-          const link = within(group()!).getByRole("link", { name: "Set a date" });
-          expect(link.getAttribute("href")).toBe("#/date");
+          const link = within(group()!).getByRole("link", { name: "Set a month" });
+          expect(link.getAttribute("href")).toBe("#/month");
           onOpen.mockClear();
           fireEvent.click(link);
           expect(onOpen).toHaveBeenCalledTimes(1);
@@ -945,37 +964,25 @@ describe("ModuleSidebar", () => {
         }
       });
 
-      it("tells anyone else there is no date yet, with nothing to press", () => {
-        mountCard({ ...DATED, date: "unset" }, false);
-        expect(group()!.textContent).toContain("No date yet");
+      it("tells anyone else there is no month yet, with nothing to press", () => {
+        mountCard(NONE, false);
+        expect(group()!.textContent).toContain("No month yet");
         expect(within(group()!).queryByRole("link")).toBeNull();
         collapse();
-        expect(
-          within(group()!).getByRole("img", { name: "No date yet. 84 of 120 replied" }),
-        ).toBeTruthy();
+        expect(spoken()).toBe("No month yet. 84 of 120 replied");
         expect(within(group()!).queryByRole("link")).toBeNull();
       });
 
       it("has no bar while nobody is invited", () => {
-        mountCard({ ...DATED, replies: null });
+        mountCard({ ...EVENT, replies: null });
         expect(within(group()!).queryByRole("progressbar")).toBeNull();
         expect(group()!.textContent).not.toContain("replied");
-      });
-
-      it("reads the collapsed tile with nothing for what is missing", () => {
-        mountCard({ ...DATED, date: "unset" }, false);
         collapse();
-        const spoken = () => within(group()!).getByRole("img").getAttribute("aria-label");
-        expect(spoken()).toBe("No date yet. 84 of 120 replied");
-        cleanup();
-        localStorage.removeItem(RAIL_PREFERENCE_KEY);
-        mountCard({ date: { days: 0, text: "Saturday, 20 March 2027" }, replies: null });
-        collapse();
-        expect(spoken()).toBe("Today. Saturday, 20 March 2027");
+        expect(spoken()).toMatch(/^142 days to go\. Ceremony\. Saturday,? 20 March 2027$/);
       });
 
       it("drops the bar in place when the last invitation goes", () => {
-        const [card, setCard] = createSignal<RailCard>(DATED);
+        const [card, setCard] = createSignal<RailCard>(EVENT);
         render(() => (
           <ModuleSidebar
             weddingId="wed_test"
@@ -987,21 +994,21 @@ describe("ModuleSidebar", () => {
             onSelect={vi.fn()}
           />
         ));
-        const drawn = group();
-        setCard({ ...DATED, replies: null });
+        const box = group();
+        setCard({ ...EVENT, replies: null });
         flush();
-        expect(group()).toBe(drawn);
-        expect(within(drawn!).queryByRole("progressbar")).toBeNull();
-        expect(drawn!.textContent).toBe("142 days to goSaturday, 20 March 2027");
+        expect(group()).toBe(box);
+        expect(within(box!).queryByRole("progressbar")).toBeNull();
+        expect(box!.textContent).toMatch(/^142 days to goCeremonySaturday,? 20 March 2027$/);
       });
 
       it("draws no empty box when neither read gave anything", () => {
-        mountCard({ date: null, replies: null });
+        mountCard({ countdown: null, replies: null });
         expect(group()).toBeNull();
       });
 
       it("draws no blank tile collapsed when only the replies are known", () => {
-        mountCard({ ...DATED, date: null });
+        mountCard({ ...EVENT, countdown: null });
         expect(group()!.textContent).toBe("84 of 120 replied");
         collapse();
         expect(group()).toBeNull();

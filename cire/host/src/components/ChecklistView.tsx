@@ -70,7 +70,7 @@ interface ChecklistViewProps {
   weddingId: string;
   /** Owner/editor may add, edit, complete, reorder; a viewer sees a read-only list. */
   canEdit?: boolean;
-  /** Owner? Decides how the starter checklist asks for a missing wedding date. */
+  /** Owner? Decides how the starter checklist asks for a missing month or event. */
   canManage?: boolean;
 }
 

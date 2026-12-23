@@ -1,3 +1,4 @@
+import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
 import { cleanup, screen, within } from "@tools/solid-testing";
 import { afterEach, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
@@ -21,7 +22,9 @@ vi.mock("../../src/lib/api", async (importOriginal) => ({
   redirectToLogin: () => {},
 }));
 
+import { __resetBudgetCache } from "../../src/lib/budget-store";
 import { renderOrganiserPage } from "../test-support/organiser-page";
+import { backdrop, over } from "../test-support/painted";
 
 const SHOTS = "../../../../e2e-artifacts/cire-host/overview-look";
 
@@ -48,13 +51,31 @@ const EVENTS = [
   { id: "ev_5", name: "Farewell brunch", attending: 120 },
 ] as const;
 
+const BALANCE = {
+  id: "pay_1",
+  budgetItemId: "b_1",
+  label: "Balance",
+  amountMinor: 250_000,
+  dueAt: dayKey(30),
+  paidAt: null,
+  createdAt: 1,
+};
+
+const LONG_PAYMENT = {
+  ...BALANCE,
+  id: "pay_2",
+  label: "Second instalment for the boathouse, marquee, lighting and dance floor hire",
+  amountMinor: 12_500_000,
+  dueAt: dayKey(-3),
+};
+
 const json = (body: unknown) =>
   new Response(JSON.stringify(body), {
     status: 200,
     headers: { "Content-Type": "application/json" },
   });
 
-function route() {
+function route(payments: readonly (typeof BALANCE)[] = [BALANCE]) {
   authFetch.mockImplementation(async (input: unknown) => {
     const path = String(input).split("?")[0]!;
     if (path.endsWith("/settings")) {
@@ -63,7 +84,7 @@ function route() {
           id: "wed_1",
           slug: "rosa-and-viktor",
           displayName: "Rosa & Viktor",
-          weddingDate: dayKey(120),
+          weddingMonth: dayKey(120).slice(0, 7),
           guestCountEstimate: 220,
           currency: "AUD",
           budgetTotalMinor: 5_000_000,
@@ -119,17 +140,7 @@ function route() {
     if (path.endsWith("/budget")) {
       return json({
         items: [],
-        payments: [
-          {
-            id: "pay_1",
-            budgetItemId: "b_1",
-            label: "Balance",
-            amountMinor: 250_000,
-            dueAt: dayKey(30),
-            paidAt: null,
-            createdAt: 1,
-          },
-        ],
+        payments,
         budgetTotalMinor: 5_000_000,
         currency: "AUD",
       });
@@ -147,9 +158,23 @@ function cardOf(label: HTMLElement): HTMLElement {
   return el;
 }
 
+async function motionSettled(): Promise<void> {
+  const finite = document
+    .getAnimations()
+    .filter(
+      (a) =>
+        a.timeline instanceof DocumentTimeline &&
+        a.playState === "running" &&
+        a.effect?.getComputedTiming().endTime !== Infinity,
+    );
+  await Promise.allSettled(finite.map((a) => a.finished));
+}
+
 afterEach(() => {
   cleanup();
   authFetch.mockReset();
+  __resetBudgetCache();
+  delete document.documentElement.dataset.theme;
 });
 
 for (const viewport of VIEWPORTS) {
@@ -158,9 +183,13 @@ for (const viewport of VIEWPORTS) {
     route();
     renderOrganiserPage({ module: "overview", sub: "" });
 
-    const byEventCard = cardOf(await screen.findByText(EVENTS[0].name));
+    const byEventCard = cardOf(
+      within(await screen.findByRole("list", { name: "Attending by event" })).getByText(
+        EVENTS[0].name,
+      ),
+    );
     const budgetCard = cardOf(await screen.findByText(/Next: Balance/));
-    await new Promise((done) => setTimeout(done, 400));
+    await motionSettled();
 
     const shoot = async (name: string, element: HTMLElement) => {
       element.scrollIntoView({ block: "center" });
@@ -195,3 +224,96 @@ for (const viewport of VIEWPORTS) {
     expect(longest.scrollWidth).toBeGreaterThan(longest.clientWidth);
   });
 }
+
+for (const width of [320, 390, 1280]) {
+  it(`groups What's next by urgency and keeps every name and amount readable, at ${width}`, async () => {
+    await page.viewport(width, 844);
+    route([
+      LONG_PAYMENT,
+      { ...BALANCE, id: "pay_3", label: "Sixth day", dueAt: dayKey(6) },
+      {
+        ...BALANCE,
+        id: "pay_4",
+        label: "Seventh day",
+        amountMinor: 1_500_000_000_000,
+        dueAt: dayKey(7),
+      },
+      BALANCE,
+    ]);
+    renderOrganiserPage({ module: "overview", sub: "" });
+
+    const overdue = await screen.findByRole("list", { name: "Overdue" });
+    const card = cardOf(await screen.findByText("What\u2019s next"));
+    await motionSettled();
+    card.scrollIntoView({ block: "center" });
+    await page.screenshot({ path: `${SHOTS}/whats-next-${width}.png`, element: card });
+
+    const lists = within(card).getAllByRole("list");
+    const names = (list: HTMLElement) =>
+      within(list)
+        .getAllByRole("listitem")
+        .map((row) => row.querySelector("time")!.previousElementSibling as HTMLElement);
+    expect(lists[0]).toBe(overdue);
+    expect(lists.map((list) => names(list).map((name) => name.textContent))).toEqual([
+      [LONG_PAYMENT.label],
+      ["Sixth day"],
+      ["Seventh day", "Balance"],
+    ]);
+
+    const edge = card.getBoundingClientRect().right;
+    expect(edge).toBeLessThanOrEqual(document.documentElement.clientWidth);
+    const inner = edge - Number.parseFloat(getComputedStyle(card).paddingRight) + 0.5;
+    for (const name of lists.flatMap(names)) {
+      expect(name.getBoundingClientRect().width).toBeGreaterThanOrEqual(128);
+      const amount = within(name.closest("button")!).getByText(/^A\$[\d,]+$/);
+      expect(amount.getBoundingClientRect().right).toBeLessThanOrEqual(inner);
+    }
+    const [long] = names(overdue);
+    const lineHeight = Number.parseFloat(getComputedStyle(long!).lineHeight);
+    expect(long!.getBoundingClientRect().height).toBeLessThanOrEqual(lineHeight * 2 + 1);
+    const amountTop = within(overdue).getByText("A$125,000").getBoundingClientRect().top;
+    const dateBottom = overdue.querySelector("time")!.getBoundingClientRect().bottom;
+    expect(amountTop >= dateBottom).toBe(width === 320);
+  });
+}
+
+for (const theme of ["dark", "light"] as const) {
+  it(`reads at ${WCAG_TEXT_MIN}:1 on the Overdue ground, ${theme}`, async () => {
+    document.documentElement.dataset.theme = theme;
+    route([LONG_PAYMENT]);
+    renderOrganiserPage({ module: "overview", sub: "" });
+    const overdue = await screen.findByRole("list", { name: "Overdue" });
+    await motionSettled();
+    const words = [
+      screen.getByText("Overdue"),
+      within(overdue).getByText(LONG_PAYMENT.label),
+      overdue.querySelector("time")!,
+      within(overdue).getByText("A$125,000"),
+    ];
+    const tooFaint = words
+      .map((word) => {
+        const ground = backdrop(word);
+        const ink = over(getComputedStyle(word).color, ground);
+        return { word: word.textContent, ratio: contrastRatio(ink, ground)! };
+      })
+      .filter(({ ratio }) => ratio < WCAG_TEXT_MIN);
+    expect(tooFaint).toEqual([]);
+  });
+}
+
+it("lists a payment under What's next when only the budget has still to load", async () => {
+  await page.viewport(390, 844);
+  route();
+  renderOrganiserPage({ module: "overview", sub: "" });
+  await screen.findByText(/Next: Balance/);
+  cleanup();
+  __resetBudgetCache();
+
+  renderOrganiserPage({ module: "overview", sub: "" });
+  await screen.findByText(/Next: Balance/);
+  const card = cardOf(await screen.findByText("What\u2019s next"));
+  expect(await within(card).findByText("Balance")).toBeTruthy();
+  const lists = within(card).getAllByRole("list");
+  expect(lists).toHaveLength(1);
+  expect(within(card).getByRole("list", { name: "Later" })).toBe(lists[0]);
+});

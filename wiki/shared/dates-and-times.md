@@ -51,11 +51,13 @@ The package gives each runtime the same `Temporal`: the runtime's own where it h
 | ---------------------------------------------------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------- |
 | A moment: a row's `created_at`, a token's expiry, a log time           | `Temporal.Instant`       | `Temporal.Now.instant()`, `Temporal.Instant.fromEpochMilliseconds(ms)`, `Temporal.Instant.from(iso)` |
 | A wall-clock time in a named place: an event's start and its IANA zone | `Temporal.ZonedDateTime` | `Temporal.PlainDateTime.from(wall).toZonedDateTime(zone)`                                            |
-| A calendar date with no time or zone: a wedding date, a birthday       | `Temporal.PlainDate`     | `Temporal.PlainDate.from("2026-12-17")`                                                              |
+| A calendar date with no time or zone: a task's due date, a birthday    | `Temporal.PlainDate`     | `Temporal.PlainDate.from("2026-12-17")`                                                              |
 | A time of day with no date                                             | `Temporal.PlainTime`     | `Temporal.PlainTime.from("15:00")`                                                                   |
 | A length of time: a TTL, a rate-limit window                           | `Temporal.Duration`      | `Temporal.Duration.from({ minutes: 15 })`                                                            |
 
 Every type is a type member of the export too: `Temporal.Instant`, `Temporal.ZonedDateTimeLike` and the rest of temporal-spec's namespace, so a signature needs no second import. Zones are IANA names (`Australia/Sydney`), never an abbreviation or a fixed offset.
+
+**A month with no day stays text.** A wedding's month (`weddings.wedding_month`) is `YYYY-MM`, or NULL while it is not decided, in the column, in the JSON and in the portal; a CHECK and the request schema hold the form. Text in that form sorts in time order, so SQL compares it with an event's day as text. Code that needs a day from it takes the 1st, `<month>-01`.
 
 **Storage formats do not change.** A database column, a JSON body or a JWT claim keeps what it holds today: epoch seconds or milliseconds as integers, ISO 8601 strings. Code converts at the edge: `Temporal.Instant.fromEpochMilliseconds(row.createdAt)` on the way in, `.epochMilliseconds` or `.toString()` on the way out. `Instant.toString()` drops trailing zeros from the fraction (`2026-01-01T00:00:00Z`, `…00.78Z`); where the bytes must match what `Date.toISOString()` wrote, pass `{ smallestUnit: "millisecond" }` (`…00.000Z`, `…00.780Z`).
 

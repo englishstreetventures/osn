@@ -6,7 +6,7 @@ export interface ChecklistTemplateItem {
   readonly key: string;
   readonly title: string;
   readonly timeframeBucket: TimeframeBucket;
-  /** Days from the wedding date to the item's due date (negative = before). */
+  /** Days from `weddingAnchorDay` to the item's due date (negative = before). */
   readonly offsetDays: number;
 }
 

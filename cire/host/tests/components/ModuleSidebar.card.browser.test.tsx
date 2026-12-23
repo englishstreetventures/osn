@@ -1,7 +1,7 @@
-import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
+import { contrastRatio, WCAG_TEXT_MIN, WCAG_UI_MIN } from "@cire/theme";
 import { cleanup, render, screen, within } from "@tools/solid-testing";
 import { createSignal, flush } from "solid-js";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
@@ -30,18 +30,34 @@ import { __resetGuestsCache } from "../../src/lib/guests-store";
 import { RAIL_PREFERENCE_KEY } from "../../src/lib/rail-preference";
 import { __resetTasksCache } from "../../src/lib/tasks-store";
 import { __resetVendorsCache } from "../../src/lib/vendors-store";
+import { pictureViewport } from "../test-support/picture-each";
 import { eventPayload, guestList } from "../test-support/rsvp-guests";
+import { wordBox } from "../test-support/text-lines";
 import { resetViewCaches } from "../test-support/view-caches";
 
 const COLLAPSED = 42;
+const CARD_HEIGHT = 92;
+const CLOSE_DELAY_MS = 300;
+const POINTER_STEPS = 12;
+
+const PICTURES = "../../../../test-artifacts/wedding-month";
 
 const shot = (name: string) => `__screenshots__/ModuleSidebar.card.browser.test.tsx/${name}.png`;
 
-const inDays = (n: number) => {
-  const d = new Date();
-  d.setDate(d.getDate() + n);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const LONG_NAME = "Ceremony and blessing at the old boathouse down by the river";
+const UNBROKEN_NAME = "Eheschließungszeremoniegartengesellschaftsnachmittagsvorbereitung";
+const ARABIC_NAME = "حفل الزفاف والعشاء في البيت القديم على ضفة النهر مع العائلة والأصدقاء!";
+const ARABIC_FIRST_WORD = "حفل";
+
+const dayOf = (days: number) => {
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, 15);
 };
+
+const inFull = (days: number) =>
+  new Intl.DateTimeFormat("en-AU", { day: "numeric", month: "long", year: "numeric" }).format(
+    dayOf(days),
+  );
 
 const json = (body: unknown) =>
   new Response(JSON.stringify(body), {
@@ -50,14 +66,22 @@ const json = (body: unknown) =>
   });
 
 interface Wedding {
-  date?: string | null;
+  days?: number | null;
+  name?: string;
+  month?: string | null;
   replies?: { invited: number; responded: number };
   owner?: boolean;
   module?: Module;
   hold?: Promise<void>;
 }
 
-function answer({ date = inDays(142), replies = { invited: 120, responded: 84 }, hold }: Wedding) {
+function answer({
+  days = 142,
+  name = "Ceremony",
+  month = "2099-06",
+  replies = { invited: 120, responded: 84 },
+  hold,
+}: Wedding) {
   const ceremony = {
     ...eventPayload("evt_ceremony", "Ceremony", guestList(12), 0),
     ...replies,
@@ -68,8 +92,31 @@ function answer({ date = inDays(142), replies = { invited: 120, responded: 84 },
     if (path.endsWith("/settings")) {
       await hold;
       return json({
-        wedding: { id: "wed_1", slug: "r-and-v", displayName: "R & V", weddingDate: date },
+        wedding: { id: "wed_1", slug: "r-and-v", displayName: "R & V", weddingMonth: month },
       });
+    }
+    if (path.endsWith("/events")) {
+      if (days === null) return json([]);
+      const start = dayOf(days);
+      return json([
+        {
+          id: "evt_ceremony",
+          name,
+          slug: "ceremony",
+          sortOrder: 0,
+          startAt: start.toISOString(),
+          endAt: new Date(start.getTime() + 3_600_000).toISOString(),
+          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          address: null,
+          description: "",
+          dressCodeDescription: null,
+          dressCodePalette: null,
+          pinterestUrl: null,
+          mapsUrl: null,
+          imageUrl: null,
+          imageCrop: null,
+        },
+      ]);
     }
     if (path.endsWith("/rsvps")) return json({ events: [ceremony] });
     if (path.endsWith("/tasks")) return json({ tasks: [] });
@@ -80,6 +127,8 @@ function answer({ date = inDays(142), replies = { invited: 120, responded: 84 },
     return json([]);
   });
 }
+
+const onSub = vi.fn();
 
 function mount(wedding: Wedding = {}) {
   answer(wedding);
@@ -101,7 +150,7 @@ function mount(wedding: Wedding = {}) {
             module={module()}
             sub={defaultSub(module())}
             onModule={setModule}
-            onSub={() => {}}
+            onSub={onSub}
             tier="crimson"
             entitlements={[]}
             guestCap={1000}
@@ -174,13 +223,13 @@ function composite(layers: readonly string[]): string {
   return `rgb(${r}, ${g}, ${b})`;
 }
 
-function ratio(el: Element): number {
+function ratio(el: Element, ink = getComputedStyle(el).color): number {
   const grounds: string[] = [];
   for (let node: Element | null = el; node; node = node.parentElement) {
     grounds.unshift(getComputedStyle(node).backgroundColor);
   }
   const ground = composite(grounds);
-  return contrastRatio(composite([ground, getComputedStyle(el).color]), ground)!;
+  return contrastRatio(composite([ground, ink]), ground)!;
 }
 
 function ringInside(el: HTMLElement) {
@@ -208,6 +257,34 @@ function ringInside(el: HTMLElement) {
   }
 }
 
+const figures: Record<string, unknown> = {};
+const round = (n: number) => Math.round(n * 10) / 10;
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+interface Point {
+  x: number;
+  y: number;
+}
+
+const centre = (el: Element): Point => {
+  const { left, top, right, bottom } = box(el);
+  return { x: (left + right) / 2, y: (top + bottom) / 2 };
+};
+
+async function movePointer(from: Point, to: Point) {
+  const origin = box(document.body);
+  for (let step = 1; step <= POINTER_STEPS; step++) {
+    const along = step / POINTER_STEPS;
+    await userEvent.hover(document.body, {
+      position: {
+        x: from.x + (to.x - from.x) * along - origin.left,
+        y: from.y + (to.y - from.y) * along - origin.top,
+      },
+    });
+  }
+}
+
 const words = (root: Element) =>
   [...root.querySelectorAll("*")].filter(
     (el) =>
@@ -215,42 +292,63 @@ const words = (root: Element) =>
       [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim()),
   );
 
-beforeEach(() => localStorage.removeItem(RAIL_PREFERENCE_KEY));
+beforeEach(() => {
+  localStorage.removeItem(RAIL_PREFERENCE_KEY);
+  const root = document.documentElement;
+  root.style.setProperty("--font-ui", 'system-ui, -apple-system, "Segoe UI", sans-serif');
+  root.style.setProperty("--font-flair", '"Iowan Old Style", Palatino, Georgia, serif');
+});
 
 afterEach(async () => {
   cleanup();
   authFetch.mockReset();
+  onSub.mockReset();
   resetViewCaches();
   __resetBudgetCache();
   __resetEventsCache();
   __resetGuestsCache();
   __resetTasksCache();
   __resetVendorsCache();
+  document.documentElement.removeAttribute("style");
   delete document.documentElement.dataset.theme;
   localStorage.removeItem(RAIL_PREFERENCE_KEY);
-  await commands.emulateMedia({ reducedMotion: "no-preference" });
+  await commands.emulateMedia({ reducedMotion: "no-preference", forcedColors: "none" });
+});
+
+afterAll(async () => {
+  await commands.writeFile(
+    ".vitest/rail-card/measurements.json",
+    `${JSON.stringify(figures, null, 2)}\n`,
+  );
 });
 
 describe("the rail's wedding card", () => {
   for (const theme of ["light", "dark"] as const) {
-    for (const [name, wedding, shown] of [
-      ["dated", {}, /^142 days to go/],
-      ["undated", { date: null }, /^Set a date/],
-      ["undated-co-host", { date: null, owner: false }, /^No date yet/],
-      ["no-invites", { replies: { invited: 0, responded: 0 } }, /^142 days to go/],
-      ["today", { date: inDays(0) }, /^Today/],
-      ["past", { date: inDays(-12) }, /^12 days ago/],
-      ["far", { date: inDays(26_500) }, /^26500 days to go/],
-    ] as const satisfies readonly (readonly [string, Wedding, RegExp])[]) {
-      it(`reads whole, expanded and collapsed: ${name}, ${theme}`, async () => {
+    for (const [name, wedding, shown, tileWords] of [
+      ["event", {}, /^142 days to go/, ["142", "days"]],
+      ["long-name", { name: LONG_NAME }, /^142 days to go/, ["142", "days"]],
+      ["month", { days: null }, /^June 2099/, ["Jun", "2099"]],
+      ["set-a-month", { days: null, month: null }, /^Set a month/, []],
+      ["no-month-yet", { days: null, month: null, owner: false }, /^No month yet/, []],
+      ["no-invites", { replies: { invited: 0, responded: 0 } }, /^142 days to go/, ["142", "days"]],
+      ["today", { days: 0 }, /^Today/, ["Today"]],
+      ["far", { days: 26_500 }, /^26500 days to go/, ["26500", "days"]],
+    ] as const satisfies readonly (readonly [string, Wedding, RegExp, readonly string[]])[]) {
+      it(`reads whole at one height, open and collapsed: ${name}, ${theme}`, async () => {
         document.documentElement.dataset.theme = theme;
         await page.viewport(1280, 800);
+        const { days = 142, name: event = "Ceremony" }: Wedding = wedding;
+        const picture = (state: string) =>
+          pictureViewport(`${PICTURES}/rail-${name}-${state}-1280-${theme}.png`);
         mount(wedding);
         const el = await drawn();
         expect(el.textContent).toMatch(shown);
         expect(el.textContent?.includes("84 of 120 replied")).toBe(name !== "no-invites");
+        expect(el.textContent?.includes(event)).toBe(days !== null);
+        await userEvent.hover(screen.getAllByRole("heading", { level: 2 })[0]!);
+        await vi.waitFor(() => expect(tip()).toBeNull());
         await still();
-        await page.screenshot({ path: shot(`${theme}-${name}-expanded`) });
+        await picture("open");
         const legible = (root: Element) => {
           expect(words(root).length).toBeGreaterThan(0);
           for (const each of words(root)) {
@@ -261,23 +359,31 @@ describe("the rail's wedding card", () => {
             ).toBeGreaterThanOrEqual(WCAG_TEXT_MIN);
           }
         };
+        const oneHeight = (root: HTMLElement) => {
+          const edge = box(root);
+          expect(edge.height).toBe(CARD_HEIGHT);
+          for (const each of words(root)) {
+            const at = box(each);
+            expect(at.top, `"${each.textContent}" top`).toBeGreaterThan(edge.top);
+            expect(at.bottom, `"${each.textContent}" bottom`).toBeLessThan(edge.bottom);
+          }
+        };
         legible(el);
+        oneHeight(el);
         const mono = (root: Element) => {
           const figure = words(root)[0]!;
           expect(figure.textContent).toMatch(/^\d+$/);
           expect(getComputedStyle(figure).fontFamily).toContain("ui-monospace");
         };
-        if (name === "dated" || name === "far") mono(el);
-        const written = [...el.querySelectorAll("p")]
-          .map((line) => line.textContent ?? "")
-          .find((line) => /\b\d{4}$/.test(line));
-        expect(written === undefined).toBe(name.startsWith("undated"));
+        const counted = days !== null && days > 0;
+        if (counted) mono(el);
         const tops = rowTops();
 
         await collapse();
         expect(rowTops(), "collapsing moved a row").toEqual(tops);
         const tile = card()!;
         expect(box(tile).width).toBe(COLLAPSED);
+        oneHeight(tile);
         const inner = box(tile.firstElementChild!);
         for (const each of words(tile)) {
           const at = box(each);
@@ -285,38 +391,281 @@ describe("the rail's wedding card", () => {
           expect(inner.right - at.right, `"${each.textContent}" right`).toBeGreaterThanOrEqual(1);
         }
         if (words(tile).length > 0) legible(tile);
-        if (name === "dated" || name === "far") mono(tile);
+        if (counted) mono(tile);
+        expect(words(tile).map((each) => each.textContent)).toEqual(tileWords);
         await userEvent.hover(tile);
         await vi.waitFor(() => expect(tip()?.textContent).toMatch(shown));
         expect(tip()!.textContent?.includes("84 of 120 replied")).toBe(name !== "no-invites");
-        expect(tip()!.textContent).toContain(written ?? "");
+        expect(tip()!.textContent?.includes(event)).toBe(days !== null);
+        expect(tip()!.textContent?.includes(inFull(days ?? 0))).toBe(days !== null);
+        expect(tip()!.scrollWidth, "the tooltip cuts nothing").toBeLessThanOrEqual(
+          tip()!.clientWidth,
+        );
         await Promise.all(
           tip()!
             .getAnimations()
             .map((animation) => animation.finished),
         );
         expect(Math.abs(box(tip()!).left - box(tile).right - 8)).toBeLessThan(2);
-        await page.screenshot({ path: shot(`${theme}-${name}-collapsed`) });
+        await picture("collapsed");
       });
     }
   }
 
-  it("cuts no word short on the narrow rail, with the longest date and the largest counts", async () => {
-    await page.viewport(1000, 800);
-    const wednesday = new Date(2099, 8, 23);
-    expect(wednesday.getDay()).toBe(3);
-    mount({ date: "2099-09-23", replies: { invited: 5000, responded: 4999 } });
-    const el = await drawn();
-    expect(box(rail()).width).toBe(208);
-    expect(el.textContent).toContain("23 September 2099");
-    for (const line of el.querySelectorAll<HTMLElement>("p, [data-rail-count]")) {
-      expect(line.scrollWidth, `"${line.textContent}" is cut`).toBeLessThanOrEqual(
-        line.clientWidth || line.scrollWidth,
-      );
-      expect(box(line).right).toBeLessThanOrEqual(box(el).right - 12);
+  for (const [state, wedding] of [
+    ["an event", { days: 26_500, name: LONG_NAME }],
+    ["the longest month", { days: null, month: "2099-09" }],
+  ] as const) {
+    it(`cuts nothing but an event's name on the narrow rail, with the largest counts: ${state}`, async () => {
+      await page.viewport(1000, 800);
+      mount({ ...wedding, replies: { invited: 5000, responded: 4999 } });
+      const el = await drawn();
+      expect(box(rail()).width).toBe(208);
+      expect(box(el).height).toBe(CARD_HEIGHT);
+      const lines = [...el.querySelectorAll<HTMLElement>("p, [data-rail-count]")];
+      const cut = lines.filter((line) => line.clientWidth && line.scrollWidth > line.clientWidth);
+      expect(cut.map((line) => line.textContent)).toEqual(wedding.days === null ? [] : [LONG_NAME]);
+      for (const line of cut) expect(getComputedStyle(line).textOverflow).toBe("ellipsis");
+      for (const line of lines) {
+        expect(box(line).right).toBeLessThanOrEqual(box(el).right - 12);
+      }
+    });
+  }
+
+  const panelBeside = async (of: HTMLElement) => {
+    const panel = await vi.waitFor(() => {
+      const shown = tip();
+      if (!shown?.textContent?.includes(inFull(142))) throw new Error("no tooltip for the event");
+      return shown;
+    });
+    await Promise.all(panel.getAnimations().map((animation) => animation.finished));
+    expect(Math.abs(box(panel).left - box(of).right - 8)).toBeLessThan(2);
+    expect(panel.scrollWidth, "the tooltip cuts nothing").toBeLessThanOrEqual(panel.clientWidth);
+    for (const each of words(panel)) {
+      expect(box(each).right, `"${each.textContent}" right`).toBeLessThanOrEqual(box(panel).right);
     }
-    await page.screenshot({ path: shot("light-narrow-longest"), element: rail() });
+    return panel;
+  };
+
+  it("gives a cut name whole, with its day, beside the card and clear of the toggle", async () => {
+    await page.viewport(1280, 800);
+    mount({ name: LONG_NAME });
+    await userEvent.hover(screen.getAllByRole("heading", { level: 2 })[0]!);
+    const el = await drawn();
+    await still();
+    await vi.waitFor(() => expect(tip()).toBeNull());
+    const name = within(el).getByText(LONG_NAME);
+    expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
+    await userEvent.hover(name);
+    const panel = await panelBeside(el);
+    expect(panel.textContent).toContain(LONG_NAME);
+    expect(panel.textContent).toContain(inFull(142));
+    const [over, button] = [box(panel), box(toggle())];
+    expect(
+      over.left >= button.right || over.top >= button.bottom || over.bottom <= button.top,
+      "the tooltip crosses the toggle",
+    ).toBe(true);
+    await still();
+    await pictureViewport(`${PICTURES}/rail-long-name-open-hovered-1280-light.png`);
+
+    await userEvent.click(toggle());
+    await expect.poll(() => box(rail()).width).toBe(COLLAPSED);
   });
+
+  it("shows the first word of a cut Arabic name, and the whole of it in both tooltips", async () => {
+    await page.viewport(1280, 800);
+    mount({ name: ARABIC_NAME });
+    const el = await drawn();
+    await still();
+    const name = within(el).getByText(ARABIC_NAME);
+    expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
+    const first = wordBox(name, ARABIC_FIRST_WORD);
+    expect(first.left).toBeGreaterThan(box(name).left);
+    expect(first.right).toBeLessThanOrEqual(box(name).right + 1);
+    for (const state of ["open", "collapsed"] as const) {
+      if (state === "collapsed") await collapse();
+      await userEvent.hover(within(card()!).getByRole("img"));
+      const whole = within(await panelBeside(card()!)).getByText(ARABIC_NAME);
+      expect(getComputedStyle(whole).direction, `${state} direction`).toBe("rtl");
+      await pictureViewport(`${PICTURES}/rail-arabic-name-${state}-hovered-1280-light.png`);
+    }
+  });
+
+  it("names the event in one ink in both tooltips", async () => {
+    await page.viewport(1280, 800);
+    mount();
+    await drawn();
+    await still();
+    const ink = async () => {
+      await userEvent.hover(within(card()!).getByRole("img"));
+      return getComputedStyle(within(await panelBeside(card()!)).getByText("Ceremony")).color;
+    };
+    const open = await ink();
+    await collapse();
+    expect(await ink()).toBe(open);
+  });
+
+  it("sets the words for no month at the size of a month", async () => {
+    await page.viewport(1280, 800);
+    const sizeOf = async (wedding: Wedding, says: string) => {
+      mount(wedding);
+      const size = getComputedStyle(within(await drawn()).getByText(says)).fontSize;
+      cleanup();
+      resetViewCaches();
+      __resetEventsCache();
+      return size;
+    };
+    const month = await sizeOf({ days: null }, "June 2099");
+    expect(await sizeOf({ days: null, month: null, owner: false }, "No month yet")).toBe(month);
+  });
+
+  it("opens the counted block's tooltip from the keyboard, and says it once", async () => {
+    await page.viewport(1280, 800);
+    mount({ name: LONG_NAME });
+    const el = await drawn();
+    await still();
+    toggle().focus();
+    await userEvent.tab();
+    const block = within(el).getByRole("img", {
+      name: new RegExp(`^142 days to go\\s+${LONG_NAME}\\s+.+${inFull(142)}$`),
+    });
+    expect(document.activeElement).toBe(block);
+    expect(block.hasAttribute("aria-describedby")).toBe(false);
+    ringInside(block);
+    const panel = await panelBeside(el);
+    expect(panel.textContent).toContain(LONG_NAME);
+    expect(panel.textContent).toContain(inFull(142));
+    expect(panel.getAttribute("aria-hidden")).toBe("true");
+    await page.screenshot({ path: shot("light-event-open-focus") });
+    await userEvent.tab();
+    expect(document.activeElement).toBe(row("Overview"));
+    await vi.waitFor(() => expect(tip()).toBeNull());
+  });
+
+  for (const state of ["open", "collapsed"] as const) {
+    it(`shows the name and the day for a tap, and says nothing more, ${state}`, async () => {
+      await page.viewport(1280, 800);
+      mount({ name: LONG_NAME });
+      await drawn();
+      await still();
+      if (state === "collapsed") await collapse();
+      const block = within(card()!).getByRole("img");
+      const touch = (type: string) =>
+        block.dispatchEvent(
+          new PointerEvent(type, { pointerType: "touch", bubbles: true, isPrimary: true }),
+        );
+      touch("pointerover");
+      touch("pointerdown");
+      touch("pointerup");
+      block.click();
+      const panel = await panelBeside(card()!);
+      expect(panel.textContent).toContain(LONG_NAME);
+      expect(panel.textContent).toContain(inFull(142));
+      await nextFrame();
+      const live = [...document.querySelectorAll("[aria-live], [role='status'], [role='alert']")];
+      expect(live.filter((region) => region.textContent?.includes(LONG_NAME))).toHaveLength(0);
+      await userEvent.click(toggle());
+      await expect.poll(() => box(rail()).width).toBe(state === "open" ? COLLAPSED : 224);
+    });
+
+    it(`holds the pointer on its tooltip, with both tabs free beside it, ${state}`, async () => {
+      await page.viewport(1280, 800);
+      mount({ name: LONG_NAME });
+      await drawn();
+      await still();
+      if (state === "collapsed") await collapse();
+      const trigger = within(card()!).getByRole("img");
+      await userEvent.hover(trigger);
+      const panel = await panelBeside(card()!);
+      await movePointer(centre(trigger), centre(panel));
+      await wait(2 * CLOSE_DELAY_MS);
+      expect(tip()).toBe(panel);
+      expect(panel.matches(":hover")).toBe(true);
+      const tabs = screen.getAllByRole("tab");
+      expect(tabs.map((tab) => tab.textContent)).toEqual(["List", "Edit"]);
+      for (const tab of tabs) {
+        const { left, top, right, bottom } = box(tab);
+        const { x: across, y: down } = centre(tab);
+        for (const [x, y] of [
+          [left + 2, down],
+          [right - 2, down],
+          [across, top + 2],
+          [across, bottom - 2],
+        ] as const) {
+          expect(
+            tab.contains(document.elementFromPoint(x, y)),
+            `${tab.textContent} at ${x},${y}`,
+          ).toBe(true);
+        }
+      }
+      await userEvent.click(tabs[1]!);
+      expect(onSub.mock.calls).toEqual([["edit"]]);
+      await vi.waitFor(() => expect(tip()).toBeNull());
+    });
+
+    for (const [w, h] of [
+      [1280, 800],
+      [1280, 600],
+      [1440, 900],
+    ] as const) {
+      it(`opens its tooltip under the tabs and inside the window, ${state}, at ${w}×${h}`, async () => {
+        await page.viewport(w, h);
+        for (const [kind, replies] of [
+          ["replies", { invited: 120, responded: 84 }],
+          ["no-replies", { invited: 0, responded: 0 }],
+        ] as const) {
+          mount({ name: LONG_NAME, replies });
+          await drawn();
+          await still();
+          if (state === "collapsed") await collapse();
+          await userEvent.hover(within(card()!).getByRole("img"));
+          const over = box(await panelBeside(card()!));
+          const tabs = box(screen.getByRole("tablist"));
+          const at = box(card()!);
+          figures[`${state} ${w}x${h} ${kind}`] = {
+            card: [round(at.top), round(at.bottom)],
+            tabs: [round(tabs.top), round(tabs.bottom)],
+            tip: [round(over.left), round(over.top), round(over.right), round(over.bottom)],
+          };
+          expect(over.top, `${kind}, under the tabs`).toBeGreaterThanOrEqual(tabs.bottom);
+          expect(over.top, `${kind}, still beside the card`).toBeLessThan(at.bottom - 24);
+          expect(over.bottom, `${kind}, inside the window`).toBeLessThanOrEqual(h);
+          expect(over.right, `${kind}, inside the window`).toBeLessThanOrEqual(w);
+          await pictureViewport(`${PICTURES}/rail-tip-${kind}-${state}-${w}x${h}-light.png`);
+          cleanup();
+          resetViewCaches();
+          __resetEventsCache();
+          localStorage.removeItem(RAIL_PREFERENCE_KEY);
+        }
+      });
+    }
+
+    it(`keeps its tooltip under the tabs with the rail scrolled, ${state}`, async () => {
+      await page.viewport(1280, 600);
+      mount({ name: LONG_NAME });
+      await drawn();
+      await still();
+      if (state === "collapsed") await collapse();
+      scroller().scrollTop = 36;
+      await nextFrame();
+      expect(box(card()!).top).toBeLessThan(box(scroller()).top);
+      await userEvent.hover(within(card()!).getByRole("img"));
+      const panel = await panelBeside(card()!);
+      expect(box(panel).top).toBeGreaterThanOrEqual(box(screen.getByRole("tablist")).bottom);
+    });
+
+    it(`keeps a long name with no break inside its tooltip, ${state}`, async () => {
+      await page.viewport(1280, 800);
+      mount({ name: UNBROKEN_NAME });
+      await drawn();
+      await still();
+      if (state === "collapsed") await collapse();
+      await userEvent.hover(within(card()!).getByRole("img"));
+      const panel = await panelBeside(card()!);
+      expect(panel.textContent).toContain(UNBROKEN_NAME);
+      await pictureViewport(`${PICTURES}/rail-unbroken-name-${state}-hovered-1280-light.png`);
+    });
+  }
 
   it("holds its room while its reads are out, so no row moves when they land", async () => {
     await page.viewport(1280, 800);
@@ -426,11 +775,11 @@ describe("the rail's wedding card", () => {
     expect(scroller().scrollHeight).toBeLessThanOrEqual(scroller().clientHeight);
   });
 
-  it("keeps the whole focus ring round the way to set a date, and opens its tooltip", async () => {
+  it("keeps the whole focus ring round the way to set a month, and opens its tooltip", async () => {
     await page.viewport(1280, 800);
-    mount({ date: null });
+    mount({ days: null, month: null });
     await drawn();
-    const link = () => within(card()!).getByRole("link", { name: "Set a date" });
+    const link = () => within(card()!).getByRole("link", { name: "Set a month" });
     toggle().focus();
     await userEvent.tab();
     expect(document.activeElement).toBe(link());
@@ -442,9 +791,57 @@ describe("the rail's wedding card", () => {
     await userEvent.tab();
     expect(document.activeElement).toBe(link());
     ringInside(link());
-    await vi.waitFor(() => expect(tip()?.textContent).toMatch(/^Set a date/));
-    await page.screenshot({ path: shot("light-undated-collapsed-focus") });
+    await vi.waitFor(() => expect(tip()?.textContent).toMatch(/^Set a month/));
+    await page.screenshot({ path: shot("light-set-a-month-collapsed-focus") });
   });
+
+  for (const theme of ["light", "dark"] as const) {
+    it(`tints the way to set a month under the pointer, its icon still clear, ${theme}`, async () => {
+      document.documentElement.dataset.theme = theme;
+      await page.viewport(1280, 800);
+      mount({ days: null, month: null });
+      await drawn();
+      await still();
+      await collapse();
+      const link = within(card()!).getByRole("link", { name: "Set a month" });
+      const ground = () => getComputedStyle(link).backgroundColor;
+      const rest = ground();
+      await userEvent.hover(link);
+      await vi.waitFor(() => expect(tip()?.textContent).toMatch(/^Set a month/));
+      await still();
+      expect(ground()).not.toBe(rest);
+      const icon = ratio(link.querySelector("svg")!);
+      figures[`hovered set-a-month icon, ${theme}`] = round(icon);
+      expect(icon).toBeGreaterThanOrEqual(WCAG_UI_MIN);
+      await pictureViewport(`${PICTURES}/rail-set-a-month-collapsed-hovered-1280-${theme}.png`);
+    });
+  }
+
+  for (const state of ["open", "collapsed"] as const) {
+    for (const look of ["dark", "contrast"] as const) {
+      it(`draws the whole focus ring on the count, ${state}, in ${look}`, async () => {
+        if (look === "dark") document.documentElement.dataset.theme = "dark";
+        else await commands.emulateMedia({ forcedColors: "active" });
+        await page.viewport(1280, 800);
+        mount();
+        await drawn();
+        await still();
+        if (state === "collapsed") await collapse();
+        toggle().focus();
+        await userEvent.tab();
+        const block = within(card()!).getByRole("img");
+        expect(document.activeElement).toBe(block);
+        ringInside(block);
+        const { outlineWidth, outlineColor } = getComputedStyle(block);
+        expect(parseFloat(outlineWidth)).toBeGreaterThanOrEqual(2);
+        const ring = ratio(block, outlineColor);
+        figures[`focus ring, ${state}, ${look}`] = round(ring);
+        expect(ring).toBeGreaterThanOrEqual(WCAG_UI_MIN);
+        await panelBeside(card()!);
+        await pictureViewport(`${PICTURES}/rail-event-${state}-focused-1280-${look}.png`);
+      });
+    }
+  }
 
   it("opens the collapsed card's tooltip from the keyboard, under one name", async () => {
     await page.viewport(1280, 800);
@@ -454,16 +851,16 @@ describe("the rail's wedding card", () => {
     toggle().focus();
     await userEvent.tab();
     const tile = within(card()!).getByRole("img", {
-      name: /^142 days to go\. .+\. 84 of 120 replied$/,
+      name: /^142 days to go\. Ceremony\. .+\. 84 of 120 replied$/,
     });
     expect(document.activeElement).toBe(tile);
     expect(tile.hasAttribute("aria-describedby")).toBe(false);
     expect(tile.hasAttribute("aria-labelledby")).toBe(false);
     ringInside(tile);
     await vi.waitFor(() =>
-      expect(tip()?.textContent).toMatch(/^142 days to go.+84 of 120 replied$/),
+      expect(tip()?.textContent).toMatch(/^142 days to goCeremony.+84 of 120 replied$/),
     );
-    await page.screenshot({ path: shot("light-dated-collapsed-focus") });
+    await page.screenshot({ path: shot("light-event-collapsed-focus") });
     await userEvent.keyboard("{Enter}");
     expect(card()).not.toBeNull();
     expect(row("Events").getAttribute("aria-current")).toBe("page");
