@@ -71,6 +71,7 @@ import {
   TextAreaField,
   TextField,
 } from "./fields";
+import type { FrameTrouble } from "./FrameNote";
 import FramePicker from "./FramePicker";
 import { DEFAULT_FRAME, preloadFramePreview, preloadGallery } from "./frames/load";
 import { createShownFrame } from "./frames/shown-frame";
@@ -233,12 +234,14 @@ export default function InviteBuilder(props: InviteBuilderProps) {
     const invite = data();
     return invite && (invite.frameId ?? DEFAULT_FRAME_ID);
   };
-  const shownFrame = createShownFrame(savedFrame);
+  const { shown: shownFrame, late: lateFrame } = createShownFrame(savedFrame);
   const frame = () => shownFrame() ?? DEFAULT_FRAME;
-  const undrawnFrame = () => {
-    const id = shownFrame()?.insteadOf;
-    return id !== undefined && id === savedFrame() && props.view !== "codes"
-      ? frameName(id)
+  const frameTrouble = (): FrameTrouble | undefined => {
+    const id = savedFrame();
+    if (id === undefined) return undefined;
+    const failed = shownFrame()?.insteadOf === id ? shownFrame() : undefined;
+    return failed || lateFrame() === id
+      ? { name: frameName(id), failed, unsaved: isDirty() || faqPending() }
       : undefined;
   };
   preloadGallery();
@@ -509,10 +512,10 @@ export default function InviteBuilder(props: InviteBuilderProps) {
 
   const [savingFrame, setSavingFrame] = createSignal(false);
 
-  const currentFrame = () => savedFrame() ?? DEFAULT_FRAME_ID;
+  const currentFrameId = () => savedFrame() ?? DEFAULT_FRAME_ID;
 
   const selectFrame = async (frameId: string) => {
-    if (savingFrame() || currentFrame() === frameId) return;
+    if (savingFrame() || currentFrameId() === frameId) return;
     preloadFramePreview(frameId);
     setSavingFrame(true);
     try {
@@ -857,14 +860,6 @@ export default function InviteBuilder(props: InviteBuilderProps) {
         </header>
       </Show>
 
-      <Show when={undrawnFrame()}>
-        {(name) => (
-          <Notice tone="danger" size="sm" alert>
-            Could not load the {name()} preview, so {frameName(DEFAULT_FRAME_ID)} is shown instead.
-            Reload the page to try again. Guests still see {name()}.
-          </Notice>
-        )}
-      </Show>
       <Show when={loadFailed()}>
         <Notice tone="danger" alert>
           Could not load the invite. Is the API running?
@@ -894,7 +889,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
               <SectionCard id="invite-frame" legend="Frame" hidden={props.view !== "template"}>
                 <FramePicker
                   entitlements={props.entitlements}
-                  currentId={currentFrame()}
+                  currentId={currentFrameId()}
                   saving={savingFrame()}
                   onSelect={(id) => void selectFrame(id)}
                   previewHref={framePreviewHref}
@@ -1043,6 +1038,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                     tokens={previewTokens()}
                     surface={toneSurface("hero")}
                     frame={frame().preview}
+                    trouble={frameTrouble()}
                   />
                 </Show>
                 <ImageField
@@ -1219,6 +1215,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                     tokens={previewTokens()}
                     surface={toneSurface("story")}
                     frame={frame().preview}
+                    trouble={frameTrouble()}
                     eyebrow={sampleCopy(draft.storyEyebrow, DEFAULTS.storyEyebrow, 40)}
                     heading={sampleCopy(draft.storyHeading, DEFAULTS.storyHeading, 60)}
                     body={sampleCopy(draft.storyBody, DEFAULTS.storyBody)}
@@ -1260,6 +1257,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                     tokens={previewTokens()}
                     surface={toneSurface("welcome")}
                     frame={frame().preview}
+                    trouble={frameTrouble()}
                     panel
                     eyebrow="Your Invitation"
                     heading="Enter your code"
@@ -1313,6 +1311,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                     tokens={previewTokens()}
                     surface={toneSurface("details")}
                     frame={frame().preview}
+                    trouble={frameTrouble()}
                     rule
                     eyebrow={sampleCopy(draft.detailsEyebrow, DEFAULTS.detailsEyebrow, 40)}
                     heading={sampleCopy(draft.detailsHeading, DEFAULTS.detailsHeading, 60)}
@@ -1354,6 +1353,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                     tokens={previewTokens()}
                     surface={toneSurface("details")}
                     frame={frame().preview}
+                    trouble={frameTrouble()}
                     eyebrow={DEFAULTS.faqEyebrow}
                     heading={DEFAULTS.faqHeading}
                     body={faqSampleBody((faqs() ?? []).map((e) => e.question))}
@@ -1407,6 +1407,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                     tokens={previewTokens()}
                     surface={toneSurface("welcome")}
                     frame={frame().preview}
+                    trouble={frameTrouble()}
                     imageUrl={d().footer?.imageUrl ?? null}
                     imageCrop={d().footer?.imageCrop ?? null}
                     body={
@@ -1539,6 +1540,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                                   tokens={previewTokens()}
                                   toneSurface={toneSurface}
                                   frame={frame()}
+                                  trouble={frameTrouble()}
                                   hero={heroSlot()}
                                   story={storySlot()}
                                   welcome={welcomeSlot()}
@@ -1564,6 +1566,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                         tokens={previewTokens()}
                         toneSurface={toneSurface}
                         frame={frame()}
+                        trouble={frameTrouble()}
                         hero={heroSlot()}
                         story={storySlot()}
                         welcome={welcomeSlot()}
@@ -1582,6 +1585,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                     tokens={previewTokens()}
                     toneSurface={toneSurface}
                     frame={frame()}
+                    trouble={frameTrouble()}
                     hero={heroSlot()}
                     story={storySlot()}
                     welcome={welcomeSlot()}

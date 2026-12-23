@@ -1,6 +1,6 @@
 import { FRAMES } from "@cire/invite-frames";
 import type { JSX } from "@solidjs/web";
-import { createSignal, For, onSettled, Show } from "solid-js";
+import { createEffect, createSignal, For, Show } from "solid-js";
 
 import { LinkPill } from "../LinkPill";
 import { loadFrameDrawing } from "./frames/load";
@@ -95,7 +95,7 @@ export default function FramePicker(props: {
                   onKeyDown={(e) => onFrameKeyDown(e, frame.id)}
                   class="flex min-w-32 flex-col items-start gap-1 text-left aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                 >
-                  <FrameThumbnail id={frame.id} />
+                  <FrameThumbnail id={frame.id} currentId={props.currentId} />
                   <span class="font-body text-ui-sm">{frame.name}</span>
                   <Show when={isLocked()}>
                     <span class="text-gold-ink text-ui-xs tracking-ui-wider uppercase">Locked</span>
@@ -125,17 +125,21 @@ export default function FramePicker(props: {
   );
 }
 
-function FrameThumbnail(props: { id: string }) {
+function FrameThumbnail(props: { id: string; currentId: string }) {
   const [drawing, setDrawing] = createSignal<() => JSX.Element>();
-  onSettled(() => {
-    let left = false;
-    void loadFrameDrawing(props.id).then(
-      (Drawing) => left || setDrawing(() => Drawing),
-      () => undefined,
-    );
-    return () => {
-      left = true;
-    };
-  });
+  createEffect(
+    () => (drawing() ? undefined : [props.id, props.currentId]),
+    (missing) => {
+      if (!missing) return;
+      let left = false;
+      void loadFrameDrawing(missing[0]!).then(
+        (Drawing) => left || setDrawing(() => Drawing),
+        () => undefined,
+      );
+      return () => {
+        left = true;
+      };
+    },
+  );
   return <span class="block h-21 w-30">{drawing()?.()}</span>;
 }

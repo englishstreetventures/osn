@@ -240,6 +240,13 @@ static_frame_chunks() {
   }
   while read -r id file preview; do
     [ -n "$id" ] || continue
+    case "$file" in
+      _astro/*) ;;
+      *)
+        echo "::error::${label} ${manifest} names ${file} for frame ${id}, outside _astro, which is all this guard measures. Taking its bytes off that total would hide shared code." >&2
+        return 1
+        ;;
+    esac
     if [ ! -f "dist/${file}" ]; then
       echo "::error::${label} ${manifest} names dist/${file} for frame ${id}, and the build does not hold it. Build again before this guard." >&2
       return 1

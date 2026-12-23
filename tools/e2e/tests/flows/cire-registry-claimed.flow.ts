@@ -8,9 +8,9 @@ import {
   expect,
   GIFT_LIST_MODULES,
   giftListTextIn,
-  sitePaths,
   onSuiteClock,
   queryOne,
+  sitePaths,
   test,
   throughKeyOnlyCireApi,
 } from "../support/fixtures";

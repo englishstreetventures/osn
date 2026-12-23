@@ -4,6 +4,7 @@ import { createMemo, createSignal, Show } from "solid-js";
 
 import { cropAspectRatio, cropBackgroundStyle, type ImageCrop } from "../../lib/image-crop";
 import { inviteImageSrc } from "../../lib/invite-image";
+import { FrameNote, type FrameTrouble } from "./FrameNote";
 import type { FramePreview } from "./frames/frame-preview";
 import { DEFAULTS } from "./model";
 
@@ -170,6 +171,8 @@ export function HeroPreview(props: {
   surface: string;
   /** Forwarded, so the inline card shows the same hero the composed pane does. */
   frame: FramePreview;
+  /** Set when that is not the wedding's own frame, because its file is late or failed. */
+  trouble?: FrameTrouble;
 }) {
   const [device, setDevice] = createSignal<PreviewDevice>("desktop");
   const activeCrop = () =>
@@ -182,6 +185,7 @@ export function HeroPreview(props: {
           <DeviceToggle value={device()} onChange={setDevice} />
         </Show>
       </span>
+      <FrameNote trouble={props.trouble} />
       <div
         aria-label="Hero preview"
         class="border-border overflow-hidden rounded-sm border"
@@ -372,12 +376,15 @@ export function SectionPreview(props: {
   card?: { name: string; meta: string };
   /** Forwarded, so the inline card and the composed pane show one shape. */
   frame: FramePreview;
+  /** Set when that is not the wedding's own frame, because its file is late or failed. */
+  trouble?: FrameTrouble;
   rule?: boolean;
   panel?: boolean;
 }) {
   return (
     <div class="flex flex-col gap-1.5 @4xl/builder:hidden">
       <span class="font-body text-text-muted text-ui-sm">Live preview</span>
+      <FrameNote trouble={props.trouble} />
       <figure
         aria-label={`${props.label} preview`}
         style={{ ...props.tokens, "border-color": "var(--color-border)" }}

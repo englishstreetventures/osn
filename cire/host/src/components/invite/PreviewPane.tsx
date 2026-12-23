@@ -2,6 +2,7 @@ import type { SectionState } from "@cire/theme";
 import { createSignal, Show } from "solid-js";
 
 import type { ImageCrop } from "../../lib/image-crop";
+import { FrameNote, type FrameTrouble } from "./FrameNote";
 import type { ShownFrame } from "./frames/load";
 import { DEFAULTS, faqSampleBody, frameName, sampleCopy, type ThemeSection } from "./model";
 import { DeviceToggle, HeroSample, type PreviewDevice, SectionSample } from "./previews";
@@ -11,6 +12,8 @@ export interface PreviewPaneProps {
   toneSurface: (section: ThemeSection) => string;
   /** The frame drawn: its shape, and the id its name comes from. */
   frame: ShownFrame;
+  /** Set when that is not the wedding's own frame, because its file is late or failed. */
+  trouble?: FrameTrouble;
   hero: {
     state: SectionState;
     imageUrl: string | null;
@@ -61,6 +64,7 @@ export default function PreviewPane(props: PreviewPaneProps) {
       >
         {frameName(props.frame.id)} frame
       </span>
+      <FrameNote trouble={props.trouble} />
       <figure
         aria-label="Invite preview"
         style={{ ...props.tokens, "border-color": "var(--color-border)" }}

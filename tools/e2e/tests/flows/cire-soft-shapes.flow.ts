@@ -24,8 +24,8 @@ import {
 import {
   claimFromOrganiserAddress,
   expect,
-  sitePaths,
   signInToCireHost,
+  sitePaths,
   test,
   type Flow,
 } from "../support/fixtures";

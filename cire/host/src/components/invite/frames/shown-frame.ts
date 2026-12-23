@@ -2,18 +2,26 @@ import { type Accessor, createEffect, createMemo, createSignal } from "solid-js"
 
 import { DEFAULT_FRAME, loadFramePreview, readyPreview, type ShownFrame } from "./load";
 
-const FIRST_WAIT_MS = 2000;
+const LATE_MS = 2000;
+
+/** The frame the previews draw, and the saved one while its file is late. */
+export interface ShownFrameState {
+  /** Undefined until there is a first frame to draw. */
+  readonly shown: Accessor<ShownFrame | undefined>;
+  /** The saved frame's id, once its file has been out for two seconds. */
+  readonly late: Accessor<string | undefined>;
+}
 
 /**
  * The frame the previews draw, following the saved one. The old frame stays
- * until the new one's file is here. Undefined until there is a first one to
- * draw, which is the default's when the saved frame's file fails or is slow.
+ * until the new one's file is here. The first one drawn is the default's when
+ * the saved frame's file fails or is late.
  */
-export function createShownFrame(
-  savedId: Accessor<string | undefined>,
-): Accessor<ShownFrame | undefined> {
+export function createShownFrame(savedId: Accessor<string | undefined>): ShownFrameState {
   const [shown, setShown] = createSignal<ShownFrame>();
+  const [late, setLate] = createSignal<string>();
   createEffect(createMemo(savedId), (id) => {
+    setLate(undefined);
     if (id === undefined) return;
     const preview = readyPreview(id);
     if (preview) {
@@ -21,9 +29,15 @@ export function createShownFrame(
       return;
     }
     let left = false;
-    const slow = setTimeout(() => setShown((was) => was ?? DEFAULT_FRAME), FIRST_WAIT_MS);
+    const slow = setTimeout(() => {
+      setShown((was) => was ?? DEFAULT_FRAME);
+      setLate(id);
+    }, LATE_MS);
     const show = (next: ShownFrame) => {
-      if (!left) setShown(next);
+      if (left) return;
+      clearTimeout(slow);
+      setLate(undefined);
+      setShown(next);
     };
     void loadFramePreview(id).then(
       (loaded) => show({ id, preview: loaded }),
@@ -34,5 +48,5 @@ export function createShownFrame(
       clearTimeout(slow);
     };
   });
-  return shown;
+  return { shown, late };
 }

@@ -8,9 +8,9 @@ import {
 import {
   expect,
   GIFT_LIST_MODULES,
-  sitePaths,
   onSuiteClock,
   queryOne,
+  sitePaths,
   test,
 } from "../support/fixtures";
 
