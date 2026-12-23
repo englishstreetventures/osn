@@ -1,5 +1,13 @@
 # @shared/design-tokens
 
+## 0.13.1
+
+### Patch Changes
+
+- 341325e: Run the unit tests of these packages with `bun test` instead of Vitest. A lint rule reports a test file or a `describe` that holds no test, which `bun test` passes.
+- Updated dependencies [341325e]
+  - @shared/color@0.3.11
+
 ## 0.13.0
 
 ### Minor Changes

@@ -259,7 +259,7 @@ jobs:
       - name: Test @cire/api
         run: bun run test --filter=@cire/api --summarize -- --parallel
 
-      # The async-D1-driver lane sits outside the vitest include glob, so
+      # The async-D1-driver lane sits outside every `test` script, so
       # `bun run test` does not reach it, and D1 is what this deploys against.
       # Serial: concurrent Miniflare workerd instances contend.
       - name: D1 integration tests

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    // tests/browser-safe.test.ts follows this app's imports into the
+    // workspace packages they name, so an edit to one reruns it.
+    "test": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!**/*.md",
+        "$TURBO_ROOT$/shared/*/package.json",
+        "$TURBO_ROOT$/shared/*/src/**",
+        "$TURBO_ROOT$/tools/pr-metrics/**/*.ts"
+      ]
+    }
+  }
+}

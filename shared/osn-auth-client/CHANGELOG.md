@@ -1,5 +1,18 @@
 # @shared/osn-auth-client
 
+## 0.10.3
+
+### Patch Changes
+
+- 341325e: Run the unit tests of these packages with `bun test` instead of Vitest. A lint rule reports a test file or a `describe` that holds no test, which `bun test` passes.
+- @shared/crypto@0.20.3
+
+## 0.10.2
+
+### Patch Changes
+
+- @shared/crypto@0.20.2
+
 ## 0.10.1
 
 ### Patch Changes

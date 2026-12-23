@@ -1,6 +1,6 @@
 {
   "name": "@tools/metrics",
-  "version": "0.3.12",
+  "version": "0.3.13",
   "private": true,
   "description": "Session-metrics dashboard — charts over the pull-request cards in .claude/metrics, local only",
   "type": "module",
@@ -16,8 +16,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "bun check --no-script",
-    "test": "bunx --bun vitest",
-    "test:run": "bunx --bun vitest run"
+    "test": "bun test --isolate",
+    "test:run": "bun test --isolate"
   },
   "portless": {
     "name": "metrics",
@@ -35,9 +35,7 @@
     "@shared/dev-urls": "workspace:*",
     "@shared/typescript-config": "workspace:*",
     "@solidjs/vite-plugin": "^3.0.1",
-    "happy-dom": "^21.0.4",
     "typescript": "7.1.0-beta",
-    "vite": "8.4.2",
-    "vitest": "5.1.2"
+    "vite": "8.4.2"
   }
 }

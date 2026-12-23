@@ -1,5 +1,14 @@
 # @cire/landing
 
+## 0.4.10
+
+### Patch Changes
+
+- Updated dependencies [341325e]
+  - @shared/design-tokens@0.13.1
+  - @cire/ui@0.11.5
+  - @shared/ui@0.31.3
+
 ## 0.4.9
 
 ### Patch Changes

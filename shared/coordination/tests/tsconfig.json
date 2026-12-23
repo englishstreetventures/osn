@@ -3,7 +3,7 @@
   // (bun:test, Bun.build) and nowhere in ../tsconfig.json.
   "extends": "../tsconfig.json",
   "compilerOptions": {
-    "types": ["@cloudflare/workers-types", "bun-types"]
+    "types": ["@cloudflare/workers-types", "bun-types", "bun-types/vitest"]
   },
   "include": ["./**/*", "../src/**/*"]
 }

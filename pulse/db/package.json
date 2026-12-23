@@ -1,6 +1,6 @@
 {
   "name": "@pulse/db",
-  "version": "0.20.42",
+  "version": "0.20.43",
   "private": true,
   "license": "UNLICENSED",
   "author": "English Street Ventures Pty Ltd",
@@ -28,8 +28,8 @@
     "db:migrate:prod": "bunx wrangler --config ../api/wrangler.toml d1 migrations apply pulse-db-prod --env production --remote",
     "db:reset:local": "rm -rf ../api/.wrangler/state/v3/d1 && bun run db:migrate:local",
     "typecheck": "bun check --no-script",
-    "test": "bunx --bun vitest",
-    "test:run": "bunx --bun vitest run"
+    "test": "bun test --isolate",
+    "test:run": "bun test --isolate"
   },
   "dependencies": {
     "@shared/db-utils": "workspace:*",
@@ -42,7 +42,6 @@
     "@types/better-sqlite3": "^9.6.0",
     "better-sqlite3": "^13.2.0",
     "drizzle-kit": "1.0.0-rc.6",
-    "vitest": "5.1.2",
     "wrangler": "4.164.0"
   }
 }

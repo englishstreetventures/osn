@@ -1,5 +1,25 @@
 # @cire/host
 
+## 0.81.5
+
+### Patch Changes
+
+- Updated dependencies [341325e]
+  - @shared/db-utils@0.16.2
+  - @shared/design-tokens@0.13.1
+  - @cire/theme@0.3.16
+  - @cire/waves@0.2.2
+  - @cire/ui@0.11.5
+  - @shared/ui@0.31.3
+  - @shared/realtime@0.3.11
+
+## 0.81.4
+
+### Patch Changes
+
+- f44f333: Cire: times on the nights the clocks change now follow one rule in every zone, in the spreadsheet import, the schedule editor and a task's clock time. An event typed at 2:30 in an hour that comes twice is the first 2:30; one typed in an hour that is skipped moves past the gap (in the Americas it was stored an hour early). An RSVP deadline in Santiago, Nuuk and Scoresbysund stays open for the whole of its last day on the night the clocks go back. Undoing a change leaves an event's stored time as it was.
+- @shared/realtime@0.3.10
+
 ## 0.81.3
 
 ### Patch Changes
