@@ -15,6 +15,7 @@ import {
 import { formatDietaryCell, parsePresets } from "@cire/dietary";
 import { isValidGuestEmail, normaliseGuestEmail } from "@cire/guest-email";
 import { jsonEachIn } from "@shared/db-utils";
+import { Temporal } from "@shared/temporal";
 import {
   and,
   asc,
@@ -1293,6 +1294,7 @@ function removedEventsGroup(
   now: Date,
 ): BatchItem<"sqlite">[] {
   const group: BatchItem<"sqlite">[] = [];
+  const at = Temporal.Instant.fromEpochMilliseconds(now.getTime());
   const removed = jsonEachIn(eventIds);
   const removedHere = db
     .select({ id: events.id })
@@ -1314,7 +1316,7 @@ function removedEventsGroup(
               weddingId: tasks.weddingId,
               templateId: sql<string>`${tasks.templateId}`.as("template_id"),
               templateItem: sql<string>`${tasks.templateItem}`.as("template_item"),
-              dismissedAt: bound(now, taskTemplateDismissals.dismissedAt),
+              dismissedAt: bound(at, taskTemplateDismissals.dismissedAt),
             })
             .from(tasks)
             .where(and(doomed, isNotNull(tasks.templateId), isNotNull(tasks.templateItem))),
@@ -1338,7 +1340,7 @@ function removedEventsGroup(
         runTimezone: frozen("z"),
         eventId: null,
         runOffsetMinutes: null,
-        eventRemovedAt: now,
+        eventRemovedAt: at,
       })
       .where(and(eq(tasks.weddingId, weddingId), inArray(tasks.eventId, removed))),
     db.delete(rsvps).where(inArray(rsvps.eventId, removedHere)),

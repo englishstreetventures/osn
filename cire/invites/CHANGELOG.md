@@ -1,5 +1,43 @@
 # @cire/invites
 
+## 0.43.5
+
+### Patch Changes
+
+- ac4c88f: A wedding invite's hero photo fades in as soon as it has downloaded, whether or not the page's scripts are running yet. The invite fetches its later parts only once the page has loaded, in every browser. The couple's colours are worked out once per scheme in the browser, and a cache may keep the redirect from the guest site's bare address for five minutes. The panel behind the couple's title follows one shared set of limits in every frame. `toneScheme` in `@cire/theme` takes the derived tokens instead of the seeds and preset.
+- Updated dependencies [ac4c88f]
+  - @cire/theme@0.3.17
+
+## 0.43.4
+
+### Patch Changes
+
+- 60a6e09: The claim response's RSVP summary declares its dietary presets as the same closed list the RSVP schemas use.
+
+  The three suites that drive the dietary picker share one viewport stub.
+
+  The invite builder's first read and crop save send the organiser to sign in when the session has ended, as its other saves do.
+
+- Updated dependencies [60a6e09]
+  - @cire/ui@0.11.8
+
+## 0.43.3
+
+### Patch Changes
+
+- Updated dependencies [d5ea041]
+- Updated dependencies [53e845b]
+- Updated dependencies [9e04756]
+  - @cire/ui@0.11.7
+
+## 0.43.2
+
+### Patch Changes
+
+- Updated dependencies [9acb191]
+  - @shared/rp-auth@0.3.5
+  - @cire/ui@0.11.6
+
 ## 0.43.1
 
 ### Patch Changes

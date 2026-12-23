@@ -9,6 +9,8 @@ import {
   registryRetiredAccounts,
   registrySettings,
 } from "@cire/db";
+import { toEpochSeconds } from "@cire/db/instant";
+import { Temporal } from "@shared/temporal";
 import { eq, sql as sqlFragment } from "drizzle-orm";
 import { Cause, Effect, Exit, Option } from "effect";
 
@@ -28,10 +30,10 @@ import {
   SettingsChanged,
   StripeAccountChanged,
   StripeRetireForbidden,
-  toEpochSeconds,
 } from "../../src/services/registry";
 import { recordStatements } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
+import { instantOf } from "../test-helpers/instant";
 import { insertWedding } from "../test-helpers/wedding";
 
 const OTHER = "wed_other";
@@ -131,8 +133,8 @@ function seedContribution(
       displayName: null,
       thankedAt: null,
       thankedBy: null,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
     })
     .run();
   return id;
@@ -146,9 +148,9 @@ describe("the parting gift summary", () => {
         weddingId: BOOTSTRAP_WEDDING_ID,
         published: true,
         giftSummaryJson: json,
-        giftSummaryAt: at,
-        createdAt: now,
-        updatedAt: now,
+        giftSummaryAt: at ? instantOf(at) : null,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
   }
@@ -647,7 +649,7 @@ describe("registryService.claim", () => {
       created_at: number;
     }>;
     expect(Math.abs(claimRaw!.created_at - itemRaw!.created_at)).toBeLessThan(5);
-    expect(claimRaw!.created_at).toBeCloseTo(toEpochSeconds(new Date()), -1);
+    expect(claimRaw!.created_at).toBeCloseTo(toEpochSeconds(Temporal.Now.instant()), -1);
   });
 
   it("lets a second household take the remaining quantity", async () => {
@@ -938,8 +940,8 @@ describe("gift log", () => {
         amountMinor: 4_000,
         currency: "AUD",
         stripeCheckoutSessionId: `cs_${crypto.randomUUID()}`,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
 
@@ -1037,7 +1039,7 @@ describe("gift log", () => {
         }),
       );
       db.update(registryContributions)
-        .set({ status, createdAt: new Date(at) })
+        .set({ status, createdAt: instantOf(new Date(at)) })
         .where(eq(registryContributions.id, `rct_${status}`))
         .run();
     }
@@ -1137,10 +1139,30 @@ describe("gift log", () => {
       expect(exit.cause.toString()).toContain(new GiftNotInWedding()._tag);
     }
   });
+
+  it("refuses a failed contribution, which the gift log never shows", async () => {
+    const db = db0();
+    const failedId = seedContribution(db, { status: "failed" });
+    const exit = await run(
+      db,
+      registryService.setThanked({
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        kind: "contribution",
+        giftId: failedId,
+        thanked: true,
+        actorOsnProfileId: "usr_owner",
+      }),
+    );
+    expect(Exit.isFailure(exit)).toBe(true);
+    if (Exit.isFailure(exit)) {
+      expect(exit.cause.toString()).toContain(new GiftNotInWedding()._tag);
+    }
+    expect(contribution(db, failedId)).toMatchObject({ thankedAt: null, thankedBy: null });
+  });
 });
 
 describe("hiding a gift note", () => {
-  const hiddenAt = new Date(1_000_000);
+  const hiddenAt = Temporal.Instant.fromEpochMilliseconds(1_000_000);
 
   it("reads a hidden note as absent, and only a note with words in it as hidden", () => {
     expect(giftNoteView("Thank you!", null)).toEqual({ note: "Thank you!", noteHidden: false });
@@ -1181,7 +1203,7 @@ describe("hiding a gift note", () => {
           })
           .from(registryClaims)
           .where(eq(registryClaims.id, id))
-          .all()[0] as { at: Date | null; by: string | null; text: string | null })
+          .all()[0] as { at: Temporal.Instant | null; by: string | null; text: string | null })
       : (db
           .select({
             at: registryContributions.noteHiddenAt,
@@ -1190,7 +1212,7 @@ describe("hiding a gift note", () => {
           })
           .from(registryContributions)
           .where(eq(registryContributions.id, id))
-          .all()[0] as { at: Date | null; by: string | null; text: string | null });
+          .all()[0] as { at: Temporal.Instant | null; by: string | null; text: string | null });
 
   it("hides a note from the gift log on both gift kinds, keeps the text, and unhides it", async () => {
     const db = db0();
@@ -1212,7 +1234,7 @@ describe("hiding a gift note", () => {
       );
       expect(hidden).toEqual({ note: null, noteHidden: true });
       const row = hiddenColumns(db, kind, giftId);
-      expect(row.at).toBeInstanceOf(Date);
+      expect(row.at).toBeInstanceOf(Temporal.Instant);
       expect(row.by).toBe("usr_editor");
       expect(row.text).toBe(text);
     }
@@ -1416,8 +1438,8 @@ describe("gift log paging", () => {
         familyId: famA,
         quantity: 1,
         status: "reserved",
-        createdAt: second,
-        updatedAt: second,
+        createdAt: instantOf(second),
+        updatedAt: instantOf(second),
       })
       .run();
     const { entries } = await ok(db, registryService.giftLog(BOOTSTRAP_WEDDING_ID));
@@ -1851,8 +1873,8 @@ describe("registry ownership + range guards", () => {
           title: `Bulk ${i}`,
           quantityWanted: 1,
           sortOrder: i,
-          createdAt: now,
-          updatedAt: now,
+          createdAt: instantOf(now),
+          updatedAt: instantOf(now),
         })),
       )
       .run();
@@ -1879,7 +1901,12 @@ describe("registryService.hasRows", () => {
 function ownAccount(db: Db0, accountId: string, weddingId = BOOTSTRAP_WEDDING_ID) {
   const now = new Date();
   db.insert(registrySettings)
-    .values({ weddingId, stripeAccountId: accountId, createdAt: now, updatedAt: now })
+    .values({
+      weddingId,
+      stripeAccountId: accountId,
+      createdAt: instantOf(now),
+      updatedAt: instantOf(now),
+    })
     .onConflictDoUpdate({
       target: registrySettings.weddingId,
       set: { stripeAccountId: accountId },
@@ -2508,7 +2535,7 @@ describe("findReusableContribution", () => {
     currency: "AUD",
     message: null,
     displayName: null,
-    since: new Date(Date.now() - 60_000),
+    since: Temporal.Now.instant().subtract({ seconds: 60 }),
   });
 
   it("hands back no page opened in another currency", async () => {
@@ -2669,8 +2696,8 @@ describe("registryService.retireStripeAccount", () => {
         stripeAccountId: "acct_held",
         stripeConnectedByOsnProfileId: OWNER,
         stripeChargesEnabled: true,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
   }

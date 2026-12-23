@@ -61,6 +61,23 @@ function groupHash(hash: string): string {
 }
 
 /**
+ * The time to stamp on new codes for `households`: now or, where the clock of
+ * the instance that stamped one ran ahead, a second after the newest of their
+ * codes. A household's stamps then only rise, so they give the order in which
+ * the database took its codes, which a replay after a restore reads them for.
+ */
+export const codeChangeTime = (
+  households: ReadonlyArray<{ readonly codeChangedAt: Date | null; readonly createdAt: Date }>,
+): Date =>
+  new Date(
+    households.reduce(
+      (latest, { codeChangedAt, createdAt }) =>
+        Math.max(latest, (codeChangedAt ?? createdAt).getTime() + 1_000),
+      Date.now(),
+    ),
+  );
+
+/**
  * Mint a `SURNAME-WORD-HASH` claim code for `familyName` at the given tier.
  *
  * `secure` (default) groups the 10-char hash 5-5 (`SHARMA-WIDGET-AB3K9-X7QPM`);

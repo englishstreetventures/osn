@@ -18,6 +18,7 @@ import type { TestDb } from "../../src/db/setup";
 import { CHECKLIST_TEMPLATES } from "../../src/lib/checklist-templates";
 import { CIRE_METRICS } from "../../src/metrics";
 import { refusal, appRequest, jsonBody, setTier } from "../test-helpers";
+import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
@@ -240,7 +241,7 @@ describe("applying the starter checklist", () => {
       weddingId: BOOTSTRAP_WEDDING_ID,
       title: "Agree on an overall budget",
       timeframeBucket: "12m",
-      createdAt: new Date(),
+      createdAt: instantOf(new Date()),
       templateId: "starter",
       templateItem: "agree-budget",
       dueSource: "template" as const,
@@ -510,8 +511,8 @@ describe("moving the wedding month", () => {
         stripeConnectedByOsnProfileId: OWNER,
         stripeChargesEnabled: true,
         stripeDefaultCurrency: "AUD",
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
     const refused = await setWeddingMonth(app, "2095-09", BOOTSTRAP_WEDDING_ID, OWNER, {

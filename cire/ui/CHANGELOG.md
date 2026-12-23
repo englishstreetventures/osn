@@ -1,5 +1,30 @@
 # @cire/ui
 
+## 0.11.8
+
+### Patch Changes
+
+- 60a6e09: The claim response's RSVP summary declares its dietary presets as the same closed list the RSVP schemas use.
+
+  The three suites that drive the dietary picker share one viewport stub.
+
+  The invite builder's first read and crop save send the organiser to sign in when the session has ended, as its other saves do.
+
+## 0.11.7
+
+### Patch Changes
+
+- d5ea041: The guest privacy notice says that a replaced household code leaves a note, what the note holds, and that it is kept for 31 days so that the old code can be replaced again after a restore.
+- 53e845b: The guest privacy notice says that a stop link's fingerprint is also kept, with the wedding, the time and, when the email went to the guest's Musubi account, that account, in a separate store for 31 days, so that a restore of the database cannot bring the emails back.
+- 9e04756: The guest privacy notice says what the note of a removed Musubi account link holds, for a link removed on the invitation and for links removed with Remove my Cire data, that it is kept for 31 days to remove the link again after a restore, and that these notes are stored in Eastern North America.
+
+## 0.11.6
+
+### Patch Changes
+
+- Updated dependencies [9acb191]
+  - @shared/rp-auth@0.3.5
+
 ## 0.11.5
 
 ### Patch Changes

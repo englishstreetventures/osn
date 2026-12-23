@@ -20,6 +20,8 @@ export interface TaskRow {
   sortOrder: number;
   createdAt: number;
   completedAt: number | null;
+  /** The starter item the task came from; null on a task typed by hand. */
+  templateItem?: string | null;
   /** The seats (`hostId` in `GET …/hosts`) holding the task, in the order they
    *  were put on it; empty for nobody. */
   assigneeHostIds: string[];

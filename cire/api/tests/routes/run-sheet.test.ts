@@ -11,6 +11,7 @@ import { CIRE_METRICS } from "../../src/metrics";
 import type { OsnProfileDisplay } from "../../src/services/osn-bridge";
 import { appRequest, failStatements, jsonBody, recordStatements, setTier } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
+import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
@@ -133,7 +134,7 @@ function build(tier: "ivory" | "gold" = "gold") {
     notes: `Notes ${id}`,
     timeframeBucket: bucket,
     sortOrder,
-    createdAt: now,
+    createdAt: instantOf(now),
     ...run,
   });
   db.insert(tasks)
@@ -149,7 +150,7 @@ function build(tier: "ivory" | "gold" = "gold") {
       task("cake", "6m", {
         runAt: "2099-06-20T17:00:00+10:00",
         runTimezone: "Australia/Sydney",
-        eventRemovedAt: now,
+        eventRemovedAt: instantOf(now),
       }),
       task("thanks", "1m"),
     ])
@@ -158,7 +159,10 @@ function build(tier: "ivory" | "gold" = "gold") {
     `INSERT INTO tasks (id, wedding_id, title, timeframe_bucket, created_at, event_id, run_offset_minutes) VALUES ('stray', '${WED}', 'Title stray', 'day_of', 1, 'evt_theirs', 5)`,
   );
   const hold = (taskId: string, hostId: string) =>
-    db.insert(taskAssignees).values({ taskId, hostId, weddingId: WED, assignedAt: now }).run();
+    db
+      .insert(taskAssignees)
+      .values({ taskId, hostId, weddingId: WED, assignedAt: instantOf(now) })
+      .run();
   hold("programmes", SEAT.helper);
   hold("rings", SEAT.helper);
   hold("rings", SEAT.gus);

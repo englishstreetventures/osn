@@ -752,7 +752,8 @@ pull request in a registered stack, which GitHub refuses. Then watch its checks,
 not only whether it is open or merged: `bash scripts/wait-pr.sh <n> <minutes>`,
 in the background, stops on the first failed check, and `--until-merged`
 watches the queue once it holds the pull request. Fix a red check without being
-asked (`review-pr` Step 4 says whether it is this branch's). After a fix push,
+asked (`review-pr` Step 4 says whether it is this branch's, and what the merge
+desk does about one that is not). After a fix push,
 or a close and reopen, confirm auto-merge is still set with
 `gh pr view <n> --json autoMergeRequest`, and run `--auto` again when it is
 `null`. A watch that reads only the merged state leaves the owner to
@@ -776,7 +777,8 @@ When this branch is one phase of several (its `NEW-FEAT.md` has a `## Phases`
 list) and this session was not dispatched by `orchestrate`, the phase ends with
 this report: write `HANDOFF-<feature>.md`, start the next session with
 `bash scripts/next-session.sh <file> <name>` and stop, as `orchestrate` §One phase per
-session says. Under `orchestrate`, the orchestrator does that. On the remote
+session says. After the last phase, `orchestrate` §Close out a project replaces
+the handoff and the new session. Under `orchestrate`, the orchestrator does that. On the remote
 environment, with no `main` worktree to hold the file, post the handoff as a
 comment on the next phase's issue and give the owner its link instead.
 

@@ -13,6 +13,7 @@ import { createDb, DEV_OWNER_PROFILE_ID, seedDb } from "../../src/db/setup";
 import type { StripeClient } from "../../src/services/stripe";
 import { appRequest, jsonBody, setTier } from "../test-helpers";
 import { fakeBillingBinding } from "../test-helpers/billing-binding";
+import { instantOf } from "../test-helpers/instant";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 
@@ -74,7 +75,7 @@ function buildApp() {
       tier: "crimson",
       maxRedemptions: 1,
       createdBy: "script:ops",
-      createdAt: now,
+      createdAt: instantOf(now),
     })
     .run();
   const limiter = () => createRateLimiter({ maxRequests: 1000, windowMs: 60_000 });
@@ -323,8 +324,11 @@ describe("a wedding's second owner on every owner-only route", () => {
 describe("marking a household's code shared", () => {
   it("is an editor's as well as an owner's: it records a send and changes no code", async () => {
     for (const caller of [EDITOR, SECOND]) {
-      const { app, familyId } = buildApp();
-      const res = await call(app, "POST", `/families/${familyId}/mark-shared`, caller);
+      const { app, db, familyId } = buildApp();
+      const code = db.select().from(families).where(eq(families.id, familyId)).get()!.publicId;
+      const res = await call(app, "POST", `/families/${familyId}/mark-shared`, caller, {
+        publicId: code,
+      });
       expect(res.status, caller).toBe(200);
     }
   });

@@ -23,6 +23,7 @@ import type { DeletableBucket } from "../../src/services/r2-cleanup";
 import { StripeError } from "../../src/services/stripe";
 import { failStatements } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
+import { instantOf } from "../test-helpers/instant";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { insertWedding } from "../test-helpers/wedding";
 
@@ -167,7 +168,7 @@ describe("maintenanceSweeps — error channel", () => {
     const err = await Effect.runPromise(
       Effect.flip(
         maintenanceSweeps
-          .handBackRetiredAccounts(NOW, {
+          .handBackRetiredAccounts(instantOf(NOW), {
             deauthorize: () => Effect.void,
             retrieveAccount: () => Effect.void,
           })
@@ -231,11 +232,11 @@ describe("maintenanceSweeps.handBackRetiredAccounts", () => {
         weddingId: over.wedding ?? "w1",
         stripeAccountId: account,
         stripeAccountType: over.type === undefined ? "standard" : over.type,
-        stripeConnectedAt: new Date(NOW.getTime() - 400 * DAY_MS),
-        retiredAt: over.retiredAt ?? OLD,
+        stripeConnectedAt: instantOf(new Date(NOW.getTime() - 400 * DAY_MS)),
+        retiredAt: instantOf(over.retiredAt ?? OLD),
         reason: "replaced",
-        releasedAt: over.releasedAt ?? null,
-        lastHandBackAt: over.lastHandBackAt ?? null,
+        releasedAt: over.releasedAt ? instantOf(over.releasedAt) : null,
+        lastHandBackAt: over.lastHandBackAt ? instantOf(over.lastHandBackAt) : null,
       })
       .run();
   }
@@ -245,14 +246,14 @@ describe("maintenanceSweeps.handBackRetiredAccounts", () => {
       .values({
         weddingId,
         stripeAccountId: account,
-        stripeConnectedAt: connectedAt,
-        stripeAccountUpdatedAt: connectedAt,
-        createdAt: NOW,
-        updatedAt: NOW,
+        stripeConnectedAt: instantOf(connectedAt),
+        stripeAccountUpdatedAt: instantOf(connectedAt),
+        createdAt: instantOf(NOW),
+        updatedAt: instantOf(NOW),
       })
       .onConflictDoUpdate({
         target: registrySettings.weddingId,
-        set: { stripeAccountId: account, stripeConnectedAt: connectedAt },
+        set: { stripeAccountId: account, stripeConnectedAt: instantOf(connectedAt) },
       })
       .run();
   }
@@ -276,8 +277,8 @@ describe("maintenanceSweeps.handBackRetiredAccounts", () => {
         stripeCheckoutSessionId: session,
         stripeAccountId: account,
         stripeAccountType: "standard",
-        createdAt,
-        updatedAt: createdAt,
+        createdAt: instantOf(createdAt),
+        updatedAt: instantOf(createdAt),
       })
       .run();
   }
@@ -315,7 +316,7 @@ describe("maintenanceSweeps.handBackRetiredAccounts", () => {
     now = NOW,
   ) =>
     Effect.runPromise(
-      maintenanceSweeps.handBackRetiredAccounts(now, client).pipe(Effect.provide(layer)),
+      maintenanceSweeps.handBackRetiredAccounts(instantOf(now), client).pipe(Effect.provide(layer)),
     );
 
   const rows = (db: TestDb) =>
@@ -403,7 +404,7 @@ describe("maintenanceSweeps.handBackRetiredAccounts", () => {
     expect(await counted()).toBe(before + 1);
     expect(s.calls).toEqual(["deauthorize acct_a"]);
     const after = rows(db);
-    expect(after[0]?.released).toEqual(earlier);
+    expect(after[0]?.released).toEqual(instantOf(earlier));
     expect(after.slice(1).every((row) => row.released !== null && row.tried === null)).toBe(true);
   });
 
@@ -471,7 +472,7 @@ describe("maintenanceSweeps.handBackRetiredAccounts", () => {
       retrieve: () => refused(403, "account_invalid"),
     });
     expect(await sweep(layer, s.client)).toMatchObject({ released: 0, failed: 1 });
-    expect(rows(db)).toEqual([{ account: "acct_gone", released: null, tried: NOW }]);
+    expect(rows(db)).toEqual([{ account: "acct_gone", released: null, tried: instantOf(NOW) }]);
   });
 
   it("reads the control account once a run, however many accounts it needs it for", async () => {
@@ -505,8 +506,8 @@ describe("maintenanceSweeps.handBackRetiredAccounts", () => {
     });
     expect(result).toMatchObject({ released: 0, failed: 1 });
     expect(rows(db)).toEqual([
-      { account: "acct_a", released: earlier, tried: null },
-      { account: "acct_a", released: null, tried: NOW },
+      { account: "acct_a", released: instantOf(earlier), tried: null },
+      { account: "acct_a", released: null, tried: instantOf(NOW) },
     ]);
     expect(logs).toMatch(/stripe account not handed back[\s\S]*acct_a/);
     expect(await counterValue(CIRE_METRICS.registryStripeHandBack, { result: "failed" })).toBe(
@@ -542,7 +543,7 @@ describe("maintenanceSweeps.handBackRetiredAccounts", () => {
             : Effect.fail(new StripeError({ reason: "refused", ...failure })),
       });
       expect(await sweep(layer, s.client)).toMatchObject({ released: 0, failed: 1 });
-      expect(rows(db)).toEqual([{ account: "acct_a", released: null, tried: NOW }]);
+      expect(rows(db)).toEqual([{ account: "acct_a", released: null, tried: instantOf(NOW) }]);
     },
   );
 

@@ -1,4 +1,6 @@
 import { weddingFaqs, weddingInviteCustomisations } from "@cire/db";
+import { toEpochSeconds } from "@cire/db/instant";
+import { Temporal } from "@shared/temporal";
 import { and, asc, eq, ne, notExists, sql } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
@@ -35,8 +37,6 @@ const GUEST_ENTRY_FIELDS = {
 };
 
 const ENTRY_ORDER = [asc(weddingFaqs.sortOrder), asc(weddingFaqs.id)] as const;
-
-const epochSeconds = (d: Date): number => Math.floor(d.getTime() / 1000);
 
 export const inviteFaqService = {
   /** Every entry for the wedding, in order — the organiser builder's list. */
@@ -108,7 +108,7 @@ export const inviteFaqService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const id = `faq_${crypto.randomUUID()}`;
-      const now = epochSeconds(new Date());
+      const now = toEpochSeconds(Temporal.Now.instant());
       const [created] = yield* dbQuery(() =>
         db
           .insert(weddingFaqs)
@@ -147,7 +147,7 @@ export const inviteFaqService = {
           .set({
             question: body.question.trim(),
             answer: body.answer.trim(),
-            updatedAt: new Date(),
+            updatedAt: Temporal.Now.instant(),
           })
           .where(and(eq(weddingFaqs.id, faqId), eq(weddingFaqs.weddingId, weddingId)))
           .returning(ENTRY_FIELDS)

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { events, taskAssignees, weddingHosts } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { Effect } from "effect";
 
 import { DbService } from "../../src/db";
@@ -105,7 +106,12 @@ describe("run-sheet.csv: the row ceiling", () => {
   it("counts a helper's own tasks alone against it", async () => {
     const db = build(MAX_RUN_SHEET_EXPORT_ROWS + 50);
     db.insert(taskAssignees)
-      .values({ taskId: "tsk_1050", hostId: HELPER, weddingId: WED, assignedAt: new Date() })
+      .values({
+        taskId: "tsk_1050",
+        hostId: HELPER,
+        weddingId: WED,
+        assignedAt: Temporal.Now.instant(),
+      })
       .run();
     const file = await csv(db, { scope: "own", viewerHostId: HELPER });
     expect(file.cut).toBe(false);

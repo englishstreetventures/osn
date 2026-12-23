@@ -5,6 +5,7 @@ import { asc, eq } from "drizzle-orm";
 
 import { createDb, seedDb } from "../../src/db/setup";
 import { displayRank } from "../../src/lib/display-rank";
+import { instantOf } from "../test-helpers/instant";
 
 describe("displayRank", () => {
   it("orders rows by each key's position in the list, unknown keys last", () => {
@@ -23,7 +24,7 @@ describe("displayRank", () => {
           weddingId: BOOTSTRAP_WEDDING_ID,
           title: id,
           timeframeBucket: bucket,
-          createdAt: new Date(0),
+          createdAt: instantOf(new Date(0)),
         })),
       )
       .run();

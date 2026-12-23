@@ -22,7 +22,7 @@ import { git, printable } from "./spawn";
 // WARNING: the host keeps these atoms across a hot reload, so a change to a value's fields needs a new shape tag.
 // oxlint-disable anti-slop/no-shape-in-symbol-names -- `shape` is the engine's own name for an atom's tag
 const repo = atom({ plugin: "branch-gates", key: "repo" } as const, null, {
-  shape: "repo-2",
+  shape: "repo-3",
 });
 const snapshot = atom({ plugin: "branch-gates", key: "snapshot" } as const, null, {
   shape: "snapshot-3",
@@ -31,7 +31,7 @@ const checks = atom({ plugin: "branch-gates", key: "checks" } as const, null, {
   shape: "checks-1",
 });
 const pr = atom({ plugin: "branch-gates", key: "pr" } as const, null, {
-  shape: "pr-1",
+  shape: "pr-2",
 });
 // oxlint-enable anti-slop/no-shape-in-symbol-names
 
@@ -45,12 +45,23 @@ const DESCRIPTION =
 const OSN_REMOTE =
   /^(https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)englishstreetventures\/osn(\.git)?\/?$/i;
 
-const MUTATING = new Set(["Bash", "Edit", "Write", "NotebookEdit"]);
+const MUTATING = new Set([
+  "Bash",
+  "Edit",
+  "Write",
+  "NotebookEdit",
+  "EnterWorktree",
+  "ExitWorktree",
+]);
 const GUARDED = new Set(["Bash", "Write", "Edit", "Agent"]);
 const PR_TRIGGER = /(^|[\s;&|(])(git(\s+-[Cc]\s+\S+)*\s+push|gh)(\s|$)/;
 
 const MEASURE_WINDOW_MS = 2_000;
 const PR_WINDOW_MS = 60_000;
+const PENDING_WINDOW_MS = 180_000;
+const MAX_PENDING_READS = 20;
+
+const BAND_TEXT = "Changeset required for this diff, none on the branch: bun run changeset";
 
 type Tone = "plain" | "dim" | "heading" | "success" | "error" | "warning" | "subtle";
 type Line = { text: string; tone: Tone };
@@ -133,6 +144,7 @@ const branchLines = (snap: Snapshot, failure: string | null): Line[] => {
 
 const prLines = (view: PrView | null): Line[] => {
   if (view === null) return [{ text: "Reading the pull request…", tone: "dim" }];
+  if (view.kind === "none") return [{ text: "No pull request yet", tone: "dim" }];
   if (view.kind === "gh-missing") return [{ text: "gh not installed", tone: "subtle" }];
   if (view.kind === "gh-timed-out") return [{ text: "gh timed out", tone: "warning" }];
   if (view.kind === "gh-error") return [{ text: `gh: ${view.line}`, tone: "subtle" }];
@@ -188,13 +200,13 @@ const gateLines = (snap: Snapshot): Line[] => {
   }));
 };
 
-const summaryOf = (run: Checks, root: string) => {
+const summaryOf = (run: Checks, root: string, branch: string) => {
   if (run.rows.every((row) => row.verdict === "not-run")) {
     return `Ran no checks: ${root} has no node_modules. bun install --frozen-lockfile installs them.`;
   }
   const names = CHECKS.map((check) => check.name);
   const verdicts = run.rows.map((row) => `${row.name} ${CHECK_GLYPH[row.verdict]}`);
-  return `Ran this checkout's own ${names.slice(0, -1).join(", ")} and ${names.at(-1) ?? ""} scripts at ${shortHead(run.head)}: ${verdicts.join(", ")}.`;
+  return `Ran this checkout's own ${names.slice(0, -1).join(", ")} and ${names.at(-1) ?? ""} scripts on ${branch} in ${root}, at ${shortHead(run.head)}: ${verdicts.join(", ")}.`;
 };
 
 type Live = {
@@ -202,11 +214,17 @@ type Live = {
   asking: Set<string>;
   changeset: ChangesetMemo;
   deciding: Promise<RepoGate> | null;
+  following: { seen: string; root: Promise<string> } | null;
+  branch: string | null;
+  checkRuns: number;
   measuring: Promise<Snapshot | null>;
   measuredAt: number | null;
   measureTimer: Timer | null;
   prAt: number | null;
   prTimer: Timer | null;
+  prReads: number;
+  pendingTimer: Timer | null;
+  pendingReads: number;
   isTouchedDuringRun: boolean;
 };
 
@@ -215,31 +233,91 @@ const live: Live = {
   asking: new Set(),
   changeset: { key: null, verdict: "unknown" },
   deciding: null,
+  following: null,
+  branch: null,
+  checkRuns: 0,
   measuring: Promise.resolve(null),
   measuredAt: null,
   measureTimer: null,
   prAt: null,
   prTimer: null,
+  prReads: 0,
+  pendingTimer: null,
+  pendingReads: 0,
   isTouchedDuringRun: false,
 };
+
+const cloneOf = ($: EngineInterface, cwd: string) =>
+  git($, cwd, "rev-parse", "--path-format=absolute", "--git-common-dir");
 
 const decide = async ($: EngineInterface, cwd: string) => {
   const root = await git($, cwd, "rev-parse", "--show-toplevel");
   const url = root === null ? null : await git($, root, "config", "--get", "remote.origin.url");
   const gate: RepoGate =
     root !== null && url !== null && OSN_REMOTE.test(url)
-      ? { verdict: "on", root }
+      ? { verdict: "on", root, clone: await cloneOf($, root), seen: await $.session.root() }
       : { verdict: "off", root: null };
   await update($, repo, () => gate);
   return gate;
 };
 
+type OpenGate = Extract<RepoGate, { verdict: "on" }>;
+
+const isWorktreeOf = async ($: EngineInterface, clone: string, root: string) => {
+  const listed = await git($, clone, "worktree", "list", "--porcelain");
+  return listed === null ? null : listed.split("\n").includes(`worktree ${root}`);
+};
+
+const follow = async ($: EngineInterface, held: OpenGate, seen: string) => {
+  const [root, clone] = await Promise.all([
+    git($, seen, "rev-parse", "--show-toplevel"),
+    held.clone ?? cloneOf($, held.root),
+  ]);
+  const isOurs = root === null || clone === null ? null : await isWorktreeOf($, clone, root);
+  if (root === null || isOurs === null) return held.root;
+  if (!isOurs || root === held.root) {
+    await update($, repo, () => ({ ...held, clone, seen }));
+    return held.root;
+  }
+
+  for (const timer of [live.measureTimer, live.prTimer, live.pendingTimer]) timer?.cancel();
+  live.measureTimer = null;
+  live.prTimer = null;
+  live.pendingTimer = null;
+  live.branch = null;
+  live.checkRuns += 1;
+  await update($, repo, () => ({ ...held, root, clone, seen }));
+  await Promise.all([
+    update($, checks, () => null),
+    update($, snapshot, () => null),
+    update($, pr, () => null),
+  ]);
+  void forceMeasure($, root);
+  void requestPr($, root, true);
+  return root;
+};
+
 const rootOf = async ($: EngineInterface, cwd?: string) => {
   const held = await read($, repo);
-  if (held !== null) return held.verdict === "on" ? held.root : null;
-  live.deciding ??= decide($, cwd ?? (await $.session.root()));
-  const gate = await live.deciding;
-  return gate.verdict === "on" ? gate.root : null;
+  if (held === null) {
+    live.deciding ??= decide($, cwd ?? (await $.session.root()));
+    return (await live.deciding).root;
+  }
+  if (held.verdict === "off") return null;
+  const seen = await $.session.root();
+  if (seen === held.seen) return held.root;
+  if (live.following?.seen !== seen) live.following = { seen, root: follow($, held, seen) };
+  const { following } = live;
+  try {
+    return await following.root;
+  } finally {
+    if (live.following === following) live.following = null;
+  }
+};
+
+const heldRootOf = async ($: EngineInterface) => {
+  const held = await read($, repo);
+  return held === null ? rootOf($) : held.root;
 };
 
 const fillComplexity = async (
@@ -264,6 +342,14 @@ const measureOnce = async ($: EngineInterface, root: string) => {
   try {
     const snap = await measure($, root, live.complexities, live.changeset);
     await update($, snapshot, () => snap);
+    if (snap.head !== null) {
+      const isSwitched = live.branch !== null && live.branch !== snap.branch;
+      live.branch = snap.branch;
+      if (isSwitched) {
+        await update($, pr, () => null);
+        void requestPr($, root, true);
+      }
+    }
     if ((await read($, fault)) !== null) await update($, fault, () => null);
     const issue = issueRefOf(snap.issue);
     if (issue !== null && !live.complexities.has(issue.ref) && !live.asking.has(issue.ref)) {
@@ -304,6 +390,24 @@ const requestMeasure = async ($: EngineInterface, root: string) => {
   });
 };
 
+const showPr = async ($: EngineInterface, root: string, isPoll = false) => {
+  live.pendingTimer?.cancel();
+  live.pendingTimer = null;
+  live.prReads += 1;
+  const turn = live.prReads;
+  const view = await readPr($, root);
+  if (turn !== live.prReads) return;
+  const canPoll = live.pendingReads < MAX_PENDING_READS;
+  const isMissed = isPoll && canPoll && (view.kind === "gh-error" || view.kind === "gh-timed-out");
+  if (!isMissed) await update($, pr, () => view);
+  const isPending = view.kind === "found" && view.state === "open" && view.ci === "pending";
+  if (!canPoll || !(isPending || isMissed)) return;
+  live.pendingTimer = $.clock.after(PENDING_WINDOW_MS, () => {
+    live.pendingReads += 1;
+    void showPr($, root, true);
+  });
+};
+
 const requestPr = async ($: EngineInterface, root: string, isForced: boolean) => {
   const now = await $.clock.now();
   const { prAt } = live;
@@ -311,8 +415,8 @@ const requestPr = async ($: EngineInterface, root: string, isForced: boolean) =>
     live.prTimer?.cancel();
     live.prTimer = null;
     live.prAt = now;
-    const view = await readPr($, root);
-    await update($, pr, () => view);
+    live.pendingReads = 0;
+    await showPr($, root);
     return;
   }
   if (live.prTimer !== null) return;
@@ -339,7 +443,12 @@ const runChecks = async ($: EngineInterface, root: string, snap: Snapshot | null
   };
   const rows: CheckRow[] = [];
   live.isTouchedDuringRun = false;
-  await update($, checks, () => ({ ...base, isRunning: true, isStale: false, rows: [] }));
+  live.checkRuns += 1;
+  const turn = live.checkRuns;
+  const show = async (shown: Checks) => {
+    if (turn === live.checkRuns) await update($, checks, () => shown);
+  };
+  await show({ ...base, isRunning: true, isStale: false, rows: [] });
 
   const hasModules = await $.fs.exists(`${root}/node_modules`);
   for (const check of CHECKS) {
@@ -350,12 +459,12 @@ const runChecks = async ($: EngineInterface, root: string, snap: Snapshot | null
     rows.push(row);
     const sofar = [...rows];
     // oxlint-disable-next-line no-await-in-loop -- each row shows as soon as it settles
-    await update($, checks, () => ({ ...base, isRunning: true, isStale: false, rows: sofar }));
+    await show({ ...base, isRunning: true, isStale: false, rows: sofar });
   }
 
   const done: Checks = { ...base, isRunning: false, isStale: live.isTouchedDuringRun, rows };
-  await update($, checks, () => done);
-  return summaryOf(done, root);
+  await show(done);
+  return summaryOf(done, root, snap?.branch ?? "an unknown branch");
 };
 
 export const register: Register = (on) => {
@@ -391,11 +500,14 @@ export const register: Register = (on) => {
 
   on(
     "tool.call",
-    { tool: ["Bash", "Edit", "Write", "NotebookEdit", "Agent"] },
+    {
+      tool: ["Bash", "Edit", "Write", "NotebookEdit", "Agent", "EnterWorktree", "ExitWorktree"],
+    },
     async ($, e, next) => {
       const ran = await next(e);
-      const [root, held] = await Promise.all([rootOf($), read($, checks)]);
+      const root = e.agentId === undefined ? await rootOf($) : await heldRootOf($);
       if (root === null) return ran;
+      const held = await read($, checks);
 
       const reason = guardReason(e.tool, ran);
       if (reason !== null) {
@@ -420,7 +532,7 @@ export const register: Register = (on) => {
 
     return (
       <Text color="warning">
-        Changeset required for this diff, none on the branch: bun run changeset
+        {e.props.bodyColumns < BAND_TEXT.length ? "Changeset missing" : BAND_TEXT}
       </Text>
     );
   });

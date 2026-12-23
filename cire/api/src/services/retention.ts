@@ -18,6 +18,7 @@ import {
   weddings,
 } from "@cire/db";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
+import { Temporal } from "@shared/temporal";
 import { and, asc, count, eq, inArray, lt, ne, or, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Cause, Data, Effect } from "effect";
@@ -623,7 +624,13 @@ export const retentionService = {
               return commitBatchResults(db, [
                 ...stmts,
                 db.delete(imports).where(inArray(imports.weddingId, jsonEachIn(ids))),
-                ...(toStore.size > 0 ? storeGiftSummaries(db, toStore, now) : []),
+                ...(toStore.size > 0
+                  ? storeGiftSummaries(
+                      db,
+                      toStore,
+                      Temporal.Instant.fromEpochMilliseconds(now.getTime()),
+                    )
+                  : []),
               ]);
             },
             catch: (e) => new RetentionWriteError({ op: "sweep", reason: String(e) }),
@@ -1175,7 +1182,7 @@ export function packGiftSummaries(
 function storeGiftSummaries(
   db: Db,
   summaries: ReadonlyMap<string, GiftSummary>,
-  now: Date,
+  now: Temporal.Instant,
 ): BatchItem<"sqlite">[] {
   return packGiftSummaries(summaries).map(({ weddingIds, payload }) =>
     db

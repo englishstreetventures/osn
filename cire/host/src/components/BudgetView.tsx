@@ -35,6 +35,7 @@ import {
   revalidateBudget,
   setCachedBudget,
 } from "../lib/budget-store";
+import { createDeleteRefusal, isGone } from "../lib/delete-refusal";
 import { FIELD_BAR_CLASS } from "../lib/form-field";
 import { belowSmallestUnitError, formatMinor, minorToInput, parseMinor } from "../lib/money";
 import { optionalLabel } from "../lib/optional-label";
@@ -71,6 +72,7 @@ export default function BudgetView(props: BudgetViewProps) {
   const { authFetch } = useAuth();
   const snapshot = budgetAccessor(props.weddingId);
   const [error, setError] = createSignal<string | null>(null);
+  const refuseDelete = createDeleteRefusal(setError);
   const [newCategory, setNewCategory] = createSignal<ServiceCategory>(SERVICE_CATEGORIES[0]!.key);
   const [newName, setNewName] = createSignal("");
   const [newEstimate, setNewEstimate] = createSignal("");
@@ -309,12 +311,14 @@ export default function BudgetView(props: BudgetViewProps) {
               apiUrl(weddingPath(props.weddingId, `/budget/items/${encodeURIComponent(item.id)}`)),
               { method: "DELETE", keepalive },
             );
-            if (!res.ok) throw new Error(`delete ${res.status}`);
+            if (!isGone(res)) throw new Error(`delete ${res.status}`);
             drop();
           } catch (err) {
             if (isAuthExpired(err)) return redirectToLogin();
-            haptic("reject");
-            setError("Couldn't delete that item.");
+            refuseDelete(
+              "Couldn't delete that item.",
+              `Couldn't delete “${item.name}”. It is back in the budget.`,
+            );
             void reload();
           }
         },

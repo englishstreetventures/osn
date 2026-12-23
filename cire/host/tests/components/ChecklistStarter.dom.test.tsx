@@ -112,7 +112,9 @@ async function openPreview(name: string = "Preview the starter checklist") {
 }
 
 const postCall = () => authFetchMock.mock.calls.find(([, init]) => init?.method === "POST");
-const sentItems = () => (JSON.parse(String(postCall()![1].body)) as { items: string[] }).items;
+const sentBody = () =>
+  JSON.parse(String(postCall()![1].body)) as { items: string[]; undated: string[] };
+const sentItems = () => sentBody().items;
 
 beforeEach(() => {
   __resetTasksCache();
@@ -208,9 +210,9 @@ describe("the starter's preview", () => {
     expect(dialog.queryByText(/until then they are added without one/i) !== null).toBe(asks);
   });
 
-  const UNTICK = "Untick what does not fit; you can change or delete any task later.";
+  const TICK = "Tick only what fits; you can change or delete any task later.";
   const COUNTS_FROM_MONTH =
-    "Each task is due a set time before the first event in or after your wedding month. Until you add one, dates count from the 1st.";
+    "Due dates count back from the first event in or after your wedding month. Until you add one, they count from the 1st.";
 
   it.each([
     ["a month, to an owner", "2099-06", "2099-06-19", true, COUNTS_FROM_MONTH],
@@ -220,28 +222,28 @@ describe("the starter's preview", () => {
       null,
       "2099-06-19",
       true,
-      "Each task is due a set time before your first event. Set your wedding month in Settings to count from the first event in or after it instead.",
+      "Due dates count back from your first event. Set your wedding month in Settings to count from the first event in or after it instead.",
     ],
     [
       "an event and no month, to an editor",
       null,
       "2099-06-19",
       false,
-      "Each task is due a set time before your first event. Once an owner chooses the wedding month, dates count from the first event in or after it.",
+      "Due dates count back from your first event. Once an owner chooses the wedding month, they count from the first event in or after it.",
     ],
     [
       "neither, to an owner",
       null,
       null,
       true,
-      "Each task is due a set time before the first event in or after your wedding month.",
+      "Due dates count back from the first event in or after your wedding month.",
     ],
     [
       "neither, to an editor",
       null,
       null,
       false,
-      "Each task is due a set time before the first event in or after your wedding month.",
+      "Due dates count back from the first event in or after your wedding month.",
     ],
   ])("says what the due dates count from: %s", async (_state, month, countsFrom, owner, says) => {
     settingsHeld(month);
@@ -250,7 +252,7 @@ describe("the starter's preview", () => {
     renderChecklist({ canManage: owner });
     const dialog = await openPreview();
     await dialog.findByRole("checkbox", { name: /agree on an overall budget/i });
-    expect(dialog.getByText(/^Each task is due/)).toHaveTextContent(`${says} ${UNTICK}`);
+    expect(dialog.getByText(/^Due dates count back/)).toHaveTextContent(`${says} ${TICK}`);
   });
 
   it.each([
@@ -262,8 +264,8 @@ describe("the starter's preview", () => {
     renderChecklist({ canManage: owner });
     const dialog = await openPreview();
     await dialog.findByRole("checkbox", { name: /agree on an overall budget/i });
-    expect(dialog.getByText(/^Each task is due/)).toHaveTextContent(
-      `Each task is due a set time before your wedding. ${UNTICK}`,
+    expect(dialog.getByText(/^Due dates count back/)).toHaveTextContent(
+      `Due dates count back from your wedding. ${TICK}`,
     );
     expect(authFetchMock.mock.calls.map(([url]) => url)).toEqual([PREVIEW_URL]);
   });
@@ -296,7 +298,7 @@ describe("the starter's preview", () => {
     const dialog = await openPreview();
     const status = dialog.getByRole("status");
     expect(status).toHaveTextContent("Loading…");
-    expect(dialog.getByText(/Until you add one, dates count from the 1st\./)).toBeInTheDocument();
+    expect(dialog.getByText(/Until you add one, they count from the 1st\./)).toBeInTheDocument();
     const list = status.closest("[aria-busy]")!;
     expect(list).toHaveAttribute("aria-busy", "true");
     expect(dialog.getByRole("button", { name: "Add 0 tasks" })).toBeDisabled();
@@ -453,7 +455,7 @@ describe("the starter with a day to count from", () => {
     expect(
       await dialog.findByRole("checkbox", { name: /visit and book your venues/i }),
     ).not.toBeChecked();
-    expect(dialog.getByText("due 2026-06-05 · date passed")).toBeInTheDocument();
+    expect(dialog.getByText("usual date 2026-06-05")).toBeInTheDocument();
     expect(dialog.getByRole("checkbox", { name: /confirm final guest numbers/i })).toBeChecked();
     expect(dialog.getByText("due 2026-10-20")).toBeInTheDocument();
     expect(dialog.getByRole("checkbox", { name: /send your invitations/i })).toBeChecked();
@@ -462,8 +464,9 @@ describe("the starter with a day to count from", () => {
     expect(dialog.getByText("You removed these earlier")).toBeInTheDocument();
     expect(dialog.queryByRole("checkbox", { name: /agree on an overall budget/i })).toBeNull();
     expect(dialog.getByText("1 already on your checklist.")).toBeInTheDocument();
+    expect(dialog.queryByText(/already on yours/)).not.toBeInTheDocument();
     expect(dialog.queryByText(/wedding month in settings/i)).not.toBeInTheDocument();
-    expect(dialog.getByRole("heading", { name: "12+ months out" })).toBeInTheDocument();
+    expect(dialog.getByRole("heading", { name: "3 months out" })).toBeInTheDocument();
     expect(dialog.queryByRole("heading", { name: "9 months out" })).not.toBeInTheDocument();
 
     fireEvent.click(dialog.getByRole("button", { name: "Add 2 tasks" }));
@@ -478,7 +481,9 @@ describe("the starter with a day to count from", () => {
   it("sends a past-due or removed item once the couple ticks it, and drops one unticked", async () => {
     setCachedTasks("wed_1", []);
     authFetchMock.mockResolvedValueOnce(preview("2027-06-05", ITEMS));
-    authFetchMock.mockResolvedValueOnce(json({ added: 3, tasks: [] }));
+    authFetchMock.mockResolvedValueOnce(
+      json({ added: 3, tasks: [{ ...task({}), templateItem: "book-venues" }] }),
+    );
     renderChecklist();
     const dialog = await openPreview();
 
@@ -487,8 +492,9 @@ describe("the starter with a day to count from", () => {
     fireEvent.click(dialog.getByRole("checkbox", { name: /confirm final guest numbers/i }));
     fireEvent.click(dialog.getByRole("button", { name: "Add 3 tasks" }));
     await waitFor(() =>
-      expect(sentItems().toSorted()).toEqual(["book-venues", "plan-outfits", "send-invitations"]),
+      expect(sentItems().toSorted()).toEqual(["plan-outfits", "send-invitations"]),
     );
+    expect(sentBody().undated).toEqual(["book-venues"]);
     await waitFor(() =>
       expect(toastSuccess).toHaveBeenCalledWith("Added 3 tasks to your checklist."),
     );

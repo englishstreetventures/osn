@@ -1,5 +1,31 @@
 # @cire/db
 
+## 0.55.3
+
+### Patch Changes
+
+- 30b61f5: The seating, RSVP, guest question, task, budget and FAQ tables hold their times as `Temporal.Instant`, through the `instant` column. A stored time keeps its value, and so do the answers and exports made from it.
+
+  - A stored time that cannot be read counts as 1970, so one bad row leaves the rest of the budget and task exports whole.
+  - These columns take a `Temporal.Instant` or null, and throw for anything else.
+
+## 0.55.2
+
+### Patch Changes
+
+- d5ea041: A household code an owner replaced stays replaced after a restore of the database. `families.code_changed_at` holds when a code was last replaced; a new code for one household, and a re-mint, each leave a record outside the database once written, or when the write failed. The replay after a restore gives a household whose restored code is older than its record a new code, shown as not yet sent, and moves the wedding to the re-mint's style. One profile can give households new codes 10 times a minute in each Worker instance. A sign-in, a "sent" mark, an "opened" mark and a new code each take effect only on the code they were made for, and the later of two re-mints decides every household's code and the wedding's style. Copying a household's message in the portal says so when that household has a new code, and shows the new one. Removes the unused script that re-minted legacy codes. The database refuses a code style or a household kind outside the values cire writes.
+
+## 0.55.1
+
+### Patch Changes
+
+- aa7498f: The registry, gift, payout, upgrade and unlock code tables hold their times as `Temporal.Instant`, through a new `instant` column type in `@cire/db/instant`. A stored time keeps its value, and so do the answers and exports made from it.
+
+  - A stored time that cannot be read counts as 1970, so one bad row leaves the rest of the gift export whole. So does a Stripe event's time that cannot be read.
+  - An `instant` column takes a `Temporal.Instant` or null, and throws for anything else.
+  - A lost Stripe dispute refunds its gift even when the notice that opened the dispute arrives at the same moment.
+  - Marking a failed contribution as thanked answers 404, as hiding its note does.
+
 ## 0.55.0
 
 ### Minor Changes

@@ -319,7 +319,7 @@ export interface SignOutOptions {
  * the network still has to leave the UI signed out, and most callers have no
  * useful recovery. Resolves true when the server confirmed it (a 2xx), false
  * on a network failure or any other status, for a caller that must not show
- * a signed-out state the server does not share.
+ * a signed-out state the server does not share. The request outlives the page.
  */
 export async function signOut(
   config: RpAuthConfig,
@@ -328,7 +328,11 @@ export async function signOut(
   markSignedOut();
   const url = `${authBase(config)}/signout${options.allDevices ? "?all=1" : ""}`;
   try {
-    const res = await doFetch(config)(url, { method: "POST", credentials: "include" });
+    const res = await doFetch(config)(url, {
+      method: "POST",
+      credentials: "include",
+      keepalive: true,
+    });
     return res.ok;
   } catch {
     return false;

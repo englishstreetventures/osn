@@ -1,4 +1,5 @@
 import { budgetItems, tasks, weddingHosts, weddings } from "@cire/db";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
 import { asc, eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -66,7 +67,8 @@ const TASKS_HEADER = ["Timeframe", "Task", "Status", "Due", "Completed At", "Not
 const categoryLabel = new Map<string, string>(SERVICE_CATEGORIES.map((c) => [c.key, c.label]));
 const bucketLabel = new Map<string, string>(TIMEFRAME_BUCKETS.map((b) => [b.key, b.label]));
 
-const iso = (at: Date | number | null): string => (at === null ? "" : new Date(at).toISOString());
+const iso = (epochMs: number | null): string =>
+  epochMs === null ? "" : epochMillisecondsToIso(epochMs);
 
 function capRows(
   rows: string[][],
@@ -254,7 +256,7 @@ export const planningExportService = {
         task.title,
         task.status === "done" ? "Done" : "Open",
         task.dueAt ?? "",
-        iso(task.completedAt),
+        iso(task.completedAt?.epochMilliseconds ?? null),
         renderMentions(task.notes ?? "", (hostId) => names.get(hostId) ?? UNNAMED_MENTION),
       ]);
 

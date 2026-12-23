@@ -1,5 +1,19 @@
 # @osn/api
 
+## 0.31.14
+
+### Patch Changes
+
+- Updated dependencies [9e04756]
+- Updated dependencies [53e845b]
+- Updated dependencies [d5ea041]
+  - @shared/db-utils@0.16.3
+  - @osn/db@0.35.2
+  - @pulse/db@0.20.44
+  - @zap/db@0.8.6
+  - @shared/crypto@0.20.4
+  - @shared/osn-auth-client@0.10.4
+
 ## 0.31.13
 
 ### Patch Changes

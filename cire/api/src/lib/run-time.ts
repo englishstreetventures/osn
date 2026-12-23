@@ -1,3 +1,5 @@
+import type { Temporal } from "@shared/temporal";
+
 import { formatInstantInZone, parseWallTime, storedInstant, zoneOffsetAt } from "./event-time";
 
 /** How far from its event's start a linked task may be: a day either way. */
@@ -47,7 +49,7 @@ export interface RunTimeColumns {
   runTimezone: string | null;
   eventId: string | null;
   runOffsetMinutes: number | null;
-  eventRemovedAt: Date | null;
+  eventRemovedAt: Temporal.Instant | null;
 }
 
 /** What a linked task's time is counted from. */

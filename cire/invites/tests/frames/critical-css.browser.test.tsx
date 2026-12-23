@@ -1,7 +1,7 @@
 import { FRAMES } from "@cire/invite-frames";
 import { cleanup, render } from "@tools/solid-testing";
 import type { Component } from "solid-js";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { commands, page } from "vitest/browser";
 
 import {
@@ -145,6 +145,11 @@ const WIDTHS = [
 const serveImages = () =>
   (commands as unknown as { serveImages: () => Promise<void> }).serveImages();
 
+const emulate = (options: { reducedMotion: "reduce" | "no-preference" }) =>
+  (commands as unknown as { emulateMedia: (o: typeof options) => Promise<void> }).emulateMedia(
+    options,
+  );
+
 const added: HTMLStyleElement[] = [];
 function addSheet(css: string): void {
   const style = document.createElement("style");
@@ -226,6 +231,33 @@ describe.each(packs)("$name first paint", ({ dir, Header }) => {
   it("declares every latin face the page's stylesheet does", () => {
     expect(latinFaces(pageCss()).length).toBeGreaterThan(0);
     expect(latinFaces(critical())).toEqual(latinFaces(pageCss()));
+  });
+
+  it("moves nothing for a guest who asks for less motion, before the page's stylesheet", async () => {
+    await emulate({ reducedMotion: "reduce" });
+    onTestFinished(() => emulate({ reducedMotion: "no-preference" }));
+    addSheet(critical());
+    document.body.className = "invite-page";
+    const { container } = render(() => (
+      <Header apiUrl="https://images.test" slug="ada-and-kit" initial={CROPPED} />
+    ));
+    const hero = container.querySelector<HTMLElement>("[data-hero-backdrop]")!;
+    await vi.waitFor(() => expect(hero.dataset.heroBackdrop).toBe("loaded"), { timeout: 10_000 });
+
+    const crop = [...hero.querySelectorAll<HTMLElement>("[aria-hidden].bg-cover")].find((layer) =>
+      layer.checkVisibility(),
+    )!;
+    const cue = container.querySelector("[data-scroll-cue] svg")!;
+    const seconds = (list: string) => list.split(", ").map(Number.parseFloat);
+    expect(seconds(getComputedStyle(crop).transitionDuration)).toEqual([0.00001]);
+    expect(seconds(getComputedStyle(cue).animationDuration)).toEqual([0.00001]);
+    expect(getComputedStyle(cue).animationIterationCount).toBe("1");
+    await vi.waitFor(() => expect(getComputedStyle(crop).opacity).toBe("1"));
+    await vi.waitFor(() =>
+      expect(container.getAnimations({ subtree: true }).map(({ playState }) => playState)).toEqual(
+        [],
+      ),
+    );
   });
 
   describe.each(WIDTHS)("at %i by %i", (width, height) => {

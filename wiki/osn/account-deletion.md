@@ -14,7 +14,7 @@ related:
   - "[[zap]]"
   - "[[billing-worker]]"
   - "[[cire-billing]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-23
 ---
 
 # Account deletion
@@ -299,7 +299,7 @@ Every erasure request this flow accepts is recorded outside the database before 
 - A record that cannot be written refuses `DELETE /account` with 503 `temporarily_unavailable`, writing nothing; a retry needs a fresh step-up, since the refused one spent its token. `POST /account/restore` tries the record once more, then goes ahead and logs the failure: a keep works only inside the window.
 - cire's and Zap's `POST /internal/account-deleted` answer 503 when the record cannot be written, erasing nothing, and the fan-out calls them again on its next pass ([[#Fan-out reliability]]).
 - After a D1 Time Travel restore, the operator's replay applies osn-api's, Zap's and cire's records again ([[backup-dr#Runbook: replay the deletion records after a restore]]); cire's has a hold and a stop of its own, which that runbook describes. An osn run's first live call holds every deletion job that stood at the restore point (`deletion_jobs.replay_hold`, with `replay_since` naming the restore): neither sweep reads or claims a held job, `claimPurge` included, until the operator releases it by its key. The cron also skips both deletion sweeps while the operator's `sweep/stop` object is in `osn-deletion-records`, and when the bucket does not answer within 5 seconds.
-- cire's erasure, from the fan-out, from "Remove my Cire data" or from an operator's erasure of a payout account's holder (`cire_data_erased`, [[dsar#Erasing a payout account's holder by email]]), then writes its outcome over its record: the weddings it deleted, each seat of the account it removed (its clean-up's included), a wedding batch that failed or did not answer, whether its clean-up ran and whether it finished. A replay after a restore applies that and no more, so it cannot delete a wedding the erasure left to another owner, or take a seat the erasure kept ([[backup-dr#Deletion records outside the databases]]).
+- cire's erasure, from the fan-out, from "Remove my Cire data" or from an operator's erasure of a payout account's holder (`cire_data_erased`, [[dsar#Erasing a payout account's holder by email]]), then writes its outcome over its record: the weddings it deleted, each seat of the account it removed (its clean-up's included), a wedding batch that failed or did not answer, whether its clean-up ran, whether it finished, and when its last write had answered. A replay after a restore applies that and no more, so it cannot delete a wedding the erasure left to another owner, take a seat the erasure kept, or take a row written after the erasure had finished ([[backup-dr#Deletion records outside the databases]]).
 
 Tests: `osn/api/tests/routes/deletion-records.test.ts` and `deletion-replay.test.ts` (the replay and the hold); `osn/api/tests/d1/deletion-replay-entry.test.ts`, `scheduled-deletion-sweeps.test.ts` and `conditional-writes.test.ts` (the hold on D1); `cire/api/tests/routes/organiser-account.test.ts`, `wedding-lifecycle.test.ts`, `guest-email.test.ts` and `internal-account-deletion.test.ts` ("the deletion record" blocks); `zap/api/tests/routes/internal.test.ts`; and, on workerd through the Worker entry, `cire/api/tests/workerd/entry.test.ts`.
 

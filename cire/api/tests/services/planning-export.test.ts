@@ -22,6 +22,7 @@ import {
   planningExportService,
 } from "../../src/services/planning-export";
 import { recordStatements } from "../test-helpers";
+import { instantOf } from "../test-helpers/instant";
 import { insertWedding } from "../test-helpers/wedding";
 
 const OTHER = "wed_other";
@@ -78,8 +79,8 @@ function insertItem(db: Db, seed: ItemSeed) {
       perHeadEventIds: null,
       notes: seed.notes ?? null,
       sortOrder: seed.sortOrder,
-      createdAt: at(0),
-      updatedAt: at(0),
+      createdAt: instantOf(at(0)),
+      updatedAt: instantOf(at(0)),
     })
     .run();
 }
@@ -102,8 +103,8 @@ function insertPayment(db: Db, seed: PaymentSeed) {
       label: seed.label,
       amountMinor: seed.amountMinor,
       dueAt: seed.dueAt ?? null,
-      paidAt: seed.paidAt ?? null,
-      createdAt: seed.createdAt,
+      paidAt: seed.paidAt ? instantOf(seed.paidAt) : null,
+      createdAt: instantOf(seed.createdAt),
     })
     .run();
 }
@@ -131,8 +132,8 @@ function insertTask(db: Db, seed: TaskSeed) {
       dueAt: seed.dueAt ?? null,
       status: seed.status ?? "open",
       sortOrder: seed.sortOrder,
-      createdAt: at(0),
-      completedAt: seed.completedAt ?? null,
+      createdAt: instantOf(at(0)),
+      completedAt: seed.completedAt ? instantOf(seed.completedAt) : null,
     })
     .run();
 }
@@ -254,7 +255,7 @@ describe("planningExportService.budgetCsv", () => {
         guestId: invite!.guestId,
         eventId: invite!.eventId,
         status: "attending",
-        createdAt: at(1),
+        createdAt: instantOf(at(1)),
       })
       .run();
 
@@ -361,8 +362,8 @@ describe("planningExportService.budgetCsv", () => {
             category: "other",
             name: `line-${String(i).padStart(4, "0")}`,
             sortOrder: i,
-            createdAt: at(0),
-            updatedAt: at(0),
+            createdAt: instantOf(at(0)),
+            updatedAt: instantOf(at(0)),
           })),
         )
         .run();
@@ -405,8 +406,8 @@ function seedBigBudget(db: TestDb, count: number) {
           category: "other",
           name: `line-${String(i).padStart(4, "0")}`,
           sortOrder: i,
-          createdAt: at(0),
-          updatedAt: at(0),
+          createdAt: instantOf(at(0)),
+          updatedAt: instantOf(at(0)),
         })),
       )
       .run();
@@ -417,7 +418,7 @@ function seedBigBudget(db: TestDb, count: number) {
           budgetItemId: `bit_${String(i).padStart(4, "0")}`,
           label: "Deposit",
           amountMinor: 100,
-          createdAt: at(1),
+          createdAt: instantOf(at(1)),
         })),
       )
       .run();
@@ -473,7 +474,7 @@ describe("the export reads", () => {
             title: `task-${String(i).padStart(4, "0")}`,
             timeframeBucket: "3m",
             sortOrder: i,
-            createdAt: at(0),
+            createdAt: instantOf(at(0)),
           })),
         )
         .run();
@@ -565,7 +566,7 @@ describe("planningExportService.tasksCsv", () => {
             title: `task-${String(i).padStart(4, "0")}`,
             timeframeBucket: "3m",
             sortOrder: i,
-            createdAt: at(0),
+            createdAt: instantOf(at(0)),
           })),
         )
         .run();
@@ -603,7 +604,7 @@ describe("planningExportService.tasksCsv", () => {
             title: `task-${String(i).padStart(4, "0")}`,
             timeframeBucket: "3m",
             sortOrder: i,
-            createdAt: at(0),
+            createdAt: instantOf(at(0)),
           })),
         )
         .run();

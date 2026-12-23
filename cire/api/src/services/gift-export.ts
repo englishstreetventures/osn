@@ -1,4 +1,6 @@
 import { families, registryClaims, registryContributions, registryItems } from "@cire/db";
+import type { Temporal } from "@shared/temporal";
+import { epochMillisecondsToIso } from "@shared/temporal/iso";
 import { and, desc, eq, ne, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/sqlite-core";
@@ -56,9 +58,10 @@ export function giftCountSql(db: Db, weddingId: string): SQL<number> {
   return sql<number>`(${claims} + ${cash})`.mapWith(Number);
 }
 
-const iso = (at: Date | null): string => (at ? at.toISOString() : "");
+const iso = (at: Temporal.Instant | null): string =>
+  at ? epochMillisecondsToIso(at.epochMilliseconds) : "";
 
-const noteCell = (note: string | null, hiddenAt: Date | null): string => {
+const noteCell = (note: string | null, hiddenAt: Temporal.Instant | null): string => {
   const view = giftNoteView(note, hiddenAt);
   return view.noteHidden ? "Note hidden" : (view.note ?? "");
 };
@@ -116,9 +119,7 @@ export const giftExportService = {
           primaryCurrency: sql<string | null>`NULL`.as("primary_currency"),
           fxRate: sql<string | null>`NULL`.as("fx_rate"),
           thankedAt: unionColumn(registryClaims.thankedAt),
-          createdAt: sql<Date>`${registryClaims.createdAt}`
-            .mapWith(registryClaims.createdAt)
-            .as("created_at"),
+          createdAt: unionColumn(registryClaims.createdAt),
         })
         .from(registryClaims)
         .innerJoin(registryItems, eq(registryClaims.itemId, registryItems.id))
@@ -141,9 +142,7 @@ export const giftExportService = {
           primaryCurrency: unionColumn(registryContributions.primaryCurrency),
           fxRate: unionColumn(registryContributions.fxRate),
           thankedAt: unionColumn(registryContributions.thankedAt),
-          createdAt: sql<Date>`${registryContributions.createdAt}`
-            .mapWith(registryContributions.createdAt)
-            .as("created_at"),
+          createdAt: unionColumn(registryContributions.createdAt),
         })
         .from(registryContributions)
         .innerJoin(families, eq(registryContributions.familyId, families.id))

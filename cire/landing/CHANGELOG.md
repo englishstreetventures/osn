@@ -1,5 +1,34 @@
 # @cire/landing
 
+## 0.4.13
+
+### Patch Changes
+
+- Updated dependencies [60a6e09]
+  - @cire/ui@0.11.8
+
+## 0.4.12
+
+### Patch Changes
+
+- 9e04756: The hosts' privacy notice says that a note of a daily RSVP summary turned off is kept for 31 days in a separate store in Eastern North America, with the wedding, the host's profile identifier and the time, so that a restore can turn it off again. The note goes after those 31 days, even if the host removes their data before then.
+- Updated dependencies [d5ea041]
+- Updated dependencies [53e845b]
+- Updated dependencies [9e04756]
+  - @cire/ui@0.11.7
+
+## 0.4.11
+
+### Patch Changes
+
+- 9acb191: An owner or editor can change a vendor's name, category, contact, email, phone, quote and notes from its row, and a checklist task's title and due date from the task's title. Only what changed is sent, so a new title leaves a starter task's date following the wedding's month and events. The form for adding a vendor takes a phone number and notes, and a vendor's notes show on its row.
+
+  Deleting a vendor can be undone for five seconds. The toast says that any enquiry goes with the vendor, and Undo brings back both.
+
+  Signing out sends any delete still waiting on its undo toast before the session ends, on every list that offers Undo. A page closed in the meantime signs out as it goes, and the sign-out request outlives the page. A delete the server refuses says so in a toast when the couple have moved to another screen, and a row someone else has already deleted counts as deleted. Changes to one vendor or one task reach the server one at a time, in the order they were made. The vendors' privacy notice lists the notes a couple write about a vendor.
+
+- @cire/ui@0.11.6
+
 ## 0.4.10
 
 ### Patch Changes

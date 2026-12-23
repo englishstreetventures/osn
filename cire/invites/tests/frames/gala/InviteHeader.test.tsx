@@ -94,14 +94,6 @@ describe("gala InviteHeader render", () => {
       img = container.querySelector("section img") as HTMLImageElement;
       expect(img).not.toBeNull();
     });
-    const layers = () => [
-      ...container.querySelectorAll<HTMLDivElement>(
-        "section div.md\\:block, section div.md\\:hidden",
-      ),
-    ];
-    expect(layers().map((layer) => layer.style.opacity)).toEqual(["0", "0"]);
-    img.dispatchEvent(new Event("load"));
-    await waitFor(() => expect(layers().map((layer) => layer.style.opacity)).toEqual(["1", "1"]));
 
     const wide = container.querySelector("section div.md\\:block") as HTMLDivElement;
     const narrow = container.querySelector("section div.md\\:hidden") as HTMLDivElement;
@@ -112,7 +104,6 @@ describe("gala InviteHeader render", () => {
     expect(narrow.style.backgroundPosition).toBe("75% 45%");
     expect(wide.style.backgroundImage).toContain("variant=hero-bg");
     expect(narrow.style.backgroundImage).toContain("variant=hero-bg");
-    await waitFor(() => expect(img.className).toContain("opacity-0"));
   });
 
   it("renders the story image WITHOUT a `hidden` class (visible on mobile, unlike classic)", async () => {

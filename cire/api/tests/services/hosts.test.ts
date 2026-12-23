@@ -1,6 +1,7 @@
 import { describe, it, expect } from "bun:test";
 
 import { hostRsvpNotices, registrySettings, weddingHosts, weddings } from "@cire/db";
+import { Temporal } from "@shared/temporal";
 import { and, eq } from "drizzle-orm";
 import { DrizzleQueryError } from "drizzle-orm/errors";
 import { Effect } from "effect";
@@ -26,6 +27,7 @@ import type {
 import { registryService } from "../../src/services/registry";
 import { TIER_PEOPLE_LIMIT, TIERS } from "../../src/services/tiers";
 import { failLikeD1, recordStatements, setTier } from "../test-helpers";
+import { instantOf } from "../test-helpers/instant";
 import { insertWedding } from "../test-helpers/wedding";
 
 const STORED_ROLES = Object.keys(STORED_HOST_ROLES) as StoredHostRole[];
@@ -870,8 +872,8 @@ describe("the payout account's holder, in the hosts writes", () => {
         weddingId: WEDDING_ID,
         stripeAccountId: "acct_alice",
         stripeConnectedByOsnProfileId: holder,
-        createdAt: now,
-        updatedAt: now,
+        createdAt: instantOf(now),
+        updatedAt: instantOf(now),
       })
       .run();
   }
@@ -1062,7 +1064,12 @@ describe("hostsService.authorize", () => {
 describe("hostsService.authorizeWithRsvpDigest", () => {
   function setDigest(db: TestDb, osnProfileId: string, digestEnabled: boolean) {
     db.insert(hostRsvpNotices)
-      .values({ weddingId: WEDDING_ID, osnProfileId, digestEnabled, updatedAt: new Date() })
+      .values({
+        weddingId: WEDDING_ID,
+        osnProfileId,
+        digestEnabled,
+        updatedAt: Temporal.Now.instant(),
+      })
       .onConflictDoUpdate({
         target: [hostRsvpNotices.weddingId, hostRsvpNotices.osnProfileId],
         set: { digestEnabled },
@@ -1270,7 +1277,7 @@ describe("equal owners", () => {
           seenSeq: 4,
           digestSeq: 4,
           digestEnabled: false,
-          updatedAt: new Date(),
+          updatedAt: Temporal.Now.instant(),
         })
         .run();
     }

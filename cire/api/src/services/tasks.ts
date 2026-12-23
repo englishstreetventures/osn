@@ -6,7 +6,9 @@ import {
   weddingHosts,
   weddings,
 } from "@cire/db";
+import { toEpochSeconds } from "@cire/db/instant";
 import { rowsChanged } from "@shared/db-utils";
+import { Temporal } from "@shared/temporal";
 import { and, asc, eq, exists, isNotNull, ne, type SQL, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import type { SQLiteUpdateSetSource } from "drizzle-orm/sqlite-core";
@@ -47,7 +49,8 @@ class RunTimeOutOfRange extends Data.TaggedError("RunTimeOutOfRange") {}
 export type TaskStatus = "open" | "done";
 
 /** Where a task's due date comes from: `template` follows the wedding's
- *  anchor ({@link weddingAnchorDay}), `manual` is whatever the couple set. */
+ *  anchor ({@link weddingAnchorDay}), `manual` is whatever the couple set, no
+ *  date included: a starter task they add with none stays without one. */
 export type TaskDueSource = "manual" | "template";
 
 export interface TaskDto extends DerivedRunTime {
@@ -101,8 +104,8 @@ export interface TaskRow {
   dueAt: string | null;
   status: string;
   sortOrder: number;
-  createdAt: Date;
-  completedAt: Date | null;
+  createdAt: Temporal.Instant;
+  completedAt: Temporal.Instant | null;
   templateId: string | null;
   templateItem: string | null;
   dueOffsetDays: number | null;
@@ -111,7 +114,7 @@ export interface TaskRow {
   runTimezone: string | null;
   eventId: string | null;
   runOffsetMinutes: number | null;
-  eventRemovedAt: Date | null;
+  eventRemovedAt: Temporal.Instant | null;
 }
 
 /** A wedding's events by id, as a linked task's time is counted from them. */
@@ -128,8 +131,8 @@ const toDto = (r: TaskRow, assigneeHostIds: string[], eventTimes: EventTimes): T
   dueAt: r.dueAt,
   status: r.status === "done" ? "done" : "open",
   sortOrder: r.sortOrder,
-  createdAt: r.createdAt.getTime(),
-  completedAt: r.completedAt ? r.completedAt.getTime() : null,
+  createdAt: r.createdAt.epochMilliseconds,
+  completedAt: r.completedAt ? r.completedAt.epochMilliseconds : null,
   templateId: r.templateId,
   templateItem: r.templateItem,
   dueSource: r.dueSource,
@@ -423,7 +426,7 @@ export const tasksService = {
       );
       const sortOrder = (agg?.max ?? -1) + 1;
       const id = `tsk_${crypto.randomUUID()}`;
-      const now = new Date();
+      const now = Temporal.Now.instant();
       const row: TaskRow = {
         id,
         weddingId: input.weddingId,
@@ -491,7 +494,7 @@ export const tasksService = {
         set.status = patch.status;
         set.completedAt =
           patch.status === "done"
-            ? sql`CASE WHEN ${tasks.status} = 'done' AND ${tasks.completedAt} IS NOT NULL THEN ${tasks.completedAt} ELSE ${Math.floor(Date.now() / 1_000)} END`
+            ? sql`CASE WHEN ${tasks.status} = 'done' AND ${tasks.completedAt} IS NOT NULL THEN ${tasks.completedAt} ELSE ${toEpochSeconds(Temporal.Now.instant())} END`
             : null;
         if (patch.status === "open" && patch.dueAt === undefined) {
           set.dueAt = sql`CASE WHEN ${tasks.dueSource} = 'template' AND ${tasks.status} = 'done' THEN ${anchoredDueAt(weddingId, sql`${tasks.dueOffsetDays}`)} ELSE ${tasks.dueAt} END`;
@@ -621,7 +624,7 @@ export const tasksService = {
               taskId: tasks.id,
               hostId: bound(hostId, taskAssignees.hostId),
               weddingId: tasks.weddingId,
-              assignedAt: bound(new Date(), taskAssignees.assignedAt),
+              assignedAt: bound(Temporal.Now.instant(), taskAssignees.assignedAt),
             })
             .from(tasks)
             .where(
@@ -710,7 +713,7 @@ export const tasksService = {
                   weddingId: tasks.weddingId,
                   templateId: sql<string>`${tasks.templateId}`.as("template_id"),
                   templateItem: sql<string>`${tasks.templateItem}`.as("template_item"),
-                  dismissedAt: bound(new Date(), taskTemplateDismissals.dismissedAt),
+                  dismissedAt: bound(Temporal.Now.instant(), taskTemplateDismissals.dismissedAt),
                 })
                 .from(tasks)
                 .where(and(ours, isNotNull(tasks.templateId), isNotNull(tasks.templateItem))),
