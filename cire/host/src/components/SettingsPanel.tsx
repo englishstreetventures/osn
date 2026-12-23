@@ -101,6 +101,8 @@ export default function SettingsPanel(props: SettingsPanelProps) {
   const [guestCount, setGuestCount] = createSignal("");
   const [currency, setCurrency] = createSignal("AUD");
   const [country, setCountry] = createSignal<string | null>(null);
+  const [unmatchedCountry, setUnmatchedCountry] = createSignal<string | null>(null);
+  const [countryRefused, setCountryRefused] = createSignal(false);
   const [saved, setSaved] = createSignal<{
     month: string | null;
     country: string | null;
@@ -167,7 +169,7 @@ export default function SettingsPanel(props: SettingsPanelProps) {
     setLoadError("Could not load the wedding profile. Is the API running?");
   }
   onSettled(() => {
-    loadPlaceFields().catch(() => {});
+    if (props.canManage) loadPlaceFields().catch(() => {});
     void (async () => {
       try {
         await load();
@@ -235,9 +237,15 @@ export default function SettingsPanel(props: SettingsPanelProps) {
     return { body };
   }
 
-  async function save(e: Event) {
+  async function save(e: SubmitEvent & { currentTarget: HTMLFormElement }) {
     e.preventDefault();
     if (saving() || !canSave()) return;
+    if (unmatchedCountry() !== null) {
+      haptic("reject");
+      setCountryRefused(true);
+      e.currentTarget.querySelector<HTMLElement>('[name="country"]')?.focus();
+      return;
+    }
     const built = buildBody();
     if ("error" in built) {
       haptic("reject");
@@ -383,27 +391,36 @@ export default function SettingsPanel(props: SettingsPanelProps) {
               </Show>
             </div>
 
-            <Errored
-              fallback={
-                <PlaceFieldsHeld
-                  country={country()}
-                  currency={currency()}
-                  note="The lists of countries and currencies did not load. Reload the page to change these two."
-                />
-              }
+            <Show
+              when={props.canManage}
+              fallback={<PlaceFieldsHeld country={country()} currency={currency()} />}
             >
-              <Loading fallback={<PlaceFieldsHeld country={country()} currency={currency()} />}>
-                <PlaceFields
-                  country={country()}
-                  onCountry={setCountry}
-                  currency={currency()}
-                  onCurrency={setCurrency}
-                  savedCurrency={saved().currency}
-                  readOnly={readOnly()}
-                  disabled={saving()}
-                />
-              </Loading>
-            </Errored>
+              <Errored
+                fallback={
+                  <PlaceFieldsHeld
+                    country={country()}
+                    currency={currency()}
+                    note="The lists of countries and currencies did not load. Reload the page to change these two."
+                  />
+                }
+              >
+                <Loading fallback={<PlaceFieldsHeld country={country()} currency={currency()} />}>
+                  <PlaceFields
+                    country={country()}
+                    onCountry={setCountry}
+                    onUnmatched={(text) => {
+                      setUnmatchedCountry(text);
+                      setCountryRefused(false);
+                    }}
+                    refused={countryRefused()}
+                    currency={currency()}
+                    onCurrency={setCurrency}
+                    savedCurrency={saved().currency}
+                    disabled={saving()}
+                  />
+                </Loading>
+              </Errored>
+            </Show>
 
             <Field label="Expected guests">
               {(field) => (

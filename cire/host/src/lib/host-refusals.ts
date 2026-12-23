@@ -44,7 +44,7 @@ export function seatRefusalMessage(body: RefusalBody | null): string | null {
 export function addHostError(status: number, body: RefusalBody | null, handle: string): string {
   switch (status) {
     case 404:
-      return `No OSN account found for @${handle}.`;
+      return `No Musubi account found for @${handle}.`;
     case 409:
       return seatRefusalMessage(body) ?? "That person is already a host.";
     case 403:

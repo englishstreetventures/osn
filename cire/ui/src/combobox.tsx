@@ -7,8 +7,9 @@ import {
   ComboboxInput,
   ComboboxItem,
   ComboboxList,
+  createComboboxController,
 } from "@ui-sdk/solid/combobox";
-import { createSignal, For, Show } from "solid-js";
+import { createEffect, createSignal, flush, For, onSettled, Show } from "solid-js";
 
 /** One row of a {@link Combobox}. */
 export interface ComboboxOption {
@@ -30,6 +31,13 @@ interface ComboboxProps {
   /** The chosen value, or null for none. */
   value: string | null;
   onChange: (value: string | null) => void;
+  /**
+   * Told of text in the field that no choice has been made for, as it is typed,
+   * and null once there is a choice, the text is cleared or the old choice is
+   * back. Refuse to send a form while there is some: `value` is still the choice
+   * before it.
+   */
+  onUnmatched?: (text: string | null) => void;
   /** The rows for the text typed, the likeliest first, or every row for none. */
   search: (typed: string) => readonly ComboboxOption[];
   /** What the field shows for a chosen value. */
@@ -48,45 +56,103 @@ const LEFT: ReadonlySet<string> = new Set(["focus-out", "outside-press"]);
 
 /**
  * One choice from a list that narrows as you type: a form-height field over the
- * portals' menu. Clearing the text clears the choice, Escape closes the list
- * alone, and text left in the field that could mean several rows goes back to
- * the choice before it.
+ * portals' menu. Clearing the text clears the choice, and Escape closes the list
+ * and puts the choice back. Text left in the field, or sent from it, is taken
+ * when it means one value. Otherwise it stays, and `onUnmatched` has been told.
  */
 export default function Combobox(props: ComboboxProps) {
   const [typed, setTyped] = createSignal("");
   const [said, setSaid] = createSignal("");
+  const list = createComboboxController<string>();
+  let input!: HTMLInputElement;
+  let unmatched: string | null = null;
+  let typing = false;
+
+  const tell = (text: string | null) => {
+    if (text === unmatched) return;
+    unmatched = text;
+    props.onUnmatched?.(text);
+  };
 
   const choose = (value: string | null) => {
+    tell(null);
     setSaid(value === null ? "" : `${props.labelOf(value)} chosen`);
     props.onChange(value);
   };
 
-  const settle = () => {
-    if (typed().trim() === "") return;
-    const rows = props.search(typed());
-    const meant = props.meantBy?.(typed()) ?? (rows.length === 1 ? rows[0]!.value : null);
-    if (meant !== null && meant !== props.value) choose(meant);
+  const meant = (text: string) => {
+    const rows = props.search(text);
+    return props.meantBy?.(text) ?? (rows.length === 1 ? rows[0]!.value : null);
   };
+
+  const settle = () => {
+    if (unmatched === null) return;
+    const value = meant(unmatched);
+    if (value === null) return;
+    if (value === props.value) tell(null);
+    else choose(value);
+  };
+
+  const type = (text: string) => {
+    typing = true;
+    setTyped(text);
+    setSaid("");
+    const spaces = text !== "" && text.trim() === "";
+    tell(text.trim() === "" ? null : text);
+    if (spaces && props.value !== null) choose(null);
+  };
+
+  const blank = () => typed().trim() === "";
+
+  createEffect(
+    () => blank() && props.value === null,
+    (nothing) => {
+      if (nothing) list.highlight(null);
+    },
+  );
+
+  onSettled(() => {
+    const { form } = input;
+    const send = () => {
+      settle();
+      flush();
+    };
+    form?.addEventListener("submit", send, true);
+    return () => form?.removeEventListener("submit", send, true);
+  });
 
   return (
     <>
       <Root
+        controller={list}
         items={[...props.search(typed())]}
         value={props.value}
         onValueChange={choose}
-        onQueryChange={(text, { reason }) => {
-          if (reason === "input-change") setTyped(text);
+        onQueryChange={(text, details) => {
+          if (details.reason === "input-change") return type(text);
+          const left = LEFT.has(details.reason) && unmatched !== null && meant(unmatched) === null;
+          if (left) details.cancel();
+          else tell(null);
         }}
         onOpenChange={(open, { reason }) => {
-          if (open && reason !== "input-change") setTyped("");
-          if (!open && LEFT.has(reason)) settle();
+          if (open) {
+            setSaid("");
+            if (reason === "input-change") return;
+            typing = false;
+            if (unmatched === null) setTyped("");
+          } else if (LEFT.has(reason)) settle();
+          else if (reason === "item-press") setSaid(`${list.getQuery()} chosen`);
         }}
         itemToLabel={props.labelOf}
         filter={false}
-        autoHighlight="always"
+        autoHighlight={blank() ? "selected" : true}
+        onHighlight={(row, { event }) => {
+          if (row !== null && !event && typing && blank()) list.highlight(null);
+        }}
         disabled={props.disabled}
       >
         <ComboboxInput
+          ref={input}
           id={props.id}
           name={props.name}
           aria-describedby={props["aria-describedby"]}

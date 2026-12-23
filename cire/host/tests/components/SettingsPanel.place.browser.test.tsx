@@ -52,6 +52,7 @@ async function openSettings(canManage = true) {
       : routed(input, init),
   );
   renderOrganiserPage({ module: "settings", sub: "wedding", canManage });
+  await screen.findByRole(canManage ? "combobox" : "textbox", { name: "Country" });
   await screen.findByDisplayValue("United Kingdom");
 }
 

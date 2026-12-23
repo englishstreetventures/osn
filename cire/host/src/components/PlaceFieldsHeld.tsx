@@ -1,15 +1,17 @@
 import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 
+import { currencyLabel, placeName } from "../lib/place-names";
+
 export const CURRENCY_HINT =
   "Your main currency — the one your budget and payments are counted in, even if some events happen in another country.";
 
 interface PlaceFieldsHeldProps {
-  /** The words for the country, or null for none. */
+  /** An ISO 3166 code, or null for none. */
   country: string | null;
-  /** The words for the currency. */
+  /** An ISO 4217 code. */
   currency: string;
-  /** Said under the pair's currency in place of what it is for. */
+  /** The line under the currency. Without it, the line says what the currency is for. */
   note?: string;
 }
 
@@ -19,10 +21,17 @@ export default function PlaceFieldsHeld(props: PlaceFieldsHeldProps) {
   return (
     <>
       <Field label="Country">
-        {(field) => <Input size="form" readonly {...field} value={props.country ?? "Not chosen"} />}
+        {(field) => (
+          <Input
+            size="form"
+            readonly
+            {...field}
+            value={props.country === null ? "Not chosen" : placeName(props.country)}
+          />
+        )}
       </Field>
       <Field label="Currency" hint={props.note ?? CURRENCY_HINT}>
-        {(field) => <Input size="form" readonly {...field} value={props.currency} />}
+        {(field) => <Input size="form" readonly {...field} value={currencyLabel(props.currency)} />}
       </Field>
     </>
   );

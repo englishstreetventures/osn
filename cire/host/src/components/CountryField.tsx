@@ -2,7 +2,9 @@ import { currencyOf } from "@cire/places";
 import Combobox from "@cire/ui/combobox";
 import { Field } from "@shared/ui/ui/field";
 
-import { placeCalled, placeName, searchPlaces } from "../lib/place-words";
+import { placeName } from "../lib/place-names";
+import { placeCalled, searchPlaces } from "../lib/place-words";
+import { COUNTRY_UNKNOWN_WORDS } from "../lib/settings-refusals";
 
 const offered = (typed: string) =>
   searchPlaces(typed).map((place) => ({
@@ -11,10 +13,14 @@ const offered = (typed: string) =>
     detail: currencyOf(place.code) ?? undefined,
   }));
 
-interface CountryFieldProps {
+export interface CountryFieldProps {
   /** An ISO 3166 code, or null for none. */
   value: string | null;
   onChange: (country: string | null) => void;
+  /** Told of text in the field that names no one country, and null once none does. */
+  onUnmatched?: (text: string | null) => void;
+  /** Whether such text was sent, so the field says what to do about it. */
+  refused?: boolean;
   /** The id of a line that says more about the choice, read out with the field. */
   describedBy?: string;
   disabled?: boolean;
@@ -24,7 +30,7 @@ interface CountryFieldProps {
  *  row's end. Empty is an answer. */
 export default function CountryField(props: CountryFieldProps) {
   return (
-    <Field label="Country">
+    <Field label="Country" errors={props.refused ? [COUNTRY_UNKNOWN_WORDS] : undefined}>
       {(field) => (
         <Combobox
           {...field}
@@ -35,6 +41,7 @@ export default function CountryField(props: CountryFieldProps) {
           placeholder="Type a country"
           value={props.value}
           onChange={props.onChange}
+          onUnmatched={props.onUnmatched}
           search={offered}
           labelOf={placeName}
           meantBy={placeCalled}

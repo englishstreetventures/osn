@@ -1,13 +1,12 @@
 import { COUNTRY_CODES } from "@cire/places";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { currencyLabel, placeName } from "../../src/lib/place-names";
 import {
-  currencyLabel,
   currencyWords,
   guessPlace,
   placeCalled,
   placeInSentence,
-  placeName,
   searchPlaces,
   startCurrency,
 } from "../../src/lib/place-words";

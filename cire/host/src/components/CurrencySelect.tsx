@@ -3,7 +3,7 @@ import type { FieldControlProps } from "@shared/ui/ui/field";
 import { Select } from "@shared/ui/ui/select";
 import { createMemo, For, Show } from "solid-js";
 
-import { currencyLabel, currencyName } from "../lib/place-words";
+import { currencyLabel, currencyName } from "../lib/place-names";
 
 const printable = new Set(Intl.supportedValuesOf("currency"));
 const LISTED = CURRENCY_CODES.filter((code) => printable.has(code));

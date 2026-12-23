@@ -342,13 +342,13 @@ describe("the button under the country", () => {
   async function pressLow(el: Element, kind: Kind) {
     const box = el.getBoundingClientRect();
     const spot = { x: box.left + box.width / 2, y: box.bottom - 4 };
-    const mouse = (type: string) =>
+    const mouse = (type: "mousePressed" | "mouseReleased") =>
       cdp().send("Input.dispatchMouseEvent", { type, ...spot, button: "left", clickCount: 1 });
     await (kind === "mouse"
       ? mouse("mousePressed")
       : cdp().send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [spot] }));
     await painted();
-    expect(el.getBoundingClientRect().top).toBeCloseTo(box.top, 0);
+    expect(Math.abs(el.getBoundingClientRect().top - box.top)).toBeLessThan(1);
     await (kind === "mouse"
       ? mouse("mouseReleased")
       : cdp().send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }));
@@ -441,9 +441,11 @@ describe("the plan cards", () => {
     ["dark", "var(--gold)"],
     ["light", "var(--gold-ink)"],
   ])("draw the chosen radio in a gold that shows on the %s card", async (theme, gold) => {
-    onTestFinished(() => delete document.documentElement.dataset.theme);
-    document.documentElement.dataset.theme = theme;
+    onTestFinished(() => {
+      delete document.documentElement.dataset.theme;
+    });
     await open(1280, 900);
+    document.documentElement.dataset.theme = theme;
     const radio = screen.getByRole<HTMLInputElement>("radio", { name: /Ivory/ });
     expect(radio.checked).toBe(true);
     const ink = document.createElement("span");

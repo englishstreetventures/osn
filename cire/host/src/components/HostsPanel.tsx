@@ -313,7 +313,7 @@ export default function HostsPanel(props: HostsPanelProps) {
     e.preventDefault();
     const value = handle().trim();
     if (!value) {
-      setAddError("Enter an OSN handle, like @alice.");
+      setAddError("Enter a Musubi handle, like @alice.");
       return;
     }
     setAddError(null);
@@ -644,7 +644,7 @@ export default function HostsPanel(props: HostsPanelProps) {
           </Fieldset>
 
           <HandleSearch
-            label="OSN handle"
+            label="Musubi handle"
             value={handle()}
             errors={addErrors()}
             disabled={adding()}

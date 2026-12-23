@@ -8,6 +8,7 @@ import CountryField from "../CountryField";
 import {
   Answers,
   createSave,
+  focusField,
   Foot,
   GoOn,
   LINE_CLASS,
@@ -46,6 +47,10 @@ function CountryForm(props: SetupPageProps & { saved: WeddingSettings }) {
   );
   const [guessing, setGuessing] = createSignal(guessed !== null && drafted === undefined);
   const [locked, setLocked] = createSignal(false);
+  const [unmatched, setUnmatched] = createSignal<string | null>(null);
+  const [refused, setRefused] = createSignal(false);
+  const longGuess =
+    guessed !== null && currencyOf(guessed.country) !== startCurrency(guessed.country);
 
   const now = () => session.profile() ?? saved;
   const moved = (to: string | null) =>
@@ -74,7 +79,12 @@ function CountryForm(props: SetupPageProps & { saved: WeddingSettings }) {
     return "stay";
   };
 
-  const go = () => {
+  const go = (form: HTMLFormElement) => {
+    if (unmatched() !== null) {
+      setRefused(true);
+      focusField(form, "country");
+      return;
+    }
     const to = country();
     const answers = session.changed({ country: to }, { country: savedCountry });
     const currency = moved(to) ?? (session.tried("currency") ? now().currency : null);
@@ -96,24 +106,36 @@ function CountryForm(props: SetupPageProps & { saved: WeddingSettings }) {
       novalidate
       onSubmit={(event) => {
         event.preventDefault();
-        go();
+        go(event.currentTarget);
       }}
     >
       <div class="flex flex-col gap-3">
         <CountryField
           value={country()}
           describedBy="setup-money"
+          onUnmatched={(text) => {
+            setUnmatched(text);
+            setRefused(false);
+          }}
+          refused={refused()}
           onChange={(picked) => {
             session.drafts.country = picked;
             setCountry(picked);
             setGuessing(false);
           }}
         />
-        <p id="setup-money" data-country-line aria-live="polite" class={LINE_CLASS}>
-          <Show when={guessing()}>
-            We guessed from your device’s {guessed?.from}, so change it if it is wrong.{" "}
+        <p
+          id="setup-money"
+          data-country-line={longGuess ? "long" : ""}
+          aria-live="polite"
+          class={LINE_CLASS}
+        >
+          <Show when={!refused()}>
+            <Show when={guessing()}>
+              We guessed from your device’s {guessed?.from}, so change it if it is wrong.{" "}
+            </Show>
+            {money()}
           </Show>
-          {money()}
         </p>
       </div>
       <Foot error={save.error()}>

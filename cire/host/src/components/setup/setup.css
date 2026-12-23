@@ -3,6 +3,8 @@
  */
 
 [data-setup] {
+  /* The chosen plan's radio, at 3:1 or more on its card: `--gold` is under that in light. */
+  --plan-radio: var(--gold);
   /* A field reached by Tab stops clear of the bar above and the foot below. */
   scroll-padding-block: calc(var(--chrome-h) + 1rem) 9rem;
 }
@@ -20,6 +22,16 @@
 
 [data-setup-wide] > [data-setup-foot] {
   box-shadow: 0 -1px 0 var(--border);
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) [data-setup] {
+    --plan-radio: var(--gold-ink);
+  }
+}
+
+:root[data-theme="light"] [data-setup] {
+  --plan-radio: var(--gold-ink);
 }
 
 /* ── The plan cards ───────────────────────────────────────────────────────── */
@@ -52,7 +64,7 @@
 [data-plan] input[type="radio"] {
   position: relative;
   z-index: 1;
-  accent-color: var(--gold);
+  accent-color: var(--plan-radio);
 }
 
 [data-plan] input:focus-visible {
@@ -110,9 +122,25 @@
 
 /* ── The country's line ───────────────────────────────────────────────────── */
 
-/* Two lines tall with one line in it, so a choice does not move the button. */
+/* As tall as its longest words, so that no choice moves the button beneath it
+ * while a press is on its way: three lines in a phone's column and two in a
+ * wide one. A guess whose money cannot be shown says both, in up to five. */
 [data-country-line] {
-  min-height: 2lh;
+  min-height: 3lh;
+}
+
+[data-country-line="long"] {
+  min-height: 5lh;
+}
+
+@container page (width >= 32rem) {
+  [data-country-line] {
+    min-height: 2lh;
+  }
+
+  [data-country-line="long"] {
+    min-height: 3lh;
+  }
 }
 
 /* A currency's long name ends in an ellipsis, clear of the arrow. */

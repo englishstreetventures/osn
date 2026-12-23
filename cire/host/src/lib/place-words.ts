@@ -1,16 +1,12 @@
 import { COUNTRY_CODES, currencyOf, isCountryCode } from "@cire/places";
 
+import { placeName } from "./place-names";
 import { browserTimeZone } from "./timezones";
 import { COUNTRY_BY_ZONE } from "./zone-countries";
 
 const LOCALE = "en-AU";
 const NEW_WEDDING_CURRENCY = "AUD";
 const CURRENCY_WHERE_OWN_CANNOT_PRINT = "USD";
-
-const countryNames = new Intl.DisplayNames([LOCALE], { type: "region" });
-
-/** "United Kingdom": the country's name on its own, as a list shows it. */
-export const placeName = (code: string): string => countryNames.of(code) ?? code;
 
 const TAKES_THE = new Set(
   "AE AX BQ BS CC CF CK DO FK FO GB GM IM KM KY MH MP MV NL PH PN PS SB SC TC US VG VI".split(" "),
@@ -103,17 +99,6 @@ export function placeCalled(typed: string): string | null {
   const query = plain(typed);
   const called = PLACES.filter((place) => place.others.includes(query));
   return called.length === 1 ? called[0]!.code : null;
-}
-
-const currencyNames = new Intl.DisplayNames([LOCALE], { type: "currency" });
-
-/** "Australian Dollar", or the code for money this browser cannot name. */
-export const currencyName = (code: string): string => currencyNames.of(code) ?? code;
-
-/** "AUD Australian Dollar", as a list of currencies shows one: typing the code finds it. */
-export function currencyLabel(code: string): string {
-  const name = currencyName(code);
-  return name === code ? code : `${code} ${name}`;
 }
 
 /** "Australian dollars (AUD)", or the code alone for money this browser cannot name. */
