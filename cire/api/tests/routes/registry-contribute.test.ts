@@ -677,6 +677,30 @@ describe("what reaches Stripe, and what does not", () => {
     expect(rows[0]?.stripeCheckoutSessionId).toBe("cs_1");
   });
 
+  it.each([
+    ["five minutes on", 300_000, 1],
+    ["a second past five minutes", 301_000, 2],
+  ])("the same gift given again %s", async (_when, wait, pages) => {
+    const start = new Date("2026-11-19T10:00:00Z");
+    setSystemTime(start);
+    try {
+      const stripe = stripeStub();
+      const { app, db } = buildApp({ stripe: stripe.client });
+      const cookie = await guestCookie(app);
+      await contribute(app, cookie, { amountMinor: 5000, message: "aaa" });
+
+      setSystemTime(new Date(start.getTime() + wait));
+      const again = await contribute(app, cookie, { amountMinor: 5000, message: "aaa" });
+
+      expect(again.status).toBe(200);
+      expect(stripe.sessions).toHaveLength(pages);
+      expect(stripe.retrieved).toHaveLength(2 - pages);
+      expect(db.select().from(registryContributions).all()).toHaveLength(pages);
+    } finally {
+      setSystemTime();
+    }
+  });
+
   it("never hands a fund gift the page of a general one, or the reverse", async () => {
     for (const order of [
       [null, "reg_fund"],

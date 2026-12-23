@@ -2795,13 +2795,14 @@ describe("cire/api over real D1 (Miniflare)", () => {
     "registry Stripe: a retire records the account and clears the row together or not at all, on D1",
     async () => {
       const now = new Date();
+      const connectedAt = Temporal.Instant.fromEpochMilliseconds(1_700_000_000_000);
       await db.insert(registrySettings).values({
         weddingId: BOOTSTRAP_WEDDING_ID,
         cashGiftsEnabled: true,
         stripeAccountId: "acct_d1_retire",
         stripeConnectedByOsnProfileId: "usr_test",
         stripeAccountType: "standard",
-        stripeConnectedAt: instantOf(new Date(1_700_000_000_000)),
+        stripeConnectedAt: connectedAt,
         stripeChargesEnabled: true,
         createdAt: instantOf(now),
         updatedAt: instantOf(now),
@@ -2850,12 +2851,13 @@ describe("cire/api over real D1 (Miniflare)", () => {
         stripeConnectedByOsnProfileId: null,
         stripeAccountGeneration: 1,
       });
-      expect(await records()).toMatchObject([
+      const kept = await records();
+      expect(kept.map((r) => r.stripeConnectedAt)).toEqual([connectedAt]);
+      expect(kept).toMatchObject([
         {
           weddingId: BOOTSTRAP_WEDDING_ID,
           stripeAccountId: "acct_d1_retire",
           stripeAccountType: "standard",
-          stripeConnectedAt: new Date(1_700_000_000_000),
           reason: "disconnected",
           releasedAt: null,
         },

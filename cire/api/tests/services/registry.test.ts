@@ -1139,6 +1139,26 @@ describe("gift log", () => {
       expect(exit.cause.toString()).toContain(new GiftNotInWedding()._tag);
     }
   });
+
+  it("refuses a failed contribution, which the gift log never shows", async () => {
+    const db = db0();
+    const failedId = seedContribution(db, { status: "failed" });
+    const exit = await run(
+      db,
+      registryService.setThanked({
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        kind: "contribution",
+        giftId: failedId,
+        thanked: true,
+        actorOsnProfileId: "usr_owner",
+      }),
+    );
+    expect(Exit.isFailure(exit)).toBe(true);
+    if (Exit.isFailure(exit)) {
+      expect(exit.cause.toString()).toContain(new GiftNotInWedding()._tag);
+    }
+    expect(contribution(db, failedId)).toMatchObject({ thankedAt: null, thankedBy: null });
+  });
 });
 
 describe("hiding a gift note", () => {

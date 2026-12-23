@@ -1359,6 +1359,28 @@ describe("deliveries that race each other", () => {
     expect(await jsonBody(res)).toEqual({ received: true, outcome: "ignored" });
     expect((await gifts(db))[0]?.status).toBe("disputed");
   });
+
+  it("refunds a gift whose dispute opened while its lost close was being written", async () => {
+    const { app, db, familyId } = buildApp();
+    await seedSettled(app, db, familyId);
+    beforeStatement(db, UPDATE, () => setRow(db, { status: "disputed" }));
+
+    const res = await deliver(app, dispute("charge.dispute.closed"));
+
+    expect(await jsonBody(res)).toEqual({ received: true, outcome: "refunded" });
+    expect((await gifts(db))[0]?.status).toBe("refunded");
+  });
+
+  it("does not call a gift disputed when a refund took hold of it first", async () => {
+    const { app, db, familyId } = buildApp();
+    await seedSettled(app, db, familyId);
+    beforeStatement(db, UPDATE, () => setRow(db, { status: "refunded" }));
+
+    const res = await deliver(app, dispute("charge.dispute.created"));
+
+    expect(await jsonBody(res)).toEqual({ received: true, outcome: "ignored" });
+    expect((await gifts(db))[0]?.status).toBe("refunded");
+  });
 });
 
 describe("a gift keeps the account it was paid into", () => {
@@ -1695,6 +1717,70 @@ describe("an account a wedding retired", () => {
       rra_unknown: created * 1000,
       rra_after: later * 1000,
     });
+  });
+
+  it("releases a row with no connect time as of 1970 when created is no moment", async () => {
+    const { app, db } = buildApp();
+    retiredRow(db, "rra_unknown", { connectedAt: null });
+    retiredRow(db, "rra_known", { connectedAt: new Date(1_700_000_000_000) });
+
+    await deliver(app, deauthorizedAt(1e300));
+
+    expect(releasedAt(db)).toEqual({ rra_unknown: 0, rra_known: null });
+  });
+});
+
+describe("an event from the second a stored time falls in", () => {
+  const STORED = 1_700_000_000;
+  const enable = (created: number) =>
+    JSON.stringify({
+      id: "evt_same_second",
+      type: "account.updated",
+      created,
+      data: { object: { id: ACCOUNT, charges_enabled: true } },
+    });
+  const revoke = (created: number) =>
+    JSON.stringify({
+      id: "evt_same_second",
+      type: "account.application.deauthorized",
+      created,
+      account: ACCOUNT,
+      data: { object: {} },
+    });
+
+  it.each([
+    [STORED, true],
+    [STORED - 1, false],
+  ])("account.updated created at %i: applied %p", async (created, applied) => {
+    const { app, db } = buildApp();
+    db.$client.query("UPDATE registry_settings SET stripe_account_updated_at = ?").run(STORED);
+
+    const res = await deliver(app, enable(created));
+
+    expect(await jsonBody(res)).toEqual({ received: true, matched: applied });
+    expect((await settings(db))?.stripeChargesEnabled).toBe(applied);
+  });
+
+  it.each([
+    [STORED, null, STORED],
+    [STORED - 1, ACCOUNT, null],
+  ])("a revocation created at %i leaves account %p", async (created, account, released) => {
+    const { app, db } = buildApp();
+    db.$client.query("UPDATE registry_settings SET stripe_connected_at = ?").run(STORED);
+    db.$client
+      .query(
+        `INSERT INTO registry_retired_accounts
+           (id, wedding_id, stripe_account_id, stripe_connected_at, retired_at, reason)
+         VALUES ('rra_same', ?, ?, ?, ?, 'replaced')`,
+      )
+      .run(BOOTSTRAP_WEDDING_ID, ACCOUNT, STORED, STORED);
+
+    await deliver(app, revoke(created));
+
+    expect((await settings(db))?.stripeAccountId).toBe(account);
+    expect(
+      db.$client.query("SELECT released_at AS at FROM registry_retired_accounts").get(),
+    ).toEqual({ at: released });
   });
 });
 

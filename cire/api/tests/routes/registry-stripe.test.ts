@@ -1821,11 +1821,11 @@ describe("retiring the wedding's account", () => {
           weddingId: BOOTSTRAP_WEDDING_ID,
           stripeAccountId: "acct_old",
           stripeAccountType: "standard",
-          stripeConnectedAt: CONNECTED_AT,
           reason,
           releasedAt: null,
           lastHandBackAt: null,
         });
+        expect(records[0]?.stripeConnectedAt).toEqual(instantOf(CONNECTED_AT));
         expect(records[0]?.id).toMatch(/^rra_/);
 
         expect(logs).toContain("stripe account retired");

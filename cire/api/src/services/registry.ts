@@ -1178,6 +1178,15 @@ interface WebhookContributionRow {
   ownedAccountType: StripeAccountType | null;
 }
 
+function disputeMove(
+  resolution: "opened" | "won" | "lost",
+  from: RegistryContributionStatus,
+): "disputed" | "succeeded" | "refunded" | null {
+  if (resolution === "opened") return from === "succeeded" ? "disputed" : null;
+  if (resolution === "won") return from === "disputed" ? "succeeded" : null;
+  return from === "disputed" || from === "succeeded" ? "refunded" : null;
+}
+
 function contributionsOnAccount(
   where: SQL,
   stripeAccountId: string,
@@ -2055,7 +2064,7 @@ export const registryService = {
   > {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const now = toEpochSeconds(Temporal.Now.instant());
+      const nowS = toEpochSeconds(Temporal.Now.instant());
       const values = {
         weddingId: sql`${weddingId}`,
         published: sql`0`,
@@ -2077,8 +2086,8 @@ export const registryService = {
         stripeDeauthorizedAccountId: sql`NULL`,
         giftSummaryJson: sql`NULL`,
         giftSummaryAt: sql`NULL`,
-        createdAt: sql`${now}`,
-        updatedAt: sql`${now}`,
+        createdAt: sql`${nowS}`,
+        updatedAt: sql`${nowS}`,
       } satisfies Record<keyof typeof registrySettings.$inferSelect, SQL>;
       const written = yield* dbQuery(() =>
         db
@@ -2285,7 +2294,7 @@ export const registryService = {
           .returning({ expiresAt: registryStripeOAuthStates.expiresAt })
           .all(),
       );
-      const [row] = rows as Array<{ expiresAt: Temporal.Instant }>;
+      const [row] = rows;
       return row !== undefined && Temporal.Instant.compare(row.expiresAt, input.now) > 0;
     }).pipe(Effect.withSpan("cire.registry.consumeStripeOAuthState"));
   },
@@ -3383,6 +3392,10 @@ export const registryService = {
    * through, and a gift the couple no longer has must not stay in their total on
    * the strength of a missed webhook. Nothing else moves: a `refunded` or
    * `failed` row is already at an ending, and `pending` never held any money.
+   *
+   * The write names the status it read. When another delivery changed the gift
+   * in between, it reads the gift once more and decides again from what it now
+   * is, so a lost dispute still refunds a gift its opening had just reached.
    */
   disputeContribution(input: {
     paymentIntentId: string;
@@ -3415,30 +3428,34 @@ export const registryService = {
       if (!row) return "unknown";
       if (!row.ownedAccountId) return "rejected";
 
-      const next =
-        input.resolution === "opened"
-          ? row.status === "succeeded"
-            ? "disputed"
-            : null
-          : input.resolution === "won"
-            ? row.status === "disputed"
-              ? "succeeded"
-              : null
-            : row.status === "disputed" || row.status === "succeeded"
-              ? "refunded"
-              : null;
-      if (!next) return "ignored";
+      const move = (from: RegistryContributionStatus) =>
+        Effect.gen(function* () {
+          const next = disputeMove(input.resolution, from);
+          if (!next) return "ignored" as const;
+          const [written] = yield* dbQuery(() =>
+            db
+              .update(registryContributions)
+              .set({ status: next, updatedAt: Temporal.Now.instant() })
+              .where(
+                and(eq(registryContributions.id, row.id), eq(registryContributions.status, from)),
+              )
+              .returning({ id: registryContributions.id })
+              .all(),
+          );
+          if (!written) return null;
+          return next === "succeeded" ? ("restored" as const) : next;
+        });
 
-      yield* dbQuery(() =>
+      const outcome = yield* move(row.status);
+      if (outcome) return outcome;
+      const [fresh] = yield* dbQuery(() =>
         db
-          .update(registryContributions)
-          .set({ status: next, updatedAt: Temporal.Now.instant() })
-          .where(
-            and(eq(registryContributions.id, row.id), eq(registryContributions.status, row.status)),
-          )
-          .run(),
+          .select({ status: registryContributions.status })
+          .from(registryContributions)
+          .where(eq(registryContributions.id, row.id))
+          .all(),
       );
-      return next === "disputed" ? "disputed" : next === "refunded" ? "refunded" : "restored";
+      return (fresh && (yield* move(fresh.status))) ?? "ignored";
     }).pipe(Effect.withSpan("cire.registry.disputeContribution"));
   },
 
@@ -3728,7 +3745,7 @@ export const registryService = {
         return yield* Effect.fail(new InvalidQuantity());
       }
       const id = `rcl_${crypto.randomUUID()}`;
-      const now = toEpochSeconds(Temporal.Now.instant());
+      const nowS = toEpochSeconds(Temporal.Now.instant());
 
       const written = yield* dbQuery(() =>
         db.all(sql`
@@ -3736,7 +3753,7 @@ export const registryService = {
             (id, wedding_id, item_id, family_id, quantity, status, note, display_name,
              created_at, updated_at)
           SELECT ${id}, ri.wedding_id, ri.id, ${familyId}, ${quantity}, ${status},
-                 ${note}, ${displayName}, ${now}, ${now}
+                 ${note}, ${displayName}, ${nowS}, ${nowS}
           FROM ${registryItems} ri
           WHERE ri.id = ${itemId}
             AND ri.wedding_id = ${weddingId}
@@ -3835,7 +3852,11 @@ export const registryService = {
     }).pipe(Effect.withSpan("cire.registry.releaseClaim"));
   },
 
-  /** Flip a gift's thank-you status. `kind` picks the table. */
+  /**
+   * Flip a gift's thank-you status. `kind` picks the table. A failed
+   * contribution is refused, as `setNoteHidden` refuses one: the gift log
+   * never shows it.
+   */
   setThanked(input: {
     weddingId: string;
     kind: GiftKind;
@@ -3846,10 +3867,11 @@ export const registryService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const { weddingId, kind, giftId, thanked, actorOsnProfileId } = input;
+      const now = Temporal.Now.instant();
       const set = {
-        thankedAt: thanked ? Temporal.Now.instant() : null,
+        thankedAt: thanked ? now : null,
         thankedBy: thanked ? actorOsnProfileId : null,
-        updatedAt: Temporal.Now.instant(),
+        updatedAt: now,
       };
       const [updated] = yield* dbQuery(() =>
         kind === "claim"
@@ -3866,6 +3888,7 @@ export const registryService = {
                 and(
                   eq(registryContributions.id, giftId),
                   eq(registryContributions.weddingId, weddingId),
+                  ne(registryContributions.status, "failed"),
                 ),
               )
               .returning({ id: registryContributions.id })

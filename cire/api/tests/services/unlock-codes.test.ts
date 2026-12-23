@@ -125,8 +125,8 @@ describe("unlockCodeService.redeem", () => {
       codeId: "ulc_a",
       weddingId: "wed_a",
       redeemedByOsnProfileId: OWNER,
-      redeemedAt: NOW,
     });
+    expect(row!.redeemedAt).toEqual(instantOf(NOW));
     expect(row!.id).toStartWith("ulr_");
   });
 
