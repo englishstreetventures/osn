@@ -1,3 +1,5 @@
+import { EVENT_NAMES_CONSENT } from "@cire/dietary/enquiry-details";
+
 import { apiUrl, weddingPath } from "./api";
 import type { EnquiryListItem, EnquiryMessage, EnquiryPage } from "./enquiries-store";
 
@@ -155,6 +157,9 @@ export async function openEnquiry(
       message: input.message,
       repliesByEmailShown: input.repliesByEmailShown,
       details: input.details,
+      nameConsentVersion: input.details?.events?.some((event) => event.name !== undefined)
+        ? EVENT_NAMES_CONSENT.version
+        : undefined,
     }),
   });
   await ensureOk(res);
@@ -223,5 +228,7 @@ export function enquiryErrorMessage(err: unknown): string {
   if (code === "event_details_changed") return "Nothing was sent: your events changed.";
   if (code === "area_names_place")
     return "Nothing was sent: the area reads as a venue, a street address or a link.";
+  if (code === "event_names_consent_outdated")
+    return "Nothing was sent: this page is out of date. Reload it and try again.";
   return "Something went wrong. Please try again.";
 }

@@ -25,11 +25,13 @@ import {
   type AreaNamesPlace,
   choseSomething,
   countDetails,
-  type DetailColumns,
   detailColumns,
   type EventDetailsChanged,
+  NamesConsentOutdated,
+  namesUnderOtherWords,
   resolveDetails,
   storedDetails,
+  type WrittenDetailColumns,
 } from "./enquiry-details";
 import type { OsnOrganiserEmailLookup } from "./osn-bridge";
 import { vendorsService } from "./vendors";
@@ -72,7 +74,7 @@ type OpenError =
   | EmailNotDisclosed;
 
 /** The `vendor_enquiries` row as Drizzle returns it (timestamps are `Date`). */
-export interface EnquiryRow extends DetailColumns {
+export interface EnquiryRow extends WrittenDetailColumns {
   id: string;
   weddingId: string;
   directoryVendorId: string;
@@ -173,7 +175,12 @@ export interface MessageDto {
 
 type EnquiryDtoSource = Omit<
   EnquiryRow,
-  "pendingBody" | "handoffChatId" | "emailDueAt" | "emailAttempts" | "handoffUntil"
+  | "pendingBody"
+  | "handoffChatId"
+  | "emailDueAt"
+  | "emailAttempts"
+  | "handoffUntil"
+  | "sharedNamesConsentVersion"
 >;
 
 const toDto = (r: EnquiryDtoSource): EnquiryDto => {
@@ -360,6 +367,7 @@ interface OpenEnquiryInput {
   category: string;
   message: string;
   details?: EnquiryDetails | undefined;
+  nameConsentVersion?: string | undefined;
   createdBy: string;
   listing: DirectoryVendorRow | null;
   claimUrl: string;
@@ -850,7 +858,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
         status: "open",
         createdBy: input.createdBy,
         quotedMinor: null,
-        ...detailColumns(input.details),
+        ...detailColumns(input.details, input.nameConsentVersion),
         lastMessageAt: now,
         createdAt: now,
         updatedAt: now,
@@ -909,16 +917,22 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
       readonly listing: DirectoryVendorRow | null;
       readonly stored: EnquiryRow | undefined;
       readonly chosen: EnquiryDetailsBody | undefined;
+      readonly nameConsentVersion: string | undefined;
     }): Effect.Effect<
       EnquiryDetails | undefined,
-      AlreadyEnquired | AreaNamesPlace | EventDetailsChanged,
+      AlreadyEnquired | AreaNamesPlace | EventDetailsChanged | NamesConsentOutdated,
       DbService
     > {
-      const { weddingId, listing, stored, chosen } = input;
+      const { weddingId, listing, stored, chosen, nameConsentVersion } = input;
       return Effect.gen(function* () {
         if (!listing || !chosen || !choseSomething(chosen)) return undefined;
         if (stored) return yield* refuseAsEnquired;
         if (listing.listed !== "live") return undefined;
+        if (namesUnderOtherWords(chosen, nameConsentVersion)) {
+          yield* Effect.annotateCurrentSpan("refused", "event_names_consent_outdated");
+          yield* Effect.logWarning("enquiry: event names consent version refused");
+          return yield* Effect.fail(new NamesConsentOutdated());
+        }
         return yield* resolveDetails(weddingId, chosen);
       }).pipe(Effect.withSpan("cire.enquiries.checkDetails"));
     },
@@ -1001,7 +1015,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
           status: "open",
           createdBy: input.createdBy,
           quotedMinor: null,
-          ...detailColumns(input.details),
+          ...detailColumns(input.details, input.nameConsentVersion),
           lastMessageAt: now,
           createdAt: now,
           updatedAt: now,

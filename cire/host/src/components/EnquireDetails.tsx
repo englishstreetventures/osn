@@ -1,4 +1,9 @@
-import { cleanLine, formatEventDay, MAX_AREA_CHARS } from "@cire/dietary/enquiry-details";
+import {
+  cleanLine,
+  EVENT_NAMES_CONSENT,
+  formatEventDay,
+  MAX_AREA_CHARS,
+} from "@cire/dietary/enquiry-details";
 import Button from "@cire/ui/button";
 import { Checkbox } from "@shared/ui/ui/checkbox";
 import { Field, Fieldset } from "@shared/ui/ui/field";
@@ -131,8 +136,8 @@ export default function EnquireDetails(props: EnquireDetailsProps) {
           size="sm"
           checked={props.draft.withNames}
           onChange={(withNames) => props.onChange({ withNames })}
-          label={nameable() > 1 ? "Send the event names too" : "Send the event name too"}
-          description="A name can show your faith or culture."
+          label={EVENT_NAMES_CONSENT.label(nameable())}
+          description={EVENT_NAMES_CONSENT.text}
         />
       </Show>
     </>

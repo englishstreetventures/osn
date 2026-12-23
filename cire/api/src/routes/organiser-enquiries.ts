@@ -29,6 +29,7 @@ const OpenBody = Schema.Struct({
   message: Schema.String.check(Schema.isMinLength(1)),
   repliesByEmailShown: Schema.optional(Schema.Boolean),
   details: Schema.optionalKey(EnquiryDetailsBody),
+  nameConsentVersion: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(64))),
 });
 
 const ReplyBody = Schema.Struct({
@@ -109,7 +110,7 @@ const loadEnquiryInWedding = (
  * `awaiting_vendor`, ZapUnavailable→503, EmailNotDisclosed→409
  * `replies_by_email`, AlreadyEnquired→409 `already_enquired`,
  * EventDetailsChanged→409 `event_details_changed`, AreaNamesPlace→400
- * `area_names_place`.
+ * `area_names_place`, NamesConsentOutdated→422 `event_names_consent_outdated`.
  *
  * A send answers 201 with `created`: false when the wedding had already
  * written to this vendor, so the message in the request went nowhere.
@@ -262,6 +263,7 @@ export const createOrganiserEnquiriesRoutes = (
                 listing: dvRow,
                 stored,
                 chosen: body.details,
+                nameConsentVersion: body.nameConsentVersion,
               });
               const claim =
                 dvRow?.listed === "live"
@@ -275,6 +277,7 @@ export const createOrganiserEnquiriesRoutes = (
                 category: body.category,
                 message: body.message,
                 details,
+                nameConsentVersion: body.nameConsentVersion,
                 createdBy: osnProfileId,
                 listing: dvRow,
                 claimUrl: claim?.claimUrl ?? "",
@@ -306,6 +309,11 @@ export const createOrganiserEnquiriesRoutes = (
                   Effect.sync(() => {
                     set.status = 400;
                     return { error: "area_names_place" };
+                  }),
+                NamesConsentOutdated: () =>
+                  Effect.sync(() => {
+                    set.status = 422;
+                    return { error: "event_names_consent_outdated" };
                   }),
                 EnquiryAwaitingVendor: () =>
                   Effect.sync(() => {

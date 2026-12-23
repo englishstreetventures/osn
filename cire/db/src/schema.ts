@@ -628,6 +628,12 @@ export const vendorEnquiries = sqliteTable(
     sharedArea: text("shared_area"),
     /** The guest number the couple gave. NULL when they left it out. */
     sharedGuestCount: integer("shared_guest_count"),
+    /**
+     * Which version of the words beside the names tick the couple saw
+     * (`EVENT_NAMES_CONSENT`). NULL when no event's name was sent. For our
+     * record alone: in no answer and no email.
+     */
+    sharedNamesConsentVersion: text("shared_names_consent_version"),
     createdBy: text("created_by").notNull(),
     quotedMinor: integer("quoted_minor"),
     lastMessageAt: integer("last_message_at", { mode: "timestamp" }).notNull(),

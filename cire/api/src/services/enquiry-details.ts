@@ -1,6 +1,7 @@
 import { events, weddings } from "@cire/db";
 import {
   cleanLine,
+  EVENT_NAMES_CONSENT,
   type EnquiryDetails,
   type EnquiryEventDetail,
   eventNameToSend,
@@ -24,6 +25,11 @@ import { MAX_EVENTS } from "../schemas/import";
 export class EventDetailsChanged extends Data.TaggedError("EventDetailsChanged") {}
 /** The area holds a link, or where one of the wedding's events is held. 400 `area_names_place`. */
 export class AreaNamesPlace extends Data.TaggedError("AreaNamesPlace") {}
+/**
+ * An event's name was picked under words this API does not know: the portal and
+ * the API are from different commits. 422 `event_names_consent_outdated`.
+ */
+export class NamesConsentOutdated extends Data.TaggedError("NamesConsentOutdated") {}
 
 /** One of the wedding's events as the composer lists it. Where it is held is never here. */
 export interface OfferedEvent {
@@ -103,6 +109,14 @@ export const choseSomething = (chosen: EnquiryDetailsBody): boolean =>
   cleanLine(chosen.area ?? "") !== "" ||
   chosen.guestCount !== undefined;
 
+/** Whether a posted `details` picks an event's name under no version of the words this API knows. */
+export const namesUnderOtherWords = (
+  chosen: EnquiryDetailsBody,
+  consentVersion: string | undefined,
+): boolean =>
+  consentVersion !== EVENT_NAMES_CONSENT.version &&
+  (chosen.events?.some((event) => event.name !== undefined) ?? false);
+
 /**
  * The details to store, from the server's own rows: a picked event must be one
  * of this wedding's and still read as the composer showed it, and the area must
@@ -146,11 +160,27 @@ export interface DetailColumns {
   sharedGuestCount: number | null;
 }
 
-/** The columns `details` are stored in: NULL for each one left out. */
-export const detailColumns = (details: EnquiryDetails | undefined): DetailColumns => ({
+/** {@link DetailColumns}, with the version of the words the couple saw as they chose to send names. */
+export interface WrittenDetailColumns extends DetailColumns {
+  sharedNamesConsentVersion: string | null;
+}
+
+const holdsName = (details: EnquiryDetails | undefined): boolean =>
+  details?.events?.some((event) => event.name) ?? false;
+
+/**
+ * The columns `details` are stored in: NULL for each one left out.
+ * `consentVersion` is the version the composer named; it is stored with an
+ * event's name and never without one.
+ */
+export const detailColumns = (
+  details: EnquiryDetails | undefined,
+  consentVersion: string | undefined,
+): WrittenDetailColumns => ({
   sharedEvents: details?.events ? JSON.stringify(details.events) : null,
   sharedArea: details?.area ?? null,
   sharedGuestCount: details?.guestCount ?? null,
+  sharedNamesConsentVersion: (holdsName(details) && consentVersion) || null,
 });
 
 function eventsIn(stored: string | null): EnquiryEventDetail[] {
@@ -186,7 +216,7 @@ export const storedDetails = (row: DetailColumns): EnquiryDetails | undefined =>
 export const countDetails = (details: EnquiryDetails | undefined): Effect.Effect<void> =>
   Effect.sync(() => {
     if (details?.events) metricEnquiryDetail("event");
-    if (details?.events?.some((event) => event.name)) metricEnquiryDetail("event_name");
+    if (holdsName(details)) metricEnquiryDetail("event_name");
     if (details?.area) metricEnquiryDetail("area");
     if (details?.guestCount !== undefined) metricEnquiryDetail("guests");
   });
