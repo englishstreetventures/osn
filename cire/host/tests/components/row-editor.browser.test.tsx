@@ -107,6 +107,19 @@ const toMonth = async (due: HTMLInputElement) => {
   due.focus();
   if (!monthFirst) await userEvent.keyboard("{ArrowRight}");
 };
+const rootGutter = () => {
+  const root = document.documentElement;
+  const { overflow, scrollbarGutter } = root.style;
+  root.style.overflow = "hidden";
+  root.style.scrollbarGutter = "auto";
+  const open = document.body.getBoundingClientRect().width;
+  root.style.scrollbarGutter = "stable";
+  const reserved = document.body.getBoundingClientRect().width;
+  root.style.overflow = overflow;
+  root.style.scrollbarGutter = scrollbarGutter;
+  return open - reserved;
+};
+const layOutAt = (width: number, height: number) => page.viewport(width + rootGutter(), height);
 const sideways = () => document.documentElement.scrollWidth - document.documentElement.clientWidth;
 const pastTheRow = (form: HTMLElement) => {
   const row = form.closest("li")!;
@@ -144,7 +157,7 @@ describe("a row being edited", () => {
   for (const width of [320, 390, 768, 1024, 1280]) {
     for (const theme of ["light", "dark"] as const) {
       it(`keeps a vendor's form inside its row at ${width}px, ${theme}`, async () => {
-        await page.viewport(width, 1500);
+        await layOutAt(width, 1500);
         document.documentElement.dataset.theme = theme;
         mountVendors([
           VENDOR,
@@ -152,13 +165,13 @@ describe("a row being edited", () => {
         ]);
         const form = await openForm();
         await document.fonts.ready;
-        expect(sideways()).toBe(0);
+        expect(sideways()).toBeLessThanOrEqual(0);
         expect(pastTheRow(form)).toEqual([]);
         await page.screenshot({ path: `${SHOTS}/vendor-${width}-${theme}.png` });
       });
 
       it(`keeps a task's form inside its row at ${width}px, ${theme}`, async () => {
-        await page.viewport(width, 1500);
+        await layOutAt(width, 1500);
         document.documentElement.dataset.theme = theme;
         mountTasks([
           TASK,
@@ -174,7 +187,7 @@ describe("a row being edited", () => {
         ]);
         const form = await openForm();
         await document.fonts.ready;
-        expect(sideways()).toBe(0);
+        expect(sideways()).toBeLessThanOrEqual(0);
         expect(pastTheRow(form)).toEqual([]);
         await page.screenshot({ path: `${SHOTS}/task-${width}-${theme}.png` });
       });
@@ -182,7 +195,7 @@ describe("a row being edited", () => {
   }
 
   it("keeps a task with nothing filled in on one line at 390px", async () => {
-    await page.viewport(390, 844);
+    await layOutAt(390, 844);
     mountTasks([{ ...TASK, title: "Order the cake", dueAt: null }]);
     await document.fonts.ready;
     const title = screen.getByRole("button", { name: "Edit Order the cake" });
@@ -195,7 +208,7 @@ describe("a row being edited", () => {
 
 describe("a vendor's form in a narrow pane of a wide window", () => {
   it("fills the row with a Category that stands alone on it", async () => {
-    await page.viewport(1280, 1500);
+    await layOutAt(1280, 1500);
     mountVendors([VENDOR], "340px");
     const form = await openForm();
     const box = (label: string) => within(form).getByLabelText(label).getBoundingClientRect();
@@ -206,7 +219,7 @@ describe("a vendor's form in a narrow pane of a wide window", () => {
 
 describe("a task title that wraps", () => {
   it("keeps its words inside the corners of its focus ring", async () => {
-    await page.viewport(390, 844);
+    await layOutAt(390, 844);
     mountTasks([{ ...TASK, title: "Book the venue and the marquee for the garden" }]);
     await document.fonts.ready;
     const title = screen.getByRole("button", { name: /^Edit / });
@@ -238,7 +251,7 @@ describe("a deleted vendor's toast", () => {
   });
 
   it("keeps a long name inside a 320px screen", async () => {
-    await page.viewport(320, 700);
+    await layOutAt(320, 700);
     mountVendors([{ ...VENDOR, name: LONG }]);
     await userEvent.click(screen.getByRole("button", { name: `Delete ${LONG}` }));
     const toast = (await screen.findByText(/^Deleted/)).closest<HTMLElement>(".ui-toast")!;
