@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@tools/solid-testing";
+import { cleanup, fireEvent, render, screen } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -51,6 +51,25 @@ describe("PreviewPane", () => {
     render(() => <PreviewPane {...previewProps} frame="atelier" />);
     expect(screen.getByTestId("preview-frame").textContent).toContain("Atelier frame");
     expect(document.querySelector("[data-preview-arch]")).toBeTruthy();
+  });
+
+  it("frames the phone hero with the desktop crop when there is no phone crop", () => {
+    render(() => (
+      <PreviewPane
+        {...previewProps}
+        hero={{
+          ...previewProps.hero,
+          imageUrl: "/api/organiser/weddings/wed_1/invite/image/hero?v=1",
+          crop: { x: 0.25, y: 0, w: 0.5, h: 1 },
+        }}
+      />
+    ));
+    fireEvent.click(screen.getByRole("button", { name: "Phone" }));
+
+    const figure = screen.getByRole("figure", { name: "Invite preview" });
+    expect(figure.classList.contains("w-48")).toBe(true);
+    const layer = figure.querySelector<HTMLElement>("div[style*='background-size']");
+    expect(layer?.getAttribute("style")).toContain("background-size: 200.0000%");
   });
 
   it("labels a hidden section's placeholder by its reason", () => {

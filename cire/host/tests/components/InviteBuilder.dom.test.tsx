@@ -663,6 +663,32 @@ describe("InviteBuilder theme", () => {
     expect(sentBody("/theme")).toBeNull();
   });
 
+  it("after a saved text half and a failed theme half, the retry sends only the theme", async () => {
+    authFetchMock.mockResolvedValueOnce(json(EMPTY_CUSTOMISATION));
+    authFetchMock.mockResolvedValueOnce(json(EMPTY_CUSTOMISATION));
+    authFetchMock.mockResolvedValueOnce(json({ error: "Theme save broke" }, 500));
+
+    render(() => <InviteBuilder {...WEDDING} />);
+    await waitFor(() => screen.getByText("Save invite"));
+
+    fireEvent.input(screen.getByLabelText("Couple title"), { target: { value: "A & B" } });
+    fireEvent.change(screen.getByLabelText("Heading font"), { target: { value: "georgia" } });
+    const save = screen.getByText("Save invite") as HTMLButtonElement;
+    fireEvent.click(save);
+
+    await waitFor(() => expect(screen.getByText("Theme save broke")).toBeTruthy());
+    expect(authFetchMock).toHaveBeenCalledTimes(3);
+    await waitFor(() => expect(save.disabled).toBe(false));
+
+    authFetchMock.mockResolvedValueOnce(json(EMPTY_CUSTOMISATION));
+    fireEvent.click(save);
+
+    await waitFor(() => expect(authFetchMock).toHaveBeenCalledTimes(4));
+    expect(String(authFetchMock.mock.calls[3][0])).toMatch(/\/invite\/theme$/);
+    expect(lastSentBody("/theme")).toMatchObject({ headingFont: "georgia" });
+    await waitFor(() => expect(save.disabled).toBe(true));
+  });
+
   it("seeds the invite message field and sends it on Save invite (text half only)", async () => {
     authFetchMock.mockResolvedValueOnce(
       json({ ...EMPTY_CUSTOMISATION, inviteMessage: "See you in Goa!" }),
@@ -2041,6 +2067,93 @@ describe("InviteBuilder preview layer", () => {
 
     expect(screen.getByLabelText("Invite preview")).toBeInTheDocument();
     expect(inlinePreviewCount()).toBe(1);
+  });
+});
+
+describe("InviteBuilder with an expired session", () => {
+  afterEach(() => {
+    cleanup();
+    resetOrganiserMocks();
+    vi.unstubAllGlobals();
+  });
+
+  const WITH_HERO_IMAGE = {
+    ...EMPTY_CUSTOMISATION,
+    hero: {
+      title: null,
+      subtitle: null,
+      imageUrl: "/api/organiser/weddings/wed_1/invite/image/hero?v=1",
+      imageCrop: null,
+    },
+  };
+  const expired = () => new Error("AuthExpiredError");
+
+  it("sends the organiser to sign in from a save, showing no error", async () => {
+    authFetchMock.mockResolvedValueOnce(json(EMPTY_CUSTOMISATION));
+    authFetchMock.mockRejectedValueOnce(expired());
+
+    render(() => <InviteBuilder {...WEDDING} />);
+    await waitFor(() => screen.getByText("Save invite"));
+    fireEvent.input(screen.getByLabelText("Couple title"), { target: { value: "A & B" } });
+    fireEvent.click(screen.getByText("Save invite"));
+
+    await waitFor(() => expect(redirectSpy).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText("AuthExpiredError")).toBeNull();
+  });
+
+  it("sends the organiser to sign in from a design change, with no error toast", async () => {
+    authFetchMock.mockResolvedValueOnce(json(EMPTY_CUSTOMISATION));
+    authFetchMock.mockRejectedValueOnce(expired());
+
+    render(() => <InviteBuilder {...WEDDING} />);
+    fireEvent.click(await waitFor(() => screen.getByRole("radio", { name: /Gala/ })));
+
+    await waitFor(() => expect(redirectSpy).toHaveBeenCalledTimes(1));
+    expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it("sends the organiser to sign in from an upload, showing no error", async () => {
+    authFetchMock.mockResolvedValueOnce(json(EMPTY_CUSTOMISATION));
+    authFetchMock.mockRejectedValueOnce(expired());
+
+    const { container } = render(() => <InviteBuilder {...WEDDING} />);
+    await waitFor(() => screen.getByText("Save invite"));
+    const input = container.querySelector('#invite-hero input[type="file"]') as HTMLInputElement;
+    Object.defineProperty(input, "files", {
+      value: [new File(["x"], "hero.jpg", { type: "image/jpeg" })],
+    });
+    fireEvent.change(input);
+
+    await waitFor(() => expect(redirectSpy).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText("AuthExpiredError")).toBeNull();
+  });
+
+  it("sends the organiser to sign in from an image removal, showing no error", async () => {
+    authFetchMock.mockResolvedValueOnce(json(WITH_HERO_IMAGE));
+    authFetchMock.mockRejectedValueOnce(expired());
+    vi.stubGlobal("confirm", vi.fn().mockReturnValue(true));
+
+    render(() => <InviteBuilder {...WEDDING} />);
+    await openSection("Hero");
+    fireEvent.click(await waitFor(() => screen.getByRole("button", { name: "Remove" })));
+
+    await waitFor(() => expect(redirectSpy).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText("AuthExpiredError")).toBeNull();
+  });
+
+  it("sends the organiser to sign in from a crop save answered 401", async () => {
+    authFetchMock.mockResolvedValueOnce(json(WITH_HERO_IMAGE));
+    authFetchMock.mockResolvedValueOnce(json({ error: "unauthorised" }, 401));
+
+    render(() => <InviteBuilder {...WEDDING} />);
+    await openSection("Hero");
+    const crop = await waitFor(() => screen.getByRole("button", { name: "Crop" }));
+    fireEvent.click(crop);
+    await waitFor(() => screen.getByTestId("mock-crop-modal"));
+    fireEvent.click(screen.getByRole("button", { name: "mock-save" }));
+
+    await waitFor(() => expect(redirectSpy).toHaveBeenCalledTimes(1));
+    expect(toastSuccess).not.toHaveBeenCalled();
   });
 });
 
