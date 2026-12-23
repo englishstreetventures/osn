@@ -252,3 +252,27 @@ test("each call is counted once with its feature, outcome and payer, and only a 
       },
     ]);
   }));
+
+for (const status of [302, 307] as const) {
+  test(`a ${status} is not followed: one request is sent, and the call is charged and counted nothing`, () =>
+    scenario(`provider: a ${status}`, async (s) => {
+      await givenIncluded(s, true);
+      for (const [callId, location] of [
+        ["call_elsewhere", "https://elsewhere.example/v1/messages"],
+        ["call_back", "https://api.anthropic.com/v1/messages"],
+      ] as const) {
+        const sent = s.provider.requests.length;
+        s.provider.next({ kind: "redirect", status, location });
+        expect(await s.run({ callId })).toEqual(refused("unavailable"));
+        expect(s.provider.requests.length - sent, callId).toBe(1);
+        expect(s.provider.refused, callId).toEqual([]);
+        expect(await s.callRow(callId)).toMatchObject({
+          outcome: "unavailable",
+          charged: 0,
+          counted: 0,
+        });
+      }
+      expect(await s.totals()).toEqual({ spent: 0, freeSpent: 0, freeUse: { profile_owner: 0 } });
+      expect(s.ai.logs()).toContain(String(status));
+    }));
+}

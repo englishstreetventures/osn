@@ -89,7 +89,7 @@ An amount is a whole number of millionths of a US dollar, at the provider's list
 3. Measure the whole request against the feature's limit.
 4. Check the rate limit for the profile.
 5. Hold the most the call can cost: one token for each byte of the request, 2,000 tokens as our guess at the prompt Anthropic adds to a JSON output format, and the feature's whole output limit.
-6. Call the model once, for at most 25 seconds. No retry, since a second try could be billed twice.
+6. Call the model once, for at most 25 seconds. No retry, since a second try could be billed twice, and no redirect is followed.
 7. Settle: charge the real cost and let go of the rest.
 
 The call runs under `ctx.waitUntil`, so it is still charged when its caller goes away. The one feature today is `probe`, which only proves the connection and runs only while `OSN_ENV` is `dev` or `local`.
@@ -116,7 +116,7 @@ With `asked: false`, a suggestion nobody requested, only included AI is tried. O
 | A refusal that is billed | `declined` | the real cost | the real cost |
 | A refusal before any output, in `cyber`, `cryptanalysis`, `general_harms` or no category | `declined` | nothing | nothing |
 | An answer that cannot be used: cut off, or not in the feature's format | `unavailable` | the real cost | the real cost |
-| An HTTP error, or a request that never left the Worker | `unavailable` | nothing | nothing |
+| An HTTP error, a redirect, or a request that never left the Worker | `unavailable` | nothing | nothing |
 | A timeout, a lost connection, or a body that cannot be read | `unavailable` | nothing | the whole hold |
 
 The last row is on purpose. Anthropic may bill a call whose answer we lost, and a caller could cause one, so the payer is not charged, their monthly limit counts nothing, and the day's cap still stops a run of them.
@@ -162,7 +162,7 @@ On dev, in this order:
 
 1. Make a [workspace](https://platform.claude.com/docs/en/manage-claude/workspaces) for it in the Claude Console, with a monthly spend limit and a [default inference geography](https://platform.claude.com/docs/en/manage-claude/data-residency) of **global**. The limit belongs to the workspace, not to a key. Anthropic charges 1.1 times the price for US-only inference; [`src/price.ts`](../../musubi/ai/src/price.ts) holds the global prices and the Worker sends no geography, so under a US default we would record too little.
 2. Make a key scoped to that workspace, owned by a service account, so it outlives the person who made it.
-3. Set it as `MUSUBI_AI_ANTHROPIC_KEY` in the `dev` GitHub Environment, with no newline at its end ([[infrastructure-as-code#GitHub Environment secrets]] has the command). It is optional: without it the stack deploys and AI stays off. A value that does not start `sk-ant-`, holds whitespace, or is an admin key or an OAuth token stops the whole musubi stack's deploy before anything is written.
+3. Set it as `MUSUBI_AI_ANTHROPIC_KEY` in the `dev` GitHub Environment, with no newline at its end ([[infrastructure-as-code#GitHub Environment secrets]] has the command). It is optional: without it the stack deploys and AI stays off. A value that does not start `sk-ant-`, holds whitespace, or has `admin`, `oat`, `ort`, `sid` or `req` after `sk-ant-` stops the whole musubi stack's deploy before anything is written.
 4. In a pull request, set `AI_ENABLED` to `"true"` in `musubiDeclaration` ([`musubi/infra/src/declaration.ts`](../../musubi/infra/src/declaration.ts)), and in the test that pins it, AI2 in `musubi/infra/tests/ai-stack.test.ts`. Any other value is off.
 
 > [!note] Nothing on dev can show that AI is on yet
@@ -243,7 +243,7 @@ Each error below is in the logs of `musubi-ai-dev`, and names no call or person.
 |---|---|---|
 | `musubi_ai: configuration missing or malformed; AI is off` | The flag is on, and `missing` names each limit or key that is absent or not a whole number | Correct it and deploy |
 | `musubi_ai: the day's spending cap is reached` | A call, or a `whoPays`, did not fit under the day's cap | Find what spent it in `day_spend` and `calls` before raising the cap |
-| `musubi_ai: the provider failed` | An HTTP error (`status` holds it), a timeout, a lost connection, an unreadable answer, or a request that never left | On 401 or 403, replace the key in the `dev` Environment and dispatch **Deploy**; a new secret alone deploys nothing. On 429 or 5xx, wait |
+| `musubi_ai: the provider failed` | An HTTP error or a redirect (`status` holds it), a timeout, a lost connection, an unreadable answer, or a request that never left | On 401 or 403, replace the key in the `dev` Environment and dispatch **Deploy**; a new secret alone deploys nothing. On 429 or 5xx, wait |
 | `musubi_ai: the provider's answer cannot be used` | Cut off, or not in the feature's format; the payer was charged | Read `stopReason`. For `max_tokens`, raise the feature's output limit |
 | `musubi_ai: the feature's output check threw` | A fault in the feature's own schema; the payer was charged | Correct the feature |
 | `musubi_ai: a call cost more than its hold` | The real cost was charged; the estimate is too low | Raise the estimate in `src/price.ts` |

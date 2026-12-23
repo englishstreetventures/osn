@@ -127,9 +127,10 @@ const clientOf = (apiKey: string, fetch: Fetch): Anthropic =>
 const send = (apiKey: string, request: ProviderRequest): Effect.Effect<Message, ProviderFailed> =>
   Effect.suspend(() => {
     let handedOff = false;
-    const handOff: Fetch = (...args) => {
+    // WARNING: never follow a redirect; a call is one request, to the one address set here.
+    const handOff: Fetch = (input, init) => {
       handedOff = true;
-      return globalThis.fetch(...args);
+      return globalThis.fetch(input, { ...init, redirect: "manual" });
     };
     return Effect.tryPromise({
       try: async () => clientOf(apiKey, handOff).messages.create(request),
@@ -188,8 +189,9 @@ const read = (feature: AnyFeature, message: Message): Effect.Effect<ProviderAnsw
 
 /**
  * Sends `request` once, for at most 25 seconds with its body included, and
- * reads the answer. It never fails: a provider error is an `unavailable`
- * answer, logged with its status and type.
+ * reads the answer. It follows no redirect: one is a provider error like any
+ * other status. It never fails: a provider error is an `unavailable` answer,
+ * logged with its status and type.
  */
 export const ask = (
   apiKey: string,

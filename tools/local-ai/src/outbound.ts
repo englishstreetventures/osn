@@ -48,6 +48,13 @@ export interface ErrorReply {
   readonly message: string;
 }
 
+/** A redirect to `location`. */
+export interface RedirectReply {
+  readonly kind: "redirect";
+  readonly status: 302 | 307;
+  readonly location: string;
+}
+
 /**
  * A 200 whose body is not JSON (`unreadable`) or ends part of the way through
  * (`cut`), or no answer at all (`hang`), until the Worker gives up. With
@@ -58,7 +65,13 @@ export interface LostReply {
 }
 
 /** One answer of the stand-in for Anthropic. */
-export type Reply = AnswerReply | StoppedReply | RefusalReply | ErrorReply | LostReply;
+export type Reply =
+  | AnswerReply
+  | StoppedReply
+  | RefusalReply
+  | ErrorReply
+  | RedirectReply
+  | LostReply;
 
 /** A request the Worker sent, less its key. */
 export interface ProviderRequest {
@@ -151,6 +164,8 @@ async function responseOf(reply: Reply): Promise<Response> {
         status: reply.status,
         headers: JSON_HEADERS,
       });
+    case "redirect":
+      return new Response(null, { status: reply.status, headers: { location: reply.location } });
     case "unreadable":
       return new Response("<html>not a message", { headers: JSON_HEADERS });
     case "cut":
