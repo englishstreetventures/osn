@@ -14,7 +14,7 @@ the same-origin `GET /api/geo`, answered by the Worker entry in `worker/index.ts
 ```bash
 bun run --cwd pulse/landing dev        # dev server on http://localhost:4325
 bun run --cwd pulse/landing build      # static build → dist/
-bun run --cwd pulse/landing typecheck  # tsc with the .astro content mapper
+bun run --cwd pulse/landing typecheck  # bun check with the .astro content mapper
 bun run --cwd pulse/landing test:run   # vitest
 # or, from the repo root:
 bun run dev:pulse-landing

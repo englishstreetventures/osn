@@ -28,7 +28,8 @@ if (import.meta.main) {
   );
 
   const lines = run.stdout.toString().split("\n");
-  const isListed = (line: string) => line.startsWith("/") || line.startsWith("bundled:///");
+  const isListed = (line: string) =>
+    /^(\/|bundled:\/\/\/)/.test(line) && !line.includes("): error TS");
   const loaded = lines.filter(isListed);
   const report = lines.filter((line) => !isListed(line)).join("\n");
   if (report.trim()) process.stdout.write(`${report.trimEnd()}\n`);

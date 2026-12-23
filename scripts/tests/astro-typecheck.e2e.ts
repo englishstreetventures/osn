@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import {
   chmod,
   mkdir,
@@ -14,9 +14,27 @@ import { join } from "node:path";
 
 const ROOT = new URL("../..", import.meta.url).pathname;
 const SCRIPT = join(ROOT, "scripts/astro-typecheck.ts");
+const ARTIFACT = join(ROOT, "test-artifacts/astro-typecheck.json");
 const MAPPERS = [{ package: "@astrojs/ts-content-mapper", extensions: [".astro"] }];
 
+setDefaultTimeout(30_000);
+
+const runs: { page: string[]; stdout: string[]; stderr: string[]; exitCode: number }[] = [];
 let site: string;
+
+afterAll(async () => {
+  await mkdir(join(ROOT, "test-artifacts"), { recursive: true });
+  await writeFile(ARTIFACT, `${JSON.stringify(runs, null, 2)}\n`);
+});
+
+function recorded(text: string): string[] {
+  return text
+    .replaceAll(ROOT, "<root>/")
+    .replaceAll(site, "<site>")
+    .replace(/\[[\d.]+m?s\]/g, "[<time>]")
+    .trimEnd()
+    .split("\n");
+}
 
 beforeEach(async () => {
   site = await realpath(await mkdtemp(join(tmpdir(), "astro-typecheck-")));
@@ -67,6 +85,8 @@ async function typecheck(path = process.env.PATH ?? "") {
     new Response(proc.stderr).text(),
     proc.exited,
   ]);
+  const page = await readFile(join(site, "src/page.astro"), "utf8");
+  runs.push({ page: recorded(page), stdout: recorded(stdout), stderr: recorded(stderr), exitCode });
   return { stdout, stderr, exitCode };
 }
 

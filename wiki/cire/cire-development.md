@@ -368,8 +368,8 @@ summary.
 
 ### The guest site's packages
 
-The guest site's `typecheck` is one `bun check` program ([[frontend-patterns#Type-checking .astro files]])
-that loads the source of every workspace package the site imports, `.astro`
+The guest site's shipped source is checked as one `bun check` program
+([[frontend-patterns#Type-checking .astro files]]) that loads the source of every workspace package the site imports, `.astro`
 files included, and checks it at the site's `lib`. Each package also checks
 itself with `bun check` under its own tsconfig, which states the site's `lib`
 rather than inheriting it from a preset and loads no ambient types: `bun-types`

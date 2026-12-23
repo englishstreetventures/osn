@@ -232,8 +232,9 @@ source of every workspace package the site imports, so that source is checked at
 the site's `lib`. Without the `contentMappers` entry `bun check` still exits 0, having
 checked no `.astro` file, so the script also fails when an `.astro` file under
 `src/` is missing from the files `bun check` listed.
-`scripts/tests/astro-typecheck.e2e.ts` plants an error in each of the three
-places and checks the reported lines; CI's Type Check job runs it.
+`scripts/tests/astro-typecheck.e2e.ts` (`bun run test:scripts:astro-typecheck`)
+plants an error in the frontmatter, in the template and in a `<script>` block and
+checks the reported lines; CI's Type Check job runs it.
 
 | Rule | Why |
 |---|---|
