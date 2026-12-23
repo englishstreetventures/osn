@@ -709,8 +709,8 @@ jobs:
             filters: --filter=@cire/api
             expect: 1
           - leg: rest
-            filters: --filter=@cire/infra --filter=@musubi/infra --filter=@osn/api --filter=@pulse/api --filter=@pulse/infra --filter=@shared/billing --filter=@shared/billing-worker --filter=@shared/coordination --filter=@shared/realtime --filter=@tools/local-billing --filter=@zap/api --filter=@zap/infra
-            expect: 12
+            filters: --filter=@cire/infra --filter=@musubi/infra --filter=@osn/api --filter=@pulse/api --filter=@pulse/infra --filter=@shared/billing --filter=@shared/billing-worker --filter=@shared/coordination --filter=@shared/realtime --filter=@tools/local-ai --filter=@tools/local-billing --filter=@zap/api --filter=@zap/infra
+            expect: 13
     env:
       LEG: ${{ matrix.leg }}
       FILTERS: ${{ matrix.filters }}
@@ -852,6 +852,20 @@ jobs:
         with:
           name: billing-local
           path: e2e-artifacts/billing-local/
+          if-no-files-found: warn
+          retention-days: 14
+
+      # The Musubi AI Worker, the bundle the stack deploys, run in workerd
+      # against a stand-in for Anthropic (tools/local-ai/tests/d1/): each
+      # test's calls, holds and charges. The tests write the files when they
+      # fail too; a cached run restores them (tools/local-ai/turbo.json
+      # declares them as the task's output).
+      - name: Upload the local Musubi AI Worker's results
+        if: always() && matrix.leg == 'rest'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: musubi-ai-local
+          path: e2e-artifacts/musubi-ai/
           if-no-files-found: warn
           retention-days: 14
 

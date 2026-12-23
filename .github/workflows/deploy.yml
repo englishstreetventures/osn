@@ -23,9 +23,9 @@ name: Deploy
 # per stack from the push diff, so a landing-page tweak deploys one stack.
 #
 # Each stack job deploys one Alchemy stack whole, at stage `dev`: musubi/infra
-# (osn-api, musubi social, musubi landing), cire/infra (cire-api, the
-# billing Worker and the four cire sites), zap/infra (zap-api), pulse/infra
-# (pulse landing). In order, it
+# (osn-api, the Musubi AI Worker, musubi social, musubi landing), cire/infra
+# (cire-api, the billing Worker and the four cire sites), zap/infra (zap-api),
+# pulse/infra (pulse landing). In order, it
 #   1. derives every dev host from the dev Environment's DEV_DOMAIN variable
 #      (`dev-hosts`) and builds the stack's sites against those hosts;
 #   2. checks that the dev token reaches the dev account alone, acts on no
@@ -121,6 +121,7 @@ jobs:
       cire_vendor: ${{ steps.filter.outputs.cire_vendor }}
       cire_landing: ${{ steps.filter.outputs.cire_landing }}
       osn_api: ${{ steps.filter.outputs.osn_api }}
+      musubi_ai: ${{ steps.filter.outputs.musubi_ai }}
       osn_social: ${{ steps.filter.outputs.osn_social }}
       musubi_landing: ${{ steps.filter.outputs.musubi_landing }}
       zap_api: ${{ steps.filter.outputs.zap_api }}
@@ -233,10 +234,12 @@ jobs:
       - name: Prune stale turbo cache entries
         run: bun run scripts/prune-turbo-cache.ts .turbo/cache .turbo/runs
 
-  # ═══ musubi stack: osn-api, musubi social, musubi landing ══════════════════
+  # ═══ musubi stack: osn-api, Musubi AI, musubi social, musubi landing ═══════
   # osn-api is the identity issuer, with its own D1 database, seeded with the
   # cire OIDC client and cire-api's ARC key from what the cire_seed step
   # derives from three cire secrets.
+  # The Musubi AI Worker has its own D1 database and no host: osn-api binds it
+  # and is the only way to reach it.
   # musubi social's host is the WebAuthn RP ID and osn-api's cookie domain, so
   # a dev passkey is a separate credential from a production one and no dev
   # sign-in can touch a real account.
@@ -263,6 +266,7 @@ jobs:
       # version may not have uploaded must not record success.
       deployed: ${{ steps.deploy.outcome == 'success' && steps.deployments.outcome == 'success' }}
       osn_api_healthy: ${{ steps.smoke_osn_api.outcome == 'success' }}
+      musubi_ai_healthy: ${{ steps.smoke_musubi_ai.outcome == 'success' }}
       osn_social_healthy: ${{ steps.smoke_osn_social.outcome == 'success' }}
       musubi_landing_healthy: ${{ steps.smoke_musubi_landing.outcome == 'success' }}
     steps:
@@ -393,7 +397,7 @@ jobs:
       - name: Record each Worker's newest deployment
         id: snapshot
         if: ${{ steps.order.outputs.deploy == 'true' }}
-        run: bun run scripts/worker-deployments.ts snapshot "$RUNNER_TEMP/deployments.json" osn_api osn_social musubi_landing
+        run: bun run scripts/worker-deployments.ts snapshot "$RUNNER_TEMP/deployments.json" osn_api musubi_ai osn_social musubi_landing
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_DEV_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEV_ACCOUNT_API_TOKEN }}
@@ -454,6 +458,9 @@ jobs:
           OSN_TOTP_ENCRYPTION_KEY: ${{ secrets.OSN_TOTP_ENCRYPTION_KEY }}
           OSN_TOTP_ENCRYPTION_KEY_PREVIOUS: ${{ secrets.OSN_TOTP_ENCRYPTION_KEY_PREVIOUS }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          # The Musubi AI Worker's one secret, declared only while it holds a
+          # value: without it the stack deploys and AI stays off.
+          MUSUBI_AI_ANTHROPIC_KEY: ${{ secrets.MUSUBI_AI_ANTHROPIC_KEY }}
           # Read by the stack for osn-api's seed, never uploaded, and none of
           # them secret: the cire_seed step's outputs.
           CIRE_API_ARC_KEY_ID: ${{ steps.cire_seed.outputs.key_id }}
@@ -476,7 +483,7 @@ jobs:
         id: deployments
         if: ${{ !cancelled() && steps.snapshot.outcome == 'success' }}
         continue-on-error: true
-        run: bun run scripts/worker-deployments.ts compare "$RUNNER_TEMP/deployments.json" osn_api osn_social musubi_landing
+        run: bun run scripts/worker-deployments.ts compare "$RUNNER_TEMP/deployments.json" osn_api musubi_ai osn_social musubi_landing
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_DEV_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEV_ACCOUNT_API_TOKEN }}
@@ -492,6 +499,23 @@ jobs:
         env:
           SMOKE_ORIGIN: ${{ steps.hosts.outputs.osn_api_origin }}
           SMOKE_DEPLOYMENT: ${{ steps.deployments.outputs.osn_api_deployment }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_DEV_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEV_ACCOUNT_API_TOKEN }}
+          INTERNAL_SERVICE_SECRET: ${{ secrets.INTERNAL_SERVICE_SECRET }}
+
+      # The Musubi AI Worker has no host, so this asks osn-api's /health/ai,
+      # which calls it over the binding. Only once osn-api's own check passed:
+      # an osn-api that is down or rolled back would fail this one too, and
+      # roll back a Worker that is not at fault.
+      - name: Smoke check musubi/ai, rolling back on failure
+        id: smoke_musubi_ai
+        if: ${{ !cancelled() && steps.smoke_osn_api.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        run: bun run scripts/smoke-check.ts musubi_ai dev
+        env:
+          SMOKE_ORIGIN: ${{ steps.hosts.outputs.osn_api_origin }}
+          SMOKE_DEPLOYMENT: ${{ steps.deployments.outputs.musubi_ai_deployment }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_DEV_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEV_ACCOUNT_API_TOKEN }}
           INTERNAL_SERVICE_SECRET: ${{ secrets.INTERNAL_SERVICE_SECRET }}
@@ -529,7 +553,7 @@ jobs:
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
 
       - name: Fail when any check failed
-        if: ${{ !cancelled() && (steps.deployments.outcome == 'failure' || steps.smoke_osn_api.outcome == 'failure' || steps.smoke_osn_social.outcome == 'failure' || steps.smoke_musubi_landing.outcome == 'failure') }}
+        if: ${{ !cancelled() && (steps.deployments.outcome == 'failure' || steps.smoke_osn_api.outcome == 'failure' || steps.smoke_musubi_ai.outcome == 'failure' || steps.smoke_osn_social.outcome == 'failure' || steps.smoke_musubi_landing.outcome == 'failure') }}
         run: |
           echo "::error::A smoke check failed, or the deployments could not be read; see the steps above."
           exit 1
@@ -548,6 +572,17 @@ jobs:
     steps:
       - name: Record the dev deploy
         run: echo "osn-api-dev deployed and passed its smoke check in this run's musubi stack job."
+
+  deploy-musubi-ai-dev:
+    name: Deploy musubi/ai — dev
+    needs: [stack-musubi-dev]
+    if: ${{ !cancelled() && needs.stack-musubi-dev.outputs.deployed == 'true' && needs.stack-musubi-dev.outputs.musubi_ai_healthy == 'true' }}
+    runs-on: ubuntu-latest
+    environment: dev
+    timeout-minutes: 2
+    steps:
+      - name: Record the dev deploy
+        run: echo "musubi-ai-dev deployed and passed its smoke check in this run's musubi stack job."
 
   deploy-osn-social-dev:
     name: Deploy musubi/social — dev

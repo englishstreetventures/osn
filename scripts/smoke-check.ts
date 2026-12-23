@@ -90,6 +90,12 @@ const coordination = (origin: string): Probe => ({
   bearer: "INTERNAL_SERVICE_SECRET",
 });
 
+const aiWorker = (osnApi: string): Probe => ({
+  url: `${osnApi}/health/ai`,
+  expects: { kind: "json", fields: { ok: true } },
+  bearer: "INTERNAL_SERVICE_SECRET",
+});
+
 const cireSession = (origin: string): Probe => ({
   url: `${origin}/api/auth/session`,
   expects: { kind: "json", fields: { signedIn: false } },
@@ -135,7 +141,8 @@ function marketingOf(origins: DevOrigins): string {
 /**
  * No target names a host: the stack job passes the origin its dev-hosts or
  * production-hosts step derives (SMOKE_ORIGIN, and the guest site's
- * SMOKE_MARKETING_ORIGIN). Each Worker is the script name the stack declares;
+ * SMOKE_MARKETING_ORIGIN); the Musubi AI Worker has no host, so its origin is
+ * osn-api's. Each Worker is the script name the stack declares;
  * scripts/tests/smoke-targets.test.ts holds the production names to the
  * Wrangler configs' and the stacks' tests to their declarations.
  */
@@ -189,6 +196,14 @@ export const SMOKE_TARGETS = {
       worker: "osn-api-dev",
       access: false,
       probes: ({ origin }) => [health(origin), jwks(origin), coordination(origin)],
+      needsMarketing: false,
+    },
+  },
+  musubi_ai: {
+    dev: {
+      worker: "musubi-ai-dev",
+      access: false,
+      probes: ({ origin }) => [aiWorker(origin)],
       needsMarketing: false,
     },
   },
@@ -396,9 +411,9 @@ const isSupportedSigningJwk = (key: Jwk) =>
  * What one answer says about the Worker. `access` marks a host behind
  * Cloudflare Access, where a 401 or 403 comes from Access, not the Worker.
  *
- * A 429 is never the Worker's verdict on itself. The one probed route that
- * rate-limits, osn-api's `/health/coordination`, allows more calls than a
- * check makes, and Cloudflare answers 429 for every Worker on the account once
+ * A 429 is never the Worker's verdict on itself. The two probed routes that
+ * rate-limit, osn-api's `/health/coordination` and `/health/ai`, each allow
+ * more calls than a check makes, and Cloudflare answers 429 for every Worker on the account once
  * its daily request cap is spent — which anyone can bring about from the
  * public hosts. Counting it as wrong would let them turn a release into a
  * rollback.
