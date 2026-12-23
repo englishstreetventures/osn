@@ -1,3 +1,4 @@
+import type { EnquiryDetails } from "@cire/dietary/enquiry-details";
 import { type Accessor, type Setter } from "solid-js";
 
 import { withoutDeleted } from "./deleted-vendors";
@@ -35,6 +36,8 @@ export interface EnquiryListItem {
   updatedAt: number;
   vendorName: string;
   category: string;
+  /** What the couple chose to send with it, as it was then. Absent when they chose nothing. */
+  details?: EnquiryDetails;
 }
 
 /** One page of the inbox. `nextCursor` continues after its last row; `null` on the last page. */

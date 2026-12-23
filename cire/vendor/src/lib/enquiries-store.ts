@@ -1,3 +1,5 @@
+import type { EnquiryDetails } from "@cire/dietary/enquiry-details";
+
 import { apiUrl, friendlyError } from "./api";
 
 type AuthFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
@@ -21,6 +23,8 @@ export interface VendorEnquiryListItem {
   vendorName: string;
   category: string;
   weddingName: string;
+  /** What the couple chose to send with it, as it was then. Absent when they chose nothing, and a detail they left out has no key. */
+  details?: EnquiryDetails;
 }
 
 export interface VendorEnquiryMessage {

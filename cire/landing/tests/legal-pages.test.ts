@@ -304,6 +304,20 @@ describe("legal pages", () => {
       /including vendor claim invitations and the enquiries we email to vendors/,
     );
   });
+
+  it("both notices say an enquiry carries only the event details the couple chose", () => {
+    const collected = section(hosts, "What we collect");
+    expect(collected).toMatch(
+      /You can also choose to send the dates of your events, the names of those events, the area and about how many guests you expect\. We send none of these unless you choose it/,
+    );
+    expect(collected).toMatch(/name can say something about your faith or culture/);
+    expect(section(hosts, "Who we share it with")).toMatch(
+      /with any event dates, event names, area and guest number you chose to send/,
+    );
+    expect(section(vendors, "What we collect")).toMatch(
+      /with any event dates, event names, area and guest number the couple chose to send/,
+    );
+  });
 });
 
 function section(page: string, heading: string): string {

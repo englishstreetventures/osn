@@ -618,6 +618,22 @@ export const vendorEnquiries = sqliteTable(
     emailAttempts: integer("email_attempts").notNull().default(0),
     emailFailedAt: integer("email_failed_at", { mode: "timestamp" }),
     handoffUntil: integer("handoff_until", { mode: "timestamp" }),
+    /**
+     * What the couple chose to send with the enquiry, as it was when they sent
+     * it. A JSON list of `{ date, name? }`: no event id, so nothing here
+     * follows the event afterwards. NULL when no event was sent.
+     */
+    sharedEvents: text("shared_events"),
+    /** The suburb or town the couple typed. NULL when they left it out. */
+    sharedArea: text("shared_area"),
+    /** The guest number the couple gave. NULL when they left it out. */
+    sharedGuestCount: integer("shared_guest_count"),
+    /**
+     * Which version of the words beside the names tick the couple saw
+     * (`EVENT_NAMES_CONSENT`). NULL when no event's name was sent. For our
+     * record alone: in no answer and no email.
+     */
+    sharedNamesConsentVersion: text("shared_names_consent_version"),
     createdBy: text("created_by").notNull(),
     quotedMinor: integer("quoted_minor"),
     lastMessageAt: integer("last_message_at", { mode: "timestamp" }).notNull(),
@@ -638,6 +654,10 @@ export const vendorEnquiries = sqliteTable(
       .on(t.updatedAt, t.id)
       .where(sql`email_due_at IS NOT NULL`),
     check("vendor_enquiries_routing_ck", sql`routing in ('thread','email')`),
+    check(
+      "vendor_enquiries_guest_count_ck",
+      sql`shared_guest_count IS NULL OR shared_guest_count BETWEEN 1 AND 10000`,
+    ),
     check("vendor_enquiries_email_due_ck", sql`email_due_at IS NULL OR routing = 'email'`),
     check(
       "vendor_enquiries_email_failed_ck",

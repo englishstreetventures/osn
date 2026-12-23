@@ -23,6 +23,7 @@
     "./dietary-presets": "./src/dietary-presets.tsx",
     "./dietary-presets-popover": "./src/dietary-presets-popover.tsx",
     "./disclosure": "./src/disclosure.tsx",
+    "./enquiry-details": "./src/enquiry-details.tsx",
     "./eyebrow": "./src/eyebrow.tsx",
     "./file-input": "./src/file-input.tsx",
     "./guest-privacy-notice.astro": "./src/guest-privacy-notice.astro",

@@ -549,6 +549,10 @@ CREATE TABLE IF NOT EXISTS vendor_enquiries (
   email_attempts INTEGER NOT NULL DEFAULT 0,
   email_failed_at INTEGER,
   handoff_until INTEGER,
+  shared_events TEXT,
+  shared_area TEXT,
+  shared_guest_count INTEGER CONSTRAINT vendor_enquiries_guest_count_ck CHECK (shared_guest_count IS NULL OR shared_guest_count BETWEEN 1 AND 10000),
+  shared_names_consent_version TEXT,
   CONSTRAINT vendor_enquiries_routing_ck CHECK (routing in ('thread','email')),
   CONSTRAINT vendor_enquiries_email_due_ck CHECK (email_due_at IS NULL OR routing = 'email'),
   CONSTRAINT vendor_enquiries_email_failed_ck CHECK (email_failed_at IS NULL OR (email_due_at IS NULL AND emailed_at IS NULL))
@@ -2491,12 +2495,18 @@ function seedE2eVendorAvailability(db: TestDb, now: Date): void {
       name: "Garden Ceremony",
       start: "2027-03-06T08:00:00",
       end: "2027-03-06T10:00:00",
+      venue: "Centennial House",
+      address: "8 Kangaloon Road, Bowral NSW 2576",
+      map: "https://maps.example/centennial-house",
     },
     {
       id: "evt_e2e_availability_lunch",
       name: "Long Lunch",
       start: "2027-04-10T12:00:00",
       end: "2027-04-10T16:00:00",
+      venue: null,
+      address: null,
+      map: null,
     },
   ];
   for (const [index, event] of events.entries()) {
@@ -2510,6 +2520,9 @@ function seedE2eVendorAvailability(db: TestDb, now: Date): void {
         startAt: `${event.start}${offset}`,
         endAt: `${event.end}${offset}`,
         timezone: "Australia/Sydney",
+        venueName: event.venue,
+        address: event.address,
+        mapsUrl: event.map,
         sortOrder: index,
       })
       .run();

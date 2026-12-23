@@ -1,3 +1,5 @@
+import { EVENT_NAMES_CONSENT } from "@cire/dietary/enquiry-details";
+
 import { apiUrl, weddingPath } from "./api";
 import type { EnquiryListItem, EnquiryMessage, EnquiryPage } from "./enquiries-store";
 
@@ -54,12 +56,41 @@ export async function fetchMessages(
   return body.messages ?? [];
 }
 
+/** One of the wedding's events as the composer lists it. */
+export interface OfferedEvent {
+  id: string;
+  /** As a vendor would read it: one line, cut when it is very long. Empty for an event with no name. */
+  name: string;
+  /** The calendar day it starts, `YYYY-MM-DD`. */
+  date: string;
+  /** False when only its date can go: the name is empty, or holds a place or a link. */
+  canSendName: boolean;
+}
+
+/** What the couple may choose to send with an enquiry, and whether they already sent one. */
+export interface EnquirySharing {
+  events: OfferedEvent[];
+  /** The guest number in Settings, for the couple to press; never filled in for them. */
+  guestCountEstimate: number | null;
+  /** Set once the wedding has written to this vendor: a second send changes nothing, or moves the first message into a thread. */
+  enquired: "stands" | "can_move" | null;
+}
+
+/** The details a couple chose. A picked event carries what the composer showed, for the server to check against its own. */
+export interface ChosenDetails {
+  events?: { id: string; date: string; name?: string }[];
+  area?: string;
+  guestCount?: number;
+}
+
 /** What the composer tells the couple about a listing before they send. */
 export interface EnquiryReach {
   /** The vendor replies by email, and so gets the couple's email address. */
   repliesByEmail: boolean;
   /** The vendor can take an enquiry at all. */
   canReceive: boolean;
+  /** Absent when the read failed, or from an API that takes no details and would drop them. */
+  sharing?: EnquirySharing;
 }
 
 const UNKNOWN_REACH: EnquiryReach = { repliesByEmail: false, canReceive: true };
@@ -84,14 +115,23 @@ export async function fetchEnquiryReach(
     if (!res.ok) return UNKNOWN_REACH;
     const body = (await res.json()) as {
       listing?: { repliesByEmail?: unknown; canReceive?: unknown };
+      sharing?: EnquirySharing;
     };
-    return {
+    const reach: EnquiryReach = {
       repliesByEmail: body.listing?.repliesByEmail === true,
       canReceive: body.listing?.canReceive !== false,
     };
+    if (body.sharing) reach.sharing = body.sharing;
+    return reach;
   } catch {
     return UNKNOWN_REACH;
   }
+}
+
+/** The enquiry a send came to. */
+export interface SentEnquiry extends EnquiryListItem {
+  /** The wedding had already written to this vendor, so this message went nowhere. */
+  alreadyThere: boolean;
 }
 
 export async function openEnquiry(
@@ -104,8 +144,10 @@ export async function openEnquiry(
     vendorName: string;
     /** The composer showed the couple that this vendor replies by email and gets their address. */
     repliesByEmailShown: boolean;
+    /** What the couple chose to send with it. Leave out when they chose nothing. */
+    details?: ChosenDetails | undefined;
   },
-): Promise<EnquiryListItem> {
+): Promise<SentEnquiry> {
   const res = await authFetch(apiUrl(base(weddingId)), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -114,13 +156,23 @@ export async function openEnquiry(
       category: input.category,
       message: input.message,
       repliesByEmailShown: input.repliesByEmailShown,
+      details: input.details,
+      nameConsentVersion: input.details?.events?.some((event) => event.name !== undefined)
+        ? EVENT_NAMES_CONSENT.version
+        : undefined,
     }),
   });
   await ensureOk(res);
   const body = (await res.json()) as {
     enquiry: Omit<EnquiryListItem, "vendorName" | "category">;
+    created?: boolean;
   };
-  return { ...body.enquiry, vendorName: input.vendorName, category: input.category };
+  return {
+    ...body.enquiry,
+    vendorName: input.vendorName,
+    category: input.category,
+    alreadyThere: body.created === false,
+  };
 }
 
 export async function replyEnquiry(
@@ -171,5 +223,12 @@ export function enquiryErrorMessage(err: unknown): string {
     return "We couldn't check your email address just now. Please try again shortly.";
   if (code === "couple_email_missing")
     return "This vendor replies by email, and your account has no email address for them to reply to.";
+  if (code === "replies_by_email")
+    return "Nothing was sent: this vendor replies by email and would receive your email address.";
+  if (code === "event_details_changed") return "Nothing was sent: your events changed.";
+  if (code === "area_names_place")
+    return "Nothing was sent: the area reads as a venue, a street address or a link.";
+  if (code === "event_names_consent_outdated")
+    return "Nothing was sent: this page is out of date. Reload it and try again.";
   return "Something went wrong. Please try again.";
 }

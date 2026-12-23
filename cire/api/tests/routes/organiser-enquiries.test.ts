@@ -970,7 +970,8 @@ describe("POST /api/organiser/weddings/:weddingId/directory/:directoryVendorId/r
 
   const detail = async (app: ReturnType<typeof buildApp>["app"], listingId: string) => {
     const res = await reach(app, listingId);
-    return { status: res.status, body: (await res.json()) as unknown };
+    const { sharing: _sharing, ...body } = (await res.json()) as Record<string, unknown>;
+    return { status: res.status, body: body as unknown };
   };
 
   it.each([
@@ -1164,7 +1165,7 @@ describe("POST /api/organiser/weddings/:weddingId/directory/:directoryVendorId/r
     const token = await seedOrganiserSession(db, BOOTSTRAP_OWNER);
     const res = await reach(app, DV_CLAIMED, { headers: { cookie: `cire_org_session=${token}` } });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({
+    expect(await res.json()).toMatchObject({
       listing: { id: DV_CLAIMED, repliesByEmail: true, canReceive: true },
     });
   });

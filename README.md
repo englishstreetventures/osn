@@ -160,7 +160,7 @@ cire/             # @cire/* — wedding-invite stack
   ui/               # cire's house component layer, on top of @shared/ui
   invite-designs/   # The invite design catalogue
   envelope/         # The envelope catalogue: what guests open before the invite
-  dietary/          # The dietary-requirement vocabulary (API and UI)
+  dietary/          # The dietary-requirement vocabulary, and a vendor enquiry's details (API and UI)
   build-tools/      # Build code for the Astro apps: each build's CSP names its own API; the Chrome origin-trial tokens
 
 shared/           # @shared/* — cross-cutting utilities
