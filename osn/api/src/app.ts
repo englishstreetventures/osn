@@ -21,6 +21,7 @@ import { createDeletionReplayRoutes } from "./routes/deletion-replay";
 import { createDisplayNameSweepRoutes } from "./routes/display-name-sweep";
 import { createGraphRoutes } from "./routes/graph";
 import { createInternalGraphRoutes } from "./routes/graph-internal";
+import { createAiHealthRoutes, type AiHealthProbe } from "./routes/health-ai";
 import { createCoordinationHealthRoutes } from "./routes/health-coordination";
 import { createInternalAccountRoutes } from "./routes/internal-account";
 import { createOrganisationRoutes } from "./routes/organisation";
@@ -133,8 +134,10 @@ export interface AppDeps {
   linkResendCap: CoordinationStores["linkResendCap"];
   /** The coordination round trip `GET /health/coordination` runs. */
   healthProbe: CoordinationStores["healthProbe"];
-  /** Per-IP limiter in front of it: native where the Worker has the binding. */
+  /** Per-IP limiter in front of it and of `GET /health/ai`: native where the Worker has the binding. */
   healthProbeLimiter: CoordinationStores["healthProbeLimiter"];
+  /** The Musubi AI Worker `GET /health/ai` asks; null where none is bound, which it answers 503. */
+  ai: AiHealthProbe | null;
   /**
    * Client-IP trust policy. Derived from `TRUSTED_PROXY_COUNT`. Threaded
    * into the auth + profile route factories so per-IP rate-limit keying + the
@@ -259,6 +262,7 @@ export function createApp(deps: AppDeps) {
     linkResendCap,
     healthProbe,
     healthProbeLimiter,
+    ai,
     clientIpConfig,
     internalServiceSecret,
     changeNoticeSecret,
@@ -296,6 +300,7 @@ export function createApp(deps: AppDeps) {
         clientIpConfig,
       ),
     )
+    .use(createAiHealthRoutes(ai, healthProbeLimiter, internalServiceSecret, clientIpConfig))
     .get("/", () => ({ status: "ok", service: "osn-auth" }));
 
   const withDocs = includeOpenapiPlugin
@@ -311,7 +316,7 @@ export function createApp(deps: AppDeps) {
             },
           },
           exclude: {
-            paths: ["/", "/health", "/health/coordination", "/ready"],
+            paths: ["/", "/health", "/health/ai", "/health/coordination", "/ready"],
             staticFile: false,
           },
         }),

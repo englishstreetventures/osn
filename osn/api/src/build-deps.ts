@@ -34,6 +34,7 @@ import {
   generateEphemeralTotpEncryptionKey,
   importTotpEncryptionKey,
 } from "./lib/totp-secret-crypto";
+import type { AiHealthProbe } from "./routes/health-ai";
 import type { AuthConfig } from "./services/auth";
 import { appStepUpReturnConfig } from "./services/auth/app-step-up";
 import { clientAppOrigins } from "./services/auth/client-links";
@@ -369,6 +370,8 @@ export interface BuildParts {
    * nothing is forgotten and every queued forget waits.
    */
   billing?: OrganisationBillingBinding | null;
+  /** The Musubi AI Worker: the `AI` service binding on Workers. Absent ⇒ `GET /health/ai` answers 503. */
+  ai?: AiHealthProbe | null;
 }
 
 /**
@@ -562,6 +565,7 @@ export async function buildAppDeps(env: EnvVars, parts: BuildParts): Promise<Bui
     linkResendCap: stores.linkResendCap,
     healthProbe: stores.healthProbe,
     healthProbeLimiter: minuteLimiters.healthProbeLimiter,
+    ai: parts.ai ?? null,
     clientIpConfig,
     internalServiceSecret: env.INTERNAL_SERVICE_SECRET,
     changeNoticeSecret: env.OSN_CHANGE_NOTICE_SECRET,

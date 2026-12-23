@@ -175,10 +175,11 @@ describe("handler.scheduled", () => {
       async (_what, tidy, reason) => {
         const { AI } = aiWith(tidy);
         const logs = await cron({ DB, AI });
-        const lines = logs.split("\n").filter((line) => line.includes(FAILED));
-        expect(lines).toHaveLength(1);
-        expect(lines[0]).toContain(reason);
-        expect(lines[0]).toMatch(/error/i);
+        const lines = logs.split("\n");
+        const failed = lines.flatMap((line, at) =>
+          line.endsWith(FAILED) ? [[line.includes(" ERROR "), lines[at + 1]]] : [],
+        );
+        expect(failed).toEqual([[true, JSON.stringify({ reason })]]);
         expect(logs).not.toContain("wal_secret_id");
         expect(logs).toContain(LAST_SWEEP);
       },

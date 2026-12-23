@@ -17,6 +17,17 @@ import { publishOutboundKeyInBackground } from "./lib/outbound-arc";
 import { osnLoggerLayer } from "./observability";
 import type { OrganisationBillingBinding } from "./services/organisation-billing";
 
+/** What `AiAccount` answers each call osn-api makes, untyped at run time like every RPC answer. */
+export type AiAccountAnswer =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly error: string };
+
+/** The Musubi AI Worker's `AiAccount`, as osn-api calls it over the binding. */
+export interface AiAccountBinding {
+  tidy(): Promise<AiAccountAnswer>;
+  health(): Promise<AiAccountAnswer>;
+}
+
 /**
  * Worker bindings + vars. Mirrors `wrangler.toml` ([[d1_databases]], [vars],
  * secrets). Bindings/vars are optional in the type because a misconfigured
@@ -28,6 +39,7 @@ export interface Env {
   COORDINATION?: CoordinationNamespace;
   DELETION_RECORDS?: R2Bucket;
   BILLING?: OrganisationBillingBinding;
+  AI?: AiAccountBinding;
   RL_AUTH_IP_5_60?: WorkersRateLimitBinding;
   RL_AUTH_IP_10_60?: WorkersRateLimitBinding;
   RL_AUTH_IP_20_60?: WorkersRateLimitBinding;
@@ -122,6 +134,7 @@ export async function buildAll(env: Env): Promise<BuiltWorker> {
       : missingDeletionRecordStore(),
     deletionRecordBucket: env.DELETION_RECORDS ?? null,
     billing: env.BILLING ?? null,
+    ai: env.AI ?? null,
   });
 
   const { appRuntime, deletionApps } = built.deps;

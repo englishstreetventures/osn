@@ -16,6 +16,7 @@ import { USER_TIERS } from "./lib/native-rate-limiters";
 import { publishOutboundKeyInBackground } from "./lib/outbound-arc";
 import { osnLoggerLayer, runOsn } from "./observability";
 import * as accountErasure from "./services/account-erasure";
+import { tidyAi } from "./services/ai-tidy";
 import { frontendOrigin, setRuntimeTier } from "./services/auth/helpers";
 import { runExpiredAuthCodeSweep } from "./services/auth/oidc";
 import { rotatedSweepMaxChunks, runRotatedSessionSweep } from "./services/auth/tokens";
@@ -191,6 +192,8 @@ export const handler: OsnWorkerHandler = {
   async scheduled(_event, env, ctx) {
     installWorkersTracing(ctx.tracing);
     setRuntimeTier(env.OSN_ENV);
+    // WARNING: keep this out of `started`; the last sweep waits for everything there, so an unanswered call would hold it back.
+    if (env.AI) ctx.waitUntil(runOsn(tidyAi(env.AI)));
     if (!env.DB) return;
     const dbLayer = makeDbD1Live(env.DB);
     const running: Promise<unknown>[] = [];
