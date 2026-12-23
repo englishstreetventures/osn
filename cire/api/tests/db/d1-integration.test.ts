@@ -113,6 +113,7 @@ import {
   ClaimInvalid,
   createDirectoryService,
   OrgAlreadyHasListing,
+  VendorAlreadyHasListing,
 } from "../../src/services/directory";
 import {
   addressKey,
@@ -3016,6 +3017,117 @@ describe("cire/api over real D1 (Miniflare)", () => {
     },
     MF_TIMEOUT_MS,
   );
+
+  describe("seedFromCrm", () => {
+    const listing = {
+      name: "Seed Florals",
+      description: null,
+      email: "seed@example.com",
+      phone: null,
+      website: null,
+      instagram: null,
+      locationText: null,
+      priceBand: null,
+      priceMinMinor: null,
+      priceMaxMinor: null,
+      categories: ["florals", "venue"],
+    };
+    const addVendor = (id: string) =>
+      db.insert(vendors).values({
+        id,
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        name: "Seed Florals",
+        category: "florals",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+    const held = async (email: string) => {
+      const listings = await db
+        .select({ id: directoryVendors.id })
+        .from(directoryVendors)
+        .where(eq(directoryVendors.email, email));
+      const claims = await db
+        .select({ listing: vendorClaims.directoryVendorId })
+        .from(vendorClaims)
+        .where(eq(vendorClaims.email, email));
+      return { listings: listings.map((r) => r.id), claims: claims.map((r) => r.listing) };
+    };
+    const linkOf = async (id: string) =>
+      (
+        await db
+          .select({ listing: vendors.directoryVendorId })
+          .from(vendors)
+          .where(eq(vendors.id, id))
+      )[0]?.listing;
+
+    it("lets one of two requests that both read the vendor unlisted list it", async () => {
+      await addVendor("ven_seed_race");
+      const email = "seed-race@example.com";
+      const bothRead = Promise.withResolvers<void>();
+      let atBatch = 0;
+      const raced = createD1Db({
+        prepare: (query) => d1.prepare(query),
+        batch: async (statements) => {
+          atBatch += 1;
+          if (atBatch === 2) bothRead.resolve();
+          await bothRead.promise;
+          return d1.batch(statements);
+        },
+      });
+      const seed = () =>
+        Effect.runPromiseExit(
+          createDirectoryService()
+            .seedFromCrm(BOOTSTRAP_WEDDING_ID, "ven_seed_race", { ...listing, email })
+            .pipe(Effect.provideService(DbService, raced)),
+        );
+
+      const exits = await Promise.all([seed(), seed()]);
+
+      expect(atBatch).toBe(2);
+      const won = exits.filter(Exit.isSuccess).map((exit) => exit.value.directoryVendorId);
+      const lost = exits
+        .filter(Exit.isFailure)
+        .map((exit) => Option.getOrUndefined(Cause.findErrorOption(exit.cause)));
+      expect(won).toHaveLength(1);
+      expect(lost).toEqual([expect.any(VendorAlreadyHasListing)]);
+      expect(await linkOf("ven_seed_race")).toBe(won[0]);
+      expect(await held(email)).toEqual({ listings: won, claims: won });
+    });
+
+    it("leaves nothing behind when its last write fails, and can then be asked again", async () => {
+      await addVendor("ven_seed_fails");
+      const email = "seed-fails@example.com";
+      const seed = () =>
+        Effect.runPromiseExit(
+          createDirectoryService()
+            .seedFromCrm(BOOTSTRAP_WEDDING_ID, "ven_seed_fails", { ...listing, email })
+            .pipe(Effect.provideService(DbService, db)),
+        );
+      const categoryRows = async () =>
+        (await db.select({ n: count() }).from(directoryVendorCategories))[0]!.n;
+      const categoriesBefore = await categoryRows();
+      await d1
+        .prepare(
+          "CREATE TRIGGER seed_claim_fails BEFORE INSERT ON vendor_claims BEGIN SELECT RAISE(ABORT, 'claim refused'); END",
+        )
+        .run();
+      try {
+        expect(Exit.isFailure(await seed())).toBe(true);
+      } finally {
+        await d1.prepare("DROP TRIGGER seed_claim_fails").run();
+      }
+      expect(await linkOf("ven_seed_fails")).toBeNull();
+      expect(await held(email)).toEqual({ listings: [], claims: [] });
+      expect(await categoryRows()).toBe(categoriesBefore);
+
+      const again = await seed();
+      if (!Exit.isSuccess(again)) throw new Error("the second try failed");
+      const id = again.value.directoryVendorId;
+      expect(await linkOf("ven_seed_fails")).toBe(id);
+      expect(await held(email)).toEqual({ listings: [id], claims: [id] });
+      expect(await categoryRows()).toBe(categoriesBefore + 2);
+    });
+  });
 
   it(
     "consumeClaim burns the token and holds the claim, from the write's RETURNING row",
