@@ -206,6 +206,8 @@ async function saveTitle(title: string) {
 }
 
 const failure = () => screen.queryByRole("alert")?.textContent ?? "";
+const note = () => screen.queryByText(/^Could not load the/)?.textContent ?? "";
+const late = () => screen.queryByText(/^Loading the .* preview…$/)?.textContent ?? "";
 
 beforeEach(() => {
   setView("template");
@@ -490,4 +492,132 @@ it("P14: asks once and draws once, however often a save keeps the same frame", a
   await saveTitle("A & B");
   expect(document.querySelector("[data-shape]")).toBe(ornament);
   expect(frame.timesAsked()).toBe(1);
+});
+
+it("P15: says a preview is on its way once it is two seconds late, and stops when it lands", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const first = newFrame();
+  const next = newFrame();
+  api({ read: () => json(inviteOn(first.id)), frame: savesFrame });
+  openBuilder();
+  await first.asked();
+  await vi.advanceTimersByTimeAsync(1900);
+  expect(late()).toBe("");
+  await vi.advanceTimersByTimeAsync(200);
+  expect(late()).toBe(`Loading the ${first.name} preview…`);
+  expect(drawn()).toEqual(CLASSIC);
+  await first.land();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(late()).toBe("");
+  expect(drawn()).toEqual(as(first));
+
+  choose(next);
+  await next.asked();
+  await vi.advanceTimersByTimeAsync(1900);
+  expect(chosen(next.name)).toBe(true);
+  expect(late()).toBe("");
+  await vi.advanceTimersByTimeAsync(200);
+  expect(late()).toBe(`Loading the ${next.name} preview…`);
+  expect(drawn()).toEqual(as(first));
+  expect(failure()).toBe("");
+  await next.land();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(late()).toBe("");
+  expect(drawn()).toEqual(as(next));
+});
+
+it("P15: never says so for a preview that lands inside the two seconds", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const frame = newFrame();
+  api({ frame: savesFrame });
+  openBuilder();
+  await vi.advanceTimersByTimeAsync(0);
+  choose(frame);
+  await frame.asked();
+  await vi.advanceTimersByTimeAsync(1000);
+  await frame.land();
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(drawn()).toEqual(as(frame));
+  expect(late()).toBe("");
+});
+
+it("P16: swaps the loading line for the notice when a late file fails", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const frame = newFrame();
+  api({ frame: savesFrame });
+  openBuilder();
+  await vi.advanceTimersByTimeAsync(0);
+  choose(frame);
+  await frame.asked();
+  await vi.advanceTimersByTimeAsync(2100);
+  expect(late()).toContain(frame.name);
+  await frame.fail();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(late()).toBe("");
+  expect(failure()).toContain(`Could not load the ${frame.name} preview`);
+});
+
+it("P17: says a failed preview beside the one drawn, and nowhere else", async () => {
+  builderWidth(600);
+  const frame = newFrame();
+  api({ read: () => json(inviteOn(frame.id)) });
+  openBuilder();
+  await frame.asked();
+  await frame.fail();
+  await waitFor(() => expect(loading()).toBe(false));
+  await nextTurn();
+  expect(drawn()).toBeNull();
+  expect(note()).toBe("");
+
+  setView("content");
+  for (const [tab, section] of [
+    ["Hero", "invite-hero"],
+    ["Our story", "invite-story"],
+    ["Welcome", "invite-welcome"],
+    ["Events", "invite-events"],
+    ["FAQ", "invite-faq"],
+    ["Closing", "invite-closing"],
+  ] as const) {
+    fireEvent.click(screen.getByRole("tab", { name: new RegExp(`^${tab}`) }));
+    await waitFor(() =>
+      expect(
+        within(document.getElementById(section)!).getByText(/^Could not load the/).textContent,
+      ).toContain(frame.name),
+    );
+  }
+});
+
+it("P18: interrupts once for each failure, not on every return from Codes", async () => {
+  const broken = newFrame();
+  api({ read: () => json(inviteOn(broken.id)), frame: savesFrame });
+  openBuilder();
+  await broken.asked();
+  await broken.fail();
+  await waitFor(() => expect(failure()).toContain(broken.name));
+
+  setView("codes");
+  expect(note()).toBe("");
+  setView("template");
+  expect(note()).toContain(broken.name);
+  expect(failure()).toBe("");
+
+  await chooseAndSave({ ...broken, name: "Classic" });
+  await chooseAndSave(broken);
+  await broken.fail();
+  await waitFor(() => expect(failure()).toContain(broken.name));
+});
+
+it("P19: says to save first when a reload would lose unsaved changes", async () => {
+  const frame = newFrame();
+  api({ read: () => json(inviteOn(frame.id)), text: () => json(inviteOn(frame.id)) });
+  openBuilder();
+  await frame.asked();
+  await frame.fail();
+  await waitFor(() => expect(note()).toContain("Reload the page to try again."));
+  fireEvent.input(screen.getByLabelText("Couple title"), { target: { value: "A & B" } });
+  await waitFor(() =>
+    expect(note()).toContain("Save your changes, then reload the page to try again."),
+  );
+  await saveTitle("Anita & Ben");
+  expect(note()).toContain("Reload the page to try again.");
 });

@@ -1,5 +1,6 @@
 import type { JSX } from "@solidjs/web";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
+import { createSignal } from "solid-js";
 import { afterEach, expect, it, vi } from "vitest";
 
 import "../../../src/styles/global.css";
@@ -14,12 +15,12 @@ import FramePicker from "../../../src/components/invite/FramePicker";
 
 const NAMES = ["Classic", "Gala", "Atelier"];
 
-function openPicker() {
+function openPicker(currentId: () => string = () => "classic") {
   const onSelect = vi.fn();
   const { container } = render(() => (
     <FramePicker
       entitlements={[]}
-      currentId="classic"
+      currentId={currentId()}
       saving={false}
       onSelect={onSelect}
       previewHref={(id) => `https://invites.example/preview?frame=${id}`}
@@ -35,7 +36,10 @@ const places = () =>
     return { x, y, width, height };
   });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  loadFrameDrawing.mockReset();
+});
 
 it("D1: keeps each drawing's place, so nothing moves when the drawings land", async () => {
   let land!: (drawing: () => JSX.Element) => void;
@@ -66,4 +70,20 @@ it("D2: keeps every card's place, name and choice when the drawings fail", async
   }
   fireEvent.click(card("Gala"));
   expect(onSelect).toHaveBeenCalledWith("gala");
+});
+
+it("D3: asks again for drawings that failed when the chosen frame changes, and only for those", async () => {
+  const [currentId, setCurrentId] = createSignal("classic");
+  loadFrameDrawing.mockRejectedValue(new Error("the file is gone"));
+  const { drawings } = openPicker(currentId);
+  await waitFor(() => expect(loadFrameDrawing).toHaveBeenCalledTimes(NAMES.length));
+
+  loadFrameDrawing.mockResolvedValue(() => <svg viewBox="0 0 120 84" aria-hidden="true" />);
+  setCurrentId("gala");
+  await waitFor(() => expect(drawings()).toHaveLength(NAMES.length));
+
+  const asked = loadFrameDrawing.mock.calls.length;
+  setCurrentId("atelier");
+  await waitFor(() => expect(card("Atelier").getAttribute("aria-checked")).toBe("true"));
+  expect(loadFrameDrawing).toHaveBeenCalledTimes(asked);
 });

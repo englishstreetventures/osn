@@ -166,6 +166,12 @@ const REFUSALS: readonly (readonly [string, Manifest | null, readonly string[], 
     /_astro\/gone\.js/,
   ],
   [
+    "the manifest names a file this guard does not measure",
+    { ...MANIFEST, [preview("atelier")]: { file: ".vite/manifest.json" } },
+    FRAMES,
+    /names \.vite\/manifest\.json for frame atelier, outside _astro/,
+  ],
+  [
     "there is no frame to hold to the limit",
     MANIFEST,
     [],
