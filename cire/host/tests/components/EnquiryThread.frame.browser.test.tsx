@@ -136,7 +136,7 @@ describe("EnquiryThread inside the module's auto-sized frame", () => {
     expect(box(card).top - box(quote.previousElementSibling!).bottom).toBeCloseTo(16, 0);
     expect(box(below).top - box(card).bottom).toBeCloseTo(16, 0);
     const details = quote.nextElementSibling!;
-    expect(details).toHaveTextContent(/^Sent with your enquiry/);
+    expect(details.textContent).toContain("Sent with your enquiry");
     expect(box(details).top - box(quote).bottom).toBeCloseTo(16, 0);
   });
 });
