@@ -1,5 +1,6 @@
 const DESK_FROM = 896;
 const SHORT = 500;
+const LOW = 320;
 const TYPED_IN = "input:not([type=radio])";
 
 /**
@@ -7,8 +8,9 @@ const TYPED_IN = "input:not([type=radio])";
  * keeps the window's height and moves the page instead. A narrow window with
  * little height left, for a keyboard or for any other reason, takes `data-tight`
  * and a smaller picture. That goes by the height alone: were it to change with
- * what has focus, a button would move from under the press that took it. As the
- * height changes the field typed in is brought into view. The function it answers
+ * what has focus, a button would move from under the press that took it. With
+ * 320px or less it takes `data-low` at any width, and its foot scrolls with the
+ * page. As the height changes the field typed in is brought into view. The function it answers
  * stops it.
  */
 export function followKeyboard(frame: HTMLElement): () => void {
@@ -24,10 +26,11 @@ export function followKeyboard(frame: HTMLElement): () => void {
     frame.style.height = isCovered ? `${height}px` : "";
     frame.style.top = isCovered ? `${part.offsetTop}px` : "";
     frame.toggleAttribute("data-tight", isNarrow && height < SHORT);
+    frame.toggleAttribute("data-low", height <= LOW);
     if (height === held) return;
     held = height;
     const typed = document.activeElement;
-    if (!isNarrow || !typed?.matches(TYPED_IN)) return;
+    if (!(isNarrow || isCovered) || !typed?.matches(TYPED_IN)) return;
     requestAnimationFrame(() => typed.scrollIntoView({ block: "nearest" }));
   };
   measure();

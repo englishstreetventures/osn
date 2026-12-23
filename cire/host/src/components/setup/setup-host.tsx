@@ -1,4 +1,5 @@
 import { toast } from "@shared/toast";
+import { Portal } from "@solidjs/web";
 import {
   createEffect,
   Errored,
@@ -90,7 +91,9 @@ function SetupNotLoaded(props: { onShown: () => void }) {
  * `held` is true while its frame is up: what is beneath is inert, and ⌘K does
  * nothing. `showsBeneath` is whether the page beneath is drawn: always but while
  * setup is on its way in, or open over a wedding before its last page.
- * `setChrome` takes the element that holds all setup covers.
+ * `setChrome` takes the element that holds all setup covers. The frame is drawn
+ * in `<body>`, as the phone's tab bar is: what is fixed inside the page's own
+ * container is pinned to that box, and not to the window, in some browsers.
  */
 export function createSetupHost(host: SetupHost) {
   const [opening, setOpening] = createSharedSignal<Opening | null>(null);
@@ -247,62 +250,64 @@ export function createSetupHost(host: SetupHost) {
     Frame: () => (
       <Show when={opening()} keyed>
         {(open) => (
-          <Errored
-            fallback={() => (
-              <SetupNotLoaded
-                onShown={() => {
-                  setHeld(false);
-                  setOpening(null);
-                  const { weddingId } = host.route();
-                  host.setRoute(
-                    weddingId === null ? LIST_ROUTE : overviewRoute(weddingId),
-                    "replace",
-                  );
-                  endReceipt();
-                  toast.error("Setup did not open. Reload the page to try again.");
-                }}
-              />
-            )}
-          >
-            <LoadingBoundary>
-              <Setup
-                asked={asked()}
-                openedFor={open.weddingId}
-                weddingId={host.route().weddingId}
-                weddings={host.weddings() ?? []}
-                receipt={open.receipt}
-                go={({ weddingId, page }, mode, depth) => {
-                  const list = page ? NEW_WEDDING_ROUTE : LIST_ROUTE;
-                  host.setRoute(
-                    weddingId === null ? list : overviewRoute(weddingId, page),
-                    mode,
-                    depth,
-                  );
-                }}
-                exit={exit}
-                hold={(up) => {
-                  setHeld(up);
-                  if (up) host.onShown();
-                }}
-                mountBeneath={() => setBeneath(true)}
-                focusBeneath={focusBeneath}
-                add={(made) =>
-                  host.setWeddings((list) => [
-                    ...(list ?? []).filter((one) => one.id !== made.id),
-                    made,
-                  ])
-                }
-                patch={patch}
-                raiseTier={host.raiseTier}
-                recheck={host.recheck}
-                onSaid={(over) => {
-                  setupSaidIt = true;
-                  if (over && open.receipt) finish(open.receipt);
-                }}
-                onClosed={closed}
-              />
-            </LoadingBoundary>
-          </Errored>
+          <Portal>
+            <Errored
+              fallback={() => (
+                <SetupNotLoaded
+                  onShown={() => {
+                    setHeld(false);
+                    setOpening(null);
+                    const { weddingId } = host.route();
+                    host.setRoute(
+                      weddingId === null ? LIST_ROUTE : overviewRoute(weddingId),
+                      "replace",
+                    );
+                    endReceipt();
+                    toast.error("Setup did not open. Reload the page to try again.");
+                  }}
+                />
+              )}
+            >
+              <LoadingBoundary>
+                <Setup
+                  asked={asked()}
+                  openedFor={open.weddingId}
+                  weddingId={host.route().weddingId}
+                  weddings={host.weddings() ?? []}
+                  receipt={open.receipt}
+                  go={({ weddingId, page }, mode, depth) => {
+                    const list = page ? NEW_WEDDING_ROUTE : LIST_ROUTE;
+                    host.setRoute(
+                      weddingId === null ? list : overviewRoute(weddingId, page),
+                      mode,
+                      depth,
+                    );
+                  }}
+                  exit={exit}
+                  hold={(up) => {
+                    setHeld(up);
+                    if (up) host.onShown();
+                  }}
+                  mountBeneath={() => setBeneath(true)}
+                  focusBeneath={focusBeneath}
+                  add={(made) =>
+                    host.setWeddings((list) => [
+                      ...(list ?? []).filter((one) => one.id !== made.id),
+                      made,
+                    ])
+                  }
+                  patch={patch}
+                  raiseTier={host.raiseTier}
+                  recheck={host.recheck}
+                  onSaid={(over) => {
+                    setupSaidIt = true;
+                    if (over && open.receipt) finish(open.receipt);
+                  }}
+                  onClosed={closed}
+                />
+              </LoadingBoundary>
+            </Errored>
+          </Portal>
         )}
       </Show>
     ),

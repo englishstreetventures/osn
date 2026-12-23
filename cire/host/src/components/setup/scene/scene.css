@@ -255,17 +255,6 @@
   min-height: 0;
 }
 
-/* So short that a foot in sight would leave the question no room, as at 400% zoom. */
-@media (max-height: 20rem) {
-  [data-setup][data-tight] {
-    scroll-padding-block-end: 1rem;
-  }
-
-  [data-setup][data-tight] [data-setup-foot] {
-    position: static;
-  }
-}
-
 /* ── The desk ─────────────────────────────────────────────────────────────── */
 .sc-scene {
   position: absolute;
@@ -1522,6 +1511,20 @@
       background: var(--page);
     }
   }
+}
+
+/* So little height, at 400% zoom or under a phone's keyboard, that a foot in sight would leave the question no room. */
+[data-setup][data-low] {
+  scroll-padding-block-end: 1rem;
+}
+
+[data-setup][data-low]:not([data-tight]) {
+  scroll-padding-block-start: calc(var(--chrome-h) + 0.75rem);
+}
+
+[data-setup][data-low] [data-setup-foot][data-setup-foot] {
+  position: static;
+  box-shadow: none;
 }
 
 .sc-wax-under {
