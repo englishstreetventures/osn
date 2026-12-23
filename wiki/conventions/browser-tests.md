@@ -324,6 +324,19 @@ while held). Let go of both in an `afterEach`, since a button or key left down
 carries into the next test. `tests/button-press.browser.test.tsx` reads a
 pressed `Button` this way.
 
+### A key on a `<select>`
+
+Do not press an arrow key to change a closed `<select>`. In Chromium on Linux
+it moves the value and fires `change`; on macOS it opens the menu, the value
+stays and no `change` fires, so the test passes in CI and fails on a Mac.
+Press the first letter of the option instead. Chromium picks that option on the
+closed select on both, with real `input` and `change` events, and pressing the
+same letter again moves to the next option that starts with it.
+`HostsPanel.scope.browser.test.tsx` in `@cire/host` changes its select this
+way. Where the test is not about the keyboard, use `userEvent.selectOptions`.
+An ARIA combobox or listbox handles its own keys, so arrow keys work there on
+both.
+
 ### A failed fetch
 
 A `vi.mock` factory that throws does not make the import reject: the mocker
