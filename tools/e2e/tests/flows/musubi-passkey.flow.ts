@@ -1325,11 +1325,11 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
       .filter({ hasText: `@${ada.handle}` })
       .click();
     await signIn.getByRole("button", { name: "Continue", exact: true }).click();
-    const answered = signIn.waitForRequest((request) =>
+    const codeRequest = signIn.waitForRequest((request) =>
       request.url().startsWith(`${PULSE_OIDC.redirectUri}?`),
     );
     await signIn.getByRole("button", { name: "Allow" }).click();
-    return new URL((await answered).url()).searchParams;
+    return new URL((await codeRequest).url()).searchParams;
   });
   await signIn.close();
   flow.check("Pulse is sent a code", true, pulseAnswer.has("code"));

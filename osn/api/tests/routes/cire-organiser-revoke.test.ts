@@ -158,11 +158,11 @@ function setup(cire: CireOrganiserRevokeConfig = CONFIGURED) {
     [CIRE_CLIENT_ID],
   );
 
-  function turnOn(profileId: string, app: string): void {
+  function turnOn(profileId: string, appKey: string): void {
     sqlite.run(
       `INSERT INTO profile_apps (id, profile_id, app, scope, enabled_at)
        VALUES (?, ?, ?, 'openid profile', 1000)`,
-      [`pap_${app}_${profileId}`, profileId, app],
+      [`pap_${appKey}_${profileId}`, profileId, appKey],
     );
   }
 

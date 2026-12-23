@@ -169,7 +169,8 @@ function harness(...clients: readonly Client[]) {
       )
       .all()
       .map((row) => ({
-        ...row,
+        profileId: row.profileId,
+        app: row.app,
         scope: row.scope === null ? null : row.scope.split(" ").toSorted().join(" "),
         on: row.on === 1,
       }));
@@ -242,7 +243,13 @@ const TABLE: readonly Row[] = [
         { profiles: 2, on: [] },
         { profiles: 2, on: [1] },
         { profiles: 2, on: [0, 1] },
-      ].map((shape) => ({ client, prompt, ...shape, outcome: interaction(prompt) })),
+      ].map(({ profiles, on }) => ({
+        client,
+        prompt,
+        profiles,
+        on,
+        outcome: interaction(prompt),
+      })),
     ),
   ),
   { client: FIRST, prompt: "none", profiles: 2, on: [1], outcome: CODE, codeFor: 1 },
