@@ -1,4 +1,5 @@
 import type { WorkersRateLimitBinding } from "@shared/rate-limit";
+import { Logger } from "effect";
 import { describe, expect, it, vi } from "vitest";
 
 import { createApp } from "../../src/app";
@@ -14,6 +15,22 @@ const IP = "203.0.113.7";
 const answering = (answer: unknown) => ({
   health: vi.fn(async () => answer as Awaited<ReturnType<AiAccountBinding["health"]>>),
 });
+
+interface Line {
+  readonly level: string;
+  readonly message: unknown;
+  readonly annotations: Record<string, unknown>;
+}
+
+const capturing = () => {
+  const lines: Line[] = [];
+  const layer = Logger.layer([
+    Logger.map(Logger.formatStructured, (line) => {
+      lines.push(line);
+    }),
+  ]);
+  return { lines, layer };
+};
 
 const HEALTHY = { ok: true, on: false, keyed: false };
 
@@ -58,7 +75,9 @@ describe("GET /health/ai", () => {
     ["on and keyed", { ok: true, on: true, keyed: true }],
   ])("answers 200 { ok: true } alone for a Worker that is %s", async (_state, answer) => {
     const ai = answering(answer);
-    const res = await ask(await appWith({ ai }));
+    const { lines, layer } = capturing();
+    const res = await ask(await appWith({ ai, observabilityLayer: layer }));
+    expect(lines).toEqual([]);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
     expect(res.headers.get("cache-control")).toBe("no-store");
@@ -98,24 +117,40 @@ describe("GET /health/ai", () => {
   });
 
   it.each([
-    ["no Worker is bound", null],
-    ["the Worker throws", { health: () => Promise.reject(new Error("wal_secret_id gone")) }],
+    ["no Worker is bound", "not_bound", null],
+    [
+      "the Worker throws",
+      "threw",
+      { health: () => Promise.reject(new Error("wal_secret_id gone")) },
+    ],
     [
       "the call throws before it is sent",
+      "threw",
       {
         health: () => {
           throw new Error("wal_secret_id gone");
         },
       },
     ],
-    ["the Worker refuses", answering({ ok: false, error: "unavailable" })],
-    ["the Worker answers nothing", answering(undefined)],
-    ["the Worker answers outside its contract", answering({ ok: "yes" })],
-  ])("answers 503 { ok: false } alone when %s", async (_what, ai) => {
-    const res = await ask(await appWith({ ai }));
-    expect(res.status).toBe(503);
-    expect(await res.json()).toEqual({ ok: false });
-  });
+    ["the Worker refuses", "refused", answering({ ok: false, error: "unavailable" })],
+    ["the Worker answers nothing", "refused", answering(undefined)],
+    ["the Worker answers outside its contract", "refused", answering({ ok: "yes" })],
+  ])(
+    "answers 503 { ok: false } alone when %s, and logs one error whose reason is %s",
+    async (_what, reason, ai) => {
+      const { lines, layer } = capturing();
+      const res = await ask(await appWith({ ai, observabilityLayer: layer }));
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ ok: false });
+      expect(
+        lines.map(({ level, message, annotations }) => ({ level, message, annotations })),
+      ).toEqual([
+        { level: "ERROR", message: ["Musubi AI health check failed", { reason }], annotations: {} },
+      ]);
+      expect(JSON.stringify(lines)).not.toContain("wal_secret_id");
+      expect(JSON.stringify(lines)).not.toContain(IP);
+    },
+  );
 
   it("refuses the eleventh call in a minute from one IP without asking the Worker, on a count of its own", async () => {
     const ai = answering(HEALTHY);

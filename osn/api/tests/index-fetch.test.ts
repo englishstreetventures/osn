@@ -130,6 +130,11 @@ describe("handler.scheduled", () => {
       return { spy, AI: { tidy: spy, health: vi.fn() } as unknown as NonNullable<Env["AI"]> };
     };
 
+    const failuresIn = (lines: readonly string[]) =>
+      lines.flatMap((line, at) =>
+        line.endsWith(FAILED) ? [[line.includes(" ERROR "), lines[at + 1]]] : [],
+      );
+
     const cron = async (env: Partial<Env>): Promise<string> =>
       captureLogs(async () => {
         const { ctx, settled } = collectWaitUntil();
@@ -171,28 +176,34 @@ describe("handler.scheduled", () => {
       ],
       ["answers nothing", async () => undefined, "answer_outside_contract"],
     ])(
-      "logs one error, with a reason from a fixed list and never the Worker's own text, when it %s; every other sweep still runs",
+      "logs one error, with a fixed reason or the Worker's own error code and never other text, when it %s; every other sweep still runs",
       async (_what, tidy, reason) => {
         const { AI } = aiWith(tidy);
         const logs = await cron({ DB, AI });
-        const lines = logs.split("\n");
-        const failed = lines.flatMap((line, at) =>
-          line.endsWith(FAILED) ? [[line.includes(" ERROR "), lines[at + 1]]] : [],
-        );
-        expect(failed).toEqual([[true, JSON.stringify({ reason })]]);
+        expect(failuresIn(logs.split("\n"))).toEqual([[true, JSON.stringify({ reason })]]);
         expect(logs).not.toContain("wal_secret_id");
         expect(logs).toContain(LAST_SWEEP);
       },
     );
 
-    it("never holds back the sweep that waits for the others", async () => {
+    it("never holds back the sweep that waits for the others, and is logged as timed out after ten seconds, when the Worker never answers", async () => {
       const { AI } = aiWith(() => new Promise(() => {}));
-      const logs = await captureLogs(async (lines) => {
-        const { ctx } = collectWaitUntil();
-        await handler.scheduled(scheduledEvent, { DB, AI } as Env, ctx);
-        await vi.waitFor(() => expect(lines.join("\n")).toContain(LAST_SWEEP));
+      await captureLogs(async (lines) => {
+        const text = () => lines.join("\n").split("\n");
+        const { ctx, settled } = collectWaitUntil();
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        try {
+          await handler.scheduled(scheduledEvent, { DB, AI } as Env, ctx);
+          await vi.advanceTimersByTimeAsync(9_999);
+          expect(lines.join("\n")).toContain(LAST_SWEEP);
+          expect(failuresIn(text())).toEqual([]);
+          await vi.advanceTimersByTimeAsync(1);
+          expect(failuresIn(text())).toEqual([[true, JSON.stringify({ reason: "timed_out" })]]);
+          await settled();
+        } finally {
+          vi.useRealTimers();
+        }
       });
-      expect(logs).not.toContain(FAILED);
     });
 
     it("runs even where osn-api's own database is missing and every other sweep is skipped", async () => {

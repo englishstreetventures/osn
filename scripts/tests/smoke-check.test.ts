@@ -1843,6 +1843,15 @@ describe("SMOKE_TARGETS", () => {
     ]);
     expect(devTarget("musubi_ai")?.worker).toBe("musubi-ai-dev");
     expect(devTarget("musubi_ai")?.access).toBe(false);
+    const onProduction = (Object.keys(SMOKE_TARGETS) as (keyof typeof SMOKE_TARGETS)[]).flatMap(
+      (key) =>
+        productionTarget(key)?.probes({
+          origin: "https://a.example.test",
+          marketing: "https://b.example.test",
+        }) ?? [],
+    );
+    expect(onProduction.length).toBeGreaterThan(0);
+    expect(onProduction.filter((probe) => probe.url.endsWith("/health/ai"))).toEqual([]);
   });
 
   test("checks osn-api's coordination store round trip on both tiers", () => {
