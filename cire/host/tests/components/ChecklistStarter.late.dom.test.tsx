@@ -18,7 +18,12 @@ vi.mock("../../src/lib/api", async () => {
 import ChecklistStarter from "../../src/components/ChecklistStarter";
 import { __resetStarterPreview, type StarterPreviewItem } from "../../src/lib/starter-store";
 import { __resetTasksCache } from "../../src/lib/tasks-store";
-import { authFetchMock, resetOrganiserMocks } from "../test-support/mocks";
+import {
+  authFetchMock,
+  resetOrganiserMocks,
+  toastError,
+  toastSuccess,
+} from "../test-support/mocks";
 
 const item = (
   key: string,
@@ -40,9 +45,9 @@ const REMOVED_HEADING = "You removed these earlier";
 const json = (body: unknown) =>
   new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
 
-async function open(items: StarterPreviewItem[]) {
+async function open(items: StarterPreviewItem[], applied: unknown = { added: 1, tasks: [] }) {
   authFetchMock.mockResolvedValueOnce(json({ preview: { countsFrom: "2027-03-01", items } }));
-  authFetchMock.mockResolvedValueOnce(json({ added: 1, tasks: [] }));
+  authFetchMock.mockResolvedValueOnce(json(applied));
   render(() => <ChecklistStarter weddingId="wed_1" canManage taskCount={0} />);
   fireEvent.click(screen.getByRole("button", { name: "Preview the starter checklist" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Starter checklist" }));
@@ -103,14 +108,14 @@ it("puts every item whose date has passed in the first group, unticked and nowhe
   ]);
 });
 
-it("names only the late items the couple ticked as the ones to add undated", async () => {
+it("sends the late items the couple ticked apart from the dated ones", async () => {
   const dialog = await open([LATE_REMOVED, LATE, AHEAD, AHEAD_REMOVED]);
   tick(dialog, /book your venues/i);
   tick(dialog, /agree a budget/i);
   tick(dialog, /agree a budget/i);
   tick(dialog, /chase replies/i);
   expect(await sent(dialog)).toEqual({
-    items: ["send-invitations", "book-venues", "chase-replies"],
+    items: ["send-invitations", "chase-replies"],
     undated: ["book-venues"],
   });
 });
@@ -136,3 +141,22 @@ it.each([
   expect(groupsOf(dialog).map((g) => g.heading)).toEqual(headings);
   expect(dialog.queryByText(/already on yours/)).not.toBeInTheDocument();
 });
+
+it.each([
+  ["the dated ones added", [LATE, AHEAD], { added: 1, tasks: [{ templateItem: AHEAD.key }] }],
+  ["nothing else ticked", [LATE], { added: 0, tasks: [] }],
+])(
+  "says a late task was not added when an older API leaves it out, %s",
+  async (_state, items, applied) => {
+    const dialog = await open(items, applied);
+    tick(dialog, /book your venues/i);
+    await sent(dialog);
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith(
+        "Couldn't add 1 of those tasks. Try again in a few minutes.",
+      ),
+    );
+    expect(toastSuccess).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog", { name: "Starter checklist" })).toBeNull();
+  },
+);

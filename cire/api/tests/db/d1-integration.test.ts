@@ -1982,7 +1982,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
         taskTemplatesService.apply({
           weddingId: BOOTSTRAP_WEDDING_ID,
           templateId: "starter",
-          keys: ["plan-outfits"],
+          keys: [],
           undated: ["plan-outfits"],
         }),
       );

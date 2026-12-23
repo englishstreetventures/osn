@@ -112,7 +112,9 @@ async function openPreview(name: string = "Preview the starter checklist") {
 }
 
 const postCall = () => authFetchMock.mock.calls.find(([, init]) => init?.method === "POST");
-const sentItems = () => (JSON.parse(String(postCall()![1].body)) as { items: string[] }).items;
+const sentBody = () =>
+  JSON.parse(String(postCall()![1].body)) as { items: string[]; undated: string[] };
+const sentItems = () => sentBody().items;
 
 beforeEach(() => {
   __resetTasksCache();
@@ -479,7 +481,9 @@ describe("the starter with a day to count from", () => {
   it("sends a past-due or removed item once the couple ticks it, and drops one unticked", async () => {
     setCachedTasks("wed_1", []);
     authFetchMock.mockResolvedValueOnce(preview("2027-06-05", ITEMS));
-    authFetchMock.mockResolvedValueOnce(json({ added: 3, tasks: [] }));
+    authFetchMock.mockResolvedValueOnce(
+      json({ added: 3, tasks: [{ ...task({}), templateItem: "book-venues" }] }),
+    );
     renderChecklist();
     const dialog = await openPreview();
 
@@ -488,8 +492,9 @@ describe("the starter with a day to count from", () => {
     fireEvent.click(dialog.getByRole("checkbox", { name: /confirm final guest numbers/i }));
     fireEvent.click(dialog.getByRole("button", { name: "Add 3 tasks" }));
     await waitFor(() =>
-      expect(sentItems().toSorted()).toEqual(["book-venues", "plan-outfits", "send-invitations"]),
+      expect(sentItems().toSorted()).toEqual(["plan-outfits", "send-invitations"]),
     );
+    expect(sentBody().undated).toEqual(["book-venues"]);
     await waitFor(() =>
       expect(toastSuccess).toHaveBeenCalledWith("Added 3 tasks to your checklist."),
     );

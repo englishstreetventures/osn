@@ -66,7 +66,7 @@ describe("adding a starter task with no due date", () => {
   it("leaves only the named items undated, and in their own bucket", async () => {
     const { ok } = await build();
     const { added, tasks } = await ok<{ added: number; tasks: Task[] }>("POST", STARTER, {
-      items: ["book-venues", "agree-budget", "send-invitations"],
+      items: ["agree-budget", "send-invitations"],
       undated: ["book-venues"],
     });
     expect(added).toBe(3);
@@ -86,7 +86,7 @@ describe("adding a starter task with no due date", () => {
   it("gives it no date when the month moves nearer, further away or goes, nor when it is reopened", async () => {
     const { ok, setMonth, list } = await build();
     const { tasks } = await ok<{ tasks: Task[] }>("POST", STARTER, {
-      items: ["book-venues", "send-invitations"],
+      items: ["send-invitations"],
       undated: ["book-venues"],
     });
     const { id } = seeded(tasks, "book-venues");
@@ -111,7 +111,7 @@ describe("adding a starter task with no due date", () => {
     const { tasks } = await ok<{ tasks: Task[] }>("POST", STARTER, { items: ["book-venues"] });
     await ok("DELETE", `${BASE}/tasks/${seeded(tasks, "book-venues").id}`);
     const back = await ok<{ added: number; tasks: Task[] }>("POST", STARTER, {
-      items: ["book-venues"],
+      items: [],
       undated: ["book-venues"],
     });
     expect(back.added).toBe(1);
@@ -119,12 +119,23 @@ describe("adding a starter task with no due date", () => {
     expect(db.select().from(taskTemplateDismissals).all()).toEqual([]);
   });
 
-  it("refuses an undated item that is not picked, and a malformed list, and adds nothing", async () => {
+  it("adds an item named in both lists once, with no due date", async () => {
+    const { ok } = await build();
+    const { added, tasks } = await ok<{ added: number; tasks: Task[] }>("POST", STARTER, {
+      items: ["book-venues"],
+      undated: ["book-venues"],
+    });
+    expect(added).toBe(1);
+    expect(tasks).toHaveLength(1);
+    expect(seeded(tasks, "book-venues")).toMatchObject({ dueAt: null, dueSource: "manual" });
+  });
+
+  it("refuses an undated item the template does not have, and a malformed list, and adds nothing", async () => {
     const { send, list } = await build();
     const items = ["send-invitations"];
     for (const undated of [
-      ["book-venues"],
-      ["send-invitations", "not-an-item"],
+      ["not-an-item"],
+      ["book-venues", "not-an-item"],
       "send-invitations",
       null,
       [42],
