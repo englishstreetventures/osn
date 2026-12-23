@@ -62,7 +62,7 @@ Wiki pages this makes stale: `wiki/osn/oidc-provider.md` (the two connections ro
 
 Changeset: `@cire/api`, `@cire/vendor`, `@cire/host`, `@osn/db`, `@osn/api`, `@osn/client`, `@shared/observability`, `@musubi/social`, `@musubi/infra`, `@tools/e2e`, each by the exact `name` in its `package.json`.
 
-## Premises, checked on `feat/osn-main-profile` 12005b4be; no file under `osn/` changed between it and the base
+## Premises, checked on `feat/osn-main-profile` 12005b4be; `osn/api/src` and `osn/db` are the same on the base, and the claims about Musubi's page and Cire were read on `9d13d5fb2`
 
 - `deleteProfile` runs only from the replay of deletions after a restored database (`osn/api/src/routes/deletion-replay.ts:186`): phase 1 closed every live route. So the main profile, which holds Cire's copied row, goes only with its account, or when a replay repeats a deletion recorded before phase 1. That last case would leave the account with no row for Cire, so a later sign-out would not reach it; the owner says Cire has no users yet, and no such record can be made since phase 1.
 - osn-api reads `oauth_consents` in `auth/oidc.ts`, `cire-organiser-revoke.ts`, `profile.ts` and `account-export.ts`, and deletes from it in `profile.ts` and `account-erasure.ts`. Nothing else in the repository reads it outside tests and the E2E seed.
