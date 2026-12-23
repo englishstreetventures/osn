@@ -1,6 +1,7 @@
 // watch.mjs <port> <out>: beat every page once a second; when one stops answering, record what its renderer is doing.
 import { execSync } from "node:child_process";
-import { appendFileSync } from "node:fs";
+import { appendFileSync, writeFileSync } from "node:fs";
+import { gzipSync } from "node:zlib";
 const [, , port, out] = process.argv;
 const base = `http://127.0.0.1:${port}`;
 const say = (s) => appendFileSync(out, `${s}\n`);
@@ -23,7 +24,7 @@ async function trace() {
     if (d.method === "Tracing.tracingComplete") traceDone?.();
   });
   events = [];
-  const r = await browser.send("Tracing.start", { transferMode: "ReportEvents", traceConfig: { recordMode: "recordContinuously", includedCategories: ["cc", "viz", "benchmark", "devtools.timeline", "disabled-by-default-cc.debug.scheduler"] } });
+  const r = await browser.send("Tracing.start", { transferMode: "ReportEvents", traceConfig: { recordMode: "recordContinuously", includedCategories: ["cc", "viz", "benchmark", "devtools.timeline", "toplevel", "gpu", "blink", "blink.animations", "disabled-by-default-cc.debug", "disabled-by-default-cc.debug.scheduler", "disabled-by-default-devtools.timeline"], traceBufferSizeInKb: 1500000 } });
   if (r.error) say(`trace start: ${JSON.stringify(r.error)}`);
 }
 async function report(t, c, last) {
@@ -46,7 +47,9 @@ async function report(t, c, last) {
   for (const [k, es] of by) {
     es.sort((x, y) => x.ts - y.ts);
     const l = es.at(-1); if (l.name !== "LayerTreeHost::WaitForCommitCompletion" || l.ph !== "B") continue;
-    const pid = k.split("/")[0]; say(`BLOCKED main ${k}, for ${((end - l.ts) / 1e6).toFixed(1)}s`);
+    const pid = k.split("/")[0];
+    writeFileSync(`${out}.${pid}.json.gz`, gzipSync(events.filter((e) => e.ph === "M" || (e.ts > l.ts - 1200000 && e.ts < l.ts + 150000 && (String(e.pid) === pid || !es.length))).map((e) => JSON.stringify(e)).join("\n")));
+    say(`BLOCKED main ${k}, for ${((end - l.ts) / 1e6).toFixed(1)}s`);
     say(es.slice(-60).filter((e) => !/UpdateStyle|ForcedStyle|UpdateCounters/.test(e.name)).slice(-14).map(line).join("\n"));
     for (const [k2, es2] of by) { if (!k2.startsWith(`${pid}/`) || k2 === k) continue; es2.sort((x, y) => x.ts - y.ts);
       const after = es2.filter((e) => e.ts > l.ts); const count = {}; for (const e of after) count[`${e.ph} ${e.name}`] = (count[`${e.ph} ${e.name}`] ?? 0) + 1;
