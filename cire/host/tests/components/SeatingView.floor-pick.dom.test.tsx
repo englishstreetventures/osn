@@ -120,17 +120,19 @@ const floor = () => screen.findByRole("group", { name: /^Floor plan/ });
 const banner = () => document.querySelector("[data-pick-banner]");
 const chairMenu = () => document.querySelector("[data-chair-menu]");
 
-async function press(element: Element) {
+function press(element: Element) {
   fireEvent.click(element);
   flush();
 }
 
 async function openMenuAndPick() {
+  floorModule.arrive();
   await floor();
-  await press(document.querySelector('[data-chairs="t1"] > [data-seat="0"]')!);
+  press(document.querySelector('[data-chairs="t1"] > [data-seat="0"]')!);
   await waitFor(() => expect(chairMenu()).not.toBeNull());
-  await press(await toggle());
+  press(await toggle());
   await waitFor(() => expect(banner()).not.toBeNull());
+  expect(chairMenu()).not.toBeNull();
 }
 
 async function expectDropped() {
@@ -140,11 +142,11 @@ async function expectDropped() {
   expect(chairMenu()).toBeNull();
 }
 
-// WARNING: the first test must run first: once the floor's module has arrived it stays loaded.
+// WARNING: the late-module test must run first: once the floor's module has arrived it stays loaded.
 describe("SeatingView's pick on the floor", () => {
   it("keeps a household picked before the floor's module has arrived", async () => {
     show();
-    await press(await toggle());
+    press(await toggle());
     expect(screen.queryByRole("group", { name: /^Floor plan/ })).toBeNull();
     floorModule.arrive();
     await floor();
