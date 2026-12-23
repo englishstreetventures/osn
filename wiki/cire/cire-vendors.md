@@ -280,7 +280,7 @@ the contrast contract.
 
 Two consequences worth knowing about outside the portal:
 
-- **The portal is type-checked.** Its `typecheck` runs `tsc` with the
+- **The portal is type-checked.** Its `typecheck` runs `bun check` with the
   `.astro` content mapper over every page and component
   ([[frontend-patterns#Type-checking .astro files]]).
 - **The CSP lost both Google Fonts origins.** `style-src` and `font-src` are

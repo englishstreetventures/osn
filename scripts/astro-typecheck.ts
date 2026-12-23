@@ -15,7 +15,9 @@ if (import.meta.main) {
   const pretty = process.stdout.isTTY ? ["--pretty"] : [];
   const run = Bun.spawnSync(
     [
-      join(site, "node_modules/.bin/tsc"),
+      process.execPath,
+      "check",
+      "--no-script",
       "-p",
       site,
       "--runExternalCode",
@@ -26,8 +28,9 @@ if (import.meta.main) {
   );
 
   const lines = run.stdout.toString().split("\n");
-  const loaded = lines.filter((line) => line.startsWith("/"));
-  const report = lines.filter((line) => !line.startsWith("/")).join("\n");
+  const isListed = (line: string) => line.startsWith("/") || line.startsWith("bundled:///");
+  const loaded = lines.filter(isListed);
+  const report = lines.filter((line) => !isListed(line)).join("\n");
   if (report.trim()) process.stdout.write(`${report.trimEnd()}\n`);
   if (run.exitCode !== 0) process.exit(run.exitCode ?? 1);
 

@@ -340,8 +340,8 @@ Platform conventions are in [[testing-patterns]]; the real-Chromium tier is in
 
 Four cire packages check their shipped source under a narrower config than their
 tests, so the compiler rejects what the runtime lacks. Each package's `typecheck`
-script runs both configs with `bun check` (`@cire/invites` checks its source with
-`tsc` through `scripts/astro-typecheck.ts`), and the test config sits at `tests/tsconfig.json` so
+script runs both configs with `bun check` (`@cire/invites` checks its source
+through `scripts/astro-typecheck.ts`), and the test config sits at `tests/tsconfig.json` so
 the editor finds it for test files (see [[testing-patterns#Rules]]).
 
 | Package | `tsconfig.json` (shipped source) | `tests/tsconfig.json` |
@@ -368,7 +368,7 @@ summary.
 
 ### The guest site's packages
 
-The guest site's `typecheck` is one `tsc` program ([[frontend-patterns#Type-checking .astro files]])
+The guest site's `typecheck` is one `bun check` program ([[frontend-patterns#Type-checking .astro files]])
 that loads the source of every workspace package the site imports, `.astro`
 files included, and checks it at the site's `lib`. Each package also checks
 itself with `bun check` under its own tsconfig, which states the site's `lib`
