@@ -151,6 +151,11 @@ describe("public/favicon.svg", () => {
     expect(cropOf(monogram)).toMatch(/^0 0 /);
     expect(cropOf(placed)).toBe(cropOf(monogram));
   });
+
+  it.each(["landing", "host", "vendor"])("is the same file as cire/%s's", (site) => {
+    const theirs = readFileSync(join(appRoot, "..", site, "public/favicon.svg"), "utf8");
+    expect(theirs).toBe(readFileSync(join(publicDir, "favicon.svg"), "utf8"));
+  });
 });
 
 describe("public/favicon.ico", () => {

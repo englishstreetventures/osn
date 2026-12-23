@@ -2545,9 +2545,9 @@ own text is the page's LCP.
 **The artwork** is two SVG files in `cire/ui/src/brand/`, and nowhere else:
 `monogram.svg`, which every Cire favicon draws whole as well, and `lockup.svg`
 (the lettering, as outlines). They are traced from the brand sheet and stand in
-until the owner's vector files arrive. To put those in, save them over the same names and run
-`bun run --cwd cire/invites favicon`, which draws every favicon again; no
-component changes, since each sets a height and takes the width from the
+until the owner's vector files arrive. To put those in, save them over the same
+names and run `bun run --cwd cire/invites favicon`, which draws every favicon
+again; no component changes, since each sets a height and takes the width from the
 drawing. `cire/ui/src/brand/README.md` holds the steps, and
 `cire/ui/tests/brand.node.test.ts` refuses a file that is not a plain
 `currentColor` drawing: it matches the whole text against the few tags and
