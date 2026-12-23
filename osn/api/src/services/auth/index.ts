@@ -163,7 +163,7 @@ export function createAuthService(config: AuthConfig) {
     buildOidcErrorRedirect: oidc.buildErrorRedirect,
     exchangeAuthorizationCode: oidc.exchangeAuthorizationCode,
     findAuthorizingAccount: oidc.findAuthorizingAccount,
-    isMainProfileOnlyClient: oidc.isMainProfileOnly,
+    isMainProfileOnly: oidc.isMainProfileOnly,
     disableApp: oidc.disableApp,
     listProfileApps: oidc.listProfileApps,
     registerOidcClient: oidc.registerClient,

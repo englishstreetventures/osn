@@ -368,7 +368,7 @@ export function createOidcRoutes(ctx: AuthRouteContext) {
                   run(auth.findAuthorizingAccount(accountId, client)),
                 ]);
           const profiles = (listed?.profiles ?? []).filter(
-            ({ id }) => !auth.isMainProfileOnlyClient(client) || id === listed?.mainProfileId,
+            ({ id }) => !auth.isMainProfileOnly(client) || id === listed?.mainProfileId,
           );
           const pendingDeletion = account?.state === "pending_deletion";
           const [linked, another] =

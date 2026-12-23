@@ -9,6 +9,7 @@ import {
   type CireSessionRevokeResult,
   type CireSessionRevokeTrigger,
 } from "../metrics";
+import { CIRE_APP } from "./auth/constants";
 import type { ProfileDeleteWritten } from "./profile";
 
 /**
@@ -59,8 +60,6 @@ export const DISABLED_CIRE_ORGANISER_REVOKE: CireOrganiserRevokeConfig = {
 
 const MIN_REVOKE_SECRET_LENGTH = 32;
 
-const CIRE_APP = "cire";
-
 const REVOKE_PATH = "/internal/revoke-organiser-sessions";
 const REQUEST_TIMEOUT_MS = 5_000;
 const CONCURRENCY = 5;
@@ -96,7 +95,7 @@ const usableUrl = (raw: string): string | null => {
  * Reads the three settings. Each is `null` when unset or empty; the URL is
  * also `null` unless it is HTTPS (or HTTP to a loopback host), and the secret
  * unless it holds at least {@link MIN_REVOKE_SECRET_LENGTH} characters. The
- * secret is never trimmed.
+ * URL and the client id are trimmed, the secret never.
  */
 export function cireOrganiserRevokeConfig(env: {
   readonly CIRE_API_URL?: string;
@@ -108,7 +107,7 @@ export function cireOrganiserRevokeConfig(env: {
   return {
     url: url ? usableUrl(url) : null,
     secret: secret && secret.length >= MIN_REVOKE_SECRET_LENGTH ? secret : null,
-    clientId: env.CIRE_OIDC_CLIENT_ID ? env.CIRE_OIDC_CLIENT_ID : null,
+    clientId: env.CIRE_OIDC_CLIENT_ID?.trim() || null,
   };
 }
 

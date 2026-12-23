@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import * as metrics from "../../src/metrics";
 import {
+  cireOrganiserRevokeConfig,
   type CireOrganiserRevokeConfig,
   DISABLED_CIRE_ORGANISER_REVOKE,
   revokeCireSessionsOfProfile,
@@ -48,6 +49,17 @@ async function tell(
   );
   return { bodies, levels, lines, counted: counted.mock.calls };
 }
+
+describe("cire's client id from the environment", () => {
+  it.each([
+    [" cid_cire\n", "cid_cire"],
+    ["  ", null],
+    ["", null],
+    [undefined, null],
+  ])("reads %j as %j", (raw, clientId) => {
+    expect(cireOrganiserRevokeConfig({ CIRE_OIDC_CLIENT_ID: raw }).clientId).toBe(clientId);
+  });
+});
 
 describe("what cire is told of a deleted profile", () => {
   it.each([

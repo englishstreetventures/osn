@@ -253,6 +253,8 @@ describe("POST /sessions/revoke-all-other ends cire organiser sessions", () => {
     const h = setup();
     const ada = await h.register("ada@example.com", "ada");
     h.turnOn(ada.profileId, "cid_other_app");
+    const other = await h.register("bob@example.com", "bob");
+    h.turnOn(other.profileId, CIRE_APP);
     const calls = fakeCire();
 
     const res = await h.send(signOutEverywhereElse(ada.cookie, ada.accessToken));
@@ -693,6 +695,8 @@ describe("DELETE /oidc/connections/:clientId ends cire organiser sessions only f
   it("makes no cire call when there is no live cire connection to revoke", async () => {
     const h = setup();
     const ada = await h.register("ada@example.com", "ada");
+    h.turnOn(ada.profileId, CIRE_APP);
+    h.sqlite.run("UPDATE profile_apps SET disabled_at = 1000");
     const calls = fakeCire();
 
     const res = await h.send(revokeConnection(CIRE_CLIENT_ID, ada.accessToken, ada.profileId));

@@ -2196,6 +2196,28 @@ describe("connections", () => {
     ]);
   });
 
+  it("revokes for the profile the request names, not the one the caller is signed in as", async () => {
+    const h = setup();
+    h.seedClient();
+    const { accessToken } = await register(h, "names@example.com", "names_user");
+    const main = onlyProfileId(h);
+    addProfile(h, "usr_names_second");
+    turnOn(h, main, "cid_rp");
+    turnOn(h, "usr_names_second", "cid_rp");
+
+    const res = await h.app.handle(
+      new Request(revokeUrl("usr_names_second"), {
+        method: "DELETE",
+        headers: { authorization: `Bearer ${accessToken}` },
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(
+      h.sqlite.query("SELECT profile_id FROM profile_apps WHERE disabled_at IS NULL").all(),
+    ).toEqual([{ profile_id: main }]);
+  });
+
   it("makes the next silent request fail once revoked", async () => {
     const h = setup();
     h.seedClient();
@@ -2351,11 +2373,12 @@ describe("auth freshness boundaries", () => {
   });
 });
 
-describe("re-consent (enableApp conflict path)", () => {
+describe("approving an app that has a record already", () => {
   async function approve(
     h: Harness,
     sessionCookie: string,
     params: Record<string, string>,
+    profileId?: string,
   ): Promise<Response> {
     const { requestId, binding } = await startAuthorize(h, sessionCookie, params);
     const cookie = `${sessionCookie}; ${binding}`;
@@ -2369,12 +2392,34 @@ describe("re-consent (enableApp conflict path)", () => {
       new Request("http://localhost/authorize/decision", {
         method: "POST",
         headers: { "Content-Type": "application/json", cookie },
-        body: JSON.stringify({ requestId, profileId: profiles[0]!.id, approved: true }),
+        body: JSON.stringify({
+          requestId,
+          profileId: profileId ?? profiles[0]!.id,
+          approved: true,
+        }),
       }),
     );
   }
 
-  it("widens the stored scope to the union on re-consent", async () => {
+  it("counts an approval that turns the app on for a profile, and no repeat of one", async () => {
+    const h = setup();
+    h.seedClient();
+    const { cookie } = await register(h, "tally@example.com", "tally_user");
+    const main = onlyProfileId(h);
+    addProfile(h, "usr_tally_second");
+    const params = { ...goodParams, prompt: "select_account" };
+    const counted = vi.spyOn(metrics, "metricOidcConsentGranted");
+
+    for (const profileId of [main, main, "usr_tally_second"]) {
+      // eslint-disable-next-line no-await-in-loop -- one approval after the other
+      expect((await approve(h, cookie, params, profileId)).status).toBe(200);
+    }
+
+    expect(counted.mock.calls).toEqual([["third_party"], ["third_party"]]);
+    counted.mockRestore();
+  });
+
+  it("widens the stored scope to the union on a second approval", async () => {
     const h = setup();
     h.seedClient();
     const { cookie: sessionCookie, accessToken } = await register(
@@ -2396,7 +2441,7 @@ describe("re-consent (enableApp conflict path)", () => {
     expect(connections[0]!.scope.split(" ").toSorted()).toEqual(["openid", "profile"]);
   });
 
-  it("re-links after a revoke: consent live again, silent requests succeed", async () => {
+  it("turns the app on again after a revoke, and silent requests succeed", async () => {
     const h = setup();
     h.seedClient();
     const { cookie: sessionCookie, accessToken } = await register(
@@ -2436,7 +2481,7 @@ describe("re-consent (enableApp conflict path)", () => {
     expect(loc.searchParams.get("error")).toBeNull();
   });
 
-  it("re-consent after a revoke grants only what was just approved", async () => {
+  it("an approval after a revoke grants only what was just approved", async () => {
     const h = setup();
     h.seedClient();
     const { cookie: sessionCookie, accessToken } = await register(
