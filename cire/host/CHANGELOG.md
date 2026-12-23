@@ -1,5 +1,18 @@
 # @cire/host
 
+## 0.82.2
+
+### Patch Changes
+
+- 60a6e09: The claim response's RSVP summary declares its dietary presets as the same closed list the RSVP schemas use.
+
+  The three suites that drive the dietary picker share one viewport stub.
+
+  The invite builder's first read and crop save send the organiser to sign in when the session has ended, as its other saves do.
+
+- Updated dependencies [60a6e09]
+  - @cire/ui@0.11.8
+
 ## 0.82.1
 
 ### Patch Changes
