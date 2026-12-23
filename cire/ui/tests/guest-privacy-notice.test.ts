@@ -250,7 +250,7 @@ describe("guest privacy notice", () => {
     );
     expect(body).toMatch(
       phrase(
-        "whatever you do next. When you remove the link to your Musubi account on your invitation, we also keep a note of it there for 31 days, with the wedding, your place on the guest list, that account and the time. When you remove your links with Remove my Cire data, the note holds your account, the identifiers of its profiles and the times instead. We keep these notes so that if we ever restore our database to an earlier point we can remove the link again. They are deleted after those 31 days, whatever you do next. For an address you added",
+        "whatever you do next. When you remove the link to your Musubi account on your invitation, we also keep a note of it there for 31 days, with the wedding, your place on the guest list, that account and the time. When you remove your links with Remove my Cire data, the note holds your account, the identifiers of its profiles and the times instead. We keep these notes so that if we ever restore our database to an earlier point we can remove the link again. They are deleted after those 31 days, whatever you do next. When your hosts replace your household’s code, we keep a note of that there for 31 days too, with the wedding, the time and, when they replaced only yours, your household, so that if we ever restore our database to an earlier point we can replace the old code again. For an address you added",
       ),
     );
     expect(body).toMatch(

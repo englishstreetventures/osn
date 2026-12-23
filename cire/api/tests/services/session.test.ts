@@ -7,7 +7,7 @@ import { Effect } from "effect";
 import { DbService } from "../../src/db";
 import { sessionService, SessionInvalid } from "../../src/services/session";
 import { TestDbLayer } from "../db/test-layer";
-import { effWith } from "../test-helpers";
+import { effWith, mintSession } from "../test-helpers";
 
 const withDb = effWith(TestDbLayer);
 
@@ -28,7 +28,7 @@ describe("sessionService.create", () => {
     withDb(
       Effect.gen(function* () {
         const familyId = yield* pickFamilyId();
-        const { token, expiresAt } = yield* sessionService.create(familyId);
+        const { token, expiresAt } = yield* mintSession(familyId);
         expect(token).toMatch(/^[A-Za-z0-9_-]+$/);
         expect(token).toHaveLength(43);
         expect(token.includes("=")).toBe(false);
@@ -46,7 +46,7 @@ describe("sessionService.create", () => {
         const db = yield* DbService;
         const familyId = yield* pickFamilyId();
         const before = Date.now();
-        const { token, expiresAt } = yield* sessionService.create(familyId, 60);
+        const { token, expiresAt } = yield* mintSession(familyId, 60);
         const [row] = yield* Effect.promise(() =>
           Promise.resolve(db.select().from(sessions).where(eq(sessions.familyId, familyId)).all()),
         );
@@ -66,7 +66,7 @@ describe("sessionService.create", () => {
       Effect.gen(function* () {
         const db = yield* DbService;
         const familyId = yield* pickFamilyId();
-        const { token } = yield* sessionService.create(familyId);
+        const { token } = yield* mintSession(familyId);
         const [rawHit] = yield* Effect.promise(() =>
           Promise.resolve(db.select().from(sessions).where(eq(sessions.token, token)).all()),
         );
@@ -94,8 +94,8 @@ describe("sessionService.create", () => {
     withDb(
       Effect.gen(function* () {
         const familyId = yield* pickFamilyId();
-        const a = yield* sessionService.create(familyId);
-        const b = yield* sessionService.create(familyId);
+        const a = yield* mintSession(familyId);
+        const b = yield* mintSession(familyId);
         expect(a.token).not.toBe(b.token);
       }),
     ),
@@ -162,7 +162,7 @@ describe("sessionService.revoke", () => {
     withDb(
       Effect.gen(function* () {
         const familyId = yield* pickFamilyId();
-        const { token } = yield* sessionService.create(familyId);
+        const { token } = yield* mintSession(familyId);
         yield* sessionService.revoke(token);
         const error = yield* Effect.flip(sessionService.validate(token));
         expect(error.reason).toBe("missing");
@@ -175,7 +175,7 @@ describe("sessionService.revoke", () => {
     withDb(
       Effect.gen(function* () {
         const familyId = yield* pickFamilyId();
-        yield* sessionService.create(familyId);
+        yield* mintSession(familyId);
         yield* sessionService.revoke("does-not-exist");
         const db = yield* DbService;
         expect(db.select().from(sessions).all()).toHaveLength(1);
@@ -195,9 +195,9 @@ describe("sessionService.revokeAllForFamily", () => {
         );
         const target = allFamilies[0]!.id;
         const other = allFamilies[1]!.id;
-        const a = yield* sessionService.create(target);
-        const b = yield* sessionService.create(target);
-        const keep = yield* sessionService.create(other);
+        const a = yield* mintSession(target);
+        const b = yield* mintSession(target);
+        const keep = yield* mintSession(other);
 
         yield* sessionService.revokeAllForFamily(target);
 
@@ -311,7 +311,7 @@ describe("sessionService member", () => {
       Effect.gen(function* () {
         const db = yield* DbService;
         const familyId = yield* pickFamilyId();
-        const { token } = yield* sessionService.create(familyId);
+        const { token } = yield* mintSession(familyId);
         yield* sessionService.revoke(token);
         const before = yield* Effect.promise(() =>
           Promise.resolve(db.select().from(sessions).where(eq(sessions.familyId, familyId)).all()),
@@ -333,7 +333,7 @@ describe("sessionService member", () => {
       Effect.gen(function* () {
         const familyId = yield* pickFamilyId();
         const member = yield* guestOf(familyId);
-        const { token } = yield* sessionService.create(familyId);
+        const { token } = yield* mintSession(familyId);
         yield* sessionService.setMember(token, familyId, member);
         const rotated = yield* sessionService.rotate(familyId, token);
         expect((yield* sessionService.validate(rotated.token)).memberGuestId).toBe(member);
@@ -347,7 +347,7 @@ describe("sessionService member", () => {
       Effect.gen(function* () {
         const familyId = yield* pickFamilyId();
         const member = yield* guestOf(familyId);
-        const { token } = yield* sessionService.create(familyId, 60, member);
+        const { token } = yield* mintSession(familyId, 60, member);
         yield* sessionService.setMember(token, familyId, null);
         const rotated = yield* sessionService.rotate(familyId, token);
         expect((yield* sessionService.validate(rotated.token)).memberGuestId).toBeNull();
@@ -361,7 +361,7 @@ describe("sessionService member", () => {
       Effect.gen(function* () {
         const familyId = yield* pickFamilyId();
         const member = yield* guestOf(familyId);
-        const { token } = yield* sessionService.create(familyId);
+        const { token } = yield* mintSession(familyId);
         yield* sessionService.setMember(token, "some-other-family", member);
         expect((yield* sessionService.validate(token)).memberGuestId).toBeNull();
       }),

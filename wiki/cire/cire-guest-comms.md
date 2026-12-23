@@ -11,7 +11,7 @@ related:
   - "[[dpia/cire-guest-data]]"
   - "[[free-tier-limits]]"
   - "[[backup-dr]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-23
 ---
 
 # Cire guest comms pipeline
@@ -125,7 +125,7 @@ The token is AES-GCM sealed under a key derived (HKDF-SHA-256) from `CIRE_GUEST_
 
 `guestCommsService.unsubscribe` runs in one batch, whatever has become of the seat since the email. Either way, every account link of the wedding that keeps the mailbox, in any of its spellings ([[#Confirmation]]), loses that address and is marked stopped (`mail_stopped_at`), and a repeat moves the time of the mailbox's rows on, so a confirmation sent before it lifts nothing. No time it writes moves back. Each row is written once by an insert that skips a row already there, and its time moved on by a statement of its own, so the batch can tell a repeat, which only moves times, from an unsubscribe that changed something.
 
-**The record outside the database.** An unsubscribe that changed something, a row written, an address cleared or a link stopped, writes a `guest_unsubscribed` deletion record once its batch has run: the wedding, the mailbox's hash (`mailboxKey`) and the account the email went to, or none ([[backup-dr#Deletion records outside the databases]]). A restore of `cire-db` would otherwise bring the address back unseen; the replay applies the record again. It is one try, run after the page answers, which the Worker waits for (`waitUntil`; a run with no Worker context, such as a test or the Bun dev server, waits for it before answering): a record that cannot be written is logged (`deletion record write failed`) and counted (`cire.deletion.record.writes`, `result` `failed`), and the page says what the batch did. A repeat writes none, and neither does a confirmation, so a restore loses a confirmation and the mail stays stopped.
+**The record outside the database.** An unsubscribe that changed something, a row written, an address cleared or a link stopped, writes a `guest_unsubscribed` deletion record once its batch has run: the wedding, the mailbox's hash (`mailboxKey`) and the account the email went to, or none ([[backup-dr#Deletion records outside the databases]]). A restore of `cire-db` would otherwise bring the address back unseen; the replay applies the record again. It is one try, run after the page answers, which the Worker waits for (`waitUntil`; a run with no Worker context, such as a test or the Bun dev server, waits for it before answering): a record that cannot be written is logged (`deletion record write failed`) and counted (`cire.deletion.record.writes`, `result` `failed`), and the page says what the batch did. A repeat that changes nothing writes none; one that changes something, after an address was given again, takes the older record's place. A confirmation writes none, so a restore loses a confirmation and the mail stays stopped.
 
 From an email to an address on the guest list:
 

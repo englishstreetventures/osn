@@ -33,45 +33,67 @@ interface ValidatedSession {
 
 export const sessionService = {
   /**
-   * Mint a session for `familyId`. `memberGuestId` is the member it starts
-   * with — set only when the claim chose one for a one-member household.
+   * Mint a session for a household whose claim code the caller has just read.
+   * The row is inserted only while the household still has that code, is active
+   * and its wedding is live, so a sign-in that began with a code since replaced
+   * mints nothing and fails {@link SessionInvalid} `missing`. `memberGuestId`
+   * is the member it starts with — set only when the claim chose one for a
+   * one-member household.
    */
   create(
-    familyId: string,
+    household: { readonly familyId: string; readonly publicId: string },
     ttlSeconds: number = DEFAULT_TTL_SECONDS,
     memberGuestId: string | null = null,
-  ): Effect.Effect<CreatedSession, SessionWriteError, DbService> {
+  ): Effect.Effect<CreatedSession, SessionWriteError | SessionInvalid, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const token = generateToken();
       const tokenHash = yield* hashToken(token);
       const now = new Date();
       const expiresAt = new Date(now.getTime() + ttlSeconds * 1000);
-      yield* Effect.tryPromise({
+      const minted = yield* Effect.tryPromise({
         try: () =>
           Promise.resolve(
             db
               .insert(sessions)
-              .values({
-                id: crypto.randomUUID(),
-                familyId,
-                token: tokenHash,
-                expiresAt,
-                createdAt: now,
-                memberGuestId,
-              })
-              .run(),
+              .select(
+                db
+                  .select({
+                    id: bound(crypto.randomUUID(), sessions.id),
+                    familyId: families.id,
+                    token: bound(tokenHash, sessions.token),
+                    expiresAt: bound(expiresAt, sessions.expiresAt),
+                    createdAt: bound(now, sessions.createdAt),
+                    memberGuestId: bound(memberGuestId, sessions.memberGuestId),
+                  })
+                  .from(families)
+                  .innerJoin(weddings, eq(weddings.id, families.weddingId))
+                  .where(
+                    and(
+                      eq(families.id, household.familyId),
+                      eq(families.publicId, household.publicId),
+                      isNull(families.deactivatedAt),
+                      weddingIsLive,
+                    ),
+                  ),
+              )
+              .returning({ id: sessions.id })
+              .all(),
           ),
         catch: (e) => new SessionWriteError({ op: "insert", reason: String(e) }),
       }).pipe(
-        Effect.tapError((err) => Effect.logError("session insert failed", { reason: err.reason })),
+        Effect.tapError((err) =>
+          Effect.logError("session insert failed", { reason: err.reason }).pipe(
+            Effect.andThen(Effect.sync(() => metricSessionCreated("error"))),
+          ),
+        ),
       );
+      if (minted.length === 0) {
+        return yield* Effect.fail(new SessionInvalid({ reason: "missing" }));
+      }
       yield* Effect.sync(() => metricSessionCreated("ok"));
       return { token, expiresAt };
-    }).pipe(
-      Effect.tapError(() => Effect.sync(() => metricSessionCreated("error"))),
-      Effect.withSpan("cire.session.create"),
-    );
+    }).pipe(Effect.withSpan("cire.session.create"));
   },
 
   validate(token: string): Effect.Effect<ValidatedSession, SessionInvalid, DbService> {

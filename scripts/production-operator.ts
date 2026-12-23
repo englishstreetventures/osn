@@ -1264,8 +1264,8 @@ async function normaliseDisplayNames(deps: Deps): Promise<void> {
  */
 export const REPLAY = {
   path: "/internal/deletion-records/replay",
-  /** `REPLAY_MAX_AGE_MS`: 31 days, less the lookback minute and this job's 60 minutes. */
-  maxAgeMs: 31 * 86_400_000 - 60_000 - 60 * 60_000,
+  /** `REPLAY_MAX_AGE_MS`: 31 days, less the lookback minute and this job's 120 minutes. */
+  maxAgeMs: 31 * 86_400_000 - 60_000 - 120 * 60_000,
   /** `REPLAY_RELEASE_MAX`: hold keys one release call takes. */
   releaseMax: 200,
   /** `REPLAY_CURSOR_PATTERN`: a record key without its prefix and suffix. */
@@ -1314,6 +1314,8 @@ export const REPLAY = {
         "guest_unsubscribed",
         "rsvp_digest_stopped",
         "guest_unlinked",
+        "household_code_replaced",
+        "household_codes_reminted",
       ],
       held: "wedding",
       stopped: "Wedding purge, guest emails and RSVP digest",
@@ -1567,7 +1569,7 @@ function replayRefusal(product: Product, answer: ReplayAnswer): string {
     case "invalid_request":
       return `${api} answered 422: it refused the body this script sent. Nothing was replayed.`;
     case "window_too_large":
-      return `${api} answered 409: the window holds ${answer.numbers.get("records") ?? "more"} records, more than one call reads. Nothing was replayed${held === null ? "" : `; the ${held === "job" ? "jobs" : "deleted weddings"} that stood at the restore point are held`}. See the runbook.`;
+      return `${api} answered 409: the window holds ${answer.numbers.has("records") ? `at least ${answer.numbers.get("records")} records, more than one call reads` : "more records than one call reads"}. Nothing was replayed${held === null ? "" : `; the ${held === "job" ? "jobs" : "deleted weddings"} that stood at the restore point are held`}. See the runbook.`;
     case "sweeps_not_stopped":
       return `${api} answered 409: ${REPLAY.products[product].bucket} holds no sweep/stop. Put it, as the runbook's first step says, then dispatch again.`;
     case "no_bucket":

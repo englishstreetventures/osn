@@ -1,6 +1,6 @@
 import { describe, it, expect } from "bun:test";
 
-import { BOOTSTRAP_WEDDING_ID, events, families } from "@cire/db";
+import { BOOTSTRAP_WEDDING_ID, events, families, guests } from "@cire/db";
 import { and, eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -10,7 +10,7 @@ import { createDb, seedDb } from "../../src/db/setup";
 import { claimService } from "../../src/services/claim";
 import { hostCodeService, HostCodeError } from "../../src/services/host-code";
 import { TestDbLayer } from "../db/test-layer";
-import { effWith } from "../test-helpers";
+import { beforeStatement, effWith } from "../test-helpers";
 
 const withDb = effWith(TestDbLayer);
 
@@ -134,5 +134,45 @@ describe("hostCodeService.ensureForWedding", () => {
     );
     expect(error).toBeInstanceOf(HostCodeError);
     expect(error.reason).toBe("insert family");
+  });
+
+  it("two first previews at once share one household and its one guest", async () => {
+    const db = createDb(":memory:");
+    seedDb(db);
+    const now = new Date();
+    beforeStatement(db, /^insert into "families"/i, () => {
+      db.insert(families)
+        .values({
+          id: "fam_first",
+          weddingId: BOOTSTRAP_WEDDING_ID,
+          publicId: "HOST-FIRST",
+          familyName: "Host Preview",
+          kind: "host",
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+    });
+    beforeStatement(db, /^insert into "guests"/i, () => {
+      db.insert(guests)
+        .values({
+          id: "fam_first-host",
+          familyId: "fam_first",
+          firstName: "Wedding",
+          lastName: "Host",
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+    });
+    const { publicId } = await Effect.runPromise(
+      hostCodeService
+        .ensureForWedding(BOOTSTRAP_WEDDING_ID, "cire-wedding")
+        .pipe(Effect.provideService(DbService, db)),
+    );
+    expect(publicId).toBe("HOST-FIRST");
+    const hosts = db.select().from(families).where(eq(families.kind, "host")).all();
+    expect(hosts.map(({ id }) => id)).toEqual(["fam_first"]);
+    expect(db.select().from(guests).where(eq(guests.familyId, "fam_first")).all()).toHaveLength(1);
   });
 });

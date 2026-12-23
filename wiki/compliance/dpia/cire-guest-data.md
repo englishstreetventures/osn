@@ -239,12 +239,15 @@ final sign-off now turns only on the residual retention gaps below.
   guest, with no address; it goes with the guest data. No guest email is sent
   until cire-api holds a `RESEND_API_KEY`.
 - **Records kept outside the database.** So that a restore of the database
-  cannot undo a guest's choice, cire keeps one object in its deletion-record
-  bucket for 31 days after each. An unsubscribe's holds the wedding, the
+  cannot undo a guest's choice, or bring back a code the hosts replaced, cire
+  keeps one object in its deletion-record bucket for up to 31 days after each.
+  An unsubscribe's holds the wedding, the
   mailbox's hash and, when the email went to a linked account, that account's
   id; an unlink's holds the wedding, the guest's id and the account's id; a
   removal of links from "Remove my Cire data" holds the account, the ids of
-  its profiles and the times. No name, address or reply is in one, and only
+  its profiles and the times; a new household code's holds the wedding, the
+  household's id and the time, or, when every household got one, the wedding,
+  the codes' style and the times, and never a code. No name, address or reply is in one, and only
   cire-api can read the bucket. The guest privacy notice says so. See
   [[data-map]], [[retention]] and
   [[backup-dr#Deletion records outside the databases]].

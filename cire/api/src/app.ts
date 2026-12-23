@@ -75,6 +75,7 @@ import {
   createOrganiserExportRoutes,
   createOrganiserGiftExportRoutes,
   createOrganiserPreviewRoutes,
+  createOrganiserRegenerateCodeRoute,
   createOrganiserRemintRoutes,
   createOrganiserWeddingCreateRoute,
   createOrganiserWeddingsRoutes,
@@ -1080,7 +1081,15 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     )
     .use(createOrganiserWeddingCreateRoute(db, osnAuthOptions, weddingCreateLimiter))
     .use(createOrganiserPreviewRoutes(db, osnAuthOptions, previewLimiter))
-    .use(createOrganiserRemintRoutes(db, osnAuthOptions, remintLimiter))
+    .use(createOrganiserRemintRoutes(db, osnAuthOptions, remintLimiter, deletionRecords))
+    .use(
+      createOrganiserRegenerateCodeRoute(
+        db,
+        osnAuthOptions,
+        createRateLimiter({ maxRequests: 10, windowMs: 60_000 }),
+        deletionRecords,
+      ),
+    )
     .use(createOrganiserHostsReadRoutes(db, osnAuthOptions, resolveOsnProfileDisplays))
     .use(
       createOrganiserHostsWriteRoutes(
