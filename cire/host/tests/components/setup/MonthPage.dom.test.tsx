@@ -140,6 +140,9 @@ describe("the month page", () => {
     vi.setSystemTime(new Date(2027, 5, 1, 1));
     fireEvent.click(button("Continue"));
     await wrongMonth("May");
+    fireEvent(window, new Event("focus"));
+    await wrongMonth("May");
+    expect(screen.queryByText(/You can keep it/)).toBeNull();
     expect(api.writes()).toEqual([]);
   });
 

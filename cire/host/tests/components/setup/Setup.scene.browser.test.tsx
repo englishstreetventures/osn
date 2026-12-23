@@ -44,6 +44,18 @@ const part = (name: string) => frame().querySelector<HTMLElement>(`.${name}`)!;
 const box = (el: Element) => el.getBoundingClientRect();
 const opening = () => part("sc-stage").dataset.opening;
 const shown = (el: Element) => Number(getComputedStyle(el).opacity);
+const onlyDrawn = (name: string) => {
+  const drawn = [...frame().querySelectorAll<HTMLElement>(name)].filter(
+    (el) => el.getClientRects().length > 0,
+  );
+  expect(drawn).toHaveLength(1);
+  return drawn[0]!;
+};
+const canPress = (name: string) => {
+  const { left, top, width, height } = box(button(name));
+  const under = document.elementFromPoint(left + width / 2, top + height / 2);
+  return button(name).contains(under);
+};
 const press = async (name: string) => userEvent.click(await screen.findByRole("button", { name }));
 
 function lessMotion() {
@@ -104,6 +116,43 @@ describe("the dark setup opens from", () => {
       expect(opening()).toBe("done");
     });
     expect([...seen]).not.toContain("lit");
+  });
+});
+
+it("adds nothing to scroll to from the dark, in an engine that keeps it in the frame", async () => {
+  openPortal("/#/weddings/new");
+  await question("Whose wedding is it?");
+  frame().style.contain = "layout";
+  expect(frame().scrollHeight).toBe(frame().clientHeight);
+});
+
+describe("one question giving way to the next", () => {
+  it("leaves a copy where it stood, that nobody can reach or hear, and takes it away", async () => {
+    await page.viewport(390, 560);
+    open("size", { country: "GB" });
+    const heading = await question("How big, and how much?");
+    await screen.findByRole("spinbutton", { name: /Budget/ });
+    frame().scrollTop = 60;
+    expect(frame().scrollTop).toBe(60);
+    const { top } = box(heading);
+    const left = new Promise<Record<string, unknown>>((resolve) => {
+      const watch = new MutationObserver(() => {
+        const copy = part("sc-ask").querySelector<HTMLElement>(":scope > [inert]");
+        if (!copy) return;
+        watch.disconnect();
+        const said = "[id], [name], [for], [form], [role], [aria-live]";
+        resolve({
+          top: Math.round(box(copy.querySelector("h1")!).top),
+          said: copy.querySelectorAll(said).length + Number(copy.matches(said)),
+          hidden: copy.getAttribute("aria-hidden"),
+        });
+      });
+      watch.observe(part("sc-ask"), { childList: true });
+    });
+    await press("Continue");
+    expect(await left).toEqual({ top: Math.round(top), said: 0, hidden: "true" });
+    await question("Which plan suits you?");
+    await waitFor(() => expect(part("sc-ask").querySelector("[inert]")).toBeNull());
   });
 });
 
@@ -171,6 +220,61 @@ describe("the desk", () => {
     expect(said.textContent).toContain("$40,000 budget");
   });
 
+  it("says what is answered once, clear of the step, however long the partner's name", async () => {
+    await page.viewport(390, 844);
+    const partner = "Wilhelmina-Alexandrina Featherstonehaugh";
+    openPortal("/#/w/wed_a/setup/partner", {
+      weddings: [{ ...inSetup("plan"), displayName: `Mia & ${partner}` }],
+      upgrades: BOTH_PLANS,
+      hosts: [
+        { osnProfileId: "usr_owner", handle: "mia", role: "owner" },
+        { osnProfileId: "usr_sam", handle: "sam", role: "owner" },
+      ],
+    });
+    await screen.findByText(/@sam is an owner/);
+    await press("Continue");
+    const heading = await question("Where are you based?");
+    expect(screen.getAllByRole("list", { name: "Your wedding so far" })).toHaveLength(1);
+    const said = onlyDrawn(".sc-facts li:not(.sr-only)");
+    expect(said.textContent).toBe(`${partner} is an owner too`);
+    const words = document.createRange();
+    words.selectNodeContents(said);
+    const step = document.createRange();
+    step.selectNodeContents(document.querySelector("#setup-step")!);
+    await waitFor(() => {
+      expect(words.getBoundingClientRect().left).toBeGreaterThan(
+        step.getBoundingClientRect().right,
+      );
+      expect(words.getBoundingClientRect().bottom).toBeLessThanOrEqual(box(heading).top);
+    });
+    await page.viewport(1440, 900);
+    expect(screen.getAllByRole("list", { name: "Your wedding so far" })).toHaveLength(1);
+  });
+
+  it("copies nothing as guests are typed, and no id, for somebody who wants less motion", async () => {
+    await lessMotion();
+    open("size", { country: "GB", guestCountEstimate: 5 });
+    const guests = await screen.findByRole("spinbutton", { name: /Guests/ });
+    const copied = vi.spyOn(Element.prototype, "cloneNode");
+    onTestFinished(() => void vi.restoreAllMocks());
+    await userEvent.type(guests, "0");
+    await waitFor(() => expect(part("sc-count")).toBeTruthy());
+    const ofDesk = () =>
+      copied.mock.contexts.filter((el) => (el as Element).classList.contains("sc-world"));
+    expect(ofDesk()).toHaveLength(0);
+    const doubled = new Promise<string[]>((resolve) => {
+      const watch = new MutationObserver(() => {
+        if (frame().querySelectorAll(".sc-world").length < 2) return;
+        watch.disconnect();
+        const ids = [...frame().querySelectorAll(".sc-scene [id]")].map(({ id }) => id);
+        resolve(ids.filter((id, i) => ids.indexOf(id) !== i));
+      });
+      watch.observe(part("sc-scene"), { childList: true });
+    });
+    await press("Continue");
+    expect(await doubled).toEqual([]);
+  });
+
   it("moves nothing for somebody who wants less motion: the old arrangement fades off", async () => {
     await lessMotion();
     open("partner");
@@ -224,7 +328,63 @@ describe("the month tiles", () => {
   });
 });
 
+it("shows the month chosen, and the one focused, in a contrast theme", async () => {
+  onTestFinished(() => commands.emulateMedia({ forcedColors: "none" }));
+  await commands.emulateMedia({ forcedColors: "active" });
+  open("month", { weddingMonth: `${YEAR}-06` });
+  await screen.findByRole("radio", { name: "June" });
+  const outlined = () =>
+    [...frame().querySelectorAll<HTMLElement>(".sc-mo")]
+      .filter((el) => getComputedStyle(el).outlineStyle !== "none")
+      .map((el) => el.textContent);
+  expect(outlined()).toEqual(["Jun"]);
+  await userEvent.click(screen.getByText("We haven’t decided"));
+  await waitFor(() => expect(outlined()).toEqual(["We haven’t decided"]));
+  await userEvent.keyboard("{ArrowRight}");
+  await waitFor(() => expect(outlined()).toEqual(["Jan"]));
+  const chosen = frame().querySelector(".sc-mo input:checked + span")!;
+  expect(getComputedStyle(chosen, "::after").outlineStyle).toBe("solid");
+});
+
 describe("a window with little height", () => {
+  it.each([
+    [844, 340],
+    [853, 450],
+    [640, 330],
+    [320, 256],
+  ])("leaves room for the question at %i × %i, and its bar in reach", async (width, height) => {
+    await page.viewport(width, height);
+    open("size");
+    const budget = await screen.findByRole("spinbutton", { name: /Budget/ });
+    for (const by of [0, 150]) {
+      frame().scrollTop = by;
+      expect(canPress("Back"), `Back at ${by}`).toBe(true);
+      expect(canPress("Finish later"), `Finish later at ${by}`).toBe(true);
+    }
+    const top = Math.max(box(part("sc-stage")).bottom, box(part("sc-head")).bottom);
+    const foot = frame().querySelector("[data-setup-foot]")!;
+    const bottom =
+      getComputedStyle(foot).position === "sticky" ? height - box(foot).height : height;
+    expect(bottom - top).toBeGreaterThanOrEqual(120);
+    budget.focus();
+    expect(box(budget).top).toBeGreaterThanOrEqual(top);
+    expect(box(budget).bottom).toBeLessThanOrEqual(bottom);
+  });
+
+  it.each([
+    [853, 450],
+    [800, 540],
+  ])("takes a press of Continue from a field at %i × %i", async (width, height) => {
+    await page.viewport(width, height);
+    open("size");
+    await userEvent.click(await screen.findByRole("spinbutton", { name: /Guests/ }));
+    await userEvent.keyboard("90");
+    const picture = box(part("sc-stage")).height;
+    await press("Continue");
+    await question("Which plan suits you?");
+    expect(box(part("sc-stage")).height).toBe(picture);
+  });
+
   it("keeps the field typed in in sight while a keyboard is up", async () => {
     await page.viewport(390, 844);
     const seen = Object.assign(new EventTarget(), {
@@ -257,9 +417,7 @@ describe("a window with little height", () => {
     for (const by of [0, 120, 240]) {
       frame().scrollTop = by;
       for (const name of ["Back", "Finish later"]) {
-        const { left, top, width, height } = box(button(name));
-        const under = document.elementFromPoint(left + width / 2, top + height / 2);
-        expect(button(name).contains(under), `${name} at ${by}`).toBe(true);
+        expect(canPress(name), `${name} at ${by}`).toBe(true);
       }
     }
   });
@@ -267,6 +425,10 @@ describe("a window with little height", () => {
 
 it("stops its clock and lets go of the window as it closes", async () => {
   const started = vi.spyOn(window, "setInterval");
+  const heard = [window, document].map((target) => ({
+    added: vi.spyOn(target, "addEventListener"),
+    removed: vi.spyOn(target, "removeEventListener"),
+  }));
   const stopped = vi.spyOn(window, "clearInterval");
   const seen = window.visualViewport!;
   const added = vi.spyOn(seen, "addEventListener");
@@ -281,6 +443,33 @@ it("stops its clock and lets go of the window as it closes", async () => {
     .map((result) => result.value);
   expect(clocks.length).toBeGreaterThan(0);
   expect(stopped.mock.calls.map(([id]) => id)).toEqual(expect.arrayContaining(clocks));
+  const looks = new Set(
+    started.mock.calls.filter(([, ms]) => ms === 30_000).map(([look]) => look as unknown),
+  );
+  const ofClock = (calls: unknown[][]) =>
+    calls.filter(([, handler]) => looks.has(handler)).map(([name]) => name);
+  const [onWindow, onDocument] = heard;
+  expect(new Set(ofClock(onWindow!.added.mock.calls))).toEqual(new Set(["focus"]));
+  expect(new Set(ofClock(onDocument!.added.mock.calls))).toEqual(new Set(["visibilitychange"]));
+  for (const one of heard) {
+    expect(ofClock(one.removed.mock.calls)).toEqual(ofClock(one.added.mock.calls));
+  }
   expect(added.mock.calls.length).toBeGreaterThan(0);
   expect(removed.mock.calls).toEqual(added.mock.calls);
+});
+
+it("lets go of the keys and presses it waits for, closed while still dark", async () => {
+  const added = vi.spyOn(window, "addEventListener");
+  const removed = vi.spyOn(window, "removeEventListener");
+  onTestFinished(() => void vi.restoreAllMocks());
+  openPortal("/#/weddings/new");
+  await question("Whose wedding is it?");
+  expect(opening()).not.toBe("done");
+  const ends = ["pointerdown", "keydown", "input"];
+  const input = added.mock.calls.find(([name]) => name === "input");
+  const ofOpening = (calls: unknown[][]) =>
+    calls.filter(([, handler]) => handler === input?.[1]).map(([name]) => name);
+  expect(ofOpening(added.mock.calls)).toEqual(ends);
+  cleanup();
+  expect(ofOpening(removed.mock.calls)).toEqual(ends);
 });

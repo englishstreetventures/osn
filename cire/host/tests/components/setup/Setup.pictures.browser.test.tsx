@@ -20,6 +20,7 @@ import { pictureEach } from "../../test-support/picture-each";
 import { BOTH_PLANS, held, inSetup, json, profile } from "../../test-support/setup-api";
 import { button, openPortal, question, resetPortal } from "../../test-support/setup-portal";
 
+const YEAR = new Date().getFullYear() + 1;
 const WEDDING = { weddings: [inSetup("plan")], upgrades: BOTH_PLANS };
 const wed = (name: string) => `/#/w/wed_a/setup/${name}`;
 const press = async (name: string | RegExp) =>
@@ -135,7 +136,7 @@ const STATES: Record<string, () => Promise<unknown>> = {
     const api = openPortal(wed("month"), WEDDING);
     api.next("PUT", /settings/, () => json({ error: "wedding_month_in_past" }, 400));
     await screen.findByRole("radio", { name: /^October/ });
-    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Year" }), "2028");
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Year" }), `${YEAR}`);
     await userEvent.click(screen.getByText("Oct"));
     await press("Continue");
     await alert("That month has passed.");

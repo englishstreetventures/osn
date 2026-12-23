@@ -15,6 +15,7 @@ vi.mock("@shared/toast", async () => {
 vi.mock("@shared/realtime/solid", () => ({ useTopic: () => {} }));
 
 import { yearOf } from "../../../src/components/setup/scene/calendar";
+import { SCATTERS } from "../../../src/components/setup/scene/catalogue";
 import { lightsOf } from "../../../src/components/setup/scene/seasons";
 import { inSetup, profile } from "../../test-support/setup-api";
 import { openPortal, question, resetPortal } from "../../test-support/setup-portal";
@@ -100,4 +101,31 @@ it("reads each picture only once it is needed, and never another country's year"
     ),
   );
   expect(lightsRead().toSorted()).toEqual(kinds);
+});
+
+it("reads a month's things again when one of them did not arrive", async () => {
+  const june = lightsOf(yearOf("GB"))[5]!;
+  const pieces = () => document.querySelectorAll(".sc-scatter:last-child .sc-piece").length;
+  const all = SCATTERS[june.loose!].length;
+  const pick = async (name: string) =>
+    userEvent.click((await screen.findByRole("radio", { name })).closest("label")!);
+  await cdp().send("Network.enable");
+  await cdp().send("Network.setCacheDisabled", { cacheDisabled: true });
+  await cdp().send("Network.setBlockedURLs", { urls: [`*/${file(june.loose!)}-0.webp*`] });
+  try {
+    openPortal("/#/w/wed_a/setup/month", {
+      weddings: [inSetup("month")],
+      profile: profile({ country: "GB", weddingMonth: `${YEAR}-06` }),
+    });
+    await question("When is it?");
+    await waitFor(() => expect(pieces()).toBe(all - 1));
+    await cdp().send("Network.setBlockedURLs", { urls: [] });
+    await pick("January");
+    await waitFor(() => expect(pieces()).not.toBe(all - 1));
+    await pick("June");
+    await waitFor(() => expect(pieces()).toBe(all));
+  } finally {
+    await cdp().send("Network.setBlockedURLs", { urls: [] });
+    await cdp().send("Network.setCacheDisabled", { cacheDisabled: false });
+  }
 });
