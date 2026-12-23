@@ -1296,7 +1296,7 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   );
   flow.check("still the stored account's four fields", true, STORED_ACCOUNT.test(signedInAccount));
 
-  const signIn = await flow.newPage(context);
+  const signIn = await context.newPage();
   await signIn.route(`${PULSE_OIDC.redirectUri}?*`, (route) =>
     route.fulfill({ contentType: "text/html", body: "" }),
   );
