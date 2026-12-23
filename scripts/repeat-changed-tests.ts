@@ -163,7 +163,7 @@ const casesIn = (xml: string) =>
   );
 
 const BUN_MATCHED_NOTHING =
-  /^(The following filters did not match any test files in |Test filter ".*" had no matches in )/m;
+  /^(The following filters did not match any test files( in .*)?:$|Test filter ".*" had no matches)/m;
 const BUN_LOAD_ERROR = /^\s*\d+ errors?$/m;
 
 const matchedNothing = (suite: Suite, xml: string | null, output: string): boolean =>
@@ -413,7 +413,9 @@ export const main = async (): Promise<number> => {
       failures.set(failure, seen);
     }
     if (outcome.failures.length > 0) {
-      say(`::group::${progress.suite.dir} run ${run} failed\n${outcome.output}\n::endgroup::`);
+      const token = crypto.randomUUID();
+      say(`::group::${progress.suite.dir} run ${run} failed\n::stop-commands::${token}`);
+      say(`${outcome.output}\n::${token}::\n::endgroup::`);
     }
   };
   const broken = (progress: Progress): boolean =>

@@ -149,6 +149,37 @@ describe("repeat-changed-tests.ts", () => {
     expect(alone.output).toContain("::notice::Not repeated, no test ran: pkg/tests/d1.test.ts");
   });
 
+  test.each([
+    ["on Linux", "The following filters did not match any test files:"],
+    ["on macOS", 'The following filters did not match any test files in --cwd="/a b/pkg":'],
+    ["for one path", 'Test filter "./tests/a.test.ts" had no matches in --cwd="/a b/pkg"'],
+  ])("bun's words for no match %s make a notice, not a failure", async (_, words) => {
+    const at = repo({
+      "pkg/package.json": JSON.stringify({ name: "pkg", scripts: { test: "sh words.sh" } }),
+      "pkg/words.sh": `printf '%s\\n' 'bun test v1.4.5' '${words}'; exit 1`,
+      "pkg/tests/a.test.ts": PASS,
+    });
+    const { exitCode, output } = await run(at, "unit", ["pkg/tests/a.test.ts"], "--rounds", "2");
+    expect(exitCode, output).toBe(0);
+    expect(output).toContain("::notice::Not repeated, no test ran: pkg/tests/a.test.ts");
+  });
+
+  test("commands a test prints reach the log as text, never as GitHub commands", async () => {
+    const at = repo({
+      "pkg/tests/prints.test.ts":
+        'import { test } from "bun:test"; test("prints", () => { console.log("::error::from the test"); throw new Error("boom"); });',
+    });
+    const { output } = await run(at, "unit", ["pkg/tests/prints.test.ts"], "--rounds", "1");
+    const lines = output.split("\n");
+    const stop = lines.findIndex((line) => line.startsWith("::stop-commands::"));
+    const token = lines[stop]?.slice("::stop-commands::".length) ?? "";
+    expect(token.length).toBeGreaterThan(20);
+    const printed = lines.findIndex((line) => line === "::error::from the test");
+    expect(printed).toBeGreaterThan(stop);
+    expect(lines.indexOf(`::${token}::`)).toBeGreaterThan(printed);
+    expect(lines.indexOf("::endgroup::")).toBeGreaterThan(lines.indexOf(`::${token}::`));
+  });
+
   test("a file only `test:repo` selects runs through it", async () => {
     const at = repo({
       "pkg/package.json": JSON.stringify({
