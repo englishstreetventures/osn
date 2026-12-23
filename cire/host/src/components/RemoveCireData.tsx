@@ -2,6 +2,7 @@ import Button, { proseLinkClass } from "@cire/ui/button";
 import { cardClass } from "@cire/ui/card";
 import Eyebrow from "@cire/ui/eyebrow";
 import Loading from "@cire/ui/loading";
+import { LEGAL_ENTITY } from "@shared/legal";
 import { useAuth } from "@shared/rp-auth/solid";
 import { Checkbox } from "@shared/ui/ui/checkbox";
 import { EmptyState } from "@shared/ui/ui/empty-state";
@@ -999,6 +1000,17 @@ function WeddingName(props: { wedding: RemovalWedding }) {
   return <p class={nameClass}>{props.wedding.name}</p>;
 }
 
+function WriteToUs() {
+  return (
+    <>
+      write to us at{" "}
+      <a href={`mailto:${LEGAL_ENTITY.supportEmail}`} class={proseLinkClass()}>
+        {LEGAL_ENTITY.supportEmail}
+      </a>
+    </>
+  );
+}
+
 function KeepLinks(props: {
   wedding: RemovalWedding;
   canOpen: boolean;
@@ -1011,8 +1023,8 @@ function KeepLinks(props: {
       when={props.canOpen}
       fallback={
         <p class={hintClass}>
-          Another profile of your Musubi account holds this seat. To download it or add another
-          owner, sign in to Cire with that profile.
+          Another profile of your Musubi account holds this seat. Cire now opens with your main
+          profile alone, so <WriteToUs /> to have it moved.
         </p>
       }
     >
@@ -1037,7 +1049,11 @@ function HeldAccount(props: { canOpen: boolean; money: InAppLink | null; marked:
         You connected the Stripe account money gifts are paid into.{" "}
         <Show
           when={props.canOpen}
-          fallback="To hand it over, sign in to Cire with the profile that holds this seat."
+          fallback={
+            <>
+              To hand it over, <WriteToUs />.
+            </>
+          }
         >
           Hand money gifts to another owner or disconnect it in{" "}
           <Show when={props.money} fallback="Money gifts">

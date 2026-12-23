@@ -17,6 +17,7 @@ import { osnLoggerLayer } from "../../src/observability";
 import { createInternalGraphRoutes } from "../../src/routes/graph-internal";
 import { createAuthService } from "../../src/services/auth";
 import { createGraphService } from "../../src/services/graph";
+import { createProfileService } from "../../src/services/profile";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import {
   createCapturingTestLayer,
@@ -790,24 +791,8 @@ describe("internal graph routes (ARC-protected)", () => {
       const { token } = await setupArcService();
       const main = await registerProfile("alice@example.com", "alice");
       const accountId = await accountIdOf(main);
-      const other = "usr_other000001";
-      await runWithLayer(
-        Effect.gen(function* () {
-          const { db } = yield* Db;
-          const at = toEpochSeconds(clockNow());
-          yield* Effect.tryPromise({
-            try: () =>
-              db.insert(users).values({
-                id: other,
-                accountId,
-                handle: "alice_work",
-                isDefault: false,
-                createdAt: at,
-                updatedAt: at,
-              }),
-            catch: (e) => e,
-          });
-        }),
+      const { id: other } = await runWithLayer(
+        createProfileService(auth).createProfile(accountId, "alice_work"),
       );
 
       const answerFor = async (handle: string): Promise<unknown> => {

@@ -552,6 +552,7 @@ export function createInternalGraphRoutes(
                         id: users.id,
                         handle: users.handle,
                         displayName: users.displayName,
+                        isMain: users.isDefault,
                       })
                       .from(users)
                       .innerJoin(accounts, eq(users.accountId, accounts.id))
@@ -566,7 +567,12 @@ export function createInternalGraphRoutes(
               set.status = 404;
               return { error: "Profile not found" };
             }
-            return { profileId: row.id, handle: row.handle, displayName: row.displayName };
+            return {
+              profileId: row.id,
+              handle: row.handle,
+              displayName: row.displayName,
+              isMain: row.isMain,
+            };
           } catch (e) {
             return failed(e, set, route ?? path);
           }

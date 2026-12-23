@@ -2661,8 +2661,9 @@ two steps and a trip to Musubi between them; the decisions:
   keep a copy. Add another owner to keep it on Cire." — two prose links to its
   Settings views through the dashboard's own navigation — then the answer, the
   native box "Delete this wedding" (its name adds the wedding's). A wedding
-  another profile of the account owns cannot be opened from this session, so
-  it says to sign in with that profile instead of offering the links.
+  another profile of the account owns cannot be opened from this session, and
+  Cire opens with the main profile alone, so in place of the links it says to
+  write to us, with the support address, to have the seat moved.
 - **"Delete every wedding only you own"** is a box on an `sm` card with the
   `accent` tone, first in its group, when there are two or more such weddings,
   one the list leaves out, or more than 100. Ticked, it disables each box
@@ -2677,8 +2678,8 @@ two steps and a trip to Musubi between them; the decisions:
   a prose link to that wedding's registry settings where its tier includes
   the registry, the words alone otherwise. A seat another profile of the
   account holds, which this session cannot open, says instead "To hand it
-  over, sign in to Cire with the profile that holds this seat.", as the
-  download and owner links of a wedding they alone own do. Step 1
+  over, write to us at" the support address, as the download and owner links of
+  a wedding they alone own do. Step 1
   refuses nothing for it: its list holds the signed-in profile alone, and
   another profile of the account may be the other owner. Step 2 refuses
   nothing on the screen either: the list was read before the press and can
