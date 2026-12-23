@@ -46,6 +46,10 @@ const SHAPES: readonly Shape[] = [
   },
 ];
 
+interface Width {
+  readonly width: "phone" | "desktop";
+  readonly size: readonly [width: number, height: number];
+}
 const DEFAULT = [414, 896] as const;
 
 function invite(crops: Shape["crops"]): InviteCustomisation {
@@ -92,7 +96,7 @@ describe.each(FRAMES)("%s hero photo", (frame, InviteHeader) => {
   describe.each([
     { width: "phone", size: [390, 844] },
     { width: "desktop", size: [1280, 800] },
-  ] as const)("at $width width", ({ width, size }) => {
+  ] satisfies Width[])("at $width width", ({ width, size }) => {
     it.each(
       SHAPES.flatMap((shape) => [
         { ...shape, page: "a page with no envelope", crossOrigin: undefined },

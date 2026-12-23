@@ -57,6 +57,36 @@ function safeSeeds(theme: InviteTheme | null | undefined): Partial<PaletteSeeds>
   return out;
 }
 
+function paletteInput(theme: InviteTheme | null | undefined) {
+  return {
+    seeds: safeSeeds(theme),
+    preset: theme?.palettePreset ?? null,
+    headingFont: theme?.headingFont ?? null,
+    bodyFont: theme?.bodyFont ?? null,
+    typography: {
+      headingSize: theme?.headingSize,
+      headingWeight: theme?.headingWeight,
+      headingStyle: theme?.headingStyle,
+      bodyWeight: theme?.bodyWeight,
+      bodyStyle: theme?.bodyStyle,
+    },
+  };
+}
+
+function varsFrom(input: ReturnType<typeof paletteInput>): Record<string, string> {
+  const vars: Record<string, string> = derivePalette(input.seeds, input.preset);
+
+  const heading = fontStack(input.headingFont);
+  if (heading) vars["--font-display"] = heading;
+  const body = fontStack(input.bodyFont);
+  if (body) {
+    vars["--font-body"] = body;
+    vars["--default-font-family"] = body;
+  }
+
+  return Object.assign(vars, typographyVars(input.typography));
+}
+
 /**
  * The full derived token set for an invite, as one style map for the document
  * root. This is what makes the organiser's scheme reach EVERY descendant —
@@ -67,31 +97,7 @@ function safeSeeds(theme: InviteTheme | null | undefined): Partial<PaletteSeeds>
  * body face), so applying them per-section was only ever repeated work.
  */
 export function paletteRootVars(theme: InviteTheme | null | undefined): Record<string, string> {
-  const vars: Record<string, string> = derivePalette(
-    safeSeeds(theme),
-    theme?.palettePreset ?? null,
-  );
-
-  const heading = fontStack(theme?.headingFont ?? null);
-  if (heading) vars["--font-display"] = heading;
-  const body = fontStack(theme?.bodyFont ?? null);
-  if (body) {
-    vars["--font-body"] = body;
-    vars["--default-font-family"] = body;
-  }
-
-  Object.assign(
-    vars,
-    typographyVars({
-      headingSize: theme?.headingSize ?? null,
-      headingWeight: theme?.headingWeight ?? null,
-      headingStyle: theme?.headingStyle ?? null,
-      bodyWeight: theme?.bodyWeight ?? null,
-      bodyStyle: theme?.bodyStyle ?? null,
-    }),
-  );
-
-  return vars;
+  return varsFrom(paletteInput(theme));
 }
 
 /**
@@ -183,21 +189,31 @@ export function styleAttr(vars: Record<string, string>): string {
  * browser-side invite retry brings in repaints the whole page — not just the
  * island that fetched it. Idempotent, and a no-op outside the browser (the Astro
  * shell owns the server-rendered copy).
+ *
+ * The header and the page island both call it with the same theme. A theme the
+ * root already wears, judged by the only fields the variables are made from, is
+ * not derived again; `cire:palette` is sent either way,
+ * because the edge strips also learn from it that a hero has arrived.
  */
 export function applyPaletteToRoot(theme: InviteTheme | null | undefined): void {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
-  const vars = paletteRootVars(theme);
+  const input = paletteInput(theme);
+  const key = JSON.stringify(input);
 
-  for (const key of appliedKeys) {
-    if (!(key in vars)) root.style.removeProperty(key);
-  }
-  appliedKeys = new Set(Object.keys(vars));
-
-  for (const [key, value] of Object.entries(vars)) {
-    root.style.setProperty(key, value);
+  if (key !== appliedKey || root.style.getPropertyValue("--color-bg") === "") {
+    const vars = varsFrom(input);
+    for (const name of appliedNames) {
+      if (!(name in vars)) root.style.removeProperty(name);
+    }
+    for (const [name, value] of Object.entries(vars)) {
+      root.style.setProperty(name, value);
+    }
+    appliedNames = new Set(Object.keys(vars));
+    appliedKey = key;
   }
   document.dispatchEvent(new Event("cire:palette"));
 }
 
-let appliedKeys: ReadonlySet<string> = new Set();
+let appliedNames: ReadonlySet<string> = new Set();
+let appliedKey: string | null = null;
