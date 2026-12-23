@@ -173,9 +173,9 @@ without it a page that scrolls a long list can stop for good on CI's runner.
   flag. If one freezes this way, add it to that suite's `launchOptions.args`.
   `tools/e2e`'s timing run shares its base config, so there the flag would
   change what the timings measure.
-- **Taking it out.** A Chromium that fixes the lost wake-up
-  ([crbug.com/590693531](https://issues.chromium.org/issues/590693531)) no
-  longer needs it. Prove that on `ubuntu-latest`: 12 copies of
+- **Taking it out.** A Chromium that fixes the lost wake-up no longer needs it;
+  other projects track the bug as
+  [crbug.com/590693531](https://issues.chromium.org/issues/590693531). Prove that on `ubuntu-latest`: 12 copies of
   `GuestsStack.households.browser.test.tsx` in one Vitest run, filtered with
   `-t "at 1280: (draws|is as long)"`, at least 90 runs, without the flag. The
   freeze has not been seen on macOS.
