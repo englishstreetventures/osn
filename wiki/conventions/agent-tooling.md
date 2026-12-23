@@ -1,6 +1,6 @@
 ---
 title: Agent tooling
-description: How this repository configures coding agents — where sessions start, messages between sessions, code search with LSP and git grep, polling GitHub within its API quota, skills and their evals, third-party skills, subagent definitions, committed settings, deny rules, the guard hook, the Stop check, the mods in .claude/mods, and the vendored trees agents must not edit
+description: How this repository configures coding agents — where sessions start, messages between sessions, the merge desk that cleans up after a merge, code search with LSP and git grep, polling GitHub within its API quota, skills and their evals, third-party skills, subagent definitions, committed settings, deny rules, the guard hook, the Stop check, the mods in .claude/mods, and the vendored trees agents must not edit
 tags: [convention, agents, tooling]
 related:
   - "[[house-lint-rules]]"
@@ -187,6 +187,28 @@ One message goes to many sessions at once. The owner types `/afk` ([SKILL.md](..
 `ListAgents` shows a session that stopped on a question as idle, the same as one that finished. `claude agents --json --all` tells them apart: `blocked` waits on the owner, `done` has finished. Run inside the sandbox it cannot see other sessions' processes and prints `failed` for one that is working, so take busy and waiting from `ListAgents`.
 
 *Measured 2026-12-23 — `claude agents --json --all`, Claude Code 2.1.356, inside and outside the sandbox: of 9 idle sessions, 5 were `blocked` and 4 `done`; 3 live sessions read `failed` inside it.*
+
+## The merge desk
+
+[`scripts/merge-desk.ts`](../../scripts/merge-desk.ts) finishes what a merge leaves behind, so neither a session nor the owner has to notice the merge. A launchd job on the owner's Mac, `social.osn.merge-desk`, runs it every 2 minutes for every Claude account on that machine (each `~/.claude` or `~/.claude-*` folder). Remote sessions have no desk.
+
+| Command | Does |
+|---|---|
+| `bun scripts/merge-desk.ts status` | Prints the last good pass, what needs the owner, and which worktrees wait on a session |
+| `bun scripts/merge-desk.ts tick --dry-run` | Prints what a pass would do, and changes nothing |
+| `bun scripts/merge-desk.ts install`, `uninstall` | Loads or removes the launchd job. `install` refuses until `origin/main` holds the script |
+
+When a pull request from this repository lands on `main`, by itself or through the stack it is part of, a pass does three things:
+
+- **Worktree.** It copies the ignored `*.md` files at the worktree's root to `worktree-archive-<date>/` in the bare repository, then removes the worktree and its local branch. Every other ignored file goes with it, `e2e-artifacts/` and the local D1 among them. It leaves alone `main`, a detached or locked worktree, one with anything in `git status`, and one whose HEAD is not the commit GitHub merged. To keep a merged worktree, lock it: `git worktree lock <dir>`.
+- **`Closes` lines.** Five minutes after the merge it closes each issue they name, in either repository, that is still open and that nobody has closed or reopened since the merge.
+- **The session.** It wakes the session that opened the pull request, unless that session was active after the merge. A live session is stopped and resumed under the same id, because resuming a live one starts a copy. It never wakes one that is working, waits on the owner or is open in a terminal.
+
+A worktree waits while a session that used it has been active in the last 24 hours, whether or not its process still runs. A session used it when it opened the pull request, its folder is inside the worktree, or one of its tool calls named the worktree's path.
+
+What it cannot settle goes on one list, which `status` prints, and a new entry raises one Mac notification. The session and job files it reads are Claude Code's own and undocumented: when one lacks a field the desk needs, or an account folder has gone, it removes and wakes nothing and says so on the list. Its state, `desk.log` and `launchd.log` are in `merge-desk/` in the bare repository; the log holds the sha of every branch it deleted.
+
+The job runs `origin/main`'s copy from a fresh temporary folder, as the guard hook does, so a merged change to the script takes effect on the next pass with no install. [`scripts/tests/merge-desk.cli.test.ts`](../../scripts/tests/merge-desk.cli.test.ts) runs it against a real repository.
 
 ## Code search
 

@@ -139,7 +139,9 @@ with `fatal: '<branch>' is already used by worktree at '<path>'` — never
 `git checkout <branch>` inside another worktree, and never cut a new branch from
 the pull request to get round either: its commits would reach no pull request.
 
-After the merge, remove the worktree only if this run made it, and only after
+After the merge, the merge desk removes the worktree when it is running
+(`wiki/conventions/agent-tooling.md` §The merge desk). When it is not, remove the
+worktree only if this run made it, and only after
 `git -C <dir> status --porcelain` prints nothing. One another tool made stays
 where it is, and the report names it.
 
