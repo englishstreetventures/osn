@@ -817,7 +817,7 @@ function ghRule(
 }
 
 const PRODUCTION_READ =
-  "an agent never reads a production database, not even a read-only `SELECT`, and `wrangler d1 execute|export` is refused unless it is clearly local or dev. Run it with `--local`, or against the dev database by its dev name (`cire-db-dev`, `osn-db-dev`, `zap-db-dev`) with no production `--env`. Otherwise make the change safe in code: tolerate the old shape, let the migration guard itself, or add a release-time check that prints counts only (AGENTS.md §Standing rules, Production data).";
+  "an agent never reads a production database, not even a read-only `SELECT`, and `wrangler d1 execute|export` is refused unless it is clearly local or dev. Run it with `--local`, or against the dev database by its dev name (`cire-db-dev`, `osn-db-dev`, `zap-db-dev`, `billing-db-dev`, `musubi-ai-db-dev`) with no production `--env`. Otherwise make the change safe in code: tolerate the old shape, let the migration guard itself, or add a release-time check that prints counts only (AGENTS.md §Standing rules, Production data).";
 
 const PRODUCTION_DATABASES: ReadonlySet<string> = new Set([
   "cire-db",
