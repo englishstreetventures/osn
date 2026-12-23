@@ -6,6 +6,7 @@ import {
   declaredDomains,
   notAHost,
   deletionRecordsBucket,
+  MUSUBI_AI_ACCOUNT,
   origin,
   physicalName,
   PRODUCTION_HOST_HOLDS,
@@ -30,6 +31,8 @@ import {
   type SiteWorkerInput,
   type StageHosts,
 } from "@shared/infra";
+
+import { AI_WORKER_COMPATIBILITY } from "./ai-worker";
 
 /** A Worker binding described as data; the stack turns each into an Alchemy value. */
 export type BindingDescription =
@@ -58,11 +61,16 @@ export const OSN_DB_PRODUCTION_MIGRATIONS: MigrationSources = {
   freeze: true,
 };
 
+/** The Musubi AI Worker's migrations, on every stage that declares it: the chain alone. */
+export const MUSUBI_AI_DB_MIGRATIONS: MigrationSources = { source: "../ai/migrations" };
+
 interface MusubiDeclaration {
   readonly osnApi: ApiDeclaration;
   readonly osnDb: RetainedD1Input;
   /** Where osn-api records each erasure request it accepts, outside `osn-db`. */
   readonly osnDeletionRecords: RetainedBucketInput;
+  readonly musubiAi: ApiDeclaration;
+  readonly musubiAiDb: RetainedD1Input;
   readonly musubiSocial: SiteWorkerInput;
   readonly musubiLanding: SiteWorkerInput;
   /** Where the stack writes each generated seed file. */
@@ -396,9 +404,10 @@ interface EmailVerificationTrialVars {
 
 /**
  * Every name, var, binding, domain and setting the musubi stack declares at
- * `stage`: osn-api and its database, musubi social and musubi landing. Pure;
- * every host comes from `hosts`. The production tier is refused:
- * `musubiProductionSites` declares it.
+ * `stage`: osn-api and its database, the Musubi AI Worker and its database,
+ * musubi social and musubi landing. Pure; every host comes from `hosts`. The
+ * production tier is refused: `musubiProductionSites` and
+ * `musubiProductionApis` declare it, and neither names the AI Worker.
  */
 export function musubiDeclaration(input: {
   readonly stage: string;
@@ -468,6 +477,7 @@ export function musubiDeclaration(input: {
             { kind: "ratelimit", namespaceId: limit.namespaceId, limit: limit.limit, period: 60 },
           ]),
         ),
+        AI: { kind: "service", target: MUSUBI_AI_ACCOUNT },
       },
       observability: {
         logs: true,
@@ -488,6 +498,54 @@ export function musubiDeclaration(input: {
       importFiles: [osnSeed],
     },
     osnDeletionRecords: deletionRecordsBucket("osn-deletion-records", stage),
+    musubiAi: {
+      worker: "musubi-ai",
+      name: physicalName(
+        { base: "musubi-ai", dev: "musubi-ai-dev", production: "musubi-ai-production" },
+        stage,
+      ),
+      stage,
+      main: "../ai/src/entry.ts",
+      bundle: true,
+      assets: null,
+      aot: null,
+      compatibility: AI_WORKER_COMPATIBILITY,
+      domain: null,
+      crons: [],
+      workersDev: false,
+      previewUrls: false,
+      vars: {
+        OSN_ENV: "dev",
+        AI_ENABLED: "false",
+        AI_DAILY_CAP: "5000000",
+        AI_FREE_DAILY_CAP: "1000000",
+        AI_FREE_OWNER_CAP: "200000",
+      },
+      bindings: {
+        DB: { kind: "d1" },
+        RL_AI_PROFILE_20_60: { kind: "ratelimit", namespaceId: 2108, limit: 20, period: 60 },
+      },
+      observability: {
+        logs: true,
+        headSamplingRate: 1,
+        redactQueryString: true,
+        traces: { enabled: true, headSamplingRate: 1 },
+        invocationLogs: true,
+        issues: true,
+      },
+    },
+    musubiAiDb: {
+      name: physicalName(
+        { base: "musubi-ai-db", dev: "musubi-ai-db-dev", production: "musubi-ai-db-prod" },
+        stage,
+      ),
+      stage,
+      readReplication: "disabled",
+      jurisdiction: "default",
+      locationHint: "oc",
+      migrations: join(generatedDir, "migrations", "musubi-ai-db"),
+      importFiles: [],
+    },
     musubiSocial: socialSite(stage, hosts.musubiSocial),
     musubiLanding: landingSite(stage, hosts.musubiLanding),
     seeds: { osn: osnSeed },

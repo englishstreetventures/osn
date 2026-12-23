@@ -10,6 +10,7 @@ import {
   assertStackRetained,
   flattenMigrations,
   hostsFor,
+  MUSUBI_AI_ACCOUNT,
   origin,
   PRODUCTION_HOST_HOLDS,
   PRODUCTION_SITE_MODES,
@@ -31,6 +32,7 @@ import * as Effect from "effect/Effect";
 
 import {
   API_LOGICAL_IDS,
+  MUSUBI_AI_DB_MIGRATIONS,
   musubiDeclaration,
   musubiProductionApis,
   musubiProductionSites,
@@ -159,16 +161,18 @@ const musubiProductionStack = (input: {
   });
 
 /**
- * The musubi stack: osn-api with its database and seed, musubi social and
- * musubi landing. Every value is read
+ * The musubi stack: osn-api with its database and seed, the Musubi AI Worker
+ * with its database, musubi social and musubi landing. The AI Worker comes
+ * before osn-api, which binds it. Every value is read
  * and checked, and each prebuilt site
  * is checked to be built for the stage's hosts, before anything is written
  * or declared, so a refused run writes nothing. Paths are relative to the
  * working directory, `musubi/infra`. `workingDir` names that directory to
  * the checks: the `.env` files Bun would load from it are refused, and the
- * site paths resolve from it. On production it declares the sites alone,
- * at `modes` and `holds` (PRODUCTION_SITE_MODES and PRODUCTION_HOST_HOLDS
- * unless a test passes its own).
+ * site paths resolve from it. On production it declares osn-api, its storage
+ * and the sites, and no AI Worker; the sites are declared at `modes` and
+ * `holds` (PRODUCTION_SITE_MODES and PRODUCTION_HOST_HOLDS unless a test
+ * passes its own).
  */
 export const musubiStack = (input: {
   readonly env: Readonly<Record<string, string | undefined>>;
@@ -197,6 +201,7 @@ export const musubiStack = (input: {
       assertSiteBuiltFor({ ...site, directory: join(input.workingDir, site.directory) });
     }
     const secrets = requireSecrets({ worker: "osn-api", stage, env });
+    const aiSecrets = requireSecrets({ worker: "musubi-ai", stage, env });
     const seed = osnSeedSql({
       cireApiOrigin: origin(hosts.cireApi),
       cireOrganiserOrigin: origin(hosts.cireHost),
@@ -206,6 +211,7 @@ export const musubiStack = (input: {
     });
 
     flattenMigrations({ ...OSN_DB_MIGRATIONS, target: declared.osnDb.migrations });
+    flattenMigrations({ ...MUSUBI_AI_DB_MIGRATIONS, target: declared.musubiAiDb.migrations });
     writeSeed(declared.seeds.osn, seed);
 
     const db = yield* retainedD1("OsnDb", declared.osnDb);
@@ -213,11 +219,18 @@ export const musubiStack = (input: {
       "OsnDeletionRecords",
       declared.osnDeletionRecords,
     );
+    const aiDb = yield* retainedD1("MusubiAiDb", declared.musubiAiDb);
+    const ai = yield* apiWorker(MUSUBI_AI_ACCOUNT.worker, {
+      ...declared.musubiAi,
+      bindings: toBindings(declared.musubiAi.bindings, { databases: { DB: aiDb }, buckets: {} }),
+      secrets: aiSecrets,
+    });
     const osnApi = yield* apiWorker("OsnApi", {
       ...declared.osnApi,
       bindings: toBindings(declared.osnApi.bindings, {
         databases: { DB: db },
         buckets: { DELETION_RECORDS: deletionRecords },
+        workers: { [MUSUBI_AI_ACCOUNT.worker]: ai },
       }),
       secrets,
     });
@@ -225,8 +238,8 @@ export const musubiStack = (input: {
     const landing = yield* siteWorker(SITE_LOGICAL_IDS.musubi_landing, declared.musubiLanding);
     assertStackRetained({
       stage,
-      storage: [db, deletionRecords],
-      workers: [osnApi, social, landing],
+      storage: [db, deletionRecords, aiDb],
+      workers: [ai, osnApi, social, landing],
     });
     return {
       osnApi: hosts.osnApi,
