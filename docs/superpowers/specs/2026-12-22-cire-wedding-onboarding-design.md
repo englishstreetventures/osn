@@ -36,7 +36,7 @@ Only the title is stored, in `weddings.display_name`. Going back to this page sp
 
 ### 2. Partner
 
-The handle field from the Hosts panel, adding them with the role `owner`, under their name from page 1: "Add Sam". The page says plainly that Sam needs a Musubi account, and can be added later from Settings.
+The handle field from the Hosts panel, adding them with the role `owner`, under their name from page 1: "Add Sam". The page says plainly that Sam needs a Musubi account, and can be added later from Settings. Adding them asks first, as the Hosts panel does, because an owner can do everything the couple can.
 
 Once added, the partner sees the same unfinished setup and may carry it on. If one of them finishes while the other still has it open, the other's next press takes them to the dashboard.
 
@@ -83,6 +83,7 @@ Production does not sell plans yet (`WEDDING_UPGRADES_ENABLED` is on in dev only
 - With reduced motion, or a browser without View Transitions, the wave is its existing short fade.
 - If the wave's code fails to load, setup closes at once.
 - Saving comes first: a failed save keeps the couple on the page with an error, and no wave runs.
+- After the wave, the browser's Back goes to where they were before setup.
 - The wave has only run at phone and tablet widths. Phase 2 measures it across a full desktop window before it ships.
 
 ### Leaving and coming back
