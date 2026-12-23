@@ -24,9 +24,14 @@ function getFormatters(timezone: string) {
   return entry;
 }
 
+function dateLabel(formatter: Intl.DateTimeFormat, at: Date): string {
+  const parts = new Map(formatter.formatToParts(at).map(({ type, value }) => [type, value]));
+  return `${parts.get("weekday")}, ${parts.get("day")} ${parts.get("month")} ${parts.get("year")}`;
+}
+
 /** "Sun, 14 Feb 2027" for a plain `YYYY-MM-DD` day, whatever zone the reader is in. */
 export const formatDay = (day: string): string =>
-  getFormatters("UTC").dateFmt.format(new Date(`${day}T00:00:00Z`));
+  dateLabel(getFormatters("UTC").dateFmt, new Date(`${day}T00:00:00Z`));
 
 function wallClock(value: string): string {
   const { date, time } = splitIso(value);
@@ -54,7 +59,7 @@ export function formatEventWhen(startAt: string, endAt: string, timezone: string
     const { dateFmt, timeFmt } = getFormatters(timezone);
     const end = endAt.trim().length === 0 || isDateOnly(endAt) ? null : new Date(endAt);
     const endLabel = end === null || Number.isNaN(end.getTime()) ? "" : ` – ${timeFmt.format(end)}`;
-    return `${dateFmt.format(start)} · ${timeFmt.format(start)}${endLabel}`;
+    return `${dateLabel(dateFmt, start)} · ${timeFmt.format(start)}${endLabel}`;
   } catch {
     return raw();
   }
