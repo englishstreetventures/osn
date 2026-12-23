@@ -1,11 +1,11 @@
 {
   "schema_version": 4,
   "pr": {
-    "number": null,
+    "number": 3047,
     "branch": "feat/vendor-and-task-edit",
-    "base_sha": "3883d2aa22863a2be090226725d0fa902934d80b",
-    "head_sha": "fcd981f333027d9f54f6852a8c4ab90568ce4a60",
-    "generated_at": "2026-12-22T23:17:40.360Z",
+    "base_sha": "36afc8ad999427e3f84bbe2dc15c8d8fdcf139ee",
+    "head_sha": "1ba8cfcf707666bade5080bec1980d0c59f589d5",
+    "generated_at": "2026-12-23T08:40:10.988Z",
     "merged_at": null,
     "phase": "at-open"
   },
@@ -18,40 +18,52 @@
     ]
   },
   "complexity": {
-    "declared": 3,
-    "method": "confirmed",
-    "issues": 1
+    "declared": 5,
+    "method": "unconfirmed",
+    "issues": 2
   },
   "window": {
     "sessions": 2,
     "first_ts": "2026-12-22T15:37:21.545Z",
-    "last_ts": "2026-12-22T23:17:30.397Z",
-    "span_seconds": 27609,
-    "active_seconds": 6097,
+    "last_ts": "2026-12-23T08:40:01.955Z",
+    "span_seconds": 61360,
+    "active_seconds": 7299,
     "compactions": 2
   },
   "spend": {
-    "usd_equivalent": 42.9072972,
+    "usd_equivalent": 45.67263440000001,
     "tokens": {
-      "input": 678,
-      "output": 579959,
-      "thinking": 223859,
-      "cache_write_5m": 3696361,
+      "input": 742,
+      "output": 611279,
+      "thinking": 233126,
+      "cache_write_5m": 4035493,
       "cache_write_1h": 0,
-      "cache_read": 64118001
+      "cache_read": 68793363
     },
     "by_model": {
       "claude-opus-5-6": {
         "tokens": {
-          "input": 678,
-          "output": 579959,
-          "thinking": 223859,
-          "cache_write_5m": 3696361,
+          "input": 712,
+          "output": 593983,
+          "thinking": 225156,
+          "cache_write_5m": 3948017,
           "cache_write_1h": 0,
-          "cache_read": 64118001
+          "cache_read": 67789951
         },
-        "usd_equivalent": 42.9072972,
-        "messages": 328
+        "usd_equivalent": 45.18058320000001,
+        "messages": 345
+      },
+      "claude-sonnet-5-6": {
+        "tokens": {
+          "input": 30,
+          "output": 17296,
+          "thinking": 7970,
+          "cache_write_5m": 87476,
+          "cache_write_1h": 0,
+          "cache_read": 1003412
+        },
+        "usd_equivalent": 0.4920511999999999,
+        "messages": 15
       }
     },
     "by_actor": {
@@ -69,19 +81,19 @@
       },
       "subagent": {
         "tokens": {
-          "input": 678,
-          "output": 579959,
-          "thinking": 223859,
-          "cache_write_5m": 3696361,
+          "input": 742,
+          "output": 611279,
+          "thinking": 233126,
+          "cache_write_5m": 4035493,
           "cache_write_1h": 0,
-          "cache_read": 64118001
+          "cache_read": 68793363
         },
-        "usd_equivalent": 42.9072972,
-        "messages": 328
+        "usd_equivalent": 45.67263440000001,
+        "messages": 360
       }
     },
     "effort": {
-      "high": 314,
+      "high": 346,
       "xhigh": 14
     },
     "unpriced_models": []
@@ -91,7 +103,7 @@
       "generated": 1,
       "test": 18,
       "docs": 9,
-      "config": 0,
+      "config": 1,
       "source": 28
     },
     "loc": {
@@ -100,20 +112,20 @@
         "deleted": 0
       },
       "test": {
-        "added": 2235,
+        "added": 2248,
         "deleted": 17
       },
       "docs": {
-        "added": 152,
-        "deleted": 40
+        "added": 151,
+        "deleted": 38
       },
       "config": {
-        "added": 0,
+        "added": 187,
         "deleted": 0
       },
       "source": {
-        "added": 1514,
-        "deleted": 464
+        "added": 1510,
+        "deleted": 463
       }
     },
     "packages": [
@@ -123,7 +135,7 @@
       "tools/e2e"
     ],
     "touches_migration": false,
-    "commits": 11
+    "commits": 14
   },
   "interaction": {
     "user_turns": 0,
@@ -131,11 +143,11 @@
     "tokens_before_first_edit": null,
     "sessions_with_observed_edit": 0,
     "tool_calls": {
-      "Bash": 588,
+      "Bash": 625,
       "Read": 69,
       "Skill": 21,
+      "SubagentHandback": 11,
       "Agent": 9,
-      "SubagentHandback": 9,
       "TaskStop": 4,
       "ToolSearch": 3,
       "Write": 1,
@@ -166,11 +178,11 @@
     },
     "requests": {
       "main": 0,
-      "subagent": 328,
-      "with_tools": 326,
-      "with_one_tool": 159,
+      "subagent": 360,
+      "with_tools": 358,
+      "with_one_tool": 184,
       "context_median": 213645,
-      "context_p90": 329782
+      "context_p90": 318342
     }
   },
   "review": {
