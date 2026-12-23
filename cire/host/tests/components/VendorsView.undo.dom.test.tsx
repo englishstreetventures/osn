@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import DirectoryBrowseView from "../../src/components/DirectoryBrowseView";
 import VendorsView from "../../src/components/VendorsView";
+import { __resetBudgetCache, setCachedBudget } from "../../src/lib/budget-store";
 import {
   __resetDirectoryCache,
   type BrowseListing,
@@ -26,6 +27,7 @@ import {
   type VendorRow,
   vendorsAccessor,
 } from "../../src/lib/vendors-store";
+import { NO_BUDGET } from "../test-support/vendor-budget-server";
 
 const authFetch = vi.fn();
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
@@ -99,6 +101,8 @@ const settled = () => new Promise((done) => setTimeout(done, 20));
 
 beforeEach(() => {
   __resetVendorsCache();
+  __resetBudgetCache();
+  setCachedBudget("wed_1", NO_BUDGET);
   __resetEnquiriesCache();
   __resetDirectoryCache();
   refuse = false;
@@ -106,6 +110,7 @@ beforeEach(() => {
   setCachedVendors("wed_1", server);
   authFetch.mockReset();
   authFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (url.endsWith("/budget")) return Response.json(NO_BUDGET);
     if (init?.method !== "DELETE") return Response.json({ vendors: server });
     if (refuse) return new Response("{}", { status: 500 });
     server = server.filter((v) => !url.endsWith(`/${v.id}`));

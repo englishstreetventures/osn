@@ -64,7 +64,7 @@ Wedding-scoped vendor CRM rows. Each is an organiser's record of a vendor they a
 | `status` | `researching`, `contacted`, `quoted`, `booked` or `declined` (`VENDOR_STATUSES` in `cire/db/src/schema.ts`). The triggers `vendors_status_stage` and `vendors_status_stage_update` refuse any other value on insert and update |
 | `contact_name`, `email`, `phone` | Contact details (sole-trader PII) |
 | `notes` | Organiser free text |
-| `quoted_minor` | The vendor's quote, in minor units of `weddings.currency` ([[cire-budget#Money]]). Set by the organiser's add and edit forms, or by the vendor's quote on an enquiry ([[cire#Vendor enquiries (S4)]]); the last to write wins. The organiser's edit leaves the enquiry's own `quoted_minor` as the vendor sent it |
+| `quoted_minor` | The vendor's quote, in minor units of `weddings.currency` ([[cire-budget#Money]]). Set by the organiser's add and edit forms, or by the vendor's quote on an enquiry ([[cire#Vendor enquiries (S4)]]); the last to write wins. The organiser's edit leaves the enquiry's own `quoted_minor` as the vendor sent it, and no write here touches a linked budget line's quote ([[cire-budget#A line's vendor]]) |
 | `sort_order` | Position within its `(wedding_id, status)` group; `vendors_wedding_status_idx (wedding_id, status, sort_order)` serves the board order and the "append to the end of the group" read |
 | `created_at`, `updated_at` | Timestamps |
 
@@ -203,21 +203,24 @@ Routes: `/api/organiser/weddings/:weddingId/vendors` — gated by `osnAuth()` + 
 | `POST` | `/vendors` | `weddingEditor()` | Create CRM entry |
 | `POST` | `/vendors/reorder` | `weddingEditor()` | Set the order; the portal does not call it |
 | `PATCH` | `/vendors/:vendorId` | `weddingEditor()` | Change the fields the body names, `null` to clear one, and answer the whole row |
-| `DELETE` | `/vendors/:vendorId` | `weddingEditor()` | Delete the entry, and its enquiry by cascade |
+| `DELETE` | `/vendors/:vendorId` | `weddingEditor()` | Delete the entry, and its enquiry by cascade. Its budget lines stay, linked to nobody |
+| `POST` | `/vendors/:vendorId/budget-lines` | `weddingEditor()` | Put the vendor in the budget: [[cire-budget#A line's vendor]] |
 | `POST` | `/vendors/:vendorId/list-in-directory` | `weddingEditor()` | Seed a draft directory listing and email the vendor a claim link |
 
 Service: `cire/api/src/services/vendors.ts` — `vendorsService` (Effect).
 
 ### In the portal
 
-[`VendorsView`](../../cire/host/src/components/VendorsView.tsx) lists the vendors by status. An owner or editor also gets the add form, and on each row a status, Edit, "List in directory" and a ✕, with Enquire on a vendor linked to a listing; a viewer gets none of them. How the edit form looks and behaves is in [`DESIGN.md`](../../cire/host/DESIGN.md) §7, Changing a row in place.
+[`VendorsView`](../../cire/host/src/components/VendorsView.tsx) lists the vendors by status. An owner or editor also gets the add form, and on each row a status, Edit, Budget, "List in directory" and a ✕, with Enquire on a vendor linked to a listing; a viewer gets none of them. How the edit form looks and behaves is in [`DESIGN.md`](../../cire/host/DESIGN.md) §7, Changing a row in place.
 
 - **An edit sends only what changed.** [`vendor-words.ts`](../../cire/host/src/lib/vendor-words.ts) compares the form with the row as it stood when the form opened. A cleared field goes as `null`. The answer replaces the cached row. The list is read again only when a read was already out, because that one left before the change and would put the old row back. Status changes and saves to one row go one at a time ([`write-queue.ts`](../../cire/host/src/lib/write-queue.ts)), since each answer is a whole row: a save waits for a status change before it, a second status waits for the first, and the row shows the last status chosen throughout. Edit, Cancel and the status all wait while a save is out.
 - **A quote goes through one function**, [`quote-entry.ts`](../../cire/host/src/lib/quote-entry.ts), in the add form and the edit form. It reads the typed amount in the wedding's own currency ([[cire-budget#Money]]), and refuses it when the currency has changed since the typing began. The check reads settings at most a minute old, so a co-host's change inside that minute is missed. A quote nobody touched is not sent. Until the currency is known the quote is disabled, and the other fields can still be saved.
-- **A delete waits for its undo toast** ([[toast]]). [`deleted-vendors.ts`](../../cire/host/src/lib/deleted-vendors.ts) holds the ids of the vendors being deleted, and the vendor and enquiry caches leave them out as they are read. So a read that lands in the undo window, or crosses the `DELETE`, brings nothing back, and Undo restores the row and its enquiry with no request. A refused `DELETE` restores them too, and reads the list again; it says so above the list, or in a toast when My vendors has been left. A 404 counts as deleted, since a co-host got there first. The toast names the enquiry when the inbox has been read, and otherwise says any enquiry goes too: `GET /vendors` does not say whether there is one.
+- **A delete waits for its undo toast** ([[toast]]). [`deleted-vendors.ts`](../../cire/host/src/lib/deleted-vendors.ts) holds the ids of the vendors being deleted, and the vendor and enquiry caches leave them out as they are read. So a read that lands in the undo window, or crosses the `DELETE`, brings nothing back, and Undo restores the row and its enquiry with no request. A refused `DELETE` restores them too, and reads the list again; it says so above the list, or in a toast when My vendors has been left. A 404 counts as deleted, since a co-host got there first. The toast names the enquiry when the inbox has been read, and otherwise says any enquiry goes too: `GET /vendors` does not say whether there is one. For a vendor with a budget line it adds that the line stays.
+- **A row shows the vendor's budget lines** in the Budget's own figures, read from the Budget's cache ([`budget-store.ts`](../../cire/host/src/lib/budget-store.ts)), and says where the two quotes differ. Its Budget button opens the panel that adds, links or unlinks a line. What each does is in [[cire-budget#A line's vendor]].
+- **Booking offers the tasks it may finish.** Once a change to Booked has saved, or a vendor is added as Booked, the row lists the starter checklist's open booking tasks, each unticked ([[cire-checklist-tasks#Booking a vendor]]).
 - **Browse follows.** Once the `DELETE` has gone, a Browse page read earlier, or out at the time, offers that vendor's listing again ([`directory-store.ts`](../../cire/host/src/lib/directory-store.ts)). A read made after that is believed, so a listing a co-host has added again says Added.
 
-Tests: `VendorsView.dom.test.tsx`, `VendorsView.edit.dom.test.tsx`, `VendorsView.undo.dom.test.tsx`, `VendorsView.writes.dom.test.tsx` and `row-editor.browser.test.tsx` in `cire/host/tests/components/`. The E2E money flow, `tools/e2e/tests/support/cire-vendor-quote.ts`, edits a vendor in a yen wedding, takes a delete back, and lets one go through, checking the `vendors` and `vendor_enquiries` rows.
+Tests: `VendorsView.dom.test.tsx`, `VendorsView.edit.dom.test.tsx`, `VendorsView.undo.dom.test.tsx`, `VendorsView.writes.dom.test.tsx`, `VendorsView.budget.dom.test.tsx`, `VendorsView.booking.dom.test.tsx`, `row-editor.browser.test.tsx` and `vendor-budget.browser.test.tsx` in `cire/host/tests/components/`. The E2E money flow, `tools/e2e/tests/support/cire-vendor-quote.ts`, edits a vendor in a yen wedding, takes a delete back, and lets one go through, checking the `vendors` and `vendor_enquiries` rows; `cire-vendor-budget.ts` beside it follows a vendor's budget lines through both views.
 
 ---
 
@@ -414,7 +417,7 @@ A vendor marks days in its portal, and a couple sees the answer against each of 
 Still open.
 
 - **Pricing estimates** — heuristic engine v1 (`services/pricing.ts` over `pricing-baselines.ts`); directory-informed v2 (median quoted amounts by category, k-anonymity floor ~5).
-- **Budget / task / event linkage** — booking creates a `budget_items` row; ticks matching `tasks`; `events.venue_vendor_id`.
+- **Event linkage** — `events.venue_vendor_id` (englishstreetventures/osn#474).
 - **Date / location search** — filter by `vendor_availability` + radius from wedding's canonical geocode point.
 - **Vendor moderation** — `suspended` state; cire admin tool.
 
@@ -423,8 +426,8 @@ Still open.
 ## Related
 
 - [[cire-auth]] — full auth model; organiser JWT verification chain; ARC bridge pattern
-- [[cire-budget]] — budget items that vendor bookings will feed (deferred linkage)
-- [[cire-checklist-tasks]] — tasks that vendor bookings will tick (deferred linkage)
+- [[cire-budget]] — the budget lines a vendor can be linked to
+- [[cire-checklist-tasks]] — the tasks a booking offers to finish
 - [[arc-tokens]] — ARC token pattern used by the `org:read` bridge
 - [[cire-billing]] — Cire's billing Worker, which the vendor gate and the billing routes ask
 - [[cire-vendor-billing]] — Cire Vendor Pro: the billing routes, the vendor gate, what the couple sees and the portal's billing view

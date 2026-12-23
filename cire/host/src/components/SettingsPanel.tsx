@@ -8,6 +8,7 @@ import { Notice } from "@shared/ui/ui/notice";
 import { createSignal, onCleanup, onSettled, Show } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
+import { invalidateBudget, peekCachedBudget } from "../lib/budget-store";
 import type { InAppLink } from "../lib/link-click";
 import { invalidateRegistry, peekCachedRegistry } from "../lib/registry-store";
 import {
@@ -255,6 +256,9 @@ export default function SettingsPanel(props: SettingsPanelProps) {
       const registry = peekCachedRegistry(props.weddingId);
       if (registry && registry.currency !== body.wedding.currency) {
         invalidateRegistry(props.weddingId);
+      }
+      if (peekCachedBudget(props.weddingId)?.currency !== body.wedding.currency) {
+        invalidateBudget(props.weddingId);
       }
       seed(body.wedding);
       props.onWeddingUpdated?.({

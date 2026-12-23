@@ -450,9 +450,11 @@ CREATE TABLE IF NOT EXISTS budget_items (
   notes TEXT,
   sort_order INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
+  updated_at INTEGER NOT NULL,
+  vendor_id TEXT REFERENCES vendors(id) ON DELETE SET NULL
 );
 CREATE INDEX IF NOT EXISTS budget_items_wedding_category_sort_idx ON budget_items(wedding_id, category, sort_order);
+CREATE INDEX IF NOT EXISTS budget_items_vendor_idx ON budget_items(vendor_id) WHERE vendor_id IS NOT NULL;
 CREATE TABLE IF NOT EXISTS payments (
   id TEXT PRIMARY KEY,
   budget_item_id TEXT NOT NULL REFERENCES budget_items(id) ON DELETE CASCADE,

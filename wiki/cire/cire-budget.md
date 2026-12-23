@@ -4,6 +4,7 @@ tags: [system, budget, phase-1, cire]
 related:
   - "[[cire-platform-plan]]"
   - "[[cire-checklist-tasks]]"
+  - "[[cire-vendors]]"
   - "[[drag-and-drop]]"
   - "[[decisions/deferred-decisions]]"
   - "[[cire-rsvp-deadline]]"
@@ -32,6 +33,7 @@ Per-wedding line-item tracker, keyed by category.
 - `actual_minor` — optional actual amount paid
 - `unit_price_minor` — price per guest (migration 0067). Non-null marks a per-head line
 - `per_head_event_ids` — JSON array of the event ids a per-head line counts; NULL means every event (migration 0067). NULL whenever `unit_price_minor` is NULL
+- `vendor_id` — the wedding's vendor this line is with (`20261222233226_budget_item_vendor.sql`); nullable, a foreign key to `vendors(id)` ON DELETE SET NULL, with the partial index `budget_items_vendor_idx`. See [[#A line's vendor]]
 - `notes` — free text
 - `sort_order` — reorder within category
 - `created_at`, `updated_at` — timestamps
@@ -66,13 +68,14 @@ All four consumers read the same enum key strings — no duplication, no drift.
 
 ## Route Surface
 
-`POST/GET/PUT/DELETE /api/organiser/weddings/:weddingId/budget` family (three write gates):
+`POST/GET/PUT/DELETE /api/organiser/weddings/:weddingId/budget` family:
 
-**Gold only, reads included.** Every route below sits behind
+**Gold, reads included.** Every route below but one group sits behind
 `weddingTier(db, "gold")`, after its role gate: a wedding below Gold gets
 `402 { "error": "payment_required", "tier": "gold" }`, and its rows stay where
 they are until it is back on Gold; the owner can still download them (see
-[[#Downloading the budget]]). The one budget figure outside the gate is the
+[[#Downloading the budget]]). The two routes that put a vendor on a line need
+Crimson instead, and their 402 says `"tier": "crimson"`. The one budget figure outside the gate is the
 total written through `PUT …/settings` (`budgetTotalMinor`): onboarding writes
 it, and it is a single number rather than the module. In the portal the Budget
 row is locked below Gold, and Overview neither reads `/budget` nor shows the
@@ -90,6 +93,10 @@ Budget card — see [[cire-entitlements]].
 - `PATCH .../budget/items/:itemId/payments/:paymentId` — update payment label/amount/due/paid dates
 - `DELETE .../budget/items/:itemId/payments/:paymentId` — remove payment row
 
+### Vendor link (owner or `editor`, on Crimson)
+- `PUT .../budget/items/:itemId/vendor` — `{ vendorId, from }` links or unlinks a line; see [[#A line's vendor]]
+- `POST .../vendors/:vendorId/budget-lines` — `{ name? }` puts a vendor in the budget; 201 `{ item, created: true }`, or 200 `{ item, created: false }` with the line that was there
+
 ### Owner cap gate (owner role only)
 - `PUT /api/organiser/weddings/:weddingId/budget/total` — update `weddings.budget_total_minor` (moved from Settings module)
 
@@ -98,7 +105,7 @@ Budget card — see [[cire-entitlements]].
 `GET /api/organiser/weddings/:weddingId/budget.csv` hands the owner the whole budget as a spreadsheet **at any tier**: it sits in the owner-only, per-user-limited export group, with no tier gate, like `gifts.csv`, because a wedding below Gold keeps rows its tier does not open (see [[cire-entitlements]]). `planningExportService.budgetCsv` (`cire/api/src/services/planning-export.ts`) builds it from `budgetService.exportSnapshot`, which prices per-head lines exactly as the module's own read (`budgetService.get`) does, so an estimate is the figure the portal shows.
 
 - One row per line, in the portal's order (category in `SERVICE_CATEGORIES` order, then `sortOrder`), each followed by its payments (oldest first, ties by id). A **Kind** column says `Budget line` or `Payment`; a payment row repeats its line's category and item.
-- Columns: Kind, Category, Item, Estimate, Quoted, Actual, Price Per Guest, Guests, Payment, Amount, Due, Paid At, Currency, Notes. Category prints its label; money prints as a bare decimal in the wedding's currency (`minorToDecimal`); **Guests** is the headcount a per-head line priced.
+- Columns: Kind, Category, Item, Vendor (the linked vendor's name, at any tier), Estimate, Quoted, Actual, Price Per Guest, Guests, Payment, Amount, Due, Paid At, Currency, Notes. Category prints its label; money prints as a bare decimal in the wedding's currency (`minorToDecimal`); **Guests** is the headcount a per-head line priced.
 - Every cell goes through `serialiseCsv`, so a `=`, `+`, `-` or `@` (or a full-width form of one) that starts a cell, or starts any `;`, tab or line-break segment of it (a dash list in Notes, say), gets a `'` before it.
 - Capped at `MAX_PLANNING_EXPORT_ROWS` (1,000) rows, payments included; a longer budget is cut and logs a warning. The cut happens in D1, not the Worker: `exportSnapshot` orders lines by category position (`displayRank` in `cire/api/src/lib/display-rank.ts`) and reads at most one line and one payment past the ceiling, so the Worker never receives a row it will not print. The comment on the constant gives the CPU reasoning.
 - `GET …/module-rows` answers `{ budgetLines, tasks, gifts, seats }`, counted in one statement, for the locked Budget, Checklist, Registry and Seating cards and the Settings list, which offer a download only when there is something in it.
@@ -153,14 +160,41 @@ A line with a `unit_price_minor` is priced per guest. The couple enters the pric
 
 **Deploy order.** The organiser portal can deploy before the API. The Budget tab offers per-head controls only when the snapshot carries `events`, because an older API would drop `perHead` from a write and still answer 200.
 
+## A line's vendor
+
+A line can be with one of the wedding's vendors, and a vendor can have several lines: a deposit now and an extra later are two lines. `budget_items.vendor_id` holds the link, and nothing else does. The vendor's quote stays in `vendors.quoted_minor`; the line's quote, actual and payments stay on the line. Neither write copies into the other after the line is made.
+
+**Only a vendor of the same wedding.** Each write checks it inside the statement that writes. Another wedding's vendor gets the same 404 `vendor_not_found` as one that does not exist, and another wedding's line the same 404 `budget_item_not_found`.
+
+**Putting a vendor in the budget** (`budgetService.addVendorLine`):
+
+- With no `name` it makes the vendor's **first** line and no other: one `INSERT … SELECT` that inserts only while no line is linked to the vendor. It takes the vendor's name, category and quote. A second press, or a co-host at the same moment, inserts nothing and gets the line that is there.
+- With a `name` it always makes a line, with no quote. The vendor's one quote on two lines would count twice.
+- The enquiry's Add to budget (`POST .../enquiries/:id/add-to-budget`) makes the same first line at the enquiry's quote, and answers `{ budgetItemId, created, item }`: 201 for a new line, 200 for the one that was there.
+
+**Linking an existing line** (`budgetService.linkVendor`). The body names the vendor to link (`vendorId`, `null` to unlink) and the one the page showed (`from`). A line that somebody has linked to a third vendor meanwhile is left alone: 409 `line_has_another_vendor`. A line linked to nobody, or already to the vendor asked for, takes the link, so a repeat succeeds.
+
+**Nothing is linked by a match.** The migration links no line, and the portal picks no line and no vendor by name or category: it lists those of the same category first and waits for a choice. When the wedding has an unlinked line in the vendor's category, Add to budget asks whether that line is theirs before it makes another.
+
+**When the two quotes differ**, both views say both figures. With one line, an owner or editor also gets a button that writes the vendor's quote on to the line. With several, the vendor's quote stands against the lines' total, said once, and there is no button. No quote changes without a press.
+
+**Deleting the vendor** sets `vendor_id` to NULL. The line, its figures and its payments stay.
+
+**Tiers.** Vendors belong to Crimson, so both link writes sit behind `weddingTier(db, "crimson")`. On Gold the line and its figures are all there; the Budget view reads no vendor list, names no vendor and shows no link control. The link stays in the database and shows again on Crimson.
+
+**Deploy order.** The portal can deploy before the API, so it shows link controls only when the snapshot carries `vendorLinks: true`.
+
+How it looks is in [`DESIGN.md`](../../cire/host/DESIGN.md) §7, A vendor's budget. The code: [`vendor-budget.ts`](../../cire/host/src/lib/vendor-budget.ts) picks and compares lines, [`budget-writes.ts`](../../cire/host/src/lib/budget-writes.ts) sends one line's writes one at a time and folds in only the fields each one sent, [`VendorBudget.tsx`](../../cire/host/src/components/VendorBudget.tsx) and [`BudgetVendor.tsx`](../../cire/host/src/components/BudgetVendor.tsx) draw it.
+
 ## Client-Store Fetch-Lift
 
-**`cire/host/src/lib/budget-store.ts`** — the `weddingId`-keyed cache of one wedding's budget snapshot (`GET /api/organiser/weddings/:weddingId/budget`), shared by the Budget view and the Overview's budget widget so the two make one request.
+**`cire/host/src/lib/budget-store.ts`** — the `weddingId`-keyed cache of one wedding's budget snapshot (`GET /api/organiser/weddings/:weddingId/budget`), shared by the Budget view, My vendors, the enquiry inbox and the Overview's budget widget, so they make one request between them. A failed read throws and caches nothing: an empty budget in its place would say of a vendor that they have no line.
 
-- **Writes** — a successful create or edit folds the row the server returns into the cached snapshot. Only a failed write reads the budget again, to undo the optimistic change.
-- **Deleting a line** — the ✕ hides the line and its payments at once and sends `DELETE .../budget/items/:itemId` only once its undo toast has gone without Undo, about five seconds later or longer while the toast is hovered or focused, or as the page is left (`keepalive`). Until then the line is still on the server, so co-hosts still see it, and the Budget view's own load leaves it out of any read; Undo puts back the same line and payments with no request. See [[toast]] and `cire/host/src/lib/undo-delete.ts`.
-- **Lifetime** — the same contract as its siblings (`guests-store.ts`, `events-store.ts`, `tasks-store.ts` and the rest): stale-while-revalidate after a write, and every row dropped when the wedding's dashboard closes. See [[cire-host-portal-layout#Organiser client caches: stale-while-revalidate]].
-- **Per-head refetch** — a per-head line's figures change as RSVPs arrive, with nobody touching the budget. So the Budget view loads through `revalidateBudget`: when the cached snapshot holds a per-head line it is marked stale and refetched each time the view opens, with the old rows on screen meanwhile; a refused refetch blanks them as any other does. An open while a load is already in flight joins that load rather than discarding it. A budget with no per-head line loads once. The Overview card does not refetch, because its fetcher soft-fails to an empty snapshot that would then be cached; it shows whatever was last loaded. This exception is the budget module's alone, not part of the shared cache contract.
+- **Writes** — a new line is folded into the cached snapshot whole, and an edit folds in only the fields it sent. The estimate and the per-head price count as one field, since the server works out one from the other. A write that lands while a read is out reads the budget again (`landBudget`), since that read left before it. A failed write reads it again too, to undo the optimistic change.
+- **A read overtaken by a write** answers `false` and touches nothing, whether it landed or failed, since a newer read owns the entry. A 401 still throws, so the sign-in prompt shows.
+- **Deleting a line** — the ✕ hides the line and its payments at once and sends `DELETE .../budget/items/:itemId` only once its undo toast has gone without Undo, about five seconds later or longer while the toast is hovered or focused, or as the page is left (`keepalive`). Until then the line is still on the server, so co-hosts still see it. The store holds the ids of the lines being deleted and leaves them out as the snapshot is read (`hideLine`), so a read that crosses the DELETE brings nothing back, and Undo puts back the same line and payments with no request, with the vendor it has by then. Adding the line's vendor to the budget meanwhile also sends the `DELETE` at once and takes the toast down (`settleDelete`), when the add is answered with that same line, so it can make a new one. See [[toast]] and `cire/host/src/lib/undo-delete.ts`.
+- **Lifetime** — the same contract as its siblings (`guests-store.ts`, `events-store.ts`, `tasks-store.ts` and the rest): stale-while-revalidate after a write, and every row dropped when the wedding's dashboard closes. See [[cire-host-portal-layout#Organiser client caches: stale-while-revalidate]]. A reread asked for by My vendors or the inbox after a write (`rereadBudget`) keeps the rows on any failure but a 401, 403 or 404, which still blank them.
+- **Per-head refetch** — a per-head line's figures change as RSVPs arrive, with nobody touching the budget. So the Budget view loads through `revalidateBudget`: when the cached snapshot holds a per-head line it is marked stale and refetched each time the view opens, with the old rows on screen meanwhile; a refused refetch blanks them as any other does. An open while a load is already in flight joins that load rather than discarding it. A budget with no per-head line loads once. The Overview card, My vendors and the inbox do not refetch; they show whatever was last loaded. This exception is the budget module's alone, not part of the shared cache contract.
 
 ## Money
 
@@ -182,7 +216,7 @@ Within a category only. Each row has a grip to drag or to move with the arrow ke
 
 Previously: `Budget` v0 (Phase 1 spec artifact) had the cap editor in the Settings tab.
 
-**Decision:** Settings is for profile + co-host roles; budget cap is domain-specific and grows with the feature (Phase 2: vendor links, Phase 3: pricing seeding). Putting it in the Budget tab keeps the concerns separate and mirrors the "upcoming payments" widget on Overview (another Phase 1 surface).
+**Decision:** Settings is for profile + co-host roles; budget cap is domain-specific and grows with the feature (vendor links, and pricing seeding in Phase 3). Putting it in the Budget tab keeps the concerns separate and mirrors the "upcoming payments" widget on Overview (another Phase 1 surface).
 
 **Governance:** `weddingOwner()` gate on the `PUT .../budget/total` endpoint (organiser can only set their own wedding's cap).
 
@@ -195,7 +229,12 @@ line with an estimate, records its actual cost, sets a total the line runs
 over, schedules a deposit and ticks it paid, then deletes the line and lets its
 Undo toast run out; the flow reads `budget_items` and `payments` at each step.
 On a Crimson wedding it adds a vendor's quote from an enquiry with Add to
-budget, and finds the line in the module at the quoted figure. On a wedding in yen the
+budget, and finds the line in the module at the quoted figure. There
+[`cire-vendor-budget.ts`](../../tools/e2e/tests/support/cire-vendor-budget.ts)
+sends the same add again and counts one line, reads the line's payment in My
+vendors, changes the vendor's quote and takes it, books the vendor and ticks a
+checklist task, then deletes the vendor and finds the line and its payment
+still there with no vendor. On a wedding in yen the
 vendor portal sends a quote of 50,000, the host portal prints it, and a vendor
 added by hand takes one of 30,000 with the Budget never opened; the flow reads
 `vendor_enquiries` and `vendors` for both.
@@ -204,7 +243,6 @@ added by hand takes one of 30,000 with the Budget never opened; the flow reads
 
 The following are **intentionally NOT implemented** in v1; tracked in `[[decisions/deferred-decisions]]`:
 
-- **Vendor linkage** (`budget_items.vendor_id`) — Phase 2 couples budget to the CRM; v1 items are free-text placeholders
 - **Pricing seeding** — Phase 3 engine will prefill estimates via heuristic baseline (v1 is all manual entry)
 - **Multi-currency** — v1 accepts `wedding.currency` only; Phase 3 optional v2 adds display-only `original_currency` + `original_amount_minor` for reference (weddings span countries, but the couple budgets in one currency they think in)
 - **Recurring payments** — v1 supports due/paid snapshots; automated recurring series deferred (Phase 4 candidate)

@@ -9,6 +9,7 @@ vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
 
 import EnquireDialog from "../../src/components/EnquireDialog";
 import EnquiryThread from "../../src/components/EnquiryThread";
+import { NOT_IN_BUDGET } from "../test-support/vendor-budget-server";
 
 const WIDTHS = [320, 390, 768, 1024, 1280] as const;
 const THEMES = ["light", "dark"] as const;
@@ -161,7 +162,7 @@ describe("the details in the enquiry dialog", () => {
               canEdit
               onBack={() => {}}
               onSend={async () => {}}
-              onAddToBudget={async () => {}}
+              {...NOT_IN_BUDGET}
             />
           </div>
         ));

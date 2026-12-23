@@ -463,8 +463,14 @@ export const budgetItems = sqliteTable(
     sortOrder: integer("sort_order").notNull().default(0),
     createdAt: instant("created_at").notNull(),
     updatedAt: instant("updated_at").notNull(),
+    vendorId: text("vendor_id").references(() => vendors.id, { onDelete: "set null" }),
   },
-  (t) => [index("budget_items_wedding_category_sort_idx").on(t.weddingId, t.category, t.sortOrder)],
+  (t) => [
+    index("budget_items_wedding_category_sort_idx").on(t.weddingId, t.category, t.sortOrder),
+    index("budget_items_vendor_idx")
+      .on(t.vendorId)
+      .where(sql`vendor_id IS NOT NULL`),
+  ],
 );
 
 export const payments = sqliteTable(

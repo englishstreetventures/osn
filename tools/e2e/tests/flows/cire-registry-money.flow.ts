@@ -13,6 +13,7 @@ import {
 } from "../support/cire-payout-account";
 import { vendorAvailabilitySteps } from "../support/cire-vendor-availability";
 import { vendorBillingSteps } from "../support/cire-vendor-billing";
+import { vendorBudgetSteps } from "../support/cire-vendor-budget";
 import { vendorQuoteSteps } from "../support/cire-vendor-quote";
 import {
   expect,
@@ -742,6 +743,7 @@ test("cire-registry-money", async ({ page, browser, flow }) => {
   const planning = await flow.newPage(page.context());
   await budgetSteps(flow, planning);
   await enquirySteps(flow, planning);
+  await vendorBudgetSteps(flow, planning);
   await vendorBillingSteps(flow, planning);
   await vendorAvailabilitySteps(flow, planning);
   await vendorQuoteSteps(flow, planning);
@@ -1087,7 +1089,8 @@ async function enquirySteps(flow: Flow, page: Page): Promise<void> {
     );
     await page.getByRole("button", { name: "Add to budget" }).click();
     const status = (await answered).status();
-    await expect(page.getByText("Added to budget")).toBeVisible();
+    await expect(page.getByText("Added to budget at $4,800.00")).toBeVisible();
+    await expect(page.getByText("In your budget at $4,800.00")).toBeVisible();
     return status;
   });
   flow.check("cire-api adds the quote to the budget", 201, budgeted);

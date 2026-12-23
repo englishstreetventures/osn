@@ -18,7 +18,7 @@ related:
   - "[[cire-invite-builder]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-seating]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-23
 ---
 # Plan tiers — what a wedding has paid for
 
@@ -155,16 +155,18 @@ already validated it) degrades to the 402 rather than throwing.
 
 | Tier | File | Mounts | Covers |
 |---|---|---|---|
-| Gold | `routes/budget.ts` | 3 | Every `/budget/*` route, reads included ([[cire-budget]]) |
+| Gold | `routes/budget.ts` | 3 | Every `/budget/*` route but the vendor link, reads included ([[cire-budget]]) |
 | Gold | `routes/tasks.ts` | 2 | Every `/tasks/*` route, reads included ([[cire-checklist-tasks]]) |
 | Gold | `routes/registry.ts` | 6 | The organiser registry, its link preview and the preview's thumbnails ([[cire-registry]]) |
 | Gold | `routes/run-sheet.ts` | 2 | The day-of run sheet and the same thing as a file (`run-sheet.csv`), behind `weddingRunSheet()`, so a helper below Gold is refused 402 too. The file is gated where `tasks.csv` is not because it holds nothing the couple would lose: its tasks are in `tasks.csv`, its events in `events.csv`, and the archive carries the file itself at any tier ([[cire-run-sheet]]) |
 | Gold | `routes/registry-stripe.ts` | 1 | Connect onboarding for gift payouts |
+| Gold | `routes/registry-stripe-oauth.ts` | 1 | Starting the connection of a Stripe account the couple already have |
 | Gold | `routes/seating.ts` | 4 | The seating chart's four groups: the read; making and deleting plans; choosing and renaming a plan; and every seat and table write with the room's layout ([[cire-seating]]) |
 | Gold | `routes/rsvp-questions.ts` | 1 | Every write to an RSVP question or option; the reads are open at any tier ([[cire-rsvp-questions]]) |
-| Crimson | `routes/vendors.ts` | 2 | The vendor CRM ([[cire-vendors]]) |
+| Crimson | `routes/budget.ts` | 1 | Linking a budget line to a vendor ([[cire-budget#A line's vendor]]) |
+| Crimson | `routes/vendors.ts` | 2 | The vendor CRM ([[cire-vendors]]), and putting a vendor in the budget |
 | Crimson | `routes/vendor-directory.ts` | 2 | Directory browse and add |
-| Crimson | `routes/organiser-enquiries.ts` | 2 | The couple's side of enquiries |
+| Crimson | `routes/organiser-enquiries.ts` | 3 | The couple's side of enquiries |
 
 `cire/api/tests/routes/tier-gate-pairing.test.ts` parses every file under
 `cire/api/src/` and fails when a `weddingTier(` mount is not directly behind a

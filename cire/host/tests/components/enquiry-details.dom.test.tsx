@@ -22,6 +22,7 @@ import {
   setCachedVendors,
   type VendorRow,
 } from "../../src/lib/vendors-store";
+import { NOT_IN_BUDGET } from "../test-support/vendor-budget-server";
 
 const authFetch = vi.fn();
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
@@ -311,7 +312,7 @@ describe("EnquiryThread details", () => {
         canEdit
         onBack={() => {}}
         onSend={async () => {}}
-        onAddToBudget={async () => {}}
+        {...NOT_IN_BUDGET}
       />
     ));
 

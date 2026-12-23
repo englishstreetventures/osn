@@ -93,6 +93,7 @@ import { accountErasureService } from "../../src/services/account-erasure";
 import { AccountLinkConflict, accountLinkService } from "../../src/services/account-link";
 import { type AssetsBucket, assetReconcileService } from "../../src/services/asset-reconcile";
 import { createPurchaseClient } from "../../src/services/billing";
+import { budgetService } from "../../src/services/budget";
 import {
   ChangeConflict,
   claimChanges,
@@ -4322,6 +4323,44 @@ describe("cire/api over real D1 (Miniflare)", () => {
       },
       MF_TIMEOUT_MS,
     );
+
+    it("two adds at once make one budget line, and it outlives its vendor with its payment", async () => {
+      const vendor = await run(
+        vendorsService.create({
+          weddingId: BOOTSTRAP_WEDDING_ID,
+          name: "Bower & Bloom",
+          category: "florals",
+          contactName: null,
+          email: null,
+          phone: null,
+          notes: null,
+          quotedMinor: 480_000,
+        }),
+      );
+      const add = () =>
+        run(budgetService.addVendorLine({ weddingId: BOOTSTRAP_WEDDING_ID, vendorId: vendor.id }));
+      const both = await Promise.all([add(), add()]);
+      expect(both.filter((answer) => answer.created)).toHaveLength(1);
+      expect(both[0].item.id).toBe(both[1].item.id);
+      const itemId = both[0].item.id;
+      await run(
+        budgetService.addPayment({
+          weddingId: BOOTSTRAP_WEDDING_ID,
+          itemId,
+          label: "Deposit",
+          amountMinor: 100_000,
+          dueAt: null,
+        }),
+      );
+
+      await run(vendorsService.remove(BOOTSTRAP_WEDDING_ID, vendor.id));
+
+      const held = await run(budgetService.get(BOOTSTRAP_WEDDING_ID));
+      expect(held.items.filter((item) => item.id === itemId)).toMatchObject([
+        { vendorId: null, quotedMinor: 480_000 },
+      ]);
+      expect(held.payments.filter((payment) => payment.budgetItemId === itemId)).toHaveLength(1);
+    });
   });
 
   describe("unlock codes over D1", () => {

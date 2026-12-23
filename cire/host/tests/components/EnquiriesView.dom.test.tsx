@@ -3,8 +3,10 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { __resetBudgetCache, setCachedBudget } from "../../src/lib/budget-store";
 import type { EnquiryListItem, EnquiryMessage } from "../../src/lib/enquiries-store";
 import { __resetEnquiriesCache, setCachedEnquiries } from "../../src/lib/enquiries-store";
+import { NO_BUDGET } from "../test-support/vendor-budget-server";
 
 const authFetch = vi.fn();
 const activeProfileId = vi.fn(() => "p_me");
@@ -17,7 +19,7 @@ vi.mock("@shared/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 
-const redirectToLogin = vi.fn();
+const redirectToLogin = vi.hoisted(() => vi.fn());
 
 vi.mock("../../src/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/lib/api")>()),
@@ -59,6 +61,8 @@ const makeMessage = (over: Partial<EnquiryMessage> = {}): EnquiryMessage => ({
 
 beforeEach(() => {
   __resetEnquiriesCache();
+  __resetBudgetCache();
+  setCachedBudget("wed_1", NO_BUDGET);
   vi.mocked(toast.error).mockClear();
   redirectToLogin.mockReset();
   authFetch.mockReset();

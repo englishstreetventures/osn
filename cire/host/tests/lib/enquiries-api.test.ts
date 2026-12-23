@@ -2,11 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   EnquiryApiError,
-  addEnquiryToBudget,
   enquiryErrorMessage,
   fetchEnquiries,
   fetchMessages,
   openEnquiry,
+  postEnquiryToBudget,
   replyEnquiry,
 } from "../../src/lib/enquiries-api";
 
@@ -163,11 +163,11 @@ describe("replyEnquiry", () => {
   });
 });
 
-describe("addEnquiryToBudget", () => {
-  it("POSTs to add-to-budget and returns body", async () => {
-    const authFetch = vi.fn().mockResolvedValue(jsonRes({ budgetItemId: "bi_1" }, 201));
-    const result = await addEnquiryToBudget(authFetch, "wed_1", "enq_1");
-    expect(result).toEqual({ budgetItemId: "bi_1" });
+describe("postEnquiryToBudget", () => {
+  it("POSTs to add-to-budget and hands back the answer", async () => {
+    const answer = jsonRes({ budgetItemId: "bi_1" }, 201);
+    const authFetch = vi.fn().mockResolvedValue(answer);
+    expect(await postEnquiryToBudget(authFetch, "wed_1", "enq_1")).toBe(answer);
     const [url, init] = authFetch.mock.calls[0]!;
     expect(String(url)).toMatch(/\/weddings\/wed_1\/enquiries\/enq_1\/add-to-budget$/);
     expect(init!.method).toBe("POST");

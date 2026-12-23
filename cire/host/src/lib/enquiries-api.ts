@@ -194,20 +194,17 @@ export async function replyEnquiry(
   return body.message;
 }
 
-export async function addEnquiryToBudget(
+/** Ask for the enquiry's vendor to be put in the budget, at the enquiry's quote.
+ *  The answer is `addLine`'s to read (`budget-writes.ts`). */
+export function postEnquiryToBudget(
   authFetch: AuthFetch,
   weddingId: string,
   enquiryId: string,
-): Promise<{ budgetItemId: string }> {
-  const res = await authFetch(
-    apiUrl(`${base(weddingId)}/${encodeURIComponent(enquiryId)}/add-to-budget`),
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-    },
-  );
-  await ensureOk(res);
-  return (await res.json()) as { budgetItemId: string };
+): Promise<Response> {
+  return authFetch(apiUrl(`${base(weddingId)}/${encodeURIComponent(enquiryId)}/add-to-budget`), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+  });
 }
 
 export function enquiryErrorMessage(err: unknown): string {

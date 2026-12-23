@@ -55,6 +55,17 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("Overview budget widget", () => {
+  it("says a budget that could not be read was not, rather than that there is none", async () => {
+    const answer = authFetch.getMockImplementation()!;
+    authFetch.mockImplementation(async (url: string) =>
+      String(url).includes("/budget") ? json({}, 500) : answer(url),
+    );
+    render(() => <Overview weddingId="wed_1" tier="crimson" canManage onNavigate={() => {}} />);
+    expect(await screen.findByText(/couldn't load your budget/i)).toBeInTheDocument();
+    expect(screen.queryByText(/no budget yet/i)).not.toBeInTheDocument();
+    authFetch.mockImplementation(answer);
+  });
+
   it("shows the over-budget tone + note when spend exceeds the cap", async () => {
     setCachedBudget("wed_1", {
       items: [

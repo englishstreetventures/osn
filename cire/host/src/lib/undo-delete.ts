@@ -49,7 +49,7 @@ interface Pending {
 
 const pending = new Map<string, Pending>();
 
-const sending = new Set<Promise<void>>();
+const sending = new Map<string, Promise<void>>();
 
 let signingOut = false;
 
@@ -92,8 +92,10 @@ function take(entry: Pending): boolean {
 }
 
 function send(row: UndoableDelete, keepalive: boolean): void {
-  const sent = Promise.resolve(row.commit({ keepalive })).finally(() => sending.delete(sent));
-  sending.add(sent);
+  const sent = Promise.resolve(row.commit({ keepalive })).finally(() => {
+    if (sending.get(row.key) === sent) sending.delete(row.key);
+  });
+  sending.set(row.key, sent);
 }
 
 function settle(entry: Pending, keepalive: boolean): void {
@@ -128,8 +130,21 @@ function flush(): void {
 
 async function allAnswered(): Promise<void> {
   if (sending.size === 0) return;
-  await Promise.allSettled(sending);
+  await Promise.allSettled(sending.values());
   return allAnswered();
+}
+
+/**
+ * See one row's delete through: send it now if it waits on its toast, and wait
+ * until it has been answered. Nothing to do when none is waiting or out.
+ */
+export async function settleDelete(key: string): Promise<void> {
+  const entry = pending.get(key);
+  if (entry) {
+    settle(entry, false);
+    toast.remove(entry.toastId);
+  }
+  await sending.get(key);
 }
 
 /**

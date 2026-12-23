@@ -1,4 +1,4 @@
-import { directoryVendors, vendorEnquiries, vendors, weddings } from "@cire/db";
+import { directoryVendors, vendorEnquiries, weddings } from "@cire/db";
 import type { RateLimiterBackend } from "@shared/rate-limit";
 import { and, eq } from "drizzle-orm";
 import { Effect, Schema } from "effect";
@@ -7,8 +7,6 @@ import { Elysia } from "elysia";
 import { DbService, dbQuery } from "../db";
 import type { Db } from "../db";
 import { parseEnquiryPage } from "../lib/enquiry-page";
-import { isServiceCategory } from "../lib/service-categories";
-import type { ServiceCategory } from "../lib/service-categories";
 import { osnAuth } from "../middleware/osn-auth";
 import type { OsnAuthOptions } from "../middleware/osn-auth";
 import { rateLimitMiddlewareByUser } from "../middleware/rate-limit";
@@ -403,36 +401,12 @@ export const createOrganiserEnquiriesRoutes = (
             Effect.gen(function* () {
               const enquiry = yield* loadEnquiryInWedding(weddingId, params.id);
               if (!enquiry) return yield* notFound(set);
-              const db_ = yield* DbService;
-              const [vendorRow] = yield* dbQuery(() =>
-                db_
-                  .select({ name: vendors.name, category: vendors.category })
-                  .from(vendors)
-                  .where(eq(vendors.id, enquiry.vendorId))
-                  .all(),
-              );
-              const row = vendorRow as { name: string; category: string } | undefined;
-              const vendorName = row?.name ?? "Vendor";
-              const category: ServiceCategory =
-                row && isServiceCategory(row.category) ? row.category : "other";
-              const result = yield* enquiryService.addToBudget({
-                enquiry,
-                vendorName,
-                category,
-              });
-              set.status = 201;
-              return result;
+              const { item, created } = yield* enquiryService.addToBudget({ enquiry });
+              set.status = created ? 201 : 200;
+              return { budgetItemId: item.id, created, item };
             }).pipe(
               Effect.provideService(DbService, db),
-              Effect.catchTags({
-                EnquiryNotFound: () => notFound(set),
-                EnquiryAwaitingVendor: () => notFound(set),
-                ZapUnavailable: () =>
-                  Effect.sync(() => {
-                    set.status = 503;
-                    return { error: "vendor_chat_unavailable" };
-                  }),
-              }),
+              Effect.catchTag("VendorNotInWedding", () => notFound(set)),
               Effect.catchDefect(() => internal(set)),
             ),
           );

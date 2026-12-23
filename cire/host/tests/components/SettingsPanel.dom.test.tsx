@@ -23,6 +23,13 @@ vi.mock("../../src/lib/download", () => ({
 }));
 
 import SettingsPanel from "../../src/components/SettingsPanel";
+import {
+  __resetBudgetCache,
+  type BudgetSnapshot,
+  ensureBudgetLoaded,
+  hasCachedBudget,
+  setCachedBudget,
+} from "../../src/lib/budget-store";
 import { __resetModuleRowsStore } from "../../src/lib/module-rows-store";
 import {
   __resetRegistryCache,
@@ -44,6 +51,7 @@ import {
   toastError,
   toastSuccess,
 } from "../test-support/mocks";
+import { NO_BUDGET } from "../test-support/vendor-budget-server";
 
 const EXPORT_PAGE = { href: "#/w/wed_1/settings/export", onOpen: () => {} };
 
@@ -807,11 +815,15 @@ describe("SettingsPanel", () => {
     });
   });
 
-  describe("the gift list's currency", () => {
-    afterEach(() => __resetRegistryCache());
+  describe("the gift list's and the budget's currency", () => {
+    afterEach(() => {
+      __resetRegistryCache();
+      __resetBudgetCache();
+    });
 
     async function saveAnswering(saved: typeof PROFILE, loaded: typeof PROFILE = PROFILE) {
       setCachedRegistry("wed_1", { currency: "AUD" } as RegistrySnapshot);
+      setCachedBudget("wed_1", NO_BUDGET);
       authFetchMock.mockResolvedValueOnce(json({ wedding: loaded }));
       render(() => (
         <SettingsPanel exportPage={EXPORT_PAGE} weddingId="wed_1" tier="gold" canManage />
@@ -825,17 +837,39 @@ describe("SettingsPanel", () => {
     it("is read again after a save that leaves the wedding in another currency", async () => {
       await saveAnswering({ ...PROFILE, currency: "NZD" });
       expect(hasCachedRegistry("wed_1")).toBe(false);
+      expect(hasCachedBudget("wed_1")).toBe(false);
     });
 
     it("is kept after a save in the same currency", async () => {
       await saveAnswering({ ...PROFILE, displayName: "Aisha & Benjamin" });
       expect(hasCachedRegistry("wed_1")).toBe(true);
+      expect(hasCachedBudget("wed_1")).toBe(true);
     });
 
     it("is read again when a co-host moved the currency after the gift list was cached", async () => {
       const moved = { ...PROFILE, currency: "NZD" };
       await saveAnswering({ ...moved, displayName: "Aisha & Benjamin" }, moved);
       expect(hasCachedRegistry("wed_1")).toBe(false);
+      expect(hasCachedBudget("wed_1")).toBe(false);
+    });
+
+    it("drops a budget read that went out before the currency changed", async () => {
+      let land!: (snapshot: BudgetSnapshot) => void;
+      const old = ensureBudgetLoaded(
+        "wed_1",
+        () => new Promise<BudgetSnapshot>((resolve) => (land = resolve)),
+      );
+      authFetchMock.mockResolvedValueOnce(json({ wedding: PROFILE }));
+      render(() => (
+        <SettingsPanel exportPage={EXPORT_PAGE} weddingId="wed_1" tier="gold" canManage />
+      ));
+      await waitFor(() => expect(screen.getByDisplayValue("Aisha & Ben")).toBeTruthy());
+      authFetchMock.mockResolvedValueOnce(json({ wedding: { ...PROFILE, currency: "NZD" } }));
+      fireEvent.click(screen.getByText("Save settings"));
+      await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Settings saved"));
+      land(NO_BUDGET);
+      expect(await old).toBe(false);
+      expect(hasCachedBudget("wed_1")).toBe(false);
     });
   });
 });
