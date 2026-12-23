@@ -346,6 +346,20 @@ it("shows the month chosen, and the one focused, in a contrast theme", async () 
   expect(getComputedStyle(chosen, "::after").outlineStyle).toBe("solid");
 });
 
+const keyboardOver = () => {
+  const seen = Object.assign(new EventTarget(), {
+    height: innerHeight,
+    offsetTop: 0,
+    scale: 1,
+  });
+  vi.spyOn(window, "visualViewport", "get").mockReturnValue(seen as unknown as VisualViewport);
+  onTestFinished(() => void vi.restoreAllMocks());
+  return (height: number, offsetTop = 0) => {
+    Object.assign(seen, { height, offsetTop });
+    seen.dispatchEvent(new Event("resize"));
+  };
+};
+
 describe("a window with little height", () => {
   it.each([
     [844, 340],
@@ -387,27 +401,54 @@ describe("a window with little height", () => {
 
   it("keeps the field typed in in sight while a keyboard is up", async () => {
     await page.viewport(390, 844);
-    const seen = Object.assign(new EventTarget(), {
-      height: 844,
-      offsetTop: 0,
-      scale: 1,
-    });
-    vi.spyOn(window, "visualViewport", "get").mockReturnValue(seen as unknown as VisualViewport);
-    onTestFinished(() => void vi.restoreAllMocks());
+    const leaveInSight = keyboardOver();
     open("size");
     const budget = await screen.findByRole("spinbutton", { name: /Budget/ });
     await userEvent.click(budget);
-    Object.assign(seen, { height: 380, offsetTop: 40 });
-    seen.dispatchEvent(new Event("resize"));
+    leaveInSight(380, 40);
     await waitFor(() => expect(box(frame()).height).toBeCloseTo(380, 0));
     expect(box(frame()).top).toBeCloseTo(40, 0);
     await waitFor(() => {
       expect(box(budget).top).toBeGreaterThanOrEqual(box(part("sc-stage")).bottom);
       expect(box(budget).bottom).toBeLessThanOrEqual(box(button("Continue")).top);
     });
-    Object.assign(seen, { height: 844, offsetTop: 0 });
-    seen.dispatchEvent(new Event("resize"));
+    leaveInSight(844);
     await waitFor(() => expect(box(frame()).height).toBeCloseTo(844, 0));
+    const { style } = frame();
+    expect([style.height, style.top, style.getPropertyValue("--frame-h")]).toEqual(["", "", ""]);
+  });
+
+  it.each([
+    [844, 390],
+    [932, 430],
+  ])("gives the question what a keyboard leaves of a phone on its side, %i × %i", async (w, h) => {
+    await page.viewport(w, h);
+    const leaveInSight = keyboardOver();
+    open("size");
+    const budget = await screen.findByRole("spinbutton", { name: /Budget/ });
+    await userEvent.click(budget);
+    leaveInSight(150);
+    await waitFor(() => expect(box(frame()).height).toBeCloseTo(150, 0));
+    const foot = frame().querySelector("[data-setup-foot]")!;
+    expect(getComputedStyle(foot).position).toBe("static");
+    await waitFor(() => {
+      expect(box(budget).top).toBeGreaterThanOrEqual(box(part("sc-head")).bottom);
+      expect(box(budget).bottom).toBeLessThanOrEqual(150);
+    });
+    expect(canPress("Back")).toBe(true);
+    leaveInSight(h);
+    await waitFor(() => expect(getComputedStyle(foot).position).toBe("sticky"));
+  });
+
+  it("draws no line over a plan's foot that scrolls with the page", async () => {
+    await page.viewport(390, 844);
+    const leaveInSight = keyboardOver();
+    open("plan");
+    await screen.findByRole("radio", { name: /Crimson/ });
+    const line = () => getComputedStyle(frame().querySelector("[data-setup-foot]")!).boxShadow;
+    expect(line()).not.toBe("none");
+    leaveInSight(300);
+    await waitFor(() => expect(line()).toBe("none"));
   });
 
   it("leaves the way out where it can be pressed, whatever has scrolled under it", async () => {
@@ -461,10 +502,11 @@ it("stops its clock and lets go of the window as it closes", async () => {
 it("lets go of the keys and presses it waits for, closed while still dark", async () => {
   const added = vi.spyOn(window, "addEventListener");
   const removed = vi.spyOn(window, "removeEventListener");
+  vi.spyOn(window, "requestAnimationFrame").mockReturnValue(0);
   onTestFinished(() => void vi.restoreAllMocks());
   openPortal("/#/weddings/new");
   await question("Whose wedding is it?");
-  expect(opening()).not.toBe("done");
+  expect(opening()).toBe("dark");
   const ends = ["pointerdown", "keydown", "input"];
   const input = added.mock.calls.find(([name]) => name === "input");
   const ofOpening = (calls: unknown[][]) =>

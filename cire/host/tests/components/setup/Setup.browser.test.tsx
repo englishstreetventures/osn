@@ -527,6 +527,27 @@ describe("on a phone", () => {
 });
 
 describe("while setup shows", () => {
+  it("keeps the bar at a phone's foot out of reach until it goes", async () => {
+    await page.viewport(390, 844);
+    at(wed("plan"), { weddings: [inSetup("plan")], upgrades: BOTH_PLANS });
+    await focused("Which plan suits you?");
+    const bar = await waitFor(() => {
+      const found = document.querySelector("nav[data-tab-bar]");
+      expect(found).toBeTruthy();
+      return found!;
+    });
+    const reached: Element[] = [];
+    for (let i = 0; i < 12; i += 1) {
+      // oxlint-disable-next-line no-await-in-loop
+      await userEvent.keyboard("{Tab}");
+      reached.push(document.activeElement!);
+    }
+    expect(reached.filter((one) => bar.contains(one))).toEqual([]);
+    await press("Finish later");
+    await pageGivenBack();
+    expect(screen.getByRole("navigation", { name: "Main modules" })).toBe(bar);
+  });
+
   it("covers the window, and nothing beneath can be reached, scrolled or opened", async () => {
     at(wed("month"), { weddings: [inSetup("month")] });
     const heading = await focused("When is it?");
@@ -544,6 +565,41 @@ describe("while setup shows", () => {
       await userEvent.keyboard("{Tab}");
       expect(chrome().contains(document.activeElement)).toBe(false);
     }
+  });
+
+  it("covers a page that had scrolled, in an engine that pins it to the box it is in", async () => {
+    at("/#/weddings", { weddings: [inSetup("month")] });
+    await screen.findByRole("button", { name: "Plan another wedding" });
+    const wrapper = chrome().parentElement!;
+    wrapper.style.cssText = "contain:layout;height:300px";
+    const below = document.createElement("div");
+    below.style.height = "3000px";
+    document.body.append(below);
+    onTestFinished(() => below.remove());
+    window.scrollTo(0, 500);
+    expect(window.scrollY).toBe(500);
+    window.location.hash = "#/w/wed_a/setup/month";
+    const heading = await focused("When is it?");
+    const { left, top, width, height } = heading.closest("[data-setup]")!.getBoundingClientRect();
+    expect([left, top, width, height]).toEqual([0, 0, innerWidth, innerHeight]);
+  });
+
+  it("takes the scrollbar's room with it, and gives it back as it goes", async () => {
+    const gutter = () => getComputedStyle(document.documentElement).scrollbarGutter;
+    at(wed("month"), { weddings: [inSetup("month")] });
+    await focused("When is it?");
+    expect(gutter()).toBe("auto");
+    const asItGoes = new Promise<string>((resolve) => {
+      const watch = new MutationObserver(() => {
+        if (chrome().inert) return;
+        watch.disconnect();
+        resolve(gutter());
+      });
+      watch.observe(document.body, { attributes: true, childList: true, subtree: true });
+    });
+    await press("Finish later");
+    expect(await asItGoes).toBe("stable");
+    await pageGivenBack();
   });
 
   it("is not moved by a new read of the list, nor is what they are typing", async () => {

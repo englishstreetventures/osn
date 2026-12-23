@@ -53,6 +53,8 @@ const thingsRead = () => [
   ),
 ];
 const file = (loose: string) => loose.replaceAll(" ", "-");
+const pick = async (name: string) =>
+  userEvent.click((await screen.findByRole("radio", { name })).closest("label")!);
 const cloth = () => document.querySelector<HTMLElement>(".sc-on-desk")!;
 
 it("is a plain cloth when no picture arrives, and setup goes on", async () => {
@@ -107,8 +109,6 @@ it("reads a month's things again when one of them did not arrive", async () => {
   const june = lightsOf(yearOf("GB"))[5]!;
   const pieces = () => document.querySelectorAll(".sc-scatter:last-child .sc-piece").length;
   const all = SCATTERS[june.loose!].length;
-  const pick = async (name: string) =>
-    userEvent.click((await screen.findByRole("radio", { name })).closest("label")!);
   await cdp().send("Network.enable");
   await cdp().send("Network.setCacheDisabled", { cacheDisabled: true });
   await cdp().send("Network.setBlockedURLs", { urls: [`*/${file(june.loose!)}-0.webp*`] });
@@ -127,5 +127,31 @@ it("reads a month's things again when one of them did not arrive", async () => {
   } finally {
     await cdp().send("Network.setBlockedURLs", { urls: [] });
     await cdp().send("Network.setCacheDisabled", { cacheDisabled: false });
+  }
+});
+
+it("asks again for a month's light when the last month that shares it lost it", async () => {
+  const year = lightsOf(yearOf("IN"));
+  const [january, , , april, may] = year.map(({ leaves }) => leaves);
+  expect([january, april, may]).toEqual(["full", "palm", "palm"]);
+  const last = () => document.querySelector(".sc-leaves canvas:last-child");
+  await cdp().send("Network.enable");
+  await cdp().send("Network.setBlockedURLs", { urls: ["*/light-palm*.webp*"] });
+  try {
+    openPortal("/#/w/wed_a/setup/month", {
+      weddings: [inSetup("month")],
+      profile: profile({ country: "IN", weddingMonth: `${YEAR}-01` }),
+    });
+    await question("When is it?");
+    await waitFor(() => expect(last()).toBeTruthy());
+    const full = last();
+    await pick("April");
+    await waitFor(() => expect(lightsRead()).toContain("light-palm"));
+    expect(last()).toBe(full);
+    await cdp().send("Network.setBlockedURLs", { urls: [] });
+    await pick("May");
+    await waitFor(() => expect(last()).not.toBe(full));
+  } finally {
+    await cdp().send("Network.setBlockedURLs", { urls: [] });
   }
 });
