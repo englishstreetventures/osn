@@ -126,6 +126,9 @@ describe("a vendor's line in the budget", () => {
     expect(await within(panel).findByRole("alert")).toHaveTextContent("Choose a line");
     expect(server.writes()).toEqual([]);
 
+    choose(panel, "new");
+    expect(within(panel).queryByLabelText("Name")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Couldn't load your budget/)).not.toBeInTheDocument();
     choose(panel, "bit_old");
     press(panel, "Save");
     await waitFor(() => expect(figures()).toHaveLength(1));

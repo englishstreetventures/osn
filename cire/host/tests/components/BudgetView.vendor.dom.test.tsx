@@ -483,3 +483,30 @@ describe("a write while an older read of the budget is out", () => {
     expect(cached().payments).toHaveLength(1);
   });
 });
+
+describe("a change to a line that the server refuses", () => {
+  it("puts a typed figure back, and says so", async () => {
+    show();
+    const quote = await screen.findByLabelText<HTMLInputElement>("Quote");
+    server.refuse("PATCH /budget/items/bit_1", 500);
+    fireEvent.change(quote, { target: { value: "1" } });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't save that amount.");
+    await waitFor(() => expect(peekCachedBudget(WEDDING)!.items[0]!.quotedMinor).toBe(480_000));
+  });
+
+  it("puts a deleted line back, and says so", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      show();
+      await toggle();
+      server.refuse("DELETE /budget/items/bit_1", 500);
+      fireEvent.click(screen.getByRole("button", { name: "Delete item" }));
+      await waitFor(() => expect(screen.queryByText("Flowers")).not.toBeInTheDocument());
+      await vi.advanceTimersByTimeAsync(6_000);
+      expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't delete that item.");
+      expect(await toggle()).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

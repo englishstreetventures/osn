@@ -173,7 +173,8 @@ export async function linkLine(
     itemId,
     ["vendorId"],
     () => {
-      const from = before?.confirmed === undefined ? seen : before.confirmed;
+      mine.confirmed = before?.confirmed;
+      const from = mine.confirmed === undefined ? seen : mine.confirmed;
       return writer.authFetch(
         `${lineUrl(writer.weddingId, itemId)}/vendor`,
         jsonInit("PUT", { vendorId, from }),
@@ -192,7 +193,6 @@ export async function linkLine(
       mine.confirmed = item.vendorId ?? null;
     },
   );
-  if (!result.ok) mine.confirmed = before?.confirmed;
   if (linksOut.get(itemId) === mine) linksOut.delete(itemId);
   return result;
 }

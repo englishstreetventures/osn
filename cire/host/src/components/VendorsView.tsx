@@ -213,6 +213,9 @@ export default function VendorsView(props: VendorsViewProps) {
       ?.focus({ preventScroll: true });
   };
 
+  const isTaskDone = (taskId: string): boolean =>
+    tasks()?.find((t) => t.id === taskId)?.status === "done";
+
   const tickTask = async (task: TaskRow, done: boolean): Promise<boolean> => {
     const show = (status: TaskRow["status"]) => {
       const rows = peekCachedTasks(props.weddingId);
@@ -697,9 +700,7 @@ export default function VendorsView(props: VendorsViewProps) {
                             <div class="pt-2">
                               <BookedTasks
                                 tasks={booked()?.tasks ?? []}
-                                isDone={(id) =>
-                                  tasks()?.find((t) => t.id === id)?.status === "done"
-                                }
+                                isDone={isTaskDone}
                                 onTick={tickTask}
                                 onClose={closeBooked}
                               />
