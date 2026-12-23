@@ -12,7 +12,7 @@ related:
   - "[[toast]]"
   - "[[osn-and-musubi]]"
   - "[[house-lint-rules]]"
-last-reviewed: 2026-12-21
+last-reviewed: 2026-12-24
 ---
 
 # Design tokens — `@shared/design-tokens` and the `ui-*` contract
@@ -103,7 +103,7 @@ which name a new package, token or identifier takes.
 | Surfaces | `surface`, `surface-raised`, `surface-sunk`                         |
 | Edges    | `hairline`, `hairline-strong`, `choice-edge`                        |
 | Ink      | `ink`, `ink-secondary`, `ink-tertiary`                              |
-| Accent   | `accent`, `accent-strong`, `accent-soft`, `accent-ink`, `on-accent` |
+| Accent   | `accent`, `accent-strong`, `accent-soft`, `accent-ink`, `accent-mark`, `on-accent` |
 | Status   | `success`, `warn`, `danger`, `on-danger`                            |
 | Focus    | `focus`                                                             |
 
@@ -594,6 +594,15 @@ own, with no waiver. Cire's apps map neither and need not: their
 `hairline-strong` clears 3:1 unwaived, and the guest site's is walked to 3:1
 on every surface of every palette (`@cire/theme`'s `derivePalette`).
 
+`accent-mark` is the accent drawn as an edge or a glyph that says something by
+itself: a chosen `choice`'s edge and ring in `@cire/ui`, a switch that is on, a
+drawn radio's or checkbox's chosen edge, a focused field's border. It owes 3:1
+and falls back to `accent`, so an app maps it only when its accent is a fill too
+pale to be an edge. The cire portals do: their light gold is a champagne at
+1.55:1 on the page (`cire/host/DESIGN.md` §2). Musubi, pulse, the guest site and
+the marketing site map none, and each one's contract test holds its `accent` at
+3:1 in this role.
+
 ## The conformance harness
 
 `@shared/design-tokens` exports `contrastPairs()` and
@@ -601,8 +610,8 @@ on every surface of every palette (`@cire/theme`'s `derivePalette`).
 harness resolves the app's mapping and checks each foreground/background pair
 against WCAG 2.2 — 4.5:1 for text (SC 1.4.3), 3:1 for non-text and focus
 indicators (SC 1.4.11). A token an app need not map (`COLOR_FALLBACKS`:
-`--ui-choice-edge`) is measured, unmapped, as the token it falls back to,
-under that token's waiver.
+`--ui-choice-edge`, `--ui-accent-mark`) is measured, unmapped, as the token it
+falls back to, under that token's waiver.
 
 The harness ([conformance.ts](../../shared/design-tokens/src/conformance.ts)) follows `var()` chains, with cycle detection, because a contract mapping is never a literal (`--ui-ink: var(--text)`). It composites a translucent ink over its ground in sRGB, as a browser does, before it takes the ratio. It reads CSS only, so it catches drift in the mapping; it does not check what a page renders.
 

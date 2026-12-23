@@ -177,7 +177,7 @@ function AssignPopover(props: TaskHoldersProps & { stack: (beforePlus: boolean) 
         <span
           data-assign-plus
           aria-hidden="true"
-          class="border-border-strong bg-bg text-text-muted group-hover:border-gold group-hover:text-text group-data-[open]:border-gold group-data-[open]:text-gold-ink ring-bg transition-ui-colors relative flex size-7 shrink-0 items-center justify-center rounded-full border-2 border-dotted ring-2 duration-(--dur-fast) ease-(--ease-out)"
+          class="border-border-strong bg-bg text-text-muted group-hover:border-gold-mark group-hover:text-text group-data-[open]:border-gold-mark group-data-[open]:text-gold-ink ring-bg transition-ui-colors relative flex size-7 shrink-0 items-center justify-center rounded-full border-2 border-dotted ring-2 duration-(--dur-fast) ease-(--ease-out)"
         >
           <svg
             viewBox="0 0 16 16"

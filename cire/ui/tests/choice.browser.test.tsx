@@ -281,6 +281,23 @@ describe('Button variant="choice"', () => {
     }
   });
 
+  it("draws a chosen edge in the accent where an app maps no accent mark", () => {
+    render(() => (
+      <div style={{ "--ui-accent-mark": "initial" }}>
+        <Ramp>
+          <Button variant="choice" aria-pressed="true">
+            Attending
+          </Button>
+        </Ramp>
+      </div>
+    ));
+    const chosen = screen.getByRole("button", { name: "Attending" });
+    const accent = getComputedStyle(chosen).getPropertyValue("--ui-accent").trim();
+    expect(onGround(chosen, getComputedStyle(chosen).borderTopColor)).toEqual(
+      onGround(chosen, accent),
+    );
+  });
+
   it("moves its hover on the fast step, never the focus ring", () => {
     render(() => (
       <div style={{ "--dur-fast": "70ms", "--dur-base": "170ms" }}>

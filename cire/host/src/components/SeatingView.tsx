@@ -1437,7 +1437,10 @@ function Place(props: {
       data-table-id={props.table?.id}
       data-seating-part={props.part}
       data-over={zone.isOver() ? "true" : "false"}
-      class={[`${PLACE_CLASS} ${props.class ?? ""}`, { "border-gold bg-gold/10": zone.isOver() }]}
+      class={[
+        `${PLACE_CLASS} ${props.class ?? ""}`,
+        { "border-gold-mark bg-gold/10": zone.isOver() },
+      ]}
     >
       <Show
         when={!editing()}

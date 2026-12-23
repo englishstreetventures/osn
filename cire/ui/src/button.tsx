@@ -138,14 +138,14 @@ const VARIANT = {
     "base:border-ui-hairline base:bg-[color:var(--pill-ground,transparent)] base:text-ui-ink-secondary base:hover:border-ui-danger base:hover:text-ui-danger",
   choice:
     "base:border-ui-hairline base:bg-[color:var(--pill-ground,transparent)] base:text-ui-ink-secondary " +
-    "not-aria-pressed:not-aria-checked:not-aria-disabled:hover:base:border-[color:color-mix(in_oklab,var(--ui-hairline),var(--ui-accent))] " +
+    "not-aria-pressed:not-aria-checked:not-aria-disabled:hover:base:border-[color:color-mix(in_oklab,var(--ui-hairline),var(--ui-accent-mark,var(--ui-accent)))] " +
     "not-aria-pressed:not-aria-checked:not-aria-disabled:hover:base:text-[color:color-mix(in_oklab,var(--ui-ink-secondary),var(--ui-accent-ink))] " +
     "not-aria-pressed:not-aria-checked:not-aria-disabled:hover:base:ring-1 " +
-    "not-aria-pressed:not-aria-checked:not-aria-disabled:hover:base:ring-ui-accent/30 " +
-    "base:aria-pressed:border-ui-accent base:aria-pressed:text-ui-accent-ink " +
-    "base:aria-pressed:ring-2 base:aria-pressed:ring-ui-accent/60 " +
-    "base:aria-checked:border-ui-accent base:aria-checked:text-ui-accent-ink " +
-    "base:aria-checked:ring-2 base:aria-checked:ring-ui-accent/60",
+    "not-aria-pressed:not-aria-checked:not-aria-disabled:hover:base:ring-ui-accent-mark/30 " +
+    "base:aria-pressed:border-ui-accent-mark base:aria-pressed:text-ui-accent-ink " +
+    "base:aria-pressed:ring-2 base:aria-pressed:ring-ui-accent-mark/60 " +
+    "base:aria-checked:border-ui-accent-mark base:aria-checked:text-ui-accent-ink " +
+    "base:aria-checked:ring-2 base:aria-checked:ring-ui-accent-mark/60",
   toggle:
     "base:border-ui-hairline base:bg-[color:var(--pill-ground,transparent)] base:text-ui-ink-secondary " +
     "not-aria-pressed:hover:base:border-ui-accent not-aria-pressed:hover:base:text-ui-accent-ink " +

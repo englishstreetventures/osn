@@ -82,7 +82,7 @@ describe("ModuleSidebar", () => {
       const active = row.getAttribute("aria-current") === "page";
       expect(row.classList.contains("text-gold-ink")).toBe(active);
       expect(row.classList.contains("text-gold")).toBe(false);
-      expect(row.querySelector("svg")!.classList.contains("text-gold")).toBe(active);
+      expect(row.querySelector("svg")!.classList.contains("text-gold-mark")).toBe(active);
     }
     expect(
       within(rail())
@@ -110,7 +110,7 @@ describe("ModuleSidebar", () => {
     expect(selected).toHaveLength(1);
     expect(selected[0]!.classList.contains("text-gold-ink")).toBe(true);
     expect(selected[0]!.classList.contains("text-gold")).toBe(false);
-    expect(selected[0]!.querySelector("svg")!.classList.contains("text-gold")).toBe(true);
+    expect(selected[0]!.querySelector("svg")!.classList.contains("text-gold-mark")).toBe(true);
   });
 
   it("draws the sheet's own × as the frame's close, not as one of the page's pills", async () => {
@@ -213,7 +213,7 @@ describe("ModuleSidebar", () => {
       const icons = row.querySelectorAll("svg.size-icon");
       expect(icons).toHaveLength(1);
       const active = row.textContent?.startsWith("Overview");
-      expect(icons[0]!.classList.contains(active ? "text-gold" : "text-gold-dim")).toBe(true);
+      expect(icons[0]!.classList.contains(active ? "text-gold-mark" : "text-gold-dim")).toBe(true);
     }
 
     fireEvent.click(within(sheet).getByRole("button", { name: /Budget/ }));

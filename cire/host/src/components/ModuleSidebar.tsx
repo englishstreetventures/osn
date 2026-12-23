@@ -322,7 +322,7 @@ function RailPill(props: { style: JSX.CSSProperties }) {
       class="bg-gold/10 pointer-events-none absolute top-0 left-0 rounded-sm"
       style={props.style}
     >
-      <span class="bg-gold absolute inset-y-1 left-0 w-0.5 rounded-full" />
+      <span class="bg-gold-mark absolute inset-y-1 left-0 w-0.5 rounded-full" />
     </span>
   );
 }
@@ -851,7 +851,7 @@ export default function ModuleSidebar(props: {
         <span class="relative flex shrink-0">
           <ModuleIcon
             icon={mod.icon}
-            class={collapsed() ? "" : isActive() ? "text-gold opacity-80" : "opacity-80"}
+            class={collapsed() ? "" : isActive() ? "text-gold-mark opacity-80" : "opacity-80"}
           />
           <Show when={collapsed() && count()}>
             <span
@@ -958,7 +958,7 @@ export default function ModuleSidebar(props: {
         </Show>
         <ModuleIcon
           icon={mod.icon}
-          class={isActive() ? "text-gold" : locked() ? "" : "text-gold-dim"}
+          class={isActive() ? "text-gold-mark" : locked() ? "" : "text-gold-dim"}
         />
         <span data-rail-label="" class={locked() ? "text-text-muted" : ""}>
           {mod.label}
