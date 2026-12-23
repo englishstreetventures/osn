@@ -1,0 +1,196 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const redirect = vi.hoisted(() => vi.fn());
+vi.mock("../../../src/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/lib/api")>()),
+  apiUrl: (path: string) => `https://api.test${path}`,
+  redirectToLogin: redirect,
+}));
+
+import {
+  complete,
+  createWedding,
+  reach,
+  saveAnswers,
+} from "../../../src/components/setup/setup-saves";
+import { settingsAccessor } from "../../../src/lib/settings-store";
+import { FakeApi, inSetup, json, profile, wedding } from "../../test-support/setup-portal";
+
+class AuthExpiredError extends Error {
+  readonly _tag = "AuthExpiredError";
+}
+
+const NOT_SAVED = "That was not saved. Check your connection and try again.";
+const refused = { ok: false, message: NOT_SAVED };
+const drop = () => {
+  throw new TypeError("Failed to fetch");
+};
+
+afterEach(() => {
+  redirect.mockReset();
+});
+
+const CALLS: [string, (api: FakeApi) => Promise<{ ok: boolean }>][] = [
+  ["createWedding", (api) => createWedding(api.fetch, "Mia & Sam")],
+  ["saveAnswers", (api) => saveAnswers(api.fetch, "wed_a", { country: "GB" })],
+  ["reach", (api) => reach(api.fetch, "wed_a", "month")],
+  ["complete", (api) => complete(api.fetch, "wed_a")],
+];
+
+describe.each(CALLS)("%s", (_name, call) => {
+  const open = () => new FakeApi({ weddings: [inSetup("country")] });
+
+  it("sends a signed-out person to sign in on a 401", async () => {
+    const api = open();
+    api.next("POST", /./, () => json({}, 401));
+    api.next("PUT", /./, () => json({}, 401));
+    expect((await call(api)).ok).toBe(false);
+    expect(redirect).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends a signed-out person to sign in when the session has expired", async () => {
+    const api = open();
+    const expired = () => {
+      throw new AuthExpiredError("expired");
+    };
+    api.next("POST", /./, expired);
+    api.next("PUT", /./, expired);
+    expect((await call(api)).ok).toBe(false);
+    expect(redirect).toHaveBeenCalledTimes(1);
+  });
+
+  it("says a request that never arrived was not saved, and stays signed in", async () => {
+    const api = open();
+    api.next("POST", /./, drop);
+    api.next("PUT", /./, drop);
+    expect(await call(api)).toMatchObject(refused);
+    expect(redirect).not.toHaveBeenCalled();
+  });
+});
+
+describe("createWedding", () => {
+  it("posts the name alone, and opens the partner page for an API that names no step", async () => {
+    const api = new FakeApi({});
+    api.next("POST", /^\/weddings$/, () => json({ wedding: wedding({ id: "wed_old" }) }, 201));
+    expect(await createWedding(api.fetch, "Mia & Sam")).toMatchObject({
+      ok: true,
+      setup: { step: "partner" },
+      wedding: { id: "wed_old", setup: { step: "partner" } },
+    });
+    expect(api.writes()).toEqual(['POST /weddings {"displayName":"Mia & Sam"}']);
+  });
+
+  it("asks nothing of the list on the first try", async () => {
+    const api = new FakeApi({});
+    await createWedding(api.fetch, "Mia & Sam");
+    expect(api.count("GET", /^\/weddings$/)).toBe(0);
+  });
+
+  const retry = async (weddings: ReturnType<typeof wedding>[], known: string[] = []) => {
+    const api = new FakeApi({ weddings });
+    const answer = await createWedding(api.fetch, "Mia & Sam", new Set(known));
+    return { api, answer };
+  };
+
+  it("takes up, on a retry, the wedding an earlier try made", async () => {
+    const { api, answer } = await retry([inSetup("partner", { id: "wed_made" })]);
+    expect(answer).toMatchObject({ ok: true, wedding: { id: "wed_made" } });
+    expect(api.writes()).toEqual([]);
+  });
+
+  it.each([
+    ["was there before", inSetup("partner"), ["wed_a"]],
+    ["is somebody else's", inSetup("partner", { role: "editor" }), []],
+    ["has gone past the first page", inSetup("country"), []],
+    ["has finished setup", wedding(), []],
+    ["has another name", inSetup("partner", { displayName: "Mia & Samuel" }), []],
+  ])("makes a new one, on a retry, when the wedding of that name %s", async (_why, one, known) => {
+    const { api, answer } = await retry([one], known);
+    expect(answer).toMatchObject({ ok: true, wedding: { id: "wed_new" } });
+    expect(api.count("POST", /^\/weddings$/)).toBe(1);
+  });
+
+  it("makes nothing on a retry while the list cannot be read", async () => {
+    const api = new FakeApi({});
+    api.next("GET", /^\/weddings$/, () => json({}, 500));
+    expect(await createWedding(api.fetch, "Mia & Sam", new Set())).toMatchObject(refused);
+    expect(api.writes()).toEqual([]);
+  });
+});
+
+describe("saveAnswers", () => {
+  it("answers the saved profile and gives it to the settings the dashboard reads", async () => {
+    const api = new FakeApi({ weddings: [inSetup("size")] });
+    const answer = await saveAnswers(api.fetch, "wed_a", { guestCountEstimate: 80 });
+    expect(answer).toMatchObject({ ok: true, profile: { guestCountEstimate: 80 } });
+    expect(settingsAccessor("wed_a")()?.guestCountEstimate).toBe(80);
+  });
+
+  it("hands back the reason a refusal names", async () => {
+    const api = new FakeApi({ weddings: [inSetup("size")] });
+    api.next("PUT", /settings/, () => json({ error: "currency_locked_by_cash_gifts" }, 409));
+    expect(await saveAnswers(api.fetch, "wed_a", { currency: "GBP" })).toMatchObject({
+      ok: false,
+      code: "currency_locked_by_cash_gifts",
+    });
+  });
+
+  it.each([
+    ["wedding_month_in_past", "That month has passed. Choose a later one."],
+    ["unknown_country", "Choose a country from the list."],
+    ["unknown_currency", "Choose a currency from the list."],
+    ["owner_only_fields", "Only an owner of this wedding can change this."],
+  ])("says what is wrong for %s", async (error, message) => {
+    const api = new FakeApi({ weddings: [inSetup("size")] });
+    api.next("PUT", /settings/, () => json({ error }, 400));
+    expect(await saveAnswers(api.fetch, "wed_a", {})).toMatchObject({ ok: false, message });
+  });
+
+  it("reads a profile with no country, from an older API, as none", async () => {
+    const { country: _none, ...old } = profile();
+    const api = new FakeApi({ weddings: [inSetup("size")] });
+    api.next("PUT", /settings/, () => json({ wedding: old }));
+    expect(await saveAnswers(api.fetch, "wed_a", {})).toMatchObject({ ok: true });
+  });
+});
+
+describe("reach", () => {
+  it("goes on past a step an older API refuses", async () => {
+    const api = new FakeApi({ weddings: [inSetup("partner")] });
+    api.next("PUT", /onboarding/, () => json({ error: "Missing or invalid fields" }, 400));
+    expect(await reach(api.fetch, "wed_a", "country")).toEqual({
+      ok: true,
+      setup: { step: "country" },
+    });
+  });
+
+  it("answers the page a co-owner has got to, when that is further", async () => {
+    const api = new FakeApi({ weddings: [inSetup("size")] });
+    expect(await reach(api.fetch, "wed_a", "country")).toEqual({
+      ok: true,
+      setup: { step: "size" },
+    });
+  });
+
+  it("never answers a page before the one asked for", async () => {
+    const api = new FakeApi({ weddings: [inSetup("country")] });
+    api.next("PUT", /onboarding/, () => json({ setup: { step: "partner" } }));
+    expect(await reach(api.fetch, "wed_a", "month")).toEqual({
+      ok: true,
+      setup: { step: "month" },
+    });
+  });
+
+  it("answers no setup once a co-owner has finished it", async () => {
+    const api = new FakeApi({ weddings: [wedding()] });
+    expect(await reach(api.fetch, "wed_a", "month")).toEqual({ ok: true, setup: null });
+  });
+});
+
+describe("complete", () => {
+  it("finishes setup", async () => {
+    const api = new FakeApi({ weddings: [inSetup("size")] });
+    expect(await complete(api.fetch, "wed_a")).toEqual({ ok: true, setup: null });
+    expect(api.writes()).toEqual(['PUT /weddings/wed_a/onboarding {"completed":true}']);
+  });
+});

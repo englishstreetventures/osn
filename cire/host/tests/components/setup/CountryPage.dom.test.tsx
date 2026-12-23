@@ -1,0 +1,149 @@
+import { cleanup, fireEvent, screen } from "@tools/solid-testing";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+const place = vi.hoisted(() => ({ zone: "Australia/Sydney" }));
+vi.mock("../../../src/lib/timezones", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/lib/timezones")>()),
+  browserTimeZone: () => place.zone,
+}));
+vi.mock("@shared/rp-auth/solid", async () => {
+  const { signedInMock } = await import("../../test-support/setup-portal");
+  return signedInMock();
+});
+vi.mock("@shared/toast", async () => {
+  const { toastsMock } = await import("../../test-support/setup-portal");
+  return toastsMock();
+});
+vi.mock("@shared/realtime/solid", () => ({ useTopic: () => {} }));
+vi.mock("../../../src/components/ModuleShell", () => ({
+  default: (props: { weddingId: string }) => (
+    <h2 tabindex="-1" data-testid="dashboard">
+      {props.weddingId}
+    </h2>
+  ),
+}));
+
+import {
+  button,
+  inSetup,
+  json,
+  openPortal,
+  profile,
+  question,
+  resetPortal,
+} from "../../test-support/setup-portal";
+
+beforeEach(() => {
+  place.zone = "Australia/Sydney";
+});
+
+beforeAll(async () => {
+  await import("../../../src/components/setup/Setup");
+});
+
+afterEach(() => {
+  cleanup();
+  resetPortal();
+});
+
+const country = () => screen.getByRole<HTMLSelectElement>("combobox", { name: "Country" });
+const pick = (value: string) => fireEvent.change(country(), { target: { value } });
+const GO_ON = 'PUT /weddings/wed_a/onboarding {"step":"month"}';
+
+async function open(over = {}, step: "country" | "size" = "country") {
+  const api = openPortal("/#/w/wed_a/setup/country", {
+    weddings: [inSetup(step)],
+    profile: profile(over),
+  });
+  await question("Where are you based?");
+  await screen.findByRole("combobox", { name: "Country" });
+  return api;
+}
+
+describe("the country page", () => {
+  it("fills in the guess, says where it came from, and saves it with its money", async () => {
+    place.zone = "Europe/London";
+    const api = await open();
+    expect(country().value).toBe("GB");
+    expect(screen.getByText(/We guessed from your device’s time zone/)).toBeTruthy();
+    expect(screen.getByText(/Your budget will be in British pounds/i)).toBeTruthy();
+    fireEvent.click(button("Continue"));
+    await question("When is it?");
+    expect(api.writes()).toEqual([
+      'PUT /weddings/wed_a/settings {"country":"GB","currency":"GBP"}',
+      GO_ON,
+    ]);
+  });
+
+  it("drops the word on guessing once a country is chosen", async () => {
+    await open();
+    pick("NZ");
+    expect(screen.queryByText(/We guessed/)).toBeNull();
+  });
+
+  it("saves the guessed money and no country when it is skipped the first time", async () => {
+    place.zone = "Europe/London";
+    const api = await open();
+    fireEvent.click(button("Skip for now"));
+    await question("When is it?");
+    expect(api.writes()).toEqual(['PUT /weddings/wed_a/settings {"currency":"GBP"}', GO_ON]);
+  });
+
+  it("changes nothing when it is skipped on a later visit", async () => {
+    place.zone = "Europe/London";
+    const api = await open({ country: "NZ", currency: "NZD" }, "size");
+    expect(country().value).toBe("NZ");
+    pick("FR");
+    fireEvent.click(button("Skip for now"));
+    await question("When is it?");
+    expect(api.writes()).toEqual([GO_ON]);
+  });
+
+  it("takes a saved country away when the field is emptied", async () => {
+    const api = await open({ country: "AU" }, "size");
+    pick("");
+    fireEvent.click(button("Continue"));
+    await question("When is it?");
+    expect(api.writes()[0]).toBe('PUT /weddings/wed_a/settings {"country":null}');
+  });
+
+  it("guesses nothing for a couple who left the field empty before", async () => {
+    await open({ country: null }, "size");
+    expect(country().value).toBe("");
+  });
+
+  it("leaves alone money they chose, and says so", async () => {
+    const api = await open({ country: "AU", currency: "EUR" }, "size");
+    pick("NZ");
+    expect(screen.getByText(/Your budget stays in euros/i)).toBeTruthy();
+    fireEvent.click(button("Continue"));
+    await question("When is it?");
+    expect(api.writes()[0]).toBe('PUT /weddings/wed_a/settings {"country":"NZ"}');
+  });
+
+  it("saves the country without the money that gifts have locked, and says it stays", async () => {
+    const api = await open();
+    api.next("PUT", /settings/, () => json({ error: "currency_locked_by_cash_gifts" }, 409));
+    pick("GB");
+    fireEvent.click(button("Continue"));
+    expect(await screen.findByText(/stays in Australian dollars/)).toBeTruthy();
+    expect(api.world.profile).toMatchObject({ country: "GB", currency: "AUD" });
+    expect(api.count("PUT", /onboarding/)).toBe(0);
+    fireEvent.click(button("Continue"));
+    await question("When is it?");
+    expect(api.world.profile.currency).toBe("AUD");
+  });
+
+  it("sends the money again when it was saved and the step was not", async () => {
+    const api = await open();
+    api.next("PUT", /onboarding/, () => json({}, 500));
+    pick("GB");
+    fireEvent.click(button("Continue"));
+    await screen.findByRole("alert");
+    expect(country().value).toBe("GB");
+    fireEvent.click(button("Continue"));
+    await question("When is it?");
+    const answers = 'PUT /weddings/wed_a/settings {"country":"GB","currency":"GBP"}';
+    expect(api.writes()).toEqual([answers, GO_ON, answers, GO_ON]);
+  });
+});

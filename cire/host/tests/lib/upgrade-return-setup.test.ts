@@ -1,6 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { readUpgradeReturn } from "../../src/lib/upgrade-return";
+import { startUpgrade } from "../../src/lib/upgrade-api";
+import {
+  forgetSetupCheckout,
+  readUpgradeReturn,
+  rememberSetupCheckout,
+  setupCheckout,
+} from "../../src/lib/upgrade-return";
 
 describe("readUpgradeReturn, for setup", () => {
   it("reads a purchase made on setup's plan page", () => {
@@ -34,5 +40,68 @@ describe("readUpgradeReturn, for setup", () => {
   it("needs the wedding, cancelled or not", () => {
     expect(readUpgradeReturn("?m=setup")).toBeNull();
     expect(readUpgradeReturn("?m=setup&upgrade=upg_1")).toBeNull();
+  });
+});
+
+describe("readUpgradeReturn, for a checkout setup took up again", () => {
+  it("is setup's when the wedding is the one that last left from setup", () => {
+    expect(readUpgradeReturn("?w=wed_1&m=registry&upgrade=upg_1", "wed_1")).toEqual({
+      weddingId: "wed_1",
+      purchaseId: "upg_1",
+      module: "setup",
+    });
+    expect(readUpgradeReturn("?w=wed_1&m=registry", "wed_1")).toEqual({
+      weddingId: "wed_1",
+      purchaseId: null,
+      module: "setup",
+    });
+  });
+
+  it("is not, for another wedding", () => {
+    expect(readUpgradeReturn("?w=wed_2&m=registry&upgrade=upg_1", "wed_1")).toMatchObject({
+      module: "registry",
+    });
+    expect(readUpgradeReturn("?w=wed_2&m=registry", "wed_1")).toBeNull();
+    expect(readUpgradeReturn("", "wed_1")).toBeNull();
+  });
+});
+
+describe("the checkout setup began", () => {
+  const paid = async () =>
+    new Response(JSON.stringify({ purchaseId: "upg_1", url: "https://pay.test/x", reused: false }));
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    sessionStorage.clear();
+  });
+
+  it("is remembered as setup sends them to Stripe, until it is forgotten", async () => {
+    await startUpgrade(paid, "wed_1", "gold", "setup");
+    expect(setupCheckout()).toBe("wed_1");
+    forgetSetupCheckout();
+    expect(setupCheckout()).toBeNull();
+  });
+
+  it("is forgotten when the next one begins on the dashboard", async () => {
+    await startUpgrade(paid, "wed_1", "gold", "setup");
+    await startUpgrade(paid, "wed_1", "gold", "registry");
+    expect(setupCheckout()).toBeNull();
+  });
+
+  it("is not remembered when Stripe's page was refused", async () => {
+    const refuse = async () =>
+      new Response(JSON.stringify({ error: "processing" }), { status: 409 });
+    await expect(startUpgrade(refuse, "wed_1", "gold", "setup")).rejects.toThrow("processing");
+    expect(setupCheckout()).toBeNull();
+  });
+
+  it("reads as none where storage throws, and stops nothing", async () => {
+    vi.spyOn(window, "sessionStorage", "get").mockImplementation(() => {
+      throw new DOMException("denied", "SecurityError");
+    });
+    expect((await startUpgrade(paid, "wed_1", "gold", "setup")).purchaseId).toBe("upg_1");
+    expect(() => rememberSetupCheckout("wed_1")).not.toThrow();
+    expect(() => forgetSetupCheckout()).not.toThrow();
+    expect(setupCheckout()).toBeNull();
   });
 });

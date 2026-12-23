@@ -434,3 +434,34 @@ describe("the RSVP page's event", () => {
     expect(parseRoute("#/w/wed_1/guests/rsvps")).toEqual(rsvps());
   });
 });
+
+describe("setup's address", () => {
+  const LIST = { view: "weddings", weddingId: null, module: "overview", sub: "index" };
+  const OPEN = { view: "weddings", weddingId: "wed_1", module: "overview", sub: "index" };
+
+  it("reads a new wedding's as the list with setup at the names", () => {
+    expect(parseRoute("#/weddings/new")).toEqual({ ...LIST, setup: "names" });
+    expect(serializeRoute(parseRoute("#/weddings/new"))).toBe("#/weddings/new");
+  });
+
+  it.each(["names", "partner", "country", "month", "size", "plan"])(
+    "reads a wedding's %s page as its Overview with that page of setup",
+    (page) => {
+      const address = `#/w/wed_1/setup/${page}`;
+      expect(parseRoute(address)).toEqual({ ...OPEN, setup: page });
+      expect(serializeRoute(parseRoute(address))).toBe(address);
+    },
+  );
+
+  it.each(["#/w/wed_1/setup", "#/w/wed_1/setup/stationery"])(
+    "reads %s, which names no page, as the last one, so the page reached shows",
+    (address) => {
+      expect(parseRoute(address)).toEqual({ ...OPEN, setup: "plan" });
+    },
+  );
+
+  it("keeps an id that needs escaping, and refuses one of dots", () => {
+    expect(serializeRoute(parseRoute("#/w/we%2Fd/setup/size"))).toBe("#/w/we%2Fd/setup/size");
+    expect(parseRoute("#/w/../setup/size")).toEqual(LIST);
+  });
+});

@@ -1,0 +1,149 @@
+import { cleanup, fireEvent, screen, waitFor } from "@tools/solid-testing";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+
+const left = vi.hoisted(() => vi.fn());
+vi.mock("../../../src/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/lib/api")>()),
+  navigateTo: left,
+}));
+vi.mock("@shared/rp-auth/solid", async () => {
+  const { signedInMock } = await import("../../test-support/setup-portal");
+  return signedInMock();
+});
+vi.mock("@shared/toast", async () => {
+  const { toastsMock } = await import("../../test-support/setup-portal");
+  return toastsMock();
+});
+vi.mock("@shared/realtime/solid", () => ({ useTopic: () => {} }));
+vi.mock("../../../src/components/ModuleShell", () => ({
+  default: (props: { weddingId: string }) => (
+    <h2 tabindex="-1" data-testid="dashboard">
+      {props.weddingId}
+    </h2>
+  ),
+}));
+
+import { setupCheckout } from "../../../src/lib/upgrade-return";
+import {
+  BOTH_PLANS,
+  button,
+  hash,
+  inSetup,
+  json,
+  offer,
+  openPortal,
+  question,
+  resetPortal,
+  said,
+  setupIsGone,
+} from "../../test-support/setup-portal";
+
+beforeAll(async () => {
+  await import("../../../src/components/setup/Setup");
+});
+
+afterEach(() => {
+  cleanup();
+  resetPortal();
+});
+
+const plan = (name: RegExp) => screen.getByRole<HTMLInputElement>("radio", { name });
+
+async function open(address = "/#/w/wed_a/setup/plan", world = {}) {
+  const api = openPortal(address, { weddings: [inSetup("plan")], upgrades: BOTH_PLANS, ...world });
+  await screen.findByRole("radio", { name: /Ivory/ });
+  return api;
+}
+
+describe("the plan page", () => {
+  it("offers Ivory, and what is for sale at the catalogue's price", async () => {
+    await open(undefined, { upgrades: [offer("gold", 2900)] });
+    expect(plan(/Ivory/).checked).toBe(true);
+    expect(plan(/Gold.*29/)).toBeTruthy();
+    expect(screen.queryByRole("radio", { name: /Crimson/ })).toBeNull();
+  });
+
+  it("finishes on Ivory", async () => {
+    const api = await open();
+    fireEvent.click(button("Start with Ivory for free"));
+    await setupIsGone();
+    expect(api.writes()).toEqual(['PUT /weddings/wed_a/onboarding {"completed":true}']);
+  });
+
+  it("goes to Stripe's page for a paid plan, and finishes nothing", async () => {
+    const api = await open();
+    api.next("POST", /upgrade\/session/, () =>
+      json({ purchaseId: "upg_1", url: "https://pay.test/x" }),
+    );
+    fireEvent.click(plan(/Gold/));
+    fireEvent.click(button("Continue to payment"));
+    await waitFor(() => expect(left).toHaveBeenCalledWith("https://pay.test/x"));
+    expect(api.writes()).toEqual([
+      'POST /weddings/wed_a/upgrade/session {"tier":"gold","module":"setup"}',
+    ]);
+    expect(setupCheckout()).toBe("wed_a");
+  });
+
+  it("says a refused checkout and keeps the plan chosen", async () => {
+    const api = await open();
+    api.next("POST", /upgrade\/session/, () => json({}, 502));
+    fireEvent.click(plan(/Crimson/));
+    fireEvent.click(button("Continue to payment"));
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Could not start checkout. Please try again.",
+    );
+    expect(plan(/Crimson/).checked).toBe(true);
+  });
+
+  it("shows the plan when an earlier payment lands after a checkout refused as processing", async () => {
+    const api = await open();
+    api.next("POST", /upgrade\/session/, () => json({ error: "processing" }, 409));
+    api.next("GET", /catalogue/, () => {
+      api.change("wed_a", { tier: "gold" });
+      return json({ tier: "gold", upgrades: [offer("crimson", 3000)] });
+    });
+    fireEvent.click(plan(/Gold/));
+    fireEvent.click(button("Continue to payment"));
+    expect(await screen.findByText(/Your previous payment is still being confirmed/)).toBeTruthy();
+    await question("Your wedding is on Gold");
+  });
+
+  it("shows the plan a wedding already holds when a checkout is refused for it", async () => {
+    const api = await open();
+    api.next("POST", /upgrade\/session/, () => {
+      api.change("wed_a", { tier: "gold" });
+      return json({ error: "already_held" }, 409);
+    });
+    fireEvent.click(plan(/Gold/));
+    fireEvent.click(button("Continue to payment"));
+    await question("Your wedding is on Gold");
+    expect(screen.queryByRole("radio")).toBeNull();
+  });
+
+  it("shows the plan an accepted code gives, with no toast", async () => {
+    const api = await open();
+    api.next("POST", /unlock-code/, () => {
+      api.change("wed_a", { tier: "crimson" });
+      return json({ tier: "crimson" });
+    });
+    fireEvent.click(button("Have a code?"));
+    fireEvent.input(await screen.findByRole("textbox", { name: "Code" }), {
+      target: { value: "abcd" },
+    });
+    fireEvent.click(button("Use code"));
+    await question("Your wedding is on Crimson");
+    expect(screen.getByText(/Your code was accepted\./)).toBeTruthy();
+    expect(said).toEqual([]);
+    expect(api.count("PUT", /onboarding/)).toBe(0);
+  });
+
+  it("stays, with Ivory, when the prices cannot be read", async () => {
+    const api = openPortal("/#/w/wed_a/setup/plan", { weddings: [inSetup("plan")] });
+    api.next("GET", /catalogue/, () => json({}, 500));
+    api.next("GET", /catalogue/, () => json({}, 500));
+    await question("Which plan suits you?");
+    expect(await screen.findByText(/other plans/)).toBeTruthy();
+    expect(screen.getAllByRole("radio")).toHaveLength(1);
+    expect(hash()).toBe("#/w/wed_a/setup/plan");
+  });
+});

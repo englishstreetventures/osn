@@ -1,0 +1,131 @@
+import { cleanup, fireEvent, screen } from "@tools/solid-testing";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+
+vi.mock("@shared/rp-auth/solid", async () => {
+  const { signedInMock } = await import("../../test-support/setup-portal");
+  return signedInMock();
+});
+vi.mock("@shared/toast", async () => {
+  const { toastsMock } = await import("../../test-support/setup-portal");
+  return toastsMock();
+});
+vi.mock("@shared/realtime/solid", () => ({ useTopic: () => {} }));
+vi.mock("../../../src/components/ModuleShell", () => ({
+  default: (props: { weddingId: string }) => (
+    <h2 tabindex="-1" data-testid="dashboard">
+      {props.weddingId}
+    </h2>
+  ),
+}));
+
+import {
+  button,
+  inSetup,
+  json,
+  openPortal,
+  question,
+  resetPortal,
+} from "../../test-support/setup-portal";
+
+beforeAll(async () => {
+  await import("../../../src/components/setup/Setup");
+});
+
+afterEach(() => {
+  cleanup();
+  resetPortal();
+});
+
+async function open(
+  step: "partner" | "month" = "partner",
+  hosts?: { osnProfileId: string; handle: string; role: string }[],
+) {
+  const api = openPortal("/#/w/wed_a/setup/partner", {
+    weddings: [inSetup(step)],
+    ...(hosts ? { hosts } : undefined),
+  });
+  await question("Planning together?");
+  return api;
+}
+
+const handle = () =>
+  screen.getByRole<HTMLInputElement>("combobox", { name: "Sam’s Musubi handle" });
+
+function add(name: string) {
+  fireEvent.input(handle(), { target: { value: name } });
+  fireEvent.click(button("Add Sam"));
+}
+
+const confirm = async () =>
+  fireEvent.click(await screen.findByRole("button", { name: "Yes, add them as an owner" }));
+
+describe("the partner page", () => {
+  it("asks before it adds an owner, then goes on", async () => {
+    const api = await open();
+    add("sam");
+    expect(await screen.findByText("Add @sam as an owner?")).toBeTruthy();
+    expect(api.writes()).toEqual([]);
+    await confirm();
+    await question("Where are you based?");
+    expect(api.writes()).toEqual([
+      'POST /weddings/wed_a/hosts {"handle":"@sam","role":"owner"}',
+      'PUT /weddings/wed_a/onboarding {"step":"country"}',
+    ]);
+  });
+
+  it("adds nobody when the question is cancelled, and keeps the handle", async () => {
+    const api = await open();
+    add("sam");
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    expect(api.writes()).toEqual([]);
+    expect(handle().value).toBe("sam");
+  });
+
+  it("says an empty handle at the field, and asks nothing", async () => {
+    const api = await open();
+    add("  ");
+    expect(screen.getByText("Enter a Musubi handle, like @alice.")).toBeTruthy();
+    expect(document.activeElement).toBe(handle());
+    expect(api.writes()).toEqual([]);
+  });
+
+  it("says a refused handle as the Hosts panel does, and keeps it", async () => {
+    const api = await open();
+    api.next("POST", /hosts/, () => json({ error: "not_found" }, 404));
+    add("nobody");
+    await confirm();
+    expect(await screen.findByText("No OSN account found for @nobody.")).toBeTruthy();
+    expect(handle().value).toBe("nobody");
+    expect(api.count("PUT", /onboarding/)).toBe(0);
+  });
+
+  it("does not add the same person twice when only the step failed", async () => {
+    const api = await open();
+    api.next("PUT", /onboarding/, () => json({}, 500));
+    add("sam");
+    await confirm();
+    await screen.findByRole("alert");
+    fireEvent.click(button("Continue"));
+    await question("Where are you based?");
+    expect(api.count("POST", /hosts/)).toBe(1);
+  });
+
+  it("skips without adding anybody", async () => {
+    const api = await open();
+    fireEvent.input(handle(), { target: { value: "sam" } });
+    fireEvent.click(button("Skip for now"));
+    await question("Where are you based?");
+    expect(api.writes()).toEqual(['PUT /weddings/wed_a/onboarding {"step":"country"}']);
+  });
+
+  it("names the owner already added, on a later visit", async () => {
+    await open("month", [
+      { osnProfileId: "usr_owner", handle: "mia", role: "owner" },
+      { osnProfileId: "usr_x", handle: "sam", role: "owner" },
+    ]);
+    expect(await screen.findByText(/@sam/)).toBeTruthy();
+    expect(screen.queryByRole("combobox")).toBeNull();
+    fireEvent.click(button("Continue"));
+    await question("Where are you based?");
+  });
+});

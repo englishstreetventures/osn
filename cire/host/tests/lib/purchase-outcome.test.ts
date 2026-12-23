@@ -7,7 +7,7 @@ type Answer = string | Error | number | Promise<Response>;
 const answered = (status: string) =>
   new Response(JSON.stringify({ purchase: { status, tier: "gold" } }), { status: 200 });
 
-function stripe(answers: Answer[]) {
+function cireApi(answers: Answer[]) {
   const urls: string[] = [];
   const authFetch = async (url: string) => {
     const answer = answers[Math.min(urls.length, answers.length - 1)]!;
@@ -20,7 +20,7 @@ function stripe(answers: Answer[]) {
 }
 
 function watch(answers: Answer[], stop = new AbortController()) {
-  const { urls, authFetch } = stripe(answers);
+  const { urls, authFetch } = cireApi(answers);
   const ended: { outcome?: unknown; refused?: unknown } = {};
   void (async () => {
     try {

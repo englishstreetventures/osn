@@ -59,7 +59,6 @@ vi.mock("../../src/components/WeddingList", () => ({
     weddings: { id: string; displayName: string }[];
     deleted?: { id: string }[];
     onSelect: (w: unknown) => void;
-    onCreated: (w: unknown) => void;
     onRestored?: (weddingId: string) => void;
     onRestoreExpired?: (weddingId: string) => void;
   }) => (
@@ -73,21 +72,6 @@ vi.mock("../../src/components/WeddingList", () => ({
       </button>
       <button onClick={() => props.onRestoreExpired?.(props.deleted![0]!.id)}>
         expire-first-deleted
-      </button>
-      <button
-        onClick={() =>
-          props.onCreated({
-            id: "wed_new",
-            slug: "new-x",
-            displayName: "Fresh Wedding",
-            role: "owner",
-            tier: "ivory",
-            entitlements: [],
-            guestCap: 100,
-          })
-        }
-      >
-        create
       </button>
     </div>
   ),
@@ -767,15 +751,6 @@ describe("OrganiserApp Dashboard", () => {
     } finally {
       vi.useRealTimers();
     }
-  });
-
-  it("auto-opens a freshly created wedding's dashboard", async () => {
-    authFetchMock.mockResolvedValue(listResponse([]));
-    render(() => <OrganiserApp />);
-    await waitFor(() => expect(screen.getByTestId("wedding-list")).toBeTruthy());
-
-    fireEvent.click(screen.getByText("create"));
-    expect(screen.getByTestId("module-shell").textContent).toContain("wed_new");
   });
 
   it("opens the Security (devices / passkeys) panel from the profile menu", async () => {

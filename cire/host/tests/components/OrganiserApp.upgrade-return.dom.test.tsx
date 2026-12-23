@@ -39,6 +39,9 @@ vi.mock("@shared/realtime/solid", () => ({ useTopic: () => {} }));
 vi.mock("../../src/components/WeddingList", () => ({
   default: () => <div data-testid="wedding-list" />,
 }));
+vi.mock("../../src/components/ModuleShell", () => ({
+  default: () => <div data-testid="dashboard" />,
+}));
 
 import OrganiserApp from "../../src/components/OrganiserApp";
 import { __resetUpgradeStore, hasCachedCatalogue, setCatalogue } from "../../src/lib/upgrade-store";
@@ -189,7 +192,7 @@ describe("OrganiserApp, back from Stripe", () => {
   });
 });
 
-describe("OrganiserApp, back from Stripe to setup", () => {
+describe("OrganiserApp, back from Stripe to a wedding whose setup is finished", () => {
   it("says a paid plan as it does for a module", async () => {
     comeBack("?w=wed_a&m=setup&upgrade=upg_1", "succeeded");
     await pass(0);
@@ -203,6 +206,6 @@ describe("OrganiserApp, back from Stripe to setup", () => {
     expect(window.location.search).toBe("?keep=1");
     expect(reads.purchase).toBe(0);
     expect(said).toEqual([]);
-    expect(screen.getByTestId("wedding-list")).toBeTruthy();
+    expect(screen.getByTestId("dashboard")).toBeTruthy();
   });
 });
