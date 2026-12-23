@@ -8,18 +8,24 @@
 export type Point = readonly [number, number];
 export type Outline = readonly Point[];
 
-const RIM_POINTS = 72;
+const RIM_POINTS = 144;
+
+/** How far the wax's rim reaches at `angle`, against a circle of radius 1. */
+export function rimReach(angle: number): number {
+  return (
+    1 +
+    0.04 * Math.sin(5 * angle + 0.7) +
+    0.025 * Math.sin(9 * angle + 2.1) +
+    0.007 * Math.sin(17 * angle + 4)
+  );
+}
 
 /** The wax's rim: a circle of radius `r` pushed in and out a little, as poured wax spreads. */
 export function rim(r: number): Outline {
   const points: Point[] = [];
   for (let i = 0; i < RIM_POINTS; i++) {
     const a = (i / RIM_POINTS) * Math.PI * 2;
-    const k =
-      1 +
-      0.04 * Math.sin(5 * a + 0.7) +
-      0.025 * Math.sin(9 * a + 2.1) +
-      0.015 * Math.sin(17 * a + 4);
+    const k = rimReach(a);
     points.push([Math.cos(a) * r * k, Math.sin(a) * r * k]);
   }
   return points;

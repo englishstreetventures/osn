@@ -1,35 +1,26 @@
-import {
-  AmbientLight,
-  ColorManagement,
-  DirectionalLight,
-  LinearSRGBColorSpace,
-  Mesh,
-  MeshBasicMaterial,
-  PerspectiveCamera,
-  PlaneGeometry,
-  Scene,
-  WebGLRenderer,
-} from "three";
+import { PCFShadowMap, PerspectiveCamera, Scene, WebGLRenderer } from "three";
 
 import { haptic } from "./haptics";
 import { cssVar, displayFont } from "./hero";
 import type { BreakStyle } from "./index";
 import { type Card, createCard, type Viewport } from "./scene/card";
+import { type CardPaper, createCardPaper } from "./scene/card-paper";
 import {
   buildEnvelope,
+  DEPTH,
   type EnvelopeLayout,
   envelopeLayout,
   type EnvelopeModel,
-  LAYER,
 } from "./scene/envelope";
+import { createLight } from "./scene/light";
 import { fitDistance, nextRate } from "./scene/math";
-import { CARD_PAPER } from "./scene/paint";
 import {
   BREAK_S,
   clamp01,
-  easeInCubic,
+  easeHand,
   easeInOutCubic,
   FILL_S,
+  FLAP_MOVE_S,
   FLAP_S,
   LAND_WAIT_MS,
   lerp,
@@ -37,7 +28,9 @@ import {
   OPENING_DEADLINE_MS,
   type Phase,
   PROMPT_DELAY_MS,
+  SLIDE_MOVE_S,
   SLIDE_S,
+  swell,
 } from "./scene/timeline";
 import { buildSeal, type Seal } from "./seal";
 
@@ -53,6 +46,17 @@ export const OPEN_LABEL = "Open your invitation";
 const FOV = 35;
 const MAX_DPR = 3;
 const CARD_EDGE = 5;
+const PHASES: readonly Phase[] = ["sealed", "breaking", "flap", "slide", "fill", "done"];
+const PHASE_S = {
+  sealed: 0,
+  breaking: BREAK_S,
+  flap: FLAP_S,
+  slide: SLIDE_S,
+  fill: FILL_S,
+  done: 0,
+} satisfies Record<Phase, number>;
+const LEAN = -0.13;
+const LEAN_DROPPED = -0.3;
 
 export interface EnvelopeSceneOptions {
   /** The live hero the card is drawn from, looked up again when the card is redrawn. */
@@ -110,34 +114,13 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
 
   let renderer: WebGLRenderer | null = null;
   let card: Card | null = null;
+  let cardPaper: CardPaper | null = null;
   let envelope: EnvelopeModel | null = null;
   let seal: Seal | null = null;
   let layout: EnvelopeLayout | null = null;
   const scene = new Scene();
   const camera = new PerspectiveCamera(FOV, 1, 1, 10_000);
-  const cardEdge = new Mesh(
-    new PlaneGeometry(1, 1),
-    new MeshBasicMaterial({
-      color: CARD_PAPER,
-      transparent: true,
-      depthTest: false,
-      depthWrite: false,
-    }),
-  );
-  const cardFace = new Mesh(
-    new PlaneGeometry(1, 1),
-    new MeshBasicMaterial({
-      transparent: true,
-      depthTest: false,
-      depthWrite: false,
-      toneMapped: false,
-    }),
-  );
-  scene.add(cardEdge, cardFace);
-  const ambient = new AmbientLight(0xffffff, 1.1);
-  const key = new DirectionalLight(0xffffff, 2.4);
-  key.position.set(-0.45, 0.7, 1);
-  scene.add(ambient, key);
+  const light = createLight(scene);
 
   let viewport: Viewport = { width: 1, height: 1, dpr: 1 };
   let phase: Phase = "sealed";
@@ -180,6 +163,7 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
     camera.far = distance * 4;
     camera.lookAt(0, 0, 0);
     camera.updateProjectionMatrix();
+    light.fit(viewport.width, viewport.height);
   };
 
   const buildPaper = () => {
@@ -198,57 +182,70 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
     seal = buildSeal({
       radius: layout.sealRadius,
       flap: envelope.flap,
-      layers: { closed: LAYER.SEAL, open: LAYER.SEAL_ON_OPEN_FLAP },
+      drop: viewport.height,
       font: displayFont(doc),
     });
-    seal.group.position.set(0, layout.sealY, 1);
+    seal.group.position.copy(envelope.flap.position);
     envelope.group.add(seal.group);
     scene.add(envelope.group);
   };
 
+  const since = (start: Phase) => {
+    const order = PHASES.indexOf(phase);
+    const from = PHASES.indexOf(start);
+    if (order < from) return 0;
+    let time = phaseTime;
+    for (let i = from; i < order; i++) time += PHASE_S[PHASES[i]!];
+    return phase === "done" ? Number.POSITIVE_INFINITY : time;
+  };
+
   const pose = () => {
-    if (!layout || !envelope || !seal) return;
+    if (!layout || !envelope || !seal || !cardPaper) return;
     const { width: W, height: H } = viewport;
-    const p = (duration: number) => clamp01(phaseTime / duration);
-    const afterFlap = phase === "slide" || phase === "fill" || phase === "done";
-    const flapAngle =
-      phase === "flap" ? Math.PI * easeInOutCubic(p(FLAP_S)) : afterFlap ? Math.PI : 0;
-    envelope.setFlap(flapAngle);
+    const lifted = clamp01(since("flap") / FLAP_MOVE_S);
+    const drawn = easeHand(since("slide") / SLIDE_MOVE_S);
+    const fill = easeInOutCubic(clamp01(since("fill") / FILL_S) ** 0.92);
+    const open = easeInOutCubic(lifted);
+    const pressed = phase === "breaking" ? swell(phaseTime, 0, 0.3) : 0;
 
-    const lift =
-      phase === "slide" ? easeInOutCubic(p(SLIDE_S)) : phase === "fill" || phase === "done" ? 1 : 0;
-    const fill = phase === "fill" ? easeInOutCubic(p(FILL_S)) : phase === "done" ? 1 : 0;
+    const centre = lerp(lerp(layout.restY, layout.openY, open), layout.dropY, drawn);
+    const lean = lerp(LEAN, LEAN_DROPPED, drawn);
+    const { group } = envelope;
+    group.position.set(0, centre - H * 0.5 * fill, -7 * pressed - H * 0.12 * fill);
+    group.rotation.x = lean + 0.02 * pressed;
+    group.visible = phase !== "done";
 
-    envelope.group.position.set(0, layout.centreY - H * 0.55 * easeInCubic(fill), 0);
-    const paper = 1 - clamp01(fill / 0.6);
-    envelope.setOpacity(paper);
-    seal.setOpacity(paper);
+    const inPocket = lerp(layout.cardRestY, layout.cardClearY, drawn);
+    const above = inPocket + layout.cardHeight / 2 - layout.height / 2;
+    const clearance = above > 0 ? Math.PI - Math.atan2(DEPTH.CARD * 0.6, above) : 0;
+    envelope.setFlap({
+      angle: Math.max(Math.PI * open, clearance),
+      curl: above > 0 ? 0 : 0.55 * swell(lifted, 0, 0.42) - 0.95 * swell(lifted, 0.2, 0.92),
+      twist: 0.1 * swell(lifted, 0.05, 0.8),
+    });
+    envelope.setFill(1 - drawn);
 
-    const restY = layout.centreY + lerp(layout.cardRestY, layout.cardLiftY, lift);
-    const cw = lerp(layout.cardWidth, W, fill);
-    const ch = lerp(layout.cardHeight, H, fill);
-    const windowHeight = Math.min(1, (ch * W) / cw / H);
-    const tex = cardFace.material.map;
-    if (tex) {
-      tex.repeat.set(1, windowHeight);
-      tex.offset.set(0, (1 - windowHeight) / 2);
-    }
+    const curl = 0.55 * swell(drawn, 0.05, 1.5) * (1 - fill);
     const bump = Math.sin(Math.PI * fill);
-    const x = 0;
-    const y = lerp(restY, 0, fill);
-    const z = phase === "done" ? 0 : lerp(-1, 0, fill) + 30 * bump;
-    const tilt = phase === "done" ? 0 : -0.2 * bump;
-    cardFace.position.set(x, y, z);
-    cardFace.rotation.set(tilt, 0, 0);
-    cardFace.scale.set(cw, ch, 1);
-    const edge = phase === "done" ? 0 : CARD_EDGE * (1 - fill);
-    cardEdge.position.set(x, y, z);
-    cardEdge.rotation.set(tilt, 0, 0);
-    cardEdge.scale.set(cw + 2 * edge, ch + 2 * edge, 1);
-    cardEdge.visible = edge > 0.01;
-    const lifted = fill > 0;
-    cardEdge.renderOrder = lifted ? LAYER.CARD_LIFTED_EDGE : LAYER.CARD_EDGE;
-    cardFace.renderOrder = lifted ? LAYER.CARD_LIFTED : LAYER.CARD;
+    const tilt = phase === "done" ? 0 : lean * (1 - fill) + 0.16 * bump;
+    const width = lerp(layout.cardWidth, W, fill);
+    const height = lerp(layout.cardHeight, H, fill);
+    const shown = Math.min(1, (height * W) / width / H);
+    cardPaper.texture.repeat.set(1, shown);
+    cardPaper.texture.offset.set(0, (1 - shown) / 2);
+    const y = centre + Math.cos(lean) * inPocket - Math.sin(lean) * DEPTH.CARD;
+    const z = Math.sin(lean) * inPocket + Math.cos(lean) * DEPTH.CARD - 7 * pressed;
+    cardPaper.group.position.set(0, lerp(y, 0, fill), lerp(z, 0, fill) + H * 0.05 * bump);
+    cardPaper.group.rotation.x = tilt;
+    cardPaper.pose({
+      width,
+      height,
+      edge: phase === "done" ? 0 : CARD_EDGE * (1 - fill),
+      curl: phase === "done" ? 0 : curl,
+      from: layout.height / 2 - inPocket,
+      tilt,
+      light: phase === "done" ? 0 : 1 - clamp01(fill / 0.9) ** 2,
+    });
   };
 
   const draw = () => {
@@ -395,9 +392,10 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
     if (disposed) throw new Error("envelope: disposed");
 
     viewport = measure();
-    ColorManagement.enabled = false;
-    renderer = new WebGLRenderer({ canvas, alpha: true, antialias: viewport.dpr < 2 });
-    renderer.outputColorSpace = LinearSRGBColorSpace;
+    renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true });
+    renderer.debug.checkShaderErrors = false;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = PCFShadowMap;
     renderer.setClearColor(0x000000, 0);
     renderer.setPixelRatio(viewport.dpr);
     renderer.setSize(viewport.width, viewport.height, false);
@@ -411,8 +409,8 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
       viewport,
       onUpload: draw,
     });
-    cardFace.material.map = card.texture;
-    cardFace.material.needsUpdate = true;
+    cardPaper = createCardPaper(card.texture);
+    scene.add(cardPaper.group);
     await card.firstUpload;
     if (disposed) throw new Error("envelope: disposed");
     draw();
@@ -431,10 +429,8 @@ export function createEnvelopeScene(options: EnvelopeSceneOptions): EnvelopeScen
     card?.dispose();
     seal?.dispose();
     envelope?.dispose();
-    cardEdge.geometry.dispose();
-    cardEdge.material.dispose();
-    cardFace.geometry.dispose();
-    cardFace.material.dispose();
+    cardPaper?.dispose();
+    light.dispose();
     const lost = renderer?.getContext().isContextLost() ?? true;
     renderer?.dispose();
     if (!lost) renderer?.forceContextLoss();
