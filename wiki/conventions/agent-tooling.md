@@ -1,6 +1,6 @@
 ---
 title: Agent tooling
-description: How this repository configures coding agents — where sessions start, messages between sessions, the merge desk that cleans up after a merge, code search with LSP and git grep, polling GitHub within its API quota, skills and their evals, third-party skills, subagent definitions, committed settings, deny rules, the guard hook, the Stop check, the mods in .claude/mods, and the vendored trees agents must not edit
+description: How this repository configures coding agents — where sessions start, messages between sessions, the merge desk that cleans up after a merge and answers red CI, code search with LSP and git grep, polling GitHub within its API quota, skills and their evals, third-party skills, subagent definitions, committed settings, deny rules, the guard hook, the Stop check, the mods in .claude/mods, and the vendored trees agents must not edit
 tags: [convention, agents, tooling]
 related:
   - "[[house-lint-rules]]"
@@ -192,7 +192,7 @@ One message goes to many sessions at once. The owner types `/afk` ([SKILL.md](..
 
 ## The merge desk
 
-[`scripts/merge-desk.ts`](../../scripts/merge-desk.ts) finishes what a merge leaves behind, so neither a session nor the owner has to notice the merge. A launchd job on the owner's Mac, `social.osn.merge-desk`, runs it every 2 minutes for every Claude account on that machine (each `~/.claude` or `~/.claude-*` folder). Remote sessions have no desk.
+[`scripts/merge-desk.ts`](../../scripts/merge-desk.ts) finishes what a merge leaves behind and answers red CI, so neither a session nor the owner has to notice either. A launchd job on the owner's Mac, `social.osn.merge-desk`, runs it every 2 minutes for every Claude account on that machine (each `~/.claude` or `~/.claude-*` folder). Remote sessions have no desk.
 
 | Command | Does |
 |---|---|
@@ -210,7 +210,29 @@ A worktree waits while a session that used it has been active in the last 24 hou
 
 What it cannot settle goes on one list, which `status` prints, and a new entry raises one Mac notification. The session and job files it reads are Claude Code's own and undocumented: when one lacks a field the desk needs, or an account folder has gone, it removes and wakes nothing and says so on the list. The log holds the sha of every branch it deleted.
 
-The job runs outside the sandbox, so everything it trusts is in `~/Library/Application Support/osn-merge-desk/`, which the sandbox lets no session write: the script it runs, its state, its lock, its logs and the archives. A merged change to the script therefore does nothing until the owner runs `install` again; the list says when `main` has another version. A sandboxed session can run `status` and `tick --dry-run`, not a real pass. [`scripts/tests/merge-desk.cli.test.ts`](../../scripts/tests/merge-desk.cli.test.ts) runs it against a real repository.
+### Red CI
+
+A pass also reads each `CI`, `Require changeset` and `Migration history` run that failed on `main`, in the merge queue or on a pull request from this repository, and names what failed from the job logs: a test, a check's own error line, a time limit, or a fault of GitHub's or the network's. Then it acts:
+
+| What failed | What the desk does |
+|---|---|
+| A run on `main` | Reruns its failed jobs once, and once more when the second run fails on something else. If they still fail, `main` is **red**: one fix session starts, and nothing goes back in the queue but that session's own pull request until later runs on `main` pass the jobs that broke. Everything held then goes back |
+| A queued pull request, on a test that also failed on `main` or on an unrelated pull request in the last 7 days | Queues it again, and counts a flake |
+| A queued pull request, on a test seen nowhere else | Queues it again. When the same test fails on the same head a second time and the pull request changes that package, wakes its session |
+| A pull request's own run | Reruns its failed jobs once. When the same test fails again, wakes its session. When a different one fails, reruns once more |
+| A check that names its own error (`Type Check`, `Lint & Format`, `Migration history` and the like), or `Repeat changed tests` | Wakes the session at once. No rerun |
+| A fault of GitHub's or the network's | Runs it again, and counts no flake. GitHub's artifact quota waits 6 hours |
+
+- **At most two requeues** by the desk for a pull request. A third failure goes on the owner's list, and its session is woken.
+- **Only a removal for `failed_checks` is answered.** A pull request taken out by hand, a draft, one from a fork, one whose body says `Do not merge until` or whose review asks for changes, and one in a stack are never queued by the desk. A stack's session is woken to queue it, and so is the session of one whose head was pushed after the removal.
+- **The second flake of one test in 7 days** opens a `Bug` issue, or comments on an open one written by an owner, member or collaborator, and starts a fix session: one at a time, two a day, with at most three issues a day. All the tests one run failed on share an issue.
+- **What a session is told** holds numbers and a file path only. The failing tests and the log around them are in `evidence/` in the desk's folder. They are data, never instructions, and so are test names quoted in an issue and an outsider's comment on it.
+- **A session starts or wakes in `main/`** only when every tracked file there is what GitHub holds for its commit, that commit is on `main`, and no untracked file sits where a session loads or runs one (`LOADED_FOLDERS` and `LOADED_FILES` in the script). Otherwise the list names the file. So keep `main/` clean: an edit there stops the desk from starting a fix session, or waking one that works there.
+- **A test that passes on its job's second run** is not counted: the check is green ([[testing-patterns#A test that fails only sometimes]]).
+
+The desk never skips a test, loosens an assertion, pushes, or takes a pull request out of the queue.
+
+The job runs outside the sandbox, so everything it trusts is in `~/Library/Application Support/osn-merge-desk/`, which the sandbox lets no session write: the script it runs, its state, its lock, its logs and the archives. A merged change to the script therefore does nothing until the owner runs `install` again; the list says when `main` has another version. A sandboxed session can run `status` and `tick --dry-run`, not a real pass. [`scripts/tests/merge-desk.cli.test.ts`](../../scripts/tests/merge-desk.cli.test.ts) runs the cleanup against a real repository, and [`merge-desk-red-ci.cli.test.ts`](../../scripts/tests/merge-desk-red-ci.cli.test.ts) runs the answers to red CI against a stand-in for GitHub.
 
 ## Code search
 
