@@ -8,13 +8,32 @@ related:
   - "[[cire-platform-plan]]"
   - "[[cire-landing]]"
   - "[[cire-auth]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-24
 ---
 # Organiser Overview
 
 The Overview (`cire/host/src/components/Overview.tsx`) is the module shell's
 landing view: "how's the wedding tracking?" at a glance. For a brand-new wedding
 (no events, no households) it shows `GettingStarted` instead.
+
+## The first load
+
+`Portal` in [OrganiserApp.tsx](../../cire/host/src/components/OrganiserApp.tsx)
+sends the session read and `GET /api/organiser/weddings` together, and the
+dashboard takes that first weddings answer once.
+
+- A first weddings read that failed is not used: the dashboard reads again.
+- A session check that failed aborts it, so its late 401 cannot sign out the
+  person who presses "Try again".
+- A signed-out visitor costs one extra weddings request, answered 401.
+- "Checking session…" and "Loading weddings…" stay hidden for the first two
+  seconds (`late-line` in `global.css`). `GET /api/auth/session` can wait
+  a second for the identity API, so a shorter hold would still flash.
+- Nothing about the session or the weddings is kept in browser storage: signing
+  out must leave no account data behind.
+
+`tests/components/OrganiserApp.first-load.browser.test.tsx` covers each of
+these.
 
 ## Widgets
 

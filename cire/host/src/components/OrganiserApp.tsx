@@ -104,8 +104,17 @@ const withKnownRole = (wedding: WeddingSummary): WeddingSummary => ({
 });
 
 function GateFrame(props: ParentProps) {
-  return <main class="page-frame py-10">{props.children}</main>;
+  const auth = useAuth();
+  return (
+    <main class={["page-frame py-10", { "late-line": auth.sessionError() === null }]}>
+      {props.children}
+    </main>
+  );
 }
+
+const WEDDINGS_PATH = "/api/organiser/weddings";
+
+type TakeFirstRead = () => Promise<Response | null>;
 
 function WeddingDashboard(props: {
   weddingId: string;
@@ -231,7 +240,12 @@ function whenNoModalOpen(show: () => void): void {
   open.addEventListener("close", () => whenNoModalOpen(show), { once: true });
 }
 
-function Dashboard(props: { removalCode: string | undefined; onRemoved: () => void }) {
+function Dashboard(props: {
+  removalCode: string | undefined;
+  onRemoved: () => void;
+  takeFirstRead: TakeFirstRead;
+  startedAt: number;
+}) {
   const auth = useAuth();
   const { authFetch, logout, session } = auth;
   const [weddings, writeWeddings] = createSignal<WeddingSummary[] | null>(null);
@@ -267,7 +281,7 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
       let answer: WeddingSummary[] | null = null;
       let deletedAnswer: DeletedWeddingSummary[] = [];
       try {
-        const res = await authFetch(apiUrl("/api/organiser/weddings"));
+        const res = await authFetch(apiUrl(WEDDINGS_PATH));
         if (res.ok) {
           const body = (await res.json()) as { weddings?: unknown };
           if (Array.isArray(body.weddings)) answer = body.weddings as WeddingSummary[];
@@ -299,7 +313,7 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
     stillWanted: () => boolean = () => true,
   ): Promise<WeddingSummary[] | null> {
     const since = recheckSeq;
-    const res = await authFetch(apiUrl("/api/organiser/weddings"));
+    const res = await authFetch(apiUrl(WEDDINGS_PATH));
     if (!res.ok) return null;
     const body = (await res.json()) as { weddings: WeddingSummary[] };
     if (stillWanted() && appliedSeq <= since) {
@@ -493,7 +507,7 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
   const loaded = createMemo<WeddingsState | undefined>(
     async () => {
       try {
-        const res = await authFetch(apiUrl("/api/organiser/weddings"));
+        const res = (await props.takeFirstRead()) ?? (await authFetch(apiUrl(WEDDINGS_PATH)));
         if (res.status === 401) {
           redirectToLogin();
           return { kind: "ready", weddings: [] };
@@ -514,6 +528,8 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
     },
     { loadingValue: undefined },
   );
+
+  const waited = `${Math.round(performance.now() - untrack(() => props.startedAt))}ms`;
 
   const loadError = () => {
     const state = loaded();
@@ -823,7 +839,14 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
               </Show>
 
               <Show when={view() === "weddings"}>
-                <Show when={loaded()} fallback={<Loading label="Loading weddings…" />}>
+                <Show
+                  when={loaded()}
+                  fallback={
+                    <div class="late-line" style={{ "--waited": waited }}>
+                      <Loading label="Loading weddings…" />
+                    </div>
+                  }
+                >
                   <Show when={loadError()}>
                     {(message) => <Notice tone="danger">{message()}</Notice>}
                   </Show>
@@ -897,6 +920,44 @@ function Dashboard(props: { removalCode: string | undefined; onRemoved: () => vo
   );
 }
 
+function Portal(props: { removalCode: string | undefined; onRemoved: () => void }) {
+  const auth = useAuth();
+  const startedAt = performance.now();
+  const cancel = new AbortController();
+
+  const read = async (): Promise<Response | null> => {
+    try {
+      const res = await auth.authFetch(apiUrl(WEDDINGS_PATH), { signal: cancel.signal });
+      return res.ok || res.status === 401 ? res : null;
+    } catch {
+      return null;
+    }
+  };
+  let firstRead: Promise<Response | null> | null = read();
+  const takeFirstRead: TakeFirstRead = async () => {
+    const taken = firstRead;
+    firstRead = null;
+    return taken;
+  };
+
+  createEffect(auth.sessionError, (failed) => {
+    if (failed === null || firstRead === null) return;
+    firstRead = null;
+    cancel.abort();
+  });
+
+  return (
+    <RequireAuth frame={GateFrame} onSignedOut={redirectToLogin}>
+      <Dashboard
+        removalCode={props.removalCode}
+        onRemoved={props.onRemoved}
+        takeFirstRead={takeFirstRead}
+        startedAt={startedAt}
+      />
+    </RequireAuth>
+  );
+}
+
 /**
  * Single root island for the dashboard page. Astro pages cannot share a
  * SolidJS context across islands, so AuthProvider wraps everything here.
@@ -914,9 +975,7 @@ export default function OrganiserApp() {
   return (
     <AuthProvider config={{ apiBase: CIRE_API_URL }}>
       <Show when={!removed()} fallback={<RemovalDone />}>
-        <RequireAuth frame={GateFrame} onSignedOut={redirectToLogin}>
-          <Dashboard removalCode={removalCode} onRemoved={() => setRemoved(true)} />
-        </RequireAuth>
+        <Portal removalCode={removalCode} onRemoved={() => setRemoved(true)} />
       </Show>
       <Toaster position="bottom-right" topLayer />
     </AuthProvider>

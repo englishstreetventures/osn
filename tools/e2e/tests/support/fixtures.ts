@@ -883,6 +883,24 @@ export function guestSitePaths(page: Page): readonly string[] {
   return paths;
 }
 
+async function holdSessionUntilWeddingsRefused(page: Page): Promise<() => Promise<void>> {
+  const refused = page.waitForResponse(
+    (response) =>
+      response.url() === `${ORIGINS.cireApi}/api/organiser/weddings` && response.status() === 401,
+  );
+  await page.route(
+    (url) => url.origin === ORIGINS.cireApi && url.pathname.endsWith("/session"),
+    async (route) => {
+      await refused;
+      await route.fallback().catch(() => undefined);
+    },
+    { times: 1 },
+  );
+  return async () => {
+    await refused;
+  };
+}
+
 /**
  * Signs `page`'s context in to the cire organiser portal as the dev profile,
  * which owns every `CIRE_ORGANISER` wedding, and leaves the page on the
@@ -939,7 +957,9 @@ export async function signInToCireHost(
     } else if (arriveAt === undefined) {
       await page.goto(`${ORIGINS.cireHost}/login/`);
     } else {
+      const refused = await holdSessionUntilWeddingsRefused(page);
       await page.goto(`${ORIGINS.cireHost}${arriveAt}`);
+      await refused();
       await page.waitForURL((url) => url.origin === ORIGINS.cireHost && url.pathname === "/login/");
       carried = new URL(page.url()).searchParams.get("returnTo");
     }
@@ -994,7 +1014,9 @@ export async function declineCireHostSignIn(
   const sessionsBefore = allOrganiserSessions();
 
   const returnTo = await flow.step("organiser, signed out, opens the portal root", async () => {
+    const refused = await holdSessionUntilWeddingsRefused(page);
     await page.goto(`${ORIGINS.cireHost}/`);
+    await refused();
     await page.waitForURL((url) => url.origin === ORIGINS.cireHost && url.pathname === "/login/");
     return new URL(page.url()).searchParams.get("returnTo");
   });

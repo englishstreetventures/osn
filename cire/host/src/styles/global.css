@@ -1051,6 +1051,25 @@
   }
 }
 
+/* ── A late line ────────────────────────────────────────────────────────────
+ * Around a loading line on the portal's first load: hidden for the first two
+ * seconds of the wait, then shown, so a refresh that answers promptly flashes
+ * no words. The session read may itself wait a second for the identity API, so
+ * a shorter hold would still flash. `--waited` is the time already spent when
+ * the line mounts, which keeps the session's line and the weddings' line on
+ * one clock. Held by `animation-delay`, which the reduced-motion block leaves
+ * alone: this is a wait, not motion, and it is the same length for everyone.
+ */
+@keyframes late-line {
+  from {
+    visibility: hidden;
+  }
+}
+
+@utility late-line {
+  animation: late-line 1ms step-end calc(2s - var(--waited, 0ms)) backwards;
+}
+
 /* ── Attention glow ─────────────────────────────────────────────────────────
  * A slow gold breath around a box that wants to be noticed once — today, the
  * CSV format guide the first time an organiser meets an import panel. Three
