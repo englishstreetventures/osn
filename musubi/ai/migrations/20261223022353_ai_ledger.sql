@@ -56,6 +56,7 @@ CREATE TABLE `funds` (
 	`ends_at` integer,
 	`free` integer NOT NULL,
 	`owner_profile` text,
+	`as_of` integer,
 	`created_at` integer NOT NULL,
 	CONSTRAINT `fk_funds_wallet_id_wallets_id_fk` FOREIGN KEY (`wallet_id`) REFERENCES `wallets`(`id`) ON DELETE CASCADE,
 	CONSTRAINT "funds_kind_check" CHECK("kind" IN ('plan', 'credits', 'included')),

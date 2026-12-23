@@ -15,7 +15,11 @@ export const wallets = sqliteTable("wallets", {
   createdAt: integer("created_at").notNull(),
 });
 
-/** Something a call can spend: a plan period, a wallet's credits, or a group's included AI. */
+/**
+ * Something a call can spend: a plan period, a wallet's credits, or a group's
+ * included AI. `as_of` is when an included one's state was read, and null on
+ * the others.
+ */
 export const funds = sqliteTable(
   "funds",
   {
@@ -29,6 +33,7 @@ export const funds = sqliteTable(
     endsAt: integer("ends_at"),
     free: integer("free", { mode: "boolean" }).notNull(),
     ownerProfile: text("owner_profile"),
+    asOf: integer("as_of"),
     createdAt: integer("created_at").notNull(),
   },
   (t) => [

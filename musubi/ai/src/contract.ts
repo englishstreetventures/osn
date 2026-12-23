@@ -58,12 +58,19 @@ export interface WhoPaysInput {
 /** Who would pay for the feature's largest input. A smaller call may be paid by another source. */
 export type WhoPaysAnswer = { readonly ok: true; readonly paidBy: PaidBy } | Refused;
 
-/** `amount` is the group's total, in millionths of a US dollar, not an addition to it. */
+/**
+ * `amount` is the group's total, in millionths of a US dollar, not an addition
+ * to it. `asOf` is when the caller read the state it sends, in epoch
+ * milliseconds: one older than the group's fund holds changes nothing, and
+ * answers `{ ok: true }`. Cire always sends it. Left out, it is the Worker's
+ * own time, which cannot tell which of two calls read last.
+ */
 export interface SetIncludedInput {
   readonly group: string;
   readonly amount: number;
   readonly owner: string;
   readonly free: boolean;
+  readonly asOf?: number;
 }
 
 /** With a profile, that lender's loans to the group; without one, all of them. */

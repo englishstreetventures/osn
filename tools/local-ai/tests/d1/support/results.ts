@@ -17,6 +17,8 @@ const RANDOM_IDS: ReadonlySet<string> = new Set([
 ]);
 
 const TIMES: ReadonlySet<string> = new Set([
+  "asOf",
+  "as_of",
   "at",
   "created_at",
   "day",

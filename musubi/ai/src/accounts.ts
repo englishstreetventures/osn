@@ -67,6 +67,7 @@ const SetIncluded = Schema.Struct({
   amount: WholeNumber,
   owner: Id,
   free: Schema.Boolean,
+  asOf: Schema.optionalKey(WholeNumber),
 }) satisfies Schema.Codec<SetIncludedInput>;
 
 // WARNING: refuse an undefined profile and an unknown key; read as no profile, either ends every loan to the group.
@@ -131,10 +132,16 @@ const RemoveFunds = Schema.Struct({
 const write = (db: Db, statements: readonly SQLWrapper[]): Answered<Done> =>
   batch(db, statements).pipe(Effect.as(OK));
 
-/** Sets a group's included AI: its whole amount, whose free AI it counts as, and whether it is free. */
+/**
+ * Sets a group's included AI: its whole amount, whose free AI it counts as, and
+ * whether it is free. A state read before the one the fund holds changes nothing.
+ */
 export const setIncluded = (db: Db, product: Product, input: SetIncludedInput): Answered<Done> =>
-  decoding(SetIncluded, input, ({ group, amount, owner, free }) =>
-    write(db, [
+  decoding(SetIncluded, input, ({ group, amount, owner, free, asOf }) => {
+    const at = epochMilliseconds();
+    const readLast = sql`excluded.as_of >= COALESCE(funds.as_of, 0)`;
+    const differs = sql`(funds.amount, funds.free, funds.owner_profile) IS NOT (excluded.amount, excluded.free, excluded.owner_profile)`;
+    return write(db, [
       db
         .insert(funds)
         .values({
@@ -145,15 +152,17 @@ export const setIncluded = (db: Db, product: Product, input: SetIncludedInput): 
           amount,
           free,
           ownerProfile: owner,
-          createdAt: epochMilliseconds(),
+          asOf: asOf ?? at,
+          createdAt: at,
         })
         .onConflictDoUpdate({
           target: [funds.product, funds.groupId],
           targetWhere: sql`kind = 'included'`,
-          set: { amount, free, ownerProfile: owner },
+          set: { amount, free, ownerProfile: owner, asOf: asOf ?? at },
+          setWhere: asOf === undefined ? and(readLast, differs) : readLast,
         }),
-    ]),
-  );
+    ]);
+  });
 
 /** Ends the loans to a group: one lender's, or all of them. */
 export const endLoans = (db: Db, product: Product, input: EndLoansInput): Answered<Done> =>

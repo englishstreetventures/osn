@@ -75,6 +75,7 @@ An amount is a whole number of millionths of a US dollar, at the provider's list
 
 - **Check the person first.** `run` trusts the profile and group it is given. The caller checks that the profile may spend for the group.
 - **Give each call its own random `callId`, made from no other id.** It is kept for ever, so one built from a profile or a wedding would name it for ever. Once a call is held its id is spent, whatever comes of it; one refused before the hold may be sent again.
+- **Send `asOf` with every `setIncluded`.** It is the time, in epoch milliseconds, the caller read the state it sends, taken before the read. The Worker keeps it on the group's fund, and a call with an older one changes nothing and answers `{ ok: true }`, so the state read last wins in whatever order the calls arrive. Two sent with the same time apply in the order they arrive. Left out, it is the Worker's own time, which cannot tell which call read last, so Cire always sends it. A time that is not a whole number is refused.
 - **Never name a deleted profile or group in any call but a `forget` one.** The Worker keeps no list of what it has forgotten. A deleted owner named in `setIncluded`, a call run for a deleted group, or a loan or an approval for either writes the id again.
 - **Never send a wallet id to Cire,** or an account id to this Worker. A wallet id is random, and osn-api alone will know whose it is ([[identity-model#Privacy Rules]]).
 
