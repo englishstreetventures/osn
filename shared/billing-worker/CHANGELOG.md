@@ -1,5 +1,13 @@
 # @shared/billing-worker
 
+## 0.5.4
+
+### Patch Changes
+
+- Updated dependencies [c2b3ae5]
+  - @shared/observability@0.30.7
+  - @shared/billing@0.7.4
+
 ## 0.5.3
 
 ### Patch Changes

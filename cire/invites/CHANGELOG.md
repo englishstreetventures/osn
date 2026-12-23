@@ -1,5 +1,13 @@
 # @cire/invites
 
+## 0.43.6
+
+### Patch Changes
+
+- Updated dependencies [c2b3ae5]
+  - @cire/dietary@0.3.0
+  - @cire/ui@0.12.0
+
 ## 0.43.5
 
 ### Patch Changes

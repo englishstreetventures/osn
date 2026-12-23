@@ -1,5 +1,22 @@
 # @cire/api
 
+## 0.89.0
+
+### Minor Changes
+
+- c2b3ae5: A couple can send a vendor the facts they need with an enquiry: the dates of any of their events, the events' names, the area and a guest number. Nothing is chosen for them, and the composer shows exactly what the vendor will get before Send. The vendor reads it in the inbox row, on the enquiry and in the enquiry email, as it was when it was sent; a detail left out is not mentioned. The portal never adds an event's venue, address or map link, and stops one typed as the area. A send that finds a co-host has already written to that vendor now says so. The enquiry records which wording the couple saw when they chose to send an event's name. Both privacy notices say what an enquiry sends.
+
+### Patch Changes
+
+- Updated dependencies [c2b3ae5]
+  - @cire/db@0.56.0
+  - @cire/dietary@0.3.0
+  - @shared/email@0.28.0
+  - @shared/observability@0.30.7
+  - @shared/crypto@0.20.5
+  - @shared/realtime@0.3.12
+  - @shared/osn-auth-client@0.10.5
+
 ## 0.88.0
 
 ### Minor Changes
