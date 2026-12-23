@@ -271,6 +271,7 @@ describe("the size page, while the plans are unread", () => {
     expect(button("Saving…").getAttribute("aria-busy")).toBe("true");
     await vi.advanceTimersByTimeAsync(1);
     expect(api.writes()).toEqual([DONE]);
+    await vi.advanceTimersByTimeAsync(3_000);
     vi.useRealTimers();
     await setupIsGone();
   });

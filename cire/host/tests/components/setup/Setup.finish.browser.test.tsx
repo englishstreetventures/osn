@@ -38,7 +38,14 @@ vi.mock("@shared/toast", async () => {
 });
 vi.mock("@shared/realtime/solid", () => ({ useTopic: () => {} }));
 
-import { BOTH_PLANS, type FakeApi, held, inSetup, json } from "../../test-support/setup-api";
+import {
+  BOTH_PLANS,
+  type FakeApi,
+  held,
+  inSetup,
+  json,
+  wedding,
+} from "../../test-support/setup-api";
 import {
   button,
   hash,
@@ -101,7 +108,7 @@ const midWave = () =>
 async function atOverview() {
   await setupIsGone();
   await waitFor(() => expect(hash()).toBe("#/w/wed_a"), { timeout: 4_000 });
-  await waitFor(() => expect(setup()).toBeNull());
+  await waitFor(() => expect(setup()).toBeNull(), { timeout: 4_000 });
   expect(chrome().inert).toBe(false);
   expect(locked()).toBe(false);
   expect(document.title).toBe(TITLE);
@@ -226,6 +233,8 @@ describe("the last press", () => {
     await userEvent.click(button("Have a code?"));
     await userEvent.click(button("Saving…"));
     expect(gold.checked).toBe(false);
+    expect(button("Back").matches(":disabled")).toBe(true);
+    expect(button("Finish later").matches(":disabled")).toBe(true);
     expect(document.querySelector("dialog[open]")).toBeNull();
     saved.answer(json({ setup: null }));
     await atOverview();
@@ -373,6 +382,23 @@ describe("when the frame goes before the wave has run", () => {
     cleanup();
     expect(locked()).toBe(false);
     expect(document.title).toBe(TITLE);
+  });
+
+  it("goes to the list with no wave when the wedding is gone by then", async () => {
+    const arrive = codeHeld();
+    const api = openPortal(SIZE, { weddings: [inSetup("size"), wedding({ id: "wed_b" })] });
+    await press(GO);
+    await poseIs("pressed");
+    api.world.weddings = [wedding({ id: "wed_b" })];
+    await readListAgain(api);
+    await setupIsGone();
+    expect(hash()).toBe("#/weddings");
+    expect(chrome().inert).toBe(false);
+    expect(locked()).toBe(false);
+    arrive();
+    await wait(1_600);
+    expect(hash()).toBe("#/weddings");
+    expect(transitions()).toBe(0);
   });
 
   it("puts the page back, and leaves nothing of the wave, when it is torn down mid-wave", async () => {

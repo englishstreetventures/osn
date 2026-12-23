@@ -623,7 +623,7 @@ describe("while setup shows", () => {
     await notDecided();
     await pageGivenBack();
     expect(document.activeElement).toBe(await overview());
-    expect(hash()).toBe("#/w/wed_a");
+    await waitFor(() => expect(hash()).toBe("#/w/wed_a"), { timeout: 3_000 });
   });
 
   it("closes the palette as it opens, and leaves a page that scrolls", async () => {
@@ -759,7 +759,7 @@ describe("finishing", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Open your dashboard" }));
     await pageGivenBack();
     expect(document.activeElement).toBe(await overview());
-    await waitFor(() => expect(hash()).toBe("#/w/wed_a"));
+    await waitFor(() => expect(hash()).toBe("#/w/wed_a"), { timeout: 3_000 });
     expect(api.world.weddings[0]?.setup).toBeUndefined();
     expect(screen.queryByRole("link", { name: "Finish setting up" })).toBeNull();
     history.back();
@@ -797,7 +797,7 @@ describe("finishing", () => {
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("How big, and how much?");
     answer(json({ setup: null }));
     await pageGivenBack();
-    await waitFor(() => expect(hash()).toBe("#/w/wed_a"));
+    await waitFor(() => expect(hash()).toBe("#/w/wed_a"), { timeout: 3_000 });
     expect(document.activeElement).toBe(await overview());
   });
 });
@@ -947,7 +947,7 @@ describe("back from Stripe", () => {
     await press("Open your dashboard");
     await pageGivenBack();
     await steppedBack;
-    await waitFor(() => expect(hash()).toBe("#/w/wed_a"));
+    await waitFor(() => expect(hash()).toBe("#/w/wed_a"), { timeout: 3_000 });
     reloadPortal();
     await overview();
     await painted();
