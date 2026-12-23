@@ -1,6 +1,17 @@
 import type { Db } from "@shared/db-utils";
 import { epochMilliseconds } from "@shared/temporal/now";
-import { and, eq, isNotNull, isNull, lt, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
+import {
+  and,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  or,
+  sql,
+  type SQL,
+  type SQLWrapper,
+} from "drizzle-orm";
 import { Effect, Schema } from "effect";
 
 import { answering, decoding, Id, refused } from "./answer";
@@ -29,11 +40,17 @@ import {
 import { calls, freeUse, funds, permissions, wallets } from "./db/schema";
 import { configOf, type Env } from "./env";
 import { DAY_MS, spentFromFund, usedThisMonth } from "./ledger";
-import { batch, query, type StorageFailed } from "./storage";
+import { batch, change, query, type StorageFailed } from "./storage";
 
 const EXPIRES_AFTER_MS = 3_600_000;
 
 const IDS_KEPT_MS = 90 * DAY_MS;
+
+const CLEARED_AT_ONCE = 500;
+
+const CLEARS_IN_A_RUN = 5;
+
+const BETWEEN_CLEARS_MS = 75;
 
 const LAST_CALLS = 100;
 
@@ -305,16 +322,48 @@ export const forgetProfile = (db: Db, input: ForgetProfileInput): Answered<Done>
     ]),
   );
 
+// WARNING: never clear an open call's ids; its settle and its expiry both find the free limit to give back to by `free_owner`.
+const clearOldIds = (db: Db, before: number): Answered<number> =>
+  change(
+    db,
+    db
+      .update(calls)
+      .set({ profileId: null, groupId: null, freeOwner: null, permissionId: null })
+      .where(
+        inArray(
+          sql`rowid`,
+          db
+            .select({ rowid: sql<number>`rowid`.mapWith(Number) })
+            .from(calls)
+            .where(
+              and(
+                lt(calls.createdAt, before),
+                sql`${calls.outcome} <> 'open'`,
+                or(
+                  isNotNull(calls.profileId),
+                  isNotNull(calls.groupId),
+                  isNotNull(calls.freeOwner),
+                  isNotNull(calls.permissionId),
+                ),
+              ),
+            )
+            .limit(CLEARED_AT_ONCE),
+        ),
+      ),
+  );
+
 /**
  * Expires each call still open after an hour, giving a free one's hold back to
- * its owner's limit, and clears the ids of every call over 90 days old but its
- * fund's, which the balance is summed from.
+ * its owner's limit, both in one batch. Then clears the ids of the calls over
+ * 90 days old but their fund's, which the balance is summed from: 500 at a
+ * time, 2,500 in a run, and the rest in the next. A failure undoes nothing
+ * before it.
  */
 export const tidy = (db: Db): Answered<Done> =>
-  Effect.suspend(() => {
+  Effect.gen(function* () {
     const at = epochMilliseconds();
     const overAnHour = at - EXPIRES_AFTER_MS;
-    return write(db, [
+    yield* batch(db, [
       sql`UPDATE free_use SET spent = free_use.spent - due.held
         FROM (SELECT c.product, c.free_owner, SUM(c.held) AS held FROM calls c
           WHERE c.outcome = 'open' AND c.created_at < ${overAnHour} AND c.free = 1
@@ -324,21 +373,18 @@ export const tidy = (db: Db): Answered<Done> =>
         .update(calls)
         .set({ outcome: "expired" })
         .where(and(sql`${calls.outcome} = 'open'`, lt(calls.createdAt, overAnHour))),
-      db
-        .update(calls)
-        .set({ profileId: null, groupId: null, freeOwner: null, permissionId: null })
-        .where(
-          and(
-            lt(calls.createdAt, at - IDS_KEPT_MS),
-            or(
-              isNotNull(calls.profileId),
-              isNotNull(calls.groupId),
-              isNotNull(calls.freeOwner),
-              isNotNull(calls.permissionId),
-            ),
-          ),
-        ),
     ]);
+    let cleared = 0;
+    for (let clear = 0; clear < CLEARS_IN_A_RUN; clear++) {
+      if (clear > 0) yield* Effect.sleep(BETWEEN_CLEARS_MS);
+      const changed = yield* clearOldIds(db, at - IDS_KEPT_MS);
+      cleared += changed;
+      if (changed < CLEARED_AT_ONCE) return OK;
+    }
+    yield* Effect.logWarning("musubi_ai: tidy left old calls for its next run").pipe(
+      Effect.annotateLogs({ cleared }),
+    );
+    return OK;
   });
 
 /** Whether AI is on and has a key, after one read of the database. */

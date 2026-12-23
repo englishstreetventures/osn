@@ -1,4 +1,4 @@
-import { commitBatchResults, driverErrorText, type Db } from "@shared/db-utils";
+import { commitBatchResults, driverErrorText, rowsChanged, type Db } from "@shared/db-utils";
 import type { SQLWrapper } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { Data, Effect } from "effect";
@@ -21,6 +21,10 @@ export const query = <Row extends Readonly<Record<string, string | number | null
   db: Db,
   statement: SQLWrapper,
 ): Effect.Effect<readonly Row[], StorageFailed> => stored(async () => db.all<Row>(statement));
+
+/** Runs one write and answers how many rows it changed. */
+export const change = (db: Db, statement: SQLWrapper): Effect.Effect<number, StorageFailed> =>
+  stored(async () => rowsChanged(await db.run(statement)));
 
 /**
  * Runs the statements in one D1 batch, all of them or none, and answers each
