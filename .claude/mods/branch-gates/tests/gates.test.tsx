@@ -47,7 +47,7 @@ test("/gates with all three passing shows three ✓, HEAD and the time", async (
   const ran = await $.command.run(GATES);
 
   expect(ran.text).toBe(
-    `Ran this checkout's own lint, fmt:check and lint-warning ceiling scripts at ${SHORT}: lint ✓, fmt:check ✓, lint-warning ceiling ✓.`,
+    `Ran this checkout's own lint, fmt:check and lint-warning ceiling scripts on feat/example in ${ROOT}, at ${SHORT}: lint ✓, fmt:check ✓, lint-warning ceiling ✓.`,
   );
   const checks = fake.spawned.filter((spawn) => checkOf(spawn) !== null);
   expect(checks.map(checkOf)).toEqual(["lint", "fmt", "ceiling"]);

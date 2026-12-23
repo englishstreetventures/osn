@@ -421,12 +421,41 @@ test("a compaction clears the bar", async ($, on) => {
   await ui.unmount();
 });
 
-test("the spinner carries the model colour", async ($, on) => {
+test("the mod leaves the spinner as the engine draws it", async ($, on) => {
   engine(on);
   const ui = await $.ui.mount({ ...SPINNER, surface: "terminal" });
-  expect((await part(ui, /●/))?.props.color).toBe("#D9481C");
+  expect(await row(ui)).toEqual(["engine"]);
   await ui.unmount();
 });
+
+const WIDTHS = [
+  [
+    137,
+    ["← 6 agents", "● Opus · high", "▰▰▰▱▱▱▱▱▱▱ 34%", `session ${SESSION}`, "esc to interrupt"],
+  ],
+  [136, ["← 6 agents", "● Opus · high", "▰▰▰▱▱▱▱▱▱▱ 34%", `session ${SESSION}`]],
+  [80, ["← 6 agents", "● Opus · high", "▰▰▰▱▱▱▱▱▱▱ 34%"]],
+  [62, ["← 6 agents", "● Opus · high", "34%"]],
+  [50, ["● Opus · high", "34%"]],
+  [45, ["● Opus", "34%"]],
+  [20, ["● Opus", "34%"]],
+] as const;
+
+for (const [columns, kept] of WIDTHS) {
+  test(`at ${columns} columns the row keeps ${kept.length} parts on one line`, async ($, on) => {
+    engine(on, { percent: 34 });
+    await runStep($, step({ effort: "high" }));
+    const ui = await $.ui.mount({
+      ...hint("esc to interrupt · ← 6 agents"),
+      surface: "terminal",
+      viewport: { columns, rows: 40 },
+    });
+    const shown = await ui.findAll({ type: "Text" });
+    expect(shown.map((t) => t.text.trim()).filter((text) => text !== "|")).toEqual([...kept]);
+    for (const t of shown) expect(t.props.wrap).toBe("truncate-end");
+    await ui.unmount();
+  });
+}
 
 test("the tag follows a model switch made with config.set", async ($, on) => {
   const world = engine(on);
@@ -451,12 +480,24 @@ test("the tag follows a model switch made with config.set", async ($, on) => {
 
 test("the tag follows a model switch at the next prompt", async ($, on) => {
   const world = engine(on);
-  const ui = await $.ui.mount({ ...SPINNER, surface: "terminal" });
+  const ui = await $.ui.mount({ ...HINT, surface: "terminal" });
   const dot = () => part(ui, /●/);
   expect((await dot())?.props.color).toBe("#D9481C");
 
   world.model = "sonnet";
   await $.prompt.submit({ text: "next", wait: false, origin: { kind: "composer" } });
   expect((await dot())?.props.color).toBe("#E5B700");
+  await ui.unmount();
+});
+
+test("off the terminal, where no mode pill sits ahead of the row, it uses the whole width", async ($, on) => {
+  engine(on, { percent: 34 });
+  await runStep($, step({ effort: "high" }));
+  const ui = await $.ui.mount({
+    ...hint("esc to interrupt · ← 6 agents"),
+    surface: "desktop",
+    viewport: { columns: 109, rows: 40 },
+  });
+  expect(await row(ui)).toContain("esc to interrupt");
   await ui.unmount();
 });

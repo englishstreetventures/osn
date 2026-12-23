@@ -1,6 +1,6 @@
 import { expect, test } from "claude-code/testing";
 
-import { OPEN_PASSING, PANE, START, count, texts, world } from "./world";
+import { OPEN_PASSING, PANE, START, count, prJson, texts, world } from "./world";
 import type { Answer, PullFixture } from "./world";
 
 test("an open pull request with failing checks and two unresolved threads", async ($, on) => {
@@ -54,7 +54,7 @@ test("a gh failure shows its first stderr line, control characters removed", asy
       spawn.argv[0] === "gh" && spawn.argv[1] === "pr"
         ? {
             exitCode: 1,
-            stderr: 'no pull requests found for branch "feat/example"\u001b[31m\nsecond line\n',
+            stderr: "HTTP 502\u001b[31m\nsecond line\n",
           }
         : undefined,
   });
@@ -62,7 +62,7 @@ test("a gh failure shows its first stderr line, control characters removed", asy
   await fake.clock.settle();
 
   const ui = await $.ui.mount({ ...PANE, surface: "terminal" });
-  expect(await texts(ui)).toContain('gh: no pull requests found for branch "feat/example"[31m');
+  expect(await texts(ui)).toContain("gh: HTTP 502[31m");
   await ui.unmount();
 });
 
@@ -244,3 +244,175 @@ for (const [command, reads] of TRIGGERS) {
     expect(count(fake, /^gh pr view/)).toBe(reads);
   });
 }
+
+test("a branch with no pull request says so, not a gh error", async ($, on) => {
+  const fake = world(on, {
+    answer: (spawn): Answer =>
+      spawn.argv[1] === "pr"
+        ? { exitCode: 1, stderr: 'no pull requests found for branch "feat/example"\n' }
+        : undefined,
+  });
+  await $.session.start(START);
+  await fake.clock.settle();
+
+  const ui = await $.ui.mount({ ...PANE, surface: "terminal" });
+  const shown = await texts(ui);
+  expect(shown).toContain("No pull request yet");
+  expect(shown.some((line) => line.startsWith("gh:"))).toBe(false);
+  await ui.unmount();
+});
+
+const PENDING: PullFixture = { ...OPEN_PASSING, rollup: [{ kind: "context", state: "PENDING" }] };
+
+test("pending CI is read again every 3 minutes until it ends", async ($, on) => {
+  const setup = { pull: PENDING };
+  const fake = world(on, setup);
+  const views = () => count(fake, /^gh pr view/);
+  await $.session.start(START);
+  await fake.clock.settle();
+  expect(views()).toBe(1);
+
+  await fake.clock.advance(180_000);
+  expect(views()).toBe(2);
+
+  setup.pull = OPEN_PASSING;
+  await fake.clock.advance(180_000);
+  expect(views()).toBe(3);
+  const ui = await $.ui.mount({ ...PANE, surface: "terminal" });
+  expect(await texts(ui)).toContain("#42 open · CI passing · 0 unresolved");
+  await ui.unmount();
+
+  await fake.clock.advance(1_800_000);
+  expect(views()).toBe(3);
+});
+
+test("CI that never ends is read 20 more times, then left until the next push", async ($, on) => {
+  const fake = world(on, { pull: PENDING });
+  const views = () => count(fake, /^gh pr view/);
+  await $.session.start(START);
+  await fake.clock.settle();
+  for (let at = 0; at < 30; at += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- each timer is set by the read before it
+    await fake.clock.advance(180_000);
+  }
+  expect(views()).toBe(21);
+
+  await $.tool.call({ tool: "Bash", command: "git push" });
+  await fake.clock.settle();
+  expect(views()).toBe(22);
+  await fake.clock.advance(180_000);
+  expect(views()).toBe(23);
+});
+
+test("a push while CI is pending still gets its read within the minute", async ($, on) => {
+  const fake = world(on, { pull: PENDING });
+  await $.session.start(START);
+  await fake.clock.settle();
+  await fake.clock.advance(10_000);
+  await $.tool.call({ tool: "Bash", command: "git push" });
+  await fake.clock.advance(50_000);
+  expect(count(fake, /^gh pr view/)).toBe(2);
+  await fake.clock.advance(120_000);
+  expect(count(fake, /^gh pr view/)).toBe(2);
+  await fake.clock.advance(60_000);
+  expect(count(fake, /^gh pr view/)).toBe(3);
+});
+
+test("a failed poll keeps the pending line and polls again", async ($, on) => {
+  let isFailing = false;
+  const fake = world(on, {
+    pull: PENDING,
+    answer: (spawn): Answer =>
+      isFailing && spawn.argv[1] === "pr" ? { exitCode: 1, stderr: "HTTP 502" } : undefined,
+  });
+  await $.session.start(START);
+  await fake.clock.settle();
+  isFailing = true;
+  await fake.clock.advance(180_000);
+  isFailing = false;
+
+  const ui = await $.ui.mount({ ...PANE, surface: "terminal" });
+  expect(await texts(ui)).toContain("#42 open · CI pending · 0 unresolved");
+  await ui.unmount();
+  await fake.clock.advance(180_000);
+  expect(count(fake, /^gh pr view/)).toBe(3);
+});
+
+test("a merged pull request is not polled, whatever its checks say", async ($, on) => {
+  const fake = world(on, { pull: { ...PENDING, state: "MERGED" } });
+  await $.session.start(START);
+  await fake.clock.settle();
+  await fake.clock.advance(600_000);
+  expect(count(fake, /^gh pr view/)).toBe(1);
+});
+
+test("a branch read that fails once is no branch switch", async ($, on) => {
+  const fake = world(on);
+  await $.session.start(START);
+  await fake.clock.settle();
+
+  const refs = "rev-parse HEAD --abbrev-ref HEAD";
+  const held = fake.git.get(refs) ?? "";
+  fake.git.delete(refs);
+  await fake.clock.advance(3_000);
+  await $.tool.call({ tool: "Bash", command: "ls" });
+  await fake.clock.settle();
+  fake.git.set(refs, held);
+  await fake.clock.advance(3_000);
+  await $.tool.call({ tool: "Bash", command: "ls" });
+  await fake.clock.settle();
+
+  expect(count(fake, /^gh pr view/)).toBe(1);
+});
+
+test("a branch switch clears the old pull request while the new one is read", async ($, on) => {
+  let isSlow = false;
+  const fake = world(on, {
+    answer: async (spawn, clock): Promise<Answer> => {
+      if (isSlow && spawn.argv[1] === "pr") await clock.sleep(15_000);
+      return undefined;
+    },
+  });
+  await $.session.start(START);
+  await fake.clock.settle();
+
+  isSlow = true;
+  fake.git.set("rev-parse HEAD --abbrev-ref HEAD", "abc1234\nfix/other");
+  await fake.clock.advance(3_000);
+  await $.tool.call({ tool: "Bash", command: "git switch fix/other" });
+  await fake.clock.settle();
+
+  const ui = await $.ui.mount({ ...PANE, surface: "terminal" });
+  expect(await texts(ui)).toContain("Reading the pull request…");
+  await ui.unmount();
+});
+
+test("a branch switch reads the new pull request, and a slow old read never replaces it", async ($, on) => {
+  let isFirst = true;
+  const setup = {
+    pull: OPEN_PASSING,
+    answer: async (
+      spawn: { argv: readonly string[] },
+      clock: { sleep: (ms: number) => Promise<void> },
+    ): Promise<Answer> => {
+      if (spawn.argv[1] !== "pr" || !isFirst) return undefined;
+      isFirst = false;
+      await clock.sleep(15_000);
+      return { exitCode: 0, stdout: prJson({ ...OPEN_PASSING, number: 7 }) };
+    },
+  };
+  const fake = world(on, setup);
+  await $.session.start(START);
+  await fake.clock.settle();
+
+  fake.git.set("rev-parse HEAD --abbrev-ref HEAD", "abc1234\nfix/other");
+  await fake.clock.advance(3_000);
+  await $.tool.call({ tool: "Bash", command: "git switch fix/other" });
+  await fake.clock.settle();
+
+  const ui = await $.ui.mount({ ...PANE, surface: "terminal" });
+  expect(await texts(ui)).toContain("#42 open · CI passing · 0 unresolved");
+  await fake.clock.advance(20_000);
+  expect(await texts(ui)).toContain("#42 open · CI passing · 0 unresolved");
+  await ui.unmount();
+});
