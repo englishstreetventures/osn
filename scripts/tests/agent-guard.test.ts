@@ -417,6 +417,9 @@ describe("10b. wrappers", () => {
     expect(refused(bash("bash scripts/heavy.sh cd ../feat && git commit -m x", MAIN_WT))).toBe(
       true,
     );
+    expect(
+      refused(bash("bash scripts/heavy.sh echo git switch feat; git commit -m x", MAIN_WT)),
+    ).toBe(true);
   });
 
   test("a wrapper around an allowed command passes", () => {
