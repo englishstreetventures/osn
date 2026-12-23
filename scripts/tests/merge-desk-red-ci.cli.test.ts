@@ -206,6 +206,7 @@ interface SessionOptions {
   readonly watched?: boolean;
   readonly account?: string;
   readonly id?: string;
+  readonly cwd?: string;
 }
 
 interface Call {
@@ -385,7 +386,7 @@ async function desk() {
         JSON.stringify({
           state: o.outcome ?? "done",
           sessionId: `${id}-sid`,
-          cwd: join(bare, "main"),
+          cwd: o.cwd ?? join(bare, "main"),
           updatedAt: new Date(at).toISOString(),
           linkScanPath: join(account, "jobs", id, "t.jsonl"),
           inFlight: { tasks: o.tasks ?? 0 },
@@ -398,7 +399,7 @@ async function desk() {
         JSON.stringify({
           pid: process.pid,
           sessionId: `${id}-sid`,
-          cwd: join(bare, "main"),
+          cwd: o.cwd ?? join(bare, "main"),
           status: o.status ?? "idle",
           updatedAt: at,
           ...(o.watched ? {} : { unwatched: true }),
@@ -1513,19 +1514,27 @@ describe.concurrent("waking", () => {
     expect(await d.list()).toContain("was stopped while it woke");
   });
 
-  test("one whose folder is main/ waits until main/ is what GitHub holds", async () => {
-    const d = await desk();
-    typed(d);
-    d.session({ opened: 1 });
-    writeFileSync(join(d.bare, "main/.mcp.json"), "{}");
-    await d.tick(11 * MINUTE);
-    expect(d.calls()).toEqual([]);
-    expect(await d.list()).toContain(".mcp.json");
-    rmSync(join(d.bare, "main/.mcp.json"));
-    await d.tick();
-    expect(d.wakes()).toHaveLength(1);
-    expect(await d.list()).toContain("nothing needs you");
-  });
+  for (const [name, place] of [
+    ["main/", "main"],
+    ["a folder in main/", "main/cire"],
+    ["a link to main/", "link"],
+    ["the folder above main/", "."],
+  ] as const)
+    test(`one whose folder is ${name} waits until main/ is what GitHub holds`, async () => {
+      const d = await desk();
+      typed(d);
+      mkdirSync(join(d.bare, "main/cire"));
+      symlinkSync(join(d.bare, "main"), join(d.bare, "link"));
+      d.session({ opened: 1, cwd: join(d.bare, place) });
+      writeFileSync(join(d.bare, "main/.mcp.json"), "{}");
+      await d.tick(11 * MINUTE);
+      expect(d.calls()).toEqual([]);
+      expect(await d.list()).toContain(".mcp.json");
+      rmSync(join(d.bare, "main/.mcp.json"));
+      await d.tick();
+      expect(d.wakes()).toHaveLength(1);
+      expect(await d.list()).toContain("nothing needs you");
+    });
 
   test("the wake is saved before it is sent, and one that fails is listed, not sent again", async () => {
     const d = await desk();

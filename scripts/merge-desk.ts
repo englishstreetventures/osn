@@ -915,9 +915,14 @@ function wake(
 const folderOf = (opener: Session) =>
   opener.folders.find((dir) => existsSync(dir)) ?? join(bare, "main");
 
-function resume(pass: Pass, opener: Session, message: string, about: string): void {
+function resume(
+  pass: Pass,
+  opener: Session,
+  message: string,
+  about: string,
+  cwd = folderOf(opener),
+): void {
   const env = { CLAUDE_CONFIG_DIR: opener.account };
-  const cwd = folderOf(opener);
   const command = ["claude", "--bg", "--resume", opener.id, message];
   const stopped = !opener.live || run(["claude", "stop", opener.job ?? ""], { env }).ok;
   if (stopped && run(command, { cwd, env }).ok) {
@@ -2214,12 +2219,14 @@ function answerWake(p: RedPass, entry: Entry): void {
     return pass.log(`would wake ${opener.job} about #${entry.pull}, CI run ${entry.run}`);
   const fresh = readSessions([]).find((s) => s.id === opener.id && s.account === opener.account);
   if (!fresh || fresh.live !== opener.live || redReady(fresh, entry) !== "now") return;
-  if (folderOf(fresh) === join(bare, "main") && !mainIsClean(p, entry.run)) return;
+  const folder = realpathSync(folderOf(fresh));
+  const inMain = `${folder}/`.startsWith(`${realpathSync(join(bare, "main"))}/`);
+  if ((inMain || folder === realpathSync(bare)) && !mainIsClean(p, entry.run)) return;
   red.woken[key] = now;
   entry.stage = "waking";
   save(p);
   const evidence = writeEvidence(p, `${entry.run}-${entry.attempt}`, entry);
-  resume(pass, opener, redText(entry, evidence), `#${entry.pull} failed CI`);
+  resume(pass, opener, redText(entry, evidence), `#${entry.pull} failed CI`, folder);
   drop(p, entry, "its session was told");
 }
 
