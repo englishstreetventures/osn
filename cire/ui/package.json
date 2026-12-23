@@ -37,6 +37,7 @@
     "./message-thread": "./src/message-thread.tsx",
     "./note": "./src/note.tsx",
     "./person-avatar": "./src/person-avatar.tsx",
+    "./plans": "./src/plans.ts",
     "./require-auth": "./src/require-auth.tsx",
     "./reveal": "./src/reveal.tsx",
     "./segmented-tabs": "./src/segmented-tabs.tsx",

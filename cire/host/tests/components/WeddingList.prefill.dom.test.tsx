@@ -10,8 +10,8 @@ vi.mock("../../src/lib/api", async () => {
   return organiserApiMock();
 });
 
-import type { WeddingSummary } from "../../src/components/CreateWeddingForm";
 import WeddingList from "../../src/components/WeddingList";
+import type { WeddingSummary } from "../../src/lib/wedding-summary";
 import { authFetchMock, resetOrganiserMocks } from "../test-support/mocks";
 
 const ONE: WeddingSummary[] = [

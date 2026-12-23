@@ -15,6 +15,11 @@ export interface GildedOptions {
   source?: Element | null;
   /** "system" (default) follows the reader's reduced-motion setting and fades instead. */
   reducedMotion?: "system" | "always" | "never";
+  /** Called in the turn the frame shows or hides, by wave or by fade, and never
+   *  for its first placement. A wave swaps as it starts, under the page's still
+   *  picture, well before `onHandover`; a fade shows the frame as it begins and
+   *  hides it as it ends. */
+  onSwap?: (revealed: boolean) => void;
   /** Called when the new side has taken over and is live: the frame, or the
    *  page. The gold may still be fading on the edges. */
   onHandover?: (revealed: boolean) => void;
@@ -143,7 +148,7 @@ export class GildedWave {
     this.opts = next;
     if (this.first) {
       this.first = false;
-      this.show(next.revealed);
+      this.frame.hidden = !next.revealed;
       return;
     }
     if (next.revealed !== prev.revealed) this.go(next.revealed);
@@ -192,8 +197,10 @@ export class GildedWave {
     this.canvas = null;
   }
 
-  private show(on: boolean) {
+  private show(on: boolean, notify = true) {
+    if (this.frame.hidden !== on) return;
     this.frame.hidden = !on;
+    if (notify) this.opts.onSwap?.(on);
   }
 
   private motionless(): boolean {
@@ -235,7 +242,7 @@ export class GildedWave {
     if (fade.settled) return;
     fade.settled = true;
     fade.animation?.cancel();
-    this.show(fade.to);
+    this.show(fade.to, notify);
     if (this.fade === fade) this.fade = null;
     if (!notify) return;
     this.opts.onHandover?.(fade.to);
@@ -441,7 +448,7 @@ export class GildedWave {
     run.ended = true;
     cancelAnimationFrame(run.raf);
     clearTimeout(run.deadline);
-    this.show(run.to);
+    this.show(run.to, notify);
     if (!run.handed) {
       run.vt?.skipTransition();
       this.handOver(run, notify);

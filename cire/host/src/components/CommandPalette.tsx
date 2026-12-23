@@ -18,7 +18,7 @@ import { setThemePreference, theme } from "../lib/preferences";
 import { tierOf } from "../lib/tiers";
 import { haptic } from "../lib/touch-feedback";
 import { normaliseWeddingRole, surfacesFor } from "../lib/wedding-roles";
-import type { WeddingSummary } from "./CreateWeddingForm";
+import type { WeddingSummary } from "../lib/wedding-summary";
 import { Heart, KeyRound, List, LogOut, Moon, Sun } from "./icons";
 import type { LucideIcon } from "./lucide-icon";
 import ModuleIcon from "./ModuleIcon";

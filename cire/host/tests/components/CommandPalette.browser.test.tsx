@@ -12,7 +12,7 @@ vi.mock("../../src/lib/touch-feedback", () => ({
 }));
 
 import CommandPalette from "../../src/components/CommandPalette";
-import type { WeddingSummary } from "../../src/components/CreateWeddingForm";
+import type { WeddingSummary } from "../../src/lib/wedding-summary";
 
 const RUTH: WeddingSummary = {
   id: "wed_1",

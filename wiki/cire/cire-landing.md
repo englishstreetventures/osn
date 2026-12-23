@@ -17,7 +17,7 @@ related:
   - "[[cire-entitlements]]"
   - "[[cire-upgrades]]"
   - "[[cire-organiser]]"
-last-reviewed: 2026-12-22
+last-reviewed: 2026-12-24
 ---
 
 # Cire Landing
@@ -259,7 +259,9 @@ from a closed stack (0.9s, inside `prefers-reduced-motion: no-preference`).
 
 ## Pricing
 
-`src/lib/plans.ts` holds the offer, and `Pricing.astro` renders it: Ivory free
+Each plan's name, guest limit and what it adds are in
+[`@cire/ui/plans`](../../cire/ui/src/plans.ts), which holds no price;
+`src/lib/plans.ts` adds the prices, and `Pricing.astro` renders the offer: Ivory free
 for up to 100 guests, Gold A$79 for 500, Crimson A$149 for 1,000, each paid
 once per wedding; a wedding on Gold moves to Crimson for A$70. Each plan lists
 what it adds ([[cire-entitlements]]); Classic and Gala are free, so no plan

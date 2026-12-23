@@ -38,7 +38,6 @@ vi.mock("../../src/lib/osn", () => ({
 }));
 
 import CommandPalette from "../../src/components/CommandPalette";
-import type { WeddingSummary } from "../../src/components/CreateWeddingForm";
 import GettingStarted from "../../src/components/GettingStarted";
 import FramePicker from "../../src/components/invite/FramePicker";
 import ModuleSidebar from "../../src/components/ModuleSidebar";
@@ -50,6 +49,7 @@ import { __resetHouseholdsCache } from "../../src/lib/households-store";
 import { __resetRsvpsCache } from "../../src/lib/rsvps-store";
 import { __resetTasksCache } from "../../src/lib/tasks-store";
 import { __resetVendorsCache } from "../../src/lib/vendors-store";
+import type { WeddingSummary } from "../../src/lib/wedding-summary";
 import { EVENTS_300, GUESTS_300, HOUSEHOLDS_300, RSVPS_300 } from "../test-support/guests-300";
 import { renderOrganiserPage, routeFetch } from "../test-support/organiser-page";
 import { backdrop, over } from "../test-support/painted";

@@ -2,10 +2,10 @@ import { render } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
 import type { Mock } from "vitest";
 
-import type { WeddingSummary } from "../../src/components/CreateWeddingForm";
 import ModuleShell from "../../src/components/ModuleShell";
 import TopBar from "../../src/components/TopBar";
 import type { Module } from "../../src/lib/dashboard-route";
+import type { WeddingSummary } from "../../src/lib/wedding-summary";
 
 /**
  * The organiser page as the browser tier draws it: the `frame` container, the

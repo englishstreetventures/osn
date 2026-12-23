@@ -1,0 +1,10 @@
+---
+"@cire/host": patch
+"@cire/landing": patch
+"@cire/ui": minor
+"@cire/waves": minor
+---
+
+Parts of the Cire host portal and the marketing site that the coming setup pages also need now stand on their own: the search for an OSN handle, the question before adding an owner, the words for a refused add, and what each plan holds. Every screen looks and works as it did.
+
+`@cire/ui/plans` holds each plan's name, guest limit and what it adds, with no price. `GildedWave` in `@cire/waves/gilded` takes `onSwap`, called in the turn its frame shows or hides.

@@ -10,7 +10,7 @@ import {
 import type { JSX } from "@solidjs/web";
 import { For, Show } from "solid-js";
 
-import type { WeddingSummary } from "./CreateWeddingForm";
+import type { WeddingSummary } from "../lib/wedding-summary";
 
 function NameButton(props: JSX.ButtonHTMLAttributes<HTMLButtonElement>) {
   return (

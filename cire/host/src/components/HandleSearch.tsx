@@ -1,0 +1,293 @@
+import { useAuth } from "@shared/rp-auth/solid";
+import { Chip } from "@shared/ui/ui/chip";
+import { Field } from "@shared/ui/ui/field";
+import { menuLabelClass, menuPanelClass } from "@shared/ui/ui/menu-classes";
+import { ProfileHandleInput } from "@shared/ui/ui/profile-handle-input";
+import type { JSX } from "@solidjs/web";
+import { createEffect, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js";
+
+import { apiUrl, isAuthExpired, redirectToLogin } from "../lib/api";
+
+interface HandleSuggestion {
+  profileId: string;
+  handle: string;
+  displayName: string | null;
+  connected?: boolean;
+}
+
+const SEARCH_DEBOUNCE_MS = 280;
+const LISTBOX_ID = "host-handle-suggestions";
+const optionId = (i: number) => `host-handle-option-${i}`;
+
+interface HandleSearchProps {
+  label: string;
+  /** The handle in the field, which carries no "@". */
+  value: string;
+  /** Called with each change. `picked` is true when it came from a row of the
+   *  list, and false when it was typed. */
+  onValue: (value: string, picked: boolean) => void;
+  /** What is wrong with the handle, drawn under the field and read aloud. */
+  errors?: readonly string[];
+  disabled?: boolean;
+  /** Drawn beside the field: the button that sends the handle. */
+  children?: JSX.Element;
+}
+
+/**
+ * A field for an OSN handle that searches as it is typed in, and offers the
+ * organiser's own connections before a letter is. Submitting the form it stands
+ * in closes the list. Setting `value` from outside, as a caller does to empty
+ * the field once somebody is added, drops the rows it holds, so the next focus
+ * reads the connections again.
+ */
+export default function HandleSearch(props: HandleSearchProps) {
+  const { authFetch } = useAuth();
+  let input!: HTMLInputElement;
+  let sent = untrack(() => props.value);
+  const [suggestions, setSuggestions] = createSignal<HandleSuggestion[]>([]);
+  const [open, setOpen] = createSignal(false);
+  const [pointerActive, setPointerActive] = createSignal(false);
+  const [activeIdx, setActiveIdx] = createSignal(-1);
+  const [browsingConnections, setBrowsingConnections] = createSignal(false);
+  let debounceTimer: ReturnType<typeof setTimeout> | undefined;
+  let searchSeq = 0;
+  let inFlight: AbortController | undefined;
+  let connectionsFetched = false;
+  let cachedConnections: HandleSuggestion[] = [];
+
+  onCleanup(() => {
+    inFlight?.abort();
+    clearTimeout(debounceTimer);
+  });
+
+  function send(value: string, picked: boolean) {
+    sent = value;
+    props.onValue(value, picked);
+  }
+
+  createEffect(
+    () => props.value,
+    (value) => {
+      if (value === sent) return;
+      sent = value;
+      setSuggestions([]);
+      connectionsFetched = false;
+      cachedConnections = [];
+    },
+  );
+
+  onSettled(() => {
+    const form = input.form;
+    const onSubmit = () => {
+      if (props.value.trim()) closeSuggestions();
+    };
+    form?.addEventListener("submit", onSubmit);
+    return () => form?.removeEventListener("submit", onSubmit);
+  });
+
+  function closeSuggestions() {
+    setOpen(false);
+    setActiveIdx(-1);
+  }
+
+  async function runSearch(raw: string) {
+    const q = raw.trim();
+    if (q.length === 0) {
+      if (connectionsFetched && cachedConnections.length > 0) {
+        setSuggestions(cachedConnections);
+        setActiveIdx(-1);
+        setBrowsingConnections(true);
+        setOpen(true);
+        return;
+      }
+      connectionsFetched = true;
+    }
+    const seq = ++searchSeq;
+    inFlight?.abort();
+    const controller = new AbortController();
+    inFlight = controller;
+    try {
+      const res = await authFetch(
+        apiUrl(`/api/organiser/handle-search?q=${encodeURIComponent(q)}`),
+        { signal: controller.signal },
+      );
+      if (seq !== searchSeq) return;
+      if (res.status === 401) return redirectToLogin();
+      if (!res.ok) {
+        setSuggestions([]);
+        closeSuggestions();
+        return;
+      }
+      const body = (await res.json()) as { profiles?: HandleSuggestion[] };
+      const list = Array.isArray(body.profiles) ? body.profiles : [];
+      if (q.length === 0) cachedConnections = list;
+      setSuggestions(list);
+      setActiveIdx(-1);
+      setBrowsingConnections(q.length === 0);
+      setOpen(list.length > 0);
+    } catch (err) {
+      if (seq !== searchSeq) return;
+      if (controller.signal.aborted) return;
+      if (isAuthExpired(err)) return redirectToLogin();
+      setSuggestions([]);
+      closeSuggestions();
+    }
+  }
+
+  function onHandleInput(raw: string) {
+    const value = raw.replace(/^@+/, "");
+    send(value, false);
+    clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(() => void runSearch(value), SEARCH_DEBOUNCE_MS);
+  }
+
+  async function onHandleFocus() {
+    if (suggestions().length > 0) {
+      setOpen(true);
+      return;
+    }
+    if (props.value.trim().length > 0 || connectionsFetched) return;
+    await runSearch("");
+  }
+
+  function pick(s: HandleSuggestion) {
+    send(s.handle, true);
+    setSuggestions([]);
+    closeSuggestions();
+  }
+
+  function moveTo(i: number) {
+    setActiveIdx(i);
+    document.getElementById(optionId(i))?.scrollIntoView({ block: "nearest" });
+  }
+
+  function onHandleKeyDown(e: KeyboardEvent) {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") setPointerActive(false);
+    if (!open() || suggestions().length === 0) {
+      if (e.key === "ArrowDown" && suggestions().length > 0) {
+        e.preventDefault();
+        setOpen(true);
+        setActiveIdx(0);
+      }
+      return;
+    }
+    const last = suggestions().length - 1;
+    switch (e.key) {
+      case "ArrowDown":
+        e.preventDefault();
+        moveTo(activeIdx() >= last ? 0 : activeIdx() + 1);
+        break;
+      case "ArrowUp":
+        e.preventDefault();
+        moveTo(activeIdx() <= 0 ? last : activeIdx() - 1);
+        break;
+      case "Enter": {
+        const i = activeIdx();
+        if (i >= 0 && i <= last) {
+          e.preventDefault();
+          pick(suggestions()[i]!);
+        }
+        break;
+      }
+      case "Escape":
+        e.preventDefault();
+        closeSuggestions();
+        break;
+    }
+  }
+
+  return (
+    <Field label={props.label} errors={props.errors}>
+      {(field) => (
+        <div class="flex flex-wrap items-center gap-3">
+          <div class="relative min-w-48 flex-1">
+            <ProfileHandleInput
+              {...field}
+              ref={input}
+              size="form"
+              name="osnHandle"
+              value={props.value}
+              maxlength={64}
+              placeholder="alice"
+              autocomplete="off"
+              autocapitalize="none"
+              spellcheck="false"
+              // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the input is the combobox: ARIA 1.2 puts the role on it
+              role="combobox"
+              aria-expanded={open() ? "true" : "false"}
+              aria-controls={LISTBOX_ID}
+              aria-autocomplete="list"
+              aria-activedescendant={open() && activeIdx() >= 0 ? optionId(activeIdx()) : undefined}
+              onInput={(e) => onHandleInput(e.currentTarget.value)}
+              onKeyDown={onHandleKeyDown}
+              onBlur={() => setTimeout(closeSuggestions, 120)}
+              onFocus={() => void onHandleFocus()}
+              disabled={props.disabled}
+            />
+            <Show when={open() && suggestions().length > 0}>
+              <div
+                class={`${menuPanelClass("accent")} absolute top-full right-0 left-0 z-10 mt-1`}
+                onMouseLeave={() => setPointerActive(false)}
+              >
+                <Show when={browsingConnections()}>
+                  <p class={menuLabelClass("accent", "eyebrow")}>From your OSN connections</p>
+                </Show>
+                <ul
+                  id={LISTBOX_ID}
+                  // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role, jsx-a11y/no-noninteractive-element-to-interactive-role -- a `<select>` cannot draw these rows; this is the ARIA listbox pattern
+                  role="listbox"
+                  aria-label={
+                    browsingConnections() ? "Your OSN connections" : "Matching OSN profiles"
+                  }
+                  class="max-h-60 overflow-auto"
+                >
+                  <For each={suggestions()}>
+                    {(s, i) => (
+                      <li
+                        id={optionId(i())}
+                        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role, jsx-a11y/no-noninteractive-element-to-interactive-role -- a `<select>` cannot draw these rows; this is the ARIA listbox pattern
+                        role="option"
+                        aria-selected={activeIdx() === i() ? "true" : "false"}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          pick(s);
+                        }}
+                        onPointerMove={() => {
+                          setPointerActive(true);
+                          setActiveIdx(i());
+                        }}
+                        class={[
+                          "flex cursor-pointer flex-col gap-0.5 rounded-sm px-3 py-2 text-left",
+                          {
+                            "transition-ui-colors duration-(--dur-fast) ease-(--ease-out)":
+                              pointerActive(),
+                            "bg-gold/10": activeIdx() === i(),
+                            "outline-ui-focus outline-2 -outline-offset-2 outline-solid":
+                              activeIdx() === i() && !pointerActive(),
+                          },
+                        ]}
+                      >
+                        <span class="flex flex-wrap items-center gap-2">
+                          <span class="font-body text-gold-ink text-ui-base">@{s.handle}</span>
+                          <Show when={s.connected && !browsingConnections()}>
+                            <Chip variant="outline" tone="accent">
+                              Connected
+                            </Chip>
+                          </Show>
+                        </span>
+                        <Show when={s.displayName}>
+                          <span class="font-body text-text-muted text-ui-sm">{s.displayName}</span>
+                        </Show>
+                      </li>
+                    )}
+                  </For>
+                </ul>
+              </div>
+            </Show>
+          </div>
+          {props.children}
+        </div>
+      )}
+    </Field>
+  );
+}

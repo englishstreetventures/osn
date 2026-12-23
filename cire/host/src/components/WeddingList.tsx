@@ -8,11 +8,12 @@ import { createSignal, For, onSettled, Show } from "solid-js";
 import { isAuthExpired, redirectToLogin } from "../lib/api";
 import { clearNamePrefill, readNamePrefill } from "../lib/name-prefill";
 import { restoreUntilLabel, restoreWedding } from "../lib/wedding-lifecycle";
-import CreateWeddingForm, {
+import {
   type DeletedWeddingSummary,
   MAX_DISPLAY_NAME,
   type WeddingSummary,
-} from "./CreateWeddingForm";
+} from "../lib/wedding-summary";
+import CreateWeddingForm from "./CreateWeddingForm";
 import { Plus } from "./icons";
 
 const DELETED_ROW_CLASS = `${cardClass({ padding: "sm", fill: "none" })} flex-row flex-wrap items-center justify-between`;

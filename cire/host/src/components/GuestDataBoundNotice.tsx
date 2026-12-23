@@ -5,7 +5,7 @@ import { createMemo, onSettled, Show } from "solid-js";
 import { guestDataBoundWords } from "../lib/guest-data-bound";
 import { surfacesFor } from "../lib/wedding-roles";
 import type { WeddingRole } from "../lib/wedding-roles";
-import type { GuestDataBound } from "./CreateWeddingForm";
+import type { GuestDataBound } from "../lib/wedding-summary";
 
 /**
  * The warning over a wedding's dashboard when Cire is close to deleting its

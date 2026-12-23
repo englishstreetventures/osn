@@ -5,23 +5,18 @@ import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
 import { Chip } from "@shared/ui/ui/chip";
 import { EmptyState } from "@shared/ui/ui/empty-state";
-import { Field, Fieldset } from "@shared/ui/ui/field";
-import { menuLabelClass, menuPanelClass } from "@shared/ui/ui/menu-classes";
+import { Fieldset } from "@shared/ui/ui/field";
 import { heldWhileClosing, Modal } from "@shared/ui/ui/modal";
 import { Notice } from "@shared/ui/ui/notice";
-import { ProfileHandleInput } from "@shared/ui/ui/profile-handle-input";
 import { Select } from "@shared/ui/ui/select";
-import {
-  createEffect,
-  createSignal,
-  flush,
-  For,
-  onCleanup,
-  onSettled,
-  Show,
-  untrack,
-} from "solid-js";
+import { createEffect, createSignal, flush, For, onSettled, Show, untrack } from "solid-js";
 
+import {
+  addHostError,
+  readRefusalBody,
+  refusedPeopleLimit,
+  seatRefusalMessage,
+} from "../lib/add-host-error";
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import {
   freshHostsPanel,
@@ -64,6 +59,8 @@ import {
   type WeddingRole,
 } from "../lib/wedding-roles";
 import { TipNote } from "./ActionTip";
+import ConfirmOwner from "./ConfirmOwner";
+import HandleSearch from "./HandleSearch";
 import LeaveWedding from "./LeaveWedding";
 import PayoutHolderNote, { payoutHolderSentence } from "./PayoutHolderNote";
 import SectionIntro from "./SectionIntro";
@@ -96,16 +93,6 @@ function asSeats(rows: readonly HostRow[]): HostSeat[] | null {
 const ownersFirst = (rows: readonly HostRow[]): HostRow[] =>
   rows.toSorted((a, b) => Number(b.role === "owner") - Number(a.role === "owner"));
 
-const SEAT_REFUSALS = {
-  last_owner: "A wedding always keeps at least one owner. Make someone else an owner first.",
-  host_cap_reached: "This wedding has as many hosts as it can hold, owners included.",
-  already_host: "That person is already a host.",
-  not_a_helper:
-    "They aren't a helper any more, so there is no run sheet to change. Reload to see their role.",
-} as const;
-
-type SeatRefusal = keyof typeof SEAT_REFUSALS;
-
 interface Refusal {
   message: string | null;
   peopleLimit: PeopleLimit | null;
@@ -113,24 +100,11 @@ interface Refusal {
 }
 
 async function readRefusal(res: Response): Promise<Refusal> {
-  const body = (await res.json().catch(() => ({}))) as { error?: unknown };
-  if (body.error === "people_limit_reached") {
-    const peopleLimit = readPeopleLimit(body);
-    return {
-      message: peopleLimit
-        ? peopleLimitMessage(peopleLimit)
-        : "This wedding has reached its plan's limit of people.",
-      peopleLimit,
-      holdsPayoutAccount: false,
-    };
-  }
+  const body = await readRefusalBody(res);
   return {
-    message:
-      typeof body.error === "string" && Object.hasOwn(SEAT_REFUSALS, body.error)
-        ? SEAT_REFUSALS[body.error as SeatRefusal]
-        : null,
-    peopleLimit: null,
-    holdsPayoutAccount: body.error === "holds_payout_account",
+    message: seatRefusalMessage(body),
+    peopleLimit: refusedPeopleLimit(body),
+    holdsPayoutAccount: body?.error === "holds_payout_account",
   };
 }
 
@@ -138,17 +112,6 @@ async function peopleLimitIn(res: Response): Promise<PeopleLimit | null> {
   const body = (await res.json().catch(() => null)) as { peopleLimit?: unknown } | null;
   return readPeopleLimit(body?.peopleLimit);
 }
-
-interface HandleSuggestion {
-  profileId: string;
-  handle: string;
-  displayName: string | null;
-  connected?: boolean;
-}
-
-const SEARCH_DEBOUNCE_MS = 280;
-const LISTBOX_ID = "host-handle-suggestions";
-const optionId = (i: number) => `host-handle-option-${i}`;
 
 interface HostsPanelProps {
   weddingId: string;
@@ -257,140 +220,12 @@ export default function HostsPanel(props: HostsPanelProps) {
   };
   const [offer, setOffer] = createSignal<PaidTier | null>(null);
   const [pendingOwnerAdd, setPendingOwnerAdd] = createSignal<string | null>(null);
-  const shownOwnerAdd = heldWhileClosing(pendingOwnerAdd);
   const addErrors = () => {
     const message = addError();
     return message ? [message] : undefined;
   };
 
-  const [suggestions, setSuggestions] = createSignal<HandleSuggestion[]>([]);
-  const [open, setOpen] = createSignal(false);
-  const [pointerActive, setPointerActive] = createSignal(false);
-  const [activeIdx, setActiveIdx] = createSignal(-1);
-  const [browsingConnections, setBrowsingConnections] = createSignal(false);
-  let debounceTimer: ReturnType<typeof setTimeout> | undefined;
-  let searchSeq = 0;
-  let inFlight: AbortController | undefined;
-  let connectionsFetched = false;
-  let cachedConnections: HandleSuggestion[] = [];
-
-  onCleanup(() => inFlight?.abort());
-
   const endpoint = () => apiUrl(weddingPath(props.weddingId, "/hosts"));
-
-  onCleanup(() => clearTimeout(debounceTimer));
-
-  function closeSuggestions() {
-    setOpen(false);
-    setActiveIdx(-1);
-  }
-
-  async function runSearch(raw: string) {
-    const q = raw.trim();
-    if (q.length === 0) {
-      if (connectionsFetched && cachedConnections.length > 0) {
-        setSuggestions(cachedConnections);
-        setActiveIdx(-1);
-        setBrowsingConnections(true);
-        setOpen(true);
-        return;
-      }
-      connectionsFetched = true;
-    }
-    const seq = ++searchSeq;
-    inFlight?.abort();
-    const controller = new AbortController();
-    inFlight = controller;
-    try {
-      const res = await authFetch(
-        apiUrl(`/api/organiser/handle-search?q=${encodeURIComponent(q)}`),
-        { signal: controller.signal },
-      );
-      if (seq !== searchSeq) return;
-      if (res.status === 401) return redirectToLogin();
-      if (!res.ok) {
-        setSuggestions([]);
-        closeSuggestions();
-        return;
-      }
-      const body = (await res.json()) as { profiles?: HandleSuggestion[] };
-      const list = Array.isArray(body.profiles) ? body.profiles : [];
-      if (q.length === 0) cachedConnections = list;
-      setSuggestions(list);
-      setActiveIdx(-1);
-      setBrowsingConnections(q.length === 0);
-      setOpen(list.length > 0);
-    } catch (err) {
-      if (seq !== searchSeq) return;
-      if (controller.signal.aborted) return;
-      if (isAuthExpired(err)) return redirectToLogin();
-      setSuggestions([]);
-      closeSuggestions();
-    }
-  }
-
-  function onHandleInput(raw: string) {
-    const value = raw.replace(/^@+/, "");
-    setHandle(value);
-    setAddError(null);
-    clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(() => void runSearch(value), SEARCH_DEBOUNCE_MS);
-  }
-
-  async function onHandleFocus() {
-    if (suggestions().length > 0) {
-      setOpen(true);
-      return;
-    }
-    if (handle().trim().length > 0 || connectionsFetched) return;
-    await runSearch("");
-  }
-
-  function pick(s: HandleSuggestion) {
-    setHandle(s.handle);
-    setSuggestions([]);
-    closeSuggestions();
-  }
-
-  function moveTo(i: number) {
-    setActiveIdx(i);
-    document.getElementById(optionId(i))?.scrollIntoView({ block: "nearest" });
-  }
-
-  function onHandleKeyDown(e: KeyboardEvent) {
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") setPointerActive(false);
-    if (!open() || suggestions().length === 0) {
-      if (e.key === "ArrowDown" && suggestions().length > 0) {
-        e.preventDefault();
-        setOpen(true);
-        setActiveIdx(0);
-      }
-      return;
-    }
-    const last = suggestions().length - 1;
-    switch (e.key) {
-      case "ArrowDown":
-        e.preventDefault();
-        moveTo(activeIdx() >= last ? 0 : activeIdx() + 1);
-        break;
-      case "ArrowUp":
-        e.preventDefault();
-        moveTo(activeIdx() <= 0 ? last : activeIdx() - 1);
-        break;
-      case "Enter": {
-        const i = activeIdx();
-        if (i >= 0 && i <= last) {
-          e.preventDefault();
-          pick(suggestions()[i]!);
-        }
-        break;
-      }
-      case "Escape":
-        e.preventDefault();
-        closeSuggestions();
-        break;
-    }
-  }
 
   let loadSeq = 0;
   let newestRead = 0;
@@ -482,7 +317,6 @@ export default function HostsPanel(props: HostsPanelProps) {
       return;
     }
     setAddError(null);
-    closeSuggestions();
     if (canAddSecondOwner()) {
       setPendingOwnerAdd(value);
       return;
@@ -502,32 +336,14 @@ export default function HostsPanel(props: HostsPanelProps) {
         body: JSON.stringify({ handle: `@${value}`, role }),
       });
       if (res.status === 401) return redirectToLogin();
-      if (res.status === 404) {
-        haptic("reject");
-        setAddError(`No OSN account found for @${value}.`);
-        return;
-      }
-      if (res.status === 409) {
-        haptic("reject");
-        const refusal = await readRefusal(res);
-        setAddError(refusal.message ?? "That person is already a host.");
-        keepPeopleLimit(refusal.peopleLimit);
-        noticeIfFormGone(hadForm);
-        return;
-      }
-      if (res.status === 403) {
-        haptic("reject");
-        setAddError("Only an owner can add someone to this wedding.");
-        return;
-      }
-      if (res.status === 503) {
-        haptic("reject");
-        setAddError("Adding hosts isn't available on this deployment yet.");
-        return;
-      }
       if (!res.ok) {
         haptic("reject");
-        setAddError("Could not add that host. Please try again.");
+        const body = await readRefusalBody(res);
+        setAddError(addHostError(res.status, body, value));
+        if (res.status === 409) {
+          keepPeopleLimit(refusedPeopleLimit(body));
+          noticeIfFormGone(hadForm);
+        }
         return;
       }
       const body = (await res.json()) as { host: HostRow; peopleLimit?: unknown };
@@ -537,9 +353,6 @@ export default function HostsPanel(props: HostsPanelProps) {
       keepPeopleLimit(readPeopleLimit(body.peopleLimit));
       noticeIfFormGone(hadForm);
       setHandle("");
-      setSuggestions([]);
-      connectionsFetched = false;
-      cachedConnections = [];
       haptic("commit");
       toast.success(
         `Added ${added.handle ? `@${added.handle}` : "host"} as a ${ROLE_COPY[
@@ -830,105 +643,20 @@ export default function HostsPanel(props: HostsPanelProps) {
             </dl>
           </Fieldset>
 
-          <Field label="OSN handle" errors={addErrors()}>
-            {(field) => (
-              <div class="flex flex-wrap items-center gap-3">
-                <div class="relative min-w-48 flex-1">
-                  <ProfileHandleInput
-                    {...field}
-                    size="form"
-                    name="osnHandle"
-                    value={handle()}
-                    maxlength={64}
-                    placeholder="alice"
-                    autocomplete="off"
-                    autocapitalize="none"
-                    spellcheck="false"
-                    // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the input is the combobox: ARIA 1.2 puts the role on it
-                    role="combobox"
-                    aria-expanded={open() ? "true" : "false"}
-                    aria-controls={LISTBOX_ID}
-                    aria-autocomplete="list"
-                    aria-activedescendant={
-                      open() && activeIdx() >= 0 ? optionId(activeIdx()) : undefined
-                    }
-                    onInput={(e) => onHandleInput(e.currentTarget.value)}
-                    onKeyDown={onHandleKeyDown}
-                    onBlur={() => setTimeout(closeSuggestions, 120)}
-                    onFocus={() => void onHandleFocus()}
-                    disabled={adding()}
-                  />
-                  <Show when={open() && suggestions().length > 0}>
-                    <div
-                      class={`${menuPanelClass("accent")} absolute top-full right-0 left-0 z-10 mt-1`}
-                      onMouseLeave={() => setPointerActive(false)}
-                    >
-                      <Show when={browsingConnections()}>
-                        <p class={menuLabelClass("accent", "eyebrow")}>From your OSN connections</p>
-                      </Show>
-                      <ul
-                        id={LISTBOX_ID}
-                        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role, jsx-a11y/no-noninteractive-element-to-interactive-role -- a `<select>` cannot draw these rows; this is the ARIA listbox pattern
-                        role="listbox"
-                        aria-label={
-                          browsingConnections() ? "Your OSN connections" : "Matching OSN profiles"
-                        }
-                        class="max-h-60 overflow-auto"
-                      >
-                        <For each={suggestions()}>
-                          {(s, i) => (
-                            <li
-                              id={optionId(i())}
-                              // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role, jsx-a11y/no-noninteractive-element-to-interactive-role -- a `<select>` cannot draw these rows; this is the ARIA listbox pattern
-                              role="option"
-                              aria-selected={activeIdx() === i() ? "true" : "false"}
-                              onMouseDown={(e) => {
-                                e.preventDefault();
-                                pick(s);
-                              }}
-                              onPointerMove={() => {
-                                setPointerActive(true);
-                                setActiveIdx(i());
-                              }}
-                              class={[
-                                "flex cursor-pointer flex-col gap-0.5 rounded-sm px-3 py-2 text-left",
-                                {
-                                  "transition-ui-colors duration-(--dur-fast) ease-(--ease-out)":
-                                    pointerActive(),
-                                  "bg-gold/10": activeIdx() === i(),
-                                  "outline-ui-focus outline-2 -outline-offset-2 outline-solid":
-                                    activeIdx() === i() && !pointerActive(),
-                                },
-                              ]}
-                            >
-                              <span class="flex flex-wrap items-center gap-2">
-                                <span class="font-body text-gold-ink text-ui-base">
-                                  @{s.handle}
-                                </span>
-                                <Show when={s.connected && !browsingConnections()}>
-                                  <Chip variant="outline" tone="accent">
-                                    Connected
-                                  </Chip>
-                                </Show>
-                              </span>
-                              <Show when={s.displayName}>
-                                <span class="font-body text-text-muted text-ui-sm">
-                                  {s.displayName}
-                                </span>
-                              </Show>
-                            </li>
-                          )}
-                        </For>
-                      </ul>
-                    </div>
-                  </Show>
-                </div>
-                <Button type="submit" variant="primary" size="form" disabled={adding()}>
-                  {adding() ? "Adding…" : canAddSecondOwner() ? "Add as owner" : "Add host"}
-                </Button>
-              </div>
-            )}
-          </Field>
+          <HandleSearch
+            label="OSN handle"
+            value={handle()}
+            errors={addErrors()}
+            disabled={adding()}
+            onValue={(value, picked) => {
+              setHandle(value);
+              if (!picked) setAddError(null);
+            }}
+          >
+            <Button type="submit" variant="primary" size="form" disabled={adding()}>
+              {adding() ? "Adding…" : canAddSecondOwner() ? "Add as owner" : "Add host"}
+            </Button>
+          </HandleSearch>
         </form>
       </Show>
 
@@ -1186,39 +914,14 @@ export default function HostsPanel(props: HostsPanelProps) {
         </Show>
       </Modal>
 
-      <Modal
-        open={pendingOwnerAdd() !== null}
-        onClose={() => setPendingOwnerAdd(null)}
-        label="Confirm adding an owner"
-        class="w-full max-w-md"
-      >
-        <Show when={shownOwnerAdd()}>
-          {(name) => (
-            <div class="flex flex-col gap-4">
-              <p class="font-display text-text text-ui-md font-light">Add @{name()} as an owner?</p>
-              <p class="font-body text-text-muted text-ui-sm leading-ui-normal">
-                {ROLE_COPY.owner.summary} You can change it back at any time.
-              </p>
-              <div class="flex flex-wrap justify-end gap-2">
-                <Button variant="quiet" type="button" onClick={() => setPendingOwnerAdd(null)}>
-                  Cancel
-                </Button>
-                <Button
-                  variant="primary"
-                  type="button"
-                  onClick={() => {
-                    const confirmed = pendingOwnerAdd();
-                    setPendingOwnerAdd(null);
-                    if (confirmed) void submitAdd(confirmed, "owner");
-                  }}
-                >
-                  Yes, add them as an owner
-                </Button>
-              </div>
-            </div>
-          )}
-        </Show>
-      </Modal>
+      <ConfirmOwner
+        handle={pendingOwnerAdd()}
+        onCancel={() => setPendingOwnerAdd(null)}
+        onConfirm={(confirmed) => {
+          setPendingOwnerAdd(null);
+          void submitAdd(confirmed, "owner");
+        }}
+      />
 
       <Show when={offer()}>
         {(tier) => (

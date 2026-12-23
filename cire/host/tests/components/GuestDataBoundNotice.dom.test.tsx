@@ -3,11 +3,11 @@ import "@testing-library/jest-dom/vitest";
 import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { GuestDataBound } from "../../src/components/CreateWeddingForm";
 import GuestDataBoundNotice, {
   GuestDataBoundBanner,
 } from "../../src/components/GuestDataBoundNotice";
 import type { WeddingRole } from "../../src/lib/wedding-roles";
+import type { GuestDataBound } from "../../src/lib/wedding-summary";
 
 afterEach(cleanup);
 

@@ -65,7 +65,7 @@ import { dropWeddingCaches, openWeddingCaches } from "../lib/wedding-caches";
 import { deletedWeddingsOf, restoreUntilLabel } from "../lib/wedding-lifecycle";
 import { normaliseWeddingRole, surfacesFor } from "../lib/wedding-roles";
 import type { WeddingRole } from "../lib/wedding-roles";
-import type { DeletedWeddingSummary, WeddingSummary } from "./CreateWeddingForm";
+import type { DeletedWeddingSummary, WeddingSummary } from "../lib/wedding-summary";
 import { GuestDataBoundBanner } from "./GuestDataBoundNotice";
 import LeaveWedding from "./LeaveWedding";
 import ModuleShell from "./ModuleShell";

@@ -6,7 +6,7 @@ import { Tooltip } from "@shared/ui/ui/tooltip";
 import { onSettled, Show } from "solid-js";
 
 import { normaliseWeddingRole, ROLE_COPY, surfacesFor } from "../lib/wedding-roles";
-import type { WeddingSummary } from "./CreateWeddingForm";
+import type { WeddingSummary } from "../lib/wedding-summary";
 import { Search } from "./icons";
 import PreviewInviteButton from "./PreviewInviteButton";
 import ProfileMenu from "./ProfileMenu";

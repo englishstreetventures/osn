@@ -3,9 +3,9 @@ import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import CommandPalette from "../../src/components/CommandPalette";
-import type { WeddingSummary } from "../../src/components/CreateWeddingForm";
 import type { Module } from "../../src/lib/dashboard-route";
 import { setThemePreference } from "../../src/lib/preferences";
+import type { WeddingSummary } from "../../src/lib/wedding-summary";
 
 const wedding = (id: string, displayName: string, slug: string): WeddingSummary => ({
   id,

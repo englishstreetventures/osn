@@ -11,8 +11,8 @@ vi.mock("../../src/lib/api", async (importOriginal) => ({
   redirectToLogin: () => {},
 }));
 
-import type { DeletedWeddingSummary, WeddingSummary } from "../../src/components/CreateWeddingForm";
 import WeddingList from "../../src/components/WeddingList";
+import type { DeletedWeddingSummary, WeddingSummary } from "../../src/lib/wedding-summary";
 
 const LONG_NAME =
   "Alexandria Konstantinopoulou and Bartholomew Featherstonehaugh-Cholmondeley at Wollombi";
