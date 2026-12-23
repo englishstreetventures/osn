@@ -31,6 +31,7 @@ import { PRODUCT_NAME } from "../lib/auth";
 import { authorizeClient } from "../lib/authorize";
 import { usePageTitle } from "../lib/page-title";
 import { createRead } from "../lib/read";
+import { scopeDetail, scopeLabel } from "../lib/scopes";
 import { warmSignUp } from "../lib/sign-up";
 import { safeAvatarUrl } from "../lib/utils";
 
@@ -45,27 +46,6 @@ const AuthorizeDeletionWindow = lazy(() =>
     default: m.AuthorizeDeletionWindow,
   })),
 );
-
-type ScopeCopy = { label: string; detail?: string };
-
-const SCOPE_COPY = {
-  openid: { label: "Confirm who you are" },
-  profile: { label: "See your profile", detail: "Name, handle and picture." },
-  email: {
-    label: "See your email address",
-    detail:
-      "Your email belongs to your account, not this profile — every app you allow sees the same one.",
-  },
-} satisfies Record<string, ScopeCopy>;
-
-const isKnownScope = (scope: string): scope is keyof typeof SCOPE_COPY =>
-  Object.hasOwn(SCOPE_COPY, scope);
-
-const scopeCopy = (scope: string): ScopeCopy | undefined =>
-  isKnownScope(scope) ? SCOPE_COPY[scope] : undefined;
-
-const scopeLabel = (scope: string) => scopeCopy(scope)?.label ?? scope;
-const scopeDetail = (scope: string) => scopeCopy(scope)?.detail ?? null;
 
 function navigateTo(url: string) {
   window.location.assign(url);

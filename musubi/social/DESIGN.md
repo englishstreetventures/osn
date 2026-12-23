@@ -1361,8 +1361,9 @@ the step-up sheet, "Generate a new set?", "Leave without saving your codes?" and
   readers Remove shows to; a member's is 56px at both; the owner's is 104px
   below `md`, a row with Hand over, unless an offer stands, but for one row
   of 56px, the owner's own), a Discover card 114px and
-  126px, a connected app 70px and 74px, and 110px and 126px with its app's
-  removal link (§Links); an organisation card is 74px at both; Settings'
+  126px, a connected app 70px and 74px, 110px and 126px with its app's
+  removal link (§Links), 86px at both with its profile's handle, and 126px
+  and 138px with both; an organisation card is 74px at both; Settings'
   profiles stand one row for the profile in use while the list loads, 70px and
   82px, with both tags on it (an account of one profile has no other row),
   with `aria-busy` on the list. Settings'
@@ -1416,8 +1417,8 @@ the step-up sheet, "Generate a new set?", "Leave without saving your codes?" and
   placeholders as that page last landed, one when nothing is known; the
   count goes with the session that saw it
   (`tests/components/PlaceholderRows.browser.test.tsx`). Connected apps'
-  rows differ in height, since a row with its app's removal link is taller,
-  so the cache keeps each row's kind with the count and each placeholder
+  rows differ in height, since a row with its app's removal link or its
+  profile's handle is taller, so the cache keeps each row's kind with the count and each placeholder
   takes its own row's height, in order (`AppRowsLoading`), in the section and
   in the fallback Settings draws while the section's code loads. The session
   list keeps its rows' kinds the same way: this device's row ends in its tag,
@@ -1628,9 +1629,25 @@ apart by its underline or by standing alone at 500.
   Revoke, §Responsive layout), and only on a row whose app has a name. Its words are cut short with an ellipsis rather than wrapped
   (`max-w-full`, the label `truncate`), so a long registered name (up to 64
   characters) keeps the row at one height.
+  An app two profiles have on has a row for each, and the handle is all that
+  tells them apart, so it is never cut: "@handle" on a line of its own under
+  the app's name, `text-meta` in `text-muted-foreground`, breaking anywhere,
+  over the access line, which is cut short instead ("Access: identity,
+  profile", the names `src/lib/scopes.ts` gives each scope). An app with one
+  row names no profile. The line stands empty while the account's profiles
+  load, and reads "Another of your profiles" when they loaded without that
+  one, or did not load. A handle that takes two lines makes its row 16px
+  taller than its placeholder. Revoke keeps its one word; its accessible name
+  adds the app and, where the app has two rows, the profile: "Revoke Kite for
+  @mira_studio", "Revoking Kite for @mira_studio…" while busy, "Revoke Kite
+  for another of your profiles" with no handle to name. A revoke that fails
+  names the same two over the list.
   `tests/components/ConnectedAppsRows.browser.test.tsx` holds the rows'
   heights at 390 and 1440px, the link's place, a 64-character name at 320px,
-  and the links the page refuses.
+  the links the page refuses, and an app of three profiles, one with a
+  30-character handle: each handle whole at 320, 390 and 1440px, with a logo
+  and without, with text at twice its size, and beside "Revoking…"; the line
+  held while the profiles load; and the placeholders at their rows' heights.
 - **A way back, or to a flow, in a button's look** is an `<A>` wearing that
   button's `buttonVariants`, since it goes to another address: Settings →
   Account's "Delete account…" (`ghostDanger`, `sm`, as the organisation

@@ -1366,12 +1366,12 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   await page.route(appsList, rereadHeld.handler);
   try {
     await onPhone(page, async () => {
-      await phoneTall(flow, page.getByRole("button", { name: "Revoke" }), "revoke");
+      await phoneTall(flow, page.getByRole("button", { name: "Revoke Pulse" }), "revoke");
       await flow.step("revoke Pulse: Revoke waits on the DELETE", async () => {
-        await page.getByRole("button", { name: "Revoke" }).click();
-        await expect(page.getByRole("button", { name: "Revoking…" })).toBeVisible();
+        await page.getByRole("button", { name: "Revoke Pulse" }).click();
+        await expect(page.getByRole("button", { name: "Revoking Pulse…" })).toBeVisible();
       });
-      const revoking = page.getByRole("button", { name: "Revoking…" });
+      const revoking = page.getByRole("button", { name: "Revoking Pulse…" });
       await busyButtonHeld(flow, revoking, "Revoking…", "revoke busy");
       await phoneTall(flow, revoking, "revoke busy");
       await flow.step("revoke Pulse: the row stays while the list is read again", async () => {

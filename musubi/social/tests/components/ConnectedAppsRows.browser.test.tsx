@@ -1,25 +1,29 @@
 import type { OidcConnection, PublicProfile } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
 import { Card } from "@shared/ui/ui/card";
-import { cleanup, render, screen } from "@tools/solid-testing";
+import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
+import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
 import "../../src/App.css";
+import appLogo from "../test-support/app-logo.svg?no-inline";
 
 const list = vi.hoisted(() => ({ apps: [] as unknown[] }));
 
 vi.mock("../../src/lib/authClients", () => ({
   connectionsClient: {
     list: () => Promise.resolve({ connections: list.apps }),
-    revoke: () => Promise.resolve(),
+    revoke: () => new Promise(() => {}),
   },
 }));
 
 import type { JSX } from "@solidjs/web";
 
+import { AppRowsLoading } from "../../src/components/AppRowsLoading";
 import { ConnectedAppsSection } from "../../src/components/ConnectedAppsSection";
 
+const LOGO = new URL(appLogo, location.origin).href;
 const CIRE_LINK = "https://host.cireweddings.com/#/remove-data";
 
 function app(
@@ -54,12 +58,13 @@ const PROFILES: PublicProfile[] = [
 const cire = app("cid_cire", "Cire", CIRE_LINK);
 const pulse = app("cli_pulse", "Pulse", null);
 
-function SignedIn(props: { children: JSX.Element }) {
+function SignedIn(props: { children: JSX.Element; profiles: () => PublicProfile[] | null }) {
   const session = { accessToken: "tkn", idToken: null, expiresAt: 0, scopes: [] };
   const value = {
     sessionError: () => undefined,
     session: Object.assign(() => session, { state: "ready", latest: session }),
-    profiles: () => PROFILES,
+    profiles: props.profiles,
+    profilesError: () => undefined,
   };
   return (
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the slice of AuthContext the section reads
@@ -67,12 +72,14 @@ function SignedIn(props: { children: JSX.Element }) {
   );
 }
 
-function renderSection() {
+function renderSection(profiles: () => PublicProfile[] | null = () => PROFILES) {
   render(() => (
-    <SignedIn>
-      <Card padding="section">
-        <ConnectedAppsSection />
-      </Card>
+    <SignedIn profiles={profiles}>
+      <main class="px-4 md:px-8">
+        <Card padding="section">
+          <ConnectedAppsSection />
+        </Card>
+      </main>
     </SignedIn>
   ));
 }
@@ -88,6 +95,7 @@ beforeEach(async () => {
 afterEach(() => {
   cleanup();
   list.apps = [];
+  document.documentElement.removeAttribute("style");
 });
 
 describe("Settings → Connected apps rows", () => {
@@ -155,7 +163,7 @@ describe("Settings → Connected apps rows", () => {
   ])("draws no link for %s", async (_what, refused) => {
     list.apps = [refused];
     renderSection();
-    await screen.findByRole("button", { name: "Revoke" });
+    await screen.findByRole("button", { name: /^Revoke / });
     expect(screen.queryAllByRole("link")).toEqual([]);
   });
 
@@ -177,30 +185,134 @@ describe("Settings → Connected apps rows", () => {
     });
   });
 
-  it.each([
-    [320, 74],
-    [390, 74],
-    [1440, 70],
-  ])(
-    "at %ipx a row of an app two profiles hold keeps its height and shows the whole handle",
-    async (width, height) => {
-      await page.viewport(width, 900);
-      list.apps = ["prof_1", "prof_2", "prof_3"].map((id) => app("cli_kite", "Kite", null, id));
-      renderSection();
-      await screen.findAllByText("Kite");
-      const rows = [...document.querySelectorAll<HTMLElement>("[data-app]")];
-      expect(rows).toHaveLength(3);
-      for (const row of rows) {
-        expect(row.getBoundingClientRect().height).toBe(height);
+  describe("an app three profiles have on", () => {
+    const HANDLES = PROFILES.map((profile) => `@${profile.handle}`);
+    const kites = (logoUrl: string | null) =>
+      PROFILES.map(({ id }) => ({ ...app("cli_kite", "Kite", null, id), logoUrl }));
+    const rows = () => [...document.querySelectorAll<HTMLElement>("[data-app]")];
+    const heights = (elements: Element[]) =>
+      elements.map((element) => element.getBoundingClientRect().height);
+
+    function expectWhole(shown: string[]) {
+      for (const [index, row] of rows().entries()) {
+        const handle = within(row).getByText(shown[index]!);
+        const words = document.createRange();
+        words.selectNodeContents(handle);
+        const inner = handle.parentElement!.getBoundingClientRect();
+        for (const line of words.getClientRects()) {
+          expect(line.right).toBeLessThanOrEqual(inner.right + 0.5);
+        }
+        expect(getComputedStyle(handle).overflow).toBe("visible");
+        expect(handle.getBoundingClientRect().top).toBe(
+          handle.previousElementSibling!.getBoundingClientRect().bottom,
+        );
+        expect(handle.getBoundingClientRect().bottom).toBe(
+          handle.nextElementSibling!.getBoundingClientRect().top,
+        );
         expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
       }
-      for (const handle of ["mira", "mira_studio"]) {
-        const shown = screen.getByText(new RegExp(`@${handle}$`), { selector: "span" });
-        expect(shown.scrollWidth).toBeLessThanOrEqual(shown.clientWidth);
-      }
+      expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
+    }
+
+    it.each([
+      [320, "no logo", null, [86, 86, 102]],
+      [320, "a logo", LOGO, [86, 86, 102]],
+      [390, "no logo", null, [86, 86, 86]],
+      [390, "a logo", LOGO, [86, 86, 102]],
+      [1440, "no logo", null, [86, 86, 86]],
+      [1440, "a logo", LOGO, [86, 86, 86]],
+    ])(
+      "at %ipx with %s each row shows its whole handle under the app's name",
+      async (width, logo, logoUrl, tall) => {
+        await page.viewport(width, 900);
+        list.apps = kites(logoUrl);
+        renderSection();
+        await screen.findAllByText("Kite");
+        expect(document.querySelectorAll("[data-app] img")).toHaveLength(logoUrl ? 3 : 0);
+        expectWhole(HANDLES);
+        expect(heights(rows())).toEqual(tall);
+        await page.screenshot({
+          path: `../../../../e2e-artifacts/musubi-connected-apps/three-profiles-${logo.replace(" ", "-")}-${width}.png`,
+        });
+      },
+    );
+
+    it.each([
+      [320, "no logo", null],
+      [320, "a logo", LOGO],
+      [390, "no logo", null],
+      [390, "a logo", LOGO],
+    ])(
+      "at %ipx, with %s and text twice the size, every handle stays whole",
+      async (width, _logo, logoUrl) => {
+        await page.viewport(width, 1400);
+        const root = document.documentElement;
+        for (const step of ["meta", "body", "title"]) {
+          for (const name of [`--text-${step}`, `--text-${step}--line-height`]) {
+            const at100 = parseFloat(getComputedStyle(root).getPropertyValue(name));
+            root.style.setProperty(name, `${at100 * 2}px`);
+          }
+        }
+        list.apps = kites(logoUrl);
+        renderSection();
+        await screen.findAllByText("Kite");
+        expect(getComputedStyle(screen.getByText("@mira")).fontSize).toBe("24px");
+        expectWhole(HANDLES);
+      },
+    );
+
+    it("holds each handle's line while the profiles load, so no row moves", async () => {
+      await page.viewport(390, 900);
+      list.apps = kites(null);
+      const [listed, setListed] = createSignal<PublicProfile[] | null>(null);
+      renderSection(listed);
+      await screen.findAllByText("Kite");
+      expect(screen.queryAllByText(/^@/)).toEqual([]);
+      const before = heights(rows());
+      setListed(PROFILES);
+      await screen.findByText("@mira");
+      expect(before).toEqual([86, 86, 86]);
+      expect(heights(rows())).toEqual(before);
+    });
+
+    it.each([320, 390, 1440])(
+      "at %ipx the placeholders stand at the rows' heights",
+      async (width) => {
+        await page.viewport(width, 900);
+        const [first, second] = kites(null);
+        list.apps = [first, { ...second!, manageDataUrl: CIRE_LINK }, pulse, cire];
+        renderSection();
+        await screen.findAllByText("Kite");
+        const landed = heights(rows());
+        cleanup();
+        render(() => (
+          <Card padding="section">
+            <AppRowsLoading />
+          </Card>
+        ));
+        const blocks = [...document.querySelectorAll('[aria-hidden="true"]')].filter(
+          (block) => block.getClientRects().length > 0,
+        );
+        expect(landed[0]).toBe(86);
+        expect(heights(blocks)).toEqual(landed);
+      },
+    );
+
+    it.each([320, 390])("at %ipx a busy Revoke leaves its row's handle whole", async (width) => {
+      await page.viewport(width, 900);
+      list.apps = kites(LOGO);
+      renderSection();
+      await screen.findAllByText("Kite");
+      screen.getByRole("button", { name: `Revoke Kite for ${HANDLES[2]}` }).click();
+      const busy = await screen.findByRole("button", { name: `Revoking Kite for ${HANDLES[2]}…` });
+      await waitFor(() => expect(busy.querySelector("canvas")).not.toBeNull());
+      expectWhole(HANDLES);
+      expect(busy.getBoundingClientRect().right).toBeLessThanOrEqual(
+        rowOf(busy).getBoundingClientRect().right - 1 - 16,
+      );
       await page.screenshot({
-        path: `../../../../e2e-artifacts/musubi-connected-apps/two-profiles-${width}.png`,
+        path: `../../../../e2e-artifacts/musubi-connected-apps/revoking-${width}.png`,
       });
-    },
-  );
+    });
+  });
 });

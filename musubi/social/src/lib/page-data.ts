@@ -1,6 +1,6 @@
 import { graphClient, orgClient, recommendationClient } from "./api";
 import { connectionsClient } from "./authClients";
-import { appRowKind } from "./connected-apps";
+import { appRowKinds } from "./connected-apps";
 import { pageQuery } from "./page-cache";
 import { PAGE_DATA } from "./page-names";
 
@@ -71,11 +71,12 @@ export const organisationMembers = pageQuery(
 /**
  * Settings → Connected apps. `AppRowsLoading` names it too, for the
  * placeholder `SettingsPage` draws while the section's code loads. A row with
- * its app's removal link is taller, so the cache keeps each row's kind.
+ * its app's removal link, or with its profile's handle, is taller, so the
+ * cache keeps each row's kind.
  */
 export const connectedApps = pageQuery(
   PAGE_DATA.connectedApps,
   async () => (await connectionsClient.list()).connections,
   (value) => value.length,
-  (value) => value.map(appRowKind),
+  appRowKinds,
 );
