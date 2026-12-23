@@ -189,6 +189,14 @@ describe("legal pages", () => {
     }
   });
 
+  it("every privacy page names the cookie Cloudflare sets, in the approved words", () => {
+    for (const page of [privacy, hosts, vendors, guestNotice].map(flat)) {
+      expect(page).toContain(
+        "<p> Cloudflare, which hosts this site, checks that visits come from people and not automated programs. It runs a short script in your browser and keeps the result in a cookie named cf_clearance for up to a year. We do not use it for advertising or to follow you to other sites. </p>",
+      );
+    }
+  });
+
   it("no page says a separate merchant of record sells the plans", () => {
     for (const page of Object.values(legalPages)) {
       expect(flat(page)).not.toMatch(/merchant of record/i);
