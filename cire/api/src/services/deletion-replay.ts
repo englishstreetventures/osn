@@ -57,7 +57,6 @@ import {
   secondsUpTo,
   sessionKind,
 } from "./account-erasure";
-import { clearViaLinkFor } from "./account-link";
 import {
   holdWeddingsStatement,
   placeWeddingHolds,
@@ -74,6 +73,7 @@ import {
   suppressCurrentStatement,
   unsubscribeStatements,
 } from "./email-suppression";
+import { clearViaLinkFor } from "./linked-account-email";
 import { digestStopQuery, stopDigestStatement } from "./rsvp-changes";
 
 /** The kinds cire-api records, the only ones its replay applies. */
