@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { inflateSync } from "node:zlib";
 
-import smallMonogram from "@cire/ui/brand/monogram-small.svg?raw";
+import monogram from "@cire/ui/brand/monogram.svg?raw";
 import { API } from "typescript/sync";
 import { describe, expect, it } from "vitest";
 
@@ -140,16 +140,16 @@ describe("public/favicon.svg", () => {
     expect(svgGround(svg)).toBe(oklchBgHex(css));
   });
 
-  it("draws @cire/ui's small monogram, as `bun run --cwd cire/invites favicon` writes it", () => {
-    const mark = drawingIn(smallMonogram);
+  it("draws @cire/ui's whole monogram, as `bun run --cwd cire/invites favicon` writes it", () => {
+    const mark = drawingIn(monogram);
     expect(mark).toContain("<path");
     expect(readFileSync(join(publicDir, "favicon.svg"), "utf8")).toContain(mark);
   });
 
   it("crops it as that file does", () => {
     const placed = readFileSync(join(publicDir, "favicon.svg"), "utf8").split("<rect")[1]!;
-    expect(cropOf(smallMonogram)).toMatch(/^0 0 /);
-    expect(cropOf(placed)).toBe(cropOf(smallMonogram));
+    expect(cropOf(monogram)).toMatch(/^0 0 /);
+    expect(cropOf(placed)).toBe(cropOf(monogram));
   });
 });
 

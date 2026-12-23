@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import smallMonogram from "@cire/ui/brand/monogram-small.svg?raw";
+import monogram from "@cire/ui/brand/monogram.svg?raw";
 import { describe, expect, it } from "vitest";
 
 const ROOT = join(import.meta.dirname, "../..");
@@ -12,16 +12,16 @@ const drawingIn = (svg: string) => /<svg\b[^>]*>(.*)<\/svg>/s.exec(svg)?.[1]?.tr
 const cropOf = (svg: string) => /<svg\b[^>]*\sviewBox="([^"]+)"/.exec(svg)?.[1];
 
 describe("public/favicon.svg", () => {
-  it("draws @cire/ui's small monogram, as `bun run --cwd cire/invites favicon` writes it", () => {
-    const mark = drawingIn(smallMonogram);
+  it("draws @cire/ui's whole monogram, as `bun run --cwd cire/invites favicon` writes it", () => {
+    const mark = drawingIn(monogram);
     expect(mark).toContain("<path");
     expect(favicon()).toContain(mark);
   });
 
   it("crops it as that file does", () => {
     const placed = favicon().split("<rect")[1]!;
-    expect(cropOf(smallMonogram)).toMatch(/^0 0 /);
-    expect(cropOf(placed)).toBe(cropOf(smallMonogram));
+    expect(cropOf(monogram)).toMatch(/^0 0 /);
+    expect(cropOf(placed)).toBe(cropOf(monogram));
   });
 
   it("is the icon every page names", () => {
