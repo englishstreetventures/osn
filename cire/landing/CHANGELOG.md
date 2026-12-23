@@ -1,5 +1,14 @@
 # @cire/landing
 
+## 0.4.15
+
+### Patch Changes
+
+- Updated dependencies [ddb81e3]
+  - @shared/design-tokens@0.14.0
+  - @cire/ui@0.12.1
+  - @shared/ui@0.31.4
+
 ## 0.4.14
 
 ### Patch Changes

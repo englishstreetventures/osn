@@ -1,5 +1,13 @@
 # @cire/api
 
+## 0.90.1
+
+### Patch Changes
+
+- 14f7643: Mutation runs and end-to-end runs on a Mac wait for one turn shared by every worktree. A mutation run starts four test runners, three for `@cire/api`, and gives each mutant at least 30 seconds beyond its expected time, so a busy machine does not report mutants as killed by timing them out. A second stop signal within 15 seconds does not cut short the end-to-end suite's shutdown.
+- Updated dependencies [ddb81e3]
+  - @cire/theme@0.3.18
+
 ## 0.90.0
 
 ### Minor Changes

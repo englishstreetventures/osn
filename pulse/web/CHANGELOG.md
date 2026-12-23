@@ -1,5 +1,13 @@
 # @osn/pulse
 
+## 0.26.25
+
+### Patch Changes
+
+- Updated dependencies [ddb81e3]
+  - @shared/design-tokens@0.14.0
+  - @shared/ui@0.31.4
+
 ## 0.26.24
 
 ### Patch Changes
