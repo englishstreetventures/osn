@@ -3321,6 +3321,35 @@ describe("cire/api over real D1 (Miniflare)", () => {
     expect(await stored()).toEqual(changed.days);
   });
 
+  it("upsertListingForOrg makes one listing of an organisation's two first saves at once", async () => {
+    const directory = createDirectoryService();
+    const save = (name: string) =>
+      run(
+        directory.upsertListingForOrg("org_two_saves", {
+          name,
+          description: null,
+          email: null,
+          phone: null,
+          website: null,
+          instagram: null,
+          locationText: null,
+          priceBand: null,
+          priceMinMinor: null,
+          priceMaxMinor: null,
+          categories: ["florals"],
+        }),
+      );
+
+    const saved = await Promise.all([save("First"), save("Second")]);
+
+    const stored = await db
+      .select({ id: directoryVendors.id })
+      .from(directoryVendors)
+      .where(eq(directoryVendors.ownerOrgId, "org_two_saves"));
+    expect(stored).toHaveLength(1);
+    expect(saved.map((listing) => listing.id)).toEqual([stored[0]!.id, stored[0]!.id]);
+  });
+
   it(
     "upsertListingForOrg answers an update from the UPDATE's RETURNING row",
     async () => {
