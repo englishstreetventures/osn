@@ -43,6 +43,11 @@ export interface OidcClient {
   sectorIdentifier: string;
   allowedScopes: string;
   isFirstParty: boolean;
+  /**
+   * What `profile_apps.app` holds for this client: the first-party app it
+   * signs people in to, or its own client id when it names none.
+   */
+  appKey: string;
 }
 
 /**
@@ -505,6 +510,7 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
     sectorIdentifier: row.sectorIdentifier,
     allowedScopes: row.allowedScopes,
     isFirstParty: row.isFirstParty,
+    appKey: row.app ?? row.clientId,
   });
 
   const findClient = (clientId: string): Effect.Effect<OidcClient | null, DatabaseError, Db> =>
@@ -524,6 +530,7 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
               sectorIdentifier: oauthClients.sectorIdentifier,
               allowedScopes: oauthClients.allowedScopes,
               isFirstParty: oauthClients.isFirstParty,
+              app: oauthClients.app,
               disabledAt: oauthClients.disabledAt,
             })
             .from(oauthClients)

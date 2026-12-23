@@ -776,6 +776,7 @@ The row's shape — the columns that carry a trust decision are listed in
 | `allowed_scopes` | `openid profile email` |
 | `is_first_party` | `1` — this is what puts the `osn_profile_id` claim in the ID token, which cire **requires** |
 | `owner_account_id` | `NULL` — a platform client, so no account erasure can disable it |
+| `app` | `cire` — `profile_apps` holds Cire's rows under this key. A hand-seeded first-party client sets `app` in the statement that inserts it, never later: rows already keyed by its client id would be left behind |
 | `manage_data_url` | `https://host.cireweddings.com/#/remove-data` — cire's "Remove my Cire data" screen, which Musubi's Connected apps links as "Remove my data from Cire". Set once by the operator action below |
 
 #### Set cire's manage-your-data link (owner step, once) 🔑

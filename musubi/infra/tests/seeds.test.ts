@@ -78,6 +78,7 @@ interface ClientRow {
   readonly is_first_party: number;
   readonly disabled_at: number | null;
   readonly manage_data_url: string | null;
+  readonly app: string | null;
 }
 
 interface KeyRow {
@@ -160,6 +161,20 @@ describe("osnSeedSql", () => {
       .query<ClientRow, []>("SELECT * FROM oauth_clients WHERE client_id = 'cid_cire'")
       .get();
     expect(row?.manage_data_url).toBe(`${CIRE_ORGANISER_ORIGIN}/#/remove-data`);
+  });
+
+  test("S16: cid_cire's app is cire, from the first import and after one over a row with none", () => {
+    const db = migratedDb();
+    const app = () =>
+      db.query<ClientRow, []>("SELECT * FROM oauth_clients WHERE client_id = 'cid_cire'").get()
+        ?.app;
+    db.exec(sql);
+    expect(app()).toBe("cire");
+    db.exec("UPDATE oauth_clients SET app = NULL WHERE client_id = 'cid_cire'");
+
+    db.exec(sql);
+
+    expect(app()).toBe("cire");
   });
 
   test("S5: identical inputs give identical bytes", () => {

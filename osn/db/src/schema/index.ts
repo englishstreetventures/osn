@@ -900,10 +900,19 @@ export const oauthClients = sqliteTable(
      * rule is absent, never shown. NULL: the app has no such screen.
      */
     manageDataUrl: text("manage_data_url"),
+    /**
+     * The first-party app this client signs people in to: "pulse" | "zap" |
+     * "cire". `profile_apps.app` holds it for such a client, and the client id
+     * for one where it is NULL. Set it in the statement that inserts the
+     * client, never later: rows already keyed by the client id would be left
+     * behind. Unique, so one app has one client.
+     */
+    app: text("app"),
   },
   (t) => [
     index("oauth_clients_sector_idx").on(t.sectorIdentifier),
     index("oauth_clients_owner_idx").on(t.ownerAccountId),
+    uniqueIndex("oauth_clients_app_idx").on(t.app),
   ],
 );
 
@@ -946,6 +955,11 @@ export const oauthAuthorizationCodes = sqliteTable(
 export type OauthAuthorizationCode = typeof oauthAuthorizationCodes.$inferSelect;
 export type NewOauthAuthorizationCode = typeof oauthAuthorizationCodes.$inferInsert;
 
+/**
+ * What each account agreed to before {@link profileApps} held it. osn-api
+ * writes no new row here and decides nothing by the rows it holds: it reads
+ * them for the data export, and deletes them with their profile or account.
+ */
 export const oauthConsents = sqliteTable(
   "oauth_consents",
   {
@@ -965,11 +979,48 @@ export const oauthConsents = sqliteTable(
     /** Unix seconds. Non-null = the user unlinked; treated as no consent. */
     revokedAt: integer("revoked_at"),
   },
-  (t) => [unique("oauth_consents_account_client_uq").on(t.accountId, t.clientId)],
+  (t) => [
+    unique("oauth_consents_account_client_uq").on(t.accountId, t.clientId),
+    index("oauth_consents_profile_idx").on(t.profileId),
+  ],
 );
 
 export type OauthConsent = typeof oauthConsents.$inferSelect;
 export type NewOauthConsent = typeof oauthConsents.$inferInsert;
+
+/**
+ * Which app is on for which profile. An app is on for a profile when a row
+ * names both and `disabledAt` is NULL; nothing else is asked. Musubi has no
+ * row: it is always on. A row goes with its profile.
+ */
+export const profileApps = sqliteTable(
+  "profile_apps",
+  {
+    /** "pap_" prefix. */
+    id: text("id").primaryKey(),
+    profileId: text("profile_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /**
+     * `oauth_clients.app` for a first-party app ("pulse" | "zap" | "cire"),
+     * else the OIDC client id.
+     */
+    app: text("app").notNull(),
+    /**
+     * Space-separated scopes released through `/authorize`. NULL when the app
+     * was turned on with no `/authorize`.
+     */
+    scope: text("scope"),
+    /** Unix seconds. Moves on every write that turns the app on or widens its scope. */
+    enabledAt: integer("enabled_at").notNull(),
+    /** Unix seconds. NULL while the app is on. */
+    disabledAt: integer("disabled_at"),
+  },
+  (t) => [unique("profile_apps_profile_app_uq").on(t.profileId, t.app)],
+);
+
+export type ProfileApp = typeof profileApps.$inferSelect;
+export type NewProfileApp = typeof profileApps.$inferInsert;
 
 export const changeNoticeRuns = sqliteTable(
   "change_notice_runs",

@@ -37,11 +37,11 @@ Two other shapes were weighed and dropped:
 - Unique on (`profile_id`, `app`). Turning an app on again clears `disabled_at` on the same row.
 - `oauth_clients` gains a nullable `app` column that maps a first-party client to its app: `cid_cire` is `cire`, and Pulse's web client is `pulse`. A client with no `app` is keyed by its own client id.
 - Musubi has no row. It is always on.
-- `deleteProfile` and the account's hard delete remove a profile's rows in their own batches.
+- `profile_id` cascades on delete, so a profile's rows go with it, in `deleteProfile` and in the account's hard delete. The Worker being replaced deletes a profile and knows nothing of this table; without the cascade the foreign key would refuse that delete.
 
 **Migration.** It reads no production row by hand and settles itself:
 
-1. For each account, the main profile gets a row for every client the account holds a live consent for, with that consent's scope and time.
+1. For each account, the main profile gets a row for every first-party client the account holds a live consent for, with that consent's scope and time, whichever profile the consent named. For a third-party client it gets one only when the consent already named the main profile. One the person connected as another profile gets no row, and the app asks again.
 2. The main profile gets a row for every app the account has an open enrolment in, unless step 1 made it. An account inside its deletion window counts the enrolments its deletion closed, whose ids are in `deletion_jobs.restore` at `$.enrollments`, so cancelling the deletion brings the app back.
 3. A revoked consent becomes a row that is off, unless a row exists. osn-api sends Cire a sign-out only for an account that has used Cire, and a Cire session can outlive the consent by up to seven days.
 
@@ -67,6 +67,7 @@ No other profile gets a row. `oauth_consents` and `app_enrollments` stay in the 
 - A first-party app that asks for more scopes than its row holds gets them with no screen, as today.
 - The code exchange refuses a code whose profile has the app off.
 - A chooser answer turns the app on for the chosen profile only.
+- Cire takes the main profile alone, so for Cire the table is read as if the main profile were the only one. `prompt=select_account` still shows which account is signed in and still offers another account; the profile is always the main one.
 
 ## Turning an app off
 
@@ -95,16 +96,17 @@ The owner chose seven days: OSN signs the profile out at once and has the app er
 
 | App | Erases | Holds |
 |---|---|---|
-| Cire | what "Remove my Cire data" erases for that one profile: its guest links, its co-host seats, its weddings with another owner left in charge | each live wedding the profile owns alone, with its seat. It is there when the person next signs in to Cire |
+| Cire | what "Remove my Cire data" erases for the main profile, the only one Cire takes: its guest links, its co-host seats, its weddings with another owner left in charge | each live wedding the profile owns alone, with its seat. It is there when the person next signs in to Cire |
 | Pulse | what its account erasure removes for that one profile, hosted events included | nothing |
 | Zap | its places in chats of `type` `dm` and `group` with `class` `c2c` | event chats (`type` `event`) and enquiry chats (`class` `c2b`), which other apps made |
 
-"Remove my Cire data" in Cire's own menu acts at once, as today, on the profile that is signed in and no other.
+"Remove my Cire data" in Cire's own menu acts at once, as today, on the main profile's data, which is all an account has there.
 
 ## Cire
 
-- **Guest links** become unique on (`family_id`, `osn_profile_id`) in place of (`family_id`, `osn_account_id`). A profile belongs to one account, so every existing row already meets the new rule and the index can be swapped with no change to the rows. `osn_account_id` stays: the account's email change still clears the address on every link of the account.
-- **Co-host invites.** The owner chose an invite inside Cire plus an email. It copies OSN's organisation invites (`wiki/osn/identity-model.md` §Organisation Invites): a `wedding_host_invites` row, unique on wedding and profile, live for 30 days. Adding a handle whose profile has Cire on seats it at once, as today. Any other handle gets the invite and an email to its account. The person signs in to Cire, which turns Cire on for the profile they choose, and accepts or declines in the host portal. The invite names one profile; signed in as another, the portal says which profile it is for. A pending invite ends when its sender loses the right to send it.
+- **Cire is for the main profile alone.** No other personal profile can turn Cire on. Vendors become business profiles in #2779, which are managed profiles.
+- **Guest links** stay unique on (`family_id`, `osn_account_id`), one per household and account, as today: an account has one profile in Cire.
+- **Co-host invites.** The owner chose an invite inside Cire plus an email. It copies OSN's organisation invites (`wiki/osn/identity-model.md` §Organisation Invites): a `wedding_host_invites` row, unique on wedding and profile, live for 30 days. Adding a handle whose profile has Cire on seats it at once, as today. Any other handle gets the invite and an email to its account. The person signs in to Cire, which turns Cire on for their main profile, and accepts or declines in the host portal. The handle of a profile that is not the main one gets an invite too, held by account, and the person accepts it as their main profile. A pending invite ends when its sender loses the right to send it.
 - **Who has Cire on** comes from a new ARC route on osn-api, `POST /internal/app-profiles` with `{ profileIds }`, at most 50. It answers the ids that have the calling app on. The app is taken from the ARC token's issuer, never from the body. Zap uses the same route.
 
 ## Tokens
@@ -159,7 +161,7 @@ Each is one pull request, one session, cut from `main` after the one before it h
 | 1 | Fixed main profile | the oldest profile is main and nothing moves it; no instant profile delete; a deleted profile's Cire guest links go with it. Closes #2864 and #2865 |
 | 2 | One record per profile and app | `profile_apps`, its migration, the `/authorize` rules, consent and revoke per profile |
 | 3 | The screens | the sign-in chooser, and Musubi's apps list per profile |
-| 4 | Turning an app off, with Cire | the notice and its seven days, Cire's handler, guest links and "Remove my Cire data" per profile |
+| 4 | Turning an app off, with Cire | the notice and its seven days, and Cire's handler, for the main profile alone; guest links stay one per household and account |
 | 5 | Cire co-host invites | the invite, its email, and the refusal to seat a profile without Cire |
 | 6 | An audience per app | `/token`'s `app`, the three audiences, every verifier |
 | 7 | Pulse on iOS | the chooser and a profile kept across renewals. Needs #2994 |
@@ -186,6 +188,9 @@ Each is one pull request, one session, cut from `main` after the one before it h
 - Co-hosts not on Cire get an invite — the owner, 2026-12-22, choosing "Invite in Cire, plus email".
 - Eight pull requests, Cire before Pulse and iOS — the owner, 2026-12-22, choosing "Put Pulse and iOS last", told that "any app keeps accepting any OSN token for longer".
 - The migration turns apps on for the main profile alone — the owner, 2026-12-22, told that an app last used as another profile then signs in as the main one.
+- A third-party app the person connected as another profile is asked about again — the owner, 2026-12-23, choosing "Ask again".
+- Of a person's own profiles, only the main one can use Cire; vendors still become business profiles in #2779 — the owner, 2026-12-23: "cire should be a main profile only thing", then choosing "Main, plus business".
+- A co-host added by the handle of someone's other profile gets an invite, which they accept as their main profile — the owner, 2026-12-23, choosing "Send them an invite".
 - No hand-over of guest links — the owner, 2026-12-22 (#2865).
 - `/token` takes the app from the body and not from a client secret — this design: a secret shipped in an iOS app is public, and the cookie is what authorises the call.
 - One table in place of two — this design: a turned-off app is then one write.

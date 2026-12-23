@@ -155,7 +155,7 @@ Each has a test in the task named.
 
 **Produces** — `profileApps`, `ProfileApp`, `NewProfileApp`, `oauthClients.app: string | null`.
 
-- [ ] Write the migration test after the pattern of `osn/db/tests/main-profile-migration.test.ts`: apply every migration before `_profile_apps.sql`, seed, apply it, read. Open the database with `PRAGMA foreign_keys = ON`. Cases:
+- [x] Write the migration test after the pattern of `osn/db/tests/main-profile-migration.test.ts`: apply every migration before `_profile_apps.sql`, seed, apply it, read. Open the database with `PRAGMA foreign_keys = ON`. Cases:
   1. `cid_cire` gets `app = 'cire'`; a third-party client keeps NULL.
   2. An account with three profiles and a live Cire consent naming the second: one row, on the main profile, `app = 'cire'`, the consent's scope and `granted_at`.
   3. A live third-party consent naming the main profile: a row on, keyed by the client id. One naming another profile: no row that is on, for any profile, and an off row for the main one is not made either.
@@ -166,9 +166,9 @@ Each has a test in the task named.
   8. `restore` NULL and `restore = 'not json'`: the migration completes.
   9. After it, deleting a `users` row that has a `profile_apps` row succeeds and takes the row, with foreign keys on.
   10. `oauth_consents` and `app_enrollments` hold the same rows as before.
-- [ ] Run `bun run --cwd osn/db test:run`; it fails because no migration ends in `_profile_apps.sql`. Commit the test.
-- [ ] Add the schema: `profileApps`; `app: text("app")` on `oauthClients` with `uniqueIndex("oauth_clients_app_idx").on(t.app)`; `index("oauth_consents_profile_idx").on(t.profileId)` on `oauthConsents`. Run `bun run --cwd osn/db db:generate --name profile_apps`.
-- [ ] Append the copy to the generated file, each statement behind `--> statement-breakpoint`:
+- [x] Run `bun run --cwd osn/db test:run`; it fails because no migration ends in `_profile_apps.sql`. Commit the test.
+- [x] Add the schema: `profileApps`; `app: text("app")` on `oauthClients` with `uniqueIndex("oauth_clients_app_idx").on(t.app)`; `index("oauth_consents_profile_idx").on(t.profileId)` on `oauthConsents`. Run `bun run --cwd osn/db db:generate --name profile_apps`.
+- [x] Append the copy to the generated file, each statement behind `--> statement-breakpoint`:
 
 ```sql
 UPDATE `oauth_clients` SET `app` = 'cire' WHERE `client_id` = 'cid_cire' AND `is_first_party` = 1;
@@ -202,12 +202,12 @@ WHERE `o`.`revoked_at` IS NOT NULL
 ON CONFLICT DO NOTHING;
 ```
 
-- [ ] osn-api keeps compiling: `findClient` selects `app`, and `OidcClient` gains `appKey`, unused until Task 2.
-- [ ] `osnSeedSql` writes `app` `'cire'` in the insert and in the `DO UPDATE`. `tools/e2e/src/seed.ts`: `firstPartyClient` takes `app`; `PULSE_OIDC` is `pulse`, `CIRE_OIDC` is `cire`; the consent `CIRE_REMOVAL_PERSON` holds gains a `profile_apps` row beside it, and the Pulse enrolment of `DELETION_PERSON` gets one beside it.
-- [ ] Correct the spec: migration step 1 to the owner's answer of 2026-12-23, and "remove a profile's rows in their own batches" to the cascade. Add the Cire rule to §Signing in, §Cire ("for the profile they choose" and "The invite names one profile" go), §Turning an app off ("for that one profile" in Cire's row) and row 4 of the phase table: main profile alone, one guest link per household and account as today, and an invite for the handle of another profile. Correct the decision page (`wiki/decisions/one-account-with-personal-and-managed-profiles.md`) the same way: every app accepts personal profiles, Cire the main one alone.
-- [ ] Run the tests; commit.
+- [x] osn-api keeps compiling: `findClient` selects `app`, and `OidcClient` gains `appKey`, unused until Task 2.
+- [x] `osnSeedSql` writes `app` `'cire'` in the insert and in the `DO UPDATE`. `tools/e2e/src/seed.ts`: `firstPartyClient` takes `app`; `PULSE_OIDC` is `pulse`, `CIRE_OIDC` is `cire`; the consent `CIRE_REMOVAL_PERSON` holds gains a `profile_apps` row beside it, and the Pulse enrolment of `DELETION_PERSON` gets one beside it.
+- [x] Correct the spec: migration step 1 to the owner's answer of 2026-12-23, and "remove a profile's rows in their own batches" to the cascade. Add the Cire rule to §Signing in, §Cire ("for the profile they choose" and "The invite names one profile" go), §Turning an app off ("for that one profile" in Cire's row) and row 4 of the phase table: main profile alone, one guest link per household and account as today, and an invite for the handle of another profile. Correct the decision page (`wiki/decisions/one-account-with-personal-and-managed-profiles.md`) the same way: every app accepts personal profiles, Cire the main one alone.
+- [x] Run the tests; commit.
 
-- [ ] `wiki/shared/production-deploy.md` §3.5: a hand-seeded first-party client sets `app` in the statement that inserts it, never later, since rows already keyed by its client id would be left behind.
+- [x] `wiki/shared/production-deploy.md` §3.5: a hand-seeded first-party client sets `app` in the statement that inserts it, never later, since rows already keyed by its client id would be left behind.
 
 **Check** — `bun run --cwd osn/db test:run`, `bun run --cwd musubi/infra test:run`, `bun run --cwd tools/e2e test`, `bun run typecheck`: all pass, `ddl-lockstep.test.ts` and `tools/e2e/tests/seed.test.ts` among them.
 
