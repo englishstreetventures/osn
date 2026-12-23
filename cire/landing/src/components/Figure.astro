@@ -11,7 +11,7 @@ interface Props {
   class?: string
   /** Eager-load above-the-fold figures; lazy for the rest (default). */
   eager?: boolean
-  /** The `<img>`'s width in the caller's layout, as `sizes` takes it. */
+  /** The width the picture is drawn at in the caller's layout, as `sizes` takes it. */
   sizes: string
 }
 
@@ -59,11 +59,11 @@ const srcset = image.files.map((file) => `${file.src} ${file.width}w`).join(', '
     position: absolute;
     right: 0.5rem;
     bottom: 0.5rem;
-    font-size: 0.625rem;
-    letter-spacing: 0.02em;
+    font-size: var(--ui-text-xs);
+    letter-spacing: var(--ui-tracking-normal);
     color: var(--color-text);
-    background: oklch(0% 0 0 / 0.45);
-    padding: 0.15rem 0.45rem;
+    background: var(--color-bg);
+    padding: calc(var(--spacing) / 2) calc(var(--spacing) * 2);
     border-radius: var(--radius-sm);
     opacity: 0;
     transition: opacity var(--dur-fast) var(--ease-out);
@@ -71,6 +71,6 @@ const srcset = image.files.map((file) => `${file.src} ${file.width}w`).join(', '
 
   .cire-figure:hover figcaption,
   .cire-figure:focus-within figcaption {
-    opacity: 0.85;
+    opacity: 1;
   }
 </style>
