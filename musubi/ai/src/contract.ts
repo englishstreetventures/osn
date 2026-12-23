@@ -107,8 +107,19 @@ export interface LendInput extends ApproveInput {
   readonly group: string;
 }
 
-/** The permission `approve` or `lend` made or changed: what `endPermission` takes. */
+/**
+ * The permission `approve` or `lend` started: what `changeLimit` and
+ * `endPermission` take. Either method, sent again for a permission that is
+ * live, sets its limit; sent after that one ended, it starts a new one.
+ */
 export type PermissionAnswer = { readonly ok: true; readonly permission: string } | Refused;
+
+/** A new limit for a permission that is live. It never starts one. */
+export interface ChangeLimitInput {
+  readonly wallet: string;
+  readonly permission: string;
+  readonly monthlyLimit: number;
+}
 
 export interface EndPermissionInput {
   readonly wallet: string;
@@ -168,6 +179,7 @@ export interface AiAccountCalls {
   openWallet(input: WalletInput): Promise<Done>;
   approve(input: ApproveInput): Promise<PermissionAnswer>;
   lend(input: LendInput): Promise<PermissionAnswer>;
+  changeLimit(input: ChangeLimitInput): Promise<Done>;
   endPermission(input: EndPermissionInput): Promise<Done>;
   usage(input: WalletInput): Promise<UsageAnswer>;
   forgetWallet(input: WalletInput): Promise<Done>;

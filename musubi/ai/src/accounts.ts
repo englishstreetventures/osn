@@ -20,6 +20,7 @@ import {
   type AddFundsInput,
   type ApproveInput,
   type CallUsage,
+  type ChangeLimitInput,
   type Done,
   type EndLoansInput,
   type EndPermissionInput,
@@ -91,6 +92,12 @@ const Lend = Schema.Struct({
   ...Approve.fields,
   group: Id,
 }) satisfies Schema.Codec<LendInput>;
+
+const ChangeLimit = Schema.Struct({
+  wallet: Id,
+  permission: Id,
+  monthlyLimit: WholeNumber,
+}) satisfies Schema.Codec<ChangeLimitInput>;
 
 const EndPermission = Schema.Struct({
   wallet: Id,
@@ -249,18 +256,38 @@ const permit = (
 };
 
 /**
- * Lets a product spend the wallet's AI for one profile, or changes that
- * approval's limit. Refused when another wallet holds the profile.
+ * Starts an approval: lets a product spend the wallet's AI for one profile. One
+ * already live keeps its id and takes this limit. Refused when another wallet
+ * holds the profile.
  */
 export const approve = (db: Db, input: ApproveInput): Answered<PermissionAnswer> =>
   decoding(Approve, input, (approval) => permit(db, approval, null));
 
 /**
- * Lends the wallet's AI to a group, or changes that loan's limit. Refused when
- * another of the wallet's profiles lends to the group.
+ * Starts a loan of the wallet's AI to a group. One already live keeps its id and
+ * takes this limit. Refused when another of the wallet's profiles lends to the
+ * group.
  */
 export const lend = (db: Db, input: LendInput): Answered<PermissionAnswer> =>
   decoding(Lend, input, ({ group, ...approval }) => permit(db, approval, group));
+
+/** Changes the limit of one of the wallet's live permissions, and refuses any other, so it starts none. */
+export const changeLimit = (db: Db, input: ChangeLimitInput): Answered<Done> =>
+  decoding(ChangeLimit, input, ({ wallet, permission, monthlyLimit }) =>
+    change(
+      db,
+      db
+        .update(permissions)
+        .set({ monthlyLimit })
+        .where(
+          and(
+            eq(permissions.id, permission),
+            eq(permissions.walletId, wallet),
+            isNull(permissions.endedAt),
+          ),
+        ),
+    ).pipe(Effect.map((changed) => (changed === 0 ? refused("bad_request") : OK))),
+  );
 
 /** Ends one of the wallet's permissions. One that has ended keeps its date. */
 export const endPermission = (db: Db, input: EndPermissionInput): Answered<Done> =>

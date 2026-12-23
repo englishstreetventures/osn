@@ -10,6 +10,7 @@ import {
   UNAVAILABLE,
   type AiAccountCalls,
   type ApproveInput,
+  type ChangeLimitInput,
   type CireAiCalls,
   type EndLoansInput,
   type EndPermissionInput,
@@ -93,6 +94,10 @@ export class AiAccount extends WorkerEntrypoint<Env> implements AiAccountCalls {
 
   lend(input: LendInput) {
     return answer(this.env, this.ctx, "lend", (db) => accounts.lend(db, input));
+  }
+
+  changeLimit(input: ChangeLimitInput) {
+    return answer(this.env, this.ctx, "changeLimit", (db) => accounts.changeLimit(db, input));
   }
 
   endPermission(input: EndPermissionInput) {
