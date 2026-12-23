@@ -286,9 +286,9 @@ cire/invites   worker  237628 15900   # measured shared 238028, atelier 14465, g
 # cire/host is then raised for editing a vendor or a task in its row, and undoing a vendor's delete
 # (englishstreetventures/osn#3020, englishstreetventures/osn#1590, 2026-12-23): the edit form and its fields, the check
 # on a quote before it is sent, the queue that sends a row's writes in turn, and what a delete does at sign-out. It
-# adds no dependency. Its base, main at 82ddd9cba, measured 672397 B on this machine, 66 B over the line above from
+# adds no dependency. Its base, main at 058f8b223, measured 672434 B on this machine, 65 B over the line above from
 # main's own changes since, and the branch adds 4862 B. The threshold is the measured total.
-cire/host      static  677259   # measured 677259
+cire/host      static  677296   # measured 677296
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 # cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
 # cire/vendor is then raised for an organisation's billing view (englishstreetventures/osn#1176): the view's own
